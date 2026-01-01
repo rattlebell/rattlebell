@@ -1,6 +1,0 @@
-use bell_example_shout::shout_volume;
-
-// The exit code is the volume of the shout, 10, so a run shows that both libraries were linked.
-fn main() -> u8 {
-    shout_volume()
-}
