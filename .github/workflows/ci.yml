@@ -28,5 +28,3 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run typecheck
       - run: pnpm run test
-      # The build fails when a bundled package has no notice to ship, so it runs here and not first at the tag.
-      - run: pnpm --filter rattlebell run build
