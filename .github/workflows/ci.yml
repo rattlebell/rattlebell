@@ -88,8 +88,8 @@ jobs:
       # VS Code opens a window, and the runner has no display.
       - run: xvfb-run -a pnpm --filter rattlebell-vscode run test:start
 
-  # Everything of the CLI but what needs the compiler, which docker-on-windows.yml runs. A script runs in the shell of Git
-  # for Windows, which the runner carries.
+  # Everything of the CLI but what needs the compiler, which no Windows runs. A script runs in the shell of Git for
+  # Windows, which the runner carries.
   cli-on-windows:
     runs-on: windows-latest
     timeout-minutes: 30
@@ -102,11 +102,13 @@ jobs:
       - run: Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$env:RUNNER_TEMP", "TMP=$env:RUNNER_TEMP"
       # The paths are absolute as in cli-on-lowest-node.
       - run: node node_modules/vitest/vitest.mjs run "$PWD/apps/cli/" "$PWD/packages/" --testTimeout=30000
-      - id: cli
-        uses: ./.github/actions/install-packed-cli
+      - name: Install the packed CLI through npm
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          pnpm --filter rattlebell pack --pack-destination $env:RUNNER_TEMP
+          npm install --global (Get-Item -Path "$env:RUNNER_TEMP\rattlebell-*.tgz").FullName
+          Add-Content -Path $env:GITHUB_ENV -Value "SPEC_BELL_PATH=$(npm root --global)\rattlebell\dist\bell.mjs"
       - name: Run the end-to-end cases with the installed CLI
-        env:
-          SPEC_BELL_PATH: ${{ steps.cli.outputs.bell-path }}
         run: node node_modules/vitest/vitest.mjs run "$PWD/apps/cli/src/end-to-end.spec.ts"
       # What a person types passes a launcher npm writes, one for each shell.
       - name: Start the installed CLI from PowerShell and from cmd
