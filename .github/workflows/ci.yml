@@ -55,11 +55,11 @@ jobs:
       - run: node node_modules/vitest/vitest.mjs run "$PWD/apps/cli/" "$PWD/packages/"
       - run: node apps/cli/dist/bell.mjs --version
 
-  # The specs that need the toolchain the public registry serves, a download of 3.3 GB unpacked. The script runs them one
-  # after the other, so that each finds the toolchain of the first.
-  real-toolchain:
+  # Creates projects with the bell of the source and proves them with the toolchain the public registry serves, a download
+  # of 3.3 GB unpacked.
+  new-project:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     env:
       RATTLEBELL_END_TO_END: '1'
     steps:
@@ -67,7 +67,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/install-workspace
-      - run: pnpm --filter rattlebell run test:real-toolchain
+      - run: pnpm --filter rattlebell exec vitest run src/commands/new-project.end-to-end.spec.ts
 
   # The artifact is the way to try the extension, which is in no store. Its spec reads the lowest VS Code from
   # engines.vscode in apps/vscode/package.json and downloads it, so no version stands here.
