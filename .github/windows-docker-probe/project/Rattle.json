@@ -1,9 +1,0 @@
-{
-  "name": "bell_example_app",
-  "version": "0.1.0",
-  "crates": {
-    "bell_example_greeting": { "path": "bell_example_greeting", "deps": ["std"] },
-    "bell_example_shout": { "path": "bell_example_shout", "deps": ["std", "bell_example_greeting"] },
-    "bell_example_app": { "path": "bell_example_app", "deps": ["std", "bell_example_shout"] }
-  }
-}
