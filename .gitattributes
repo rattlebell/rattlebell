@@ -1,2 +1,0 @@
-# Git for Windows would else check texts out with CRLF, which the specs and the formatter compare byte by byte.
-* text=auto eol=lf
