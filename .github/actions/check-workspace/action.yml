@@ -1,9 +1,0 @@
-name: Check workspace
-description: Sets up pnpm and Node, installs with the frozen lockfile, and runs pnpm run check. pnpm and Node stay on the PATH.
-
-runs:
-  using: composite
-  steps:
-    - uses: ./.github/actions/install-workspace
-    - run: pnpm run check
-      shell: bash
