@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "registry": {
-      "type": "http",
-      "url": "https://rattlebell.com/mcp"
-    }
-  }
-}
