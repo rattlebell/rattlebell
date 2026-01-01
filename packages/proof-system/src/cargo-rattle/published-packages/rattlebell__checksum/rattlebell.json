@@ -1,8 +1,0 @@
-{
-  "name": "rattlebell__checksum",
-  "version": "0.1.1",
-  "description": "CRC-32 (IEEE 802.3) and Adler-32 (RFC 1950) checksums of bytes, streaming or in one call.",
-  "license": "Apache-2.0",
-  "repository": "https://github.com/rattlebell/fundamentals",
-  "keywords": ["checksum", "crc32", "adler32", "zlib", "gzip"]
-}
