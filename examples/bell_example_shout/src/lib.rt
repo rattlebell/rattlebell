@@ -1,7 +1,0 @@
-use bell_example_greeting::greeting_volume;
-
-pub fn shout_volume() -> u8
-    ensures { result ≡ 10 }
-{
-    greeting_volume() * 10
-}
