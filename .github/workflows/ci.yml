@@ -46,81 +46,20 @@ jobs:
       - run: node node_modules/vitest/vitest.mjs run "$PWD/apps/cli/" "$PWD/packages/"
       - run: node apps/cli/dist/bell.mjs --version
 
-  # The registry builds this image from the same source, so nothing here pushes it.
   image:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       IMAGE: rattlebell-checker:ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build --platform linux/amd64 --file apps/checker/Dockerfile --tag "$IMAGE" .
-      # Each command loads its modules and then ends at the input it lacks, which its message names.
-      - name: Start each command of the checker
-        run: |
-          docker run --rm --network none "$IMAGE" | grep environment-invalid
-          docker run --rm --network none "$IMAGE" prepare-toolchain no-key | grep toolchain-not-prepared
-          docker run --rm --network none --user checker "$IMAGE" prove /no-job 2>&1 | grep "ENOENT.*'/no-job'"
-      # Every module cargo-rattle imports on Linux; a smaller package of Python lacks some of them.
-      - name: Prove the Python cargo-rattle needs
-        run: |
-          docker run --rm --interactive --network none --user checker --entrypoint /usr/bin/python3 "$IMAGE" -I - << 'EOF'
-          import argparse, base64, concurrent.futures, contextlib, copy, ctypes, errno, fcntl, hashlib, io, json, math, os
-          import pathlib, platform, posixpath, re, resource, shlex, shutil, signal, stat, struct, subprocess, sys, textwrap
-          import threading, time, types, unicodedata, zlib
-
-          print(sys.version)
-          sys.exit(sys.version_info < (3, 11))
-          EOF
-      # PID 1 runs as root, as the runner does; checker must not read its environment, where the task credentials live.
-      - name: Prove the UID boundary
-        run: |
-          id="$(docker run --detach --network none --entrypoint /usr/bin/tini "$IMAGE" -- sleep 120)"
-          trap 'docker rm --force "$id" > /dev/null' EXIT
-          # checker reads an environment of its own, so the refusal below is the boundary and nothing else.
-          docker exec --user checker "$id" cat /proc/self/environ > /dev/null
-          if docker exec --user checker "$id" cat /proc/1/environ > /dev/null; then
-            echo '::error::checker read the environment of PID 1, which runs as root.'
-            exit 1
-          fi
-      # A proof runs as checker; a setuid or setgid binary would carry a program that escaped the tool to another user.
-      - name: Prove no setuid or setgid binary
-        run: |
-          found="$(docker run --rm --network none --entrypoint /usr/bin/find "$IMAGE" / -xdev -type f -perm /06000)"
-          if [ -n "$found" ]; then
-            echo '::error::the image ships a setuid or setgid binary.'
-            printf '%s\n' "$found"
-            exit 1
-          fi
-      # The runner runs its bundle as root and hands the toolchain to the proof, so checker must change neither.
-      - name: Prove that checker changes nothing root runs
-        # One process of the container makes the folder as root and drops to checker, as the runner does, so the folder
-        # takes the umask of the runner. A docker exec can have another one.
-        run: |
-          docker run --rm --interactive --network none --entrypoint /bin/bash "$IMAGE" -e << 'EOF'
-          as_checker() { setpriv --reuid checker --regid checker --init-groups -- "$@"; }
-          bundle=/opt/rattlebell/checker.mjs
-          toolchain=/opt/rattlebell/toolchains/prepared
-          mkdir -p "$toolchain"
-          echo compiler > "$toolchain/rattle"
-          # checker reads each of them, so a refusal below is the boundary and nothing else.
-          as_checker ls "$toolchain" > /dev/null
-          as_checker cat "$toolchain/rattle" "$bundle" > /dev/null
-          for path in "$toolchain/added" "$toolchain/rattle" "$bundle"; do
-            if as_checker sh -c 'echo changed >> "$1"' sh "$path"; then
-              echo "::error::checker wrote $path."
-              exit 1
-            fi
-          done
-          # Every file and folder checker can change, such as the interpreter, a library of it, or the list of users. Its
-          # home and the shared folders for temporary files are all there may be.
-          changeable="$(as_checker find / -xdev -path /home/checker -prune \
-            -o ! -type l -writable -print -o -type d ! -readable -prune | sort)"
-          if [ "$changeable" != "$(printf '%s\n' /run/lock /tmp /var/tmp)" ]; then
-            echo '::error::checker can change other files of the image than its own.'
-            printf '%s\n' "$changeable"
-            exit 1
-          fi
-          EOF
+      - uses: ./.github/actions/build-checker-image
+        with:
+          tag: ${{ env.IMAGE }}
+          revision: ${{ github.sha }}
+      # The same proof the publish runs, so the image CI tests and the image the publish ships pass the same checks.
+      - uses: ./.github/actions/verify-checker-image
+        with:
+          image: ${{ env.IMAGE }}
