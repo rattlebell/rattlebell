@@ -1,8 +1,8 @@
 name: Publish CLI
 
-# A tag builds the binaries of bell, publishes it to npm, makes its release on GitHub, points the other package managers
-# at that release, and starts the update of the Homebrew tap. Each step is a job of its own, so one that failed runs
-# again alone, and each token reaches the one job that needs it.
+# A tag builds the binaries of bell, publishes it to npm, makes its release on GitHub, and starts the update of the
+# Homebrew tap. Each step is a job of its own, so one that failed runs again alone, and each token reaches the one job
+# that needs it.
 # The trusted publisher of rattlebell on npmjs.com names this file, so a rename breaks the publish.
 on:
   push:
@@ -110,95 +110,6 @@ jobs:
         run: |
           node apps/cli/release/print-changelog-section.ts "$VERSION" > "$RUNNER_TEMP/release-notes.md"
           gh release create "$TAG" "$RUNNER_TEMP"/binaries/* --verify-tag --title "bell $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" --latest="$IS_LATEST" --prerelease="$IS_PRERELEASE"
-
-  # Writes what the package managers read of a release. It runs the code of the dependencies, so its token may only read.
-  # No package manager takes a prerelease, and neither the publish nor the release waits for this job and the next.
-  package-manifests:
-    needs:
-      - pack
-      - binaries
-    if: needs.pack.outputs.dist-tag == 'latest'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/install-workspace
-        with:
-          filter: rattlebell...
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: binaries
-          path: ${{ runner.temp }}/release
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: npm-package
-          path: ${{ runner.temp }}/release
-      - env:
-          VERSION: ${{ needs.pack.outputs.version }}
-        run: |
-          (cd "$RUNNER_TEMP/release" && sha256sum "rattlebell-$VERSION.tgz" >> SHA256SUMS)
-          node apps/cli/release/write-package-manifests.ts "$VERSION" "$RUNNER_TEMP/release/SHA256SUMS" "$RUNNER_TEMP/package-manifests"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: package-manifests
-          path: ${{ runner.temp }}/package-manifests
-          if-no-files-found: error
-
-  # Nix and Scoop read their file on main, so it follows once npm and the release serve what the file names.
-  package-managers:
-    needs:
-      - npm
-      - github-release
-      - package-manifests
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # The token may write to main in this job alone, which installs no package and runs no script of the repository.
-    permissions:
-      contents: write
-    steps:
-      # The push below takes the token this leaves in the clone.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: package-manifests
-          path: packaging
-      # npm serves a new version a moment after its publish. Nix takes the tarball by its hash alone, so main names none
-      # before npm serves these very bytes.
-      - run: |
-          url="https://registry.npmjs.org/rattlebell/-/rattlebell-$(jq --raw-output .version packaging/nix/release.json).tgz"
-          hash="$(jq --raw-output .hash packaging/nix/release.json)"
-          for _ in $(seq 60); do
-            served="sha256-$(curl --fail --silent --show-error "$url" | openssl dgst -sha256 -binary | base64)"
-            if [ "$served" = "$hash" ]; then
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::npm does not serve $url with the hash $hash."
-          exit 1
-      # A run that comes after a newer release fails here and takes main back to no older one.
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
-          if [ "$latest" != "$TAG" ]; then
-            echo "::error::The latest release is $latest, not $TAG."
-            exit 1
-          fi
-          git add packaging
-          if git diff --cached --quiet; then
-            echo "main holds the manifests of $TAG already."
-            exit 0
-          fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit --message "build(cli): point the package managers at $TAG"
-          git push origin main
 
   # The tap takes no prerelease.
   homebrew-tap:
