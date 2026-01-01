@@ -1,8 +1,0 @@
-{
-  "name": "twice",
-  "version": "0.1.0",
-  "description": "The package twice.",
-  "license": "MIT",
-  "root": "src/main.rt",
-  "rattle": "rattle-foundation@0.1.0-preview.4"
-}
