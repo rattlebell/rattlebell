@@ -417,7 +417,7 @@ app 1.0.0: undecided, its dependencies geometry are undecided
     expect(await isPathPresent(join(planSpecCheck(fixture).workspaceFolderPath, 'MODULE.bazel'))).toBe(true);
   });
 
-  it('answers bazel-version-mismatch when the probe of the version outlasts the timeout, and runs no build', async () =>
+  it('answers bazel-probe-timed-out when the probe of the version outlasts the timeout, and runs no build', async () =>
   {
     const run = await runSpecCheck({
       fixture: fixture,
@@ -428,7 +428,7 @@ app 1.0.0: undecided, its dependencies geometry are undecided
     expect(run.outcome).toEqual({
       success: false,
       error: {
-        code: 'bazel-version-mismatch',
+        code: 'bazel-probe-timed-out',
         message: '`bazel --version` printed no version within the timeout of 1 second.',
         fix: `Run \`bazel --version\` once in ${
           planSpecCheck(fixture).workspaceFolderPath

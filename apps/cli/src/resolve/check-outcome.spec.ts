@@ -578,6 +578,32 @@ describe('toPackageCheckResults', () =>
       },
     ]);
   });
+
+  it('refuses a crate whose label Bazel built above a dependency refused under a target of its own', () =>
+  {
+    const crates = [
+      buildSpecCheckCrate({ name: 'base' }),
+      buildSpecCheckCrate({ name: 'app', dependencyNames: ['base'] }),
+    ];
+    const outcomes = toCrateRunOutcomes({
+      crates: crates,
+      events: {
+        builtLabels: ['//base:base', '//app:app'],
+        failedActions: [buildSpecFailedAction({ packageName: 'base' })],
+      },
+      runEnd: { kind: 'exited', exitCode: 1 },
+      diagnostics: {
+        [SPEC_STDERR_URI]: formatSpecRefusalDiagnostic({ goal: 'sum_positive', path: 'base/src/sum.rt' }),
+      },
+    });
+
+    expect(toPackageCheckResults({ crates: crates, outcomes: outcomes })[1]).toEqual({
+      name: 'app',
+      version: '1.0.0',
+      state: 'refused',
+      refusal: { kind: 'dependency-refused', name: 'base', version: '1.0.0' },
+    });
+  });
 });
 
 describe('getCheckExitStatus', () =>

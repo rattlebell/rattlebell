@@ -149,8 +149,8 @@ const toCrateRunOutcome = (params: {
   outcomesBelow: Map<PackageName, CrateRunOutcome>;
 }): CrateRunOutcome =>
 {
-  // The rules run proving actions under targets of their own, which the label of the crate need not depend on, so a
-  // failed action of the crate outweighs a built label.
+  // The rules run proving actions under targets of their own, such as NAME.tests, so a failed action of the crate and a
+  // crate below it not built each outweigh a built label.
   const failedAction = params.events.failedActions.find((action) =>
   {
     return action.packageName === params.crate.bazelPackage;
@@ -166,11 +166,6 @@ const toCrateRunOutcome = (params: {
       exitCode: failedAction.exitCode,
       diagnostic: findActionDiagnostic({ stderr: failedAction.stderr, diagnostics: params.diagnostics }),
     };
-  }
-
-  if (params.events.builtLabels.includes(params.crate.label))
-  {
-    return { name: params.crate.name, kind: 'built' };
   }
 
   const unbuiltDependencyNames = params.crate.dependencyNames.filter((dependencyName) =>
@@ -192,6 +187,11 @@ const toCrateRunOutcome = (params: {
       kind: 'not-built',
       cause: { kind: 'dependency', names: unbuiltDependencyNames },
     };
+  }
+
+  if (params.events.builtLabels.includes(params.crate.label))
+  {
+    return { name: params.crate.name, kind: 'built' };
   }
 
   if (params.runEnd.kind === 'timed-out')
