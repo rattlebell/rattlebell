@@ -202,7 +202,7 @@ describe('loadCrateLinkTargets', () =>
     return actualFileSystem.realpath(folderPath);
   };
 
-  it('answers the realpath of each folder a link reaches', async () =>
+  it('answers the path each link holds and the realpath of the folder it reaches', async () =>
   {
     const filePathFolderPath = await createStoreFolder('file_path');
     const jsonFolderPath = await createStoreFolder('json');
@@ -210,8 +210,14 @@ describe('loadCrateLinkTargets', () =>
     await saveTargets({ [filePathName]: filePathFolderPath, [jsonName]: jsonFolderPath });
 
     const targets = await loadCrateLinkTargets(projectFolderPath);
+    const sortedTargets = targets.success
+      ? targets.value.toSorted((left, right) => left.realPath.localeCompare(right.realPath))
+      : targets;
 
-    expect(targets.success ? targets.value.toSorted() : targets).toEqual([filePathFolderPath, jsonFolderPath]);
+    expect(sortedTargets).toEqual([
+      { linkTargetPath: filePathFolderPath, realPath: filePathFolderPath },
+      { linkTargetPath: jsonFolderPath, realPath: jsonFolderPath },
+    ]);
   });
 
   it('answers an empty list for a project without .rattlebell/crates/', async () =>
@@ -226,7 +232,10 @@ describe('loadCrateLinkTargets', () =>
     await saveTargets({ [filePathName]: buildStoreFolderPath('missing'), [jsonName]: jsonFolderPath });
     await writeFile(join(cratesFolderPath, 'notes.txt'), 'not a link');
 
-    expect(await loadCrateLinkTargets(projectFolderPath)).toEqual({ success: true, value: [jsonFolderPath] });
+    expect(await loadCrateLinkTargets(projectFolderPath)).toEqual({
+      success: true,
+      value: [{ linkTargetPath: jsonFolderPath, realPath: jsonFolderPath }],
+    });
   });
 
   it('skips a link gone between the listing and its read', async () =>
@@ -246,6 +255,9 @@ describe('loadCrateLinkTargets', () =>
       return actualFileSystem.realpath(path);
     });
 
-    expect(await loadCrateLinkTargets(projectFolderPath)).toEqual({ success: true, value: [jsonFolderPath] });
+    expect(await loadCrateLinkTargets(projectFolderPath)).toEqual({
+      success: true,
+      value: [{ linkTargetPath: jsonFolderPath, realPath: jsonFolderPath }],
+    });
   });
 });

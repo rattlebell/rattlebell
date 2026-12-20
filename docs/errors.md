@@ -38,4 +38,6 @@ These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/
 - `toolchain-not-found`: the registry holds no verified toolchain of the commit named, or none at all yet.
 - `toolchain-not-pinned`: `rattlebell.json` names no `rattle`, and `RATTLE_HOME` is not set. The fix is `bell toolchain install`.
 - `toolchain-not-installed`: the store lacks the toolchain the project pins. The fix is `bell toolchain install`.
-- `host-unsupported`: the machine is not x86-64 Linux with AVX2. A local build in a container is planned next, for the two newest generations of Apple silicon MacBooks, and a remote build may follow.
+- `host-unsupported`: the machine runs the compiler neither directly nor in Docker: it is x86-64 Linux without AVX2, or Windows. In a [build in Docker](/docs/building#build-in-docker) it also stands for a fault of the x86-64 emulation: Docker runs no x86-64 program, or the emulated processor lacks AVX2.
+- `docker-not-found`: the machine builds in Docker and finds no `docker` on the `PATH`. The fix is to install Docker Desktop, or Docker Engine on Linux.
+- `docker-not-running`: the machine builds in Docker, and `docker version` reaches no engine. The fix is to start Docker Desktop or the engine; on Linux, a user outside the group `docker` may lack the right to reach it.
