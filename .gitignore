@@ -6,6 +6,8 @@ coverage
 .env
 .env.*
 .DS_Store
-# The build of apps/cli copies the root LICENSE and NOTICE into the package, so npm ships them beside the bundle.
+# The build of apps/cli copies the root LICENSE and NOTICE into the package and writes the notices of the bundled
+# packages there, so npm ships them beside the bundle.
 /apps/cli/LICENSE
 /apps/cli/NOTICE
+/apps/cli/THIRD-PARTY-NOTICES

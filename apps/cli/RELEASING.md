@@ -66,7 +66,7 @@ pnpm --filter rattlebell publish --dry-run
 pnpm --filter rattlebell publish
 ```
 
-`pnpm login` runs once per machine. The dry run lists the files of the package: `dist/bell.mjs`, `package.json`, `README.md`, `LICENSE`, and `NOTICE`; nothing else.
+`pnpm login` runs once per machine. The dry run lists the files of the package: `dist/bell.mjs`, `package.json`, `README.md`, `LICENSE`, `NOTICE`, and `THIRD-PARTY-NOTICES`; nothing else.
 
 ### With pnpm
 
@@ -75,7 +75,7 @@ Both ways publish with pnpm, never with `npm publish`:
 - pnpm rewrites the `workspace:*` ranges of the dev dependencies into versions; npm leaves them in the published manifest, where nothing outside the workspace resolves them.
 - pnpm refuses a publish from a dirty tree, and on a machine from a branch other than main.
 
-The script `prepack` bundles `dist/bell.mjs` anew and copies `LICENSE` and `NOTICE` from the root of the repository before each pack, so a publish never ships a stale bundle or a stale licence.
+The script `prepack` bundles `dist/bell.mjs` anew, copies `LICENSE` and `NOTICE` from the root of the repository, and writes `THIRD-PARTY-NOTICES` before each pack, so a publish never ships a stale bundle or a stale licence.
 
 ## 3. The tap
 
@@ -86,3 +86,5 @@ To take a release at once, run that workflow by hand, then check it with `brew u
 ## The licence
 
 The repository is licensed under Apache-2.0. `LICENSE` and `NOTICE` stand at its root, and `license` in `apps/cli/package.json` and the `license` line of the formula in the tap name the SPDX id. The build copies both files into `apps/cli`, where git ignores them, so npm ships them beside the bundle.
+
+The bundle holds the code of other packages, so the build also writes `THIRD-PARTY-NOTICES` into `apps/cli`, ignored by git too: the name, the version, the licence id, and the licence text of each package the bundle holds. It reads them from the metafile of esbuild and from the source map of a prebundle such as the one of `tar`. A package that ships no licence file takes its notice from `apps/cli/notices/pinned-notices.ts`. The build fails without writing the file when a bundled package has no notice, or declares a dependency the bundle does not show.

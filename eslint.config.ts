@@ -121,6 +121,7 @@ const pureFiles: { file: string; patterns: ImportPattern[]; nodeImports?: NodeIm
   { file: 'packages/archive/src/toolchain-rules.ts', patterns: archivePatterns },
   { file: 'apps/cli/src/resolve/**', patterns: cliSourcePatterns },
   { file: 'apps/cli/release/tag.ts', patterns: cliPatterns },
+  { file: 'apps/cli/notices/third-party-notices.ts', patterns: cliPatterns },
   { file: 'apps/cli/src/terminal/animations.ts', patterns: cliSourcePatterns },
   {
     file: 'apps/cli/src/terminal/frame.ts',

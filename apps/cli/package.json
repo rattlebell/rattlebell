@@ -28,7 +28,8 @@
   "files": [
     "dist",
     "LICENSE",
-    "NOTICE"
+    "NOTICE",
+    "THIRD-PARTY-NOTICES"
   ],
   "scripts": {
     "build": "node build.ts",
