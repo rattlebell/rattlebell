@@ -492,8 +492,10 @@ const publishedManifestKeys = new Set(Object.keys(publishedManifestSchema.shape)
 
 // The text a pack carries as rattlebell.json: each path dependency that names a range becomes that range, and each key
 // only the project form knows, such as "private": false, goes, since older bell versions refuse a key they do not know.
-// A file with neither comes back byte for byte, so its tarball keeps its bytes and its integrity; so does a private
-// one, which the reading refuses.
+// The entries of "unsafeDependencies" move after those of "dependencies", since a waiver is a decision of the project
+// that builds, and each project that installs the package decides its own. A file with neither a ranged path
+// dependency nor a project-only key comes back byte for byte, so its tarball keeps its bytes and its integrity; so does
+// a private one, which the reading refuses.
 const preparePublishedManifestText = (fileText: string): string =>
 {
   const json = parseJsonText(fileText);
@@ -524,14 +526,30 @@ const preparePublishedManifestText = (fileText: string): string =>
 
     return [name, dependency.version] as const;
   });
+  const publishedDependencies = Object.fromEntries([
+    ...dependencyEntries,
+    ...Object.entries(local.data.unsafeDependencies),
+  ]);
+  const hasDependenciesKey = Object.hasOwn(json, 'dependencies');
   const publishedFields = Object.entries(json).flatMap(([key, value]: [string, unknown]) =>
   {
+    if (key === 'dependencies')
+    {
+      return [[key, publishedDependencies] as const];
+    }
+
+    // A manifest that lists only unsafe dependencies gains its "dependencies" key where they stood.
+    if (key === 'unsafeDependencies' && !hasDependenciesKey)
+    {
+      return [['dependencies', publishedDependencies] as const];
+    }
+
     if (!publishedManifestKeys.has(key))
     {
       return [];
     }
 
-    return [[key, key === 'dependencies' ? Object.fromEntries(dependencyEntries) : value] as const];
+    return [[key, value] as const];
   });
 
   return `${JSON.stringify(Object.fromEntries(publishedFields), null, 2)}\n`;
