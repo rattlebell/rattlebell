@@ -12,10 +12,15 @@ import { unpackArchive } from '@rattlebell/archive/unpack';
 
 import { attemptFileSystemCall, deleteFolderTree } from './file-system.ts';
 
-// A global store of unpacked archives, one read-only folder per key, shared by every project of the user.
-export type UnpackedArchiveStore<TKey> = {
+// The read side of a global store, one read-only folder per key, shared by every project of the user.
+export type StoreFolders<TKey> = {
   rootFolderPath: string;
   has: (key: TKey) => Promise<boolean>;
+  getFolderPath: (key: TKey) => string;
+};
+
+// A global store of unpacked archives.
+export type UnpackedArchiveStore<TKey> = StoreFolders<TKey> & {
   // Unpacks the archive into the store after its integrity holds; the folder of the key appears whole or not at all.
   // Consumes the archive stream whatever it answers: a stream it does not read, it destroys.
   add: (params: {
@@ -23,7 +28,6 @@ export type UnpackedArchiveStore<TKey> = {
     archive: Readable;
     expectedIntegrity: Integrity;
   }) => Promise<BellResult<{ folderPath: string; }>>;
-  getFolderPath: (key: TKey) => string;
 };
 
 const UNPACK_FOLDER_PREFIX = '.unpack-';
@@ -112,12 +116,11 @@ const deleteUnpackFolderQuietly = async (unpackFolderPath: string): Promise<void
   }
 };
 
-export const createUnpackedArchiveStore = <TKey>(params: {
+export const createStoreFolders = <TKey>(params: {
   rootFolderPath: string;
-  rules: ArchiveRules;
   // The folder of a key relative to the root; distinct keys map to distinct folders that hold no other key.
   toRelativeFolderPath: (key: TKey) => string;
-}): UnpackedArchiveStore<TKey> =>
+}): StoreFolders<TKey> =>
 {
   const getFolderPath = (key: TKey): string =>
   {
@@ -134,9 +137,26 @@ export const createUnpackedArchiveStore = <TKey>(params: {
       call: () => stat(folderPath),
     });
 
-    // A failed stat counts as absent, so add meets its cause and answers it as an error.
+    // A failed stat counts as absent, so an add meets its cause and answers it as an error.
     return stats.success && stats.value.isDirectory();
   };
+
+  return { rootFolderPath: params.rootFolderPath, has: has, getFolderPath: getFolderPath };
+};
+
+export const createUnpackedArchiveStore = <TKey>(params: {
+  rootFolderPath: string;
+  rules: ArchiveRules;
+  // The folder of a key relative to the root; distinct keys map to distinct folders that hold no other key.
+  toRelativeFolderPath: (key: TKey) => string;
+}): UnpackedArchiveStore<TKey> =>
+{
+  const folders = createStoreFolders({
+    rootFolderPath: params.rootFolderPath,
+    toRelativeFolderPath: params.toRelativeFolderPath,
+  });
+  const getFolderPath = folders.getFolderPath;
+  const has = folders.has;
 
   const moveUnpackedArchiveIntoPlace = async (addition: {
     key: TKey;
@@ -253,7 +273,7 @@ export const createUnpackedArchiveStore = <TKey>(params: {
   };
 
   return {
-    rootFolderPath: params.rootFolderPath,
+    rootFolderPath: folders.rootFolderPath,
     has: has,
     add: async (addition) =>
     {

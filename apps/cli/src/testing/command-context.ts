@@ -1,14 +1,14 @@
 import type { CommandContext, CommandEvent, ReportCommandEvent } from '../command.ts';
 import type { CredentialsStore } from '../lib/credentials.ts';
 import type { PackageStore } from '../lib/store.ts';
-import type { ToolchainStore } from '../lib/toolchain-store.ts';
+import type { ProofKitFolders, ToolchainStore } from '../lib/toolchain-store.ts';
 
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { vi } from 'vitest';
 
 import { createCredentialsStore } from '../lib/credentials.ts';
 import { createPackageStore } from '../lib/store.ts';
-import { createToolchainStore } from '../lib/toolchain-store.ts';
+import { createProofKitFolders, createToolchainStore } from '../lib/toolchain-store.ts';
 import { fakeRegistry } from './registry.ts';
 
 export const SPEC_REGISTRY_URL = 'https://r.test';
@@ -18,8 +18,6 @@ const readFixedSpecTime = (): Date =>
   return new Date('2026-01-01T00:00:00.000Z');
 };
 
-// The context of a command spec: every request of the registry client and of context.fetch goes to the fetch given.
-// Without a token it runs logged out, without credentials on a store whose file never exists, and without a clock at one fixed time.
 // A machine that runs the Rattle compiler.
 export const SPEC_SUPPORTED_HOST: CommandContext['host'] = {
   platform: 'linux',
@@ -31,12 +29,32 @@ export const SPEC_SUPPORTED_HOST: CommandContext['host'] = {
   user: { userId: 1000, groupId: 1000 },
 };
 
+// A machine that runs the Rattle compiler in a container only, so bell build runs and bell check does not.
+export const SPEC_CONTAINER_HOST: CommandContext['host'] = {
+  platform: 'darwin',
+  arch: 'arm64',
+  loadCpuInfoText: () => Promise.resolve(null),
+  user: { userId: 501, groupId: 20 },
+};
+
+// A darwin machine without user ids, so no container can run the compiler as the user.
+export const SPEC_UNSUPPORTED_HOST: CommandContext['host'] = {
+  platform: 'darwin',
+  arch: 'arm64',
+  loadCpuInfoText: () => Promise.resolve(null),
+  user: null,
+};
+
+// The context of a command spec: every request of the registry client and of context.fetch goes to the fetch given.
+// Without a token it runs logged out, without credentials on a store whose file never exists, and without a clock at one fixed time.
 export const buildSpecCommandContextFromFetch = (params: {
   cwd: string;
   env: Record<string, string>;
+  registryUrl?: string;
   fetch: typeof fetch;
   store: PackageStore;
   toolchains?: ToolchainStore;
+  proofKits?: ProofKitFolders;
   host?: CommandContext['host'];
   token?: string | null;
   credentials?: CredentialsStore;
@@ -45,17 +63,19 @@ export const buildSpecCommandContextFromFetch = (params: {
 }): CommandContext =>
 {
   const token = params.token ?? null;
+  const registryUrl = params.registryUrl ?? SPEC_REGISTRY_URL;
 
   return {
     cwd: params.cwd,
     env: params.env,
-    registryUrl: SPEC_REGISTRY_URL,
-    registry: createRegistryClient({ baseUrl: SPEC_REGISTRY_URL, fetch: params.fetch, token: token }),
+    registryUrl: registryUrl,
+    registry: createRegistryClient({ baseUrl: registryUrl, fetch: params.fetch, token: token }),
     token: token,
     fetch: params.fetch,
     credentials: params.credentials ?? createCredentialsStore('/nowhere/credentials.json'),
     store: params.store,
     toolchains: params.toolchains ?? createToolchainStore('/nowhere/toolchains'),
+    proofKits: params.proofKits ?? createProofKitFolders('/nowhere/proof-kits'),
     host: params.host ?? SPEC_SUPPORTED_HOST,
     now: params.now ?? readFixedSpecTime,
     report: params.report,

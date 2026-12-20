@@ -208,6 +208,9 @@ importers:
       semver:
         specifier: 7.8.5
         version: 7.8.5
+      zod:
+        specifier: 4.5.4
+        version: 4.5.4
 
   docs: {}
 

@@ -3,11 +3,19 @@ import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
+import type { CompilerCommandText } from '../toolchain/host.ts';
+
+import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
 // Relative to the folder of the project. It stands here, in pure code, because the plan reads each crate through its
 // link and lib/links.ts writes the links.
 export const CRATE_LINKS_FOLDER_PATH = '.rattlebell/crates';
+
+export const buildCrateLinkFolderPath = (projectFolderPath: string, crateName: PackageName): string =>
+{
+  return `${projectFolderPath}/${CRATE_LINKS_FOLDER_PATH}/${crateName}`;
+};
 
 export type BuildPlan = {
   // One step that holds every crate of the build, its crate arguments in dependency order.
@@ -36,7 +44,7 @@ type CrateArgument = {
 
 export const buildCompilerPath = (rattleHome: string): string =>
 {
-  return `${rattleHome}/build/rattle`;
+  return `${rattleHome}/${TOOLCHAIN_COMPILER_PATH}`;
 };
 
 // The keys of a record of crates, such as the packages of a lockfile, in an order alike on every machine.
@@ -51,28 +59,33 @@ export const getSortedPackageNames = (record: Record<PackageName, unknown>): Pac
 const buildNotInstalledError = (params: {
   missingName: PackageName;
   dependentName: PackageName;
+  commandText: CompilerCommandText;
 }): BellError =>
 {
   return {
     code: 'not-installed',
     message: `The crate ${params.dependentName} depends on ${params.missingName}, which rattlebell.lock does not hold.`,
-    fix: 'Run `bell install` in the folder of the project, then run `bell build` again.',
+    fix: `Run \`bell install\` in the folder of the project, then run \`${params.commandText}\` again.`,
   };
 };
 
-const buildCycleError = (cycleNames: PackageName[]): BellError =>
+const buildCycleError = (params: {
+  cycleNames: PackageName[];
+  commandText: CompilerCommandText;
+}): BellError =>
 {
   return {
     code: 'resolution-conflict',
-    message: `The crates depend on each other in a cycle: ${cycleNames.join(' → ')}.`,
+    message: `The crates depend on each other in a cycle: ${params.cycleNames.join(' → ')}.`,
     fix:
-      'Remove one dependency of that cycle from the rattlebell.json that declares it, then run `bell install` and `bell build`.',
+      `Remove one dependency of that cycle from the rattlebell.json that declares it, then run \`bell install\` and \`${params.commandText}\`.`,
   };
 };
 
 const buildRootDependentError = (params: {
   dependentName: PackageName;
   rootName: PackageName;
+  commandText: CompilerCommandText;
 }): BellError =>
 {
   return {
@@ -80,26 +93,61 @@ const buildRootDependentError = (params: {
     message:
       `The crate ${params.dependentName} depends on the root crate ${params.rootName}: ${params.dependentName} → ${params.rootName}.`,
     fix:
-      `Remove the dependency on ${params.rootName} from the rattlebell.json of ${params.dependentName}, then run \`bell install\` and \`bell build\`.`,
+      `Remove the dependency on ${params.rootName} from the rattlebell.json of ${params.dependentName}, then run \`bell install\` and \`${params.commandText}\`.`,
   };
 };
 
-type OrderedCrate = {
+export type ProjectCrate = {
   name: PackageName;
   // In name order.
   dependencyNames: PackageName[];
+  manifest: Manifest;
+  // The folder of the project for the root crate, the link of the crate for a locked one.
+  folderPath: string;
 };
 
 // The crates of the lockfile, each after its dependencies, then the root crate last.
-const orderProjectCrates = (params: {
+export const orderProjectCrates = (params: {
   lockfile: Lockfile;
   rootManifest: Manifest;
-}): BellResult<OrderedCrate[]> =>
+  // The manifest of each crate of the lockfile, by crate name.
+  crateManifests: Record<PackageName, Manifest>;
+  projectFolderPath: string;
+  // The command the fix of an error names to run again.
+  commandText: CompilerCommandText;
+}): BellResult<ProjectCrate[]> =>
 {
   const rootName = params.rootManifest.name;
-  const ordered: OrderedCrate[] = [];
+  const ordered: ProjectCrate[] = [];
   const emitted = new Set<PackageName>();
   const path: PackageName[] = [];
+
+  const buildProjectCrate = (name: PackageName, dependencyNames: PackageName[]): ProjectCrate =>
+  {
+    if (name === rootName)
+    {
+      return {
+        name: name,
+        dependencyNames: dependencyNames,
+        manifest: params.rootManifest,
+        folderPath: params.projectFolderPath,
+      };
+    }
+
+    const manifest = params.crateManifests[name];
+
+    if (manifest === undefined)
+    {
+      throw new Error(`The crate ${name} of rattlebell.lock has no manifest among the crate manifests.`);
+    }
+
+    return {
+      name: name,
+      dependencyNames: dependencyNames,
+      manifest: manifest,
+      folderPath: buildCrateLinkFolderPath(params.projectFolderPath, name),
+    };
+  };
 
   const getDependencyNames = (name: PackageName): PackageName[] | null =>
   {
@@ -129,7 +177,7 @@ const orderProjectCrates = (params: {
 
     if (pathIndex !== -1)
     {
-      return buildCycleError([...path.slice(pathIndex), name]);
+      return buildCycleError({ cycleNames: [...path.slice(pathIndex), name], commandText: params.commandText });
     }
 
     const dependencyNames = getDependencyNames(name);
@@ -142,7 +190,11 @@ const orderProjectCrates = (params: {
         throw new Error(`The crate ${name} has no entry, though the walk starts only at crates with one.`);
       }
 
-      return buildNotInstalledError({ missingName: name, dependentName: dependentName });
+      return buildNotInstalledError({
+        missingName: name,
+        dependentName: dependentName,
+        commandText: params.commandText,
+      });
     }
 
     path.push(name);
@@ -158,13 +210,13 @@ const orderProjectCrates = (params: {
 
       if (dependencyName === rootName && name !== rootName)
       {
-        return buildRootDependentError({ dependentName: name, rootName: rootName });
+        return buildRootDependentError({ dependentName: name, rootName: rootName, commandText: params.commandText });
       }
     }
 
     path.pop();
     emitted.add(name);
-    ordered.push({ name: name, dependencyNames: dependencyNames });
+    ordered.push(buildProjectCrate(name, dependencyNames));
 
     return null;
   };
@@ -220,7 +272,13 @@ export const planBuild = (params: {
   outputPath: string;
 }): BellResult<BuildPlan> =>
 {
-  const order = orderProjectCrates({ lockfile: params.lockfile, rootManifest: params.rootManifest });
+  const order = orderProjectCrates({
+    lockfile: params.lockfile,
+    rootManifest: params.rootManifest,
+    crateManifests: params.crateManifests,
+    projectFolderPath: params.projectFolderPath,
+    commandText: 'bell build',
+  });
 
   if (!order.success)
   {
@@ -240,28 +298,10 @@ export const planBuild = (params: {
 
   const projectCrateArguments = order.value.map((crate): CrateArgument =>
   {
-    const dependencyNames = [...PROJECT_CRATE_LIBRARY_DEPENDENCY_NAMES, ...crate.dependencyNames];
-
-    if (crate.name === rootName)
-    {
-      return {
-        crateName: crate.name,
-        rootFilePath: `${params.projectFolderPath}/${params.rootManifest.root}`,
-        dependencyNames: dependencyNames,
-      };
-    }
-
-    const manifest = params.crateManifests[crate.name];
-
-    if (manifest === undefined)
-    {
-      throw new Error(`The crate ${crate.name} of rattlebell.lock has no manifest among the crate manifests.`);
-    }
-
     return {
       crateName: crate.name,
-      rootFilePath: `${params.projectFolderPath}/${CRATE_LINKS_FOLDER_PATH}/${crate.name}/${manifest.root}`,
-      dependencyNames: dependencyNames,
+      rootFilePath: `${crate.folderPath}/${crate.manifest.root}`,
+      dependencyNames: [...PROJECT_CRATE_LIBRARY_DEPENDENCY_NAMES, ...crate.dependencyNames],
     };
   });
 

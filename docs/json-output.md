@@ -57,7 +57,7 @@ What the command does from now until its next activity or its outcome, such as t
 
 ### compiler-output
 
-One line the Rattle compiler printed during `bell build`, with the stream it printed it to. See [Building](/docs/building).
+One line the Rattle compiler printed during `bell build`, or Bazel during `bell check`, with the stream it printed it to. See [Building](/docs/building) and [Checking](/docs/checking).
 
 ```json
 { "kind": "compiler-output", "stream": "stdout", "line": "a line rattle printed" }
@@ -117,3 +117,14 @@ These examples are spread over several lines to be read; `bell` prints each obje
 | `1`    | `ok: false` |
 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
+
+### The exit status of bell check
+
+`bell check` adds two statuses for a check that ran, each with `ok: true` and the result of every package:
+
+| Status | Outcome                                                        |
+| ------ | -------------------------------------------------------------- |
+| `2`    | `ok: true`, and a package is refused.                          |
+| `3`    | `ok: true`, no package is refused, and a package is undecided. |
+
+See [Checking](/docs/checking#exit-status).

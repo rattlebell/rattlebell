@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { ProcessStepOutcome } from './compiler-step.ts';
+import type { ChildProcessOutcome } from '../lib/child-process.ts';
 
 import {
   COMPILER_CONTAINER_IMAGE,
@@ -14,8 +14,8 @@ import {
 const CRATE_NAME = 'rattle-core' as PackageName;
 const USER = { userId: 1000, groupId: 1001 };
 
-const EXITED_0: ProcessStepOutcome = { kind: 'exited', exitCode: 0 };
-const EXITED_255: ProcessStepOutcome = { kind: 'exited', exitCode: 255 };
+const EXITED_0: ChildProcessOutcome = { kind: 'exited', exitCode: 0 };
+const EXITED_255: ChildProcessOutcome = { kind: 'exited', exitCode: 255 };
 
 describe('planContainerRun', () =>
 {
@@ -38,6 +38,7 @@ describe('planContainerRun', () =>
         'docker',
         'run',
         '--rm',
+        '--init',
         '--quiet',
         '--platform',
         'linux/amd64',
@@ -112,7 +113,7 @@ describe('dockerProbeOutcomeToError', () =>
     expect(error?.fix).toContain('Install Docker Desktop, or Docker Engine on Linux');
   });
 
-  it.each<{ outcome: ProcessStepOutcome; text: string; }>([
+  it.each<{ outcome: ChildProcessOutcome; text: string; }>([
     { outcome: { kind: 'exited', exitCode: 1 }, text: 'exited with the code 1' },
     { outcome: { kind: 'killed', signal: 'SIGTERM' }, text: 'was killed by the signal SIGTERM' },
     { outcome: { kind: 'not-started', errorCode: 'EACCES' }, text: 'could not start: EACCES' },

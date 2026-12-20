@@ -2,13 +2,13 @@
 
 This page lists the environment variables `bell` reads: the ones you set, in the table, three that many tools read, and the ones GitHub Actions sets.
 
-| Variable               | What it sets                                                                              |
-| ---------------------- | ----------------------------------------------------------------------------------------- |
-| `RATTLEBELL_TOKEN`     | A token that stands before the stored login, for a run in CI.                             |
-| `RATTLEBELL_REGISTRY`  | The registry, when `--registry` is left out.                                              |
-| `RATTLEBELL_HOME`      | The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. |
-| `RATTLEBELL_ANIMATION` | Set to `off` for plain lines on a terminal, in place of the animated line.                |
-| `RATTLE_HOME`          | The folder of the Rattle compiler that `bell build` runs, before any pinned toolchain.    |
+| Variable               | What it sets                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------- |
+| `RATTLEBELL_TOKEN`     | A token that stands before the stored login, for a run in CI.                                      |
+| `RATTLEBELL_REGISTRY`  | The registry, when `--registry` is left out.                                                       |
+| `RATTLEBELL_HOME`      | The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`.          |
+| `RATTLEBELL_ANIMATION` | Set to `off` for plain lines on a terminal, in place of the animated line.                         |
+| `RATTLE_HOME`          | The folder of the Rattle tree that `bell build` and `bell check` use, before any pinned toolchain. |
 
 ## RATTLEBELL_TOKEN
 
@@ -29,6 +29,10 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 ## RATTLE_HOME
 
 The folder of a Rattle checkout whose compiler you bootstrapped. When it is set, `bell build` takes the compiler and the library crates of Rattle from it and ignores the toolchain the project pins. See [Building](/docs/building).
+
+### RATTLE_HOME for bell check
+
+`bell check` takes its whole Rattle tree from `RATTLE_HOME` too, before any proof kit of the pinned toolchain. The checkout then also needs the results recorded with `bazel build --define checked=record`. See [Checking](/docs/checking#the-rattle-tree).
 
 ## Variables of the environment
 

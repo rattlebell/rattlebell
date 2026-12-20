@@ -41,3 +41,15 @@ These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/
 - `host-unsupported`: the machine runs the compiler neither directly nor in Docker: it is x86-64 Linux without AVX2, or Windows. In a [build in Docker](/docs/building#build-in-docker) it also stands for a fault of the x86-64 emulation: Docker runs no x86-64 program, or the emulated processor lacks AVX2.
 - `docker-not-found`: the machine builds in Docker and finds no `docker` on the `PATH`. The fix is to install Docker Desktop, or Docker Engine on Linux.
 - `docker-not-running`: the machine builds in Docker, and `docker version` reaches no engine. The fix is to start Docker Desktop or the engine; on Linux, a user outside the group `docker` may lack the right to reach it.
+
+## Check errors
+
+These codes come from how [bell check](/docs/checking) finds the Rattle tree and Bazel, each raised before the build runs. A refusal or an undecided package is a result of the check, not an error; see [Checking](/docs/checking#the-three-states).
+
+- `proof-kit-not-installed`: `RATTLE_HOME` is not set, and the store holds no proof kit of the toolchain the project pins. The registry serves none yet; set `RATTLE_HOME` to a checkout of your own.
+- `rattle-tree-incomplete`: the Rattle tree lacks a path a verified build needs; the message names each one.
+- `bazel-not-found`: no `bazel` starts from the `PATH`. The fix is Bazelisk installed as `bazel`.
+- `bazel-version-mismatch`: `bazel --version` prints another version than the `.bazelversion` of the Rattle tree names. The fix is Bazelisk installed as `bazel`.
+- `bazel-probe-timed-out`: `bazel --version` prints no version within `--timeout`, such as a Bazelisk still downloading its Bazel. The fix is one run of `bazel --version` in the workspace folder, or more seconds.
+- `check-path-unsupported`: the path of the Rattle tree holds a control character, or the root file of a crate lies outside `src/` or holds a character a Bazel label refuses.
+- `host-unsupported`, under `bell check`: the machine is not x86-64 Linux with AVX2. `bell check` runs the compiler of the Rattle tree on the machine itself, never in Docker.

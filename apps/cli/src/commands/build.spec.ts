@@ -1,26 +1,35 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Manifest } from '@rattlebell/contract/manifest';
-
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { ToolchainStore } from '../lib/toolchain-store.ts';
 
 import { chmod, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
-import { manifestSchema } from '@rattlebell/contract/manifest';
-import { integritySchema, integrityToHexDigest } from '@rattlebell/contract/versions';
+import { integritySchema } from '@rattlebell/contract/versions';
 
-import { createCredentialsStore } from '../lib/credentials.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
-import { loadManifest, loadProject } from '../lib/project.ts';
-import { buildRegistryClient } from '../lib/registry.ts';
+import { loadManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createToolchainStore } from '../lib/toolchain-store.ts';
 import { planBuild } from '../resolve/build-plan.ts';
-import { countTerminalWrites, SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
+import {
+  buildSpecCommandContextFromFetch,
+  countTerminalWrites,
+  SPEC_CONTAINER_HOST,
+  SPEC_SUPPORTED_HOST,
+  SPEC_UNSUPPORTED_HOST,
+} from '../testing/command-context.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
+import {
+  arrangeSpecInstalledProject,
+  SPEC_LOCKED_TOOLCHAIN,
+  specAppLockfile,
+  specAppManifest,
+  specGeometryManifest,
+  specPinnedAppManifest,
+} from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildCommand } from './build.ts';
 
@@ -32,35 +41,6 @@ vi.mock('../lib/project.ts', () =>
 vi.mock('../lib/lockfile.ts', () =>
 {
   return { loadInstalledLockfile: vi.fn() };
-});
-
-const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
-const SPEC_REGISTRY_URL = 'https://registry.example.com';
-const SPEC_RATTLE = 'b'.repeat(40);
-
-const buildSpecManifest = (params: {
-  name: string;
-  dependencies: Record<string, unknown>;
-}): Manifest =>
-{
-  return manifestSchema.parse({
-    name: params.name,
-    version: '1.0.0',
-    description: 'A crate of the spec.',
-    license: 'MIT',
-    dependencies: params.dependencies,
-  });
-};
-
-const rootManifest = buildSpecManifest({ name: 'app', dependencies: { geometry: '^1.0.0' } });
-const geometryManifest = buildSpecManifest({ name: 'geometry', dependencies: {} });
-
-const lockfile = lockfileSchema.parse({
-  formatVersion: 1,
-  toolchain: { rattle: SPEC_RATTLE, target: 'x86_64-linux', integrity: SPEC_INTEGRITY },
-  packages: {
-    geometry: { source: 'registry', version: '1.0.0', integrity: SPEC_INTEGRITY, dependencies: [] },
-  },
 });
 
 type SpecFixture = {
@@ -106,23 +86,6 @@ const createSpecFixture = async (): Promise<SpecFixture> =>
   return fixture;
 };
 
-const pinnedRootManifest = manifestSchema.parse({ ...rootManifest, rattle: SPEC_RATTLE });
-
-// A darwin machine without user ids, so no container can run the compiler as the user.
-const SPEC_UNSUPPORTED_HOST: CommandContext['host'] = {
-  platform: 'darwin',
-  arch: 'arm64',
-  loadCpuInfoText: () => Promise.resolve(null),
-  user: null,
-};
-
-const SPEC_CONTAINER_HOST: CommandContext['host'] = {
-  platform: 'darwin',
-  arch: 'arm64',
-  loadCpuInfoText: () => Promise.resolve(null),
-  user: { userId: 501, groupId: 20 },
-};
-
 // A docker that answers the probe, records the arguments of a run, and adds SPEC_STDERR_LINE to its stderr.
 const createSpecDocker = async (fixture: SpecFixture): Promise<string> =>
 {
@@ -151,43 +114,20 @@ const SPEC_NO_AVX2_HOST: CommandContext['host'] = {
 // Puts the compiler into the store folder of the pinned toolchain, as bell toolchain install does.
 const installSpecToolchain = async (
   fixture: SpecFixture,
-  integrity: string = SPEC_INTEGRITY,
+  integrity: string = SPEC_LOCKED_TOOLCHAIN.integrity,
 ): Promise<{ toolchains: ToolchainStore; rattleHome: string; }> =>
 {
-  const storeFolderPath = await createTemporaryFolder();
-  const rattleHome = join(
-    storeFolderPath,
-    'x86_64-linux',
-    SPEC_RATTLE,
-    integrityToHexDigest(integritySchema.parse(integrity)),
-  );
+  const toolchains = createToolchainStore(await createTemporaryFolder());
+  const rattleHome = toolchains.getFolderPath({
+    ...SPEC_LOCKED_TOOLCHAIN,
+    integrity: integritySchema.parse(integrity),
+  });
 
   await mkdir(join(rattleHome, 'build'), { recursive: true });
   await writeFile(join(rattleHome, 'build', 'rattle'), buildFakeCompilerScript(fixture));
   await chmod(join(rattleHome, 'build', 'rattle'), 0o755);
 
-  return { toolchains: createToolchainStore(storeFolderPath), rattleHome: rattleHome };
-};
-
-const arrangeInstalledProject = (fixture: SpecFixture, projectManifest: Manifest = rootManifest): void =>
-{
-  vi.mocked(loadProject).mockResolvedValue({
-    success: true,
-    value: { folderPath: fixture.projectFolderPath, manifest: projectManifest },
-  });
-  vi.mocked(loadInstalledLockfile).mockResolvedValue({ success: true, value: lockfile });
-  vi.mocked(loadManifest).mockImplementation((folderPath) =>
-  {
-    if (folderPath === `${fixture.projectFolderPath}/.rattlebell/crates/geometry`)
-    {
-      return Promise.resolve({ success: true, value: geometryManifest });
-    }
-
-    return Promise.resolve({
-      success: false,
-      error: { code: 'manifest-not-found', message: `No manifest in ${folderPath}.`, fix: 'Run bell init.' },
-    });
-  });
+  return { toolchains: toolchains, rattleHome: rattleHome };
 };
 
 const buildSpecContext = (params: {
@@ -199,23 +139,18 @@ const buildSpecContext = (params: {
 {
   const events: CommandEvent[] = [];
 
-  const context: CommandContext = {
+  const context = buildSpecCommandContextFromFetch({
     cwd: params.fixture.projectFolderPath,
     env: params.env,
-    registryUrl: SPEC_REGISTRY_URL,
-    registry: buildRegistryClient({ registryUrl: SPEC_REGISTRY_URL, fetch: fetch }, null),
-    token: null,
     fetch: fetch,
-    credentials: createCredentialsStore('/nowhere/credentials.json'),
     store: createPackageStore('/nowhere/store'),
     toolchains: params.toolchains,
     host: params.host,
-    now: () => new Date('2026-01-01T00:00:00.000Z'),
     report: (event) =>
     {
       events.push(event);
     },
-  };
+  });
 
   return { context: context, events: events };
 };
@@ -226,9 +161,9 @@ const planSpecCommand = (params: {
 }): string[] =>
 {
   const plan = planBuild({
-    lockfile: lockfile,
-    rootManifest: rootManifest,
-    crateManifests: { [geometryManifest.name]: geometryManifest },
+    lockfile: specAppLockfile,
+    rootManifest: specAppManifest,
+    crateManifests: { [specGeometryManifest.name]: specGeometryManifest },
     rattleHome: params.rattleHome,
     projectFolderPath: params.fixture.projectFolderPath,
     outputPath: `${params.fixture.projectFolderPath}/.rattlebell/build/app`,
@@ -267,7 +202,7 @@ describe('buildCommand', () =>
   beforeEach(async () =>
   {
     fixture = await createSpecFixture();
-    arrangeInstalledProject(fixture);
+    arrangeSpecInstalledProject({ projectFolderPath: fixture.projectFolderPath, projectManifest: specAppManifest });
   });
 
   afterEach(() =>
@@ -318,6 +253,20 @@ describe('buildCommand', () =>
 
     expect(outcome).toMatchObject({ success: false, error: { code: 'compiler-not-found' } });
     expect(await isPathPresent(fixture.callsPath)).toBe(false);
+  });
+
+  it('runs the compiler of a RATTLE_HOME relative to the folder bell runs in', async () =>
+  {
+    const outcome = await runSpecBuild({
+      fixture: fixture,
+      env: { RATTLE_HOME: relative(fixture.projectFolderPath, fixture.rattleHome), SPEC_EXIT_CODE: '0' },
+      print: false,
+    });
+
+    expect(outcome).toMatchObject({ success: true });
+    expect(await readFile(fixture.argumentsPath, 'utf8')).toBe(
+      `${planSpecCommand({ fixture: fixture, rattleHome: fixture.rattleHome }).slice(1).join('\n')}\n`,
+    );
   });
 
   it.each<{ title: string; env: Record<string, string>; }>([
@@ -511,7 +460,10 @@ describe('buildCommand', () =>
 
   it('answers toolchain-not-installed when rattlebell.json pins a toolchain the store does not hold', async () =>
   {
-    arrangeInstalledProject(fixture, pinnedRootManifest);
+    arrangeSpecInstalledProject({
+      projectFolderPath: fixture.projectFolderPath,
+      projectManifest: specPinnedAppManifest,
+    });
 
     const outcome = await runSpecBuild({
       fixture: fixture,
@@ -526,7 +478,10 @@ describe('buildCommand', () =>
 
   it('answers toolchain-not-installed when the store holds the pinned commit only under another integrity', async () =>
   {
-    arrangeInstalledProject(fixture, pinnedRootManifest);
+    arrangeSpecInstalledProject({
+      projectFolderPath: fixture.projectFolderPath,
+      projectManifest: specPinnedAppManifest,
+    });
     const installed = await installSpecToolchain(fixture, `sha256-${'B'.repeat(43)}=`);
 
     const outcome = await runSpecBuild({
@@ -542,10 +497,13 @@ describe('buildCommand', () =>
 
   it('answers toolchain-not-installed when rattlebell.lock locks no toolchain for the pin', async () =>
   {
-    arrangeInstalledProject(fixture, pinnedRootManifest);
+    arrangeSpecInstalledProject({
+      projectFolderPath: fixture.projectFolderPath,
+      projectManifest: specPinnedAppManifest,
+    });
     vi.mocked(loadInstalledLockfile).mockResolvedValue({
       success: true,
-      value: lockfileSchema.parse({ formatVersion: 1, packages: lockfile.packages }),
+      value: lockfileSchema.parse({ formatVersion: 1, packages: specAppLockfile.packages }),
     });
     const installed = await installSpecToolchain(fixture);
 
@@ -562,7 +520,10 @@ describe('buildCommand', () =>
 
   it('runs the compiler of the store folder of the pinned and installed toolchain', async () =>
   {
-    arrangeInstalledProject(fixture, pinnedRootManifest);
+    arrangeSpecInstalledProject({
+      projectFolderPath: fixture.projectFolderPath,
+      projectManifest: specPinnedAppManifest,
+    });
     const installed = await installSpecToolchain(fixture);
 
     const outcome = await runSpecBuild({
@@ -587,7 +548,10 @@ describe('buildCommand', () =>
 
   it('prints the compiler of the store folder under --print on an unsupported host with an installed pin', async () =>
   {
-    arrangeInstalledProject(fixture, pinnedRootManifest);
+    arrangeSpecInstalledProject({
+      projectFolderPath: fixture.projectFolderPath,
+      projectManifest: specPinnedAppManifest,
+    });
     const installed = await installSpecToolchain(fixture);
 
     const outcome = await runSpecBuild({
