@@ -11,9 +11,14 @@ import { manifestSchema } from '@rattlebell/contract/manifest';
 import { rattleRevisionSchema, toolchainTargetSchema } from '@rattlebell/contract/toolchains';
 import { integritySchema, integrityToHexDigest } from '@rattlebell/contract/versions';
 
-import { createToolchainStore } from '../lib/toolchain-store.ts';
+import { createProofKitFolders, createToolchainStore } from '../lib/toolchain-store.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { findInstalledToolchainHome, matchLockedToolchain } from './rattle-home.ts';
+import {
+  buildToolchainNotInstalledError,
+  buildToolchainNotPinnedError,
+  findRattleTreeFolder,
+  matchLockedToolchain,
+} from './rattle-home.ts';
 
 const PINNED_RATTLE = rattleRevisionSchema.parse('a'.repeat(40));
 const OTHER_RATTLE = rattleRevisionSchema.parse('b'.repeat(40));
@@ -78,70 +83,103 @@ describe('matchLockedToolchain', () =>
   });
 });
 
-describe('findInstalledToolchainHome', () =>
+describe('findRattleTreeFolder', () =>
 {
-  it('answers not-pinned when the manifest pins no toolchain', async () =>
+  it('answers the folder of RATTLE_HOME before any pin, and reads no store', async () =>
   {
-    const toolchains = createToolchainStore(await createTemporaryFolder());
-
-    const home = await findInstalledToolchainHome({
-      manifest: buildSpecManifest(null),
-      lockfile: buildSpecLockfile(LOCKED_TOOLCHAIN),
-      toolchains: toolchains,
-    });
-
-    expect(home).toEqual({ kind: 'not-pinned' });
-  });
-
-  it('answers not-installed with the pinned revision when the store holds no folder of it', async () =>
-  {
-    const toolchains = createToolchainStore(await createTemporaryFolder());
-
-    const home = await findInstalledToolchainHome({
+    const folder = await findRattleTreeFolder({
+      env: { RATTLE_HOME: '/checkout/rattle' },
       manifest: buildSpecManifest(PINNED_RATTLE),
       lockfile: buildSpecLockfile(LOCKED_TOOLCHAIN),
-      toolchains: toolchains,
+      folders: createToolchainStore('/nowhere/toolchains'),
     });
 
-    expect(home).toEqual({ kind: 'not-installed', rattle: PINNED_RATTLE });
+    expect(folder).toEqual({ kind: 'rattle-home', folderPath: '/checkout/rattle' });
   });
 
-  it('answers not-installed when the store holds the pinned commit only under another integrity', async () =>
+  it('counts an empty RATTLE_HOME as unset', async () =>
+  {
+    const folder = await findRattleTreeFolder({
+      env: { RATTLE_HOME: '' },
+      manifest: buildSpecManifest(null),
+      lockfile: buildSpecLockfile(LOCKED_TOOLCHAIN),
+      folders: createToolchainStore(await createTemporaryFolder()),
+    });
+
+    expect(folder).toEqual({ kind: 'not-pinned' });
+  });
+
+  it('answers not-pinned when the manifest pins no toolchain', async () =>
+  {
+    const folder = await findRattleTreeFolder({
+      env: {},
+      manifest: buildSpecManifest(null),
+      lockfile: buildSpecLockfile(LOCKED_TOOLCHAIN),
+      folders: createToolchainStore(await createTemporaryFolder()),
+    });
+
+    expect(folder).toEqual({ kind: 'not-pinned' });
+  });
+
+  it('answers not-in-store with the pinned revision and the folder it looked in when the store holds none', async () =>
+  {
+    const toolchains = createToolchainStore(await createTemporaryFolder());
+
+    const folder = await findRattleTreeFolder({
+      env: {},
+      manifest: buildSpecManifest(PINNED_RATTLE),
+      lockfile: buildSpecLockfile(LOCKED_TOOLCHAIN),
+      folders: toolchains,
+    });
+
+    expect(folder).toEqual({
+      kind: 'not-in-store',
+      rattle: PINNED_RATTLE,
+      folderPath: toolchains.getFolderPath(LOCKED_TOOLCHAIN),
+    });
+  });
+
+  it('answers not-in-store when the store holds the pinned commit only under another integrity', async () =>
   {
     const rootFolderPath = await createTemporaryFolder();
-    const toolchains = createToolchainStore(rootFolderPath);
     await mkdir(join(rootFolderPath, 'x86_64-linux', PINNED_RATTLE, integrityToHexDigest(OTHER_INTEGRITY)), {
       recursive: true,
     });
 
-    const home = await findInstalledToolchainHome({
+    const folder = await findRattleTreeFolder({
+      env: {},
       manifest: buildSpecManifest(PINNED_RATTLE),
       lockfile: buildSpecLockfile(LOCKED_TOOLCHAIN),
-      toolchains: toolchains,
+      folders: createToolchainStore(rootFolderPath),
     });
 
-    expect(home).toEqual({ kind: 'not-installed', rattle: PINNED_RATTLE });
+    expect(folder).toMatchObject({ kind: 'not-in-store', rattle: PINNED_RATTLE });
   });
 
-  it('answers not-installed when the lockfile holds no toolchain entry', async () =>
+  it.each<{ title: string; lockfile: Lockfile; }>([
+    { title: 'holds no toolchain entry', lockfile: buildSpecLockfile(null) },
+    {
+      title: 'locks another commit than the pin',
+      lockfile: buildSpecLockfile({ ...LOCKED_TOOLCHAIN, rattle: OTHER_RATTLE }),
+    },
+  ])('answers not-locked when the lockfile $title', async (testCase) =>
   {
-    const rootFolderPath = await createTemporaryFolder();
-    const toolchains = createToolchainStore(rootFolderPath);
+    const toolchains = createToolchainStore(await createTemporaryFolder());
     await mkdir(toolchains.getFolderPath(LOCKED_TOOLCHAIN), { recursive: true });
 
-    const home = await findInstalledToolchainHome({
+    const folder = await findRattleTreeFolder({
+      env: {},
       manifest: buildSpecManifest(PINNED_RATTLE),
-      lockfile: buildSpecLockfile(null),
-      toolchains: toolchains,
+      lockfile: testCase.lockfile,
+      folders: toolchains,
     });
 
-    expect(home).toEqual({ kind: 'not-installed', rattle: PINNED_RATTLE });
+    expect(folder).toEqual({ kind: 'not-locked', rattle: PINNED_RATTLE });
   });
 
-  it('answers the store folder of the locked integrity when the store holds it', async () =>
+  it('answers the folder of the locked integrity in the folders given', async () =>
   {
     const rootFolderPath = await createTemporaryFolder();
-    const toolchains = createToolchainStore(rootFolderPath);
     const folderPath = join(
       rootFolderPath,
       'x86_64-linux',
@@ -150,12 +188,44 @@ describe('findInstalledToolchainHome', () =>
     );
     await mkdir(folderPath, { recursive: true });
 
-    const home = await findInstalledToolchainHome({
+    const folder = await findRattleTreeFolder({
+      env: {},
       manifest: buildSpecManifest(PINNED_RATTLE),
       lockfile: buildSpecLockfile(LOCKED_TOOLCHAIN),
-      toolchains: toolchains,
+      folders: createProofKitFolders(rootFolderPath),
     });
 
-    expect(home).toEqual({ kind: 'store', rattleHome: folderPath });
+    expect(folder).toEqual({ kind: 'in-store', folderPath: folderPath });
+  });
+});
+
+describe('buildToolchainNotPinnedError', () =>
+{
+  it('names the checkout RATTLE_HOME takes for bell build', () =>
+  {
+    expect(buildToolchainNotPinnedError('bell build')).toEqual({
+      code: 'toolchain-not-pinned',
+      message: 'RATTLE_HOME is not set, and rattlebell.json pins no Rattle toolchain.',
+      fix:
+        'Run `bell toolchain install`, which installs the newest verified toolchain and pins it, or set RATTLE_HOME to the folder rattle of a checkout of the Rattle repository in which the compiler was built.',
+    });
+  });
+
+  it('names a checkout with recorded results for bell check', () =>
+  {
+    expect(buildToolchainNotPinnedError('bell check').fix).toContain('bazel build --define checked=record');
+  });
+});
+
+describe('buildToolchainNotInstalledError', () =>
+{
+  it('names the pin and the command to run again', () =>
+  {
+    expect(buildToolchainNotInstalledError({ rattle: PINNED_RATTLE, commandText: 'bell check' })).toEqual({
+      code: 'toolchain-not-installed',
+      message:
+        `rattlebell.json pins the Rattle toolchain ${PINNED_RATTLE}, which rattlebell.lock does not lock or the store does not hold under the locked integrity.`,
+      fix: 'Run `bell toolchain install`, then run `bell check` again.',
+    });
   });
 });

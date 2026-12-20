@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, link, lstat, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, chmod, constants, link, lstat, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -191,6 +191,28 @@ export const deleteFolderTree = async (folderPath: string): Promise<void> =>
   }
 
   await rm(folderPath, { recursive: true, force: true });
+};
+
+// False for a path that is missing, unreadable, no regular file, or not executable by this process.
+export const isExecutableFile = async (path: string): Promise<boolean> =>
+{
+  try
+  {
+    const stats = await stat(path);
+
+    if (!stats.isFile())
+    {
+      return false;
+    }
+
+    await access(path, constants.X_OK);
+
+    return true;
+  }
+  catch
+  {
+    return false;
+  }
 };
 
 // A link written beside its place and renamed onto it replaces a link or a file in one step.

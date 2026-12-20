@@ -12,7 +12,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CredentialsStore } from './lib/credentials.ts';
 import type { PackageStore } from './lib/store.ts';
-import type { ToolchainStore } from './lib/toolchain-store.ts';
+import type { ProofKitFolders, ToolchainStore } from './lib/toolchain-store.ts';
 import type { HostUser } from './toolchain/host.ts';
 
 type CommandEventNotice = {
@@ -62,6 +62,7 @@ export type CommandContext = {
   credentials: CredentialsStore;
   store: PackageStore;
   toolchains: ToolchainStore;
+  proofKits: ProofKitFolders;
   // The machine bell runs on, for the check whether it runs the Rattle compiler.
   host: {
     platform: string;
