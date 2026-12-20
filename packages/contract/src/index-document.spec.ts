@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { IndexVersion } from './index-document.ts';
 
-import { findNewestResolvableVersion, indexDocumentSchema, isVersionResolvable } from './index-document.ts';
+import {
+  findNewestResolvableVersion,
+  findVersionPlatformCheckState,
+  indexDocumentSchema,
+  isVersionResolvable,
+} from './index-document.ts';
+import { rattleRevisionSchema } from './toolchains.ts';
 import { versionSchema } from './versions.ts';
 
 type VersionEntry = Pick<IndexVersion, 'version' | 'state' | 'yank'> & { label: string; };
@@ -89,21 +95,45 @@ describe('indexDocumentSchema', () =>
     platformChecks: [{ rattle: '0123456789abcdef0123456789abcdef01234567', state: 'accepted' }],
   };
 
-  it('keeps the yank of a version and its null, and its platform checks', () =>
+  it('keeps the yank of a version and its null, its platform checks, and whether the platform checks the package', () =>
   {
     const document = {
       name: 'file_path',
       owner: 'acme',
       versions: [version, { ...version, version: '1.1.0', yank: null }],
+      isCheckedByPlatform: true,
     };
 
     expect(indexDocumentSchema.parse(document)).toEqual(document);
   });
 
-  it('reads a version of a registry that lists no platform checks yet as not checked', () =>
+  it('reads a document of a registry that lists no platform checks yet as one the platform does not check', () =>
   {
-    const document = { name: 'file_path', owner: 'acme', versions: [versionWithoutChecks] };
+    const parsed = indexDocumentSchema.parse({ name: 'file_path', owner: 'acme', versions: [versionWithoutChecks] });
 
-    expect(indexDocumentSchema.parse(document).versions[0]?.platformChecks).toEqual([]);
+    expect(parsed.versions[0]?.platformChecks).toEqual([]);
+    expect(parsed.isCheckedByPlatform).toBe(false);
+  });
+});
+
+describe('findVersionPlatformCheckState', () =>
+{
+  const rattle = rattleRevisionSchema.parse('0123456789abcdef0123456789abcdef01234567');
+
+  it('answers null for every version of a package the platform does not check', () =>
+  {
+    const platformChecks = [{ rattle: rattle, state: 'refused' as const }];
+
+    expect(findVersionPlatformCheckState({ isCheckedByPlatform: false }, { platformChecks: platformChecks }))
+      .toBeNull();
+  });
+
+  it('reads the checks of a version of a checked package by the rule of the contract, no check as pending', () =>
+  {
+    const checked = { isCheckedByPlatform: true };
+
+    expect(findVersionPlatformCheckState(checked, { platformChecks: [] })).toBe('pending');
+    expect(findVersionPlatformCheckState(checked, { platformChecks: [{ rattle: rattle, state: 'accepted' }] }))
+      .toBe('accepted');
   });
 });

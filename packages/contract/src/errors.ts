@@ -39,6 +39,7 @@ export const bellErrorStatus = {
   'version-unsatisfied': null,
   'release-age-unmet': null,
   'version-yanked': null,
+  'version-not-accepted': null,
   'compiler-not-found': null,
   'toolchain-not-pinned': null,
   'toolchain-not-installed': null,

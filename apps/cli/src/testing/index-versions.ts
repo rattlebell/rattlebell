@@ -15,6 +15,7 @@ export const buildSpecIndexVersion = (params: {
   keywords?: string[];
   yank?: VersionYank | null;
   publisher?: IndexVersion['publisher'];
+  platformChecks?: IndexVersion['platformChecks'];
 }): IndexVersion =>
 {
   return indexVersionSchema.parse({
@@ -28,6 +29,7 @@ export const buildSpecIndexVersion = (params: {
     license: 'MIT',
     targets: [],
     proof: null,
+    platformChecks: params.platformChecks ?? [],
     repository: params.repository ?? null,
     keywords: params.keywords ?? [],
     yank: params.yank ?? null,
