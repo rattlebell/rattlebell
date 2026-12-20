@@ -9,6 +9,11 @@ import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 // link and lib/links.ts writes the links.
 export const CRATE_LINKS_FOLDER_PATH = '.rattlebell/crates';
 
+export const buildCrateLinkFolderPath = (projectFolderPath: string, crateName: PackageName): string =>
+{
+  return `${projectFolderPath}/${CRATE_LINKS_FOLDER_PATH}/${crateName}`;
+};
+
 export type BuildPlan = {
   // One step that holds every crate of the build, its crate arguments in dependency order.
   steps: { crateName: PackageName; command: string[]; }[];
@@ -260,7 +265,7 @@ export const planBuild = (params: {
 
     return {
       crateName: crate.name,
-      rootFilePath: `${params.projectFolderPath}/${CRATE_LINKS_FOLDER_PATH}/${crate.name}/${manifest.root}`,
+      rootFilePath: `${buildCrateLinkFolderPath(params.projectFolderPath, crate.name)}/${manifest.root}`,
       dependencyNames: dependencyNames,
     };
   });
