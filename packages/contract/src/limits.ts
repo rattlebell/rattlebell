@@ -31,6 +31,8 @@ export const UNPUBLISH_WINDOW_HOURS = 72;
 // In UTF-16 code units, as the length of a string counts, so an emoji of the astral planes counts twice.
 export const YANK_MESSAGE_MAX_LENGTH = 300;
 export const MINIMUM_RELEASE_AGE_DEFAULT_HOURS = 72;
+// The goal of a refused platform check as Rattle prints it, in UTF-16 code units; the registry cuts a longer one.
+export const PLATFORM_CHECK_GOAL_MAX_LENGTH = 4096;
 
 export const SESSION_TOKEN_LIFETIME_DAYS = 30;
 export const CLI_TOKEN_LIFETIME_DAYS = 30;
