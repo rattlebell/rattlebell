@@ -3,7 +3,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import { copyFile, mkdir, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { isCrateSourcePath } from '../resolve/check-plan.ts';
+import { isCrateSourceFolderPath, isCrateSourcePath } from '../resolve/check-plan.ts';
 import { attemptFileSystemCall } from './file-system.ts';
 
 const copyCrateSourceFile = async (params: {
@@ -60,7 +60,7 @@ const copyCrateSourceFolder = async (params: {
   {
     const relativePath = params.relativeFolderPath === null ? entry.name : `${params.relativeFolderPath}/${entry.name}`;
 
-    if (entry.isDirectory())
+    if (entry.isDirectory() && isCrateSourceFolderPath(relativePath))
     {
       const copied = await copyCrateSourceFolder({
         packageFolderPath: params.packageFolderPath,

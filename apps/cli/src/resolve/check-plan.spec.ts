@@ -9,7 +9,7 @@ import {
   buildSpecCrateManifestRecord,
   buildSpecRegistryEntry,
 } from '../testing/project-crates.ts';
-import { isCrateSourcePath, planCheck } from './check-plan.ts';
+import { isCrateSourceFolderPath, isCrateSourcePath, planCheck } from './check-plan.ts';
 
 const SPEC_PROJECT_FOLDER_PATH = '/work/app';
 const SPEC_RATTLE_TREE_PATH = '/opt/rattle';
@@ -353,4 +353,20 @@ describe('isCrateSourcePath', () =>
   {
     expect(isCrateSourcePath(relativePath)).toBe(false);
   });
+});
+
+describe('isCrateSourceFolderPath', () =>
+{
+  it.each(['src', 'src/geometry/shapes', 'specs', 'lemmas', 'proofs/nested'])('admits %s', (relativeFolderPath) =>
+  {
+    expect(isCrateSourceFolderPath(relativeFolderPath)).toBe(true);
+  });
+
+  it.each(['.rattlebell', '.rattlebell/check/workspace', '.git', 'tests', 'src/../tests', 'src//geometry', ''])(
+    'refuses %s',
+    (relativeFolderPath) =>
+    {
+      expect(isCrateSourceFolderPath(relativeFolderPath)).toBe(false);
+    },
+  );
 });
