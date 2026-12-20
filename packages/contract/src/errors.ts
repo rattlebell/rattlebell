@@ -44,6 +44,8 @@ export const bellErrorStatus = {
   'toolchain-not-installed': null,
   'toolchain-not-found': null,
   'host-unsupported': null,
+  'docker-not-found': null,
+  'docker-not-running': null,
   'not-logged-in': null,
   'registry-unreachable': null,
   'oidc-token-unavailable': null,

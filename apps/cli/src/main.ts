@@ -11,6 +11,7 @@ import { buildCommandOptionRows, DEFAULT_REGISTRY_URL, globalCommandOptions } fr
 import type { CommandContext, CommandEntry, CommandInput, CommandOutput, ReportCommandEvent } from './command.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
 import type { TerminalOutput, TerminalScreen } from './terminal/index.ts';
+import type { HostUser } from './toolchain/host.ts';
 
 import { buildInvalidArgumentsError, buildParseArgsOptions } from './command.ts';
 import { commands } from './commands/index.ts';
@@ -409,11 +410,23 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
         platform: process.platform,
         arch: process.arch,
         loadCpuInfoText: loadCpuInfoText,
+        user: findProcessUser(),
       },
       now: () => new Date(),
       report: params.report,
     },
   };
+};
+
+// process.getuid and process.getgid exist on POSIX only.
+const findProcessUser = (): HostUser | null =>
+{
+  if (process.getuid === undefined || process.getgid === undefined)
+  {
+    return null;
+  }
+
+  return { userId: process.getuid(), groupId: process.getgid() };
 };
 
 const readProcessEnvironment = (): Record<string, string> =>

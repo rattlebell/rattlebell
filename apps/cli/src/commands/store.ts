@@ -139,7 +139,7 @@ const loadLinkTargetPaths = async (linkedProjects: LinkedProject[]): Promise<Bel
       return projectTargetPaths;
     }
 
-    targetPaths.push(...projectTargetPaths.value);
+    targetPaths.push(...projectTargetPaths.value.map((target) => target.realPath));
   }
 
   return { success: true, value: targetPaths };

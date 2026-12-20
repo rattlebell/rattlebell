@@ -19,8 +19,14 @@ export type CrateLinkChanges = {
   removed: PackageName[];
 };
 
-// The realpath of each folder a link in .rattlebell/crates/ of the project reaches; empty when the project holds no such folder.
-export const loadCrateLinkTargets = async (projectFolderPath: string): Promise<BellResult<string[]>> =>
+export type CrateLinkTarget = {
+  // The path the link holds, absolute as saveCrateLinks writes it.
+  linkTargetPath: string;
+  realPath: string;
+};
+
+// One target per link in .rattlebell/crates/ of the project that reaches a folder; empty when the project holds no such folder.
+export const loadCrateLinkTargets = async (projectFolderPath: string): Promise<BellResult<CrateLinkTarget[]>> =>
 {
   const cratesFolderPath = join(projectFolderPath, CRATE_LINKS_FOLDER_PATH);
   const entries = await attemptFileSystemCallTolerating({
@@ -40,32 +46,49 @@ export const loadCrateLinkTargets = async (projectFolderPath: string): Promise<B
     return { success: true, value: [] };
   }
 
-  const targetPaths: string[] = [];
+  const targets: CrateLinkTarget[] = [];
 
   // A junction on Windows lists as a symbolic link.
   for (const entry of entries.value.filter((candidate) => candidate.isSymbolicLink()))
   {
     const linkPath = join(cratesFolderPath, entry.name);
     // ENOENT stands for a link that reaches nothing and for an entry gone since the listing; both name nothing.
-    const targetPath = await attemptFileSystemCallTolerating({
+    const linkTargetPath = await attemptFileSystemCallTolerating({
+      action: 'read the link',
+      path: linkPath,
+      toleratedSystemCodes: ['ENOENT'],
+      call: () => readlink(linkPath),
+    });
+
+    if (!linkTargetPath.success)
+    {
+      return linkTargetPath;
+    }
+
+    if (linkTargetPath.value === null)
+    {
+      continue;
+    }
+
+    const realPath = await attemptFileSystemCallTolerating({
       action: 'resolve the link',
       path: linkPath,
       toleratedSystemCodes: ['ENOENT'],
       call: () => realpath(linkPath),
     });
 
-    if (!targetPath.success)
+    if (!realPath.success)
     {
-      return targetPath;
+      return realPath;
     }
 
-    if (targetPath.value !== null)
+    if (realPath.value !== null)
     {
-      targetPaths.push(targetPath.value);
+      targets.push({ linkTargetPath: linkTargetPath.value, realPath: realPath.value });
     }
   }
 
-  return { success: true, value: targetPaths };
+  return { success: true, value: targets };
 };
 
 // Makes .rattlebell/crates/ of the project hold one link per crate name, each to its folder, and nothing else.
