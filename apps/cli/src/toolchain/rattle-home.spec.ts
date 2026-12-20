@@ -13,7 +13,7 @@ import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import { integritySchema, integrityToHexDigest } from '@rattlebell/contract/versions';
 
-import { createProofKitFolders, createToolchainStore } from '../lib/toolchain-store.ts';
+import { createProofKitStore, createToolchainStore } from '../lib/toolchain-store.ts';
 import { buildSpecCrateManifest, SPEC_LOCKED_TOOLCHAIN, SPEC_RATTLE } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import {
@@ -227,7 +227,7 @@ describe('findRattleTreeFolder', () =>
       cwd: SPEC_CWD,
       manifest: buildSpecManifest(SPEC_RATTLE),
       lockfile: buildSpecLockfile(SPEC_LOCKED_TOOLCHAIN),
-      folders: createProofKitFolders(rootFolderPath),
+      folders: createProofKitStore(rootFolderPath),
     });
 
     expect(folder).toEqual({ kind: 'in-store', folderPath: folderPath });

@@ -147,7 +147,10 @@ const runInstall = (params: {
 }): Promise<BellResult<ToolchainInstallResult>> =>
 {
   return toolchainInstallCommand.run(
-    { options: { 'frozen-lockfile': params.frozen ?? null }, positionals: params.positionals ?? [] },
+    {
+      options: { 'proof-kit': false, 'frozen-lockfile': params.frozen ?? null },
+      positionals: params.positionals ?? [],
+    },
     buildSpecContext(params.world, params.env ?? {}),
   );
 };
@@ -308,6 +311,7 @@ describe('toolchainInstallCommand', () =>
       key: { target: TARGET, rattle: NEWEST_RATTLE, integrity: ARCHIVE_INTEGRITY },
       archive: Readable.from([ARCHIVE_BYTES]),
       expectedIntegrity: ARCHIVE_INTEGRITY,
+      expectedSizeBytes: null,
     });
 
     const installed = await runInstall({ world: world });
@@ -435,6 +439,7 @@ describe('toolchainInstallCommand', () =>
       key: { rattle: PINNED_RATTLE, target: TARGET, integrity: computeIntegrity(OTHER_ARCHIVE_BYTES) },
       archive: Readable.from([OTHER_ARCHIVE_BYTES]),
       expectedIntegrity: computeIntegrity(OTHER_ARCHIVE_BYTES),
+      expectedSizeBytes: null,
     });
 
     const installed = await runInstall({ world: world, frozen: true });
@@ -534,6 +539,7 @@ describe('toolchainLsCommand', () =>
       key: { target: TARGET, rattle: NEWEST_RATTLE, integrity: ARCHIVE_INTEGRITY },
       archive: Readable.from([ARCHIVE_BYTES]),
       expectedIntegrity: ARCHIVE_INTEGRITY,
+      expectedSizeBytes: null,
     });
 
     const listed = await toolchainLsCommand.run(

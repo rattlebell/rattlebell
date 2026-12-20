@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CommandEvent } from '../command.ts';
-import type { ProofKitFolders } from '../lib/toolchain-store.ts';
+import type { ProofKitStore } from '../lib/toolchain-store.ts';
 import type { CheckPlan } from '../resolve/check-plan.ts';
 
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { createPackageStore } from '../lib/store.ts';
-import { createProofKitFolders } from '../lib/toolchain-store.ts';
+import { createProofKitStore } from '../lib/toolchain-store.ts';
 import { planCheck } from '../resolve/check-plan.ts';
 import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
@@ -134,7 +134,7 @@ const runSpecCheck = async (params: {
   fixture: SpecFixture;
   env: Record<string, string>;
   timeout?: string;
-  proofKits?: ProofKitFolders;
+  proofKits?: ProofKitStore;
 }): Promise<SpecCheckRun> =>
 {
   const events: CommandEvent[] = [];
@@ -143,7 +143,7 @@ const runSpecCheck = async (params: {
     env: params.env,
     fetch: fetch,
     store: createPackageStore('/nowhere/store'),
-    proofKits: params.proofKits ?? createProofKitFolders(await createTemporaryFolder()),
+    proofKits: params.proofKits ?? createProofKitStore(await createTemporaryFolder()),
     report: (event) =>
     {
       events.push(event);
@@ -486,7 +486,7 @@ app 1.0.0: undecided, its dependencies geometry are undecided
     const run = await runSpecCheck({
       fixture: fixture,
       env: { PATH: fixture.bazelFolderPath, SPEC_BAZEL_VERSION: SPEC_BAZEL_VERSION },
-      proofKits: createProofKitFolders(await createTemporaryFolder()),
+      proofKits: createProofKitStore(await createTemporaryFolder()),
     });
 
     expect(run.outcome).toMatchObject({ success: false, error: { code: 'proof-kit-not-installed' } });

@@ -7,11 +7,11 @@ import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 
 import type { CommandContext } from '../command.ts';
-import type { ProofKitFolders } from '../lib/toolchain-store.ts';
+import type { ProofKitStore } from '../lib/toolchain-store.ts';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
-import { createProofKitFolders } from '../lib/toolchain-store.ts';
+import { createProofKitStore } from '../lib/toolchain-store.ts';
 import { SPEC_CONTAINER_HOST, SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
 import { buildSpecCrateManifest, SPEC_LOCKED_TOOLCHAIN, SPEC_RATTLE } from '../testing/project-crates.ts';
 import { createSpecRattleTree } from '../testing/rattle-tree.ts';
@@ -30,7 +30,7 @@ const findSpecTree = (params: {
   env: Record<string, string>;
   manifest?: Manifest;
   lockfile?: Lockfile;
-  proofKits: ProofKitFolders;
+  proofKits: ProofKitStore;
   host?: CommandContext['host'];
 }): ReturnType<typeof findVerifiedBuildTree> =>
 {
@@ -53,7 +53,7 @@ describe('findVerifiedBuildTree', () =>
 
     const tree = await findSpecTree({
       env: { RATTLE_HOME: checkoutFolderPath },
-      proofKits: createProofKitFolders('/nowhere/proof-kits'),
+      proofKits: createProofKitStore('/nowhere/proof-kits'),
       host: SPEC_CONTAINER_HOST,
     });
 
@@ -67,7 +67,7 @@ describe('findVerifiedBuildTree', () =>
 
     const tree = await findSpecTree({
       env: { RATTLE_HOME: checkoutFolderPath },
-      proofKits: createProofKitFolders('/nowhere/proof-kits'),
+      proofKits: createProofKitStore('/nowhere/proof-kits'),
     });
 
     expect(tree).toEqual({
@@ -90,7 +90,7 @@ describe('findVerifiedBuildTree', () =>
 
     const tree = await findSpecTree({
       env: { RATTLE_HOME: checkoutFolderPath },
-      proofKits: createProofKitFolders('/nowhere/proof-kits'),
+      proofKits: createProofKitStore('/nowhere/proof-kits'),
     });
 
     expect(tree).toMatchObject({ success: false, error: { code: 'rattle-tree-incomplete' } });
@@ -99,7 +99,7 @@ describe('findVerifiedBuildTree', () =>
 
   it('answers the proof kit of the locked toolchain', async () =>
   {
-    const proofKits = createProofKitFolders(await createTemporaryFolder());
+    const proofKits = createProofKitStore(await createTemporaryFolder());
     await createSpecRattleTree(proofKits.getFolderPath(SPEC_LOCKED_TOOLCHAIN));
 
     const tree = await findSpecTree({ env: {}, proofKits: proofKits });
@@ -112,7 +112,7 @@ describe('findVerifiedBuildTree', () =>
 
   it('calls a proof kit that lacks a path damaged', async () =>
   {
-    const proofKits = createProofKitFolders(await createTemporaryFolder());
+    const proofKits = createProofKitStore(await createTemporaryFolder());
     const folderPath = proofKits.getFolderPath(SPEC_LOCKED_TOOLCHAIN);
     await mkdir(folderPath, { recursive: true });
 
@@ -124,7 +124,7 @@ describe('findVerifiedBuildTree', () =>
 
   it('answers proof-kit-not-installed with the folder it looked in and RATTLE_HOME as the way today', async () =>
   {
-    const proofKits = createProofKitFolders(await createTemporaryFolder());
+    const proofKits = createProofKitStore(await createTemporaryFolder());
 
     const tree = await findSpecTree({ env: {}, proofKits: proofKits });
 
@@ -139,7 +139,7 @@ describe('findVerifiedBuildTree', () =>
     const tree = await findSpecTree({
       env: {},
       manifest: unpinnedManifest,
-      proofKits: createProofKitFolders(await createTemporaryFolder()),
+      proofKits: createProofKitStore(await createTemporaryFolder()),
       host: SPEC_CONTAINER_HOST,
     });
 
@@ -152,7 +152,7 @@ describe('findVerifiedBuildTree', () =>
     const tree = await findSpecTree({
       env: {},
       manifest: unpinnedManifest,
-      proofKits: createProofKitFolders(await createTemporaryFolder()),
+      proofKits: createProofKitStore(await createTemporaryFolder()),
     });
 
     expect(tree).toMatchObject({ success: false, error: { code: 'toolchain-not-pinned' } });
@@ -163,7 +163,7 @@ describe('findVerifiedBuildTree', () =>
     const tree = await findSpecTree({
       env: {},
       lockfile: lockfileSchema.parse({ formatVersion: 1, packages: {} }),
-      proofKits: createProofKitFolders(await createTemporaryFolder()),
+      proofKits: createProofKitStore(await createTemporaryFolder()),
     });
 
     expect(tree).toMatchObject({
