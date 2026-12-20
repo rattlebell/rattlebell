@@ -9,7 +9,7 @@ import { createJsonRenderer, createPlainRenderer, formatEventText } from './rend
 
 const success: BellResult<CommandOutput> = {
   success: true,
-  value: { result: { name: 'file_path', version: '1.2.0' }, text: 'Added file_path 1.2.0.' },
+  value: { result: { name: 'file_path', version: '1.2.0' }, text: 'Added file_path 1.2.0.', exitStatus: 0 },
 };
 
 const failure: BellResult<CommandOutput> = {
@@ -37,7 +37,10 @@ describe('createPlainRenderer', () =>
   {
     const recorded = buildRecordedTerminalOutput();
 
-    createPlainRenderer(recorded.output).renderOutcome({ success: true, value: { result: null, text: '' } });
+    createPlainRenderer(recorded.output).renderOutcome({
+      success: true,
+      value: { result: null, text: '', exitStatus: 0 },
+    });
 
     expect(recorded.stdout).toEqual([]);
     expect(recorded.stderr).toEqual([]);
@@ -92,7 +95,7 @@ Check the name with bell search.
       success: false,
       error: { code: 'not-found', message: 'No\x1b[1A package.', fix: 'Check\x08 the name.' },
     });
-    renderer.renderOutcome({ success: true, value: { result: null, text: 'one\x1b[2J\ntwo\x9b1A' } });
+    renderer.renderOutcome({ success: true, value: { result: null, text: 'one\x1b[2J\ntwo\x9b1A', exitStatus: 0 } });
 
     expect(recorded.stderr).toEqual([
       'abcd\tered\n',

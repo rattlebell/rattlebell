@@ -108,11 +108,36 @@ const waitImplementation: CommandImplementation<typeof waitDescription.options, 
   },
 };
 
+const gradeDescription = {
+  summary: 'Answer with the grade given, which sets the exit status.',
+  usage: 'bell grade <grade>',
+  options: {},
+  allowPositionals: true,
+  guide: { title: 'Greeting', slug: 'greeting' },
+  note: null,
+} as const satisfies CommandDescription;
+
+const gradeImplementation: CommandImplementation<typeof gradeDescription.options, { grade: number; }> = {
+  run: (input) =>
+  {
+    return Promise.resolve({ success: true, value: { grade: Number(input.positionals[0]) } });
+  },
+  text: (result) =>
+  {
+    return `Graded ${result.grade}.`;
+  },
+  exitStatus: (result) =>
+  {
+    return result.grade;
+  },
+};
+
 const specCommandEntries: CommandEntry[] = [
   toCommandEntry({ name: 'greet', description: greetDescription, implementation: greetImplementation }),
   toCommandEntry({ name: 'ping', description: pingDescription, implementation: pingImplementation }),
   toCommandEntry({ name: 'team greet', description: greetDescription, implementation: greetImplementation }),
   toCommandEntry({ name: 'wait', description: waitDescription, implementation: waitImplementation }),
+  toCommandEntry({ name: 'grade', description: gradeDescription, implementation: gradeImplementation }),
 ];
 
 const buildSpecContext = (params: {
@@ -244,6 +269,16 @@ describe('runBell', () =>
       result: { greeting: 'Hello, ada.', registryUrl: 'https://rattlebell.com' },
     });
     expect(JSON.parse(run.stderr)).toEqual({ kind: 'notice', text: 'Greeting.' });
+  });
+
+  it.each([2, 3])('exits with the status %i the command gives its result, and writes the result', async (grade) =>
+  {
+    const run = await runSpecBell(['grade', String(grade)]);
+    const jsonRun = await runSpecBell(['--json', 'grade', String(grade)]);
+
+    expect(run).toEqual({ exitCode: grade, stdout: `Graded ${grade}.\n`, stderr: '' });
+    expect(jsonRun.exitCode).toBe(grade);
+    expect(parseJsonOutcome(jsonRun)).toEqual({ ok: true, result: { grade: grade } });
   });
 
   it('writes an error of the command with its fix block and exits with 1', async () =>
@@ -384,7 +419,7 @@ Options:
   RATTLEBELL_REGISTRY   The registry, when --registry is left out.
   RATTLEBELL_HOME       The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.
   RATTLEBELL_ANIMATION  Set to off for plain lines on a terminal, in place of the animated line.
-  RATTLE_HOME           The folder of the Rattle compiler that bell build runs.
+  RATTLE_HOME           The folder of the Rattle tree that bell build and bell check use, before any pinned toolchain.
 `);
   });
 

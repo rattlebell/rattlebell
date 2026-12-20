@@ -88,7 +88,10 @@ const environmentHelpRows: HelpRow[] = [
     text: 'The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.',
   },
   { label: 'RATTLEBELL_ANIMATION', text: 'Set to off for plain lines on a terminal, in place of the animated line.' },
-  { label: 'RATTLE_HOME', text: 'The folder of the Rattle compiler that bell build runs.' },
+  {
+    label: 'RATTLE_HOME',
+    text: 'The folder of the Rattle tree that bell build and bell check use, before any pinned toolchain.',
+  },
 ];
 
 const formatGeneralHelp = (commandEntries: CommandEntry[]): string =>
@@ -130,7 +133,7 @@ ${formatHelpRows(optionRows)}`;
 
 const buildTextOutcome = (text: string): BellResult<CommandOutput> =>
 {
-  return { success: true, value: { result: text, text: text } };
+  return { success: true, value: { result: text, text: text, exitStatus: 0 } };
 };
 
 const buildUnknownCommandError = (commandName: string, commandEntries: CommandEntry[]): BellError =>
@@ -355,7 +358,7 @@ export const runBell = async (params: {
 
   renderer.renderOutcome(outcome);
 
-  return outcome.success ? 0 : 1;
+  return outcome.success ? outcome.value.exitStatus : 1;
 };
 
 // A run in CI has no credentials file and carries its token in RATTLEBELL_TOKEN, which a CI system sets to an empty

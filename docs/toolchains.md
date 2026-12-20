@@ -52,6 +52,8 @@ The key `rattle` of [rattlebell.json](/docs/manifest#rattle) names the commit wh
 
 An installed toolchain lives in the store under `RATTLEBELL_HOME`, by default `~/.rattlebell`, in the folder `<RATTLEBELL_HOME>/toolchains/<target>/<rattle>/<sha256>/`, with `<sha256>` the SHA-256 of the toolchain archive in hex, such as `~/.rattlebell/toolchains/x86_64-linux/<rattle>/<sha256>/`. It is fetched once for every project on the machine that pins it. `bell build` uses it as described in [Building](/docs/building).
 
+Beside it, `bell check` looks for the proof kit of the same toolchain, a whole Rattle tree with the recorded results of a verified build, in `<RATTLEBELL_HOME>/proof-kits/<target>/<rattle>/<sha256>/`; the registry serves none yet. See [Checking](/docs/checking#the-proof-kit).
+
 ## Nothing runs
 
 Installing a toolchain executes nothing: `bell toolchain install` downloads, verifies, and unpacks the archive, and runs none of its files. The compiler first runs when `bell build` calls it.

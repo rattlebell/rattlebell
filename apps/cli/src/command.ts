@@ -95,6 +95,8 @@ export type CommandImplementation<TOptions extends CommandOptions, TResult> = {
   run: (input: CommandInput<TOptions>, context: CommandContext) => Promise<BellResult<TResult>>;
   // The lines a human reads for the result.
   text: (result: TResult) => string;
+  // The status bell exits with for the result; a command without it exits with 0 on a success.
+  exitStatus?: (result: TResult) => number;
 };
 
 // The implementation of the command the catalogue describes under TName.
@@ -106,6 +108,7 @@ export type Command<TName extends CommandName, TResult> = CommandImplementation<
 export type CommandOutput = {
   result: unknown;
   text: string;
+  exitStatus: number;
 };
 
 // A command with its types erased, so one list holds all of them.
@@ -149,7 +152,14 @@ export const toCommandEntry = <TName extends string, TOptions extends CommandOpt
       return outcome;
     }
 
-    return { success: true, value: { result: outcome.value, text: params.implementation.text(outcome.value) } };
+    const exitStatus = params.implementation.exitStatus === undefined
+      ? 0
+      : params.implementation.exitStatus(outcome.value);
+
+    return {
+      success: true,
+      value: { result: outcome.value, text: params.implementation.text(outcome.value), exitStatus: exitStatus },
+    };
   };
 
   return { name: params.name, description: params.description, execute: execute };
