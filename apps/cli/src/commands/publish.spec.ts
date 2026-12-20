@@ -376,6 +376,38 @@ describe('publishCommand', () =>
     ]);
   });
 
+  it('tells after the pack that the package carries the unsafeDependencies of rattlebell.json as dependencies', async () =>
+  {
+    const run = buildSpecRun({ token: null });
+
+    vi.mocked(loadProject).mockResolvedValue({
+      success: true,
+      value: {
+        folderPath: '/project',
+        manifest: manifestSchema.parse({
+          ...manifestFields,
+          dependencies: { text_case: '^1.0.0' },
+          unsafeDependencies: { acme__glob: '^2.0.0', left_pad: '1.4.0' },
+        }),
+      },
+    });
+
+    expect(await runPublish(run, true)).toMatchObject({
+      success: true,
+      value: { isDryRun: true, integrity: integrity },
+    });
+    expect(run.log).toEqual([
+      {
+        kind: 'event',
+        event: {
+          kind: 'notice',
+          text:
+            'rattlebell.json lists @acme/glob, left_pad in unsafeDependencies; the package carries them as dependencies, so a project that installs it needs a version the platform accepted or its own entry in unsafeDependencies.',
+        },
+      },
+    ]);
+  });
+
   it('passes on version-unsatisfied of the path dependencies before it packs or sends anything', async () =>
   {
     const run = buildSpecRun({ token: TOKEN });

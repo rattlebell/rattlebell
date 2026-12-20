@@ -492,6 +492,60 @@ describe('parsePackedManifestText', () =>
     expect(packed.success ? packed.value.text : null).toBe(`${JSON.stringify(PACKAGE_MANIFEST, null, 2)}\n`);
   });
 
+  it('moves unsafeDependencies after the dependencies, which keep their order, and leaves the key out', () =>
+  {
+    const manifest = {
+      ...PACKAGE_MANIFEST,
+      dependencies: { acme__zeta: '^3.0.0', acme__alpha: '~1.4.0' },
+      unsafeDependencies: { acme__beta: '^2.0.0' },
+    };
+    const packed = parsePackedManifestText(JSON.stringify(manifest));
+    const dependencies = { acme__zeta: '^3.0.0', acme__alpha: '~1.4.0', acme__beta: '^2.0.0' };
+
+    expect(packed.success ? packed.value.text : null).toBe(
+      `${JSON.stringify({ ...PACKAGE_MANIFEST, dependencies: dependencies }, null, 2)}\n`,
+    );
+    expect(packed.success ? packed.value.manifest.dependencies : null).toEqual(dependencies);
+  });
+
+  it('writes a dependencies key in the place of unsafeDependencies when the manifest lists only those', () =>
+  {
+    const manifest = {
+      name: 'acme__demo',
+      version: '1.0.0',
+      unsafeDependencies: { acme__beta: '^2.0.0' },
+      description: 'A demo package.',
+      license: 'MIT',
+    };
+    const packed = parsePackedManifestText(JSON.stringify(manifest));
+    const published = {
+      name: 'acme__demo',
+      version: '1.0.0',
+      dependencies: { acme__beta: '^2.0.0' },
+      description: 'A demo package.',
+      license: 'MIT',
+    };
+
+    expect(packed.success ? packed.value.text : null).toBe(`${JSON.stringify(published, null, 2)}\n`);
+  });
+
+  it('refuses more than 64 dependencies counted over both lists as invalid-manifest', () =>
+  {
+    const buildDependencies = (prefix: string): Record<string, string> =>
+    {
+      return Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`acme__${prefix}${i}`, '^1.0.0']));
+    };
+    const manifest = {
+      ...PACKAGE_MANIFEST,
+      dependencies: buildDependencies('safe'),
+      unsafeDependencies: { ...buildDependencies('unsafe'), acme__extra: '^1.0.0' },
+    };
+    const packed = parsePackedManifestText(JSON.stringify(manifest));
+
+    expect(packed.success ? null : packed.error.code).toBe('invalid-manifest');
+    expect(packed.success ? null : packed.error.message).toContain('more than 64 dependencies');
+  });
+
   it('refuses "private": true as private-package-refused', () =>
   {
     const packed = parsePackedManifestText(JSON.stringify({ ...PACKAGE_MANIFEST, private: true }));
