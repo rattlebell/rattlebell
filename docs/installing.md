@@ -10,7 +10,7 @@ bell install
 
 `bell install` resolves the dependencies of [rattlebell.json](/docs/manifest), writes [rattlebell.lock](/docs/lockfile), and links each package into the project. It takes `--frozen-lockfile` or `--no-frozen-lockfile`; left out, the lockfile is frozen when the environment sets `CI`.
 
-When the lockfile holds a version that its owner [yanked](/docs/unpublishing#yanking), `bell install` still installs it and reports the package with the message of its yank, in the text and as `yanks` in the `--json` result.
+When the lockfile holds a version that its owner [yanked](/docs/unpublishing#yanking), `bell install` still installs it and reports the package with the message of its yank, in the text and as `yanks` in the `--json` result. A locked version the platform does not accept is different: a frozen install fails on it with `version-not-accepted`, and an install that is not frozen moves off it; see [Platform checks](/docs/platform-checks#what-an-install-takes).
 
 ## bell update
 
@@ -18,7 +18,7 @@ When the lockfile holds a version that its owner [yanked](/docs/unpublishing#yan
 bell update [<name>...]
 ```
 
-`bell update` moves the named packages, or every package when you name none, to the newest version their ranges admit, writes [rattlebell.lock](/docs/lockfile), and links the project. It stays inside the ranges of `rattlebell.json`, its [overrides](/docs/dependencies) included, and never edits that file, and it skips yanked versions and versions younger than the minimum release age, as an install does. To move past a range, change it with `bell add <name>@<range>`.
+`bell update` moves the named packages, or every package when you name none, to the newest version their ranges admit, writes [rattlebell.lock](/docs/lockfile), and links the project. It stays inside the ranges of `rattlebell.json`, its [overrides](/docs/dependencies) included, and never edits that file, and it skips yanked versions, versions younger than the minimum release age, and versions the platform has not accepted unless the project lists the package in `unsafeDependencies`, as an install does; see [Platform checks](/docs/platform-checks#what-an-install-takes). To move past a range, change it with `bell add <name>@<range>`.
 
 The dependencies a newer version needs move with it. Where the locked range of another package is in the way, that package can move too, to a newer or an older version. The command lists every package that moved, with the version it left and the one it took, and says so when nothing moved. A package locked at a yanked version moves to the newest version that is not yanked, an older one too, and stays where its ranges admit no other; each package that stays locked at a yanked version is reported as `bell install` reports it.
 
@@ -30,7 +30,7 @@ bell outdated [<name>...]
 
 `bell outdated` lists each package [rattlebell.lock](/docs/lockfile) locks from the registry whose locked version is not the newest, with three versions: Locked, the version the lockfile holds; Update, the version `bell update` with the same names would lock, or `removed` when the update would drop the package; and Newest, the newest version the registry holds that is published and not yanked. A Locked version above Newest is yanked or unpublished, and Update shows where `bell update` moves it. Direct dependencies come first, then indirect ones.
 
-When the newest version is one an install would not take yet, the Newest column says why: it is younger than the minimum release age, with the time it comes of age, or it falls outside an [override](/docs/dependencies) of `rattlebell.json`, with that range. A newest version outside the plain range of a dependency gets no mark; the gap between Update and Newest already shows it.
+When the newest version is one an install would not take yet, the Newest column says why: it is younger than the minimum release age, with the time it comes of age, or it falls outside an [override](/docs/dependencies) of `rattlebell.json`, with that range, or the platform has not accepted it, with its state, such as `(pending at the platform)`. A newest version outside the plain range of a dependency gets no mark; the gap between Update and Newest already shows it.
 
 Names narrow the list as they narrow `bell update`: without a name every package locked from the registry is listed, and a name the lockfile does not lock from the registry fails. The command changes nothing, neither `rattlebell.lock` nor a package nor a link, so it runs the same in CI. It exits with 0 whatever it lists; a CI step that should fail on an outdated package reads its `--json` result instead.
 
@@ -54,7 +54,7 @@ Mind these limits before you prune:
 
 ## What an install reports
 
-While it works, `bell install` says what it does now: resolving the dependencies, downloading with a count such as `Downloading 3/12`, linking the packages, and checking the locked versions for a yank. It ends with a summary:
+While it works, `bell install` says what it does now: resolving the dependencies, checking the locked versions for a yank and against the platform checks, downloading with a count such as `Downloading 3/12`, and linking the packages. It ends with a summary:
 
 ```text
 Installed 12 packages: 2 downloaded, 9 reused from the store, 1 from a local path.
@@ -66,9 +66,11 @@ Wrote rattlebell.lock.
 
 - The first line counts the packages of the lockfile by where each came from: downloaded from the registry in this run, reused from the store, or linked from a local path. Each downloaded package follows with its version.
 - The line of the links counts the links in `.rattlebell/crates/`: added, replaced because another entry stood in their place, already in place, and removed because the lockfile no longer holds their package.
-- The line of the lockfile says whether `rattlebell.lock` was written or is unchanged. A line for each package that stays locked at a yanked version follows it, and then one line that names the packages whose yank could not be checked. [Yanking](/docs/unpublishing#yanking) describes both.
+- The line of the lockfile says whether `rattlebell.lock` was written or is unchanged. A line for each package that stays locked at a yanked version follows it, and then one line that names the packages whose yank and platform state could not be checked. [Yanking](/docs/unpublishing#yanking) describes both.
+- Then come the lines of the [platform checks](/docs/platform-checks). Each package of `unsafeDependencies` that the registry checks gets its state, as `foo 1.2.3 stands in unsafeDependencies: the platform has not accepted it (pending).`, or, once accepted, `The platform accepts foo 1.3.0 now, so it no longer needs its entry in unsafeDependencies.` One line names the packages the registry does not check yet, as `The registry does not run the platform checks for 3 packages yet, so bell held none of their versions back: a, b, c.`
+- Last, each package whose locked version the install added or changed gets the newer versions of its range that it passed over, with the reason, as `Took foo 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (yanked), 1.2.4 (younger than the minimum release age until <time>).` A version the lockfile or a conflict kept out is not listed.
 
-A count of zero is left out. `bell add` and `bell remove` end with the same summary, and their `--json` result holds the result of their install, its `yanks` included, as `install`. See [Commands](/docs/commands#output) for how a terminal shows what a command does now.
+A count of zero is left out. `bell add` and `bell remove` end with the same summary, and their `--json` result holds the result of their install, its `yanks`, `platform`, and `passedOver` included, as `install`. See [Commands](/docs/commands#output) for how a terminal shows what a command does now.
 
 ## Nothing runs
 

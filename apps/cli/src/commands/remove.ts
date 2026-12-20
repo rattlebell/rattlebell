@@ -2,8 +2,8 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayName, listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
+import { getDirectDependencies, MANIFEST_FILE_NAME, removeManifestDependencies } from '@rattlebell/contract/manifest';
+import { formatPackageDisplayName, formatPackageDisplayNames, listPackageNames } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 import type { InstallResult } from './install.ts';
@@ -19,18 +19,7 @@ export type RemoveResult = {
 
 const listDependencyNames = (manifest: Manifest): PackageName[] =>
 {
-  return listPackageNames(manifest.dependencies);
-};
-
-const removeManifestDependencies = (manifest: Manifest, names: PackageName[]): Manifest =>
-{
-  const removedNames = new Set(names);
-  const keptEntries = listPackageEntries(manifest.dependencies).filter(([name]) =>
-  {
-    return !removedNames.has(name);
-  });
-
-  return { ...manifest, dependencies: Object.fromEntries(keptEntries) };
+  return listPackageNames(getDirectDependencies(manifest));
 };
 
 export const removeCommand: Command<'remove', RemoveResult> = {
@@ -58,10 +47,8 @@ export const removeCommand: Command<'remove', RemoveResult> = {
 
     if (absentNames.length > 0)
     {
-      const absentList = absentNames.map(formatPackageDisplayName).join(', ');
-      const heldList = dependencyNames.length === 0
-        ? 'none'
-        : dependencyNames.map(formatPackageDisplayName).join(', ');
+      const absentList = formatPackageDisplayNames(absentNames);
+      const heldList = dependencyNames.length === 0 ? 'none' : formatPackageDisplayNames(dependencyNames);
 
       return {
         success: false,

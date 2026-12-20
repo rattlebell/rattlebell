@@ -9,7 +9,7 @@ import {
   MANIFEST_DESCRIPTION_MAX_LENGTH,
   MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
 } from './limits.ts';
-import { findPackageEntry, packageNameSchema, scopeSchema } from './names.ts';
+import { findPackageEntry, listPackageEntries, packageNameSchema, scopeSchema } from './names.ts';
 import { rattleRevisionSchema } from './toolchains.ts';
 import { rangeSchema, versionSchema } from './versions.ts';
 
@@ -90,10 +90,45 @@ export const manifestSchema = z.strictObject({
   // it never leaves the machine.
   rattle: rattleRevisionSchema.nullable().default(null),
   dependencies: z.record(packageNameSchema, z.union([rangeSchema, pathDependencySchema])).default({}),
+  // The dependencies the project builds with although the platform accepted no version of their range. Only the
+  // entries of the root manifest waive the platform check; in any other manifest they are plain dependencies. A pack
+  // moves them into dependencies.
+  unsafeDependencies: z.record(packageNameSchema, rangeSchema).default({}),
   overrides: overridesSchema.default({}),
-});
+}).refine(
+  (manifest) => !Object.keys(manifest.unsafeDependencies).some((name) => Object.hasOwn(manifest.dependencies, name)),
+  { error: 'a name stands in dependencies or in unsafeDependencies, not in both', path: ['unsafeDependencies'] },
+);
 
 export type Manifest = z.infer<typeof manifestSchema>;
+
+// Every dependency of a manifest, the unsafe ones among them: the crates its crate builds against.
+export const getDirectDependencies = (manifest: Manifest): Manifest['dependencies'] =>
+{
+  return { ...manifest.dependencies, ...manifest.unsafeDependencies };
+};
+
+// Read on the root manifest, whose entries alone waive the platform check.
+export const isUnsafeDependency = (manifest: Pick<Manifest, 'unsafeDependencies'>, name: PackageName): boolean =>
+{
+  return findPackageEntry(manifest.unsafeDependencies, name) !== null;
+};
+
+// Takes each name out of whichever of the two lists holds it.
+export const removeManifestDependencies = (manifest: Manifest, names: PackageName[]): Manifest =>
+{
+  const removedNames = new Set(names);
+  const isKeptEntry = (entry: [PackageName, unknown]): boolean =>
+  {
+    return !removedNames.has(entry[0]);
+  };
+
+  return {
+    ...manifest,
+    dependencies: Object.fromEntries(listPackageEntries(manifest.dependencies).filter(isKeptEntry)),
+    unsafeDependencies: Object.fromEntries(listPackageEntries(manifest.unsafeDependencies).filter(isKeptEntry)),
+  };
+};
 
 // rattlebell.json as it leaves the machine: every dependency is a range of the registry, so each resolves to an
 // immutable version with a hash.

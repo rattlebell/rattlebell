@@ -30,6 +30,7 @@ export const buildSpecCrateManifest = (params: {
   version?: string;
   root?: string;
   dependencies?: Record<string, unknown>;
+  unsafeDependencies?: Record<string, unknown>;
   rattle?: string | null;
 }): Manifest =>
 {
@@ -40,6 +41,7 @@ export const buildSpecCrateManifest = (params: {
     license: 'MIT',
     root: params.root,
     dependencies: params.dependencies,
+    unsafeDependencies: params.unsafeDependencies,
     rattle: params.rattle,
   });
 };

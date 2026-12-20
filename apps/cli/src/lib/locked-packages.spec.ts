@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
-import { collectReachableNames, findRegistryVersion, formatLockedPackage } from './locked-packages.ts';
+import {
+  collectReachableNames,
+  findRegistryVersion,
+  formatLockedPackage,
+  listPackageChanges,
+} from './locked-packages.ts';
 
 const lockfile = lockfileSchema.parse({
   formatVersion: 1,
@@ -43,5 +48,47 @@ describe('collectReachableNames', () =>
     });
 
     expect([...reachedNames].toSorted()).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('listPackageChanges', () =>
+{
+  const integrity = `sha256-${'A'.repeat(43)}=`;
+  const previous = lockfileSchema.parse({
+    formatVersion: 1,
+    packages: {
+      http: { source: 'registry', version: '1.0.0', integrity: integrity, dependencies: [] },
+      json: { source: 'registry', version: '1.4.0', integrity: integrity, dependencies: [] },
+      yaml: { source: 'registry', version: '0.3.0', integrity: integrity, dependencies: [] },
+      file_path: { source: 'registry', version: '2.0.0', integrity: integrity, dependencies: [] },
+    },
+  });
+  const took = lockfileSchema.parse({
+    formatVersion: 1,
+    packages: {
+      http: { source: 'registry', version: '1.1.0', integrity: integrity, dependencies: [] },
+      json: { source: 'registry', version: '1.4.0', integrity: integrity, dependencies: [] },
+      toml: { source: 'registry', version: '0.5.0', integrity: integrity, dependencies: [] },
+      file_path: { source: 'path', path: 'vendor/file_path', dependencies: [] },
+    },
+  });
+
+  it('lists each moved, added, and removed registry version by name, and no kept version or switch to a path', () =>
+  {
+    expect(listPackageChanges(previous, took.packages)).toEqual([
+      { kind: 'moved', name: 'http', leftVersion: '1.0.0', tookVersion: '1.1.0' },
+      { kind: 'added', name: 'toml', tookVersion: '0.5.0' },
+      { kind: 'removed', name: 'yaml', leftVersion: '0.3.0' },
+    ]);
+  });
+
+  it('lists every registry version as added without a lockfile before', () =>
+  {
+    expect(listPackageChanges(null, previous.packages).map((change) => change.kind)).toEqual([
+      'added',
+      'added',
+      'added',
+      'added',
+    ]);
   });
 });

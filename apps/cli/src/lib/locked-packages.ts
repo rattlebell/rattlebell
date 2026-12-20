@@ -2,6 +2,8 @@ import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
+import { listPackageEntries } from '@rattlebell/contract/names';
+
 // A package of the registry as the lockfile pins it.
 export type LockedRegistryVersion = {
   name: PackageName;
@@ -9,15 +11,9 @@ export type LockedRegistryVersion = {
   integrity: Integrity;
 };
 
-// Object.entries widens the keys of the record to string; the lockfile schema parsed each key as a package name.
-const listLockedPackages = (lockfile: Lockfile): [PackageName, LockedPackage][] =>
-{
-  return Object.entries(lockfile.packages) as [PackageName, LockedPackage][];
-};
-
 export const listLockedRegistryVersions = (lockfile: Lockfile): LockedRegistryVersion[] =>
 {
-  return listLockedPackages(lockfile).flatMap(([name, entry]): LockedRegistryVersion[] =>
+  return listPackageEntries(lockfile.packages).flatMap(([name, entry]): LockedRegistryVersion[] =>
   {
     if (entry.source !== 'registry')
     {
@@ -47,6 +43,71 @@ export const findRegistryVersion = (entry: LockedPackage | null): Version | null
   }
 
   return entry.version;
+};
+
+type PackageChangeMoved = {
+  kind: 'moved';
+  name: PackageName;
+  leftVersion: Version;
+  tookVersion: Version;
+};
+
+type PackageChangeAdded = {
+  kind: 'added';
+  name: PackageName;
+  tookVersion: Version;
+};
+
+type PackageChangeRemoved = {
+  kind: 'removed';
+  name: PackageName;
+  leftVersion: Version;
+};
+
+export type PackageChange = PackageChangeMoved | PackageChangeAdded | PackageChangeRemoved;
+
+// A path entry holds no version, so a name that switches between the registry and a path lists no change.
+const findPackageChange = (params: {
+  name: PackageName;
+  left: LockedPackage | null;
+  took: LockedPackage | null;
+}): PackageChange | null =>
+{
+  const leftVersion = findRegistryVersion(params.left);
+  const tookVersion = findRegistryVersion(params.took);
+
+  if (params.left === null && tookVersion !== null)
+  {
+    return { kind: 'added', name: params.name, tookVersion: tookVersion };
+  }
+
+  if (params.took === null && leftVersion !== null)
+  {
+    return { kind: 'removed', name: params.name, leftVersion: leftVersion };
+  }
+
+  if (leftVersion !== null && tookVersion !== null && leftVersion !== tookVersion)
+  {
+    return { kind: 'moved', name: params.name, leftVersion: leftVersion, tookVersion: tookVersion };
+  }
+
+  return null;
+};
+
+// The registry versions the packages took against the lockfile before, by name; a project without one adds each.
+export const listPackageChanges = (previous: Lockfile | null, packages: Lockfile['packages']): PackageChange[] =>
+{
+  const leftEntries = new Map<PackageName, LockedPackage>(
+    previous === null ? [] : listPackageEntries(previous.packages),
+  );
+  const tookEntries = new Map<PackageName, LockedPackage>(listPackageEntries(packages));
+  const names = new Set([...leftEntries.keys(), ...tookEntries.keys()]);
+  const changes = [...names].toSorted().map((name) =>
+  {
+    return findPackageChange({ name: name, left: leftEntries.get(name) ?? null, took: tookEntries.get(name) ?? null });
+  });
+
+  return changes.filter((change): change is PackageChange => change !== null);
 };
 
 // The start names and every name the edges of getNextNames lead to from them, each once, so a cycle ends.

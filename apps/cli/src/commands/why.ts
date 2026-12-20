@@ -5,6 +5,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
+import { getDirectDependencies, isUnsafeDependency } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
@@ -23,6 +24,8 @@ export type WhyResult = {
   projectName: PackageName;
   name: PackageName;
   locked: LockedPackage;
+  // The root rattlebell.json lists it in unsafeDependencies.
+  isUnsafe: boolean;
   // Each chain runs from a direct dependency of the project to the package; empty when no chain reaches it.
   chains: WhyChainLink[][];
 };
@@ -129,7 +132,7 @@ const formatLink = (link: WhyChainLink): string =>
 
 const formatHeadLine = (result: WhyResult): string =>
 {
-  const target = formatLink(result);
+  const target = result.isUnsafe ? `${formatLink(result)} (in unsafeDependencies)` : formatLink(result);
   const projectName = formatPackageDisplayName(result.projectName);
 
   switch (result.chains.length)
@@ -180,7 +183,7 @@ export const whyCommand: Command<'why', WhyResult> = {
       };
     }
 
-    const rootDependencyNames = listPackageNames(project.value.manifest.dependencies);
+    const rootDependencyNames = listPackageNames(getDirectDependencies(project.value.manifest));
     const chains = findDependencyChains({
       rootDependencyNames: rootDependencyNames,
       packages: lockfile.value.packages,
@@ -189,7 +192,13 @@ export const whyCommand: Command<'why', WhyResult> = {
 
     return {
       success: true,
-      value: { projectName: project.value.manifest.name, name: name.value, locked: locked, chains: chains },
+      value: {
+        projectName: project.value.manifest.name,
+        name: name.value,
+        locked: locked,
+        isUnsafe: isUnsafeDependency(project.value.manifest, name.value),
+        chains: chains,
+      },
     };
   },
   text: (result) =>

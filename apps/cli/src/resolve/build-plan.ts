@@ -7,6 +7,7 @@ import type { CompilerCommandText } from '../toolchain/host.ts';
 
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { getDirectDependencies } from '@rattlebell/contract/manifest';
 
 // Relative to the folder of the project. It stands here, in pure code, because the plan reads each crate through its
 // link and lib/links.ts writes the links.
@@ -153,7 +154,7 @@ export const orderProjectCrates = (params: {
   {
     if (name === rootName)
     {
-      return getSortedPackageNames(params.rootManifest.dependencies);
+      return getSortedPackageNames(getDirectDependencies(params.rootManifest));
     }
 
     const entry = params.lockfile.packages[name];

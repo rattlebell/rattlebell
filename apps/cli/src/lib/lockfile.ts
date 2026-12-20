@@ -6,7 +6,7 @@ import type { Manifest, Overrides } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { LOCKFILE_FILE_NAME, lockfileSchema } from '@rattlebell/contract/lockfile';
-import { getEffectiveRange, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { getDirectDependencies, getEffectiveRange, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { listPackageEntries } from '@rattlebell/contract/names';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
@@ -232,7 +232,7 @@ const findManifestMismatches = (params: {
   locals: Map<string, LocalPackage>;
 }): string[] =>
 {
-  return listPackageEntries(params.manifest.dependencies).flatMap(([name, dependency]) =>
+  return listPackageEntries(getDirectDependencies(params.manifest)).flatMap(([name, dependency]) =>
   {
     const mismatch = findDependencyMismatch({
       name: name,
@@ -262,7 +262,7 @@ const findLocalDependencyListMismatch = (params: {
   }
 
   const lockedNames = new Set<string>(lockedPackage.dependencies);
-  const declaredNames = Object.keys(params.local.manifest.dependencies);
+  const declaredNames = Object.keys(getDirectDependencies(params.local.manifest));
   const sameNames = lockedNames.size === declaredNames.length
     && declaredNames.every((declaredName) => lockedNames.has(declaredName));
 
@@ -298,7 +298,7 @@ const findUnreachedPackageMismatches = (params: {
 }): string[] =>
 {
   const reachedNames = collectReachableNames<string>({
-    startNames: Object.keys(params.rootManifest.dependencies),
+    startNames: Object.keys(getDirectDependencies(params.rootManifest)),
     getNextNames: (name) =>
     {
       return params.lockedPackages.get(name)?.dependencies ?? [];

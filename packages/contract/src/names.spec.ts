@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   findPackageEntry,
   formatPackageDisplayName,
+  formatPackageDisplayNames,
   formatPackageVersionDisplayName,
   getPackageScope,
   githubLoginToScope,
@@ -107,6 +108,16 @@ describe('toPackageNamePrefix', () =>
     const prefix = toPackageNamePrefix(query);
 
     expect(toPackageNamePrefix(prefix)).toBe(prefix);
+  });
+});
+
+describe('formatPackageDisplayNames', () =>
+{
+  it('writes the display names in their order, joined by commas', () =>
+  {
+    const names = ['my_org__file_path', 'serde'].map((text) => packageNameSchema.parse(text));
+
+    expect(formatPackageDisplayNames(names)).toBe('@my_org/file_path, serde');
   });
 });
 

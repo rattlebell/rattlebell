@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
 import { packageNameSchema, scopeSchema } from './names.ts';
-import { indexPlatformCheckSchema } from './platform-checks.ts';
+import { getVersionPlatformCheckState, indexPlatformCheckSchema } from './platform-checks.ts';
 import { findNewestVersion, integritySchema, rangeSchema, versionSchema } from './versions.ts';
 
+import type { PlatformCheckState } from './platform-checks.ts';
 import type { Version } from './versions.ts';
 
 export const versionYankSchema = z.object({
@@ -76,9 +77,26 @@ export const indexDocumentSchema = z.object({
   // The scope that owns the package; for a flat name, the personal scope of the account that published it first.
   owner: scopeSchema,
   versions: z.array(indexVersionSchema),
+  // True once the platform checks each published version of the package, so an empty platformChecks reads as
+  // pending. A registry that checks nothing leaves it out, and a client then holds back no version for its checks.
+  isCheckedByPlatform: z.boolean().default(false),
 });
 
 export type IndexDocument = z.infer<typeof indexDocumentSchema>;
+
+// The state of a version by the one rule of the contract; null while the registry does not check its package.
+export const findVersionPlatformCheckState = (
+  document: Pick<IndexDocument, 'isCheckedByPlatform'>,
+  version: Pick<IndexVersion, 'platformChecks'>,
+): PlatformCheckState | null =>
+{
+  if (!document.isCheckedByPlatform)
+  {
+    return null;
+  }
+
+  return getVersionPlatformCheckState(version.platformChecks);
+};
 
 // What the rule of resolvable versions reads of a version, so a row of the registry and an entry of this document
 // both answer it.
