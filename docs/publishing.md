@@ -59,6 +59,8 @@ It carries no binary, no script, and no symlink.
 
 `rattlebell.json` is packed without `overrides`, which only your project reads: a project that depends on the package resolves the ranges the package declares. See [Dependencies](/docs/dependencies).
 
+The pack moves `unsafeDependencies` into `dependencies`, so a project that installs the package needs a version of each of them that the platform accepted, or its own entry in `unsafeDependencies`. See [Platform checks](/docs/platform-checks#publishing-with-unsafe-dependencies).
+
 ## Limits
 
 A package is at most 50 MB compressed, at most 250 MB unpacked, and holds at most 20,000 files.

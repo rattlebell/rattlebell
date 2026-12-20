@@ -72,9 +72,15 @@ They protect against a token that works forever, and a token of CI that can do e
 
 See [Logging in](/docs/logging-in) and [CI](/docs/ci).
 
+## Platform checks
+
+They protect against building with a package whose proofs do not hold.
+
+The platform builds each published version itself, by a verified build with a toolchain, and accepts or refuses it. `bell install` takes only versions the platform accepted, and fails with `version-not-accepted` when a range holds none. Only your project decides to build with a package the platform has not accepted, by naming it in `unsafeDependencies`, and each install names those packages with their state. Until the registry checks a package, `bell` holds none of its versions back and says so. See [Platform checks](/docs/platform-checks).
+
 ## What rattlebell does not check
 
-- **The proof of a package.** The `proof` of `rattlebell.json` is what its publisher declares. The registry verifies none of it, and the website shows it as declared. See [Manifest](/docs/manifest#proof).
+- **The declared proof of a package.** The platform checks the proofs of a package by a verified build, but the `proof` of `rattlebell.json` is what its publisher declares and counts for nothing. The registry verifies none of it, and the website shows it as declared. See [Manifest](/docs/manifest#proof).
 - **Look-alike names.** A new name is not compared with the names it could be mistaken for: `file_path` and `filepath` are two packages of maybe two owners. See the [roadmap](/roadmap) and [Package names](/docs/package-names#collisions).
 - **The code of a package.** Nobody and no program reviews it, and no scan looks for malware. A publish checks the files against the rules above, the manifest, the dependencies, and the owner of the name.
 - **The origin of a package.** A version carries no signature and is not tied to a commit of its repository; `repository` is the URL its publisher wrote.

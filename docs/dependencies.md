@@ -16,7 +16,7 @@ bell remove file_path
 
 ## Resolving ranges
 
-A range resolves to the newest version of the registry that matches it and is not [yanked](/docs/unpublishing#yanking); a version the lockfile holds stays, also when it is yanked. All ranges on one name resolve to one version over the whole graph of dependencies, because a build holds each crate name once. When no single version satisfies every range on a name, the install fails with a named conflict, the error `resolution-conflict`, which names the way out: an override.
+A range resolves to the newest version of the registry that matches it and is not [yanked](/docs/unpublishing#yanking); a version the lockfile holds stays, also when it is yanked. A version the platform has not accepted is no candidate, unless your project lists the package in `unsafeDependencies`; see [Platform checks](/docs/platform-checks#what-an-install-takes). All ranges on one name resolve to one version over the whole graph of dependencies, because a build holds each crate name once. When no single version satisfies every range on a name, the install fails with a named conflict, the error `resolution-conflict`, which names the way out: an override.
 
 ## Overrides
 
