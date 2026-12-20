@@ -11,7 +11,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { formatPackageDisplayNames, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { buildInvalidArgumentsError } from '../command.ts';
 import { buildChildProcessEnv, formatChildProcessOutcome, runChildProcess } from '../lib/child-process.ts';
@@ -277,7 +277,7 @@ const formatUndecidedCause = (cause: PackageCheckUndecidedCause): string =>
     case 'step-failed':
       return `the step ${cause.mnemonic} failed`;
     case 'dependency-undecided':
-      return `its dependencies ${cause.names.map(formatPackageDisplayName).join(', ')} are undecided`;
+      return `its dependencies ${formatPackageDisplayNames(cause.names)} are undecided`;
     case 'timed-out':
       return 'the timeout stopped the build';
     case 'bazel-ended':

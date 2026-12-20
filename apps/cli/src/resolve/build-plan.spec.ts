@@ -142,9 +142,10 @@ describe('planBuild', () =>
   it('gives the root crate the unsafeDependencies of the root manifest among its crate names', () =>
   {
     const outcome = planSpecBuild({
-      packages: { geometry: buildRegistryEntry([]), text_utils: buildRegistryEntry([]) },
-      rootManifest: manifestSchema.parse({
-        ...buildSpecManifest({ name: 'app', dependencies: { text_utils: '^1.0.0' } }),
+      packages: { geometry: buildSpecRegistryEntry([]), text_utils: buildSpecRegistryEntry([]) },
+      rootManifest: buildSpecCrateManifest({
+        name: 'app',
+        dependencies: { text_utils: '^1.0.0' },
         unsafeDependencies: { geometry: '^1.0.0' },
       }),
     });
