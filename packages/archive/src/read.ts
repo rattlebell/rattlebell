@@ -113,6 +113,7 @@ export const listArchiveFiles = (params: {
   return walkArchive({
     source: params.source,
     limits: STORED_ARCHIVE_READ_LIMITS,
+    compression: 'gzip',
     signal: params.signal,
     visitor: buildFileListVisitor({
       firstFileIndex: params.firstFileIndex,
@@ -167,6 +168,7 @@ export const readArchiveFile = (params: {
   return walkArchive({
     source: params.source,
     limits: STORED_ARCHIVE_READ_LIMITS,
+    compression: 'gzip',
     signal: params.signal,
     visitor: buildFileReadVisitor(params.path, params.maxBytes),
   });

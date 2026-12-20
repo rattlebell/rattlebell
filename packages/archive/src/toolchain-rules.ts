@@ -12,8 +12,25 @@ const TOOLCHAIN_ROOT_FILE_PATHS = [TOOLCHAIN_COMPILER_PATH, 'LICENSE', 'NOTICE']
 const TOOLCHAIN_DIRECTORY_PATHS = ['build', 'library'];
 const TOOLCHAIN_LIBRARY_PREFIX = 'library/';
 
-const REPORT_TO_MAINTAINERS =
-  'report the toolchain and this message to the maintainers of rattlebell; meanwhile, RATTLE_HOME still points bell at a Rattle toolchain you installed yourself.';
+// The fix of an archive the registry served, which only the maintainers of rattlebell can mend.
+export const buildServedArchiveFixFormatter = (params: {
+  archiveKind: string;
+  fallback: string;
+}): (refusal: ArchiveRefusal) => string =>
+{
+  const reportToMaintainers =
+    `report the ${params.archiveKind} and this message to the maintainers of rattlebell; ${params.fallback}`;
+
+  return (refusal: ArchiveRefusal): string =>
+  {
+    if (refusal.kind === 'integrity-mismatch')
+    {
+      return `The registry served a ${params.archiveKind} archive that does not match its integrity: run the same command again, and if it still differs, ${reportToMaintainers}`;
+    }
+
+    return `The registry served a ${params.archiveKind} archive outside the rules of a ${params.archiveKind}: ${reportToMaintainers}`;
+  };
+};
 
 const findToolchainEntryFault = (entry: ArchiveEntry): string | null =>
 {
@@ -40,22 +57,16 @@ const findToolchainEntryFault = (entry: ArchiveEntry): string | null =>
   return entry.isExecutable ? 'only the compiler of a toolchain may be executable' : null;
 };
 
-const formatToolchainFix = (refusal: ArchiveRefusal): string =>
-{
-  if (refusal.kind === 'integrity-mismatch')
-  {
-    return `The registry served a toolchain archive that does not match its integrity: run the same command again, and if it still differs, ${REPORT_TO_MAINTAINERS}`;
-  }
-
-  return `The registry served a toolchain archive outside the rules of a toolchain: ${REPORT_TO_MAINTAINERS}`;
-};
-
 export const toolchainArchiveRules: ArchiveRules = {
+  compression: 'gzip',
   findEntryFault: findToolchainEntryFault,
   limits: {
     compressedMaxBytes: TOOLCHAIN_ARCHIVE_COMPRESSED_MAX_BYTES,
     unpackedMaxBytes: TOOLCHAIN_ARCHIVE_UNPACKED_MAX_BYTES,
     entryMaxCount: TOOLCHAIN_ARCHIVE_FILE_MAX_COUNT,
   },
-  formatFix: formatToolchainFix,
+  formatFix: buildServedArchiveFixFormatter({
+    archiveKind: 'toolchain',
+    fallback: 'meanwhile, RATTLE_HOME still points bell at a Rattle toolchain you installed yourself.',
+  }),
 };

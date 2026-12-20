@@ -164,6 +164,7 @@ export const readArchiveEntries = async (source: Readable, rules: ArchiveRules):
 {
   const walked = await walkArchive({
     source: source,
+    compression: rules.compression,
     limits: {
       compressedMaxBytes: rules.limits.compressedMaxBytes,
       decompressedMaxBytes: getDecompressedMaxBytes(rules.limits),
