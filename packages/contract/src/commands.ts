@@ -113,6 +113,7 @@ const manifestGuide = { title: 'Manifest', slug: 'manifest' } as const satisfies
 const dependenciesGuide = { title: 'Dependencies', slug: 'dependencies' } as const satisfies CommandGuide;
 const installingGuide = { title: 'Installing', slug: 'installing' } as const satisfies CommandGuide;
 const buildingGuide = { title: 'Building', slug: 'building' } as const satisfies CommandGuide;
+const checkingGuide = { title: 'Checking', slug: 'checking' } as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
@@ -202,6 +203,23 @@ export const commandCatalogue = {
     allowPositionals: false,
     guide: buildingGuide,
     note: null,
+  },
+  check: {
+    summary: 'Prove the project and its dependencies in a verified build of Rattle through Bazel.',
+    usage: 'bell check [--timeout <seconds>]',
+    options: {
+      timeout: {
+        type: 'string',
+        default: null,
+        valueName: 'seconds',
+        description:
+          'Stop the build after this many seconds, a whole number from 1; the packages it did not decide are undecided.',
+      },
+    },
+    allowPositionals: false,
+    guide: checkingGuide,
+    note:
+      'It exits with 0 when every package is accepted, 2 when any is refused, and 3 when none is refused and any is undecided.',
   },
   'toolchain install': {
     summary: 'Install a prebuilt Rattle toolchain into the store and pin it in rattlebell.json and rattlebell.lock.',

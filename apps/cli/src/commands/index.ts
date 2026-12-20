@@ -7,6 +7,7 @@ import type { Command, CommandEntry } from '../command.ts';
 import { toCommandEntry } from '../command.ts';
 import { addCommand } from './add.ts';
 import { buildCommand } from './build.ts';
+import { checkCommand } from './check.ts';
 import { buildCompletionCommand } from './completion.ts';
 import { infoCommand } from './info.ts';
 import { initCommand } from './init.ts';
@@ -47,6 +48,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   ls: bindCatalogueCommand('ls', lsCommand),
   why: bindCatalogueCommand('why', whyCommand),
   build: bindCatalogueCommand('build', buildCommand),
+  check: bindCatalogueCommand('check', checkCommand),
   'toolchain install': bindCatalogueCommand('toolchain install', toolchainInstallCommand),
   'toolchain ls': bindCatalogueCommand('toolchain ls', toolchainLsCommand),
   store: bindCatalogueCommand('store', storeCommand),
