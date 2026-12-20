@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { packPackageFolder } from '@rattlebell/archive/pack';
 
+import type { CommandEvent } from '../command.ts';
 import { buildRecordingSpecContext } from '../testing/command-context.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { packCommand } from './pack.ts';
@@ -32,12 +33,16 @@ const createProjectFolder = async (manifest: Record<string, unknown>): Promise<s
 const runPack = async (params: {
   cwd: string;
   overwrite: boolean;
-}): Promise<{ outcome: Awaited<ReturnType<typeof packCommand.run>>; requestedUrls: string[]; }> =>
+}): Promise<{
+  outcome: Awaited<ReturnType<typeof packCommand.run>>;
+  requestedUrls: string[];
+  reportedEvents: CommandEvent[];
+}> =>
 {
   const spec = buildRecordingSpecContext({ cwd: params.cwd, answers: [] });
   const outcome = await packCommand.run({ options: { overwrite: params.overwrite }, positionals: [] }, spec.context);
 
-  return { outcome: outcome, requestedUrls: spec.requestedUrls };
+  return { outcome: outcome, requestedUrls: spec.requestedUrls, reportedEvents: spec.reportedEvents };
 };
 
 describe('bell pack', () =>
@@ -131,5 +136,24 @@ describe('bell pack', () =>
     expect(run.outcome.success ? null : run.outcome.error.code).toBe('path-dependency-refused');
     expect((await readdir(folderPath)).toSorted()).toEqual(['other', 'rattlebell.json', 'src']);
     expect(run.requestedUrls).toEqual([]);
+  });
+
+  it('tells that the package carries the unsafeDependencies of rattlebell.json as dependencies', async () =>
+  {
+    const folderPath = await createProjectFolder({
+      ...manifestFields,
+      unsafeDependencies: { acme__glob: '^2.0.0' },
+    });
+
+    const run = await runPack({ cwd: folderPath, overwrite: false });
+
+    expect(run.outcome.success).toBe(true);
+    expect(run.reportedEvents).toEqual([
+      {
+        kind: 'notice',
+        text:
+          'rattlebell.json lists @acme/glob in unsafeDependencies; the package carries them as dependencies, so a project that installs it needs a version the platform accepted or its own entry in unsafeDependencies.',
+      },
+    ]);
   });
 });

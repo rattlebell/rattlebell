@@ -45,11 +45,23 @@ type PublishStart = Extract<
 
 type PublishUpload = PublishStart['upload'];
 
+const formatPackageDisplayNameList = (names: PackageName[]): string =>
+{
+  return names.map((name) => formatPackageDisplayName(name)).join(', ');
+};
+
 const formatOverridesLeftOutNotice = (overriddenNames: PackageName[]): string =>
 {
-  const displayNames = overriddenNames.map((name) => formatPackageDisplayName(name)).join(', ');
+  const displayNames = formatPackageDisplayNameList(overriddenNames);
 
   return `rattlebell.json overrides ${displayNames}. The package is packed without these overrides, so a project that depends on it resolves the ranges the package declares.`;
+};
+
+const formatUnsafeDependenciesPackedNotice = (unsafeNames: PackageName[]): string =>
+{
+  const displayNames = formatPackageDisplayNameList(unsafeNames);
+
+  return `rattlebell.json lists ${displayNames} in unsafeDependencies; the package carries them as dependencies, so a project that installs it needs a version the platform accepted or its own entry in unsafeDependencies.`;
 };
 
 const buildNotLoggedInError = (registryUrl: string): BellError =>
@@ -225,6 +237,13 @@ export const packPublishableProject = async (params: {
   if (overriddenNames.length > 0)
   {
     params.report({ kind: 'notice', text: formatOverridesLeftOutNotice(overriddenNames) });
+  }
+
+  const unsafeNames = listPackageNames(project.value.manifest.unsafeDependencies);
+
+  if (unsafeNames.length > 0)
+  {
+    params.report({ kind: 'notice', text: formatUnsafeDependenciesPackedNotice(unsafeNames) });
   }
 
   return packed;
