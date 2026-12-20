@@ -1,12 +1,12 @@
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PlatformCheckRefusal, PlatformCheckState } from '@rattlebell/contract/platform-checks';
+import type { PlatformCheckRefusal, PlatformCheckState, PlatformCheckStep } from '@rattlebell/contract/platform-checks';
 import type { Version } from '@rattlebell/contract/versions';
-import type { z } from 'zod';
 import type { ChildProcessEnd } from '../lib/child-process.ts';
 import type { BuildEventStderr, BuildEventSummary } from './build-events.ts';
 import type { CheckCrate } from './check-plan.ts';
 
 import { archivePathSchema } from '@rattlebell/contract/archive-paths';
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { PLATFORM_CHECK_GOAL_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { platformCheckStepSchema } from '@rattlebell/contract/platform-checks';
 
@@ -14,8 +14,6 @@ import { isCrateSourcePath } from './check-plan.ts';
 
 // The most characters of a diagnostic a result carries; the shell reads at most this many of each stderr file.
 export const DIAGNOSTIC_MAX_LENGTH = 16_000;
-
-type PlatformCheckStep = z.infer<typeof platformCheckStepSchema>;
 
 // An end of the run of Bazel other than its timeout.
 type BazelRunEnd = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
@@ -78,22 +76,13 @@ type PackageCheckUndecidedCauseDependencyUndecided = {
   names: PackageName[];
 };
 
-type PackageCheckUndecidedCauseTimedOut = {
-  kind: 'timed-out';
-};
-
-type PackageCheckUndecidedCauseBazelEnded = {
-  kind: 'bazel-ended';
-  end: BazelRunEnd;
-};
-
 // The detail of a run beside the state undecided, which the contract leaves to its timeout.
 export type PackageCheckUndecidedCause =
   | PackageCheckUndecidedCauseRefusalUnread
   | PackageCheckUndecidedCauseStepFailed
   | PackageCheckUndecidedCauseDependencyUndecided
-  | PackageCheckUndecidedCauseTimedOut
-  | PackageCheckUndecidedCauseBazelEnded;
+  | CrateNotBuiltCauseTimedOut
+  | CrateNotBuiltCauseBazelEnded;
 
 type PackageCheckResultAccepted = {
   state: Extract<PlatformCheckState, 'accepted'>;
@@ -160,12 +149,12 @@ const toCrateRunOutcome = (params: {
   outcomesBelow: Map<PackageName, CrateRunOutcome>;
 }): CrateRunOutcome =>
 {
-  if (params.events.builtLabels.includes(params.crate.label))
+  // The rules run proving actions under targets of their own, which the label of the crate need not depend on, so a
+  // failed action of the crate outweighs a built label.
+  const failedAction = params.events.failedActions.find((action) =>
   {
-    return { name: params.crate.name, kind: 'built' };
-  }
-
-  const failedAction = params.events.failedActions.find((action) => action.packageName === params.crate.name);
+    return action.packageName === params.crate.bazelPackage;
+  });
 
   if (failedAction !== undefined)
   {
@@ -177,6 +166,11 @@ const toCrateRunOutcome = (params: {
       exitCode: failedAction.exitCode,
       diagnostic: findActionDiagnostic({ stderr: failedAction.stderr, diagnostics: params.diagnostics }),
     };
+  }
+
+  if (params.events.builtLabels.includes(params.crate.label))
+  {
+    return { name: params.crate.name, kind: 'built' };
   }
 
   const unbuiltDependencyNames = params.crate.dependencyNames.filter((dependencyName) =>
@@ -240,15 +234,15 @@ export const toCrateRunOutcomes = (params: {
 const REFUSED_GOAL_PATTERN = /\bgoal `([^`]+)`/;
 const GOAL_PLACE_PATTERN = /^\s*--> (.+):(\d+):(\d+)\s*$/m;
 
-// The path Rattle prints leads to the workspace folder of the crate, which is named for the crate; the first folder of
-// that name after which a source path of the package follows ends that lead.
-const findPackageRelativePath = (printedPath: string, crateName: PackageName): string | null =>
+// The path Rattle prints leads to the workspace folder of the crate, its Bazel package; the first folder of that name
+// after which a source path of the package follows ends that lead.
+const findPackageRelativePath = (printedPath: string, bazelPackage: string): string | null =>
 {
   const segments = printedPath.split('/');
 
   for (const [index, segment] of segments.entries())
   {
-    if (segment !== crateName)
+    if (segment !== bazelPackage)
     {
       continue;
     }
@@ -266,7 +260,7 @@ const findPackageRelativePath = (printedPath: string, crateName: PackageName): s
 
 // The failed goal and its place out of the stderr text of a failed proving step of the crate; null for any text of
 // another form.
-export const findRefusedGoal = (diagnostic: string, crateName: PackageName): RefusedGoal | null =>
+export const findRefusedGoal = (diagnostic: string, bazelPackage: string): RefusedGoal | null =>
 {
   const goalMatch = REFUSED_GOAL_PATTERN.exec(diagnostic);
 
@@ -283,7 +277,7 @@ export const findRefusedGoal = (diagnostic: string, crateName: PackageName): Ref
     return null;
   }
 
-  const path = findPackageRelativePath(placeMatch[1], crateName);
+  const path = findPackageRelativePath(placeMatch[1], bazelPackage);
   const line = Number(placeMatch[2]);
   const column = Number(placeMatch[3]);
 
@@ -334,7 +328,7 @@ const toStepFailedCheckResult = (params: {
 
   const refusedGoal = params.outcome.diagnostic === null
     ? null
-    : findRefusedGoal(params.outcome.diagnostic, params.crate.name);
+    : findRefusedGoal(params.outcome.diagnostic, params.crate.bazelPackage);
 
   if (refusedGoal === null)
   {
@@ -385,7 +379,7 @@ const toNotBuiltCheckResult = (params: {
       });
       const refusedDependency = dependencyResults
         .filter((result) => result.state === 'refused')
-        .toSorted((left, right) => (left.name < right.name ? -1 : 1))
+        .toSorted((left, right) => compareCodeUnits(left.name, right.name))
         .at(0);
 
       if (refusedDependency === undefined)
@@ -406,22 +400,9 @@ const toNotBuiltCheckResult = (params: {
       };
     }
     case 'timed-out':
-    {
-      return {
-        name: params.crate.name,
-        version: params.crate.version,
-        state: 'undecided',
-        cause: { kind: 'timed-out' },
-      };
-    }
     case 'bazel-ended':
     {
-      return {
-        name: params.crate.name,
-        version: params.crate.version,
-        state: 'undecided',
-        cause: { kind: 'bazel-ended', end: params.cause.end },
-      };
+      return { name: params.crate.name, version: params.crate.version, state: 'undecided', cause: params.cause };
     }
   }
 };

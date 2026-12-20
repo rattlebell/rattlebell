@@ -30,6 +30,7 @@ const buildSpecCheckCrate = (params: {
     version: versionSchema.parse(params.version ?? '1.0.0'),
     kind: 'library',
     dependencyNames: (params.dependencyNames ?? []).map((name) => packageNameSchema.parse(name)),
+    bazelPackage: params.name,
     label: `//${params.name}:${params.name}`,
   };
 };
@@ -84,7 +85,22 @@ describe('toCrateRunOutcomes', () =>
 {
   const emptyEvents: BuildEventSummary = { builtLabels: [], failedActions: [] };
 
-  it('answers built for a crate whose label Bazel built, even beside a failed action of its own', () =>
+  it('answers built for a crate whose label Bazel built while no action of its own failed', () =>
+  {
+    const events: BuildEventSummary = {
+      builtLabels: ['//lib:lib'],
+      failedActions: [buildSpecFailedAction({ packageName: 'other' })],
+    };
+
+    expect(toCrateRunOutcomes({
+      crates: [buildSpecCheckCrate({ name: 'lib' })],
+      events: events,
+      runEnd: { kind: 'exited', exitCode: 1 },
+      diagnostics: {},
+    })).toEqual([{ name: 'lib', kind: 'built' }]);
+  });
+
+  it('answers step-failed for a crate whose label Bazel built beside a failed action of its own', () =>
   {
     const events: BuildEventSummary = {
       builtLabels: ['//lib:lib'],
@@ -96,7 +112,34 @@ describe('toCrateRunOutcomes', () =>
       events: events,
       runEnd: { kind: 'exited', exitCode: 1 },
       diagnostics: {},
-    })).toEqual([{ name: 'lib', kind: 'built' }]);
+    })).toEqual([
+      {
+        name: 'lib',
+        kind: 'step-failed',
+        mnemonic: 'RattleTheorem',
+        spawnCode: 'NON_ZERO_EXIT',
+        exitCode: 1,
+        diagnostic: null,
+      },
+    ]);
+  });
+
+  it('matches a failed action by the Bazel package of the crate, not by its name', () =>
+  {
+    const crate = { ...buildSpecCheckCrate({ name: 'lib' }), bazelPackage: 'lib_folder' };
+    const failedActions = [
+      buildSpecFailedAction({ packageName: 'lib', mnemonic: 'RattleBodies' }),
+      buildSpecFailedAction({ packageName: 'lib_folder', mnemonic: 'RattleTheorem' }),
+    ];
+
+    const [outcome] = toCrateRunOutcomes({
+      crates: [crate],
+      events: { builtLabels: [], failedActions: failedActions },
+      runEnd: { kind: 'exited', exitCode: 1 },
+      diagnostics: {},
+    });
+
+    expect(outcome).toMatchObject({ kind: 'step-failed', mnemonic: 'RattleTheorem' });
   });
 
   it('answers the first failed action of the crate with its diagnostic, before its dependencies', () =>
@@ -230,7 +273,7 @@ describe('toCrateRunOutcomes', () =>
 
 describe('findRefusedGoal', () =>
 {
-  const crateName = packageNameSchema.parse('app');
+  const bazelPackage = 'app';
 
   it.each<{ title: string; path: string; }>([
     { title: 'a path of the execution root', path: 'app/src/lib.rt' },
@@ -241,7 +284,7 @@ describe('findRefusedGoal', () =>
     },
   ])('reads the goal and its place relative to the package from $title', (testCase) =>
   {
-    expect(findRefusedGoal(formatSpecRefusalDiagnostic({ goal: 'sum_positive', path: testCase.path }), crateName))
+    expect(findRefusedGoal(formatSpecRefusalDiagnostic({ goal: 'sum_positive', path: testCase.path }), bazelPackage))
       .toEqual({ goal: 'sum_positive', place: { path: 'src/lib.rt', line: 12, column: 5 } });
   });
 
@@ -249,7 +292,7 @@ describe('findRefusedGoal', () =>
   {
     const diagnostic = formatSpecRefusalDiagnostic({ goal: 'add', path: 'app/proofs/app/add.antt' });
 
-    expect(findRefusedGoal(diagnostic, crateName)?.place.path).toBe('proofs/app/add.antt');
+    expect(findRefusedGoal(diagnostic, bazelPackage)?.place.path).toBe('proofs/app/add.antt');
   });
 
   it.each<{ title: string; diagnostic: string; }>([
@@ -274,7 +317,7 @@ describe('findRefusedGoal', () =>
     },
   ])('answers null for $title', (testCase) =>
   {
-    expect(findRefusedGoal(testCase.diagnostic, crateName)).toBeNull();
+    expect(findRefusedGoal(testCase.diagnostic, bazelPackage)).toBeNull();
   });
 });
 
