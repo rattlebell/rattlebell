@@ -8,7 +8,7 @@ This page explains how `bell check` proves the project and its dependencies in a
 
 `bell check` is new, and three of its parts no run has seen work:
 
-- No real Bazel has run `bell check` yet. Its specs run it against a fake `bazel` that writes the build events Bazel's protocol defines.
+- No real Bazel has run `bell check` yet. Its specs run it against a fake `bazel` that writes the build events Bazel's protocol defines. The same Bazel build, run by hand, has been measured; see [The machine](#the-machine).
 - No readable source shows how Rattle prints a failed goal. `bell check` reads it in an assumed form, the form of a Rust diagnostic: the goal in backticks after the word `goal`, and below it a line `--> <path>:<line>:<column>`. A refusal in any other form reads as `undecided` with the text Rattle printed, never as `accepted`.
 - The registry serves no proof kit yet, so a check runs only with a Rattle tree of your own in `RATTLE_HOME`; see [The Rattle tree](#the-rattle-tree).
 
@@ -58,7 +58,9 @@ app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
 bell check --timeout 3600
 ```
 
-`--timeout` stops the build after that many seconds, a whole number from 1. On the timeout, `bell check` asks Bazel to stop with SIGINT, so it cancels its actions and closes its files, and ends it with SIGKILL 10 seconds later. What Bazel decided before stays decided; every other package is `undecided` with the cause `timed-out`. Without `--timeout` the build runs until it ends.
+`--timeout` bounds each run of Bazel to that many seconds, a whole number from 1: the probe of `bazel --version`, and then the build. On the timeout, `bell check` asks Bazel to stop with SIGINT, so it cancels its actions and closes its files, and ends it with SIGKILL 10 seconds later. Both signals reach every process Bazel started, such as the Bazel a Bazelisk runs. What the build decided before stays decided; every other package is `undecided` with the cause `timed-out`. A probe that outlasts the timeout, such as a Bazelisk that is still downloading its Bazel, ends `bell check` with `bazel-version-mismatch` before the build. Without `--timeout` Bazel runs until it ends.
+
+Ctrl-C reaches Bazel the same way: `bell check` passes the SIGINT on to Bazel and its processes, and reports what Bazel decided before it stopped.
 
 ## The JSON result
 
@@ -92,7 +94,7 @@ A refusal by a dependency is `{ "kind": "dependency-refused", "name": ..., "vers
 
 A verified build needs a whole Rattle tree, not just the compiler. `bell check` takes it from the first of these that applies:
 
-1. `RATTLE_HOME`, when it is set: the folder `rattle` of a checkout of the [Rattle repository](https://github.com/anthropics/rattle) in which you bootstrapped the compiler and recorded the results with `bazel build --define checked=record`. It stands before any pinned toolchain.
+1. `RATTLE_HOME`, when it is set: the folder `rattle` of a checkout of the [Rattle repository](https://github.com/anthropics/rattle) in which you bootstrapped the compiler and recorded the results with `bazel build --define checked=record`. It stands before any pinned toolchain, and a relative path counts from the folder you run `bell` in.
 2. Otherwise the machine must be x86-64 Linux with AVX2, as for [bell build](/docs/building#how-bell-build-finds-the-compiler), and the tree is the proof kit of the toolchain the project pins, from the store. Without a pin `bell check` ends with `toolchain-not-pinned`, with a pin the lockfile does not lock with `toolchain-not-installed`, and without the kit in the store with `proof-kit-not-installed`.
 
 Either tree must hold these paths, or `bell check` ends with `rattle-tree-incomplete` and names each one missing:
@@ -121,7 +123,13 @@ The build runs with `--define=checked=take`, `--sandbox_default_allow_network=fa
 
 A check runs where Rattle runs: x86-64 Linux with AVX2. The first run of a workspace needs the network: Bazel fetches the Bazel modules Rattle depends on, as named in the `MODULE.bazel` of the tree, and keeps them in its cache for later runs.
 
-The cost: the README of Rattle asks for 16 GiB of memory and about 10 GB of disk for a verified build. Recording the results of a proof kit peaked at 15.3 GB of memory. A proof kit takes about 4 GB of disk: 3 GB of recorded results, and the compiler and the library, which the kit holds a second time beside the toolchain. No run has measured the time of a check yet.
+The cost: the README of Rattle asks for 16 GiB of memory and about 10 GB of disk for a verified build. A proof kit takes about 4 GB of disk: 3 GB of recorded results, and the compiler and the library, which the kit holds a second time beside the toolchain.
+
+The owner of rattlebell measured the Bazel build `bell check` runs by hand, on an x86-64 Linux machine with 16 vCPUs and 64 GB of memory, with Bazel 9.3.1 and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. No run of `bell check` itself has happened yet.
+
+- Recording the results of the logic and the library of Rattle once, with `bazel build --define checked=record`, took 307 s with a peak of 15.3 GB of memory, and left 30 tar files of 3.0 GB.
+- The Rattle tree takes 1.1 GB of disk, and the output base of Bazel 4.9 GB.
+- A tiny package checked in about 59 s cold and about 5 s warm, on 6 CPUs.
 
 ## The proof declaration does not count
 

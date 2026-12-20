@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises';
 
 import { describe, expect, it } from 'vitest';
 
-import type { ChildProcessOutcome } from './child-process.ts';
+import type { ChildProcessOutcome, ChildProcessTimeout } from './child-process.ts';
 
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildChildProcessEnv, formatChildProcessOutcome, runChildProcess } from './child-process.ts';
@@ -15,25 +15,23 @@ type SpecLine = {
 const runSpecScript = async (params: {
   script: string;
   folderPath: string;
-  timeoutMs: number | null;
-  graceMs?: number;
+  timeout: ChildProcessTimeout | null;
+  onLine?: (line: SpecLine) => void;
 }): Promise<{ outcome: ChildProcessOutcome; lines: SpecLine[]; }> =>
 {
   const lines: SpecLine[] = [];
-  const childProcess = {
+
+  const outcome = await runChildProcess({
     command: ['/bin/sh', '-c', params.script],
     folderPath: params.folderPath,
     env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
-    onLine: (stream: 'stdout' | 'stderr', line: string): void =>
+    onLine: (stream, line) =>
     {
       lines.push({ stream: stream, line: line });
+      params.onLine?.({ stream: stream, line: line });
     },
-    timeoutMs: params.timeoutMs,
-  };
-
-  const outcome = params.graceMs === undefined
-    ? await runChildProcess(childProcess)
-    : await runChildProcess({ ...childProcess, graceMs: params.graceMs });
+    timeout: params.timeout,
+  });
 
   return { outcome: outcome, lines: lines };
 };
@@ -75,7 +73,7 @@ describe('runChildProcess', () =>
     const run = await runSpecScript({
       script: 'pwd; echo one; echo warning >&2; echo two; exit 3',
       folderPath: folderPath,
-      timeoutMs: null,
+      timeout: null,
     });
 
     expect(run.outcome).toEqual({ kind: 'exited', exitCode: 3 });
@@ -92,7 +90,7 @@ describe('runChildProcess', () =>
     const run = await runSpecScript({
       script: 'echo "${RATTLEBELL_SPEC_VARIABLE:-unset}"',
       folderPath: await createTemporaryFolder(),
-      timeoutMs: null,
+      timeout: null,
     });
 
     expect(run.lines).toEqual([{ stream: 'stdout', line: 'unset' }]);
@@ -103,7 +101,7 @@ describe('runChildProcess', () =>
     const run = await runSpecScript({
       script: 'kill -TERM $$',
       folderPath: await createTemporaryFolder(),
-      timeoutMs: null,
+      timeout: null,
     });
 
     expect(run.outcome).toEqual({ kind: 'killed', signal: 'SIGTERM' });
@@ -119,7 +117,7 @@ describe('runChildProcess', () =>
       {
         throw new Error('A child that never started wrote a line.');
       },
-      timeoutMs: null,
+      timeout: null,
     });
 
     expect(outcome).toEqual({ kind: 'not-started', errorCode: 'ENOENT' });
@@ -130,7 +128,7 @@ describe('runChildProcess', () =>
     const run = await runSpecScript({
       script: 'exit 0',
       folderPath: await createTemporaryFolder(),
-      timeoutMs: 10_000,
+      timeout: { afterMs: 10_000, graceMs: 10_000 },
     });
 
     expect(run.outcome).toEqual({ kind: 'exited', exitCode: 0 });
@@ -143,7 +141,7 @@ describe('runChildProcess', () =>
     const run = await runSpecScript({
       script: 'echo started; exec sleep 30',
       folderPath: await createTemporaryFolder(),
-      timeoutMs: 200,
+      timeout: { afterMs: 200, graceMs: 10_000 },
     });
 
     expect(run.outcome).toEqual({ kind: 'timed-out' });
@@ -158,12 +156,47 @@ describe('runChildProcess', () =>
     const run = await runSpecScript({
       script: 'trap "" INT; exec sleep 30',
       folderPath: await createTemporaryFolder(),
-      timeoutMs: 200,
-      graceMs: 300,
+      timeout: { afterMs: 200, graceMs: 300 },
     });
 
     expect(run.outcome).toEqual({ kind: 'timed-out' });
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(500);
     expect(Date.now() - startedAt).toBeLessThan(5000);
+  });
+
+  it('kills the processes the child started too, which hold its output open', async () =>
+  {
+    const startedAt = Date.now();
+
+    const run = await runSpecScript({
+      script: 'trap "" INT; sleep 30; exit 0',
+      folderPath: await createTemporaryFolder(),
+      timeout: { afterMs: 200, graceMs: 300 },
+    });
+
+    expect(run.outcome).toEqual({ kind: 'timed-out' });
+    expect(Date.now() - startedAt).toBeLessThan(5000);
+  });
+
+  it('forwards a SIGINT that bell receives to the child, and stops listening once the child closed', async () =>
+  {
+    const listenerCount = process.listenerCount('SIGINT');
+
+    const run = await runSpecScript({
+      script: "trap 'kill $pid; echo interrupted; exit 7' INT; sleep 30 > /dev/null & pid=$!; echo started; wait $pid",
+      folderPath: await createTemporaryFolder(),
+      timeout: null,
+      onLine: (line) =>
+      {
+        if (line.line === 'started')
+        {
+          process.emit('SIGINT');
+        }
+      },
+    });
+
+    expect(run.outcome).toEqual({ kind: 'exited', exitCode: 7 });
+    expect(run.lines).toEqual([{ stream: 'stdout', line: 'started' }, { stream: 'stdout', line: 'interrupted' }]);
+    expect(process.listenerCount('SIGINT')).toBe(listenerCount);
   });
 });

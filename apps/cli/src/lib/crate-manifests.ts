@@ -3,15 +3,17 @@ import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
+import type { CompilerCommandText } from '../toolchain/host.ts';
+
 import { buildCrateLinkFolderPath, getSortedPackageNames } from '../resolve/build-plan.ts';
 import { loadManifest } from './project.ts';
 
 // The manifest of each crate the lockfile locks, read through its link in the project; commandText is the command its
-// fix runs again, such as bell build.
+// fix runs again.
 export const loadCrateManifests = async (params: {
   projectFolderPath: string;
   lockfile: Lockfile;
-  commandText: string;
+  commandText: CompilerCommandText;
 }): Promise<BellResult<Record<PackageName, Manifest>>> =>
 {
   const crateManifests: Record<PackageName, Manifest> = {};

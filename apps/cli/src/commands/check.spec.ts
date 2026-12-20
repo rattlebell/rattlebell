@@ -1,28 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest } from '@rattlebell/contract/manifest';
-
 import type { CommandEvent } from '../command.ts';
 import type { ProofKitFolders } from '../lib/toolchain-store.ts';
 import type { CheckPlan } from '../resolve/check-plan.ts';
 
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { lockfileSchema } from '@rattlebell/contract/lockfile';
-import { manifestSchema } from '@rattlebell/contract/manifest';
-
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
-import { loadManifest, loadProject } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createProofKitFolders } from '../lib/toolchain-store.ts';
 import { planCheck } from '../resolve/check-plan.ts';
 import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
+import {
+  arrangeSpecInstalledProject,
+  specAppLockfile,
+  specAppManifest,
+  specGeometryManifest,
+  specPinnedAppManifest,
+} from '../testing/project-crates.ts';
+import { createSpecRattleTree, SPEC_BAZEL_VERSION } from '../testing/rattle-tree.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { RATTLE_TREE_VERIFIED_BUILD_PATHS } from '../toolchain/rattle-tree.ts';
 import { checkCommand } from './check.ts';
 
 vi.mock('../lib/project.ts', () =>
@@ -35,38 +35,6 @@ vi.mock('../lib/lockfile.ts', () =>
   return { loadInstalledLockfile: vi.fn() };
 });
 
-const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
-const SPEC_RATTLE = 'b'.repeat(40);
-const SPEC_BAZEL_VERSION = '9.3.1';
-
-const buildSpecManifest = (params: {
-  name: string;
-  root: string;
-  dependencies: Record<string, unknown>;
-}): Manifest =>
-{
-  return manifestSchema.parse({
-    name: params.name,
-    version: '1.0.0',
-    description: 'A crate of the spec.',
-    license: 'MIT',
-    root: params.root,
-    dependencies: params.dependencies,
-  });
-};
-
-const rootManifest = buildSpecManifest({ name: 'app', root: 'src/main.rt', dependencies: { geometry: '^1.0.0' } });
-const geometryManifest = buildSpecManifest({ name: 'geometry', root: 'src/lib.rt', dependencies: {} });
-const pinnedRootManifest = manifestSchema.parse({ ...rootManifest, rattle: SPEC_RATTLE });
-
-const lockfile: Lockfile = lockfileSchema.parse({
-  formatVersion: 1,
-  toolchain: { rattle: SPEC_RATTLE, target: 'x86_64-linux', integrity: SPEC_INTEGRITY },
-  packages: {
-    geometry: { source: 'registry', version: '1.0.0', integrity: SPEC_INTEGRITY, dependencies: [] },
-  },
-});
-
 type SpecFixture = {
   projectFolderPath: string;
   geometryFolderPath: string;
@@ -76,14 +44,18 @@ type SpecFixture = {
   eventsPath: string;
 };
 
-// A fake of Bazel: --version prints the version of SPEC_BAZEL_VERSION; build writes the events of the fixture to the
-// file its argument names, prints a line on each stream, and exits with SPEC_BAZEL_EXIT_CODE, or sleeps under
-// SPEC_BAZEL_SLEEP.
+// A fake of Bazel: --version prints the version of SPEC_BAZEL_VERSION, or sleeps under SPEC_BAZEL_VERSION_SLEEP; build
+// writes the events of the fixture to the file its argument names, prints a line on each stream, and exits with
+// SPEC_BAZEL_EXIT_CODE, or sleeps under SPEC_BAZEL_SLEEP.
 const buildFakeBazelScript = (fixture: SpecFixture): string =>
 {
   return `#!/bin/sh
 if [ "$1" = "--version" ]
 then
+  if [ -n "$SPEC_BAZEL_VERSION_SLEEP" ]
+  then
+    exec /bin/sleep 30
+  fi
   echo "bazel $SPEC_BAZEL_VERSION"
   exit 0
 fi
@@ -109,43 +81,19 @@ exit "$SPEC_BAZEL_EXIT_CODE"
 `;
 };
 
-const createSpecRattleTree = async (): Promise<string> =>
-{
-  const rattleTreePath = await createTemporaryFolder();
-
-  for (const treePath of RATTLE_TREE_VERIFIED_BUILD_PATHS)
-  {
-    const absolutePath = join(rattleTreePath, treePath.path);
-
-    if (treePath.kind === 'folder')
-    {
-      await mkdir(absolutePath, { recursive: true });
-
-      continue;
-    }
-
-    await mkdir(join(absolutePath, '..'), { recursive: true });
-    await writeFile(absolutePath, treePath.path === '.bazelversion' ? `${SPEC_BAZEL_VERSION}\n` : '');
-
-    if (treePath.kind === 'executable-file')
-    {
-      await chmod(absolutePath, 0o755);
-    }
-  }
-
-  return rattleTreePath;
-};
-
 const createSpecFixture = async (): Promise<SpecFixture> =>
 {
   const projectFolderPath = await createTemporaryFolder();
   const bazelFolderPath = await createTemporaryFolder();
+  const rattleTreePath = await createTemporaryFolder();
   const geometryFolderPath = join(projectFolderPath, '.rattlebell', 'crates', 'geometry');
+
+  await createSpecRattleTree(rattleTreePath);
 
   const fixture: SpecFixture = {
     projectFolderPath: projectFolderPath,
     geometryFolderPath: geometryFolderPath,
-    rattleTreePath: await createSpecRattleTree(),
+    rattleTreePath: rattleTreePath,
     bazelFolderPath: bazelFolderPath,
     argumentsPath: join(projectFolderPath, 'bazel-arguments'),
     eventsPath: join(projectFolderPath, 'bazel-events'),
@@ -164,27 +112,6 @@ const createSpecFixture = async (): Promise<SpecFixture> =>
   await chmod(join(bazelFolderPath, 'bazel'), 0o755);
 
   return fixture;
-};
-
-const arrangeInstalledProject = (fixture: SpecFixture, projectManifest: Manifest = rootManifest): void =>
-{
-  vi.mocked(loadProject).mockResolvedValue({
-    success: true,
-    value: { folderPath: fixture.projectFolderPath, manifest: projectManifest },
-  });
-  vi.mocked(loadInstalledLockfile).mockResolvedValue({ success: true, value: lockfile });
-  vi.mocked(loadManifest).mockImplementation((folderPath) =>
-  {
-    if (folderPath === fixture.geometryFolderPath)
-    {
-      return Promise.resolve({ success: true, value: geometryManifest });
-    }
-
-    return Promise.resolve({
-      success: false,
-      error: { code: 'manifest-not-found', message: `No manifest in ${folderPath}.`, fix: 'Run bell init.' },
-    });
-  });
 };
 
 const buildSpecEnv = (fixture: SpecFixture, values: Record<string, string>): Record<string, string> =>
@@ -234,9 +161,9 @@ const runSpecCheck = async (params: {
 const planSpecCheck = (fixture: SpecFixture): CheckPlan =>
 {
   const plan = planCheck({
-    lockfile: lockfile,
-    rootManifest: rootManifest,
-    crateManifests: { [geometryManifest.name]: geometryManifest },
+    lockfile: specAppLockfile,
+    rootManifest: specAppManifest,
+    crateManifests: { [specGeometryManifest.name]: specGeometryManifest },
     projectFolderPath: fixture.projectFolderPath,
     rattleTreePath: fixture.rattleTreePath,
     bazelVersionText: `${SPEC_BAZEL_VERSION}\n`,
@@ -286,7 +213,7 @@ describe('checkCommand', () =>
   beforeEach(async () =>
   {
     fixture = await createSpecFixture();
-    arrangeInstalledProject(fixture);
+    arrangeSpecInstalledProject({ projectFolderPath: fixture.projectFolderPath, projectManifest: specAppManifest });
   });
 
   afterEach(() =>
@@ -465,6 +392,20 @@ app 1.0.0: undecided, its dependencies geometry are undecided
 2 packages: 0 accepted, 0 refused, 2 undecided.`);
   }, 15_000);
 
+  it('names how Bazel ended for a package it decided nothing of', async () =>
+  {
+    const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '37' }) });
+
+    if (!run.outcome.success)
+    {
+      throw new Error('The check failed.');
+    }
+
+    expect(checkCommand.text(run.outcome.value)).toBe(`geometry 1.0.0: undecided, Bazel exited with the code 37
+app 1.0.0: undecided, its dependencies geometry are undecided
+2 packages: 0 accepted, 0 refused, 2 undecided.`);
+  });
+
   it('answers bazel-not-found when the PATH holds no bazel, and writes the workspace all the same', async () =>
   {
     const emptyFolderPath = await createTemporaryFolder();
@@ -474,6 +415,42 @@ app 1.0.0: undecided, its dependencies geometry are undecided
     expect(run.outcome).toMatchObject({ success: false, error: { code: 'bazel-not-found' } });
     expect(run.events).toEqual([]);
     expect(await isPathPresent(join(planSpecCheck(fixture).workspaceFolderPath, 'MODULE.bazel'))).toBe(true);
+  });
+
+  it('answers bazel-version-mismatch when the probe of the version outlasts the timeout, and runs no build', async () =>
+  {
+    const run = await runSpecCheck({
+      fixture: fixture,
+      env: buildSpecEnv(fixture, { SPEC_BAZEL_VERSION_SLEEP: '1' }),
+      timeout: '1',
+    });
+
+    expect(run.outcome).toEqual({
+      success: false,
+      error: {
+        code: 'bazel-version-mismatch',
+        message: '`bazel --version` printed no version within the timeout of 1 second.',
+        fix: `Run \`bazel --version\` once in ${
+          planSpecCheck(fixture).workspaceFolderPath
+        }, so that Bazelisk downloads the Bazel the Rattle tree needs, or give --timeout more seconds, then run \`bell check\` again.`,
+      },
+    });
+    expect(await isPathPresent(fixture.argumentsPath)).toBe(false);
+  }, 15_000);
+
+  it('builds with the absolute path of a RATTLE_HOME relative to the folder bell runs in', async () =>
+  {
+    const plan = planSpecCheck(fixture);
+    const moduleFile = plan.files.find((file) => file.relativePath === 'MODULE.bazel');
+
+    const run = await runSpecCheck({
+      fixture: fixture,
+      env: buildSpecEnv(fixture, { RATTLE_HOME: relative(fixture.projectFolderPath, fixture.rattleTreePath) }),
+    });
+
+    expect(run.outcome.success).toBe(true);
+    expect(moduleFile?.text).toContain(`path = "${fixture.rattleTreePath}"`);
+    expect(await readFile(join(plan.workspaceFolderPath, 'MODULE.bazel'), 'utf8')).toBe(moduleFile?.text);
   });
 
   it('answers bazel-version-mismatch when bazel prints another version than the .bazelversion of the tree', async () =>
@@ -501,7 +478,10 @@ app 1.0.0: undecided, its dependencies geometry are undecided
 
   it('answers proof-kit-not-installed when RATTLE_HOME is not set and the store holds no proof kit of the pin', async () =>
   {
-    arrangeInstalledProject(fixture, pinnedRootManifest);
+    arrangeSpecInstalledProject({
+      projectFolderPath: fixture.projectFolderPath,
+      projectManifest: specPinnedAppManifest,
+    });
 
     const run = await runSpecCheck({
       fixture: fixture,

@@ -5,17 +5,11 @@ import { describe, expect, it } from 'vitest';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
+import { buildSpecRegistryEntry } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadCrateManifests } from './crate-manifests.ts';
 
-const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
-
-const lockfile = lockfileSchema.parse({
-  formatVersion: 1,
-  packages: {
-    geometry: { source: 'registry', version: '1.0.0', integrity: SPEC_INTEGRITY, dependencies: [] },
-  },
-});
+const lockfile = lockfileSchema.parse({ formatVersion: 1, packages: { geometry: buildSpecRegistryEntry([]) } });
 
 const writeSpecCrateManifest = async (projectFolderPath: string, manifestText: string): Promise<void> =>
 {
