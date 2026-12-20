@@ -1,8 +1,24 @@
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
+import type { ProjectCrate } from './build-plan.ts';
+
+import { orderProjectCrates } from './build-plan.ts';
+
+// Relative to the folder of the project.
+const CHECK_WORKSPACE_FOLDER_PATH = '.rattlebell/check/workspace';
+const CHECK_BUILD_EVENTS_PATH = '.rattlebell/check/build-events.json';
+
+const CHECK_COMMAND_TEXT = 'bell check';
+
+// The module name the Rattle tree declares in its MODULE.bazel.
+const RATTLE_MODULE_NAME = 'rattle';
+const RATTLE_RULES_LABEL = '@rattle//bazel:rules.bzl';
+const RATTLE_STD_LABEL = '@rattle//library/std';
+
+const GENERATED_FILE_HEADER = '# Written by bell check, which writes it anew on each run.';
 
 // The rule of Rattle that builds the crate: rattle_library or rattle_binary.
 export type CheckCrateKind = 'library' | 'program';
@@ -39,9 +55,12 @@ export type CheckPlan = {
   crates: CheckCrate[];
 };
 
+// The folder of the srcs, which holds the root file of a crate.
+const ROOT_SOURCE_FOLDER_NAME = 'src';
+
 // What the rules of Rattle read of a crate: its srcs, its specs and lemmas, and its proofs.
 const crateSourceFolders: { folderName: string; extensions: string[]; }[] = [
-  { folderName: 'src', extensions: ['.rt', '.rs'] },
+  { folderName: ROOT_SOURCE_FOLDER_NAME, extensions: ['.rt', '.rs'] },
   { folderName: 'specs', extensions: ['.antt'] },
   { folderName: 'lemmas', extensions: ['.antt'] },
   { folderName: 'proofs', extensions: ['.antt'] },
@@ -69,6 +88,186 @@ export const isCrateSourcePath = (relativePath: string): boolean =>
   return sourceFolder.extensions.some((extension) => relativePath.endsWith(extension));
 };
 
+const crateKindRuleNames = {
+  library: 'rattle_library',
+  program: 'rattle_binary',
+} as const satisfies Record<CheckCrateKind, string>;
+
+// The default roots of rattle_binary; every other root builds a library, as with rattle_library.
+const PROGRAM_ROOT_FILE_NAMES = ['main.rt', 'main.rs'];
+
+const getCrateKind = (rootPath: string): CheckCrateKind =>
+{
+  const rootFileName = rootPath.slice(rootPath.lastIndexOf('/') + 1);
+
+  return PROGRAM_ROOT_FILE_NAMES.includes(rootFileName) ? 'program' : 'library';
+};
+
+const buildCrateLabel = (crateName: PackageName): string =>
+{
+  return `//${crateName}:${crateName}`;
+};
+
+const isControlCharacter = (character: string): boolean =>
+{
+  const codePoint = character.codePointAt(0);
+
+  return codePoint !== undefined && (codePoint <= 0x1f || codePoint === 0x7f);
+};
+
+// Bazel's LabelValidator.validateTargetName admits every other character; the segment rules it adds hold through
+// isCrateSourcePath.
+const LABEL_REFUSED_CHARACTERS = [':', '\\'];
+
+const findLabelRefusedCharacter = (targetName: string): string | null =>
+{
+  const character = [...targetName].find((candidate) =>
+  {
+    return isControlCharacter(candidate) || LABEL_REFUSED_CHARACTERS.includes(candidate);
+  });
+
+  return character ?? null;
+};
+
+const describeCharacter = (character: string): string =>
+{
+  if (isControlCharacter(character))
+  {
+    const codePoint = character.codePointAt(0) ?? 0;
+
+    return `the control character U+${codePoint.toString(16).toUpperCase().padStart(4, '0')}`;
+  }
+
+  return `the character ${character}`;
+};
+
+// A Starlark string literal in double quotes; the caller has refused every control character.
+const formatStarlarkString = (text: string): string =>
+{
+  return `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
+};
+
+const findTreePathError = (rattleTreePath: string): BellError | null =>
+{
+  const character = [...rattleTreePath].find(isControlCharacter);
+
+  if (character === undefined)
+  {
+    return null;
+  }
+
+  const quotedPath = JSON.stringify(rattleTreePath);
+  const characterText = describeCharacter(character);
+
+  return {
+    code: 'check-path-unsupported',
+    message:
+      `The path of the Rattle tree ${quotedPath} holds ${characterText}, which the MODULE.bazel of the check cannot name.`,
+    fix:
+      `Use a Rattle tree whose path holds no control character: set RATTLE_HOME to such a checkout, or RATTLEBELL_HOME to such a folder for the proof kit of the store, then run \`${CHECK_COMMAND_TEXT}\` again.`,
+  };
+};
+
+const findCrateRootFault = (rootPath: string): string | null =>
+{
+  if (!isCrateSourcePath(rootPath) || !rootPath.startsWith(`${ROOT_SOURCE_FOLDER_NAME}/`))
+  {
+    return `is no .rt or .rs file under ${ROOT_SOURCE_FOLDER_NAME}/, the only root the check copies into its workspace`;
+  }
+
+  const character = findLabelRefusedCharacter(rootPath);
+
+  if (character === null)
+  {
+    return null;
+  }
+
+  return `holds ${describeCharacter(character)}, which a Bazel label refuses`;
+};
+
+const findCrateRootError = (params: {
+  crate: ProjectCrate;
+  rootName: PackageName;
+}): BellError | null =>
+{
+  const fault = findCrateRootFault(params.crate.manifest.root);
+
+  if (fault === null)
+  {
+    return null;
+  }
+
+  const rootFileRule =
+    `a .rt or .rs file under ${ROOT_SOURCE_FOLDER_NAME}/ whose path holds no control character, : or \\`;
+  const fix = params.crate.name === params.rootName
+    ? `Set root in the rattlebell.json of the project to ${rootFileRule}, renaming the file to match, then run \`${CHECK_COMMAND_TEXT}\` again.`
+    : `Ask the owner of ${params.crate.name} for a version whose root is ${rootFileRule}, or remove the dependency on ${params.crate.name}; then run \`bell install\` and \`${CHECK_COMMAND_TEXT}\` again.`;
+
+  return {
+    code: 'check-path-unsupported',
+    message: `The root file ${JSON.stringify(params.crate.manifest.root)} of the crate ${params.crate.name} ${fault}.`,
+    fix: fix,
+  };
+};
+
+const formatModuleFile = (rattleTreePath: string): string =>
+{
+  return `${GENERATED_FILE_HEADER}
+
+bazel_dep(name = ${formatStarlarkString(RATTLE_MODULE_NAME)})
+local_path_override(
+    module_name = ${formatStarlarkString(RATTLE_MODULE_NAME)},
+    path = ${formatStarlarkString(rattleTreePath)},
+)
+`;
+};
+
+const formatCrateBuildFile = (params: {
+  crate: ProjectCrate;
+  kind: CheckCrateKind;
+}): string =>
+{
+  const ruleName = crateKindRuleNames[params.kind];
+  const dependencyLabels = [RATTLE_STD_LABEL, ...params.crate.dependencyNames.map(buildCrateLabel)];
+
+  return `${GENERATED_FILE_HEADER}
+
+load(${formatStarlarkString(RATTLE_RULES_LABEL)}, ${formatStarlarkString(ruleName)})
+
+${ruleName}(
+    name = ${formatStarlarkString(params.crate.name)},
+    root = ${formatStarlarkString(params.crate.manifest.root)},
+    deps = [${dependencyLabels.map(formatStarlarkString).join(', ')}],
+)
+`;
+};
+
+const findPlanPathError = (params: {
+  crates: ProjectCrate[];
+  rootName: PackageName;
+  rattleTreePath: string;
+}): BellError | null =>
+{
+  const treePathError = findTreePathError(params.rattleTreePath);
+
+  if (treePathError !== null)
+  {
+    return treePathError;
+  }
+
+  for (const crate of params.crates)
+  {
+    const rootError = findCrateRootError({ crate: crate, rootName: params.rootName });
+
+    if (rootError !== null)
+    {
+      return rootError;
+    }
+  }
+
+  return null;
+};
+
 export const planCheck = (params: {
   lockfile: Lockfile;
   rootManifest: Manifest;
@@ -80,5 +279,90 @@ export const planCheck = (params: {
   bazelVersionText: string;
 }): BellResult<CheckPlan> =>
 {
-  throw new Error(`planCheck is not built yet, so it plans no check of ${params.projectFolderPath}.`);
+  const order = orderProjectCrates({
+    lockfile: params.lockfile,
+    rootManifest: params.rootManifest,
+    crateManifests: params.crateManifests,
+    projectFolderPath: params.projectFolderPath,
+    commandText: CHECK_COMMAND_TEXT,
+  });
+
+  if (!order.success)
+  {
+    return order;
+  }
+
+  const pathError = findPlanPathError({
+    crates: order.value,
+    rootName: params.rootManifest.name,
+    rattleTreePath: params.rattleTreePath,
+  });
+
+  if (pathError !== null)
+  {
+    return { success: false, error: pathError };
+  }
+
+  const workspaceFolderPath = `${params.projectFolderPath}/${CHECK_WORKSPACE_FOLDER_PATH}`;
+  const buildEventsPath = `${params.projectFolderPath}/${CHECK_BUILD_EVENTS_PATH}`;
+
+  const plannedCrates = order.value.map((crate) =>
+  {
+    const checkCrate: CheckCrate = {
+      name: crate.name,
+      version: crate.manifest.version,
+      kind: getCrateKind(crate.manifest.root),
+      dependencyNames: crate.dependencyNames,
+      label: buildCrateLabel(crate.name),
+    };
+
+    return { projectCrate: crate, checkCrate: checkCrate };
+  });
+
+  const crates = plannedCrates.map((plannedCrate) => plannedCrate.checkCrate);
+
+  const crateBuildFiles = plannedCrates.map((plannedCrate): CheckWorkspaceFile =>
+  {
+    return {
+      relativePath: `${plannedCrate.checkCrate.name}/BUILD.bazel`,
+      text: formatCrateBuildFile({ crate: plannedCrate.projectCrate, kind: plannedCrate.checkCrate.kind }),
+    };
+  });
+
+  const files: CheckWorkspaceFile[] = [
+    { relativePath: 'MODULE.bazel', text: formatModuleFile(params.rattleTreePath) },
+    { relativePath: '.bazelversion', text: params.bazelVersionText },
+    ...crateBuildFiles,
+  ];
+
+  const sourceCopies = order.value.map((crate): CheckSourceCopy =>
+  {
+    return { packageFolderPath: crate.folderPath, workspaceCrateFolderPath: `${workspaceFolderPath}/${crate.name}` };
+  });
+
+  const bazelCommand = [
+    'bazel',
+    'build',
+    '--keep_going',
+    '--define=checked=take',
+    '--sandbox_default_allow_network=false',
+    '--incompatible_strict_action_env',
+    `--build_event_json_file=${buildEventsPath}`,
+    '--color=no',
+    '--curses=no',
+    '--',
+    ...crates.map((crate) => crate.label),
+  ];
+
+  return {
+    success: true,
+    value: {
+      workspaceFolderPath: workspaceFolderPath,
+      buildEventsPath: buildEventsPath,
+      files: files,
+      sourceCopies: sourceCopies,
+      bazelCommand: bazelCommand,
+      crates: crates,
+    },
+  };
 };
