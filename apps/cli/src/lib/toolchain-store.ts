@@ -32,8 +32,6 @@ export type ProofKitStore = StoreFolders<LockedToolchain> & {
     expectedIntegrity: Integrity;
     expectedSizeBytes: number;
     prepareTree: (treeFolderPath: string) => Promise<BellResult<null>>;
-    // Called once the archive is downloaded and its integrity holds, before its entries are read.
-    reportUnpacking: () => void;
   }) => Promise<BellResult<{ folderPath: string; }>>;
 };
 
