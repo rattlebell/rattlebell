@@ -83,7 +83,12 @@ const buildSpecVersion = (params: {
 
 const publishSpecVersions = (name: string, versions: IndexVersion[]): void =>
 {
-  specWorld.documents.push({ name: toSpecName(name), owner: scopeSchema.parse('acme'), versions: versions });
+  specWorld.documents.push({
+    name: toSpecName(name),
+    owner: scopeSchema.parse('acme'),
+    versions: versions,
+    isCheckedByPlatform: false,
+  });
 };
 
 // json is a direct dependency with a newer major, @acme/file_path an indirect one through http, yaml is on its newest
