@@ -66,26 +66,37 @@ const crateSourceFolders: { folderName: string; extensions: string[]; }[] = [
   { folderName: 'proofs', extensions: ['.antt'] },
 ];
 
-// Only a file the rules read enters the workspace, so no build file a package carries runs. The path is relative to
-// the folder of the package, with forward slashes.
-export const isCrateSourcePath = (relativePath: string): boolean =>
+// The source folder a path relative to the folder of the package lies in, with forward slashes; null for any other.
+const findCrateSourceFolder = (relativePath: string): { folderName: string; extensions: string[]; } | null =>
 {
   const segments = relativePath.split('/');
   const hasPlainSegments = segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..');
 
-  if (segments.length < 2 || !hasPlainSegments)
+  if (!hasPlainSegments)
   {
-    return false;
+    return null;
   }
 
-  const sourceFolder = crateSourceFolders.find((candidate) => candidate.folderName === segments[0]);
+  return crateSourceFolders.find((candidate) => candidate.folderName === segments[0]) ?? null;
+};
 
-  if (sourceFolder === undefined)
+// Only a file the rules read enters the workspace, so no build file a package carries runs.
+export const isCrateSourcePath = (relativePath: string): boolean =>
+{
+  const sourceFolder = findCrateSourceFolder(relativePath);
+
+  if (sourceFolder === null || !relativePath.includes('/'))
   {
     return false;
   }
 
   return sourceFolder.extensions.some((extension) => relativePath.endsWith(extension));
+};
+
+// Whether a folder of the package can hold a file isCrateSourcePath admits, so a walk descends into no other folder.
+export const isCrateSourceFolderPath = (relativeFolderPath: string): boolean =>
+{
+  return findCrateSourceFolder(relativeFolderPath) !== null;
 };
 
 const crateKindRuleNames = {
