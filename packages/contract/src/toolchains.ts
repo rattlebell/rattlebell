@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { libraryCrateNameSchema } from './names.ts';
 import { integritySchema } from './versions.ts';
 
 // A commit of the Rattle repository as git prints its full object id: Rattle has no versions yet, so a toolchain is
@@ -31,6 +32,10 @@ export const indexProofKitSchema = z.object({
   integrity: integritySchema,
   sizeBytes: z.number().int().positive(),
   build: toolchainBuildSchema,
+  // The crates of the library of Rattle whose proofs the records of the kit hold, each once: crates, never record files.
+  // Absent in a kit built before the registry recorded them. No refine of their uniqueness, since its refusal would
+  // refuse the whole document for a released bell.
+  provedLibraryCrates: z.array(libraryCrateNameSchema).optional(),
 });
 
 export type IndexProofKit = z.infer<typeof indexProofKitSchema>;
@@ -56,3 +61,17 @@ export const toolchainIndexDocumentSchema = z.object({
 });
 
 export type ToolchainIndexDocument = z.infer<typeof toolchainIndexDocumentSchema>;
+
+// The figure of the library crates proved with the newest verified toolchain; null while that toolchain has no kit that
+// names its crates, never the figure of an older kit.
+export const getNewestToolchainProvedLibraryCrateCount = (document: ToolchainIndexDocument): number | null =>
+{
+  const provedLibraryCrates = document.toolchains[0]?.proofKit?.provedLibraryCrates;
+
+  if (provedLibraryCrates === undefined)
+  {
+    return null;
+  }
+
+  return new Set(provedLibraryCrates).size;
+};

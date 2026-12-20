@@ -6,12 +6,16 @@ import type { Version } from './versions.ts';
 import { PACKAGE_LOCAL_NAME_MAX_LENGTH, SCOPE_MAX_LENGTH } from './limits.ts';
 
 const SEGMENTS_PATTERN = '[a-z0-9]+(?:_[a-z0-9]+)*';
-// A scope starts the crate name, and Rattle refuses a crate name that starts with a digit.
-const SCOPE_PATTERN = '[a-z][a-z0-9]*(?:_[a-z0-9]+)*';
+// A crate name without the scope separator, the form of a scope and of a library crate; Rattle refuses a crate name
+// that starts with a digit.
+const FLAT_CRATE_NAME_PATTERN = '[a-z][a-z0-9]*(?:_[a-z0-9]+)*';
 const SCOPE_SEPARATOR = '__';
 
-const scopeExpression = new RegExp(`^${SCOPE_PATTERN}$`, 'u');
-const packageNameExpression = new RegExp(`^(?:${SCOPE_PATTERN}${SCOPE_SEPARATOR})?${SEGMENTS_PATTERN}$`, 'u');
+const flatCrateNameExpression = new RegExp(`^${FLAT_CRATE_NAME_PATTERN}$`, 'u');
+const packageNameExpression = new RegExp(
+  `^(?:${FLAT_CRATE_NAME_PATTERN}${SCOPE_SEPARATOR})?${SEGMENTS_PATTERN}$`,
+  'u',
+);
 const leadingDigitExpression = /^[0-9]/u;
 
 // The compiler refuses these as crate names: parse_name in compiler/cli/src/arguments.rt of the Rattle repository.
@@ -81,9 +85,14 @@ const buildPackageNameError = (text: string, fault: PackageNameFault): BellError
 };
 
 // A GitHub login in lower case, each hyphen as an underscore.
-export const scopeSchema = z.string().max(SCOPE_MAX_LENGTH).regex(scopeExpression).brand<'Scope'>();
+export const scopeSchema = z.string().max(SCOPE_MAX_LENGTH).regex(flatCrateNameExpression).brand<'Scope'>();
 
 export type Scope = z.infer<typeof scopeSchema>;
+
+// A crate of the library of a Rattle toolchain, such as core or std; a newer toolchain may add crates.
+export const libraryCrateNameSchema = z.string().regex(flatCrateNameExpression).brand<'LibraryCrateName'>();
+
+export type LibraryCrateName = z.infer<typeof libraryCrateNameSchema>;
 
 // The name of the crate: a flat name, or scope__name for the package shown as @scope/name.
 export const packageNameSchema = z.string()
