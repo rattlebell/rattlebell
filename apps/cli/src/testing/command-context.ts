@@ -28,6 +28,7 @@ export const SPEC_SUPPORTED_HOST: CommandContext['host'] = {
   {
     return Promise.resolve('processor\t: 0\nflags\t\t: fpu sse2 avx avx2\n');
   },
+  user: { userId: 1000, groupId: 1000 },
 };
 
 export const buildSpecCommandContextFromFetch = (params: {

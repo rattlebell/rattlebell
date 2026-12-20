@@ -26,6 +26,16 @@ Set `version` in `apps/cli/package.json` to the new version, and merge it into m
 
 When a command was added, removed, or its summary changed, the table of `README.md` follows `bell --help` in the same pull request, since npm shows the README and cannot run the CLI.
 
+In the same pull request, renew the image of the [build in Docker](../../docs/building.md#build-in-docker): `COMPILER_CONTAINER_IMAGE` in `src/toolchain/container.ts` pins the `linux/amd64` image of `gcr.io/distroless/static-debian13` by its digest. Read the current digest of that image, not the digest of its index:
+
+```sh
+curl -sS -H 'Accept: application/vnd.oci.image.index.v1+json' \
+  https://gcr.io/v2/distroless/static-debian13/manifests/latest \
+  | node -e 'const index = JSON.parse(require("node:fs").readFileSync(0, "utf8")); console.log(index.manifests.find((entry) => entry.platform.os === "linux" && entry.platform.architecture === "amd64").digest)'
+```
+
+When it differs from the pinned digest, replace it, and run `bell build` of an example on a Mac before the release.
+
 ## 2. The publish
 
 On main, at the merged commit of the version, from the root of the repository:

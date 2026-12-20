@@ -123,6 +123,8 @@ const pureFiles: { file: string; patterns: ImportPattern[]; nodeImports?: NodeIm
   { file: 'apps/cli/release/tag.ts', patterns: cliPatterns },
   { file: 'apps/cli/notices/third-party-notices.ts', patterns: cliPatterns },
   { file: 'apps/cli/src/terminal/animations.ts', patterns: cliSourcePatterns },
+  { file: 'apps/cli/src/toolchain/host.ts', patterns: cliSourcePatterns },
+  { file: 'apps/cli/src/toolchain/container.ts', patterns: cliSourcePatterns },
   {
     file: 'apps/cli/src/terminal/frame.ts',
     patterns: cliSourcePatterns,

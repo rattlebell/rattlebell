@@ -13,6 +13,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { CredentialsStore } from './lib/credentials.ts';
 import type { PackageStore } from './lib/store.ts';
 import type { ToolchainStore } from './lib/toolchain-store.ts';
+import type { HostUser } from './toolchain/host.ts';
 
 type CommandEventNotice = {
   kind: 'notice';
@@ -67,6 +68,8 @@ export type CommandContext = {
     arch: string;
     // The text of /proc/cpuinfo; null when it cannot be read.
     loadCpuInfoText: () => Promise<string | null>;
+    // The ids the compiler container runs as, so its output belongs to the user; null where the platform has none.
+    user: HostUser | null;
   };
   now: () => Date;
   report: ReportCommandEvent;

@@ -5,7 +5,7 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { ToolchainStore } from '../lib/toolchain-store.ts';
 
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
@@ -22,22 +22,7 @@ import { planBuild } from '../resolve/build-plan.ts';
 import { countTerminalWrites, SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { buildCommand, buildCompilerEnv } from './build.ts';
-
-describe('buildCompilerEnv', () =>
-{
-  it('drops every RATTLEBELL_ variable and keeps the others', () =>
-  {
-    const env = buildCompilerEnv({
-      RATTLEBELL_TOKEN: 'secret',
-      RATTLEBELL_REGISTRY: 'https://registry.example.com',
-      PATH: '/usr/bin',
-      SPEC_EXIT_CODE: '0',
-    });
-
-    expect(env).toEqual({ PATH: '/usr/bin', SPEC_EXIT_CODE: '0' });
-  });
-});
+import { buildCommand } from './build.ts';
 
 vi.mock('../lib/project.ts', () =>
 {
@@ -123,16 +108,44 @@ const createSpecFixture = async (): Promise<SpecFixture> =>
 
 const pinnedRootManifest = manifestSchema.parse({ ...rootManifest, rattle: SPEC_RATTLE });
 
+// A darwin machine without user ids, so no container can run the compiler as the user.
 const SPEC_UNSUPPORTED_HOST: CommandContext['host'] = {
   platform: 'darwin',
   arch: 'arm64',
   loadCpuInfoText: () => Promise.resolve(null),
+  user: null,
+};
+
+const SPEC_CONTAINER_HOST: CommandContext['host'] = {
+  platform: 'darwin',
+  arch: 'arm64',
+  loadCpuInfoText: () => Promise.resolve(null),
+  user: { userId: 501, groupId: 20 },
+};
+
+// A docker that answers the probe, records the arguments of a run, and adds SPEC_STDERR_LINE to its stderr.
+const createSpecDocker = async (fixture: SpecFixture): Promise<string> =>
+{
+  const binFolderPath = await createTemporaryFolder();
+  const compilerScript = buildFakeCompilerScript(fixture).replace(
+    '#!/bin/sh\n',
+    `#!/bin/sh
+[ "$1" = version ] && exit 0
+[ -n "$SPEC_STDERR_LINE" ] && echo "$SPEC_STDERR_LINE" >&2
+`,
+  );
+
+  await writeFile(join(binFolderPath, 'docker'), compilerScript);
+  await chmod(join(binFolderPath, 'docker'), 0o755);
+
+  return binFolderPath;
 };
 
 const SPEC_NO_AVX2_HOST: CommandContext['host'] = {
   platform: 'linux',
   arch: 'x64',
   loadCpuInfoText: () => Promise.resolve('processor\t: 0\nflags\t\t: fpu sse2 avx\n'),
+  user: { userId: 1000, groupId: 1000 },
 };
 
 // Puts the compiler into the store folder of the pinned toolchain, as bell toolchain install does.
@@ -381,7 +394,11 @@ describe('buildCommand', () =>
 
     expect(outcome).toEqual({
       success: true,
-      value: { isPrintOnly: false, outputPath: `${fixture.projectFolderPath}/.rattlebell/build/app` },
+      value: {
+        isPrintOnly: false,
+        outputPath: `${fixture.projectFolderPath}/.rattlebell/build/app`,
+        isRunnableOnHost: true,
+      },
     });
     expect(spec.events).toHaveLength(5);
     expect(spec.events[0]).toEqual({ kind: 'activity', label: 'Compiling app', progress: null });
@@ -448,7 +465,18 @@ describe('buildCommand', () =>
     expect(writeCount).toBe(0);
   });
 
-  it('runs the compiler of RATTLE_HOME on an unsupported host as before, with no host check', async () =>
+  it.each<{ title: string; host: CommandContext['host']; }>([
+    { title: 'a darwin arm64 machine without user ids', host: SPEC_UNSUPPORTED_HOST },
+    { title: 'x86-64 Linux without AVX2', host: SPEC_NO_AVX2_HOST },
+  ])('answers host-unsupported on $title before the toolchain lookup, and runs no compiler', async (testCase) =>
+  {
+    const outcome = await runSpecBuild({ fixture: fixture, env: {}, print: false, host: testCase.host });
+
+    expect(outcome).toMatchObject({ success: false, error: { code: 'host-unsupported' } });
+    expect(await isPathPresent(fixture.callsPath)).toBe(false);
+  });
+
+  it('answers host-unsupported for the compiler of RATTLE_HOME on a darwin machine without user ids', async () =>
   {
     const outcome = await runSpecBuild({
       fixture: fixture,
@@ -457,22 +485,28 @@ describe('buildCommand', () =>
       host: SPEC_UNSUPPORTED_HOST,
     });
 
-    expect(outcome).toEqual({
-      success: true,
-      value: { isPrintOnly: false, outputPath: `${fixture.projectFolderPath}/.rattlebell/build/app` },
-    });
-    expect(await readFile(fixture.callsPath, 'utf8')).toBe('run\n');
-  });
-
-  it.each<{ title: string; host: CommandContext['host']; }>([
-    { title: 'a darwin arm64 machine', host: SPEC_UNSUPPORTED_HOST },
-    { title: 'x86-64 Linux without AVX2', host: SPEC_NO_AVX2_HOST },
-  ])('answers host-unsupported on $title before the toolchain lookup, and runs no compiler', async (testCase) =>
-  {
-    const outcome = await runSpecBuild({ fixture: fixture, env: {}, print: false, host: testCase.host });
-
     expect(outcome).toMatchObject({ success: false, error: { code: 'host-unsupported' } });
     expect(await isPathPresent(fixture.callsPath)).toBe(false);
+  });
+
+  it('runs the compiler of RATTLE_HOME on x86-64 Linux without AVX2 as before, with no CPU check', async () =>
+  {
+    const outcome = await runSpecBuild({
+      fixture: fixture,
+      env: { RATTLE_HOME: fixture.rattleHome, SPEC_EXIT_CODE: '0' },
+      print: false,
+      host: SPEC_NO_AVX2_HOST,
+    });
+
+    expect(outcome).toEqual({
+      success: true,
+      value: {
+        isPrintOnly: false,
+        outputPath: `${fixture.projectFolderPath}/.rattlebell/build/app`,
+        isRunnableOnHost: true,
+      },
+    });
+    expect(await readFile(fixture.callsPath, 'utf8')).toBe('run\n');
   });
 
   it('answers toolchain-not-installed when rattlebell.json pins a toolchain the store does not hold', async () =>
@@ -540,7 +574,11 @@ describe('buildCommand', () =>
 
     expect(outcome).toEqual({
       success: true,
-      value: { isPrintOnly: false, outputPath: `${fixture.projectFolderPath}/.rattlebell/build/app` },
+      value: {
+        isPrintOnly: false,
+        outputPath: `${fixture.projectFolderPath}/.rattlebell/build/app`,
+        isRunnableOnHost: true,
+      },
     });
     expect(await readFile(fixture.argumentsPath, 'utf8')).toBe(
       `${planSpecCommand({ fixture: fixture, rattleHome: installed.rattleHome }).slice(1).join('\n')}\n`,
@@ -577,6 +615,104 @@ describe('buildCommand', () =>
     expect(outcome).toEqual({
       success: true,
       value: { isPrintOnly: true, commands: [planSpecCommand({ fixture: fixture, rattleHome: '$RATTLE_HOME' })] },
+    });
+  });
+
+  describe('on a host that runs the compiler in a container', () =>
+  {
+    const runContainerBuild = async (env: Record<string, string>): ReturnType<typeof buildCommand.run> =>
+    {
+      const dockerFolderPath = await createSpecDocker(fixture);
+
+      return runSpecBuild({
+        fixture: fixture,
+        env: { RATTLE_HOME: fixture.rattleHome, PATH: `${dockerFolderPath}:/usr/bin:/bin`, ...env },
+        print: false,
+        host: SPEC_CONTAINER_HOST,
+      });
+    };
+
+    it('answers docker-not-found when no docker is on the PATH', async () =>
+    {
+      const outcome = await runSpecBuild({
+        fixture: fixture,
+        env: { RATTLE_HOME: fixture.rattleHome, PATH: '/nowhere', SPEC_EXIT_CODE: '0' },
+        print: false,
+        host: SPEC_CONTAINER_HOST,
+      });
+
+      expect(outcome).toMatchObject({ success: false, error: { code: 'docker-not-found' } });
+    });
+
+    it('runs the compiler of RATTLE_HOME in docker with the mounts of the plan', async () =>
+    {
+      const crateFolderPath = await createTemporaryFolder();
+
+      await mkdir(join(fixture.projectFolderPath, '.rattlebell', 'crates'), { recursive: true });
+      await symlink(crateFolderPath, join(fixture.projectFolderPath, '.rattlebell', 'crates', 'geometry'));
+
+      const outcome = await runContainerBuild({ SPEC_EXIT_CODE: '0' });
+      const dockerArguments = (await readFile(fixture.argumentsPath, 'utf8')).trimEnd().split('\n');
+      const outputFolderPath = `${fixture.projectFolderPath}/.rattlebell/build`;
+      const compilerCommand = planSpecCommand({ fixture: fixture, rattleHome: fixture.rattleHome });
+
+      expect(outcome).toEqual({
+        success: true,
+        value: {
+          isPrintOnly: false,
+          outputPath: `${outputFolderPath}/app`,
+          isRunnableOnHost: false,
+        },
+      });
+      expect(dockerArguments[0]).toBe('run');
+      expect(dockerArguments).toContain(
+        `type=bind,source=${await realpath(fixture.rattleHome)},target=${fixture.rattleHome},readonly`,
+      );
+      expect(dockerArguments).toContain(
+        `type=bind,source=${await realpath(fixture.projectFolderPath)},target=${fixture.projectFolderPath},readonly`,
+      );
+      expect(dockerArguments).toContain(
+        `type=bind,source=${await realpath(crateFolderPath)},target=${crateFolderPath},readonly`,
+      );
+      expect(dockerArguments).toContain(
+        `type=bind,source=${await realpath(outputFolderPath)},target=${outputFolderPath}`,
+      );
+      expect(dockerArguments.slice(-compilerCommand.length)).toEqual(compilerCommand);
+      expect(buildCommand.text(outcome.success ? outcome.value : { isPrintOnly: true, commands: [] })).toContain(
+        'x86-64 Linux',
+      );
+    });
+
+    it('answers host-unsupported when the container exits with 132', async () =>
+    {
+      const outcome = await runContainerBuild({ SPEC_EXIT_CODE: '132' });
+
+      expect(outcome).toMatchObject({ success: false, error: { code: 'host-unsupported' } });
+    });
+
+    it('answers host-unsupported when the container exits with 255 after an exec format error', async () =>
+    {
+      const outcome = await runContainerBuild({
+        SPEC_EXIT_CODE: '255',
+        SPEC_STDERR_LINE: 'exec /x: exec format error',
+      });
+
+      expect(outcome).toMatchObject({ success: false, error: { code: 'host-unsupported' } });
+    });
+
+    it('prints the rattle build command under --print', async () =>
+    {
+      const outcome = await runSpecBuild({
+        fixture: fixture,
+        env: { RATTLE_HOME: fixture.rattleHome },
+        print: true,
+        host: SPEC_CONTAINER_HOST,
+      });
+
+      expect(outcome).toEqual({
+        success: true,
+        value: { isPrintOnly: true, commands: [planSpecCommand({ fixture: fixture, rattleHome: fixture.rattleHome })] },
+      });
     });
   });
 });
