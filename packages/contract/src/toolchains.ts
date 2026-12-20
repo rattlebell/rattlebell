@@ -25,6 +25,16 @@ export const toolchainBuildSchema = z.object({
   finishedAt: z.iso.datetime(),
 });
 
+// The proof kit the registry built for a toolchain: the Bazel module of Rattle with the recorded results of its proofs.
+// Its evidence is the one build whose archive the registry serves; no second build of it is compared.
+export const indexProofKitSchema = z.object({
+  integrity: integritySchema,
+  sizeBytes: z.number().int().positive(),
+  build: toolchainBuildSchema,
+});
+
+export type IndexProofKit = z.infer<typeof indexProofKitSchema>;
+
 export const indexToolchainSchema = z.object({
   rattle: rattleRevisionSchema,
   target: toolchainTargetSchema,
@@ -33,6 +43,8 @@ export const indexToolchainSchema = z.object({
   // When the registry recorded the build that made the equal builds TOOLCHAIN_VERIFYING_BUILD_COUNT.
   verifiedAt: z.iso.datetime(),
   builds: z.array(toolchainBuildSchema).min(TOOLCHAIN_VERIFYING_BUILD_COUNT),
+  // Absent while the registry has built no proof kit for the toolchain.
+  proofKit: indexProofKitSchema.optional(),
 });
 
 export type IndexToolchain = z.infer<typeof indexToolchainSchema>;

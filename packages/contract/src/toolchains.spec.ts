@@ -22,6 +22,12 @@ const INDEX_TOOLCHAIN = {
   builds: [TOOLCHAIN_BUILD, SECOND_TOOLCHAIN_BUILD],
 };
 
+const PROOF_KIT = {
+  integrity: 'sha256-QjmWZPf5/iM6T/dqIXiEgIzJ3a9LYGdq67Nswew/3Ho=',
+  sizeBytes: 4_294_967_296,
+  build: { ...TOOLCHAIN_BUILD, id: 'run-3', finishedAt: '2026-12-19T12:00:00Z' },
+};
+
 describe('rattleRevisionSchema', () =>
 {
   it.each([RATTLE_REVISION, '0'.repeat(40), 'f'.repeat(40)])('accepts %s', (text) =>
@@ -67,6 +73,7 @@ describe('toolchainIndexDocumentSchema', () =>
     { case: 'no toolchain', document: { toolchains: [] } },
     { case: 'a verified toolchain', document: { toolchains: [INDEX_TOOLCHAIN] } },
     { case: 'a toolchain of three builds', document: { toolchains: [threeBuildToolchain] } },
+    { case: 'a toolchain with a proof kit', document: { toolchains: [{ ...INDEX_TOOLCHAIN, proofKit: PROOF_KIT }] } },
   ])('accepts a document of $case', (testCase) =>
   {
     expect(toolchainIndexDocumentSchema.parse(testCase.document)).toEqual(testCase.document);
@@ -96,6 +103,16 @@ describe('toolchainIndexDocumentSchema', () =>
     { case: 'an integrity of another digest', toolchain: { ...INDEX_TOOLCHAIN, integrity: 'sha512-AAAA' } },
     { case: 'a size of zero', toolchain: { ...INDEX_TOOLCHAIN, sizeBytes: 0 } },
     { case: 'a verifiedAt that is no datetime', toolchain: { ...INDEX_TOOLCHAIN, verifiedAt: '19.12.2026' } },
+    { case: 'a proof kit of null', toolchain: { ...INDEX_TOOLCHAIN, proofKit: null } },
+    {
+      case: 'a proof kit without its build',
+      toolchain: { ...INDEX_TOOLCHAIN, proofKit: { integrity: PROOF_KIT.integrity, sizeBytes: PROOF_KIT.sizeBytes } },
+    },
+    { case: 'a proof kit of size zero', toolchain: { ...INDEX_TOOLCHAIN, proofKit: { ...PROOF_KIT, sizeBytes: 0 } } },
+    {
+      case: 'a proof kit of another digest',
+      toolchain: { ...INDEX_TOOLCHAIN, proofKit: { ...PROOF_KIT, integrity: 'sha512-AAAA' } },
+    },
   ])('refuses a toolchain with $case', (testCase) =>
   {
     expect(toolchainIndexDocumentSchema.safeParse({ toolchains: [testCase.toolchain] }).success).toBe(false);

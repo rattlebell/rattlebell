@@ -1,15 +1,17 @@
 import type { PackageName } from './names.ts';
 import type { RattleRevision, ToolchainTarget } from './toolchains.ts';
-import type { Version } from './versions.ts';
+import type { Integrity, Version } from './versions.ts';
 
 import { packageNameSchema } from './names.ts';
-import { versionSchema } from './versions.ts';
+import { integrityToHexDigest, versionSchema } from './versions.ts';
 
 export const REGISTRY_BASE_PATH = '/registry';
 
 const TARBALL_FOLDER = 'tarballs';
 const TOOLCHAIN_FOLDER = 'toolchains';
+const PROOF_KIT_FOLDER = 'proof-kits';
 const TARBALL_EXTENSION = '.tgz';
+const PROOF_KIT_EXTENSION = '.tar.zst';
 
 // The key of a tarball in the registry bucket.
 export const buildTarballKey = (name: PackageName, version: Version): string =>
@@ -61,4 +63,27 @@ export const buildToolchainArchiveKey = (target: ToolchainTarget, rattle: Rattle
 export const buildToolchainArchivePath = (target: ToolchainTarget, rattle: RattleRevision): string =>
 {
   return `${REGISTRY_BASE_PATH}/${buildToolchainArchiveKey(target, rattle)}`;
+};
+
+// The key of a proof kit archive in the registry bucket. A kit build may not be reproducible, so the SHA-256 of the kit
+// archive, not of its toolchain, names it: a rebuilt kit takes a new key, and the bytes behind a key never change.
+export const buildProofKitArchiveKey = (params: {
+  target: ToolchainTarget;
+  rattle: RattleRevision;
+  proofKitIntegrity: Integrity;
+}): string =>
+{
+  const digest = integrityToHexDigest(params.proofKitIntegrity);
+
+  return `${PROOF_KIT_FOLDER}/${params.target}/${params.rattle}/${digest}${PROOF_KIT_EXTENSION}`;
+};
+
+// The path below the origin of the registry at which every client reads a proof kit archive.
+export const buildProofKitArchivePath = (params: {
+  target: ToolchainTarget;
+  rattle: RattleRevision;
+  proofKitIntegrity: Integrity;
+}): string =>
+{
+  return `${REGISTRY_BASE_PATH}/${buildProofKitArchiveKey(params)}`;
 };
