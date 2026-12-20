@@ -29,6 +29,8 @@ export type CheckCrate = {
   kind: CheckCrateKind;
   // The crates of the project it depends on directly; the library crates of Rattle stand in no plan.
   dependencyNames: PackageName[];
+  // The Bazel package of its target, which is the folder of the crate in the workspace, such as name.
+  bazelPackage: string;
   // The Bazel label of its target, such as //name:name.
   label: string;
 };
@@ -58,8 +60,13 @@ export type CheckPlan = {
 // The folder of the srcs, which holds the root file of a crate.
 const ROOT_SOURCE_FOLDER_NAME = 'src';
 
+type CrateSourceFolder = {
+  folderName: string;
+  extensions: string[];
+};
+
 // What the rules of Rattle read of a crate: its srcs, its specs and lemmas, and its proofs.
-const crateSourceFolders: { folderName: string; extensions: string[]; }[] = [
+const crateSourceFolders: CrateSourceFolder[] = [
   { folderName: ROOT_SOURCE_FOLDER_NAME, extensions: ['.rt', '.rs'] },
   { folderName: 'specs', extensions: ['.antt'] },
   { folderName: 'lemmas', extensions: ['.antt'] },
@@ -67,7 +74,7 @@ const crateSourceFolders: { folderName: string; extensions: string[]; }[] = [
 ];
 
 // The source folder a path relative to the folder of the package lies in, with forward slashes; null for any other.
-const findCrateSourceFolder = (relativePath: string): { folderName: string; extensions: string[]; } | null =>
+const findCrateSourceFolder = (relativePath: string): CrateSourceFolder | null =>
 {
   const segments = relativePath.split('/');
   const hasPlainSegments = segments.every((segment) => segment !== '' && segment !== '.' && segment !== '..');
@@ -114,9 +121,15 @@ const getCrateKind = (rootPath: string): CheckCrateKind =>
   return PROGRAM_ROOT_FILE_NAMES.includes(rootFileName) ? 'program' : 'library';
 };
 
+// Each crate has a folder of its name in the workspace, which is the Bazel package of its target.
+const getCrateBazelPackage = (crateName: PackageName): string =>
+{
+  return crateName;
+};
+
 const buildCrateLabel = (crateName: PackageName): string =>
 {
-  return `//${crateName}:${crateName}`;
+  return `//${getCrateBazelPackage(crateName)}:${crateName}`;
 };
 
 const isControlCharacter = (character: string): boolean =>
@@ -324,6 +337,7 @@ export const planCheck = (params: {
       version: crate.manifest.version,
       kind: getCrateKind(crate.manifest.root),
       dependencyNames: crate.dependencyNames,
+      bazelPackage: getCrateBazelPackage(crate.name),
       label: buildCrateLabel(crate.name),
     };
 
@@ -335,7 +349,7 @@ export const planCheck = (params: {
   const crateBuildFiles = plannedCrates.map((plannedCrate): CheckWorkspaceFile =>
   {
     return {
-      relativePath: `${plannedCrate.checkCrate.name}/BUILD.bazel`,
+      relativePath: `${plannedCrate.checkCrate.bazelPackage}/BUILD.bazel`,
       text: formatCrateBuildFile({ crate: plannedCrate.projectCrate, kind: plannedCrate.checkCrate.kind }),
     };
   });
@@ -346,9 +360,12 @@ export const planCheck = (params: {
     ...crateBuildFiles,
   ];
 
-  const sourceCopies = order.value.map((crate): CheckSourceCopy =>
+  const sourceCopies = plannedCrates.map((plannedCrate): CheckSourceCopy =>
   {
-    return { packageFolderPath: crate.folderPath, workspaceCrateFolderPath: `${workspaceFolderPath}/${crate.name}` };
+    return {
+      packageFolderPath: plannedCrate.projectCrate.folderPath,
+      workspaceCrateFolderPath: `${workspaceFolderPath}/${plannedCrate.checkCrate.bazelPackage}`,
+    };
   });
 
   const bazelCommand = [
