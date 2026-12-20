@@ -696,6 +696,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
         key: { name: params.name, version: params.version, integrity: params.expectedIntegrity },
         archive: params.archive,
         expectedIntegrity: params.expectedIntegrity,
+        expectedSizeBytes: null,
       });
     },
     getPackageFolderPath: getPackageFolderPath,

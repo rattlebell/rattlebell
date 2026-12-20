@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 
 import { describe, expect, it } from 'vitest';
 
-import type { ToolchainFixtureEntry } from '@rattlebell/archive/archive.fixtures';
+import type { ArchiveFixtureEntry } from '@rattlebell/archive/archive.fixtures';
 
 import { buildToolchainTarball, TOOLCHAIN_FIXTURE_ENTRIES } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
@@ -12,7 +12,7 @@ import { rattleRevisionSchema, toolchainTargetSchema } from '@rattlebell/contrac
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { createProofKitFolders, createToolchainStore } from './toolchain-store.ts';
+import { createProofKitStore, createToolchainStore } from './toolchain-store.ts';
 
 const TOOLCHAIN_KEY = {
   target: toolchainTargetSchema.parse('x86_64-linux'),
@@ -20,7 +20,7 @@ const TOOLCHAIN_KEY = {
   integrity: computeIntegrity(buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES)),
 };
 
-const buildToolchainStream = (entries: ToolchainFixtureEntry[]): Readable =>
+const buildToolchainStream = (entries: ArchiveFixtureEntry[]): Readable =>
 {
   return Readable.from([buildToolchainTarball(entries)]);
 };
@@ -52,6 +52,7 @@ describe('createToolchainStore', () =>
       key: TOOLCHAIN_KEY,
       archive: buildToolchainStream(TOOLCHAIN_FIXTURE_ENTRIES),
       expectedIntegrity: computeIntegrity(buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES)),
+      expectedSizeBytes: null,
     });
 
     expect(outcome).toEqual({ success: true, value: { folderPath: folderPath } });
@@ -71,11 +72,17 @@ describe('createToolchainStore', () =>
     const bytes = buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES);
     const expectedIntegrity = computeIntegrity(bytes);
 
-    await store.add({ key: TOOLCHAIN_KEY, archive: Readable.from([bytes]), expectedIntegrity: expectedIntegrity });
+    await store.add({
+      key: TOOLCHAIN_KEY,
+      archive: Readable.from([bytes]),
+      expectedIntegrity: expectedIntegrity,
+      expectedSizeBytes: null,
+    });
     const again = await store.add({
       key: TOOLCHAIN_KEY,
       archive: Readable.from([bytes]),
       expectedIntegrity: expectedIntegrity,
+      expectedSizeBytes: null,
     });
 
     expect(again).toEqual({ success: true, value: { folderPath: store.getFolderPath(TOOLCHAIN_KEY) } });
@@ -93,6 +100,7 @@ describe('createToolchainStore', () =>
       key: TOOLCHAIN_KEY,
       archive: buildToolchainStream(TOOLCHAIN_FIXTURE_ENTRIES),
       expectedIntegrity: computeIntegrity(Buffer.from('other')),
+      expectedSizeBytes: null,
     });
 
     expect(outcome.success ? '' : outcome.error.code).toBe('integrity-mismatch');
@@ -100,7 +108,7 @@ describe('createToolchainStore', () =>
     expect(await readdir(join(rootFolderPath, 'x86_64-linux', TOOLCHAIN_KEY.rattle))).toEqual([]);
   });
 
-  it.each<{ title: string; extraEntry: ToolchainFixtureEntry; }>([
+  it.each<{ title: string; extraEntry: ArchiveFixtureEntry; }>([
     {
       title: 'an executable file under library/',
       extraEntry: { path: 'library/core/tool.rt', type: 'File', mode: 0o755, body: 'fn tool() {}' },
@@ -122,6 +130,7 @@ describe('createToolchainStore', () =>
       key: TOOLCHAIN_KEY,
       archive: buildToolchainStream([...TOOLCHAIN_FIXTURE_ENTRIES, testCase.extraEntry]),
       expectedIntegrity: computeIntegrity(buildToolchainTarball([...TOOLCHAIN_FIXTURE_ENTRIES, testCase.extraEntry])),
+      expectedSizeBytes: null,
     });
 
     expect(outcome.success ? '' : outcome.error.code).toBe('archive-entry-refused');
@@ -130,12 +139,12 @@ describe('createToolchainStore', () =>
   });
 });
 
-describe('createProofKitFolders', () =>
+describe('createProofKitStore', () =>
 {
   it('finds the proof kit of a toolchain at the folder of its target, commit, and hex integrity', async () =>
   {
     const rootFolderPath = await createTemporaryFolder();
-    const proofKits = createProofKitFolders(rootFolderPath);
+    const proofKits = createProofKitStore(rootFolderPath);
     const folderPath = join(
       rootFolderPath,
       'x86_64-linux',

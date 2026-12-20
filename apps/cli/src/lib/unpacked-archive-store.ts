@@ -27,6 +27,8 @@ export type UnpackedArchiveStore<TKey> = StoreFolders<TKey> & {
     key: TKey;
     archive: Readable;
     expectedIntegrity: Integrity;
+    // The size of the archive the registry lists; null where the caller knows none, such as from a lockfile.
+    expectedSizeBytes: number | null;
   }) => Promise<BellResult<{ folderPath: string; }>>;
 };
 

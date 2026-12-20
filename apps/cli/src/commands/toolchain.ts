@@ -147,16 +147,24 @@ const findIndexToolchain = async (
   return { success: true, value: toolchain };
 };
 
-const installIntoStore = async (context: CommandContext, toolchain: LockedToolchain): Promise<BellResult<boolean>> =>
+const installIntoStore = async (params: {
+  context: CommandContext;
+  toolchain: LockedToolchain;
+  // The size the index lists; null on a frozen install, which reads no index.
+  expectedSizeBytes: number | null;
+}): Promise<BellResult<boolean>> =>
 {
-  if (await context.toolchains.has(toolchain))
+  if (await params.context.toolchains.has(params.toolchain))
   {
     return { success: true, value: false };
   }
 
-  context.report({ kind: 'activity', label: 'Downloading the toolchain', progress: null });
+  params.context.report({ kind: 'activity', label: 'Downloading the toolchain', progress: null });
 
-  const answer = await context.registry.fetchToolchainArchive({ target: toolchain.target, rattle: toolchain.rattle });
+  const answer = await params.context.registry.fetchToolchainArchive({
+    target: params.toolchain.target,
+    rattle: params.toolchain.rattle,
+  });
 
   if (!answer.success)
   {
@@ -171,16 +179,17 @@ const installIntoStore = async (context: CommandContext, toolchain: LockedToolch
       success: false,
       error: {
         code: 'toolchain-not-found',
-        message: `The registry answered the toolchain of Rattle ${toolchain.rattle} with no archive.`,
+        message: `The registry answered the toolchain of Rattle ${params.toolchain.rattle} with no archive.`,
         fix: 'Run the command again; if it fails again, the registry is at fault.',
       },
     };
   }
 
-  const added = await context.toolchains.add({
-    key: toolchain,
+  const added = await params.context.toolchains.add({
+    key: params.toolchain,
     archive: Readable.fromWeb(body),
-    expectedIntegrity: toolchain.integrity,
+    expectedIntegrity: params.toolchain.integrity,
+    expectedSizeBytes: params.expectedSizeBytes,
   });
 
   if (!added.success)
@@ -303,7 +312,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
         return frozen;
       }
 
-      const installed = await installIntoStore(context, frozen.value);
+      const installed = await installIntoStore({ context: context, toolchain: frozen.value, expectedSizeBytes: null });
 
       if (!installed.success)
       {
@@ -333,7 +342,11 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       return { success: false, error: buildIntegrityMismatchError(locked, toolchain.integrity) };
     }
 
-    const installed = await installIntoStore(context, toolchain);
+    const installed = await installIntoStore({
+      context: context,
+      toolchain: toolchain,
+      expectedSizeBytes: indexToolchain.value.sizeBytes,
+    });
 
     if (!installed.success)
     {

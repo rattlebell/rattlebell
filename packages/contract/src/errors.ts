@@ -48,6 +48,8 @@ export const bellErrorStatus = {
   'docker-not-found': null,
   'docker-not-running': null,
   'proof-kit-not-installed': null,
+  'proof-kit-not-found': null,
+  'disk-space-insufficient': null,
   'rattle-tree-incomplete': null,
   'bazel-not-found': null,
   'bazel-version-mismatch': null,

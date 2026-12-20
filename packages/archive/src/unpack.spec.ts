@@ -14,7 +14,7 @@ import {
   TOOLCHAIN_FIXTURE_ENTRIES,
   writeFolderFiles,
 } from './archive.fixtures.ts';
-import type { ToolchainFixtureEntry } from './archive.fixtures.ts';
+import type { ArchiveFixtureEntry } from './archive.fixtures.ts';
 import { computeIntegrity } from './integrity.ts';
 import { packPackageFolder } from './pack.ts';
 import { packageArchiveRules } from './rules.ts';
@@ -170,7 +170,7 @@ describe('unpackArchive', () =>
     expect(await isPathPresent(targetFolderPath)).toBe(false);
   });
 
-  it.each<[string, ToolchainFixtureEntry[]]>([
+  it.each<[string, ArchiveFixtureEntry[]]>([
     ['a link', [...TOOLCHAIN_FIXTURE_ENTRIES, { path: 'library/link', type: 'SymbolicLink', mode: 0o777, body: '' }]],
     ['a path outside the allowlist', [...TOOLCHAIN_FIXTURE_ENTRIES, {
       path: 'x.md',

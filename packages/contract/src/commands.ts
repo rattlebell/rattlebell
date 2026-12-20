@@ -230,8 +230,14 @@ export const commandCatalogue = {
   },
   'toolchain install': {
     summary: 'Install a prebuilt Rattle toolchain into the store and pin it in rattlebell.json and rattlebell.lock.',
-    usage: 'bell toolchain install [<rattle>] [--frozen-lockfile | --no-frozen-lockfile]',
+    usage: 'bell toolchain install [<rattle>] [--proof-kit] [--frozen-lockfile | --no-frozen-lockfile]',
     options: {
+      'proof-kit': {
+        type: 'boolean',
+        default: false,
+        description:
+          'Install the proof kit of the toolchain too, the Rattle tree with recorded results that bell check needs; it takes several gigabytes.',
+      },
       'frozen-lockfile': {
         type: 'boolean',
         default: null,
@@ -242,10 +248,11 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: buildingGuide,
     note:
-      'Without a commit, bell installs the toolchain rattlebell.json pins, else the newest the registry verified. The option has no default: left out, the lockfile is frozen when the environment sets CI.',
+      'Without a commit, bell installs the toolchain rattlebell.json pins, else the newest the registry verified. --frozen-lockfile has no default: left out, the lockfile is frozen when the environment sets CI. With --proof-kit, a frozen install still writes no file and installs the kit the registry lists for the locked toolchain.',
   },
   'toolchain ls': {
-    summary: 'List the Rattle toolchains the registry verified, newest first, and which are installed.',
+    summary:
+      'List the Rattle toolchains the registry verified, newest first, which are installed, and the state of their proof kits.',
     usage: 'bell toolchain ls',
     options: {},
     allowPositionals: false,
