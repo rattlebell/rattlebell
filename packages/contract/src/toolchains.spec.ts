@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { rattleRevisionSchema, toolchainIndexDocumentSchema, toolchainTargetSchema } from './toolchains.ts';
+import type { ToolchainIndexDocument } from './toolchains.ts';
+
+import {
+  getNewestToolchainProvedLibraryCrateCount,
+  rattleRevisionSchema,
+  toolchainIndexDocumentSchema,
+  toolchainTargetSchema,
+} from './toolchains.ts';
 
 const RATTLE_REVISION = '0123456789abcdef0123456789abcdef01234567';
 
@@ -27,6 +34,8 @@ const PROOF_KIT = {
   sizeBytes: 4_294_967_296,
   build: { ...TOOLCHAIN_BUILD, id: 'run-3', finishedAt: '2026-12-19T12:00:00Z' },
 };
+
+const LIBRARY_CRATES = ['access', 'alloc', 'arena', 'bump', 'core', 'global', 'heap', 'os', 'std'];
 
 describe('rattleRevisionSchema', () =>
 {
@@ -74,6 +83,12 @@ describe('toolchainIndexDocumentSchema', () =>
     { case: 'a verified toolchain', document: { toolchains: [INDEX_TOOLCHAIN] } },
     { case: 'a toolchain of three builds', document: { toolchains: [threeBuildToolchain] } },
     { case: 'a toolchain with a proof kit', document: { toolchains: [{ ...INDEX_TOOLCHAIN, proofKit: PROOF_KIT }] } },
+    {
+      case: 'a proof kit that names its library crates',
+      document: {
+        toolchains: [{ ...INDEX_TOOLCHAIN, proofKit: { ...PROOF_KIT, provedLibraryCrates: LIBRARY_CRATES } }],
+      },
+    },
   ])('accepts a document of $case', (testCase) =>
   {
     expect(toolchainIndexDocumentSchema.parse(testCase.document)).toEqual(testCase.document);
@@ -113,8 +128,47 @@ describe('toolchainIndexDocumentSchema', () =>
       case: 'a proof kit of another digest',
       toolchain: { ...INDEX_TOOLCHAIN, proofKit: { ...PROOF_KIT, integrity: 'sha512-AAAA' } },
     },
+    {
+      case: 'a proved library crate that is no crate name',
+      toolchain: { ...INDEX_TOOLCHAIN, proofKit: { ...PROOF_KIT, provedLibraryCrates: ['core', 'Std'] } },
+    },
   ])('refuses a toolchain with $case', (testCase) =>
   {
     expect(toolchainIndexDocumentSchema.safeParse({ toolchains: [testCase.toolchain] }).success).toBe(false);
+  });
+});
+
+describe('getNewestToolchainProvedLibraryCrateCount', () =>
+{
+  const parseToolchains = (toolchains: unknown[]): ToolchainIndexDocument =>
+  {
+    return toolchainIndexDocumentSchema.parse({ toolchains: toolchains });
+  };
+
+  const provingToolchain = { ...INDEX_TOOLCHAIN, proofKit: { ...PROOF_KIT, provedLibraryCrates: LIBRARY_CRATES } };
+  const olderProvingToolchain = { ...provingToolchain, verifiedAt: '2026-12-01T10:00:00Z' };
+
+  it('counts the library crates the kit of the newest toolchain names', () =>
+  {
+    expect(getNewestToolchainProvedLibraryCrateCount(parseToolchains([provingToolchain]))).toBe(9);
+  });
+
+  it('counts a crate named twice once', () =>
+  {
+    const twiceNamed = { ...INDEX_TOOLCHAIN, proofKit: { ...PROOF_KIT, provedLibraryCrates: ['core', 'std', 'core'] } };
+
+    expect(getNewestToolchainProvedLibraryCrateCount(parseToolchains([twiceNamed]))).toBe(2);
+  });
+
+  it.each([
+    { case: 'no toolchain', toolchains: [] },
+    { case: 'a newest toolchain without a kit', toolchains: [INDEX_TOOLCHAIN, olderProvingToolchain] },
+    {
+      case: 'a newest kit that names no crates',
+      toolchains: [{ ...INDEX_TOOLCHAIN, proofKit: PROOF_KIT }, olderProvingToolchain],
+    },
+  ])('has no figure for $case', (testCase) =>
+  {
+    expect(getNewestToolchainProvedLibraryCrateCount(parseToolchains(testCase.toolchains))).toBeNull();
   });
 });

@@ -10,6 +10,7 @@ const fileSummary = {
   owner: 'acme',
   description: 'Paths of files.',
   latestVersion: '1.2.3',
+  latestVersionPlatformCheckState: 'accepted',
   updatedAt: '2026-01-01T00:00:00.000Z',
   weeklyDownloads: 42,
 };
@@ -19,6 +20,7 @@ const fileWatchSummary = {
   owner: 'acme',
   description: 'Watches files.',
   latestVersion: null,
+  latestVersionPlatformCheckState: null,
   updatedAt: '2026-01-02T00:00:00.000Z',
   weeklyDownloads: 0,
 };

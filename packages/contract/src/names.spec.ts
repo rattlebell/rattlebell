@@ -6,6 +6,7 @@ import {
   formatPackageVersionDisplayName,
   getPackageScope,
   githubLoginToScope,
+  libraryCrateNameSchema,
   listPackageEntries,
   listPackageNames,
   packageNameSchema,
@@ -186,5 +187,18 @@ describe('githubLoginToScope', () =>
   it.each(['0xabc', '', 'a'.repeat(40)])('has no scope for %s', (githubLogin) =>
   {
     expect(githubLoginToScope(githubLogin)).toBeNull();
+  });
+});
+
+describe('libraryCrateNameSchema', () =>
+{
+  it.each(['core', 'std', 'bump', 'proc_macro', 'v2'])('accepts %s', (text) =>
+  {
+    expect(libraryCrateNameSchema.safeParse(text).success).toBe(true);
+  });
+
+  it.each(['', 'Core', '2d', 'acme__core', 'core_', '_core', 'core-io'])('refuses %j', (text) =>
+  {
+    expect(libraryCrateNameSchema.safeParse(text).success).toBe(false);
   });
 });

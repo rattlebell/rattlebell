@@ -5,7 +5,7 @@ import { indexDocumentSchema } from '../index-document.ts';
 import { keywordQuerySchema } from '../keywords.ts';
 import { ARCHIVE_FILE_MAX_COUNT } from '../limits.ts';
 import { packageNameSchema, scopeSchema } from '../names.ts';
-import { platformCheckSchema } from '../platform-checks.ts';
+import { platformCheckSchema, platformCheckStateSchema } from '../platform-checks.ts';
 import { rattleRevisionSchema } from '../toolchains.ts';
 import { versionSchema } from '../versions.ts';
 import { downloadCountSchema } from './downloads.ts';
@@ -18,6 +18,9 @@ const packageSummarySchema = z.object({
   description: z.string(),
   // The newest version that is published and not yanked; null when there is none.
   latestVersion: versionSchema.nullable(),
+  // What getVersionPlatformCheckState gives for the platform checks of latestVersion, the newest toolchain first; null
+  // exactly when latestVersion is null.
+  latestVersionPlatformCheckState: platformCheckStateSchema.nullable(),
   updatedAt: z.iso.datetime(),
   // The weeklyDownloads of getPackageDownloads.
   weeklyDownloads: downloadCountSchema,
