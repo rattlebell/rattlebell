@@ -19,7 +19,10 @@ const notice: CommandEvent = { kind: 'notice', text: 'A notice.' };
 const firstCompilerLine: CommandEvent = { kind: 'compiler-output', stream: 'stderr', line: 'compiling one' };
 const secondCompilerLine: CommandEvent = { kind: 'compiler-output', stream: 'stdout', line: 'compiling two' };
 
-const outcome: BellResult<CommandOutput> = { success: true, value: { result: null, text: 'Built the app.' } };
+const outcome: BellResult<CommandOutput> = {
+  success: true,
+  value: { result: null, text: 'Built the app.', exitStatus: 0 },
+};
 
 type SpecRun = {
   terminal: HeadlessTerminalOutput;

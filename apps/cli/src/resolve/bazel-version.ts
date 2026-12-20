@@ -5,7 +5,8 @@ const VERSION_LINE_PREFIX = 'bazel ';
 // An output that is no version line can be long, such as a page of a wrapper; the message quotes only its start.
 const QUOTED_OUTPUT_MAX_LENGTH = 200;
 
-const BAZELISK_FIX =
+// The fix of every fault of the Bazel bell check runs: a missing one and one of another version.
+export const BAZELISK_FIX =
   'Install Bazelisk as `bazel` on the PATH, which runs the version that the .bazelversion of the Rattle tree names, then run `bell check` again.';
 
 const quoteOutputLine = (line: string): string =>
