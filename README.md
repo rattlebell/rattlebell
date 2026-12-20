@@ -1,20 +1,40 @@
 # rattlebell
 
-*Hear what's coming.*
+_Hear what's coming._
 
 rattlebell is a security-first package manager and registry for the language Rattle. Its command line is `bell`, and its registry is [rattlebell.com](https://rattlebell.com).
 
+## Install
+
+```sh
+npm install --global rattlebell
+```
+
+It needs Node.js 24.15 or newer and gives the commands `bell` and `rattlebell`, which are the same. [Install the CLI](https://rattlebell.com/docs/install-the-cli) shows the other ways, and [Getting started](https://rattlebell.com/docs/getting-started) the first project.
+
 ## What this repository is
 
-For now, this repository is the gathering place of rattlebell: the one public spot for its issues, its questions, and its ideas.
+The public source of rattlebell, and the one public spot for its issues, its questions, and its ideas.
 
-The source of rattlebell is not here yet. It moves in over the coming days, part by part, and each part is open source from the day it lands:
+The source moves in part by part, and each part is open source from the day it lands:
 
 - [x] The issue tracker
-- [ ] The CLI, `bell`
+- [x] The CLI, `bell`, with the packages it is built from, the examples, and the docs
 - [ ] More, part by part
 
 Watch the repository to see each one arrive.
+
+## What is where
+
+| Folder              | What it holds                                                     |
+| ------------------- | ----------------------------------------------------------------- |
+| `apps/cli`          | the command `bell`, published to npm as `rattlebell`              |
+| `packages/contract` | the formats that cross a boundary, and the client of the registry |
+| `packages/archive`  | the tarballs of packages: pack, inspect, unpack                   |
+| `examples`          | three small packages of Rattle source                             |
+| `docs`              | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
+
+The repository is a pnpm workspace, and `.tool-versions` pins its Node.js and its pnpm. `pnpm install` installs it, and `pnpm run check` runs `format:check`, `lint`, `typecheck`, and `test`.
 
 ## An honest note
 
@@ -28,7 +48,9 @@ rattlebell is in alpha. Feature releases can break things, bugs happen, and secu
 - the command you ran;
 - the error as `bell` printed it: every error carries a `code`, a `message`, and a `fix`.
 
-Found a vulnerability? Please do not open a public issue. Report it in private through [Security → Report a vulnerability](https://github.com/rattlebell/rattlebell/security/advisories/new).
+Found a vulnerability? Please do not open a public issue. Report it in private through [Security → Report a vulnerability](https://github.com/rattlebell/rattlebell/security/advisories/new), as [SECURITY.md](SECURITY.md) describes.
+
+Contributions come as issues for now; [CONTRIBUTING.md](CONTRIBUTING.md) says why.
 
 ## Links
 
@@ -40,7 +62,7 @@ Found a vulnerability? Please do not open a public issue. Report it in private t
 
 ## License
 
-Most of rattlebell is licensed under the Apache License 2.0. Each part brings its `LICENSE` and `NOTICE` when it lands here.
+rattlebell is licensed under the Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 ---
 

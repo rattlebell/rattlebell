@@ -1,0 +1,9 @@
+{
+  "name": "bell_example_shout",
+  "version": "0.1.0",
+  "description": "An example library of rattlebell: a shout, ten times the volume of bell_example_greeting.",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "bell_example_greeting": "^0.1.0"
+  }
+}

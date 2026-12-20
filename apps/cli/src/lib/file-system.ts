@@ -1,0 +1,225 @@
+import { randomUUID } from 'node:crypto';
+import { chmod, link, lstat, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import type { BellResult } from '@rattlebell/contract/errors';
+
+// Every failure of node:fs carries the code of the system; an error without one is a bug and stays thrown.
+export const getSystemErrorCode = (error: unknown): string =>
+{
+  if (error instanceof Error && 'code' in error && typeof error.code === 'string')
+  {
+    return error.code;
+  }
+
+  throw error;
+};
+
+export const attemptFileSystemCall = async <T>(params: {
+  action: string;
+  path: string;
+  call: () => Promise<T>;
+}): Promise<BellResult<T>> =>
+{
+  try
+  {
+    return { success: true, value: await params.call() };
+  }
+  catch (e)
+  {
+    const systemCode = getSystemErrorCode(e);
+
+    return {
+      success: false,
+      error: {
+        code: 'file-system-failed',
+        message: `rattlebell could not ${params.action} ${params.path}: the file system answered ${systemCode}.`,
+        fix:
+          `Find why the file system answered ${systemCode} when rattlebell tried to ${params.action} ${params.path}, such as missing permissions, a full disk, or a read-only volume. Fix that cause, then run the same bell command again.`,
+      },
+    };
+  }
+};
+
+// The mode node gives a new file; the umask of the process narrows it.
+const DEFAULT_FILE_MODE = 0o666;
+
+// Writes the content into a temporary file beside the target and lets the placing step move it there, so a crash never
+// leaves half of the target. The temporary file is gone afterwards in every case.
+const writeFileThroughTemporaryFile = async <T>(params: {
+  filePath: string;
+  content: string | Uint8Array;
+  fileMode: number;
+  placeTemporaryFile: (temporaryFilePath: string) => Promise<T>;
+}): Promise<BellResult<T>> =>
+{
+  const temporaryFilePath = `${params.filePath}.${randomUUID()}.tmp`;
+
+  const written = await attemptFileSystemCall({
+    action: 'write',
+    path: params.filePath,
+    call: async () =>
+    {
+      await writeFile(temporaryFilePath, params.content, { mode: params.fileMode });
+
+      return params.placeTemporaryFile(temporaryFilePath);
+    },
+  });
+
+  await rm(temporaryFilePath, { force: true });
+
+  return written;
+};
+
+export const replaceFileWhole = async (params: {
+  filePath: string;
+  content: string | Uint8Array;
+  fileMode?: number;
+}): Promise<BellResult<null>> =>
+{
+  return writeFileThroughTemporaryFile({
+    filePath: params.filePath,
+    content: params.content,
+    fileMode: params.fileMode ?? DEFAULT_FILE_MODE,
+    placeTemporaryFile: async (temporaryFilePath) =>
+    {
+      await rename(temporaryFilePath, params.filePath);
+
+      return null;
+    },
+  });
+};
+
+// A hard link fails with EEXIST in one step when the target exists, so no file of another writer is ever replaced.
+export const createFileWhole = async (params: {
+  filePath: string;
+  content: string | Uint8Array;
+}): Promise<BellResult<'created' | 'exists'>> =>
+{
+  return writeFileThroughTemporaryFile({
+    filePath: params.filePath,
+    content: params.content,
+    fileMode: DEFAULT_FILE_MODE,
+    placeTemporaryFile: async (temporaryFilePath): Promise<'created' | 'exists'> =>
+    {
+      try
+      {
+        await link(temporaryFilePath, params.filePath);
+
+        return 'created';
+      }
+      catch (e)
+      {
+        if (getSystemErrorCode(e) === 'EEXIST')
+        {
+          return 'exists';
+        }
+
+        throw e;
+      }
+    },
+  });
+};
+
+// Answers null when the file system answers one of the tolerated codes, such as ENOENT for an entry already gone.
+export const attemptFileSystemCallTolerating = async <T>(params: {
+  action: string;
+  path: string;
+  toleratedSystemCodes: string[];
+  call: () => Promise<T>;
+}): Promise<BellResult<T | null>> =>
+{
+  return attemptFileSystemCall({
+    action: params.action,
+    path: params.path,
+    call: async () =>
+    {
+      try
+      {
+        return await params.call();
+      }
+      catch (e)
+      {
+        if (params.toleratedSystemCodes.includes(getSystemErrorCode(e)))
+        {
+          return null;
+        }
+
+        throw e;
+      }
+    },
+  });
+};
+
+const restoreFolderWriteRights = async (folderPath: string): Promise<void> =>
+{
+  const stats = await lstat(folderPath);
+
+  if (!stats.isDirectory())
+  {
+    return;
+  }
+
+  await chmod(folderPath, stats.mode | 0o700);
+
+  const entries = await readdir(folderPath, { withFileTypes: true });
+
+  for (const entry of entries)
+  {
+    if (entry.isDirectory())
+    {
+      await restoreFolderWriteRights(join(folderPath, entry.name));
+    }
+  }
+};
+
+// Removing an entry needs the write right of its folder, which the store takes from every folder it fills.
+export const deleteFolderTree = async (folderPath: string): Promise<void> =>
+{
+  try
+  {
+    await restoreFolderWriteRights(folderPath);
+  }
+  catch (e)
+  {
+    if (getSystemErrorCode(e) === 'ENOENT')
+    {
+      return;
+    }
+
+    throw e;
+  }
+
+  await rm(folderPath, { recursive: true, force: true });
+};
+
+// A link written beside its place and renamed onto it replaces a link or a file in one step.
+export const saveLinkAtomically = async (params: {
+  linkPath: string;
+  temporaryLinkPath: string;
+  targetFolderPath: string;
+}): Promise<BellResult<null>> =>
+{
+  const linked = await attemptFileSystemCall({
+    action: 'create the link',
+    path: params.temporaryLinkPath,
+    // A junction on Windows needs no privilege and an absolute target; elsewhere the type is ignored.
+    call: () => symlink(params.targetFolderPath, params.temporaryLinkPath, 'junction'),
+  });
+
+  if (!linked.success)
+  {
+    return linked;
+  }
+
+  return attemptFileSystemCall({
+    action: `move the link ${params.temporaryLinkPath} to`,
+    path: params.linkPath,
+    call: async () =>
+    {
+      await rename(params.temporaryLinkPath, params.linkPath);
+
+      return null;
+    },
+  });
+};

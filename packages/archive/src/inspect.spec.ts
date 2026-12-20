@@ -1,0 +1,313 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { gzipSync } from 'node:zlib';
+
+import { create } from 'tar';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { ARCHIVE_COMPRESSED_MAX_BYTES } from '@rattlebell/contract/limits';
+
+import {
+  buildFileEntryBlocks,
+  buildGzipTarball,
+  buildPaxSizeBlock,
+  buildRawGzipTarball,
+  buildToolchainTarball,
+  createTemporaryFolder,
+  PACKAGE_MANIFEST,
+  removeTemporaryFolders,
+  TOOLCHAIN_FIXTURE_ENTRIES,
+  writeFolderFiles,
+} from './archive.fixtures.ts';
+import { inspectArchive, readArchiveEntries } from './inspect.ts';
+import { packPackageFolder } from './pack.ts';
+import { packageArchiveRules } from './rules.ts';
+import { toolchainArchiveRules } from './toolchain-rules.ts';
+
+afterEach(async () =>
+{
+  await removeTemporaryFolders();
+});
+
+const buildManifestFiles = (extraFiles: Record<string, string>): Record<string, string> =>
+{
+  return { 'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST), 'src/lib.rt': 'fn main() {}', ...extraFiles };
+};
+
+describe('inspectArchive', () =>
+{
+  it.each([
+    {
+      name: 'a manifest without path dependency',
+      manifestText: JSON.stringify(PACKAGE_MANIFEST),
+      packedManifestText: JSON.stringify(PACKAGE_MANIFEST),
+      dependencies: {},
+    },
+    {
+      name: 'a path dependency that names a range',
+      manifestText: JSON.stringify({
+        ...PACKAGE_MANIFEST,
+        dependencies: { acme__other: { path: '../other', version: '^1.2.0' } },
+      }),
+      packedManifestText: `${
+        JSON.stringify({ ...PACKAGE_MANIFEST, dependencies: { acme__other: '^1.2.0' } }, null, 2)
+      }\n`,
+      dependencies: { acme__other: '^1.2.0' },
+    },
+  ])('reads what packPackageFolder produced from $name', async (testCase) =>
+  {
+    const folderPath = await createTemporaryFolder();
+    await writeFolderFiles(
+      folderPath,
+      buildManifestFiles({ 'rattlebell.json': testCase.manifestText, 'README.md': '# Demo' }),
+    );
+    const packed = await packPackageFolder(folderPath);
+    expect(packed.success).toBe(true);
+
+    if (!packed.success)
+    {
+      return;
+    }
+
+    const report = await inspectArchive(Readable.from([Buffer.from(packed.value.bytes)]));
+
+    expect(report).toEqual({
+      success: true,
+      value: {
+        manifest: packed.value.manifest,
+        integrity: packed.value.integrity,
+      },
+    });
+    expect(report.success ? report.value.manifest.dependencies : null).toEqual(testCase.dependencies);
+    expect(await fs.readFile(path.join(folderPath, 'rattlebell.json'), 'utf8')).toBe(testCase.manifestText);
+  });
+
+  it.each([
+    {
+      name: 'a disallowed file',
+      files: buildManifestFiles({ 'build.sh': 'rm -rf /' }),
+      extra: ['build.sh'],
+      code: 'archive-entry-refused',
+    },
+    { name: 'a ../ path', files: buildManifestFiles({}), extra: ['../escape.md'], code: 'archive-entry-refused' },
+    { name: 'a path twice', files: buildManifestFiles({}), extra: ['src/lib.rt'], code: 'archive-entry-refused' },
+    {
+      name: 'A.md and a.md',
+      files: buildManifestFiles({ 'A.md': 'a', 'a.md': 'b' }),
+      extra: ['A.md', 'a.md'],
+      code: 'archive-entry-refused',
+    },
+  ])('refuses an archive with $name', async (testCase) =>
+  {
+    const folderPath = await createTemporaryFolder();
+    await writeFolderFiles(path.join(folderPath, 'package'), testCase.files);
+    await fs.writeFile(path.join(folderPath, 'escape.md'), 'out');
+    const chunks: Buffer[] = [];
+    const entryPaths = ['rattlebell.json', 'src/lib.rt', ...testCase.extra];
+    const stream = create(
+      { gzip: true, cwd: path.join(folderPath, 'package'), portable: true, preservePaths: true },
+      entryPaths,
+    );
+
+    for await (const chunk of stream)
+    {
+      chunks.push(Buffer.from(chunk));
+    }
+
+    const report = await inspectArchive(Readable.from([Buffer.concat(chunks)]));
+
+    expect(report.success ? null : report.error.code).toBe(testCase.code);
+  });
+
+  it('refuses a symlink and an absolute path', async () =>
+  {
+    const symlinkBytes = await buildGzipTarball({
+      files: buildManifestFiles({}),
+      entryPaths: ['rattlebell.json', 'link.md'],
+      symlinks: { 'link.md': '/etc/passwd' },
+    });
+    const symlinkReport = await inspectArchive(Readable.from([symlinkBytes]));
+    expect(symlinkReport.success ? null : symlinkReport.error.code).toBe('archive-entry-refused');
+
+    const folderPath = await createTemporaryFolder();
+    await fs.writeFile(path.join(folderPath, 'abs.md'), 'x');
+    const absoluteBytes = await buildGzipTarball({
+      files: buildManifestFiles({}),
+      entryPaths: ['rattlebell.json', path.join(folderPath, 'abs.md')],
+    });
+    const absoluteReport = await inspectArchive(Readable.from([absoluteBytes]));
+    expect(absoluteReport.success ? null : absoluteReport.error.code).toBe('archive-entry-refused');
+  });
+
+  it.each([
+    { name: 'no manifest', manifestText: null, code: 'invalid-manifest' },
+    { name: 'a manifest that is no JSON', manifestText: '{', code: 'invalid-manifest' },
+    {
+      name: 'a path dependency',
+      manifestText: JSON.stringify({ ...PACKAGE_MANIFEST, dependencies: { acme__other: { path: '../other' } } }),
+      code: 'path-dependency-refused',
+    },
+    {
+      name: 'a private manifest',
+      manifestText: JSON.stringify({ ...PACKAGE_MANIFEST, private: true }),
+      code: 'private-package-refused',
+    },
+  ])('answers $code for $name', async (testCase) =>
+  {
+    const files: Record<string, string> = { 'src/lib.rt': 'x' };
+
+    if (testCase.manifestText !== null)
+    {
+      files['rattlebell.json'] = testCase.manifestText;
+    }
+
+    const bytes = await buildGzipTarball({ files: files, entryPaths: Object.keys(files) });
+    const report = await inspectArchive(Readable.from([bytes]));
+
+    expect(report.success ? null : report.error.code).toBe(testCase.code);
+  });
+
+  it('stops a stream over the compressed limit well before its end', async () =>
+  {
+    const chunk = Buffer.alloc(1024 * 1024);
+    let pulledChunkCount = 0;
+    const stream = new Readable({
+      read(): void
+      {
+        pulledChunkCount += 1;
+        this.push(pulledChunkCount > 1000 ? null : chunk);
+      },
+    });
+
+    const report = await inspectArchive(stream);
+
+    expect(report.success ? null : report.error.code).toBe('archive-too-large');
+    expect(pulledChunkCount * chunk.length).toBeLessThan(ARCHIVE_COMPRESSED_MAX_BYTES * 2);
+  });
+
+  it('stops at the end-of-archive marker without inflating a gzip bomb of zeros behind it', async () =>
+  {
+    const files = buildManifestFiles({});
+    const tarball = await buildGzipTarball({ files: files, entryPaths: Object.keys(files) });
+    // Gunzip reads concatenated members as one stream: 400 members of 1 MiB of zeros inflate to 400 MiB behind the
+    // archive.
+    const zeroMember = gzipSync(Buffer.alloc(1024 * 1024));
+    const bomb = Buffer.concat([tarball, ...Array.from({ length: 400 }, () => zeroMember)]);
+
+    const report = await inspectArchive(Readable.from([bomb]));
+
+    expect(report.success ? null : report.error.code).toBeNull();
+  }, 2000);
+
+  it('refuses a gzip of zeros alone as no readable tar', async () =>
+  {
+    const zeroMember = gzipSync(Buffer.alloc(1024 * 1024));
+
+    const report = await inspectArchive(Readable.from([zeroMember]));
+
+    expect(report.success ? null : report.error.code).toBe('archive-entry-refused');
+  });
+
+  it('refuses bytes that are no gzip', async () =>
+  {
+    const report = await inspectArchive(Readable.from([Buffer.from('plain text, no gzip')]));
+
+    expect(report.success ? null : report.error.code).toBe('archive-entry-refused');
+  });
+
+  it('answers internal for a source stream that errors midway', async () =>
+  {
+    let pushed = false;
+    const stream = new Readable({
+      read(): void
+      {
+        if (pushed)
+        {
+          this.destroy(new Error('connection reset'));
+
+          return;
+        }
+
+        pushed = true;
+        this.push(Buffer.alloc(16));
+      },
+    });
+
+    const report = await inspectArchive(stream);
+
+    expect(report.success ? null : report.error.code).toBe('internal');
+  });
+});
+
+describe('readArchiveEntries', () =>
+{
+  it.each([
+    {
+      name: 'a pax size that is no whole number of bytes',
+      bytes: buildRawGzipTarball({
+        blocks: [
+          buildPaxSizeBlock({ sizeBytes: 1.5, isGlobal: false }),
+          ...buildFileEntryBlocks({ path: 'a.md', body: Buffer.from('a') }),
+        ],
+      }),
+    },
+    {
+      name: 'a global pax size that differs from the local one',
+      bytes: buildRawGzipTarball({
+        blocks: [
+          buildPaxSizeBlock({ sizeBytes: 1, isGlobal: true }),
+          buildPaxSizeBlock({ sizeBytes: 64 * 1024, isGlobal: false }),
+          ...buildFileEntryBlocks({ path: 'big.md', body: Buffer.alloc(64 * 1024, 'a') }),
+        ],
+      }),
+    },
+  ])('refuses an archive with $name as no readable tar', async (testCase) =>
+  {
+    const contents = await readArchiveEntries(Readable.from([testCase.bytes]), packageArchiveRules);
+
+    expect(contents.success ? null : contents.error.code).toBe('archive-entry-refused');
+  });
+
+  it('fails refused for a toolchain whose library holds a symbolic link', async () =>
+  {
+    const entries = TOOLCHAIN_FIXTURE_ENTRIES.map((entry) =>
+    {
+      return entry.path === 'library/core/lib.rt' ? { ...entry, type: 'SymbolicLink' as const, body: '' } : entry;
+    });
+
+    const contents = await readArchiveEntries(Readable.from([buildToolchainTarball(entries)]), toolchainArchiveRules);
+
+    expect(contents.success ? null : { reason: contents.reason, code: contents.error.code }).toEqual({
+      reason: 'refused',
+      code: 'archive-entry-refused',
+    });
+  });
+
+  it('fails source-failed for a source stream that errors midway', async () =>
+  {
+    const bytes = buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES);
+    let pushed = false;
+    const source = new Readable({
+      read(): void
+      {
+        if (pushed)
+        {
+          this.destroy(new Error('connection reset'));
+
+          return;
+        }
+
+        pushed = true;
+        this.push(bytes.subarray(0, 16));
+      },
+    });
+
+    const contents = await readArchiveEntries(source, toolchainArchiveRules);
+
+    expect(contents.success ? null : { reason: contents.reason, code: contents.error.code }).toEqual({
+      reason: 'source-failed',
+      code: 'internal',
+    });
+  });
+});

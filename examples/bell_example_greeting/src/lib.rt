@@ -1,0 +1,3 @@
+pub fn greeting_volume() -> u8 {
+    1
+}

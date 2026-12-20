@@ -1,0 +1,11 @@
+{
+  "name": "bell_example_app",
+  "version": "0.1.0",
+  "description": "An example program of rattlebell: exits with the volume of bell_example_shout.",
+  "license": "Apache-2.0",
+  "root": "src/main.rt",
+  "minimumReleaseAgeExclude": ["bell_example_greeting", "bell_example_shout"],
+  "dependencies": {
+    "bell_example_shout": "^0.1.0"
+  }
+}

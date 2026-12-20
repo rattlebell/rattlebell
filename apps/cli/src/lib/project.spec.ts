@@ -1,0 +1,386 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { manifestSchema } from '@rattlebell/contract/manifest';
+
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { loadLocalPackages, loadManifest, loadProject, saveManifest } from './project.ts';
+
+const writeSpecManifest = async (params: {
+  folderPath: string;
+  name: string;
+  dependencies: Record<string, unknown>;
+}): Promise<void> =>
+{
+  await mkdir(params.folderPath, { recursive: true });
+
+  const fields = {
+    name: params.name,
+    version: '0.1.0',
+    description: `The package ${params.name}.`,
+    license: 'MIT',
+    dependencies: params.dependencies,
+  };
+
+  await writeFile(join(params.folderPath, 'rattlebell.json'), JSON.stringify(fields));
+};
+
+const loadSpecProject = async (folderPath: string): Promise<Awaited<ReturnType<typeof loadLocalPackages>>> =>
+{
+  const project = await loadProject(folderPath);
+
+  if (!project.success)
+  {
+    throw new Error(project.error.message);
+  }
+
+  return await loadLocalPackages(project.value);
+};
+
+describe('loadManifest', () =>
+{
+  it('answers the manifest of the folder with its defaults filled', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeSpecManifest({ folderPath: folderPath, name: 'demo', dependencies: { alpha: '^1.0.0' } });
+
+    expect(await loadManifest(folderPath)).toEqual({
+      success: true,
+      value: manifestSchema.parse({
+        name: 'demo',
+        version: '0.1.0',
+        description: 'The package demo.',
+        license: 'MIT',
+        dependencies: { alpha: '^1.0.0' },
+      }),
+    });
+
+    const loaded = await loadManifest(folderPath);
+
+    expect(loaded.success && loaded.value.root).toBe('src/lib.rt');
+  });
+
+  it('answers manifest-not-found naming the folder that holds none', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    const outcome = await loadManifest(folderPath);
+
+    expect(outcome.success === false && outcome.error.code).toBe('manifest-not-found');
+    expect(outcome.success === false && outcome.error.message).toContain(folderPath);
+  });
+
+  it('answers invalid-manifest for a file that is not JSON', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeFile(join(folderPath, 'rattlebell.json'), '{ "name": ');
+
+    const outcome = await loadManifest(folderPath);
+
+    expect(outcome.success === false && outcome.error.code).toBe('invalid-manifest');
+    expect(outcome.success === false && outcome.error.message).toContain(join(folderPath, 'rattlebell.json'));
+  });
+
+  it('answers invalid-manifest naming an unknown key', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeFile(
+      join(folderPath, 'rattlebell.json'),
+      JSON.stringify({ name: 'demo', version: '0.1.0', description: 'Demo.', license: 'MIT', colour: 'red' }),
+    );
+
+    const outcome = await loadManifest(folderPath);
+
+    expect(outcome.success === false && outcome.error.code).toBe('invalid-manifest');
+    expect(outcome.success === false && outcome.error.message).toContain('colour: unknown key');
+  });
+});
+
+describe('loadProject', () =>
+{
+  it('finds the manifest two folders up', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const startFolderPath = join(folderPath, 'src', 'deep');
+
+    await writeSpecManifest({ folderPath: folderPath, name: 'demo', dependencies: {} });
+    await mkdir(startFolderPath, { recursive: true });
+
+    const project = await loadProject(startFolderPath);
+
+    expect(project.success && project.value.folderPath).toBe(folderPath);
+    expect(project.success && project.value.manifest.name).toBe('demo');
+  });
+
+  it('answers manifest-not-found naming the start folder when no folder up to the root holds one', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    const outcome = await loadProject(folderPath);
+
+    expect(outcome.success === false && outcome.error.code).toBe('manifest-not-found');
+    expect(outcome.success === false && outcome.error.message).toContain(folderPath);
+  });
+
+  it('stops the walk at a manifest that does not parse', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const brokenFolderPath = join(folderPath, 'broken');
+
+    await writeSpecManifest({ folderPath: folderPath, name: 'demo', dependencies: {} });
+    await mkdir(brokenFolderPath);
+    await writeFile(join(brokenFolderPath, 'rattlebell.json'), 'not json');
+
+    const outcome = await loadProject(brokenFolderPath);
+
+    expect(outcome.success === false && outcome.error.code).toBe('invalid-manifest');
+  });
+});
+
+describe('loadLocalPackages', () =>
+{
+  it('answers a path dependency by its name with its path relative to the project, and skips ranges', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const projectFolderPath = join(folderPath, 'app');
+
+    await writeSpecManifest({
+      folderPath: projectFolderPath,
+      name: 'app',
+      dependencies: { alpha: { path: '../alpha' }, remote: '^1.0.0' },
+    });
+    await writeSpecManifest({ folderPath: join(folderPath, 'alpha'), name: 'alpha', dependencies: {} });
+
+    const outcome = await loadSpecProject(projectFolderPath);
+
+    expect(outcome.success && Object.keys(outcome.value)).toEqual(['alpha']);
+    expect(outcome).toMatchObject({
+      success: true,
+      value: { alpha: { path: '../alpha', manifest: { name: 'alpha' } } },
+    });
+  });
+
+  it('answers a path dependency of a path dependency with its path relative to the project', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeSpecManifest({
+      folderPath: folderPath,
+      name: 'app',
+      dependencies: { alpha: { path: 'packages/alpha' } },
+    });
+    await writeSpecManifest({
+      folderPath: join(folderPath, 'packages', 'alpha'),
+      name: 'alpha',
+      dependencies: { beta: { path: '../../vendor/beta' } },
+    });
+    await writeSpecManifest({ folderPath: join(folderPath, 'vendor', 'beta'), name: 'beta', dependencies: {} });
+
+    const outcome = await loadSpecProject(folderPath);
+
+    expect(outcome).toMatchObject({
+      success: true,
+      value: { alpha: { path: 'packages/alpha' }, beta: { path: 'vendor/beta' } },
+    });
+  });
+
+  it('answers a path dependency whose folder holds a version its range takes', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeSpecManifest({
+      folderPath: folderPath,
+      name: 'app',
+      dependencies: { alpha: { path: 'alpha', version: '^0.1.0' } },
+    });
+    await writeSpecManifest({ folderPath: join(folderPath, 'alpha'), name: 'alpha', dependencies: {} });
+
+    const outcome = await loadSpecProject(folderPath);
+
+    expect(outcome).toMatchObject({ success: true, value: { alpha: { path: 'alpha' } } });
+  });
+
+  it('answers version-unsatisfied for a folder that holds a version outside the range', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeSpecManifest({
+      folderPath: folderPath,
+      name: 'app',
+      dependencies: { alpha: { path: 'alpha', version: '^0.2.0' } },
+    });
+    await writeSpecManifest({ folderPath: join(folderPath, 'alpha'), name: 'alpha', dependencies: {} });
+
+    const outcome = await loadSpecProject(folderPath);
+
+    expect(outcome.success ? null : outcome.error.code).toBe('version-unsatisfied');
+    expect(outcome.success ? null : outcome.error.message).toContain('"alpha" ^0.2.0');
+    expect(outcome.success ? null : outcome.error.message).toContain('version 0.1.0');
+  });
+
+  it('answers version-unsatisfied for a second dependent whose range misses a folder already walked', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeSpecManifest({
+      folderPath: folderPath,
+      name: 'app',
+      dependencies: { alpha: { path: 'alpha', version: '^0.1.0' }, beta: { path: 'beta' } },
+    });
+    await writeSpecManifest({ folderPath: join(folderPath, 'alpha'), name: 'alpha', dependencies: {} });
+    await writeSpecManifest({
+      folderPath: join(folderPath, 'beta'),
+      name: 'beta',
+      dependencies: { alpha: { path: '../alpha', version: '^1.0.0' } },
+    });
+
+    const outcome = await loadSpecProject(folderPath);
+
+    expect(outcome.success ? null : outcome.error.code).toBe('version-unsatisfied');
+    expect(outcome.success ? null : outcome.error.message).toContain(join(folderPath, 'beta', 'rattlebell.json'));
+  });
+
+  it('ends a cycle of two path dependencies and a path back to the project', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeSpecManifest({ folderPath: folderPath, name: 'app', dependencies: { alpha: { path: 'alpha' } } });
+    await writeSpecManifest({
+      folderPath: join(folderPath, 'alpha'),
+      name: 'alpha',
+      dependencies: { beta: { path: '../beta' }, app: { path: '..' } },
+    });
+    await writeSpecManifest({
+      folderPath: join(folderPath, 'beta'),
+      name: 'beta',
+      dependencies: { alpha: { path: '../alpha' } },
+    });
+
+    const outcome = await loadSpecProject(folderPath);
+
+    expect(outcome.success && Object.keys(outcome.value).toSorted()).toEqual(['alpha', 'beta']);
+  });
+
+  it('answers manifest-not-found for a path dependency to a missing folder', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeSpecManifest({ folderPath: folderPath, name: 'app', dependencies: { alpha: { path: 'missing' } } });
+
+    const outcome = await loadSpecProject(folderPath);
+
+    expect(outcome.success === false && outcome.error.code).toBe('manifest-not-found');
+    expect(outcome.success === false && outcome.error.message).toContain(join(folderPath, 'missing'));
+  });
+
+  it('answers manifest-mismatch for a dependency key that differs from the name in its folder', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeSpecManifest({ folderPath: folderPath, name: 'app', dependencies: { alpha: { path: 'beta' } } });
+    await writeSpecManifest({ folderPath: join(folderPath, 'beta'), name: 'beta', dependencies: {} });
+
+    const outcome = await loadSpecProject(folderPath);
+
+    expect(outcome.success === false && outcome.error.code).toBe('manifest-mismatch');
+    expect(outcome.success === false && outcome.error.message).toContain('"alpha"');
+    expect(outcome.success === false && outcome.error.message).toContain('"beta"');
+  });
+
+  it('answers resolution-conflict naming both folders that hold one name', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const firstFolderPath = join(folderPath, 'one', 'alpha');
+    const secondFolderPath = join(folderPath, 'two', 'alpha');
+
+    await writeSpecManifest({
+      folderPath: folderPath,
+      name: 'app',
+      dependencies: { alpha: { path: 'one/alpha' }, beta: { path: 'beta' } },
+    });
+    await writeSpecManifest({ folderPath: firstFolderPath, name: 'alpha', dependencies: {} });
+    await writeSpecManifest({ folderPath: secondFolderPath, name: 'alpha', dependencies: {} });
+    await writeSpecManifest({
+      folderPath: join(folderPath, 'beta'),
+      name: 'beta',
+      dependencies: { alpha: { path: '../two/alpha' } },
+    });
+
+    const outcome = await loadSpecProject(folderPath);
+
+    expect(outcome.success === false && outcome.error.code).toBe('resolution-conflict');
+    expect(outcome.success === false && outcome.error.message).toContain(firstFolderPath);
+    expect(outcome.success === false && outcome.error.message).toContain(secondFolderPath);
+  });
+});
+
+describe('saveManifest', () =>
+{
+  it('writes a manifest that loadManifest reads back the same', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const manifest = manifestSchema.parse({
+      name: 'demo',
+      version: '1.2.3',
+      description: 'A demo.',
+      license: 'Apache-2.0',
+      repository: 'https://example.com/demo',
+      keywords: ['demo'],
+      minimumReleaseAgeHours: 0,
+      dependencies: { zeta: '^1.0.0', alpha: { path: '../alpha' } },
+    });
+
+    expect(await saveManifest({ folderPath: folderPath, manifest: manifest })).toEqual({ success: true, value: null });
+    expect(await loadManifest(folderPath)).toEqual({ success: true, value: manifest });
+  });
+
+  it('writes a minimal manifest with only its required fields', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const manifest = manifestSchema.parse({
+      name: 'demo',
+      version: '0.1.0',
+      description: 'The package demo.',
+      license: 'MIT',
+    });
+
+    await saveManifest({ folderPath: folderPath, manifest: manifest });
+
+    expect(await readFile(join(folderPath, 'rattlebell.json'), 'utf8')).toBe(`{
+  "name": "demo",
+  "version": "0.1.0",
+  "description": "The package demo.",
+  "license": "MIT"
+}
+`);
+  });
+
+  it('writes the keys in the order of the schema and the dependencies sorted by name', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const manifest = manifestSchema.parse({
+      dependencies: { zeta: '^1.0.0', beta: '^2.0.0', alpha: { path: '../alpha' } },
+      keywords: ['demo'],
+      license: 'MIT',
+      description: 'The package demo.',
+      version: '0.1.0',
+      name: 'demo',
+    });
+
+    await saveManifest({ folderPath: folderPath, manifest: manifest });
+
+    const document: unknown = JSON.parse(await readFile(join(folderPath, 'rattlebell.json'), 'utf8'));
+    const keys = typeof document === 'object' && document !== null && Object.keys(document);
+    const dependencies = typeof document === 'object' && document !== null && 'dependencies' in document
+      && typeof document.dependencies === 'object' && document.dependencies !== null
+      && Object.keys(document.dependencies);
+
+    expect(keys).toEqual(['name', 'version', 'description', 'license', 'keywords', 'dependencies']);
+    expect(dependencies).toEqual(['alpha', 'beta', 'zeta']);
+  });
+});
