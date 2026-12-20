@@ -54,7 +54,7 @@ Mind these limits before you prune:
 
 ## What an install reports
 
-While it works, `bell install` says what it does now: resolving the dependencies, downloading with a count such as `Downloading 3/12`, linking the packages, and checking the locked versions for a yank. It ends with a summary:
+While it works, `bell install` says what it does now: resolving the dependencies, checking the locked versions for a yank and against the platform checks, downloading with a count such as `Downloading 3/12`, and linking the packages. It ends with a summary:
 
 ```text
 Installed 12 packages: 2 downloaded, 9 reused from the store, 1 from a local path.
@@ -66,7 +66,7 @@ Wrote rattlebell.lock.
 
 - The first line counts the packages of the lockfile by where each came from: downloaded from the registry in this run, reused from the store, or linked from a local path. Each downloaded package follows with its version.
 - The line of the links counts the links in `.rattlebell/crates/`: added, replaced because another entry stood in their place, already in place, and removed because the lockfile no longer holds their package.
-- The line of the lockfile says whether `rattlebell.lock` was written or is unchanged. A line for each package that stays locked at a yanked version follows it, and then one line that names the packages whose yank could not be checked. [Yanking](/docs/unpublishing#yanking) describes both.
+- The line of the lockfile says whether `rattlebell.lock` was written or is unchanged. A line for each package that stays locked at a yanked version follows it, and then one line that names the packages whose yank and platform state could not be checked. [Yanking](/docs/unpublishing#yanking) describes both.
 - Then come the lines of the [platform checks](/docs/platform-checks). Each package of `unsafeDependencies` that the registry checks gets its state, as `foo 1.2.3 stands in unsafeDependencies: the platform has not accepted it (pending).`, or, once accepted, `The platform accepts foo 1.3.0 now, so it no longer needs its entry in unsafeDependencies.` One line names the packages the registry does not check yet, as `The registry does not run the platform checks for 3 packages yet, so bell held none of their versions back: a, b, c.`
 - Last, each package whose locked version the install added or changed gets the newer versions of its range that it passed over, with the reason, as `Took foo 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (yanked), 1.2.4 (younger than the minimum release age until <time>).` A version the lockfile or a conflict kept out is not listed.
 
