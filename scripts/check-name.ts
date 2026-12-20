@@ -28,11 +28,6 @@ const NAME_RULES: NameRule[] = [
 
 const NAME_EXCEPTIONS: NameException[] = [
   {
-    path: 'resources/homebrew/rattlebell.rb',
-    allowedText: /class Rattlebell < Formula/g,
-    reason: 'Ruby demands a constant with a capital letter',
-  },
-  {
     path: 'scripts/check-name.ts',
     allowedText: /.+/g,
     reason: 'the guard states the spelling it looks for',

@@ -1,6 +1,6 @@
 # Releasing the CLI
 
-A release of `rattlebell` to npm and to the Homebrew tap, in this order. A tag publishes to npm through the workflow `Publish CLI`, `.github/workflows/publish-cli.yml`; the publish by hand stays as the fallback.
+A release of `rattlebell` to npm, which the Homebrew tap follows by itself. A tag publishes to npm through the workflow `Publish CLI`, `.github/workflows/publish-cli.yml`; the publish by hand stays as the fallback.
 
 ## Once: the trusted publisher
 
@@ -77,19 +77,12 @@ Both ways publish with pnpm, never with `npm publish`:
 
 The script `prepack` bundles `dist/bell.mjs` anew and copies `LICENSE` and `NOTICE` from the root of the repository before each pack, so a publish never ships a stale bundle or a stale licence.
 
-## 3. The formula
+## 3. The tap
 
-The formula `resources/homebrew/rattlebell.rb` takes two values of each release; Homebrew reads the version from the URL.
+The Homebrew tap `homebrew-rattlebell` takes each release from npm by itself. Its workflow `Update formula` runs every hour: it points `Formula/rattlebell.rb` at the latest release, installs and tests the formula on macOS and Linux, and commits it. A prerelease never reaches the tap.
 
-- `url`: `https://registry.npmjs.org/rattlebell/-/rattlebell-<version>.tgz`
-- `sha256`: the SHA-256 of that tarball:
-
-```sh
-curl --fail --silent --location https://registry.npmjs.org/rattlebell/-/rattlebell-<version>.tgz | shasum -a 256
-```
-
-Copy the formula with both values to `Formula/rattlebell.rb` of the tap `homebrew-rattlebell`, push the tap, then check it with `brew upgrade rattlebell` and `brew test rattlebell`. The file here keeps its placeholder values; the tap holds the copy of the latest release.
+To take a release at once, run that workflow by hand, then check it with `brew upgrade rattlebell` and `brew test rattlebell`.
 
 ## The licence
 
-The repository is licensed under Apache-2.0. `LICENSE` and `NOTICE` stand at its root, and `license` in `apps/cli/package.json` and the `license` line of the formula name the SPDX id. The build copies both files into `apps/cli`, where git ignores them, so npm ships them beside the bundle.
+The repository is licensed under Apache-2.0. `LICENSE` and `NOTICE` stand at its root, and `license` in `apps/cli/package.json` and the `license` line of the formula in the tap name the SPDX id. The build copies both files into `apps/cli`, where git ignores them, so npm ships them beside the bundle.
