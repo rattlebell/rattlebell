@@ -5,38 +5,21 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
-import { manifestSchema } from '@rattlebell/contract/manifest';
 
-import { planBuild } from './build-plan.ts';
+import {
+  buildSpecCrateManifest,
+  buildSpecCrateManifestRecord,
+  buildSpecRegistryEntry,
+  SPEC_INTEGRITY,
+} from '../testing/project-crates.ts';
+import { orderProjectCrates, planBuild } from './build-plan.ts';
 
 const SPEC_RATTLE_HOME = '/opt/rattle';
 const SPEC_PROJECT_FOLDER_PATH = '/work/app';
 const SPEC_OUTPUT_PATH = '/work/app/.rattlebell/build/app';
-const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
 // The arguments before the crate arguments: the compiler, build, and the six options with their values.
 const COMMAND_LEADING_ARGUMENT_COUNT = 9;
 const LIBRARY_CRATE_COUNT = 7;
-
-const buildSpecManifest = (params: {
-  name: string;
-  root?: string;
-  dependencies?: Record<string, unknown>;
-}): Manifest =>
-{
-  return manifestSchema.parse({
-    name: params.name,
-    version: '1.0.0',
-    description: 'A crate of the spec.',
-    license: 'MIT',
-    root: params.root,
-    dependencies: params.dependencies,
-  });
-};
-
-const buildRegistryEntry = (dependencies: string[]): Record<string, unknown> =>
-{
-  return { source: 'registry', version: '1.0.0', integrity: SPEC_INTEGRITY, dependencies: dependencies };
-};
 
 const planSpecBuild = (params: {
   packages: Record<string, unknown>;
@@ -52,8 +35,8 @@ const planSpecBuild = (params: {
     {
       const root = params.crateRoots?.[name];
       const manifest = root === undefined
-        ? buildSpecManifest({ name: name })
-        : buildSpecManifest({ name: name, root: root });
+        ? buildSpecCrateManifest({ name: name })
+        : buildSpecCrateManifest({ name: name, root: root });
 
       return [name, manifest];
     }),
@@ -108,7 +91,7 @@ describe('planBuild', () =>
         geometry: { source: 'path', path: '../geometry', dependencies: ['text_utils'] },
         text_utils: { source: 'registry', version: '1.2.0', integrity: SPEC_INTEGRITY, dependencies: [] },
       },
-      rootManifest: buildSpecManifest({
+      rootManifest: buildSpecCrateManifest({
         name: 'app',
         root: 'src/main.rt',
         dependencies: { geometry: { path: '../geometry' }, text_utils: '^1.0.0' },
@@ -149,8 +132,8 @@ describe('planBuild', () =>
   it('orders a chain of crates from the last dependency to the root', () =>
   {
     const outcome = planSpecBuild({
-      packages: { a: buildRegistryEntry(['b']), b: buildRegistryEntry(['c']), c: buildRegistryEntry([]) },
-      rootManifest: buildSpecManifest({ name: 'app', dependencies: { a: '^1.0.0' } }),
+      packages: { a: buildSpecRegistryEntry(['b']), b: buildSpecRegistryEntry(['c']), c: buildSpecRegistryEntry([]) },
+      rootManifest: buildSpecCrateManifest({ name: 'app', dependencies: { a: '^1.0.0' } }),
     });
 
     expect(getProjectCrateNames(getPlannedCommand(outcome))).toEqual(['c', 'b', 'a', 'app']);
@@ -159,8 +142,8 @@ describe('planBuild', () =>
   it('reads the root file of a locked crate from its manifest under its link', () =>
   {
     const outcome = planSpecBuild({
-      packages: { geometry: buildRegistryEntry([]) },
-      rootManifest: buildSpecManifest({ name: 'app', dependencies: { geometry: '^1.0.0' } }),
+      packages: { geometry: buildSpecRegistryEntry([]) },
+      rootManifest: buildSpecCrateManifest({ name: 'app', dependencies: { geometry: '^1.0.0' } }),
       crateRoots: { geometry: 'src/main.rt' },
     });
 
@@ -172,18 +155,21 @@ describe('planBuild', () =>
 
   it('plans the same command for the same entries in any order', () =>
   {
-    const rootManifest = buildSpecManifest({ name: 'app', dependencies: { text_utils: '^1.0.0', geometry: '^1.0.0' } });
+    const rootManifest = buildSpecCrateManifest({
+      name: 'app',
+      dependencies: { text_utils: '^1.0.0', geometry: '^1.0.0' },
+    });
 
     const first = planSpecBuild({
-      packages: { geometry: buildRegistryEntry(['text_utils']), text_utils: buildRegistryEntry([]) },
+      packages: { geometry: buildSpecRegistryEntry(['text_utils']), text_utils: buildSpecRegistryEntry([]) },
       rootManifest: rootManifest,
     });
     const second = planSpecBuild({
-      packages: { geometry: buildRegistryEntry(['text_utils']), text_utils: buildRegistryEntry([]) },
+      packages: { geometry: buildSpecRegistryEntry(['text_utils']), text_utils: buildSpecRegistryEntry([]) },
       rootManifest: rootManifest,
     });
     const reordered = planSpecBuild({
-      packages: { text_utils: buildRegistryEntry([]), geometry: buildRegistryEntry(['text_utils']) },
+      packages: { text_utils: buildSpecRegistryEntry([]), geometry: buildSpecRegistryEntry(['text_utils']) },
       rootManifest: rootManifest,
     });
 
@@ -201,7 +187,7 @@ describe('planBuild', () =>
   }>([
     {
       title: 'a cycle among the locked crates',
-      packages: { a: buildRegistryEntry(['b']), b: buildRegistryEntry(['a']) },
+      packages: { a: buildSpecRegistryEntry(['b']), b: buildSpecRegistryEntry(['a']) },
       rootDependencies: { a: '^1.0.0' },
       projectFolderPath: SPEC_PROJECT_FOLDER_PATH,
       code: 'resolution-conflict',
@@ -209,7 +195,7 @@ describe('planBuild', () =>
     },
     {
       title: 'a locked crate that depends on the root it is a dependency of',
-      packages: { geometry: buildRegistryEntry(['app']) },
+      packages: { geometry: buildSpecRegistryEntry(['app']) },
       rootDependencies: { geometry: '^1.0.0' },
       projectFolderPath: SPEC_PROJECT_FOLDER_PATH,
       code: 'resolution-conflict',
@@ -217,7 +203,7 @@ describe('planBuild', () =>
     },
     {
       title: 'a locked crate that depends on the root without the root depending on it',
-      packages: { geometry: buildRegistryEntry(['app']) },
+      packages: { geometry: buildSpecRegistryEntry(['app']) },
       rootDependencies: {},
       projectFolderPath: SPEC_PROJECT_FOLDER_PATH,
       code: 'resolution-conflict',
@@ -233,7 +219,7 @@ describe('planBuild', () =>
     },
     {
       title: 'a dependency of a locked crate without an entry in the lockfile',
-      packages: { geometry: buildRegistryEntry(['text_utils']) },
+      packages: { geometry: buildSpecRegistryEntry(['text_utils']) },
       rootDependencies: { geometry: '^1.0.0' },
       projectFolderPath: SPEC_PROJECT_FOLDER_PATH,
       code: 'not-installed',
@@ -251,7 +237,7 @@ describe('planBuild', () =>
   {
     const outcome = planSpecBuild({
       packages: testCase.packages,
-      rootManifest: buildSpecManifest({ name: 'app', dependencies: testCase.rootDependencies }),
+      rootManifest: buildSpecCrateManifest({ name: 'app', dependencies: testCase.rootDependencies }),
       projectFolderPath: testCase.projectFolderPath,
     });
 
@@ -270,18 +256,74 @@ describe('planBuild', () =>
 
   it('throws for a locked crate without a manifest', () =>
   {
-    const lockfile = lockfileSchema.parse({ formatVersion: 1, packages: { geometry: buildRegistryEntry([]) } });
+    const lockfile = lockfileSchema.parse({ formatVersion: 1, packages: { geometry: buildSpecRegistryEntry([]) } });
 
     expect(() =>
     {
       return planBuild({
         lockfile: lockfile,
-        rootManifest: buildSpecManifest({ name: 'app', dependencies: { geometry: '^1.0.0' } }),
+        rootManifest: buildSpecCrateManifest({ name: 'app', dependencies: { geometry: '^1.0.0' } }),
         crateManifests: {},
         rattleHome: SPEC_RATTLE_HOME,
         projectFolderPath: SPEC_PROJECT_FOLDER_PATH,
         outputPath: SPEC_OUTPUT_PATH,
       });
     }).toThrow('geometry');
+  });
+});
+
+describe('orderProjectCrates', () =>
+{
+  it('gives each crate its manifest and folder: the project for the root, its link for a locked crate', () =>
+  {
+    const rootManifest = buildSpecCrateManifest({ name: 'app', dependencies: { geometry: '^1.0.0' } });
+    const geometryManifest = buildSpecCrateManifest({ name: 'geometry', version: '2.1.0' });
+
+    const outcome = orderProjectCrates({
+      lockfile: lockfileSchema.parse({ formatVersion: 1, packages: { geometry: buildSpecRegistryEntry([]) } }),
+      rootManifest: rootManifest,
+      crateManifests: buildSpecCrateManifestRecord([geometryManifest]),
+      projectFolderPath: SPEC_PROJECT_FOLDER_PATH,
+      commandText: 'bell check',
+    });
+
+    expect(outcome).toEqual({
+      success: true,
+      value: [
+        {
+          name: 'geometry',
+          dependencyNames: [],
+          manifest: geometryManifest,
+          folderPath: '/work/app/.rattlebell/crates/geometry',
+        },
+        { name: 'app', dependencyNames: ['geometry'], manifest: rootManifest, folderPath: '/work/app' },
+      ],
+    });
+  });
+
+  it.each<{ title: string; packages: Record<string, unknown>; }>([
+    { title: 'a cycle', packages: { a: buildSpecRegistryEntry(['b']), b: buildSpecRegistryEntry(['a']) } },
+    { title: 'a dependent of the root', packages: { a: buildSpecRegistryEntry(['app']) } },
+    { title: 'a dependency without an entry', packages: { a: buildSpecRegistryEntry(['missing']) } },
+  ])('names the command it is given in the fix for $title', (testCase) =>
+  {
+    const outcome = orderProjectCrates({
+      lockfile: lockfileSchema.parse({ formatVersion: 1, packages: testCase.packages }),
+      rootManifest: buildSpecCrateManifest({ name: 'app', dependencies: { a: '^1.0.0' } }),
+      crateManifests: buildSpecCrateManifestRecord([
+        buildSpecCrateManifest({ name: 'a' }),
+        buildSpecCrateManifest({ name: 'b' }),
+      ]),
+      projectFolderPath: SPEC_PROJECT_FOLDER_PATH,
+      commandText: 'bell check',
+    });
+
+    if (outcome.success)
+    {
+      throw new Error('The walk succeeded.');
+    }
+
+    expect(outcome.error.fix).toContain('`bell check`');
+    expect(outcome.error.fix).not.toContain('bell build');
   });
 });
