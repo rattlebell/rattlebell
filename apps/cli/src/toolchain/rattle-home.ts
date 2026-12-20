@@ -1,30 +1,46 @@
+import type { BellError } from '@rattlebell/contract/errors';
 import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { RattleRevision, ToolchainTarget } from '@rattlebell/contract/toolchains';
 
-import type { ToolchainStore } from '../lib/toolchain-store.ts';
+import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
+import type { CompilerCommandText } from './host.ts';
 
 // The one target Rattle builds for, so the target of every toolchain bell installs.
 export const HOST_TOOLCHAIN_TARGET: ToolchainTarget = 'x86_64-linux';
 
-type InstalledToolchainHomeInStore = {
-  kind: 'store';
-  rattleHome: string;
+type RattleTreeFolderRattleHome = {
+  kind: 'rattle-home';
+  folderPath: string;
 };
 
-type InstalledToolchainHomeNotPinned = {
+type RattleTreeFolderInStore = {
+  kind: 'in-store';
+  folderPath: string;
+};
+
+type RattleTreeFolderNotPinned = {
   kind: 'not-pinned';
 };
 
-type InstalledToolchainHomeNotInstalled = {
-  kind: 'not-installed';
+type RattleTreeFolderNotLocked = {
+  kind: 'not-locked';
   rattle: RattleRevision;
 };
 
-export type InstalledToolchainHome =
-  | InstalledToolchainHomeInStore
-  | InstalledToolchainHomeNotPinned
-  | InstalledToolchainHomeNotInstalled;
+type RattleTreeFolderNotInStore = {
+  kind: 'not-in-store';
+  rattle: RattleRevision;
+  // The folder of the store it looked in.
+  folderPath: string;
+};
+
+export type RattleTreeFolder =
+  | RattleTreeFolderRattleHome
+  | RattleTreeFolderInStore
+  | RattleTreeFolderNotPinned
+  | RattleTreeFolderNotLocked
+  | RattleTreeFolderNotInStore;
 
 type LockedToolchainMatchNotLocked = {
   kind: 'not-locked';
@@ -65,13 +81,22 @@ export const matchLockedToolchain = (
   return { kind: 'locked', toolchain: locked };
 };
 
-// The folder of the store that holds the toolchain the lockfile pins for the project, a RATTLE_HOME.
-export const findInstalledToolchainHome = async (params: {
+// The folder of the Rattle tree a command runs: RATTLE_HOME when set and not empty, else the folder the store holds
+// for the toolchain the lockfile locks for the pin of the project.
+export const findRattleTreeFolder = async (params: {
+  env: Record<string, string>;
   manifest: Manifest;
   lockfile: Lockfile;
-  toolchains: ToolchainStore;
-}): Promise<InstalledToolchainHome> =>
+  folders: StoreFolders<LockedToolchain>;
+}): Promise<RattleTreeFolder> =>
 {
+  const rattleHome = params.env['RATTLE_HOME'];
+
+  if (rattleHome !== undefined && rattleHome !== '')
+  {
+    return { kind: 'rattle-home', folderPath: rattleHome };
+  }
+
   if (params.manifest.rattle === null)
   {
     return { kind: 'not-pinned' };
@@ -81,13 +106,47 @@ export const findInstalledToolchainHome = async (params: {
 
   if (match.kind !== 'locked')
   {
-    return { kind: 'not-installed', rattle: params.manifest.rattle };
+    return { kind: 'not-locked', rattle: params.manifest.rattle };
   }
 
-  if (!(await params.toolchains.has(match.toolchain)))
+  const folderPath = params.folders.getFolderPath(match.toolchain);
+
+  if (!(await params.folders.has(match.toolchain)))
   {
-    return { kind: 'not-installed', rattle: params.manifest.rattle };
+    return { kind: 'not-in-store', rattle: params.manifest.rattle, folderPath: folderPath };
   }
 
-  return { kind: 'store', rattleHome: params.toolchains.getFolderPath(match.toolchain) };
+  return { kind: 'in-store', folderPath: folderPath };
+};
+
+// The checkout RATTLE_HOME names for each command, completing "set RATTLE_HOME to".
+export const rattleHomeCheckoutAdvice = {
+  'bell build': 'the folder rattle of a checkout of the Rattle repository in which the compiler was built',
+  'bell check':
+    'the folder rattle of a checkout of the Rattle repository in which Rattle was built and its results recorded with `bazel build --define checked=record`',
+} as const satisfies Record<CompilerCommandText, string>;
+
+export const buildToolchainNotPinnedError = (commandText: CompilerCommandText): BellError =>
+{
+  return {
+    code: 'toolchain-not-pinned',
+    message: 'RATTLE_HOME is not set, and rattlebell.json pins no Rattle toolchain.',
+    fix:
+      `Run \`bell toolchain install\`, which installs the newest verified toolchain and pins it, or set RATTLE_HOME to ${
+        rattleHomeCheckoutAdvice[commandText]
+      }.`,
+  };
+};
+
+export const buildToolchainNotInstalledError = (params: {
+  rattle: RattleRevision;
+  commandText: CompilerCommandText;
+}): BellError =>
+{
+  return {
+    code: 'toolchain-not-installed',
+    message:
+      `rattlebell.json pins the Rattle toolchain ${params.rattle}, which rattlebell.lock does not lock or the store does not hold under the locked integrity.`,
+    fix: `Run \`bell toolchain install\`, then run \`${params.commandText}\` again.`,
+  };
 };

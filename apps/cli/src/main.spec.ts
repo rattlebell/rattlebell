@@ -6,11 +6,9 @@ import type { CommandContext, CommandEntry, CommandImplementation, ReportCommand
 
 import { toCommandEntry } from './command.ts';
 import { createCredentialsStore } from './lib/credentials.ts';
-import { buildRegistryClient } from './lib/registry.ts';
 import { createPackageStore } from './lib/store.ts';
-import { createToolchainStore } from './lib/toolchain-store.ts';
 import { buildProcessContext, loadRegistryToken, runBell } from './main.ts';
-import { SPEC_SUPPORTED_HOST } from './testing/command-context.ts';
+import { buildSpecCommandContextFromFetch } from './testing/command-context.ts';
 import { buildHeadlessTerminalOutput, buildRecordedTerminalOutput } from './testing/terminal-output.ts';
 
 type GreetResult = {
@@ -125,20 +123,14 @@ const buildSpecContext = (params: {
 {
   return Promise.resolve({
     success: true,
-    value: {
+    value: buildSpecCommandContextFromFetch({
       cwd: '/project',
       env: params.env,
       registryUrl: params.registryUrl,
-      registry: buildRegistryClient({ registryUrl: params.registryUrl, fetch: fetch }, null),
-      token: null,
       fetch: fetch,
-      credentials: createCredentialsStore('/nowhere/credentials.json'),
       store: createPackageStore('/nowhere/store'),
-      toolchains: createToolchainStore('/nowhere/toolchains'),
-      host: SPEC_SUPPORTED_HOST,
-      now: () => new Date('2026-01-01T00:00:00.000Z'),
       report: params.report,
-    },
+    }),
   });
 };
 

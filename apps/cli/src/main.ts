@@ -19,7 +19,12 @@ import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials
 import { buildRegistryClient, parseRegistryUrl } from './lib/registry.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
 import { formatTextColumns } from './lib/text-columns.ts';
-import { createToolchainStore, TOOLCHAINS_FOLDER_NAME } from './lib/toolchain-store.ts';
+import {
+  createProofKitFolders,
+  createToolchainStore,
+  PROOF_KITS_FOLDER_NAME,
+  TOOLCHAINS_FOLDER_NAME,
+} from './lib/toolchain-store.ts';
 import { createTerminalRenderer } from './terminal/index.ts';
 import { findProcessScreen, processTerminalOutput } from './terminal/process-terminal.ts';
 
@@ -406,6 +411,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       credentials: credentials,
       store: createPackageStore(join(rattlebellHomePath, STORE_FOLDER_NAME)),
       toolchains: createToolchainStore(join(rattlebellHomePath, TOOLCHAINS_FOLDER_NAME)),
+      proofKits: createProofKitFolders(join(rattlebellHomePath, PROOF_KITS_FOLDER_NAME)),
       host: {
         platform: process.platform,
         arch: process.arch,

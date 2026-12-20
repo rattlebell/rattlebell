@@ -1,10 +1,11 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { ProcessStepOutcome } from './compiler-step.ts';
+import type { ChildProcessOutcome } from '../lib/child-process.ts';
 import type { HostUser } from './host.ts';
 
-import { compilerStepOutcomeToError, formatProcessStepOutcome } from './compiler-step.ts';
+import { formatChildProcessOutcome } from '../lib/child-process.ts';
+import { compilerStepOutcomeToError } from './compiler-step.ts';
 
 // The digest of the linux/amd64 manifest, not of the index; the step of apps/cli/RELEASING.md renews it.
 export const COMPILER_CONTAINER_IMAGE =
@@ -95,9 +96,9 @@ export const planContainerRun = (params: {
   };
 };
 
-const buildDockerNotRunningError = (outcome: ProcessStepOutcome): BellError =>
+const buildDockerNotRunningError = (outcome: ChildProcessOutcome): BellError =>
 {
-  const outcomeText = formatProcessStepOutcome(outcome);
+  const outcomeText = formatChildProcessOutcome(outcome);
 
   return {
     code: 'docker-not-running',
@@ -108,7 +109,7 @@ const buildDockerNotRunningError = (outcome: ProcessStepOutcome): BellError =>
   };
 };
 
-export const dockerProbeOutcomeToError = (outcome: ProcessStepOutcome): BellError | null =>
+export const dockerProbeOutcomeToError = (outcome: ChildProcessOutcome): BellError | null =>
 {
   switch (outcome.kind)
   {
@@ -120,6 +121,7 @@ export const dockerProbeOutcomeToError = (outcome: ProcessStepOutcome): BellErro
 
       return buildDockerNotRunningError(outcome);
     case 'killed':
+    case 'timed-out':
       return buildDockerNotRunningError(outcome);
     case 'not-started':
       if (outcome.errorCode === 'ENOENT')
@@ -171,7 +173,7 @@ const buildContainerRunFailedError = (params: { crateName: PackageName; exitCode
 };
 
 export const containerOutcomeToError = (params: {
-  outcome: ProcessStepOutcome;
+  outcome: ChildProcessOutcome;
   crateName: PackageName;
   platform: string;
   hasExecFormatError: boolean;

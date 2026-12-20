@@ -1,22 +1,21 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest } from '@rattlebell/contract/manifest';
-import type { PackageName } from '@rattlebell/contract/names';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { BuildPlan } from '../resolve/build-plan.ts';
 import type { ContainerMount } from '../toolchain/container.ts';
 import type { CompilerRouteContainer, CompilerRouteNative, HostUser } from '../toolchain/host.ts';
-import type { InstalledToolchainHome } from '../toolchain/rattle-home.ts';
+import type { RattleTreeFolder } from '../toolchain/rattle-home.ts';
 
-import { access, constants, mkdir, realpath, stat } from 'node:fs/promises';
+import { mkdir, realpath } from 'node:fs/promises';
 
-import { attemptFileSystemCall } from '../lib/file-system.ts';
+import { buildChildProcessEnv, runChildProcess } from '../lib/child-process.ts';
+import { loadCrateManifests } from '../lib/crate-manifests.ts';
+import { attemptFileSystemCall, isExecutableFile } from '../lib/file-system.ts';
 import { loadCrateLinkTargets } from '../lib/links.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
-import { loadManifest, loadProject } from '../lib/project.ts';
-import { buildCompilerPath, CRATE_LINKS_FOLDER_PATH, getSortedPackageNames, planBuild } from '../resolve/build-plan.ts';
-import { buildCompilerEnv, compilerStepOutcomeToError, runProcessStep } from '../toolchain/compiler-step.ts';
+import { loadProject } from '../lib/project.ts';
+import { buildCompilerPath, planBuild } from '../resolve/build-plan.ts';
+import { compilerStepOutcomeToError } from '../toolchain/compiler-step.ts';
 import {
   containerOutcomeToError,
   dockerProbeCommand,
@@ -25,7 +24,11 @@ import {
   planContainerRun,
 } from '../toolchain/container.ts';
 import { findAvx2Fault, hostToCompilerRoute } from '../toolchain/host.ts';
-import { findInstalledToolchainHome } from '../toolchain/rattle-home.ts';
+import {
+  buildToolchainNotInstalledError,
+  buildToolchainNotPinnedError,
+  findRattleTreeFolder,
+} from '../toolchain/rattle-home.ts';
 
 type BuildResultPrinted = {
   isPrintOnly: true;
@@ -58,78 +61,11 @@ const quoteShellArgument = (argument: string): string =>
   return `'${argument.replaceAll("'", `'\\''`)}'`;
 };
 
-const loadCrateManifests = async (params: {
-  projectFolderPath: string;
-  lockfile: Lockfile;
-}): Promise<BellResult<Record<PackageName, Manifest>>> =>
-{
-  const crateManifests: Record<PackageName, Manifest> = {};
-
-  for (const name of getSortedPackageNames(params.lockfile.packages))
-  {
-    const linkFolderPath = `${params.projectFolderPath}/${CRATE_LINKS_FOLDER_PATH}/${name}`;
-    const manifest = await loadManifest(linkFolderPath);
-
-    if (!manifest.success && manifest.error.code === 'manifest-not-found')
-    {
-      return {
-        success: false,
-        error: {
-          code: 'not-installed',
-          message: `The crate ${name} is not installed: its link ${linkFolderPath} holds no rattlebell.json.`,
-          fix: `Run \`bell install\` in ${params.projectFolderPath}, then run \`bell build\` again.`,
-        },
-      };
-    }
-
-    if (!manifest.success)
-    {
-      return manifest;
-    }
-
-    crateManifests[name] = manifest.value;
-  }
-
-  return { success: true, value: crateManifests };
-};
-
-const isExecutableFile = async (path: string): Promise<boolean> =>
-{
-  try
-  {
-    const stats = await stat(path);
-
-    if (!stats.isFile())
-    {
-      return false;
-    }
-
-    await access(path, constants.X_OK);
-
-    return true;
-  }
-  catch
-  {
-    return false;
-  }
-};
-
 const COMPILER_NOT_FOUND_FIX =
   'Set RATTLE_HOME to the folder rattle of a checkout of the Rattle repository in which the compiler was built, so that $RATTLE_HOME/build/rattle exists, then run `bell build` again.';
 
-const findCompilerError = async (rattleHome: string | null): Promise<BellError | null> =>
+const findCompilerError = async (rattleHome: string): Promise<BellError | null> =>
 {
-  if (rattleHome === null)
-  {
-    const placeholderCompilerPath = buildCompilerPath(RATTLE_HOME_PLACEHOLDER);
-
-    return {
-      code: 'compiler-not-found',
-      message: `RATTLE_HOME is not set, so bell build finds no compiler at ${placeholderCompilerPath}.`,
-      fix: COMPILER_NOT_FOUND_FIX,
-    };
-  }
-
   const compilerPath = buildCompilerPath(rattleHome);
 
   if (await isExecutableFile(compilerPath))
@@ -144,48 +80,64 @@ const findCompilerError = async (rattleHome: string | null): Promise<BellError |
   };
 };
 
-const findInstalledToolchainError = (installedHome: InstalledToolchainHome): BellError | null =>
+// The folder of the tree a plan names; the placeholder for a tree no folder holds.
+const getPlannedRattleHome = (treeFolder: RattleTreeFolder): string =>
 {
-  switch (installedHome.kind)
+  switch (treeFolder.kind)
   {
-    case 'store':
-      return null;
+    case 'rattle-home':
+    case 'in-store':
+      return treeFolder.folderPath;
     case 'not-pinned':
-      return {
-        code: 'toolchain-not-pinned',
-        message: 'RATTLE_HOME is not set, and rattlebell.json pins no Rattle toolchain.',
-        fix:
-          'Run `bell toolchain install`, which installs the newest verified toolchain and pins it, or set RATTLE_HOME to the folder rattle of a checkout of the Rattle repository in which the compiler was built.',
-      };
-    case 'not-installed':
-      return {
-        code: 'toolchain-not-installed',
-        message:
-          `rattlebell.json pins the Rattle toolchain ${installedHome.rattle}, which rattlebell.lock does not lock or the store does not hold under the locked integrity.`,
-        fix: 'Run `bell toolchain install`, then run `bell build` again.',
-      };
+    case 'not-locked':
+    case 'not-in-store':
+      return RATTLE_HOME_PLACEHOLDER;
   }
 };
 
 // The CPU counts only where the store toolchain runs natively: a container emulates its own, and a compiler of
 // RATTLE_HOME runs unchecked on x86-64 Linux, as it always did.
-const findStoreToolchainError = async (params: {
-  installedHome: InstalledToolchainHome;
+const loadCompilerHome = async (params: {
+  treeFolder: RattleTreeFolder;
   route: CompilerRouteNative | CompilerRouteContainer;
   host: CommandContext['host'];
-}): Promise<BellError | null> =>
+}): Promise<BellResult<string>> =>
 {
+  if (params.treeFolder.kind === 'rattle-home')
+  {
+    const compilerError = await findCompilerError(params.treeFolder.folderPath);
+
+    if (compilerError !== null)
+    {
+      return { success: false, error: compilerError };
+    }
+
+    return { success: true, value: params.treeFolder.folderPath };
+  }
+
   if (params.route.kind === 'native')
   {
-    const avx2Fault = findAvx2Fault(await params.host.loadCpuInfoText());
+    const avx2Fault = findAvx2Fault(await params.host.loadCpuInfoText(), 'bell build');
 
     if (avx2Fault !== null)
     {
-      return avx2Fault;
+      return { success: false, error: avx2Fault };
     }
   }
 
-  return findInstalledToolchainError(params.installedHome);
+  switch (params.treeFolder.kind)
+  {
+    case 'in-store':
+      return { success: true, value: params.treeFolder.folderPath };
+    case 'not-pinned':
+      return { success: false, error: buildToolchainNotPinnedError('bell build') };
+    case 'not-locked':
+    case 'not-in-store':
+      return {
+        success: false,
+        error: buildToolchainNotInstalledError({ rattle: params.treeFolder.rattle, commandText: 'bell build' }),
+      };
+  }
 };
 
 const createOutputFolder = (outputFolderPath: string): Promise<BellResult<string | undefined>> =>
@@ -211,20 +163,21 @@ const runNativeBuild = async (params: {
     return outputFolder.error;
   }
 
-  const compilerEnv = buildCompilerEnv(params.context.env);
+  const compilerEnv = buildChildProcessEnv(params.context.env);
 
   for (const step of params.plan.steps)
   {
     params.context.report({ kind: 'activity', label: `Compiling ${step.crateName}`, progress: null });
 
-    const outcome = await runProcessStep({
+    const outcome = await runChildProcess({
       command: step.command,
       folderPath: params.projectFolderPath,
       env: compilerEnv,
-      reportLine: (stream, line) =>
+      onLine: (stream, line) =>
       {
         params.context.report({ kind: 'compiler-output', stream: stream, line: line });
       },
+      timeoutMs: null,
     });
     const stepError = compilerStepOutcomeToError({ outcome: outcome, crateName: step.crateName });
 
@@ -286,15 +239,16 @@ const runContainerBuild = async (params: {
   context: CommandContext;
 }): Promise<BellError | null> =>
 {
-  const dockerEnv = buildCompilerEnv(params.context.env);
-  const probeOutcome = await runProcessStep({
+  const dockerEnv = buildChildProcessEnv(params.context.env);
+  const probeOutcome = await runChildProcess({
     command: dockerProbeCommand,
     folderPath: params.projectFolderPath,
     env: dockerEnv,
-    reportLine: () =>
+    onLine: () =>
     {
       // The probe answers only through its exit code.
     },
+    timeoutMs: null,
   });
   const probeError = dockerProbeOutcomeToError(probeOutcome);
 
@@ -345,11 +299,11 @@ const runContainerBuild = async (params: {
     }
 
     let hasExecFormatError = false;
-    const outcome = await runProcessStep({
+    const outcome = await runChildProcess({
       command: containerCommand.value,
       folderPath: params.projectFolderPath,
       env: dockerEnv,
-      reportLine: (stream, line) =>
+      onLine: (stream, line) =>
       {
         if (stream === 'stderr' && line.endsWith(EXEC_FORMAT_ERROR_TEXT))
         {
@@ -358,6 +312,7 @@ const runContainerBuild = async (params: {
 
         params.context.report({ kind: 'compiler-output', stream: stream, line: line });
       },
+      timeoutMs: null,
     });
     const stepError = containerOutcomeToError({
       outcome: outcome,
@@ -395,6 +350,7 @@ export const buildCommand: Command<'build', BuildResult> = {
     const crateManifests = await loadCrateManifests({
       projectFolderPath: project.value.folderPath,
       lockfile: lockfile.value,
+      commandText: 'bell build',
     });
 
     if (!crateManifests.success)
@@ -402,18 +358,12 @@ export const buildCommand: Command<'build', BuildResult> = {
       return crateManifests;
     }
 
-    const rattleHomeValue = context.env['RATTLE_HOME'];
-    const rattleHome = rattleHomeValue === undefined || rattleHomeValue === '' ? null : rattleHomeValue;
-    const installedHome = rattleHome === null
-      ? await findInstalledToolchainHome({
-        manifest: project.value.manifest,
-        lockfile: lockfile.value,
-        toolchains: context.toolchains,
-      })
-      : null;
-    const installedRattleHome = installedHome !== null && installedHome.kind === 'store'
-      ? installedHome.rattleHome
-      : null;
+    const treeFolder = await findRattleTreeFolder({
+      env: context.env,
+      manifest: project.value.manifest,
+      lockfile: lockfile.value,
+      folders: context.toolchains,
+    });
     const outputFolderPath = `${project.value.folderPath}/${BUILD_OUTPUT_FOLDER_PATH}`;
     const outputPath = `${outputFolderPath}/${project.value.manifest.name}`;
 
@@ -421,7 +371,7 @@ export const buildCommand: Command<'build', BuildResult> = {
       lockfile: lockfile.value,
       rootManifest: project.value.manifest,
       crateManifests: crateManifests.value,
-      rattleHome: rattleHome ?? installedRattleHome ?? RATTLE_HOME_PLACEHOLDER,
+      rattleHome: getPlannedRattleHome(treeFolder),
       projectFolderPath: project.value.folderPath,
       outputPath: outputPath,
     });
@@ -456,20 +406,11 @@ export const buildCommand: Command<'build', BuildResult> = {
       return { success: false, error: route.error };
     }
 
-    const compilerError = installedHome === null
-      ? await findCompilerError(rattleHome)
-      : await findStoreToolchainError({ installedHome: installedHome, route: route, host: context.host });
+    const compilerHome = await loadCompilerHome({ treeFolder: treeFolder, route: route, host: context.host });
 
-    if (compilerError !== null)
+    if (!compilerHome.success)
     {
-      return { success: false, error: compilerError };
-    }
-
-    const compilerHome = rattleHome ?? installedRattleHome;
-
-    if (compilerHome === null)
-    {
-      throw new Error('A compiler passed its checks without a home.');
+      return compilerHome;
     }
 
     switch (route.kind)
@@ -496,7 +437,7 @@ export const buildCommand: Command<'build', BuildResult> = {
           plan: plan.value,
           projectFolderPath: project.value.folderPath,
           outputFolderPath: outputFolderPath,
-          compilerHome: compilerHome,
+          compilerHome: compilerHome.value,
           user: route.user,
           context: context,
         });

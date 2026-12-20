@@ -3,16 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { MockInstance } from 'vitest';
 
-import { createRegistryClient } from '@rattlebell/contract/client';
 import { bellErrorStatus } from '@rattlebell/contract/errors';
 
-import type { CommandContext, CommandEvent } from '../command.ts';
+import type { CommandEvent } from '../command.ts';
 import type { UnpublishResult } from './unpublish.ts';
 
-import { createCredentialsStore } from '../lib/credentials.ts';
 import { createPackageStore } from '../lib/store.ts';
-import { createToolchainStore } from '../lib/toolchain-store.ts';
-import { SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
+import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
 import { unpublishCommand } from './unpublish.ts';
 
 const REGISTRY_URL = 'https://rattlebell.test';
@@ -69,23 +66,18 @@ const runSpecUnpublish = async (params: {
 {
   const recording = buildRecordingFetch(params.respond);
   const events: CommandEvent[] = [];
-  const context: CommandContext = {
+  const context = buildSpecCommandContextFromFetch({
     cwd: '/project',
     env: {},
     registryUrl: REGISTRY_URL,
-    registry: createRegistryClient({ baseUrl: REGISTRY_URL, fetch: recording.fetch, token: params.token }),
-    token: params.token,
     fetch: recording.fetch,
-    credentials: createCredentialsStore('/nowhere/credentials.json'),
     store: createPackageStore('/nowhere/store'),
-    toolchains: createToolchainStore('/nowhere/toolchains'),
-    host: SPEC_SUPPORTED_HOST,
-    now: () => new Date('2026-01-01T00:00:00.000Z'),
+    token: params.token,
     report: (event) =>
     {
       events.push(event);
     },
-  };
+  });
 
   const result = await unpublishCommand.run({ options: {}, positionals: params.positionals }, context);
 
