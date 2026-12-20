@@ -78,6 +78,8 @@ describe('removeCommand', () =>
           downloaded: ['json'],
           links: emptyCrateLinkChanges,
           yanks: emptyLockfileYankReport,
+          platform: { unsafe: [], notCheckedByPlatform: ['json'] },
+          passedOver: [],
         },
       },
     });
@@ -110,9 +112,22 @@ describe('removeCommand', () =>
         install: { yanks: { yanked: [{ name: 'json', version: '1.2.0', yank: jsonYank }], unchecked: [] } },
       },
     });
-    expect(removed.success ? removeCommand.text(removed.value).split('\n').at(-1) : null).toBe(
+    expect(removed.success ? removeCommand.text(removed.value).split('\n') : null).toContain(
       'json 1.2.0 is yanked. It stays installed from rattlebell.lock, but a new resolution does not take it. Message of the yank: Corrupts the cache on Windows.',
     );
+  });
+
+  it('removes a package of unsafeDependencies from that list', async () =>
+  {
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { acme__file_path: '^2.0.0' });
+
+    const removed = await runRemove(['acme__file_path']);
+
+    expect(removed).toMatchObject({ success: true, value: { removed: ['acme__file_path'] } });
+    expect(specWorld.savedManifests).toEqual([buildSpecManifest({ json: '^1.0.0' })]);
+    expect(specWorld.savedLockfiles).toEqual([
+      buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') }),
+    ]);
   });
 
   it('answers the failure of the record of the project and writes no manifest', async () =>

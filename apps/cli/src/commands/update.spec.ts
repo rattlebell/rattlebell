@@ -69,6 +69,12 @@ const jsonYank: VersionYank = {
   yankedAt: '2026-12-01T00:00:00.000Z',
 };
 
+const notCheckedLineOfTwo =
+  'The registry does not run the platform checks for 2 packages yet, so bell held none of their versions back: @acme/file_path, json.';
+
+const notCheckedLineOfJson =
+  'The registry does not run the platform checks for 1 package yet, so bell held none of its versions back: json.';
+
 const setUpLockedYankedVersion = (): void =>
 {
   publishSpecPackage('json', ['1.0.0', '1.1.0', '1.2.0'], { yanks: { '1.2.0': jsonYank } });
@@ -97,6 +103,8 @@ describe('updateCommand', () =>
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' }],
       lockfileChanged: true,
       yanks: emptyLockfileYankReport,
+      platform: { unsafe: [], notCheckedByPlatform: ['acme__file_path', 'json'] },
+      passedOver: [],
     });
     expect(specWorld.savedLockfiles).toEqual([
       buildSpecLockfile({
@@ -106,7 +114,9 @@ describe('updateCommand', () =>
     ]);
     expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links']);
     expect(specWorld.linkedProjectFolderPaths).toEqual([SPEC_PROJECT_FOLDER_PATH]);
-    expect(updateCommand.text(updated)).toBe('Moved json from 1.0.0 to 1.2.0.\nWrote rattlebell.lock.');
+    expect(updateCommand.text(updated)).toBe(`Moved json from 1.0.0 to 1.2.0.
+Wrote rattlebell.lock.
+${notCheckedLineOfTwo}`);
   });
 
   it('moves every package when no name is given, each listed by its display name', async () =>
@@ -119,9 +129,10 @@ describe('updateCommand', () =>
       { kind: 'moved', name: 'acme__file_path', leftVersion: '2.0.0', tookVersion: '2.1.0' },
       { kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' },
     ]);
-    expect(updateCommand.text(updated)).toBe(
-      'Moved @acme/file_path from 2.0.0 to 2.1.0.\nMoved json from 1.0.0 to 1.2.0.\nWrote rattlebell.lock.',
-    );
+    expect(updateCommand.text(updated)).toBe(`Moved @acme/file_path from 2.0.0 to 2.1.0.
+Moved json from 1.0.0 to 1.2.0.
+Wrote rattlebell.lock.
+${notCheckedLineOfTwo}`);
   });
 
   it('moves a dependency of the named package with the newer version that needs it', async () =>
@@ -170,6 +181,7 @@ describe('updateCommand', () =>
         'Added json 1.2.0, a new dependency.',
         'Removed yaml 0.3.0, which no package needs any more.',
         'Wrote rattlebell.lock.',
+        'The registry does not run the platform checks for 2 packages yet, so bell held none of their versions back: http, json.',
       ].join('\n'),
     );
   });
@@ -182,9 +194,17 @@ describe('updateCommand', () =>
 
     const updated = expectUpdated(await runUpdate([]));
 
-    expect(updated).toEqual({ changes: [], lockfileChanged: false, yanks: emptyLockfileYankReport });
+    expect(updated).toEqual({
+      changes: [],
+      lockfileChanged: false,
+      yanks: emptyLockfileYankReport,
+      platform: { unsafe: [], notCheckedByPlatform: ['json'] },
+      passedOver: [],
+    });
     expect(specWorld.savedLockfiles).toEqual([]);
-    expect(updateCommand.text(updated)).toBe('No package moved.\nrattlebell.lock is unchanged.');
+    expect(updateCommand.text(updated)).toBe(`No package moved.
+rattlebell.lock is unchanged.
+${notCheckedLineOfJson}`);
   });
 
   it('resolves like a first install when no name is given and the project has no lockfile', async () =>
@@ -198,10 +218,12 @@ describe('updateCommand', () =>
       changes: [{ kind: 'added', name: 'json', tookVersion: '1.2.0' }],
       lockfileChanged: true,
       yanks: emptyLockfileYankReport,
+      platform: { unsafe: [], notCheckedByPlatform: ['json'] },
+      passedOver: [],
     });
   });
 
-  it('moves a named package off its yanked lock to the newest version that is not yanked, also an older one', async () =>
+  it('moves a named package off its yanked lock to the newest version that is not yanked, also an older one, and names the yanked one as passed over', async () =>
   {
     setUpLockedYankedVersion();
 
@@ -211,7 +233,26 @@ describe('updateCommand', () =>
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.2.0', tookVersion: '1.1.0' }],
       lockfileChanged: true,
       yanks: emptyLockfileYankReport,
+      platform: { unsafe: [], notCheckedByPlatform: ['acme__file_path', 'json'] },
+      passedOver: [{ name: 'json', version: '1.1.0', passedOver: [{ version: '1.2.0', reason: { kind: 'yanked' } }] }],
     });
+  });
+
+  it('moves a named package to the newest version the platform accepted and names the newer one it passed over', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '1.1.0', '1.2.0'], {
+      platformStates: { '1.0.0': 'accepted', '1.1.0': 'accepted', '1.2.0': 'pending' },
+    });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
+
+    const updated = expectUpdated(await runUpdate(['json']));
+
+    expect(updated.changes).toEqual([{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.1.0' }]);
+    expect(updated.platform).toEqual({ unsafe: [], notCheckedByPlatform: [] });
+    expect(updateCommand.text(updated)).toBe(`Moved json from 1.0.0 to 1.1.0.
+Wrote rattlebell.lock.
+Took json 1.1.0; passed over 1.2.0 (pending at the platform).`);
   });
 
   it('reports a package it leaves locked at a yanked version, in the result and the text', async () =>
@@ -229,6 +270,7 @@ describe('updateCommand', () =>
         'Moved @acme/file_path from 2.0.0 to 2.1.0.',
         'Wrote rattlebell.lock.',
         'json 1.2.0 is yanked. It stays installed from rattlebell.lock, but a new resolution does not take it. Message of the yank: Corrupts the cache on Windows; use 1.1.0.',
+        notCheckedLineOfTwo,
       ].join('\n'),
     );
   });
@@ -244,6 +286,8 @@ describe('updateCommand', () =>
       changes: [],
       lockfileChanged: false,
       yanks: { yanked: [{ name: 'json', version: '1.2.0', yank: jsonYank }], unchecked: [] },
+      platform: { unsafe: [], notCheckedByPlatform: ['acme__file_path', 'json'] },
+      passedOver: [],
     });
     expect(specWorld.savedLockfiles).toEqual([]);
   });
@@ -289,7 +333,9 @@ describe('updateCommand', () =>
     const updated = expectUpdated(await runUpdate([]));
 
     expect(updated.changes).toEqual([]);
-    expect(updateCommand.text(updated)).toBe('No package moved.\nWrote rattlebell.lock.');
+    expect(updateCommand.text(updated)).toBe(`No package moved.
+Wrote rattlebell.lock.
+The registry does not run the platform checks for 1 package yet, so bell held none of its versions back: x.`);
   });
 
   it.each([

@@ -334,6 +334,55 @@ describe('validateFrozenLockfile', () =>
   });
 });
 
+describe('validateFrozenLockfile with unsafeDependencies', () =>
+{
+  const buildUnsafeManifest = (name: string, unsafeDependencies: Record<string, string>): Manifest =>
+  {
+    return manifestSchema.parse({
+      name: name,
+      version: '1.0.0',
+      description: `The package ${name}.`,
+      license: 'MIT',
+      dependencies: name === 'my_app' ? { file_path: { path: '../file_path' } } : {},
+      unsafeDependencies: unsafeDependencies,
+    });
+  };
+  const unsafeRootManifest = buildUnsafeManifest('my_app', { json: '^1.2.0' });
+  const unsafeLocals = {
+    file_path: { manifest: buildUnsafeManifest('file_path', { text: '~2.0.0' }), path: 'vendor/file_path' },
+  };
+
+  it('answers null for a lockfile that fits the unsafeDependencies of the root and of a path dependency', () =>
+  {
+    expect(validateFittingProjectWith({ rootManifest: unsafeRootManifest, locals: unsafeLocals })).toBeNull();
+  });
+
+  it('answers lockfile-frozen for a locked version outside the range of an unsafe dependency', () =>
+  {
+    const packages = {
+      ...fittingPackages,
+      json: { source: 'registry', version: '2.0.0', integrity: INTEGRITY, dependencies: [] },
+    };
+
+    expect(validateFittingProjectWith({ packages: packages, rootManifest: unsafeRootManifest, locals: unsafeLocals }))
+      .toContain('json 2.0.0 does not satisfy ^1.2.0 of my_app');
+  });
+
+  it('answers lockfile-frozen for an unsafe dependency of a path dependency its path entry does not list', () =>
+  {
+    const locals = {
+      file_path: {
+        manifest: buildUnsafeManifest('file_path', { text: '~2.0.0', yaml: '^1.0.0' }),
+        path: 'vendor/file_path',
+      },
+    };
+
+    expect(validateFittingProjectWith({ rootManifest: unsafeRootManifest, locals: locals })).toContain(
+      'the dependencies of file_path are locked as [text], but its manifest lists [text, yaml]',
+    );
+  });
+});
+
 describe('validateFrozenLockfile with overrides', () =>
 {
   const overriddenRootManifest = buildManifest(

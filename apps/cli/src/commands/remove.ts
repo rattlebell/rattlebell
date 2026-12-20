@@ -2,7 +2,7 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
@@ -19,18 +19,23 @@ export type RemoveResult = {
 
 const listDependencyNames = (manifest: Manifest): PackageName[] =>
 {
-  return listPackageNames(manifest.dependencies);
+  return listPackageNames(getDirectDependencies(manifest));
 };
 
-const removeManifestDependencies = (manifest: Manifest, names: PackageName[]): Manifest =>
+// Takes each name out of whichever of the two lists of dependencies holds it.
+export const removeManifestDependencies = (manifest: Manifest, names: PackageName[]): Manifest =>
 {
   const removedNames = new Set(names);
-  const keptEntries = listPackageEntries(manifest.dependencies).filter(([name]) =>
+  const isKeptEntry = (entry: [PackageName, unknown]): boolean =>
   {
-    return !removedNames.has(name);
-  });
+    return !removedNames.has(entry[0]);
+  };
 
-  return { ...manifest, dependencies: Object.fromEntries(keptEntries) };
+  return {
+    ...manifest,
+    dependencies: Object.fromEntries(listPackageEntries(manifest.dependencies).filter(isKeptEntry)),
+    unsafeDependencies: Object.fromEntries(listPackageEntries(manifest.unsafeDependencies).filter(isKeptEntry)),
+  };
 };
 
 export const removeCommand: Command<'remove', RemoveResult> = {

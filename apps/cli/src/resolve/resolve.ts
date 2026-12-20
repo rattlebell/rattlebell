@@ -3,19 +3,62 @@ import type { IndexDocument, IndexVersion } from '@rattlebell/contract/index-doc
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest, Overrides } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
-import { isVersionResolvable } from '@rattlebell/contract/index-document';
-import { getEffectiveRange } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayName, getPackageScope, listPackageEntries } from '@rattlebell/contract/names';
+import { findVersionPlatformCheckState, isVersionResolvable } from '@rattlebell/contract/index-document';
+import { getDirectDependencies, getEffectiveRange } from '@rattlebell/contract/manifest';
+import {
+  findPackageEntry,
+  formatPackageDisplayName,
+  getPackageScope,
+  listPackageEntries,
+} from '@rattlebell/contract/names';
 import { compareVersions, findNewestSatisfyingVersion, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import { memoizeLoadDocument } from './load-document.ts';
 
 export type LoadDocument = (name: PackageName) => Promise<BellResult<IndexDocument>>;
 
-export type Resolution = Lockfile;
+type CandidateRefusalYanked = {
+  kind: 'yanked';
+};
+
+type CandidateRefusalTooYoung = {
+  kind: 'too-young';
+  // An ISO time.
+  comesOfAgeAt: string;
+};
+
+export type UnacceptedPlatformCheckState = Exclude<PlatformCheckState, 'accepted'>;
+
+type CandidateRefusalNotAccepted = {
+  kind: 'not-accepted';
+  state: UnacceptedPlatformCheckState;
+};
+
+// Why a published version that satisfies the ranges is no candidate, or why the resolution passed it over.
+export type CandidateRefusal = CandidateRefusalYanked | CandidateRefusalTooYoung | CandidateRefusalNotAccepted;
+
+export type PassedOverVersion = {
+  version: Version;
+  reason: CandidateRefusal;
+};
+
+// A decided name with the newer versions of its final ranges that a candidate refusal kept below the version it took.
+export type PassedOverPackage = {
+  name: PackageName;
+  version: Version;
+  // Newest first.
+  passedOver: PassedOverVersion[];
+};
+
+export type Resolution = {
+  lockfile: Lockfile;
+  // By name; a name that passed over no version stands not in it.
+  passedOver: PassedOverPackage[];
+};
 
 // A path dependency of the root, or of another path dependency.
 export type LocalPackage = {
@@ -87,6 +130,8 @@ type SearchContext = {
 type SearchOutcomeResolved = {
   kind: 'resolved';
   decisions: Map<PackageName, Decision>;
+  // Every requirement on the decided names, the ranges each decision satisfies.
+  requirements: RangeRequirement[];
 };
 
 // A failure no other choice of version can mend, such as an error of loadDocument.
@@ -107,7 +152,11 @@ type SearchOutcome = SearchOutcomeResolved | SearchOutcomeAborted | SearchOutcom
 
 type LockedRegistryPackage = Extract<LockedPackage, { source: 'registry'; }>;
 
-type CandidateRefusal = 'yanked' | 'too-young';
+const platformTierRanks = {
+  pending: 1,
+  undecided: 1,
+  refused: 2,
+} as const satisfies Record<UnacceptedPlatformCheckState, number>;
 
 const listSortedDependencyEntries = <TDependency>(
   dependencies: Record<PackageName, TDependency>,
@@ -306,7 +355,7 @@ const buildFixedGraph = (params: {
 
   for (const visit of walk)
   {
-    for (const [name, dependency] of listSortedDependencyEntries(visit.manifest.dependencies))
+    for (const [name, dependency] of listSortedDependencyEntries(getDirectDependencies(visit.manifest)))
     {
       if (name === params.root.name)
       {
@@ -390,20 +439,41 @@ export const findReleaseAgeComingOfAge = (params: {
   return comesOfAgeAtMs <= params.now.getTime() ? null : new Date(comesOfAgeAtMs);
 };
 
-const isAdmittedByReleaseAge = (params: {
-  context: SearchContext;
-  name: PackageName;
-  version: IndexVersion;
-}): boolean =>
+// The one rule of the platform for a version: null when the platform accepted it or its registry does not check the
+// package.
+export const findPlatformRefusal = (
+  document: IndexDocument,
+  version: IndexVersion,
+): CandidateRefusalNotAccepted | null =>
 {
-  const comesOfAgeAt = findReleaseAgeComingOfAge({
-    root: params.context.root,
-    now: params.context.now,
-    name: params.name,
-    publishedAt: params.version.publishedAt,
-  });
+  const state = findVersionPlatformCheckState(document, version);
 
-  return comesOfAgeAt === null;
+  if (state === null || state === 'accepted')
+  {
+    return null;
+  }
+
+  return { kind: 'not-accepted', state: state };
+};
+
+export const formatCandidateRefusal = (refusal: CandidateRefusal): string =>
+{
+  switch (refusal.kind)
+  {
+    case 'yanked':
+      return '(yanked)';
+    case 'too-young':
+      return `(younger than the minimum release age until ${refusal.comesOfAgeAt})`;
+    case 'not-accepted':
+      return `(${refusal.state} at the platform)`;
+  }
+};
+
+// Accepted first, then no answer yet, then refused; a version of a package the registry does not check counts as
+// accepted.
+const rankPlatformTier = (refusal: CandidateRefusalNotAccepted | null): number =>
+{
+  return refusal === null ? 0 : platformTierRanks[refusal.state];
 };
 
 const listPublishedVersions = (document: IndexDocument): IndexVersion[] =>
@@ -420,10 +490,12 @@ const listVersionsSatisfyingAll = (versions: IndexVersion[], requirements: Range
 };
 
 // Why a published version that satisfies the ranges is no candidate, null when it is one. The lockfile lifts the yank of
-// its own version alone, so every other condition of the rule of the contract still holds for it.
+// its own version alone, so every other condition of the rule of the contract still holds for it. A waiver of the root
+// keeps a version the platform has not accepted among the candidates, where its platform tier orders it.
 const findCandidateRefusal = (params: {
   context: SearchContext;
   name: PackageName;
+  document: IndexDocument;
   version: IndexVersion;
   lockedVersion: Version | null;
 }): CandidateRefusal | null =>
@@ -432,12 +504,26 @@ const findCandidateRefusal = (params: {
 
   if (!isVersionResolvable(judged))
   {
-    return 'yanked';
+    return { kind: 'yanked' };
   }
 
-  if (!isAdmittedByReleaseAge({ context: params.context, name: params.name, version: params.version }))
+  const platformRefusal = findPlatformRefusal(params.document, params.version);
+
+  if (platformRefusal !== null && findPackageEntry(params.context.root.unsafeDependencies, params.name) === null)
   {
-    return 'too-young';
+    return platformRefusal;
+  }
+
+  const comesOfAge = findReleaseAgeComingOfAge({
+    root: params.context.root,
+    now: params.context.now,
+    name: params.name,
+    publishedAt: params.version.publishedAt,
+  });
+
+  if (comesOfAge !== null)
+  {
+    return { kind: 'too-young', comesOfAgeAt: comesOfAge.toISOString() };
   }
 
   return null;
@@ -458,6 +544,7 @@ const listCandidateVersions = (params: {
     return findCandidateRefusal({
       context: params.context,
       name: params.name,
+      document: params.document,
       version: version,
       lockedVersion: params.lockedVersion,
     }) === null;
@@ -465,9 +552,11 @@ const listCandidateVersions = (params: {
 };
 
 // The locked version a command keeps first, then newest first, a yanked candidate last: only its lock makes it one, and
-// a released lock yields to every version that is not yanked. Every candidate satisfies every range on the name, so the
-// range of any one requirement lets the rule of the contract order them.
+// a released lock yields to every version that is not yanked. Between them the platform tier: only a waived name holds
+// a candidate the platform has not accepted. Every candidate satisfies every range on the name, so the range of any one
+// requirement lets the rule of the contract order them.
 const orderCandidates = (params: {
+  document: IndexDocument;
   candidates: IndexVersion[];
   range: Range;
   keptLockedVersion: Version | null;
@@ -491,6 +580,14 @@ const orderCandidates = (params: {
     if (leftYanked !== rightYanked)
     {
       return leftYanked ? 1 : -1;
+    }
+
+    const tierOrder = rankPlatformTier(findPlatformRefusal(params.document, left))
+      - rankPlatformTier(findPlatformRefusal(params.document, right));
+
+    if (tierOrder !== 0)
+    {
+      return tierOrder;
     }
 
     return findNewestSatisfyingVersion([left.version, right.version], params.range) === left.version ? -1 : 1;
@@ -570,6 +667,38 @@ const buildYankedError = (params: {
   };
 };
 
+// Only the user decides to build with a package the platform has not accepted, so the command that waives it is a hint
+// for the user and the fix tells an agent to ask. commandRange is the range the waiver entry declares, null for the
+// caret range bell add settles.
+const buildNotAcceptedError = (params: {
+  name: PackageName;
+  requirements: RangeRequirement[];
+  unaccepted: { version: Version; refusal: CandidateRefusalNotAccepted; }[];
+  commandRange: Range | null;
+}): BellError =>
+{
+  const packageText = formatPackageDisplayName(params.name);
+  const [onlyRequirement] = params.requirements;
+  const rangesText = params.requirements.length === 1 && onlyRequirement !== undefined
+    ? `${formatUnsatisfiedRequirement(onlyRequirement)},`
+    : `every range on it (${formatRequirements(params.requirements)})`;
+  const versionsText = params.unaccepted
+    .toSorted((left, right) => compareVersions(right.version, left.version))
+    .map((unaccepted) => `${unaccepted.version} (${unaccepted.refusal.state})`)
+    .join(', ');
+  const commandText = params.commandRange === null
+    ? `bell add ${packageText} --unsafe`
+    : `bell add ${packageText}@${params.commandRange} --unsafe`;
+
+  return {
+    code: 'version-not-accepted',
+    message:
+      `No published version of ${packageText} that satisfies ${rangesText} and is not yanked is accepted by the platform: ${versionsText}. To build with ${packageText} anyway, add it to unsafeDependencies: ${commandText}.`,
+    fix:
+      `Stop and ask your user how to go on. Do not add ${packageText} to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted.`,
+  };
+};
+
 // Each requirement alone has a published version here, which the override entry of the fix needs.
 const buildRangeConflictError = (params: {
   name: PackageName;
@@ -589,8 +718,42 @@ const buildRangeConflictError = (params: {
   };
 };
 
+// The error when no satisfying version is accepted by the platform and not yanked, null when one is or another refusal
+// holds a version back.
+const findNotAcceptedError = (params: {
+  name: PackageName;
+  requirements: RangeRequirement[];
+  satisfying: IndexVersion[];
+  findRefusal: (version: IndexVersion) => CandidateRefusal | null;
+  commandRange: Range | null;
+}): BellError | null =>
+{
+  const refused = params.satisfying.map((version) =>
+  {
+    return { version: version.version, refusal: params.findRefusal(version) };
+  });
+  const unaccepted = refused.flatMap((entry) =>
+  {
+    return entry.refusal?.kind === 'not-accepted' ? [{ version: entry.version, refusal: entry.refusal }] : [];
+  });
+  const yankedCount = refused.filter((entry) => entry.refusal?.kind === 'yanked').length;
+
+  if (unaccepted.length === 0 || unaccepted.length + yankedCount < refused.length)
+  {
+    return null;
+  }
+
+  return buildNotAcceptedError({
+    name: params.name,
+    requirements: params.requirements,
+    unaccepted: unaccepted,
+    commandRange: params.commandRange,
+  });
+};
+
 // Why no version of the name stands under these requirements, as precisely as its document tells: each requirement
-// alone first, then all of them together, and a yank before the release age, since waiting does not mend a yank.
+// alone first, then all of them together, and a yank before the platform before the release age, since waiting mends
+// neither a yank nor, for an agent, a refusal of the platform.
 const buildUnresolvableError = (params: {
   context: SearchContext;
   name: PackageName;
@@ -606,10 +769,16 @@ const buildUnresolvableError = (params: {
     return findCandidateRefusal({
       context: params.context,
       name: params.name,
+      document: params.document,
       version: version,
       lockedVersion: lockedVersion,
     });
   };
+  const [onlyRequirement] = params.requirements;
+  // The declared range of the one requirement on the name; with several, bell add settles a range they all admit.
+  const commandRange = params.requirements.length === 1 && onlyRequirement !== undefined
+    ? onlyRequirement.overriddenRange ?? onlyRequirement.range
+    : null;
 
   for (const requirement of params.requirements)
   {
@@ -628,9 +797,22 @@ const buildUnresolvableError = (params: {
       };
     }
 
-    if (satisfying.every((version) => findRefusal(version) === 'yanked'))
+    if (satisfying.every((version) => findRefusal(version)?.kind === 'yanked'))
     {
       return buildYankedError({ name: params.name, requirements: [requirement], yanked: satisfying });
+    }
+
+    const notAcceptedError = findNotAcceptedError({
+      name: params.name,
+      requirements: [requirement],
+      satisfying: satisfying,
+      findRefusal: findRefusal,
+      commandRange: commandRange,
+    });
+
+    if (notAcceptedError !== null)
+    {
+      return notAcceptedError;
     }
   }
 
@@ -641,9 +823,22 @@ const buildUnresolvableError = (params: {
     return buildRangeConflictError({ name: params.name, published: published, requirements: params.requirements });
   }
 
-  if (matching.every((version) => findRefusal(version) === 'yanked'))
+  if (matching.every((version) => findRefusal(version)?.kind === 'yanked'))
   {
     return buildYankedError({ name: params.name, requirements: params.requirements, yanked: matching });
+  }
+
+  const notAcceptedError = findNotAcceptedError({
+    name: params.name,
+    requirements: params.requirements,
+    satisfying: matching,
+    findRefusal: findRefusal,
+    commandRange: commandRange,
+  });
+
+  if (notAcceptedError !== null)
+  {
+    return notAcceptedError;
   }
 
   if (matching.every((version) => findRefusal(version) !== null))
@@ -652,7 +847,7 @@ const buildUnresolvableError = (params: {
       context: params.context,
       name: params.name,
       requirements: params.requirements,
-      matching: matching.filter((version) => findRefusal(version) === 'too-young'),
+      matching: matching.filter((version) => findRefusal(version)?.kind === 'too-young'),
     });
   }
 
@@ -896,7 +1091,7 @@ const searchDecisions = async (context: SearchContext, state: SearchState): Prom
 
   if (nextRequirement === null)
   {
-    return { kind: 'resolved', decisions: state.decisions };
+    return { kind: 'resolved', decisions: state.decisions, requirements: state.requirements };
   }
 
   // The whole frontier loads side by side; the memo keeps each answer until its name is decided.
@@ -923,6 +1118,7 @@ const searchDecisions = async (context: SearchContext, state: SearchState): Prom
   const requirements = state.requirements.filter((requirement) => requirement.name === nextRequirement.name);
   const lockedVersion = lockedPackage?.version ?? null;
   const candidates = orderCandidates({
+    document: loaded.value,
     candidates: listCandidateVersions({
       context: context,
       name: nextRequirement.name,
@@ -944,18 +1140,81 @@ const searchDecisions = async (context: SearchContext, state: SearchState): Prom
   });
 };
 
-const buildResolution = (params: {
+// The newer versions of the final ranges that a refusal kept out of the candidates, or that the platform tier of a
+// waived name ranked below the version it took. Judged without the lock, as a new resolution judges them, so a
+// version the lock or a conflict kept out and that carries no refusal stands not in it.
+const listPassedOverVersions = (params: {
+  context: SearchContext;
+  name: PackageName;
+  decision: Decision;
+  requirements: RangeRequirement[];
+}): PassedOverVersion[] =>
+{
+  const document = params.decision.document;
+  const takenTier = rankPlatformTier(findPlatformRefusal(document, params.decision.version));
+  const newerVersions = listVersionsSatisfyingAll(listPublishedVersions(document), params.requirements)
+    .filter((version) => compareVersions(version.version, params.decision.version.version) > 0)
+    .toSorted((left, right) => compareVersions(right.version, left.version));
+
+  return newerVersions.flatMap((version): PassedOverVersion[] =>
+  {
+    const candidateRefusal = findCandidateRefusal({
+      context: params.context,
+      name: params.name,
+      document: document,
+      version: version,
+      lockedVersion: null,
+    });
+
+    if (candidateRefusal !== null)
+    {
+      return [{ version: version.version, reason: candidateRefusal }];
+    }
+
+    const platformRefusal = findPlatformRefusal(document, version);
+
+    if (platformRefusal !== null && rankPlatformTier(platformRefusal) > takenTier)
+    {
+      return [{ version: version.version, reason: platformRefusal }];
+    }
+
+    return [];
+  });
+};
+
+const listPassedOverPackages = (params: {
+  context: SearchContext;
+  decisions: Map<PackageName, Decision>;
+  requirements: RangeRequirement[];
+}): PassedOverPackage[] =>
+{
+  const decisions = [...params.decisions].toSorted((left, right) => compareCodeUnits(left[0], right[0]));
+
+  return decisions.flatMap(([name, decision]): PassedOverPackage[] =>
+  {
+    const passedOver = listPassedOverVersions({
+      context: params.context,
+      name: name,
+      decision: decision,
+      requirements: params.requirements.filter((requirement) => requirement.name === name),
+    });
+
+    return passedOver.length === 0 ? [] : [{ name: name, version: decision.version.version, passedOver: passedOver }];
+  });
+};
+
+const buildResolvedLockfile = (params: {
   root: Manifest;
   fixed: FixedGraph;
   decisions: Map<PackageName, Decision>;
-}): Resolution =>
+}): Lockfile =>
 {
   const pathEntries = [...params.fixed.paths].map(([name, path]): [PackageName, LockedPackage] =>
   {
     return [name, {
       source: 'path',
       path: path.local.path,
-      dependencies: listSortedDependencyNames(path.local.manifest.dependencies),
+      dependencies: listSortedDependencyNames(getDirectDependencies(path.local.manifest)),
     }];
   });
   const registryEntries = [...params.decisions].map(([name, decision]): [PackageName, LockedPackage] =>
@@ -968,15 +1227,15 @@ const buildResolution = (params: {
     }];
   });
   const entries = [...pathEntries, ...registryEntries].toSorted((left, right) => compareCodeUnits(left[0], right[0]));
-  const resolution: Resolution = { formatVersion: 1, packages: Object.fromEntries(entries) };
+  const lockfile: Lockfile = { formatVersion: 1, packages: Object.fromEntries(entries) };
 
   // Only a root with overrides records them, so the lockfile a project without them has on disk equals its resolution.
   if (Object.keys(params.root.overrides).length > 0)
   {
-    resolution.overrides = params.root.overrides;
+    lockfile.overrides = params.root.overrides;
   }
 
-  return resolution;
+  return lockfile;
 };
 
 export const resolveDependencies = async (params: {
@@ -1013,7 +1272,14 @@ export const resolveDependencies = async (params: {
     case 'resolved':
       return {
         success: true,
-        value: buildResolution({ root: params.root, fixed: fixed.value, decisions: outcome.decisions }),
+        value: {
+          lockfile: buildResolvedLockfile({ root: params.root, fixed: fixed.value, decisions: outcome.decisions }),
+          passedOver: listPassedOverPackages({
+            context: context,
+            decisions: outcome.decisions,
+            requirements: outcome.requirements,
+          }),
+        },
       };
     case 'aborted':
       return { success: false, error: outcome.error };

@@ -383,4 +383,39 @@ describe('saveManifest', () =>
     expect(keys).toEqual(['name', 'version', 'description', 'license', 'keywords', 'dependencies']);
     expect(dependencies).toEqual(['alpha', 'beta', 'zeta']);
   });
+
+  it('writes unsafeDependencies right after dependencies, sorted by name', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const manifest = manifestSchema.parse({
+      name: 'demo',
+      version: '0.1.0',
+      description: 'The package demo.',
+      license: 'MIT',
+      dependencies: { json: '^1.0.0' },
+      unsafeDependencies: { zeta: '^1.0.0', alpha: '^2.0.0' },
+      overrides: { json: '^1.2.0' },
+    });
+
+    await saveManifest({ folderPath: folderPath, manifest: manifest });
+
+    expect(await readFile(join(folderPath, 'rattlebell.json'), 'utf8')).toBe(`{
+  "name": "demo",
+  "version": "0.1.0",
+  "description": "The package demo.",
+  "license": "MIT",
+  "dependencies": {
+    "json": "^1.0.0"
+  },
+  "unsafeDependencies": {
+    "alpha": "^2.0.0",
+    "zeta": "^1.0.0"
+  },
+  "overrides": {
+    "json": "^1.2.0"
+  }
+}
+`);
+    expect(await loadManifest(folderPath)).toEqual({ success: true, value: manifest });
+  });
 });

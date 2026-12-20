@@ -137,6 +137,7 @@ describe('outdatedCommand', () =>
         newestVersion: '2.0.0',
         newestComesOfAgeAt: null,
         newestOutsideOverride: null,
+        newestPlatformCheckState: null,
       },
       {
         name: 'acme__file_path',
@@ -146,6 +147,7 @@ describe('outdatedCommand', () =>
         newestVersion: '3.0.0',
         newestComesOfAgeAt: null,
         newestOutsideOverride: null,
+        newestPlatformCheckState: null,
       },
     ]);
     expect(outdatedCommand.text(outdated)).toBe(
@@ -279,7 +281,34 @@ describe('outdatedCommand', () =>
     expect(outdatedCommand.text(outdated)).toBe(
       [
         'Package  Dependency  Locked  Update  Newest',
-        'json     direct      1.0.0   1.0.0   1.1.0, younger than the minimum release age until 2026-01-02T10:00:00.000Z',
+        'json     direct      1.0.0   1.0.0   1.1.0 (younger than the minimum release age until 2026-01-02T10:00:00.000Z)',
+      ].join('\n'),
+    );
+  });
+
+  it('marks a newest version the platform has not accepted with its state, takes the accepted one in the Update column, and counts unsafeDependencies as direct', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '1.1.0', '1.2.0'], {
+      platformStates: { '1.0.0': 'accepted', '1.1.0': 'accepted', '1.2.0': 'pending' },
+    });
+    publishSpecPackage('yaml', ['1.0.0', '1.1.0'], { platformStates: { '1.0.0': 'refused', '1.1.0': 'accepted' } });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { yaml: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+      yaml: buildLockedRegistryPackage('yaml', '1.0.0'),
+    });
+
+    const outdated = expectOutdated(await runOutdated([]));
+
+    expect(outdated.packages).toMatchObject([
+      { name: 'json', isDirect: true, updateVersion: '1.1.0', newestPlatformCheckState: 'pending' },
+      { name: 'yaml', isDirect: true, updateVersion: '1.1.0', newestPlatformCheckState: 'accepted' },
+    ]);
+    expect(outdatedCommand.text(outdated)).toBe(
+      [
+        'Package  Dependency  Locked  Update  Newest',
+        'json     direct      1.0.0   1.1.0   1.2.0 (pending at the platform)',
+        'yaml     direct      1.0.0   1.1.0   1.1.0',
       ].join('\n'),
     );
   });

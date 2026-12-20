@@ -81,8 +81,8 @@ describe('bell ls', () =>
       success: true,
       value: {
         dependencies: [
-          { name: 'acme__file_path', requested: { path: '../file_path' }, locked: lockedFilePath },
-          { name: 'serde', requested: '^1.2.0', locked: lockedSerde },
+          { name: 'acme__file_path', requested: { path: '../file_path' }, isUnsafe: false, locked: lockedFilePath },
+          { name: 'serde', requested: '^1.2.0', isUnsafe: false, locked: lockedSerde },
         ],
       },
     });
@@ -177,5 +177,32 @@ describe('bell ls', () =>
 
     expect(lsCommand.text(outcome.value)).toBe(`@acme/file_path path ../file_path: path ../file_path
 serde ^1.2.0: not installed`);
+  });
+
+  it('lists the packages of unsafeDependencies among the others by name, each marked as unsafe', async () =>
+  {
+    const unsafeProject: Project = {
+      folderPath: '/project',
+      manifest: manifestSchema.parse({
+        ...project.manifest,
+        dependencies: { acme__file_path: { path: '../file_path' } },
+        unsafeDependencies: { serde: '^1.2.0' },
+      }),
+    };
+    arrangeProject({ project: { success: true, value: unsafeProject }, lockfile: { success: true, value: lockfile } });
+
+    const outcome = await runLs();
+
+    if (!outcome.success)
+    {
+      throw new Error(`bell ls failed with ${outcome.error.code}.`);
+    }
+
+    expect(outcome.value.dependencies.map((dependency) => [dependency.name, dependency.isUnsafe])).toEqual([
+      ['acme__file_path', false],
+      ['serde', true],
+    ]);
+    expect(lsCommand.text(outcome.value)).toBe(`@acme/file_path path ../file_path: path ../file_path
+serde ^1.2.0 (in unsafeDependencies): 1.2.3`);
   });
 });
