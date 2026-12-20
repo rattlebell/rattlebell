@@ -73,7 +73,7 @@ A list of targets of the package. Defaults to `[]`.
 
 ### proof
 
-What the publisher declares about the proofs of the crate. The website shows it as declared and not verified: the registry checks none of it. Defaults to `null`. Its fields:
+What the publisher declares about the proofs of the crate. The website shows it as declared and not verified: the registry checks none of it. The platform checks the proofs by a build of its own; see [Platform checks](/docs/platform-checks). Defaults to `null`. Its fields:
 
 - `proved`: required, `true` or `false`.
 - `unprovedModules`: the modules without a proof. Defaults to `[]`.
@@ -102,6 +102,10 @@ The key belongs to the project alone. A published `rattlebell.json` never carrie
 ### dependencies
 
 The dependencies of the package, at most 64 entries. Each key is a package name, and each value is either a semver range of the registry, such as `"^2.1.0"`, or `{ "path": "../foo" }`, the folder of another package on this machine relative to the folder of this manifest, for local work. The path form may also name a `"version"`, such as `{ "path": "../foo", "version": "^1.0.0" }`: a range the package in the folder must satisfy, which `bell publish` publishes in place of the path. A publish refuses a path dependency without a `"version"`. Defaults to `{}`. See [Dependencies](/docs/dependencies).
+
+### unsafeDependencies
+
+The dependencies the project builds with although the platform has not accepted them. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`, never a path. A name stands in `dependencies` or in `unsafeDependencies`, not in both. `bell add <name> --unsafe` writes an entry here. A published `rattlebell.json` carries the entries in `dependencies`. Defaults to `{}`. See [Platform checks](/docs/platform-checks#unsafe-dependencies).
 
 ### overrides
 
