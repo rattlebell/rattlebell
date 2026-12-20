@@ -1,18 +1,25 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCompilerEnv } from './compiler-step.ts';
+import type { PackageName } from '@rattlebell/contract/names';
 
-describe('buildCompilerEnv', () =>
+import { compilerStepOutcomeToError } from './compiler-step.ts';
+
+const CRATE_NAME = 'rattle-core' as PackageName;
+
+describe('compilerStepOutcomeToError', () =>
 {
-  it('drops every RATTLEBELL_ variable and keeps the others', () =>
+  it('returns null when the compiler exits with 0', () =>
   {
-    const env = buildCompilerEnv({
-      RATTLEBELL_TOKEN: 'secret',
-      RATTLEBELL_REGISTRY: 'https://registry.example.com',
-      PATH: '/usr/bin',
-      SPEC_EXIT_CODE: '0',
-    });
+    expect(compilerStepOutcomeToError({ outcome: { kind: 'exited', exitCode: 0 }, crateName: CRATE_NAME })).toBeNull();
+  });
 
-    expect(env).toEqual({ PATH: '/usr/bin', SPEC_EXIT_CODE: '0' });
+  it('answers build-failed naming the crate and how the compiler ended', () =>
+  {
+    expect(compilerStepOutcomeToError({ outcome: { kind: 'exited', exitCode: 1 }, crateName: CRATE_NAME })).toEqual({
+      code: 'build-failed',
+      message: 'The rattle build of the crate rattle-core exited with the code 1.',
+      fix:
+        'Read the compiler output that bell build reported before this error, fix the cause in the source files it names, then run `bell build` again.',
+    });
   });
 });

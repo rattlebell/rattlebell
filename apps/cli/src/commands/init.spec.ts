@@ -5,36 +5,25 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
 
-import { createCredentialsStore } from '../lib/credentials.ts';
 import { loadManifest } from '../lib/project.ts';
-import { buildRegistryClient } from '../lib/registry.ts';
 import { createPackageStore } from '../lib/store.ts';
-import { createToolchainStore } from '../lib/toolchain-store.ts';
-import { SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
+import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { initCommand } from './init.ts';
 
 const buildSpecContext = (cwd: string, events: CommandEvent[]): CommandContext =>
 {
-  const registryUrl = 'https://rattlebell.com';
-
-  return {
+  return buildSpecCommandContextFromFetch({
     cwd: cwd,
     env: {},
-    registryUrl: registryUrl,
-    registry: buildRegistryClient({ registryUrl: registryUrl, fetch: fetch }, null),
-    token: null,
+    registryUrl: 'https://rattlebell.com',
     fetch: fetch,
-    credentials: createCredentialsStore('/nowhere/credentials.json'),
     store: createPackageStore('/nowhere/store'),
-    toolchains: createToolchainStore('/nowhere/toolchains'),
-    host: SPEC_SUPPORTED_HOST,
-    now: () => new Date('2026-01-01T00:00:00.000Z'),
     report: (event) =>
     {
       events.push(event);
     },
-  };
+  });
 };
 
 const runSpecInit = async (cwd: string): Promise<Awaited<ReturnType<typeof initCommand.run>>> =>
