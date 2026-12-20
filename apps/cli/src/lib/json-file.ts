@@ -1,9 +1,11 @@
 import { readFile } from 'node:fs/promises';
 
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { JsonTextOutcomeNotJson } from '../resolve/json-text.ts';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
+import { parseJsonText } from '../resolve/json-text.ts';
 import { getSystemErrorCode, replaceFileWhole } from './file-system.ts';
 
 // The part of a zod issue a message names, so the CLI reads the issues of a contract schema without depending on zod.
@@ -32,11 +34,6 @@ type JsonFileOutcomeUnreadable = {
   systemCode: string;
 };
 
-type JsonFileOutcomeNotJson = {
-  kind: 'not-json';
-  syntaxError: string;
-};
-
 type JsonFileOutcomeInvalid = {
   kind: 'invalid';
   // Each issue of the schema with its key, joined by semicolons.
@@ -51,7 +48,7 @@ type JsonFileOutcomeParsed<TValue> = {
 export type JsonFileOutcome<TValue> =
   | JsonFileOutcomeAbsent
   | JsonFileOutcomeUnreadable
-  | JsonFileOutcomeNotJson
+  | JsonTextOutcomeNotJson
   | JsonFileOutcomeInvalid
   | JsonFileOutcomeParsed<TValue>;
 
@@ -79,25 +76,6 @@ const loadFileText = async (filePath: string): Promise<FileText> =>
     }
 
     return { kind: 'unreadable', systemCode: systemCode };
-  }
-};
-
-const parseJsonText = (text: string): { kind: 'json'; value: unknown; } | JsonFileOutcomeNotJson =>
-{
-  try
-  {
-    const value: unknown = JSON.parse(text);
-
-    return { kind: 'json', value: value };
-  }
-  catch (error)
-  {
-    if (error instanceof SyntaxError)
-    {
-      return { kind: 'not-json', syntaxError: error.message };
-    }
-
-    throw error;
   }
 };
 

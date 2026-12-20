@@ -21,6 +21,8 @@ export type PlatformCheckState = z.infer<typeof platformCheckStateSchema>;
 // The steps of a verified build: contracts, theorem, and typing per crate, and a verdict per program.
 export const platformCheckStepSchema = z.enum(['contracts', 'theorem', 'typing', 'verdict']);
 
+export type PlatformCheckStep = z.infer<typeof platformCheckStepSchema>;
+
 export const platformCheckRefusalSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('goal-failed'),

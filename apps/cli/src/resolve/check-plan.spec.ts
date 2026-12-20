@@ -168,6 +168,7 @@ rattle_library(
             version: '3.0.1',
             kind: 'library',
             dependencyNames: [],
+            bazelPackage: 'text_utils',
             label: '//text_utils:text_utils',
           },
           {
@@ -175,9 +176,17 @@ rattle_library(
             version: '1.2.0',
             kind: 'library',
             dependencyNames: ['text_utils'],
+            bazelPackage: 'geometry',
             label: '//geometry:geometry',
           },
-          { name: 'app', version: '0.4.0', kind: 'library', dependencyNames: ['geometry'], label: '//app:app' },
+          {
+            name: 'app',
+            version: '0.4.0',
+            kind: 'library',
+            dependencyNames: ['geometry'],
+            bazelPackage: 'app',
+            label: '//app:app',
+          },
         ],
       },
     });

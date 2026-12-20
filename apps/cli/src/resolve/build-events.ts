@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { parseJsonText } from './json-text.ts';
+
 // The schemas read the subset of Bazel's build event protocol, in its JSON form, that the outcome of a check needs. The
 // JSON form leaves out each field that holds its default, so a default stands for every field read.
 
@@ -137,25 +139,6 @@ const toBuildEventFailedAction = (event: ActionCompletedEvent): BuildEventFailed
   };
 };
 
-const parseJsonLine = (line: string): { kind: 'json'; value: unknown; } | { kind: 'not-json'; } =>
-{
-  try
-  {
-    const value: unknown = JSON.parse(line);
-
-    return { kind: 'json', value: value };
-  }
-  catch (error)
-  {
-    if (error instanceof SyntaxError)
-    {
-      return { kind: 'not-json' };
-    }
-
-    throw error;
-  }
-};
-
 // The text of a file Bazel wrote by --build_event_json_file: one event per line. A line that is no event the schemas
 // read, such as the last line of a run that ended while Bazel wrote it, is skipped.
 export const parseBuildEvents = (text: string): BuildEventSummary =>
@@ -164,7 +147,7 @@ export const parseBuildEvents = (text: string): BuildEventSummary =>
 
   for (const line of text.split('\n'))
   {
-    const json = parseJsonLine(line);
+    const json = parseJsonText(line);
 
     if (json.kind === 'not-json')
     {
