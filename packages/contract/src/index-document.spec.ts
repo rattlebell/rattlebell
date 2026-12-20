@@ -67,25 +67,30 @@ describe('findNewestResolvableVersion', () =>
 
 describe('indexDocumentSchema', () =>
 {
-  it('keeps the yank of a version and its null', () =>
+  const versionWithoutChecks = {
+    version: '1.0.0',
+    state: 'published',
+    integrity: `sha256-${'A'.repeat(43)}=`,
+    sizeBytes: 100,
+    publishedAt: '2026-01-01T00:00:00.000Z',
+    dependencies: {},
+    description: 'Paths of files.',
+    license: 'MIT',
+    targets: [],
+    proof: null,
+    repository: null,
+    keywords: [],
+    yank: yank,
+    publisher: null,
+    trustedPublisher: null,
+  };
+  const version = {
+    ...versionWithoutChecks,
+    platformChecks: [{ rattle: '0123456789abcdef0123456789abcdef01234567', state: 'accepted' }],
+  };
+
+  it('keeps the yank of a version and its null, and its platform checks', () =>
   {
-    const version = {
-      version: '1.0.0',
-      state: 'published',
-      integrity: `sha256-${'A'.repeat(43)}=`,
-      sizeBytes: 100,
-      publishedAt: '2026-01-01T00:00:00.000Z',
-      dependencies: {},
-      description: 'Paths of files.',
-      license: 'MIT',
-      targets: [],
-      proof: null,
-      repository: null,
-      keywords: [],
-      yank: yank,
-      publisher: null,
-      trustedPublisher: null,
-    };
     const document = {
       name: 'file_path',
       owner: 'acme',
@@ -93,5 +98,12 @@ describe('indexDocumentSchema', () =>
     };
 
     expect(indexDocumentSchema.parse(document)).toEqual(document);
+  });
+
+  it('reads a version of a registry that lists no platform checks yet as not checked', () =>
+  {
+    const document = { name: 'file_path', owner: 'acme', versions: [versionWithoutChecks] };
+
+    expect(indexDocumentSchema.parse(document).versions[0]?.platformChecks).toEqual([]);
   });
 });

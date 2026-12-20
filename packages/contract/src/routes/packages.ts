@@ -1,9 +1,12 @@
 import { z } from 'zod';
 
+import { archivePathSchema } from '../archive-paths.ts';
 import { indexDocumentSchema } from '../index-document.ts';
 import { keywordQuerySchema } from '../keywords.ts';
-import { ARCHIVE_FILE_MAX_COUNT, ARCHIVE_PATH_MAX_LENGTH } from '../limits.ts';
+import { ARCHIVE_FILE_MAX_COUNT } from '../limits.ts';
 import { packageNameSchema, scopeSchema } from '../names.ts';
+import { platformCheckSchema } from '../platform-checks.ts';
+import { rattleRevisionSchema } from '../toolchains.ts';
 import { versionSchema } from '../versions.ts';
 import { downloadCountSchema } from './downloads.ts';
 
@@ -98,8 +101,22 @@ export const packagesRoutes = {
     request: z.object({
       name: packageNameSchema,
       version: versionSchema,
-      path: z.string().min(1).max(ARCHIVE_PATH_MAX_LENGTH),
+      path: archivePathSchema,
     }),
     response: versionFileSchema.extend({ content: versionFileContentSchema }),
+  },
+  // The platform check of a version under one toolchain, as its entry in the index document names it; not-found when
+  // the version has no check under that toolchain.
+  getPlatformCheck: {
+    kind: 'json',
+    method: 'GET',
+    path: '/packages/:name/versions/:version/platform-checks/:rattle',
+    accepts: [],
+    request: z.object({
+      name: packageNameSchema,
+      version: versionSchema,
+      rattle: rattleRevisionSchema,
+    }),
+    response: platformCheckSchema,
   },
 } satisfies RouteGroup;

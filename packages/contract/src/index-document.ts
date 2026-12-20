@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { packageNameSchema, scopeSchema } from './names.ts';
+import { indexPlatformCheckSchema } from './platform-checks.ts';
 import { findNewestVersion, integritySchema, rangeSchema, versionSchema } from './versions.ts';
 
 import type { Version } from './versions.ts';
@@ -45,6 +46,9 @@ export const indexVersionSchema = z.object({
     unprovedModules: z.array(z.string()),
     axioms: z.array(z.string()),
   }).nullable(),
+  // What the platform checked, unlike proof: one entry per toolchain, the newest toolchain first, as
+  // getVersionPlatformCheckState reads it. Empty from a registry that lists no checks yet.
+  platformChecks: z.array(indexPlatformCheckSchema).default([]),
   // The URL the publisher wrote, of any scheme; a reader decides whether to link it. null when the manifest names none.
   repository: z.string().nullable(),
   keywords: z.array(z.string()),
