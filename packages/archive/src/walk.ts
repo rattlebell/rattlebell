@@ -1,10 +1,12 @@
 import type { Readable } from 'node:stream';
-import { createGunzip } from 'node:zlib';
 
 import { Parser } from 'tar';
 import type { ReadEntry } from 'tar';
 
+import type { ArchiveCompression } from './decompress.ts';
 import type { ArchiveEntry, ArchiveEntryKind } from './rules.ts';
+
+import { createArchiveDecompressor } from './decompress.ts';
 
 export type ArchiveWalkLimits = {
   compressedMaxBytes: number;
@@ -64,15 +66,17 @@ const toBuffer = (chunk: Buffer | string): Buffer =>
 export const walkArchive = <TValue, TRefusal>(params: {
   source: Readable;
   limits: ArchiveWalkLimits;
+  compression: ArchiveCompression;
   signal?: AbortSignal;
   visitor: ArchiveVisitor<TValue, TRefusal>;
 }): Promise<ArchiveWalkResult<TValue, TRefusal>> =>
 {
   return new Promise((resolve) =>
   {
-    const gunzip = createGunzip();
+    const decompressor = createArchiveDecompressor(params.compression);
     // The parser inflates on its own a tar that starts with the magic bytes of zstd or gzip, outside the count of the
-    // decompressed bound: zstd is turned off here, and a tar that starts with gzip is refused before the parser.
+    // decompressed bound: zstd is turned off here, and a tar that starts with gzip is refused before the parser,
+    // whichever compression wraps the tar.
     const parser = new Parser({ strict: true, zstd: false });
     let compressedByteCount = 0;
     let decompressedByteCount = 0;
@@ -91,7 +95,7 @@ export const walkArchive = <TValue, TRefusal>(params: {
       settled = true;
       params.signal?.removeEventListener('abort', onAbort);
       params.source.destroy();
-      gunzip.destroy();
+      decompressor.destroy();
       resolve(result);
     };
 
@@ -241,7 +245,7 @@ export const walkArchive = <TValue, TRefusal>(params: {
 
       if (heldBytes.subarray(0, GZIP_MAGIC_BYTES.length).equals(GZIP_MAGIC_BYTES))
       {
-        failWalk({ reason: 'unreadable', cause: 'the tar inside the gzip is compressed with gzip again' });
+        failWalk({ reason: 'unreadable', cause: 'the tar inside the compression is compressed with gzip again' });
 
         return;
       }
@@ -265,10 +269,10 @@ export const walkArchive = <TValue, TRefusal>(params: {
 
     params.signal?.addEventListener('abort', onAbort);
     parser.on('entry', takeReadEntry);
-    // The parser keeps every byte after the end-of-archive marker in one growing buffer, so the gunzip stops there.
+    // The parser keeps every byte after the end-of-archive marker in one growing buffer, so the decompressor stops there.
     parser.on('eof', () =>
     {
-      gunzip.destroy();
+      decompressor.destroy();
       parser.end();
     });
     parser.on('error', (error: Error) =>
@@ -276,16 +280,16 @@ export const walkArchive = <TValue, TRefusal>(params: {
       failWalk({ reason: 'unreadable', cause: error.message });
     });
     parser.on('end', finishWalk);
-    gunzip.on('error', (error: Error) =>
+    decompressor.on('error', (error: Error) =>
     {
       failWalk({ reason: 'unreadable', cause: error.message });
     });
-    gunzip.on('data', takeInflatedChunk);
-    gunzip.on('drain', () =>
+    decompressor.on('data', takeInflatedChunk);
+    decompressor.on('drain', () =>
     {
       params.source.resume();
     });
-    gunzip.on('end', () =>
+    decompressor.on('end', () =>
     {
       if (settled)
       {
@@ -316,7 +320,7 @@ export const walkArchive = <TValue, TRefusal>(params: {
         return;
       }
 
-      if (!gunzip.write(bytes))
+      if (!decompressor.write(bytes))
       {
         params.source.pause();
       }
@@ -327,7 +331,7 @@ export const walkArchive = <TValue, TRefusal>(params: {
 
       if (!settled)
       {
-        gunzip.end();
+        decompressor.end();
       }
     });
     // A source destroyed without an error ends no other way, so the walk would wait for it forever.

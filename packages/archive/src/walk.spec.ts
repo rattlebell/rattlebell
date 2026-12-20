@@ -89,6 +89,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([tarball]),
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       visitor: buildSkippingVisitor(),
     });
 
@@ -112,6 +113,7 @@ describe('walkArchive', () =>
         ]),
       ]),
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       visitor: buildSkippingVisitor(),
     });
 
@@ -129,6 +131,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([tarball]),
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       visitor: buildRecordingVisitor({
         decideEntry: (entry: ArchiveEntry): ArchiveEntryDecision<string> =>
         {
@@ -152,6 +155,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([tarball]),
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       visitor: buildRecordingVisitor({
         decideEntry: (entry: ArchiveEntry): ArchiveEntryDecision<string> =>
         {
@@ -176,6 +180,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([tarball]),
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       visitor: buildRecordingVisitor({
         decideEntry: (): ArchiveEntryDecision<string> =>
         {
@@ -198,6 +203,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([tarball]),
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       visitor: buildRecordingVisitor({
         decideEntry: (entry: ArchiveEntry): ArchiveEntryDecision<string> =>
         {
@@ -219,7 +225,12 @@ describe('walkArchive', () =>
     const counting = buildCountingSource(tarball, 4096);
     const limits: ArchiveWalkLimits = { compressedMaxBytes: 32 * 1024, decompressedMaxBytes: 1024 * 1024 };
 
-    const walked = await walkArchive({ source: counting.source, limits: limits, visitor: buildSkippingVisitor() });
+    const walked = await walkArchive({
+      source: counting.source,
+      limits: limits,
+      compression: 'gzip',
+      visitor: buildSkippingVisitor(),
+    });
 
     expect(walked.success ? null : walked.failure).toEqual({ reason: 'compressed-too-large' });
     expect(counting.getPulledByteCount()).toBeLessThan(limits.compressedMaxBytes * 2);
@@ -237,6 +248,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([tarball]),
       limits: limits,
+      compression: 'gzip',
       visitor: buildSkippingVisitor(),
     });
 
@@ -255,6 +267,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([bomb]),
       limits: limits,
+      compression: 'gzip',
       visitor: buildSkippingVisitor(),
     });
 
@@ -266,6 +279,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([Buffer.from('plain text, no gzip')]),
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       visitor: buildSkippingVisitor(),
     });
 
@@ -280,6 +294,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([cutTarball]),
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       visitor: buildSkippingVisitor(),
     });
 
@@ -293,12 +308,13 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([twiceCompressed]),
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       visitor: buildSkippingVisitor(),
     });
 
     expect(walked.success ? null : walked.failure).toEqual({
       reason: 'unreadable',
-      cause: 'the tar inside the gzip is compressed with gzip again',
+      cause: 'the tar inside the compression is compressed with gzip again',
     });
   });
 
@@ -309,6 +325,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([zstdInGzip]),
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       visitor: buildSkippingVisitor(),
     });
 
@@ -328,6 +345,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([tarball]),
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       visitor: buildRecordingVisitor({
         decideEntry: (): ArchiveEntryDecision<string> =>
         {
@@ -352,6 +370,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([tarball]),
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       visitor: buildSkippingVisitor(),
     });
 
@@ -377,7 +396,12 @@ describe('walkArchive', () =>
       },
     });
 
-    const walked = await walkArchive({ source: source, limits: ROOMY_LIMITS, visitor: buildSkippingVisitor() });
+    const walked = await walkArchive({
+      source: source,
+      limits: ROOMY_LIMITS,
+      compression: 'gzip',
+      visitor: buildSkippingVisitor(),
+    });
 
     expect(walked.success ? null : walked.failure).toEqual({ reason: 'source-failed', cause: 'connection reset' });
   });
@@ -401,7 +425,12 @@ describe('walkArchive', () =>
       },
     });
 
-    const walked = await walkArchive({ source: source, limits: ROOMY_LIMITS, visitor: buildSkippingVisitor() });
+    const walked = await walkArchive({
+      source: source,
+      limits: ROOMY_LIMITS,
+      compression: 'gzip',
+      visitor: buildSkippingVisitor(),
+    });
 
     expect(walked.success ? null : walked.failure).toEqual({
       reason: 'source-failed',
@@ -417,6 +446,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: counting.source,
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       signal: AbortSignal.abort(),
       visitor: buildSkippingVisitor(),
     });
@@ -449,6 +479,7 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: stalledSource,
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       signal: controller.signal,
       visitor: buildSkippingVisitor(),
     });
@@ -466,11 +497,75 @@ describe('walkArchive', () =>
     const walked = await walkArchive({
       source: Readable.from([tarball]),
       limits: ROOMY_LIMITS,
+      compression: 'gzip',
       signal: controller.signal,
       visitor: buildSkippingVisitor(),
     });
 
     expect(walked.success).toBe(true);
     expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+  });
+});
+
+describe('walkArchive of a tar compressed with zstd', () =>
+{
+  const buildDemoZstdTarball = async (): Promise<Buffer> =>
+  {
+    return zstdCompressSync(gunzipSync(await buildDemoTarball()));
+  };
+
+  it('walks every entry of the tar', async () =>
+  {
+    const walked = await walkArchive({
+      source: Readable.from([await buildDemoZstdTarball()]),
+      limits: ROOMY_LIMITS,
+      compression: 'zstd',
+      visitor: buildSkippingVisitor(),
+    });
+
+    expect(walked.success ? walked.value.entries.length : walked.failure).toBe(5);
+  });
+
+  it('stops at the end-of-archive marker without inflating a zstd bomb of zeros behind it', async () =>
+  {
+    // zstd reads concatenated frames as one stream, as gunzip reads members.
+    const zeroFrame = zstdCompressSync(Buffer.alloc(1024 * 1024));
+    const bomb = Buffer.concat([await buildDemoZstdTarball(), ...Array.from({ length: 64 }, () => zeroFrame)]);
+    const limits: ArchiveWalkLimits = { compressedMaxBytes: 1024 * 1024, decompressedMaxBytes: 1024 * 1024 };
+
+    const walked = await walkArchive({
+      source: Readable.from([bomb]),
+      limits: limits,
+      compression: 'zstd',
+      visitor: buildSkippingVisitor(),
+    });
+
+    expect(walked.success ? walked.value.entries.length : walked.failure).toBe(5);
+  });
+
+  it('fails unreadable for a gzip tar', async () =>
+  {
+    const walked = await walkArchive({
+      source: Readable.from([await buildDemoTarball()]),
+      limits: ROOMY_LIMITS,
+      compression: 'zstd',
+      visitor: buildSkippingVisitor(),
+    });
+
+    expect(walked.success ? null : walked.failure.reason).toBe('unreadable');
+  });
+
+  it('fails unreadable for a tar compressed with zstd twice, which the parser would inflate', async () =>
+  {
+    const twiceCompressed = zstdCompressSync(await buildDemoZstdTarball());
+
+    const walked = await walkArchive({
+      source: Readable.from([twiceCompressed]),
+      limits: ROOMY_LIMITS,
+      compression: 'zstd',
+      visitor: buildSkippingVisitor(),
+    });
+
+    expect(walked.success ? null : walked.failure.reason).toBe('unreadable');
   });
 });

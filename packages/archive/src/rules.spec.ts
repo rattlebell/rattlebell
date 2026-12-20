@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { PACKAGE_MANIFEST } from './archive.fixtures.ts';
+import { proofKitArchiveRules } from './proof-kit-rules.ts';
 import type { ArchiveEntry, ArchiveEntryKind, ArchivePathIndex, ArchiveRules } from './rules.ts';
 import {
   admitArchiveEntry,
@@ -25,6 +26,11 @@ const emptyTotals = { entryCount: 0, unpackedBytes: 0 };
 const buildEntry = (entryPath: string, kind: ArchiveEntryKind): ArchiveEntry =>
 {
   return { path: entryPath, kind: kind, sizeBytes: 1, isExecutable: false };
+};
+
+const buildToolchainEntry = (entryPath: string, kind: ArchiveEntryKind, isExecutable: boolean): ArchiveEntry =>
+{
+  return { path: entryPath, kind: kind, sizeBytes: 1, isExecutable: isExecutable };
 };
 
 describe('checkArchiveEntry', () =>
@@ -220,10 +226,6 @@ describe('toolchainArchiveRules', () =>
     ...toolchainArchiveRules,
     limits: { compressedMaxBytes: 10, unpackedMaxBytes: 4, entryMaxCount: 1 },
   };
-  const buildToolchainEntry = (entryPath: string, kind: ArchiveEntryKind, isExecutable: boolean): ArchiveEntry =>
-  {
-    return { path: entryPath, kind: kind, sizeBytes: 1, isExecutable: isExecutable };
-  };
 
   it.each<[string, ArchiveEntryKind, boolean]>([
     ['build/rattle', 'file', true],
@@ -270,6 +272,38 @@ describe('toolchainArchiveRules', () =>
     expect(checkArchiveEntry({ ...entry, sizeBytes: 5 }, emptyTotals, smallRules)?.code).toBe('archive-too-large');
     expect(checkCompressedArchiveSize(10, smallRules)).toBeNull();
     expect(checkCompressedArchiveSize(11, smallRules)?.fix).toContain('maintainers of rattlebell');
+  });
+});
+
+describe('proofKitArchiveRules', () =>
+{
+  it.each<[string, ArchiveEntryKind, boolean]>([
+    ['build/', 'directory', false],
+    ['build/checked/', 'directory', false],
+    ['build/checked/core/proof.json', 'file', false],
+    ['build/checked/core/proof.json', 'file', true],
+    ['tools/run.sh', 'file', true],
+    ['MODULE.bazel', 'file', false],
+  ])('passes "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
+  {
+    const entry = buildToolchainEntry(entryPath, kind, isExecutable);
+
+    expect(checkArchiveEntry(entry, emptyTotals, proofKitArchiveRules)).toBeNull();
+  });
+
+  it.each<[string, ArchiveEntryKind, boolean]>([
+    ['build/rattle', 'file', true],
+    ['build/rattle', 'file', false],
+    ['build/out.o', 'file', false],
+    ['build/cache/', 'directory', false],
+  ])('refuses "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
+  {
+    const entry = buildToolchainEntry(entryPath, kind, isExecutable);
+    const error = checkArchiveEntry(entry, emptyTotals, proofKitArchiveRules);
+
+    expect(error?.code).toBe('archive-entry-refused');
+    expect(error?.fix).toContain('report the proof kit');
+    expect(error?.fix).toContain('bell check still runs');
   });
 });
 

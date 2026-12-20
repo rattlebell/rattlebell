@@ -11,6 +11,12 @@ export const TOOLCHAIN_ARCHIVE_COMPRESSED_MAX_BYTES = 512 * 1024 * 1024;
 export const TOOLCHAIN_ARCHIVE_UNPACKED_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 export const TOOLCHAIN_ARCHIVE_FILE_MAX_COUNT = 50_000;
 
+// Provisional until the first proof kit is built: its records were 30 files of 3.0 GB together, and a shallow checkout
+// of the Rattle repository 1.1 GB; how well the records compress is not measured.
+export const PROOF_KIT_ARCHIVE_COMPRESSED_MAX_BYTES = 8 * 1024 * 1024 * 1024;
+export const PROOF_KIT_ARCHIVE_UNPACKED_MAX_BYTES = 16 * 1024 * 1024 * 1024;
+export const PROOF_KIT_ARCHIVE_FILE_MAX_COUNT = 100_000;
+
 // The publish or the unpublish of a version is one DynamoDB transaction of at most 100 items: the version, its package,
 // one item per dependency, and the keyword items of its package, a delete per keyword it loses and a put per keyword it
 // gains. So 2 + 64 + 2 × 16 = 98.

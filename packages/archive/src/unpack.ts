@@ -1,15 +1,16 @@
 import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { createGunzip } from 'node:zlib';
 
 import { extract } from 'tar';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
+import type { ArchiveCompression } from './decompress.ts';
 import type { ArchiveRefusal, ArchiveRules } from './rules.ts';
 
+import { createArchiveDecompressor } from './decompress.ts';
 import { gatherArchiveBytes, readArchiveEntries } from './inspect.ts';
 import { buildArchiveRefusalError } from './rules.ts';
 
@@ -81,13 +82,17 @@ const removeWrittenEntries = async (params: {
   }
 };
 
-const extractArchiveBytes = (bytes: Buffer, targetFolderPath: string): Promise<void> =>
+const extractArchiveBytes = (params: {
+  bytes: Buffer;
+  targetFolderPath: string;
+  compression: ArchiveCompression;
+}): Promise<void> =>
 {
   return new Promise((resolve, reject) =>
   {
-    const gunzip = createGunzip();
+    const decompressor = createArchiveDecompressor(params.compression);
     const extraction = extract({
-      cwd: targetFolderPath,
+      cwd: params.targetFolderPath,
       strict: true,
       preservePaths: false,
       preserveOwner: false,
@@ -98,21 +103,21 @@ const extractArchiveBytes = (bytes: Buffer, targetFolderPath: string): Promise<v
       filter: (_, entry) => 'type' in entry && EXTRACTED_ENTRY_TYPES.includes(entry.type),
     });
     // As in walkArchive: the parser keeps every byte after the end-of-archive marker in one growing buffer, so the
-    // gunzip stops there.
+    // decompressor stops there.
     extraction.on('eof', () =>
     {
-      gunzip.unpipe(extraction);
-      gunzip.destroy();
+      decompressor.unpipe(extraction);
+      decompressor.destroy();
       extraction.end();
     });
-    gunzip.on('error', reject);
+    decompressor.on('error', reject);
     extraction.on('error', reject);
     extraction.on('close', () =>
     {
       resolve();
     });
-    gunzip.pipe(extraction);
-    gunzip.end(bytes);
+    decompressor.pipe(extraction);
+    decompressor.end(params.bytes);
   });
 };
 
@@ -160,7 +165,11 @@ export const unpackArchive = async (params: {
 
   try
   {
-    await extractArchiveBytes(gathered.value.bytes, params.targetFolderPath);
+    await extractArchiveBytes({
+      bytes: gathered.value.bytes,
+      targetFolderPath: params.targetFolderPath,
+      compression: params.rules.compression,
+    });
   }
   catch (error)
   {

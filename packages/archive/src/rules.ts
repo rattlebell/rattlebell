@@ -10,6 +10,8 @@ import type { Manifest, PublishedManifest } from '@rattlebell/contract/manifest'
 import { MANIFEST_FILE_NAME, manifestSchema, publishedManifestSchema } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
+import type { ArchiveCompression } from './decompress.ts';
+
 export type ArchiveEntryKind = 'file' | 'directory' | 'link' | 'other';
 
 export type ArchiveEntry = {
@@ -41,6 +43,7 @@ export type ArchiveLimits = {
 // The rules of one kind of archive as data, beside the rules every kind shares: regular files and directories only,
 // findPathFault, and the path collision index.
 export type ArchiveRules = {
+  compression: ArchiveCompression;
   // The rule of the kind over the path and the mode of a file or directory entry; null admits it.
   findEntryFault: (entry: ArchiveEntry) => string | null;
   limits: ArchiveLimits;
@@ -90,8 +93,10 @@ export const getDecompressedMaxBytes = (limits: ArchiveLimits): number =>
   return limits.unpackedMaxBytes + limits.entryMaxCount * 4096;
 };
 
-const formatRefusalMessage = (refusal: ArchiveRefusal, limits: ArchiveLimits): string =>
+const formatRefusalMessage = (refusal: ArchiveRefusal, rules: ArchiveRules): string =>
 {
+  const limits = rules.limits;
+
   switch (refusal.kind)
   {
     case 'entry-refused':
@@ -105,7 +110,7 @@ const formatRefusalMessage = (refusal: ArchiveRefusal, limits: ArchiveLimits): s
     case 'decompressed-too-large':
       return `The archive inflates to more than ${getDecompressedMaxBytes(limits)} bytes of tar.`;
     case 'unreadable':
-      return `The archive is not a readable gzip tar: ${refusal.cause}.`;
+      return `The archive is not a readable ${rules.compression} tar: ${refusal.cause}.`;
     case 'integrity-mismatch':
       return `The archive has the integrity ${refusal.actualIntegrity}, but ${refusal.expectedIntegrity} was expected.`;
   }
@@ -162,7 +167,7 @@ export const buildArchiveRefusalError = (refusal: ArchiveRefusal, rules: Archive
 
   return {
     code: toRefusalCode(printable),
-    message: formatRefusalMessage(printable, rules.limits),
+    message: formatRefusalMessage(printable, rules),
     fix: rules.formatFix(printable),
   };
 };
@@ -322,6 +327,7 @@ export const claimArchivePath = (entry: ArchiveEntry, index: ArchivePathIndex): 
 };
 
 export const packageArchiveRules: ArchiveRules = {
+  compression: 'gzip',
   findEntryFault: (entry: ArchiveEntry): string | null =>
   {
     const fileName = entry.path.split('/').at(-1) ?? entry.path;

@@ -2,15 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import { packageNameSchema } from './names.ts';
 import {
+  buildProofKitArchiveKey,
+  buildProofKitArchivePath,
   buildTarballPath,
   buildToolchainArchiveKey,
   buildToolchainArchivePath,
   parseTarballPath,
 } from './registry-layout.ts';
 import { rattleRevisionSchema } from './toolchains.ts';
-import { versionSchema } from './versions.ts';
+import { integritySchema, versionSchema } from './versions.ts';
 
 const RATTLE_REVISION = rattleRevisionSchema.parse('0123456789abcdef0123456789abcdef01234567');
+
+const PROOF_KIT_INTEGRITY = integritySchema.parse('sha256-QjmWZPf5/iM6T/dqIXiEgIzJ3a9LYGdq67Nswew/3Ho=');
+const PROOF_KIT_HEX_DIGEST = '42399664f7f9fe233a4ff76a217884808cc9ddaf4b60676aebb36cc1ec3fdc7a';
 
 describe('parseTarballPath', () =>
 {
@@ -64,6 +69,35 @@ describe('buildToolchainArchivePath', () =>
     const path = buildToolchainArchivePath('x86_64-linux', RATTLE_REVISION);
 
     expect(path).toBe(`/registry/toolchains/x86_64-linux/${RATTLE_REVISION}.tgz`);
+    expect(parseTarballPath(path)).toBeNull();
+  });
+});
+
+describe('buildProofKitArchiveKey', () =>
+{
+  it('keys the archive by the target and the commit of its toolchain and by its own SHA-256 in hex', () =>
+  {
+    const key = buildProofKitArchiveKey({
+      target: 'x86_64-linux',
+      rattle: RATTLE_REVISION,
+      proofKitIntegrity: PROOF_KIT_INTEGRITY,
+    });
+
+    expect(key).toBe(`proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tar.zst`);
+  });
+});
+
+describe('buildProofKitArchivePath', () =>
+{
+  it('serves the archive below the registry, at a path parseTarballPath takes for no tarball', () =>
+  {
+    const path = buildProofKitArchivePath({
+      target: 'x86_64-linux',
+      rattle: RATTLE_REVISION,
+      proofKitIntegrity: PROOF_KIT_INTEGRITY,
+    });
+
+    expect(path).toBe(`/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tar.zst`);
     expect(parseTarballPath(path)).toBeNull();
   });
 });
