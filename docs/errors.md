@@ -53,3 +53,9 @@ These codes come from how [bell check](/docs/checking) finds the Rattle tree and
 - `bazel-probe-timed-out`: `bazel --version` prints no version within `--timeout`, such as a Bazelisk still downloading its Bazel. The fix is one run of `bazel --version` in the workspace folder, or more seconds.
 - `check-path-unsupported`: the path of the Rattle tree holds a control character, or the root file of a crate lies outside `src/` or holds a character a Bazel label refuses.
 - `host-unsupported`, under `bell check`: the machine is not x86-64 Linux with AVX2. `bell check` runs the compiler of the Rattle tree on the machine itself, never in Docker.
+
+## Platform check errors
+
+This code comes from [Platform checks](/docs/platform-checks#what-an-install-takes):
+
+- `version-not-accepted`: no version of the range is accepted by the platform, or a frozen install met a locked version the platform does not accept. For a range, the message says how to add the package anyway, with `bell add <name> --unsafe`, and the fix tells an AI agent to stop and ask its user, since only the user decides to build with a package the platform has not accepted. For a frozen install, the fix is `bell install --no-frozen-lockfile` and a commit of the lockfile.
