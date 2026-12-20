@@ -50,6 +50,7 @@ export const bellErrorStatus = {
   'rattle-tree-incomplete': null,
   'bazel-not-found': null,
   'bazel-version-mismatch': null,
+  'bazel-probe-timed-out': null,
   'check-path-unsupported': null,
   'not-logged-in': null,
   'registry-unreachable': null,

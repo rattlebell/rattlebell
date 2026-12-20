@@ -38,6 +38,7 @@ describe('planContainerRun', () =>
         'docker',
         'run',
         '--rm',
+        '--init',
         '--quiet',
         '--platform',
         'linux/amd64',

@@ -50,5 +50,6 @@ These codes come from how [bell check](/docs/checking) finds the Rattle tree and
 - `rattle-tree-incomplete`: the Rattle tree lacks a path a verified build needs; the message names each one.
 - `bazel-not-found`: no `bazel` starts from the `PATH`. The fix is Bazelisk installed as `bazel`.
 - `bazel-version-mismatch`: `bazel --version` prints another version than the `.bazelversion` of the Rattle tree names. The fix is Bazelisk installed as `bazel`.
+- `bazel-probe-timed-out`: `bazel --version` prints no version within `--timeout`, such as a Bazelisk still downloading its Bazel. The fix is one run of `bazel --version` in the workspace folder, or more seconds.
 - `check-path-unsupported`: the path of the Rattle tree holds a control character, or the root file of a crate lies outside `src/` or holds a character a Bazel label refuses.
 - `host-unsupported`, under `bell check`: the machine is not x86-64 Linux with AVX2. `bell check` runs the compiler of the Rattle tree on the machine itself, never in Docker.

@@ -71,6 +71,8 @@ export const planContainerRun = (params: {
       'docker',
       'run',
       '--rm',
+      // The compiler would run as PID 1, which ignores a SIGINT it has no handler for; an init passes it on.
+      '--init',
       '--quiet',
       '--platform',
       'linux/amd64',

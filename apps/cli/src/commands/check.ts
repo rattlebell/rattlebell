@@ -146,7 +146,7 @@ const buildBazelProbeTimedOutError = (params: {
 }): BellError =>
 {
   return {
-    code: 'bazel-version-mismatch',
+    code: 'bazel-probe-timed-out',
     message: `\`bazel --version\` printed no version within the timeout of ${
       formatCount(params.timeout.afterMs / 1000, 'second', 'seconds')
     }.`,

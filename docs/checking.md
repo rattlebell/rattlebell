@@ -58,7 +58,7 @@ app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
 bell check --timeout 3600
 ```
 
-`--timeout` bounds each run of Bazel to that many seconds, a whole number from 1: the probe of `bazel --version`, and then the build. On the timeout, `bell check` asks Bazel to stop with SIGINT, so it cancels its actions and closes its files, and ends it with SIGKILL 10 seconds later. Both signals reach every process Bazel started, such as the Bazel a Bazelisk runs. What the build decided before stays decided; every other package is `undecided` with the cause `timed-out`. A probe that outlasts the timeout, such as a Bazelisk that is still downloading its Bazel, ends `bell check` with `bazel-version-mismatch` before the build. Without `--timeout` Bazel runs until it ends.
+`--timeout` bounds each run of Bazel to that many seconds, a whole number from 1: the probe of `bazel --version`, and then the build. On the timeout, `bell check` asks Bazel to stop with SIGINT, so it cancels its actions and closes its files, and ends it with SIGKILL 10 seconds later. Both signals reach every process Bazel started, such as the Bazel a Bazelisk runs. What the build decided before stays decided; every other package is `undecided` with the cause `timed-out`. A probe that outlasts the timeout, such as a Bazelisk that is still downloading its Bazel, ends `bell check` with `bazel-probe-timed-out` before the build. Without `--timeout` Bazel runs until it ends.
 
 Ctrl-C reaches Bazel the same way: `bell check` passes the SIGINT on to Bazel and its processes, and reports what Bazel decided before it stopped.
 
