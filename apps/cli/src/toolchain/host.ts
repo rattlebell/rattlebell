@@ -35,11 +35,20 @@ const describeUnsupportedHost = (params: {
   return null;
 };
 
+// The commands that run the Rattle compiler on this machine.
+export type CompilerCommandText = 'bell build' | 'bell check';
+
+const supportedHostAdvice = {
+  'bell build': 'Build on an x86-64 Linux machine with AVX2.',
+  'bell check': 'Run `bell check` on an x86-64 Linux machine with AVX2.',
+} as const satisfies Record<CompilerCommandText, string>;
+
 // Null when the machine runs the Rattle compiler, else the error that says why it does not.
 export const findHostFault = (params: {
   platform: string;
   arch: string;
   cpuInfoText: string | null;
+  commandText: CompilerCommandText;
 }): BellError | null =>
 {
   const machine = describeUnsupportedHost(params);
@@ -52,8 +61,9 @@ export const findHostFault = (params: {
   return {
     code: 'host-unsupported',
     message:
-      `bell build runs the Rattle compiler, which runs on x86-64 Linux with AVX2 only, and this machine is ${machine}.`,
-    fix:
-      'Build on an x86-64 Linux machine with AVX2. A local build in a container is planned next, for the two newest generations of Apple silicon MacBooks, and a remote build may follow, see https://rattlebell.com/roadmap.',
+      `${params.commandText} runs the Rattle compiler, which runs on x86-64 Linux with AVX2 only, and this machine is ${machine}.`,
+    fix: `${
+      supportedHostAdvice[params.commandText]
+    } A local build in a container is planned next, for the two newest generations of Apple silicon MacBooks, and a remote build may follow, see https://rattlebell.com/roadmap.`,
   };
 };

@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -12,7 +12,7 @@ import { rattleRevisionSchema, toolchainTargetSchema } from '@rattlebell/contrac
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { createToolchainStore } from './toolchain-store.ts';
+import { createProofKitFolders, createToolchainStore } from './toolchain-store.ts';
 
 const TOOLCHAIN_KEY = {
   target: toolchainTargetSchema.parse('x86_64-linux'),
@@ -127,5 +127,27 @@ describe('createToolchainStore', () =>
     expect(outcome.success ? '' : outcome.error.code).toBe('archive-entry-refused');
     expect(await store.has(TOOLCHAIN_KEY)).toBe(false);
     expect(await readdir(join(rootFolderPath, 'x86_64-linux', TOOLCHAIN_KEY.rattle))).toEqual([]);
+  });
+});
+
+describe('createProofKitFolders', () =>
+{
+  it('finds the proof kit of a toolchain at the folder of its target, commit, and hex integrity', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const proofKits = createProofKitFolders(rootFolderPath);
+    const folderPath = join(
+      rootFolderPath,
+      'x86_64-linux',
+      TOOLCHAIN_KEY.rattle,
+      integrityToHexDigest(TOOLCHAIN_KEY.integrity),
+    );
+
+    expect(proofKits.getFolderPath(TOOLCHAIN_KEY)).toBe(folderPath);
+    expect(await proofKits.has(TOOLCHAIN_KEY)).toBe(false);
+
+    await mkdir(folderPath, { recursive: true });
+
+    expect(await proofKits.has(TOOLCHAIN_KEY)).toBe(true);
   });
 });

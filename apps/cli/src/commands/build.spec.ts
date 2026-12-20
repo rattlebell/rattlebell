@@ -12,32 +12,19 @@ import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { manifestSchema } from '@rattlebell/contract/manifest';
 import { integritySchema, integrityToHexDigest } from '@rattlebell/contract/versions';
 
-import { createCredentialsStore } from '../lib/credentials.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadManifest, loadProject } from '../lib/project.ts';
-import { buildRegistryClient } from '../lib/registry.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createToolchainStore } from '../lib/toolchain-store.ts';
 import { planBuild } from '../resolve/build-plan.ts';
-import { countTerminalWrites, SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
+import {
+  buildSpecCommandContextFromFetch,
+  countTerminalWrites,
+  SPEC_SUPPORTED_HOST,
+} from '../testing/command-context.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { buildCommand, buildCompilerEnv } from './build.ts';
-
-describe('buildCompilerEnv', () =>
-{
-  it('drops every RATTLEBELL_ variable and keeps the others', () =>
-  {
-    const env = buildCompilerEnv({
-      RATTLEBELL_TOKEN: 'secret',
-      RATTLEBELL_REGISTRY: 'https://registry.example.com',
-      PATH: '/usr/bin',
-      SPEC_EXIT_CODE: '0',
-    });
-
-    expect(env).toEqual({ PATH: '/usr/bin', SPEC_EXIT_CODE: '0' });
-  });
-});
+import { buildCommand } from './build.ts';
 
 vi.mock('../lib/project.ts', () =>
 {
@@ -50,7 +37,6 @@ vi.mock('../lib/lockfile.ts', () =>
 });
 
 const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
-const SPEC_REGISTRY_URL = 'https://registry.example.com';
 const SPEC_RATTLE = 'b'.repeat(40);
 
 const buildSpecManifest = (params: {
@@ -186,23 +172,18 @@ const buildSpecContext = (params: {
 {
   const events: CommandEvent[] = [];
 
-  const context: CommandContext = {
+  const context = buildSpecCommandContextFromFetch({
     cwd: params.fixture.projectFolderPath,
     env: params.env,
-    registryUrl: SPEC_REGISTRY_URL,
-    registry: buildRegistryClient({ registryUrl: SPEC_REGISTRY_URL, fetch: fetch }, null),
-    token: null,
     fetch: fetch,
-    credentials: createCredentialsStore('/nowhere/credentials.json'),
     store: createPackageStore('/nowhere/store'),
     toolchains: params.toolchains,
     host: params.host,
-    now: () => new Date('2026-01-01T00:00:00.000Z'),
     report: (event) =>
     {
       events.push(event);
     },
-  };
+  });
 
   return { context: context, events: events };
 };

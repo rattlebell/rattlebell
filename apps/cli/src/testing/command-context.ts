@@ -1,14 +1,14 @@
 import type { CommandContext, CommandEvent, ReportCommandEvent } from '../command.ts';
 import type { CredentialsStore } from '../lib/credentials.ts';
 import type { PackageStore } from '../lib/store.ts';
-import type { ToolchainStore } from '../lib/toolchain-store.ts';
+import type { ProofKitFolders, ToolchainStore } from '../lib/toolchain-store.ts';
 
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { vi } from 'vitest';
 
 import { createCredentialsStore } from '../lib/credentials.ts';
 import { createPackageStore } from '../lib/store.ts';
-import { createToolchainStore } from '../lib/toolchain-store.ts';
+import { createProofKitFolders, createToolchainStore } from '../lib/toolchain-store.ts';
 import { fakeRegistry } from './registry.ts';
 
 export const SPEC_REGISTRY_URL = 'https://r.test';
@@ -33,9 +33,11 @@ export const SPEC_SUPPORTED_HOST: CommandContext['host'] = {
 export const buildSpecCommandContextFromFetch = (params: {
   cwd: string;
   env: Record<string, string>;
+  registryUrl?: string;
   fetch: typeof fetch;
   store: PackageStore;
   toolchains?: ToolchainStore;
+  proofKits?: ProofKitFolders;
   host?: CommandContext['host'];
   token?: string | null;
   credentials?: CredentialsStore;
@@ -44,17 +46,19 @@ export const buildSpecCommandContextFromFetch = (params: {
 }): CommandContext =>
 {
   const token = params.token ?? null;
+  const registryUrl = params.registryUrl ?? SPEC_REGISTRY_URL;
 
   return {
     cwd: params.cwd,
     env: params.env,
-    registryUrl: SPEC_REGISTRY_URL,
-    registry: createRegistryClient({ baseUrl: SPEC_REGISTRY_URL, fetch: params.fetch, token: token }),
+    registryUrl: registryUrl,
+    registry: createRegistryClient({ baseUrl: registryUrl, fetch: params.fetch, token: token }),
     token: token,
     fetch: params.fetch,
     credentials: params.credentials ?? createCredentialsStore('/nowhere/credentials.json'),
     store: params.store,
     toolchains: params.toolchains ?? createToolchainStore('/nowhere/toolchains'),
+    proofKits: params.proofKits ?? createProofKitFolders('/nowhere/proof-kits'),
     host: params.host ?? SPEC_SUPPORTED_HOST,
     now: params.now ?? readFixedSpecTime,
     report: params.report,
