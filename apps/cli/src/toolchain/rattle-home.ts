@@ -1,4 +1,4 @@
-import type { BellError } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { RattleRevision, ToolchainTarget } from '@rattlebell/contract/toolchains';
@@ -6,16 +6,20 @@ import type { RattleRevision, ToolchainTarget } from '@rattlebell/contract/toolc
 import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
 import type { CompilerCommandText } from './host.ts';
 
+import { resolve } from 'node:path';
+
 // The one target Rattle builds for, so the target of every toolchain bell installs.
 export const HOST_TOOLCHAIN_TARGET: ToolchainTarget = 'x86_64-linux';
 
 type RattleTreeFolderRattleHome = {
   kind: 'rattle-home';
+  // Absolute.
   folderPath: string;
 };
 
 type RattleTreeFolderInStore = {
   kind: 'in-store';
+  // Absolute.
   folderPath: string;
 };
 
@@ -28,16 +32,17 @@ type RattleTreeFolderNotLocked = {
   rattle: RattleRevision;
 };
 
-type RattleTreeFolderNotInStore = {
+export type RattleTreeFolderNotInStore = {
   kind: 'not-in-store';
   rattle: RattleRevision;
-  // The folder of the store it looked in.
+  // The absolute folder of the store it looked in.
   folderPath: string;
 };
 
+export type RattleTreeFolderFound = RattleTreeFolderRattleHome | RattleTreeFolderInStore;
+
 export type RattleTreeFolder =
-  | RattleTreeFolderRattleHome
-  | RattleTreeFolderInStore
+  | RattleTreeFolderFound
   | RattleTreeFolderNotPinned
   | RattleTreeFolderNotLocked
   | RattleTreeFolderNotInStore;
@@ -82,9 +87,11 @@ export const matchLockedToolchain = (
 };
 
 // The folder of the Rattle tree a command runs: RATTLE_HOME when set and not empty, else the folder the store holds
-// for the toolchain the lockfile locks for the pin of the project.
+// for the toolchain the lockfile locks for the pin of the project. Each folder is resolved against cwd, since a child
+// and Bazel would resolve a relative one against a folder of their own.
 export const findRattleTreeFolder = async (params: {
   env: Record<string, string>;
+  cwd: string;
   manifest: Manifest;
   lockfile: Lockfile;
   folders: StoreFolders<LockedToolchain>;
@@ -94,7 +101,7 @@ export const findRattleTreeFolder = async (params: {
 
   if (rattleHome !== undefined && rattleHome !== '')
   {
-    return { kind: 'rattle-home', folderPath: rattleHome };
+    return { kind: 'rattle-home', folderPath: resolve(params.cwd, rattleHome) };
   }
 
   if (params.manifest.rattle === null)
@@ -109,7 +116,7 @@ export const findRattleTreeFolder = async (params: {
     return { kind: 'not-locked', rattle: params.manifest.rattle };
   }
 
-  const folderPath = params.folders.getFolderPath(match.toolchain);
+  const folderPath = resolve(params.cwd, params.folders.getFolderPath(match.toolchain));
 
   if (!(await params.folders.has(match.toolchain)))
   {
@@ -149,4 +156,40 @@ export const buildToolchainNotInstalledError = (params: {
       `rattlebell.json pins the Rattle toolchain ${params.rattle}, which rattlebell.lock does not lock or the store does not hold under the locked integrity.`,
     fix: `Run \`bell toolchain install\`, then run \`${params.commandText}\` again.`,
   };
+};
+
+// The tree folder a command runs, or the error that says why it has none. A tree of RATTLE_HOME runs on every host
+// the command allows; for any other, the host fault of the command comes first.
+export const validateRattleTreeFolder = async (params: {
+  treeFolder: RattleTreeFolder;
+  commandText: CompilerCommandText;
+  findStoreTreeHostFault: () => Promise<BellError | null>;
+  buildNotInStoreError: (treeFolder: RattleTreeFolderNotInStore) => BellError;
+}): Promise<BellResult<RattleTreeFolderFound>> =>
+{
+  if (params.treeFolder.kind !== 'rattle-home')
+  {
+    const hostFault = await params.findStoreTreeHostFault();
+
+    if (hostFault !== null)
+    {
+      return { success: false, error: hostFault };
+    }
+  }
+
+  switch (params.treeFolder.kind)
+  {
+    case 'rattle-home':
+    case 'in-store':
+      return { success: true, value: params.treeFolder };
+    case 'not-pinned':
+      return { success: false, error: buildToolchainNotPinnedError(params.commandText) };
+    case 'not-locked':
+      return {
+        success: false,
+        error: buildToolchainNotInstalledError({ rattle: params.treeFolder.rattle, commandText: params.commandText }),
+      };
+    case 'not-in-store':
+      return { success: false, error: params.buildNotInStoreError(params.treeFolder) };
+  }
 };

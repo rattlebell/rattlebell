@@ -18,8 +18,6 @@ const readFixedSpecTime = (): Date =>
   return new Date('2026-01-01T00:00:00.000Z');
 };
 
-// The context of a command spec: every request of the registry client and of context.fetch goes to the fetch given.
-// Without a token it runs logged out, without credentials on a store whose file never exists, and without a clock at one fixed time.
 // A machine that runs the Rattle compiler.
 export const SPEC_SUPPORTED_HOST: CommandContext['host'] = {
   platform: 'linux',
@@ -31,6 +29,24 @@ export const SPEC_SUPPORTED_HOST: CommandContext['host'] = {
   user: { userId: 1000, groupId: 1000 },
 };
 
+// A machine that runs the Rattle compiler in a container only, so bell build runs and bell check does not.
+export const SPEC_CONTAINER_HOST: CommandContext['host'] = {
+  platform: 'darwin',
+  arch: 'arm64',
+  loadCpuInfoText: () => Promise.resolve(null),
+  user: { userId: 501, groupId: 20 },
+};
+
+// A darwin machine without user ids, so no container can run the compiler as the user.
+export const SPEC_UNSUPPORTED_HOST: CommandContext['host'] = {
+  platform: 'darwin',
+  arch: 'arm64',
+  loadCpuInfoText: () => Promise.resolve(null),
+  user: null,
+};
+
+// The context of a command spec: every request of the registry client and of context.fetch goes to the fetch given.
+// Without a token it runs logged out, without credentials on a store whose file never exists, and without a clock at one fixed time.
 export const buildSpecCommandContextFromFetch = (params: {
   cwd: string;
   env: Record<string, string>;
