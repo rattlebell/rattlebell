@@ -3,6 +3,8 @@ import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
+import type { CompilerCommandText } from '../toolchain/host.ts';
+
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
@@ -57,7 +59,7 @@ export const getSortedPackageNames = (record: Record<PackageName, unknown>): Pac
 const buildNotInstalledError = (params: {
   missingName: PackageName;
   dependentName: PackageName;
-  commandText: string;
+  commandText: CompilerCommandText;
 }): BellError =>
 {
   return {
@@ -69,7 +71,7 @@ const buildNotInstalledError = (params: {
 
 const buildCycleError = (params: {
   cycleNames: PackageName[];
-  commandText: string;
+  commandText: CompilerCommandText;
 }): BellError =>
 {
   return {
@@ -83,7 +85,7 @@ const buildCycleError = (params: {
 const buildRootDependentError = (params: {
   dependentName: PackageName;
   rootName: PackageName;
-  commandText: string;
+  commandText: CompilerCommandText;
 }): BellError =>
 {
   return {
@@ -111,8 +113,8 @@ export const orderProjectCrates = (params: {
   // The manifest of each crate of the lockfile, by crate name.
   crateManifests: Record<PackageName, Manifest>;
   projectFolderPath: string;
-  // The command the fix of an error names to run again, such as bell build.
-  commandText: string;
+  // The command the fix of an error names to run again.
+  commandText: CompilerCommandText;
 }): BellResult<ProjectCrate[]> =>
 {
   const rootName = params.rootManifest.name;

@@ -26,8 +26,9 @@ import {
 import { findAvx2Fault, hostToCompilerRoute } from '../toolchain/host.ts';
 import {
   buildToolchainNotInstalledError,
-  buildToolchainNotPinnedError,
   findRattleTreeFolder,
+  rattleHomeCheckoutAdvice,
+  validateRattleTreeFolder,
 } from '../toolchain/rattle-home.ts';
 
 type BuildResultPrinted = {
@@ -61,8 +62,9 @@ const quoteShellArgument = (argument: string): string =>
   return `'${argument.replaceAll("'", `'\\''`)}'`;
 };
 
-const COMPILER_NOT_FOUND_FIX =
-  'Set RATTLE_HOME to the folder rattle of a checkout of the Rattle repository in which the compiler was built, so that $RATTLE_HOME/build/rattle exists, then run `bell build` again.';
+const COMPILER_NOT_FOUND_FIX = `Set RATTLE_HOME to ${
+  rattleHomeCheckoutAdvice['bell build']
+}, so that $RATTLE_HOME/build/rattle exists, then run \`bell build\` again.`;
 
 const findCompilerError = async (rattleHome: string): Promise<BellError | null> =>
 {
@@ -103,41 +105,40 @@ const loadCompilerHome = async (params: {
   host: CommandContext['host'];
 }): Promise<BellResult<string>> =>
 {
-  if (params.treeFolder.kind === 'rattle-home')
+  const tree = await validateRattleTreeFolder({
+    treeFolder: params.treeFolder,
+    commandText: 'bell build',
+    findStoreTreeHostFault: async () =>
+    {
+      if (params.route.kind === 'container')
+      {
+        return null;
+      }
+
+      return findAvx2Fault(await params.host.loadCpuInfoText(), 'bell build');
+    },
+    buildNotInStoreError: (notInStore) =>
+    {
+      return buildToolchainNotInstalledError({ rattle: notInStore.rattle, commandText: 'bell build' });
+    },
+  });
+
+  if (!tree.success)
   {
-    const compilerError = await findCompilerError(params.treeFolder.folderPath);
+    return tree;
+  }
+
+  if (tree.value.kind === 'rattle-home')
+  {
+    const compilerError = await findCompilerError(tree.value.folderPath);
 
     if (compilerError !== null)
     {
       return { success: false, error: compilerError };
     }
-
-    return { success: true, value: params.treeFolder.folderPath };
   }
 
-  if (params.route.kind === 'native')
-  {
-    const avx2Fault = findAvx2Fault(await params.host.loadCpuInfoText(), 'bell build');
-
-    if (avx2Fault !== null)
-    {
-      return { success: false, error: avx2Fault };
-    }
-  }
-
-  switch (params.treeFolder.kind)
-  {
-    case 'in-store':
-      return { success: true, value: params.treeFolder.folderPath };
-    case 'not-pinned':
-      return { success: false, error: buildToolchainNotPinnedError('bell build') };
-    case 'not-locked':
-    case 'not-in-store':
-      return {
-        success: false,
-        error: buildToolchainNotInstalledError({ rattle: params.treeFolder.rattle, commandText: 'bell build' }),
-      };
-  }
+  return { success: true, value: tree.value.folderPath };
 };
 
 const createOutputFolder = (outputFolderPath: string): Promise<BellResult<string | undefined>> =>
@@ -177,7 +178,7 @@ const runNativeBuild = async (params: {
       {
         params.context.report({ kind: 'compiler-output', stream: stream, line: line });
       },
-      timeoutMs: null,
+      timeout: null,
     });
     const stepError = compilerStepOutcomeToError({ outcome: outcome, crateName: step.crateName });
 
@@ -248,7 +249,7 @@ const runContainerBuild = async (params: {
     {
       // The probe answers only through its exit code.
     },
-    timeoutMs: null,
+    timeout: null,
   });
   const probeError = dockerProbeOutcomeToError(probeOutcome);
 
@@ -312,7 +313,7 @@ const runContainerBuild = async (params: {
 
         params.context.report({ kind: 'compiler-output', stream: stream, line: line });
       },
-      timeoutMs: null,
+      timeout: null,
     });
     const stepError = containerOutcomeToError({
       outcome: outcome,
@@ -360,6 +361,7 @@ export const buildCommand: Command<'build', BuildResult> = {
 
     const treeFolder = await findRattleTreeFolder({
       env: context.env,
+      cwd: context.cwd,
       manifest: project.value.manifest,
       lockfile: lockfile.value,
       folders: context.toolchains,

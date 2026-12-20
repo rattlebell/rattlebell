@@ -43,8 +43,34 @@ export const formatChildProcessOutcome = (outcome: ChildProcessOutcome): string 
   }
 };
 
-// Long enough for Bazel to cancel its actions and close its files after SIGINT.
-const TIMEOUT_GRACE_MS = 10_000;
+export type ChildProcessTimeout = {
+  afterMs: number;
+  // How long the child has after SIGINT before SIGKILL.
+  graceMs: number;
+};
+
+const isNoSuchProcessError = (error: unknown): boolean =>
+{
+  return error instanceof Error && 'code' in error && error.code === 'ESRCH';
+};
+
+const signalProcessGroup = (groupId: number, signal: NodeJS.Signals): void =>
+{
+  try
+  {
+    process.kill(-groupId, signal);
+  }
+  catch (e)
+  {
+    // The last process of the group ended before the child closed.
+    if (isNoSuchProcessError(e))
+    {
+      return;
+    }
+
+    throw e;
+  }
+};
 
 // A child runs downloaded code, such as the compiler or the rules of a Rattle tree, so no variable of bell, such as
 // RATTLEBELL_TOKEN, reaches it.
@@ -53,16 +79,16 @@ export const buildChildProcessEnv = (env: Record<string, string>): Record<string
   return Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('RATTLEBELL_')));
 };
 
-// Settles once the process and both line readers closed, so no line is reported after the outcome. On the timeout the
-// child gets SIGINT, then SIGKILL once the grace passed.
+// Settles once the process and both line readers closed, so no line is reported after the outcome. The child leads a
+// process group of its own, so each signal reaches the processes it started too: every SIGINT bell receives while the
+// child runs, and on the timeout SIGINT, then SIGKILL once the grace passed.
 export const runChildProcess = (params: {
   command: string[];
   folderPath: string;
   env: Record<string, string>;
   onLine: (stream: 'stdout' | 'stderr', line: string) => void;
   // null runs the child without a bound.
-  timeoutMs: number | null;
-  graceMs?: number;
+  timeout: ChildProcessTimeout | null;
 }): Promise<ChildProcessOutcome> =>
 {
   const [executablePath, ...childArguments] = params.command;
@@ -79,6 +105,7 @@ export const runChildProcess = (params: {
       env: params.env,
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
     });
 
     let outcome: ChildProcessOutcome | null = null;
@@ -86,20 +113,39 @@ export const runChildProcess = (params: {
     let timedOut = false;
     let killTimer: NodeJS.Timeout | null = null;
 
-    const timeoutTimer = params.timeoutMs === null
+    const signalChildGroup = (signal: NodeJS.Signals): void =>
+    {
+      if (child.pid !== undefined)
+      {
+        signalProcessGroup(child.pid, signal);
+      }
+    };
+
+    // The group of the child no longer gets the SIGINT of the terminal.
+    const forwardInterrupt = (): void =>
+    {
+      signalChildGroup('SIGINT');
+    };
+
+    process.on('SIGINT', forwardInterrupt);
+
+    const timeout = params.timeout;
+    const timeoutTimer = timeout === null
       ? null
       : setTimeout(() =>
       {
         timedOut = true;
-        child.kill('SIGINT');
+        signalChildGroup('SIGINT');
         killTimer = setTimeout(() =>
         {
-          child.kill('SIGKILL');
-        }, params.graceMs ?? TIMEOUT_GRACE_MS);
-      }, params.timeoutMs);
+          signalChildGroup('SIGKILL');
+        }, timeout.graceMs);
+      }, timeout.afterMs);
 
-    const clearTimers = (): void =>
+    const stopWatchingChild = (): void =>
     {
+      process.removeListener('SIGINT', forwardInterrupt);
+
       if (timeoutTimer !== null)
       {
         clearTimeout(timeoutTimer);
@@ -140,14 +186,14 @@ export const runChildProcess = (params: {
 
     child.on('error', (error: NodeJS.ErrnoException) =>
     {
-      clearTimers();
+      stopWatchingChild();
       outcome ??= { kind: 'not-started', errorCode: error.code ?? error.message };
       settleWhenClosed();
     });
 
     child.on('close', (exitCode, signal) =>
     {
-      clearTimers();
+      stopWatchingChild();
 
       if (timedOut)
       {

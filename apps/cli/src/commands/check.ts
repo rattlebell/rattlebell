@@ -1,7 +1,7 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { Command } from '../command.ts';
-import type { ChildProcessEnd } from '../lib/child-process.ts';
+import type { ChildProcessTimeout } from '../lib/child-process.ts';
 import type { BuildEventSummary } from '../resolve/build-events.ts';
 import type { PackageCheckResult, PackageCheckUndecidedCause } from '../resolve/check-outcome.ts';
 import type { CheckPlan } from '../resolve/check-plan.ts';
@@ -14,10 +14,11 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { buildInvalidArgumentsError } from '../command.ts';
-import { buildChildProcessEnv, runChildProcess } from '../lib/child-process.ts';
+import { buildChildProcessEnv, formatChildProcessOutcome, runChildProcess } from '../lib/child-process.ts';
 import { loadCrateManifests } from '../lib/crate-manifests.ts';
 import { copyCrateSources } from '../lib/crate-sources.ts';
 import { attemptFileSystemCall, attemptFileSystemCallTolerating, deleteFolderTree } from '../lib/file-system.ts';
+import { formatCount } from '../lib/format-count.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
 import { BAZELISK_FIX, findBazelVersionFault } from '../resolve/bazel-version.ts';
@@ -41,13 +42,15 @@ const COMMAND_TEXT = 'bell check';
 const TIMEOUT_SECONDS_PATTERN = /^[1-9]\d*$/u;
 // A timer of node holds at most 2^31 - 1 ms and fires at once for a longer delay.
 const TIMEOUT_SECONDS_MAX = Math.floor((2 ** 31 - 1) / 1000);
+// Long enough for Bazel to cancel its actions and close its files after SIGINT.
+const BAZEL_TIMEOUT_GRACE_MS = 10_000;
 
 // A character of UTF-8 takes at most four bytes, so this many bytes hold the first DIAGNOSTIC_MAX_LENGTH characters.
 const DIAGNOSTIC_MAX_BYTES = DIAGNOSTIC_MAX_LENGTH * 4;
 
 const FILE_URI_PROTOCOL = 'file:';
 
-const parseTimeoutMs = (timeoutText: string | null): BellResult<number | null> =>
+const parseBazelTimeout = (timeoutText: string | null): BellResult<ChildProcessTimeout | null> =>
 {
   if (timeoutText === null)
   {
@@ -67,7 +70,7 @@ const parseTimeoutMs = (timeoutText: string | null): BellResult<number | null> =
     };
   }
 
-  return { success: true, value: seconds * 1000 };
+  return { success: true, value: { afterMs: seconds * 1000, graceMs: BAZEL_TIMEOUT_GRACE_MS } };
 };
 
 const buildBazelNotFoundError = (errorCode: string): BellError =>
@@ -136,11 +139,28 @@ const createCheckWorkspace = async (plan: CheckPlan): Promise<BellResult<null>> 
   return { success: true, value: null };
 };
 
+// Bazelisk downloads the Bazel of the .bazelversion on its first run, which may outlast the timeout.
+const buildBazelProbeTimedOutError = (params: {
+  workspaceFolderPath: string;
+  timeout: ChildProcessTimeout;
+}): BellError =>
+{
+  return {
+    code: 'bazel-version-mismatch',
+    message: `\`bazel --version\` printed no version within the timeout of ${
+      formatCount(params.timeout.afterMs / 1000, 'second', 'seconds')
+    }.`,
+    fix:
+      `Run \`bazel --version\` once in ${params.workspaceFolderPath}, so that Bazelisk downloads the Bazel the Rattle tree needs, or give --timeout more seconds, then run \`bell check\` again.`,
+  };
+};
+
 // The probe of `bazel --version` in the workspace folder, so a Bazelisk there reads the .bazelversion of the plan.
 const findBazelFault = async (params: {
   plan: CheckPlan;
   env: Record<string, string>;
   bazelVersionText: string;
+  timeout: ChildProcessTimeout | null;
 }): Promise<BellError | null> =>
 {
   const versionLines: string[] = [];
@@ -155,12 +175,20 @@ const findBazelFault = async (params: {
         versionLines.push(line);
       }
     },
-    timeoutMs: null,
+    timeout: params.timeout,
   });
 
   if (outcome.kind === 'not-started')
   {
     return buildBazelNotFoundError(outcome.errorCode);
+  }
+
+  if (outcome.kind === 'timed-out' && params.timeout !== null)
+  {
+    return buildBazelProbeTimedOutError({
+      workspaceFolderPath: params.plan.workspaceFolderPath,
+      timeout: params.timeout,
+    });
   }
 
   return findBazelVersionFault({
@@ -240,17 +268,6 @@ const loadDiagnostics = async (events: BuildEventSummary): Promise<Record<string
   return diagnostics;
 };
 
-const formatRunEnd = (end: Exclude<ChildProcessEnd, { kind: 'timed-out'; }>): string =>
-{
-  switch (end.kind)
-  {
-    case 'exited':
-      return `Bazel exited with the code ${end.exitCode}`;
-    case 'killed':
-      return `Bazel was killed by the signal ${end.signal}`;
-  }
-};
-
 const formatUndecidedCause = (cause: PackageCheckUndecidedCause): string =>
 {
   switch (cause.kind)
@@ -264,7 +281,7 @@ const formatUndecidedCause = (cause: PackageCheckUndecidedCause): string =>
     case 'timed-out':
       return 'the timeout stopped the build';
     case 'bazel-ended':
-      return formatRunEnd(cause.end);
+      return `Bazel ${formatChildProcessOutcome(cause.end)}`;
   }
 };
 
@@ -300,21 +317,19 @@ const formatCountLine = (results: PackageCheckResult[]): string =>
   {
     return results.filter((result) => result.state === state).length;
   };
-  const packagesWord = results.length === 1 ? 'package' : 'packages';
-
-  return `${results.length} ${packagesWord}: ${countOf('accepted')} accepted, ${countOf('refused')} refused, ${
-    countOf('undecided')
-  } undecided.`;
+  return `${formatCount(results.length, 'package', 'packages')}: ${countOf('accepted')} accepted, ${
+    countOf('refused')
+  } refused, ${countOf('undecided')} undecided.`;
 };
 
 export const checkCommand: Command<'check', CheckResult> = {
   run: async (input, context) =>
   {
-    const timeoutMs = parseTimeoutMs(input.options.timeout);
+    const timeout = parseBazelTimeout(input.options.timeout);
 
-    if (!timeoutMs.success)
+    if (!timeout.success)
     {
-      return timeoutMs;
+      return timeout;
     }
 
     const project = await loadProject(context.cwd);
@@ -344,6 +359,7 @@ export const checkCommand: Command<'check', CheckResult> = {
 
     const tree = await findVerifiedBuildTree({
       env: context.env,
+      cwd: context.cwd,
       manifest: project.value.manifest,
       lockfile: lockfile.value,
       proofKits: context.proofKits,
@@ -388,6 +404,7 @@ export const checkCommand: Command<'check', CheckResult> = {
       plan: plan.value,
       env: childEnv,
       bazelVersionText: bazelVersionText.value,
+      timeout: timeout.value,
     });
 
     if (bazelFault !== null)
@@ -395,11 +412,9 @@ export const checkCommand: Command<'check', CheckResult> = {
       return { success: false, error: bazelFault };
     }
 
-    const cratesWord = plan.value.crates.length === 1 ? 'crate' : 'crates';
-
     context.report({
       kind: 'activity',
-      label: `Checking ${plan.value.crates.length} ${cratesWord} with Bazel`,
+      label: `Checking ${formatCount(plan.value.crates.length, 'crate', 'crates')} with Bazel`,
       progress: null,
     });
 
@@ -411,7 +426,7 @@ export const checkCommand: Command<'check', CheckResult> = {
       {
         context.report({ kind: 'compiler-output', stream: stream, line: line });
       },
-      timeoutMs: timeoutMs.value,
+      timeout: timeout.value,
     });
 
     if (runEnd.kind === 'not-started')

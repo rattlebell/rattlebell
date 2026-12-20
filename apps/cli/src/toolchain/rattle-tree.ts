@@ -4,6 +4,7 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 
 import type { CommandContext } from '../command.ts';
 import type { ProofKitFolders } from '../lib/toolchain-store.ts';
+import type { RattleTreeFolderFound } from './rattle-home.ts';
 
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,12 +13,7 @@ import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 
 import { isExecutableFile } from '../lib/file-system.ts';
 import { findNativeHostFault } from './host.ts';
-import {
-  buildToolchainNotInstalledError,
-  buildToolchainNotPinnedError,
-  findRattleTreeFolder,
-  rattleHomeCheckoutAdvice,
-} from './rattle-home.ts';
+import { findRattleTreeFolder, rattleHomeCheckoutAdvice, validateRattleTreeFolder } from './rattle-home.ts';
 
 type RattleTreePathKind = 'file' | 'executable-file' | 'folder';
 
@@ -36,11 +32,6 @@ export const RATTLE_TREE_VERIFIED_BUILD_PATHS: RattleTreePath[] = [
   { path: TOOLCHAIN_COMPILER_PATH, kind: 'executable-file' },
   { path: 'build/checked', kind: 'folder' },
 ];
-
-export type VerifiedBuildTree = {
-  kind: 'rattle-home' | 'in-store';
-  folderPath: string;
-};
 
 const rattleTreePathKindLabels = {
   'file': 'a file',
@@ -82,7 +73,7 @@ const findMissingRattleTreePaths = async (folderPath: string): Promise<RattleTre
   return missingPaths;
 };
 
-const buildRattleTreeIncompleteFix = (tree: VerifiedBuildTree): string =>
+const buildRattleTreeIncompleteFix = (tree: RattleTreeFolderFound): string =>
 {
   switch (tree.kind)
   {
@@ -95,7 +86,7 @@ const buildRattleTreeIncompleteFix = (tree: VerifiedBuildTree): string =>
   }
 };
 
-const findRattleTreeIncompleteError = async (tree: VerifiedBuildTree): Promise<BellError | null> =>
+const findRattleTreeIncompleteError = async (tree: RattleTreeFolderFound): Promise<BellError | null> =>
 {
   const missingPaths = await findMissingRattleTreePaths(tree.folderPath);
 
@@ -135,60 +126,49 @@ const buildProofKitNotInstalledError = (params: {
 // that runs the Rattle compiler; either holds every path of RATTLE_TREE_VERIFIED_BUILD_PATHS.
 export const findVerifiedBuildTree = async (params: {
   env: Record<string, string>;
+  cwd: string;
   manifest: Manifest;
   lockfile: Lockfile;
   proofKits: ProofKitFolders;
   host: CommandContext['host'];
-}): Promise<BellResult<VerifiedBuildTree>> =>
+}): Promise<BellResult<RattleTreeFolderFound>> =>
 {
   const treeFolder = await findRattleTreeFolder({
     env: params.env,
+    cwd: params.cwd,
     manifest: params.manifest,
     lockfile: params.lockfile,
     folders: params.proofKits,
   });
-
-  if (treeFolder.kind !== 'rattle-home')
-  {
-    const hostFault = findNativeHostFault({
-      platform: params.host.platform,
-      arch: params.host.arch,
-      cpuInfoText: await params.host.loadCpuInfoText(),
-      commandText: 'bell check',
-    });
-
-    if (hostFault !== null)
+  const tree = await validateRattleTreeFolder({
+    treeFolder: treeFolder,
+    commandText: 'bell check',
+    findStoreTreeHostFault: async () =>
     {
-      return { success: false, error: hostFault };
-    }
+      return findNativeHostFault({
+        platform: params.host.platform,
+        arch: params.host.arch,
+        cpuInfoText: await params.host.loadCpuInfoText(),
+        commandText: 'bell check',
+      });
+    },
+    buildNotInStoreError: (notInStore) =>
+    {
+      return buildProofKitNotInstalledError({ rattle: notInStore.rattle, folderPath: notInStore.folderPath });
+    },
+  });
+
+  if (!tree.success)
+  {
+    return tree;
   }
 
-  switch (treeFolder.kind)
+  const incompleteError = await findRattleTreeIncompleteError(tree.value);
+
+  if (incompleteError !== null)
   {
-    case 'not-pinned':
-      return { success: false, error: buildToolchainNotPinnedError('bell check') };
-    case 'not-locked':
-      return {
-        success: false,
-        error: buildToolchainNotInstalledError({ rattle: treeFolder.rattle, commandText: 'bell check' }),
-      };
-    case 'not-in-store':
-      return {
-        success: false,
-        error: buildProofKitNotInstalledError({ rattle: treeFolder.rattle, folderPath: treeFolder.folderPath }),
-      };
-    case 'rattle-home':
-    case 'in-store':
-    {
-      const tree: VerifiedBuildTree = { kind: treeFolder.kind, folderPath: treeFolder.folderPath };
-      const incompleteError = await findRattleTreeIncompleteError(tree);
-
-      if (incompleteError !== null)
-      {
-        return { success: false, error: incompleteError };
-      }
-
-      return { success: true, value: tree };
-    }
+    return { success: false, error: incompleteError };
   }
+
+  return tree;
 };
