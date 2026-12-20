@@ -64,31 +64,46 @@ const buildNodeModulePath = (nodeImports: NodeImports): ImportPath =>
   };
 };
 
+// The workflow Pull request title runs its script on a checkout without an install, so the script loads
+// ./pull-request-title.ts alone, and that module imports nothing.
+const installFreeTitleCheckPattern: ImportPattern = {
+  regex: '^(?!\\./pull-request-title\\.ts$)',
+  message:
+    'The check of a pull request title runs without an install: its script imports ./pull-request-title.ts alone, and that module imports nothing.',
+};
+
 const terminalFolderPattern: ImportPattern = {
   regex: '^\\.\\.?/(\\.\\./)*terminal/',
   message:
     'A command reports events and returns data; the folder terminal alone renders them, and main.ts alone calls it.',
 };
 
-// A file that stands beside a folder imports of it only its surface files.
+// A file imports of a folder only its surface files. folderPath is the path of the folder as the file imports it.
 const forbidPastSurface = (params: {
-  folderExpression: string;
+  folderPath: string;
   surfaceFiles: string[];
   message: string;
 }): ImportPattern =>
 {
+  const folderExpression = params.folderPath.replaceAll('.', '\\.');
   const surfaceExpression = params.surfaceFiles.map((fileName) => `${fileName.replaceAll('.', '\\.')}$`).join('|');
 
   return {
-    regex: `^\\./${params.folderExpression}/(?!${surfaceExpression})`,
+    regex: `^${folderExpression}/(?!${surfaceExpression})`,
     message: params.message,
   };
 };
 
 const terminalEntryPattern = forbidPastSurface({
-  folderExpression: 'terminal',
+  folderPath: './terminal',
   surfaceFiles: ['index.ts', 'process-terminal.ts'],
   message: 'main.ts imports of the folder terminal only index.ts and process-terminal.ts.',
+});
+
+const releaseSourcePattern = forbidPastSurface({
+  folderPath: '../src',
+  surfaceFiles: ['cli-version.ts'],
+  message: 'A release script imports of src only cli-version.ts.',
 });
 
 const contractPatterns = [escapePackagePattern, forbidWorkspacePackagesExcept([], 'packages/contract'), nodePattern];
@@ -102,6 +117,7 @@ const cliPatterns = [
   forbidWorkspacePackagesExcept(['@rattlebell/contract', '@rattlebell/archive'], 'apps/cli'),
 ];
 const cliSourcePatterns = [...cliPatterns, terminalFolderPattern];
+const cliReleasePatterns = [...cliPatterns, releaseSourcePattern];
 
 const restrictImports = (
   files: string[],
@@ -120,7 +136,9 @@ const pureFiles: { file: string; patterns: ImportPattern[]; nodeImports?: NodeIm
   { file: 'packages/archive/src/rules.ts', patterns: archivePatterns },
   { file: 'packages/archive/src/toolchain-rules.ts', patterns: archivePatterns },
   { file: 'apps/cli/src/resolve/**', patterns: cliSourcePatterns },
-  { file: 'apps/cli/release/tag.ts', patterns: cliPatterns },
+  { file: 'apps/cli/release/tag.ts', patterns: cliReleasePatterns },
+  { file: 'apps/cli/release/changelog.ts', patterns: cliReleasePatterns },
+  { file: 'apps/cli/release/pull-request-title.ts', patterns: [installFreeTitleCheckPattern] },
   { file: 'apps/cli/notices/third-party-notices.ts', patterns: cliPatterns },
   { file: 'apps/cli/src/terminal/animations.ts', patterns: cliSourcePatterns },
   { file: 'apps/cli/src/toolchain/host.ts', patterns: cliSourcePatterns },
@@ -169,6 +187,9 @@ export default defineConfig(
     ignores: ['apps/cli/src/main.ts', 'apps/cli/src/testing/**'],
   }),
   restrictImports(['apps/cli/src/main.ts'], [...cliPatterns, terminalEntryPattern]),
+  // The specs of the release scripts take the helpers of src/testing.
+  restrictImports(['apps/cli/release/**'], cliReleasePatterns, { ignores: ['apps/cli/release/**/*.spec.ts'] }),
+  restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
   {
     files: ['apps/cli/src/**'],
     ignores: ['apps/cli/src/**/*.spec.ts', 'apps/cli/src/testing/**', 'apps/cli/src/terminal/process-terminal.ts'],

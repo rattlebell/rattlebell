@@ -16,6 +16,10 @@ The [commands reference](https://rattlebell.com/docs/commands) describes every c
 
 `bell --help` prints the commands with the global options and the environment variables, and `bell <command> --help` the usage of one.
 
+## Changelog
+
+[CHANGELOG.md](https://github.com/rattlebell/rattlebell/blob/main/apps/cli/CHANGELOG.md) lists what changed in each release.
+
 ## Website
 
 [rattlebell.com](https://rattlebell.com): the registry and the docs.

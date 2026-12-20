@@ -9,13 +9,17 @@ const validateSpecReleaseTag = (params: {
   manifestVersion?: string;
   isOnMain?: boolean;
   registryStatus?: number | null;
+  changelog?: string;
 }): ReleaseTagValidation =>
 {
+  const tag = params.tag ?? 'cli-v0.2.0';
+
   return validateReleaseTag({
-    tag: params.tag ?? 'cli-v0.2.0',
+    tag: tag,
     manifestVersion: params.manifestVersion ?? '0.2.0',
     isOnMain: params.isOnMain ?? true,
     registryStatus: params.registryStatus === undefined ? 404 : params.registryStatus,
+    changelog: params.changelog ?? `## ${releaseTagToVersion(tag)}`,
   });
 };
 
@@ -82,6 +86,11 @@ describe('validateReleaseTag', () =>
       params: { registryStatus: null },
       failure: { reason: 'registry-no-answer', version: '0.2.0' },
     },
+    {
+      name: 'a changelog without the section of the version',
+      params: { changelog: ['# Changelog', '', '## 0.1.9', '', '- add bell outdated (#4)'].join('\n') },
+      failure: { reason: 'changelog-section-missing', version: '0.2.0' },
+    },
   ])('refuses $name', (testCase) =>
   {
     expect(validateSpecReleaseTag(testCase.params)).toEqual({ isReleasable: false, failures: [testCase.failure] });
@@ -94,6 +103,7 @@ describe('validateReleaseTag', () =>
       manifestVersion: '0.1.9',
       isOnMain: false,
       registryStatus: 200,
+      changelog: '# Changelog',
     });
 
     expect(validation).toEqual({
@@ -103,6 +113,7 @@ describe('validateReleaseTag', () =>
         { reason: 'not-on-main', tag: 'cli-v0.2.0+build.1' },
         { reason: 'version-not-as-printed', version: '0.2.0+build.1' },
         { reason: 'already-published', version: '0.2.0+build.1' },
+        { reason: 'changelog-section-missing', version: '0.2.0+build.1' },
       ],
     });
   });
@@ -134,6 +145,10 @@ describe('formatReleaseTagFailure', () =>
     {
       failure: { reason: 'registry-no-answer', version: '0.2.0' },
       line: 'The read of rattlebell@0.2.0 from the registry gave no answer.',
+    },
+    {
+      failure: { reason: 'changelog-section-missing', version: '0.2.0' },
+      line: 'apps/cli/CHANGELOG.md holds no section of the version 0.2.0.',
     },
   ])('formats $failure.reason', (testCase) =>
   {

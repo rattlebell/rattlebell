@@ -1,24 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { appendFile, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { appendFile } from 'node:fs/promises';
 
+import { loadCliVersion } from '../src/cli-version.ts';
+import { loadChangelog } from './checkout.ts';
 import { formatReleaseTagFailure, releaseTagToVersion, validateReleaseTag } from './tag.ts';
-
-const loadManifestVersion = async (): Promise<string> =>
-{
-  const manifestPath = join(import.meta.dirname, '..', 'package.json');
-  const manifest: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
-
-  if (
-    typeof manifest !== 'object' || manifest === null || !('version' in manifest)
-    || typeof manifest.version !== 'string'
-  )
-  {
-    throw new Error(`${manifestPath} holds no version as a string.`);
-  }
-
-  return manifest.version;
-};
 
 const isHeadOnMain = (): boolean =>
 {
@@ -64,9 +49,10 @@ if (tag === undefined || process.argv.length !== 3)
 
 const validation = validateReleaseTag({
   tag: tag,
-  manifestVersion: await loadManifestVersion(),
+  manifestVersion: await loadCliVersion(),
   isOnMain: isHeadOnMain(),
   registryStatus: await fetchRegistryStatus(releaseTagToVersion(tag)),
+  changelog: await loadChangelog(),
 });
 
 if (validation.isReleasable)

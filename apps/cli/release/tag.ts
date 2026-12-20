@@ -2,6 +2,8 @@ import type { Version } from '@rattlebell/contract/versions';
 
 import { versionSchema } from '@rattlebell/contract/versions';
 
+import { hasChangelogSection } from './changelog.ts';
+
 export type DistTag = 'latest' | 'next';
 
 export type ReleaseTagFailureVersionMismatch = {
@@ -37,13 +39,19 @@ export type ReleaseTagFailureRegistryNoAnswer = {
   version: string;
 };
 
+export type ReleaseTagFailureChangelogSectionMissing = {
+  reason: 'changelog-section-missing';
+  version: string;
+};
+
 export type ReleaseTagFailure =
   | ReleaseTagFailureVersionMismatch
   | ReleaseTagFailureNotOnMain
   | ReleaseTagFailureVersionNotAsPrinted
   | ReleaseTagFailureAlreadyPublished
   | ReleaseTagFailureRegistryStatus
-  | ReleaseTagFailureRegistryNoAnswer;
+  | ReleaseTagFailureRegistryNoAnswer
+  | ReleaseTagFailureChangelogSectionMissing;
 
 export type ReleaseTagValidationReleasable = {
   isReleasable: true;
@@ -101,6 +109,7 @@ const findReleaseTagFailures = (params: {
   manifestVersion: string;
   isOnMain: boolean;
   registryStatus: number | null;
+  changelog: string;
 }): ReleaseTagFailure[] =>
 {
   const failures: ReleaseTagFailure[] = [];
@@ -132,15 +141,22 @@ const findReleaseTagFailures = (params: {
     failures.push(registryFailure);
   }
 
+  if (!hasChangelogSection(params.changelog, params.version))
+  {
+    failures.push({ reason: 'changelog-section-missing', version: params.version });
+  }
+
   return failures;
 };
 
-// registryStatus is the HTTP status of a read of rattlebell@<version> from the registry, null when it gave no answer.
+// registryStatus is the HTTP status of a read of rattlebell@<version> from the registry, null when it gave no answer,
+// and changelog the text of apps/cli/CHANGELOG.md.
 export const validateReleaseTag = (params: {
   tag: string;
   manifestVersion: string;
   isOnMain: boolean;
   registryStatus: number | null;
+  changelog: string;
 }): ReleaseTagValidation =>
 {
   const version = releaseTagToVersion(params.tag);
@@ -152,6 +168,7 @@ export const validateReleaseTag = (params: {
     manifestVersion: params.manifestVersion,
     isOnMain: params.isOnMain,
     registryStatus: params.registryStatus,
+    changelog: params.changelog,
   });
 
   if (failures.length > 0)
@@ -187,5 +204,7 @@ export const formatReleaseTagFailure = (failure: ReleaseTagFailure): string =>
       return `The read of rattlebell@${failure.version} from the registry gave the status ${failure.status}.`;
     case 'registry-no-answer':
       return `The read of rattlebell@${failure.version} from the registry gave no answer.`;
+    case 'changelog-section-missing':
+      return `apps/cli/CHANGELOG.md holds no section of the version ${failure.version}.`;
   }
 };

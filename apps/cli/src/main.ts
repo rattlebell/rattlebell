@@ -13,6 +13,7 @@ import type { CredentialsStore } from './lib/credentials.ts';
 import type { TerminalOutput, TerminalScreen } from './terminal/index.ts';
 import type { HostUser } from './toolchain/host.ts';
 
+import { loadCliVersion } from './cli-version.ts';
 import { buildInvalidArgumentsError, buildParseArgsOptions } from './command.ts';
 import { commands } from './commands/index.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials.ts';
@@ -239,23 +240,6 @@ const parseCommandArguments = (entry: CommandEntry, argv: string[]): BellResult<
       registry: typeof registry === 'string' ? registry : null,
     },
   };
-};
-
-const loadCliVersion = async (): Promise<string> =>
-{
-  // The bundle in dist/ and the source in src/ both sit one folder below package.json.
-  const text = await readFile(new URL('../package.json', import.meta.url), 'utf8');
-  const packageJson: unknown = JSON.parse(text);
-
-  if (
-    typeof packageJson !== 'object' || packageJson === null || !('version' in packageJson)
-    || typeof packageJson.version !== 'string'
-  )
-  {
-    throw new Error('The package.json of bell holds no version.');
-  }
-
-  return packageJson.version;
 };
 
 const dispatchCommand = async (params: {
