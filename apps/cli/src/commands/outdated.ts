@@ -1,0 +1,247 @@
+import type { BellResult } from '@rattlebell/contract/errors';
+import type { Lockfile } from '@rattlebell/contract/lockfile';
+import type { Manifest } from '@rattlebell/contract/manifest';
+import type { PackageName } from '@rattlebell/contract/names';
+import type { Range, Version } from '@rattlebell/contract/versions';
+
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { commandCatalogue } from '@rattlebell/contract/commands';
+import { findNewestResolvableVersion } from '@rattlebell/contract/index-document';
+import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { findPackageEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
+import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
+
+import type { Command } from '../command.ts';
+import type { LoadDocument } from '../resolve/resolve.ts';
+
+import { findRegistryVersion } from '../lib/locked-packages.ts';
+import { loadInstalledLockfile } from '../lib/lockfile.ts';
+import { loadProject } from '../lib/project.ts';
+import { formatTextColumns } from '../lib/text-columns.ts';
+import { findReleaseAgeComingOfAge } from '../resolve/resolve.ts';
+import { buildRunDocumentLoader, planReleasedLocks } from './install.ts';
+import { findReleasedNames, parseReleasedNames } from './update.ts';
+
+type OutdatedPackage = {
+  name: PackageName;
+  // The root rattlebell.json declares it.
+  isDirect: boolean;
+  lockedVersion: Version;
+  // null when bell update would drop the package from rattlebell.lock.
+  updateVersion: Version | null;
+  newestVersion: Version;
+  // An ISO time; null when the minimum release age admits the newest version.
+  newestComesOfAgeAt: string | null;
+  // The override of rattlebell.json the newest version falls outside; null when no override keeps it out.
+  newestOutsideOverride: Range | null;
+};
+
+export type OutdatedResult = {
+  packages: OutdatedPackage[];
+};
+
+const findOutdatedPackage = async (params: {
+  name: PackageName;
+  manifest: Manifest;
+  locked: Lockfile;
+  planned: Lockfile;
+  loadDocument: LoadDocument;
+  now: Date;
+}): Promise<BellResult<OutdatedPackage | null>> =>
+{
+  const lockedVersion = findRegistryVersion(findPackageEntry(params.locked.packages, params.name));
+
+  if (lockedVersion === null)
+  {
+    throw new Error(
+      `findReleasedNames released ${params.name}, which rattlebell.lock does not lock from the registry.`,
+    );
+  }
+
+  const plannedEntry = findPackageEntry(params.planned.packages, params.name);
+
+  // The project now takes the package from a path, so no version of the registry is newer for it.
+  if (plannedEntry?.source === 'path')
+  {
+    return { success: true, value: null };
+  }
+
+  const document = await params.loadDocument(params.name);
+
+  if (!document.success)
+  {
+    return document;
+  }
+
+  const newest = findNewestResolvableVersion(document.value.versions);
+
+  // A lock above the newest version is a yanked or unpublished one, which bell update moves away from as well.
+  if (newest === null || compareVersions(newest.version, lockedVersion) === 0)
+  {
+    return { success: true, value: null };
+  }
+
+  const comesOfAge = findReleaseAgeComingOfAge({
+    root: params.manifest,
+    now: params.now,
+    name: params.name,
+    publishedAt: newest.publishedAt,
+  });
+  const override = findPackageEntry(params.manifest.overrides, params.name);
+  const outsideOverride = override !== null && !isVersionSatisfying(newest.version, override) ? override : null;
+
+  return {
+    success: true,
+    value: {
+      name: params.name,
+      isDirect: findPackageEntry(params.manifest.dependencies, params.name) !== null,
+      lockedVersion: lockedVersion,
+      updateVersion: findRegistryVersion(plannedEntry),
+      newestVersion: newest.version,
+      newestComesOfAgeAt: comesOfAge === null ? null : comesOfAge.toISOString(),
+      newestOutsideOverride: outsideOverride,
+    },
+  };
+};
+
+// The first failure, else every package that has a newer version.
+const gatherOutdatedPackages = (found: BellResult<OutdatedPackage | null>[]): BellResult<OutdatedPackage[]> =>
+{
+  const packages: OutdatedPackage[] = [];
+
+  for (const outdated of found)
+  {
+    if (!outdated.success)
+    {
+      return outdated;
+    }
+
+    if (outdated.value !== null)
+    {
+      packages.push(outdated.value);
+    }
+  }
+
+  return { success: true, value: packages };
+};
+
+// Direct dependencies first, then indirect ones, each group by name.
+const compareOutdatedPackages = (left: OutdatedPackage, right: OutdatedPackage): number =>
+{
+  if (left.isDirect !== right.isDirect)
+  {
+    return left.isDirect ? -1 : 1;
+  }
+
+  return compareCodeUnits(left.name, right.name);
+};
+
+const formatNewestCell = (outdated: OutdatedPackage): string =>
+{
+  const marks: string[] = [];
+
+  if (outdated.newestComesOfAgeAt !== null)
+  {
+    marks.push(`younger than the minimum release age until ${outdated.newestComesOfAgeAt}`);
+  }
+
+  if (outdated.newestOutsideOverride !== null)
+  {
+    marks.push(`outside the override ${outdated.newestOutsideOverride} of ${MANIFEST_FILE_NAME}`);
+  }
+
+  return [outdated.newestVersion, ...marks].join(', ');
+};
+
+export const outdatedCommand: Command<'outdated', OutdatedResult> = {
+  run: async (input, context) =>
+  {
+    const usage = commandCatalogue.outdated.usage;
+    const names = parseReleasedNames(input.positionals, usage);
+
+    if (!names.success)
+    {
+      return names;
+    }
+
+    const project = await loadProject(context.cwd);
+
+    if (!project.success)
+    {
+      return project;
+    }
+
+    const lockfile = await loadInstalledLockfile(
+      project.value.folderPath,
+      ['bell outdated', ...input.positionals].join(' '),
+    );
+
+    if (!lockfile.success)
+    {
+      return lockfile;
+    }
+
+    const released = findReleasedNames({ names: names.value, lockfile: lockfile.value, usage: usage });
+
+    if (!released.success)
+    {
+      return released;
+    }
+
+    // One loader for the resolution and the newest versions, so each index document is fetched once.
+    const loadDocument = buildRunDocumentLoader(context);
+    const now = context.now();
+    const plan = await planReleasedLocks({
+      context: context,
+      loadDocument: loadDocument,
+      project: project.value,
+      lockfile: lockfile.value,
+      released: released.value,
+    });
+
+    if (!plan.success)
+    {
+      return plan;
+    }
+
+    const found = await Promise.all([...released.value].map((name) =>
+    {
+      return findOutdatedPackage({
+        name: name,
+        manifest: project.value.manifest,
+        locked: lockfile.value,
+        planned: plan.value.lockfile,
+        loadDocument: loadDocument,
+        now: now,
+      });
+    }));
+    const packages = gatherOutdatedPackages(found);
+
+    if (!packages.success)
+    {
+      return packages;
+    }
+
+    return { success: true, value: { packages: packages.value.toSorted(compareOutdatedPackages) } };
+  },
+  text: (result) =>
+  {
+    if (result.packages.length === 0)
+    {
+      return 'Every listed package is on its newest version.';
+    }
+
+    const rows = result.packages.map((outdated) =>
+    {
+      return [
+        formatPackageDisplayName(outdated.name),
+        outdated.isDirect ? 'direct' : 'indirect',
+        outdated.lockedVersion,
+        outdated.updateVersion ?? 'removed',
+        formatNewestCell(outdated),
+      ];
+    });
+
+    return formatTextColumns([['Package', 'Dependency', 'Locked', 'Update', 'Newest'], ...rows]).join('\n');
+  },
+};

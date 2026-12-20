@@ -1,0 +1,15 @@
+packages:
+  - apps/*
+  - packages/*
+  - docs
+
+# 7 days, the same minimum release age rattlebell asks of its users.
+minimumReleaseAge: 10080
+
+engineStrict: true
+
+verifyDepsBeforeRun: warn
+
+allowBuilds:
+  dprint: true
+  esbuild: false

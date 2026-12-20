@@ -1,0 +1,54 @@
+import type { Command } from '../command.ts';
+
+import { buildRegistryClient } from '../lib/registry.ts';
+
+export type LogoutResult = {
+  registryUrl: string;
+  hadToken: boolean;
+};
+
+export const logoutCommand: Command<'logout', LogoutResult> = {
+  run: async (input, context) =>
+  {
+    void input;
+
+    const stored = await context.credentials.loadToken(context.registryUrl);
+
+    if (!stored.success)
+    {
+      return stored;
+    }
+
+    if (stored.value === null)
+    {
+      return { success: true, value: { registryUrl: context.registryUrl, hadToken: false } };
+    }
+
+    // The stored token, never context.token, which is the token of RATTLEBELL_TOKEN while that is set.
+    const revoked = await buildRegistryClient(context, stored.value).tokens.revokeCurrentToken({});
+
+    if (!revoked.success && revoked.error.code !== 'unauthenticated')
+    {
+      context.report({
+        kind: 'notice',
+        text:
+          `${context.registryUrl} did not revoke the stored token (${revoked.error.code}), so it may stay valid there until it expires.`,
+      });
+    }
+
+    const deleted = await context.credentials.deleteToken(context.registryUrl);
+
+    if (!deleted.success)
+    {
+      return deleted;
+    }
+
+    return { success: true, value: { registryUrl: context.registryUrl, hadToken: true } };
+  },
+  text: (result) =>
+  {
+    return result.hadToken
+      ? `Logged out of ${result.registryUrl}.`
+      : `No token was stored for ${result.registryUrl}.`;
+  },
+};

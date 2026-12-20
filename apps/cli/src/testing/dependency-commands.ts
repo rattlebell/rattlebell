@@ -1,0 +1,557 @@
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { IndexDocument, VersionYank } from '@rattlebell/contract/index-document';
+import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
+import type { Manifest } from '@rattlebell/contract/manifest';
+import type { PackageName } from '@rattlebell/contract/names';
+import type { Integrity, Range, Version } from '@rattlebell/contract/versions';
+
+import { createHash } from 'node:crypto';
+
+import { manifestSchema } from '@rattlebell/contract/manifest';
+import { packageNameSchema, scopeSchema } from '@rattlebell/contract/names';
+import { buildTarballPath } from '@rattlebell/contract/registry-layout';
+import {
+  findNewestSatisfyingVersion,
+  integritySchema,
+  integrityToHexDigest,
+  isVersionSatisfying,
+  versionSchema,
+} from '@rattlebell/contract/versions';
+import { vi } from 'vitest';
+
+import type { CommandContext, CommandEvent } from '../command.ts';
+import type { CrateLinkChanges } from '../lib/links.ts';
+import type * as LinksModule from '../lib/links.ts';
+import type * as LockfileModule from '../lib/lockfile.ts';
+import type * as ProjectModule from '../lib/project.ts';
+import type { PackageStore } from '../lib/store.ts';
+import type { LockfileYankReport } from '../resolve/locked-yanks.ts';
+import type * as ResolveModule from '../resolve/resolve.ts';
+import type { LocalPackage } from '../resolve/resolve.ts';
+
+import { createPackageStore } from '../lib/store.ts';
+import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
+import { buildSpecIndexVersion } from './index-versions.ts';
+
+type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links';
+
+type SpecTarballFault = 'not-found' | 'no-body';
+
+type SpecStoreAdd = {
+  name: PackageName;
+  version: Version;
+  expectedIntegrity: Integrity;
+  archiveText: string;
+};
+
+// The disk, the registry, and the store of one spec, behind the fakes of the modules the commands call.
+type SpecWorld = {
+  manifest: Manifest;
+  lockfile: Lockfile | null;
+  locals: Record<PackageName, LocalPackage>;
+  resolutionError: BellError | null;
+  documents: IndexDocument[];
+  tarballFaults: Map<string, SpecTarballFault>;
+  storedPackages: Set<string>;
+  integrityMismatches: Set<string>;
+  storeAdds: SpecStoreAdd[];
+  indexReads: string[];
+  tarballFetches: string[];
+  savedManifests: Manifest[];
+  savedLockfiles: Lockfile[];
+  savedLinks: Record<PackageName, string>[];
+  linkedProjectFolderPaths: string[];
+  // The answer of the record of the project instead of its success.
+  linkedProjectFailure: BellError | null;
+  // What the fake of saveCrateLinks answers, since the rule of the changes has its home in lib/links.ts.
+  linkChanges: CrateLinkChanges;
+  writes: SpecWrite[];
+  events: CommandEvent[];
+};
+
+export const SPEC_PROJECT_FOLDER_PATH = '/work/app';
+
+const SPEC_STORE_FOLDER_PATH = '/store';
+
+// A value of its own for each caller, so the world of a spec and the value a spec expects are never one object.
+const buildEmptyCrateLinkChanges = (): CrateLinkChanges =>
+{
+  return { added: [], replaced: [], removed: [] };
+};
+
+export const emptyCrateLinkChanges = buildEmptyCrateLinkChanges();
+
+export const emptyLockfileYankReport: LockfileYankReport = { yanked: [], unchecked: [] };
+
+export const buildSpecManifest = (dependencies: Record<string, string | { path: string; }>): Manifest =>
+{
+  return manifestSchema.parse({
+    name: 'app',
+    version: '1.0.0',
+    description: 'The application of the spec.',
+    license: 'MIT',
+    dependencies: dependencies,
+  });
+};
+
+const buildEmptySpecWorld = (): SpecWorld =>
+{
+  return {
+    manifest: buildSpecManifest({}),
+    lockfile: null,
+    locals: {},
+    resolutionError: null,
+    documents: [],
+    tarballFaults: new Map(),
+    storedPackages: new Set(),
+    integrityMismatches: new Set(),
+    storeAdds: [],
+    indexReads: [],
+    tarballFetches: [],
+    savedManifests: [],
+    savedLockfiles: [],
+    savedLinks: [],
+    linkedProjectFolderPaths: [],
+    linkedProjectFailure: null,
+    linkChanges: buildEmptyCrateLinkChanges(),
+    writes: [],
+    events: [],
+  };
+};
+
+export const specWorld: SpecWorld = buildEmptySpecWorld();
+
+export const resetSpecWorld = (): void =>
+{
+  Object.assign(specWorld, buildEmptySpecWorld());
+};
+
+export const toSpecName = (text: string): PackageName =>
+{
+  return packageNameSchema.parse(text);
+};
+
+export const toSpecVersion = (text: string): Version =>
+{
+  return versionSchema.parse(text);
+};
+
+const toPackageKey = (name: string, version: string): string =>
+{
+  return `${name}@${version}`;
+};
+
+// The store holds an archive under its integrity, so one version may stand in it once per integrity.
+const toStoredPackageKey = (name: string, version: string, integrity: Integrity): string =>
+{
+  return `${toPackageKey(name, version)} ${integrity}`;
+};
+
+export const buildSpecIntegrity = (name: string, version: string): Integrity =>
+{
+  const digest = createHash('sha256').update(toPackageKey(name, version)).digest('base64');
+
+  return integritySchema.parse(`sha256-${digest}`);
+};
+
+export const buildSpecLockfile = (packages: Record<string, LockedPackage>): Lockfile =>
+{
+  return { formatVersion: 1, packages: packages };
+};
+
+// The dependency names stand sorted, as the resolver writes them.
+export const buildLockedRegistryPackage = (
+  name: string,
+  version: string,
+  dependencyNames: string[] = [],
+): LockedPackage =>
+{
+  return {
+    source: 'registry',
+    version: toSpecVersion(version),
+    integrity: buildSpecIntegrity(name, version),
+    dependencies: dependencyNames.map(toSpecName).toSorted(),
+  };
+};
+
+// Adds the published versions of one package to the registry of the spec, each with the ranges of its dependencies
+// and its yank, both keyed by the version.
+export const publishSpecPackage = (
+  name: string,
+  versions: string[],
+  byVersion: {
+    dependencies?: Record<string, Record<string, string>>;
+    yanks?: Record<string, VersionYank>;
+  } = {},
+): void =>
+{
+  const indexVersions = versions.map((version) =>
+  {
+    return buildSpecIndexVersion({
+      name: name,
+      version: version,
+      integrity: buildSpecIntegrity(name, version),
+      publishedAt: '2025-01-01T00:00:00.000Z',
+      dependencies: byVersion.dependencies?.[version] ?? {},
+      yank: byVersion.yanks?.[version] ?? null,
+    });
+  });
+
+  specWorld.documents.push({ name: toSpecName(name), owner: scopeSchema.parse('acme'), versions: indexVersions });
+};
+
+export const setSpecTarballFault = (name: string, version: string, fault: SpecTarballFault): void =>
+{
+  specWorld.tarballFaults.set(toPackageKey(name, version), fault);
+};
+
+// Without an integrity, the one the registry of the spec publishes and buildLockedRegistryPackage locks.
+export const addSpecStoredPackage = (
+  name: string,
+  version: string,
+  integrity: Integrity = buildSpecIntegrity(name, version),
+): void =>
+{
+  specWorld.storedPackages.add(toStoredPackageKey(name, version, integrity));
+};
+
+export const setSpecIntegrityMismatch = (name: string, version: string): void =>
+{
+  specWorld.integrityMismatches.add(toPackageKey(name, version));
+};
+
+// Without an integrity, the folder of the archive the registry of the spec publishes.
+export const getSpecStoreFolderPath = (
+  name: string,
+  version: string,
+  integrity: Integrity = buildSpecIntegrity(name, version),
+): string =>
+{
+  return `${SPEC_STORE_FOLDER_PATH}/${name}/${version}+${integrityToHexDigest(integrity)}`;
+};
+
+const buildFrozenError = (message: string): BellError =>
+{
+  return { code: 'lockfile-frozen', message: message, fix: 'Run `bell install --no-frozen-lockfile`.' };
+};
+
+const findLockedVersionThatFits = (locked: LockedPackage | undefined, range: Range): LockedPackage | null =>
+{
+  if (locked?.source !== 'registry')
+  {
+    return null;
+  }
+
+  return isVersionSatisfying(locked.version, range) ? locked : null;
+};
+
+const resolveSpecDependency = async (params: {
+  name: PackageName;
+  dependency: Manifest['dependencies'][PackageName];
+  locals: Record<PackageName, LocalPackage>;
+  loadDocument: ResolveModule.LoadDocument;
+  locked: Lockfile | null;
+}): Promise<BellResult<LockedPackage>> =>
+{
+  if (typeof params.dependency !== 'string')
+  {
+    const local = params.locals[params.name];
+
+    if (local === undefined)
+    {
+      throw new Error(`The spec world holds no local package ${params.name}.`);
+    }
+
+    return { success: true, value: { source: 'path', path: local.path, dependencies: [] } };
+  }
+
+  // Read also when the locked version stands, as the resolver does, so the specs see what the shared memo holds.
+  const document = await params.loadDocument(params.name);
+  const locked = findLockedVersionThatFits(params.locked?.packages[params.name], params.dependency);
+
+  if (locked !== null)
+  {
+    return { success: true, value: locked };
+  }
+
+  if (!document.success)
+  {
+    return document;
+  }
+
+  const versions = document.value.versions.map((indexVersion) =>
+  {
+    return indexVersion.version;
+  });
+  const version = findNewestSatisfyingVersion(versions, params.dependency);
+
+  if (version === null)
+  {
+    return {
+      success: false,
+      error: { code: 'version-unsatisfied', message: `No version of ${params.name} fits.`, fix: 'Pick another range.' },
+    };
+  }
+
+  return { success: true, value: buildLockedRegistryPackage(params.name, version) };
+};
+
+const actualResolveModule = await vi.importActual<typeof ResolveModule>('../resolve/resolve.ts');
+
+// A resolver of the direct dependencies alone: a locked version that still fits stands, else the newest that fits.
+export const fakeResolveModule: typeof ResolveModule = {
+  ...actualResolveModule,
+  resolveDependencies: async (params) =>
+  {
+    if (specWorld.resolutionError !== null)
+    {
+      return { success: false, error: specWorld.resolutionError };
+    }
+
+    const packages: Lockfile['packages'] = {};
+
+    for (const [name, dependency] of Object.entries(params.root.dependencies))
+    {
+      const locked = await resolveSpecDependency({
+        name: toSpecName(name),
+        dependency: dependency,
+        locals: params.locals,
+        loadDocument: params.loadDocument,
+        locked: params.locked,
+      });
+
+      if (!locked.success)
+      {
+        return locked;
+      }
+
+      packages[toSpecName(name)] = locked.value;
+    }
+
+    return { success: true, value: { formatVersion: 1, packages: packages } };
+  },
+};
+
+export const fakeProjectModule: typeof ProjectModule = {
+  loadManifest: () =>
+  {
+    return Promise.resolve({ success: true, value: specWorld.manifest });
+  },
+  loadProject: () =>
+  {
+    return Promise.resolve({
+      success: true,
+      value: { folderPath: SPEC_PROJECT_FOLDER_PATH, manifest: specWorld.manifest },
+    });
+  },
+  loadLocalPackages: () =>
+  {
+    return Promise.resolve({ success: true, value: specWorld.locals });
+  },
+  saveManifest: (params) =>
+  {
+    specWorld.manifest = params.manifest;
+    specWorld.savedManifests.push(params.manifest);
+    specWorld.writes.push('manifest');
+
+    return Promise.resolve({ success: true, value: null });
+  },
+};
+
+export const fakeLockfileModule: typeof LockfileModule = {
+  loadLockfile: () =>
+  {
+    return Promise.resolve({ success: true, value: specWorld.lockfile });
+  },
+  loadInstalledLockfile: (projectFolderPath, rerunCommandLine) =>
+  {
+    if (specWorld.lockfile === null)
+    {
+      return Promise.resolve({
+        success: false,
+        error: {
+          code: 'not-installed',
+          message: `The project folder ${projectFolderPath} holds no rattlebell.lock.`,
+          fix: `Run \`bell install\`, then run \`${rerunCommandLine}\` again.`,
+        },
+      });
+    }
+
+    return Promise.resolve({ success: true, value: specWorld.lockfile });
+  },
+  saveLockfile: (params) =>
+  {
+    specWorld.lockfile = params.lockfile;
+    specWorld.savedLockfiles.push(params.lockfile);
+    specWorld.writes.push('lockfile');
+
+    return Promise.resolve({ success: true, value: null });
+  },
+  validateFrozenLockfile: (params) =>
+  {
+    if (params.lockfile === null)
+    {
+      return buildFrozenError('The project holds no lockfile.');
+    }
+
+    const lockedPackages = params.lockfile.packages;
+    const dependencies = Object.entries(params.rootManifest.dependencies);
+    const fits = dependencies.length === Object.keys(lockedPackages).length
+      && dependencies.every(([name, dependency]) =>
+      {
+        const locked = lockedPackages[toSpecName(name)];
+
+        if (typeof dependency !== 'string')
+        {
+          return locked?.source === 'path';
+        }
+
+        return findLockedVersionThatFits(locked, dependency) !== null;
+      });
+
+    return fits ? null : buildFrozenError('The lockfile no longer fits the manifest.');
+  },
+};
+
+const actualLinksModule = await vi.importActual<typeof LinksModule>('../lib/links.ts');
+
+export const fakeLinksModule: typeof LinksModule = {
+  ...actualLinksModule,
+  saveCrateLinks: (params) =>
+  {
+    specWorld.savedLinks.push(params.targetFolderPaths);
+    specWorld.writes.push('links');
+
+    return Promise.resolve({ success: true, value: specWorld.linkChanges });
+  },
+};
+
+const gatherArchiveText = async (archive: AsyncIterable<unknown>): Promise<string> =>
+{
+  const chunks: Buffer[] = [];
+
+  for await (const chunk of archive)
+  {
+    chunks.push(Buffer.from(chunk as Uint8Array));
+  }
+
+  return Buffer.concat(chunks).toString('utf8');
+};
+
+// The store of SPEC_STORE_FOLDER_PATH, whose writes the install specs make reach the spec world instead.
+const specPackageStore: PackageStore = {
+  ...createPackageStore(SPEC_STORE_FOLDER_PATH),
+  has: (params) =>
+  {
+    return Promise.resolve(
+      specWorld.storedPackages.has(toStoredPackageKey(params.name, params.version, params.integrity)),
+    );
+  },
+  add: async (params) =>
+  {
+    const archiveText = await gatherArchiveText(params.archive);
+    const key = toPackageKey(params.name, params.version);
+
+    specWorld.storeAdds.push({
+      name: params.name,
+      version: params.version,
+      expectedIntegrity: params.expectedIntegrity,
+      archiveText: archiveText,
+    });
+
+    if (specWorld.integrityMismatches.has(key))
+    {
+      return {
+        success: false,
+        error: { code: 'integrity-mismatch', message: `The tarball of ${key} does not match.`, fix: 'Report it.' },
+      };
+    }
+
+    specWorld.storedPackages.add(toStoredPackageKey(params.name, params.version, params.expectedIntegrity));
+    specWorld.writes.push('package');
+
+    return {
+      success: true,
+      value: { folderPath: getSpecStoreFolderPath(params.name, params.version, params.expectedIntegrity) },
+    };
+  },
+  getPackageFolderPath: (params) =>
+  {
+    return getSpecStoreFolderPath(params.name, params.version, params.integrity);
+  },
+  saveLinkedProject: (projectFolderPath) =>
+  {
+    if (specWorld.linkedProjectFailure !== null)
+    {
+      return Promise.resolve({ success: false, error: specWorld.linkedProjectFailure });
+    }
+
+    specWorld.linkedProjectFolderPaths.push(projectFolderPath);
+    specWorld.writes.push('record');
+
+    return Promise.resolve({ success: true, value: null });
+  },
+};
+
+const answerTarballRequest = (key: string): Response =>
+{
+  const fault = specWorld.tarballFaults.get(key);
+
+  if (fault === 'not-found')
+  {
+    return new Response(null, { status: 404 });
+  }
+
+  if (fault === 'no-body')
+  {
+    return new Response(null, { status: 200 });
+  }
+
+  return new Response(`tarball of ${key}`, { status: 200 });
+};
+
+const answerSpecRequest = (url: string): Response =>
+{
+  for (const document of specWorld.documents)
+  {
+    if (url === `${SPEC_REGISTRY_URL}/api/v1/packages/${document.name}/index`)
+    {
+      specWorld.indexReads.push(document.name);
+
+      return Response.json(document);
+    }
+
+    for (const indexVersion of document.versions)
+    {
+      if (url === `${SPEC_REGISTRY_URL}${buildTarballPath(document.name, indexVersion.version)}`)
+      {
+        const key = toPackageKey(document.name, indexVersion.version);
+
+        specWorld.tarballFetches.push(key);
+
+        return answerTarballRequest(key);
+      }
+    }
+  }
+
+  return Response.json({ code: 'not-found', message: `Nothing at ${url}.`, fix: 'Publish it.' }, { status: 404 });
+};
+
+const specFetch = (input: string | URL | Request): Promise<Response> =>
+{
+  return Promise.resolve(answerSpecRequest(input instanceof Request ? input.url : String(input)));
+};
+
+export const buildSpecCommandContext = (env: Record<string, string> = {}): CommandContext =>
+{
+  return buildSpecCommandContextFromFetch({
+    cwd: `${SPEC_PROJECT_FOLDER_PATH}/src`,
+    env: env,
+    fetch: specFetch,
+    store: specPackageStore,
+    report: (event) =>
+    {
+      specWorld.events.push(event);
+    },
+  });
+};

@@ -1,0 +1,409 @@
+import { createHash } from 'node:crypto';
+import { access, chmod, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { gunzipSync } from 'node:zlib';
+
+import { ARCHIVE_UNPACKED_MAX_BYTES } from '@rattlebell/contract/limits';
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { versionSchema } from '@rattlebell/contract/versions';
+import type { ReadEntry, WriteEntry } from 'tar';
+import { create, Parser } from 'tar';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import {
+  createTemporaryFolder,
+  PACKAGE_MANIFEST,
+  removeTemporaryFolders,
+  writeFolderFiles,
+} from './archive.fixtures.ts';
+import { readArchiveEntries } from './inspect.ts';
+import { formatArchiveFileName, packPackageFolder } from './pack.ts';
+import { isPackableFileName, packageArchiveRules, parsePublishedManifestText } from './rules.ts';
+
+type ListedEntry = {
+  path: string;
+  text: string;
+  mode: number | undefined;
+  mtime: Date | undefined;
+  uid: number | undefined;
+  gid: number | undefined;
+  uname: string | undefined;
+  gname: string | undefined;
+};
+
+let folderPath = '';
+
+const listTarballEntries = async (bytes: Uint8Array): Promise<ListedEntry[]> =>
+{
+  const entries: ListedEntry[] = [];
+  const parser = new Parser({
+    onReadEntry: (entry: ReadEntry) =>
+    {
+      const listed: ListedEntry = {
+        path: entry.path,
+        text: '',
+        mode: entry.mode,
+        mtime: entry.mtime,
+        uid: entry.uid,
+        gid: entry.gid,
+        uname: entry.uname,
+        gname: entry.gname,
+      };
+      const chunks: Buffer[] = [];
+      entries.push(listed);
+      entry.on('data', (chunk: Buffer) =>
+      {
+        chunks.push(chunk);
+      });
+      entry.on('end', () =>
+      {
+        listed.text = Buffer.concat(chunks).toString('utf8');
+      });
+    },
+  });
+  await new Promise<void>((resolve, reject) =>
+  {
+    parser.on('end', () =>
+    {
+      resolve();
+    });
+    parser.on('error', reject);
+    Readable.from([Buffer.from(bytes)]).pipe(parser);
+  });
+
+  return entries;
+};
+
+const isFileSystemCaseInsensitive = async (): Promise<boolean> =>
+{
+  const probePath = path.join(folderPath, 'CaseProbe');
+  await writeFile(probePath, '');
+  const caseInsensitive = await access(path.join(folderPath, 'caseprobe')).then(
+    () => true,
+    () => false,
+  );
+  await rm(probePath);
+
+  return caseInsensitive;
+};
+
+beforeEach(async () =>
+{
+  folderPath = await createTemporaryFolder();
+});
+
+afterEach(async () =>
+{
+  await removeTemporaryFolders();
+});
+
+describe('packPackageFolder', () =>
+{
+  it('packs the allowed files in code-unit order and skips dot entries and files outside the allowlist', async () =>
+  {
+    await writeFolderFiles(folderPath, {
+      'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST),
+      'src/lib.rt': 'lib',
+      'src/a-b.rt': 'ab',
+      'README.md': 'readme',
+      'LICENSE': 'mit',
+      'build.sh': 'echo',
+      '.gitignore': 'x',
+      '.git/HEAD.md': 'x',
+      '.rattlebell/cache.rt': 'x',
+      'src/.hidden.rt': 'x',
+    });
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success).toBe(true);
+
+    if (!packed.success)
+    {
+      return;
+    }
+
+    expect(packed.value.entryPaths).toEqual(['LICENSE', 'README.md', 'rattlebell.json', 'src/a-b.rt', 'src/lib.rt']);
+    expect(packed.value.manifest.name).toBe(PACKAGE_MANIFEST.name);
+  });
+
+  it('gives equal bytes and integrity when the files on disk change their mtime and mode', async () =>
+  {
+    await writeFolderFiles(folderPath, { 'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST), 'src/lib.rt': 'lib' });
+
+    const first = await packPackageFolder(folderPath);
+    await utimes(path.join(folderPath, 'src/lib.rt'), new Date('2001-02-03'), new Date('2001-02-03'));
+    await chmod(path.join(folderPath, 'src/lib.rt'), 0o600);
+    const second = await packPackageFolder(folderPath);
+
+    expect(first.success && second.success).toBe(true);
+
+    if (!first.success || !second.success)
+    {
+      return;
+    }
+
+    expect(Buffer.from(second.value.bytes).equals(Buffer.from(first.value.bytes))).toBe(true);
+    expect(second.value.integrity).toBe(first.value.integrity);
+  });
+
+  it('answers the integrity as sha256- and the base64 SHA-256 of the bytes', async () =>
+  {
+    await writeFolderFiles(folderPath, { 'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST) });
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success).toBe(true);
+
+    if (!packed.success)
+    {
+      return;
+    }
+
+    const digest = createHash('sha256').update(packed.value.bytes).digest('base64');
+
+    expect(packed.value.integrity).toBe(`sha256-${digest}`);
+  });
+
+  it('writes exactly the entry paths with mode 0o644, the fixed mtime, and no owner', async () =>
+  {
+    await writeFolderFiles(folderPath, { 'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST), 'src/lib.rt': 'lib' });
+    await chmod(path.join(folderPath, 'src/lib.rt'), 0o755);
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success).toBe(true);
+
+    if (!packed.success)
+    {
+      return;
+    }
+
+    const entries = await listTarballEntries(packed.value.bytes);
+
+    expect(entries.map((entry) => entry.path)).toEqual(packed.value.entryPaths);
+
+    for (const entry of entries)
+    {
+      expect(entry.mode).toBe(0o644);
+      expect(entry.mtime?.toISOString()).toBe(entries[0]?.mtime?.toISOString());
+      expect(entry.uid).toBeUndefined();
+      expect(entry.gid).toBeUndefined();
+      expect(entry.uname ?? '').toBe('');
+      expect(entry.gname ?? '').toBe('');
+    }
+  });
+
+  it('carries rattlebell.json byte for byte as the file holds it when no path dependency names a range', async () =>
+  {
+    const manifestText =
+      `{\n\t"name": "acme__demo", "version": "1.0.0",\n\t"description": "A demo package.",\n\t"license": "MIT"\n}`;
+    await writeFolderFiles(folderPath, { 'rattlebell.json': manifestText, 'src/lib.rt': 'lib' });
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success).toBe(true);
+
+    if (!packed.success)
+    {
+      return;
+    }
+
+    const contents = await readArchiveEntries(Readable.from([Buffer.from(packed.value.bytes)]), packageArchiveRules);
+
+    expect(contents.success ? contents.value.manifestText : null).toBe(manifestText);
+  });
+
+  it('carries rattlebell.json without "private": false, which the file on disk keeps', async () =>
+  {
+    const manifestText = JSON.stringify({ ...PACKAGE_MANIFEST, private: false });
+    await writeFolderFiles(folderPath, { 'rattlebell.json': manifestText, 'src/lib.rt': 'lib' });
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success).toBe(true);
+
+    if (!packed.success)
+    {
+      return;
+    }
+
+    const contents = await readArchiveEntries(Readable.from([Buffer.from(packed.value.bytes)]), packageArchiveRules);
+
+    expect(contents.success ? contents.value.manifestText : null).toBe(
+      `${JSON.stringify(PACKAGE_MANIFEST, null, 2)}\n`,
+    );
+  });
+
+  it('answers manifest-not-found for a folder without rattlebell.json', async () =>
+  {
+    await writeFolderFiles(folderPath, { 'src/lib.rt': 'lib' });
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success ? null : packed.error.code).toBe('manifest-not-found');
+  });
+
+  it.each([
+    ['path-dependency-refused', { ...PACKAGE_MANIFEST, dependencies: { acme__other: { path: '../other' } } }],
+    ['private-package-refused', { ...PACKAGE_MANIFEST, private: true }],
+    ['invalid-manifest', { ...PACKAGE_MANIFEST, version: 'one' }],
+  ])('answers %s for its manifest', async (code, manifest) =>
+  {
+    await writeFolderFiles(folderPath, { 'rattlebell.json': JSON.stringify(manifest) });
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success ? null : packed.error.code).toBe(code);
+  });
+
+  it.each(['src/link.rt', 'src/.hidden-link'])('answers archive-entry-refused for the symlink %s', async (linkPath) =>
+  {
+    await writeFolderFiles(folderPath, { 'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST), 'src/lib.rt': 'lib' });
+    await symlink(path.join(folderPath, 'src/lib.rt'), path.join(folderPath, linkPath));
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success ? null : packed.error.code).toBe('archive-entry-refused');
+  });
+
+  it('answers archive-entry-refused for A.md beside a.md', async (context) =>
+  {
+    if (await isFileSystemCaseInsensitive())
+    {
+      context.skip();
+    }
+
+    await writeFolderFiles(folderPath, {
+      'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST),
+      'A.md': 'upper',
+      'a.md': 'lower',
+    });
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success ? null : packed.error.code).toBe('archive-entry-refused');
+  });
+
+  it('packs the same bytes and entry paths again in a folder that holds the tarball of its earlier pack', async () =>
+  {
+    await writeFolderFiles(folderPath, { 'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST), 'src/lib.rt': 'lib' });
+
+    const first = await packPackageFolder(folderPath);
+
+    expect(first.success).toBe(true);
+
+    if (!first.success)
+    {
+      return;
+    }
+
+    const fileName = formatArchiveFileName(first.value.manifest.name, first.value.manifest.version);
+    await writeFile(path.join(folderPath, fileName), first.value.bytes);
+    const second = await packPackageFolder(folderPath);
+
+    expect(second.success).toBe(true);
+
+    if (!second.success)
+    {
+      return;
+    }
+
+    expect(Buffer.from(second.value.bytes).equals(Buffer.from(first.value.bytes))).toBe(true);
+    expect(second.value.entryPaths).toEqual(first.value.entryPaths);
+  });
+
+  it('packs rattlebell.json without overrides, to the bytes of a folder that holds the stripped manifest', async () =>
+  {
+    const manifestText = JSON.stringify({ ...PACKAGE_MANIFEST, overrides: { acme__other: '^2.0.0' } });
+    const strippedFolderPath = await createTemporaryFolder();
+    await writeFolderFiles(folderPath, { 'rattlebell.json': manifestText, 'src/lib.rt': 'lib' });
+    await writeFolderFiles(strippedFolderPath, {
+      'rattlebell.json': `${JSON.stringify(PACKAGE_MANIFEST, null, 2)}\n`,
+      'src/lib.rt': 'lib',
+    });
+
+    const packed = await packPackageFolder(folderPath);
+    const strippedPacked = await packPackageFolder(strippedFolderPath);
+
+    expect(packed.success && strippedPacked.success).toBe(true);
+
+    if (!packed.success || !strippedPacked.success)
+    {
+      return;
+    }
+
+    const entries = await listTarballEntries(packed.value.bytes);
+    const manifestEntryText = entries.find((entry) => entry.path === 'rattlebell.json')?.text ?? '';
+
+    expect(JSON.parse(manifestEntryText)).toEqual(PACKAGE_MANIFEST);
+    expect(parsePublishedManifestText(manifestEntryText).success).toBe(true);
+    expect(packed.value.manifest.name).toBe(PACKAGE_MANIFEST.name);
+    expect(Buffer.from(packed.value.bytes).equals(Buffer.from(strippedPacked.value.bytes))).toBe(true);
+  });
+
+  it('packs a manifest that needs no change to the tar bytes of its file on disk', async () =>
+  {
+    await writeFolderFiles(folderPath, { 'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST), 'src/lib.rt': 'lib' });
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success).toBe(true);
+
+    if (!packed.success)
+    {
+      return;
+    }
+
+    const expectedTarBytes = await create(
+      {
+        cwd: folderPath,
+        portable: true,
+        mtime: new Date('1985-10-26T08:15:00.000Z'),
+        noDirRecurse: true,
+        onWriteEntry: (entry: WriteEntry) =>
+        {
+          if (entry.stat !== undefined)
+          {
+            entry.stat.mode = 0o100644;
+          }
+        },
+      },
+      packed.value.entryPaths,
+    ).concat();
+
+    expect(gunzipSync(packed.value.bytes).equals(expectedTarBytes)).toBe(true);
+  });
+
+  it('counts rattlebell.json in the unpacked size at its packed length', async () =>
+  {
+    const manifestText = JSON.stringify({ ...PACKAGE_MANIFEST, overrides: { acme__other: '^2.0.0' } });
+    const packedManifestLength = Buffer.byteLength(`${JSON.stringify(PACKAGE_MANIFEST, null, 2)}\n`);
+    await writeFolderFiles(folderPath, { 'rattlebell.json': manifestText, 'README.md': '' });
+    await truncate(path.join(folderPath, 'README.md'), ARCHIVE_UNPACKED_MAX_BYTES - packedManifestLength);
+    // A link after rattlebell.json in the walk: reaching it proves the manifest was admitted within the limit.
+    await symlink(path.join(folderPath, 'README.md'), path.join(folderPath, 'src-link.rt'));
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success ? null : packed.error.code).toBe('archive-entry-refused');
+  });
+});
+
+describe('formatArchiveFileName', () =>
+{
+  it.each([
+    ['acme', '1.0.0'],
+    ['acme__file_path', '1.2.0'],
+    ['acme__file_path', '1.0.0-rc.md'],
+    ['acme__file_path', '1.0.0-x.rt'],
+    ['acme__file_path', '1.0.0-x.rs'],
+    ['acme__file_path', '1.0.0-x.antt'],
+  ])('names a tarball of %s %s that no pack takes in', (name, version) =>
+  {
+    const fileName = formatArchiveFileName(packageNameSchema.parse(name), versionSchema.parse(version));
+
+    expect(isPackableFileName(fileName)).toBe(false);
+  });
+});

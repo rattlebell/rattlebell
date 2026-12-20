@@ -1,0 +1,41 @@
+# Errors
+
+This page explains the shape of an error of `bell` and lists every error code with its HTTP status.
+
+## The shape of an error
+
+Every error carries three fields:
+
+- `code`: a stable code from the table below.
+- `message`: what went wrong.
+- `fix`: a ready prompt with which an AI agent, or you, fixes the cause.
+
+With `--json`, `bell` prints the outcome as one line of JSON on stdout, and a failed command exits with status 1. For an error, the outcome is `ok: false` with the error beside it:
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "invalid-package-name",
+    "message": "The package name \"File_Path\" holds an upper-case letter.",
+    "fix": "Use lower-case letters and digits in segments joined by single underscores, such as file_path. Write a scoped name as @scope/name, which is the crate scope__name."
+  }
+}
+```
+
+A command that succeeds prints `ok: true` with its result. The whole contract of `--json`, with the events and the exit status, is in [JSON output](/docs/json-output).
+
+## Error codes
+
+The status is the HTTP status the registry answers the code with. A code without a status is one only the CLI raises, such as `lockfile-frozen` or `compiler-not-found`.
+
+<!-- bell:error-codes -->
+
+## Toolchain errors
+
+These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/docs/building#how-bell-build-finds-the-compiler) finds the compiler:
+
+- `toolchain-not-found`: the registry holds no verified toolchain of the commit named, or none at all yet.
+- `toolchain-not-pinned`: `rattlebell.json` names no `rattle`, and `RATTLE_HOME` is not set. The fix is `bell toolchain install`.
+- `toolchain-not-installed`: the store lacks the toolchain the project pins. The fix is `bell toolchain install`.
+- `host-unsupported`: the machine is not x86-64 Linux with AVX2. A local build in a container is planned next, for the two newest generations of Apple silicon MacBooks, and a remote build may follow.
