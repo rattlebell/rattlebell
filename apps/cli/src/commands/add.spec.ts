@@ -43,9 +43,13 @@ vi.mock('../lib/links.ts', async () =>
   return kit.fakeLinksModule;
 });
 
-const runAdd = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<AddResult>> =>
+const runAdd = (
+  positionals: string[],
+  env: Record<string, string> = {},
+  isUnsafe = false,
+): Promise<BellResult<AddResult>> =>
 {
-  return addCommand.run({ options: { unsafe: false }, positionals: positionals }, buildSpecCommandContext(env));
+  return addCommand.run({ options: { unsafe: isUnsafe }, positionals: positionals }, buildSpecCommandContext(env));
 };
 
 const yamlYank: VersionYank = { message: 'Loses keys with a dot.', yankedAt: '2026-12-01T00:00:00.000Z' };
@@ -106,9 +110,44 @@ describe('addCommand', () =>
         install: { yanks: { yanked: [{ name: 'yaml', version: '0.3.0', yank: yamlYank }], unchecked: [] } },
       },
     });
-    expect(added.success ? addCommand.text(added.value).split('\n').at(-1) : null).toBe(
+    expect(added.success ? addCommand.text(added.value).split('\n') : null).toContain(
       'yaml 0.3.0 is yanked. It stays installed from rattlebell.lock, but a new resolution does not take it. Message of the yank: Loses keys with a dot.',
     );
+  });
+
+  it('writes each package named with --unsafe into unsafeDependencies, takes it out of dependencies, and names the list', async () =>
+  {
+    const added = await runAdd(['json@^1.3.0', 'acme__file_path'], {}, true);
+
+    expect(added).toMatchObject({
+      success: true,
+      value: {
+        added: [
+          { name: 'json', range: '^1.3.0', isUnsafe: true },
+          { name: 'acme__file_path', range: '^1.4.0', isUnsafe: true },
+        ],
+      },
+    });
+    expect(specWorld.savedManifests[0]?.dependencies).toEqual({});
+    expect(specWorld.savedManifests[0]?.unsafeDependencies).toEqual({ json: '^1.3.0', acme__file_path: '^1.4.0' });
+    expect(added.success ? addCommand.text(added.value).split('\n').slice(0, 2) : null).toEqual([
+      'Added json ^1.3.0 to unsafeDependencies.',
+      'Added @acme/file_path ^1.4.0 to unsafeDependencies.',
+    ]);
+  });
+
+  it('moves a package of unsafeDependencies back into dependencies when added without --unsafe', async () =>
+  {
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { acme__file_path: '^1.2.0' });
+
+    const added = await runAdd(['acme__file_path@^1.4.0']);
+
+    expect(added).toMatchObject({
+      success: true,
+      value: { added: [{ name: 'acme__file_path', range: '^1.4.0', isUnsafe: false }] },
+    });
+    expect(specWorld.savedManifests[0]?.dependencies).toEqual({ json: '^1.0.0', acme__file_path: '^1.4.0' });
+    expect(specWorld.savedManifests[0]?.unsafeDependencies).toEqual({});
   });
 
   it('ends its text with the summary of its install', async () =>

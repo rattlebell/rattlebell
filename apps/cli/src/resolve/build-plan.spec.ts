@@ -139,6 +139,21 @@ describe('planBuild', () =>
     expect(getProjectCrateNames(getPlannedCommand(outcome))).toEqual(['c', 'b', 'a', 'app']);
   });
 
+  it('gives the root crate the unsafeDependencies of the root manifest among its crate names', () =>
+  {
+    const outcome = planSpecBuild({
+      packages: { geometry: buildRegistryEntry([]), text_utils: buildRegistryEntry([]) },
+      rootManifest: manifestSchema.parse({
+        ...buildSpecManifest({ name: 'app', dependencies: { text_utils: '^1.0.0' } }),
+        unsafeDependencies: { geometry: '^1.0.0' },
+      }),
+    });
+
+    expect(getProjectCrateArguments(getPlannedCommand(outcome)).at(-1)).toBe(
+      'app=/work/app/src/lib.rt,core,std,geometry,text_utils',
+    );
+  });
+
   it('reads the root file of a locked crate from its manifest under its link', () =>
   {
     const outcome = planSpecBuild({

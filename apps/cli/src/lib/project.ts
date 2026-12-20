@@ -277,7 +277,7 @@ export const loadLocalPackages = async (project: Project): Promise<BellResult<Re
   return { success: true, value: localPackages };
 };
 
-// The fields in the order of the schema, each one that equals its default left out.
+// The fields in the order of the schema, each one that equals its default left out, each list of dependencies by name.
 const toManifestDocument = (manifest: Manifest): Record<string, unknown> =>
 {
   const document: Record<string, unknown> = {};
@@ -286,7 +286,9 @@ const toManifestDocument = (manifest: Manifest): Record<string, unknown> =>
 
   for (const field of fields)
   {
-    const value = field === 'dependencies' ? sortKeysByCodeUnit(manifest.dependencies) : manifest[field];
+    const value = field === 'dependencies' || field === 'unsafeDependencies'
+      ? sortKeysByCodeUnit(manifest[field])
+      : manifest[field];
     const fieldDefault = manifestSchema.shape[field].safeParse(undefined);
 
     if (fieldDefault.success && JSON.stringify(fieldDefault.data) === JSON.stringify(value))

@@ -118,6 +118,7 @@ describe('bell why', () =>
         projectName: 'app',
         name: 'serde',
         locked: lockedSerde,
+        isUnsafe: false,
         chains: [
           [{ name: 'serde', locked: lockedSerde }],
           [{ name: 'acme__file_path', locked: lockedFilePath }, { name: 'serde', locked: lockedSerde }],
@@ -179,8 +180,34 @@ describe('bell why', () =>
 
     expect(outcome).toEqual({
       success: true,
-      value: { projectName: 'app', name: 'stale', locked: lockedStale, chains: [] },
+      value: { projectName: 'app', name: 'stale', locked: lockedStale, isUnsafe: false, chains: [] },
     });
+  });
+
+  it('starts chains at unsafeDependencies of the root too, and says in the head line that the package stands there', async () =>
+  {
+    const unsafeProject: Project = {
+      folderPath: '/project',
+      manifest: manifestSchema.parse({
+        ...project.manifest,
+        dependencies: { serde: '^1.2.0' },
+        unsafeDependencies: { text: '^2.0.0' },
+      }),
+    };
+    arrangeProject({ project: { success: true, value: unsafeProject }, lockfile: { success: true, value: lockfile } });
+
+    const outcome = await runWhy(['text']);
+
+    if (!outcome.success)
+    {
+      throw new Error(`bell why failed with ${outcome.error.code}.`);
+    }
+
+    expect(outcome.value.isUnsafe).toBe(true);
+    expect(whyCommand.text(outcome.value)).toBe(
+      `text 2.0.3 (in unsafeDependencies) is in the graph of app through 1 chain:
+  app → text 2.0.3`,
+    );
   });
 
   it.each([['@acme/file_path'], ['acme__file_path'], ['@Acme/File_Path']])(

@@ -1,46 +1,23 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
+import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { formatPackageDisplayName, listPackageEntries } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
-import type { LockfileYankReport } from '../resolve/locked-yanks.ts';
+import type { PackageChange } from '../lib/locked-packages.ts';
+import type { InstallResult } from './install.ts';
 
-import { findRegistryVersion } from '../lib/locked-packages.ts';
+import { listPackageChanges } from '../lib/locked-packages.ts';
 import { loadLockfile } from '../lib/lockfile.ts';
 import { parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { formatLockfileLine, formatLockfileYankReportLines, installReleasedLocks } from './install.ts';
+import { formatInstallReportLines, formatLockfileLine, installReleasedLocks } from './install.ts';
 
-type PackageChangeMoved = {
-  kind: 'moved';
-  name: PackageName;
-  leftVersion: Version;
-  tookVersion: Version;
-};
-
-type PackageChangeAdded = {
-  kind: 'added';
-  name: PackageName;
-  tookVersion: Version;
-};
-
-type PackageChangeRemoved = {
-  kind: 'removed';
-  name: PackageName;
-  leftVersion: Version;
-};
-
-type PackageChange = PackageChangeMoved | PackageChangeAdded | PackageChangeRemoved;
-
-export type UpdateResult = {
+export type UpdateResult = Pick<InstallResult, 'lockfileChanged' | 'yanks' | 'platform' | 'passedOver'> & {
   changes: PackageChange[];
-  lockfileChanged: boolean;
-  yanks: LockfileYankReport;
 };
 
 const listRegistryNames = (packages: Lockfile['packages']): PackageName[] =>
@@ -116,49 +93,6 @@ export const findReleasedNames = (params: {
   };
 };
 
-// A path entry holds no version, so a name that switches between the registry and a path lists no change.
-const findPackageChange = (params: {
-  name: PackageName;
-  left: LockedPackage | null;
-  took: LockedPackage | null;
-}): PackageChange | null =>
-{
-  const leftVersion = findRegistryVersion(params.left);
-  const tookVersion = findRegistryVersion(params.took);
-
-  if (params.left === null && tookVersion !== null)
-  {
-    return { kind: 'added', name: params.name, tookVersion: tookVersion };
-  }
-
-  if (params.took === null && leftVersion !== null)
-  {
-    return { kind: 'removed', name: params.name, leftVersion: leftVersion };
-  }
-
-  if (leftVersion !== null && tookVersion !== null && leftVersion !== tookVersion)
-  {
-    return { kind: 'moved', name: params.name, leftVersion: leftVersion, tookVersion: tookVersion };
-  }
-
-  return null;
-};
-
-const listPackageChanges = (previous: Lockfile | null, packages: Lockfile['packages']): PackageChange[] =>
-{
-  const leftEntries = new Map<PackageName, LockedPackage>(
-    previous === null ? [] : listPackageEntries(previous.packages),
-  );
-  const tookEntries = new Map<PackageName, LockedPackage>(listPackageEntries(packages));
-  const names = new Set([...leftEntries.keys(), ...tookEntries.keys()]);
-  const changes = [...names].toSorted().map((name) =>
-  {
-    return findPackageChange({ name: name, left: leftEntries.get(name) ?? null, took: tookEntries.get(name) ?? null });
-  });
-
-  return changes.filter((change): change is PackageChange => change !== null);
-};
-
 const formatPackageChange = (change: PackageChange): string =>
 {
   const packageText = formatPackageDisplayName(change.name);
@@ -227,6 +161,8 @@ export const updateCommand: Command<'update', UpdateResult> = {
         changes: listPackageChanges(lockfile.value, installed.value.packages),
         lockfileChanged: installed.value.lockfileChanged,
         yanks: installed.value.yanks,
+        platform: installed.value.platform,
+        passedOver: installed.value.passedOver,
       },
     };
   },
@@ -236,10 +172,6 @@ export const updateCommand: Command<'update', UpdateResult> = {
       ? ['No package moved.']
       : result.changes.map(formatPackageChange);
 
-    return [
-      ...changeLines,
-      formatLockfileLine(result.lockfileChanged),
-      ...formatLockfileYankReportLines(result.yanks),
-    ].join('\n');
+    return [...changeLines, formatLockfileLine(result.lockfileChanged), ...formatInstallReportLines(result)].join('\n');
   },
 };

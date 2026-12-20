@@ -2,29 +2,30 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { findNewestResolvableVersion } from '@rattlebell/contract/index-document';
-import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { findNewestResolvableVersion, findVersionPlatformCheckState } from '@rattlebell/contract/index-document';
+import { getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { findPackageEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { Command } from '../command.ts';
-import type { LoadDocument } from '../resolve/resolve.ts';
+import type { CandidateRefusal, LoadDocument } from '../resolve/resolve.ts';
 
 import { findRegistryVersion } from '../lib/locked-packages.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
 import { formatTextColumns } from '../lib/text-columns.ts';
-import { findReleaseAgeComingOfAge } from '../resolve/resolve.ts';
+import { findReleaseAgeComingOfAge, formatCandidateRefusal } from '../resolve/resolve.ts';
 import { buildRunDocumentLoader, planReleasedLocks } from './install.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';
 
 type OutdatedPackage = {
   name: PackageName;
-  // The root rattlebell.json declares it.
+  // The root rattlebell.json declares it, in either list of dependencies.
   isDirect: boolean;
   lockedVersion: Version;
   // null when bell update would drop the package from rattlebell.lock.
@@ -34,6 +35,8 @@ type OutdatedPackage = {
   newestComesOfAgeAt: string | null;
   // The override of rattlebell.json the newest version falls outside; null when no override keeps it out.
   newestOutsideOverride: Range | null;
+  // null when the registry does not check the package.
+  newestPlatformCheckState: PlatformCheckState | null;
 };
 
 export type OutdatedResult = {
@@ -94,12 +97,13 @@ const findOutdatedPackage = async (params: {
     success: true,
     value: {
       name: params.name,
-      isDirect: findPackageEntry(params.manifest.dependencies, params.name) !== null,
+      isDirect: findPackageEntry(getDirectDependencies(params.manifest), params.name) !== null,
       lockedVersion: lockedVersion,
       updateVersion: findRegistryVersion(plannedEntry),
       newestVersion: newest.version,
       newestComesOfAgeAt: comesOfAge === null ? null : comesOfAge.toISOString(),
       newestOutsideOverride: outsideOverride,
+      newestPlatformCheckState: findVersionPlatformCheckState(document.value, newest),
     },
   };
 };
@@ -136,21 +140,29 @@ const compareOutdatedPackages = (left: OutdatedPackage, right: OutdatedPackage):
   return compareCodeUnits(left.name, right.name);
 };
 
+// The refusals of the candidate rule stand in parentheses after the version, an override that keeps it out after them.
 const formatNewestCell = (outdated: OutdatedPackage): string =>
 {
-  const marks: string[] = [];
+  const refusals: CandidateRefusal[] = [];
+
+  if (outdated.newestPlatformCheckState !== null && outdated.newestPlatformCheckState !== 'accepted')
+  {
+    refusals.push({ kind: 'not-accepted', state: outdated.newestPlatformCheckState });
+  }
 
   if (outdated.newestComesOfAgeAt !== null)
   {
-    marks.push(`younger than the minimum release age until ${outdated.newestComesOfAgeAt}`);
+    refusals.push({ kind: 'too-young', comesOfAgeAt: outdated.newestComesOfAgeAt });
   }
 
-  if (outdated.newestOutsideOverride !== null)
+  const versionText = [outdated.newestVersion, ...refusals.map(formatCandidateRefusal)].join(' ');
+
+  if (outdated.newestOutsideOverride === null)
   {
-    marks.push(`outside the override ${outdated.newestOutsideOverride} of ${MANIFEST_FILE_NAME}`);
+    return versionText;
   }
 
-  return [outdated.newestVersion, ...marks].join(', ');
+  return `${versionText}, outside the override ${outdated.newestOutsideOverride} of ${MANIFEST_FILE_NAME}`;
 };
 
 export const outdatedCommand: Command<'outdated', OutdatedResult> = {

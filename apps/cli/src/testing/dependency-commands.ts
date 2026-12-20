@@ -1,15 +1,17 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { IndexDocument, VersionYank } from '@rattlebell/contract/index-document';
+import type { IndexDocument, IndexVersion, VersionYank } from '@rattlebell/contract/index-document';
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
 import type { Integrity, Range, Version } from '@rattlebell/contract/versions';
 
 import { createHash } from 'node:crypto';
 
-import { manifestSchema } from '@rattlebell/contract/manifest';
+import { getDirectDependencies, manifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema, scopeSchema } from '@rattlebell/contract/names';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
+import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import {
   findNewestSatisfyingVersion,
   integritySchema,
@@ -25,9 +27,9 @@ import type * as LinksModule from '../lib/links.ts';
 import type * as LockfileModule from '../lib/lockfile.ts';
 import type * as ProjectModule from '../lib/project.ts';
 import type { PackageStore } from '../lib/store.ts';
-import type { LockfileYankReport } from '../resolve/locked-yanks.ts';
+import type { LockedPlatformReport, LockfileYankReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
-import type { LocalPackage } from '../resolve/resolve.ts';
+import type { LocalPackage, PassedOverPackage } from '../resolve/resolve.ts';
 
 import { createPackageStore } from '../lib/store.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
@@ -50,6 +52,8 @@ type SpecWorld = {
   lockfile: Lockfile | null;
   locals: Record<PackageName, LocalPackage>;
   resolutionError: BellError | null;
+  // What the fake resolver answers as passed over, since the rule has its home in resolve/resolve.ts.
+  resolutionPassedOver: PassedOverPackage[];
   documents: IndexDocument[];
   tarballFaults: Map<string, SpecTarballFault>;
   storedPackages: Set<string>;
@@ -83,7 +87,12 @@ export const emptyCrateLinkChanges = buildEmptyCrateLinkChanges();
 
 export const emptyLockfileYankReport: LockfileYankReport = { yanked: [], unchecked: [] };
 
-export const buildSpecManifest = (dependencies: Record<string, string | { path: string; }>): Manifest =>
+export const emptyLockedPlatformReport: LockedPlatformReport = { unsafe: [], notCheckedByPlatform: [] };
+
+export const buildSpecManifest = (
+  dependencies: Record<string, string | { path: string; }>,
+  unsafeDependencies: Record<string, string> = {},
+): Manifest =>
 {
   return manifestSchema.parse({
     name: 'app',
@@ -91,7 +100,14 @@ export const buildSpecManifest = (dependencies: Record<string, string | { path: 
     description: 'The application of the spec.',
     license: 'MIT',
     dependencies: dependencies,
+    unsafeDependencies: unsafeDependencies,
   });
+};
+
+// One check of a single toolchain, so the version reads as its state.
+export const buildSpecPlatformChecks = (state: PlatformCheckState): IndexVersion['platformChecks'] =>
+{
+  return [{ rattle: rattleRevisionSchema.parse('0123456789abcdef0123456789abcdef01234567'), state: state }];
 };
 
 const buildEmptySpecWorld = (): SpecWorld =>
@@ -101,6 +117,7 @@ const buildEmptySpecWorld = (): SpecWorld =>
     lockfile: null,
     locals: {},
     resolutionError: null,
+    resolutionPassedOver: [],
     documents: [],
     tarballFaults: new Map(),
     storedPackages: new Set(),
@@ -174,19 +191,23 @@ export const buildLockedRegistryPackage = (
   };
 };
 
-// Adds the published versions of one package to the registry of the spec, each with the ranges of its dependencies
-// and its yank, both keyed by the version.
+// Adds the published versions of one package to the registry of the spec, each with the ranges of its dependencies,
+// its yank, and its platform state, keyed by the version. With platform states the platform checks the package, and a
+// version without one reads as pending.
 export const publishSpecPackage = (
   name: string,
   versions: string[],
   byVersion: {
     dependencies?: Record<string, Record<string, string>>;
     yanks?: Record<string, VersionYank>;
+    platformStates?: Record<string, PlatformCheckState>;
   } = {},
 ): void =>
 {
   const indexVersions = versions.map((version) =>
   {
+    const platformState = byVersion.platformStates?.[version];
+
     return buildSpecIndexVersion({
       name: name,
       version: version,
@@ -194,6 +215,7 @@ export const publishSpecPackage = (
       publishedAt: '2025-01-01T00:00:00.000Z',
       dependencies: byVersion.dependencies?.[version] ?? {},
       yank: byVersion.yanks?.[version] ?? null,
+      platformChecks: platformState === undefined ? [] : buildSpecPlatformChecks(platformState),
     });
   });
 
@@ -201,7 +223,7 @@ export const publishSpecPackage = (
     name: toSpecName(name),
     owner: scopeSchema.parse('acme'),
     versions: indexVersions,
-    isCheckedByPlatform: false,
+    isCheckedByPlatform: byVersion.platformStates !== undefined,
   });
 };
 
@@ -315,7 +337,7 @@ export const fakeResolveModule: typeof ResolveModule = {
 
     const packages: Lockfile['packages'] = {};
 
-    for (const [name, dependency] of Object.entries(params.root.dependencies))
+    for (const [name, dependency] of Object.entries(getDirectDependencies(params.root)))
     {
       const locked = await resolveSpecDependency({
         name: toSpecName(name),
@@ -333,7 +355,10 @@ export const fakeResolveModule: typeof ResolveModule = {
       packages[toSpecName(name)] = locked.value;
     }
 
-    return { success: true, value: { formatVersion: 1, packages: packages } };
+    return {
+      success: true,
+      value: { lockfile: { formatVersion: 1, packages: packages }, passedOver: specWorld.resolutionPassedOver },
+    };
   },
 };
 
@@ -400,7 +425,7 @@ export const fakeLockfileModule: typeof LockfileModule = {
     }
 
     const lockedPackages = params.lockfile.packages;
-    const dependencies = Object.entries(params.rootManifest.dependencies);
+    const dependencies = Object.entries(getDirectDependencies(params.rootManifest));
     const fits = dependencies.length === Object.keys(lockedPackages).length
       && dependencies.every(([name, dependency]) =>
       {
