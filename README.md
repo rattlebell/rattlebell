@@ -2,7 +2,7 @@
 
 _Hear what's coming._
 
-rattlebell is a security-first package manager and registry for the language Rattle. Its command line is `bell`, and its registry is [rattlebell.com](https://rattlebell.com).
+rattlebell is a security-first package manager and registry for the language Rattle. Its command line is `bell` (or `b` for short), and its registry is [rattlebell.com](https://rattlebell.com).
 
 ## Install
 
