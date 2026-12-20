@@ -90,10 +90,22 @@ export const manifestSchema = z.strictObject({
   // it never leaves the machine.
   rattle: rattleRevisionSchema.nullable().default(null),
   dependencies: z.record(packageNameSchema, z.union([rangeSchema, pathDependencySchema])).default({}),
+  // The dependencies the project builds with although the platform accepted no version of their range: each name
+  // waives the platform check for its package. A pack moves them into dependencies.
+  unsafeDependencies: z.record(packageNameSchema, rangeSchema).default({}),
   overrides: overridesSchema.default({}),
-});
+}).refine(
+  (manifest) => !Object.keys(manifest.unsafeDependencies).some((name) => Object.hasOwn(manifest.dependencies, name)),
+  { error: 'a name stands in dependencies or in unsafeDependencies, not in both', path: ['unsafeDependencies'] },
+);
 
 export type Manifest = z.infer<typeof manifestSchema>;
+
+// Every dependency of a manifest, the unsafe ones among them: the crates its crate builds against.
+export const getDirectDependencies = (manifest: Manifest): Manifest['dependencies'] =>
+{
+  return { ...manifest.dependencies, ...manifest.unsafeDependencies };
+};
 
 // rattlebell.json as it leaves the machine: every dependency is a range of the registry, so each resolves to an
 // immutable version with a hash.

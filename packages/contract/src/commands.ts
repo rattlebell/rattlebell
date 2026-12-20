@@ -132,8 +132,15 @@ export const commandCatalogue = {
   },
   add: {
     summary: 'Add dependencies to rattlebell.json and install them.',
-    usage: 'bell add <name>[@<range>]...',
-    options: {},
+    usage: 'bell add [--unsafe] <name>[@<range>]...',
+    options: {
+      unsafe: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Add each package to unsafeDependencies, so the build takes it although the platform accepted no version of its range.',
+      },
+    },
     allowPositionals: true,
     guide: dependenciesGuide,
     note: null,

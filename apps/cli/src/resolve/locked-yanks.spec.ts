@@ -39,7 +39,12 @@ const buildSpecDocument = (name: string, versions: { version: string; yank: Vers
     });
   });
 
-  return { name: toSpecName(name), owner: scopeSchema.parse('acme'), versions: indexVersions };
+  return {
+    name: toSpecName(name),
+    owner: scopeSchema.parse('acme'),
+    versions: indexVersions,
+    isCheckedByPlatform: false,
+  };
 };
 
 const buildDocuments = (

@@ -490,7 +490,7 @@ Could not check 2 packages for a yank, because their index documents did not loa
     const writeCount = await countTerminalWrites(async () =>
     {
       await runInstall(null);
-      await addCommand.run({ options: {}, positionals: ['yaml'] }, context);
+      await addCommand.run({ options: { unsafe: false }, positionals: ['yaml'] }, context);
       await removeCommand.run({ options: {}, positionals: ['yaml'] }, context);
     });
 

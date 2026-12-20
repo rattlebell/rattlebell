@@ -45,7 +45,7 @@ vi.mock('../lib/links.ts', async () =>
 
 const runAdd = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<AddResult>> =>
 {
-  return addCommand.run({ options: {}, positionals: positionals }, buildSpecCommandContext(env));
+  return addCommand.run({ options: { unsafe: false }, positionals: positionals }, buildSpecCommandContext(env));
 };
 
 const yamlYank: VersionYank = { message: 'Loses keys with a dot.', yankedAt: '2026-12-01T00:00:00.000Z' };

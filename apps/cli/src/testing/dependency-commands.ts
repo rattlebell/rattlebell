@@ -197,7 +197,12 @@ export const publishSpecPackage = (
     });
   });
 
-  specWorld.documents.push({ name: toSpecName(name), owner: scopeSchema.parse('acme'), versions: indexVersions });
+  specWorld.documents.push({
+    name: toSpecName(name),
+    owner: scopeSchema.parse('acme'),
+    versions: indexVersions,
+    isCheckedByPlatform: false,
+  });
 };
 
 export const setSpecTarballFault = (name: string, version: string, fault: SpecTarballFault): void =>
