@@ -171,6 +171,11 @@ export const formatPackageDisplayName = (name: PackageName): string =>
   return `@${name.slice(0, separatorIndex)}/${name.slice(separatorIndex + SCOPE_SEPARATOR.length)}`;
 };
 
+export const formatPackageDisplayNames = (names: PackageName[]): string =>
+{
+  return names.map((name) => formatPackageDisplayName(name)).join(', ');
+};
+
 export const formatPackageVersionDisplayName = (name: PackageName, version: Version): string =>
 {
   return `${formatPackageDisplayName(name)} ${version}`;

@@ -3,8 +3,8 @@ import type { PathDependency } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range } from '@rattlebell/contract/versions';
 
-import { getDirectDependencies } from '@rattlebell/contract/manifest';
-import { findPackageEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
+import { getDirectDependencies, isUnsafeDependency } from '@rattlebell/contract/manifest';
+import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
@@ -75,7 +75,7 @@ export const lsCommand: Command<'ls', LsResult> = {
       return {
         name: name,
         requested: requested,
-        isUnsafe: findPackageEntry(project.value.manifest.unsafeDependencies, name) !== null,
+        isUnsafe: isUnsafeDependency(project.value.manifest, name),
         locked: lockfile.value?.packages[name] ?? null,
       };
     });

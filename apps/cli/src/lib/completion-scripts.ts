@@ -2,6 +2,8 @@ import type { CommandOptions, CompletionShell } from '@rattlebell/contract/comma
 
 import type { CommandEntry } from '../command.ts';
 
+import { quotePosixShellText } from './shell-arguments.ts';
+
 // The package installs the program under all three names.
 const programNames = ['bell', 'b', 'rattlebell'];
 
@@ -88,13 +90,6 @@ const formatFlagWords = (flags: CompletionFlag[]): string =>
 const formatValueFlagWords = (flags: CompletionFlag[]): string =>
 {
   return formatFlagWords(flags.filter((flag) => flag.takesValue));
-};
-
-// A single quote ends a quoted text in bash and zsh, so each one inside closes the quote, stands escaped, and opens it
-// again.
-const quotePosixShellText = (text: string): string =>
-{
-  return `'${text.replaceAll(`'`, `'\\''`)}'`;
 };
 
 // Inside single quotes fish reads \' and \\ as escapes.

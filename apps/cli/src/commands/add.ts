@@ -4,6 +4,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Range } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { removeManifestDependencies } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { rangeSchema } from '@rattlebell/contract/versions';
 
@@ -14,7 +15,6 @@ import type { InstallResult } from './install.ts';
 import { parseDependencyArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { formatInstallSummary, installChangedManifest } from './install.ts';
-import { removeManifestDependencies } from './remove.ts';
 
 type AddedDependency = {
   name: PackageName;

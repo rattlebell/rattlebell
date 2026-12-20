@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   getDirectDependencies,
   getEffectiveRange,
+  isUnsafeDependency,
   manifestSchema,
   overridesSchema,
   publishedManifestSchema,
+  removeManifestDependencies,
 } from './manifest.ts';
 import { packageNameSchema } from './names.ts';
 import { rangeSchema } from './versions.ts';
@@ -95,6 +97,40 @@ describe('getDirectDependencies', () =>
       text_case: { path: '../text_case' },
       text_utf8: '^2.0.0',
     });
+  });
+});
+
+describe('isUnsafeDependency', () =>
+{
+  const manifest = manifestSchema.parse({
+    ...MANIFEST,
+    dependencies: { file_path: '^1.0.0' },
+    unsafeDependencies: { text_utf8: '^2.0.0' },
+  });
+
+  it.each([['text_utf8', true], ['file_path', false], ['text_case', false]])(
+    'answers for %s that it stands in unsafeDependencies: %s',
+    (name, isUnsafe) =>
+    {
+      expect(isUnsafeDependency(manifest, packageNameSchema.parse(name))).toBe(isUnsafe);
+    },
+  );
+});
+
+describe('removeManifestDependencies', () =>
+{
+  it('takes each name out of whichever list holds it and keeps the others', () =>
+  {
+    const manifest = manifestSchema.parse({
+      ...MANIFEST,
+      dependencies: { file_path: '^1.0.0', text_case: { path: '../text_case' } },
+      unsafeDependencies: { text_utf8: '^2.0.0', json: '^3.0.0' },
+    });
+    const names = ['text_case', 'text_utf8', 'serde'].map((name) => packageNameSchema.parse(name));
+    const removed = removeManifestDependencies(manifest, names);
+
+    expect(removed.dependencies).toEqual({ file_path: '^1.0.0' });
+    expect(removed.unsafeDependencies).toEqual({ json: '^3.0.0' });
   });
 });
 

@@ -19,7 +19,7 @@ import { findRegistryVersion } from '../lib/locked-packages.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
 import { formatTextColumns } from '../lib/text-columns.ts';
-import { findReleaseAgeComingOfAge, formatCandidateRefusal } from '../resolve/resolve.ts';
+import { findReleaseAgeComingOfAge, formatCandidateRefusal, toPlatformRefusal } from '../resolve/resolve.ts';
 import { buildRunDocumentLoader, planReleasedLocks } from './install.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';
 
@@ -144,10 +144,11 @@ const compareOutdatedPackages = (left: OutdatedPackage, right: OutdatedPackage):
 const formatNewestCell = (outdated: OutdatedPackage): string =>
 {
   const refusals: CandidateRefusal[] = [];
+  const platformRefusal = toPlatformRefusal(outdated.newestPlatformCheckState);
 
-  if (outdated.newestPlatformCheckState !== null && outdated.newestPlatformCheckState !== 'accepted')
+  if (platformRefusal !== null)
   {
-    refusals.push({ kind: 'not-accepted', state: outdated.newestPlatformCheckState });
+    refusals.push(platformRefusal);
   }
 
   if (outdated.newestComesOfAgeAt !== null)

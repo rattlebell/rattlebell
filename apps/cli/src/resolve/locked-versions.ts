@@ -3,15 +3,14 @@ import type { IndexDocument, YankedVersion } from '@rattlebell/contract/index-do
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
+import type { PlatformCheckState, UnacceptedPlatformCheckState } from '@rattlebell/contract/platform-checks';
 import type { Version } from '@rattlebell/contract/versions';
 
-import { findPackageEntry } from '@rattlebell/contract/names';
-
-import type { UnacceptedPlatformCheckState } from './resolve.ts';
+import { findVersionPlatformCheckState } from '@rattlebell/contract/index-document';
+import { isUnsafeDependency } from '@rattlebell/contract/manifest';
 
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
-import { findPlatformRefusal } from './resolve.ts';
+import { toPlatformRefusal } from './resolve.ts';
 
 // A package of the lockfile whose index document did not load, so neither its yank nor its platform state is known.
 export type UncheckedPackage = {
@@ -51,8 +50,8 @@ export type LockedPlatformReport = Pick<LockedVersionReport, 'unsafe' | 'notChec
 export const buildLockedVersionReport = (params: {
   lockfile: Lockfile;
   documents: Map<PackageName, BellResult<IndexDocument>>;
-  // Of the root manifest, whose keys alone waive the platform rule.
-  unsafeDependencies: Manifest['unsafeDependencies'];
+  // The root manifest, whose unsafeDependencies alone waive the platform rule.
+  root: Pick<Manifest, 'unsafeDependencies'>;
 }): LockedVersionReport =>
 {
   const report: LockedVersionReport = {
@@ -100,22 +99,20 @@ export const buildLockedVersionReport = (params: {
       report.yanked.push({ name: locked.name, version: locked.version, yank: indexVersion.yank });
     }
 
-    if (!document.value.isCheckedByPlatform)
+    const state = findVersionPlatformCheckState(document.value, indexVersion);
+
+    if (state === null)
     {
       continue;
     }
 
-    const refusal = findPlatformRefusal(document.value, indexVersion);
-
-    if (findPackageEntry(params.unsafeDependencies, locked.name) !== null)
+    if (isUnsafeDependency(params.root, locked.name))
     {
-      report.unsafe.push({
-        name: locked.name,
-        version: locked.version,
-        state: refusal === null ? 'accepted' : refusal.state,
-      });
+      report.unsafe.push({ name: locked.name, version: locked.version, state: state });
       continue;
     }
+
+    const refusal = toPlatformRefusal(state);
 
     if (refusal !== null)
     {

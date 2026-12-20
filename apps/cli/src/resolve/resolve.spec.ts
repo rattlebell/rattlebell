@@ -14,7 +14,6 @@ import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { manifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
-import { buildSpecPlatformChecks } from '../testing/dependency-commands.ts';
 import { buildSpecIndexVersion } from '../testing/index-versions.ts';
 import { formatCandidateRefusal, resolveDependencies } from './resolve.ts';
 
@@ -68,7 +67,7 @@ const buildIndexDocument = (name: string, versions: VersionFixture[]): IndexDocu
         state: fixture.state ?? 'published',
         dependencies: fixture.dependencies ?? {},
         yank: fixture.yank ?? null,
-        platformChecks: fixture.platform === undefined ? [] : buildSpecPlatformChecks(fixture.platform),
+        platform: fixture.platform ?? null,
       });
     }),
   });
@@ -1082,7 +1081,7 @@ describe('resolveDependencies with platform checks', () =>
     );
   });
 
-  it('answers version-not-accepted naming every range and a waiver command without a range when several requirements stand', async () =>
+  it('answers version-not-accepted naming every range and the range of the root in the waiver command when several requirements stand', async () =>
   {
     const error = expectError(
       await resolveWith({
@@ -1101,8 +1100,49 @@ describe('resolveDependencies with platform checks', () =>
     expect(error.code).toBe('version-not-accepted');
     expect(error.message).toContain('every range on it (<2.0.0 from the project app, >=1.0.0 from alpha 1.0.0)');
     expect(error.message).toContain(': 1.5.0 (pending).');
+    expect(error.message).toContain(`bell add 'gamma@<2.0.0' --unsafe.`);
+  });
+
+  it('answers version-not-accepted with a waiver command without a range when several transitive requirements stand', async () =>
+  {
+    const error = expectError(
+      await resolveWith({
+        root: buildManifest({ dependencies: { alpha: '^1.0.0', beta: '^1.0.0' } }),
+        documents: [
+          buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
+          buildIndexDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '>=1.2.0' } }]),
+          buildCheckedIndexDocument('gamma', [
+            { version: '1.0.0', platform: 'accepted' },
+            { version: '1.5.0', platform: 'pending' },
+            { version: '2.0.0', platform: 'accepted' },
+          ]),
+        ],
+      }),
+    );
+
+    expect(error.code).toBe('version-not-accepted');
+    expect(error.message).toContain('every range on it (^1.0.0 from alpha 1.0.0, >=1.2.0 from beta 1.0.0)');
     expect(error.message).toContain('bell add gamma --unsafe.');
   });
+
+  it.each([
+    { declaredRange: '*', command: 'bell add gamma --unsafe' },
+    { declaredRange: '>=1.0.0', command: `bell add 'gamma@>=1.0.0' --unsafe` },
+  ])(
+    'answers version-not-accepted for the declared range $declaredRange with the waiver command $command',
+    async (example) =>
+    {
+      const error = expectError(
+        await resolveWith({
+          root: buildManifest({ dependencies: { gamma: example.declaredRange } }),
+          documents: [buildCheckedIndexDocument('gamma', [{ version: '1.0.0', platform: 'refused' }])],
+        }),
+      );
+
+      expect(error.code).toBe('version-not-accepted');
+      expect(error.message).toContain(`add it to unsafeDependencies: ${example.command}.`);
+    },
+  );
 
   it('answers version-not-accepted naming the override that leaves no accepted version, with the declared range in the waiver command', async () =>
   {
@@ -1138,14 +1178,6 @@ describe('resolveDependencies with platform checks', () =>
       }],
       code: 'version-not-accepted',
     },
-    {
-      label: 'release-age-unmet when an accepted version is only too young',
-      versions: [{ version: '1.0.0', hoursAgo: 10, platform: 'accepted' as const }, {
-        version: '1.2.0',
-        platform: 'pending' as const,
-      }],
-      code: 'release-age-unmet',
-    },
   ])('answers $label', async (example) =>
   {
     const error = expectError(
@@ -1157,6 +1189,30 @@ describe('resolveDependencies with platform checks', () =>
 
     expect(error.code).toBe(example.code);
     expect(error.message).not.toContain('1.0.0 (accepted)');
+  });
+
+  it('answers release-age-unmet when an accepted version is only too young, naming the versions the platform has not accepted', async () =>
+  {
+    const error = expectError(
+      await resolveWith({
+        root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
+        documents: [
+          buildCheckedIndexDocument('file_path', [
+            { version: '1.0.0', hoursAgo: 10, platform: 'accepted' },
+            { version: '1.2.0', platform: 'pending' },
+            { version: '1.3.0', platform: 'refused' },
+          ]),
+        ],
+      }),
+    );
+
+    expect(error).toEqual({
+      code: 'release-age-unmet',
+      message:
+        'The platform has not accepted 1.3.0 (refused), 1.2.0 (pending) of file_path, and every other published version of it that satisfies ^1.0.0 from the project app and is not yanked is younger than 72 hours, the minimum release age of rattlebell.json. The first comes of age at 2026-06-03T14:00:00.000Z.',
+      fix:
+        'Run the command again after 2026-06-03T14:00:00.000Z, or admit file_path now: add "file_path" to minimumReleaseAgeExclude in rattlebell.json.',
+    });
   });
 
   it.each<{
@@ -1236,7 +1292,7 @@ describe('resolveDependencies with platform checks', () =>
     });
   });
 
-  it('moves a name no waiver covers off a locked version the platform refused to the newest accepted one', async () =>
+  it('moves a name no waiver covers off a locked version the platform refused to the newest accepted one, and lists the locked version as passed over', async () =>
   {
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
@@ -1251,6 +1307,11 @@ describe('resolveDependencies with platform checks', () =>
     });
 
     expect(findResolvedPackage(result, 'file_path')).toMatchObject({ version: '1.2.0' });
+    expect(expectPassedOver(result)).toEqual([{
+      name: 'file_path',
+      version: '1.2.0',
+      passedOver: [{ version: '1.0.0', reason: { kind: 'not-accepted', state: 'refused' } }],
+    }]);
   });
 
   it('keeps the locked version of a waived name, though the platform accepted a newer one', async () =>
