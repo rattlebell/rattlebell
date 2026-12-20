@@ -31,6 +31,12 @@ The status is the HTTP status the registry answers the code with. A code without
 
 <!-- bell:error-codes -->
 
+## Platform check errors
+
+This code comes from [Platform checks](/docs/platform-checks#what-an-install-takes):
+
+- `version-not-accepted`: no version of the range is accepted by the platform, or a frozen install met a locked version the platform does not accept. For a range, the message says how to add the package anyway, with `bell add <name> --unsafe`, and the fix tells an AI agent to stop and ask its user, since only the user decides to build with a package the platform has not accepted. For a frozen install, the fix is `bell install --no-frozen-lockfile` and a commit of the lockfile.
+
 ## Toolchain errors
 
 These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/docs/building#how-bell-build-finds-the-compiler) finds the compiler:
@@ -41,9 +47,3 @@ These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/
 - `host-unsupported`: the machine runs the compiler neither directly nor in Docker: it is x86-64 Linux without AVX2, or Windows. In a [build in Docker](/docs/building#build-in-docker) it also stands for a fault of the x86-64 emulation: Docker runs no x86-64 program, or the emulated processor lacks AVX2.
 - `docker-not-found`: the machine builds in Docker and finds no `docker` on the `PATH`. The fix is to install Docker Desktop, or Docker Engine on Linux.
 - `docker-not-running`: the machine builds in Docker, and `docker version` reaches no engine. The fix is to start Docker Desktop or the engine; on Linux, a user outside the group `docker` may lack the right to reach it.
-
-## Platform check errors
-
-This code comes from [Platform checks](/docs/platform-checks#what-an-install-takes):
-
-- `version-not-accepted`: no version of the range is accepted by the platform, or a frozen install met a locked version the platform does not accept. For a range, the message says how to add the package anyway, with `bell add <name> --unsafe`, and the fix tells an AI agent to stop and ask its user, since only the user decides to build with a package the platform has not accepted. For a frozen install, the fix is `bell install --no-frozen-lockfile` and a commit of the lockfile.
