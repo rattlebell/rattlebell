@@ -5,13 +5,8 @@ import type { PackageName } from '@rattlebell/contract/names';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-import { getDirectDependencies } from '@rattlebell/contract/manifest';
-import {
-  findPackageEntry,
-  formatPackageDisplayName,
-  listPackageEntries,
-  listPackageNames,
-} from '@rattlebell/contract/names';
+import { getDirectDependencies, isUnsafeDependency } from '@rattlebell/contract/manifest';
+import { formatPackageDisplayName, listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
@@ -201,7 +196,7 @@ export const whyCommand: Command<'why', WhyResult> = {
         projectName: project.value.manifest.name,
         name: name.value,
         locked: locked,
-        isUnsafe: findPackageEntry(project.value.manifest.unsafeDependencies, name.value) !== null,
+        isUnsafe: isUnsafeDependency(project.value.manifest, name.value),
         chains: chains,
       },
     };

@@ -4,7 +4,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-import { formatPackageDisplayName, listPackageEntries } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, formatPackageDisplayNames, listPackageEntries } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 import type { PackageChange } from '../lib/locked-packages.ts';
@@ -65,7 +65,7 @@ export const findReleasedNames = (params: {
     return { success: true, value: new Set(params.names) };
   }
 
-  const absentList = absentNames.map(formatPackageDisplayName).join(', ');
+  const absentList = formatPackageDisplayNames(absentNames);
 
   if (params.lockfile === null)
   {
@@ -79,7 +79,7 @@ export const findReleasedNames = (params: {
     };
   }
 
-  const lockedList = lockedNames.length === 0 ? 'none' : lockedNames.map(formatPackageDisplayName).join(', ');
+  const lockedList = lockedNames.length === 0 ? 'none' : formatPackageDisplayNames(lockedNames);
 
   return {
     success: false,

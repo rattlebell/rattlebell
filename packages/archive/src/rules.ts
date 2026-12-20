@@ -7,8 +7,13 @@ import {
   ARCHIVE_UNPACKED_MAX_BYTES,
 } from '@rattlebell/contract/limits';
 import type { Manifest, PublishedManifest } from '@rattlebell/contract/manifest';
-import { MANIFEST_FILE_NAME, manifestSchema, publishedManifestSchema } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import {
+  getDirectDependencies,
+  MANIFEST_FILE_NAME,
+  manifestSchema,
+  publishedManifestSchema,
+} from '@rattlebell/contract/manifest';
+import { formatPackageDisplayName, listPackageEntries } from '@rattlebell/contract/names';
 
 import type { ArchiveCompression } from './decompress.ts';
 
@@ -523,7 +528,7 @@ const preparePublishedManifestText = (fileText: string): string =>
     return fileText;
   }
 
-  const dependencyEntries = Object.entries(local.data.dependencies).map(([name, dependency]) =>
+  const dependencyEntries = listPackageEntries(getDirectDependencies(local.data)).map(([name, dependency]) =>
   {
     if (typeof dependency === 'string' || dependency.version === undefined)
     {
@@ -532,10 +537,7 @@ const preparePublishedManifestText = (fileText: string): string =>
 
     return [name, dependency.version] as const;
   });
-  const publishedDependencies = Object.fromEntries([
-    ...dependencyEntries,
-    ...Object.entries(local.data.unsafeDependencies),
-  ]);
+  const publishedDependencies = Object.fromEntries(dependencyEntries);
   const hasDependenciesKey = Object.hasOwn(json, 'dependencies');
   const publishedFields = Object.entries(json).flatMap(([key, value]: [string, unknown]) =>
   {

@@ -2,8 +2,8 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayName, listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
+import { getDirectDependencies, MANIFEST_FILE_NAME, removeManifestDependencies } from '@rattlebell/contract/manifest';
+import { formatPackageDisplayName, formatPackageDisplayNames, listPackageNames } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 import type { InstallResult } from './install.ts';
@@ -20,22 +20,6 @@ export type RemoveResult = {
 const listDependencyNames = (manifest: Manifest): PackageName[] =>
 {
   return listPackageNames(getDirectDependencies(manifest));
-};
-
-// Takes each name out of whichever of the two lists of dependencies holds it.
-export const removeManifestDependencies = (manifest: Manifest, names: PackageName[]): Manifest =>
-{
-  const removedNames = new Set(names);
-  const isKeptEntry = (entry: [PackageName, unknown]): boolean =>
-  {
-    return !removedNames.has(entry[0]);
-  };
-
-  return {
-    ...manifest,
-    dependencies: Object.fromEntries(listPackageEntries(manifest.dependencies).filter(isKeptEntry)),
-    unsafeDependencies: Object.fromEntries(listPackageEntries(manifest.unsafeDependencies).filter(isKeptEntry)),
-  };
 };
 
 export const removeCommand: Command<'remove', RemoveResult> = {
@@ -63,10 +47,8 @@ export const removeCommand: Command<'remove', RemoveResult> = {
 
     if (absentNames.length > 0)
     {
-      const absentList = absentNames.map(formatPackageDisplayName).join(', ');
-      const heldList = dependencyNames.length === 0
-        ? 'none'
-        : dependencyNames.map(formatPackageDisplayName).join(', ');
+      const absentList = formatPackageDisplayNames(absentNames);
+      const heldList = dependencyNames.length === 0 ? 'none' : formatPackageDisplayNames(dependencyNames);
 
       return {
         success: false,

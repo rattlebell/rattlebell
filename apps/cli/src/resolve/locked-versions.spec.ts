@@ -3,19 +3,14 @@ import { describe, expect, it } from 'vitest';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { IndexDocument, VersionYank } from '@rattlebell/contract/index-document';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
-
-import { scopeSchema } from '@rattlebell/contract/names';
 
 import {
   buildLockedRegistryPackage,
-  buildSpecIntegrity,
+  buildSpecIndexDocument,
   buildSpecLockfile,
   buildSpecManifest,
-  buildSpecPlatformChecks,
   toSpecName,
 } from '../testing/dependency-commands.ts';
-import { buildSpecIndexVersion } from '../testing/index-versions.ts';
 import { buildLockedVersionReport } from './locked-versions.ts';
 
 const yank: VersionYank = {
@@ -29,33 +24,7 @@ const notFound: BellError = {
   fix: 'Check the name.',
 };
 
-type VersionFixture = {
-  version: string;
-  yank: VersionYank | null;
-  platform?: PlatformCheckState;
-};
-
-const buildSpecDocument = (name: string, versions: VersionFixture[], isCheckedByPlatform = false): IndexDocument =>
-{
-  const indexVersions = versions.map((entry) =>
-  {
-    return buildSpecIndexVersion({
-      name: name,
-      version: entry.version,
-      integrity: buildSpecIntegrity(name, entry.version),
-      publishedAt: '2025-01-01T00:00:00.000Z',
-      yank: entry.yank,
-      platformChecks: entry.platform === undefined ? [] : buildSpecPlatformChecks(entry.platform),
-    });
-  });
-
-  return {
-    name: toSpecName(name),
-    owner: scopeSchema.parse('acme'),
-    versions: indexVersions,
-    isCheckedByPlatform: isCheckedByPlatform,
-  };
-};
+const rootWithoutWaivers = buildSpecManifest({});
 
 const buildDocuments = (
   entries: [string, BellResult<IndexDocument>][],
@@ -76,14 +45,14 @@ describe('buildLockedVersionReport', () =>
       yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
     });
     const documents = buildDocuments([
-      ['json', { success: true, value: buildSpecDocument('json', [{ version: '1.2.0', yank: yank }]) }],
+      ['json', { success: true, value: buildSpecIndexDocument('json', ['1.2.0'], { yanks: { '1.2.0': yank } }) }],
       ['yaml', {
         success: true,
-        value: buildSpecDocument('yaml', [{ version: '0.2.0', yank: yank }, { version: '0.3.0', yank: null }]),
+        value: buildSpecIndexDocument('yaml', ['0.2.0', '0.3.0'], { yanks: { '0.2.0': yank } }),
       }],
     ]);
 
-    const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, unsafeDependencies: {} });
+    const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
 
     expect(report).toEqual({
       yanked: [{ name: 'json', version: '1.2.0', yank: yank }],
@@ -99,7 +68,7 @@ describe('buildLockedVersionReport', () =>
     const lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
     const documents = buildDocuments([['json', { success: false, error: notFound }]]);
 
-    const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, unsafeDependencies: {} });
+    const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
 
     expect(report).toEqual({
       yanked: [],
@@ -116,11 +85,14 @@ describe('buildLockedVersionReport', () =>
     const documents = buildDocuments([
       ['json', {
         success: true,
-        value: buildSpecDocument('json', [{ version: '1.3.0', yank: yank, platform: 'refused' }], true),
+        value: buildSpecIndexDocument('json', ['1.3.0'], {
+          yanks: { '1.3.0': yank },
+          platformStates: { '1.3.0': 'refused' },
+        }),
       }],
     ]);
 
-    const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, unsafeDependencies: {} });
+    const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
 
     expect(report).toEqual({ yanked: [], unchecked: [], unsafe: [], notCheckedByPlatform: [], unaccepted: [] });
   });
@@ -129,7 +101,7 @@ describe('buildLockedVersionReport', () =>
   {
     const lockfile = buildSpecLockfile({ local_lib: { source: 'path', path: '../lib', dependencies: [] } });
 
-    const report = buildLockedVersionReport({ lockfile: lockfile, documents: new Map(), unsafeDependencies: {} });
+    const report = buildLockedVersionReport({ lockfile: lockfile, documents: new Map(), root: rootWithoutWaivers });
 
     expect(report).toEqual({ yanked: [], unchecked: [], unsafe: [], notCheckedByPlatform: [], unaccepted: [] });
   });
@@ -142,18 +114,18 @@ describe('buildLockedVersionReport', () =>
       toml: buildLockedRegistryPackage('toml', '2.0.0'),
     });
     const documents = buildDocuments([
-      ['json', { success: true, value: buildSpecDocument('json', [{ version: '1.2.0', yank: null }], true) }],
+      ['json', { success: true, value: buildSpecIndexDocument('json', ['1.2.0'], { platformStates: {} }) }],
       ['yaml', {
         success: true,
-        value: buildSpecDocument('yaml', [{ version: '0.3.0', yank: null, platform: 'refused' }], true),
+        value: buildSpecIndexDocument('yaml', ['0.3.0'], { platformStates: { '0.3.0': 'refused' } }),
       }],
       ['toml', {
         success: true,
-        value: buildSpecDocument('toml', [{ version: '2.0.0', yank: null, platform: 'accepted' }], true),
+        value: buildSpecIndexDocument('toml', ['2.0.0'], { platformStates: { '2.0.0': 'accepted' } }),
       }],
     ]);
 
-    const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, unsafeDependencies: {} });
+    const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
 
     expect(report.unaccepted).toEqual([
       { name: 'json', version: '1.2.0', state: 'pending' },
@@ -172,19 +144,19 @@ describe('buildLockedVersionReport', () =>
     const documents = buildDocuments([
       ['json', {
         success: true,
-        value: buildSpecDocument('json', [{ version: '1.2.0', yank: null, platform: 'undecided' }], true),
+        value: buildSpecIndexDocument('json', ['1.2.0'], { platformStates: { '1.2.0': 'undecided' } }),
       }],
       ['yaml', {
         success: true,
-        value: buildSpecDocument('yaml', [{ version: '0.3.0', yank: null, platform: 'accepted' }], true),
+        value: buildSpecIndexDocument('yaml', ['0.3.0'], { platformStates: { '0.3.0': 'accepted' } }),
       }],
-      ['toml', { success: true, value: buildSpecDocument('toml', [{ version: '2.0.0', yank: null }]) }],
+      ['toml', { success: true, value: buildSpecIndexDocument('toml', ['2.0.0']) }],
     ]);
 
     const report = buildLockedVersionReport({
       lockfile: lockfile,
       documents: documents,
-      unsafeDependencies: buildSpecManifest({}, { json: '^1.0.0', yaml: '^0.3.0', toml: '^2.0.0' }).unsafeDependencies,
+      root: buildSpecManifest({}, { json: '^1.0.0', yaml: '^0.3.0', toml: '^2.0.0' }),
     });
 
     expect(report).toEqual({

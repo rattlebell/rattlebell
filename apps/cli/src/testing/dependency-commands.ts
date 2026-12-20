@@ -1,5 +1,5 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { IndexDocument, IndexVersion, VersionYank } from '@rattlebell/contract/index-document';
+import type { IndexDocument, VersionYank } from '@rattlebell/contract/index-document';
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -11,7 +11,6 @@ import { createHash } from 'node:crypto';
 import { getDirectDependencies, manifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema, scopeSchema } from '@rattlebell/contract/names';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
-import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import {
   findNewestSatisfyingVersion,
   integritySchema,
@@ -104,12 +103,6 @@ export const buildSpecManifest = (
   });
 };
 
-// One check of a single toolchain, so the version reads as its state.
-export const buildSpecPlatformChecks = (state: PlatformCheckState): IndexVersion['platformChecks'] =>
-{
-  return [{ rattle: rattleRevisionSchema.parse('0123456789abcdef0123456789abcdef01234567'), state: state }];
-};
-
 const buildEmptySpecWorld = (): SpecWorld =>
 {
   return {
@@ -191,23 +184,24 @@ export const buildLockedRegistryPackage = (
   };
 };
 
-// Adds the published versions of one package to the registry of the spec, each with the ranges of its dependencies,
-// its yank, and its platform state, keyed by the version. With platform states the platform checks the package, and a
-// version without one reads as pending.
-export const publishSpecPackage = (
+// Keyed by the version.
+type SpecVersionDetails = {
+  dependencies?: Record<string, Record<string, string>>;
+  yanks?: Record<string, VersionYank>;
+  platformStates?: Record<string, PlatformCheckState>;
+};
+
+// The index document of one package with its published versions, each with the ranges of its dependencies, its yank,
+// and its platform state. With platform states the platform checks the package, and a version without one reads as
+// pending.
+export const buildSpecIndexDocument = (
   name: string,
   versions: string[],
-  byVersion: {
-    dependencies?: Record<string, Record<string, string>>;
-    yanks?: Record<string, VersionYank>;
-    platformStates?: Record<string, PlatformCheckState>;
-  } = {},
-): void =>
+  byVersion: SpecVersionDetails = {},
+): IndexDocument =>
 {
   const indexVersions = versions.map((version) =>
   {
-    const platformState = byVersion.platformStates?.[version];
-
     return buildSpecIndexVersion({
       name: name,
       version: version,
@@ -215,16 +209,22 @@ export const publishSpecPackage = (
       publishedAt: '2025-01-01T00:00:00.000Z',
       dependencies: byVersion.dependencies?.[version] ?? {},
       yank: byVersion.yanks?.[version] ?? null,
-      platformChecks: platformState === undefined ? [] : buildSpecPlatformChecks(platformState),
+      platform: byVersion.platformStates?.[version] ?? null,
     });
   });
 
-  specWorld.documents.push({
+  return {
     name: toSpecName(name),
     owner: scopeSchema.parse('acme'),
     versions: indexVersions,
     isCheckedByPlatform: byVersion.platformStates !== undefined,
-  });
+  };
+};
+
+// Adds the document of buildSpecIndexDocument to the registry of the spec.
+export const publishSpecPackage = (name: string, versions: string[], byVersion: SpecVersionDetails = {}): void =>
+{
+  specWorld.documents.push(buildSpecIndexDocument(name, versions, byVersion));
 };
 
 export const setSpecTarballFault = (name: string, version: string, fault: SpecTarballFault): void =>

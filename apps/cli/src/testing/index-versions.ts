@@ -1,6 +1,9 @@
 import type { IndexVersion, VersionYank } from '@rattlebell/contract/index-document';
+import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
 
 import { indexVersionSchema } from '@rattlebell/contract/index-document';
+
+const SPEC_RATTLE_REVISION = '0123456789abcdef0123456789abcdef01234567';
 
 // One version of an index document of a spec: each field a case leaves out takes a fixed value, and the schema
 // brands the rest.
@@ -15,9 +18,14 @@ export const buildSpecIndexVersion = (params: {
   keywords?: string[];
   yank?: VersionYank | null;
   publisher?: IndexVersion['publisher'];
-  platformChecks?: IndexVersion['platformChecks'];
+  platform?: PlatformCheckState | null;
 }): IndexVersion =>
 {
+  // One check of a single toolchain, so the version reads as its state.
+  const platformChecks = params.platform === undefined || params.platform === null
+    ? []
+    : [{ rattle: SPEC_RATTLE_REVISION, state: params.platform }];
+
   return indexVersionSchema.parse({
     version: params.version,
     state: params.state ?? 'published',
@@ -29,7 +37,7 @@ export const buildSpecIndexVersion = (params: {
     license: 'MIT',
     targets: [],
     proof: null,
-    platformChecks: params.platformChecks ?? [],
+    platformChecks: platformChecks,
     repository: params.repository ?? null,
     keywords: params.keywords ?? [],
     yank: params.yank ?? null,

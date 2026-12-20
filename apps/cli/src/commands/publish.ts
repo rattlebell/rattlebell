@@ -8,6 +8,7 @@ import { packPackageFolder } from '@rattlebell/archive/pack';
 import { findPrivatePackageRefusal } from '@rattlebell/archive/rules';
 import {
   formatPackageDisplayName,
+  formatPackageDisplayNames,
   formatPackageVersionDisplayName,
   listPackageNames,
 } from '@rattlebell/contract/names';
@@ -45,21 +46,16 @@ type PublishStart = Extract<
 
 type PublishUpload = PublishStart['upload'];
 
-const formatPackageDisplayNameList = (names: PackageName[]): string =>
-{
-  return names.map((name) => formatPackageDisplayName(name)).join(', ');
-};
-
 const formatOverridesLeftOutNotice = (overriddenNames: PackageName[]): string =>
 {
-  const displayNames = formatPackageDisplayNameList(overriddenNames);
+  const displayNames = formatPackageDisplayNames(overriddenNames);
 
   return `rattlebell.json overrides ${displayNames}. The package is packed without these overrides, so a project that depends on it resolves the ranges the package declares.`;
 };
 
 const formatUnsafeDependenciesPackedNotice = (unsafeNames: PackageName[]): string =>
 {
-  const displayNames = formatPackageDisplayNameList(unsafeNames);
+  const displayNames = formatPackageDisplayNames(unsafeNames);
 
   return `rattlebell.json lists ${displayNames} in unsafeDependencies; the package carries them as dependencies, so a project that installs it needs a version the platform accepted or its own entry in unsafeDependencies.`;
 };

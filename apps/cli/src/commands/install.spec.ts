@@ -388,6 +388,23 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
     expect(installed).toMatchObject({ success: true, value: { passedOver: [passedOverOf('acme__file_path')] } });
   });
 
+  it('carries the passed-over versions of a name the lockfile took from a path before and now locks from the registry', async () =>
+  {
+    publishSpecPackage('foo', ['1.0.0']);
+    specWorld.manifest = buildSpecManifest({ foo: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({ foo: { source: 'path', path: '../foo', dependencies: [] } });
+    const passedOver: PassedOverPackage = {
+      name: toSpecName('foo'),
+      version: toSpecVersion('1.0.0'),
+      passedOver: [{ version: toSpecVersion('2.0.0'), reason: { kind: 'yanked' } }],
+    };
+    specWorld.resolutionPassedOver = [passedOver];
+
+    const installed = await runInstall(null);
+
+    expect(installed).toMatchObject({ success: true, value: { passedOver: [passedOver] } });
+  });
+
   it('carries no passed-over versions in a frozen install, which resolves nothing', async () =>
   {
     setUpTwoRegistryDependencies();

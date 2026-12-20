@@ -11,7 +11,9 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import {
+  findPackageEntry,
   formatPackageDisplayName,
+  formatPackageDisplayNames,
   formatPackageVersionDisplayName,
   listPackageEntries,
 } from '@rattlebell/contract/names';
@@ -34,7 +36,7 @@ import { startCountedActivity } from '../lib/counted-activity.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { saveCrateLinks } from '../lib/links.ts';
-import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
+import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { loadLockfile, saveLockfile, validateFrozenLockfile } from '../lib/lockfile.ts';
 import { loadLocalPackages, loadProject, saveManifest } from '../lib/project.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/build-plan.ts';
@@ -139,19 +141,20 @@ const planResolvedInstall = async (params: {
   }
 
   const lockfileChanged = params.lockfile === null || !isDeepStrictEqual(params.lockfile, lockfile);
-  const tookNames = new Set(
-    listPackageChanges(params.lockfile, lockfile.packages).flatMap((change) =>
-    {
-      return change.kind === 'removed' ? [] : [change.name];
-    }),
-  );
+  const previousPackages = params.lockfile?.packages ?? {};
+  const isNewRegistryLock = (name: PackageName): boolean =>
+  {
+    const tookVersion = findRegistryVersion(findPackageEntry(lockfile.packages, name));
+
+    return tookVersion !== null && tookVersion !== findRegistryVersion(findPackageEntry(previousPackages, name));
+  };
 
   return {
     success: true,
     value: {
       lockfile: lockfile,
       lockfileChanged: lockfileChanged,
-      passedOver: resolution.value.passedOver.filter((passed) => tookNames.has(passed.name)),
+      passedOver: resolution.value.passedOver.filter((passed) => isNewRegistryLock(passed.name)),
     },
   };
 };
@@ -320,7 +323,7 @@ const buildUnacceptedLockError = (unaccepted: UnacceptedLockedVersion[]): BellEr
   const versionsText = unaccepted
     .map((locked) => `${formatPackageVersionDisplayName(locked.name, locked.version)} (${locked.state})`)
     .join(', ');
-  const namesText = unaccepted.map((locked) => formatPackageDisplayName(locked.name)).join(', ');
+  const namesText = formatPackageDisplayNames(unaccepted.map((locked) => locked.name));
   const movesText = unaccepted.length === 1
     ? `which moves ${namesText} to the newest version of its range the platform accepted`
     : `which moves ${namesText} each to the newest version of its range the platform accepted`;
@@ -333,14 +336,14 @@ const buildUnacceptedLockError = (unaccepted: UnacceptedLockedVersion[]): BellEr
   };
 };
 
-// Before any write, so a locked version of a name the root does not waive that the platform has not accepted fails the
-// install with nothing changed. A document that does not load fails no install: the report names its package as
-// unchecked. In a run that resolved, the memo of loadDocument holds each document already.
+// A locked version of a name the root does not waive that the platform has not accepted fails the report. A document
+// that does not load fails no install: the report names its package as unchecked. In a run that resolved, the memo of
+// loadDocument holds each document already.
 const loadLockedVersionReport = async (params: {
   context: CommandContext;
   loadDocument: LoadDocument;
   lockfile: Lockfile;
-  unsafeDependencies: Manifest['unsafeDependencies'];
+  root: Manifest;
 }): Promise<BellResult<LockedVersionReport>> =>
 {
   params.context.report({ kind: 'activity', label: 'Checking the locked versions', progress: null });
@@ -356,7 +359,7 @@ const loadLockedVersionReport = async (params: {
   const report = buildLockedVersionReport({
     lockfile: params.lockfile,
     documents: new Map(documents),
-    unsafeDependencies: params.unsafeDependencies,
+    root: params.root,
   });
 
   if (report.unaccepted.length > 0)
@@ -367,13 +370,52 @@ const loadLockedVersionReport = async (params: {
   return { success: true, value: report };
 };
 
+// Writes nothing unless the locked versions pass their report; then the record of the project, the settled manifest,
+// the lockfile, and the packages, in this order. The record comes first, so a project that links into the store is
+// recorded there, also after a failure halfway.
 const applyInstallPlan = async (params: {
   context: CommandContext;
+  loadDocument: LoadDocument;
   projectFolderPath: string;
+  // The manifest the plan was made for, whose unsafeDependencies waive the platform rule.
+  root: Manifest;
+  // Null when the manifest on disk stays as it is.
+  settledManifest: Manifest | null;
   plan: InstallPlan;
-  report: LockedVersionReport;
 }): Promise<BellResult<InstallResult>> =>
 {
+  const report = await loadLockedVersionReport({
+    context: params.context,
+    loadDocument: params.loadDocument,
+    lockfile: params.plan.lockfile,
+    root: params.root,
+  });
+
+  if (!report.success)
+  {
+    return report;
+  }
+
+  const recorded = await params.context.store.saveLinkedProject(params.projectFolderPath);
+
+  if (!recorded.success)
+  {
+    return recorded;
+  }
+
+  if (params.settledManifest !== null)
+  {
+    const savedManifest = await saveManifest({
+      folderPath: params.projectFolderPath,
+      manifest: params.settledManifest,
+    });
+
+    if (!savedManifest.success)
+    {
+      return savedManifest;
+    }
+  }
+
   if (params.plan.lockfileChanged)
   {
     const saved = await saveLockfile({ projectFolderPath: params.projectFolderPath, lockfile: params.plan.lockfile });
@@ -436,8 +478,8 @@ const applyInstallPlan = async (params: {
       lockfileChanged: params.plan.lockfileChanged,
       downloaded: missingTarballs.map((tarball) => tarball.name),
       links: linked.value,
-      yanks: { yanked: params.report.yanked, unchecked: params.report.unchecked },
-      platform: { unsafe: params.report.unsafe, notCheckedByPlatform: params.report.notCheckedByPlatform },
+      yanks: { yanked: report.value.yanked, unchecked: report.value.unchecked },
+      platform: { unsafe: report.value.unsafe, notCheckedByPlatform: report.value.notCheckedByPlatform },
       passedOver: params.plan.passedOver,
     },
   };
@@ -445,10 +487,7 @@ const applyInstallPlan = async (params: {
 
 const formatUncheckedPackagesLine = (unchecked: UncheckedPackage[], firstError: BellError): string =>
 {
-  const names = unchecked.map((entry) =>
-  {
-    return formatPackageDisplayName(entry.name);
-  }).join(', ');
+  const names = formatPackageDisplayNames(unchecked.map((entry) => entry.name));
 
   if (unchecked.length === 1)
   {
@@ -472,7 +511,7 @@ const formatUnsafeLockedVersionLine = (unsafe: UnsafeLockedVersion): string =>
 
 const formatNotCheckedByPlatformLine = (names: PackageName[]): string =>
 {
-  const namesText = names.map(formatPackageDisplayName).join(', ');
+  const namesText = formatPackageDisplayNames(names);
 
   if (names.length === 1)
   {
@@ -520,8 +559,7 @@ export const formatInstallReportLines = (result: Pick<InstallResult, 'yanks' | '
   return lines;
 };
 
-// Writes nothing unless the draft resolves; then the record of the project, the settled manifest, the lockfile,
-// and the packages, in this order.
+// Writes nothing unless the draft resolves.
 export const installChangedManifest = async (params: {
   context: CommandContext;
   project: Project;
@@ -559,41 +597,13 @@ export const installChangedManifest = async (params: {
     return plan;
   }
 
-  const report = await loadLockedVersionReport({
-    context: params.context,
-    loadDocument: loadDocument,
-    lockfile: plan.value.lockfile,
-    unsafeDependencies: params.draftManifest.unsafeDependencies,
-  });
-
-  if (!report.success)
-  {
-    return report;
-  }
-
-  // Before any write, so a project that links into the store is recorded there, also after a failure halfway.
-  const recorded = await params.context.store.saveLinkedProject(draftProject.folderPath);
-
-  if (!recorded.success)
-  {
-    return recorded;
-  }
-
-  const savedManifest = await saveManifest({
-    folderPath: draftProject.folderPath,
-    manifest: params.settleManifest(plan.value.lockfile),
-  });
-
-  if (!savedManifest.success)
-  {
-    return savedManifest;
-  }
-
   return applyInstallPlan({
     context: params.context,
+    loadDocument: loadDocument,
     projectFolderPath: draftProject.folderPath,
+    root: params.draftManifest,
+    settledManifest: params.settleManifest(plan.value.lockfile),
     plan: plan.value,
-    report: report.value,
   });
 };
 
@@ -623,8 +633,7 @@ export const planReleasedLocks = async (params: {
   });
 };
 
-// Writes nothing unless the resolution with the released names succeeds; then the record of the project, the lockfile,
-// and the packages, in this order.
+// Writes nothing unless the resolution with the released names succeeds.
 export const installReleasedLocks = async (params: {
   context: CommandContext;
   project: Project;
@@ -646,31 +655,13 @@ export const installReleasedLocks = async (params: {
     return plan;
   }
 
-  const report = await loadLockedVersionReport({
-    context: params.context,
-    loadDocument: loadDocument,
-    lockfile: plan.value.lockfile,
-    unsafeDependencies: params.project.manifest.unsafeDependencies,
-  });
-
-  if (!report.success)
-  {
-    return report;
-  }
-
-  // Before any write, so a project that links into the store is recorded there, also after a failure halfway.
-  const recorded = await params.context.store.saveLinkedProject(params.project.folderPath);
-
-  if (!recorded.success)
-  {
-    return recorded;
-  }
-
   return applyInstallPlan({
     context: params.context,
+    loadDocument: loadDocument,
     projectFolderPath: params.project.folderPath,
+    root: params.project.manifest,
+    settledManifest: null,
     plan: plan.value,
-    report: report.value,
   });
 };
 
@@ -764,31 +755,13 @@ export const installCommand: Command<'install', InstallResult> = {
       return plan;
     }
 
-    const report = await loadLockedVersionReport({
-      context: context,
-      loadDocument: loadDocument,
-      lockfile: plan.value.lockfile,
-      unsafeDependencies: project.value.manifest.unsafeDependencies,
-    });
-
-    if (!report.success)
-    {
-      return report;
-    }
-
-    // Before any write, so a project that links into the store is recorded there, also after a failure halfway.
-    const recorded = await context.store.saveLinkedProject(project.value.folderPath);
-
-    if (!recorded.success)
-    {
-      return recorded;
-    }
-
     return applyInstallPlan({
       context: context,
+      loadDocument: loadDocument,
       projectFolderPath: project.value.folderPath,
+      root: project.value.manifest,
+      settledManifest: null,
       plan: plan.value,
-      report: report.value,
     });
   },
   text: formatInstallSummary,
