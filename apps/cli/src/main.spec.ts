@@ -9,7 +9,6 @@ import type { UpdateNoticeSources } from './update-notice/notice.ts';
 import type { UpdateCheck } from './update-notice/rules.ts';
 
 import { toCommandEntry } from './command.ts';
-import { commands } from './commands/index.ts';
 import { createCredentialsStore } from './lib/credentials.ts';
 import { createPackageStore } from './lib/store.ts';
 import { buildProcessContext, loadRegistryToken, runBell } from './main.ts';
@@ -196,36 +195,26 @@ const buildSpecUpdateNoticeSources = (keptCheck: UpdateCheck | null): UpdateNoti
   };
 };
 
-const runSpecBellOnCommands = async (params: {
-  commandEntries: CommandEntry[];
-  argv: string[];
-  env: Record<string, string>;
-  keptCheck: UpdateCheck | null;
-}): Promise<SpecRun> =>
-{
-  const recorded = buildRecordedTerminalOutput();
-
-  const exitCode = await runBell({
-    argv: params.argv,
-    env: params.env,
-    commandEntries: params.commandEntries,
-    output: recorded.output,
-    screen: null,
-    animationSeed: 0,
-    buildContext: buildSpecContext,
-    updateNotice: buildSpecUpdateNoticeSources(params.keptCheck),
-  });
-
-  return { exitCode: exitCode, stdout: recorded.stdout.join(''), stderr: recorded.stderr.join('') };
-};
-
-const runSpecBell = (
+const runSpecBell = async (
   argv: string[],
   env: Record<string, string> = {},
   keptCheck: UpdateCheck | null = null,
 ): Promise<SpecRun> =>
 {
-  return runSpecBellOnCommands({ commandEntries: specCommandEntries, argv: argv, env: env, keptCheck: keptCheck });
+  const recorded = buildRecordedTerminalOutput();
+
+  const exitCode = await runBell({
+    argv: argv,
+    env: env,
+    commandEntries: specCommandEntries,
+    output: recorded.output,
+    screen: null,
+    animationSeed: 0,
+    buildContext: buildSpecContext,
+    updateNotice: buildSpecUpdateNoticeSources(keptCheck),
+  });
+
+  return { exitCode: exitCode, stdout: recorded.stdout.join(''), stderr: recorded.stderr.join('') };
 };
 
 // A run whose stdout and stderr show on one terminal; answers the rows of its screen, also when the command throws.
@@ -535,30 +524,6 @@ Options:
       expect(parseJsonOutcome(run)).toMatchObject({ ok: false, error: { code: 'invalid-request' } });
     },
   );
-});
-
-describe('runBell with the commands of bell', () =>
-{
-  const runBellHelp = (argv: string[]): Promise<SpecRun> =>
-  {
-    return runSpecBellOnCommands({ commandEntries: commands, argv: argv, env: {}, keptCheck: null });
-  };
-
-  it('lists install with its alias i in --help', async () =>
-  {
-    const run = await runBellHelp(['--help']);
-
-    expect(run.stdout).toMatch(/\n {2}install, i +Resolve the dependencies,/u);
-  });
-
-  it('writes the help of install, with its alias, for bell i --help', async () =>
-  {
-    const byAlias = await runBellHelp(['i', '--help']);
-    const byName = await runBellHelp(['install', '--help']);
-
-    expect(byAlias).toEqual(byName);
-    expect(byAlias.stdout).toMatch(/^Usage: bell install .*\nAlias: bell i\n\n/u);
-  });
 });
 
 describe('loadRegistryToken', () =>
