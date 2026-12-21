@@ -222,10 +222,46 @@ export const toCrateRunOutcomes = (params: {
   return [...outcomes.values()];
 };
 
-// Assumed, since no readable source shows how Rattle prints a failed goal: the form of a Rust diagnostic, the goal in
-// backticks after the word goal, and below it a line --> <path>:<line>:<column>.
-const REFUSED_GOAL_PATTERN = /\bgoal `([^`]+)`/;
-const GOAL_PLACE_PATTERN = /^\s*--> (.+):(\d+):(\d+)\s*$/m;
+// As Rattle 3237c14 prints a goal that no proof answers, read from the first platform checks: a line
+// --> <path>:<line>:<column> places the function, and below it stands one line goal <name>, line <n> : <statement> per
+// goal. No run has shown yet how Rattle prints a goal whose proof fails.
+const GOAL_LINE_PATTERN = /^\s*goal (\S.*)$/;
+const GOAL_PLACE_PATTERN = /^\s*--> (.+):(\d+):(\d+)\s*$/;
+
+type PrintedGoal = {
+  text: string;
+  // The index of its line in the diagnostic.
+  lineIndex: number;
+};
+
+const findFirstPrintedGoal = (lines: string[]): PrintedGoal | null =>
+{
+  for (const [lineIndex, line] of lines.entries())
+  {
+    const text = GOAL_LINE_PATTERN.exec(line)?.[1];
+
+    if (text !== undefined)
+    {
+      return { text: text.trimEnd(), lineIndex: lineIndex };
+    }
+  }
+
+  return null;
+};
+
+// The contract bounds a goal by UTF-16 code units; a statement past the bound is cut, one unit earlier where the cut
+// would split a surrogate pair, so a long goal still refuses.
+const cutGoalToContract = (goal: string): string =>
+{
+  if (goal.length <= PLATFORM_CHECK_GOAL_MAX_LENGTH)
+  {
+    return goal;
+  }
+
+  const cut = goal.slice(0, PLATFORM_CHECK_GOAL_MAX_LENGTH);
+
+  return cut.isWellFormed() ? cut : cut.slice(0, -1);
+};
 
 // The path Rattle prints leads to the workspace folder of the crate, its Bazel package; the first folder of that name
 // after which a source path of the package follows ends that lead.
@@ -251,19 +287,20 @@ const findPackageRelativePath = (printedPath: string, bazelPackage: string): str
   return null;
 };
 
-// The failed goal and its place out of the stderr text of a failed proving step of the crate; null for any text of
-// another form.
+// The first goal of the stderr text of a failed proving step of the crate, with the place printed above it; null for any
+// text of another form.
 export const findRefusedGoal = (diagnostic: string, bazelPackage: string): RefusedGoal | null =>
 {
-  const goalMatch = REFUSED_GOAL_PATTERN.exec(diagnostic);
+  const lines = diagnostic.split('\n');
+  const goal = findFirstPrintedGoal(lines);
 
-  if (goalMatch === null || goalMatch[1] === undefined || goalMatch[1].length > PLATFORM_CHECK_GOAL_MAX_LENGTH)
+  if (goal === null)
   {
     return null;
   }
 
-  const textAfterGoal = diagnostic.slice(goalMatch.index + goalMatch[0].length);
-  const placeMatch = GOAL_PLACE_PATTERN.exec(textAfterGoal);
+  const placeMatches = lines.slice(0, goal.lineIndex).map((line) => GOAL_PLACE_PATTERN.exec(line));
+  const placeMatch = placeMatches.findLast((match) => match !== null) ?? null;
 
   if (placeMatch === null || placeMatch[1] === undefined)
   {
@@ -279,7 +316,7 @@ export const findRefusedGoal = (diagnostic: string, bazelPackage: string): Refus
     return null;
   }
 
-  return { goal: goalMatch[1], place: { path: path, line: line, column: column } };
+  return { goal: cutGoalToContract(goal.text), place: { path: path, line: line, column: column } };
 };
 
 // The rules of Rattle name the action of each step "Rattle" + step.title().
