@@ -50,6 +50,7 @@ export const proofKitArchiveRules: ArchiveRules = {
   },
   formatFix: buildServedArchiveFixFormatter({
     archiveKind: 'proof kit',
-    fallback: 'meanwhile, bell check still runs, proving Rattle itself first.',
+    fallback:
+      'meanwhile, bell check runs with RATTLE_HOME set to a checkout of the Rattle repository with recorded results.',
   }),
 };

@@ -36,6 +36,8 @@ The status is the HTTP status the registry answers the code with. A code without
 These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/docs/building#how-bell-build-finds-the-compiler) finds the compiler:
 
 - `toolchain-not-found`: the registry holds no verified toolchain of the commit named, or none at all yet.
+- `proof-kit-not-found`: `bell toolchain install --proof-kit` names a toolchain the registry has built no proof kit for yet, or the registry holds no archive of the kit it lists. The fix is to run the command again once `bell toolchain ls` shows a kit for the toolchain, or to set `RATTLE_HOME` to a checkout of your own.
+- `disk-space-insufficient`: the disk of the store lacks room for the archive of a proof kit and its unpacked tree at once. The fix is to free that much room, then run the command again.
 - `toolchain-not-pinned`: `rattlebell.json` names no `rattle`, and `RATTLE_HOME` is not set. The fix is `bell toolchain install`.
 - `toolchain-not-installed`: the store lacks the toolchain the project pins. The fix is `bell toolchain install`.
 - `host-unsupported`: the machine runs the compiler neither directly nor in Docker: it is x86-64 Linux without AVX2, or Windows. In a [build in Docker](/docs/building#build-in-docker) it also stands for a fault of the x86-64 emulation: Docker runs no x86-64 program, or the emulated processor lacks AVX2.
@@ -46,8 +48,8 @@ These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/
 
 These codes come from how [bell check](/docs/checking) finds the Rattle tree and Bazel, each raised before the build runs. A refusal or an undecided package is a result of the check, not an error; see [Checking](/docs/checking#the-three-states).
 
-- `proof-kit-not-installed`: `RATTLE_HOME` is not set, and the store holds no proof kit of the toolchain the project pins. The registry serves none yet; set `RATTLE_HOME` to a checkout of your own.
-- `rattle-tree-incomplete`: the Rattle tree lacks a path a verified build needs; the message names each one.
+- `proof-kit-not-installed`: `RATTLE_HOME` is not set, and the store holds no proof kit of the toolchain the project pins. The fix is `bell toolchain install --proof-kit`, or `RATTLE_HOME` set to a checkout of your own.
+- `rattle-tree-incomplete`: the Rattle tree lacks a path a verified build needs; the message names each one. For a checkout of `RATTLE_HOME` the fix is to build Rattle there and record its results; for a damaged proof kit of the store it is `bell toolchain install --proof-kit`, which installs the kit again. `bell toolchain install --proof-kit` raises it too, for a kit the registry served without such a path, and asks to report the kit to the maintainers of rattlebell.
 - `bazel-not-found`: no `bazel` starts from the `PATH`. The fix is Bazelisk installed as `bazel`.
 - `bazel-version-mismatch`: `bazel --version` prints another version than the `.bazelversion` of the Rattle tree names. The fix is Bazelisk installed as `bazel`.
 - `bazel-probe-timed-out`: `bazel --version` prints no version within `--timeout`, such as a Bazelisk still downloading its Bazel. The fix is one run of `bazel --version` in the workspace folder, or more seconds.

@@ -7,7 +7,7 @@ import { createRegistryClient, loadEveryCursorPage } from './client.ts';
 import { parsePackageName } from './names.ts';
 import { routeGroups } from './routes/groups.ts';
 import { rattleRevisionSchema, toolchainTargetSchema } from './toolchains.ts';
-import { versionSchema } from './versions.ts';
+import { integritySchema, versionSchema } from './versions.ts';
 
 type SeenRequest = {
   url: string;
@@ -105,7 +105,7 @@ describe('createRegistryClient', () =>
     const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
 
     expect(Object.keys(client).toSorted()).toEqual(
-      [...Object.keys(routeGroups), 'fetchTarball', 'fetchToolchainArchive'].toSorted(),
+      [...Object.keys(routeGroups), 'fetchTarball', 'fetchToolchainArchive', 'fetchProofKitArchive'].toSorted(),
     );
     expect(await client.downloads.getPackageDownloads({ name: parseNameOrThrow('acme__file_path') })).toEqual({
       success: true,
@@ -155,6 +155,26 @@ describe('createRegistryClient', () =>
     expect(found.success ? await found.value.text() : '').toBe('bytes');
     expect(missing.success ? '' : missing.error.code).toBe('toolchain-not-found');
     expect(recording.seen[0]?.url).toBe(`https://r.test/registry/toolchains/x86_64-linux/${'a'.repeat(40)}.tgz`);
+  });
+
+  it('reads a proof kit archive at the path of the registry layout, and answers proof-kit-not-found on 404', async () =>
+  {
+    const recording = createRecordingFetch([new Response('bytes'), new Response('', { status: 404 })]);
+    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+    const proofKit = {
+      target: toolchainTargetSchema.parse('x86_64-linux'),
+      rattle: rattleRevisionSchema.parse('a'.repeat(40)),
+      proofKitIntegrity: integritySchema.parse(`sha256-${Buffer.alloc(32, 0xab).toString('base64')}`),
+    };
+
+    const found = await client.fetchProofKitArchive(proofKit);
+    const missing = await client.fetchProofKitArchive(proofKit);
+
+    expect(found.success ? await found.value.text() : '').toBe('bytes');
+    expect(missing.success ? '' : missing.error.code).toBe('proof-kit-not-found');
+    expect(recording.seen[0]?.url).toBe(
+      `https://r.test/registry/proof-kits/x86_64-linux/${'a'.repeat(40)}/${'ab'.repeat(32)}.tar.zst`,
+    );
   });
 
   it.each([

@@ -3,18 +3,20 @@ import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
 import type { IndexToolchain, RattleRevision } from '@rattlebell/contract/toolchains';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import { Readable } from 'node:stream';
-
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { Project } from '../lib/project.ts';
+import type { ProofKitState } from '../resolve/proof-kit-state.ts';
+import type { ProofKitInstallPlan, ProofKitInstallResult } from '../toolchain/proof-kit.ts';
 
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { loadLockfile, saveLockfile } from '../lib/lockfile.ts';
 import { loadProject, saveManifest } from '../lib/project.ts';
+import { toArchiveStream } from '../lib/registry.ts';
+import { installProofKit, loadProofKitState, planProofKitInstall } from '../toolchain/proof-kit.ts';
 import { HOST_TOOLCHAIN_TARGET, matchLockedToolchain } from '../toolchain/rattle-home.ts';
 
 const INSTALL_USAGE = 'bell toolchain install [<rattle>]';
@@ -26,14 +28,31 @@ export type ToolchainInstallResult = {
   toolchain: LockedToolchain;
   // false when the store already held the toolchain.
   installed: boolean;
+  // null without --proof-kit.
+  proofKit: ProofKitInstallResult | null;
 };
 
 type ToolchainLsEntry = {
   rattle: RattleRevision;
   verifiedAt: string;
   installed: boolean;
+  proofKit: ProofKitState;
   // null outside a project.
   pinned: boolean | null;
+};
+
+const proofKitStateLabels = {
+  'none': 'no kit',
+  'not-installed': 'kit not installed',
+  'installed': 'kit installed',
+  'outdated': 'kit outdated',
+  'incomplete': 'kit incomplete',
+  'unlisted': 'kit unlisted',
+} as const satisfies Record<ProofKitState, string>;
+
+const formatInstallState = (installed: boolean): string =>
+{
+  return installed ? 'Installed' : 'Found in the store';
 };
 
 export type ToolchainLsResult = {
@@ -171,23 +190,19 @@ const installIntoStore = async (params: {
     return answer;
   }
 
-  const body = answer.value.body;
+  const archive = toArchiveStream({
+    response: answer.value,
+    archiveText: `the toolchain of Rattle ${params.toolchain.rattle} for ${params.toolchain.target}`,
+  });
 
-  if (body === null)
+  if (!archive.success)
   {
-    return {
-      success: false,
-      error: {
-        code: 'toolchain-not-found',
-        message: `The registry answered the toolchain of Rattle ${params.toolchain.rattle} with no archive.`,
-        fix: 'Run the command again; if it fails again, the registry is at fault.',
-      },
-    };
+    return archive;
   }
 
   const added = await params.context.toolchains.add({
     key: params.toolchain,
-    archive: Readable.fromWeb(body),
+    archive: archive.value,
     expectedIntegrity: params.toolchain.integrity,
     expectedSizeBytes: params.expectedSizeBytes,
   });
@@ -209,6 +224,97 @@ const buildIntegrityMismatchError = (locked: LockedToolchain, indexIntegrity: In
     fix:
       `Check where ${LOCKFILE_FILE_NAME} got its integrity; remove its toolchain entry only once you trust the registry, then run the command again.`,
   };
+};
+
+// null when the lockfile locks no toolchain or another commit, or the same integrity.
+const findLockedIntegrityMismatch = (locked: LockedToolchain | null, listed: LockedToolchain): BellError | null =>
+{
+  if (locked === null || locked.rattle !== listed.rattle || locked.integrity === listed.integrity)
+  {
+    return null;
+  }
+
+  return buildIntegrityMismatchError(locked, listed.integrity);
+};
+
+// null without --proof-kit.
+const planRequestedProofKitInstall = async (params: {
+  context: CommandContext;
+  toolchain: LockedToolchain;
+  indexToolchain: IndexToolchain;
+  isProofKitRequested: boolean;
+}): Promise<BellResult<ProofKitInstallPlan | null>> =>
+{
+  if (!params.isProofKitRequested)
+  {
+    return { success: true, value: null };
+  }
+
+  return planProofKitInstall({
+    proofKits: params.context.proofKits,
+    toolchain: params.toolchain,
+    indexToolchain: params.indexToolchain,
+  });
+};
+
+// Installs the toolchain the index lists, and its proof kit when asked, and writes no project file; a refusal of the
+// kit leaves the toolchain in the store.
+const installListedToolchain = async (params: {
+  context: CommandContext;
+  indexToolchain: IndexToolchain;
+  // null when the lockfile locks no toolchain.
+  locked: LockedToolchain | null;
+  isProofKitRequested: boolean;
+}): Promise<BellResult<ToolchainInstallResult>> =>
+{
+  const toolchain: LockedToolchain = {
+    rattle: params.indexToolchain.rattle,
+    target: params.indexToolchain.target,
+    integrity: params.indexToolchain.integrity,
+  };
+  const plan = await planRequestedProofKitInstall({
+    context: params.context,
+    toolchain: toolchain,
+    indexToolchain: params.indexToolchain,
+    isProofKitRequested: params.isProofKitRequested,
+  });
+
+  if (!plan.success)
+  {
+    return plan;
+  }
+
+  const mismatch = findLockedIntegrityMismatch(params.locked, toolchain);
+
+  if (mismatch !== null)
+  {
+    return { success: false, error: mismatch };
+  }
+
+  const installed = await installIntoStore({
+    context: params.context,
+    toolchain: toolchain,
+    expectedSizeBytes: params.indexToolchain.sizeBytes,
+  });
+
+  if (!installed.success)
+  {
+    return installed;
+  }
+
+  if (plan.value === null)
+  {
+    return { success: true, value: { toolchain: toolchain, installed: installed.value, proofKit: null } };
+  }
+
+  const proofKit = await installProofKit({ context: params.context, toolchain: toolchain, plan: plan.value });
+
+  if (!proofKit.success)
+  {
+    return proofKit;
+  }
+
+  return { success: true, value: { toolchain: toolchain, installed: installed.value, proofKit: proofKit.value } };
 };
 
 const buildFrozenError = (message: string): BellError =>
@@ -312,14 +418,35 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
         return frozen;
       }
 
-      const installed = await installIntoStore({ context: context, toolchain: frozen.value, expectedSizeBytes: null });
-
-      if (!installed.success)
+      if (!input.options['proof-kit'])
       {
-        return installed;
+        const installed = await installIntoStore({
+          context: context,
+          toolchain: frozen.value,
+          expectedSizeBytes: null,
+        });
+
+        if (!installed.success)
+        {
+          return installed;
+        }
+
+        return { success: true, value: { toolchain: frozen.value, installed: installed.value, proofKit: null } };
       }
 
-      return { success: true, value: { toolchain: frozen.value, installed: installed.value } };
+      const frozenIndexToolchain = await findIndexToolchain(context, frozen.value.rattle);
+
+      if (!frozenIndexToolchain.success)
+      {
+        return frozenIndexToolchain;
+      }
+
+      return installListedToolchain({
+        context: context,
+        indexToolchain: frozenIndexToolchain.value,
+        locked: frozen.value,
+        isProofKitRequested: true,
+      });
     }
 
     const wanted = rattle.value ?? files.value?.project.manifest.rattle ?? null;
@@ -330,22 +457,11 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       return indexToolchain;
     }
 
-    const toolchain: LockedToolchain = {
-      rattle: indexToolchain.value.rattle,
-      target: indexToolchain.value.target,
-      integrity: indexToolchain.value.integrity,
-    };
-    const locked = files.value?.lockfile?.toolchain;
-
-    if (locked !== undefined && locked.rattle === toolchain.rattle && locked.integrity !== toolchain.integrity)
-    {
-      return { success: false, error: buildIntegrityMismatchError(locked, toolchain.integrity) };
-    }
-
-    const installed = await installIntoStore({
+    const installed = await installListedToolchain({
       context: context,
-      toolchain: toolchain,
-      expectedSizeBytes: indexToolchain.value.sizeBytes,
+      indexToolchain: indexToolchain.value,
+      locked: files.value?.lockfile?.toolchain ?? null,
+      isProofKitRequested: input.options['proof-kit'],
     });
 
     if (!installed.success)
@@ -355,7 +471,11 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
 
     if (files.value !== null)
     {
-      const saved = await saveProjectToolchain({ files: files.value, rattle: rattle.value, toolchain: toolchain });
+      const saved = await saveProjectToolchain({
+        files: files.value,
+        rattle: rattle.value,
+        toolchain: installed.value.toolchain,
+      });
 
       if (!saved.success)
       {
@@ -363,13 +483,26 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       }
     }
 
-    return { success: true, value: { toolchain: toolchain, installed: installed.value } };
+    return installed;
   },
   text: (result) =>
   {
-    const state = result.installed ? 'Installed' : 'Found in the store';
+    const toolchainState = formatInstallState(result.installed);
+    const toolchainText = `the toolchain of Rattle ${result.toolchain.rattle} for ${result.toolchain.target}`;
 
-    return `${state}: the toolchain of Rattle ${result.toolchain.rattle} for ${result.toolchain.target}.`;
+    if (result.proofKit === null)
+    {
+      return `${toolchainState}: ${toolchainText}.`;
+    }
+
+    const proofKitState = formatInstallState(result.proofKit.installed);
+
+    if (proofKitState === toolchainState)
+    {
+      return `${toolchainState}: ${toolchainText}, and its proof kit.`;
+    }
+
+    return `${toolchainState}: ${toolchainText}.\n${proofKitState}: its proof kit.`;
   },
 };
 
@@ -394,13 +527,20 @@ export const toolchainLsCommand: Command<'toolchain ls', ToolchainLsResult> = {
     const hostToolchains = index.value.toolchains.filter((toolchain) => toolchain.target === HOST_TOOLCHAIN_TARGET);
     const toolchains = await Promise.all(hostToolchains.map(async (toolchain): Promise<ToolchainLsEntry> =>
     {
+      const key: LockedToolchain = {
+        rattle: toolchain.rattle,
+        target: toolchain.target,
+        integrity: toolchain.integrity,
+      };
+
       return {
         rattle: toolchain.rattle,
         verifiedAt: toolchain.verifiedAt,
-        installed: await context.toolchains.has({
-          rattle: toolchain.rattle,
-          target: toolchain.target,
-          integrity: toolchain.integrity,
+        installed: await context.toolchains.has(key),
+        proofKit: await loadProofKitState({
+          proofKits: context.proofKits,
+          toolchain: key,
+          listedIntegrity: toolchain.proofKit?.integrity ?? null,
         }),
         pinned: files.value === null ? null : toolchain.rattle === pin,
       };
@@ -421,6 +561,7 @@ export const toolchainLsCommand: Command<'toolchain ls', ToolchainLsResult> = {
         toolchain.rattle,
         toolchain.verifiedAt.slice(0, 'YYYY-MM-DD'.length),
         toolchain.installed ? 'installed' : 'not installed',
+        proofKitStateLabels[toolchain.proofKit],
       ];
 
       if (toolchain.pinned !== null)

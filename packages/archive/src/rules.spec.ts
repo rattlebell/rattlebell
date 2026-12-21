@@ -303,7 +303,7 @@ describe('proofKitArchiveRules', () =>
 
     expect(error?.code).toBe('archive-entry-refused');
     expect(error?.fix).toContain('report the proof kit');
-    expect(error?.fix).toContain('bell check still runs');
+    expect(error?.fix).toContain('bell check runs with RATTLE_HOME set to a checkout');
   });
 });
 
