@@ -134,6 +134,48 @@ const findActionDiagnostic = (params: {
   }
 };
 
+// The outcome of a library once its own target built: its verdict binary decides it. A failed action of the verdict
+// package is the library's step failure, read as a refusal where it names a goal; the verdict built is the library
+// built; the verdict neither built nor failed is a run that ended before it, read as not built.
+const toVerdictFoldedOutcome = (params: {
+  crate: CheckCrate;
+  verdictBazelPackage: string;
+  verdictLabel: string;
+  events: BuildEventSummary;
+  runEnd: ChildProcessEnd;
+  diagnostics: Record<string, string>;
+}): CrateRunOutcome =>
+{
+  const verdictFailedAction = params.events.failedActions.find((action) =>
+  {
+    return action.packageName === params.verdictBazelPackage;
+  });
+
+  if (verdictFailedAction !== undefined)
+  {
+    return {
+      name: params.crate.name,
+      kind: 'step-failed',
+      mnemonic: verdictFailedAction.mnemonic,
+      spawnCode: verdictFailedAction.spawnCode,
+      exitCode: verdictFailedAction.exitCode,
+      diagnostic: findActionDiagnostic({ stderr: verdictFailedAction.stderr, diagnostics: params.diagnostics }),
+    };
+  }
+
+  if (params.events.builtLabels.includes(params.verdictLabel))
+  {
+    return { name: params.crate.name, kind: 'built' };
+  }
+
+  if (params.runEnd.kind === 'timed-out')
+  {
+    return { name: params.crate.name, kind: 'not-built', cause: { kind: 'timed-out' } };
+  }
+
+  return { name: params.crate.name, kind: 'not-built', cause: { kind: 'bazel-ended', end: params.runEnd } };
+};
+
 const toCrateRunOutcome = (params: {
   crate: CheckCrate;
   events: BuildEventSummary;
@@ -184,6 +226,19 @@ const toCrateRunOutcome = (params: {
 
   if (params.events.builtLabels.includes(params.crate.label))
   {
+    // A library's own target builds past a hole a program that links it would not; its verdict binary is that program.
+    if (params.crate.verdictBazelPackage !== null && params.crate.verdictLabel !== null)
+    {
+      return toVerdictFoldedOutcome({
+        crate: params.crate,
+        verdictBazelPackage: params.crate.verdictBazelPackage,
+        verdictLabel: params.crate.verdictLabel,
+        events: params.events,
+        runEnd: params.runEnd,
+        diagnostics: params.diagnostics,
+      });
+    }
+
     return { name: params.crate.name, kind: 'built' };
   }
 
