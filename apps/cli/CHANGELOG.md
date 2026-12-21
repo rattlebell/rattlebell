@@ -6,6 +6,7 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
 ### Features
 
+- show a notice of a newer bell once a day (#16)
 - install the proof kit of a toolchain with bell toolchain install --proof-kit (#10)
 - install only versions the platform accepted (#8)
 - add bell check, the verified build of a project through bazel (#7)
