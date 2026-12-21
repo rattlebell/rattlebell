@@ -105,6 +105,12 @@ const extractArchiveFile = (params: {
       dmode: 0o755,
       processUmask: 0o022,
       umask: 0o022,
+      // The decompressor above already inflated the archive, so the tar below it is plain. Left to sniff, tar inflates a
+      // second time when those plain bytes begin with the magic of zstd or brotli, and writes the entries of that inner
+      // archive, which the walk that validated the same bytes with zstd and brotli off never saw. Off here too, so the
+      // files written are the files validated.
+      zstd: false,
+      brotli: false,
       filter: (_, entry) => 'type' in entry && EXTRACTED_ENTRY_TYPES.includes(entry.type),
     });
     // As in walkArchive: the parser keeps every byte after the end-of-archive marker in one growing buffer, so the

@@ -12,6 +12,7 @@ import {
   buildGzipTarball,
   buildProofKitArchive,
   buildToolchainTarball,
+  buildZstdPolyglotTarball,
   createTemporaryFolder,
   PACKAGE_MANIFEST,
   PROOF_KIT_FIXTURE_ENTRIES,
@@ -285,5 +286,18 @@ describe('unpackArchive', () =>
       'recorded results',
     );
     expect((await fs.stat(path.join(run.targetFolderPath, 'build/checked/logic.tar'))).mode & 0o777).toBe(0o755);
+  });
+
+  it('writes the entries the walk reads, not an inner archive behind a second layer of compression', async () =>
+  {
+    const polyglot = buildZstdPolyglotTarball();
+
+    const run = await unpackIntoWorkFolder({ bytes: polyglot.bytes, rules: packageArchiveRules });
+
+    expect(run.result).toEqual({ success: true, value: null });
+    // The file of the outer tar, which the walk admitted, stands on disk; the file that only the inner tar holds does
+    // not, so the extract read the one tar the walk read.
+    expect(await fs.readFile(path.join(run.targetFolderPath, 'src/lib.rt'), 'utf8')).toBe(polyglot.outerSourceText);
+    expect(await isPathPresent(path.join(run.targetFolderPath, polyglot.innerOnlyPath))).toBe(false);
   });
 });
