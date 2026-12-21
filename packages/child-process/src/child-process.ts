@@ -44,6 +44,9 @@ export const formatChildProcessOutcome = (outcome: ChildProcessOutcome): string 
   }
 };
 
+// A timer of node holds at most 2^31 - 1 ms and fires at once for a longer delay, so no timeout may be longer.
+export const CHILD_PROCESS_TIMEOUT_MAX_MS = 2 ** 31 - 1;
+
 export type ChildProcessTimeout = {
   afterMs: number;
   // How long the child has after SIGINT before SIGKILL.
