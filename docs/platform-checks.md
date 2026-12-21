@@ -21,11 +21,11 @@ A version can have one check per toolchain, so one state counts for it: the newe
 
 ## What an install takes
 
-A range resolves only to a version the platform accepted. `bell install`, `bell add`, `bell remove`, and `bell update` take the newest accepted version of the range that is not [yanked](/docs/unpublishing#yanking) and old enough for the [minimum release age](/docs/dependencies#minimum-release-age). Each install names the newer versions it passed over for each package it added or moved, with the reason, such as `(pending at the platform)`.
+A range resolves only to a version the platform accepted. `bell install`, `bell add`, `bell remove`, and `bell update` take the newest accepted version of the range that is not [yanked](/docs/unpublishing#yanking) and old enough for the [minimum release age](/docs/dependencies#minimum-release-age). A package the registry does not check is no exception: the platform accepted none of its versions, so each reads as `not checked by its registry`; see [Until the registry checks a package](#until-the-registry-checks-a-package). Each install names the newer versions it passed over for each package it added or moved, with the reason, such as `(pending at the platform)`.
 
-When no version of the range is accepted, the install fails with `version-not-accepted`. Its message lists the versions it passed over with their states and says how to add the package anyway, such as `bell add foo@^1.2.0 --unsafe`. Its fix tells an AI agent to stop and ask its user: only the user decides to build with a package the platform has not accepted.
+When no version of the range is accepted, the install fails with `version-not-accepted`. Its message lists the versions it held back with their states, such as `1.3.0 (pending at the platform)` or `1.3.0 (not checked by its registry)`, and says how to add the package anyway, such as `bell add foo@^1.2.0 --unsafe`. Its fix tells an AI agent to stop and ask its user: only the user decides to build with a package the platform has not accepted.
 
-For a package outside `unsafeDependencies`, a version the lockfile holds stays only while the platform accepts it. The lockfile keeps a yanked version, but not one the platform refuses later, since a refusal is a fact about the proofs of the code. So a later `bell install` moves the package off a locked version the platform does not accept, to the newest accepted version of its range, says that it passed the locked version over and why, and writes `rattlebell.lock`. A frozen install resolves nothing: it fails with `version-not-accepted` before it writes anything, and its fix is `bell install --no-frozen-lockfile` and a commit of the lockfile.
+For a package outside `unsafeDependencies`, a version the lockfile holds stays only while the platform accepts it. The lockfile keeps a yanked version, but not one the platform refuses later, since a refusal is a fact about the proofs of the code. So a later `bell install` moves the package off a locked version the platform does not accept, to the newest accepted version of its range, says that it passed the locked version over and why, and writes `rattlebell.lock`; when its range holds no accepted version, as for a package the registry does not check, it fails with `version-not-accepted` instead. A frozen install resolves nothing: it fails with `version-not-accepted` before it writes anything, and its fix is `bell install --no-frozen-lockfile`, which moves each such package or names the command that adds it to `unsafeDependencies`, and a commit of the lockfile.
 
 ## Unsafe dependencies
 
@@ -38,7 +38,7 @@ bell add foo@^1.2.0 --unsafe
 
 `--unsafe` writes the package into `unsafeDependencies` of [rattlebell.json](/docs/manifest#unsafedependencies) and takes it out of `dependencies`; `bell add` without the flag moves it back. A name stands in one of the two lists only. `bell remove` removes a name from either list.
 
-An unsafe package orders the versions of its range by their state: the newest accepted version when there is one, else the newest version with no answer (`pending` or `undecided`), else the newest refused one. The lockfile keeps its locked version, and yanked versions come last, as for any package. Each install names the newer versions it passed over, with their states.
+An unsafe package orders the versions of its range by their state: the newest accepted version when there is one, else the newest version with no answer (`pending` or `undecided`), else the newest refused one. Every version of a package the registry does not check has the same state, so an unsafe one takes its newest version. The lockfile keeps its locked version, and yanked versions come last, as for any package. Each install names the newer versions it passed over, with their states.
 
 Only the `unsafeDependencies` of your project waive the rule, as only its [overrides](/docs/dependencies#overrides) count. The `unsafeDependencies` of a path dependency are its dependencies, required like any other, and waive nothing; your project names such a package in its own list.
 
@@ -55,7 +55,7 @@ A path dependency names no version of the registry, so the platform rule does no
 
 ## What an install reports
 
-Each install ends its summary with the platform lines: the state of each unsafe package, or that the platform accepts it now and it no longer needs its entry; the packages the registry does not check yet; and the newer versions passed over for each package the install added or moved. See [What an install reports](/docs/installing#what-an-install-reports).
+Each install ends its summary with the platform lines: the state of each unsafe package, `not checked by its registry` among them, or that the platform accepts it now and it no longer needs its entry; and the newer versions passed over for each package the install added or moved. See [What an install reports](/docs/installing#what-an-install-reports).
 
 ## Publishing with unsafe dependencies
 
@@ -63,4 +63,6 @@ A published `rattlebell.json` carries no `unsafeDependencies`: `bell pack` and `
 
 ## Until the registry checks a package
 
-The registry says for each package whether the platform checks it, by `isCheckedByPlatform` in the index document of the package. It sets it once the platform checks every published version of the package, so the rollout can go package by package. Until then, `bell` holds none of the versions of that package back, and each install names the packages the registry does not check yet.
+The registry says for each package whether the platform checks it, by `isCheckedByPlatform` in the index document of the package. It sets it once the platform checks every published version of the package. Until then, the platform has accepted no version of the package, so `bell` holds back each of them as `not checked by its registry`, and a range of the package fails with `version-not-accepted`, as any range without an accepted version does. To build with it anyway, add it to `unsafeDependencies`, as above.
+
+A registry that leaves `isCheckedByPlatform` out checks no package, and `bell` makes no exception for a registry of its own, such as a local or development one: its index documents say `isCheckedByPlatform: true` with the checks a project is to see, or the project names its packages in `unsafeDependencies`.

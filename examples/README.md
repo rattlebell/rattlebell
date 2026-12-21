@@ -33,3 +33,9 @@ bell build
 ```
 
 `bell publish --dry-run` lists the files the tarball takes. `bell install` fetches `bell_example_shout` and `bell_example_greeting` back from the registry and writes `rattlebell.lock` and `.rattlebell/`, which `examples/.gitignore` keeps out of git. `bell build` prints the path of the program it built; run it, and its exit code is `10`.
+
+`bell install` takes only versions the platform accepted, so it fails with `version-not-accepted` until the stage accepted `bell_example_shout` and `bell_example_greeting`. On a stage that does not check them, add both to `unsafeDependencies` of the app in one command in place of `bell install`, since a package below an unsafe one needs an entry of its own:
+
+```sh
+bell add bell_example_shout bell_example_greeting --unsafe
+```
