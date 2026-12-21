@@ -23,6 +23,8 @@ const buildSpecCheckCrate = (params: {
   name: string;
   version?: string;
   dependencyNames?: string[];
+  verdictBazelPackage?: string | null;
+  verdictLabel?: string | null;
 }): CheckCrate =>
 {
   return {
@@ -32,6 +34,8 @@ const buildSpecCheckCrate = (params: {
     dependencyNames: (params.dependencyNames ?? []).map((name) => packageNameSchema.parse(name)),
     bazelPackage: params.name,
     label: `//${params.name}:${params.name}`,
+    verdictBazelPackage: params.verdictBazelPackage ?? null,
+    verdictLabel: params.verdictLabel ?? null,
   };
 };
 
@@ -303,6 +307,60 @@ describe('toCrateRunOutcomes', () =>
       diagnostics: {},
     })).toEqual([testCase.outcome]);
   });
+
+  const verdictLib = buildSpecCheckCrate({
+    name: 'lib',
+    verdictBazelPackage: 'verdict/lib',
+    verdictLabel: '//verdict/lib:verdict',
+  });
+
+  it('folds a failed action of the verdict binary into the library, whose own target built', () =>
+  {
+    const events: BuildEventSummary = {
+      builtLabels: ['//lib:lib'],
+      failedActions: [buildSpecFailedAction({ packageName: 'verdict/lib', mnemonic: 'RattleTheorem' })],
+    };
+
+    expect(toCrateRunOutcomes({
+      crates: [verdictLib],
+      events: events,
+      runEnd: { kind: 'exited', exitCode: 1 },
+      diagnostics: { [SPEC_STDERR_URI]: 'needs a foreign function\n' },
+    })).toEqual([
+      {
+        name: 'lib',
+        kind: 'step-failed',
+        mnemonic: 'RattleTheorem',
+        spawnCode: 'NON_ZERO_EXIT',
+        exitCode: 1,
+        diagnostic: 'needs a foreign function\n',
+      },
+    ]);
+  });
+
+  it('answers built for a library whose own target and verdict binary both built', () =>
+  {
+    const events: BuildEventSummary = { builtLabels: ['//lib:lib', '//verdict/lib:verdict'], failedActions: [] };
+
+    expect(toCrateRunOutcomes({
+      crates: [verdictLib],
+      events: events,
+      runEnd: { kind: 'exited', exitCode: 0 },
+      diagnostics: {},
+    })).toEqual([{ name: 'lib', kind: 'built' }]);
+  });
+
+  it('answers not built for a library whose own target built but whose verdict the run never reached', () =>
+  {
+    const events: BuildEventSummary = { builtLabels: ['//lib:lib'], failedActions: [] };
+
+    expect(toCrateRunOutcomes({
+      crates: [verdictLib],
+      events: events,
+      runEnd: { kind: 'timed-out', exitCode: null },
+      diagnostics: {},
+    })).toEqual([{ name: 'lib', kind: 'not-built', cause: { kind: 'timed-out' } }]);
+  });
 });
 
 describe('findRefusedGoal', () =>
@@ -461,6 +519,71 @@ describe('toPackageCheckResults', () =>
         version: '2.1.0',
         state: 'undecided',
         cause: { kind: 'step-failed', mnemonic: testCase.mnemonic, diagnostic: refusalDiagnostic },
+      },
+    ]);
+  });
+
+  it('leaves a library undecided, not accepted, when its verdict binary refuses with a goal it cannot read', () =>
+  {
+    const crate = buildSpecCheckCrate({
+      name: 'lib',
+      version: '2.1.0',
+      verdictBazelPackage: 'verdict/lib',
+      verdictLabel: '//verdict/lib:verdict',
+    });
+    const outcomes = toCrateRunOutcomes({
+      crates: [crate],
+      events: {
+        builtLabels: ['//lib:lib'],
+        failedActions: [buildSpecFailedAction({ packageName: 'verdict/lib', mnemonic: 'RattleTheorem' })],
+      },
+      runEnd: { kind: 'exited', exitCode: 1 },
+      diagnostics: { [SPEC_STDERR_URI]: 'error: the program needs a foreign function the library leaves open\n' },
+    });
+
+    expect(toPackageCheckResults({ crates: [crate], outcomes: outcomes })).toEqual([
+      {
+        name: 'lib',
+        version: '2.1.0',
+        state: 'undecided',
+        cause: {
+          kind: 'refusal-unread',
+          step: 'theorem',
+          diagnostic: 'error: the program needs a foreign function the library leaves open\n',
+        },
+      },
+    ]);
+  });
+
+  it('refuses a library whose verdict binary prints a goal it reads, in the library source', () =>
+  {
+    const crate = buildSpecCheckCrate({
+      name: 'lib',
+      version: '2.1.0',
+      verdictBazelPackage: 'verdict/lib',
+      verdictLabel: '//verdict/lib:verdict',
+    });
+    const outcomes = toCrateRunOutcomes({
+      crates: [crate],
+      events: {
+        builtLabels: ['//lib:lib'],
+        failedActions: [buildSpecFailedAction({ packageName: 'verdict/lib', mnemonic: 'RattleVerdict' })],
+      },
+      runEnd: { kind: 'exited', exitCode: 1 },
+      diagnostics: { [SPEC_STDERR_URI]: formatSpecRefusalDiagnostic({ goal: 'oracle_true', path: 'lib/src/lib.rt' }) },
+    });
+
+    expect(toPackageCheckResults({ crates: [crate], outcomes: outcomes })).toEqual([
+      {
+        name: 'lib',
+        version: '2.1.0',
+        state: 'refused',
+        refusal: {
+          kind: 'goal-failed',
+          step: 'verdict',
+          goal: 'oracle_true',
+          place: { path: 'src/lib.rt', line: 12, column: 5 },
+        },
       },
     ]);
   });
