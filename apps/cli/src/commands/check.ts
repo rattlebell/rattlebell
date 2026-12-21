@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   buildChildProcessEnv,
+  CHILD_PROCESS_TIMEOUT_MAX_MS,
   formatChildProcessOutcome,
   runChildProcess,
 } from '@rattlebell/child-process/child-process';
@@ -47,8 +48,7 @@ export type CheckResult = CheckCommandResult & {
 const COMMAND_TEXT = 'bell check';
 
 const TIMEOUT_SECONDS_PATTERN = /^[1-9]\d*$/u;
-// A timer of node holds at most 2^31 - 1 ms and fires at once for a longer delay.
-const TIMEOUT_SECONDS_MAX = Math.floor((2 ** 31 - 1) / 1000);
+const TIMEOUT_SECONDS_MAX = Math.floor(CHILD_PROCESS_TIMEOUT_MAX_MS / 1000);
 
 // A character of UTF-8 takes at most four bytes, so this many bytes hold the first DIAGNOSTIC_MAX_LENGTH characters.
 const DIAGNOSTIC_MAX_BYTES = DIAGNOSTIC_MAX_LENGTH * 4;
