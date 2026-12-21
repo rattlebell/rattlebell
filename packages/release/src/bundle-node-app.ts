@@ -2,9 +2,10 @@ import type { ThirdPartyNoticesFailure } from './third-party-notices.ts';
 
 import { build } from 'esbuild';
 import { rm, writeFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 
 import { loadBundledPackages } from './bundled-packages.ts';
-import { pinnedNotices } from './pinned-notices.ts';
+import { codelessDependencies, pinnedNotices } from './pinned-notices.ts';
 import { buildThirdPartyNotices } from './third-party-notices.ts';
 
 type NodeAppBundleWritten = {
@@ -54,7 +55,12 @@ ${REQUIRE_SHIM}`,
     metafile: bundle.metafile,
     workingDirectory: params.workingDirectory,
   });
-  const notices = buildThirdPartyNotices({ packages: bundledPackages.packages, pinnedNotices: pinnedNotices });
+  const notices = buildThirdPartyNotices({
+    bundleName: basename(params.outFile),
+    packages: bundledPackages.packages,
+    pinnedNotices: pinnedNotices,
+    codelessDependencies: codelessDependencies,
+  });
   const failures = notices.isBuilt ? bundledPackages.failures : [...bundledPackages.failures, ...notices.failures];
 
   if (failures.length > 0 || !notices.isBuilt)
