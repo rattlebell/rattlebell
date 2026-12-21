@@ -218,7 +218,7 @@ export const formatThirdPartyNoticesFailure = (failure: ThirdPartyNoticesFailure
     case 'dependency-not-bundled':
       return `${failure.packageId} depends on ${failure.dependencyName}, which the bundle does not show: a prebundle without a source map may hold it.`;
     case 'notice-missing':
-      return `${failure.packageId} ships no licence file, and notices/pinned-notices.ts pins no notice for it.`;
+      return `${failure.packageId} ships no licence file, and packages/release/src/pinned-notices.ts pins no notice for it.`;
     case 'pinned-license-mismatch':
       return `${failure.packageId} declares the licence ${failure.license}, but its pinned notice was written for ${failure.pinnedLicense}.`;
     case 'license-unreadable':

@@ -5,9 +5,10 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
 import type { WhoamiResult } from './whoami.ts';
 
+import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
+
 import { buildFakeRegistrySpecContext, countTerminalWrites, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { buildFakeCredentials } from '../testing/credentials.ts';
-import { buildJsonAnswer, fakeRegistry } from '../testing/registry.ts';
 import { whoamiCommand } from './whoami.ts';
 
 const TOKEN = 'bell_cli_in_use';

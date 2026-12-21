@@ -22,6 +22,7 @@ import {
 } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
+import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME, manifestSchema } from '@rattlebell/contract/manifest';
 import { buildProofKitArchivePath } from '@rattlebell/contract/registry-layout';
@@ -32,7 +33,6 @@ import { saveManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createProofKitStore, createToolchainStore } from '../lib/toolchain-store.ts';
 import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
-import { buildJsonAnswer, fakeRegistry } from '../testing/registry.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
 

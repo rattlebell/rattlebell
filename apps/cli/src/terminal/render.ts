@@ -1,3 +1,4 @@
+import type { CommandJsonDocument } from '@rattlebell/contract/command-json';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CommandEvent, CommandEventActivity, CommandOutput } from '../command.ts';
@@ -112,7 +113,7 @@ export const createJsonRenderer = (output: TerminalOutput): TerminalRenderer =>
     close: () => undefined,
     renderOutcome: (outcome) =>
     {
-      const document = outcome.success
+      const document: CommandJsonDocument = outcome.success
         ? { ok: true, result: outcome.value.result }
         : { ok: false, error: outcome.error };
 

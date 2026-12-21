@@ -124,7 +124,7 @@ describe('formatThirdPartyNoticesFailure', () =>
   it('names the package and the missing notice', () =>
   {
     expect(formatThirdPartyNoticesFailure({ reason: 'notice-missing', packageId: 'spdx-exceptions@2.5.0' })).toBe(
-      'spdx-exceptions@2.5.0 ships no licence file, and notices/pinned-notices.ts pins no notice for it.',
+      'spdx-exceptions@2.5.0 ships no licence file, and packages/release/src/pinned-notices.ts pins no notice for it.',
     );
   });
 });

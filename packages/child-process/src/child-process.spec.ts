@@ -1,11 +1,25 @@
-import { realpath } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import type { ChildProcessOutcome, ChildProcessTimeout } from './child-process.ts';
 
-import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildChildProcessEnv, formatChildProcessOutcome, runChildProcess } from './child-process.ts';
+
+// A fresh folder under the temporary folder of the system, removed once the current test finished.
+const createTemporaryFolder = async (): Promise<string> =>
+{
+  const folderPath = await mkdtemp(join(tmpdir(), 'rattlebell-spec-'));
+
+  onTestFinished(async () =>
+  {
+    await rm(folderPath, { recursive: true, force: true });
+  });
+
+  return folderPath;
+};
 
 type SpecLine = {
   stream: 'stdout' | 'stderr';
@@ -94,6 +108,32 @@ describe('runChildProcess', () =>
     });
 
     expect(run.lines).toEqual([{ stream: 'stdout', line: 'unset' }]);
+  });
+
+  it('runs the child as the user given', async () =>
+  {
+    if (process.getuid === undefined || process.getgid === undefined)
+    {
+      throw new Error('The spec runs on a POSIX system, which has user ids.');
+    }
+
+    const lines: string[] = [];
+
+    // Setting the ids of the own user needs no root, so the case holds on any machine.
+    const outcome = await runChildProcess({
+      command: ['id', '-u'],
+      folderPath: await createTemporaryFolder(),
+      env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
+      onLine: (_stream, line) =>
+      {
+        lines.push(line);
+      },
+      timeout: null,
+      user: { uid: process.getuid(), gid: process.getgid() },
+    });
+
+    expect(outcome).toEqual({ kind: 'exited', exitCode: 0 });
+    expect(lines).toEqual([String(process.getuid())]);
   });
 
   it('answers killed with the signal that ended the child', async () =>
