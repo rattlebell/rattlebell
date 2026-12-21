@@ -23,7 +23,7 @@ export const buildServedArchiveFixFormatter = (params: {
 
   return (refusal: ArchiveRefusal): string =>
   {
-    if (refusal.kind === 'integrity-mismatch')
+    if (refusal.kind === 'integrity-mismatch' || refusal.kind === 'longer-than-expected')
     {
       return `The registry served a ${params.archiveKind} archive that does not match its integrity: run the same command again, and if it still differs, ${reportToMaintainers}`;
     }

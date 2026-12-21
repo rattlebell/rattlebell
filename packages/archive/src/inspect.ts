@@ -5,7 +5,8 @@ import type { PublishedManifest } from '@rattlebell/contract/manifest';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import { computeIntegrity } from './integrity.ts';
+import type { StreamIntegrity } from './integrity.ts';
+import { buildStreamIntegrityHasher } from './integrity.ts';
 import type { ArchiveEntry, ArchiveRules } from './rules.ts';
 import {
   admitArchiveEntry,
@@ -24,14 +25,21 @@ export type ArchiveReport = {
   integrity: Integrity;
 };
 
-export type ArchiveBytes = {
+type ArchiveBytes = {
   bytes: Buffer;
   integrity: Integrity;
 };
 
 export type ArchiveContents = {
   manifestText: string | null;
+  // The bytes of the files of the archive in sum, as they will stand on disk.
+  unpackedBytes: number;
 };
+
+type ArchiveStreamRead =
+  | { kind: 'chunk'; value: unknown; }
+  | { kind: 'end'; }
+  | { kind: 'failed'; cause: string; };
 
 export const ARCHIVE_DECOMPRESSED_MAX_BYTES = getDecompressedMaxBytes(packageArchiveRules.limits);
 
@@ -45,62 +53,138 @@ const buildStreamFailure = (cause: string): BellError =>
   };
 };
 
-export const gatherArchiveBytes = (stream: Readable, rules: ArchiveRules): Promise<BellResult<ArchiveBytes>> =>
+const readNextArchiveChunk = async (chunks: AsyncIterator<unknown>): Promise<ArchiveStreamRead> =>
 {
-  return new Promise((resolve) =>
+  try
   {
-    const chunks: Buffer[] = [];
-    let byteCount = 0;
-    let settled = false;
+    const next = await chunks.next();
 
-    const settle = (result: BellResult<ArchiveBytes>): void =>
-    {
-      if (settled)
-      {
-        return;
-      }
-
-      settled = true;
-      stream.off('data', onData);
-      stream.off('end', onEnd);
-      resolve(result);
-    };
-
-    const onData = (chunk: Buffer | string): void =>
-    {
-      const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-      byteCount += buffer.length;
-      const sizeRefusal = checkCompressedArchiveSize(byteCount, rules);
-
-      if (sizeRefusal !== null)
-      {
-        settle({ success: false, error: sizeRefusal });
-        stream.destroy();
-
-        return;
-      }
-
-      chunks.push(buffer);
-    };
-
-    const onEnd = (): void =>
-    {
-      const bytes = Buffer.concat(chunks);
-
-      settle({ success: true, value: { bytes: bytes, integrity: computeIntegrity(bytes) } });
-    };
-
-    // Stays attached after the settle, so an error of the destroyed stream is never unhandled.
-    stream.on('error', (error: Error) =>
-    {
-      settle({ success: false, error: buildStreamFailure(error.message) });
-    });
-    stream.on('data', onData);
-    stream.on('end', onEnd);
-  });
+    return next.done === true ? { kind: 'end' } : { kind: 'chunk', value: next.value };
+  }
+  catch (e)
+  {
+    return { kind: 'failed', cause: e instanceof Error ? e.message : String(e) };
+  }
 };
 
-// Admits each entry by the rules of the archive and reads the manifest at the root.
+const toArchiveChunkBuffer = (value: unknown): Buffer =>
+{
+  if (typeof value === 'string')
+  {
+    return Buffer.from(value);
+  }
+
+  if (value instanceof Uint8Array)
+  {
+    return Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+  }
+
+  throw new Error('An archive stream yielded a chunk that is neither bytes nor text.');
+};
+
+const findDrainedSizeFault = (params: {
+  sizeBytes: number;
+  expectedSizeBytes: number | null;
+  rules: ArchiveRules;
+}): BellError | null =>
+{
+  if (params.expectedSizeBytes !== null && params.sizeBytes > params.expectedSizeBytes)
+  {
+    return buildArchiveRefusalError(
+      { kind: 'longer-than-expected', expectedSizeBytes: params.expectedSizeBytes },
+      params.rules,
+    );
+  }
+
+  return checkCompressedArchiveSize(params.sizeBytes, params.rules);
+};
+
+// The one loop over the chunks of a served archive: it stops as soon as the bytes pass the compressed limit of the rules
+// or the expected size, so an endless stream never fills the memory or the disk, and it awaits the sink before it
+// reads the next chunk. Destroys the stream when it stops early.
+export const drainArchiveStream = async (params: {
+  stream: Readable;
+  rules: ArchiveRules;
+  // The size the caller expects of the archive, such as the one the registry lists; null for none.
+  expectedSizeBytes: number | null;
+  writeChunk: (chunk: Buffer) => Promise<BellResult<null>>;
+}): Promise<BellResult<StreamIntegrity>> =>
+{
+  const expectedSizeRefusal = params.expectedSizeBytes === null
+    ? null
+    : checkCompressedArchiveSize(params.expectedSizeBytes, params.rules);
+
+  if (expectedSizeRefusal !== null)
+  {
+    params.stream.destroy();
+
+    return { success: false, error: expectedSizeRefusal };
+  }
+
+  const hasher = buildStreamIntegrityHasher();
+  const chunks = params.stream[Symbol.asyncIterator]();
+  let read = await readNextArchiveChunk(chunks);
+
+  while (read.kind === 'chunk')
+  {
+    const chunk = toArchiveChunkBuffer(read.value);
+    const sizeFault = findDrainedSizeFault({
+      sizeBytes: hasher.update(chunk),
+      expectedSizeBytes: params.expectedSizeBytes,
+      rules: params.rules,
+    });
+
+    if (sizeFault !== null)
+    {
+      params.stream.destroy();
+
+      return { success: false, error: sizeFault };
+    }
+
+    const written = await params.writeChunk(chunk);
+
+    if (!written.success)
+    {
+      params.stream.destroy();
+
+      return written;
+    }
+
+    read = await readNextArchiveChunk(chunks);
+  }
+
+  if (read.kind === 'failed')
+  {
+    return { success: false, error: buildStreamFailure(read.cause) };
+  }
+
+  return { success: true, value: hasher.finish() };
+};
+
+const gatherArchiveBytes = async (stream: Readable, rules: ArchiveRules): Promise<BellResult<ArchiveBytes>> =>
+{
+  const chunks: Buffer[] = [];
+  const drained = await drainArchiveStream({
+    stream: stream,
+    rules: rules,
+    expectedSizeBytes: null,
+    writeChunk: (chunk) =>
+    {
+      chunks.push(chunk);
+
+      return Promise.resolve({ success: true, value: null });
+    },
+  });
+
+  if (!drained.success)
+  {
+    return drained;
+  }
+
+  return { success: true, value: { bytes: Buffer.concat(chunks), integrity: drained.value.integrity } };
+};
+
+// Admits each entry by the rules of the archive, sums the bytes of its files, and reads the manifest at the root.
 const buildAdmissionVisitor = (rules: ArchiveRules): ArchiveVisitor<ArchiveContents, BellError> =>
 {
   const ledger = createArchiveLedger();
@@ -131,7 +215,7 @@ const buildAdmissionVisitor = (rules: ArchiveRules): ArchiveVisitor<ArchiveConte
     },
     finish: (): ArchiveContents =>
     {
-      return { manifestText: manifestText };
+      return { manifestText: manifestText, unpackedBytes: ledger.totals.unpackedBytes };
     },
   };
 };

@@ -9,21 +9,40 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ARCHIVE_COMPRESSED_MAX_BYTES } from '@rattlebell/contract/limits';
 
 import {
+  buildCountingSource,
   buildFileEntryBlocks,
   buildGzipTarball,
   buildPaxSizeBlock,
+  buildProofKitArchive,
   buildRawGzipTarball,
   buildToolchainTarball,
   createTemporaryFolder,
   PACKAGE_MANIFEST,
+  PROOF_KIT_FIXTURE_ENTRIES,
   removeTemporaryFolders,
   TOOLCHAIN_FIXTURE_ENTRIES,
   writeFolderFiles,
 } from './archive.fixtures.ts';
-import { inspectArchive, readArchiveEntries } from './inspect.ts';
+import { drainArchiveStream, inspectArchive, readArchiveEntries } from './inspect.ts';
+import { computeStreamIntegrity } from './integrity.ts';
 import { packPackageFolder } from './pack.ts';
+import { proofKitArchiveRules } from './proof-kit-rules.ts';
+import type { ArchiveRules } from './rules.ts';
 import { packageArchiveRules } from './rules.ts';
 import { toolchainArchiveRules } from './toolchain-rules.ts';
+
+const MEBIBYTE_BYTE_COUNT = 1024 * 1024;
+
+// The rules of a package with a compressed limit of 1 MiB, so a spec passes it with few bytes.
+const smallArchiveRules: ArchiveRules = {
+  ...packageArchiveRules,
+  limits: { ...packageArchiveRules.limits, compressedMaxBytes: MEBIBYTE_BYTE_COUNT },
+};
+
+const acceptChunk = (): Promise<{ success: true; value: null; }> =>
+{
+  return Promise.resolve({ success: true, value: null });
+};
 
 afterEach(async () =>
 {
@@ -240,8 +259,142 @@ describe('inspectArchive', () =>
   });
 });
 
+describe('drainArchiveStream', () =>
+{
+  it('hands every chunk to the sink in order and answers the integrity computeStreamIntegrity answers', async () =>
+  {
+    const bytes = Buffer.alloc(256 * 1024, 'k');
+    const written: Buffer[] = [];
+
+    const drained = await drainArchiveStream({
+      stream: buildCountingSource(bytes, 16 * 1024).source,
+      rules: packageArchiveRules,
+      expectedSizeBytes: bytes.length,
+      writeChunk: (chunk) =>
+      {
+        written.push(chunk);
+
+        return acceptChunk();
+      },
+    });
+
+    expect(drained).toEqual({
+      success: true,
+      value: await computeStreamIntegrity(buildCountingSource(bytes, 16 * 1024).source),
+    });
+    expect(Buffer.concat(written)).toEqual(bytes);
+  });
+
+  it('stops a stream past its expected size early as an integrity mismatch', async () =>
+  {
+    const counting = buildCountingSource(Buffer.alloc(64 * MEBIBYTE_BYTE_COUNT), 64 * 1024);
+
+    const drained = await drainArchiveStream({
+      stream: counting.source,
+      rules: packageArchiveRules,
+      expectedSizeBytes: MEBIBYTE_BYTE_COUNT,
+      writeChunk: acceptChunk,
+    });
+
+    expect(drained.success ? null : drained.error.code).toBe('integrity-mismatch');
+    expect(drained.success ? null : drained.error.message).toContain(`${MEBIBYTE_BYTE_COUNT} bytes expected`);
+    expect(counting.getPulledByteCount()).toBeLessThan(2 * MEBIBYTE_BYTE_COUNT);
+  });
+
+  it('stops a stream past the compressed limit early', async () =>
+  {
+    const counting = buildCountingSource(Buffer.alloc(64 * MEBIBYTE_BYTE_COUNT), 64 * 1024);
+
+    const drained = await drainArchiveStream({
+      stream: counting.source,
+      rules: smallArchiveRules,
+      expectedSizeBytes: null,
+      writeChunk: acceptChunk,
+    });
+
+    expect(drained.success ? null : drained.error.code).toBe('archive-too-large');
+    expect(counting.getPulledByteCount()).toBeLessThan(2 * MEBIBYTE_BYTE_COUNT);
+  });
+
+  it('refuses an expected size above the compressed limit before it reads a byte', async () =>
+  {
+    const counting = buildCountingSource(Buffer.alloc(MEBIBYTE_BYTE_COUNT), 64 * 1024);
+
+    const drained = await drainArchiveStream({
+      stream: counting.source,
+      rules: smallArchiveRules,
+      expectedSizeBytes: MEBIBYTE_BYTE_COUNT + 1,
+      writeChunk: acceptChunk,
+    });
+
+    expect(drained.success ? null : drained.error.code).toBe('archive-too-large');
+    expect(counting.getPulledByteCount()).toBe(0);
+  });
+
+  it('answers the stream failure for a source that fails midway', async () =>
+  {
+    let pushed = false;
+    const source = new Readable({
+      read(): void
+      {
+        if (pushed)
+        {
+          this.destroy(new Error('connection reset'));
+
+          return;
+        }
+
+        pushed = true;
+        this.push(Buffer.alloc(16));
+      },
+    });
+
+    const drained = await drainArchiveStream({
+      stream: source,
+      rules: packageArchiveRules,
+      expectedSizeBytes: null,
+      writeChunk: acceptChunk,
+    });
+
+    expect(drained.success ? null : drained.error).toEqual({
+      code: 'internal',
+      message: 'Reading the archive stream failed: connection reset.',
+      fix: expect.stringContaining('Run the same command again') as unknown,
+    });
+  });
+
+  it('answers the failure of the sink and reads no further', async () =>
+  {
+    const counting = buildCountingSource(Buffer.alloc(MEBIBYTE_BYTE_COUNT), 64 * 1024);
+    const sinkFailure = { code: 'internal', message: 'The disk failed.', fix: 'Mend the disk.' } as const;
+
+    const drained = await drainArchiveStream({
+      stream: counting.source,
+      rules: packageArchiveRules,
+      expectedSizeBytes: null,
+      writeChunk: () => Promise.resolve({ success: false, error: sinkFailure }),
+    });
+
+    expect(drained).toEqual({ success: false, error: sinkFailure });
+    expect(counting.getPulledByteCount()).toBeLessThan(MEBIBYTE_BYTE_COUNT);
+  });
+});
+
 describe('readArchiveEntries', () =>
 {
+  it('answers the bytes of the files of a proof kit in sum', async () =>
+  {
+    const contents = await readArchiveEntries(
+      Readable.from([buildProofKitArchive(PROOF_KIT_FIXTURE_ENTRIES)]),
+      proofKitArchiveRules,
+    );
+    const fileBodyBytes = PROOF_KIT_FIXTURE_ENTRIES
+      .filter((entry) => entry.type === 'File')
+      .reduce((sum, entry) => sum + Buffer.byteLength(entry.body), 0);
+
+    expect(contents.success ? contents.value.unpackedBytes : null).toBe(fileBodyBytes);
+  });
+
   it.each([
     {
       name: 'a pax size that is no whole number of bytes',
