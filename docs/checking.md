@@ -2,7 +2,7 @@
 
 This page explains how `bell check` proves the project and its dependencies in a verified build of Rattle, what it reports for each package, and what it needs on the machine.
 
-`bell build` compiles. `bell check` runs the whole verified build of Rattle through Bazel: the contracts, the theorem, and the typing of each crate, and the verdict of each program. The registry will run the same command on every published version.
+`bell build` compiles. `bell check` runs the whole verified build of Rattle through Bazel: the contracts, the theorem, and the typing of each crate, and the verdict of each program. The registry will run the same command on every published version; [Platform checker](/docs/platform-checker) describes the container it runs it in.
 
 ## What no run has proven yet
 
