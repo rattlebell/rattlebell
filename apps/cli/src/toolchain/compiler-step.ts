@@ -1,9 +1,8 @@
+import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { ChildProcessOutcome } from '../lib/child-process.ts';
-
-import { formatChildProcessOutcome } from '../lib/child-process.ts';
+import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 
 export const compilerStepOutcomeToError = (params: {
   outcome: ChildProcessOutcome;

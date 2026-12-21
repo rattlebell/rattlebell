@@ -26,13 +26,16 @@ Watch the repository to see each one arrive.
 
 ## What is where
 
-| Folder              | What it holds                                                     |
-| ------------------- | ----------------------------------------------------------------- |
-| `apps/cli`          | the command `bell`, published to npm as `rattlebell`              |
-| `packages/contract` | the formats that cross a boundary, and the client of the registry |
-| `packages/archive`  | the tarballs of packages: pack, inspect, unpack                   |
-| `examples`          | three small packages of Rattle source                             |
-| `docs`              | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
+| Folder                   | What it holds                                                     |
+| ------------------------ | ----------------------------------------------------------------- |
+| `apps/cli`               | the command `bell`, published to npm as `rattlebell`              |
+| `apps/checker`           | the platform checker: runs `bell check` on one published version  |
+| `packages/contract`      | the formats that cross a boundary, and the client of the registry |
+| `packages/archive`       | the tarballs of packages: pack, inspect, unpack                   |
+| `packages/child-process` | the runner of a child process, for the CLI and the checker        |
+| `packages/release`       | the release of an app: its bundle, its notices, its release tag   |
+| `examples`               | three small packages of Rattle source                             |
+| `docs`                   | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
 
 The repository is a pnpm workspace, and `.tool-versions` pins its Node.js and its pnpm. `pnpm install` installs it, and `pnpm run check` runs `format:check`, `lint`, `typecheck`, and `test`.
 

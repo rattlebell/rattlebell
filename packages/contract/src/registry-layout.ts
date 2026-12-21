@@ -3,7 +3,8 @@ import type { RattleRevision, ToolchainTarget } from './toolchains.ts';
 import type { Integrity, Version } from './versions.ts';
 
 import { packageNameSchema } from './names.ts';
-import { integrityToHexDigest, versionSchema } from './versions.ts';
+import { rattleRevisionSchema, toolchainTargetSchema } from './toolchains.ts';
+import { hexDigestToIntegrity, integrityToHexDigest, versionSchema } from './versions.ts';
 
 export const REGISTRY_BASE_PATH = '/registry';
 
@@ -25,25 +26,39 @@ export const buildTarballPath = (name: PackageName, version: Version): string =>
   return `${REGISTRY_BASE_PATH}/${buildTarballKey(name, version)}`;
 };
 
-// The inverse of buildTarballPath on a decoded path; null for every path it does not build.
-export const parseTarballPath = (path: string): { name: PackageName; version: Version; } | null =>
+// The segments of a decoded path below a folder of the registry that ends in the extension, the extension cut from the
+// last segment; null for a path below another folder or with another extension.
+const splitArchivePath = (params: { path: string; folder: string; extension: string; }): string[] | null =>
 {
-  const folderPath = `${REGISTRY_BASE_PATH}/${TARBALL_FOLDER}/`;
+  const folderPath = `${REGISTRY_BASE_PATH}/${params.folder}/`;
 
-  if (!path.startsWith(folderPath) || !path.endsWith(TARBALL_EXTENSION))
+  if (!params.path.startsWith(folderPath) || !params.path.endsWith(params.extension))
   {
     return null;
   }
 
-  const [nameText, fileName, ...rest] = path.slice(folderPath.length).split('/');
+  return params.path.slice(folderPath.length, params.path.length - params.extension.length).split('/');
+};
 
-  if (nameText === undefined || fileName === undefined || rest.length > 0)
+// The inverse of buildTarballPath on a decoded path; null for every path it does not build.
+export const parseTarballPath = (path: string): { name: PackageName; version: Version; } | null =>
+{
+  const segments = splitArchivePath({ path: path, folder: TARBALL_FOLDER, extension: TARBALL_EXTENSION });
+
+  if (segments === null)
+  {
+    return null;
+  }
+
+  const [nameText, versionText, ...rest] = segments;
+
+  if (nameText === undefined || versionText === undefined || rest.length > 0)
   {
     return null;
   }
 
   const name = packageNameSchema.safeParse(nameText);
-  const version = versionSchema.safeParse(fileName.slice(0, -TARBALL_EXTENSION.length));
+  const version = versionSchema.safeParse(versionText);
 
   if (!name.success || !version.success)
   {
@@ -86,4 +101,91 @@ export const buildProofKitArchivePath = (params: {
 }): string =>
 {
   return `${REGISTRY_BASE_PATH}/${buildProofKitArchiveKey(params)}`;
+};
+
+const parseToolchainArchivePath = (path: string): { target: ToolchainTarget; rattle: RattleRevision; } | null =>
+{
+  const segments = splitArchivePath({ path: path, folder: TOOLCHAIN_FOLDER, extension: TARBALL_EXTENSION });
+
+  if (segments === null)
+  {
+    return null;
+  }
+
+  const [targetText, rattleText, ...rest] = segments;
+
+  if (targetText === undefined || rattleText === undefined || rest.length > 0)
+  {
+    return null;
+  }
+
+  const target = toolchainTargetSchema.safeParse(targetText);
+  const rattle = rattleRevisionSchema.safeParse(rattleText);
+
+  if (!target.success || !rattle.success)
+  {
+    return null;
+  }
+
+  return { target: target.data, rattle: rattle.data };
+};
+
+const parseProofKitArchivePath = (path: string): {
+  target: ToolchainTarget;
+  rattle: RattleRevision;
+  proofKitIntegrity: Integrity;
+} | null =>
+{
+  const segments = splitArchivePath({ path: path, folder: PROOF_KIT_FOLDER, extension: PROOF_KIT_EXTENSION });
+
+  if (segments === null)
+  {
+    return null;
+  }
+
+  const [targetText, rattleText, digestText, ...rest] = segments;
+
+  if (targetText === undefined || rattleText === undefined || digestText === undefined || rest.length > 0)
+  {
+    return null;
+  }
+
+  const target = toolchainTargetSchema.safeParse(targetText);
+  const rattle = rattleRevisionSchema.safeParse(rattleText);
+  const proofKitIntegrity = hexDigestToIntegrity(digestText);
+
+  if (!target.success || !rattle.success || proofKitIntegrity === null)
+  {
+    return null;
+  }
+
+  return { target: target.data, rattle: rattle.data, proofKitIntegrity: proofKitIntegrity };
+};
+
+// The inverse of every archive path above on a decoded path: the key of its archive in the registry bucket, or null for
+// every path none of them builds.
+export const parseRegistryArchivePath = (path: string): string | null =>
+{
+  const tarball = parseTarballPath(path);
+
+  if (tarball !== null)
+  {
+    return buildTarballKey(tarball.name, tarball.version);
+  }
+
+  const toolchainArchive = parseToolchainArchivePath(path);
+
+  if (toolchainArchive !== null)
+  {
+    return buildToolchainArchiveKey(toolchainArchive.target, toolchainArchive.rattle);
+  }
+
+  const proofKitArchive = parseProofKitArchivePath(path);
+
+  if (proofKitArchive !== null)
+  {
+    return buildProofKitArchiveKey(proofKitArchive);
+  }
+
+  return null;
 };

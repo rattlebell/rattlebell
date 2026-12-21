@@ -1,7 +1,7 @@
+import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PlatformCheckRefusal, PlatformCheckState, PlatformCheckStep } from '@rattlebell/contract/platform-checks';
 import type { Version } from '@rattlebell/contract/versions';
-import type { ChildProcessEnd } from '../lib/child-process.ts';
 import type { BuildEventStderr, BuildEventSummary } from './build-events.ts';
 import type { CheckCrate } from './check-plan.ts';
 

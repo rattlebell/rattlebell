@@ -4,12 +4,12 @@ import type { PackageStore } from '../lib/store.ts';
 import type { ProofKitFolders, ToolchainStore } from '../lib/toolchain-store.ts';
 
 import { createRegistryClient } from '@rattlebell/contract/client';
+import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { vi } from 'vitest';
 
 import { createCredentialsStore } from '../lib/credentials.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createProofKitFolders, createToolchainStore } from '../lib/toolchain-store.ts';
-import { fakeRegistry } from './registry.ts';
 
 export const SPEC_REGISTRY_URL = 'https://r.test';
 

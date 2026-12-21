@@ -8,7 +8,8 @@ import type { RattleTreeFolder } from '../toolchain/rattle-home.ts';
 
 import { mkdir, realpath } from 'node:fs/promises';
 
-import { buildChildProcessEnv, runChildProcess } from '../lib/child-process.ts';
+import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
+
 import { loadCrateManifests } from '../lib/crate-manifests.ts';
 import { attemptFileSystemCall, isExecutableFile } from '../lib/file-system.ts';
 import { loadCrateLinkTargets } from '../lib/links.ts';

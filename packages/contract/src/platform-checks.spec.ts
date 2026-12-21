@@ -2,8 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import type { PlatformCheckState } from './platform-checks.ts';
 
-import { PLATFORM_CHECK_GOAL_MAX_LENGTH } from './limits.ts';
-import { getVersionPlatformCheckState, indexPlatformCheckSchema, platformCheckSchema } from './platform-checks.ts';
+import { ARCHIVE_PATH_MAX_LENGTH, PLATFORM_CHECK_GOAL_MAX_LENGTH, PLATFORM_CHECK_RESULT_MAX_BYTES } from './limits.ts';
+import {
+  buildPlatformCheckResultKey,
+  getVersionPlatformCheckState,
+  indexPlatformCheckSchema,
+  platformCheckCallerIdSchema,
+  platformCheckResultDocumentSchema,
+  platformCheckResultFolderSchema,
+  platformCheckSchema,
+} from './platform-checks.ts';
 
 const RATTLE_REVISION = '0123456789abcdef0123456789abcdef01234567';
 
@@ -101,6 +109,80 @@ describe('platformCheckSchema', () =>
 
     expect(platformCheckSchema.safeParse(checkWithoutRefusal).success).toBe(false);
   });
+});
+
+describe('platformCheckResultDocumentSchema', () =>
+{
+  const resultIdentity = { formatVersion: 1, name: 'file_path', version: '1.2.0', rattle: RATTLE_REVISION };
+
+  it.each([
+    ['an accepted answer', { ...resultIdentity, state: 'accepted' }],
+    ['a refused answer', { ...resultIdentity, state: 'refused', refusal: refusedCheck.refusal }],
+    ['an undecided answer', { ...resultIdentity, state: 'undecided' }],
+  ])('keeps %s', (_, document) =>
+  {
+    expect(platformCheckResultDocumentSchema.parse(document)).toEqual(document);
+  });
+
+  it.each([
+    ['another format version', { ...resultIdentity, formatVersion: 2, state: 'accepted' }],
+    ['a field it does not know', { ...resultIdentity, state: 'accepted', cause: 'timed-out' }],
+    ['a refused answer without its refusal', { ...resultIdentity, state: 'refused' }],
+    ['the state pending', { ...resultIdentity, state: 'pending' }],
+  ])('refuses %s', (_, document) =>
+  {
+    expect(platformCheckResultDocumentSchema.safeParse(document).success).toBe(false);
+  });
+
+  it('holds its largest document within the size limit, so the checker never has to cut one', () =>
+  {
+    // JSON escapes a control character in six bytes, the most any character of a goal or a path takes.
+    const escapedCharacter = String.fromCodePoint(0x01);
+    const document = platformCheckResultDocumentSchema.parse({
+      ...resultIdentity,
+      version: `1.0.0-${'a'.repeat(250)}`,
+      state: 'refused',
+      refusal: {
+        kind: 'goal-failed',
+        step: 'contracts',
+        goal: escapedCharacter.repeat(PLATFORM_CHECK_GOAL_MAX_LENGTH),
+        place: {
+          path: escapedCharacter.repeat(ARCHIVE_PATH_MAX_LENGTH),
+          line: Number.MAX_SAFE_INTEGER,
+          column: Number.MAX_SAFE_INTEGER,
+        },
+      },
+    });
+    const documentBytes = new TextEncoder().encode(JSON.stringify(document));
+
+    expect(documentBytes.length).toBeLessThanOrEqual(PLATFORM_CHECK_RESULT_MAX_BYTES);
+  });
+});
+
+describe('buildPlatformCheckResultKey', () =>
+{
+  it('keys the result by the folder of the registry and the caller id of the task', () =>
+  {
+    const key = buildPlatformCheckResultKey({
+      resultFolder: platformCheckResultFolderSchema.parse('platform-checks/results'),
+      callerId: platformCheckCallerIdSchema.parse('AROAEXAMPLEROLEID:4f6b2c1d9e8a4b7c'),
+    });
+
+    expect(key).toBe('platform-checks/results/AROAEXAMPLEROLEID:4f6b2c1d9e8a4b7c/result.json');
+  });
+
+  it.each(['', 'AROA/../other', 'AROA:task id', 'AROA:task\n'])('refuses the caller id %j', (callerId) =>
+  {
+    expect(platformCheckCallerIdSchema.safeParse(callerId).success).toBe(false);
+  });
+
+  it.each(['', '/results', 'results/', 'platform-checks//results', 'results folder'])(
+    'refuses the result folder %j',
+    (resultFolder) =>
+    {
+      expect(platformCheckResultFolderSchema.safeParse(resultFolder).success).toBe(false);
+    },
+  );
 });
 
 describe('indexPlatformCheckSchema', () =>

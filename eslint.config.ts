@@ -14,7 +14,10 @@ type ImportPath = {
 const WORKSPACE_PACKAGES = [
   '@rattlebell/contract',
   '@rattlebell/archive',
+  '@rattlebell/child-process',
+  '@rattlebell/release',
   '@rattlebell/docs',
+  '@rattlebell/checker',
   'rattlebell',
 ];
 
@@ -96,10 +99,25 @@ const archivePatterns = [
   escapePackagePattern,
   forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/archive'),
 ];
+const childProcessPatterns = [escapePackagePattern, forbidWorkspacePackagesExcept([], 'packages/child-process')];
+const releasePatterns = [
+  escapePackagePattern,
+  forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/release'),
+];
 const docsPatterns = [escapePackagePattern, forbidWorkspacePackagesExcept([], 'docs')];
 const cliPatterns = [
   escapePackagePattern,
-  forbidWorkspacePackagesExcept(['@rattlebell/contract', '@rattlebell/archive'], 'apps/cli'),
+  forbidWorkspacePackagesExcept(
+    ['@rattlebell/contract', '@rattlebell/archive', '@rattlebell/child-process', '@rattlebell/release'],
+    'apps/cli',
+  ),
+];
+const checkerPatterns = [
+  escapePackagePattern,
+  forbidWorkspacePackagesExcept(
+    ['@rattlebell/contract', '@rattlebell/child-process', '@rattlebell/release'],
+    'apps/checker',
+  ),
 ];
 const cliSourcePatterns = [...cliPatterns, terminalFolderPattern];
 
@@ -119,9 +137,14 @@ const restrictImports = (
 const pureFiles: { file: string; patterns: ImportPattern[]; nodeImports?: NodeImports; }[] = [
   { file: 'packages/archive/src/rules.ts', patterns: archivePatterns },
   { file: 'packages/archive/src/toolchain-rules.ts', patterns: archivePatterns },
+  { file: 'packages/release/src/release-tag.ts', patterns: releasePatterns },
+  { file: 'packages/release/src/third-party-notices.ts', patterns: releasePatterns },
   { file: 'apps/cli/src/resolve/**', patterns: cliSourcePatterns },
-  { file: 'apps/cli/release/tag.ts', patterns: cliPatterns },
-  { file: 'apps/cli/notices/third-party-notices.ts', patterns: cliPatterns },
+  { file: 'apps/cli/release/npm-release-tag.ts', patterns: cliPatterns },
+  { file: 'apps/checker/src/check-project.ts', patterns: checkerPatterns },
+  { file: 'apps/checker/src/check-answer.ts', patterns: checkerPatterns },
+  { file: 'apps/checker/src/check-deadline.ts', patterns: checkerPatterns },
+  { file: 'apps/checker/src/passwd-entry.ts', patterns: checkerPatterns },
   { file: 'apps/cli/src/terminal/animations.ts', patterns: cliSourcePatterns },
   { file: 'apps/cli/src/toolchain/host.ts', patterns: cliSourcePatterns },
   { file: 'apps/cli/src/toolchain/container.ts', patterns: cliSourcePatterns },
@@ -162,8 +185,11 @@ export default defineConfig(
   restrictImports(['**/*.{ts,tsx,mts}'], [escapePackagePattern]),
   restrictImports(['packages/contract/**'], contractPatterns),
   restrictImports(['packages/archive/**'], archivePatterns),
+  restrictImports(['packages/child-process/**'], childProcessPatterns),
+  restrictImports(['packages/release/**'], releasePatterns),
   restrictImports(['docs/**'], docsPatterns),
   restrictImports(['apps/cli/**'], cliPatterns),
+  restrictImports(['apps/checker/**'], checkerPatterns),
   // main.ts calls the folder terminal through its entry, and the fakes of the specs stand in for its parts.
   restrictImports(['apps/cli/src/**'], cliSourcePatterns, {
     ignores: ['apps/cli/src/main.ts', 'apps/cli/src/testing/**'],
@@ -179,6 +205,14 @@ export default defineConfig(
         { object: 'process', property: 'stdout', message: terminalWriteMessage },
         { object: 'process', property: 'stderr', message: terminalWriteMessage },
       ],
+    },
+  },
+  // The checker logs each event as one JSON line to stdout, which a console call would format as it sees fit.
+  {
+    files: ['apps/checker/src/**'],
+    ignores: ['apps/checker/src/**/*.spec.ts'],
+    rules: {
+      'no-console': 'error',
     },
   },
   ...pureFiles.map((pureFile) =>

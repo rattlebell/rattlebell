@@ -39,6 +39,12 @@ export const YANK_MESSAGE_MAX_LENGTH = 300;
 export const MINIMUM_RELEASE_AGE_DEFAULT_HOURS = 72;
 // The goal of a refused platform check as Rattle prints it, in UTF-16 code units; the registry cuts a longer one.
 export const PLATFORM_CHECK_GOAL_MAX_LENGTH = 4096;
+// The result document of a platform check in UTF-8 bytes: the checker writes no larger one, and the registry reads no
+// more.
+export const PLATFORM_CHECK_RESULT_MAX_BYTES = 65_536;
+// How long `bell check` waits after its timeout for Bazel to cancel its actions and close its files on SIGINT before it
+// kills Bazel; the platform checker counts it into the time a check takes.
+export const CHECK_BAZEL_STOP_GRACE_SECONDS = 10;
 
 export const SESSION_TOKEN_LIFETIME_DAYS = 30;
 export const CLI_TOKEN_LIFETIME_DAYS = 30;

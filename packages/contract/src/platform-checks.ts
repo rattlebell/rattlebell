@@ -77,6 +77,48 @@ export const platformCheckSchema = z.discriminatedUnion('state', [
 
 export type PlatformCheck = z.infer<typeof platformCheckSchema>;
 
+// The answer of the platform checker to one check, which it writes once to the results bucket and the registry reads.
+// Undecided carries no cause: the log of the run names it.
+const platformCheckResultIdentitySchema = z.strictObject({
+  formatVersion: z.literal(1),
+  name: packageNameSchema,
+  version: versionSchema,
+  rattle: rattleRevisionSchema,
+});
+
+export const platformCheckResultDocumentSchema = z.discriminatedUnion('state', [
+  platformCheckResultIdentitySchema.extend({ state: z.literal('accepted') }),
+  platformCheckResultIdentitySchema.extend({ state: z.literal('refused'), refusal: platformCheckRefusalSchema }),
+  platformCheckResultIdentitySchema.extend({ state: z.literal('undecided') }),
+]);
+
+export type PlatformCheckResultDocument = z.infer<typeof platformCheckResultDocumentSchema>;
+
+// The UserId STS answers for the role session of a checker task, such as `AROA…:<task id>`. It names the folder of the
+// result, so the policy of the task role grants the write of that one key through the variable aws:userid.
+export const platformCheckCallerIdSchema = z.string()
+  .regex(/^[\w+=,.@:-]+$/u)
+  .brand<'PlatformCheckCallerId'>();
+
+export type PlatformCheckCallerId = z.infer<typeof platformCheckCallerIdSchema>;
+
+// The folder of the results bucket that the registry gives a checker task, one or more segments with no slash at either
+// end.
+export const platformCheckResultFolderSchema = z.string()
+  .regex(/^[\w.=-]+(?:\/[\w.=-]+)*$/u)
+  .brand<'PlatformCheckResultFolder'>();
+
+export type PlatformCheckResultFolder = z.infer<typeof platformCheckResultFolderSchema>;
+
+// The key of the result document of one checker task in the results bucket.
+export const buildPlatformCheckResultKey = (params: {
+  resultFolder: PlatformCheckResultFolder;
+  callerId: PlatformCheckCallerId;
+}): string =>
+{
+  return `${params.resultFolder}/${params.callerId}/result.json`;
+};
+
 // A check as the index document lists it beside its version; the detail stays on its route.
 export const indexPlatformCheckSchema = z.object({
   rattle: rattleRevisionSchema,

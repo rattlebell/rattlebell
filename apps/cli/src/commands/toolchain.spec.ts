@@ -15,6 +15,7 @@ import type { ToolchainInstallResult } from './toolchain.ts';
 
 import { buildToolchainTarball, TOOLCHAIN_FIXTURE_ENTRIES } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME, manifestSchema } from '@rattlebell/contract/manifest';
 import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
@@ -24,7 +25,6 @@ import { saveManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createToolchainStore } from '../lib/toolchain-store.ts';
 import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
-import { buildJsonAnswer, fakeRegistry } from '../testing/registry.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
 

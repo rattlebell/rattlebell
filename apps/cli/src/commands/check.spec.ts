@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { CheckCommandResult } from '@rattlebell/contract/command-json';
+
 import type { CommandEvent } from '../command.ts';
 import type { ProofKitFolders } from '../lib/toolchain-store.ts';
 import type { CheckPlan } from '../resolve/check-plan.ts';
+import type { CheckResult } from './check.ts';
 
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+import { checkCommandResultSchema } from '@rattlebell/contract/command-json';
 
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { createPackageStore } from '../lib/store.ts';
@@ -177,6 +182,12 @@ const planSpecCheck = (fixture: SpecFixture): CheckPlan =>
   return plan.value;
 };
 
+// The result as the --json output of bell check carries it, read back as a program reads it.
+const parseSpecCheckResultJson = (result: CheckResult): CheckCommandResult =>
+{
+  return checkCommandResultSchema.parse(JSON.parse(JSON.stringify(result)));
+};
+
 const writeSpecBuildEvents = async (fixture: SpecFixture, events: unknown[]): Promise<void> =>
 {
   await writeFile(fixture.eventsPath, events.map((event) => `${JSON.stringify(event)}\n`).join(''));
@@ -333,6 +344,7 @@ app 1.0.0: accepted
     expect(checkCommand.text(run.outcome.value)).toBe(`geometry 1.0.0: accepted
 app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
 2 packages: 1 accepted, 1 refused, 0 undecided.`);
+    expect(parseSpecCheckResultJson(run.outcome.value)).toEqual(run.outcome.value);
   });
 
   it('leaves a package undecided whose compiling step failed, with the diagnostic, and exits with 3', async () =>
@@ -362,6 +374,7 @@ app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
     expect(checkCommand.text(run.outcome.value)).toBe(`geometry 1.0.0: accepted
 app 1.0.0: undecided, the step RattleObject failed
 2 packages: 1 accepted, 0 refused, 1 undecided.`);
+    expect(parseSpecCheckResultJson(run.outcome.value)).toEqual(run.outcome.value);
   });
 
   it('leaves every package undecided when the timeout stops Bazel before it wrote an event', async () =>

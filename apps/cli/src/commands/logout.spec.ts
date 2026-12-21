@@ -6,9 +6,10 @@ import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
 import type { FakeCredentials } from '../testing/credentials.ts';
 import type { LogoutResult } from './logout.ts';
 
+import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
+
 import { buildFakeRegistrySpecContext, countTerminalWrites, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { buildFakeCredentials } from '../testing/credentials.ts';
-import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '../testing/registry.ts';
 import { logoutCommand } from './logout.ts';
 
 const STORED_TOKEN = 'bell_cli_stored';

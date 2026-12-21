@@ -1,0 +1,34 @@
+import { z } from 'zod';
+
+import { bellErrorSchema } from './errors.ts';
+import { packageNameSchema } from './names.ts';
+import { platformCheckRefusalSchema } from './platform-checks.ts';
+import { versionSchema } from './versions.ts';
+
+// The one JSON object a command of bell writes to stdout under --json: its result, or the error it ended with.
+const buildCommandJsonDocumentSchema = <TResult extends z.ZodType>(resultSchema: TResult) =>
+{
+  return z.discriminatedUnion('ok', [
+    z.object({ ok: z.literal(true), result: resultSchema }),
+    z.object({ ok: z.literal(false), error: bellErrorSchema }),
+  ]);
+};
+
+export type CommandJsonDocument = z.infer<ReturnType<typeof buildCommandJsonDocumentSchema<z.ZodUnknown>>>;
+
+const checkPackageIdentitySchema = z.object({ name: packageNameSchema, version: versionSchema });
+
+// The cause of an undecided package is for the reader of the output; a program reads only the state.
+export const checkCommandResultSchema = z.object({
+  packages: z.array(z.discriminatedUnion('state', [
+    checkPackageIdentitySchema.extend({ state: z.literal('accepted') }),
+    checkPackageIdentitySchema.extend({ state: z.literal('refused'), refusal: platformCheckRefusalSchema }),
+    checkPackageIdentitySchema.extend({ state: z.literal('undecided'), cause: z.unknown() }),
+  ])),
+});
+
+export type CheckCommandResult = z.infer<typeof checkCommandResultSchema>;
+
+export const checkCommandJsonDocumentSchema = buildCommandJsonDocumentSchema(checkCommandResultSchema);
+
+export type CheckCommandJsonDocument = z.infer<typeof checkCommandJsonDocumentSchema>;

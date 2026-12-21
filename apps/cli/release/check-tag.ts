@@ -1,43 +1,11 @@
-import { spawnSync } from 'node:child_process';
-import { appendFile, readFile } from 'node:fs/promises';
+import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { formatReleaseTagFailure, releaseTagToVersion, validateReleaseTag } from './tag.ts';
+import { isHeadOnMain } from '@rattlebell/release/main-branch';
+import { loadManifestVersion } from '@rattlebell/release/manifest-version';
+import { releaseTagToVersion } from '@rattlebell/release/release-tag';
 
-const loadManifestVersion = async (): Promise<string> =>
-{
-  const manifestPath = join(import.meta.dirname, '..', 'package.json');
-  const manifest: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
-
-  if (
-    typeof manifest !== 'object' || manifest === null || !('version' in manifest)
-    || typeof manifest.version !== 'string'
-  )
-  {
-    throw new Error(`${manifestPath} holds no version as a string.`);
-  }
-
-  return manifest.version;
-};
-
-const isHeadOnMain = (): boolean =>
-{
-  const mergeBase = spawnSync('git', ['merge-base', '--is-ancestor', 'HEAD', 'origin/main'], {
-    stdio: ['ignore', 'ignore', 'inherit'],
-  });
-
-  if (mergeBase.status === 0)
-  {
-    return true;
-  }
-
-  if (mergeBase.status === 1)
-  {
-    return false;
-  }
-
-  throw new Error(`git merge-base --is-ancestor HEAD origin/main ended with the status ${mergeBase.status}.`);
-};
+import { CLI_RELEASE_TAG_PREFIX, formatNpmReleaseTagFailure, validateNpmReleaseTag } from './npm-release-tag.ts';
 
 // null when the registry gave no answer.
 const fetchRegistryStatus = async (version: string): Promise<number | null> =>
@@ -62,11 +30,11 @@ if (tag === undefined || process.argv.length !== 3)
   throw new Error('Run it as node apps/cli/release/check-tag.ts <tag>.');
 }
 
-const validation = validateReleaseTag({
+const validation = validateNpmReleaseTag({
   tag: tag,
-  manifestVersion: await loadManifestVersion(),
+  manifestVersion: await loadManifestVersion(join(import.meta.dirname, '..', 'package.json')),
   isOnMain: isHeadOnMain(),
-  registryStatus: await fetchRegistryStatus(releaseTagToVersion(tag)),
+  registryStatus: await fetchRegistryStatus(releaseTagToVersion(tag, CLI_RELEASE_TAG_PREFIX)),
 });
 
 if (validation.isReleasable)
@@ -84,7 +52,7 @@ else
 {
   for (const failure of validation.failures)
   {
-    console.log(`::error::${formatReleaseTagFailure(failure)}`);
+    console.log(`::error::${formatNpmReleaseTagFailure(failure)}`);
   }
 
   process.exitCode = 1;

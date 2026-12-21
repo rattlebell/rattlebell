@@ -1,3 +1,4 @@
+import type { SpawnOptionsWithStdioTuple, StdioNull, StdioPipe } from 'node:child_process';
 import type { Readable } from 'node:stream';
 
 import { spawn } from 'node:child_process';
@@ -49,6 +50,11 @@ export type ChildProcessTimeout = {
   graceMs: number;
 };
 
+export type ChildProcessUser = {
+  uid: number;
+  gid: number;
+};
+
 const isNoSuchProcessError = (error: unknown): boolean =>
 {
   return error instanceof Error && 'code' in error && error.code === 'ESRCH';
@@ -89,6 +95,8 @@ export const runChildProcess = (params: {
   onLine: (stream: 'stdout' | 'stderr', line: string) => void;
   // null runs the child without a bound.
   timeout: ChildProcessTimeout | null;
+  // The user the child runs as; left out, it runs as the user of this process.
+  user?: ChildProcessUser;
 }): Promise<ChildProcessOutcome> =>
 {
   const [executablePath, ...childArguments] = params.command;
@@ -98,15 +106,23 @@ export const runChildProcess = (params: {
     throw new Error('A child process holds no command.');
   }
 
+  const spawnOptions: SpawnOptionsWithStdioTuple<StdioNull, StdioPipe, StdioPipe> = {
+    cwd: params.folderPath,
+    env: params.env,
+    shell: false,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
+  };
+
+  if (params.user !== undefined)
+  {
+    spawnOptions.uid = params.user.uid;
+    spawnOptions.gid = params.user.gid;
+  }
+
   return new Promise((resolve) =>
   {
-    const child = spawn(executablePath, childArguments, {
-      cwd: params.folderPath,
-      env: params.env,
-      shell: false,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true,
-    });
+    const child = spawn(executablePath, childArguments, spawnOptions);
 
     let outcome: ChildProcessOutcome | null = null;
     let openReaderCount = 2;
