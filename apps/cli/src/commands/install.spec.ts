@@ -81,6 +81,11 @@ const lockedTwoRegistryDependencies = buildSpecLockfile({
   acme__file_path: buildLockedRegistryPackage('acme__file_path', '2.1.0'),
 });
 
+const lockedThreeRegistryDependencies = buildSpecLockfile({
+  ...lockedTwoRegistryDependencies.packages,
+  hello_anthropic: buildLockedRegistryPackage('hello_anthropic', '1.0.0'),
+});
+
 const jsonYank: VersionYank = {
   message: 'Corrupts the cache on Windows; use 1.2.1.',
   yankedAt: '2026-12-01T00:00:00.000Z',
@@ -327,34 +332,9 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
   {
     publishSpecPackage('json', ['1.0.0', '1.2.0'], { platformStates: { '1.0.0': 'accepted', '1.2.0': 'refused' } });
     publishSpecPackage('acme__file_path', ['2.1.0'], { platformStates: { '2.1.0': 'pending' } });
-    specWorld.manifest = buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' });
-    specWorld.lockfile = lockedTwoRegistryDependencies;
-
-    const installed = await runInstall(true);
-
-    expect(installed).toEqual({
-      success: false,
-      error: {
-        code: 'version-not-accepted',
-        message:
-          'rattlebell.lock locks versions that are held back: json 1.2.0 (refused at the platform), @acme/file_path 2.1.0 (pending at the platform). A frozen install resolves nothing, so it cannot move them.',
-        fix:
-          'Run `bell install --no-frozen-lockfile`, which moves json, @acme/file_path each to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
-      },
-    });
-    expect(specWorld.writes).toEqual([]);
-    expect(specWorld.tarballFetches).toEqual([]);
-  });
-
-  it('fails a frozen install on a locked version of a package its registry does not check that no waiver covers, before any write', async () =>
-  {
     publishSpecPackage('hello_anthropic', ['1.0.0'], { isCheckedByPlatform: false });
-    publishSpecPackage('foo', ['1.2.3'], { platformStates: { '1.2.3': 'pending' } });
-    specWorld.manifest = buildSpecManifest({ hello_anthropic: '^1.0.0', foo: '^1.2.0' });
-    specWorld.lockfile = buildSpecLockfile({
-      hello_anthropic: buildLockedRegistryPackage('hello_anthropic', '1.0.0'),
-      foo: buildLockedRegistryPackage('foo', '1.2.3'),
-    });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0', hello_anthropic: '^1.0.0' });
+    specWorld.lockfile = lockedThreeRegistryDependencies;
 
     const installed = await runInstall(true);
 
@@ -363,9 +343,9 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
       error: {
         code: 'version-not-accepted',
         message:
-          'rattlebell.lock locks versions that are held back: hello_anthropic 1.0.0 (not checked by its registry), foo 1.2.3 (pending at the platform). A frozen install resolves nothing, so it cannot move them.',
+          'rattlebell.lock locks versions that are held back: json 1.2.0 (refused at the platform), @acme/file_path 2.1.0 (pending at the platform), hello_anthropic 1.0.0 (not checked by its registry). A frozen install resolves nothing, so it cannot move them.',
         fix:
-          'Run `bell install --no-frozen-lockfile`, which moves hello_anthropic, foo each to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
+          'Run `bell install --no-frozen-lockfile`, which moves json, @acme/file_path, hello_anthropic each to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
       },
     });
     expect(specWorld.writes).toEqual([]);
@@ -376,29 +356,25 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
   {
     publishSpecPackage('json', ['1.2.0'], { platformStates: { '1.2.0': 'refused' } });
     publishSpecPackage('acme__file_path', ['2.1.0']);
-    specWorld.manifest = buildSpecManifest({ acme__file_path: '^2.0.0' }, { json: '^1.0.0' });
-    specWorld.lockfile = lockedTwoRegistryDependencies;
-
-    const installed = await runInstall(true);
-
-    expect(installed).toMatchObject({
-      success: true,
-      value: { platform: { unsafe: [{ name: 'json', version: '1.2.0', state: 'refused' }] } },
-    });
-    expect(specWorld.savedLinks).toHaveLength(1);
-  });
-
-  it('installs a locked version of a waived package its registry does not check, and reports it as not-checked', async () =>
-  {
     publishSpecPackage('hello_anthropic', ['1.0.0'], { isCheckedByPlatform: false });
-    specWorld.manifest = buildSpecManifest({}, { hello_anthropic: '^1.0.0' });
-    specWorld.lockfile = buildSpecLockfile({ hello_anthropic: buildLockedRegistryPackage('hello_anthropic', '1.0.0') });
+    specWorld.manifest = buildSpecManifest({ acme__file_path: '^2.0.0' }, {
+      json: '^1.0.0',
+      hello_anthropic: '^1.0.0',
+    });
+    specWorld.lockfile = lockedThreeRegistryDependencies;
 
     const installed = await runInstall(true);
 
     expect(installed).toMatchObject({
       success: true,
-      value: { platform: { unsafe: [{ name: 'hello_anthropic', version: '1.0.0', state: 'not-checked' }] } },
+      value: {
+        platform: {
+          unsafe: [
+            { name: 'json', version: '1.2.0', state: 'refused' },
+            { name: 'hello_anthropic', version: '1.0.0', state: 'not-checked' },
+          ],
+        },
+      },
     });
     expect(specWorld.savedLinks).toHaveLength(1);
   });

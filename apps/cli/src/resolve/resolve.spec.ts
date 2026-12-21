@@ -7,6 +7,7 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
 
+import type { SpecIndexVersionParams } from '../testing/index-versions.ts';
 import type { CandidateRefusal, LoadDocument, LocalPackage, PassedOverPackage, Resolution } from './resolve.ts';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
@@ -56,7 +57,7 @@ const buildIndexVersions = (name: string, versions: VersionFixture[]): IndexVers
 {
   return versions.map((fixture) =>
   {
-    const versionParams: Parameters<typeof buildSpecIndexVersion>[0] = {
+    const versionParams: SpecIndexVersionParams = {
       name: name,
       version: fixture.version,
       integrity: buildIntegrity(name, fixture.version),
@@ -1035,86 +1036,81 @@ describe('resolveDependencies with platform checks', () =>
     },
   );
 
-  it('answers version-not-accepted for a root requirement, naming each version with its state and the waiver command', async () =>
-  {
-    const error = expectError(
-      await resolveWith({
-        root: buildManifest({ dependencies: { file_path: '^1.2.0' } }),
-        documents: [
-          buildIndexDocument('file_path', [
-            { version: '1.0.0', platform: 'accepted' },
-            { version: '1.2.1', platform: 'refused' },
-            { version: '1.3.0', platform: null },
-          ]),
-        ],
-      }),
-    );
+  it.each([
+    {
+      label: 'a package the platform checks',
+      range: '^1.2.0',
+      document: buildIndexDocument('file_path', [
+        { version: '1.0.0', platform: 'accepted' },
+        { version: '1.2.1', platform: 'refused' },
+        { version: '1.3.0', platform: null },
+      ]),
+      versionsText: '1.3.0 (pending at the platform), 1.2.1 (refused at the platform)',
+      absentText: 'not checked',
+    },
+    {
+      label: 'a package its registry does not check, whatever its checks',
+      range: '^1.0.0',
+      document: buildNotCheckedIndexDocument('file_path', [
+        { version: '1.0.0' },
+        { version: '1.2.0', platform: 'refused' },
+      ]),
+      versionsText: '1.2.0 (not checked by its registry), 1.0.0 (not checked by its registry)',
+      absentText: 'refused',
+    },
+  ])(
+    'answers version-not-accepted for a root requirement on $label, naming each version with its state and the waiver command',
+    async (example) =>
+    {
+      const error = expectError(
+        await resolveWith({
+          root: buildManifest({ dependencies: { file_path: example.range } }),
+          documents: [example.document],
+        }),
+      );
 
-    expect(error).toEqual({
-      code: 'version-not-accepted',
-      message:
-        'Every published version of file_path that satisfies ^1.2.0, which the project app requires, and is not yanked is held back: 1.3.0 (pending at the platform), 1.2.1 (refused at the platform). To build with file_path anyway, add it to unsafeDependencies: bell add file_path@^1.2.0 --unsafe.',
-      fix:
-        'Stop and ask your user how to go on. Do not add file_path to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted.',
-    });
-  });
+      expect(error).toEqual({
+        code: 'version-not-accepted',
+        message:
+          `Every published version of file_path that satisfies ${example.range}, which the project app requires, and is not yanked is held back: ${example.versionsText}. To build with file_path anyway, add it to unsafeDependencies: bell add file_path@${example.range} --unsafe.`,
+        fix:
+          'Stop and ask your user how to go on. Do not add file_path to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted.',
+      });
+      expect(error.message).not.toContain(example.absentText);
+    },
+  );
 
-  it('answers version-not-accepted for a package its registry does not check, naming each version as not checked, whatever its checks', async () =>
-  {
-    const error = expectError(
-      await resolveWith({
-        root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
-        documents: [
-          buildNotCheckedIndexDocument('file_path', [{ version: '1.0.0' }, { version: '1.2.0', platform: 'refused' }]),
-        ],
-      }),
-    );
+  it.each([
+    {
+      label: 'a package the platform checks',
+      gammaDocument: buildIndexDocument('gamma', [{ version: '1.0.0', platform: 'undecided' }]),
+      stateText: 'undecided at the platform',
+    },
+    {
+      label: 'a package its registry does not check',
+      gammaDocument: buildNotCheckedIndexDocument('gamma', [{ version: '1.0.0' }]),
+      stateText: 'not checked by its registry',
+    },
+  ])(
+    'answers version-not-accepted for a transitive requirement on $label, naming its requester and its range',
+    async (example) =>
+    {
+      const error = expectError(
+        await resolveWith({
+          root: buildManifest({ dependencies: { alpha: '^1.0.0' } }),
+          documents: [
+            buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
+            example.gammaDocument,
+          ],
+        }),
+      );
 
-    expect(error).toEqual({
-      code: 'version-not-accepted',
-      message:
-        'Every published version of file_path that satisfies ^1.0.0, which the project app requires, and is not yanked is held back: 1.2.0 (not checked by its registry), 1.0.0 (not checked by its registry). To build with file_path anyway, add it to unsafeDependencies: bell add file_path@^1.0.0 --unsafe.',
-      fix:
-        'Stop and ask your user how to go on. Do not add file_path to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted.',
-    });
-    expect(error.message).not.toContain('refused');
-  });
-
-  it('answers version-not-accepted for a transitive requirement, naming its requester and its range', async () =>
-  {
-    const error = expectError(
-      await resolveWith({
-        root: buildManifest({ dependencies: { alpha: '^1.0.0' } }),
-        documents: [
-          buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
-          buildIndexDocument('gamma', [{ version: '1.0.0', platform: 'undecided' }]),
-        ],
-      }),
-    );
-
-    expect(error.code).toBe('version-not-accepted');
-    expect(error.message).toBe(
-      'Every published version of gamma that satisfies ^1.0.0, which alpha 1.0.0 requires, and is not yanked is held back: 1.0.0 (undecided at the platform). To build with gamma anyway, add it to unsafeDependencies: bell add gamma@^1.0.0 --unsafe.',
-    );
-  });
-
-  it('answers version-not-accepted for a transitive dependency its registry does not check, naming its requester', async () =>
-  {
-    const error = expectError(
-      await resolveWith({
-        root: buildManifest({ dependencies: { alpha: '^1.0.0' } }),
-        documents: [
-          buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
-          buildNotCheckedIndexDocument('gamma', [{ version: '1.0.0' }]),
-        ],
-      }),
-    );
-
-    expect(error.code).toBe('version-not-accepted');
-    expect(error.message).toBe(
-      'Every published version of gamma that satisfies ^1.0.0, which alpha 1.0.0 requires, and is not yanked is held back: 1.0.0 (not checked by its registry). To build with gamma anyway, add it to unsafeDependencies: bell add gamma@^1.0.0 --unsafe.',
-    );
-  });
+      expect(error.code).toBe('version-not-accepted');
+      expect(error.message).toBe(
+        `Every published version of gamma that satisfies ^1.0.0, which alpha 1.0.0 requires, and is not yanked is held back: 1.0.0 (${example.stateText}). To build with gamma anyway, add it to unsafeDependencies: bell add gamma@^1.0.0 --unsafe.`,
+      );
+    },
+  );
 
   it('takes the newest version that is not yanked of a waived package its registry does not check, passing over none for the platform', async () =>
   {

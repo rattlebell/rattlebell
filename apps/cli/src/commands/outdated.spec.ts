@@ -280,48 +280,39 @@ describe('outdatedCommand', () =>
     );
   });
 
-  it('marks a newest version the platform has not accepted with its state, takes the accepted one in the Update column, and counts unsafeDependencies as direct', async () =>
+  it('marks a newest version the platform has not accepted with its state, not checked by its registry too, takes the accepted one in the Update column, and counts unsafeDependencies as direct', async () =>
   {
     publishSpecPackage('json', ['1.0.0', '1.1.0', '1.2.0'], {
       platformStates: { '1.0.0': 'accepted', '1.1.0': 'accepted', '1.2.0': 'pending' },
     });
     publishSpecPackage('yaml', ['1.0.0', '1.1.0'], { platformStates: { '1.0.0': 'refused', '1.1.0': 'accepted' } });
-    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { yaml: '^1.0.0' });
+    publishSpecPackage('toml', ['1.0.0', '1.1.0'], { isCheckedByPlatform: false });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { yaml: '^1.0.0', toml: '^1.0.0' });
     specWorld.lockfile = buildSpecLockfile({
       json: buildLockedRegistryPackage('json', '1.0.0'),
       yaml: buildLockedRegistryPackage('yaml', '1.0.0'),
+      toml: buildLockedRegistryPackage('toml', '1.0.0'),
     });
 
     const outdated = expectOutdated(await runOutdated([]));
 
     expect(outdated.packages).toMatchObject([
       { name: 'json', isDirect: true, updateVersion: '1.1.0', newestPlatformCheckState: 'pending' },
+      {
+        name: 'toml',
+        isDirect: true,
+        updateVersion: '1.1.0',
+        newestVersion: '1.1.0',
+        newestPlatformCheckState: 'not-checked',
+      },
       { name: 'yaml', isDirect: true, updateVersion: '1.1.0', newestPlatformCheckState: 'accepted' },
     ]);
     expect(outdatedCommand.text(outdated)).toBe(
       [
         'Package  Dependency  Locked  Update  Newest',
         'json     direct      1.0.0   1.1.0   1.2.0 (pending at the platform)',
+        'toml     direct      1.0.0   1.1.0   1.1.0 (not checked by its registry)',
         'yaml     direct      1.0.0   1.1.0   1.1.0',
-      ].join('\n'),
-    );
-  });
-
-  it('marks the newest version of a waived package its registry does not check as not checked by its registry', async () =>
-  {
-    publishSpecPackage('json', ['1.0.0', '1.1.0'], { isCheckedByPlatform: false });
-    specWorld.manifest = buildSpecManifest({}, { json: '^1.0.0' });
-    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
-
-    const outdated = expectOutdated(await runOutdated([]));
-
-    expect(outdated.packages).toMatchObject([
-      { name: 'json', updateVersion: '1.1.0', newestVersion: '1.1.0', newestPlatformCheckState: 'not-checked' },
-    ]);
-    expect(outdatedCommand.text(outdated)).toBe(
-      [
-        'Package  Dependency  Locked  Update  Newest',
-        'json     direct      1.0.0   1.1.0   1.1.0 (not checked by its registry)',
       ].join('\n'),
     );
   });

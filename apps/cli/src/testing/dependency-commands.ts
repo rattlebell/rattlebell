@@ -29,6 +29,7 @@ import type { PackageStore } from '../lib/store.ts';
 import type { LockedPlatformReport, LockfileYankReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
 import type { LocalPackage, PassedOverPackage } from '../resolve/resolve.ts';
+import type { SpecIndexDocumentParams, SpecIndexVersionParams } from './index-versions.ts';
 
 import { createPackageStore } from '../lib/store.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
@@ -184,8 +185,8 @@ export const buildLockedRegistryPackage = (
   };
 };
 
-// Keyed by the version, but isCheckedByPlatform.
-type SpecVersionDetails = {
+// Each map is keyed by the version.
+type SpecIndexDocumentDetails = {
   dependencies?: Record<string, Record<string, string>>;
   yanks?: Record<string, VersionYank>;
   // A version without a state of its own reads as accepted.
@@ -198,20 +199,20 @@ type SpecVersionDetails = {
 export const buildSpecIndexDocument = (
   name: string,
   versions: string[],
-  byVersion: SpecVersionDetails = {},
+  details: SpecIndexDocumentDetails = {},
 ): IndexDocument =>
 {
   const indexVersions = versions.map((version) =>
   {
-    const versionParams: Parameters<typeof buildSpecIndexVersion>[0] = {
+    const versionParams: SpecIndexVersionParams = {
       name: name,
       version: version,
       integrity: buildSpecIntegrity(name, version),
       publishedAt: '2025-01-01T00:00:00.000Z',
-      dependencies: byVersion.dependencies?.[version] ?? {},
-      yank: byVersion.yanks?.[version] ?? null,
+      dependencies: details.dependencies?.[version] ?? {},
+      yank: details.yanks?.[version] ?? null,
     };
-    const platform = byVersion.platformStates?.[version];
+    const platform = details.platformStates?.[version];
 
     if (platform !== undefined)
     {
@@ -220,23 +221,23 @@ export const buildSpecIndexDocument = (
 
     return buildSpecIndexVersion(versionParams);
   });
-  const documentParams: Parameters<typeof buildSpecIndexDocumentFromVersions>[0] = {
+  const documentParams: SpecIndexDocumentParams = {
     name: name,
     versions: indexVersions,
   };
 
-  if (byVersion.isCheckedByPlatform !== undefined)
+  if (details.isCheckedByPlatform !== undefined)
   {
-    documentParams.isCheckedByPlatform = byVersion.isCheckedByPlatform;
+    documentParams.isCheckedByPlatform = details.isCheckedByPlatform;
   }
 
   return buildSpecIndexDocumentFromVersions(documentParams);
 };
 
 // Adds the document of buildSpecIndexDocument to the registry of the spec.
-export const publishSpecPackage = (name: string, versions: string[], byVersion: SpecVersionDetails = {}): void =>
+export const publishSpecPackage = (name: string, versions: string[], details: SpecIndexDocumentDetails = {}): void =>
 {
-  specWorld.documents.push(buildSpecIndexDocument(name, versions, byVersion));
+  specWorld.documents.push(buildSpecIndexDocument(name, versions, details));
 };
 
 export const setSpecTarballFault = (name: string, version: string, fault: SpecTarballFault): void =>

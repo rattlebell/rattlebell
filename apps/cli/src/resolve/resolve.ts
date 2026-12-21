@@ -466,8 +466,7 @@ export const findReleaseAgeComingOfAge = (params: {
   return comesOfAgeAtMs <= params.now.getTime() ? null : new Date(comesOfAgeAtMs);
 };
 
-// The one rule of the platform for the state of a version: null only when the platform accepted it, so a version of a
-// package its registry does not check is refused as not-checked.
+// The one rule of the platform for the state of a version: null only when the platform accepted it.
 export const toPlatformRefusal = (state: VersionPlatformState): CandidateRefusalNotAccepted | null =>
 {
   if (state === 'accepted')
@@ -505,8 +504,7 @@ export const formatCandidateRefusal = (refusal: CandidateRefusal): string =>
   }
 };
 
-// Accepted first, then no answer yet, the answer of a registry that does not check the package among them, then
-// refused.
+// Accepted first, then no answer yet, then refused.
 const rankPlatformTier = (refusal: CandidateRefusalNotAccepted | null): number =>
 {
   return refusal === null ? 0 : platformTierRanks[refusal.state];
@@ -527,8 +525,8 @@ const listVersionsSatisfyingAll = (versions: IndexVersion[], requirements: Range
 
 // Why a published version that satisfies the ranges is no candidate, null when it is one. The lockfile lifts the yank of
 // its own version alone, so every other condition of the rule of the contract still holds for it. A version the platform
-// has not accepted, as of a package its registry does not check, is refused unless the root waives its name; the waiver
-// keeps it among the candidates, where its platform tier orders it.
+// has not accepted is refused unless the root waives its name; the waiver keeps it among the candidates, where its
+// platform tier orders it.
 const findCandidateRefusal = (params: {
   context: SearchContext;
   name: PackageName;
@@ -780,8 +778,8 @@ const buildRangeConflictError = (params: {
 };
 
 // The error when a yank or the platform holds back every version that satisfies the requirements: version-yanked when
-// each is yanked, else version-not-accepted when the platform has accepted none that is not yanked, also when the
-// registry does not check the package; null when a version is a candidate or only too young.
+// each is yanked, else version-not-accepted when the platform has accepted none that is not yanked; null when a version
+// is a candidate or only too young.
 const findRefusedVersionsError = (params: {
   name: PackageName;
   requirements: RangeRequirement[];

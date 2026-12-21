@@ -110,6 +110,7 @@ describe('buildLockedVersionReport', () =>
       json: buildLockedRegistryPackage('json', '1.2.0'),
       yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
       toml: buildLockedRegistryPackage('toml', '2.0.0'),
+      zip: buildLockedRegistryPackage('zip', '1.0.0'),
     });
     const documents = buildDocuments([
       ['json', {
@@ -124,25 +125,10 @@ describe('buildLockedVersionReport', () =>
         success: true,
         value: buildSpecIndexDocument('toml', ['2.0.0'], { platformStates: { '2.0.0': 'accepted' } }),
       }],
-    ]);
-
-    const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
-
-    expect(report.unaccepted).toEqual([
-      { name: 'json', version: '1.2.0', state: 'pending' },
-      { name: 'yaml', version: '0.3.0', state: 'refused' },
-    ]);
-    expect(report.unsafe).toEqual([]);
-  });
-
-  it('reports a locked version of a package its registry does not check as unaccepted when the root does not waive it', () =>
-  {
-    const lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
-    const documents = buildDocuments([
-      ['json', {
+      ['zip', {
         success: true,
-        value: buildSpecIndexDocument('json', ['1.2.0'], {
-          platformStates: { '1.2.0': 'accepted' },
+        value: buildSpecIndexDocument('zip', ['1.0.0'], {
+          platformStates: { '1.0.0': 'accepted' },
           isCheckedByPlatform: false,
         }),
       }],
@@ -150,12 +136,12 @@ describe('buildLockedVersionReport', () =>
 
     const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
 
-    expect(report).toEqual({
-      yanked: [],
-      unchecked: [],
-      unsafe: [],
-      unaccepted: [{ name: 'json', version: '1.2.0', state: 'not-checked' }],
-    });
+    expect(report.unaccepted).toEqual([
+      { name: 'json', version: '1.2.0', state: 'pending' },
+      { name: 'yaml', version: '0.3.0', state: 'refused' },
+      { name: 'zip', version: '1.0.0', state: 'not-checked' },
+    ]);
+    expect(report.unsafe).toEqual([]);
   });
 
   it('reports a locked version the root waives with its state, accepted and not-checked too, and never as unaccepted', () =>

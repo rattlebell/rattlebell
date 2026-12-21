@@ -329,9 +329,9 @@ const buildUnacceptedLockError = (unaccepted: UnacceptedLockedVersion[]): BellEr
     })
     .join(', ');
   const namesText = formatPackageDisplayNames(unaccepted.map((locked) => locked.name));
-  const movesText = unaccepted.length === 1
-    ? `which moves ${namesText} to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies`
-    : `which moves ${namesText} each to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies`;
+  const eachText = unaccepted.length === 1 ? '' : ' each';
+  const movesText =
+    `which moves ${namesText}${eachText} to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies`;
 
   return {
     code: 'version-not-accepted',
