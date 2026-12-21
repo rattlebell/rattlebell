@@ -56,8 +56,6 @@ export const raiseVersion = (version: Version, level: VersionRaiseLevel): Versio
   return raised.success ? raised.data : null;
 };
 
-const HEX_DIGEST_PATTERN = /^[0-9a-f]{64}$/u;
-
 // The SHA-256 of a tarball in base64, the value S3 verifies at the upload.
 export const integritySchema = z.string().regex(/^sha256-[A-Za-z0-9+/]{43}=$/u).brand<'Integrity'>();
 
@@ -80,20 +78,4 @@ export const integrityToHexDigest = (integrity: Integrity): string =>
   {
     return byte.toString(16).padStart(2, '0');
   }).join('');
-};
-
-// The inverse of integrityToHexDigest; null for a text that is not 64 lower-case hex digits.
-export const hexDigestToIntegrity = (hexDigest: string): Integrity | null =>
-{
-  if (!HEX_DIGEST_PATTERN.test(hexDigest))
-  {
-    return null;
-  }
-
-  const digestCharacters = Array.from({ length: hexDigest.length / 2 }, (_, i) =>
-  {
-    return String.fromCharCode(Number.parseInt(hexDigest.slice(i * 2, i * 2 + 2), 16));
-  });
-
-  return integritySchema.parse(`sha256-${btoa(digestCharacters.join(''))}`);
 };
