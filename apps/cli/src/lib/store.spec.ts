@@ -50,15 +50,19 @@ const buildTestArchive = (archive: TestArchive): Readable =>
   return Readable.from([Buffer.from(JSON.stringify(archive), 'utf8')]);
 };
 
-// Writes every file first and only then answers a failure, so each failure case proves partly written content is removed.
+// Spools the archive and writes every file first, and only then answers a failure, as the real unpack leaves both to its
+// caller, so each failure case proves the store removes partly written content.
 const fakeUnpackArchive = async (params: {
   stream: Readable;
+  archiveFilePath: string;
   targetFolderPath: string;
   expectedIntegrity: Integrity;
 }): Promise<BellResult<null>> =>
 {
+  const archiveText = await text(params.stream);
+  await writeFile(params.archiveFilePath, archiveText);
   // The fake reads only archives this spec wrote with buildTestArchive.
-  const archive = JSON.parse(await text(params.stream)) as TestArchive;
+  const archive = JSON.parse(archiveText) as TestArchive;
 
   for (const [relativePath, content] of Object.entries(archive.files))
   {

@@ -1,5 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { access, chmod, constants, link, lstat, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  access,
+  chmod,
+  constants,
+  copyFile,
+  link,
+  lstat,
+  readdir,
+  rename,
+  rm,
+  stat,
+  statfs,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -213,6 +227,52 @@ export const isExecutableFile = async (path: string): Promise<boolean> =>
   {
     return false;
   }
+};
+
+// The bytes a process without the rights of root may still write on the file system of the folder.
+export const loadFreeDiskBytes = async (folderPath: string): Promise<BellResult<number>> =>
+{
+  return attemptFileSystemCall({
+    action: 'read the free space of',
+    path: folderPath,
+    call: async () =>
+    {
+      const stats = await statfs(folderPath);
+
+      return stats.bavail * stats.bsize;
+    },
+  });
+};
+
+// A hard link shares the bytes of the source; a file system that refuses one, across file systems (EXDEV) or where
+// hard links are protected (EPERM), gets a copy with the mode of the source.
+export const linkFileOrCopy = async (params: {
+  sourcePath: string;
+  targetPath: string;
+}): Promise<BellResult<null>> =>
+{
+  return attemptFileSystemCall({
+    action: `link or copy ${params.sourcePath} to`,
+    path: params.targetPath,
+    call: async () =>
+    {
+      try
+      {
+        await link(params.sourcePath, params.targetPath);
+      }
+      catch (e)
+      {
+        if (!['EXDEV', 'EPERM'].includes(getSystemErrorCode(e)))
+        {
+          throw e;
+        }
+
+        await copyFile(params.sourcePath, params.targetPath, constants.COPYFILE_EXCL);
+      }
+
+      return null;
+    },
+  });
 };
 
 // A link written beside its place and renamed onto it replaces a link or a file in one step.

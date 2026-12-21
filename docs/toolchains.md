@@ -29,12 +29,14 @@ The registry lists a kit as the entry `proofKit` of its toolchain, absent while 
 ## bell toolchain install
 
 ```sh
-bell toolchain install [<rattle>]
+bell toolchain install [<rattle>] [--proof-kit]
 ```
 
 `bell toolchain install` installs a toolchain into the store. It takes the commit you name; without one, the pin of `rattlebell.json`; without a pin, the newest verified toolchain. It downloads the archive, checks its SHA-256 against the integrity the registry lists, and only then unpacks it. While it downloads, it says so; see [Commands](/docs/commands#output) for how a terminal shows it.
 
 It writes the pin into `rattlebell.json` when the project has none or the argument names another commit, and the entry `toolchain` into `rattlebell.lock`, as `bell add` writes a dependency. With a frozen lockfile it changes neither file and installs what the lockfile names. It works on every host, also where the compiler cannot run.
+
+With `--proof-kit` it installs the proof kit of the toolchain too, after the toolchain, so that `bell check` runs without a checkout of your own. It downloads the kit archive the registry lists, checks its SHA-256 as the bytes arrive, unpacks it by the rules of a kit, and places the compiler of the installed toolchain at `build/rattle` of the kit; it says so once, with the size of the archive, before it starts. A kit the store already holds under the listed integrity, whole, it leaves as it is. A toolchain the registry lists without a kit ends the command with `proof-kit-not-found` before anything is downloaded or written. The project files are written only after the kit is installed, so a refused kit leaves them as they were; the toolchain, once installed, stays in the store. With a frozen lockfile `--proof-kit` still writes no file: it reads the index for the kit of the locked toolchain, since the lockfile locks no kit, and ends with `integrity-mismatch` when the registry lists another build of that toolchain. An interrupted download starts over on the next run.
 
 ## bell toolchain ls
 
@@ -42,7 +44,14 @@ It writes the pin into `rattlebell.json` when the project has none or the argume
 bell toolchain ls
 ```
 
-`bell toolchain ls` lists the verified toolchains of the registry, the newest first, and marks the one that is installed and the one the project pins.
+`bell toolchain ls` lists the verified toolchains of the registry, the newest first, and marks the one that is installed, the state of its proof kit, and the one the project pins. The state of the kit is one of:
+
+- `no kit`: the registry lists none, and the store holds none.
+- `kit not installed`: the registry lists one, and the store holds none.
+- `kit installed`: the store holds the kit the registry lists, whole.
+- `kit outdated`: the store holds a kit the registry has built again since, or one without its record. `bell toolchain install --proof-kit` replaces it.
+- `kit incomplete`: the store holds a kit that lacks a path a verified build needs. `bell toolchain install --proof-kit` replaces it.
+- `kit unlisted`: the store holds a kit, and the registry lists none for the toolchain.
 
 ## The pin
 
@@ -52,8 +61,12 @@ The key `rattle` of [rattlebell.json](/docs/manifest#rattle) names the commit wh
 
 An installed toolchain lives in the store under `RATTLEBELL_HOME`, by default `~/.rattlebell`, in the folder `<RATTLEBELL_HOME>/toolchains/<target>/<rattle>/<sha256>/`, with `<sha256>` the SHA-256 of the toolchain archive in hex, such as `~/.rattlebell/toolchains/x86_64-linux/<rattle>/<sha256>/`. It is fetched once for every project on the machine that pins it. `bell build` uses it as described in [Building](/docs/building).
 
-Beside it, `bell check` looks for the proof kit of the same toolchain, a whole Rattle tree with the recorded results of a verified build, in `<RATTLEBELL_HOME>/proof-kits/<target>/<rattle>/<sha256>/`; the registry serves none yet. See [Checking](/docs/checking#the-proof-kit).
+Beside it, the proof kit of the same toolchain lives in `<RATTLEBELL_HOME>/proof-kits/<target>/<rattle>/<sha256>/`, with `<sha256>` again the SHA-256 of the toolchain archive, where `bell check` looks for it; see [Checking](/docs/checking#the-proof-kit). The kit records the integrity of the kit archive it came from in its own file `build/proof-kit-integrity`, since the registry may build the kit of a toolchain again under the same toolchain. An install of a rebuilt kit unpacks the new one beside the old, moves the old one aside, and renames the new one in, so `bell check` sees a whole kit or none. An interrupted install leaves a hidden work folder `.unpack-...` beside the kit; the next install into the same folder deletes it once the process that left it is gone, or, for a folder another machine or another container left, after 7 days.
+
+An install needs room for the kit archive and its unpacked tree at once. It checks the room for the archive before it downloads, and the room for the unpacked tree once the archive is downloaded and its entries are admitted, before it writes the first file; without the room, it ends with `disk-space-insufficient`. The compiler at `build/rattle` of a kit is a hard link to the compiler of its toolchain, so it takes no second room, unless the kits stand on another file system than the toolchains: then it is a copy.
+
+No command removes a kit, and `bell store prune` touches no toolchain and no kit. To remove one by hand, give the folders of the kit back the write rights the store took, `find <folder> -type d -exec chmod u+w {} +`, then delete the folder. Leave its files read-only: its `build/rattle` shares its bytes with the compiler of the toolchain, which a `chmod -R` would make writable too.
 
 ## Nothing runs
 
-Installing a toolchain executes nothing: `bell toolchain install` downloads, verifies, and unpacks the archive, and runs none of its files. The compiler first runs when `bell build` calls it.
+Installing a toolchain executes nothing: `bell toolchain install` downloads, verifies, and unpacks the archive, and runs none of its files, nor any of a proof kit. The compiler first runs when `bell build` calls it.

@@ -20,7 +20,7 @@ import { buildRegistryClient, parseRegistryUrl } from './lib/registry.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
 import { formatTextColumns } from './lib/text-columns.ts';
 import {
-  createProofKitFolders,
+  createProofKitStore,
   createToolchainStore,
   PROOF_KITS_FOLDER_NAME,
   TOOLCHAINS_FOLDER_NAME,
@@ -414,7 +414,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       credentials: credentials,
       store: createPackageStore(join(rattlebellHomePath, STORE_FOLDER_NAME)),
       toolchains: createToolchainStore(join(rattlebellHomePath, TOOLCHAINS_FOLDER_NAME)),
-      proofKits: createProofKitFolders(join(rattlebellHomePath, PROOF_KITS_FOLDER_NAME)),
+      proofKits: createProofKitStore(join(rattlebellHomePath, PROOF_KITS_FOLDER_NAME)),
       host: {
         platform: process.platform,
         arch: process.arch,

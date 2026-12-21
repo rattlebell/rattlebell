@@ -5,10 +5,10 @@ import type { PackageName } from './names.ts';
 import type { JsonRouteEntry, NavigationRouteEntry, RouteEntry, RouteGroup } from './routes/entry.ts';
 import type { RouteGroups } from './routes/groups.ts';
 import type { RattleRevision, ToolchainTarget } from './toolchains.ts';
-import type { Version } from './versions.ts';
+import type { Integrity, Version } from './versions.ts';
 
 import { bellErrorSchema } from './errors.ts';
-import { buildTarballPath, buildToolchainArchivePath } from './registry-layout.ts';
+import { buildProofKitArchivePath, buildTarballPath, buildToolchainArchivePath } from './registry-layout.ts';
 import { API_BASE_PATH } from './routes/entry.ts';
 import { routeGroups } from './routes/groups.ts';
 
@@ -31,6 +31,9 @@ export type RegistryClient = RouteGroupClients & {
   fetchTarball: (params: { name: PackageName; version: Version; }) => Promise<BellResult<Response>>;
   fetchToolchainArchive: (
     params: { target: ToolchainTarget; rattle: RattleRevision; },
+  ) => Promise<BellResult<Response>>;
+  fetchProofKitArchive: (
+    params: { target: ToolchainTarget; rattle: RattleRevision; proofKitIntegrity: Integrity; },
   ) => Promise<BellResult<Response>>;
 };
 
@@ -265,6 +268,22 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
             code: 'toolchain-not-found',
             message: `The registry holds no toolchain archive at ${url} (status ${status}).`,
             fix: 'Run `bell toolchain ls` to see the verified toolchains, then install one of them.',
+          };
+        },
+      });
+    },
+    fetchProofKitArchive: async (proofKit): Promise<BellResult<Response>> =>
+    {
+      return fetchRegistryFile({
+        client: params,
+        path: buildProofKitArchivePath(proofKit),
+        buildNotFoundError: (url, status) =>
+        {
+          return {
+            code: 'proof-kit-not-found',
+            message: `The registry holds no proof kit archive at ${url} (status ${status}).`,
+            fix:
+              'Run `bell toolchain ls` to see which toolchains have a proof kit, then run `bell toolchain install --proof-kit` again; if the kit is listed and still missing, report this message to the maintainers of rattlebell.',
           };
         },
       });

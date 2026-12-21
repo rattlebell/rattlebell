@@ -119,6 +119,7 @@ const restrictImports = (
 const pureFiles: { file: string; patterns: ImportPattern[]; nodeImports?: NodeImports; }[] = [
   { file: 'packages/archive/src/rules.ts', patterns: archivePatterns },
   { file: 'packages/archive/src/toolchain-rules.ts', patterns: archivePatterns },
+  { file: 'packages/archive/src/proof-kit-rules.ts', patterns: archivePatterns },
   { file: 'apps/cli/src/resolve/**', patterns: cliSourcePatterns },
   { file: 'apps/cli/release/tag.ts', patterns: cliPatterns },
   { file: 'apps/cli/notices/third-party-notices.ts', patterns: cliPatterns },

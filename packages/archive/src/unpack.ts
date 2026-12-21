@@ -1,6 +1,6 @@
-import { mkdir, readdir, rm, stat } from 'node:fs/promises';
-import path from 'node:path';
-import { Readable } from 'node:stream';
+import { createReadStream } from 'node:fs';
+import { mkdir, open } from 'node:fs/promises';
+import type { Readable } from 'node:stream';
 
 import { extract } from 'tar';
 
@@ -8,10 +8,12 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { ArchiveCompression } from './decompress.ts';
+import type { StreamIntegrity } from './integrity.ts';
 import type { ArchiveRefusal, ArchiveRules } from './rules.ts';
 
 import { createArchiveDecompressor } from './decompress.ts';
-import { gatherArchiveBytes, readArchiveEntries } from './inspect.ts';
+import { toErrorMessage } from './error-message.ts';
+import { drainArchiveStream, readArchiveEntries } from './inspect.ts';
 import { buildArchiveRefusalError } from './rules.ts';
 
 const EXTRACTED_ENTRY_TYPES = ['File', 'OldFile', 'ContiguousFile', 'Directory'];
@@ -26,70 +28,73 @@ const buildWriteFailure = (cause: string): BellError =>
   };
 };
 
-const toErrorMessage = (error: unknown): string =>
+const attemptArchiveWrite = async <T>(call: () => Promise<T>): Promise<BellResult<T>> =>
 {
-  return error instanceof Error ? error.message : String(error);
+  try
+  {
+    return { success: true, value: await call() };
+  }
+  catch (e)
+  {
+    return { success: false, error: buildWriteFailure(toErrorMessage(e)) };
+  }
 };
 
-// The answer of mkdir, the first folder it created, or null for a target that stood empty before; a non-empty target
-// or a file answers its refusal.
-const prepareTargetFolder = async (
-  targetFolderPath: string,
-): Promise<BellResult<{ createdFolderPath: string | null; }>> =>
+// Writes the archive stream into a new file as it arrives, so an archive of any size takes the memory of one chunk.
+const spoolArchiveStream = async (params: {
+  stream: Readable;
+  archiveFilePath: string;
+  expectedSizeBytes: number | null;
+  rules: ArchiveRules;
+}): Promise<BellResult<StreamIntegrity>> =>
 {
-  const targetStats = await stat(targetFolderPath).catch(() => null);
+  const opened = await attemptArchiveWrite(() => open(params.archiveFilePath, 'wx'));
 
-  if (targetStats === null)
+  if (!opened.success)
   {
-    const createdFolderPath = await mkdir(targetFolderPath, { recursive: true });
+    params.stream.destroy();
 
-    return { success: true, value: { createdFolderPath: createdFolderPath ?? null } };
+    return opened;
   }
 
-  if (targetStats.isDirectory() && (await readdir(targetFolderPath)).length === 0)
-  {
-    return { success: true, value: { createdFolderPath: null } };
-  }
+  const drained = await drainArchiveStream({
+    stream: params.stream,
+    rules: params.rules,
+    expectedSizeBytes: params.expectedSizeBytes,
+    writeChunk: (chunk) =>
+    {
+      return attemptArchiveWrite(async () =>
+      {
+        await opened.value.writeFile(chunk);
 
-  return {
-    success: false,
-    error: {
-      code: 'unpack-target-not-empty',
-      message: `The target ${targetFolderPath} of the unpack is not an empty folder.`,
-      fix:
-        `Remove or empty ${targetFolderPath}, or choose a target folder that does not exist yet, then run the same command again.`,
+        return null;
+      });
     },
-  };
-};
+  });
+  const closed = await attemptArchiveWrite(() => opened.value.close());
 
-const removeWrittenEntries = async (params: {
-  targetFolderPath: string;
-  createdFolderPath: string | null;
-}): Promise<void> =>
-{
-  if (params.createdFolderPath !== null)
+  if (!drained.success)
   {
-    await rm(params.createdFolderPath, { recursive: true, force: true });
-
-    return;
+    return drained;
   }
 
-  const names = await readdir(params.targetFolderPath);
-
-  for (const name of names)
+  if (!closed.success)
   {
-    await rm(path.join(params.targetFolderPath, name), { recursive: true, force: true });
+    return closed;
   }
+
+  return drained;
 };
 
-const extractArchiveBytes = (params: {
-  bytes: Buffer;
+const extractArchiveFile = (params: {
+  archiveFilePath: string;
   targetFolderPath: string;
   compression: ArchiveCompression;
 }): Promise<void> =>
 {
   return new Promise((resolve, reject) =>
   {
+    const source = createReadStream(params.archiveFilePath);
     const decompressor = createArchiveDecompressor(params.compression);
     const extraction = extract({
       cwd: params.targetFolderPath,
@@ -103,82 +108,97 @@ const extractArchiveBytes = (params: {
       filter: (_, entry) => 'type' in entry && EXTRACTED_ENTRY_TYPES.includes(entry.type),
     });
     // As in walkArchive: the parser keeps every byte after the end-of-archive marker in one growing buffer, so the
-    // decompressor stops there.
+    // read stops there; the source goes first, so nothing writes into the destroyed decompressor.
     extraction.on('eof', () =>
     {
+      source.unpipe(decompressor);
+      source.destroy();
       decompressor.unpipe(extraction);
       decompressor.destroy();
       extraction.end();
     });
+    source.on('error', reject);
     decompressor.on('error', reject);
     extraction.on('error', reject);
     extraction.on('close', () =>
     {
       resolve();
     });
-    decompressor.pipe(extraction);
-    decompressor.end(params.bytes);
+    source.pipe(decompressor).pipe(extraction);
   });
 };
 
+// Spools the archive into its file, compares the integrity before it reads a single entry, admits every entry, lets
+// the caller check the unpacked size, and only then writes the target folder. Deletes nothing: the caller hands it a
+// fresh folder for the archive file and the target, and deletes that folder whatever it answers.
 export const unpackArchive = async (params: {
   stream: Readable;
+  // A path where no file stands yet.
+  archiveFilePath: string;
   targetFolderPath: string;
   expectedIntegrity: Integrity;
+  // The size the caller expects of the archive, such as the one the registry lists; null for none.
+  expectedSizeBytes: number | null;
   rules: ArchiveRules;
+  // Runs once every entry is admitted, before the first file is written; an error is answered as it is.
+  validateUnpackedSize: (unpackedBytes: number) => Promise<BellError | null>;
 }): Promise<BellResult<null>> =>
 {
-  const gathered = await gatherArchiveBytes(params.stream, params.rules);
+  const spooled = await spoolArchiveStream({
+    stream: params.stream,
+    archiveFilePath: params.archiveFilePath,
+    expectedSizeBytes: params.expectedSizeBytes,
+    rules: params.rules,
+  });
 
-  if (!gathered.success)
+  if (!spooled.success)
   {
-    return gathered;
+    return spooled;
   }
 
-  if (gathered.value.integrity !== params.expectedIntegrity)
+  if (spooled.value.integrity !== params.expectedIntegrity)
   {
     const refusal: ArchiveRefusal = {
       kind: 'integrity-mismatch',
-      actualIntegrity: gathered.value.integrity,
+      actualIntegrity: spooled.value.integrity,
       expectedIntegrity: params.expectedIntegrity,
     };
 
     return { success: false, error: buildArchiveRefusalError(refusal, params.rules) };
   }
 
-  const contents = await readArchiveEntries(Readable.from([gathered.value.bytes]), params.rules);
+  const contents = await readArchiveEntries(createReadStream(params.archiveFilePath), params.rules);
 
   if (!contents.success)
   {
     return contents;
   }
 
-  const prepared = await prepareTargetFolder(params.targetFolderPath).catch((error: unknown) =>
-  {
-    return { success: false, error: buildWriteFailure(toErrorMessage(error)) } as const;
-  });
+  const sizeRefusal = await params.validateUnpackedSize(contents.value.unpackedBytes);
 
-  if (!prepared.success)
+  if (sizeRefusal !== null)
   {
-    return prepared;
+    return { success: false, error: sizeRefusal };
   }
 
-  try
+  const created = await attemptArchiveWrite(() => mkdir(params.targetFolderPath, { recursive: true }));
+
+  if (!created.success)
   {
-    await extractArchiveBytes({
-      bytes: gathered.value.bytes,
+    return created;
+  }
+
+  const extracted = await attemptArchiveWrite(() =>
+    extractArchiveFile({
+      archiveFilePath: params.archiveFilePath,
       targetFolderPath: params.targetFolderPath,
       compression: params.rules.compression,
-    });
-  }
-  catch (error)
-  {
-    await removeWrittenEntries({
-      targetFolderPath: params.targetFolderPath,
-      createdFolderPath: prepared.value.createdFolderPath,
-    });
+    })
+  );
 
-    return { success: false, error: buildWriteFailure(toErrorMessage(error)) };
+  if (!extracted.success)
+  {
+    return extracted;
   }
 
   return { success: true, value: null };

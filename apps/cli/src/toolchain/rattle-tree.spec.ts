@@ -1,22 +1,25 @@
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { chmod, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import type { ArchiveEntry } from '@rattlebell/archive/rules';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 
 import type { CommandContext } from '../command.ts';
-import type { ProofKitFolders } from '../lib/toolchain-store.ts';
+import type { ProofKitStore } from '../lib/toolchain-store.ts';
 
+import { proofKitArchiveRules } from '@rattlebell/archive/proof-kit-rules';
+import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
-import { createProofKitFolders } from '../lib/toolchain-store.ts';
+import { createProofKitStore } from '../lib/toolchain-store.ts';
 import { SPEC_CONTAINER_HOST, SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
 import { buildSpecCrateManifest, SPEC_LOCKED_TOOLCHAIN, SPEC_RATTLE } from '../testing/project-crates.ts';
 import { createSpecRattleTree } from '../testing/rattle-tree.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { findVerifiedBuildTree } from './rattle-tree.ts';
+import { findVerifiedBuildTree, RATTLE_TREE_VERIFIED_BUILD_PATHS } from './rattle-tree.ts';
 
 const pinnedManifest = buildSpecCrateManifest({ name: 'app', rattle: SPEC_RATTLE });
 const unpinnedManifest = buildSpecCrateManifest({ name: 'app' });
@@ -30,7 +33,7 @@ const findSpecTree = (params: {
   env: Record<string, string>;
   manifest?: Manifest;
   lockfile?: Lockfile;
-  proofKits: ProofKitFolders;
+  proofKits: ProofKitStore;
   host?: CommandContext['host'];
 }): ReturnType<typeof findVerifiedBuildTree> =>
 {
@@ -53,7 +56,7 @@ describe('findVerifiedBuildTree', () =>
 
     const tree = await findSpecTree({
       env: { RATTLE_HOME: checkoutFolderPath },
-      proofKits: createProofKitFolders('/nowhere/proof-kits'),
+      proofKits: createProofKitStore('/nowhere/proof-kits'),
       host: SPEC_CONTAINER_HOST,
     });
 
@@ -67,7 +70,7 @@ describe('findVerifiedBuildTree', () =>
 
     const tree = await findSpecTree({
       env: { RATTLE_HOME: checkoutFolderPath },
-      proofKits: createProofKitFolders('/nowhere/proof-kits'),
+      proofKits: createProofKitStore('/nowhere/proof-kits'),
     });
 
     expect(tree).toEqual({
@@ -90,7 +93,7 @@ describe('findVerifiedBuildTree', () =>
 
     const tree = await findSpecTree({
       env: { RATTLE_HOME: checkoutFolderPath },
-      proofKits: createProofKitFolders('/nowhere/proof-kits'),
+      proofKits: createProofKitStore('/nowhere/proof-kits'),
     });
 
     expect(tree).toMatchObject({ success: false, error: { code: 'rattle-tree-incomplete' } });
@@ -99,7 +102,7 @@ describe('findVerifiedBuildTree', () =>
 
   it('answers the proof kit of the locked toolchain', async () =>
   {
-    const proofKits = createProofKitFolders(await createTemporaryFolder());
+    const proofKits = createProofKitStore(await createTemporaryFolder());
     await createSpecRattleTree(proofKits.getFolderPath(SPEC_LOCKED_TOOLCHAIN));
 
     const tree = await findSpecTree({ env: {}, proofKits: proofKits });
@@ -110,28 +113,43 @@ describe('findVerifiedBuildTree', () =>
     });
   });
 
-  it('calls a proof kit that lacks a path damaged', async () =>
+  it('calls a proof kit that lacks a path damaged, and names the install of the kit as its fix', async () =>
   {
-    const proofKits = createProofKitFolders(await createTemporaryFolder());
+    const proofKits = createProofKitStore(await createTemporaryFolder());
     const folderPath = proofKits.getFolderPath(SPEC_LOCKED_TOOLCHAIN);
-    await mkdir(folderPath, { recursive: true });
+    await createSpecRattleTree(folderPath);
+    await rm(join(folderPath, 'build', 'checked'), { recursive: true });
 
     const tree = await findSpecTree({ env: {}, proofKits: proofKits });
 
-    expect(tree).toMatchObject({ success: false, error: { code: 'rattle-tree-incomplete' } });
-    expect(tree.success ? '' : tree.error.fix).toContain(`The proof kit ${folderPath} is damaged.`);
+    expect(tree).toEqual({
+      success: false,
+      error: {
+        code: 'rattle-tree-incomplete',
+        message: `The Rattle tree ${folderPath} lacks what a verified build needs: build/checked (a folder).`,
+        fix:
+          `The proof kit ${folderPath} is damaged. Run \`bell toolchain install --proof-kit\`, which installs it again, or set RATTLE_HOME to the folder rattle of a checkout of the Rattle repository in which Rattle was built and its results recorded with \`bazel build --define checked=record\`, then run \`bell check\` again.`,
+      },
+    });
   });
 
-  it('answers proof-kit-not-installed with the folder it looked in and RATTLE_HOME as the way today', async () =>
+  it('answers proof-kit-not-installed with the folder it looked in, the install of the kit, and RATTLE_HOME', async () =>
   {
-    const proofKits = createProofKitFolders(await createTemporaryFolder());
+    const proofKits = createProofKitStore(await createTemporaryFolder());
+    const folderPath = proofKits.getFolderPath(SPEC_LOCKED_TOOLCHAIN);
 
     const tree = await findSpecTree({ env: {}, proofKits: proofKits });
 
-    expect(tree).toMatchObject({ success: false, error: { code: 'proof-kit-not-installed' } });
-    expect(tree.success ? '' : tree.error.message).toContain(proofKits.getFolderPath(SPEC_LOCKED_TOOLCHAIN));
-    expect(tree.success ? '' : tree.error.fix).toContain('RATTLE_HOME');
-    expect(tree.success ? '' : tree.error.fix).toContain('bazel build --define checked=record');
+    expect(tree).toEqual({
+      success: false,
+      error: {
+        code: 'proof-kit-not-installed',
+        message:
+          `rattlebell.json pins the Rattle toolchain ${SPEC_RATTLE}, but the store holds no proof kit for it at ${folderPath}.`,
+        fix:
+          'Run `bell toolchain install --proof-kit`, which installs the proof kit of the pinned toolchain, or set RATTLE_HOME to the folder rattle of a checkout of the Rattle repository in which Rattle was built and its results recorded with `bazel build --define checked=record`, then run `bell check` again.',
+      },
+    });
   });
 
   it('answers host-unsupported for a tree of the store before any other fault', async () =>
@@ -139,7 +157,7 @@ describe('findVerifiedBuildTree', () =>
     const tree = await findSpecTree({
       env: {},
       manifest: unpinnedManifest,
-      proofKits: createProofKitFolders(await createTemporaryFolder()),
+      proofKits: createProofKitStore(await createTemporaryFolder()),
       host: SPEC_CONTAINER_HOST,
     });
 
@@ -152,7 +170,7 @@ describe('findVerifiedBuildTree', () =>
     const tree = await findSpecTree({
       env: {},
       manifest: unpinnedManifest,
-      proofKits: createProofKitFolders(await createTemporaryFolder()),
+      proofKits: createProofKitStore(await createTemporaryFolder()),
     });
 
     expect(tree).toMatchObject({ success: false, error: { code: 'toolchain-not-pinned' } });
@@ -163,12 +181,37 @@ describe('findVerifiedBuildTree', () =>
     const tree = await findSpecTree({
       env: {},
       lockfile: lockfileSchema.parse({ formatVersion: 1, packages: {} }),
-      proofKits: createProofKitFolders(await createTemporaryFolder()),
+      proofKits: createProofKitStore(await createTemporaryFolder()),
     });
 
     expect(tree).toMatchObject({
       success: false,
       error: { code: 'toolchain-not-installed', fix: 'Run `bell toolchain install`, then run `bell check` again.' },
     });
+  });
+});
+
+describe('RATTLE_TREE_VERIFIED_BUILD_PATHS', () =>
+{
+  const kitTreePaths = RATTLE_TREE_VERIFIED_BUILD_PATHS.filter((treePath) => treePath.path !== TOOLCHAIN_COMPILER_PATH);
+
+  it.each(kitTreePaths)('lets a proof kit archive hold $path, which a verified build needs', (treePath) =>
+  {
+    const entry: ArchiveEntry = {
+      path: treePath.kind === 'folder' ? `${treePath.path}/` : treePath.path,
+      kind: treePath.kind === 'folder' ? 'directory' : 'file',
+      sizeBytes: 0,
+      isExecutable: treePath.kind === 'executable-file',
+    };
+
+    expect(proofKitArchiveRules.findEntryFault(entry)).toBeNull();
+  });
+
+  it('holds the compiler, which the proof kit archive refuses and the install takes from the toolchain', () =>
+  {
+    const entry: ArchiveEntry = { path: TOOLCHAIN_COMPILER_PATH, kind: 'file', sizeBytes: 0, isExecutable: true };
+
+    expect(RATTLE_TREE_VERIFIED_BUILD_PATHS.map((treePath) => treePath.path)).toContain(TOOLCHAIN_COMPILER_PATH);
+    expect(proofKitArchiveRules.findEntryFault(entry)).not.toBeNull();
   });
 });

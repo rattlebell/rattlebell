@@ -2,7 +2,7 @@ import type { Stats } from 'node:fs';
 import type { Readable } from 'node:stream';
 
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, lstat, mkdir, readdir, readlink, realpath, rename, rmdir, unlink } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readlink, realpath, rmdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -18,9 +18,10 @@ import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
   deleteFolderTree,
+  loadFreeDiskBytes,
   saveLinkAtomically,
 } from './file-system.ts';
-import { createUnpackedArchiveStore } from './unpacked-archive-store.ts';
+import { createUnpackedArchiveStore, moveStoreFolderAside } from './unpacked-archive-store.ts';
 
 declare const recordNameBrand: unique symbol;
 
@@ -334,6 +335,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     {
       return join(key.name, toVersionFolderName(key.version, key.integrity));
     },
+    loadFreeDiskBytes: loadFreeDiskBytes,
   });
   const getPackageFolderPath = versions.getFolderPath;
 
@@ -591,28 +593,16 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     mode: number;
   }): Promise<BellResult<string>> =>
   {
-    // As the add of createUnpackedArchiveStore notes, macOS refuses to rename a folder the caller cannot write.
-    const writable = await attemptFileSystemCall({
-      action: 'restore the write rights of',
-      path: params.folderPath,
-      call: () => chmod(params.folderPath, params.mode | 0o200),
-    });
-
-    if (!writable.success)
-    {
-      return writable;
-    }
-
     const remainsFolderPath = join(rootFolderPath, params.name, buildRemainsFolderName());
-    const renamed = await attemptFileSystemCall({
-      action: `move the package ${params.folderPath} to`,
-      path: remainsFolderPath,
-      call: () => rename(params.folderPath, remainsFolderPath),
+    const moved = await moveStoreFolderAside({
+      folderPath: params.folderPath,
+      mode: params.mode,
+      asideFolderPath: remainsFolderPath,
     });
 
-    if (!renamed.success)
+    if (!moved.success)
     {
-      return renamed;
+      return moved;
     }
 
     return { success: true, value: remainsFolderPath };
@@ -696,6 +686,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
         key: { name: params.name, version: params.version, integrity: params.expectedIntegrity },
         archive: params.archive,
         expectedIntegrity: params.expectedIntegrity,
+        expectedSizeBytes: null,
       });
     },
     getPackageFolderPath: getPackageFolderPath,

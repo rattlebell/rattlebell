@@ -33,7 +33,6 @@ export const bellErrorStatus = {
   'not-implemented': 501,
   'github-unreachable': 502,
   'manifest-not-found': null,
-  'unpack-target-not-empty': null,
   'lockfile-frozen': null,
   'resolution-conflict': null,
   'version-unsatisfied': null,
@@ -48,6 +47,8 @@ export const bellErrorStatus = {
   'docker-not-found': null,
   'docker-not-running': null,
   'proof-kit-not-installed': null,
+  'proof-kit-not-found': null,
+  'disk-space-insufficient': null,
   'rattle-tree-incomplete': null,
   'bazel-not-found': null,
   'bazel-version-mismatch': null,
@@ -106,3 +107,21 @@ type BellResultFailure = {
 };
 
 export type BellResult<TValue> = BellResultSuccess<TValue> | BellResultFailure;
+
+// The values of the results in their order, or the first failure in that order.
+export const collectResults = <TValue>(results: BellResult<TValue>[]): BellResult<TValue[]> =>
+{
+  const values: TValue[] = [];
+
+  for (const result of results)
+  {
+    if (!result.success)
+    {
+      return result;
+    }
+
+    values.push(result.value);
+  }
+
+  return { success: true, value: values };
+};

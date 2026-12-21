@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { gzipSync } from 'node:zlib';
+import { gzipSync, zstdCompressSync } from 'node:zlib';
 
 import { create, Header, Pax } from 'tar';
 
@@ -84,14 +84,14 @@ export const buildFileEntryBlocks = (params: { path: string; body: Buffer; }): B
   return [headerBlock, Buffer.concat([params.body, Buffer.alloc(paddingByteCount)])];
 };
 
-export type ToolchainFixtureEntry = {
+export type ArchiveFixtureEntry = {
   path: string;
   type: 'File' | 'Directory' | 'SymbolicLink';
   mode: number;
   body: string;
 };
 
-export const TOOLCHAIN_FIXTURE_ENTRIES: ToolchainFixtureEntry[] = [
+export const TOOLCHAIN_FIXTURE_ENTRIES: ArchiveFixtureEntry[] = [
   { path: 'build/', type: 'Directory', mode: 0o755, body: '' },
   { path: 'build/rattle', type: 'File', mode: 0o755, body: '#!/bin/sh\necho rattle\n' },
   { path: 'library/core/lib.rt', type: 'File', mode: 0o644, body: 'fn main() {}' },
@@ -99,8 +99,34 @@ export const TOOLCHAIN_FIXTURE_ENTRIES: ToolchainFixtureEntry[] = [
   { path: 'NOTICE', type: 'File', mode: 0o644, body: 'Notice' },
 ];
 
-// A gzip tar of a toolchain with the mode and the type of each entry as given; a link points at build/rattle.
-export const buildToolchainTarball = (entries: ToolchainFixtureEntry[]): Buffer =>
+// A proof kit as the registry would build one: the module of a Rattle tree and its recorded results, no compiler.
+export const PROOF_KIT_FIXTURE_ENTRIES: ArchiveFixtureEntry[] = [
+  { path: 'MODULE.bazel', type: 'File', mode: 0o644, body: 'module(name = "rattle")\n' },
+  { path: '.bazelversion', type: 'File', mode: 0o644, body: '9.3.1\n' },
+  { path: 'bazel/', type: 'Directory', mode: 0o755, body: '' },
+  { path: 'bazel/rules.bzl', type: 'File', mode: 0o644, body: '# The rules of Rattle.\n' },
+  { path: 'build/', type: 'Directory', mode: 0o755, body: '' },
+  { path: 'build/checked/', type: 'Directory', mode: 0o755, body: '' },
+  { path: 'build/checked/logic.tar', type: 'File', mode: 0o755, body: 'recorded results' },
+  { path: 'library/core/lib.rt', type: 'File', mode: 0o644, body: 'fn main() {}' },
+];
+
+// The bytes the files of the entries take on disk once unpacked.
+export const sumFixtureFileBodyBytes = (entries: ArchiveFixtureEntry[]): number =>
+{
+  return entries
+    .filter((entry) => entry.type === 'File')
+    .reduce((sum, entry) => sum + Buffer.byteLength(entry.body), 0);
+};
+
+// The blocks in the order given, ended by the two zero blocks that mark the end of a tar.
+const concatTarBlocks = (blocks: Buffer[]): Buffer =>
+{
+  return Buffer.concat([...blocks, Buffer.alloc(2 * TAR_BLOCK_BYTE_COUNT)]);
+};
+
+// The tar of the entries with the mode and the type of each as given; a link points at build/rattle.
+const buildFixtureTarBytes = (entries: ArchiveFixtureEntry[]): Buffer =>
 {
   const blocks = entries.flatMap((entry) =>
   {
@@ -125,13 +151,25 @@ export const buildToolchainTarball = (entries: ToolchainFixtureEntry[]): Buffer 
     return [headerBlock, body, Buffer.alloc(paddingByteCount)];
   });
 
-  return buildRawGzipTarball({ blocks: blocks });
+  return concatTarBlocks(blocks);
+};
+
+// A gzip tar of a toolchain with the mode and the type of each entry as given; a link points at build/rattle.
+export const buildToolchainTarball = (entries: ArchiveFixtureEntry[]): Buffer =>
+{
+  return gzipSync(buildFixtureTarBytes(entries));
+};
+
+// A zstd tar of a proof kit with the mode and the type of each entry as given; a link points at build/rattle.
+export const buildProofKitArchive = (entries: ArchiveFixtureEntry[]): Buffer =>
+{
+  return zstdCompressSync(buildFixtureTarBytes(entries));
 };
 
 // Gzips the blocks in the order given, ended by the two zero blocks that mark the end of a tar.
 export const buildRawGzipTarball = (params: { blocks: Buffer[]; }): Buffer =>
 {
-  return gzipSync(Buffer.concat([...params.blocks, Buffer.alloc(2 * TAR_BLOCK_BYTE_COUNT)]));
+  return gzipSync(concatTarBlocks(params.blocks));
 };
 
 export type CountingSource = {
