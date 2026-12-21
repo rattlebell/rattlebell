@@ -1,41 +1,23 @@
-import type { CheckCommandJsonDocument } from '@rattlebell/contract/command-json';
-
 import { checkCommandJsonDocumentSchema } from '@rattlebell/contract/command-json';
 import { platformCheckSchema } from '@rattlebell/contract/platform-checks';
 import { describe, expect, it } from 'vitest';
 
-import { parseCheckCommandOutput, toPlatformCheckResultDocument } from './check-answer.ts';
-import { CHECK_PROJECT_ROOT_NAME } from './check-project.ts';
+import {
+  acceptedVersionEntry,
+  buildCheckOutput,
+  CHECK_RATTLE,
+  dependencyEntry,
+  goalFailedRefusal,
+  goalFailedVersionEntry,
+  pendingCheck,
+  resultIdentity,
+  undecidedDocument,
+} from './check-answer.fixtures.ts';
+import { parseCheckCommandOutput, toPlatformCheckAnswer } from './check-answer.ts';
+import { findCheckProjectRootName } from './check-project.ts';
 
-const RATTLE = 'b'.repeat(40);
-
-const check = platformCheckSchema.parse({
-  name: 'acme__parser',
-  version: '1.4.0',
-  rattle: RATTLE,
-  dependencies: { core_text: '2.0.1' },
-  queuedAt: '2026-12-20T10:00:00.000Z',
-  state: 'pending',
-});
-
-const goalFailedRefusal = {
-  kind: 'goal-failed',
-  step: 'theorem',
-  goal: 'parse_total',
-  place: { path: 'src/lib.rt', line: 12, column: 3 },
-};
-
-const buildCheckOutput = (packages: unknown[]): CheckCommandJsonDocument =>
-{
-  return checkCommandJsonDocumentSchema.parse({ ok: true, result: { packages: packages } });
-};
-
-const dependencyEntry = { name: 'core_text', version: '2.0.1', state: 'accepted' };
-const goalFailedVersionEntry = { name: 'acme__parser', version: '1.4.0', state: 'refused', refusal: goalFailedRefusal };
-const rootEntry = { name: CHECK_PROJECT_ROOT_NAME, version: '0.0.0', state: 'undecided', cause: { kind: 'timed-out' } };
-
-const identity = { formatVersion: 1, name: 'acme__parser', version: '1.4.0', rattle: RATTLE };
-const undecidedDocument = { ...identity, state: 'undecided' };
+const rootName = findCheckProjectRootName(pendingCheck);
+const rootEntry = { name: rootName, version: '0.0.0', state: 'undecided', cause: { kind: 'timed-out' } };
 
 describe('parseCheckCommandOutput', () =>
 {
@@ -70,18 +52,18 @@ describe('parseCheckCommandOutput', () =>
   });
 });
 
-describe('toPlatformCheckResultDocument', () =>
+describe('toPlatformCheckAnswer', () =>
 {
   it.each<{ title: string; packages: unknown[]; document: unknown; }>([
     {
       title: 'accepted for an accepted version',
-      packages: [dependencyEntry, { name: 'acme__parser', version: '1.4.0', state: 'accepted' }, rootEntry],
-      document: { ...identity, state: 'accepted' },
+      packages: [dependencyEntry, acceptedVersionEntry, rootEntry],
+      document: { ...resultIdentity, state: 'accepted' },
     },
     {
       title: 'refused with the failed goal',
       packages: [dependencyEntry, goalFailedVersionEntry],
-      document: { ...identity, state: 'refused', refusal: goalFailedRefusal },
+      document: { ...resultIdentity, state: 'refused', refusal: goalFailedRefusal },
     },
     {
       title: 'refused for a refused dependency version of the check',
@@ -95,19 +77,56 @@ describe('toPlatformCheckResultDocument', () =>
         },
       ],
       document: {
-        ...identity,
+        ...resultIdentity,
         state: 'refused',
         refusal: { kind: 'dependency-refused', name: 'core_text', version: '2.0.1' },
       },
     },
   ])('answers $title', (testCase) =>
   {
-    const answer = toPlatformCheckResultDocument({
-      check: check,
+    const answer = toPlatformCheckAnswer({
+      check: pendingCheck,
+      rootName: rootName,
       output: { kind: 'parsed', document: buildCheckOutput(testCase.packages) },
     });
 
-    expect(answer).toEqual({ document: testCase.document, reason: null });
+    expect(answer).toEqual({ kind: 'decided', document: testCase.document });
+  });
+
+  it('answers accepted for a check of the name platform_check_root beside its root project', () =>
+  {
+    const rootNamedCheck = platformCheckSchema.parse({
+      name: 'platform_check_root',
+      version: '1.0.0',
+      rattle: CHECK_RATTLE,
+      dependencies: {},
+      queuedAt: '2026-12-20T10:00:00.000Z',
+      state: 'pending',
+    });
+    const rootNamedCheckRootName = findCheckProjectRootName(rootNamedCheck);
+
+    const answer = toPlatformCheckAnswer({
+      check: rootNamedCheck,
+      rootName: rootNamedCheckRootName,
+      output: {
+        kind: 'parsed',
+        document: buildCheckOutput([
+          { name: 'platform_check_root', version: '1.0.0', state: 'accepted' },
+          { name: rootNamedCheckRootName, version: '0.0.0', state: 'accepted' },
+        ]),
+      },
+    });
+
+    expect(answer).toEqual({
+      kind: 'decided',
+      document: {
+        formatVersion: 1,
+        name: 'platform_check_root',
+        version: '1.0.0',
+        rattle: CHECK_RATTLE,
+        state: 'accepted',
+      },
+    });
   });
 
   it.each<{ title: string; packages: unknown[]; reason: string; }>([
@@ -140,14 +159,14 @@ describe('toPlatformCheckResultDocument', () =>
       packages: [
         dependencyEntry,
         { name: 'core_lexer', version: '1.0.0', state: 'accepted' },
-        { name: 'acme__parser', version: '1.4.0', state: 'accepted' },
+        acceptedVersionEntry,
       ],
       reason:
         'the packages of the output of bell check differ from the version under check and the dependency versions of the check',
     },
     {
       title: 'a missing dependency version',
-      packages: [{ name: 'acme__parser', version: '1.4.0', state: 'accepted' }],
+      packages: [acceptedVersionEntry],
       reason:
         'the packages of the output of bell check differ from the version under check and the dependency versions of the check',
     },
@@ -155,29 +174,26 @@ describe('toPlatformCheckResultDocument', () =>
       title: 'another version of a dependency',
       packages: [
         { name: 'core_text', version: '2.0.2', state: 'accepted' },
-        { name: 'acme__parser', version: '1.4.0', state: 'accepted' },
+        acceptedVersionEntry,
       ],
       reason:
         'the packages of the output of bell check differ from the version under check and the dependency versions of the check',
     },
     {
       title: 'a package twice',
-      packages: [
-        dependencyEntry,
-        { name: 'acme__parser', version: '1.4.0', state: 'accepted' },
-        { name: 'acme__parser', version: '1.4.0', state: 'accepted' },
-      ],
+      packages: [dependencyEntry, acceptedVersionEntry, acceptedVersionEntry],
       reason:
         'the packages of the output of bell check differ from the version under check and the dependency versions of the check',
     },
   ])('answers undecided for $title', (testCase) =>
   {
-    const answer = toPlatformCheckResultDocument({
-      check: check,
+    const answer = toPlatformCheckAnswer({
+      check: pendingCheck,
+      rootName: rootName,
       output: { kind: 'parsed', document: buildCheckOutput(testCase.packages) },
     });
 
-    expect(answer).toEqual({ document: undecidedDocument, reason: testCase.reason });
+    expect(answer).toEqual({ kind: 'undecided', document: undecidedDocument, reason: testCase.reason });
   });
 
   it('answers undecided for an output that ended with an error', () =>
@@ -187,9 +203,14 @@ describe('toPlatformCheckResultDocument', () =>
       error: { code: 'proof-kit-not-installed', message: 'No proof kit.', fix: 'Install it.' },
     });
 
-    const answer = toPlatformCheckResultDocument({ check: check, output: { kind: 'parsed', document: document } });
+    const answer = toPlatformCheckAnswer({
+      check: pendingCheck,
+      rootName: rootName,
+      output: { kind: 'parsed', document: document },
+    });
 
     expect(answer).toEqual({
+      kind: 'undecided',
       document: undecidedDocument,
       reason: 'bell check ended with the error proof-kit-not-installed',
     });
@@ -197,11 +218,16 @@ describe('toPlatformCheckResultDocument', () =>
 
   it('answers undecided with the reason of an unreadable output', () =>
   {
-    const answer = toPlatformCheckResultDocument({
-      check: check,
+    const answer = toPlatformCheckAnswer({
+      check: pendingCheck,
+      rootName: rootName,
       output: { kind: 'unreadable', reason: 'the stdout line of bell check is not JSON' },
     });
 
-    expect(answer).toEqual({ document: undecidedDocument, reason: 'the stdout line of bell check is not JSON' });
+    expect(answer).toEqual({
+      kind: 'undecided',
+      document: undecidedDocument,
+      reason: 'the stdout line of bell check is not JSON',
+    });
   });
 });

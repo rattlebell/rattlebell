@@ -7,24 +7,31 @@ import type { CheckerLogEvent, CheckerLogFacts } from './checker-log.ts';
 import type { PlatformCheckResultSave } from './platform-check-storage.ts';
 import type { PlatformCheckRunEnd } from './run-platform-check.ts';
 
-import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { createRegistryClient } from '@rattlebell/contract/client';
+import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { buildJsonAnswer, createFakeRegistry } from '@rattlebell/contract/client.fixtures';
-import { checkCommandJsonDocumentSchema } from '@rattlebell/contract/command-json';
 import { manifestSchema } from '@rattlebell/contract/manifest';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
+import {
+  acceptedVersionEntry,
+  buildCheckOutput,
+  CHECK_RATTLE,
+  dependencyEntry,
+  goalFailedRefusal,
+  goalFailedVersionEntry,
+  pendingCheck,
+  resultIdentity,
+  undecidedDocument,
+} from './check-answer.fixtures.ts';
 import { parseCheckerEnvironment } from './checker-environment.ts';
-import { runAsCheckerUser } from './checker-user.ts';
 import { runPlatformCheck } from './run-platform-check.ts';
 
 const REGISTRY_URL = 'https://registry.example.com';
-const RATTLE = 'd'.repeat(40);
 const STARTED_AT_MS = Date.UTC(2026, 11, 21, 9, 0);
-const CHECK_ROUTE = `GET /api/v1/packages/acme__parser/versions/1.4.0/platform-checks/${RATTLE}`;
+const CHECK_ROUTE = `GET /api/v1/packages/acme__parser/versions/1.4.0/platform-checks/${CHECK_RATTLE}`;
 
 // The fake bell records each call with its folder and its registry, keeps the env of each subcommand, writes the
 // answer the spec left for the subcommand to stdout, and exits with the code the spec left.
@@ -39,29 +46,7 @@ if [ -f "$spec_folder/$subcommand.exit" ]; then exit "$(cat "$spec_folder/$subco
 exit 0
 `;
 
-const pendingCheck = {
-  name: 'acme__parser',
-  version: '1.4.0',
-  rattle: RATTLE,
-  dependencies: { core_text: '2.0.1' },
-  queuedAt: '2026-12-20T10:00:00.000Z',
-  state: 'pending',
-};
-
-const goalFailedRefusal = {
-  kind: 'goal-failed',
-  step: 'contracts',
-  goal: 'parse_total',
-  place: { path: 'src/lib.rt', line: 4, column: 1 },
-};
-
-const dependencyEntry = { name: 'core_text', version: '2.0.1', state: 'accepted' };
-const acceptedVersionEntry = { name: 'acme__parser', version: '1.4.0', state: 'accepted' };
-const goalFailedVersionEntry = { name: 'acme__parser', version: '1.4.0', state: 'refused', refusal: goalFailedRefusal };
 const rootEntry = { name: 'platform_check_root', version: '0.0.0', state: 'accepted' };
-
-const identity = { formatVersion: 1, name: 'acme__parser', version: '1.4.0', rattle: RATTLE };
-const undecidedDocument = { ...identity, state: 'undecided' };
 
 type BellSubcommand = 'toolchain' | 'install' | 'check';
 
@@ -88,19 +73,7 @@ type SpecRun = {
 
 const buildCheckOutputLine = (packages: unknown[]): string =>
 {
-  return JSON.stringify(checkCommandJsonDocumentSchema.parse({ ok: true, result: { packages: packages } }));
-};
-
-const createTemporaryFolder = async (): Promise<string> =>
-{
-  const folderPath = await realpath(await mkdtemp(join(tmpdir(), 'rattlebell-checker-spec-')));
-
-  onTestFinished(async () =>
-  {
-    await rm(folderPath, { recursive: true, force: true });
-  });
-
-  return folderPath;
+  return JSON.stringify(buildCheckOutput(packages));
 };
 
 const buildSpecEnvironment = (timeoutSeconds: number): CheckerEnvironment =>
@@ -109,7 +82,7 @@ const buildSpecEnvironment = (timeoutSeconds: number): CheckerEnvironment =>
     PLATFORM_CHECK_RUN_ID: 'run-spec',
     PLATFORM_CHECK_NAME: 'acme__parser',
     PLATFORM_CHECK_VERSION: '1.4.0',
-    PLATFORM_CHECK_RATTLE: RATTLE,
+    PLATFORM_CHECK_RATTLE: CHECK_RATTLE,
     PLATFORM_CHECK_TIMEOUT_SECONDS: String(timeoutSeconds),
     PLATFORM_CHECK_REGISTRY_URL: REGISTRY_URL,
     PLATFORM_CHECK_REGISTRY_BUCKET_NAME: 'registry-objects',
@@ -159,7 +132,8 @@ const runSpecCheck = async (params: {
   }
 
   const binFolderPath = await createTemporaryFolder();
-  const homeFolderPath = await createTemporaryFolder();
+  // bell prints its folder through pwd, which names the real path.
+  const homeFolderPath = await realpath(await createTemporaryFolder());
   const bellPath = join(binFolderPath, 'bell');
 
   await writeFile(bellPath, FAKE_BELL_SCRIPT);
@@ -196,17 +170,9 @@ const runSpecCheck = async (params: {
         return Promise.resolve(params.save ?? { kind: 'saved' });
       },
     },
-    registryClient: createRegistryClient({ baseUrl: REGISTRY_URL, fetch: registry.fetch, token: null }),
     fetch: registry.fetch,
     checkerUser: checkerUser,
-    runCheckerCommand: (commandParams) =>
-    {
-      return runAsCheckerUser({
-        ...commandParams,
-        user: checkerUser,
-        pathVariable: `${binFolderPath}:${process.env['PATH'] ?? '/usr/bin:/bin'}`,
-      });
-    },
+    pathVariable: `${binFolderPath}:${process.env['PATH'] ?? '/usr/bin:/bin'}`,
     endCheckerProcesses: async () =>
     {
       callsAtProcessesEnd = await loadCalls(binFolderPath);
@@ -260,11 +226,11 @@ describe('runPlatformCheck', () =>
     });
 
     expect(run.end).toBe('result-saved');
-    expect(run.savedDocuments).toEqual([{ ...identity, state: 'accepted' }]);
+    expect(run.savedDocuments).toEqual([{ ...resultIdentity, state: 'accepted' }]);
     const projectFolderPath = join(run.homeFolderPath, 'project');
 
     expect(formatCallsWithOrigin(run.calls)).toEqual([
-      `toolchain install ${RATTLE} --json | cwd=${projectFolderPath} | registry=origin`,
+      `toolchain install ${CHECK_RATTLE} --json | cwd=${projectFolderPath} | registry=origin`,
       `install --json | cwd=${projectFolderPath} | registry=origin`,
       `check --json --timeout 3550 | cwd=${projectFolderPath} | registry=none`,
     ]);
@@ -312,97 +278,36 @@ describe('runPlatformCheck', () =>
     ]);
   });
 
-  it.each<{ title: string; packages: unknown[]; exitCode: number; document: unknown; }>([
-    {
-      title: 'refused with the failed goal',
-      packages: [dependencyEntry, goalFailedVersionEntry],
-      exitCode: 1,
-      document: { ...identity, state: 'refused', refusal: goalFailedRefusal },
-    },
-    {
-      title: 'refused for a refused dependency version of the check',
-      packages: [
-        { name: 'core_text', version: '2.0.1', state: 'refused', refusal: goalFailedRefusal },
-        {
-          name: 'acme__parser',
-          version: '1.4.0',
-          state: 'refused',
-          refusal: { kind: 'dependency-refused', name: 'core_text', version: '2.0.1' },
-        },
-      ],
-      exitCode: 1,
-      document: {
-        ...identity,
-        state: 'refused',
-        refusal: { kind: 'dependency-refused', name: 'core_text', version: '2.0.1' },
-      },
-    },
-  ])('saves $title', async (testCase) =>
+  it('saves refused for a check that exits 1 with a refusal', async () =>
   {
     const run = await runSpecCheck({
-      bellAnswers: { check: { stdout: buildCheckOutputLine(testCase.packages), exitCode: testCase.exitCode } },
+      bellAnswers: {
+        check: { stdout: buildCheckOutputLine([dependencyEntry, goalFailedVersionEntry]), exitCode: 1 },
+      },
     });
 
     expect(run.end).toBe('result-saved');
-    expect(run.savedDocuments).toEqual([testCase.document]);
+    expect(run.savedDocuments).toEqual([{ ...resultIdentity, state: 'refused', refusal: goalFailedRefusal }]);
     expect(findUndecidedReason(run)).toBeNull();
   });
 
-  it.each<{ title: string; stdout: string; reason: string; }>([
-    {
-      title: 'an undecided version',
-      stdout: buildCheckOutputLine([
-        dependencyEntry,
-        { name: 'acme__parser', version: '1.4.0', state: 'undecided', cause: { kind: 'timed-out' } },
-      ]),
-      reason: 'bell check answered undecided for the version under check',
-    },
-    {
-      title: 'a refusal for a dependency outside the check',
-      stdout: buildCheckOutputLine([
-        dependencyEntry,
-        {
-          name: 'acme__parser',
-          version: '1.4.0',
-          state: 'refused',
-          refusal: { kind: 'dependency-refused', name: 'core_lexer', version: '1.0.0' },
-        },
-      ]),
-      reason:
-        'bell check refused the version under check for the dependency core_lexer 1.0.0, which is not a dependency version of the check',
-    },
-    {
-      title: 'a package set that differs from the check',
-      stdout: buildCheckOutputLine([
-        dependencyEntry,
-        { name: 'core_lexer', version: '1.0.0', state: 'accepted' },
-        acceptedVersionEntry,
-      ]),
-      reason:
-        'the packages of the output of bell check differ from the version under check and the dependency versions of the check',
-    },
-    {
-      title: 'an output that ended with an error',
-      stdout: JSON.stringify(
-        checkCommandJsonDocumentSchema.parse({
-          ok: false,
-          error: { code: 'proof-kit-not-installed', message: 'No proof kit.', fix: 'Install it.' },
-        }),
-      ),
-      reason: 'bell check ended with the error proof-kit-not-installed',
-    },
-    {
-      title: 'an unparsable line',
-      stdout: 'Checking 2 crates',
-      reason: 'the stdout line of bell check is not JSON',
-    },
-  ])('saves undecided for $title', async (testCase) =>
+  it('saves undecided with the reason the output of bell check gives, once the processes ended', async () =>
   {
-    const run = await runSpecCheck({ bellAnswers: { check: { stdout: testCase.stdout, exitCode: 1 } } });
+    const run = await runSpecCheck({
+      bellAnswers: {
+        check: {
+          stdout: buildCheckOutputLine([
+            dependencyEntry,
+            { name: 'acme__parser', version: '1.4.0', state: 'undecided', cause: { kind: 'timed-out' } },
+          ]),
+          exitCode: 1,
+        },
+      },
+    });
 
     expect(run.end).toBe('result-saved');
     expect(run.savedDocuments).toEqual([undecidedDocument]);
-    expect(findUndecidedReason(run)).toBe(testCase.reason);
+    expect(findUndecidedReason(run)).toBe('bell check answered undecided for the version under check');
     expect(run.callsAtProcessesEnd).toHaveLength(3);
   });
 
