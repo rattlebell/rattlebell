@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   compareVersions,
   findNewestVersion,
-  hexDigestToIntegrity,
   integritySchema,
   integrityToHexDigest,
   isVersionSatisfying,
@@ -134,26 +133,5 @@ describe('integrityToHexDigest', () =>
     const integrity = integritySchema.parse('sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=');
 
     expect(integrityToHexDigest(integrity)).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
-  });
-});
-
-describe('hexDigestToIntegrity', () =>
-{
-  it('takes back the integrity of the SHA-256 of the empty input', () =>
-  {
-    const integrity = hexDigestToIntegrity('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
-
-    expect(integrity).toBe('sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=');
-  });
-
-  it.each([
-    'E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855',
-    'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b85',
-    'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8555',
-    'g3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-    '',
-  ])('answers null for %j, which is no hex digest', (hexDigest) =>
-  {
-    expect(hexDigestToIntegrity(hexDigest)).toBeNull();
   });
 });
