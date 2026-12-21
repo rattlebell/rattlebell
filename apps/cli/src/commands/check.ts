@@ -1,7 +1,8 @@
+import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
+import type { CheckCommandResult } from '@rattlebell/contract/command-json';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { Command } from '../command.ts';
-import type { ChildProcessTimeout } from '../lib/child-process.ts';
 import type { BuildEventSummary } from '../resolve/build-events.ts';
 import type { PackageCheckResult, PackageCheckUndecidedCause } from '../resolve/check-outcome.ts';
 import type { CheckPlan } from '../resolve/check-plan.ts';
@@ -10,11 +11,18 @@ import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  buildChildProcessEnv,
+  CHILD_PROCESS_TIMEOUT_MAX_SECONDS,
+  formatChildProcessOutcome,
+  parseTimeoutSeconds,
+  runChildProcess,
+} from '@rattlebell/child-process/child-process';
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { CHECK_BAZEL_STOP_GRACE_SECONDS } from '@rattlebell/contract/limits';
 import { formatPackageDisplayNames, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { buildInvalidArgumentsError } from '../command.ts';
-import { buildChildProcessEnv, formatChildProcessOutcome, runChildProcess } from '../lib/child-process.ts';
 import { loadCrateManifests } from '../lib/crate-manifests.ts';
 import { copyCrateSources } from '../lib/crate-sources.ts';
 import { attemptFileSystemCall, attemptFileSystemCallTolerating, deleteFolderTree } from '../lib/file-system.ts';
@@ -39,12 +47,6 @@ export type CheckResult = {
 
 const COMMAND_TEXT = 'bell check';
 
-const TIMEOUT_SECONDS_PATTERN = /^[1-9]\d*$/u;
-// A timer of node holds at most 2^31 - 1 ms and fires at once for a longer delay.
-const TIMEOUT_SECONDS_MAX = Math.floor((2 ** 31 - 1) / 1000);
-// Long enough for Bazel to cancel its actions and close its files after SIGINT.
-const BAZEL_TIMEOUT_GRACE_MS = 10_000;
-
 // A character of UTF-8 takes at most four bytes, so this many bytes hold the first DIAGNOSTIC_MAX_LENGTH characters.
 const DIAGNOSTIC_MAX_BYTES = DIAGNOSTIC_MAX_LENGTH * 4;
 
@@ -57,20 +59,20 @@ const parseBazelTimeout = (timeoutText: string | null): BellResult<ChildProcessT
     return { success: true, value: null };
   }
 
-  const seconds = Number(timeoutText);
+  const seconds = parseTimeoutSeconds(timeoutText);
 
-  if (!TIMEOUT_SECONDS_PATTERN.test(timeoutText) || seconds > TIMEOUT_SECONDS_MAX)
+  if (seconds === null)
   {
     return {
       success: false,
       error: buildInvalidArgumentsError(
         { name: 'check', description: commandCatalogue.check },
-        `--timeout takes a whole number of seconds from 1 to ${TIMEOUT_SECONDS_MAX}, but got: ${timeoutText}.`,
+        `--timeout takes a whole number of seconds from 1 to ${CHILD_PROCESS_TIMEOUT_MAX_SECONDS}, but got: ${timeoutText}.`,
       ),
     };
   }
 
-  return { success: true, value: { afterMs: seconds * 1000, graceMs: BAZEL_TIMEOUT_GRACE_MS } };
+  return { success: true, value: { afterMs: seconds * 1000, graceMs: CHECK_BAZEL_STOP_GRACE_SECONDS * 1000 } };
 };
 
 const buildBazelNotFoundError = (errorCode: string): BellError =>
@@ -449,10 +451,12 @@ export const checkCommand: Command<'check', CheckResult> = {
       diagnostics: await loadDiagnostics(events),
     });
 
-    return {
-      success: true,
-      value: { packages: toPackageCheckResults({ crates: plan.value.crates, outcomes: outcomes }) },
-    };
+    // The contract reads this result from the --json output of bell check, so it stays a CheckCommandResult.
+    const result = {
+      packages: toPackageCheckResults({ crates: plan.value.crates, outcomes: outcomes }),
+    } satisfies CheckCommandResult;
+
+    return { success: true, value: result };
   },
   text: (result) =>
   {

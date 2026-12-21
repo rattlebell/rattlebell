@@ -4,9 +4,11 @@ import { packageNameSchema } from './names.ts';
 import {
   buildProofKitArchiveKey,
   buildProofKitArchivePath,
+  buildTarballKey,
   buildTarballPath,
   buildToolchainArchiveKey,
   buildToolchainArchivePath,
+  parseRegistryArchivePath,
   parseTarballPath,
 } from './registry-layout.ts';
 import { rattleRevisionSchema } from './toolchains.ts';
@@ -99,5 +101,53 @@ describe('buildProofKitArchivePath', () =>
 
     expect(path).toBe(`/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tar.zst`);
     expect(parseTarballPath(path)).toBeNull();
+  });
+});
+
+describe('parseRegistryArchivePath', () =>
+{
+  it('takes back the key of a tarball', () =>
+  {
+    const name = packageNameSchema.parse('acme__file_path');
+    const version = versionSchema.parse('2.0.0-rc.1');
+
+    expect(parseRegistryArchivePath(buildTarballPath(name, version))).toBe(buildTarballKey(name, version));
+  });
+
+  it('takes back the key of a toolchain archive', () =>
+  {
+    const path = buildToolchainArchivePath('x86_64-linux', RATTLE_REVISION);
+
+    expect(parseRegistryArchivePath(path)).toBe(buildToolchainArchiveKey('x86_64-linux', RATTLE_REVISION));
+  });
+
+  it('takes back the key of a proof kit archive', () =>
+  {
+    const params = { target: 'x86_64-linux', rattle: RATTLE_REVISION, proofKitIntegrity: PROOF_KIT_INTEGRITY } as const;
+
+    expect(parseRegistryArchivePath(buildProofKitArchivePath(params))).toBe(buildProofKitArchiveKey(params));
+  });
+
+  it.each([
+    '/registry/tarballs/file_path/1.2.3.tar.gz',
+    '/registry/tarballs/file_path/extra/1.2.3.tgz',
+    '/registry/tarballs/../file_path/1.2.3.tgz',
+    `/registry/toolchains/aarch64-linux/${RATTLE_REVISION}.tgz`,
+    `/registry/toolchains/x86_64-linux/${RATTLE_REVISION.toUpperCase()}.tgz`,
+    `/registry/toolchains/x86_64-linux/${RATTLE_REVISION.slice(1)}.tgz`,
+    `/registry/toolchains/x86_64-linux/${RATTLE_REVISION}.tar.zst`,
+    `/registry/toolchains/x86_64-linux/extra/${RATTLE_REVISION}.tgz`,
+    `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST.toUpperCase()}.tar.zst`,
+    `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST.slice(2)}.tar.zst`,
+    `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tgz`,
+    `/registry/proof-kits/x86_64-linux/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
+    `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}/extra.tar.zst`,
+    '/registry/toolchains.json',
+    '/api/v1/packages/file_path/index',
+    '/registry/',
+    '',
+  ])('answers null for %j, which no archive path builds', (path) =>
+  {
+    expect(parseRegistryArchivePath(path)).toBeNull();
   });
 });

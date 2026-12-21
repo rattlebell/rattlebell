@@ -1,22 +1,36 @@
+import { z } from 'zod';
+
 import type { PackageName } from './names.ts';
 import type { RattleRevision, ToolchainTarget } from './toolchains.ts';
 import type { Integrity, Version } from './versions.ts';
 
 import { packageNameSchema } from './names.ts';
+import { rattleRevisionSchema, toolchainTargetSchema } from './toolchains.ts';
 import { integrityToHexDigest, versionSchema } from './versions.ts';
 
 export const REGISTRY_BASE_PATH = '/registry';
 
-const TARBALL_FOLDER = 'tarballs';
-const TOOLCHAIN_FOLDER = 'toolchains';
-const PROOF_KIT_FOLDER = 'proof-kits';
-const TARBALL_EXTENSION = '.tgz';
-const PROOF_KIT_EXTENSION = '.tar.zst';
+type ArchivePathForm = {
+  folder: string;
+  extension: string;
+  // One schema per segment below the folder, the extension cut from the last.
+  segmentSchemas: z.ZodType[];
+};
+
+const archivePathForms: Record<'tarball' | 'toolchain' | 'proofKit', ArchivePathForm> = {
+  tarball: { folder: 'tarballs', extension: '.tgz', segmentSchemas: [packageNameSchema, versionSchema] },
+  toolchain: { folder: 'toolchains', extension: '.tgz', segmentSchemas: [toolchainTargetSchema, rattleRevisionSchema] },
+  proofKit: {
+    folder: 'proof-kits',
+    extension: '.tar.zst',
+    segmentSchemas: [toolchainTargetSchema, rattleRevisionSchema, z.string().regex(/^[0-9a-f]{64}$/u)],
+  },
+};
 
 // The key of a tarball in the registry bucket.
 export const buildTarballKey = (name: PackageName, version: Version): string =>
 {
-  return `${TARBALL_FOLDER}/${name}/${version}${TARBALL_EXTENSION}`;
+  return `${archivePathForms.tarball.folder}/${name}/${version}${archivePathForms.tarball.extension}`;
 };
 
 // The path below the origin of the registry at which every client reads a tarball.
@@ -25,25 +39,39 @@ export const buildTarballPath = (name: PackageName, version: Version): string =>
   return `${REGISTRY_BASE_PATH}/${buildTarballKey(name, version)}`;
 };
 
-// The inverse of buildTarballPath on a decoded path; null for every path it does not build.
-export const parseTarballPath = (path: string): { name: PackageName; version: Version; } | null =>
+// The segments of a decoded path below the folder of the form that ends in its extension, the extension cut from the
+// last segment; null for a path below another folder or with another extension.
+const splitArchivePath = (path: string, form: ArchivePathForm): string[] | null =>
 {
-  const folderPath = `${REGISTRY_BASE_PATH}/${TARBALL_FOLDER}/`;
+  const folderPath = `${REGISTRY_BASE_PATH}/${form.folder}/`;
 
-  if (!path.startsWith(folderPath) || !path.endsWith(TARBALL_EXTENSION))
+  if (!path.startsWith(folderPath) || !path.endsWith(form.extension))
   {
     return null;
   }
 
-  const [nameText, fileName, ...rest] = path.slice(folderPath.length).split('/');
+  return path.slice(folderPath.length, path.length - form.extension.length).split('/');
+};
 
-  if (nameText === undefined || fileName === undefined || rest.length > 0)
+// The inverse of buildTarballPath on a decoded path; null for every path it does not build.
+export const parseTarballPath = (path: string): { name: PackageName; version: Version; } | null =>
+{
+  const segments = splitArchivePath(path, archivePathForms.tarball);
+
+  if (segments === null)
+  {
+    return null;
+  }
+
+  const [nameText, versionText, ...rest] = segments;
+
+  if (nameText === undefined || versionText === undefined || rest.length > 0)
   {
     return null;
   }
 
   const name = packageNameSchema.safeParse(nameText);
-  const version = versionSchema.safeParse(fileName.slice(0, -TARBALL_EXTENSION.length));
+  const version = versionSchema.safeParse(versionText);
 
   if (!name.success || !version.success)
   {
@@ -56,7 +84,7 @@ export const parseTarballPath = (path: string): { name: PackageName; version: Ve
 // The key of a toolchain archive in the registry bucket.
 export const buildToolchainArchiveKey = (target: ToolchainTarget, rattle: RattleRevision): string =>
 {
-  return `${TOOLCHAIN_FOLDER}/${target}/${rattle}${TARBALL_EXTENSION}`;
+  return `${archivePathForms.toolchain.folder}/${target}/${rattle}${archivePathForms.toolchain.extension}`;
 };
 
 // The path below the origin of the registry at which every client reads a toolchain archive.
@@ -75,7 +103,7 @@ export const buildProofKitArchiveKey = (params: {
 {
   const digest = integrityToHexDigest(params.proofKitIntegrity);
 
-  return `${PROOF_KIT_FOLDER}/${params.target}/${params.rattle}/${digest}${PROOF_KIT_EXTENSION}`;
+  return `${archivePathForms.proofKit.folder}/${params.target}/${params.rattle}/${digest}${archivePathForms.proofKit.extension}`;
 };
 
 // The path below the origin of the registry at which every client reads a proof kit archive.
@@ -86,4 +114,36 @@ export const buildProofKitArchivePath = (params: {
 }): string =>
 {
   return `${REGISTRY_BASE_PATH}/${buildProofKitArchiveKey(params)}`;
+};
+
+const isArchivePathOfForm = (path: string, form: ArchivePathForm): boolean =>
+{
+  const segments = splitArchivePath(path, form);
+
+  if (segments === null || segments.length !== form.segmentSchemas.length)
+  {
+    return false;
+  }
+
+  return form.segmentSchemas.every((schema, i) =>
+  {
+    return schema.safeParse(segments[i]).success;
+  });
+};
+
+// The inverse of every archive path above on a decoded path: the key of its archive in the registry bucket, or null for
+// every path none of them builds. No segment schema rewrites its text, so the key is the path below the registry.
+export const parseRegistryArchivePath = (path: string): string | null =>
+{
+  const isArchivePath = Object.values(archivePathForms).some((form) =>
+  {
+    return isArchivePathOfForm(path, form);
+  });
+
+  if (!isArchivePath)
+  {
+    return null;
+  }
+
+  return path.slice(`${REGISTRY_BASE_PATH}/`.length);
 };

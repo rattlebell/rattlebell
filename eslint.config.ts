@@ -1,4 +1,6 @@
 import { defineConfig } from 'eslint/config';
+import { globSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import tseslint from 'typescript-eslint';
 
 type ImportPattern =
@@ -11,16 +13,52 @@ type ImportPath = {
   message: string;
 };
 
-const WORKSPACE_PACKAGES = [
-  '@rattlebell/contract',
-  '@rattlebell/archive',
-  '@rattlebell/docs',
-  'rattlebell',
-];
+type PackageManifest = {
+  name: string;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+};
+
+type WorkspacePart = {
+  folder: string;
+  name: string;
+  // The other parts of the workspace its package.json depends on.
+  allowed: string[];
+};
+
+const loadWorkspaceParts = (): WorkspacePart[] =>
+{
+  const manifests = globSync('{apps/*,packages/*,docs}/package.json', { cwd: import.meta.dirname })
+    .toSorted()
+    .map((manifestFile) =>
+    {
+      const manifestPath = path.join(import.meta.dirname, manifestFile);
+      // JSON.parse returns any; each package.json of the workspace carries a name and its dependency maps.
+      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as PackageManifest;
+
+      return { folder: path.dirname(manifestFile), manifest: manifest };
+    });
+  const names = manifests.map((entry) => entry.manifest.name);
+
+  return manifests.map((entry) =>
+  {
+    const dependencies = { ...entry.manifest.dependencies, ...entry.manifest.devDependencies };
+
+    return {
+      folder: entry.folder,
+      name: entry.manifest.name,
+      allowed: Object.keys(dependencies).filter((dependency) => names.includes(dependency)),
+    };
+  });
+};
+
+const workspaceParts = loadWorkspaceParts();
+
+const workspacePackageNames = workspaceParts.map((part) => part.name);
 
 const forbidWorkspacePackagesExcept = (allowed: string[], part: string): ImportPattern =>
 {
-  const forbidden = WORKSPACE_PACKAGES.filter((name) => !allowed.includes(name));
+  const forbidden = workspacePackageNames.filter((name) => !allowed.includes(name));
 
   return {
     group: forbidden.flatMap((name) => [name, `${name}/**`]),
@@ -91,16 +129,27 @@ const terminalEntryPattern = forbidPastSurface({
   message: 'main.ts imports of the folder terminal only index.ts and process-terminal.ts.',
 });
 
-const contractPatterns = [escapePackagePattern, forbidWorkspacePackagesExcept([], 'packages/contract'), nodePattern];
-const archivePatterns = [
-  escapePackagePattern,
-  forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/archive'),
-];
-const docsPatterns = [escapePackagePattern, forbidWorkspacePackagesExcept([], 'docs')];
-const cliPatterns = [
-  escapePackagePattern,
-  forbidWorkspacePackagesExcept(['@rattlebell/contract', '@rattlebell/archive'], 'apps/cli'),
-];
+const partPatterns = (part: WorkspacePart): ImportPattern[] =>
+{
+  return [escapePackagePattern, forbidWorkspacePackagesExcept(part.allowed, part.folder)];
+};
+
+const getPartPatterns = (folder: string): ImportPattern[] =>
+{
+  const part = workspaceParts.find((candidate) => candidate.folder === folder);
+
+  if (part === undefined)
+  {
+    throw new Error(`No package.json of the workspace stands in ${folder}.`);
+  }
+
+  return partPatterns(part);
+};
+
+const archivePatterns = getPartPatterns('packages/archive');
+const releasePatterns = getPartPatterns('packages/release');
+const cliPatterns = getPartPatterns('apps/cli');
+const checkerPatterns = getPartPatterns('apps/checker');
 const cliSourcePatterns = [...cliPatterns, terminalFolderPattern];
 
 const restrictImports = (
@@ -120,9 +169,14 @@ const pureFiles: { file: string; patterns: ImportPattern[]; nodeImports?: NodeIm
   { file: 'packages/archive/src/rules.ts', patterns: archivePatterns },
   { file: 'packages/archive/src/toolchain-rules.ts', patterns: archivePatterns },
   { file: 'packages/archive/src/proof-kit-rules.ts', patterns: archivePatterns },
+  { file: 'packages/release/src/release-tag.ts', patterns: releasePatterns },
+  { file: 'packages/release/src/third-party-notices.ts', patterns: releasePatterns },
   { file: 'apps/cli/src/resolve/**', patterns: cliSourcePatterns },
-  { file: 'apps/cli/release/tag.ts', patterns: cliPatterns },
-  { file: 'apps/cli/notices/third-party-notices.ts', patterns: cliPatterns },
+  { file: 'apps/cli/release/npm-release-tag.ts', patterns: cliPatterns },
+  { file: 'apps/checker/src/check-project.ts', patterns: checkerPatterns },
+  { file: 'apps/checker/src/check-answer.ts', patterns: checkerPatterns },
+  { file: 'apps/checker/src/check-deadline.ts', patterns: checkerPatterns },
+  { file: 'apps/checker/src/passwd-entry.ts', patterns: checkerPatterns },
   { file: 'apps/cli/src/terminal/animations.ts', patterns: cliSourcePatterns },
   { file: 'apps/cli/src/toolchain/host.ts', patterns: cliSourcePatterns },
   { file: 'apps/cli/src/toolchain/container.ts', patterns: cliSourcePatterns },
@@ -161,10 +215,8 @@ export default defineConfig(
     },
   },
   restrictImports(['**/*.{ts,tsx,mts}'], [escapePackagePattern]),
-  restrictImports(['packages/contract/**'], contractPatterns),
-  restrictImports(['packages/archive/**'], archivePatterns),
-  restrictImports(['docs/**'], docsPatterns),
-  restrictImports(['apps/cli/**'], cliPatterns),
+  ...workspaceParts.map((part) => restrictImports([`${part.folder}/**`], partPatterns(part))),
+  restrictImports(['packages/contract/**'], [...getPartPatterns('packages/contract'), nodePattern]),
   // main.ts calls the folder terminal through its entry, and the fakes of the specs stand in for its parts.
   restrictImports(['apps/cli/src/**'], cliSourcePatterns, {
     ignores: ['apps/cli/src/main.ts', 'apps/cli/src/testing/**'],
@@ -180,6 +232,14 @@ export default defineConfig(
         { object: 'process', property: 'stdout', message: terminalWriteMessage },
         { object: 'process', property: 'stderr', message: terminalWriteMessage },
       ],
+    },
+  },
+  // The checker logs each event as one JSON line to stdout, which a console call would format as it sees fit.
+  {
+    files: ['apps/checker/src/**'],
+    ignores: ['apps/checker/src/**/*.spec.ts'],
+    rules: {
+      'no-console': 'error',
     },
   },
   ...pureFiles.map((pureFile) =>

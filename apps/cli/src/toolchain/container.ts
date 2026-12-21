@@ -1,10 +1,11 @@
+import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { ChildProcessOutcome } from '../lib/child-process.ts';
 import type { HostUser } from './host.ts';
 
-import { formatChildProcessOutcome } from '../lib/child-process.ts';
+import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+
 import { compilerStepOutcomeToError } from './compiler-step.ts';
 
 // The digest of the linux/amd64 manifest, not of the index; the step of apps/cli/RELEASING.md renews it.

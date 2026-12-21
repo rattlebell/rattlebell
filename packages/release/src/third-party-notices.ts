@@ -74,8 +74,6 @@ type PackageNotice = {
 
 type PackageNoticeResult = PackageNotice | ThirdPartyNoticesFailure;
 
-const NOTICES_HEADER =
-  'The bundle dist/bell.mjs holds code of the packages below. Each is listed with its version, its licence, and its notice.';
 const NOTICE_DIVIDER = '-'.repeat(80);
 
 const buildPackageId = (bundledPackage: BundledPackage): string =>
@@ -157,14 +155,18 @@ const findPackageNotice = (
   return { packageId: packageId, license: pinnedNotice.license, text: pinnedNotice.text.trim() };
 };
 
-const findUnbundledDependencies = (packages: BundledPackage[]): ThirdPartyNoticesFailure[] =>
+const findUnbundledDependencies = (params: {
+  packages: BundledPackage[];
+  codelessDependencies: Record<string, string>;
+}): ThirdPartyNoticesFailure[] =>
 {
-  const bundledNames = new Set(packages.map((bundledPackage) => bundledPackage.name));
+  const bundledNames = new Set(params.packages.map((bundledPackage) => bundledPackage.name));
 
-  return packages.flatMap((bundledPackage) =>
+  return params.packages.flatMap((bundledPackage) =>
   {
     return bundledPackage.dependencyNames
       .filter((dependencyName) => !bundledNames.has(dependencyName))
+      .filter((dependencyName) => !Object.hasOwn(params.codelessDependencies, dependencyName))
       .map((dependencyName): ThirdPartyNoticesFailure =>
       {
         return {
@@ -184,9 +186,14 @@ License: ${notice.license}
 ${notice.text}`;
 };
 
+// codelessDependencies names the declared dependencies whose code reaches no bundle, each with why; any other declared
+// dependency the bundle does not show fails, since a prebundle without a source map may hold it.
 export const buildThirdPartyNotices = (params: {
+  // The file name of the bundle, as the header of the notices names it.
+  bundleName: string;
   packages: BundledPackage[];
   pinnedNotices: Record<string, PinnedNotice>;
+  codelessDependencies: Record<string, string>;
 }): ThirdPartyNotices =>
 {
   const sortedPackages = params.packages.toSorted((left, right) =>
@@ -199,14 +206,20 @@ export const buildThirdPartyNotices = (params: {
   });
   const notices = noticeResults.filter((result): result is PackageNotice => !('reason' in result));
   const noticeFailures = noticeResults.filter((result): result is ThirdPartyNoticesFailure => 'reason' in result);
-  const failures = [...findUnbundledDependencies(sortedPackages), ...noticeFailures];
+  const unbundledDependencies = findUnbundledDependencies({
+    packages: sortedPackages,
+    codelessDependencies: params.codelessDependencies,
+  });
+  const failures = [...unbundledDependencies, ...noticeFailures];
 
   if (failures.length > 0)
   {
     return { isBuilt: false, failures: failures };
   }
 
-  const blocks = [NOTICES_HEADER, ...notices.map(formatPackageNotice)];
+  const header =
+    `The bundle ${params.bundleName} holds code of the packages below. Each is listed with its version, its licence, and its notice.`;
+  const blocks = [header, ...notices.map(formatPackageNotice)];
 
   return { isBuilt: true, text: `${blocks.join(`\n\n${NOTICE_DIVIDER}\n\n`)}\n` };
 };
@@ -216,9 +229,9 @@ export const formatThirdPartyNoticesFailure = (failure: ThirdPartyNoticesFailure
   switch (failure.reason)
   {
     case 'dependency-not-bundled':
-      return `${failure.packageId} depends on ${failure.dependencyName}, which the bundle does not show: a prebundle without a source map may hold it.`;
+      return `${failure.packageId} depends on ${failure.dependencyName}, which the bundle does not show: a prebundle without a source map may hold it, or packages/release/src/pinned-notices.ts names it as codeless.`;
     case 'notice-missing':
-      return `${failure.packageId} ships no licence file, and notices/pinned-notices.ts pins no notice for it.`;
+      return `${failure.packageId} ships no licence file, and packages/release/src/pinned-notices.ts pins no notice for it.`;
     case 'pinned-license-mismatch':
       return `${failure.packageId} declares the licence ${failure.license}, but its pinned notice was written for ${failure.pinnedLicense}.`;
     case 'license-unreadable':

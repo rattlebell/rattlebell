@@ -1,3 +1,4 @@
+import type { SpawnOptionsWithStdioTuple, StdioNull, StdioPipe } from 'node:child_process';
 import type { Readable } from 'node:stream';
 
 import { spawn } from 'node:child_process';
@@ -43,10 +44,36 @@ export const formatChildProcessOutcome = (outcome: ChildProcessOutcome): string 
   }
 };
 
+// A timer of node holds at most 2^31 - 1 ms and fires at once for a longer delay, so no timeout may be longer.
+export const CHILD_PROCESS_TIMEOUT_MAX_MS = 2 ** 31 - 1;
+
+export const CHILD_PROCESS_TIMEOUT_MAX_SECONDS = Math.floor(CHILD_PROCESS_TIMEOUT_MAX_MS / 1000);
+
+const TIMEOUT_SECONDS_PATTERN = /^[1-9]\d*$/u;
+
+// A whole number of seconds from 1 to CHILD_PROCESS_TIMEOUT_MAX_SECONDS, written without a sign or a leading zero;
+// null for any other text.
+export const parseTimeoutSeconds = (text: string): number | null =>
+{
+  if (!TIMEOUT_SECONDS_PATTERN.test(text))
+  {
+    return null;
+  }
+
+  const seconds = Number(text);
+
+  return seconds > CHILD_PROCESS_TIMEOUT_MAX_SECONDS ? null : seconds;
+};
+
 export type ChildProcessTimeout = {
   afterMs: number;
   // How long the child has after SIGINT before SIGKILL.
   graceMs: number;
+};
+
+export type ChildProcessUser = {
+  uid: number;
+  gid: number;
 };
 
 const isNoSuchProcessError = (error: unknown): boolean =>
@@ -89,6 +116,8 @@ export const runChildProcess = (params: {
   onLine: (stream: 'stdout' | 'stderr', line: string) => void;
   // null runs the child without a bound.
   timeout: ChildProcessTimeout | null;
+  // The user the child runs as; left out, it runs as the user of this process.
+  user?: ChildProcessUser;
 }): Promise<ChildProcessOutcome> =>
 {
   const [executablePath, ...childArguments] = params.command;
@@ -98,15 +127,23 @@ export const runChildProcess = (params: {
     throw new Error('A child process holds no command.');
   }
 
+  const spawnOptions: SpawnOptionsWithStdioTuple<StdioNull, StdioPipe, StdioPipe> = {
+    cwd: params.folderPath,
+    env: params.env,
+    shell: false,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
+  };
+
+  if (params.user !== undefined)
+  {
+    spawnOptions.uid = params.user.uid;
+    spawnOptions.gid = params.user.gid;
+  }
+
   return new Promise((resolve) =>
   {
-    const child = spawn(executablePath, childArguments, {
-      cwd: params.folderPath,
-      env: params.env,
-      shell: false,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true,
-    });
+    const child = spawn(executablePath, childArguments, spawnOptions);
 
     let outcome: ChildProcessOutcome | null = null;
     let openReaderCount = 2;

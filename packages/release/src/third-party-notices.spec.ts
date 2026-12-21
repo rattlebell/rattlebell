@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import type { BundledPackage, PinnedNotice, ThirdPartyNoticesFailure } from './third-party-notices.ts';
+import type {
+  BundledPackage,
+  PinnedNotice,
+  ThirdPartyNotices,
+  ThirdPartyNoticesFailure,
+} from './third-party-notices.ts';
 
 import {
   buildThirdPartyNotices,
@@ -21,6 +26,20 @@ const buildSpecPackage = (params: Partial<BundledPackage> & { name: string; }): 
 
 const noPinnedNotices: Record<string, PinnedNotice> = {};
 
+const buildSpecNotices = (params: {
+  packages: BundledPackage[];
+  pinnedNotices?: Record<string, PinnedNotice>;
+  codelessDependencies?: Record<string, string>;
+}): ThirdPartyNotices =>
+{
+  return buildThirdPartyNotices({
+    bundleName: 'app.mjs',
+    packages: params.packages,
+    pinnedNotices: params.pinnedNotices ?? noPinnedNotices,
+    codelessDependencies: params.codelessDependencies ?? {},
+  });
+};
+
 describe('findPackageNameInPath', () =>
 {
   it.each<{ path: string; name: string | null; }>([
@@ -37,14 +56,14 @@ describe('findPackageNameInPath', () =>
 
 describe('buildThirdPartyNotices', () =>
 {
-  it('lists each package sorted by name with its licence and the text of its licence file', () =>
+  it('names the bundle, then lists each package sorted by name with its licence and the text of its licence file', () =>
   {
-    const notices = buildThirdPartyNotices({
+    const notices = buildSpecNotices({
       packages: [buildSpecPackage({ name: 'zod' }), buildSpecPackage({ name: 'tar', license: 'BlueOak-1.0.0' })],
-      pinnedNotices: noPinnedNotices,
     });
 
     expect(notices.isBuilt).toBe(true);
+    expect(notices.isBuilt && notices.text).toMatch(/^The bundle app\.mjs holds code of the packages below\./);
     expect(notices.isBuilt && notices.text).toMatch(
       /tar@1\.0\.0\nLicense: BlueOak-1\.0\.0\n\nThe licence of tar\.\n\n-+\n\nzod@1\.0\.0\nLicense: MIT\n\nThe licence of zod\.\n$/,
     );
@@ -52,7 +71,7 @@ describe('buildThirdPartyNotices', () =>
 
   it('takes the pinned notice of a package without a licence file', () =>
   {
-    const notices = buildThirdPartyNotices({
+    const notices = buildSpecNotices({
       packages: [buildSpecPackage({ name: 'spdx-license-ids', license: 'CC0-1.0', licenseFileTexts: [] })],
       pinnedNotices: { 'spdx-license-ids': { license: 'CC0-1.0', text: 'Public domain.' } },
     });
@@ -101,21 +120,33 @@ describe('buildThirdPartyNotices', () =>
     },
   ])('refuses $name', (testCase) =>
   {
-    expect(buildThirdPartyNotices({ packages: testCase.packages, pinnedNotices: testCase.pinnedNotices }))
+    expect(buildSpecNotices({ packages: testCase.packages, pinnedNotices: testCase.pinnedNotices }))
       .toEqual({ isBuilt: false, failures: [testCase.failure] });
   });
 
   it('accepts a declared dependency the bundle holds', () =>
   {
-    const notices = buildThirdPartyNotices({
+    const notices = buildSpecNotices({
       packages: [
         buildSpecPackage({ name: 'tar', dependencyNames: ['minipass'] }),
         buildSpecPackage({ name: 'minipass' }),
       ],
-      pinnedNotices: noPinnedNotices,
     });
 
     expect(notices.isBuilt).toBe(true);
+  });
+
+  it('accepts a declared dependency it names as codeless, and still refuses every other one', () =>
+  {
+    const notices = buildSpecNotices({
+      packages: [buildSpecPackage({ name: 'client', dependencyNames: ['types', 'minipass'] })],
+      codelessDependencies: { types: 'It holds types alone.' },
+    });
+
+    expect(notices).toEqual({
+      isBuilt: false,
+      failures: [{ reason: 'dependency-not-bundled', packageId: 'client@1.0.0', dependencyName: 'minipass' }],
+    });
   });
 });
 
@@ -124,7 +155,7 @@ describe('formatThirdPartyNoticesFailure', () =>
   it('names the package and the missing notice', () =>
   {
     expect(formatThirdPartyNoticesFailure({ reason: 'notice-missing', packageId: 'spdx-exceptions@2.5.0' })).toBe(
-      'spdx-exceptions@2.5.0 ships no licence file, and notices/pinned-notices.ts pins no notice for it.',
+      'spdx-exceptions@2.5.0 ships no licence file, and packages/release/src/pinned-notices.ts pins no notice for it.',
     );
   });
 });

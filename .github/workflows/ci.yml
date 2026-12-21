@@ -30,3 +30,34 @@ jobs:
       - run: pnpm run test
       # The build fails when a bundled package has no notice to ship, so it runs here and not first at the tag.
       - run: pnpm --filter rattlebell run build
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: rattlebell-checker:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-checker-image
+        with:
+          tag: ${{ env.IMAGE }}
+          revision: ${{ github.sha }}
+      # Offline, so the Bazel of the cache runs without a download.
+      - name: Smoke test as checker
+        run: |
+          docker run --rm --network none --user checker --env HOME=/home/checker --entrypoint bell "$IMAGE" --version
+          docker run --rm --network none --user checker --env HOME=/home/checker --env USE_BAZEL_VERSION=9.3.1 \
+            --entrypoint bazel "$IMAGE" --version
+      # PID 1 runs as root, as the runner does; checker must not read its environment, where the task credentials live.
+      - name: Prove the UID boundary
+        run: |
+          id="$(docker run --detach --network none --entrypoint /usr/bin/tini "$IMAGE" -- sleep 120)"
+          trap 'docker rm --force "$id" > /dev/null' EXIT
+          # checker reads an environment of its own, so the refusal below is the boundary and nothing else.
+          docker exec --user checker "$id" cat /proc/self/environ > /dev/null
+          if docker exec --user checker "$id" cat /proc/1/environ > /dev/null; then
+            echo '::error::checker read the environment of PID 1, which runs as root.'
+            exit 1
+          fi

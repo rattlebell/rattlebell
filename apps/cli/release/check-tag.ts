@@ -1,43 +1,13 @@
-import { spawnSync } from 'node:child_process';
-import { appendFile, readFile } from 'node:fs/promises';
+import type { ReleaseTagCheckReport } from '@rattlebell/release/check-tag-script';
+
 import { join } from 'node:path';
 
-import { formatReleaseTagFailure, releaseTagToVersion, validateReleaseTag } from './tag.ts';
+import { readReleaseTagArgument, reportReleaseTagCheck } from '@rattlebell/release/check-tag-script';
+import { isHeadOnMain } from '@rattlebell/release/main-branch';
+import { loadManifestVersion } from '@rattlebell/release/manifest-version';
+import { releaseTagToVersion } from '@rattlebell/release/release-tag';
 
-const loadManifestVersion = async (): Promise<string> =>
-{
-  const manifestPath = join(import.meta.dirname, '..', 'package.json');
-  const manifest: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
-
-  if (
-    typeof manifest !== 'object' || manifest === null || !('version' in manifest)
-    || typeof manifest.version !== 'string'
-  )
-  {
-    throw new Error(`${manifestPath} holds no version as a string.`);
-  }
-
-  return manifest.version;
-};
-
-const isHeadOnMain = (): boolean =>
-{
-  const mergeBase = spawnSync('git', ['merge-base', '--is-ancestor', 'HEAD', 'origin/main'], {
-    stdio: ['ignore', 'ignore', 'inherit'],
-  });
-
-  if (mergeBase.status === 0)
-  {
-    return true;
-  }
-
-  if (mergeBase.status === 1)
-  {
-    return false;
-  }
-
-  throw new Error(`git merge-base --is-ancestor HEAD origin/main ended with the status ${mergeBase.status}.`);
-};
+import { CLI_RELEASE_TAG_PREFIX, formatNpmReleaseTagFailure, validateNpmReleaseTag } from './npm-release-tag.ts';
 
 // null when the registry gave no answer.
 const fetchRegistryStatus = async (version: string): Promise<number | null> =>
@@ -55,37 +25,17 @@ const fetchRegistryStatus = async (version: string): Promise<number | null> =>
   }
 };
 
-const tag = process.argv[2];
+const tag = readReleaseTagArgument('apps/cli/release/check-tag.ts');
 
-if (tag === undefined || process.argv.length !== 3)
-{
-  throw new Error('Run it as node apps/cli/release/check-tag.ts <tag>.');
-}
-
-const validation = validateReleaseTag({
+const validation = validateNpmReleaseTag({
   tag: tag,
-  manifestVersion: await loadManifestVersion(),
+  manifestVersion: await loadManifestVersion(join(import.meta.dirname, '..', 'package.json')),
   isOnMain: isHeadOnMain(),
-  registryStatus: await fetchRegistryStatus(releaseTagToVersion(tag)),
+  registryStatus: await fetchRegistryStatus(releaseTagToVersion(tag, CLI_RELEASE_TAG_PREFIX)),
 });
 
-if (validation.isReleasable)
-{
-  const outputPath = process.env['GITHUB_OUTPUT'];
+const report: ReleaseTagCheckReport = validation.isReleasable
+  ? { isReleasable: true, stepOutput: { name: 'dist-tag', value: validation.distTag } }
+  : { isReleasable: false, failureLines: validation.failures.map(formatNpmReleaseTagFailure) };
 
-  if (outputPath === undefined)
-  {
-    throw new Error('GITHUB_OUTPUT names no file for the step output.');
-  }
-
-  await appendFile(outputPath, `dist-tag=${validation.distTag}\n`);
-}
-else
-{
-  for (const failure of validation.failures)
-  {
-    console.log(`::error::${formatReleaseTagFailure(failure)}`);
-  }
-
-  process.exitCode = 1;
-}
+await reportReleaseTagCheck(report);

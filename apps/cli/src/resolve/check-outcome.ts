@@ -1,7 +1,7 @@
+import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
+import type { CheckCommandPackage } from '@rattlebell/contract/command-json';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PlatformCheckRefusal, PlatformCheckState, PlatformCheckStep } from '@rattlebell/contract/platform-checks';
-import type { Version } from '@rattlebell/contract/versions';
-import type { ChildProcessEnd } from '../lib/child-process.ts';
+import type { PlatformCheckRefusal, PlatformCheckStep } from '@rattlebell/contract/platform-checks';
 import type { BuildEventStderr, BuildEventSummary } from './build-events.ts';
 import type { CheckCrate } from './check-plan.ts';
 
@@ -84,23 +84,16 @@ export type PackageCheckUndecidedCause =
   | CrateNotBuiltCauseTimedOut
   | CrateNotBuiltCauseBazelEnded;
 
-type PackageCheckResultAccepted = {
-  state: Extract<PlatformCheckState, 'accepted'>;
-};
+type PackageCheckResultAccepted = Extract<CheckCommandPackage, { state: 'accepted'; }>;
 
-type PackageCheckResultRefused = {
-  state: Extract<PlatformCheckState, 'refused'>;
-  refusal: PlatformCheckRefusal;
-};
+type PackageCheckResultRefused = Extract<CheckCommandPackage, { state: 'refused'; }>;
 
-type PackageCheckResultUndecided = {
-  state: Extract<PlatformCheckState, 'undecided'>;
-  cause: PackageCheckUndecidedCause;
-};
+// The contract leaves the cause unknown to its reader; bell check writes it as this union.
+type PackageCheckResultUndecided =
+  & Omit<Extract<CheckCommandPackage, { state: 'undecided'; }>, 'cause'>
+  & { cause: PackageCheckUndecidedCause; };
 
-export type PackageCheckResult =
-  & { name: PackageName; version: Version; }
-  & (PackageCheckResultAccepted | PackageCheckResultRefused | PackageCheckResultUndecided);
+export type PackageCheckResult = PackageCheckResultAccepted | PackageCheckResultRefused | PackageCheckResultUndecided;
 
 type RefusedGoal = Pick<Extract<PlatformCheckRefusal, { kind: 'goal-failed'; }>, 'goal' | 'place'>;
 

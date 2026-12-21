@@ -4,7 +4,7 @@ This page explains how the platform checks each published version itself, which 
 
 ## What the platform checks
 
-The platform builds each published version of a package itself, by a verified build with a toolchain. The build runs the steps contracts, theorem, and typing for each crate, and a verdict for each program. A version has at most one check per toolchain; a retry after a timeout is the same check.
+The platform builds each published version of a package itself, by a verified build with a toolchain. The build runs the steps contracts, theorem, and typing for each crate, and a verdict for each program. A version has at most one check per toolchain; the retry after a run that gave no answer is the same check, with twice the timeout. How the registry runs that build, and what isolates it, is on [Platform checker](/docs/platform-checker).
 
 The check reads apart from the `proof` of [rattlebell.json](/docs/manifest#proof). The publisher declares `proof`, and nobody verifies it; the platform check is a build the platform ran.
 
@@ -15,7 +15,7 @@ A check has one of four states:
 - `pending`: not checked yet. The check is queued or running, or the version has no check at all.
 - `accepted`: the build passed every step.
 - `refused`: a goal failed, or a package below the version was refused in the same build. A crate is never accepted while one below it is refused.
-- `undecided`: the build outlasted the timeout twice.
+- `undecided`: the build gave no answer, and neither did its retry: it outlasted its timeout, or it failed for a reason that says nothing about the proofs, such as a dependency version it could not install.
 
 A version can have one check per toolchain, so one state counts for it: the newest answer, newest toolchain first. Only `accepted` and `refused` are answers, so `pending` and `undecided` let an older answer stand. A version with no answer at all is `pending` while one of its checks is pending or it has none, and `undecided` otherwise.
 

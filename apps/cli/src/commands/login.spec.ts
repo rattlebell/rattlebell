@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
 import type { FakeCredentials } from '../testing/credentials.ts';
-import type { FakeRegistryAnswer } from '../testing/registry.ts';
 import type { LoginResult } from './login.ts';
+
+import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 
 import { buildFakeRegistrySpecContext, countTerminalWrites, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { buildFakeCredentials } from '../testing/credentials.ts';
-import { buildJsonAnswer, fakeRegistry } from '../testing/registry.ts';
 import { loginCommand } from './login.ts';
 
 const SECRET = 'bell_cli_secret_new';

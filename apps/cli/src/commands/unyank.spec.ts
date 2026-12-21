@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
+import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { bellErrorStatus } from '@rattlebell/contract/errors';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
@@ -10,7 +11,6 @@ import type { UnyankResult } from './unyank.ts';
 
 import { createCredentialsStore } from '../lib/credentials.ts';
 import { buildFakeRegistrySpecContext, countTerminalWrites, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
-import { buildJsonAnswer, fakeRegistry } from '../testing/registry.ts';
 import { unyankCommand } from './unyank.ts';
 
 const CLI_TOKEN = 'bell_cli_secret';

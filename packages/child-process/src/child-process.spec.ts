@@ -4,8 +4,14 @@ import { describe, expect, it } from 'vitest';
 
 import type { ChildProcessOutcome, ChildProcessTimeout } from './child-process.ts';
 
-import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { buildChildProcessEnv, formatChildProcessOutcome, runChildProcess } from './child-process.ts';
+import {
+  buildChildProcessEnv,
+  CHILD_PROCESS_TIMEOUT_MAX_SECONDS,
+  formatChildProcessOutcome,
+  parseTimeoutSeconds,
+  runChildProcess,
+} from './child-process.ts';
+import { createTemporaryFolder } from './temporary-folder.fixtures.ts';
 
 type SpecLine = {
   stream: 'stdout' | 'stderr';
@@ -64,6 +70,23 @@ describe('formatChildProcessOutcome', () =>
   });
 });
 
+describe('parseTimeoutSeconds', () =>
+{
+  it.each<{ text: string; seconds: number; }>([
+    { text: '1', seconds: 1 },
+    { text: '3600', seconds: 3600 },
+    { text: '2147483', seconds: CHILD_PROCESS_TIMEOUT_MAX_SECONDS },
+  ])('reads "$text" as $seconds seconds', (testCase) =>
+  {
+    expect(parseTimeoutSeconds(testCase.text)).toBe(testCase.seconds);
+  });
+
+  it.each(['', '0', '-5', '+5', '12.5', '0600', '1e3', ' 5', 'abc', '2147484'])('refuses "%s"', (text) =>
+  {
+    expect(parseTimeoutSeconds(text)).toBeNull();
+  });
+});
+
 describe('runChildProcess', () =>
 {
   it('reports each line of both streams in the folder given and answers the exit code', async () =>
@@ -94,6 +117,32 @@ describe('runChildProcess', () =>
     });
 
     expect(run.lines).toEqual([{ stream: 'stdout', line: 'unset' }]);
+  });
+
+  it('runs the child as the user given', async () =>
+  {
+    if (process.getuid === undefined || process.getgid === undefined)
+    {
+      throw new Error('The spec runs on a POSIX system, which has user ids.');
+    }
+
+    const lines: string[] = [];
+
+    // Setting the ids of the own user needs no root, so the case holds on any machine.
+    const outcome = await runChildProcess({
+      command: ['id', '-u'],
+      folderPath: await createTemporaryFolder(),
+      env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
+      onLine: (_stream, line) =>
+      {
+        lines.push(line);
+      },
+      timeout: null,
+      user: { uid: process.getuid(), gid: process.getgid() },
+    });
+
+    expect(outcome).toEqual({ kind: 'exited', exitCode: 0 });
+    expect(lines).toEqual([String(process.getuid())]);
   });
 
   it('answers killed with the signal that ended the child', async () =>

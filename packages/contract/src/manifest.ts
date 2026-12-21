@@ -15,6 +15,8 @@ import { rangeSchema, versionSchema } from './versions.ts';
 
 export const MANIFEST_FILE_NAME = 'rattlebell.json';
 
+export const MANIFEST_ROOT_DEFAULT = 'src/lib.rt';
+
 const isSpdxExpression = (text: string): boolean =>
 {
   try
@@ -67,7 +69,7 @@ const manifestFields = {
   repository: z.url().nullable().default(null),
   keywords: z.array(z.string().min(1)).default([]),
   // The root file of the crate: one package is one crate.
-  root: packagePathSchema.default('src/lib.rt'),
+  root: packagePathSchema.default(MANIFEST_ROOT_DEFAULT),
   targets: z.array(z.string().min(1)).default([]),
   proof: proofDeclarationSchema.nullable().default(null),
   // A version younger than this is not installed, unless an exclusion names its package.
