@@ -1,13 +1,9 @@
-import { mkdir } from 'node:fs/promises';
-import { dirname } from 'node:path';
-
 import type { CredentialsFile } from '@rattlebell/contract/credentials';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import { credentialsFileSchema } from '@rattlebell/contract/credentials';
 
-import { attemptFileSystemCall } from './file-system.ts';
-import { loadJsonFile, saveJsonFile } from './json-file.ts';
+import { loadJsonFile, saveJsonFileInPrivateFolder } from './json-file.ts';
 
 // The tokens of the user by registry URL, in one file only the user can read.
 export type CredentialsStore = {
@@ -63,22 +59,7 @@ const saveCredentialsFile = async (params: {
   file: CredentialsFile;
 }): Promise<BellResult<null>> =>
 {
-  const folderPath = dirname(params.filePath);
-  const created = await attemptFileSystemCall({
-    action: 'create the folder',
-    path: folderPath,
-    call: () =>
-    {
-      return mkdir(folderPath, { recursive: true, mode: 0o700 });
-    },
-  });
-
-  if (!created.success)
-  {
-    return created;
-  }
-
-  return saveJsonFile({ filePath: params.filePath, value: params.file, fileMode: 0o600 });
+  return saveJsonFileInPrivateFolder({ filePath: params.filePath, value: params.file, fileMode: 0o600 });
 };
 
 export const createCredentialsStore = (filePath: string): CredentialsStore =>

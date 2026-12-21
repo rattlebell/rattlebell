@@ -180,6 +180,7 @@ const pureFiles: { file: string; patterns: ImportPattern[]; nodeImports?: NodeIm
   { file: 'packages/release/src/release-tag.ts', patterns: releasePatterns },
   { file: 'packages/release/src/third-party-notices.ts', patterns: releasePatterns },
   { file: 'apps/cli/src/resolve/**', patterns: cliSourcePatterns },
+  { file: 'apps/cli/src/update-notice/rules.ts', patterns: cliSourcePatterns },
   { file: 'apps/cli/release/npm-release-tag.ts', patterns: cliPatterns },
   { file: 'apps/cli/release/changelog.ts', patterns: cliPatterns },
   { file: 'apps/cli/release/pull-request-title.ts', patterns: [installFreeTitleCheckPattern] },

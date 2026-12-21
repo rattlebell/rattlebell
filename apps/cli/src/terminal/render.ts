@@ -16,8 +16,9 @@ export type TerminalRenderer = {
   // Takes what the renderer keeps on the screen while the command runs off it, for a run that ends with no outcome;
   // nothing for a renderer of lines.
   close: () => void;
-  // Closes the renderer before it writes.
-  renderOutcome: (outcome: BellResult<CommandOutput>) => void;
+  // Closes the renderer before it writes. A renderer for a person writes the notice of a newer bell, when there is
+  // one, as the last line on stderr.
+  renderOutcome: (outcome: BellResult<CommandOutput>, updateNotice: string | null) => void;
 };
 
 // Every control character but the line break and the tab.
@@ -84,18 +85,20 @@ export const createPlainRenderer = (output: TerminalOutput): TerminalRenderer =>
       output.writeStderr(formatEventLine(event));
     },
     close: () => undefined,
-    renderOutcome: (outcome) =>
+    renderOutcome: (outcome, updateNotice) =>
     {
       if (!outcome.success)
       {
         output.writeStderr(formatErrorText(outcome.error));
-
-        return;
       }
-
-      if (outcome.value.text !== '')
+      else if (outcome.value.text !== '')
       {
         output.writeStdout(`${stripTerminalControls(outcome.value.text)}\n`);
+      }
+
+      if (updateNotice !== null)
+      {
+        output.writeStderr(`${stripTerminalControls(updateNotice)}\n`);
       }
     },
   };

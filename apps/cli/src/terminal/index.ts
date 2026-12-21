@@ -2,6 +2,7 @@ import type { TerminalScreen } from './live-line.ts';
 import type { TerminalOutput, TerminalRenderer } from './render.ts';
 
 import { isCiEnvironment } from '../lib/ci-environment.ts';
+import { isEnvironmentSwitchOff } from '../lib/environment-switch.ts';
 import { createLiveRenderer } from './live-line.ts';
 import { createJsonRenderer, createPlainRenderer } from './render.ts';
 
@@ -23,8 +24,15 @@ type RenderModeLive = {
 
 type RenderMode = RenderModeJson | RenderModePlain | RenderModeLive;
 
-// The value of RATTLEBELL_ANIMATION, in any case of its letters, that keeps the lines plain on a terminal.
-const ANIMATION_OFF_VALUE = 'off';
+// A person reads stderr where it shows on a terminal of a run that is no JSON run and no run in CI.
+export const isPersonReadingStderr = (params: {
+  isJson: boolean;
+  screen: TerminalScreen | null;
+  env: Record<string, string>;
+}): boolean =>
+{
+  return !params.isJson && params.screen !== null && !isCiEnvironment(params.env);
+};
 
 // Live only where a person watches a terminal that can redraw a line: a pipe, a file, CI, a dumb terminal, and a
 // terminal that tells no width, as a pseudo terminal with no window behind it does, get the plain lines.
@@ -42,10 +50,10 @@ export const pickRenderMode = (params: {
 
   if (
     params.screen === null
+    || !isPersonReadingStderr(params)
     || !(params.screen.getColumns() > 0)
     || params.env['TERM'] === 'dumb'
-    || params.env['RATTLEBELL_ANIMATION']?.toLowerCase() === ANIMATION_OFF_VALUE
-    || isCiEnvironment(params.env)
+    || isEnvironmentSwitchOff(params.env, 'RATTLEBELL_ANIMATION')
   )
   {
     return { kind: 'plain' };

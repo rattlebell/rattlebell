@@ -164,8 +164,8 @@ describe('createLiveRenderer', () =>
         }
       }
 
-      run.renderer.renderOutcome(outcome);
-      plain.renderOutcome(outcome);
+      run.renderer.renderOutcome(outcome, null);
+      plain.renderOutcome(outcome, null);
 
       const plainText = [...recorded.stderr, ...recorded.stdout].join('');
 
@@ -209,7 +209,7 @@ describe('createLiveRenderer', () =>
 
     run.renderer.renderEvent(resolving);
     passOneSecond();
-    run.renderer.renderOutcome(outcome);
+    run.renderer.renderOutcome(outcome, null);
     passOneSecond();
 
     expect(await run.terminal.readScreenRows()).toEqual(['Built the app.']);
