@@ -106,9 +106,17 @@ export const buildChildProcessEnv = (env: Record<string, string>): Record<string
   return Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('RATTLEBELL_')));
 };
 
-// Settles once the process and both line readers closed, so no line is reported after the outcome. The child leads a
-// process group of its own, so each signal reaches the processes it started too: every SIGINT bell receives while the
-// child runs, and on the timeout SIGINT, then SIGKILL once the grace passed.
+// How long after the child exits the run waits for its output pipes to end before it settles regardless. The child
+// leads a process group the timeout signals, but a process that left that group, such as a build daemon that put
+// itself in a session of its own, inherits the pipes and no signal of the run reaches it; without this bound the run
+// would wait for that process, and the hard stop would not hold. The runner ends every process of the user after the
+// run, which reaps it.
+const SETTLE_AFTER_EXIT_MS = 1000;
+
+// Settles once the process exited and either both line readers closed or SETTLE_AFTER_EXIT_MS passed, so no line is
+// reported after the outcome and a process that left the group cannot hold the run open. The child leads a process
+// group of its own, so each signal reaches the processes it started and kept in the group: every SIGINT bell receives
+// while the child runs, and on the timeout SIGINT, then SIGKILL once the grace passed.
 export const runChildProcess = (params: {
   command: string[];
   folderPath: string;
@@ -145,10 +153,14 @@ export const runChildProcess = (params: {
   {
     const child = spawn(executablePath, childArguments, spawnOptions);
 
-    let outcome: ChildProcessOutcome | null = null;
     let openReaderCount = 2;
     let timedOut = false;
     let killTimer: NodeJS.Timeout | null = null;
+    let settleTimer: NodeJS.Timeout | null = null;
+    let settled = false;
+    let exitOutcome: ChildProcessOutcome | null = null;
+
+    const readers: ReturnType<typeof createInterface>[] = [];
 
     const signalChildGroup = (signal: NodeJS.Signals): void =>
     {
@@ -194,27 +206,78 @@ export const runChildProcess = (params: {
       }
     };
 
-    const settleWhenClosed = (): void =>
+    // Reports no line after it, so a process that still holds a pipe writes nowhere the outcome reader can see.
+    const settle = (outcome: ChildProcessOutcome): void =>
     {
-      if (outcome !== null && openReaderCount === 0)
+      if (settled)
       {
-        resolve(outcome);
+        return;
       }
+
+      settled = true;
+
+      if (settleTimer !== null)
+      {
+        clearTimeout(settleTimer);
+      }
+
+      for (const reader of readers)
+      {
+        reader.close();
+      }
+
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolve(outcome);
+    };
+
+    // The child exited, so its outcome stands; it settles once the pipes end, or once the bound passes for a process
+    // that left the group and holds them open.
+    const settleAfterExit = (outcome: ChildProcessOutcome): void =>
+    {
+      if (settled)
+      {
+        return;
+      }
+
+      stopWatchingChild();
+      exitOutcome = outcome;
+
+      if (openReaderCount === 0)
+      {
+        settle(outcome);
+
+        return;
+      }
+
+      settleTimer = setTimeout(() =>
+      {
+        settle(outcome);
+      }, SETTLE_AFTER_EXIT_MS);
     };
 
     const reportStreamLines = (stream: Readable, streamName: 'stdout' | 'stderr'): void =>
     {
       const reader = createInterface({ input: stream, crlfDelay: Infinity });
 
+      readers.push(reader);
+
       reader.on('line', (line) =>
       {
-        params.onLine(streamName, line);
+        if (!settled)
+        {
+          params.onLine(streamName, line);
+        }
       });
 
       reader.on('close', () =>
       {
         openReaderCount -= 1;
-        settleWhenClosed();
+
+        if (openReaderCount === 0 && exitOutcome !== null)
+        {
+          settle(exitOutcome);
+        }
       });
     };
 
@@ -224,32 +287,34 @@ export const runChildProcess = (params: {
     child.on('error', (error: NodeJS.ErrnoException) =>
     {
       stopWatchingChild();
-      outcome ??= { kind: 'not-started', errorCode: error.code ?? error.message };
-      settleWhenClosed();
+      settle({ kind: 'not-started', errorCode: error.code ?? error.message });
     });
 
-    child.on('close', (exitCode, signal) =>
+    // The exit of the child, not the end of its pipes, is the outcome: a process that left the group may hold the pipes
+    // open after the child itself ended.
+    child.on('exit', (exitCode, signal) =>
     {
-      stopWatchingChild();
+      if (settled)
+      {
+        return;
+      }
 
       if (timedOut)
       {
-        outcome ??= { kind: 'timed-out' };
+        settleAfterExit({ kind: 'timed-out' });
       }
       else if (exitCode !== null)
       {
-        outcome ??= { kind: 'exited', exitCode: exitCode };
+        settleAfterExit({ kind: 'exited', exitCode: exitCode });
       }
       else if (signal !== null)
       {
-        outcome ??= { kind: 'killed', signal: signal };
+        settleAfterExit({ kind: 'killed', signal: signal });
       }
       else
       {
-        throw new Error('The child process closed with neither an exit code nor a signal.');
+        throw new Error('The child process exited with neither an exit code nor a signal.');
       }
-
-      settleWhenClosed();
     });
   });
 };

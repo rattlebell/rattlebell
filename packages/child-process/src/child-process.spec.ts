@@ -227,6 +227,37 @@ describe('runChildProcess', () =>
     expect(Date.now() - startedAt).toBeLessThan(5000);
   });
 
+  it('settles on the exit of the child, though a process it started holds its output open', async () =>
+  {
+    const startedAt = Date.now();
+
+    const run = await runSpecScript({
+      script: 'sleep 30 & echo exiting; exit 0',
+      folderPath: await createTemporaryFolder(),
+      timeout: null,
+    });
+
+    expect(run.outcome).toEqual({ kind: 'exited', exitCode: 0 });
+    expect(run.lines).toEqual([{ stream: 'stdout', line: 'exiting' }]);
+    expect(Date.now() - startedAt).toBeLessThan(5000);
+  }, 10_000);
+
+  it('holds the hard stop against a process that left the group and holds the output open', async () =>
+  {
+    const startedAt = Date.now();
+
+    // setsid runs the holder in a session of its own, so the SIGKILL of the timeout to the child's group never reaches
+    // it; it keeps the output pipe open after the child the timeout kills has gone.
+    const run = await runSpecScript({
+      script: 'setsid sleep 30 & exec sleep 30',
+      folderPath: await createTemporaryFolder(),
+      timeout: { afterMs: 200, graceMs: 300 },
+    });
+
+    expect(run.outcome).toEqual({ kind: 'timed-out' });
+    expect(Date.now() - startedAt).toBeLessThan(5000);
+  }, 10_000);
+
   it('forwards a SIGINT that bell receives to the child, and stops listening once the child closed', async () =>
   {
     const listenerCount = process.listenerCount('SIGINT');
