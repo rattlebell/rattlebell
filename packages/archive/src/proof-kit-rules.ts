@@ -11,6 +11,10 @@ import { buildServedArchiveFixFormatter, TOOLCHAIN_COMPILER_PATH } from './toolc
 const PROOF_KIT_BUILD_DIRECTORY_PATH = 'build';
 const PROOF_KIT_CHECKED_DIRECTORY_PATH = 'build/checked';
 
+// Where a kit carries the files of the model of x86 the module of Rattle reads, which stand beside the module in a
+// checkout. A build in a kit names this folder to Bazel as X86_MODEL.
+export const PROOF_KIT_X86_MODEL_PATH = 'x86-model';
+
 // The mode of every file stays as the archive holds it: sources keep their git mode, and Bazel writes its records
 // with the execute bit.
 const findProofKitEntryFault = (entry: ArchiveEntry): string | null =>

@@ -9,6 +9,7 @@ import type { RattleTreeFolderFound } from './rattle-home.ts';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { PROOF_KIT_X86_MODEL_PATH } from '@rattlebell/archive/proof-kit-rules';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 
 import { isExecutableFile } from '../lib/file-system.ts';
@@ -71,6 +72,19 @@ export const findMissingRattleTreePaths = async (folderPath: string): Promise<Ra
   }
 
   return missingPaths;
+};
+
+// The folder a build in the tree names to Bazel as X86_MODEL, null where the module finds the model of x86 by itself:
+// a checkout holds it beside the module, a proof kit carries it inside.
+export const findTreeX86ModelPath = (tree: RattleTreeFolderFound): string | null =>
+{
+  switch (tree.kind)
+  {
+    case 'rattle-home':
+      return null;
+    case 'in-store':
+      return join(tree.folderPath, PROOF_KIT_X86_MODEL_PATH);
+  }
 };
 
 const buildRattleTreeIncompleteFix = (tree: RattleTreeFolderFound): string =>

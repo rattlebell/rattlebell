@@ -19,7 +19,7 @@ import { SPEC_CONTAINER_HOST, SPEC_SUPPORTED_HOST } from '../testing/command-con
 import { buildSpecCrateManifest, SPEC_LOCKED_TOOLCHAIN, SPEC_RATTLE } from '../testing/project-crates.ts';
 import { createSpecRattleTree } from '../testing/rattle-tree.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { findVerifiedBuildTree, RATTLE_TREE_VERIFIED_BUILD_PATHS } from './rattle-tree.ts';
+import { findTreeX86ModelPath, findVerifiedBuildTree, RATTLE_TREE_VERIFIED_BUILD_PATHS } from './rattle-tree.ts';
 
 const pinnedManifest = buildSpecCrateManifest({ name: 'app', rattle: SPEC_RATTLE });
 const unpinnedManifest = buildSpecCrateManifest({ name: 'app' });
@@ -213,5 +213,19 @@ describe('RATTLE_TREE_VERIFIED_BUILD_PATHS', () =>
 
     expect(RATTLE_TREE_VERIFIED_BUILD_PATHS.map((treePath) => treePath.path)).toContain(TOOLCHAIN_COMPILER_PATH);
     expect(proofKitArchiveRules.findEntryFault(entry)).not.toBeNull();
+  });
+});
+
+describe('findTreeX86ModelPath', () =>
+{
+  it('answers the folder x86-model inside a proof kit of the store', () =>
+  {
+    expect(findTreeX86ModelPath({ kind: 'in-store', folderPath: '/store/proof-kits/kit' }))
+      .toBe('/store/proof-kits/kit/x86-model');
+  });
+
+  it('answers nothing for a checkout, whose module finds the model beside itself', () =>
+  {
+    expect(findTreeX86ModelPath({ kind: 'rattle-home', folderPath: '/home/dev/rattle/rattle' })).toBeNull();
   });
 });
