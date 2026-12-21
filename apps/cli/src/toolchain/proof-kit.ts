@@ -4,8 +4,7 @@ import type { IndexProofKit, IndexToolchain } from '@rattlebell/contract/toolcha
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { CommandContext } from '../command.ts';
-import type { ProofKitStore } from '../lib/toolchain-store.ts';
-import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
+import type { ProofKitStoreReader } from '../lib/toolchain-store.ts';
 import type { ProofKitState } from '../resolve/proof-kit-state.ts';
 
 import { mkdir } from 'node:fs/promises';
@@ -16,6 +15,7 @@ import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 
 import { attemptFileSystemCall, linkFileOrCopy } from '../lib/file-system.ts';
 import { toArchiveStream } from '../lib/registry.ts';
+import { toListedToolchain } from '../lib/toolchain-store.ts';
 import { findProofKitState } from '../resolve/proof-kit-state.ts';
 import { rattleHomeCheckoutAdvice } from './rattle-home.ts';
 import { buildRattleTreeIncompleteError, findMissingRattleTreePaths } from './rattle-tree.ts';
@@ -51,10 +51,8 @@ const buildProofKitNotListedError = (toolchain: LockedToolchain): BellError =>
   };
 };
 
-type ProofKitStoreView = StoreFolders<LockedToolchain> & Pick<ProofKitStore, 'loadIntegrity'>;
-
 export const loadProofKitState = async (params: {
-  proofKits: ProofKitStoreView;
+  proofKits: ProofKitStoreReader;
   toolchain: LockedToolchain;
   // null when the registry lists no proof kit for the toolchain.
   listedIntegrity: Integrity | null;
@@ -89,21 +87,21 @@ export const loadProofKitState = async (params: {
 
 // Reads the index answer and the store, writes nothing.
 export const planProofKitInstall = async (params: {
-  proofKits: ProofKitStoreView;
-  toolchain: LockedToolchain;
+  proofKits: ProofKitStoreReader;
   indexToolchain: IndexToolchain;
 }): Promise<BellResult<ProofKitInstallPlan>> =>
 {
+  const toolchain = toListedToolchain(params.indexToolchain);
   const proofKit = params.indexToolchain.proofKit ?? null;
 
   if (proofKit === null)
   {
-    return { success: false, error: buildProofKitNotListedError(params.toolchain) };
+    return { success: false, error: buildProofKitNotListedError(toolchain) };
   }
 
   const state = await loadProofKitState({
     proofKits: params.proofKits,
-    toolchain: params.toolchain,
+    toolchain: toolchain,
     listedIntegrity: proofKit.integrity,
   });
 
@@ -116,7 +114,7 @@ export const planProofKitInstall = async (params: {
   {
     case 'none':
     case 'unlisted':
-      return { success: false, error: buildProofKitNotListedError(params.toolchain) };
+      return { success: false, error: buildProofKitNotListedError(toolchain) };
     case 'installed':
       return { success: true, value: { kind: 'found', integrity: proofKit.integrity } };
     case 'not-installed':

@@ -42,11 +42,15 @@ export type UnpackedArchiveStore<TKey> = StoreFolders<TKey> & {
   }) => Promise<BellResult<{ folderPath: string; }>>;
 };
 
-// A global store of unpacked archives whose add replaces the folder that stands at the key.
-export type ReplacingArchiveStore<TKey> = StoreFolders<TKey> & {
+// The read side of a replacing archive store: the folders of the keys and the integrity each folder records.
+export type ReplacingArchiveStoreReader<TKey> = StoreFolders<TKey> & {
   // The integrity the record in the folder of the key names; null when no folder or no record stands there, or the
   // record holds no integrity, which a replace mends.
   loadIntegrity: (key: TKey) => Promise<BellResult<Integrity | null>>;
+};
+
+// A global store of unpacked archives whose add replaces the folder that stands at the key.
+export type ReplacingArchiveStore<TKey> = ReplacingArchiveStoreReader<TKey> & {
   // Unpacks the archive after its integrity holds, runs prepareTree on the unpacked tree, records the integrity in it,
   // and puts it at the place of the key, replacing the folder that stands there: the place shows the old folder, for a
   // moment none, then the new one, never a half one, and a failure before the move leaves the old folder. Consumes the

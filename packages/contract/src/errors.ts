@@ -107,3 +107,21 @@ type BellResultFailure = {
 };
 
 export type BellResult<TValue> = BellResultSuccess<TValue> | BellResultFailure;
+
+// The values of the results in their order, or the first failure in that order.
+export const collectResults = <TValue>(results: BellResult<TValue>[]): BellResult<TValue[]> =>
+{
+  const values: TValue[] = [];
+
+  for (const result of results)
+  {
+    if (!result.success)
+    {
+      return result;
+    }
+
+    values.push(result.value);
+  }
+
+  return { success: true, value: values };
+};

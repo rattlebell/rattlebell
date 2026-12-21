@@ -7,6 +7,7 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { collectResults } from '@rattlebell/contract/errors';
 import { findNewestResolvableVersion, findVersionPlatformCheckState } from '@rattlebell/contract/index-document';
 import { getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { findPackageEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
@@ -108,27 +109,6 @@ const findOutdatedPackage = async (params: {
   };
 };
 
-// The first failure, else every package that has a newer version.
-const gatherOutdatedPackages = (found: BellResult<OutdatedPackage | null>[]): BellResult<OutdatedPackage[]> =>
-{
-  const packages: OutdatedPackage[] = [];
-
-  for (const outdated of found)
-  {
-    if (!outdated.success)
-    {
-      return outdated;
-    }
-
-    if (outdated.value !== null)
-    {
-      packages.push(outdated.value);
-    }
-  }
-
-  return { success: true, value: packages };
-};
-
 // Direct dependencies first, then indirect ones, each group by name.
 const compareOutdatedPackages = (left: OutdatedPackage, right: OutdatedPackage): number =>
 {
@@ -228,14 +208,16 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
         now: now,
       });
     }));
-    const packages = gatherOutdatedPackages(found);
+    const collected = collectResults(found);
 
-    if (!packages.success)
+    if (!collected.success)
     {
-      return packages;
+      return collected;
     }
 
-    return { success: true, value: { packages: packages.value.toSorted(compareOutdatedPackages) } };
+    const packages = collected.value.filter((outdated): outdated is OutdatedPackage => outdated !== null);
+
+    return { success: true, value: { packages: packages.toSorted(compareOutdatedPackages) } };
   },
   text: (result) =>
   {

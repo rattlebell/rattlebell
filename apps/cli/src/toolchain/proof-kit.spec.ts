@@ -231,7 +231,6 @@ const planAndInstallProofKit = async (
 {
   const plan = await planProofKitInstall({
     proofKits: world.context.proofKits,
-    toolchain: TOOLCHAIN,
     indexToolchain: indexToolchain,
   });
 
