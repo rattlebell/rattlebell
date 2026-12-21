@@ -6,7 +6,7 @@ import { buffer } from 'node:stream/consumers';
 
 import { describe, expect, it } from 'vitest';
 
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedToolchain } from '@rattlebell/contract/lockfile';
 import type { IndexToolchain } from '@rattlebell/contract/toolchains';
 import type { Integrity } from '@rattlebell/contract/versions';
@@ -140,7 +140,10 @@ const createFakeProofKitStore = (params: {
     rootFolderPath: params.rootFolderPath,
     has: (key) => Promise.resolve(recordedIntegrities.has(getFolderPath(key))),
     getFolderPath: getFolderPath,
-    loadIntegrity: (key) => Promise.resolve(recordedIntegrities.get(getFolderPath(key)) ?? null),
+    loadIntegrity: (key) =>
+    {
+      return Promise.resolve({ success: true, value: recordedIntegrities.get(getFolderPath(key)) ?? null });
+    },
     replace: replace,
   };
 
@@ -352,16 +355,33 @@ describe('installProofKit', () =>
         message:
           `The Rattle tree ${kitFolderPath} lacks what a verified build needs: bazel/rules.bzl (a file), build/checked (a folder).`,
         fix: proofKitArchiveRules.formatFix({
-          kind: 'entry-refused',
-          entryPath: 'bazel/rules.bzl, build/checked',
-          cause: 'a verified build needs it, and the proof kit lacks it',
+          kind: 'entries-missing',
+          entryPaths: ['bazel/rules.bzl', 'build/checked'],
         }),
       },
     });
-    expect(installed.success ? '' : installed.error.fix).toBe(
-      'The registry served a proof kit archive outside the rules of a proof kit: report the proof kit and this message to the maintainers of rattlebell; meanwhile, bell check runs with RATTLE_HOME set to a checkout of the Rattle repository with recorded results.',
-    );
     expect(world.proofKits.recordedIntegrities.get(kitFolderPath)).toBe(OTHER_KIT_INTEGRITY);
+  });
+
+  it('stops with the error of a failed read of the record of the kit that stands, and fetches nothing', async () =>
+  {
+    const world = await setUpSpecWorld({
+      standingKit: 'complete',
+      recordedIntegrity: KIT_INTEGRITY,
+      missingTreePaths: [],
+    });
+    const readError: BellError = {
+      code: 'file-system-failed',
+      message: 'rattlebell could not read the integrity record of the proof kit.',
+      fix: 'Check the permissions of the store, then run the command again.',
+    };
+    world.proofKits.store.loadIntegrity = () => Promise.resolve({ success: false, error: readError });
+
+    const installed = await planAndInstallProofKit(world, buildIndexToolchain(KIT_INTEGRITY));
+
+    expect(installed).toEqual({ success: false, error: readError });
+    expect(world.log).toEqual([]);
+    expect(world.proofKits.replaceCalls).toEqual([]);
   });
 
   it('answers proof-kit-not-found when the registry holds no archive of the listed kit', async () =>

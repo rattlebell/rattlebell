@@ -237,54 +237,25 @@ const findLockedIntegrityMismatch = (locked: LockedToolchain | null, listed: Loc
   return buildIntegrityMismatchError(locked, listed.integrity);
 };
 
-// null without --proof-kit.
-const planRequestedProofKitInstall = async (params: {
-  context: CommandContext;
-  toolchain: LockedToolchain;
-  indexToolchain: IndexToolchain;
-  isProofKitRequested: boolean;
-}): Promise<BellResult<ProofKitInstallPlan | null>> =>
+const toListedToolchain = (indexToolchain: IndexToolchain): LockedToolchain =>
 {
-  if (!params.isProofKitRequested)
-  {
-    return { success: true, value: null };
-  }
-
-  return planProofKitInstall({
-    proofKits: params.context.proofKits,
-    toolchain: params.toolchain,
-    indexToolchain: params.indexToolchain,
-  });
+  return { rattle: indexToolchain.rattle, target: indexToolchain.target, integrity: indexToolchain.integrity };
 };
 
-// Installs the toolchain the index lists, and its proof kit when asked, and writes no project file; a refusal of the
-// kit leaves the toolchain in the store.
+// Installs the toolchain the index lists, and the proof kit of the plan, and writes no project file; the caller plans
+// the kit first, so a kit the registry lacks refuses before any download, and a refusal of the kit leaves the
+// toolchain in the store.
 const installListedToolchain = async (params: {
   context: CommandContext;
-  indexToolchain: IndexToolchain;
+  listed: LockedToolchain;
+  listedSizeBytes: number;
   // null when the lockfile locks no toolchain.
   locked: LockedToolchain | null;
-  isProofKitRequested: boolean;
+  // null without --proof-kit.
+  proofKitPlan: ProofKitInstallPlan | null;
 }): Promise<BellResult<ToolchainInstallResult>> =>
 {
-  const toolchain: LockedToolchain = {
-    rattle: params.indexToolchain.rattle,
-    target: params.indexToolchain.target,
-    integrity: params.indexToolchain.integrity,
-  };
-  const plan = await planRequestedProofKitInstall({
-    context: params.context,
-    toolchain: toolchain,
-    indexToolchain: params.indexToolchain,
-    isProofKitRequested: params.isProofKitRequested,
-  });
-
-  if (!plan.success)
-  {
-    return plan;
-  }
-
-  const mismatch = findLockedIntegrityMismatch(params.locked, toolchain);
+  const mismatch = findLockedIntegrityMismatch(params.locked, params.listed);
 
   if (mismatch !== null)
   {
@@ -293,8 +264,8 @@ const installListedToolchain = async (params: {
 
   const installed = await installIntoStore({
     context: params.context,
-    toolchain: toolchain,
-    expectedSizeBytes: params.indexToolchain.sizeBytes,
+    toolchain: params.listed,
+    expectedSizeBytes: params.listedSizeBytes,
   });
 
   if (!installed.success)
@@ -302,19 +273,23 @@ const installListedToolchain = async (params: {
     return installed;
   }
 
-  if (plan.value === null)
+  if (params.proofKitPlan === null)
   {
-    return { success: true, value: { toolchain: toolchain, installed: installed.value, proofKit: null } };
+    return { success: true, value: { toolchain: params.listed, installed: installed.value, proofKit: null } };
   }
 
-  const proofKit = await installProofKit({ context: params.context, toolchain: toolchain, plan: plan.value });
+  const proofKit = await installProofKit({
+    context: params.context,
+    toolchain: params.listed,
+    plan: params.proofKitPlan,
+  });
 
   if (!proofKit.success)
   {
     return proofKit;
   }
 
-  return { success: true, value: { toolchain: toolchain, installed: installed.value, proofKit: proofKit.value } };
+  return { success: true, value: { toolchain: params.listed, installed: installed.value, proofKit: proofKit.value } };
 };
 
 const buildFrozenError = (message: string): BellError =>
@@ -441,11 +416,24 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
         return frozenIndexToolchain;
       }
 
+      const frozenListed = toListedToolchain(frozenIndexToolchain.value);
+      const frozenProofKitPlan = await planProofKitInstall({
+        proofKits: context.proofKits,
+        toolchain: frozenListed,
+        indexToolchain: frozenIndexToolchain.value,
+      });
+
+      if (!frozenProofKitPlan.success)
+      {
+        return frozenProofKitPlan;
+      }
+
       return installListedToolchain({
         context: context,
-        indexToolchain: frozenIndexToolchain.value,
+        listed: frozenListed,
+        listedSizeBytes: frozenIndexToolchain.value.sizeBytes,
         locked: frozen.value,
-        isProofKitRequested: true,
+        proofKitPlan: frozenProofKitPlan.value,
       });
     }
 
@@ -457,11 +445,26 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       return indexToolchain;
     }
 
+    const listed = toListedToolchain(indexToolchain.value);
+    const proofKitPlan: BellResult<ProofKitInstallPlan | null> = input.options['proof-kit']
+      ? await planProofKitInstall({
+        proofKits: context.proofKits,
+        toolchain: listed,
+        indexToolchain: indexToolchain.value,
+      })
+      : { success: true, value: null };
+
+    if (!proofKitPlan.success)
+    {
+      return proofKitPlan;
+    }
+
     const installed = await installListedToolchain({
       context: context,
-      indexToolchain: indexToolchain.value,
+      listed: listed,
+      listedSizeBytes: indexToolchain.value.sizeBytes,
       locked: files.value?.lockfile?.toolchain ?? null,
-      isProofKitRequested: input.options['proof-kit'],
+      proofKitPlan: proofKitPlan.value,
     });
 
     if (!installed.success)
@@ -495,15 +498,31 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       return `${toolchainState}: ${toolchainText}.`;
     }
 
-    const proofKitState = formatInstallState(result.proofKit.installed);
-
-    if (proofKitState === toolchainState)
+    if (result.installed === result.proofKit.installed)
     {
       return `${toolchainState}: ${toolchainText}, and its proof kit.`;
     }
 
-    return `${toolchainState}: ${toolchainText}.\n${proofKitState}: its proof kit.`;
+    return `${toolchainState}: ${toolchainText}.\n${formatInstallState(result.proofKit.installed)}: its proof kit.`;
   },
+};
+
+// The first failure in the order of the index.
+const gatherToolchainLsEntries = (entries: BellResult<ToolchainLsEntry>[]): BellResult<ToolchainLsEntry[]> =>
+{
+  const toolchains: ToolchainLsEntry[] = [];
+
+  for (const entry of entries)
+  {
+    if (!entry.success)
+    {
+      return entry;
+    }
+
+    toolchains.push(entry.value);
+  }
+
+  return { success: true, value: toolchains };
 };
 
 export const toolchainLsCommand: Command<'toolchain ls', ToolchainLsResult> = {
@@ -525,28 +544,38 @@ export const toolchainLsCommand: Command<'toolchain ls', ToolchainLsResult> = {
 
     const pin = files.value?.project.manifest.rattle ?? null;
     const hostToolchains = index.value.toolchains.filter((toolchain) => toolchain.target === HOST_TOOLCHAIN_TARGET);
-    const toolchains = await Promise.all(hostToolchains.map(async (toolchain): Promise<ToolchainLsEntry> =>
+    const entries = await Promise.all(hostToolchains.map(async (toolchain): Promise<BellResult<ToolchainLsEntry>> =>
     {
-      const key: LockedToolchain = {
-        rattle: toolchain.rattle,
-        target: toolchain.target,
-        integrity: toolchain.integrity,
-      };
+      const key = toListedToolchain(toolchain);
+      const proofKit = await loadProofKitState({
+        proofKits: context.proofKits,
+        toolchain: key,
+        listedIntegrity: toolchain.proofKit?.integrity ?? null,
+      });
 
-      return {
+      if (!proofKit.success)
+      {
+        return proofKit;
+      }
+
+      const entry: ToolchainLsEntry = {
         rattle: toolchain.rattle,
         verifiedAt: toolchain.verifiedAt,
         installed: await context.toolchains.has(key),
-        proofKit: await loadProofKitState({
-          proofKits: context.proofKits,
-          toolchain: key,
-          listedIntegrity: toolchain.proofKit?.integrity ?? null,
-        }),
+        proofKit: proofKit.value,
         pinned: files.value === null ? null : toolchain.rattle === pin,
       };
-    }));
 
-    return { success: true, value: { toolchains: toolchains } };
+      return { success: true, value: entry };
+    }));
+    const toolchains = gatherToolchainLsEntries(entries);
+
+    if (!toolchains.success)
+    {
+      return toolchains;
+    }
+
+    return { success: true, value: { toolchains: toolchains.value } };
   },
   text: (result) =>
   {

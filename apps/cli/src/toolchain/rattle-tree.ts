@@ -1,9 +1,9 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { Lockfile } from '@rattlebell/contract/lockfile';
+import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 
 import type { CommandContext } from '../command.ts';
-import type { ProofKitStore } from '../lib/toolchain-store.ts';
+import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
 import type { RattleTreeFolderFound } from './rattle-home.ts';
 
 import { stat } from 'node:fs/promises';
@@ -144,7 +144,7 @@ export const findVerifiedBuildTree = async (params: {
   cwd: string;
   manifest: Manifest;
   lockfile: Lockfile;
-  proofKits: ProofKitStore;
+  proofKits: StoreFolders<LockedToolchain>;
   host: CommandContext['host'];
 }): Promise<BellResult<RattleTreeFolderFound>> =>
 {

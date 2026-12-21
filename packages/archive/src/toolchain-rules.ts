@@ -23,12 +23,21 @@ export const buildServedArchiveFixFormatter = (params: {
 
   return (refusal: ArchiveRefusal): string =>
   {
-    if (refusal.kind === 'integrity-mismatch' || refusal.kind === 'longer-than-expected')
+    switch (refusal.kind)
     {
-      return `The registry served a ${params.archiveKind} archive that does not match its integrity: run the same command again, and if it still differs, ${reportToMaintainers}`;
+      case 'integrity-mismatch':
+      case 'longer-than-expected':
+        return `The registry served a ${params.archiveKind} archive that does not match its integrity: run the same command again, and if it still differs, ${reportToMaintainers}`;
+      case 'entries-missing':
+        return `The registry served a ${params.archiveKind} archive that lacks paths a ${params.archiveKind} must hold: ${reportToMaintainers}`;
+      case 'entry-refused':
+      case 'too-many-entries':
+      case 'unpacked-too-large':
+      case 'compressed-too-large':
+      case 'decompressed-too-large':
+      case 'unreadable':
+        return `The registry served a ${params.archiveKind} archive outside the rules of a ${params.archiveKind}: ${reportToMaintainers}`;
     }
-
-    return `The registry served a ${params.archiveKind} archive outside the rules of a ${params.archiveKind}: ${reportToMaintainers}`;
   };
 };
 

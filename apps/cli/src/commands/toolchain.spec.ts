@@ -1,4 +1,4 @@
-import { readdir, readFile, rm, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -11,7 +11,7 @@ import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { ProofKitStore, ToolchainStore } from '../lib/toolchain-store.ts';
-import type { ProofKitState, StandingProofKit } from '../resolve/proof-kit-state.ts';
+import type { ProofKitState } from '../resolve/proof-kit-state.ts';
 import type { ToolchainInstallResult } from './toolchain.ts';
 
 import {
@@ -32,7 +32,6 @@ import { saveManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createProofKitStore, createToolchainStore } from '../lib/toolchain-store.ts';
 import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
-import { createSpecRattleTree } from '../testing/rattle-tree.ts';
 import { buildJsonAnswer, fakeRegistry } from '../testing/registry.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
@@ -81,7 +80,6 @@ const PINNED_ENTRY = buildIndexToolchain({ rattle: PINNED_RATTLE, verifiedAt: PI
 
 const KIT_ARCHIVE_BYTES = buildProofKitArchive(PROOF_KIT_FIXTURE_ENTRIES);
 const KIT_INTEGRITY: Integrity = computeIntegrity(KIT_ARCHIVE_BYTES);
-const OTHER_KIT_INTEGRITY: Integrity = computeIntegrity(Buffer.from('a kit built before'));
 
 const addListedProofKit = (entry: IndexToolchain): IndexToolchain =>
 {
@@ -96,35 +94,13 @@ const PINNED_ENTRY_WITH_KIT = addListedProofKit(PINNED_ENTRY);
 const PROOF_KIT_STATE_CASES: {
   state: ProofKitState;
   label: string;
-  isKitListed: boolean;
-  standingKit: StandingProofKit | null;
 }[] = [
-  { state: 'none', label: 'no kit', isKitListed: false, standingKit: null },
-  { state: 'not-installed', label: 'kit not installed', isKitListed: true, standingKit: null },
-  {
-    state: 'installed',
-    label: 'kit installed',
-    isKitListed: true,
-    standingKit: { recordedIntegrity: KIT_INTEGRITY, isComplete: true },
-  },
-  {
-    state: 'outdated',
-    label: 'kit outdated',
-    isKitListed: true,
-    standingKit: { recordedIntegrity: OTHER_KIT_INTEGRITY, isComplete: true },
-  },
-  {
-    state: 'incomplete',
-    label: 'kit incomplete',
-    isKitListed: true,
-    standingKit: { recordedIntegrity: KIT_INTEGRITY, isComplete: false },
-  },
-  {
-    state: 'unlisted',
-    label: 'kit unlisted',
-    isKitListed: false,
-    standingKit: { recordedIntegrity: KIT_INTEGRITY, isComplete: true },
-  },
+  { state: 'none', label: 'no kit' },
+  { state: 'not-installed', label: 'kit not installed' },
+  { state: 'installed', label: 'kit installed' },
+  { state: 'outdated', label: 'kit outdated' },
+  { state: 'incomplete', label: 'kit incomplete' },
+  { state: 'unlisted', label: 'kit unlisted' },
 ];
 
 const buildIndexDocument = (toolchains: IndexToolchain[]): ToolchainIndexDocument =>
@@ -176,7 +152,6 @@ type SpecWorld = {
   folderPath: string;
   storeRootPath: string;
   toolchains: ToolchainStore;
-  proofKitRootPath: string;
   proofKits: ProofKitStore;
 };
 
@@ -184,14 +159,12 @@ const setUpSpecWorld = async (): Promise<SpecWorld> =>
 {
   const folderPath = await createTemporaryFolder();
   const storeRootPath = await createTemporaryFolder();
-  const proofKitRootPath = await createTemporaryFolder();
 
   return {
     folderPath: folderPath,
     storeRootPath: storeRootPath,
     toolchains: createToolchainStore(storeRootPath),
-    proofKitRootPath: proofKitRootPath,
-    proofKits: createProofKitStore(proofKitRootPath),
+    proofKits: createProofKitStore(await createTemporaryFolder()),
   };
 };
 
@@ -645,7 +618,7 @@ describe('toolchainInstallCommand --proof-kit', () =>
 
     expect((await stat(kitCompilerPath)).mode & 0o777).toBe(0o555);
     expect(await readFile(kitCompilerPath, 'utf8')).toBe(await readFile(toolchainCompilerPath, 'utf8'));
-    expect(await world.proofKits.loadIntegrity(NEWEST_LOCKED)).toBe(KIT_INTEGRITY);
+    expect(await world.proofKits.loadIntegrity(NEWEST_LOCKED)).toEqual({ success: true, value: KIT_INTEGRITY });
     expect(await readJsonFile(buildLockfilePath(world))).toMatchObject({ toolchain: NEWEST_LOCKED });
   });
 
@@ -790,32 +763,19 @@ describe('toolchainLsCommand', () =>
     );
   });
 
-  it.each(PROOF_KIT_STATE_CASES)('shows the proof kit state $state as "$label"', async (testCase) =>
+  it('lists a proof kit installed beside a listed kit not installed, through the real stores', async () =>
   {
     const world = await setUpSpecWorld();
-    answerIndex([testCase.isKitListed ? NEWEST_ENTRY_WITH_KIT : NEWEST_ENTRY]);
-    const records = new Map<string, Integrity | null>();
-    const proofKitFolders = createProofKitStore(world.proofKitRootPath);
-    const proofKits: ProofKitStore = {
-      ...proofKitFolders,
-      loadIntegrity: (key) => Promise.resolve(records.get(proofKitFolders.getFolderPath(key)) ?? null),
-    };
-    const kitFolderPath = proofKits.getFolderPath(NEWEST_LOCKED);
-
-    if (testCase.standingKit !== null)
-    {
-      await createSpecRattleTree(kitFolderPath);
-      records.set(kitFolderPath, testCase.standingKit.recordedIntegrity);
-    }
-
-    if (testCase.standingKit !== null && !testCase.standingKit.isComplete)
-    {
-      await rm(join(kitFolderPath, 'build', 'checked'), { recursive: true });
-    }
+    servedArchives.clear();
+    servedArchives.set(archivePathOf(NEWEST_RATTLE), ARCHIVE_BYTES);
+    servedArchives.set(kitArchivePathOf(NEWEST_RATTLE), KIT_ARCHIVE_BYTES);
+    answerIndex([NEWEST_ENTRY_WITH_KIT, PINNED_ENTRY_WITH_KIT]);
+    await runInstall({ world: world, isProofKitRequested: true });
+    answerIndex([NEWEST_ENTRY_WITH_KIT, PINNED_ENTRY_WITH_KIT]);
 
     const listed = await toolchainLsCommand.run(
       { options: {}, positionals: [] },
-      buildSpecContext({ ...world, proofKits: proofKits }, {}),
+      buildSpecContext(world, {}),
     );
 
     expect(listed).toEqual({
@@ -825,16 +785,37 @@ describe('toolchainLsCommand', () =>
           {
             rattle: NEWEST_RATTLE,
             verifiedAt: NEWEST_VERIFIED_AT,
+            installed: true,
+            proofKit: 'installed',
+            pinned: null,
+          },
+          {
+            rattle: PINNED_RATTLE,
+            verifiedAt: PINNED_VERIFIED_AT,
             installed: false,
-            proofKit: testCase.state,
+            proofKit: 'not-installed',
             pinned: null,
           },
         ],
       },
     });
-    expect(listed.success && toolchainLsCommand.text(listed.value)).toBe(
-      `${NEWEST_RATTLE}  2026-03-02  not installed  ${testCase.label}`,
-    );
+  });
+
+  it.each(PROOF_KIT_STATE_CASES)('shows the proof kit state $state as "$label"', (testCase) =>
+  {
+    const text = toolchainLsCommand.text({
+      toolchains: [
+        {
+          rattle: NEWEST_RATTLE,
+          verifiedAt: NEWEST_VERIFIED_AT,
+          installed: false,
+          proofKit: testCase.state,
+          pinned: null,
+        },
+      ],
+    });
+
+    expect(text).toBe(`${NEWEST_RATTLE}  2026-03-02  not installed  ${testCase.label}`);
   });
 
   it('answers the one line that the registry has not verified a toolchain yet for an empty index', async () =>

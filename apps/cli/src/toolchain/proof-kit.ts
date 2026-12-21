@@ -5,6 +5,7 @@ import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { CommandContext } from '../command.ts';
 import type { ProofKitStore } from '../lib/toolchain-store.ts';
+import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
 import type { ProofKitState } from '../resolve/proof-kit-state.ts';
 
 import { mkdir } from 'node:fs/promises';
@@ -50,32 +51,45 @@ const buildProofKitNotListedError = (toolchain: LockedToolchain): BellError =>
   };
 };
 
+type ProofKitStoreView = StoreFolders<LockedToolchain> & Pick<ProofKitStore, 'loadIntegrity'>;
+
 export const loadProofKitState = async (params: {
-  proofKits: ProofKitStore;
+  proofKits: ProofKitStoreView;
   toolchain: LockedToolchain;
   // null when the registry lists no proof kit for the toolchain.
   listedIntegrity: Integrity | null;
-}): Promise<ProofKitState> =>
+}): Promise<BellResult<ProofKitState>> =>
 {
   if (!(await params.proofKits.has(params.toolchain)))
   {
-    return findProofKitState({ listedIntegrity: params.listedIntegrity, standing: null });
+    return {
+      success: true,
+      value: findProofKitState({ listedIntegrity: params.listedIntegrity, standing: null }),
+    };
+  }
+
+  const recordedIntegrity = await params.proofKits.loadIntegrity(params.toolchain);
+
+  if (!recordedIntegrity.success)
+  {
+    return recordedIntegrity;
   }
 
   const missingPaths = await findMissingRattleTreePaths(params.proofKits.getFolderPath(params.toolchain));
-
-  return findProofKitState({
+  const state = findProofKitState({
     listedIntegrity: params.listedIntegrity,
     standing: {
-      recordedIntegrity: await params.proofKits.loadIntegrity(params.toolchain),
+      recordedIntegrity: recordedIntegrity.value,
       isComplete: missingPaths.length === 0,
     },
   });
+
+  return { success: true, value: state };
 };
 
 // Reads the index answer and the store, writes nothing.
 export const planProofKitInstall = async (params: {
-  proofKits: ProofKitStore;
+  proofKits: ProofKitStoreView;
   toolchain: LockedToolchain;
   indexToolchain: IndexToolchain;
 }): Promise<BellResult<ProofKitInstallPlan>> =>
@@ -93,7 +107,12 @@ export const planProofKitInstall = async (params: {
     listedIntegrity: proofKit.integrity,
   });
 
-  switch (state)
+  if (!state.success)
+  {
+    return state;
+  }
+
+  switch (state.value)
   {
     case 'none':
     case 'unlisted':
@@ -144,9 +163,8 @@ const prepareProofKitTree = async (params: {
   }
 
   const fix = proofKitArchiveRules.formatFix({
-    kind: 'entry-refused',
-    entryPath: missingPaths.map((treePath) => treePath.path).join(', '),
-    cause: 'a verified build needs it, and the proof kit lacks it',
+    kind: 'entries-missing',
+    entryPaths: missingPaths.map((treePath) => treePath.path),
   });
 
   return {

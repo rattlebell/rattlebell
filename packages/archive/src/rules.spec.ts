@@ -305,6 +305,13 @@ describe('proofKitArchiveRules', () =>
     expect(error?.fix).toContain('report the proof kit');
     expect(error?.fix).toContain('bell check runs with RATTLE_HOME set to a checkout');
   });
+
+  it('writes the fix of a kit that lacks paths a verified build needs', () =>
+  {
+    expect(proofKitArchiveRules.formatFix({ kind: 'entries-missing', entryPaths: ['MODULE.bazel'] })).toBe(
+      'The registry served a proof kit archive that lacks paths a proof kit must hold: report the proof kit and this message to the maintainers of rattlebell; meanwhile, bell check runs with RATTLE_HOME set to a checkout of the Rattle repository with recorded results.',
+    );
+  });
 });
 
 describe('parsePublishedManifestText', () =>
