@@ -389,7 +389,11 @@ app 1.0.0: undecided, the step RattleObject failed
     await writeFile(stderrPath, 'error: the program needs a foreign function geometry leaves open\n');
     await writeSpecBuildEvents(fixture, [
       buildTargetCompletedEvent('//geometry:geometry'),
-      buildFailedActionEvent({ label: '//verdict/geometry:verdict', mnemonic: 'RattleVerdict', stderrPath: stderrPath }),
+      buildFailedActionEvent({
+        label: '//verdict/geometry:verdict',
+        mnemonic: 'RattleVerdict',
+        stderrPath: stderrPath,
+      }),
     ]);
 
     const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '1' }) });
