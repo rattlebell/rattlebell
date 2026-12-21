@@ -1,5 +1,5 @@
-import type { ChildProcessOutcome, ChildProcessTimeout } from '@rattlebell/child-process/child-process';
-import type { RegistryClient } from '@rattlebell/contract/client';
+import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import type { PackageName } from '@rattlebell/contract/names';
 import type { PlatformCheck } from '@rattlebell/contract/platform-checks';
 
 import type { CheckCommandOutput, PlatformCheckAnswer } from './check-answer.ts';
@@ -13,22 +13,14 @@ import { chown, mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import { createRegistryClient } from '@rattlebell/contract/client';
 
-import { buildUndecidedAnswer, parseCheckCommandOutput, toPlatformCheckResultDocument } from './check-answer.ts';
+import { buildUndecidedAnswer, parseCheckCommandOutput, toPlatformCheckAnswer } from './check-answer.ts';
 import { getCheckBudgetSeconds, getCheckerCommandTimeout, getPlatformCheckDeadlineMs } from './check-deadline.ts';
-import { buildCheckProjectFiles } from './check-project.ts';
-import { buildCheckerHomePaths } from './checker-user.ts';
+import { buildCheckProjectFiles, findCheckProjectRootName } from './check-project.ts';
+import { buildCheckerHomePaths, runAsCheckerUser } from './checker-user.ts';
 import { formatErrorCause } from './error-cause.ts';
 import { startRegistryOrigin } from './registry-origin.ts';
-
-// One command of bell as the checker user; onStderrLine takes each line of its stderr.
-export type RunCheckerCommand = (params: {
-  command: string[];
-  folderPath: string;
-  registryUrl: string | null;
-  timeout: ChildProcessTimeout;
-  onStderrLine: (line: string) => void;
-}) => Promise<CheckerCommandRun>;
 
 export type PlatformCheckRunEnd = 'result-saved' | 'result-not-saved';
 
@@ -36,11 +28,12 @@ type PlatformCheckRunParams = {
   environment: CheckerEnvironment;
   startedAtMs: number;
   storage: PlatformCheckStorage;
-  registryClient: RegistryClient;
-  // The fetch with which the registry origin forwards the routes of the API to the registry.
+  // The fetch of the registry client, and the one with which the registry origin forwards the routes of the API to the
+  // registry.
   fetch: typeof fetch;
   checkerUser: CheckerUser;
-  runCheckerCommand: RunCheckerCommand;
+  // The PATH of the commands of the checker user, which finds bell.
+  pathVariable: string;
   endCheckerProcesses: () => Promise<ChildProcessOutcome>;
   now: () => number;
   log: CheckerLog;
@@ -89,11 +82,12 @@ const findCheckMismatch = (check: PlatformCheck, environment: CheckerEnvironment
 // The folders the checker user writes to, owned by that user: the project with its files, and its temporary folder.
 const createCheckerProject = async (params: {
   check: PlatformCheck;
+  rootName: PackageName;
   user: CheckerUser;
 }): Promise<string | null> =>
 {
   const paths = buildCheckerHomePaths(params.user.home);
-  const files = buildCheckProjectFiles(params.check).map((file) =>
+  const files = buildCheckProjectFiles({ check: params.check, rootName: params.rootName }).map((file) =>
   {
     return { path: `${paths.projectFolderPath}/${file.relativePath}`, text: file.text };
   });
@@ -153,7 +147,9 @@ const runBellCommand = async (params: {
     return { kind: 'skipped', reason: `the hard stop passed before ${commandText}` };
   }
 
-  const run = await params.run.runCheckerCommand({
+  const run = await runAsCheckerUser({
+    user: params.run.checkerUser,
+    pathVariable: params.run.pathVariable,
     command: [BELL_EXECUTABLE, ...params.command.arguments],
     folderPath: buildCheckerHomePaths(params.run.checkerUser.home).projectFolderPath,
     registryUrl: params.command.registryUrl,
@@ -169,7 +165,7 @@ const runBellCommand = async (params: {
   return { kind: 'ran', run: run };
 };
 
-const formatRegistryOriginFailure = (failure: RegistryOriginFailure): Record<string, string> =>
+const registryOriginFailureToLogFacts = (failure: RegistryOriginFailure): Record<string, string> =>
 {
   switch (failure.kind)
   {
@@ -192,7 +188,7 @@ const runInstalls = async (params: {
     fetch: params.run.fetch,
     reportFailure: (failure) =>
     {
-      params.run.log('registry-origin-failed', formatRegistryOriginFailure(failure));
+      params.run.log('registry-origin-failed', registryOriginFailureToLogFacts(failure));
     },
   });
 
@@ -272,7 +268,12 @@ const decidePlatformCheckAnswer = async (params: PlatformCheckRunParams): Promis
     startedAtMs: params.startedAtMs,
     timeoutSeconds: params.environment.timeoutSeconds,
   });
-  const check = await params.registryClient.packages.getPlatformCheck({
+  const registryClient = createRegistryClient({
+    baseUrl: params.environment.registryUrl,
+    fetch: params.fetch,
+    token: null,
+  });
+  const check = await registryClient.packages.getPlatformCheck({
     name: params.environment.name,
     version: params.environment.version,
     rattle: params.environment.rattle,
@@ -293,7 +294,12 @@ const decidePlatformCheckAnswer = async (params: PlatformCheckRunParams): Promis
     return buildUndecidedAnswer(params.environment, mismatch);
   }
 
-  const projectFault = await createCheckerProject({ check: check.value, user: params.checkerUser });
+  const rootName = findCheckProjectRootName(check.value);
+  const projectFault = await createCheckerProject({
+    check: check.value,
+    rootName: rootName,
+    user: params.checkerUser,
+  });
 
   if (projectFault !== null)
   {
@@ -317,7 +323,22 @@ const decidePlatformCheckAnswer = async (params: PlatformCheckRunParams): Promis
     return buildUndecidedAnswer(params.environment, commands.reason);
   }
 
-  return toPlatformCheckResultDocument({ check: check.value, output: commands.output });
+  return toPlatformCheckAnswer({ check: check.value, rootName: rootName, output: commands.output });
+};
+
+const logPlatformCheckAnswer = (answer: PlatformCheckAnswer, log: CheckerLog): void =>
+{
+  switch (answer.kind)
+  {
+    case 'decided':
+      log('check-answered', { state: answer.document.state });
+
+      return;
+    case 'undecided':
+      log('check-undecided', { reason: answer.reason });
+
+      return;
+  }
 };
 
 // Decides the answer of the check and saves it; result-not-saved is the one end that exits 1.
@@ -325,14 +346,7 @@ export const runPlatformCheck = async (params: PlatformCheckRunParams): Promise<
 {
   const answer = await decidePlatformCheckAnswer(params);
 
-  if (answer.reason === null)
-  {
-    params.log('check-answered', { state: answer.document.state });
-  }
-  else
-  {
-    params.log('check-undecided', { reason: answer.reason });
-  }
+  logPlatformCheckAnswer(answer, params.log);
 
   const saved = await params.storage.saveResultDocument(answer.document);
 

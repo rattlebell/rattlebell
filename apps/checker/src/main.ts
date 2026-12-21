@@ -1,16 +1,14 @@
+import type { AwsPlatformCheckStorageFailure } from './aws-platform-check-storage.ts';
 import type { CheckerLogFacts } from './checker-log.ts';
 import type { CheckerUser } from './checker-user.ts';
-import type { AwsPlatformCheckStorageFailure } from './platform-check-storage.ts';
 
 import { readFile } from 'node:fs/promises';
 
-import { createRegistryClient } from '@rattlebell/contract/client';
-
+import { createAwsPlatformCheckStorage } from './aws-platform-check-storage.ts';
 import { parseCheckerEnvironment } from './checker-environment.ts';
 import { createCheckerLog } from './checker-log.ts';
-import { endCheckerUserProcesses, runAsCheckerUser } from './checker-user.ts';
+import { endCheckerUserProcesses } from './checker-user.ts';
 import { findPasswdEntry } from './passwd-entry.ts';
-import { createAwsPlatformCheckStorage } from './platform-check-storage.ts';
 import { runPlatformCheck } from './run-platform-check.ts';
 
 const CHECKER_USER_NAME = 'checker';
@@ -18,9 +16,17 @@ const PASSWD_PATH = '/etc/passwd';
 // The PATH of the image names bell and bazel; this one stands only for a runner started without a PATH.
 const FALLBACK_PATH = '/usr/local/bin:/usr/bin:/bin';
 
-type CheckerUserLookup =
-  | { kind: 'found'; user: CheckerUser; }
-  | { kind: 'invalid'; reason: 'passwd-unreadable' | 'not-found' | 'root'; };
+type CheckerUserLookupFound = {
+  kind: 'found';
+  user: CheckerUser;
+};
+
+type CheckerUserLookupInvalid = {
+  kind: 'invalid';
+  reason: 'passwd-unreadable' | 'not-found' | 'root';
+};
+
+type CheckerUserLookup = CheckerUserLookupFound | CheckerUserLookupInvalid;
 
 const writeLogLine = (line: string): void =>
 {
@@ -69,7 +75,7 @@ const findCheckerUser = async (): Promise<CheckerUserLookup> =>
   return { kind: 'found', user: { name: CHECKER_USER_NAME, uid: entry.uid, gid: entry.gid, home: entry.home } };
 };
 
-const formatStorageFailure = (failure: AwsPlatformCheckStorageFailure): CheckerLogFacts =>
+const storageFailureToLogFacts = (failure: AwsPlatformCheckStorageFailure): CheckerLogFacts =>
 {
   switch (failure.kind)
   {
@@ -122,23 +128,18 @@ const runChecker = async (): Promise<number> =>
 
   if (storage.kind !== 'created')
   {
-    log('storage-unavailable', formatStorageFailure(storage));
+    log('storage-unavailable', storageFailureToLogFacts(storage));
 
     return 1;
   }
 
-  const pathVariable = process.env['PATH'] ?? FALLBACK_PATH;
   const end = await runPlatformCheck({
     environment: environment.value,
     startedAtMs: startedAtMs,
     storage: storage.storage,
-    registryClient: createRegistryClient({ baseUrl: environment.value.registryUrl, fetch: fetch, token: null }),
     fetch: fetch,
     checkerUser: checkerUser.user,
-    runCheckerCommand: (commandParams) =>
-    {
-      return runAsCheckerUser({ ...commandParams, user: checkerUser.user, pathVariable: pathVariable });
-    },
+    pathVariable: process.env['PATH'] ?? FALLBACK_PATH,
     endCheckerProcesses: () =>
     {
       return endCheckerUserProcesses(checkerUser.user);

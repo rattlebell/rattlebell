@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parsePlatformCheckCallerId } from './platform-check-storage.ts';
+import { parsePlatformCheckCallerId } from './aws-platform-check-storage.ts';
 
 describe('parsePlatformCheckCallerId', () =>
 {

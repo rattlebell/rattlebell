@@ -1,4 +1,4 @@
-import type { CheckCommandJsonDocument, CheckCommandResult } from '@rattlebell/contract/command-json';
+import type { CheckCommandJsonDocument, CheckCommandPackage } from '@rattlebell/contract/command-json';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PlatformCheck, PlatformCheckResultDocument } from '@rattlebell/contract/platform-checks';
 import type { Version } from '@rattlebell/contract/versions';
@@ -6,7 +6,7 @@ import type { Version } from '@rattlebell/contract/versions';
 import { checkCommandJsonDocumentSchema } from '@rattlebell/contract/command-json';
 import { findPackageEntry, formatPackageVersionDisplayName, listPackageEntries } from '@rattlebell/contract/names';
 
-import { CHECK_PROJECT_ROOT_NAME } from './check-project.ts';
+import { checkProjectRootVersion } from './check-project.ts';
 
 type CheckCommandOutputParsed = {
   kind: 'parsed';
@@ -22,13 +22,22 @@ export type CheckCommandOutput = CheckCommandOutputParsed | CheckCommandOutputUn
 
 export type PlatformCheckResultIdentity = Pick<PlatformCheckResultDocument, 'name' | 'version' | 'rattle'>;
 
-// The reason is the text the log names an undecided answer by; null for an answer the build decided.
-export type PlatformCheckAnswer = {
-  document: PlatformCheckResultDocument;
-  reason: string | null;
+type PlatformCheckResultDocumentUndecided = Extract<PlatformCheckResultDocument, { state: 'undecided'; }>;
+
+// TypeScript narrows a union by a field of its own, not by document.state, so kind names the variant.
+type PlatformCheckAnswerDecided = {
+  kind: 'decided';
+  document: Exclude<PlatformCheckResultDocument, PlatformCheckResultDocumentUndecided>;
 };
 
-type CheckCommandPackage = CheckCommandResult['packages'][number];
+type PlatformCheckAnswerUndecided = {
+  kind: 'undecided';
+  document: PlatformCheckResultDocumentUndecided;
+  // The text the log names the undecided answer by.
+  reason: string;
+};
+
+export type PlatformCheckAnswer = PlatformCheckAnswerDecided | PlatformCheckAnswerUndecided;
 
 // stdoutLines is null for a stdout past the bound of the runner.
 export const parseCheckCommandOutput = (stdoutLines: string[] | null): CheckCommandOutput =>
@@ -66,22 +75,23 @@ export const parseCheckCommandOutput = (stdoutLines: string[] | null): CheckComm
   return { kind: 'parsed', document: document.data };
 };
 
-export const buildUndecidedAnswer = (identity: PlatformCheckResultIdentity, reason: string): PlatformCheckAnswer =>
+const buildResultIdentity = (
+  identity: PlatformCheckResultIdentity,
+): Pick<PlatformCheckResultDocument, 'formatVersion' | 'name' | 'version' | 'rattle'> =>
 {
-  return {
-    document: {
-      formatVersion: 1,
-      name: identity.name,
-      version: identity.version,
-      rattle: identity.rattle,
-      state: 'undecided',
-    },
-    reason: reason,
-  };
+  return { formatVersion: 1, name: identity.name, version: identity.version, rattle: identity.rattle };
 };
 
-// The build of the check holds the version under check and the dependency versions of the check, each once, and no
-// other package beside the root project.
+export const buildUndecidedAnswer = (
+  identity: PlatformCheckResultIdentity,
+  reason: string,
+): PlatformCheckAnswerUndecided =>
+{
+  return { kind: 'undecided', document: { ...buildResultIdentity(identity), state: 'undecided' }, reason: reason };
+};
+
+// The build of the check holds the version under check and the dependency versions of the check, each once; the entry
+// of the root project is taken out before.
 const isPackageSetOfCheck = (packages: CheckCommandPackage[], check: PlatformCheck): boolean =>
 {
   const expected: [PackageName, Version][] = [[check.name, check.version], ...listPackageEntries(check.dependencies)];
@@ -95,8 +105,10 @@ const isPackageSetOfCheck = (packages: CheckCommandPackage[], check: PlatformChe
   return expected.every(([name, version]) => versionsByName.get(name) === version);
 };
 
-export const toPlatformCheckResultDocument = (params: {
+export const toPlatformCheckAnswer = (params: {
   check: PlatformCheck;
+  // The name of the throwaway project, whose entry at its version is no package of the check.
+  rootName: PackageName;
   output: CheckCommandOutput;
 }): PlatformCheckAnswer =>
 {
@@ -112,7 +124,9 @@ export const toPlatformCheckResultDocument = (params: {
     return buildUndecidedAnswer(params.check, `bell check ended with the error ${document.error.code}`);
   }
 
-  const packages = document.result.packages.filter((entry) => entry.name !== CHECK_PROJECT_ROOT_NAME);
+  const packages = document.result.packages.filter((entry) =>
+    entry.name !== params.rootName || entry.version !== checkProjectRootVersion
+  );
   const entry = packages.find((candidate) =>
     candidate.name === params.check.name && candidate.version === params.check.version
   );
@@ -130,17 +144,12 @@ export const toPlatformCheckResultDocument = (params: {
     );
   }
 
-  const identity = {
-    formatVersion: 1,
-    name: params.check.name,
-    version: params.check.version,
-    rattle: params.check.rattle,
-  } as const;
+  const identity = buildResultIdentity(params.check);
 
   switch (entry.state)
   {
     case 'accepted':
-      return { document: { ...identity, state: 'accepted' }, reason: null };
+      return { kind: 'decided', document: { ...identity, state: 'accepted' } };
     case 'refused':
     {
       const refusal = entry.refusal;
@@ -158,7 +167,7 @@ export const toPlatformCheckResultDocument = (params: {
         );
       }
 
-      return { document: { ...identity, state: 'refused', refusal: refusal }, reason: null };
+      return { kind: 'decided', document: { ...identity, state: 'refused', refusal: refusal } };
     }
     case 'undecided':
       return buildUndecidedAnswer(params.check, 'bell check answered undecided for the version under check');
