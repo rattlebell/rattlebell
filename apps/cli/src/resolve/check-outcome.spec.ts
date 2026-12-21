@@ -67,19 +67,47 @@ const buildSpecStepFailedOutcome = (params: {
   };
 };
 
-// An assumed form, after a Rust diagnostic: no readable source and no run here shows how Rattle prints a failed goal.
+// The form of Rattle 3237c14 for a goal that no proof answers, as the first platform checks printed it.
 const formatSpecRefusalDiagnostic = (params: {
   goal: string;
   path: string;
 }): string =>
 {
-  return `error: goal \`${params.goal}\` failed
-  --> ${params.path}:12:5
+  return `error: \`sum\` has goals that proofs/ doesn't answer
+ --> ${params.path}:12:5
    |
-12 |     ensures sum(values) >= 0
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+12 | pub fn sum() -> u8 {
+   | ^
+      this-call : ThisCall
+    goal ${params.goal}
+    to have the default tactic try every goal, put this line in proofs/Lib.antt:
+      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+found 1 error
 `;
 };
+
+// The stderr of the theorem step of the package bell_example_shout 0.1.0 under Rattle 3237c14, whole.
+const SPEC_RATTLE_UNANSWERED_GOAL_DIAGNOSTIC = `error: \`shout_volume\` has goals that proofs/ doesn't answer
+ --> bell_example_shout/src/lib.rt:3:1
+  |
+3 | pub fn shout_volume() -> u8 {
+  | ^
+      this-call : ThisCall
+      greeting_volume : { result : ℕ; range : greeting_volume.result < (2 ^ 8); }
+    goal overflow_mul-result, line 4 : (greeting_volume.result * 10) < (2 ^ 8)
+    to have the default tactic try every goal, put this line in proofs/Lib.antt:
+      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+    or answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.bell_example_shout.crate.needs use shout_volume-overflow_mul-result-goal
+      pub shout_volume-overflow_mul-result {𝓁} : shout_volume-overflow_mul-result-goal {𝓁}
+      -- A tactic sees inside an \`unfoldable\` spec only with the line \`unfolding NAME\` here.
+      shout_volume-overflow_mul-result known = grind_qf
+
+found 1 error
+`;
 
 describe('toCrateRunOutcomes', () =>
 {
@@ -297,8 +325,9 @@ describe('findRefusedGoal', () =>
 
   it.each<{ title: string; diagnostic: string; }>([
     { title: 'a text of another form', diagnostic: 'Theorem failed after 3 attempts\n' },
-    { title: 'a goal without a place', diagnostic: 'error: goal `add` failed\n' },
-    { title: 'a place before the goal', diagnostic: '  --> app/src/lib.rt:1:1\nerror: goal `add` failed\n' },
+    { title: 'a goal without a place', diagnostic: '    goal add, line 1 : true\n' },
+    { title: 'a place below the goal', diagnostic: '    goal add, line 1 : true\n --> app/src/lib.rt:1:1\n' },
+    { title: 'the word goal inside a line', diagnostic: ' --> app/src/lib.rt:1:1\nerror: goal `add` failed\n' },
     {
       title: 'a place outside the package',
       diagnostic: formatSpecRefusalDiagnostic({ goal: 'add', path: 'other/src/lib.rt' }),
@@ -307,17 +336,37 @@ describe('findRefusedGoal', () =>
       title: 'a place in a file the rules do not read',
       diagnostic: formatSpecRefusalDiagnostic({ goal: 'add', path: 'app/BUILD.bazel' }),
     },
-    { title: 'a line 0', diagnostic: 'error: goal `add` failed\n  --> app/src/lib.rt:0:1\n' },
-    {
-      title: 'a goal longer than the contract admits',
-      diagnostic: formatSpecRefusalDiagnostic({
-        goal: 'g'.repeat(PLATFORM_CHECK_GOAL_MAX_LENGTH + 1),
-        path: 'app/src/lib.rt',
-      }),
-    },
+    { title: 'a line 0', diagnostic: ' --> app/src/lib.rt:0:1\n    goal add, line 1 : true\n' },
   ])('answers null for $title', (testCase) =>
   {
     expect(findRefusedGoal(testCase.diagnostic, bazelPackage)).toBeNull();
+  });
+
+  it('reads the goal and the place of the function from the text Rattle printed in a platform check', () =>
+  {
+    expect(findRefusedGoal(SPEC_RATTLE_UNANSWERED_GOAL_DIAGNOSTIC, 'bell_example_shout')).toEqual({
+      goal: 'overflow_mul-result, line 4 : (greeting_volume.result * 10) < (2 ^ 8)',
+      place: { path: 'src/lib.rt', line: 3, column: 1 },
+    });
+  });
+
+  it('reads the first goal of a text that names several, with the place above it', () =>
+  {
+    const diagnostic = `${formatSpecRefusalDiagnostic({ goal: 'first', path: 'app/src/lib.rt' })}${
+      formatSpecRefusalDiagnostic({ goal: 'second', path: 'app/src/other.rt' })
+    }`;
+
+    expect(findRefusedGoal(diagnostic, bazelPackage))
+      .toEqual({ goal: 'first', place: { path: 'src/lib.rt', line: 12, column: 5 } });
+  });
+
+  it('cuts a goal to the length the contract admits, and never inside a surrogate pair', () =>
+  {
+    const boundedText = 'g'.repeat(PLATFORM_CHECK_GOAL_MAX_LENGTH - 1);
+    const goal = `${boundedText}${String.fromCodePoint(0x1d4c1)} : true`;
+    const diagnostic = formatSpecRefusalDiagnostic({ goal: goal, path: 'app/src/lib.rt' });
+
+    expect(findRefusedGoal(diagnostic, bazelPackage)?.goal).toBe(boundedText);
   });
 });
 

@@ -308,11 +308,12 @@ app 1.0.0: accepted
     const stderrPath = join(fixture.projectFolderPath, 'theorem-stderr');
     const plan = planSpecCheck(fixture);
 
-    // The form of the diagnostic is assumed: no readable source shows how Rattle prints a failed goal.
+    // The form of Rattle 3237c14 for a goal that no proof answers.
     await writeFile(
       stderrPath,
-      `error: goal \`main_terminates\` failed
+      `error: \`main\` has goals that proofs/ doesn't answer
  --> ${plan.workspaceFolderPath}/app/src/main.rt:3:5
+    goal main_terminates
 `,
     );
     await writeSpecBuildEvents(fixture, [

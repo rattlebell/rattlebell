@@ -2,15 +2,13 @@
 
 This page explains how `bell check` proves the project and its dependencies in a verified build of Rattle, what it reports for each package, and what it needs on the machine.
 
-`bell build` compiles. `bell check` runs the whole verified build of Rattle through Bazel: the contracts, the theorem, and the typing of each crate, and the verdict of each program. The registry will run the same command on every published version; [Platform checker](/docs/platform-checker) describes the container it runs it in.
+`bell build` compiles. `bell check` runs the whole verified build of Rattle through Bazel: the contracts, the theorem, and the typing of each crate, and the verdict of each program. The registry runs the same command on every published version; [Platform checker](/docs/platform-checker) describes the container it runs it in.
 
 ## What no run has proven yet
 
-`bell check` is new, and three of its parts no run has seen work:
+The platform checker runs `bell check` on each published version, with real Bazel and the proof kit of the registry: it has accepted packages, and it has met a goal that no proof answers. One part no run has seen work:
 
-- No real Bazel has run `bell check` yet. Its specs run it against a fake `bazel` that writes the build events Bazel's protocol defines. The same Bazel build, run by hand, has been measured; see [The machine](#the-machine).
-- No readable source shows how Rattle prints a failed goal. `bell check` reads it in an assumed form, the form of a Rust diagnostic: the goal in backticks after the word `goal`, and below it a line `--> <path>:<line>:<column>`. A refusal in any other form reads as `undecided` with the text Rattle printed, never as `accepted`.
-- No registry lists a proof kit yet, so no real install of one has run. Its install is proven by specs over a small kit archive; until a kit is listed, a check runs with a Rattle tree of your own in `RATTLE_HOME`; see [The Rattle tree](#the-rattle-tree).
+- No run has shown how Rattle prints a goal whose proof fails. `bell check` reads a refusal as Rattle `3237c14` prints a goal that no proof answers: a line `--> <path>:<line>:<column>` that places the function, and below it a line `goal <name>, line <n> : <statement>`. It takes the first goal of the text, with the place above it. A refusal in any other form reads as `undecided` with the text Rattle printed, never as `accepted`.
 
 ## bell check
 
@@ -39,7 +37,7 @@ For a person, `bell check` prints one line per package and a count:
 
 ```text
 geometry 1.0.0: accepted
-app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
+app 1.0.0: refused in the theorem step, goal overflow_add-result, line 4 : (count.result + 1) < (2 ^ 8) at src/main.rt:3:1
 2 packages: 1 accepted, 1 refused, 0 undecided.
 ```
 
@@ -79,8 +77,8 @@ With `--json`, the outcome is `{ "ok": true, "result": { "packages": [...] } }`,
         "refusal": {
           "kind": "goal-failed",
           "step": "theorem",
-          "goal": "main_terminates",
-          "place": { "path": "src/main.rt", "line": 3, "column": 5 }
+          "goal": "overflow_add-result, line 4 : (count.result + 1) < (2 ^ 8)",
+          "place": { "path": "src/main.rt", "line": 3, "column": 1 }
         }
       }
     ]
@@ -125,7 +123,7 @@ A check runs where Rattle runs: x86-64 Linux with AVX2. The first run of a works
 
 The cost: the README of Rattle asks for 16 GiB of memory and about 10 GB of disk for a verified build. A proof kit takes about 4 GB of disk: 3 GB of recorded results, and the library, which the kit holds a second time beside the toolchain. How much room its install needs at once, and when its compiler takes room of its own, is in [Toolchains](/docs/toolchains#the-store).
 
-The owner of rattlebell measured the Bazel build `bell check` runs by hand, on an x86-64 Linux machine with 16 vCPUs and 64 GB of memory, with Bazel 9.3.1 and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. No run of `bell check` itself has happened yet.
+The owner of rattlebell measured the Bazel build `bell check` runs by hand, on an x86-64 Linux machine with 16 vCPUs and 64 GB of memory, with Bazel 9.3.1 and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. The platform checker, on a task of 8 vCPUs and 32 GB, checks a small package in two to three minutes: 40 to 55 s for the install of the toolchain and the proof kit, and 40 to 100 s for the build.
 
 - Recording the results of the logic and the library of Rattle once, with `bazel build --define checked=record`, took 307 s with a peak of 15.3 GB of memory, and left 30 tar files of 3.0 GB.
 - The Rattle tree takes 1.1 GB of disk, and the output base of Bazel 4.9 GB.
