@@ -229,7 +229,8 @@ const parseCommandArguments = (entry: CommandEntry, argv: string[]): BellResult<
     return parsed;
   }
 
-  // The first positionals are the words of the name of the command.
+  // The first positionals are the words the command was called by, its name or its alias, which by the rule of an
+  // alias in the catalogue has as many words as the name: one.
   const positionals = parsed.value.positionals.slice(entry.name.split(' ').length);
 
   if (!entry.description.allowPositionals && positionals.length > 0)
