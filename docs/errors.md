@@ -43,7 +43,7 @@ These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/
 
 - `toolchain-not-found`: the registry holds no verified toolchain of the commit named, or none at all yet.
 - `proof-kit-not-found`: `bell toolchain install --proof-kit` names a toolchain the registry has built no proof kit for yet, or the registry holds no archive of the kit it lists. The fix is to run the command again once `bell toolchain ls` shows a kit for the toolchain, or to set `RATTLE_HOME` to a checkout of your own.
-- `disk-space-insufficient`: the disk of the store lacks room for the archive of a proof kit and its unpacked tree at once. The fix is to free that much room, then run the command again.
+- `disk-space-insufficient`: the file system of the store lacks room for an archive an install downloads, of a package, a toolchain, or a proof kit, or for its unpacked tree. The fix is to free the room the message names on it, or to set `RATTLEBELL_HOME` to a folder on a disk with room, then run the command again.
 - `toolchain-not-pinned`: `rattlebell.json` names no `rattle`, and `RATTLE_HOME` is not set. The fix is `bell toolchain install`.
 - `toolchain-not-installed`: the store lacks the toolchain the project pins. The fix is `bell toolchain install`.
 - `host-unsupported`: the machine runs the compiler neither directly nor in Docker: it is x86-64 Linux without AVX2, or Windows. In a [build in Docker](/docs/building#build-in-docker) it also stands for a fault of the x86-64 emulation: Docker runs no x86-64 program, or the emulated processor lacks AVX2.
