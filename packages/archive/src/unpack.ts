@@ -1,5 +1,4 @@
 import { createReadStream } from 'node:fs';
-import type { FileHandle } from 'node:fs/promises';
 import { mkdir, open } from 'node:fs/promises';
 import type { Readable } from 'node:stream';
 
@@ -41,16 +40,6 @@ const attemptArchiveWrite = async <T>(call: () => Promise<T>): Promise<BellResul
   }
 };
 
-const writeArchiveChunk = async (file: FileHandle, chunk: Buffer): Promise<BellResult<null>> =>
-{
-  return attemptArchiveWrite(async () =>
-  {
-    await file.writeFile(chunk);
-
-    return null;
-  });
-};
-
 // Writes the archive stream into a new file as it arrives, so an archive of any size takes the memory of one chunk.
 const spoolArchiveStream = async (params: {
   stream: Readable;
@@ -72,7 +61,15 @@ const spoolArchiveStream = async (params: {
     stream: params.stream,
     rules: params.rules,
     expectedSizeBytes: params.expectedSizeBytes,
-    writeChunk: (chunk) => writeArchiveChunk(opened.value, chunk),
+    writeChunk: (chunk) =>
+    {
+      return attemptArchiveWrite(async () =>
+      {
+        await opened.value.writeFile(chunk);
+
+        return null;
+      });
+    },
   });
   const closed = await attemptArchiveWrite(() => opened.value.close());
 
