@@ -2,13 +2,14 @@
 
 This page lists the environment variables `bell` reads: the ones you set, in the table, three that many tools read, and the ones GitHub Actions sets.
 
-| Variable               | What it sets                                                                                       |
-| ---------------------- | -------------------------------------------------------------------------------------------------- |
-| `RATTLEBELL_TOKEN`     | A token that stands before the stored login, for a run in CI.                                      |
-| `RATTLEBELL_REGISTRY`  | The registry, when `--registry` is left out.                                                       |
-| `RATTLEBELL_HOME`      | The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`.          |
-| `RATTLEBELL_ANIMATION` | Set to `off` for plain lines on a terminal, in place of the animated line.                         |
-| `RATTLE_HOME`          | The folder of the Rattle tree that `bell build` and `bell check` use, before any pinned toolchain. |
+| Variable                   | What it sets                                                                                       |
+| -------------------------- | -------------------------------------------------------------------------------------------------- |
+| `RATTLEBELL_TOKEN`         | A token that stands before the stored login, for a run in CI.                                      |
+| `RATTLEBELL_REGISTRY`      | The registry, when `--registry` is left out.                                                       |
+| `RATTLEBELL_HOME`          | The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`.          |
+| `RATTLEBELL_ANIMATION`     | Set to `off` for plain lines on a terminal, in place of the animated line.                         |
+| `RATTLEBELL_UPDATE_NOTICE` | Set to `off` to stop the daily check for a newer `bell` and its notice.                            |
+| `RATTLE_HOME`              | The folder of the Rattle tree that `bell build` and `bell check` use, before any pinned toolchain. |
 
 ## RATTLEBELL_TOKEN
 
@@ -25,6 +26,12 @@ The folder of the store, the toolchains, and the credentials, by default `~/.rat
 ## RATTLEBELL_ANIMATION
 
 Set to `off` for plain lines on a terminal, in place of the animated line that shows what a command does now. Every other value leaves the line animated. See [Commands](/docs/commands#output).
+
+## RATTLEBELL_UPDATE_NOTICE
+
+At most once a day, `bell` asks npm for the newest version of the CLI with `GET https://registry.npmjs.org/-/package/rattlebell/dist-tags`, beside the command it runs and never waiting for the answer. It never asks in CI, under `--json`, when stderr is no terminal, or for `bell completion`. The request carries nothing beyond what an HTTP client sends. The answer is kept in `update-check.json` in `RATTLEBELL_HOME`.
+
+When npm holds a newer version than the one that runs, `bell` writes one line on stderr, at most once a day, that names `npm install --global rattlebell`. Set `RATTLEBELL_UPDATE_NOTICE` to `off` to switch off both the request and the notice.
 
 ## RATTLE_HOME
 

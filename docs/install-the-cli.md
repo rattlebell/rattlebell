@@ -63,3 +63,11 @@ bell --version
 ```
 
 Next, create your first project as [Getting started](/docs/getting-started) shows.
+
+## Update
+
+```sh
+npm install --global rattlebell
+```
+
+With pnpm, run `pnpm add --global rattlebell`; with bun, `bun add --global rattlebell`. Once a day, `bell` names a newer version on a line of its own when npm holds one; [RATTLEBELL_UPDATE_NOTICE](/docs/environment-variables#rattlebell_update_notice) switches that off.

@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { JsonTextOutcomeNotJson } from '../resolve/json-text.ts';
@@ -6,7 +7,7 @@ import type { JsonTextOutcomeNotJson } from '../resolve/json-text.ts';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
 import { parseJsonText } from '../resolve/json-text.ts';
-import { getSystemErrorCode, replaceFileWhole } from './file-system.ts';
+import { attemptFileSystemCall, getSystemErrorCode, replaceFileWhole } from './file-system.ts';
 
 // The part of a zod issue a message names, so the CLI reads the issues of a contract schema without depending on zod.
 type SchemaIssue = {
@@ -160,4 +161,29 @@ export const saveJsonFile = async (params: {
   }
 
   return replaceFileWhole(replacement);
+};
+
+// The folder of the file is created for its owner alone, so a file of bell inside it is read by nobody else.
+export const saveJsonFileInPrivateFolder = async (params: {
+  filePath: string;
+  value: unknown;
+  fileMode?: number;
+}): Promise<BellResult<null>> =>
+{
+  const folderPath = dirname(params.filePath);
+  const created = await attemptFileSystemCall({
+    action: 'create the folder',
+    path: folderPath,
+    call: () =>
+    {
+      return mkdir(folderPath, { recursive: true, mode: 0o700 });
+    },
+  });
+
+  if (!created.success)
+  {
+    return created;
+  }
+
+  return saveJsonFile(params);
 };

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { CommandDescription } from '@rattlebell/contract/commands';
 
+import { versionSchema } from '@rattlebell/contract/versions';
+
 import type { CommandContext, CommandEntry, CommandImplementation, ReportCommandEvent } from './command.ts';
+import type { UpdateNoticeSources } from './update-notice/notice.ts';
+import type { UpdateCheck } from './update-notice/rules.ts';
 
 import { toCommandEntry } from './command.ts';
 import { createCredentialsStore } from './lib/credentials.ts';
@@ -165,7 +169,31 @@ type SpecRun = {
   stderr: string;
 };
 
-const runSpecBell = async (argv: string[], env: Record<string, string> = {}): Promise<SpecRun> =>
+const SPEC_NOW = new Date('2026-12-21T12:00:00.000Z');
+
+// A check kept a moment ago, so a run reads it and asks npm nothing.
+const newerVersionCheck: UpdateCheck = {
+  checkedAt: SPEC_NOW.toISOString(),
+  latestVersion: versionSchema.parse('999.0.0'),
+  noticeShownAt: null,
+};
+
+// Sources that answer the kept check and an immediate empty answer of npm, and save nothing.
+const buildSpecUpdateNoticeSources = (keptCheck: UpdateCheck | null): UpdateNoticeSources =>
+{
+  return {
+    loadCheck: () => Promise.resolve(keptCheck),
+    saveCheck: () => Promise.resolve(),
+    fetchLatestVersion: () => Promise.resolve(null),
+    now: () => SPEC_NOW,
+  };
+};
+
+const runSpecBell = async (
+  argv: string[],
+  env: Record<string, string> = {},
+  keptCheck: UpdateCheck | null = null,
+): Promise<SpecRun> =>
 {
   const recorded = buildRecordedTerminalOutput();
 
@@ -177,13 +205,18 @@ const runSpecBell = async (argv: string[], env: Record<string, string> = {}): Pr
     screen: null,
     animationSeed: 0,
     buildContext: buildSpecContext,
+    updateNotice: buildSpecUpdateNoticeSources(keptCheck),
   });
 
   return { exitCode: exitCode, stdout: recorded.stdout.join(''), stderr: recorded.stderr.join('') };
 };
 
 // A run whose stdout and stderr show on one terminal; answers the rows of its screen, also when the command throws.
-const runSpecBellOnScreen = async (argv: string[], env: Record<string, string> = {}): Promise<string[]> =>
+const runSpecBellOnScreen = async (
+  argv: string[],
+  env: Record<string, string> = {},
+  keptCheck: UpdateCheck | null = null,
+): Promise<string[]> =>
 {
   const terminal = buildHeadlessTerminalOutput({ columns: 80, hasColors: true });
 
@@ -195,6 +228,7 @@ const runSpecBellOnScreen = async (argv: string[], env: Record<string, string> =
     screen: terminal.screen,
     animationSeed: 0,
     buildContext: buildSpecContext,
+    updateNotice: buildSpecUpdateNoticeSources(keptCheck),
   }).catch(() => null);
 
   return terminal.readScreenRows();
@@ -212,6 +246,24 @@ describe('runBell', () =>
     const run = await runSpecBell(['greet', 'ada']);
 
     expect(run).toEqual({ exitCode: 0, stdout: 'Hello, ada.\n', stderr: 'Greeting.\n' });
+  });
+
+  it('shows the notice of a newer bell as the last line on a terminal', async () =>
+  {
+    const rows = await runSpecBellOnScreen(['greet', 'ada'], {}, newerVersionCheck);
+
+    expect(rows.at(-1)).toContain('bell 999.0.0 is out');
+  });
+
+  it('shows no notice of a newer bell under --json, without a terminal, or in CI', async () =>
+  {
+    const jsonRows = await runSpecBellOnScreen(['--json', 'greet', 'ada'], {}, newerVersionCheck);
+    const ciRows = await runSpecBellOnScreen(['greet', 'ada'], { CI: 'true' }, newerVersionCheck);
+    const piped = await runSpecBell(['greet', 'ada'], {}, newerVersionCheck);
+
+    expect(jsonRows.join('\n')).not.toContain('is out');
+    expect(ciRows.join('\n')).not.toContain('is out');
+    expect(piped.stderr).not.toContain('is out');
   });
 
   it('writes an activity as a line of its own where no terminal shows stderr', async () =>
@@ -245,6 +297,7 @@ describe('runBell', () =>
       screen: { getColumns: () => 80, hasColors: false },
       animationSeed: 0,
       buildContext: buildSpecContext,
+      updateNotice: buildSpecUpdateNoticeSources(null),
     });
 
     await expect(running).rejects.toThrow('The wait broke.');
@@ -415,11 +468,12 @@ Options:
     const run = await runSpecBell(['--help']);
 
     expect(run.stdout).toContain(`Environment:
-  RATTLEBELL_TOKEN      A token that stands before the stored login, for a run in CI.
-  RATTLEBELL_REGISTRY   The registry, when --registry is left out.
-  RATTLEBELL_HOME       The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.
-  RATTLEBELL_ANIMATION  Set to off for plain lines on a terminal, in place of the animated line.
-  RATTLE_HOME           The folder of the Rattle tree that bell build and bell check use, before any pinned toolchain.
+  RATTLEBELL_TOKEN          A token that stands before the stored login, for a run in CI.
+  RATTLEBELL_REGISTRY       The registry, when --registry is left out.
+  RATTLEBELL_HOME           The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.
+  RATTLEBELL_ANIMATION      Set to off for plain lines on a terminal, in place of the animated line.
+  RATTLEBELL_UPDATE_NOTICE  Set to off to stop the daily check for a newer bell and its notice.
+  RATTLE_HOME               The folder of the Rattle tree that bell build and bell check use, before any pinned toolchain.
 `);
   });
 
