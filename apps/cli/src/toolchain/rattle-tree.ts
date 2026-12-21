@@ -17,7 +17,7 @@ import { findRattleTreeFolder, rattleHomeCheckoutAdvice, validateRattleTreeFolde
 
 type RattleTreePathKind = 'file' | 'executable-file' | 'folder';
 
-type RattleTreePath = {
+export type RattleTreePath = {
   // Relative to the folder of the tree.
   path: string;
   kind: RattleTreePathKind;
@@ -58,7 +58,7 @@ const isRattleTreePathPresent = async (absolutePath: string, kind: RattleTreePat
   }
 };
 
-const findMissingRattleTreePaths = async (folderPath: string): Promise<RattleTreePath[]> =>
+export const findMissingRattleTreePaths = async (folderPath: string): Promise<RattleTreePath[]> =>
 {
   const missingPaths: RattleTreePath[] = [];
 
@@ -80,10 +80,29 @@ const buildRattleTreeIncompleteFix = (tree: RattleTreeFolderFound): string =>
     case 'rattle-home':
       return `Build Rattle in the checkout ${tree.folderPath} and record its results with \`bazel build --define checked=record\` there, then run \`bell check\` again.`;
     case 'in-store':
-      return `The proof kit ${tree.folderPath} is damaged. Remove the folder ${tree.folderPath} and install the proof kit again once the registry serves proof kits, or set RATTLE_HOME to ${
+      return `The proof kit ${tree.folderPath} is damaged. Run \`bell toolchain install --proof-kit\`, which installs it again, or set RATTLE_HOME to ${
         rattleHomeCheckoutAdvice['bell check']
       }, then run \`bell check\` again.`;
   }
+};
+
+export const buildRattleTreeIncompleteError = (params: {
+  folderPath: string;
+  // At least one.
+  missingPaths: RattleTreePath[];
+  fix: string;
+}): BellError =>
+{
+  const missingPathsText = params.missingPaths.map((treePath) =>
+  {
+    return `${treePath.path} (${rattleTreePathKindLabels[treePath.kind]})`;
+  }).join(', ');
+
+  return {
+    code: 'rattle-tree-incomplete',
+    message: `The Rattle tree ${params.folderPath} lacks what a verified build needs: ${missingPathsText}.`,
+    fix: params.fix,
+  };
 };
 
 const findRattleTreeIncompleteError = async (tree: RattleTreeFolderFound): Promise<BellError | null> =>
@@ -95,16 +114,11 @@ const findRattleTreeIncompleteError = async (tree: RattleTreeFolderFound): Promi
     return null;
   }
 
-  const missingPathsText = missingPaths.map((treePath) =>
-  {
-    return `${treePath.path} (${rattleTreePathKindLabels[treePath.kind]})`;
-  }).join(', ');
-
-  return {
-    code: 'rattle-tree-incomplete',
-    message: `The Rattle tree ${tree.folderPath} lacks what a verified build needs: ${missingPathsText}.`,
+  return buildRattleTreeIncompleteError({
+    folderPath: tree.folderPath,
+    missingPaths: missingPaths,
     fix: buildRattleTreeIncompleteFix(tree),
-  };
+  });
 };
 
 const buildProofKitNotInstalledError = (params: {
@@ -116,9 +130,10 @@ const buildProofKitNotInstalledError = (params: {
     code: 'proof-kit-not-installed',
     message:
       `rattlebell.json pins the Rattle toolchain ${params.rattle}, but the store holds no proof kit for it at ${params.folderPath}.`,
-    fix: `The registry serves no proof kits yet, so bell installs none. Set RATTLE_HOME to ${
-      rattleHomeCheckoutAdvice['bell check']
-    }, then run \`bell check\` again.`,
+    fix:
+      `Run \`bell toolchain install --proof-kit\`, which installs the proof kit of the pinned toolchain, or set RATTLE_HOME to ${
+        rattleHomeCheckoutAdvice['bell check']
+      }, then run \`bell check\` again.`,
   };
 };
 
