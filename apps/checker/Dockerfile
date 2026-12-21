@@ -26,7 +26,9 @@ RUN pnpm install --offline --frozen-lockfile --filter 'rattlebell...' --filter '
 RUN pnpm --filter rattlebell run build && pnpm --filter @rattlebell/checker run build
 
 # The files of the runtime stage, laid out as it holds them. bell reads its version from the package.json one folder
-# above its bundle, so it keeps the layout of its npm package. cp -L, since pnpm links the package of Bazelisk.
+# above its bundle, so it keeps the layout of its npm package. cp -L, since pnpm links the package of Bazelisk. The
+# find sets every folder to 0755 and every file to 0644, so the layout is readable to checker whatever umask the build
+# ran under; the executables then take 0755.
 RUN mkdir -p /stage/opt/rattlebell/bell/dist /stage/opt/bazelisk \
   && cp apps/cli/package.json /stage/opt/rattlebell/bell/ \
   && cp apps/cli/dist/bell.mjs /stage/opt/rattlebell/bell/dist/ \
@@ -35,6 +37,8 @@ RUN mkdir -p /stage/opt/rattlebell/bell/dist /stage/opt/bazelisk \
   && cp apps/checker/dist/THIRD-PARTY-NOTICES /stage/opt/rattlebell/THIRD-PARTY-NOTICES-checker \
   && cp -L apps/checker/node_modules/@bazel/bazelisk/bazelisk-linux_amd64 /stage/opt/bazelisk/bazelisk \
   && cp -L apps/checker/node_modules/@bazel/bazelisk/LICENSE /stage/opt/bazelisk/LICENSE \
+  && find /stage -type d -exec chmod 0755 {} + \
+  && find /stage -type f -exec chmod 0644 {} + \
   && chmod 0755 /stage/opt/rattlebell/bell/dist/bell.mjs /stage/opt/bazelisk/bazelisk \
   && ln -s bell/dist/bell.mjs /stage/opt/rattlebell/bell.mjs
 
@@ -48,6 +52,10 @@ LABEL org.opencontainers.image.source="https://github.com/rattlebell/rattlebell"
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends tini ca-certificates g++ unzip zip \
   && rm -rf /var/lib/apt/lists/*
+
+# No setuid or setgid binary stays: checker runs every build, and a build that escaped its sandbox must find no su,
+# mount, or other binary that would carry it to another user. The runner needs none of them.
+RUN find / -xdev -type f -perm /06000 -exec chmod a-s {} +
 
 # Every bell command, Bazel, and each build action run as checker; the runner alone stays root.
 RUN groupadd --gid 10001 checker \
