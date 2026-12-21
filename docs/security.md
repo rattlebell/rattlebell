@@ -40,7 +40,7 @@ It protects against a version that changes under the same number.
 
 A published version is never replaced: the registry has no way to swap the tarball of a version. Its number stays taken for good, also after an unpublish, and a second publish of it fails with `version-exists`.
 
-A version can be unpublished within 72 hours of its publish, and only while no published version depends on it: each publish records, for each of its dependencies, the newest published version that is not yanked and satisfied the range, and that version then fails to unpublish with `unpublish-has-dependents`. Past the window, the unpublish fails with `unpublish-window-closed`, and the version is immutable. See [Unpublishing](/docs/unpublishing).
+A version can be unpublished within 72 hours of its publish, and only while no published version of its own owner depends on it: each publish records, for each of its dependencies that its own owner published, the newest published version that is not yanked and satisfied the range, and that version then fails to unpublish with `unpublish-has-dependents`. Past the window, the unpublish fails with `unpublish-window-closed`, and the version is immutable. See [Unpublishing](/docs/unpublishing).
 
 ## Yanking
 

@@ -12,7 +12,7 @@ bell unpublish file_path@1.2.0
 
 ## The window
 
-A version can be unpublished within 72 hours of its publish, and only while no published version depends on it. After that, the version is immutable.
+A version can be unpublished within 72 hours of its publish, and only while no published version of its own owner depends on it; a version of another owner that depends on it does not hold it back. After that, the version is immutable.
 
 ## The number stays taken
 
