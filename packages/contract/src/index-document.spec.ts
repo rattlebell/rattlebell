@@ -4,7 +4,7 @@ import type { IndexVersion } from './index-document.ts';
 
 import {
   findNewestResolvableVersion,
-  findVersionPlatformCheckState,
+  getVersionPlatformState,
   indexDocumentSchema,
   isVersionResolvable,
 } from './index-document.ts';
@@ -116,24 +116,25 @@ describe('indexDocumentSchema', () =>
   });
 });
 
-describe('findVersionPlatformCheckState', () =>
+describe('getVersionPlatformState', () =>
 {
   const rattle = rattleRevisionSchema.parse('0123456789abcdef0123456789abcdef01234567');
 
-  it('answers null for every version of a package the platform does not check', () =>
+  it('reads every version of a package the registry does not check as not-checked, whatever its checks say', () =>
   {
-    const platformChecks = [{ rattle: rattle, state: 'refused' as const }];
+    const notChecked = { isCheckedByPlatform: false };
 
-    expect(findVersionPlatformCheckState({ isCheckedByPlatform: false }, { platformChecks: platformChecks }))
-      .toBeNull();
+    expect(getVersionPlatformState(notChecked, { platformChecks: [{ rattle: rattle, state: 'accepted' }] }))
+      .toBe('not-checked');
+    expect(getVersionPlatformState(notChecked, { platformChecks: [] })).toBe('not-checked');
   });
 
   it('reads the checks of a version of a checked package by the rule of the contract, no check as pending', () =>
   {
     const checked = { isCheckedByPlatform: true };
 
-    expect(findVersionPlatformCheckState(checked, { platformChecks: [] })).toBe('pending');
-    expect(findVersionPlatformCheckState(checked, { platformChecks: [{ rattle: rattle, state: 'accepted' }] }))
+    expect(getVersionPlatformState(checked, { platformChecks: [] })).toBe('pending');
+    expect(getVersionPlatformState(checked, { platformChecks: [{ rattle: rattle, state: 'accepted' }] }))
       .toBe('accepted');
   });
 });
