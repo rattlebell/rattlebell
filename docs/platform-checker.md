@@ -11,7 +11,7 @@ The checker starts as root and runs every `bell` command as the user `checker`. 
 1. It reads its settings from the environment of the container, and loads the check from the registry. The check must still be `pending`, and name the same package, version, and toolchain the container was started for.
 2. It writes a throwaway project into the home of `checker`: a private `rattlebell.json` that pins the toolchain of the check with `rattle`, sets `minimumReleaseAgeHours` to `0`, and lists the version under check and every dependency version of the check in `unsafeDependencies`, each at its exact version, with no overrides, and an empty `src/lib.rt`.
 3. It starts a registry origin on the loopback address of the container. The origin answers the archives of packages, toolchains, and proof kits from the storage of the registry, passes the API of the registry on to the registry, and answers everything else with 404.
-4. As `checker`, it runs `bell toolchain install` and `bell install` against that origin. This is bell's own install, with its check of each archive against the integrity the index document and the toolchain list name.
+4. As `checker`, it runs `bell toolchain install --proof-kit` and `bell install` against that origin. This is bell's own install, with its check of each archive against the integrity the index document and the toolchain list name.
 5. It closes the origin, and runs `bell check --json` as `checker`, with a timeout that leaves room for the steps after it.
 6. It kills every process of `checker`, the Bazel server among them.
 7. It reads the one line of JSON `bell check` printed, and stores one answer for the check: `accepted`, `refused` with its refusal, or `undecided`.
@@ -20,7 +20,7 @@ Every package of the build stands in `unsafeDependencies`, because only an entry
 
 - `accepted` when `bell check` accepts it.
 - `refused` when `bell check` refuses it, by a failed goal or by a dependency refused in the same build.
-- `undecided` for everything else: `bell check` reports it undecided, a dependency version cannot be installed, the build holds other packages than the check names, `bell check` fails or prints what the checker cannot read, or the time runs out.
+- `undecided` for everything else: `bell check` reports it undecided, the toolchain, its proof kit, or a dependency version cannot be installed, the build holds other packages than the check names, `bell check` fails or prints what the checker cannot read, or the time runs out.
 
 The registry counts `undecided` and a check with no answer alike: neither is an answer, so an older answer stands; see [The states](/docs/platform-checks#the-states).
 
@@ -81,7 +81,7 @@ Add an empty `src/lib.rt`. To build with the versions the registry checked below
 With your own `bell`, in that folder:
 
 ```sh
-bell toolchain install
+bell toolchain install --proof-kit
 bell install
 bell check
 ```
@@ -92,9 +92,9 @@ With the image, run each command as `checker`. Each run starts from the image ag
 docker run --rm --user checker --env HOME=/home/checker \
   --volume "$PWD/project:/home/checker/project" --volume "$PWD/store:/home/checker/.rattlebell" \
   --workdir /home/checker/project \
-  --entrypoint bell ghcr.io/rattlebell/checker@sha256:<digest> toolchain install
+  --entrypoint bell ghcr.io/rattlebell/checker@sha256:<digest> toolchain install --proof-kit
 ```
 
 Then the same with `install`, and with `check`. The check needs the network, for the Bazel modules of the Rattle tree.
 
-The registry serves no proof kit yet, so `bell check` needs a Rattle tree of your own in `RATTLE_HOME`; see [The Rattle tree](/docs/checking#the-rattle-tree). Mount it into the container and pass `--env RATTLE_HOME=<its path in the container>`. The machine and the cost are those of any check; see [The machine](/docs/checking#the-machine).
+No registry lists a proof kit yet. Until one does, `bell toolchain install --proof-kit` ends with `proof-kit-not-found`, so the checker answers every check `undecided`, and you run the check with a Rattle tree of your own in `RATTLE_HOME` and `bell toolchain install` without `--proof-kit`; see [The Rattle tree](/docs/checking#the-rattle-tree). Mount the tree into the container and pass `--env RATTLE_HOME=<its path in the container>`. The machine and the cost are those of any check; see [The machine](/docs/checking#the-machine).

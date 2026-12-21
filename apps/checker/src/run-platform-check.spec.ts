@@ -230,7 +230,7 @@ describe('runPlatformCheck', () =>
     const projectFolderPath = join(run.homeFolderPath, 'project');
 
     expect(formatCallsWithOrigin(run.calls)).toEqual([
-      `toolchain install ${CHECK_RATTLE} --json | cwd=${projectFolderPath} | registry=origin`,
+      `toolchain install ${CHECK_RATTLE} --proof-kit --json | cwd=${projectFolderPath} | registry=origin`,
       `install --json | cwd=${projectFolderPath} | registry=origin`,
       `check --json --timeout 3550 | cwd=${projectFolderPath} | registry=none`,
     ]);

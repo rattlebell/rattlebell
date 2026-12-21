@@ -195,7 +195,10 @@ const runInstalls = async (params: {
   try
   {
     const installs: BellCommand[] = [
-      { arguments: ['toolchain', 'install', params.run.environment.rattle, '--json'], registryUrl: origin.url },
+      {
+        arguments: ['toolchain', 'install', params.run.environment.rattle, '--proof-kit', '--json'],
+        registryUrl: origin.url,
+      },
       { arguments: ['install', '--json'], registryUrl: origin.url },
     ];
 
