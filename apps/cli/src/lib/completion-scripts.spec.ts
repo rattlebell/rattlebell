@@ -21,6 +21,7 @@ const buildSpecCommandEntry = (params: {
   return toCommandEntry({
     name: params.name,
     description: {
+      alias: null,
       summary: params.summary,
       usage: `bell ${params.name}`,
       options: params.options,
@@ -164,6 +165,33 @@ describe('formatCompletionScript', () =>
 
     expect(completeInBash(script, ['bell', 'install', '--no'])).toEqual(['--no-frozen-lockfile']);
     expect(completeInBash(script, ['bell', 'build', '--no'])).toEqual([]);
+  });
+
+  it('completes the options of install after its alias i in bash, and offers the alias as no command', () =>
+  {
+    const script = formatBashScriptOf(commands);
+
+    expect(completeInBash(script, ['bell', 'i', '--no'])).toEqual(['--no-frozen-lockfile']);
+    expect(completeInBash(script, ['bell', '--json', 'i', '--fro'])).toEqual(['--frozen-lockfile']);
+    expect(completeInBash(script, ['bell', 'i'])).toEqual(['init', 'install', 'info']);
+  });
+
+  it('takes the alias i for install in the zsh and fish scripts', () =>
+  {
+    const zshScript = formatCompletionScript({ shell: 'zsh', commands: commands, globalOptions: globalCommandOptions });
+    const fishScript = formatCompletionScript({
+      shell: 'fish',
+      commands: commands,
+      globalOptions: globalCommandOptions,
+    });
+
+    expect(zshScript).toContain(`        install|i)
+          command_flags=(
+            '--frozen-lockfile'`);
+    expect(zshScript).not.toContain(`'i:`);
+    expect(fishScript).toMatch(/not __fish_seen_subcommand_from .* install i /u);
+    expect(fishScript).toContain(`--condition '__fish_seen_subcommand_from install i' --long-option frozen-lockfile`);
+    expect(fishScript).not.toContain('--arguments i ');
   });
 
   it('registers the bash completion for every name of the program', () =>
