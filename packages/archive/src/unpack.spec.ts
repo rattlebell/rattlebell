@@ -16,6 +16,7 @@ import {
   PACKAGE_MANIFEST,
   PROOF_KIT_FIXTURE_ENTRIES,
   removeTemporaryFolders,
+  sumFixtureFileBodyBytes,
   TOOLCHAIN_FIXTURE_ENTRIES,
   writeFolderFiles,
 } from './archive.fixtures.ts';
@@ -111,13 +112,6 @@ const unpackIntoWorkFolder = async (params: {
   });
 
   return { result: result, archiveFilePath: archiveFilePath, targetFolderPath: targetFolderPath };
-};
-
-const sumFileBodyBytes = (entries: ArchiveFixtureEntry[]): number =>
-{
-  return entries
-    .filter((entry) => entry.type === 'File')
-    .reduce((sum, entry) => sum + Buffer.byteLength(entry.body), 0);
 };
 
 describe('unpackArchive', () =>
@@ -259,7 +253,7 @@ describe('unpackArchive', () =>
     });
 
     expect(run.result).toEqual({ success: true, value: null });
-    expect(unpackedSizes).toEqual([sumFileBodyBytes(TOOLCHAIN_FIXTURE_ENTRIES)]);
+    expect(unpackedSizes).toEqual([sumFixtureFileBodyBytes(TOOLCHAIN_FIXTURE_ENTRIES)]);
   });
 
   it('answers the refusal of the check of the unpacked size and writes nothing', async () =>

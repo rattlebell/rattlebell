@@ -1,16 +1,14 @@
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { LockedToolchain } from '@rattlebell/contract/lockfile';
-import type { Integrity } from '@rattlebell/contract/versions';
 
 import { proofKitArchiveRules } from '@rattlebell/archive/proof-kit-rules';
 import { toolchainArchiveRules } from '@rattlebell/archive/toolchain-rules';
-import { integritySchema, integrityToHexDigest } from '@rattlebell/contract/versions';
+import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import type { FreeDiskBytesLoader, ReplacingArchiveStore, UnpackedArchiveStore } from './unpacked-archive-store.ts';
 
-import { attemptFileSystemCall, loadFreeDiskBytes } from './file-system.ts';
+import { loadFreeDiskBytes } from './file-system.ts';
 import { createReplacingArchiveStore, createUnpackedArchiveStore } from './unpacked-archive-store.ts';
 
 // The global store of unpacked Rattle toolchains, one folder per target, commit, and archive integrity; each folder
@@ -21,10 +19,7 @@ export type ToolchainStore = UnpackedArchiveStore<LockedToolchain>;
 // toolchain it belongs to. The integrity of the kit archive it was unpacked from stands in a record inside the tree,
 // since the registry may build the kit of a toolchain again; a replace writes the record before the tree reaches its
 // place.
-export type ProofKitStore = ReplacingArchiveStore<LockedToolchain> & {
-  // null when no kit stands at the place of the key, or its record holds no integrity.
-  loadIntegrity: (key: LockedToolchain) => Promise<Integrity | null>;
-};
+export type ProofKitStore = ReplacingArchiveStore<LockedToolchain>;
 
 export const TOOLCHAINS_FOLDER_NAME = 'toolchains';
 
@@ -55,32 +50,11 @@ export const createProofKitStore = (
   loadFreeBytes: FreeDiskBytesLoader = loadFreeDiskBytes,
 ): ProofKitStore =>
 {
-  const kits = createReplacingArchiveStore<LockedToolchain>({
+  return createReplacingArchiveStore<LockedToolchain>({
     rootFolderPath: rootFolderPath,
     rules: proofKitArchiveRules,
     toRelativeFolderPath: toToolchainFolderPath,
     loadFreeDiskBytes: loadFreeBytes,
     integrityRecordRelativePath: PROOF_KIT_INTEGRITY_RECORD_PATH,
   });
-
-  const loadIntegrity = async (key: LockedToolchain): Promise<Integrity | null> =>
-  {
-    const recordFilePath = join(kits.getFolderPath(key), PROOF_KIT_INTEGRITY_RECORD_PATH);
-    const recordText = await attemptFileSystemCall({
-      action: 'read the integrity record',
-      path: recordFilePath,
-      call: () => readFile(recordFilePath, 'utf8'),
-    });
-
-    if (!recordText.success)
-    {
-      return null;
-    }
-
-    const integrity = integritySchema.safeParse(recordText.value.trimEnd());
-
-    return integrity.success ? integrity.data : null;
-  };
-
-  return { ...kits, loadIntegrity: loadIntegrity };
 };

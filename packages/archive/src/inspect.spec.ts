@@ -20,11 +20,12 @@ import {
   PACKAGE_MANIFEST,
   PROOF_KIT_FIXTURE_ENTRIES,
   removeTemporaryFolders,
+  sumFixtureFileBodyBytes,
   TOOLCHAIN_FIXTURE_ENTRIES,
   writeFolderFiles,
 } from './archive.fixtures.ts';
 import { drainArchiveStream, inspectArchive, readArchiveEntries } from './inspect.ts';
-import { computeStreamIntegrity } from './integrity.ts';
+import { computeIntegrity } from './integrity.ts';
 import { packPackageFolder } from './pack.ts';
 import { proofKitArchiveRules } from './proof-kit-rules.ts';
 import type { ArchiveRules } from './rules.ts';
@@ -261,7 +262,7 @@ describe('inspectArchive', () =>
 
 describe('drainArchiveStream', () =>
 {
-  it('hands every chunk to the sink in order and answers the integrity computeStreamIntegrity answers', async () =>
+  it('hands every chunk to the sink in order and answers the integrity and the size of the bytes whole', async () =>
   {
     const bytes = Buffer.alloc(256 * 1024, 'k');
     const written: Buffer[] = [];
@@ -280,7 +281,7 @@ describe('drainArchiveStream', () =>
 
     expect(drained).toEqual({
       success: true,
-      value: await computeStreamIntegrity(buildCountingSource(bytes, 16 * 1024).source),
+      value: { integrity: computeIntegrity(bytes), sizeBytes: bytes.length },
     });
     expect(Buffer.concat(written)).toEqual(bytes);
   });
@@ -388,11 +389,9 @@ describe('readArchiveEntries', () =>
       Readable.from([buildProofKitArchive(PROOF_KIT_FIXTURE_ENTRIES)]),
       proofKitArchiveRules,
     );
-    const fileBodyBytes = PROOF_KIT_FIXTURE_ENTRIES
-      .filter((entry) => entry.type === 'File')
-      .reduce((sum, entry) => sum + Buffer.byteLength(entry.body), 0);
-
-    expect(contents.success ? contents.value.unpackedBytes : null).toBe(fileBodyBytes);
+    expect(contents.success ? contents.value.unpackedBytes : null).toBe(
+      sumFixtureFileBodyBytes(PROOF_KIT_FIXTURE_ENTRIES),
+    );
   });
 
   it.each([

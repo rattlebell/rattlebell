@@ -13,6 +13,7 @@ import type { StreamIntegrity } from './integrity.ts';
 import type { ArchiveRefusal, ArchiveRules } from './rules.ts';
 
 import { createArchiveDecompressor } from './decompress.ts';
+import { toErrorMessage } from './error-message.ts';
 import { drainArchiveStream, readArchiveEntries } from './inspect.ts';
 import { buildArchiveRefusalError } from './rules.ts';
 
@@ -26,11 +27,6 @@ const buildWriteFailure = (cause: string): BellError =>
     fix:
       'Make sure the target folder is writable and the disk has space, then run the same command again; if it keeps failing, report the command and this message to the maintainers of rattlebell.',
   };
-};
-
-const toErrorMessage = (error: unknown): string =>
-{
-  return error instanceof Error ? error.message : String(error);
 };
 
 const attemptArchiveWrite = async <T>(call: () => Promise<T>): Promise<BellResult<T>> =>
@@ -49,13 +45,7 @@ const writeArchiveChunk = async (file: FileHandle, chunk: Buffer): Promise<BellR
 {
   return attemptArchiveWrite(async () =>
   {
-    let writtenByteCount = 0;
-
-    while (writtenByteCount < chunk.length)
-    {
-      const written = await file.write(chunk, writtenByteCount, chunk.length - writtenByteCount);
-      writtenByteCount += written.bytesWritten;
-    }
+    await file.writeFile(chunk);
 
     return null;
   });

@@ -5,6 +5,7 @@ import type { PublishedManifest } from '@rattlebell/contract/manifest';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import type { Integrity } from '@rattlebell/contract/versions';
 
+import { toErrorMessage } from './error-message.ts';
 import type { StreamIntegrity } from './integrity.ts';
 import { buildStreamIntegrityHasher } from './integrity.ts';
 import type { ArchiveEntry, ArchiveRules } from './rules.ts';
@@ -63,7 +64,7 @@ const readNextArchiveChunk = async (chunks: AsyncIterator<unknown>): Promise<Arc
   }
   catch (e)
   {
-    return { kind: 'failed', cause: e instanceof Error ? e.message : String(e) };
+    return { kind: 'failed', cause: toErrorMessage(e) };
   }
 };
 

@@ -111,6 +111,14 @@ export const PROOF_KIT_FIXTURE_ENTRIES: ArchiveFixtureEntry[] = [
   { path: 'library/core/lib.rt', type: 'File', mode: 0o644, body: 'fn main() {}' },
 ];
 
+// The bytes the files of the entries take on disk once unpacked.
+export const sumFixtureFileBodyBytes = (entries: ArchiveFixtureEntry[]): number =>
+{
+  return entries
+    .filter((entry) => entry.type === 'File')
+    .reduce((sum, entry) => sum + Buffer.byteLength(entry.body), 0);
+};
+
 // The blocks in the order given, ended by the two zero blocks that mark the end of a tar.
 const concatTarBlocks = (blocks: Buffer[]): Buffer =>
 {

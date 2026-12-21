@@ -2,7 +2,7 @@ import type { Stats } from 'node:fs';
 import type { Readable } from 'node:stream';
 
 import { createHash } from 'node:crypto';
-import { chmod, lstat, mkdir, mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, stat } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -12,6 +12,7 @@ import type { Integrity } from '@rattlebell/contract/versions';
 import type { ArchiveRules } from '@rattlebell/archive/rules';
 
 import { unpackArchive } from '@rattlebell/archive/unpack';
+import { integritySchema } from '@rattlebell/contract/versions';
 
 import {
   attemptFileSystemCall,
@@ -43,6 +44,9 @@ export type UnpackedArchiveStore<TKey> = StoreFolders<TKey> & {
 
 // A global store of unpacked archives whose add replaces the folder that stands at the key.
 export type ReplacingArchiveStore<TKey> = StoreFolders<TKey> & {
+  // The integrity the record in the folder of the key names; null when no folder or no record stands there, or the
+  // record holds no integrity, which a replace mends.
+  loadIntegrity: (key: TKey) => Promise<BellResult<Integrity | null>>;
   // Unpacks the archive after its integrity holds, runs prepareTree on the unpacked tree, records the integrity in it,
   // and puts it at the place of the key, replacing the folder that stands there: the place shows the old folder, for a
   // moment none, then the new one, never a half one, and a failure before the move leaves the old folder. Consumes the
@@ -58,7 +62,7 @@ export type ReplacingArchiveStore<TKey> = StoreFolders<TKey> & {
 
 export type FreeDiskBytesLoader = (folderPath: string) => Promise<BellResult<number>>;
 
-export type UnpackedArchiveStoreSettings<TKey> = {
+type UnpackedArchiveStoreSettings<TKey> = {
   rootFolderPath: string;
   rules: ArchiveRules;
   // The folder of a key relative to the root; distinct keys map to distinct folders that hold no other key.
@@ -77,8 +81,8 @@ type WorkFolder = {
 
 // The process an add runs in, which the name of its work folder carries, so a later add tells a live one from a dead.
 type WorkFolderOwner = {
-  // The first 12 hex digits of the SHA-256 of the host name.
-  host: string;
+  // The hash of the host name and the pid namespace, as buildWorkFolderOwnerHash builds it.
+  ownerHash: string;
   pid: number;
   startMs: number;
 };
@@ -86,15 +90,66 @@ type WorkFolderOwner = {
 const WORK_FOLDER_PREFIX = '.unpack-';
 
 // The six characters mkdtemp appends close the name.
-const WORK_FOLDER_NAME_PATTERN = /^\.unpack-(?<host>[0-9a-f]{12})-(?<pid>\d+)-(?<startMs>\d+)-[0-9A-Za-z]{6}$/u;
+const WORK_FOLDER_NAME_PATTERN = /^\.unpack-(?<ownerHash>[0-9a-f]{12})-(?<pid>\d+)-(?<startMs>\d+)-[0-9A-Za-z]{6}$/u;
 
 // A pid of another host or pid namespace says nothing here, so only age tells its work folder dead.
 const FOREIGN_WORK_FOLDER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-const currentWorkFolderOwner: WorkFolderOwner = {
-  host: createHash('sha256').update(hostname()).digest('hex').slice(0, 12),
-  pid: process.pid,
-  startMs: Math.round(performance.timeOrigin),
+// The link names the pid namespace on Linux, such as `pid:[4026531836]`; macOS has no /proc.
+const PID_NAMESPACE_LINK_PATH = '/proc/self/ns/pid';
+
+// Two processes on one host name may run in distinct pid namespaces, such as containers that share the network of the
+// host, where one pid names distinct processes; so the hash covers both.
+export const buildWorkFolderOwnerHash = (hostName: string, pidNamespace: string): string =>
+{
+  return createHash('sha256').update(`${hostName}\n${pidNamespace}`).digest('hex').slice(0, 12);
+};
+
+// The empty text where the system has no pid namespace link.
+export const loadCurrentPidNamespace = async (): Promise<BellResult<string>> =>
+{
+  const pidNamespace = await attemptFileSystemCallTolerating({
+    action: 'read the link',
+    path: PID_NAMESPACE_LINK_PATH,
+    toleratedSystemCodes: ['ENOENT'],
+    call: () => readlink(PID_NAMESPACE_LINK_PATH),
+  });
+
+  if (!pidNamespace.success)
+  {
+    return pidNamespace;
+  }
+
+  return { success: true, value: pidNamespace.value ?? '' };
+};
+
+const loadWorkFolderOwnerOnce = async (): Promise<BellResult<WorkFolderOwner>> =>
+{
+  const pidNamespace = await loadCurrentPidNamespace();
+
+  if (!pidNamespace.success)
+  {
+    return pidNamespace;
+  }
+
+  return {
+    success: true,
+    value: {
+      ownerHash: buildWorkFolderOwnerHash(hostname(), pidNamespace.value),
+      pid: process.pid,
+      startMs: Math.round(performance.timeOrigin),
+    },
+  };
+};
+
+// The pid namespace of a process never changes, so the first load holds for every add of the process.
+let currentWorkFolderOwner: Promise<BellResult<WorkFolderOwner>> | null = null;
+
+const loadCurrentWorkFolderOwner = (): Promise<BellResult<WorkFolderOwner>> =>
+{
+  currentWorkFolderOwner ??= loadWorkFolderOwnerOnce();
+
+  return currentWorkFolderOwner;
 };
 
 const removeEntryWriteRights = async (entryPath: string, mode: number): Promise<BellResult<null>> =>
@@ -233,12 +288,12 @@ const parseWorkFolderOwner = (folderName: string): WorkFolderOwner | null =>
 {
   const groups = WORK_FOLDER_NAME_PATTERN.exec(folderName)?.groups;
 
-  if (groups?.['host'] === undefined || groups['pid'] === undefined || groups['startMs'] === undefined)
+  if (groups?.['ownerHash'] === undefined || groups['pid'] === undefined || groups['startMs'] === undefined)
   {
     return null;
   }
 
-  return { host: groups['host'], pid: Number(groups['pid']), startMs: Number(groups['startMs']) };
+  return { ownerHash: groups['ownerHash'], pid: Number(groups['pid']), startMs: Number(groups['startMs']) };
 };
 
 // EPERM names a process that runs under another user.
@@ -256,26 +311,30 @@ const isProcessRunning = (pid: number): boolean =>
   }
 };
 
-const isWorkFolderAbandoned = async (folderPath: string, owner: WorkFolderOwner): Promise<boolean> =>
+const isWorkFolderAbandoned = async (params: {
+  folderPath: string;
+  folderOwner: WorkFolderOwner;
+  currentOwner: WorkFolderOwner;
+}): Promise<boolean> =>
 {
-  if (owner.host === currentWorkFolderOwner.host)
+  if (params.folderOwner.ownerHash === params.currentOwner.ownerHash)
   {
-    return owner.pid === currentWorkFolderOwner.pid
-      ? owner.startMs !== currentWorkFolderOwner.startMs
-      : !isProcessRunning(owner.pid);
+    return params.folderOwner.pid === params.currentOwner.pid
+      ? params.folderOwner.startMs !== params.currentOwner.startMs
+      : !isProcessRunning(params.folderOwner.pid);
   }
 
   const stats = await attemptFileSystemCall({
     action: 'read the age of',
-    path: folderPath,
-    call: () => lstat(folderPath),
+    path: params.folderPath,
+    call: () => lstat(params.folderPath),
   });
 
   return stats.success && Date.now() - stats.value.mtimeMs > FOREIGN_WORK_FOLDER_MAX_AGE_MS;
 };
 
 // A work folder an older bell named without its owner stays, since nothing tells whether its add still runs.
-const sweepAbandonedWorkFolders = async (parentFolderPath: string): Promise<void> =>
+const sweepAbandonedWorkFolders = async (parentFolderPath: string, currentOwner: WorkFolderOwner): Promise<void> =>
 {
   const names = await attemptFileSystemCall({
     action: 'list the folder',
@@ -291,10 +350,13 @@ const sweepAbandonedWorkFolders = async (parentFolderPath: string): Promise<void
 
   for (const name of names.value)
   {
-    const owner = parseWorkFolderOwner(name);
+    const folderOwner = parseWorkFolderOwner(name);
     const folderPath = join(parentFolderPath, name);
 
-    if (owner !== null && (await isWorkFolderAbandoned(folderPath, owner)))
+    if (
+      folderOwner !== null
+      && (await isWorkFolderAbandoned({ folderPath: folderPath, folderOwner: folderOwner, currentOwner: currentOwner }))
+    )
     {
       await deleteWorkFolderQuietly(folderPath);
     }
@@ -330,12 +392,9 @@ const validateFreeDiskBytes = async (params: {
   };
 };
 
-const createWorkFolder = async (parentFolderPath: string): Promise<BellResult<WorkFolder>> =>
+const createWorkFolder = async (parentFolderPath: string, owner: WorkFolderOwner): Promise<BellResult<WorkFolder>> =>
 {
-  const prefix = join(
-    parentFolderPath,
-    `${WORK_FOLDER_PREFIX}${currentWorkFolderOwner.host}-${currentWorkFolderOwner.pid}-${currentWorkFolderOwner.startMs}-`,
-  );
+  const prefix = join(parentFolderPath, `${WORK_FOLDER_PREFIX}${owner.ownerHash}-${owner.pid}-${owner.startMs}-`);
   const folderPath = await attemptFileSystemCall({
     action: 'create a fresh folder at',
     path: prefix,
@@ -357,17 +416,26 @@ const createWorkFolder = async (parentFolderPath: string): Promise<BellResult<Wo
   };
 };
 
-// The core of every add: sweeps the dead work folders beside the key, checks the free space, unpacks the archive into a
-// fresh work folder, and hands the unpacked tree to the placement; the work folder goes whatever it answers.
-const addThroughWorkFolder = async <TKey>(params: {
+type WorkFolderAddition<TKey> = {
   settings: UnpackedArchiveStoreSettings<TKey>;
   folderPath: string;
   archive: Readable;
   expectedIntegrity: Integrity;
   expectedSizeBytes: number | null;
   placeUnpackedTree: (workFolder: WorkFolder) => Promise<BellResult<{ folderPath: string; }>>;
-}): Promise<BellResult<{ folderPath: string; }>> =>
+};
+
+const unpackIntoWorkFolderAndPlace = async <TKey>(
+  params: WorkFolderAddition<TKey>,
+): Promise<BellResult<{ folderPath: string; }>> =>
 {
+  const owner = await loadCurrentWorkFolderOwner();
+
+  if (!owner.success)
+  {
+    return owner;
+  }
+
   const parentFolderPath = dirname(params.folderPath);
   const created = await attemptFileSystemCall({
     action: 'create the folder',
@@ -380,7 +448,7 @@ const addThroughWorkFolder = async <TKey>(params: {
     return created;
   }
 
-  await sweepAbandonedWorkFolders(parentFolderPath);
+  await sweepAbandonedWorkFolders(parentFolderPath, owner.value);
 
   if (params.expectedSizeBytes !== null)
   {
@@ -397,7 +465,7 @@ const addThroughWorkFolder = async <TKey>(params: {
     }
   }
 
-  const workFolder = await createWorkFolder(parentFolderPath);
+  const workFolder = await createWorkFolder(parentFolderPath, owner.value);
 
   if (!workFolder.success)
   {
@@ -449,7 +517,25 @@ const addThroughWorkFolder = async <TKey>(params: {
   }
 };
 
-export const createStoreFolders = <TKey>(params: {
+// The core of every add: sweeps the dead work folders beside the key, checks the free space, unpacks the archive into a
+// fresh work folder, and hands the unpacked tree to the placement; the work folder goes whatever it answers, and so
+// does the archive stream.
+const addThroughWorkFolder = async <TKey>(
+  params: WorkFolderAddition<TKey>,
+): Promise<BellResult<{ folderPath: string; }>> =>
+{
+  try
+  {
+    return await unpackIntoWorkFolderAndPlace(params);
+  }
+  finally
+  {
+    // A no-op once the archive was read; frees the source of a stream the add never read.
+    params.archive.destroy();
+  }
+};
+
+const createStoreFolders = <TKey>(params: {
   rootFolderPath: string;
   // The folder of a key relative to the root; distinct keys map to distinct folders that hold no other key.
   toRelativeFolderPath: (key: TKey) => string;
@@ -522,46 +608,31 @@ export const createUnpackedArchiveStore = <TKey>(
     return { success: true, value: { folderPath: params.folderPath } };
   };
 
-  const addArchive = async (addition: {
-    key: TKey;
-    archive: Readable;
-    expectedIntegrity: Integrity;
-    expectedSizeBytes: number | null;
-  }): Promise<BellResult<{ folderPath: string; }>> =>
-  {
-    const folderPath = folders.getFolderPath(addition.key);
-
-    if (await folders.has(addition.key))
-    {
-      return { success: true, value: { folderPath: folderPath } };
-    }
-
-    return addThroughWorkFolder({
-      settings: settings,
-      folderPath: folderPath,
-      archive: addition.archive,
-      expectedIntegrity: addition.expectedIntegrity,
-      expectedSizeBytes: addition.expectedSizeBytes,
-      placeUnpackedTree: (workFolder) =>
-      {
-        return placeTreeKeepingStanding({ key: addition.key, folderPath: folderPath, workFolder: workFolder });
-      },
-    });
-  };
-
   return {
     ...folders,
     add: async (addition) =>
     {
-      try
+      const folderPath = folders.getFolderPath(addition.key);
+
+      if (await folders.has(addition.key))
       {
-        return await addArchive(addition);
-      }
-      finally
-      {
-        // A no-op once the archive was read; frees the source of a stream add never read.
+        // The add reads none of the archive, so its source is freed here.
         addition.archive.destroy();
+
+        return { success: true, value: { folderPath: folderPath } };
       }
+
+      return addThroughWorkFolder({
+        settings: settings,
+        folderPath: folderPath,
+        archive: addition.archive,
+        expectedIntegrity: addition.expectedIntegrity,
+        expectedSizeBytes: addition.expectedSizeBytes,
+        placeUnpackedTree: (workFolder) =>
+        {
+          return placeTreeKeepingStanding({ key: addition.key, folderPath: folderPath, workFolder: workFolder });
+        },
+      });
     },
   };
 };
@@ -770,36 +841,55 @@ export const createReplacingArchiveStore = <TKey>(
     return { success: true, value: { folderPath: params.folderPath } };
   };
 
+  const loadIntegrity = async (key: TKey): Promise<BellResult<Integrity | null>> =>
+  {
+    const recordFilePath = join(folders.getFolderPath(key), settings.integrityRecordRelativePath);
+    const recordText = await attemptFileSystemCallTolerating({
+      action: 'read the integrity record',
+      path: recordFilePath,
+      // ENOTDIR: an entry that is no folder stands on the path, such as a file at the place of the key.
+      toleratedSystemCodes: ['ENOENT', 'ENOTDIR'],
+      call: () => readFile(recordFilePath, 'utf8'),
+    });
+
+    if (!recordText.success)
+    {
+      return recordText;
+    }
+
+    if (recordText.value === null)
+    {
+      return { success: true, value: null };
+    }
+
+    const integrity = integritySchema.safeParse(recordText.value.trimEnd());
+
+    return { success: true, value: integrity.success ? integrity.data : null };
+  };
+
   return {
     ...folders,
+    loadIntegrity: loadIntegrity,
     replace: async (replacement) =>
     {
       const folderPath = folders.getFolderPath(replacement.key);
 
-      try
-      {
-        return await addThroughWorkFolder({
-          settings: settings,
-          folderPath: folderPath,
-          archive: replacement.archive,
-          expectedIntegrity: replacement.expectedIntegrity,
-          expectedSizeBytes: replacement.expectedSizeBytes,
-          placeUnpackedTree: (workFolder) =>
-          {
-            return placeTreeReplacing({
-              folderPath: folderPath,
-              expectedIntegrity: replacement.expectedIntegrity,
-              prepareTree: replacement.prepareTree,
-              workFolder: workFolder,
-            });
-          },
-        });
-      }
-      finally
-      {
-        // A no-op once the archive was read; frees the source of a stream the replace never read.
-        replacement.archive.destroy();
-      }
+      return addThroughWorkFolder({
+        settings: settings,
+        folderPath: folderPath,
+        archive: replacement.archive,
+        expectedIntegrity: replacement.expectedIntegrity,
+        expectedSizeBytes: replacement.expectedSizeBytes,
+        placeUnpackedTree: (workFolder) =>
+        {
+          return placeTreeReplacing({
+            folderPath: folderPath,
+            expectedIntegrity: replacement.expectedIntegrity,
+            prepareTree: replacement.prepareTree,
+            workFolder: workFolder,
+          });
+        },
+      });
     },
   };
 };

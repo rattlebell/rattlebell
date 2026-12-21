@@ -1,6 +1,5 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import type { Readable } from 'node:stream';
 
 import type { Integrity } from '@rattlebell/contract/versions';
 import { integritySchema } from '@rattlebell/contract/versions';
@@ -62,23 +61,4 @@ export const sha256HexToIntegrity = (hex: string): Integrity =>
   }
 
   return base64DigestToIntegrity(Buffer.from(hex, 'hex').toString('base64'));
-};
-
-// Throws for a stream that fails, or that yields anything but bytes.
-export const computeStreamIntegrity = async (stream: Readable): Promise<StreamIntegrity> =>
-{
-  const hasher = buildStreamIntegrityHasher();
-  const chunks: AsyncIterable<unknown> = stream;
-
-  for await (const chunk of chunks)
-  {
-    if (!(chunk instanceof Uint8Array))
-    {
-      throw new Error('A stream to hash yielded a chunk that is not bytes.');
-    }
-
-    hasher.update(chunk);
-  }
-
-  return hasher.finish();
 };

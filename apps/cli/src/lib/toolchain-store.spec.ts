@@ -1,7 +1,6 @@
 import type { PathLike } from 'node:fs';
 import type * as FileSystem from 'node:fs/promises';
 
-import { createHash } from 'node:crypto';
 import { chmod, mkdir, readdir, readFile, rename, stat, utimes, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ArchiveFixtureEntry } from '@rattlebell/archive/archive.fixtures';
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { FreeDiskBytesLoader } from './unpacked-archive-store.ts';
 
@@ -18,6 +18,7 @@ import {
   buildProofKitArchive,
   buildToolchainTarball,
   PROOF_KIT_FIXTURE_ENTRIES,
+  sumFixtureFileBodyBytes,
   TOOLCHAIN_FIXTURE_ENTRIES,
 } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
@@ -27,6 +28,7 @@ import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createProofKitStore, createToolchainStore, PROOF_KIT_INTEGRITY_RECORD_PATH } from './toolchain-store.ts';
+import { buildWorkFolderOwnerHash, loadCurrentPidNamespace } from './unpacked-archive-store.ts';
 
 // Every call stays real; a spec may let a concurrent replace place its tree just before a rename.
 vi.mock('node:fs/promises', async (importOriginal) =>
@@ -175,11 +177,29 @@ const OTHER_KIT_BYTES = buildProofKitArchive(
     return entry.path === 'build/checked/logic.tar' ? { ...entry, body: 'other recorded results' } : entry;
   }),
 );
-const KIT_FILE_BODY_BYTES = PROOF_KIT_FIXTURE_ENTRIES
-  .filter((entry) => entry.type === 'File')
-  .reduce((sum, entry) => sum + Buffer.byteLength(entry.body), 0);
+const NO_INTEGRITY = { success: true, value: null };
 
-const WORK_FOLDER_HOST = createHash('sha256').update(hostname()).digest('hex').slice(0, 12);
+const buildIntegrityAnswer = (bytes: Buffer): BellResult<Integrity | null> =>
+{
+  return { success: true, value: computeIntegrity(bytes) };
+};
+
+const loadPidNamespaceForSpec = async (): Promise<string> =>
+{
+  const pidNamespace = await loadCurrentPidNamespace();
+
+  if (!pidNamespace.success)
+  {
+    throw new Error(pidNamespace.error.message);
+  }
+
+  return pidNamespace.value;
+};
+
+const PID_NAMESPACE = await loadPidNamespaceForSpec();
+const WORK_FOLDER_HOST = buildWorkFolderOwnerHash(hostname(), PID_NAMESPACE);
+// The owner of a process on this host name in another pid namespace, such as a container on the network of the host.
+const OTHER_PID_NAMESPACE_HOST = buildWorkFolderOwnerHash(hostname(), `${PID_NAMESPACE}-other`);
 const WORK_FOLDER_START_MS = Math.round(performance.timeOrigin);
 // Above the largest pid Linux and macOS hand out, so no process runs under it.
 const DEAD_PID = 2147483646;
@@ -235,7 +255,7 @@ describe('createProofKitStore', () =>
     const proofKits = createProofKitStore(rootFolderPath);
     const preparedFolderPaths: string[] = [];
 
-    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toBeNull();
+    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toEqual(NO_INTEGRITY);
 
     const outcome = await replaceKit({
       proofKits: proofKits,
@@ -258,7 +278,7 @@ describe('createProofKitStore', () =>
     expect(await readFile(join(folderPath, PROOF_KIT_INTEGRITY_RECORD_PATH), 'utf8')).toBe(
       `${computeIntegrity(KIT_BYTES)}\n`,
     );
-    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toBe(computeIntegrity(KIT_BYTES));
+    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toEqual(buildIntegrityAnswer(KIT_BYTES));
     expect(await readdir(getKeyParentFolderPath(rootFolderPath))).toEqual([
       integrityToHexDigest(TOOLCHAIN_KEY.integrity),
     ]);
@@ -299,7 +319,7 @@ describe('createProofKitStore', () =>
     const folderPath = proofKits.getFolderPath(TOOLCHAIN_KEY);
     expect(outcome).toEqual({ success: true, value: { folderPath: folderPath } });
     expect(await readLogicTar(folderPath)).toBe('other recorded results');
-    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toBe(computeIntegrity(OTHER_KIT_BYTES));
+    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toEqual(buildIntegrityAnswer(OTHER_KIT_BYTES));
     expect(await readdir(getKeyParentFolderPath(rootFolderPath))).toEqual([
       integrityToHexDigest(TOOLCHAIN_KEY.integrity),
     ]);
@@ -320,24 +340,51 @@ describe('createProofKitStore', () =>
 
     expect(outcome).toEqual({ success: false, error: prepareFailure });
     expect(await readLogicTar(proofKits.getFolderPath(TOOLCHAIN_KEY))).toBe('recorded results');
-    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toBe(computeIntegrity(KIT_BYTES));
+    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toEqual(buildIntegrityAnswer(KIT_BYTES));
     expect(await readdir(getKeyParentFolderPath(rootFolderPath))).toEqual([
       integrityToHexDigest(TOOLCHAIN_KEY.integrity),
     ]);
   });
 
-  it('answers a null integrity for a kit whose record is missing or holds no integrity', async () =>
+  it('answers no integrity for a kit whose record is missing or holds no integrity', async () =>
   {
     const rootFolderPath = await createTemporaryFolder();
     const proofKits = createProofKitStore(rootFolderPath);
     const folderPath = proofKits.getFolderPath(TOOLCHAIN_KEY);
     await mkdir(join(folderPath, 'build'), { recursive: true });
 
-    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toBeNull();
+    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toEqual(NO_INTEGRITY);
 
     await writeFile(join(folderPath, PROOF_KIT_INTEGRITY_RECORD_PATH), 'no integrity\n');
 
-    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toBeNull();
+    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toEqual(NO_INTEGRITY);
+  });
+
+  it('answers no integrity where a file stands at the place of the kit', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const proofKits = createProofKitStore(rootFolderPath);
+    await mkdir(getKeyParentFolderPath(rootFolderPath), { recursive: true });
+    await writeFile(proofKits.getFolderPath(TOOLCHAIN_KEY), 'no kit');
+
+    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toEqual(NO_INTEGRITY);
+  });
+
+  it('answers the failure of a read of the record that fails for another cause', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const proofKits = createProofKitStore(rootFolderPath);
+    const recordFilePath = join(proofKits.getFolderPath(TOOLCHAIN_KEY), PROOF_KIT_INTEGRITY_RECORD_PATH);
+    // A folder at the path of the record fails the read with EISDIR, as a broken disk fails it with EIO.
+    await mkdir(recordFilePath, { recursive: true });
+
+    const loaded = await proofKits.loadIntegrity(TOOLCHAIN_KEY);
+
+    expect(loaded.success ? null : loaded.error).toEqual({
+      code: 'file-system-failed',
+      message: `rattlebell could not read the integrity record ${recordFilePath}: the file system answered EISDIR.`,
+      fix: expect.stringContaining('EISDIR') as unknown,
+    });
   });
 
   it('places one whole kit of two concurrent replaces, whose record names its integrity', async () =>
@@ -355,7 +402,7 @@ describe('createProofKitStore', () =>
     const expectedIntegrity = (await readLogicTar(folderPath)) === 'recorded results'
       ? computeIntegrity(KIT_BYTES)
       : computeIntegrity(OTHER_KIT_BYTES);
-    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toBe(expectedIntegrity);
+    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toEqual({ success: true, value: expectedIntegrity });
     expect(await readdir(getKeyParentFolderPath(rootFolderPath))).toEqual([
       integrityToHexDigest(TOOLCHAIN_KEY.integrity),
     ]);
@@ -419,6 +466,21 @@ describe('createProofKitStore', () =>
     );
   });
 
+  it('keeps the young work folder of a pid of this host name in another pid namespace, whose pid says nothing here', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const proofKits = createProofKitStore(rootFolderPath);
+    const parentFolderPath = getKeyParentFolderPath(rootFolderPath);
+    const otherNamespaceFolderName = `.unpack-${OTHER_PID_NAMESPACE_HOST}-${DEAD_PID}-${WORK_FOLDER_START_MS}-gggggg`;
+    await mkdir(join(parentFolderPath, otherNamespaceFolderName, 'tree'), { recursive: true });
+
+    await replaceKit({ proofKits: proofKits, bytes: KIT_BYTES });
+
+    expect((await readdir(parentFolderPath)).toSorted()).toEqual(
+      [otherNamespaceFolderName, integrityToHexDigest(TOOLCHAIN_KEY.integrity)].toSorted(),
+    );
+  });
+
   it('refuses a kit whose archive the free space cannot hold before it reads a byte', async () =>
   {
     const rootFolderPath = await createTemporaryFolder();
@@ -449,7 +511,9 @@ describe('createProofKitStore', () =>
     const parentFolderPath = getKeyParentFolderPath(rootFolderPath);
     expect(outcome.success ? null : outcome.error.code).toBe('disk-space-insufficient');
     expect(outcome.success ? null : outcome.error.message).toBe(
-      `rattlebell needs ${KIT_FILE_BODY_BYTES} bytes free in ${parentFolderPath} for the unpacked archive, but its file system has 0 bytes free.`,
+      `rattlebell needs ${
+        sumFixtureFileBodyBytes(PROOF_KIT_FIXTURE_ENTRIES)
+      } bytes free in ${parentFolderPath} for the unpacked archive, but its file system has 0 bytes free.`,
     );
     expect(await proofKits.has(TOOLCHAIN_KEY)).toBe(false);
     expect(await readdir(parentFolderPath)).toEqual([]);
