@@ -1,15 +1,13 @@
+import type { ReleaseTagCheckReport } from '@rattlebell/release/check-tag-script';
+
 import { join } from 'node:path';
 
+import { readReleaseTagArgument, reportReleaseTagCheck } from '@rattlebell/release/check-tag-script';
 import { isHeadOnMain } from '@rattlebell/release/main-branch';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 import { formatReleaseTagFailure, validateReleaseTag } from '@rattlebell/release/release-tag';
 
-const tag = process.argv[2];
-
-if (tag === undefined || process.argv.length !== 3)
-{
-  throw new Error('Run it as node apps/checker/release/check-tag.ts <tag>.');
-}
+const tag = readReleaseTagArgument('apps/checker/release/check-tag.ts');
 
 const validation = validateReleaseTag({
   tag: tag,
@@ -19,16 +17,8 @@ const validation = validateReleaseTag({
   isOnMain: isHeadOnMain(),
 });
 
-if (validation.isReleasable)
-{
-  console.log(validation.version);
-}
-else
-{
-  for (const failure of validation.failures)
-  {
-    console.log(`::error::${formatReleaseTagFailure(failure)}`);
-  }
+const report: ReleaseTagCheckReport = validation.isReleasable
+  ? { isReleasable: true, stepOutput: { name: 'version', value: validation.version } }
+  : { isReleasable: false, failureLines: validation.failures.map(formatReleaseTagFailure) };
 
-  process.exitCode = 1;
-}
+await reportReleaseTagCheck(report);

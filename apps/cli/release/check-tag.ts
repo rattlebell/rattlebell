@@ -1,6 +1,8 @@
-import { appendFile } from 'node:fs/promises';
+import type { ReleaseTagCheckReport } from '@rattlebell/release/check-tag-script';
+
 import { join } from 'node:path';
 
+import { readReleaseTagArgument, reportReleaseTagCheck } from '@rattlebell/release/check-tag-script';
 import { isHeadOnMain } from '@rattlebell/release/main-branch';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 import { releaseTagToVersion } from '@rattlebell/release/release-tag';
@@ -23,12 +25,7 @@ const fetchRegistryStatus = async (version: string): Promise<number | null> =>
   }
 };
 
-const tag = process.argv[2];
-
-if (tag === undefined || process.argv.length !== 3)
-{
-  throw new Error('Run it as node apps/cli/release/check-tag.ts <tag>.');
-}
+const tag = readReleaseTagArgument('apps/cli/release/check-tag.ts');
 
 const validation = validateNpmReleaseTag({
   tag: tag,
@@ -37,23 +34,8 @@ const validation = validateNpmReleaseTag({
   registryStatus: await fetchRegistryStatus(releaseTagToVersion(tag, CLI_RELEASE_TAG_PREFIX)),
 });
 
-if (validation.isReleasable)
-{
-  const outputPath = process.env['GITHUB_OUTPUT'];
+const report: ReleaseTagCheckReport = validation.isReleasable
+  ? { isReleasable: true, stepOutput: { name: 'dist-tag', value: validation.distTag } }
+  : { isReleasable: false, failureLines: validation.failures.map(formatNpmReleaseTagFailure) };
 
-  if (outputPath === undefined)
-  {
-    throw new Error('GITHUB_OUTPUT names no file for the step output.');
-  }
-
-  await appendFile(outputPath, `dist-tag=${validation.distTag}\n`);
-}
-else
-{
-  for (const failure of validation.failures)
-  {
-    console.log(`::error::${formatNpmReleaseTagFailure(failure)}`);
-  }
-
-  process.exitCode = 1;
-}
+await reportReleaseTagCheck(report);

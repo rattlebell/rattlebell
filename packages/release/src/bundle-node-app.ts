@@ -6,7 +6,7 @@ import { basename } from 'node:path';
 
 import { loadBundledPackages } from './bundled-packages.ts';
 import { codelessDependencies, pinnedNotices } from './pinned-notices.ts';
-import { buildThirdPartyNotices } from './third-party-notices.ts';
+import { buildThirdPartyNotices, formatThirdPartyNoticesFailure } from './third-party-notices.ts';
 
 type NodeAppBundleWritten = {
   outcome: 'written';
@@ -71,4 +71,19 @@ ${REQUIRE_SHIM}`,
   await writeFile(params.noticesPath, notices.text);
 
   return { outcome: 'written' };
+};
+
+export const reportNodeAppBundleFailures = (bundle: NodeAppBundle): void =>
+{
+  if (bundle.outcome !== 'notices-failed')
+  {
+    return;
+  }
+
+  for (const failure of bundle.failures)
+  {
+    console.error(formatThirdPartyNoticesFailure(failure));
+  }
+
+  process.exitCode = 1;
 };
