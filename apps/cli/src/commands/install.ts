@@ -42,7 +42,7 @@ import { loadLocalPackages, loadProject, saveManifest } from '../lib/project.ts'
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/build-plan.ts';
 import { memoizeLoadDocument } from '../resolve/load-document.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
-import { formatCandidateRefusal, resolveDependencies } from '../resolve/resolve.ts';
+import { formatCandidateRefusal, formatUnacceptedPlatformState, resolveDependencies } from '../resolve/resolve.ts';
 
 // What the lockfile cannot say of an install stands beside its packages: a registry package outside downloaded was
 // reused from the store, and a package the links name in neither list was linked already.
@@ -321,17 +321,22 @@ const buildCrateLinkTargets = (params: {
 const buildUnacceptedLockError = (unaccepted: UnacceptedLockedVersion[]): BellError =>
 {
   const versionsText = unaccepted
-    .map((locked) => `${formatPackageVersionDisplayName(locked.name, locked.version)} (${locked.state})`)
+    .map((locked) =>
+    {
+      return `${formatPackageVersionDisplayName(locked.name, locked.version)} (${
+        formatUnacceptedPlatformState(locked.state)
+      })`;
+    })
     .join(', ');
   const namesText = formatPackageDisplayNames(unaccepted.map((locked) => locked.name));
   const movesText = unaccepted.length === 1
-    ? `which moves ${namesText} to the newest version of its range the platform accepted`
-    : `which moves ${namesText} each to the newest version of its range the platform accepted`;
+    ? `which moves ${namesText} to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies`
+    : `which moves ${namesText} each to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies`;
 
   return {
     code: 'version-not-accepted',
     message:
-      `${LOCKFILE_FILE_NAME} locks versions the platform has not accepted: ${versionsText}. A frozen install resolves nothing, so it cannot move them.`,
+      `${LOCKFILE_FILE_NAME} locks versions that are held back: ${versionsText}. A frozen install resolves nothing, so it cannot move them.`,
     fix: `Run \`bell install --no-frozen-lockfile\`, ${movesText}, and commit ${LOCKFILE_FILE_NAME}.`,
   };
 };
@@ -479,7 +484,7 @@ const applyInstallPlan = async (params: {
       downloaded: missingTarballs.map((tarball) => tarball.name),
       links: linked.value,
       yanks: { yanked: report.value.yanked, unchecked: report.value.unchecked },
-      platform: { unsafe: report.value.unsafe, notCheckedByPlatform: report.value.notCheckedByPlatform },
+      platform: { unsafe: report.value.unsafe },
       passedOver: params.plan.passedOver,
     },
   };
@@ -506,19 +511,7 @@ const formatUnsafeLockedVersionLine = (unsafe: UnsafeLockedVersion): string =>
     return `The platform accepts ${versionText} now, so it no longer needs its entry in unsafeDependencies.`;
   }
 
-  return `${versionText} stands in unsafeDependencies: the platform has not accepted it (${unsafe.state}).`;
-};
-
-const formatNotCheckedByPlatformLine = (names: PackageName[]): string =>
-{
-  const namesText = formatPackageDisplayNames(names);
-
-  if (names.length === 1)
-  {
-    return `The registry does not run the platform checks for 1 package yet, so bell held none of its versions back: ${namesText}.`;
-  }
-
-  return `The registry does not run the platform checks for ${names.length} packages yet, so bell held none of their versions back: ${namesText}.`;
+  return `${versionText} stands in unsafeDependencies, ${formatUnacceptedPlatformState(unsafe.state)}.`;
 };
 
 const formatPassedOverLine = (passed: PassedOverPackage): string =>
@@ -548,12 +541,6 @@ export const formatInstallReportLines = (result: Pick<InstallResult, 'yanks' | '
   }
 
   lines.push(...result.platform.unsafe.map(formatUnsafeLockedVersionLine));
-
-  if (result.platform.notCheckedByPlatform.length > 0)
-  {
-    lines.push(formatNotCheckedByPlatformLine(result.platform.notCheckedByPlatform));
-  }
-
   lines.push(...result.passedOver.map(formatPassedOverLine));
 
   return lines;

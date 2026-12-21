@@ -1,12 +1,16 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { IndexDocument, YankedVersion } from '@rattlebell/contract/index-document';
+import type {
+  IndexDocument,
+  UnacceptedVersionPlatformState,
+  VersionPlatformState,
+  YankedVersion,
+} from '@rattlebell/contract/index-document';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PlatformCheckState, UnacceptedPlatformCheckState } from '@rattlebell/contract/platform-checks';
 import type { Version } from '@rattlebell/contract/versions';
 
-import { findVersionPlatformCheckState } from '@rattlebell/contract/index-document';
+import { getVersionPlatformState } from '@rattlebell/contract/index-document';
 import { isUnsafeDependency } from '@rattlebell/contract/manifest';
 
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
@@ -18,32 +22,30 @@ export type UncheckedPackage = {
   error: BellError;
 };
 
-// A locked version of unsafeDependencies of the root whose document the registry checks.
+// A locked version of unsafeDependencies of the root, with its state.
 export type UnsafeLockedVersion = {
   name: PackageName;
   version: Version;
-  state: PlatformCheckState;
+  state: VersionPlatformState;
 };
 
 // A locked version of a name the root does not waive that the platform has not accepted.
 export type UnacceptedLockedVersion = {
   name: PackageName;
   version: Version;
-  state: UnacceptedPlatformCheckState;
+  state: UnacceptedVersionPlatformState;
 };
 
 export type LockedVersionReport = {
   yanked: YankedVersion[];
   unchecked: UncheckedPackage[];
   unsafe: UnsafeLockedVersion[];
-  // The locked packages whose document the registry does not check yet, so no version of them was held back.
-  notCheckedByPlatform: PackageName[];
   unaccepted: UnacceptedLockedVersion[];
 };
 
 export type LockfileYankReport = Pick<LockedVersionReport, 'yanked' | 'unchecked'>;
 
-export type LockedPlatformReport = Pick<LockedVersionReport, 'unsafe' | 'notCheckedByPlatform'>;
+export type LockedPlatformReport = Pick<LockedVersionReport, 'unsafe'>;
 
 // The documents hold the answer of each registry package of the lockfile, by its name. A locked version its document
 // does not list counts as not yanked and carries no platform state.
@@ -58,7 +60,6 @@ export const buildLockedVersionReport = (params: {
     yanked: [],
     unchecked: [],
     unsafe: [],
-    notCheckedByPlatform: [],
     unaccepted: [],
   };
 
@@ -79,11 +80,6 @@ export const buildLockedVersionReport = (params: {
       continue;
     }
 
-    if (!document.value.isCheckedByPlatform)
-    {
-      report.notCheckedByPlatform.push(locked.name);
-    }
-
     const indexVersion = document.value.versions.find((candidate) =>
     {
       return candidate.version === locked.version;
@@ -99,12 +95,7 @@ export const buildLockedVersionReport = (params: {
       report.yanked.push({ name: locked.name, version: locked.version, yank: indexVersion.yank });
     }
 
-    const state = findVersionPlatformCheckState(document.value, indexVersion);
-
-    if (state === null)
-    {
-      continue;
-    }
+    const state = getVersionPlatformState(document.value, indexVersion);
 
     if (isUnsafeDependency(params.root, locked.name))
     {

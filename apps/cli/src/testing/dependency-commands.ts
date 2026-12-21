@@ -9,7 +9,7 @@ import type { Integrity, Range, Version } from '@rattlebell/contract/versions';
 import { createHash } from 'node:crypto';
 
 import { getDirectDependencies, manifestSchema } from '@rattlebell/contract/manifest';
-import { packageNameSchema, scopeSchema } from '@rattlebell/contract/names';
+import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import {
   findNewestSatisfyingVersion,
@@ -32,7 +32,7 @@ import type { LocalPackage, PassedOverPackage } from '../resolve/resolve.ts';
 
 import { createPackageStore } from '../lib/store.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
-import { buildSpecIndexVersion } from './index-versions.ts';
+import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from './index-versions.ts';
 
 type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links';
 
@@ -86,7 +86,7 @@ export const emptyCrateLinkChanges = buildEmptyCrateLinkChanges();
 
 export const emptyLockfileYankReport: LockfileYankReport = { yanked: [], unchecked: [] };
 
-export const emptyLockedPlatformReport: LockedPlatformReport = { unsafe: [], notCheckedByPlatform: [] };
+export const emptyLockedPlatformReport: LockedPlatformReport = { unsafe: [] };
 
 export const buildSpecManifest = (
   dependencies: Record<string, string | { path: string; }>,
@@ -184,16 +184,17 @@ export const buildLockedRegistryPackage = (
   };
 };
 
-// Keyed by the version.
+// Keyed by the version, but isCheckedByPlatform.
 type SpecVersionDetails = {
   dependencies?: Record<string, Record<string, string>>;
   yanks?: Record<string, VersionYank>;
+  // A version without a state of its own reads as accepted.
   platformStates?: Record<string, PlatformCheckState>;
+  isCheckedByPlatform?: false;
 };
 
 // The index document of one package with its published versions, each with the ranges of its dependencies, its yank,
-// and its platform state. With platform states the platform checks the package, and a version without one reads as
-// pending.
+// and its platform state.
 export const buildSpecIndexDocument = (
   name: string,
   versions: string[],
@@ -202,23 +203,34 @@ export const buildSpecIndexDocument = (
 {
   const indexVersions = versions.map((version) =>
   {
-    return buildSpecIndexVersion({
+    const versionParams: Parameters<typeof buildSpecIndexVersion>[0] = {
       name: name,
       version: version,
       integrity: buildSpecIntegrity(name, version),
       publishedAt: '2025-01-01T00:00:00.000Z',
       dependencies: byVersion.dependencies?.[version] ?? {},
       yank: byVersion.yanks?.[version] ?? null,
-      platform: byVersion.platformStates?.[version] ?? null,
-    });
-  });
+    };
+    const platform = byVersion.platformStates?.[version];
 
-  return {
-    name: toSpecName(name),
-    owner: scopeSchema.parse('acme'),
+    if (platform !== undefined)
+    {
+      versionParams.platform = platform;
+    }
+
+    return buildSpecIndexVersion(versionParams);
+  });
+  const documentParams: Parameters<typeof buildSpecIndexDocumentFromVersions>[0] = {
+    name: name,
     versions: indexVersions,
-    isCheckedByPlatform: byVersion.platformStates !== undefined,
   };
+
+  if (byVersion.isCheckedByPlatform !== undefined)
+  {
+    documentParams.isCheckedByPlatform = byVersion.isCheckedByPlatform;
+  }
+
+  return buildSpecIndexDocumentFromVersions(documentParams);
 };
 
 // Adds the document of buildSpecIndexDocument to the registry of the spec.

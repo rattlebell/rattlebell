@@ -58,12 +58,11 @@ describe('buildLockedVersionReport', () =>
       yanked: [{ name: 'json', version: '1.2.0', yank: yank }],
       unchecked: [],
       unsafe: [],
-      notCheckedByPlatform: ['json', 'yaml'],
       unaccepted: [],
     });
   });
 
-  it('reports the name of a document that failed as unchecked with its error, and as neither checked nor unchecked by the platform', () =>
+  it('reports the name of a document that failed as unchecked with its error, and with no platform state', () =>
   {
     const lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
     const documents = buildDocuments([['json', { success: false, error: notFound }]]);
@@ -74,7 +73,6 @@ describe('buildLockedVersionReport', () =>
       yanked: [],
       unchecked: [{ name: 'json', error: notFound }],
       unsafe: [],
-      notCheckedByPlatform: [],
       unaccepted: [],
     });
   });
@@ -94,7 +92,7 @@ describe('buildLockedVersionReport', () =>
 
     const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
 
-    expect(report).toEqual({ yanked: [], unchecked: [], unsafe: [], notCheckedByPlatform: [], unaccepted: [] });
+    expect(report).toEqual({ yanked: [], unchecked: [], unsafe: [], unaccepted: [] });
   });
 
   it('skips a path package, which has no document', () =>
@@ -103,7 +101,7 @@ describe('buildLockedVersionReport', () =>
 
     const report = buildLockedVersionReport({ lockfile: lockfile, documents: new Map(), root: rootWithoutWaivers });
 
-    expect(report).toEqual({ yanked: [], unchecked: [], unsafe: [], notCheckedByPlatform: [], unaccepted: [] });
+    expect(report).toEqual({ yanked: [], unchecked: [], unsafe: [], unaccepted: [] });
   });
 
   it('reports a locked version of a name the root does not waive as unaccepted with its state, and an accepted one not', () =>
@@ -114,7 +112,10 @@ describe('buildLockedVersionReport', () =>
       toml: buildLockedRegistryPackage('toml', '2.0.0'),
     });
     const documents = buildDocuments([
-      ['json', { success: true, value: buildSpecIndexDocument('json', ['1.2.0'], { platformStates: {} }) }],
+      ['json', {
+        success: true,
+        value: buildSpecIndexDocument('json', ['1.2.0'], { platformStates: { '1.2.0': 'pending' } }),
+      }],
       ['yaml', {
         success: true,
         value: buildSpecIndexDocument('yaml', ['0.3.0'], { platformStates: { '0.3.0': 'refused' } }),
@@ -134,7 +135,30 @@ describe('buildLockedVersionReport', () =>
     expect(report.unsafe).toEqual([]);
   });
 
-  it('reports a locked version the root waives with its state, accepted too, and never as unaccepted', () =>
+  it('reports a locked version of a package its registry does not check as unaccepted when the root does not waive it', () =>
+  {
+    const lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
+    const documents = buildDocuments([
+      ['json', {
+        success: true,
+        value: buildSpecIndexDocument('json', ['1.2.0'], {
+          platformStates: { '1.2.0': 'accepted' },
+          isCheckedByPlatform: false,
+        }),
+      }],
+    ]);
+
+    const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
+
+    expect(report).toEqual({
+      yanked: [],
+      unchecked: [],
+      unsafe: [],
+      unaccepted: [{ name: 'json', version: '1.2.0', state: 'not-checked' }],
+    });
+  });
+
+  it('reports a locked version the root waives with its state, accepted and not-checked too, and never as unaccepted', () =>
   {
     const lockfile = buildSpecLockfile({
       json: buildLockedRegistryPackage('json', '1.2.0'),
@@ -150,7 +174,7 @@ describe('buildLockedVersionReport', () =>
         success: true,
         value: buildSpecIndexDocument('yaml', ['0.3.0'], { platformStates: { '0.3.0': 'accepted' } }),
       }],
-      ['toml', { success: true, value: buildSpecIndexDocument('toml', ['2.0.0']) }],
+      ['toml', { success: true, value: buildSpecIndexDocument('toml', ['2.0.0'], { isCheckedByPlatform: false }) }],
     ]);
 
     const report = buildLockedVersionReport({
@@ -165,8 +189,8 @@ describe('buildLockedVersionReport', () =>
       unsafe: [
         { name: 'json', version: '1.2.0', state: 'undecided' },
         { name: 'yaml', version: '0.3.0', state: 'accepted' },
+        { name: 'toml', version: '2.0.0', state: 'not-checked' },
       ],
-      notCheckedByPlatform: ['toml'],
       unaccepted: [],
     });
   });
