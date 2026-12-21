@@ -643,7 +643,7 @@ describe('toolchainInstallCommand --proof-kit', () =>
     const kitCompilerPath = join(world.proofKits.getFolderPath(NEWEST_LOCKED), TOOLCHAIN_COMPILER_PATH);
     const toolchainCompilerPath = join(world.toolchains.getFolderPath(NEWEST_LOCKED), TOOLCHAIN_COMPILER_PATH);
 
-    expect((await stat(kitCompilerPath)).mode & 0o777).toBe(0o755);
+    expect((await stat(kitCompilerPath)).mode & 0o777).toBe(0o555);
     expect(await readFile(kitCompilerPath, 'utf8')).toBe(await readFile(toolchainCompilerPath, 'utf8'));
     expect(await world.proofKits.loadIntegrity(NEWEST_LOCKED)).toBe(KIT_INTEGRITY);
     expect(await readJsonFile(buildLockfilePath(world))).toMatchObject({ toolchain: NEWEST_LOCKED });
