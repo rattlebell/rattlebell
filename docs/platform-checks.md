@@ -4,7 +4,7 @@ This page explains how the platform checks each published version itself, which 
 
 ## What the platform checks
 
-The platform builds each published version of a package itself, by a verified build with a toolchain. The build runs the steps contracts, theorem, and typing for each crate, and a verdict for each program. A version has at most one check per toolchain; a retry after a timeout is the same check.
+The platform builds each published version of a package itself, by a verified build with a toolchain. The build runs the steps contracts, theorem, and typing for each crate, and a verdict for each program. A version has at most one check per toolchain; a retry after a timeout is the same check. How the registry runs that build, and what isolates it, is on [Platform checker](/docs/platform-checker).
 
 The check reads apart from the `proof` of [rattlebell.json](/docs/manifest#proof). The publisher declares `proof`, and nobody verifies it; the platform check is a build the platform ran.
 
