@@ -118,15 +118,20 @@ export type CommandEntry<TName extends string = string> = {
   execute: (input: CommandInput<CommandOptions>, context: CommandContext) => Promise<BellResult<CommandOutput>>;
 };
 
-// The names bell takes for the command: its name, then its alias when it has one.
-export const listCommandNames = (entry: CommandEntry): string[] =>
+export const listCommandAliases = (entry: { description: { alias: string | null; }; }): string[] =>
 {
   if (entry.description.alias === null)
   {
-    return [entry.name];
+    return [];
   }
 
-  return [entry.name, entry.description.alias];
+  return [entry.description.alias];
+};
+
+// The names bell takes for the command: its name, then its aliases.
+export const listCommandNames = (entry: { name: string; description: { alias: string | null; }; }): string[] =>
+{
+  return [entry.name, ...listCommandAliases(entry)];
 };
 
 // The answer to every argument error of bell, from the parse of main.ts and from a command that reads its positionals.
