@@ -1339,6 +1339,8 @@ const buildResolvedLockfile = (params: {
   return lockfile;
 };
 
+// Takes no version the platform has not accepted, none of a package its registry does not check among them, unless the
+// root waives the name in unsafeDependencies; a caller that fixes the versions of a check names each package there.
 export const resolveDependencies = async (params: {
   root: Manifest;
   // The path dependencies of the root and of each other, by crate name.
