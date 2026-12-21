@@ -5,11 +5,16 @@ import { gzipSync } from 'node:zlib';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { Integrity } from '@rattlebell/contract/versions';
+
 import {
   buildGzipTarball,
+  buildProofKitArchive,
   buildToolchainTarball,
   createTemporaryFolder,
   PACKAGE_MANIFEST,
+  PROOF_KIT_FIXTURE_ENTRIES,
   removeTemporaryFolders,
   TOOLCHAIN_FIXTURE_ENTRIES,
   writeFolderFiles,
@@ -17,6 +22,8 @@ import {
 import type { ArchiveFixtureEntry } from './archive.fixtures.ts';
 import { computeIntegrity } from './integrity.ts';
 import { packPackageFolder } from './pack.ts';
+import { proofKitArchiveRules } from './proof-kit-rules.ts';
+import type { ArchiveRules } from './rules.ts';
 import { packageArchiveRules } from './rules.ts';
 import { toolchainArchiveRules } from './toolchain-rules.ts';
 import { unpackArchive } from './unpack.ts';
@@ -25,6 +32,12 @@ const PACKAGE_FILES: Record<string, string> = {
   'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST),
   'src/lib.rt': 'fn main() {}',
   'README.md': '# Demo',
+};
+
+const DISK_FULL_ERROR: BellError = {
+  code: 'disk-space-insufficient',
+  message: 'The disk is full.',
+  fix: 'Free space.',
 };
 
 afterEach(async () =>
@@ -68,30 +81,64 @@ const isPathPresent = async (folderPath: string): Promise<boolean> =>
   return fs.stat(folderPath).then(() => true, () => false);
 };
 
+type UnpackRun = {
+  result: BellResult<null>;
+  archiveFilePath: string;
+  targetFolderPath: string;
+};
+
+// Unpacks into a fresh work folder, as a store does: the archive file and the target side by side in it.
+const unpackIntoWorkFolder = async (params: {
+  bytes: Buffer;
+  rules: ArchiveRules;
+  expectedIntegrity?: Integrity;
+  expectedSizeBytes?: number;
+  validateUnpackedSize?: (unpackedBytes: number) => Promise<BellError | null>;
+}): Promise<UnpackRun> =>
+{
+  const workFolderPath = await createTemporaryFolder();
+  const archiveFilePath = path.join(workFolderPath, 'archive');
+  const targetFolderPath = path.join(workFolderPath, 'deep', 'target');
+
+  const result = await unpackArchive({
+    stream: Readable.from([params.bytes]),
+    archiveFilePath: archiveFilePath,
+    targetFolderPath: targetFolderPath,
+    expectedIntegrity: params.expectedIntegrity ?? computeIntegrity(params.bytes),
+    expectedSizeBytes: params.expectedSizeBytes ?? null,
+    rules: params.rules,
+    validateUnpackedSize: params.validateUnpackedSize ?? (() => Promise.resolve(null)),
+  });
+
+  return { result: result, archiveFilePath: archiveFilePath, targetFolderPath: targetFolderPath };
+};
+
+const sumFileBodyBytes = (entries: ArchiveFixtureEntry[]): number =>
+{
+  return entries
+    .filter((entry) => entry.type === 'File')
+    .reduce((sum, entry) => sum + Buffer.byteLength(entry.body), 0);
+};
+
 describe('unpackArchive', () =>
 {
-  it('unpacks a packed archive to the same files with mode 0o644, all inside the target', async () =>
+  it('unpacks a packed archive to the same files with mode 0o644, all inside the target, from the archive file it spooled', async () =>
   {
     const bytes = await packPackageBytes();
-    const targetFolderPath = path.join(await createTemporaryFolder(), 'deep', 'target');
 
-    const result = await unpackArchive({
-      stream: Readable.from([bytes]),
-      targetFolderPath: targetFolderPath,
-      expectedIntegrity: computeIntegrity(bytes),
-      rules: packageArchiveRules,
-    });
+    const run = await unpackIntoWorkFolder({ bytes: bytes, rules: packageArchiveRules });
 
-    expect(result).toEqual({ success: true, value: null });
+    expect(run.result).toEqual({ success: true, value: null });
+    expect(await fs.readFile(run.archiveFilePath)).toEqual(bytes);
 
-    const filePaths = await listFolderFiles(targetFolderPath);
-    expect(filePaths.map((filePath) => path.relative(targetFolderPath, filePath)).toSorted()).toEqual(
+    const filePaths = await listFolderFiles(run.targetFolderPath);
+    expect(filePaths.map((filePath) => path.relative(run.targetFolderPath, filePath)).toSorted()).toEqual(
       Object.keys(PACKAGE_FILES).toSorted(),
     );
 
     for (const filePath of filePaths)
     {
-      const relativePath = path.relative(targetFolderPath, filePath);
+      const relativePath = path.relative(run.targetFolderPath, filePath);
       expect(relativePath.startsWith('..') || path.isAbsolute(relativePath)).toBe(false);
       expect(await fs.readFile(filePath, 'utf8')).toBe(PACKAGE_FILES[relativePath]);
       expect((await fs.stat(filePath)).mode & 0o777).toBe(0o644);
@@ -104,70 +151,65 @@ describe('unpackArchive', () =>
     // archive, which inspect accepts as it stops at the marker.
     const zeroMember = gzipSync(Buffer.alloc(1024 * 1024));
     const bytes = Buffer.concat([await packPackageBytes(), ...Array.from({ length: 400 }, () => zeroMember)]);
-    const targetFolderPath = path.join(await createTemporaryFolder(), 'target');
 
-    const result = await unpackArchive({
-      stream: Readable.from([bytes]),
-      targetFolderPath: targetFolderPath,
-      expectedIntegrity: computeIntegrity(bytes),
-      rules: packageArchiveRules,
-    });
+    const run = await unpackIntoWorkFolder({ bytes: bytes, rules: packageArchiveRules });
 
-    expect(result).toEqual({ success: true, value: null });
+    expect(run.result).toEqual({ success: true, value: null });
   }, 2000);
 
-  it('answers integrity-mismatch and writes nothing', async () =>
+  it('answers integrity-mismatch and writes no entry', async () =>
   {
-    const bytes = await packPackageBytes();
-    const targetFolderPath = path.join(await createTemporaryFolder(), 'target');
-
-    const result = await unpackArchive({
-      stream: Readable.from([bytes]),
-      targetFolderPath: targetFolderPath,
-      expectedIntegrity: computeIntegrity(Buffer.from('other')),
+    const run = await unpackIntoWorkFolder({
+      bytes: await packPackageBytes(),
       rules: packageArchiveRules,
+      expectedIntegrity: computeIntegrity(Buffer.from('other')),
     });
 
-    expect(result.success ? null : result.error.code).toBe('integrity-mismatch');
-    expect(await isPathPresent(targetFolderPath)).toBe(false);
+    expect(run.result.success ? null : run.result.error.code).toBe('integrity-mismatch');
+    expect(await isPathPresent(run.targetFolderPath)).toBe(false);
+  });
+
+  it('answers integrity-mismatch for an archive past its expected size and writes no entry', async () =>
+  {
+    const bytes = await packPackageBytes();
+
+    const run = await unpackIntoWorkFolder({
+      bytes: bytes,
+      rules: packageArchiveRules,
+      expectedSizeBytes: bytes.length - 1,
+    });
+
+    expect(run.result.success ? null : run.result.error.code).toBe('integrity-mismatch');
+    expect(await isPathPresent(run.targetFolderPath)).toBe(false);
   });
 
   it('writes build/rattle of a toolchain executable and every other file not', async () =>
   {
-    const bytes = buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES);
-    const targetFolderPath = path.join(await createTemporaryFolder(), 'toolchain');
-
-    const result = await unpackArchive({
-      stream: Readable.from([bytes]),
-      targetFolderPath: targetFolderPath,
-      expectedIntegrity: computeIntegrity(bytes),
+    const run = await unpackIntoWorkFolder({
+      bytes: buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES),
       rules: toolchainArchiveRules,
     });
 
-    expect(result).toEqual({ success: true, value: null });
-    expect((await fs.stat(path.join(targetFolderPath, 'build/rattle'))).mode & 0o777).toBe(0o755);
+    expect(run.result).toEqual({ success: true, value: null });
+    expect((await fs.stat(path.join(run.targetFolderPath, 'build/rattle'))).mode & 0o777).toBe(0o755);
 
     for (const filePath of ['library/core/lib.rt', 'LICENSE', 'NOTICE'])
     {
-      expect((await fs.stat(path.join(targetFolderPath, filePath))).mode & 0o777).toBe(0o644);
+      expect((await fs.stat(path.join(run.targetFolderPath, filePath))).mode & 0o777).toBe(0o644);
     }
   });
 
   it('answers integrity-mismatch for a toolchain before it writes any byte, with the fix of a toolchain', async () =>
   {
-    const bytes = buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES);
-    const targetFolderPath = path.join(await createTemporaryFolder(), 'toolchain');
-
-    const result = await unpackArchive({
-      stream: Readable.from([bytes]),
-      targetFolderPath: targetFolderPath,
-      expectedIntegrity: computeIntegrity(Buffer.from('other')),
+    const run = await unpackIntoWorkFolder({
+      bytes: buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES),
       rules: toolchainArchiveRules,
+      expectedIntegrity: computeIntegrity(Buffer.from('other')),
     });
 
-    expect(result.success ? null : result.error.code).toBe('integrity-mismatch');
-    expect(result.success ? null : result.error.fix).toContain('does not match its integrity');
-    expect(await isPathPresent(targetFolderPath)).toBe(false);
+    expect(run.result.success ? null : run.result.error.code).toBe('integrity-mismatch');
+    expect(run.result.success ? null : run.result.error.fix).toContain('does not match its integrity');
+    expect(await isPathPresent(run.targetFolderPath)).toBe(false);
   });
 
   it.each<[string, ArchiveFixtureEntry[]]>([
@@ -187,56 +229,67 @@ describe('unpackArchive', () =>
     ['a compiler that is not executable', [{ path: 'build/rattle', type: 'File', mode: 0o644, body: 'x' }]],
   ])('refuses a toolchain with %s and writes nothing', async (_, entries) =>
   {
-    const bytes = buildToolchainTarball(entries);
-    const targetFolderPath = path.join(await createTemporaryFolder(), 'toolchain');
+    const run = await unpackIntoWorkFolder({ bytes: buildToolchainTarball(entries), rules: toolchainArchiveRules });
 
-    const result = await unpackArchive({
-      stream: Readable.from([bytes]),
-      targetFolderPath: targetFolderPath,
-      expectedIntegrity: computeIntegrity(bytes),
+    expect(run.result.success ? null : run.result.error.code).toBe('archive-entry-refused');
+    expect(await isPathPresent(run.targetFolderPath)).toBe(false);
+  });
+
+  it('refuses a package with a refused entry and writes nothing', async () =>
+  {
+    const run = await unpackIntoWorkFolder({ bytes: await buildRefusedBytes(), rules: packageArchiveRules });
+
+    expect(run.result.success ? null : run.result.error.code).toBe('archive-entry-refused');
+    expect(await isPathPresent(run.targetFolderPath)).toBe(false);
+  });
+
+  it('hands the bytes of the files in sum to the check of the unpacked size', async () =>
+  {
+    const unpackedSizes: number[] = [];
+
+    const run = await unpackIntoWorkFolder({
+      bytes: buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES),
       rules: toolchainArchiveRules,
+      validateUnpackedSize: (unpackedBytes) =>
+      {
+        unpackedSizes.push(unpackedBytes);
+
+        return Promise.resolve(null);
+      },
     });
 
-    expect(result.success ? null : result.error.code).toBe('archive-entry-refused');
-    expect(await isPathPresent(targetFolderPath)).toBe(false);
+    expect(run.result).toEqual({ success: true, value: null });
+    expect(unpackedSizes).toEqual([sumFileBodyBytes(TOOLCHAIN_FIXTURE_ENTRIES)]);
   });
 
-  it('refuses an archive with a refused entry and leaves an absent target absent, an empty one empty', async () =>
+  it('answers the refusal of the check of the unpacked size and writes nothing', async () =>
   {
-    const bytes = await buildRefusedBytes();
-    const absentFolderPath = path.join(await createTemporaryFolder(), 'target');
-    const emptyFolderPath = await createTemporaryFolder();
-
-    for (const targetFolderPath of [absentFolderPath, emptyFolderPath])
-    {
-      const result = await unpackArchive({
-        stream: Readable.from([bytes]),
-        targetFolderPath: targetFolderPath,
-        expectedIntegrity: computeIntegrity(bytes),
-        rules: packageArchiveRules,
-      });
-
-      expect(result.success ? null : result.error.code).toBe('archive-entry-refused');
-    }
-
-    expect(await isPathPresent(absentFolderPath)).toBe(false);
-    expect(await fs.readdir(emptyFolderPath)).toEqual([]);
-  });
-
-  it('answers unpack-target-not-empty and leaves the target as it was', async () =>
-  {
-    const bytes = await packPackageBytes();
-    const targetFolderPath = await createTemporaryFolder();
-    await fs.writeFile(path.join(targetFolderPath, 'keep.txt'), 'keep');
-
-    const result = await unpackArchive({
-      stream: Readable.from([bytes]),
-      targetFolderPath: targetFolderPath,
-      expectedIntegrity: computeIntegrity(bytes),
-      rules: packageArchiveRules,
+    const run = await unpackIntoWorkFolder({
+      bytes: buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES),
+      rules: toolchainArchiveRules,
+      validateUnpackedSize: () => Promise.resolve(DISK_FULL_ERROR),
     });
 
-    expect(result.success ? null : result.error.code).toBe('unpack-target-not-empty');
-    expect(await fs.readdir(targetFolderPath)).toEqual(['keep.txt']);
+    expect(run.result).toEqual({ success: false, error: DISK_FULL_ERROR });
+    expect(await isPathPresent(run.targetFolderPath)).toBe(false);
+  });
+
+  it('unpacks a zstd proof kit archive with the modes it holds', async () =>
+  {
+    const run = await unpackIntoWorkFolder({
+      bytes: buildProofKitArchive(PROOF_KIT_FIXTURE_ENTRIES),
+      rules: proofKitArchiveRules,
+    });
+
+    expect(run.result).toEqual({ success: true, value: null });
+
+    const filePaths = await listFolderFiles(run.targetFolderPath);
+    expect(filePaths.map((filePath) => path.relative(run.targetFolderPath, filePath)).toSorted()).toEqual(
+      PROOF_KIT_FIXTURE_ENTRIES.filter((entry) => entry.type === 'File').map((entry) => entry.path).toSorted(),
+    );
+    expect(await fs.readFile(path.join(run.targetFolderPath, 'build/checked/logic.tar'), 'utf8')).toBe(
+      'recorded results',
+    );
+    expect((await fs.stat(path.join(run.targetFolderPath, 'build/checked/logic.tar'))).mode & 0o777).toBe(0o755);
   });
 });

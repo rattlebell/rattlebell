@@ -37,7 +37,9 @@ export type ArchiveRefusal =
   | { kind: 'compressed-too-large'; }
   | { kind: 'decompressed-too-large'; }
   | { kind: 'unreadable'; cause: string; }
-  | { kind: 'integrity-mismatch'; actualIntegrity: string; expectedIntegrity: string; };
+  | { kind: 'integrity-mismatch'; actualIntegrity: string; expectedIntegrity: string; }
+  // The read stops past the expected size, so no integrity of the whole archive exists to name.
+  | { kind: 'longer-than-expected'; expectedSizeBytes: number; };
 
 export type ArchiveLimits = {
   compressedMaxBytes: number;
@@ -118,6 +120,8 @@ const formatRefusalMessage = (refusal: ArchiveRefusal, rules: ArchiveRules): str
       return `The archive is not a readable ${rules.compression} tar: ${refusal.cause}.`;
     case 'integrity-mismatch':
       return `The archive has the integrity ${refusal.actualIntegrity}, but ${refusal.expectedIntegrity} was expected.`;
+    case 'longer-than-expected':
+      return `The archive runs past the ${refusal.expectedSizeBytes} bytes expected of it, so it does not match its expected integrity.`;
   }
 };
 
@@ -134,6 +138,7 @@ const toRefusalCode = (refusal: ArchiveRefusal): BellError['code'] =>
     case 'decompressed-too-large':
       return 'archive-too-large';
     case 'integrity-mismatch':
+    case 'longer-than-expected':
       return 'integrity-mismatch';
   }
 };
@@ -160,6 +165,7 @@ const toPrintableRefusal = (refusal: ArchiveRefusal): ArchiveRefusal =>
     case 'decompressed-too-large':
     case 'unreadable':
     case 'integrity-mismatch':
+    case 'longer-than-expected':
       return refusal;
   }
 };
@@ -363,6 +369,7 @@ export const packageArchiveRules: ArchiveRules = {
       case 'unreadable':
         return 'Pack the package folder again with bell publish, which writes a complete gzip tarball, and upload that tarball unchanged.';
       case 'integrity-mismatch':
+      case 'longer-than-expected':
         return 'Download the package again; if the integrity still differs, the registry or the lockfile holds a wrong value, so update the lockfile with bell install and report the package to the maintainers of rattlebell.';
     }
   },
