@@ -38,7 +38,7 @@ import {
   toPackageCheckResults,
 } from '../resolve/check-outcome.ts';
 import { planCheck } from '../resolve/check-plan.ts';
-import { findVerifiedBuildTree } from '../toolchain/rattle-tree.ts';
+import { findTreeX86ModelPath, findVerifiedBuildTree } from '../toolchain/rattle-tree.ts';
 
 export type CheckResult = {
   // One result per package of the graph, each after the packages it depends on, the root project last.
@@ -386,6 +386,7 @@ export const checkCommand: Command<'check', CheckResult> = {
       crateManifests: crateManifests.value,
       projectFolderPath: project.value.folderPath,
       rattleTreePath: tree.value.folderPath,
+      x86ModelPath: findTreeX86ModelPath(tree.value),
       bazelVersionText: bazelVersionText.value,
     });
 

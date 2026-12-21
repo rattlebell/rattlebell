@@ -171,6 +171,7 @@ const planSpecCheck = (fixture: SpecFixture): CheckPlan =>
     crateManifests: { [specGeometryManifest.name]: specGeometryManifest },
     projectFolderPath: fixture.projectFolderPath,
     rattleTreePath: fixture.rattleTreePath,
+    x86ModelPath: null,
     bazelVersionText: `${SPEC_BAZEL_VERSION}\n`,
   });
 

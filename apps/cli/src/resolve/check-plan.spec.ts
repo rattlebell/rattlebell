@@ -20,6 +20,7 @@ const planSpecCheck = (params: {
   rootManifest: Manifest;
   crateManifests: Manifest[];
   rattleTreePath?: string;
+  x86ModelPath?: string | null;
 }): ReturnType<typeof planCheck> =>
 {
   return planCheck({
@@ -28,6 +29,7 @@ const planSpecCheck = (params: {
     crateManifests: buildSpecCrateManifestRecord(params.crateManifests),
     projectFolderPath: SPEC_PROJECT_FOLDER_PATH,
     rattleTreePath: params.rattleTreePath ?? SPEC_RATTLE_TREE_PATH,
+    x86ModelPath: params.x86ModelPath ?? null,
     bazelVersionText: SPEC_BAZEL_VERSION_TEXT,
   });
 };
@@ -35,6 +37,7 @@ const planSpecCheck = (params: {
 const planSpecRootCheck = (params: {
   root: string;
   rattleTreePath?: string;
+  x86ModelPath?: string;
 }): ReturnType<typeof planCheck> =>
 {
   return planSpecCheck({
@@ -42,6 +45,7 @@ const planSpecRootCheck = (params: {
     rootManifest: buildSpecCrateManifest({ name: 'app', root: params.root }),
     crateManifests: [],
     rattleTreePath: params.rattleTreePath ?? SPEC_RATTLE_TREE_PATH,
+    x86ModelPath: params.x86ModelPath ?? null,
   });
 };
 
@@ -221,6 +225,26 @@ rattle_binary(
     const outcome = planSpecRootCheck({ root: testCase.root });
 
     expect(outcome.success && outcome.value.crates.map((crate) => crate.kind)).toEqual([testCase.kind]);
+  });
+
+  it('names the model of x86 of a proof kit to Bazel through --repo_env', () =>
+  {
+    const outcome = planSpecRootCheck({ root: 'src/lib.rt', x86ModelPath: '/store/proof-kits/kit/x86-model' });
+
+    expect(outcome.success && outcome.value.bazelCommand).toEqual([
+      'bazel',
+      'build',
+      '--keep_going',
+      '--define=checked=take',
+      '--repo_env=X86_MODEL=/store/proof-kits/kit/x86-model',
+      '--sandbox_default_allow_network=false',
+      '--incompatible_strict_action_env',
+      '--build_event_json_file=/work/app/.rattlebell/check/build-events.json',
+      '--color=no',
+      '--curses=no',
+      '--',
+      '//app:app',
+    ]);
   });
 
   it('escapes a backslash and a quote in the path of the Rattle tree', () =>

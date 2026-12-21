@@ -292,6 +292,17 @@ const findPlanPathError = (params: {
   return null;
 };
 
+// A repository rule of Rattle reads X86_MODEL; --repo_env sets it whatever the environment of bell holds.
+const buildX86ModelFlags = (x86ModelPath: string | null): string[] =>
+{
+  if (x86ModelPath === null)
+  {
+    return [];
+  }
+
+  return [`--repo_env=X86_MODEL=${x86ModelPath}`];
+};
+
 export const planCheck = (params: {
   lockfile: Lockfile;
   rootManifest: Manifest;
@@ -299,6 +310,8 @@ export const planCheck = (params: {
   crateManifests: Record<PackageName, Manifest>;
   projectFolderPath: string;
   rattleTreePath: string;
+  // The folder Bazel takes as X86_MODEL, null for a Rattle tree whose module finds the model of x86 by itself.
+  x86ModelPath: string | null;
   // The text of the .bazelversion of the Rattle tree.
   bazelVersionText: string;
 }): BellResult<CheckPlan> =>
@@ -373,6 +386,7 @@ export const planCheck = (params: {
     'build',
     '--keep_going',
     '--define=checked=take',
+    ...buildX86ModelFlags(params.x86ModelPath),
     '--sandbox_default_allow_network=false',
     '--incompatible_strict_action_env',
     `--build_event_json_file=${buildEventsPath}`,
