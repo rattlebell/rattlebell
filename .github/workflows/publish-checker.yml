@@ -35,22 +35,15 @@ jobs:
       - id: release
         env:
           TAG: ${{ github.ref_name }}
-        run: |
-          if ! version="$(node apps/checker/release/check-tag.ts "$TAG")"; then
-            echo "$version"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+        run: node apps/checker/release/check-tag.ts "$TAG"
       - env:
           ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
-      - env:
-          VERSION: ${{ steps.release.outputs.version }}
-          REVISION: ${{ github.sha }}
-        run: >-
-          docker build --platform linux/amd64 --file apps/checker/Dockerfile --build-arg "REVISION=$REVISION"
-          --tag "$IMAGE:$VERSION" .
+      - uses: ./.github/actions/build-checker-image
+        with:
+          tag: ${{ env.IMAGE }}:${{ steps.release.outputs.version }}
+          revision: ${{ github.sha }}
       - env:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
