@@ -7,6 +7,7 @@ import { isHeadOnMain } from '@rattlebell/release/main-branch';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 import { releaseTagToVersion } from '@rattlebell/release/release-tag';
 
+import { loadChangelog } from './checkout.ts';
 import { CLI_RELEASE_TAG_PREFIX, formatNpmReleaseTagFailure, validateNpmReleaseTag } from './npm-release-tag.ts';
 
 // null when the registry gave no answer.
@@ -32,6 +33,7 @@ const validation = validateNpmReleaseTag({
   manifestVersion: await loadManifestVersion(join(import.meta.dirname, '..', 'package.json')),
   isOnMain: isHeadOnMain(),
   registryStatus: await fetchRegistryStatus(releaseTagToVersion(tag, CLI_RELEASE_TAG_PREFIX)),
+  changelog: await loadChangelog(),
 });
 
 const report: ReleaseTagCheckReport = validation.isReleasable

@@ -102,6 +102,14 @@ const buildNodeModulePath = (nodeImports: NodeImports): ImportPath =>
   };
 };
 
+// The workflow Pull request title runs its script on a checkout without an install, so the script loads
+// ./pull-request-title.ts alone, and that module imports nothing.
+const installFreeTitleCheckPattern: ImportPattern = {
+  regex: '^(?!\\./pull-request-title\\.ts$)',
+  message:
+    'The check of a pull request title runs without an install: its script imports ./pull-request-title.ts alone, and that module imports nothing.',
+};
+
 const terminalFolderPattern: ImportPattern = {
   regex: '^\\.\\.?/(\\.\\./)*terminal/',
   message:
@@ -173,6 +181,8 @@ const pureFiles: { file: string; patterns: ImportPattern[]; nodeImports?: NodeIm
   { file: 'packages/release/src/third-party-notices.ts', patterns: releasePatterns },
   { file: 'apps/cli/src/resolve/**', patterns: cliSourcePatterns },
   { file: 'apps/cli/release/npm-release-tag.ts', patterns: cliPatterns },
+  { file: 'apps/cli/release/changelog.ts', patterns: cliPatterns },
+  { file: 'apps/cli/release/pull-request-title.ts', patterns: [installFreeTitleCheckPattern] },
   { file: 'apps/checker/src/check-project.ts', patterns: checkerPatterns },
   { file: 'apps/checker/src/check-answer.ts', patterns: checkerPatterns },
   { file: 'apps/checker/src/check-deadline.ts', patterns: checkerPatterns },
@@ -222,6 +232,7 @@ export default defineConfig(
     ignores: ['apps/cli/src/main.ts', 'apps/cli/src/testing/**'],
   }),
   restrictImports(['apps/cli/src/main.ts'], [...cliPatterns, terminalEntryPattern]),
+  restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
   {
     files: ['apps/cli/src/**'],
     ignores: ['apps/cli/src/**/*.spec.ts', 'apps/cli/src/testing/**', 'apps/cli/src/terminal/process-terminal.ts'],

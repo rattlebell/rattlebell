@@ -2,6 +2,8 @@ import type { ReleaseTagFailure } from '@rattlebell/release/release-tag';
 
 import { formatReleaseTagFailure, validateReleaseTag } from '@rattlebell/release/release-tag';
 
+import { hasChangelogSection } from './changelog.ts';
+
 export const CLI_RELEASE_TAG_PREFIX = 'cli-v';
 
 const CLI_MANIFEST_PATH = 'apps/cli/package.json';
@@ -24,11 +26,17 @@ export type NpmReleaseTagFailureRegistryNoAnswer = {
   version: string;
 };
 
+export type NpmReleaseTagFailureChangelogSectionMissing = {
+  reason: 'changelog-section-missing';
+  version: string;
+};
+
 export type NpmReleaseTagFailure =
   | ReleaseTagFailure
   | NpmReleaseTagFailureAlreadyPublished
   | NpmReleaseTagFailureRegistryStatus
-  | NpmReleaseTagFailureRegistryNoAnswer;
+  | NpmReleaseTagFailureRegistryNoAnswer
+  | NpmReleaseTagFailureChangelogSectionMissing;
 
 type NpmReleaseTagValidationReleasable = {
   isReleasable: true;
@@ -65,12 +73,36 @@ const findRegistryFailure = (version: string, registryStatus: number | null): Np
   return { reason: 'registry-status', version: version, status: registryStatus };
 };
 
-// registryStatus is the HTTP status of a read of rattlebell@<version> from the registry, null when it gave no answer.
+const findNpmReleaseFailures = (params: {
+  version: string;
+  registryStatus: number | null;
+  changelog: string;
+}): NpmReleaseTagFailure[] =>
+{
+  const failures: NpmReleaseTagFailure[] = [];
+  const registryFailure = findRegistryFailure(params.version, params.registryStatus);
+
+  if (registryFailure !== null)
+  {
+    failures.push(registryFailure);
+  }
+
+  if (!hasChangelogSection(params.changelog, params.version))
+  {
+    failures.push({ reason: 'changelog-section-missing', version: params.version });
+  }
+
+  return failures;
+};
+
+// registryStatus is the HTTP status of a read of rattlebell@<version> from the registry, null when it gave no answer,
+// and changelog the text of apps/cli/CHANGELOG.md.
 export const validateNpmReleaseTag = (params: {
   tag: string;
   manifestVersion: string;
   isOnMain: boolean;
   registryStatus: number | null;
+  changelog: string;
 }): NpmReleaseTagValidation =>
 {
   const validation = validateReleaseTag({
@@ -80,18 +112,20 @@ export const validateNpmReleaseTag = (params: {
     manifestPath: CLI_MANIFEST_PATH,
     isOnMain: params.isOnMain,
   });
-  const registryFailure = findRegistryFailure(validation.version, params.registryStatus);
+  const npmReleaseFailures = findNpmReleaseFailures({
+    version: validation.version,
+    registryStatus: params.registryStatus,
+    changelog: params.changelog,
+  });
 
   if (!validation.isReleasable)
   {
-    const failures = registryFailure === null ? validation.failures : [...validation.failures, registryFailure];
-
-    return { isReleasable: false, failures: failures };
+    return { isReleasable: false, failures: [...validation.failures, ...npmReleaseFailures] };
   }
 
-  if (registryFailure !== null)
+  if (npmReleaseFailures.length > 0)
   {
-    return { isReleasable: false, failures: [registryFailure] };
+    return { isReleasable: false, failures: npmReleaseFailures };
   }
 
   // npm installs latest when no version is named, so a prerelease never takes it. A version as semver prints it,
@@ -115,5 +149,7 @@ export const formatNpmReleaseTagFailure = (failure: NpmReleaseTagFailure): strin
       return `The read of rattlebell@${failure.version} from the registry gave the status ${failure.status}.`;
     case 'registry-no-answer':
       return `The read of rattlebell@${failure.version} from the registry gave no answer.`;
+    case 'changelog-section-missing':
+      return `apps/cli/CHANGELOG.md holds no section of the version ${failure.version}.`;
   }
 };

@@ -20,7 +20,7 @@ npm expires a trusted publisher whose first publish does not come within 2 days 
 
 npm edits no trusted publisher. When the repository is renamed on GitHub or moves to another owner, delete it and add it again with the new names; `repository.url` in `apps/cli/package.json` names the repository too and follows in the same change.
 
-## 1. The version
+## 1. The version and the changelog
 
 Set `version` in `apps/cli/package.json` to the new version, and merge it into main through a pull request. `bell --version` prints this field.
 
@@ -35,6 +35,17 @@ curl -sS -H 'Accept: application/vnd.oci.image.index.v1+json' \
 ```
 
 When it differs from the pinned digest, replace it, and run `bell build` of an example on a Mac before the release.
+
+Last in that pull request, write the section of the version into `CHANGELOG.md`, from the root of the repository:
+
+```sh
+git fetch origin
+node apps/cli/release/write-changelog.ts
+```
+
+It prints the section and puts it first in the file: a line for every pull request merged into `origin/main` whose title [the changelog](#the-changelog) reads and which `CHANGELOG.md` does not name yet. A line names its pull request by the `(#<number>)` that ends it. Edit the section where a release needs more words, such as the steps after a breaking change, and keep that ending of each line, by which the next run knows the pull request. Where one line takes up a second pull request, such as the fix of a feature the same release brings, drop the line of the second and end the first with both, as `(#12, #14)`: a pull request that no line names comes back with the next run. The heading of the section may go on after the version, such as with a date.
+
+Where `CHANGELOG.md` already holds the section of the version, the script writes nothing: it prints what the file does not name yet, for you to copy into the section by hand, or says that the file names every pull request. So a pull request that merges after the run reaches the section through a second run, and else the section of the next version.
 
 ## 2. The publish
 
@@ -58,6 +69,7 @@ The run fails before it packs anything when:
 - the tag names another version than `version` in `apps/cli/package.json` at its commit: delete the tag, and tag the commit that holds the version;
 - the commit of the tag is not part of main: tag the merged commit on main;
 - the version is not written as semver prints it, such as `v0.2.0` or `0.2.0+build.1`: npm publishes neither a leading v nor build metadata, so the version and its tag leave both out;
+- `CHANGELOG.md` holds no section of the version: delete the tag, write the section through a pull request, and tag its merged commit;
 - npm already holds the version: raise the version through a pull request and tag anew, since nothing publishes over a version npm holds.
 
 A stage that waits for its approval is no version npm holds yet, so the check lets a second run of the same version through. Before you run a failed run again or push its tag again, look under Staged Packages and reject a stage of that version that still waits.
@@ -76,7 +88,7 @@ pnpm --filter rattlebell publish --dry-run
 pnpm --filter rattlebell publish
 ```
 
-`pnpm login` runs once per machine. The dry run lists the files of the package: `dist/bell.mjs`, `package.json`, `README.md`, `LICENSE`, `NOTICE`, and `THIRD-PARTY-NOTICES`; nothing else.
+`pnpm login` runs once per machine. The dry run lists the files of the package: `package.json`, `README.md`, and what `files` of `apps/cli/package.json` names; nothing else.
 
 ### With pnpm
 
@@ -92,6 +104,14 @@ The script `prepack` bundles `dist/bell.mjs` anew, copies `LICENSE` and `NOTICE`
 The Homebrew tap `homebrew-rattlebell` takes each release from npm by itself. Its workflow `Update formula` runs every hour: it points `Formula/rattlebell.rb` at the latest release, installs and tests the formula on macOS and Linux, and commits it. A prerelease never reaches the tap.
 
 To take a release at once, run that workflow by hand, then check it with `brew upgrade rattlebell` and `brew test rattlebell`.
+
+## The changelog
+
+`CHANGELOG.md` lists what a user of `bell` notices, release by release, and ships in the package. Its lines are the titles of the merged pull requests, which every merge commit on main carries, so nobody writes a line per pull request.
+
+A title has the form `<type>(<scope>): <summary>` with exactly one scope, and the workflow `Pull request title`, `.github/workflows/pull-request-title.yml`, refuses any other; `release/pull-request-title.ts` holds the form and its types. The scope `cli` says that a user of `bell` notices the change, wherever its code lies: a fix in `packages/archive` that a user notices is `fix(cli): ...`. Work on the CLI that no user notices takes a type the changelog does not read, such as `refactor(cli): ...`; `release/changelog.ts` holds which types it reads and the heading of each. A `!` before the colon puts a title of the scope `cli` under the breaking changes, whatever its type.
+
+GitHub proposes `Revert "..."` as the title of a revert, which the workflow refuses: write it as `revert(<scope>): ...`, or, where a user of `bell` notices the revert, as the `fix(cli): ...` or `feat(cli): ...` that says what changes for them.
 
 ## The licence
 
