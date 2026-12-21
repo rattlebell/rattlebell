@@ -29,6 +29,8 @@ export const checkCommandResultSchema = z.object({
 
 export type CheckCommandResult = z.infer<typeof checkCommandResultSchema>;
 
+export type CheckCommandPackage = CheckCommandResult['packages'][number];
+
 export const checkCommandJsonDocumentSchema = buildCommandJsonDocumentSchema(checkCommandResultSchema);
 
 export type CheckCommandJsonDocument = z.infer<typeof checkCommandJsonDocumentSchema>;

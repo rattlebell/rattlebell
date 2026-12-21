@@ -13,8 +13,9 @@ import { fileURLToPath } from 'node:url';
 
 import {
   buildChildProcessEnv,
-  CHILD_PROCESS_TIMEOUT_MAX_MS,
+  CHILD_PROCESS_TIMEOUT_MAX_SECONDS,
   formatChildProcessOutcome,
+  parseTimeoutSeconds,
   runChildProcess,
 } from '@rattlebell/child-process/child-process';
 import { commandCatalogue } from '@rattlebell/contract/commands';
@@ -39,16 +40,12 @@ import {
 import { planCheck } from '../resolve/check-plan.ts';
 import { findVerifiedBuildTree } from '../toolchain/rattle-tree.ts';
 
-// The contract reads this result from the --json output of bell check, so it stays a CheckCommandResult.
-export type CheckResult = CheckCommandResult & {
+export type CheckResult = {
   // One result per package of the graph, each after the packages it depends on, the root project last.
   packages: PackageCheckResult[];
 };
 
 const COMMAND_TEXT = 'bell check';
-
-const TIMEOUT_SECONDS_PATTERN = /^[1-9]\d*$/u;
-const TIMEOUT_SECONDS_MAX = Math.floor(CHILD_PROCESS_TIMEOUT_MAX_MS / 1000);
 
 // A character of UTF-8 takes at most four bytes, so this many bytes hold the first DIAGNOSTIC_MAX_LENGTH characters.
 const DIAGNOSTIC_MAX_BYTES = DIAGNOSTIC_MAX_LENGTH * 4;
@@ -62,15 +59,15 @@ const parseBazelTimeout = (timeoutText: string | null): BellResult<ChildProcessT
     return { success: true, value: null };
   }
 
-  const seconds = Number(timeoutText);
+  const seconds = parseTimeoutSeconds(timeoutText);
 
-  if (!TIMEOUT_SECONDS_PATTERN.test(timeoutText) || seconds > TIMEOUT_SECONDS_MAX)
+  if (seconds === null)
   {
     return {
       success: false,
       error: buildInvalidArgumentsError(
         { name: 'check', description: commandCatalogue.check },
-        `--timeout takes a whole number of seconds from 1 to ${TIMEOUT_SECONDS_MAX}, but got: ${timeoutText}.`,
+        `--timeout takes a whole number of seconds from 1 to ${CHILD_PROCESS_TIMEOUT_MAX_SECONDS}, but got: ${timeoutText}.`,
       ),
     };
   }
@@ -454,10 +451,12 @@ export const checkCommand: Command<'check', CheckResult> = {
       diagnostics: await loadDiagnostics(events),
     });
 
-    return {
-      success: true,
-      value: { packages: toPackageCheckResults({ crates: plan.value.crates, outcomes: outcomes }) },
-    };
+    // The contract reads this result from the --json output of bell check, so it stays a CheckCommandResult.
+    const result = {
+      packages: toPackageCheckResults({ crates: plan.value.crates, outcomes: outcomes }),
+    } satisfies CheckCommandResult;
+
+    return { success: true, value: result };
   },
   text: (result) =>
   {

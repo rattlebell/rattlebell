@@ -47,6 +47,24 @@ export const formatChildProcessOutcome = (outcome: ChildProcessOutcome): string 
 // A timer of node holds at most 2^31 - 1 ms and fires at once for a longer delay, so no timeout may be longer.
 export const CHILD_PROCESS_TIMEOUT_MAX_MS = 2 ** 31 - 1;
 
+export const CHILD_PROCESS_TIMEOUT_MAX_SECONDS = Math.floor(CHILD_PROCESS_TIMEOUT_MAX_MS / 1000);
+
+const TIMEOUT_SECONDS_PATTERN = /^[1-9]\d*$/u;
+
+// A whole number of seconds from 1 to CHILD_PROCESS_TIMEOUT_MAX_SECONDS, written without a sign or a leading zero;
+// null for any other text.
+export const parseTimeoutSeconds = (text: string): number | null =>
+{
+  if (!TIMEOUT_SECONDS_PATTERN.test(text))
+  {
+    return null;
+  }
+
+  const seconds = Number(text);
+
+  return seconds > CHILD_PROCESS_TIMEOUT_MAX_SECONDS ? null : seconds;
+};
+
 export type ChildProcessTimeout = {
   afterMs: number;
   // How long the child has after SIGINT before SIGKILL.

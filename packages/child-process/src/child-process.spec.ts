@@ -1,25 +1,17 @@
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { realpath } from 'node:fs/promises';
 
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import type { ChildProcessOutcome, ChildProcessTimeout } from './child-process.ts';
 
-import { buildChildProcessEnv, formatChildProcessOutcome, runChildProcess } from './child-process.ts';
-
-// A fresh folder under the temporary folder of the system, removed once the current test finished.
-const createTemporaryFolder = async (): Promise<string> =>
-{
-  const folderPath = await mkdtemp(join(tmpdir(), 'rattlebell-spec-'));
-
-  onTestFinished(async () =>
-  {
-    await rm(folderPath, { recursive: true, force: true });
-  });
-
-  return folderPath;
-};
+import {
+  buildChildProcessEnv,
+  CHILD_PROCESS_TIMEOUT_MAX_SECONDS,
+  formatChildProcessOutcome,
+  parseTimeoutSeconds,
+  runChildProcess,
+} from './child-process.ts';
+import { createTemporaryFolder } from './temporary-folder.fixtures.ts';
 
 type SpecLine = {
   stream: 'stdout' | 'stderr';
@@ -75,6 +67,23 @@ describe('formatChildProcessOutcome', () =>
   ])('formats $outcome.kind as "$text"', (testCase) =>
   {
     expect(formatChildProcessOutcome(testCase.outcome)).toBe(testCase.text);
+  });
+});
+
+describe('parseTimeoutSeconds', () =>
+{
+  it.each<{ text: string; seconds: number; }>([
+    { text: '1', seconds: 1 },
+    { text: '3600', seconds: 3600 },
+    { text: '2147483', seconds: CHILD_PROCESS_TIMEOUT_MAX_SECONDS },
+  ])('reads "$text" as $seconds seconds', (testCase) =>
+  {
+    expect(parseTimeoutSeconds(testCase.text)).toBe(testCase.seconds);
+  });
+
+  it.each(['', '0', '-5', '+5', '12.5', '0600', '1e3', ' 5', 'abc', '2147484'])('refuses "%s"', (text) =>
+  {
+    expect(parseTimeoutSeconds(text)).toBeNull();
   });
 });
 
