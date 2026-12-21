@@ -1,4 +1,4 @@
-import { CHILD_PROCESS_TIMEOUT_MAX_MS } from '@rattlebell/child-process/child-process';
+import { parseTimeoutSeconds } from '@rattlebell/child-process/child-process';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { platformCheckResultFolderSchema } from '@rattlebell/contract/platform-checks';
 import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
@@ -6,12 +6,21 @@ import { versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
 const RUN_ID_MAX_LENGTH = 256;
-const TIMEOUT_SECONDS_MAX = Math.floor(CHILD_PROCESS_TIMEOUT_MAX_MS / 1000);
 
-const timeoutSecondsSchema = z.string()
-  .regex(/^[1-9]\d*$/u, 'not a whole number of seconds')
-  .transform(Number)
-  .pipe(z.number().max(TIMEOUT_SECONDS_MAX));
+// The checker passes its budget to bell check --timeout, which reads it by the same rule.
+const timeoutSecondsSchema = z.string().transform((text, context) =>
+{
+  const seconds = parseTimeoutSeconds(text);
+
+  if (seconds === null)
+  {
+    context.addIssue({ code: 'custom', message: 'not a whole number of seconds in the bound of a child timeout' });
+
+    return z.NEVER;
+  }
+
+  return seconds;
+});
 
 const httpsOriginSchema = z.string().refine((text) =>
 {
