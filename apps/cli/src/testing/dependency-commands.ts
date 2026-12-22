@@ -3,7 +3,6 @@ import type { IndexDocument, VersionYank } from '@rattlebell/contract/index-docu
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
 import type { Integrity, Range, Version } from '@rattlebell/contract/versions';
 
 import { createHash } from 'node:crypto';
@@ -29,11 +28,11 @@ import type { PackageStore } from '../lib/store.ts';
 import type { LockedPlatformReport, LockfileYankReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
 import type { LocalPackage, PassedOverPackage } from '../resolve/resolve.ts';
-import type { SpecIndexDocumentParams, SpecIndexVersionParams, SpecPlatformCheck } from './index-versions.ts';
+import type { SpecIndexDocumentParams, SpecIndexVersionParams, SpecPlatform } from './index-versions.ts';
 
 import { createPackageStore } from '../lib/store.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
-import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from './index-versions.ts';
+import { buildSpecAcceptedCheck, buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from './index-versions.ts';
 
 type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links';
 
@@ -189,10 +188,8 @@ export const buildLockedRegistryPackage = (
 type SpecIndexDocumentDetails = {
   dependencies?: Record<string, Record<string, string>>;
   yanks?: Record<string, VersionYank>;
-  // A version without a state of its own reads as accepted.
-  platformStates?: Record<string, PlatformCheckState>;
-  // The checks of a version in place of the one its state stands for.
-  platformChecks?: Record<string, SpecPlatformCheck[]>;
+  // A version left out reads as accepted.
+  platforms?: Record<string, SpecPlatform>;
   isCheckedByPlatform?: false;
 };
 
@@ -214,18 +211,11 @@ export const buildSpecIndexDocument = (
       dependencies: details.dependencies?.[version] ?? {},
       yank: details.yanks?.[version] ?? null,
     };
-    const platform = details.platformStates?.[version];
+    const platform = details.platforms?.[version];
 
     if (platform !== undefined)
     {
       versionParams.platform = platform;
-    }
-
-    const platformChecks = details.platformChecks?.[version];
-
-    if (platformChecks !== undefined)
-    {
-      versionParams.platformChecks = platformChecks;
     }
 
     return buildSpecIndexVersion(versionParams);
@@ -247,6 +237,25 @@ export const buildSpecIndexDocument = (
 export const publishSpecPackage = (name: string, versions: string[], details: SpecIndexDocumentDetails = {}): void =>
 {
   specWorld.documents.push(buildSpecIndexDocument(name, versions, details));
+};
+
+// http 1.0.0 depends on json, and the platform accepted it with each of these combinations.
+export const buildSpecHttpDocument = (acceptedCombinations: Record<string, string>[]): IndexDocument =>
+{
+  return buildSpecIndexDocument('http', ['1.0.0'], {
+    dependencies: { '1.0.0': { json: '^1.0.0' } },
+    platforms: { '1.0.0': [buildSpecAcceptedCheck(acceptedCombinations)] },
+  });
+};
+
+export const specJsonDocument = buildSpecIndexDocument('json', ['1.0.0', '1.1.0']);
+
+export const buildSpecLockedHttpWithJson = (jsonVersion: string): Lockfile =>
+{
+  return buildSpecLockfile({
+    http: buildLockedRegistryPackage('http', '1.0.0', ['json']),
+    json: buildLockedRegistryPackage('json', jsonVersion),
+  });
 };
 
 export const setSpecTarballFault = (name: string, version: string, fault: SpecTarballFault): void =>

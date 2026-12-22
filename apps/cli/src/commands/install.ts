@@ -42,9 +42,8 @@ import { loadLocalPackages, loadProject, saveManifest } from '../lib/project.ts'
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/build-plan.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
 import {
-  formatCombinationRefusal,
   formatRefusedVersions,
-  formatUnacceptedPlatformState,
+  formatVersionRefusal,
   isCombinationRefusal,
   resolveDependencies,
 } from '../resolve/resolve.ts';
@@ -480,7 +479,7 @@ const formatUnsafeLockedVersionLine = (unsafe: UnsafeLockedVersion): string =>
 
   if (unsafe.combinationRefusal !== null)
   {
-    return `${versionText} stands in unsafeDependencies: ${formatCombinationRefusal(unsafe.combinationRefusal)}.`;
+    return `${versionText} stands in unsafeDependencies: ${formatVersionRefusal(unsafe.combinationRefusal)}.`;
   }
 
   if (unsafe.state === 'accepted')
@@ -488,7 +487,9 @@ const formatUnsafeLockedVersionLine = (unsafe: UnsafeLockedVersion): string =>
     return `The platform accepts ${versionText} now, so it no longer needs its entry in unsafeDependencies.`;
   }
 
-  return `${versionText} stands in unsafeDependencies, ${formatUnacceptedPlatformState(unsafe.state)}.`;
+  return `${versionText} stands in unsafeDependencies, ${
+    formatVersionRefusal({ kind: 'not-accepted', state: unsafe.state })
+  }.`;
 };
 
 const formatPassedOverLine = (passed: PassedOverPackage): string =>

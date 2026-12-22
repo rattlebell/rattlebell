@@ -4,6 +4,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getEffectiveRange } from '@rattlebell/contract/manifest';
 import { findPackageEntry, listPackageNames, listSortedPackageEntries } from '@rattlebell/contract/names';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
@@ -68,6 +69,7 @@ type SearchConflictCauseVersionMissing = {
 
 // The holder stands in no accepted graph here.
 export type MissingCombination = {
+  kind: 'combination-missing';
   holder: {
     name: PackageName;
     version: Version;
@@ -76,19 +78,20 @@ export type MissingCombination = {
   acceptedWith: DependencyCombination[];
 };
 
-type SearchConflictCauseCombinationMissing = MissingCombination & {
+export type SearchConflictCauseCombinationMissing = {
   kind: 'combination-missing';
+  missing: MissingCombination;
   // Every requirement of the graph, those of the version the search was about to take included.
   standingRequirements: RangeRequirement[];
 };
 
-export type SearchConflictCause =
-  | SearchConflictCauseNameTaken
-  | SearchConflictCauseVersionMissing
-  | SearchConflictCauseCombinationMissing;
+// The causes that ranges alone bring about.
+export type SearchRangeConflictCause = SearchConflictCauseNameTaken | SearchConflictCauseVersionMissing;
 
-// First the first conflict met along the first candidates, then one per further kind and package, in the order the
-// search met them.
+export type SearchConflictCause = SearchRangeConflictCause | SearchConflictCauseCombinationMissing;
+
+// First the first conflict met along the first candidates, then the further ones in the order the search met them: one
+// per kind and package, and for a missing combination one per version of the holder and names it disputes.
 export type SearchConflictCauses = [SearchConflictCause, ...SearchConflictCause[]];
 
 // A version the search tried before the one it took.
@@ -97,7 +100,7 @@ export type SearchRejection = {
   causes: SearchConflictCauses;
 };
 
-type SearchOutcomeResolved<TCandidate> = {
+export type SearchOutcomeResolved<TCandidate> = {
   kind: 'resolved';
   // In the order of the decisions.
   decisions: Map<PackageName, TCandidate>;
@@ -134,7 +137,7 @@ type SearchState<TCandidate> = {
   rejections: Map<PackageName, SearchRejection[]>;
 };
 
-type VersionGraph = Map<PackageName, {
+export type VersionGraph = Map<PackageName, {
   version: {
     // null when the graph takes the name from no version of the registry, as a lockfile can; the search never sets it.
     version: Version | null;
@@ -370,8 +373,11 @@ const findCombinationConflict = (state: SearchState<SearchCandidate>): SearchOut
         kind: 'conflict',
         causes: [{
           kind: 'combination-missing',
-          holder: { name: name, version: decision.version.version },
-          acceptedWith: acceptedWith,
+          missing: {
+            kind: 'combination-missing',
+            holder: { name: name, version: decision.version.version },
+            acceptedWith: acceptedWith,
+          },
           standingRequirements: state.requirements,
         }],
         culprits: new Set([name, ...contradictedNames]),
@@ -391,11 +397,17 @@ const formatCauseKey = (cause: SearchConflictCause): string =>
     case 'version-missing':
       return `${cause.kind} ${cause.name}`;
     case 'combination-missing':
-      return `${cause.kind} ${cause.holder.name}@${cause.holder.version}`;
+    {
+      const { holder, acceptedWith } = cause.missing;
+      const disputedNames = [...new Set(acceptedWith.flatMap(listPackageNames))].toSorted(compareCodeUnits);
+
+      return `${cause.kind} ${holder.name}@${holder.version} ${disputedNames.join(' ')}`;
+    }
   }
 };
 
-// One cause per kind and package, the one met first, so the versions bound their number and not the steps of the search.
+// One cause per key, the one met first, so the packages bound their number and not the steps of the search. A version
+// that fell by other packages in another branch has a cause for each, since each carries the ranges of its branch.
 const joinDistinctCauses = (
   firstCauses: SearchConflictCauses,
   furtherCauses: SearchConflictCause[],

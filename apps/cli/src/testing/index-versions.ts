@@ -8,6 +8,10 @@ export const SPEC_RATTLE_REVISION = '0123456789abcdef0123456789abcdef01234567';
 
 export type SpecPlatformCheck = z.input<typeof indexPlatformCheckSchema>;
 
+// What the platform says of a version: a state for the one check that reads as it, the checks themselves, or null for
+// a version without a check, which a checked document reads as pending.
+export type SpecPlatform = PlatformCheckState | SpecPlatformCheck[] | null;
+
 export type SpecIndexVersionParams = {
   name: string;
   version: string;
@@ -19,8 +23,8 @@ export type SpecIndexVersionParams = {
   keywords?: string[];
   yank?: VersionYank | null;
   publisher?: IndexVersion['publisher'];
-  platform?: PlatformCheckState | null;
-  platformChecks?: SpecPlatformCheck[];
+  // Accepted when left out.
+  platform?: SpecPlatform;
 };
 
 export type SpecIndexDocumentParams = {
@@ -35,13 +39,18 @@ export const buildSpecAcceptedCheck = (acceptedCombinations: Record<string, stri
   return { rattle: SPEC_RATTLE_REVISION, state: 'accepted', acceptedCombinations: acceptedCombinations };
 };
 
-// One check of a single toolchain, so the version reads as its state. The empty combination contradicts no version
-// below, so a case about anything else needs to list none.
-const buildDefaultPlatformChecks = (platform: PlatformCheckState | null): SpecPlatformCheck[] =>
+// A state stands for one check of a single toolchain, so the version reads as it. The empty combination contradicts no
+// version below, so a case about anything else needs to list none.
+const buildPlatformChecks = (platform: SpecPlatform): SpecPlatformCheck[] =>
 {
   if (platform === null)
   {
     return [];
+  }
+
+  if (Array.isArray(platform))
+  {
+    return platform;
   }
 
   if (platform === 'accepted')
@@ -53,12 +62,9 @@ const buildDefaultPlatformChecks = (platform: PlatformCheckState | null): SpecPl
 };
 
 // One version of an index document of a spec: each field a case leaves out takes a fixed value, and the schema
-// brands the rest. A version the case gives no platform state reads as accepted; null leaves it without a check, so a
-// checked document reads it as pending. A case that gives platformChecks replaces what its platform state stands for.
+// brands the rest.
 export const buildSpecIndexVersion = (params: SpecIndexVersionParams): IndexVersion =>
 {
-  const platform = params.platform === undefined ? 'accepted' : params.platform;
-
   return indexVersionSchema.parse({
     version: params.version,
     state: params.state ?? 'published',
@@ -70,7 +76,7 @@ export const buildSpecIndexVersion = (params: SpecIndexVersionParams): IndexVers
     license: 'MIT',
     targets: [],
     proof: null,
-    platformChecks: params.platformChecks ?? buildDefaultPlatformChecks(platform),
+    platformChecks: buildPlatformChecks(params.platform === undefined ? 'accepted' : params.platform),
     repository: params.repository ?? null,
     keywords: params.keywords ?? [],
     yank: params.yank ?? null,

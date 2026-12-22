@@ -11,6 +11,7 @@ import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
   buildSpecIntegrity,
+  buildSpecLockedHttpWithJson,
   buildSpecLockfile,
   buildSpecManifest,
   publishSpecPackage,
@@ -290,9 +291,9 @@ describe('outdatedCommand', () =>
   it('marks a newest version the platform has not accepted with its state, not checked by its registry too, takes the accepted one in the Update column, and counts unsafeDependencies as direct', async () =>
   {
     publishSpecPackage('json', ['1.0.0', '1.1.0', '1.2.0'], {
-      platformStates: { '1.0.0': 'accepted', '1.1.0': 'accepted', '1.2.0': 'pending' },
+      platforms: { '1.0.0': 'accepted', '1.1.0': 'accepted', '1.2.0': 'pending' },
     });
-    publishSpecPackage('yaml', ['1.0.0', '1.1.0'], { platformStates: { '1.0.0': 'refused', '1.1.0': 'accepted' } });
+    publishSpecPackage('yaml', ['1.0.0', '1.1.0'], { platforms: { '1.0.0': 'refused', '1.1.0': 'accepted' } });
     publishSpecPackage('toml', ['1.0.0', '1.1.0'], { isCheckedByPlatform: false });
     specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { yaml: '^1.0.0', toml: '^1.0.0' });
     specWorld.lockfile = buildSpecLockfile({
@@ -328,17 +329,14 @@ describe('outdatedCommand', () =>
   {
     publishSpecPackage('http', ['1.0.0', '1.1.0'], {
       dependencies: { '1.0.0': { json: '^1.0.0' }, '1.1.0': { json: '^1.0.0' } },
-      platformChecks: {
+      platforms: {
         '1.0.0': [buildSpecAcceptedCheck([{ json: '1.0.0' }])],
         '1.1.0': [{ rattle: SPEC_RATTLE_REVISION, state: 'accepted' }],
       },
     });
     publishSpecPackage('json', ['1.0.0', '1.1.0']);
     specWorld.manifest = buildSpecManifest({ http: '^1.0.0' });
-    specWorld.lockfile = buildSpecLockfile({
-      http: buildLockedRegistryPackage('http', '1.0.0', ['json']),
-      json: buildLockedRegistryPackage('json', '1.0.0'),
-    });
+    specWorld.lockfile = buildSpecLockedHttpWithJson('1.0.0');
 
     const outdated = expectOutdated(await runOutdated([]));
 
