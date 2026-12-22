@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { VersionYank } from '@rattlebell/contract/index-document';
-import type { LockedPackage } from '@rattlebell/contract/lockfile';
+import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
 
 import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 
-import type { PassedOverPackage } from '../resolve/resolve.ts';
+import type { CombinationRefusal, PassedOverPackage } from '../resolve/resolve.ts';
 import type { InstallResult } from './install.ts';
 
 import { countTerminalWrites } from '../testing/command-context.ts';
@@ -30,6 +30,7 @@ import {
   toSpecName,
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
+import { buildSpecAcceptedCheck } from '../testing/index-versions.ts';
 import { addCommand } from './add.ts';
 import { formatInstallSummary, installCommand } from './install.ts';
 import { removeCommand } from './remove.ts';
@@ -97,6 +98,31 @@ const setUpLockedYankedVersion = (): void =>
   publishSpecPackage('acme__file_path', ['2.1.0']);
   specWorld.manifest = buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' });
   specWorld.lockfile = lockedTwoRegistryDependencies;
+};
+
+const httpCombinationMissing: CombinationRefusal = {
+  kind: 'combination-missing',
+  holder: { name: toSpecName('http'), version: toSpecVersion('1.0.0') },
+  acceptedWith: [{ [toSpecName('json')]: toSpecVersion('1.0.0') }],
+};
+
+// http 1.0.0 depends on json, and the platform accepted it with each of these combinations.
+const setUpHttpWithJson = (acceptedCombinations: Record<string, string>[]): void =>
+{
+  publishSpecPackage('http', ['1.0.0'], {
+    dependencies: { '1.0.0': { json: '^1.0.0' } },
+    platformChecks: { '1.0.0': [buildSpecAcceptedCheck(acceptedCombinations)] },
+  });
+  publishSpecPackage('json', ['1.0.0', '1.1.0']);
+  specWorld.manifest = buildSpecManifest({ http: '^1.0.0', json: '^1.0.0' });
+};
+
+const buildLockedHttpWithJson = (jsonVersion: string): Lockfile =>
+{
+  return buildSpecLockfile({
+    http: buildLockedRegistryPackage('http', '1.0.0', ['json']),
+    json: buildLockedRegistryPackage('json', jsonVersion),
+  });
 };
 
 describe('installCommand', () =>
@@ -333,9 +359,36 @@ Could not check 2 packages for a yank or the platform checks, because their inde
       yanks: emptyLockfileYankReport,
       platform: {
         unsafe: [
-          { name: toSpecName('json'), version: toSpecVersion('1.2.3'), state: 'pending' },
-          { name: toSpecName('yaml'), version: toSpecVersion('1.3.0'), state: 'accepted' },
-          { name: toSpecName('hello_anthropic'), version: toSpecVersion('1.0.0'), state: 'not-checked' },
+          {
+            name: toSpecName('json'),
+            version: toSpecVersion('1.2.3'),
+            state: 'pending',
+            combinationRefusal: null,
+          },
+          {
+            name: toSpecName('yaml'),
+            version: toSpecVersion('1.3.0'),
+            state: 'accepted',
+            combinationRefusal: null,
+          },
+          {
+            name: toSpecName('hello_anthropic'),
+            version: toSpecVersion('1.0.0'),
+            state: 'not-checked',
+            combinationRefusal: null,
+          },
+          {
+            name: toSpecName('http'),
+            version: toSpecVersion('1.0.0'),
+            state: 'accepted',
+            combinationRefusal: httpCombinationMissing,
+          },
+          {
+            name: toSpecName('toml'),
+            version: toSpecVersion('1.0.0'),
+            state: 'accepted',
+            combinationRefusal: { kind: 'combinations-unlisted' },
+          },
         ],
       },
       passedOver: [{
@@ -345,6 +398,8 @@ Could not check 2 packages for a yank or the platform checks, because their inde
           { version: toSpecVersion('1.3.0'), reason: { kind: 'not-accepted', state: 'pending' } },
           { version: toSpecVersion('1.2.5'), reason: { kind: 'yanked' } },
           { version: toSpecVersion('1.2.4'), reason: { kind: 'too-young', comesOfAgeAt: '2026-12-24T00:00:00.000Z' } },
+          { version: toSpecVersion('1.2.3'), reason: httpCombinationMissing },
+          { version: toSpecVersion('1.2.2'), reason: { kind: 'combinations-unlisted' } },
         ],
       }],
     });
@@ -355,7 +410,40 @@ rattlebell.lock is unchanged.
 json 1.2.3 stands in unsafeDependencies, pending at the platform.
 The platform accepts yaml 1.3.0 now, so it no longer needs its entry in unsafeDependencies.
 hello_anthropic 1.0.0 stands in unsafeDependencies, not checked by its registry.
-Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (yanked), 1.2.4 (younger than the minimum release age until 2026-12-24T00:00:00.000Z).`);
+http 1.0.0 stands in unsafeDependencies: the platform accepted http 1.0.0 only with json 1.0.0.
+toml 1.0.0 stands in unsafeDependencies: accepted at the platform, but its registry does not list with which dependencies.
+Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (yanked), 1.2.4 (younger than the minimum release age until 2026-12-24T00:00:00.000Z), 1.2.3 (the platform accepted http 1.0.0 only with json 1.0.0), 1.2.2 (accepted at the platform, but its registry does not list with which dependencies).`);
+  });
+
+  it('fails a frozen install on a pair of locked versions nobody accepted, before any write', async () =>
+  {
+    setUpHttpWithJson([{ json: '1.0.0' }]);
+    specWorld.lockfile = buildLockedHttpWithJson('1.1.0');
+
+    const installed = await runInstall(true);
+
+    expect(installed).toMatchObject({ success: false, error: { code: 'version-not-accepted' } });
+    expect(installed.success ? null : installed.error.message).toContain(
+      'http 1.0.0 (the platform accepted http 1.0.0 only with json 1.0.0)',
+    );
+    expect(specWorld.writes).toEqual([]);
+    expect(specWorld.tarballFetches).toEqual([]);
+  });
+
+  it.each([
+    { install: 'a frozen install', frozenLockfile: true },
+    { install: 'an install that resolves', frozenLockfile: null },
+  ])('keeps a locked graph the platform accepted, though it accepted a newer one since, in $install', async (example) =>
+  {
+    const locked = buildLockedHttpWithJson('1.0.0');
+
+    setUpHttpWithJson([{ json: '1.0.0' }, { json: '1.1.0' }]);
+    specWorld.lockfile = locked;
+
+    const installed = await runInstall(example.frozenLockfile);
+
+    expect(installed).toMatchObject({ success: true, value: { packages: locked.packages, lockfileChanged: false } });
+    expect(specWorld.savedLockfiles).toEqual([]);
   });
 
   it('installs a locked version the root waives, whatever the platform says, and reports its state', async () =>
