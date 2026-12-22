@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import type { IndexVersion } from './index-document.ts';
 
@@ -6,6 +7,7 @@ import {
   findNewestResolvableVersion,
   getVersionPlatformState,
   indexDocumentSchema,
+  indexVersionSchema,
   isVersionResolvable,
 } from './index-document.ts';
 import { rattleRevisionSchema } from './toolchains.ts';
@@ -113,6 +115,32 @@ describe('indexDocumentSchema', () =>
 
     expect(parsed.versions[0]?.platformChecks).toEqual([]);
     expect(parsed.isCheckedByPlatform).toBe(false);
+  });
+
+  it('writes accepted combinations a released bell reads past', () =>
+  {
+    // The entry of a check as bell 0.2.1 and 0.3.0 hold it: a frozen copy, never to follow the schema of today.
+    const releasedPlatformCheckSchema = z.object({
+      rattle: rattleRevisionSchema,
+      state: z.enum(['pending', 'accepted', 'refused', 'undecided']),
+    });
+    const releasedDocumentSchema = indexDocumentSchema.extend({
+      versions: z.array(indexVersionSchema.extend({
+        platformChecks: z.array(releasedPlatformCheckSchema).default([]),
+      })),
+    });
+    const document = { name: 'file_path', owner: 'acme', versions: [version], isCheckedByPlatform: true };
+    const acceptedCheck = version.platformChecks[0];
+    const documentWithCombinations = {
+      ...document,
+      versions: [{
+        ...version,
+        platformChecks: [{ ...acceptedCheck, acceptedCombinations: [{ glob: '1.0.0' }, { glob: '1.1.0' }] }],
+      }],
+    };
+
+    expect(indexDocumentSchema.parse(documentWithCombinations)).toEqual(documentWithCombinations);
+    expect(releasedDocumentSchema.parse(documentWithCombinations)).toEqual(document);
   });
 });
 

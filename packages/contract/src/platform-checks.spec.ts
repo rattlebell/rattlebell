@@ -109,6 +109,22 @@ describe('platformCheckSchema', () =>
 
     expect(platformCheckSchema.safeParse(checkWithoutRefusal).success).toBe(false);
   });
+
+  it('tells a queued check, which has fixed no versions yet, from a running one without a dependency', () =>
+  {
+    const queuedCheck = {
+      name: 'file_path',
+      version: '1.2.0',
+      rattle: RATTLE_REVISION,
+      dependencies: {},
+      queuedAt: '2026-12-20T09:00:00.000Z',
+      state: 'pending',
+    };
+    const runningCheck = { ...queuedCheck, startedAt: '2026-12-20T09:03:00.000Z' };
+
+    expect(platformCheckSchema.parse(queuedCheck)).toEqual({ ...queuedCheck, startedAt: null });
+    expect(platformCheckSchema.parse(runningCheck)).toEqual(runningCheck);
+  });
 });
 
 describe('platformCheckResultDocumentSchema', () =>
@@ -190,5 +206,25 @@ describe('indexPlatformCheckSchema', () =>
   it('refuses a state it does not know', () =>
   {
     expect(indexPlatformCheckSchema.safeParse({ rattle: RATTLE_REVISION, state: 'skipped' }).success).toBe(false);
+  });
+
+  it.each([
+    ['the combinations it was accepted with', {
+      acceptedCombinations: [{ acme__strings: '0.4.1' }, { acme__strings: '0.4.2' }],
+    }],
+    ['an acceptance without any dependency', { acceptedCombinations: [{}] }],
+    ['a registry that lists no combinations yet', {}],
+  ])('keeps apart on an accepted check: %s', (_, listed) =>
+  {
+    const check = { rattle: RATTLE_REVISION, state: 'accepted', ...listed };
+
+    expect(indexPlatformCheckSchema.parse(check)).toStrictEqual(check);
+  });
+
+  it.each(['pending', 'refused', 'undecided'])('drops the combinations from a check in the state %s', (state) =>
+  {
+    const check = { rattle: RATTLE_REVISION, state: state };
+
+    expect(indexPlatformCheckSchema.parse({ ...check, acceptedCombinations: [{}] })).toStrictEqual(check);
   });
 });
