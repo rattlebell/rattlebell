@@ -1,3 +1,4 @@
+import type { Result } from '@rattlebell/contract/errors';
 import type { Overrides } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
@@ -52,18 +53,6 @@ export type SearchCandidate = {
   loadCombinations: (() => Promise<DependencyCombination[]>) | null;
 };
 
-type LoadResultSuccess<TValue> = {
-  success: true;
-  value: TValue;
-};
-
-type LoadResultFailure<TError> = {
-  success: false;
-  error: TError;
-};
-
-export type LoadResult<TValue, TError> = LoadResultSuccess<TValue> | LoadResultFailure<TError>;
-
 // The requirement asks the registry for a name that no version of the registry may take.
 type SearchConflictCauseNameTaken = {
   kind: 'name-taken';
@@ -97,22 +86,14 @@ type SearchOutcomeConflict = {
   kind: 'conflict';
   // Of the first conflict met along the first candidates.
   cause: SearchConflictCause;
+  // The decided names whose versions together cause the conflict: only another version of one of them can mend it.
+  culprits: Set<PackageName>;
 };
 
 export type SearchOutcome<TCandidate, TError> =
   | SearchOutcomeResolved<TCandidate>
   | SearchOutcomeAborted<TError>
   | SearchOutcomeConflict;
-
-type CulpableConflict = SearchOutcomeConflict & {
-  // The decided names whose versions together cause the conflict: only another version of one of them can mend it.
-  culprits: Set<PackageName>;
-};
-
-type BranchOutcome<TCandidate, TError> =
-  | SearchOutcomeResolved<TCandidate>
-  | SearchOutcomeAborted<TError>
-  | CulpableConflict;
 
 type SearchState<TCandidate> = {
   // In the order of the decisions, which orders the requirements too.
@@ -126,7 +107,7 @@ type SearchContext<TCandidate, TError> = {
   fixedNames: Set<PackageName>;
   overrides: Overrides;
   decidedFirst: Set<PackageName>;
-  loadCandidatesOnce: (name: PackageName) => Promise<LoadResult<TCandidate[], TError>>;
+  loadCandidatesOnce: (name: PackageName) => Promise<Result<TCandidate[], TError>>;
 };
 
 type UnresolvableReasonUnsatisfied = {
@@ -139,14 +120,22 @@ type UnresolvableReasonRefused<TRefusal> = {
   refusal: TRefusal;
 };
 
+// The ranges leave no version together.
 type UnresolvableReasonConflict = {
   kind: 'conflict';
 };
 
-export type UnresolvableReason<TRefusal> =
+// The ranges leave these versions together, and the rule of the caller did not refuse them as a whole.
+type UnresolvableReasonUnrefused<TVersion> = {
+  kind: 'unrefused';
+  matching: TVersion[];
+};
+
+export type UnresolvableReason<TVersion, TRefusal> =
   | UnresolvableReasonUnsatisfied
   | UnresolvableReasonRefused<TRefusal>
-  | UnresolvableReasonConflict;
+  | UnresolvableReasonConflict
+  | UnresolvableReasonUnrefused<TVersion>;
 
 const isVersionSatisfyingAll = (version: Version, requirements: RangeRequirement[]): boolean =>
 {
@@ -162,12 +151,12 @@ export const listVersionsSatisfyingAll = <TVersion extends { version: Version; }
 };
 
 // Why no version of a name stands under these requirements: each requirement alone first, then all of them together.
-export const findUnresolvableReason = <TVersion extends { version: Version; }, TRefusal>(params: {
+export const buildUnresolvableReason = <TVersion extends { version: Version; }, TRefusal>(params: {
   published: TVersion[];
   requirements: RangeRequirement[];
   // Why the rule of the caller takes none of these versions, null when it could take one.
   findRefusal: (versions: TVersion[], requirements: RangeRequirement[]) => TRefusal | null;
-}): UnresolvableReason<TRefusal> =>
+}): UnresolvableReason<TVersion, TRefusal> =>
 {
   for (const requirement of params.requirements)
   {
@@ -195,7 +184,7 @@ export const findUnresolvableReason = <TVersion extends { version: Version; }, T
 
   const refusal = params.findRefusal(matching, params.requirements);
 
-  return refusal === null ? { kind: 'conflict' } : { kind: 'refused', refusal: refusal };
+  return refusal === null ? { kind: 'unrefused', matching: matching } : { kind: 'refused', refusal: refusal };
 };
 
 // The first decided name, in the order of the decisions, that stands in the combination with another version; null when
@@ -272,7 +261,7 @@ const findRequirementConflict = (params: {
   fixedNames: Set<PackageName>;
   state: SearchState<SearchCandidate>;
   newRequirements: RangeRequirement[];
-}): CulpableConflict | null =>
+}): SearchOutcomeConflict | null =>
 {
   for (const requirement of params.newRequirements)
   {
@@ -334,7 +323,7 @@ const searchWithDecision = async <TCandidate extends SearchCandidate, TError>(pa
   name: PackageName;
   requirements: RangeRequirement[];
   candidate: TCandidate;
-}): Promise<BranchOutcome<TCandidate, TError>> =>
+}): Promise<SearchOutcome<TCandidate, TError>> =>
 {
   const newRequirements = listVersionRequirements({
     overrides: params.context.overrides,
@@ -384,7 +373,7 @@ const searchCandidates = async <TCandidate extends SearchCandidate, TError>(para
   name: PackageName;
   requirements: RangeRequirement[];
   candidates: TCandidate[];
-}): Promise<BranchOutcome<TCandidate, TError>> =>
+}): Promise<SearchOutcome<TCandidate, TError>> =>
 {
   const culprits = listRegistryRequesterNames(params.requirements);
   let firstCause: SearchConflictCause | null = null;
@@ -438,7 +427,7 @@ const findNextName = (decidedFirst: Set<PackageName>, undecidedNames: PackageNam
 const searchDecisions = async <TCandidate extends SearchCandidate, TError>(
   context: SearchContext<TCandidate, TError>,
   state: SearchState<TCandidate>,
-): Promise<BranchOutcome<TCandidate, TError>> =>
+): Promise<SearchOutcome<TCandidate, TError>> =>
 {
   const undecidedNames = listUndecidedNames(state);
   const nextName = findNextName(context.decidedFirst, undecidedNames);
@@ -477,7 +466,7 @@ export const searchDependencies = async <TCandidate extends SearchCandidate, TEr
   // A name of these is decided as soon as it is required, before every other one.
   decidedFirst: Set<PackageName>;
   // Every candidate of the package, in the order the search tries them; the search filters them by the ranges.
-  loadCandidates: (name: PackageName) => Promise<LoadResult<TCandidate[], TError>>;
+  loadCandidates: (name: PackageName) => Promise<Result<TCandidate[], TError>>;
 }): Promise<SearchOutcome<TCandidate, TError>> =>
 {
   const requirements = params.requirements.map((declared) => buildRangeRequirement(params.overrides, declared));
