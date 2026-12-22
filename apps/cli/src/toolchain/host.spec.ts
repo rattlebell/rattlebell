@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { findAvx2Fault, findNativeHostFault, hostToCompilerRoute } from './host.ts';
+import type { CompilerCommandText } from './host.ts';
+
+import { findAvx2Fault, hostToCompilerRoute } from './host.ts';
+
+const commandTexts: CompilerCommandText[] = ['bell build', 'bell check'];
 
 const AVX2_CPU_INFO_TEXT = 'processor\t: 0\nflags\t\t: fpu sse2 avx avx2 bmi2\n';
 const AVX_CPU_INFO_TEXT = 'processor\t: 0\nflags\t\t: fpu sse2 avx\n';
@@ -8,9 +12,10 @@ const USER = { userId: 1000, groupId: 1000 };
 
 describe('hostToCompilerRoute', () =>
 {
-  it('routes x86-64 Linux to the native compiler', () =>
+  it('routes x86-64 Linux to the native compiler, without user ids too', () =>
   {
-    expect(hostToCompilerRoute({ platform: 'linux', arch: 'x64', user: USER })).toEqual({ kind: 'native' });
+    expect(hostToCompilerRoute({ platform: 'linux', arch: 'x64', user: null, commandText: 'bell check' }))
+      .toEqual({ success: true, value: { kind: 'native' } });
   });
 
   it.each([
@@ -19,9 +24,14 @@ describe('hostToCompilerRoute', () =>
     { platform: 'linux', arch: 'arm64' },
   ])('routes $platform/$arch to the container with the user of the host', (testCase) =>
   {
-    const route = hostToCompilerRoute({ platform: testCase.platform, arch: testCase.arch, user: USER });
+    const route = hostToCompilerRoute({
+      platform: testCase.platform,
+      arch: testCase.arch,
+      user: USER,
+      commandText: 'bell check',
+    });
 
-    expect(route).toEqual({ kind: 'container', user: USER });
+    expect(route).toEqual({ success: true, value: { kind: 'container', user: USER } });
   });
 
   it.each([
@@ -29,18 +39,26 @@ describe('hostToCompilerRoute', () =>
     { platform: 'win32', arch: 'arm64', user: USER, machine: 'win32/arm64' },
     { platform: 'darwin', arch: 'arm64', user: null, machine: 'darwin/arm64' },
     { platform: 'linux', arch: 'arm64', user: null, machine: 'linux/arm64' },
-  ])('refuses $machine as unsupported, names it, and names the hosts that build', (testCase) =>
+  ])('refuses $machine, names it, and names the hosts that run each command', (testCase) =>
   {
-    const route = hostToCompilerRoute({ platform: testCase.platform, arch: testCase.arch, user: testCase.user });
+    for (const commandText of commandTexts)
+    {
+      const route = hostToCompilerRoute({
+        platform: testCase.platform,
+        arch: testCase.arch,
+        user: testCase.user,
+        commandText: commandText,
+      });
 
-    expect(route).toEqual({
-      kind: 'unsupported',
-      error: {
-        code: 'host-unsupported',
-        message: `bell build cannot run the Rattle compiler on this machine, which is ${testCase.machine}.`,
-        fix: 'Build on macOS, on Linux, or on an x86-64 Linux machine with AVX2.',
-      },
-    });
+      expect(route).toEqual({
+        success: false,
+        error: {
+          code: 'host-unsupported',
+          message: `${commandText} cannot run the Rattle compiler on this machine, which is ${testCase.machine}.`,
+          fix: `Run \`${commandText}\` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.`,
+        },
+      });
+    }
   });
 });
 
@@ -64,74 +82,14 @@ describe('findAvx2Fault', () =>
     expect(fault?.fix).toContain('a container shares the CPU of this machine');
   });
 
-  it('names bell build in its message and its fix', () =>
+  it.each(commandTexts)('names %s in its message and its fix', (commandText) =>
   {
-    expect(findAvx2Fault(AVX_CPU_INFO_TEXT, 'bell build')).toEqual({
+    expect(findAvx2Fault(AVX_CPU_INFO_TEXT, commandText)).toEqual({
       code: 'host-unsupported',
       message:
-        'bell build runs the Rattle compiler, which runs on x86-64 Linux with AVX2 only, and this machine is x86-64 Linux without AVX2.',
+        `${commandText} runs the Rattle compiler, which runs on x86-64 Linux with AVX2 only, and this machine is x86-64 Linux without AVX2.`,
       fix:
-        'Build on an x86-64 Linux machine with AVX2: a container shares the CPU of this machine, so it does not help.',
+        `Run \`${commandText}\` on an x86-64 Linux machine with AVX2: a container shares the CPU of this machine, so it does not help.`,
     });
-  });
-
-  it('names bell check in its message and its fix', () =>
-  {
-    expect(findAvx2Fault(AVX_CPU_INFO_TEXT, 'bell check')).toEqual({
-      code: 'host-unsupported',
-      message:
-        'bell check runs the Rattle compiler, which runs on x86-64 Linux with AVX2 only, and this machine is x86-64 Linux without AVX2.',
-      fix:
-        'Run `bell check` on an x86-64 Linux machine with AVX2: a container shares the CPU of this machine, so it does not help.',
-    });
-  });
-});
-
-describe('findNativeHostFault', () =>
-{
-  it('finds no fault on x86-64 Linux with AVX2', () =>
-  {
-    const fault = findNativeHostFault({
-      platform: 'linux',
-      arch: 'x64',
-      cpuInfoText: AVX2_CPU_INFO_TEXT,
-      commandText: 'bell check',
-    });
-
-    expect(fault).toBeNull();
-  });
-
-  it.each([
-    { platform: 'darwin', arch: 'arm64' },
-    { platform: 'darwin', arch: 'x64' },
-    { platform: 'linux', arch: 'arm64' },
-    { platform: 'win32', arch: 'x64' },
-  ])('refuses $platform/$arch even with AVX2, naming the machine and the hosts that check', (testCase) =>
-  {
-    const fault = findNativeHostFault({
-      platform: testCase.platform,
-      arch: testCase.arch,
-      cpuInfoText: AVX2_CPU_INFO_TEXT,
-      commandText: 'bell check',
-    });
-
-    expect(fault).toEqual({
-      code: 'host-unsupported',
-      message:
-        `bell check runs the Rattle compiler, which runs on x86-64 Linux with AVX2 only, and this machine is ${testCase.platform}/${testCase.arch}.`,
-      fix: 'Run `bell check` on an x86-64 Linux machine with AVX2.',
-    });
-  });
-
-  it('answers the AVX2 fault on x86-64 Linux without AVX2', () =>
-  {
-    const fault = findNativeHostFault({
-      platform: 'linux',
-      arch: 'x64',
-      cpuInfoText: AVX_CPU_INFO_TEXT,
-      commandText: 'bell check',
-    });
-
-    expect(fault).toEqual(findAvx2Fault(AVX_CPU_INFO_TEXT, 'bell check'));
   });
 });

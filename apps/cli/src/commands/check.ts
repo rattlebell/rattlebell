@@ -38,6 +38,7 @@ import {
   toPackageCheckResults,
 } from '../resolve/check-outcome.ts';
 import { planCheck } from '../resolve/check-plan.ts';
+import { hostToCompilerRoute } from '../toolchain/host.ts';
 import { findTreeX86ModelPath, findVerifiedBuildTree } from '../toolchain/rattle-tree.ts';
 
 export type CheckResult = {
@@ -359,13 +360,26 @@ export const checkCommand: Command<'check', CheckResult> = {
       return crateManifests;
     }
 
+    const route = hostToCompilerRoute({
+      platform: context.host.platform,
+      arch: context.host.arch,
+      user: context.host.user,
+      commandText: COMMAND_TEXT,
+    });
+
+    if (!route.success)
+    {
+      return route;
+    }
+
     const tree = await findVerifiedBuildTree({
       env: context.env,
       cwd: context.cwd,
       manifest: project.value.manifest,
       lockfile: lockfile.value,
       proofKits: context.proofKits,
-      host: context.host,
+      route: route.value,
+      loadCpuInfoText: context.host.loadCpuInfoText,
     });
 
     if (!tree.success)

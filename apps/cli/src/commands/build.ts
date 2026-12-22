@@ -2,11 +2,11 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { BuildPlan } from '../resolve/build-plan.ts';
-import type { ContainerMount } from '../toolchain/container.ts';
-import type { CompilerRouteContainer, CompilerRouteNative, HostUser } from '../toolchain/host.ts';
+import type { DockerMount } from '../toolchain/docker/run.ts';
+import type { CompilerRoute, HostUser } from '../toolchain/host.ts';
 import type { RattleTreeFolder } from '../toolchain/rattle-home.ts';
 
-import { mkdir, realpath } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 
 import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
 
@@ -17,15 +17,11 @@ import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { buildCompilerPath, planBuild } from '../resolve/build-plan.ts';
-import { compilerStepOutcomeToError } from '../toolchain/compiler-step.ts';
-import {
-  containerOutcomeToError,
-  dockerProbeCommand,
-  dockerProbeOutcomeToError,
-  EXEC_FORMAT_ERROR_TEXT,
-  planContainerRun,
-} from '../toolchain/container.ts';
-import { findAvx2Fault, hostToCompilerRoute } from '../toolchain/host.ts';
+import { buildCompilerDockerRun } from '../toolchain/compiler/container.ts';
+import { compilerStepOutcomeToError } from '../toolchain/compiler/step.ts';
+import { findDockerFault, loadBindMounts, runDockerContainer } from '../toolchain/docker/client.ts';
+import { findIllegalInstructionError } from '../toolchain/docker/faults.ts';
+import { hostToCompilerRoute } from '../toolchain/host.ts';
 import {
   buildToolchainNotInstalledError,
   findRattleTreeFolder,
@@ -87,26 +83,17 @@ const getPlannedRattleHome = (treeFolder: RattleTreeFolder): string =>
   }
 };
 
-// The CPU counts only where the store toolchain runs natively: a container emulates its own, and a compiler of
-// RATTLE_HOME runs unchecked on x86-64 Linux, as it always did.
 const loadCompilerHome = async (params: {
   treeFolder: RattleTreeFolder;
-  route: CompilerRouteNative | CompilerRouteContainer;
-  host: CommandContext['host'];
+  route: CompilerRoute;
+  loadCpuInfoText: () => Promise<string | null>;
 }): Promise<BellResult<string>> =>
 {
   const tree = await validateRattleTreeFolder({
     treeFolder: params.treeFolder,
+    route: params.route,
     commandText: 'bell build',
-    findStoreTreeHostFault: async () =>
-    {
-      if (params.route.kind === 'container')
-      {
-        return null;
-      }
-
-      return findAvx2Fault(await params.host.loadCpuInfoText(), 'bell build');
-    },
+    loadCpuInfoText: params.loadCpuInfoText,
     buildNotInStoreError: (notInStore) =>
     {
       return buildToolchainNotInstalledError({ rattle: notInStore.rattle, commandText: 'bell build' });
@@ -181,31 +168,13 @@ const runNativeBuild = async (params: {
   return null;
 };
 
-const loadRealPath = (path: string): Promise<BellResult<string>> =>
-{
-  return attemptFileSystemCall({ action: 'resolve the path', path: path, call: () => realpath(path) });
-};
-
 // Each mount reaches the container at the path the plan names, so every command of the plan holds as it is.
-const loadReadMounts = async (params: {
+const loadBuildMounts = async (params: {
   compilerHome: string;
   projectFolderPath: string;
-}): Promise<BellResult<ContainerMount[]>> =>
+  outputFolderPath: string;
+}): Promise<BellResult<DockerMount[]>> =>
 {
-  const mounts: ContainerMount[] = [];
-
-  for (const path of [params.compilerHome, params.projectFolderPath])
-  {
-    const hostPath = await loadRealPath(path);
-
-    if (!hostPath.success)
-    {
-      return hostPath;
-    }
-
-    mounts.push({ hostPath: hostPath.value, containerPath: path });
-  }
-
   const linkTargets = await loadCrateLinkTargets(params.projectFolderPath);
 
   if (!linkTargets.success)
@@ -213,12 +182,15 @@ const loadReadMounts = async (params: {
     return linkTargets;
   }
 
-  for (const target of linkTargets.value)
-  {
-    mounts.push({ hostPath: target.realPath, containerPath: target.linkTargetPath });
-  }
-
-  return { success: true, value: mounts };
+  return loadBindMounts([
+    { hostPath: params.compilerHome, containerPath: params.compilerHome, isReadOnly: true },
+    { hostPath: params.projectFolderPath, containerPath: params.projectFolderPath, isReadOnly: true },
+    ...linkTargets.value.map((target) =>
+    {
+      return { hostPath: target.realPath, containerPath: target.linkTargetPath, isReadOnly: true };
+    }),
+    { hostPath: params.outputFolderPath, containerPath: params.outputFolderPath, isReadOnly: false },
+  ]);
 };
 
 const runContainerBuild = async (params: {
@@ -231,21 +203,16 @@ const runContainerBuild = async (params: {
 }): Promise<BellError | null> =>
 {
   const dockerEnv = buildChildProcessEnv(params.context.env);
-  const probeOutcome = await runChildProcess({
-    command: dockerProbeCommand,
+  const dockerFault = await findDockerFault({
+    commandText: 'bell build',
     folderPath: params.projectFolderPath,
     env: dockerEnv,
-    onLine: () =>
-    {
-      // The probe answers only through its exit code.
-    },
     timeout: null,
   });
-  const probeError = dockerProbeOutcomeToError(probeOutcome);
 
-  if (probeError !== null)
+  if (dockerFault !== null)
   {
-    return probeError;
+    return dockerFault;
   }
 
   const outputFolder = await createOutputFolder(params.outputFolderPath);
@@ -255,62 +222,58 @@ const runContainerBuild = async (params: {
     return outputFolder.error;
   }
 
-  const outputHostPath = await loadRealPath(params.outputFolderPath);
-
-  if (!outputHostPath.success)
-  {
-    return outputHostPath.error;
-  }
-
-  const readMounts = await loadReadMounts({
+  const mounts = await loadBuildMounts({
     compilerHome: params.compilerHome,
     projectFolderPath: params.projectFolderPath,
+    outputFolderPath: params.outputFolderPath,
   });
 
-  if (!readMounts.success)
+  if (!mounts.success)
   {
-    return readMounts.error;
+    return mounts.error;
   }
 
   for (const step of params.plan.steps)
   {
     params.context.report({ kind: 'activity', label: `Compiling ${step.crateName}`, progress: null });
 
-    const containerCommand = planContainerRun({
-      command: step.command,
-      folderPath: params.projectFolderPath,
-      readMounts: readMounts.value,
-      outputMount: { hostPath: outputHostPath.value, containerPath: params.outputFolderPath },
-      user: params.user,
-    });
-
-    if (!containerCommand.success)
-    {
-      return containerCommand.error;
-    }
-
-    let hasExecFormatError = false;
-    const outcome = await runChildProcess({
-      command: containerCommand.value,
-      folderPath: params.projectFolderPath,
+    const programText = `the compiler of the crate ${step.crateName}`;
+    const end = await runDockerContainer({
+      run: buildCompilerDockerRun({
+        command: step.command,
+        folderPath: params.projectFolderPath,
+        mounts: mounts.value,
+        user: params.user,
+      }),
+      commandText: 'bell build',
+      programText: programText,
+      platform: params.context.host.platform,
       env: dockerEnv,
+      timeout: null,
       onLine: (stream, line) =>
       {
-        if (stream === 'stderr' && line.endsWith(EXEC_FORMAT_ERROR_TEXT))
-        {
-          hasExecFormatError = true;
-        }
-
         params.context.report({ kind: 'compiler-output', stream: stream, line: line });
       },
-      timeout: null,
     });
-    const stepError = containerOutcomeToError({
-      outcome: outcome,
-      crateName: step.crateName,
+
+    if (!end.success)
+    {
+      return end.error;
+    }
+
+    const illegalInstructionError = findIllegalInstructionError({
+      exitCodes: end.value.kind === 'exited' ? [end.value.exitCode] : [],
+      commandText: 'bell build',
+      programText: programText,
       platform: params.context.host.platform,
-      hasExecFormatError: hasExecFormatError,
     });
+
+    if (illegalInstructionError !== null)
+    {
+      return illegalInstructionError;
+    }
+
+    const stepError = compilerStepOutcomeToError({ outcome: end.value, crateName: step.crateName });
 
     if (stepError !== null)
     {
@@ -391,21 +354,26 @@ export const buildCommand: Command<'build', BuildResult> = {
       platform: context.host.platform,
       arch: context.host.arch,
       user: context.host.user,
+      commandText: 'bell build',
     });
 
-    if (route.kind === 'unsupported')
+    if (!route.success)
     {
-      return { success: false, error: route.error };
+      return route;
     }
 
-    const compilerHome = await loadCompilerHome({ treeFolder: treeFolder, route: route, host: context.host });
+    const compilerHome = await loadCompilerHome({
+      treeFolder: treeFolder,
+      route: route.value,
+      loadCpuInfoText: context.host.loadCpuInfoText,
+    });
 
     if (!compilerHome.success)
     {
       return compilerHome;
     }
 
-    switch (route.kind)
+    switch (route.value.kind)
     {
       case 'native':
       {
@@ -430,7 +398,7 @@ export const buildCommand: Command<'build', BuildResult> = {
           projectFolderPath: project.value.folderPath,
           outputFolderPath: outputFolderPath,
           compilerHome: compilerHome.value,
-          user: route.user,
+          user: route.value.user,
           context: context,
         });
 

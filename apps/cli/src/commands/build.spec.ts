@@ -21,6 +21,7 @@ import {
   SPEC_SUPPORTED_HOST,
   SPEC_UNSUPPORTED_HOST,
 } from '../testing/command-context.ts';
+import { createSpecDocker } from '../testing/docker.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   arrangeSpecInstalledProject,
@@ -84,24 +85,6 @@ const createSpecFixture = async (): Promise<SpecFixture> =>
   await chmod(join(rattleHome, 'build', 'rattle'), 0o755);
 
   return fixture;
-};
-
-// A docker that answers the probe, records the arguments of a run, and adds SPEC_STDERR_LINE to its stderr.
-const createSpecDocker = async (fixture: SpecFixture): Promise<string> =>
-{
-  const binFolderPath = await createTemporaryFolder();
-  const compilerScript = buildFakeCompilerScript(fixture).replace(
-    '#!/bin/sh\n',
-    `#!/bin/sh
-[ "$1" = version ] && exit 0
-[ -n "$SPEC_STDERR_LINE" ] && echo "$SPEC_STDERR_LINE" >&2
-`,
-  );
-
-  await writeFile(join(binFolderPath, 'docker'), compilerScript);
-  await chmod(join(binFolderPath, 'docker'), 0o755);
-
-  return binFolderPath;
 };
 
 const SPEC_NO_AVX2_HOST: CommandContext['host'] = {
@@ -584,13 +567,15 @@ describe('buildCommand', () =>
 
   describe('on a host that runs the compiler in a container', () =>
   {
+    // The run of the fake docker is the fake compiler, which adds SPEC_STDERR_LINE to its stderr.
     const runContainerBuild = async (env: Record<string, string>): ReturnType<typeof buildCommand.run> =>
     {
-      const dockerFolderPath = await createSpecDocker(fixture);
+      const docker = await createSpecDocker(`[ -n "$SPEC_STDERR_LINE" ] && echo "$SPEC_STDERR_LINE" >&2
+${buildFakeCompilerScript(fixture)}`);
 
       return runSpecBuild({
         fixture: fixture,
-        env: { RATTLE_HOME: fixture.rattleHome, PATH: `${dockerFolderPath}:/usr/bin:/bin`, ...env },
+        env: { RATTLE_HOME: fixture.rattleHome, PATH: `${docker.folderPath}:/usr/bin:/bin`, ...env },
         print: false,
         host: SPEC_CONTAINER_HOST,
       });
@@ -618,7 +603,10 @@ describe('buildCommand', () =>
       const outcome = await runContainerBuild({ SPEC_EXIT_CODE: '0' });
       const dockerArguments = (await readFile(fixture.argumentsPath, 'utf8')).trimEnd().split('\n');
       const outputFolderPath = `${fixture.projectFolderPath}/.rattlebell/build`;
-      const compilerCommand = planSpecCommand({ fixture: fixture, rattleHome: fixture.rattleHome });
+      const [compilerPath, ...compilerArguments] = planSpecCommand({
+        fixture: fixture,
+        rattleHome: fixture.rattleHome,
+      });
 
       expect(outcome).toEqual({
         success: true,
@@ -641,7 +629,8 @@ describe('buildCommand', () =>
       expect(dockerArguments).toContain(
         `type=bind,source=${await realpath(outputFolderPath)},target=${outputFolderPath}`,
       );
-      expect(dockerArguments.slice(-compilerCommand.length)).toEqual(compilerCommand);
+      expect(dockerArguments[dockerArguments.indexOf('--entrypoint') + 1]).toBe(compilerPath);
+      expect(dockerArguments.slice(-compilerArguments.length)).toEqual(compilerArguments);
       expect(buildCommand.text(outcome.success ? outcome.value : { isPrintOnly: true, commands: [] })).toContain(
         'x86-64 Linux',
       );

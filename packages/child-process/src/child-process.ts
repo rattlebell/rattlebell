@@ -76,6 +76,8 @@ export type ChildProcessUser = {
   gid: number;
 };
 
+export type ChildProcessLineReporter = (stream: 'stdout' | 'stderr', line: string) => void;
+
 const isNoSuchProcessError = (error: unknown): boolean =>
 {
   return error instanceof Error && 'code' in error && error.code === 'ESRCH';
@@ -122,7 +124,7 @@ export const runChildProcess = (params: {
   command: string[];
   folderPath: string;
   env: Record<string, string>;
-  onLine: (stream: 'stdout' | 'stderr', line: string) => void;
+  onLine: ChildProcessLineReporter;
   // null runs the child without a bound.
   timeout: ChildProcessTimeout | null;
   // The user the child runs as; left out, it runs as the user of this process.
