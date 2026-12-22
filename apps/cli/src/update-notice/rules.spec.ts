@@ -57,6 +57,7 @@ describe('isIntervalPassedSince', () =>
     { run: 'a command', pace: besideCommandPace, moment: null, passed: true },
     { run: 'a command', pace: besideCommandPace, moment: HOURS_AGO_12, passed: true },
     { run: 'a command', pace: besideCommandPace, moment: JUST_UNDER_12_HOURS_AGO, passed: false },
+    { run: 'a command', pace: besideCommandPace, moment: HOUR_AHEAD, passed: true },
     { run: '--version', pace: askedVersionPace, moment: null, passed: true },
     { run: '--version', pace: askedVersionPace, moment: NOW.toISOString(), passed: true },
     { run: '--version', pace: askedVersionPace, moment: HOUR_AHEAD, passed: true },

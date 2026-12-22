@@ -21,9 +21,8 @@ export type UpdateCheckPace = {
 
 export const besideCommandPace: UpdateCheckPace = { intervalMs: UPDATE_CHECK_INTERVAL_MS, answerWaitMs: 0 };
 
-// The pace of a run that asks for the version. Negative infinity in place of 0, so a moment in the future, which a
-// clock set back leaves in the file, is due too.
-export const askedVersionPace: UpdateCheckPace = { intervalMs: Number.NEGATIVE_INFINITY, answerWaitMs: 2000 };
+// The pace of a run that asks for the version.
+export const askedVersionPace: UpdateCheckPace = { intervalMs: 0, answerWaitMs: 2000 };
 
 export const updateCheckSchema = z.strictObject({
   checkedAt: z.iso.datetime(),
@@ -62,7 +61,10 @@ export const isIntervalPassedSince = (params: {
     return true;
   }
 
-  return params.now.getTime() - Date.parse(params.moment) >= params.intervalMs;
+  const elapsedMs = params.now.getTime() - Date.parse(params.moment);
+
+  // A clock set back leaves a moment in the future, which would stop the request and the notice until it comes.
+  return elapsedMs < 0 || elapsedMs >= params.intervalMs;
 };
 
 export const formatUpdateNotice = (params: {

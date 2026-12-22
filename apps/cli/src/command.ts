@@ -40,7 +40,8 @@ type CommandEventCompilerOutput = {
   line: string;
 };
 
-// What a command shows while it runs; the folder terminal alone writes it.
+// What a command shows while it runs, and the notice of a newer bell, which runBell shows after the outcome; the folder
+// terminal alone writes them.
 export type CommandEvent =
   | CommandEventNotice
   | CommandEventDeviceCode
