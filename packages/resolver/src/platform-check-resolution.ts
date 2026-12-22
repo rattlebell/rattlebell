@@ -70,13 +70,14 @@ export type PlatformCheckResolution =
   | PlatformCheckResolutionUnresolvable;
 
 type CheckableCandidate = SearchCandidate & {
+  name: PackageName;
   checkFacts: PlatformCheckFacts;
 };
 
 // The newest graph below a version once the pending checks in it are accepted, so the one its next check builds with.
 type ExpectedGraph = {
   dependencies: DependencyCombination;
-  awaitedVersions: AwaitedVersion[];
+  awaitedCandidates: CheckableCandidate[];
 };
 
 type DependentVersion = {
@@ -90,6 +91,13 @@ type ResolutionContext = {
   loadVersionsOnce: (name: PackageName) => Promise<VersionFacts[]>;
   // By name and version; null for a version no graph stands below.
   expectedGraphs: Map<string, ExpectedGraph | null>;
+  // By name and version: a pending check of theirs counts as none.
+  passedOverKeys: Set<string>;
+};
+
+const formatVersionKey = (name: PackageName, version: Version): string =>
+{
+  return `${name}@${version}`;
 };
 
 const listResolvableVersions = (versions: VersionFacts[]): VersionFacts[] =>
@@ -136,12 +144,9 @@ const buildExpectedGraph = (decisions: Map<PackageName, CheckableCandidate>): Ex
 
   return {
     dependencies: Object.fromEntries(entries.map(([name, candidate]) => [name, candidate.version.version])),
-    awaitedVersions: entries
-      .filter(([, candidate]) => isVersionAwaited(candidate, decisions))
-      .map(([name, candidate]) =>
-      {
-        return { name: name, version: candidate.version.version };
-      }),
+    awaitedCandidates: entries
+      .map(([, candidate]) => candidate)
+      .filter((candidate) => isVersionAwaited(candidate, decisions)),
   };
 };
 
@@ -168,7 +173,7 @@ const findExpectedGraphOnce = async (
   dependent: DependentVersion,
 ): Promise<ExpectedGraph | null> =>
 {
-  const key = `${dependent.name}@${dependent.version}`;
+  const key = formatVersionKey(dependent.name, dependent.version);
   const known = context.expectedGraphs.get(key);
 
   if (known !== undefined)
@@ -177,8 +182,7 @@ const findExpectedGraphOnce = async (
   }
 
   // Ends the recursion where packages depend on each other crosswise: a version met again further down counts without
-  // its expected graph. No answer names a wrong graph by it, but a wait can be missed, which pays one check twice, and
-  // in rare sets two checks wait for each other.
+  // its expected graph. No answer names a wrong graph by it, but a wait can be missed, which pays one check twice.
   context.expectedGraphs.set(key, null);
 
   const expected = await findExpectedGraph(context, dependent);
@@ -209,7 +213,7 @@ const loadExpectedCombinations = async (params: {
   }
 
   // Without a check to come, of the version or below it, nothing accepts the version with its newest graph any more.
-  if (expected !== null && (params.checkFacts.pendingCheck !== null || expected.awaitedVersions.length > 0))
+  if (expected !== null && (params.checkFacts.pendingCheck !== null || expected.awaitedCandidates.length > 0))
   {
     combinations.push(expected.dependencies);
   }
@@ -226,14 +230,23 @@ const loadCheckableCandidates = async (
 
   return versions.flatMap((version) =>
   {
-    const checkFacts = version.platformChecks[context.rattle];
+    const recordedFacts = version.platformChecks[context.rattle];
 
-    if (checkFacts === undefined || (checkFacts.acceptedCombinations.length === 0 && checkFacts.pendingCheck === null))
+    if (recordedFacts === undefined)
+    {
+      return [];
+    }
+
+    const isPassedOver = context.passedOverKeys.has(formatVersionKey(name, version.version));
+    const checkFacts = isPassedOver ? { ...recordedFacts, pendingCheck: null } : recordedFacts;
+
+    if (checkFacts.acceptedCombinations.length === 0 && checkFacts.pendingCheck === null)
     {
       return [];
     }
 
     return [{
+      name: name,
       version: version,
       checkFacts: checkFacts,
       loadCombinations: () =>
@@ -298,6 +311,84 @@ const resolveWithoutExpectedGraph = async (
   }
 };
 
+// The keys of every version the waits lead to, or null when the check of one of them runs or can start.
+const findStuckVersionKeys = async (
+  context: ResolutionContext,
+  awaitedCandidates: CheckableCandidate[],
+): Promise<Set<string> | null> =>
+{
+  const stuckKeys = new Set<string>();
+  const openCandidates = [...awaitedCandidates];
+
+  for (let candidate = openCandidates.shift(); candidate !== undefined; candidate = openCandidates.shift())
+  {
+    const key = formatVersionKey(candidate.name, candidate.version.version);
+
+    if (stuckKeys.has(key))
+    {
+      continue;
+    }
+
+    if (candidate.checkFacts.pendingCheck?.kind === 'running')
+    {
+      return null;
+    }
+
+    const expected = await findExpectedGraphOnce(
+      { ...context, expectedGraphs: new Map(), passedOverKeys: new Set() },
+      { name: candidate.name, version: candidate.version.version, dependencies: candidate.version.dependencies },
+    );
+
+    if (expected?.awaitedCandidates.length === 0)
+    {
+      return null;
+    }
+
+    stuckKeys.add(key);
+    openCandidates.push(...(expected?.awaitedCandidates ?? []));
+  }
+
+  return stuckKeys;
+};
+
+const resolveBelow = async (
+  context: ResolutionContext,
+  dependent: DependentVersion,
+): Promise<PlatformCheckResolution> =>
+{
+  const expected = await findExpectedGraphOnce(context, dependent);
+
+  if (expected === null)
+  {
+    return await resolveWithoutExpectedGraph(context, dependent);
+  }
+
+  if (expected.awaitedCandidates.length === 0)
+  {
+    return { kind: 'resolved', dependencies: expected.dependencies };
+  }
+
+  const stuckKeys = await findStuckVersionKeys(context, expected.awaitedCandidates);
+
+  if (stuckKeys === null)
+  {
+    const waitsFor = expected.awaitedCandidates.map((candidate) =>
+    {
+      return { name: candidate.name, version: candidate.version.version };
+    });
+
+    return { kind: 'waiting', waitsFor: waitsFor };
+  }
+
+  // What a version is expected with depends on which version is under check, so in a circle each check can wait for
+  // another, and nothing would start. Passing over the stuck versions lets one start, which may pay a check twice.
+  return await resolveBelow({
+    ...context,
+    expectedGraphs: new Map(),
+    passedOverKeys: context.passedOverKeys.union(stuckKeys),
+  }, dependent);
+};
+
 // Which versions below it the check of a version builds with, asked when the check starts.
 export const resolvePlatformCheck = async (params: {
   name: PackageName;
@@ -312,23 +403,12 @@ export const resolvePlatformCheck = async (params: {
     rattle: params.rattle,
     loadVersionsOnce: memoizeLoad(params.loadVersions),
     expectedGraphs: new Map(),
+    passedOverKeys: new Set(),
   };
-  const dependent: DependentVersion = {
+
+  return await resolveBelow(context, {
     name: params.name,
     version: params.version,
     dependencies: params.dependencies,
-  };
-  const expected = await findExpectedGraphOnce(context, dependent);
-
-  if (expected === null)
-  {
-    return await resolveWithoutExpectedGraph(context, dependent);
-  }
-
-  if (expected.awaitedVersions.length > 0)
-  {
-    return { kind: 'waiting', waitsFor: expected.awaitedVersions };
-  }
-
-  return { kind: 'resolved', dependencies: expected.dependencies };
+  });
 };
