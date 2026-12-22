@@ -12,7 +12,7 @@ import { listSortedPackageEntries } from '@rattlebell/contract/names';
 import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
 import { memoizeLoad } from './memoize-load.ts';
-import { buildUnresolvableReason, findContradictingName, searchDependencies } from './search.ts';
+import { buildUnresolvableReason, findContradictedCombinations, searchDependencies } from './search.ts';
 
 // Waits for its start, or is still to come: the first check of a version just published, or a further one of an
 // accepted version with newer versions below it.
@@ -130,10 +130,7 @@ const isVersionAwaited = (
   decisions: Map<PackageName, CheckableCandidate>,
 ): boolean =>
 {
-  const isAcceptedInGraph = candidate.checkFacts.acceptedCombinations.some((combination) =>
-  {
-    return findContradictingName(combination, decisions) === null;
-  });
+  const isAcceptedInGraph = findContradictedCombinations(candidate.checkFacts.acceptedCombinations, decisions) === null;
 
   return candidate.checkFacts.pendingCheck !== null && !isAcceptedInGraph;
 };
@@ -262,7 +259,7 @@ const loadUnresolvableCode = async (
   cause: SearchConflictCause,
 ): Promise<PlatformCheckResolutionUnresolvable['code']> =>
 {
-  if (cause.kind === 'name-taken')
+  if (cause.kind === 'name-taken' || cause.kind === 'combination-missing')
   {
     return 'resolution-conflict';
   }
@@ -330,7 +327,7 @@ const resolveWithoutExpectedGraph = async (
     case 'resolved':
       return { kind: 'waiting', waitsFor: [] };
     case 'conflict':
-      return { kind: 'unresolvable', code: await loadUnresolvableCode(context, outcome.cause) };
+      return { kind: 'unresolvable', code: await loadUnresolvableCode(context, outcome.causes[0]) };
     case 'aborted':
       return outcome.error;
   }

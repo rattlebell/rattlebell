@@ -41,7 +41,12 @@ import { loadLockfile, saveLockfile, validateFrozenLockfile } from '../lib/lockf
 import { loadLocalPackages, loadProject, saveManifest } from '../lib/project.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/build-plan.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
-import { formatRefusedVersions, formatUnacceptedPlatformState, resolveDependencies } from '../resolve/resolve.ts';
+import {
+  formatRefusedVersions,
+  formatVersionRefusal,
+  isCombinationRefusal,
+  resolveDependencies,
+} from '../resolve/resolve.ts';
 
 // What the lockfile cannot say of an install stands beside its packages: a registry package outside downloaded was
 // reused from the store, and a package the links name in neither list was linked already.
@@ -53,7 +58,8 @@ export type InstallResult = {
   links: CrateLinkChanges;
   yanks: LockfileYankReport;
   platform: LockedPlatformReport;
-  // Only the names whose locked version this run changed or added.
+  // The names whose locked version this run changed or added; then those the command released that did not move, with
+  // the combination refusals alone, since a pending or yanked version would else come up in every update.
   passedOver: PassedOverPackage[];
 };
 
@@ -142,12 +148,29 @@ const planResolvedInstall = async (params: {
     return tookVersion !== null && tookVersion !== findRegistryVersion(findPackageEntry(previousPackages, name));
   };
 
+  const passedOver = resolution.value.passedOver.flatMap((passed): PassedOverPackage[] =>
+  {
+    if (isNewRegistryLock(passed.name))
+    {
+      return [passed];
+    }
+
+    if (!params.released.has(passed.name))
+    {
+      return [];
+    }
+
+    const heldBack = passed.passedOver.filter((refused) => isCombinationRefusal(refused.reason));
+
+    return heldBack.length === 0 ? [] : [{ ...passed, passedOver: heldBack }];
+  });
+
   return {
     success: true,
     value: {
       lockfile: lockfile,
       lockfileChanged: lockfileChanged,
-      passedOver: resolution.value.passedOver.filter((passed) => isNewRegistryLock(passed.name)),
+      passedOver: passedOver,
     },
   };
 };
@@ -454,12 +477,19 @@ const formatUnsafeLockedVersionLine = (unsafe: UnsafeLockedVersion): string =>
 {
   const versionText = formatPackageVersionDisplayName(unsafe.name, unsafe.version);
 
+  if (unsafe.combinationRefusal !== null)
+  {
+    return `${versionText} stands in unsafeDependencies: ${formatVersionRefusal(unsafe.combinationRefusal)}.`;
+  }
+
   if (unsafe.state === 'accepted')
   {
     return `The platform accepts ${versionText} now, so it no longer needs its entry in unsafeDependencies.`;
   }
 
-  return `${versionText} stands in unsafeDependencies, ${formatUnacceptedPlatformState(unsafe.state)}.`;
+  return `${versionText} stands in unsafeDependencies, ${
+    formatVersionRefusal({ kind: 'not-accepted', state: unsafe.state })
+  }.`;
 };
 
 const formatPassedOverLine = (passed: PassedOverPackage): string =>

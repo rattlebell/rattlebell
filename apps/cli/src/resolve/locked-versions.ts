@@ -1,23 +1,36 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { IndexDocument, VersionPlatformState, YankedVersion } from '@rattlebell/contract/index-document';
+import type {
+  IndexDocument,
+  IndexVersion,
+  VersionPlatformState,
+  YankedVersion,
+} from '@rattlebell/contract/index-document';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
+import type { MissingCombination, VersionGraph } from '@rattlebell/resolver/search';
 
-import { getVersionPlatformState } from '@rattlebell/contract/index-document';
+import { getVersionPlatformState, listAcceptedCombinations } from '@rattlebell/contract/index-document';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { isUnsafeDependency } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayNames, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, formatPackageDisplayNames, listPackageNames } from '@rattlebell/contract/names';
+import { findContradictedCombinations } from '@rattlebell/resolver/search';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type {
+  AcceptanceRefusal,
+  CombinationRefusal,
   RefusedVersion,
-  VersionRefusalNotAccepted,
   VersionRefusalNotListed,
   VersionRefusalUnpublished,
 } from './resolve.ts';
 
-import { formatVersionRefusal, toPlatformRefusal } from './resolve.ts';
+import {
+  findAcceptanceRefusal,
+  findUnavailableVersionRefusal,
+  formatRefusedVersion,
+  isCombinationRefusal,
+} from './resolve.ts';
 
 export type AnsweredLockedVersion = LockedRegistryVersion & {
   document: BellResult<IndexDocument>;
@@ -35,9 +48,15 @@ export type UnsafeLockedVersion = {
   name: PackageName;
   version: Version;
   state: VersionPlatformState;
+  // Why the version still needs its entry although its state is accepted, null when the state tells it all.
+  combinationRefusal: CombinationRefusal | null;
 };
 
-type LockedVersionRefusal = VersionRefusalNotAccepted | VersionRefusalNotListed | VersionRefusalUnpublished;
+type LockedVersionRefusal =
+  | AcceptanceRefusal
+  | MissingCombination
+  | VersionRefusalNotListed
+  | VersionRefusalUnpublished;
 
 type RefusedLockedVersion = RefusedVersion<LockedVersionRefusal> & {
   name: PackageName;
@@ -56,10 +75,7 @@ export type LockedPlatformReport = Pick<LockedVersionReport, 'unsafe'>;
 const buildUnacceptedLockError = (refused: RefusedLockedVersion[]): BellError =>
 {
   const versionsText = refused
-    .map((locked) =>
-    {
-      return `${formatPackageVersionDisplayName(locked.name, locked.version)} ${formatVersionRefusal(locked.reason)}`;
-    })
+    .map((locked) => `${formatPackageDisplayName(locked.name)} ${formatRefusedVersion(locked)}`)
     .join(', ');
   const namesText = formatPackageDisplayNames(refused.map((locked) => locked.name));
   const eachText = refused.length === 1 ? '' : ' each';
@@ -71,6 +87,47 @@ const buildUnacceptedLockError = (refused: RefusedLockedVersion[]): BellError =>
     message:
       `${LOCKFILE_FILE_NAME} locks versions that are held back: ${versionsText}. A frozen install resolves nothing, so it cannot move them.`,
     fix: `Run \`bell install --no-frozen-lockfile\`, ${movesText}, and commit ${LOCKFILE_FILE_NAME}.`,
+  };
+};
+
+const findLockedGraphRefusal = (params: {
+  name: PackageName;
+  document: IndexDocument;
+  version: IndexVersion;
+  lockedGraph: VersionGraph;
+}): AcceptanceRefusal | MissingCombination | null =>
+{
+  const acceptanceRefusal = findAcceptanceRefusal(params.document, params.version);
+
+  if (acceptanceRefusal !== null)
+  {
+    return acceptanceRefusal;
+  }
+
+  const combinations = listAcceptedCombinations(params.version);
+  const graph: VersionGraph = new Map(params.lockedGraph);
+
+  // A combination holds every package below the version. The rule of agreement skips a name the graph lacks, so without
+  // an entry here a lockfile edited by hand could drop a package, or take it from a path, and pass.
+  for (const name of combinations.flatMap(listPackageNames))
+  {
+    if (!graph.has(name))
+    {
+      graph.set(name, { version: { version: null } });
+    }
+  }
+
+  const acceptedWith = findContradictedCombinations(combinations, graph);
+
+  if (acceptedWith === null)
+  {
+    return null;
+  }
+
+  return {
+    kind: 'combination-missing',
+    holder: { name: params.name, version: params.version.version },
+    acceptedWith: acceptedWith,
   };
 };
 
@@ -87,6 +144,10 @@ export const buildLockedVersionReport = (params: {
     unsafe: [],
   };
   const refused: RefusedLockedVersion[] = [];
+  const lockedGraph: VersionGraph = new Map(params.locked.map((locked) =>
+  {
+    return [locked.name, { version: { version: locked.version } }];
+  }));
 
   for (const locked of params.locked)
   {
@@ -106,22 +167,17 @@ export const buildLockedVersionReport = (params: {
     const indexVersion = locked.document.value.versions.find((candidate) =>
     {
       return candidate.version === locked.version;
-    });
+    }) ?? null;
+    const unavailableRefusal = findUnavailableVersionRefusal(indexVersion);
 
-    if (indexVersion === undefined)
+    if (unavailableRefusal !== null && !waived)
     {
-      if (!waived)
-      {
-        refused.push({ name: locked.name, version: locked.version, reason: { kind: 'not-listed' } });
-      }
-
+      refused.push({ name: locked.name, version: locked.version, reason: unavailableRefusal });
       continue;
     }
 
-    // An unpublished version keeps its entry and its checks, so its platform state says nothing against it.
-    if (indexVersion.state === 'unpublished' && !waived)
+    if (indexVersion === null)
     {
-      refused.push({ name: locked.name, version: locked.version, reason: { kind: 'unpublished' } });
       continue;
     }
 
@@ -130,15 +186,23 @@ export const buildLockedVersionReport = (params: {
       report.yanked.push({ name: locked.name, version: locked.version, yank: indexVersion.yank });
     }
 
-    const state = getVersionPlatformState(locked.document.value, indexVersion);
+    const refusal = findLockedGraphRefusal({
+      name: locked.name,
+      document: locked.document.value,
+      version: indexVersion,
+      lockedGraph: lockedGraph,
+    });
 
     if (waived)
     {
-      report.unsafe.push({ name: locked.name, version: locked.version, state: state });
+      report.unsafe.push({
+        name: locked.name,
+        version: locked.version,
+        state: getVersionPlatformState(locked.document.value, indexVersion),
+        combinationRefusal: refusal !== null && isCombinationRefusal(refusal) ? refusal : null,
+      });
       continue;
     }
-
-    const refusal = toPlatformRefusal(state);
 
     if (refusal !== null)
     {

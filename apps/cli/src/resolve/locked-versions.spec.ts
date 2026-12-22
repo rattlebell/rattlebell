@@ -6,15 +6,21 @@ import type { IndexDocument, VersionYank } from '@rattlebell/contract/index-docu
 import type { AnsweredLockedVersion, LockedVersionReport } from './locked-versions.ts';
 
 import {
+  buildSpecHttpDocument,
   buildSpecIndexDocument,
   buildSpecIntegrity,
   buildSpecManifest,
   emptyLockedPlatformReport,
   emptyLockfileYankReport,
+  specJsonDocument,
   toSpecName,
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
-import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from '../testing/index-versions.ts';
+import {
+  buildSpecIndexDocumentFromVersions,
+  buildSpecIndexVersion,
+  SPEC_RATTLE_REVISION,
+} from '../testing/index-versions.ts';
 import { buildLockedVersionReport } from './locked-versions.ts';
 
 const yank: VersionYank = {
@@ -47,6 +53,17 @@ const buildAnsweredVersion = (
     version: toSpecVersion(version),
     integrity: buildSpecIntegrity(name, version),
     document: 'code' in answer ? { success: false, error: answer } : { success: true, value: answer },
+  };
+};
+
+const buildRefusedHttpError = (reasonText: string): BellError =>
+{
+  return {
+    code: 'version-not-accepted',
+    message:
+      `rattlebell.lock locks versions that are held back: http 1.0.0 (${reasonText}). A frozen install resolves nothing, so it cannot move them.`,
+    fix:
+      'Run `bell install --no-frozen-lockfile`, which moves http to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
   };
 };
 
@@ -96,7 +113,7 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecIndexDocument('json', ['1.2.0'], { platformStates: { '1.2.0': 'refused' } }),
+          buildSpecIndexDocument('json', ['1.2.0'], { platforms: { '1.2.0': 'refused' } }),
         ),
         buildAnsweredVersion('yaml', '0.3.0', registryFailed),
       ],
@@ -120,7 +137,7 @@ describe('buildLockedVersionReport', () =>
           '1.2.0',
           buildSpecIndexDocument('json', ['1.3.0'], {
             yanks: { '1.3.0': yank },
-            platformStates: { '1.3.0': 'refused' },
+            platforms: { '1.3.0': 'refused' },
           }),
         ),
       ],
@@ -180,30 +197,30 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecIndexDocument('json', ['1.2.0'], { platformStates: { '1.2.0': 'pending' } }),
+          buildSpecIndexDocument('json', ['1.2.0'], { platforms: { '1.2.0': 'pending' } }),
         ),
         buildAnsweredVersion(
           'yaml',
           '0.3.0',
-          buildSpecIndexDocument('yaml', ['0.3.0'], { platformStates: { '0.3.0': 'refused' } }),
+          buildSpecIndexDocument('yaml', ['0.3.0'], { platforms: { '0.3.0': 'refused' } }),
         ),
         buildAnsweredVersion(
           'toml',
           '2.0.0',
-          buildSpecIndexDocument('toml', ['2.0.0'], { platformStates: { '2.0.0': 'accepted' } }),
+          buildSpecIndexDocument('toml', ['2.0.0'], { platforms: { '2.0.0': 'accepted' } }),
         ),
         buildAnsweredVersion(
           'zip',
           '1.0.0',
           buildSpecIndexDocument('zip', ['1.0.0'], {
-            platformStates: { '1.0.0': 'accepted' },
+            platforms: { '1.0.0': 'accepted' },
             isCheckedByPlatform: false,
           }),
         ),
         buildAnsweredVersion(
           'csv',
           '3.0.0',
-          buildSpecIndexDocument('csv', ['3.0.0'], { platformStates: { '3.0.0': 'undecided' } }),
+          buildSpecIndexDocument('csv', ['3.0.0'], { platforms: { '3.0.0': 'undecided' } }),
         ),
         buildAnsweredVersion('acme__xml', '4.0.0', buildSpecIndexDocument('acme__xml', ['4.1.0'])),
       ],
@@ -226,12 +243,12 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecIndexDocument('json', ['1.2.0'], { platformStates: { '1.2.0': 'undecided' } }),
+          buildSpecIndexDocument('json', ['1.2.0'], { platforms: { '1.2.0': 'undecided' } }),
         ),
         buildAnsweredVersion(
           'yaml',
           '0.3.0',
-          buildSpecIndexDocument('yaml', ['0.3.0'], { platformStates: { '0.3.0': 'accepted' } }),
+          buildSpecIndexDocument('yaml', ['0.3.0'], { platforms: { '0.3.0': 'accepted' } }),
         ),
         buildAnsweredVersion(
           'toml',
@@ -245,10 +262,114 @@ describe('buildLockedVersionReport', () =>
         value: {
           ...emptyReport,
           unsafe: [
-            { name: toSpecName('json'), version: toSpecVersion('1.2.0'), state: 'undecided' },
-            { name: toSpecName('yaml'), version: toSpecVersion('0.3.0'), state: 'accepted' },
-            { name: toSpecName('toml'), version: toSpecVersion('2.0.0'), state: 'not-checked' },
+            {
+              name: toSpecName('json'),
+              version: toSpecVersion('1.2.0'),
+              state: 'undecided',
+              combinationRefusal: null,
+            },
+            {
+              name: toSpecName('yaml'),
+              version: toSpecVersion('0.3.0'),
+              state: 'accepted',
+              combinationRefusal: null,
+            },
+            {
+              name: toSpecName('toml'),
+              version: toSpecVersion('2.0.0'),
+              state: 'not-checked',
+              combinationRefusal: null,
+            },
           ],
+        },
+      },
+    },
+    {
+      title: 'stands by a locked graph the platform accepted, though it accepted a newer one since',
+      locked: [
+        buildAnsweredVersion('http', '1.0.0', buildSpecHttpDocument([{ json: '1.0.0' }, { json: '1.1.0' }])),
+        buildAnsweredVersion('json', '1.0.0', specJsonDocument),
+      ],
+      unsafeDependencies: {},
+      expected: { success: true, value: emptyReport },
+    },
+    {
+      title: 'fails on a pair of locked versions nobody accepted',
+      locked: [
+        buildAnsweredVersion('http', '1.0.0', buildSpecHttpDocument([{ json: '1.0.0' }])),
+        buildAnsweredVersion('json', '1.1.0', specJsonDocument),
+      ],
+      unsafeDependencies: {},
+      expected: {
+        success: false,
+        error: buildRefusedHttpError('the platform accepted http 1.0.0 only with json 1.0.0'),
+      },
+    },
+    {
+      title: 'fails on a locked graph whose combination the registry no longer lists',
+      locked: [
+        buildAnsweredVersion('http', '1.0.0', buildSpecHttpDocument([{ json: '1.1.0' }])),
+        buildAnsweredVersion('json', '1.0.0', specJsonDocument),
+      ],
+      unsafeDependencies: {},
+      expected: {
+        success: false,
+        error: buildRefusedHttpError('the platform accepted http 1.0.0 only with json 1.1.0'),
+      },
+    },
+    {
+      title: 'fails on a locked version with dependencies whose registry lists no combinations',
+      locked: [
+        buildAnsweredVersion(
+          'http',
+          '1.0.0',
+          buildSpecIndexDocument('http', ['1.0.0'], {
+            dependencies: { '1.0.0': { json: '^1.0.0' } },
+            platforms: { '1.0.0': [{ rattle: SPEC_RATTLE_REVISION, state: 'accepted' }] },
+          }),
+        ),
+        buildAnsweredVersion('json', '1.0.0', specJsonDocument),
+      ],
+      unsafeDependencies: {},
+      expected: {
+        success: false,
+        error: buildRefusedHttpError(
+          'accepted at the platform, but its registry does not list with which dependencies',
+        ),
+      },
+    },
+    {
+      // Only the registry entries reach the report, so a json locked from a path and a json whose entry was dropped by
+      // hand, with the dependency of http on it, read alike.
+      title: 'fails on a locked version whose dependency the lockfile takes from a path or no longer holds',
+      locked: [buildAnsweredVersion('http', '1.0.0', buildSpecHttpDocument([{ json: '1.0.0' }]))],
+      unsafeDependencies: {},
+      expected: {
+        success: false,
+        error: buildRefusedHttpError('the platform accepted http 1.0.0 only with json 1.0.0'),
+      },
+    },
+    {
+      title: 'reports a waived version the platform accepted only with another graph than the locked one',
+      locked: [
+        buildAnsweredVersion('http', '1.0.0', buildSpecHttpDocument([{ json: '1.0.0' }])),
+        buildAnsweredVersion('json', '1.1.0', specJsonDocument),
+      ],
+      unsafeDependencies: { http: '^1.0.0' },
+      expected: {
+        success: true,
+        value: {
+          ...emptyReport,
+          unsafe: [{
+            name: toSpecName('http'),
+            version: toSpecVersion('1.0.0'),
+            state: 'accepted',
+            combinationRefusal: {
+              kind: 'combination-missing',
+              holder: { name: toSpecName('http'), version: toSpecVersion('1.0.0') },
+              acceptedWith: [{ [toSpecName('json')]: toSpecVersion('1.0.0') }],
+            },
+          }],
         },
       },
     },

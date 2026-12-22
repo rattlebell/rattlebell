@@ -16,7 +16,7 @@ bell remove file_path
 
 ## Resolving ranges
 
-A range resolves to the newest version of the registry that matches it and is not [yanked](/docs/unpublishing#yanking); a version the lockfile holds stays, also when it is yanked. A version the platform has not accepted is no candidate, unless your project lists the package in `unsafeDependencies`; see [Platform checks](/docs/platform-checks#what-an-install-takes). All ranges on one name resolve to one version over the whole graph of dependencies, because a build holds each crate name once. When no single version satisfies every range on a name, the install fails with a named conflict, the error `resolution-conflict`, which names the way out: an override.
+A range resolves to the newest version of the registry that matches it and is not [yanked](/docs/unpublishing#yanking); a version the lockfile holds stays, also when it is yanked. A version the platform has not accepted is no candidate, unless your project lists the package in `unsafeDependencies`; see [Platform checks](/docs/platform-checks#what-an-install-takes). The versions of the graph must also be ones the platform accepted together, so a range can resolve to an older version than its newest; see [Versions accepted together](/docs/platform-checks#versions-accepted-together). All ranges on one name resolve to one version over the whole graph of dependencies, because a build holds each crate name once. When no single version satisfies every range on a name, the install fails with a named conflict, the error `resolution-conflict`, which names the way out: an override. When versions satisfy the ranges, but the platform accepted no such graph, it fails with `version-not-accepted`; see [When no accepted graph exists](/docs/platform-checks#when-no-accepted-graph-exists).
 
 ## Overrides
 
@@ -34,7 +34,7 @@ When two dependencies ask for ranges on one name that share no version, the inst
 }
 ```
 
-An override applies only to a name the graph declares; it adds no dependency. The minimum release age holds for an overridden package as for any other. Only the manifest of your project counts: an override in the manifest of a dependency has no effect, and `bell pack` and `bell publish` pack your `rattlebell.json` without its overrides. The lockfile records the overrides it was resolved under; see [Lockfile](/docs/lockfile).
+An override applies only to a name the graph declares; it adds no dependency. The minimum release age holds for an overridden package as for any other. An override changes a range and waives no platform check: inside its range, a version is still taken only with the versions the platform [accepted it with](/docs/platform-checks#versions-accepted-together). Only the manifest of your project counts: an override in the manifest of a dependency has no effect, and `bell pack` and `bell publish` pack your `rattlebell.json` without its overrides. The lockfile records the overrides it was resolved under; see [Lockfile](/docs/lockfile).
 
 An override forces a version that a dependency did not declare, so it can break that dependency. Take it as the way out until the publisher of the dependency widens its range.
 

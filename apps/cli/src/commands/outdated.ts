@@ -1,5 +1,5 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { VersionPlatformState } from '@rattlebell/contract/index-document';
+import type { IndexDocument, IndexVersion, VersionPlatformState } from '@rattlebell/contract/index-document';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -14,13 +14,19 @@ import { findPackageEntry, formatPackageDisplayName } from '@rattlebell/contract
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { Command } from '../command.ts';
-import type { CandidateRefusal, LoadDocument } from '../resolve/resolve.ts';
+import type { CandidateRefusal, CombinationRefusal, LoadDocument, PassedOverPackage } from '../resolve/resolve.ts';
 
 import { findRegistryVersion } from '../lib/locked-packages.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
 import { formatTextColumns } from '../lib/text-columns.ts';
-import { findReleaseAgeComingOfAge, formatVersionRefusal, toPlatformRefusal } from '../resolve/resolve.ts';
+import {
+  findBindingAcceptanceRefusal,
+  findReleaseAgeComingOfAge,
+  formatVersionRefusal,
+  isCombinationRefusal,
+  toPlatformRefusal,
+} from '../resolve/resolve.ts';
 import { buildRunDocumentLoader, planReleasedLocks } from './install.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';
 
@@ -37,10 +43,40 @@ type OutdatedPackage = {
   // The override of rattlebell.json the newest version falls outside; null when no override keeps it out.
   newestOutsideOverride: Range | null;
   newestPlatformCheckState: VersionPlatformState;
+  // Why the platform rule holds back a newest version whose state is accepted, null when it does not.
+  newestCombinationRefusal: CombinationRefusal | null;
 };
 
 export type OutdatedResult = {
   packages: OutdatedPackage[];
+};
+
+// The document tells the unlisted combinations, also of a version outside the ranges, which the plan never lists. A
+// graph no combination lets the version into only the plan of bell update knows.
+const findNewestCombinationRefusal = (params: {
+  name: PackageName;
+  manifest: Manifest;
+  document: IndexDocument;
+  newest: IndexVersion;
+  passedOver: PassedOverPackage[];
+}): CombinationRefusal | null =>
+{
+  const acceptanceRefusal = findBindingAcceptanceRefusal({
+    root: params.manifest,
+    name: params.name,
+    document: params.document,
+    version: params.newest,
+  });
+
+  if (acceptanceRefusal !== null)
+  {
+    return isCombinationRefusal(acceptanceRefusal) ? acceptanceRefusal : null;
+  }
+
+  const passed = params.passedOver.find((passedPackage) => passedPackage.name === params.name);
+  const refused = passed?.passedOver.find((passedVersion) => passedVersion.version === params.newest.version);
+
+  return refused !== undefined && isCombinationRefusal(refused.reason) ? refused.reason : null;
 };
 
 const findOutdatedPackage = async (params: {
@@ -48,6 +84,7 @@ const findOutdatedPackage = async (params: {
   manifest: Manifest;
   locked: Lockfile;
   planned: Lockfile;
+  passedOver: PassedOverPackage[];
   loadDocument: LoadDocument;
   now: Date;
 }): Promise<BellResult<OutdatedPackage | null>> =>
@@ -104,6 +141,13 @@ const findOutdatedPackage = async (params: {
       newestComesOfAgeAt: comesOfAge === null ? null : comesOfAge.toISOString(),
       newestOutsideOverride: outsideOverride,
       newestPlatformCheckState: getVersionPlatformState(document.value, newest),
+      newestCombinationRefusal: findNewestCombinationRefusal({
+        name: params.name,
+        manifest: params.manifest,
+        document: document.value,
+        newest: newest,
+        passedOver: params.passedOver,
+      }),
     },
   };
 };
@@ -119,10 +163,10 @@ const compareOutdatedPackages = (left: OutdatedPackage, right: OutdatedPackage):
   return compareCodeUnits(left.name, right.name);
 };
 
-// The refusals of the candidate rule stand in parentheses after the version, an override that keeps it out after them.
+// The refusals stand in parentheses after the version, an override that keeps it out after them.
 const formatNewestCell = (outdated: OutdatedPackage): string =>
 {
-  const refusals: CandidateRefusal[] = [];
+  const refusals: (CandidateRefusal | CombinationRefusal)[] = [];
   const platformRefusal = toPlatformRefusal(outdated.newestPlatformCheckState);
 
   if (platformRefusal !== null)
@@ -130,12 +174,18 @@ const formatNewestCell = (outdated: OutdatedPackage): string =>
     refusals.push(platformRefusal);
   }
 
+  if (outdated.newestCombinationRefusal !== null)
+  {
+    refusals.push(outdated.newestCombinationRefusal);
+  }
+
   if (outdated.newestComesOfAgeAt !== null)
   {
     refusals.push({ kind: 'too-young', comesOfAgeAt: outdated.newestComesOfAgeAt });
   }
 
-  const versionText = [outdated.newestVersion, ...refusals.map(formatVersionRefusal)].join(' ');
+  const refusalTexts = refusals.map((refusal) => `(${formatVersionRefusal(refusal)})`);
+  const versionText = [outdated.newestVersion, ...refusalTexts].join(' ');
 
   if (outdated.newestOutsideOverride === null)
   {
@@ -203,6 +253,7 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
         manifest: project.value.manifest,
         locked: lockfile.value,
         planned: plan.value.lockfile,
+        passedOver: plan.value.passedOver,
         loadDocument: loadDocument,
         now: now,
       });

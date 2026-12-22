@@ -1,9 +1,16 @@
 import type { IndexDocument, IndexVersion, VersionYank } from '@rattlebell/contract/index-document';
-import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
+import type { indexPlatformCheckSchema, PlatformCheckState } from '@rattlebell/contract/platform-checks';
+import type { z } from 'zod';
 
 import { indexDocumentSchema, indexVersionSchema } from '@rattlebell/contract/index-document';
 
-const SPEC_RATTLE_REVISION = '0123456789abcdef0123456789abcdef01234567';
+export const SPEC_RATTLE_REVISION = '0123456789abcdef0123456789abcdef01234567';
+
+export type SpecPlatformCheck = z.input<typeof indexPlatformCheckSchema>;
+
+// What the platform says of a version: a state for the one check that reads as it, the checks themselves, or null for
+// a version without a check, which a checked document reads as pending.
+export type SpecPlatform = PlatformCheckState | SpecPlatformCheck[] | null;
 
 export type SpecIndexVersionParams = {
   name: string;
@@ -16,7 +23,8 @@ export type SpecIndexVersionParams = {
   keywords?: string[];
   yank?: VersionYank | null;
   publisher?: IndexVersion['publisher'];
-  platform?: PlatformCheckState | null;
+  // Accepted when left out.
+  platform?: SpecPlatform;
 };
 
 export type SpecIndexDocumentParams = {
@@ -25,15 +33,38 @@ export type SpecIndexDocumentParams = {
   isCheckedByPlatform?: boolean;
 };
 
+// The check of a version the platform accepted with each of the given combinations of the versions below it.
+export const buildSpecAcceptedCheck = (acceptedCombinations: Record<string, string>[]): SpecPlatformCheck =>
+{
+  return { rattle: SPEC_RATTLE_REVISION, state: 'accepted', acceptedCombinations: acceptedCombinations };
+};
+
+// A state stands for one check of a single toolchain, so the version reads as it. The empty combination contradicts no
+// version below, so a case about anything else needs to list none.
+const buildPlatformChecks = (platform: SpecPlatform): SpecPlatformCheck[] =>
+{
+  if (platform === null)
+  {
+    return [];
+  }
+
+  if (Array.isArray(platform))
+  {
+    return platform;
+  }
+
+  if (platform === 'accepted')
+  {
+    return [buildSpecAcceptedCheck([{}])];
+  }
+
+  return [{ rattle: SPEC_RATTLE_REVISION, state: platform }];
+};
+
 // One version of an index document of a spec: each field a case leaves out takes a fixed value, and the schema
-// brands the rest. A version the case gives no platform state reads as accepted; null leaves it without a check, so a
-// checked document reads it as pending.
+// brands the rest.
 export const buildSpecIndexVersion = (params: SpecIndexVersionParams): IndexVersion =>
 {
-  const platform = params.platform === undefined ? 'accepted' : params.platform;
-  // One check of a single toolchain, so the version reads as its state.
-  const platformChecks = platform === null ? [] : [{ rattle: SPEC_RATTLE_REVISION, state: platform }];
-
   return indexVersionSchema.parse({
     version: params.version,
     state: params.state ?? 'published',
@@ -45,7 +76,7 @@ export const buildSpecIndexVersion = (params: SpecIndexVersionParams): IndexVers
     license: 'MIT',
     targets: [],
     proof: null,
-    platformChecks: platformChecks,
+    platformChecks: buildPlatformChecks(params.platform === undefined ? 'accepted' : params.platform),
     repository: params.repository ?? null,
     keywords: params.keywords ?? [],
     yank: params.yank ?? null,
