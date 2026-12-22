@@ -14,7 +14,12 @@ import {
   toSpecName,
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
-import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from '../testing/index-versions.ts';
+import {
+  buildSpecAcceptedCheck,
+  buildSpecIndexDocumentFromVersions,
+  buildSpecIndexVersion,
+  SPEC_RATTLE_REVISION,
+} from '../testing/index-versions.ts';
 import { buildLockedVersionReport } from './locked-versions.ts';
 
 const yank: VersionYank = {
@@ -47,6 +52,28 @@ const buildAnsweredVersion = (
     version: toSpecVersion(version),
     integrity: buildSpecIntegrity(name, version),
     document: 'code' in answer ? { success: false, error: answer } : { success: true, value: answer },
+  };
+};
+
+// http 1.0.0 depends on json, and the platform accepted it with each of these combinations.
+const buildHttpDocument = (acceptedCombinations: Record<string, string>[]): IndexDocument =>
+{
+  return buildSpecIndexDocument('http', ['1.0.0'], {
+    dependencies: { '1.0.0': { json: '^1.0.0' } },
+    platformChecks: { '1.0.0': [buildSpecAcceptedCheck(acceptedCombinations)] },
+  });
+};
+
+const jsonDocument = buildSpecIndexDocument('json', ['1.0.0', '1.1.0']);
+
+const buildRefusedHttpError = (reasonText: string): BellError =>
+{
+  return {
+    code: 'version-not-accepted',
+    message:
+      `rattlebell.lock locks versions that are held back: http 1.0.0 (${reasonText}). A frozen install resolves nothing, so it cannot move them.`,
+    fix:
+      'Run `bell install --no-frozen-lockfile`, which moves http to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
   };
 };
 
@@ -245,10 +272,114 @@ describe('buildLockedVersionReport', () =>
         value: {
           ...emptyReport,
           unsafe: [
-            { name: toSpecName('json'), version: toSpecVersion('1.2.0'), state: 'undecided' },
-            { name: toSpecName('yaml'), version: toSpecVersion('0.3.0'), state: 'accepted' },
-            { name: toSpecName('toml'), version: toSpecVersion('2.0.0'), state: 'not-checked' },
+            {
+              name: toSpecName('json'),
+              version: toSpecVersion('1.2.0'),
+              state: 'undecided',
+              combinationRefusal: null,
+            },
+            {
+              name: toSpecName('yaml'),
+              version: toSpecVersion('0.3.0'),
+              state: 'accepted',
+              combinationRefusal: null,
+            },
+            {
+              name: toSpecName('toml'),
+              version: toSpecVersion('2.0.0'),
+              state: 'not-checked',
+              combinationRefusal: null,
+            },
           ],
+        },
+      },
+    },
+    {
+      title: 'stands by a locked graph the platform accepted, though it accepted a newer one since',
+      locked: [
+        buildAnsweredVersion('http', '1.0.0', buildHttpDocument([{ json: '1.0.0' }, { json: '1.1.0' }])),
+        buildAnsweredVersion('json', '1.0.0', jsonDocument),
+      ],
+      unsafeDependencies: {},
+      expected: { success: true, value: emptyReport },
+    },
+    {
+      title: 'fails on a pair of locked versions nobody accepted',
+      locked: [
+        buildAnsweredVersion('http', '1.0.0', buildHttpDocument([{ json: '1.0.0' }])),
+        buildAnsweredVersion('json', '1.1.0', jsonDocument),
+      ],
+      unsafeDependencies: {},
+      expected: {
+        success: false,
+        error: buildRefusedHttpError('the platform accepted http 1.0.0 only with json 1.0.0'),
+      },
+    },
+    {
+      title: 'fails on a locked graph whose combination the registry no longer lists',
+      locked: [
+        buildAnsweredVersion('http', '1.0.0', buildHttpDocument([{ json: '1.1.0' }])),
+        buildAnsweredVersion('json', '1.0.0', jsonDocument),
+      ],
+      unsafeDependencies: {},
+      expected: {
+        success: false,
+        error: buildRefusedHttpError('the platform accepted http 1.0.0 only with json 1.1.0'),
+      },
+    },
+    {
+      title: 'fails on a locked version with dependencies whose registry lists no combinations',
+      locked: [
+        buildAnsweredVersion(
+          'http',
+          '1.0.0',
+          buildSpecIndexDocument('http', ['1.0.0'], {
+            dependencies: { '1.0.0': { json: '^1.0.0' } },
+            platformChecks: { '1.0.0': [{ rattle: SPEC_RATTLE_REVISION, state: 'accepted' }] },
+          }),
+        ),
+        buildAnsweredVersion('json', '1.0.0', jsonDocument),
+      ],
+      unsafeDependencies: {},
+      expected: {
+        success: false,
+        error: buildRefusedHttpError(
+          'accepted at the platform, but its registry does not list with which dependencies',
+        ),
+      },
+    },
+    {
+      // Only the registry entries reach the report, so a json locked from a path and a json whose entry was dropped by
+      // hand, with the dependency of http on it, read alike.
+      title: 'fails on a locked version whose dependency the lockfile takes from a path or no longer holds',
+      locked: [buildAnsweredVersion('http', '1.0.0', buildHttpDocument([{ json: '1.0.0' }]))],
+      unsafeDependencies: {},
+      expected: {
+        success: false,
+        error: buildRefusedHttpError('the platform accepted http 1.0.0 only with json 1.0.0'),
+      },
+    },
+    {
+      title: 'reports a waived version the platform accepted only with another graph than the locked one',
+      locked: [
+        buildAnsweredVersion('http', '1.0.0', buildHttpDocument([{ json: '1.0.0' }])),
+        buildAnsweredVersion('json', '1.1.0', jsonDocument),
+      ],
+      unsafeDependencies: { http: '^1.0.0' },
+      expected: {
+        success: true,
+        value: {
+          ...emptyReport,
+          unsafe: [{
+            name: toSpecName('http'),
+            version: toSpecVersion('1.0.0'),
+            state: 'accepted',
+            combinationRefusal: {
+              kind: 'combination-missing',
+              holder: { name: toSpecName('http'), version: toSpecVersion('1.0.0') },
+              acceptedWith: [{ [toSpecName('json')]: toSpecVersion('1.0.0') }],
+            },
+          }],
         },
       },
     },

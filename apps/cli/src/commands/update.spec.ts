@@ -18,6 +18,7 @@ import {
   specWorld,
   toSpecName,
 } from '../testing/dependency-commands.ts';
+import { buildSpecAcceptedCheck } from '../testing/index-versions.ts';
 import { updateCommand } from './update.ts';
 
 vi.mock('../lib/project.ts', async () =>
@@ -244,6 +245,56 @@ rattlebell.lock is unchanged.`);
     expect(updateCommand.text(updated)).toBe(`Moved json from 1.0.0 to 1.1.0.
 Wrote rattlebell.lock.
 Took json 1.1.0; passed over 1.2.0 (pending at the platform).`);
+  });
+
+  it('names the newer version of a named package that the package above it holds back, and changes nothing', async () =>
+  {
+    publishSpecPackage('http', ['1.0.0'], {
+      dependencies: { '1.0.0': { json: '^1.0.0' } },
+      platformChecks: { '1.0.0': [buildSpecAcceptedCheck([{ json: '1.0.0' }])] },
+    });
+    publishSpecPackage('json', ['1.0.0', '1.1.0']);
+    specWorld.manifest = buildSpecManifest({ http: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({
+      http: buildLockedRegistryPackage('http', '1.0.0', ['json']),
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+    });
+
+    const updated = expectUpdated(await runUpdate(['json']));
+
+    expect(updated).toEqual({
+      changes: [],
+      lockfileChanged: false,
+      yanks: emptyLockfileYankReport,
+      platform: emptyLockedPlatformReport,
+      passedOver: [{
+        name: 'json',
+        version: '1.0.0',
+        passedOver: [{
+          version: '1.1.0',
+          reason: {
+            kind: 'combination-missing',
+            holder: { name: 'http', version: '1.0.0' },
+            acceptedWith: [{ json: '1.0.0' }],
+          },
+        }],
+      }],
+    });
+    expect(specWorld.savedLockfiles).toEqual([]);
+    expect(updateCommand.text(updated)).toBe(`No package moved.
+rattlebell.lock is unchanged.
+Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with json 1.0.0).`);
+  });
+
+  it('names no newer version the platform has not checked yet of a named package that did not move', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '1.1.0'], { platformStates: { '1.1.0': 'pending' } });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
+
+    const updated = expectUpdated(await runUpdate(['json']));
+
+    expect(updated).toMatchObject({ changes: [], lockfileChanged: false, passedOver: [] });
   });
 
   it('reports a package it leaves locked at a yanked version, in the result and the text', async () =>
