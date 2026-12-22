@@ -2,17 +2,21 @@
 
 rattlebell is in alpha, and its source moves into this repository part by part.
 
-## Issues, for now
+## Issues
 
-A contribution comes as an issue for now: a bug, a question, or an idea. Pull requests are limited to the collaborators of the repository, so GitHub opens none from a fork.
-
-[Open an issue](https://github.com/rattlebell/rattlebell/issues/new). For a bug, three things help most:
+[Open an issue](https://github.com/rattlebell/rattlebell/issues/new) for a bug, a question, or an idea. For a bug, three things help most:
 
 - the output of `bell --version`;
 - the command you ran;
 - the error as `bell` printed it: every error carries a `code`, a `message`, and a `fix`.
 
 A vulnerability is no issue: [SECURITY.md](SECURITY.md) says how to report it in private.
+
+## Pull requests
+
+Anyone may open a pull request, from a fork into `main`. No check is required on it: the workflows of a pull request from outside run only once a maintainer approves them, so run `pnpm run check` before you open it.
+
+Its title has the form `<type>(<scope>): <summary>`, such as `fix(cli): ...`, since [the changelog](apps/cli/RELEASING.md#the-changelog) is written from the titles.
 
 ## Reading and running the code
 

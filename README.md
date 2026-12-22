@@ -54,7 +54,7 @@ rattlebell is in alpha. Feature releases can break things, bugs happen, and secu
 
 Found a vulnerability? Please do not open a public issue. Report it in private through [Security → Report a vulnerability](https://github.com/rattlebell/rattlebell/security/advisories/new), as [SECURITY.md](SECURITY.md) describes.
 
-Contributions come as issues for now; [CONTRIBUTING.md](CONTRIBUTING.md) says why.
+Contributions come as issues and pull requests; [CONTRIBUTING.md](CONTRIBUTING.md) says how.
 
 ## Links
 
