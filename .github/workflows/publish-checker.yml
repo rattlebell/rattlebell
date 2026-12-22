@@ -43,14 +43,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
       # A version is published once: a second push of the same tag would move it to another digest without a trace, so
-      # a version already in the registry stops the publish before it builds. Cut a new tag to publish again.
+      # a version already in the registry stops the publish before it builds, and so does every answer of the registry
+      # that does not say the version is missing, such as a denial or an outage. Cut a new tag to publish again.
       - env:
           VERSION: ${{ steps.release.outputs.version }}
-        run: |
-          if docker manifest inspect "$IMAGE:$VERSION" > /dev/null 2>&1; then
-            echo "::error::$IMAGE:$VERSION is already published; a checker version is published once. Cut a new tag."
-            exit 1
-          fi
+          ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node apps/checker/release/check-unpublished-version.ts "$IMAGE" "$VERSION"
       - uses: ./.github/actions/build-checker-image
         with:
           tag: ${{ env.IMAGE }}:${{ steps.release.outputs.version }}
