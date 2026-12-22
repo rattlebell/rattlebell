@@ -17,6 +17,7 @@ import {
   formatPackageVersionDisplayName,
   listPackageEntries,
 } from '@rattlebell/contract/names';
+import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
@@ -40,7 +41,6 @@ import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-p
 import { loadLockfile, saveLockfile, validateFrozenLockfile } from '../lib/lockfile.ts';
 import { loadLocalPackages, loadProject, saveManifest } from '../lib/project.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/build-plan.ts';
-import { memoizeLoadDocument } from '../resolve/load-document.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
 import { formatCandidateRefusal, formatUnacceptedPlatformState, resolveDependencies } from '../resolve/resolve.ts';
 
@@ -101,7 +101,7 @@ const planFrozenInstall = (params: {
 // One loader per run of a command, so the resolution and the locked version report read each index document once.
 export const buildRunDocumentLoader = (context: CommandContext): LoadDocument =>
 {
-  return memoizeLoadDocument((name) =>
+  return memoizeLoad((name) =>
   {
     return context.registry.packages.getIndexDocument({ name: name });
   });
