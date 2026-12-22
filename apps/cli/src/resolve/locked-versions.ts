@@ -8,15 +8,12 @@ import type {
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
+import type { MissingCombination, VersionGraph } from '@rattlebell/resolver/search';
 
 import { getVersionPlatformState, listAcceptedCombinations } from '@rattlebell/contract/index-document';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { isUnsafeDependency } from '@rattlebell/contract/manifest';
-import {
-  formatPackageDisplayNames,
-  formatPackageVersionDisplayName,
-  listPackageNames,
-} from '@rattlebell/contract/names';
+import { formatPackageDisplayName, formatPackageDisplayNames, listPackageNames } from '@rattlebell/contract/names';
 import { findContradictedCombinations } from '@rattlebell/resolver/search';
 
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
@@ -24,15 +21,14 @@ import type {
   AcceptanceRefusal,
   CombinationRefusal,
   RefusedVersion,
-  VersionRefusalCombinationMissing,
   VersionRefusalNotListed,
   VersionRefusalUnpublished,
 } from './resolve.ts';
 
 import {
-  buildCombinationMissingRefusal,
   findAcceptanceRefusal,
-  formatVersionRefusal,
+  findUnavailableVersionRefusal,
+  formatRefusedVersion,
   isCombinationRefusal,
 } from './resolve.ts';
 
@@ -58,17 +54,9 @@ export type UnsafeLockedVersion = {
 
 type LockedVersionRefusal =
   | AcceptanceRefusal
-  | VersionRefusalCombinationMissing
+  | MissingCombination
   | VersionRefusalNotListed
   | VersionRefusalUnpublished;
-
-// The locked versions by name, as the rule of agreement reads a graph.
-type LockedGraph = Map<PackageName, {
-  version: {
-    // null for a name that no entry of the lockfile takes from the registry.
-    version: Version | null;
-  };
-}>;
 
 type RefusedLockedVersion = RefusedVersion<LockedVersionRefusal> & {
   name: PackageName;
@@ -87,10 +75,7 @@ export type LockedPlatformReport = Pick<LockedVersionReport, 'unsafe'>;
 const buildUnacceptedLockError = (refused: RefusedLockedVersion[]): BellError =>
 {
   const versionsText = refused
-    .map((locked) =>
-    {
-      return `${formatPackageVersionDisplayName(locked.name, locked.version)} ${formatVersionRefusal(locked.reason)}`;
-    })
+    .map((locked) => `${formatPackageDisplayName(locked.name)} ${formatRefusedVersion(locked)}`)
     .join(', ');
   const namesText = formatPackageDisplayNames(refused.map((locked) => locked.name));
   const eachText = refused.length === 1 ? '' : ' each';
@@ -109,8 +94,8 @@ const findLockedGraphRefusal = (params: {
   name: PackageName;
   document: IndexDocument;
   version: IndexVersion;
-  lockedGraph: LockedGraph;
-}): AcceptanceRefusal | VersionRefusalCombinationMissing | null =>
+  lockedGraph: VersionGraph;
+}): AcceptanceRefusal | MissingCombination | null =>
 {
   const acceptanceRefusal = findAcceptanceRefusal(params.document, params.version);
 
@@ -120,7 +105,7 @@ const findLockedGraphRefusal = (params: {
   }
 
   const combinations = listAcceptedCombinations(params.version);
-  const graph: LockedGraph = new Map(params.lockedGraph);
+  const graph: VersionGraph = new Map(params.lockedGraph);
 
   // A combination holds every package below the version. The rule of agreement skips a name the graph lacks, so without
   // an entry here a lockfile edited by hand could drop a package, or take it from a path, and pass.
@@ -139,10 +124,11 @@ const findLockedGraphRefusal = (params: {
     return null;
   }
 
-  return buildCombinationMissingRefusal({
+  return {
+    kind: 'combination-missing',
     holder: { name: params.name, version: params.version.version },
     acceptedWith: acceptedWith,
-  });
+  };
 };
 
 // For a name the root does not waive, the first document that did not load fails the report before any refused version.
@@ -158,7 +144,7 @@ export const buildLockedVersionReport = (params: {
     unsafe: [],
   };
   const refused: RefusedLockedVersion[] = [];
-  const lockedGraph: LockedGraph = new Map(params.locked.map((locked) =>
+  const lockedGraph: VersionGraph = new Map(params.locked.map((locked) =>
   {
     return [locked.name, { version: { version: locked.version } }];
   }));
@@ -181,22 +167,17 @@ export const buildLockedVersionReport = (params: {
     const indexVersion = locked.document.value.versions.find((candidate) =>
     {
       return candidate.version === locked.version;
-    });
+    }) ?? null;
+    const unavailableRefusal = findUnavailableVersionRefusal(indexVersion);
 
-    if (indexVersion === undefined)
+    if (unavailableRefusal !== null && !waived)
     {
-      if (!waived)
-      {
-        refused.push({ name: locked.name, version: locked.version, reason: { kind: 'not-listed' } });
-      }
-
+      refused.push({ name: locked.name, version: locked.version, reason: unavailableRefusal });
       continue;
     }
 
-    // An unpublished version keeps its entry and its checks, so its platform state says nothing against it.
-    if (indexVersion.state === 'unpublished' && !waived)
+    if (indexVersion === null)
     {
-      refused.push({ name: locked.name, version: locked.version, reason: { kind: 'unpublished' } });
       continue;
     }
 

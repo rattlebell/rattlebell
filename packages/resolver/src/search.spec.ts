@@ -8,6 +8,7 @@ import type {
   RangeRequirement,
   SearchCandidate,
   SearchOutcome,
+  SearchOutcomeResolved,
   SearchRejection,
 } from './search.ts';
 
@@ -64,9 +65,7 @@ const search = async (
   });
 };
 
-type ResolvedOutcome = Extract<SearchOutcome<SearchCandidate, never>, { kind: 'resolved'; }>;
-
-const getResolvedOutcome = (outcome: SearchOutcome<SearchCandidate, never>): ResolvedOutcome =>
+const getResolvedOutcome = (outcome: SearchOutcome<SearchCandidate, never>): SearchOutcomeResolved<SearchCandidate> =>
 {
   if (outcome.kind !== 'resolved')
   {
@@ -146,25 +145,32 @@ describe('searchDependencies', () =>
     expect(older.loadCombinations).not.toHaveBeenCalled();
   });
 
-  it('names the version it could not place when each combination contradicts another decision', async () =>
-  {
-    const outcome = await search({ array: '=1.0.0', text: '=1.0.0', map: '^1.0.0' }, {
-      array: [buildCandidate('1.1.0'), buildCandidate('1.0.0')],
-      text: [buildCandidate('1.1.0'), buildCandidate('1.0.0')],
-      map: [
-        buildCandidate('1.0.0', { array: '^1.0.0', text: '^1.0.0' }, [
-          { array: '1.0.0', text: '1.1.0' },
-          { array: '1.1.0', text: '1.0.0' },
-        ]),
-      ],
-    });
-
-    expect(outcome).toMatchObject({
-      kind: 'conflict',
+  it.each<{
+    title: string;
+    ranges: Record<string, string>;
+    packages: Record<string, SearchCandidate[]>;
+    causes: object[];
+  }>([
+    {
+      title: 'names the version it could not place when each combination contradicts another decision',
+      ranges: { array: '=1.0.0', text: '=1.0.0', map: '^1.0.0' },
+      packages: {
+        array: [buildCandidate('1.1.0'), buildCandidate('1.0.0')],
+        text: [buildCandidate('1.1.0'), buildCandidate('1.0.0')],
+        map: [
+          buildCandidate('1.0.0', { array: '^1.0.0', text: '^1.0.0' }, [
+            { array: '1.0.0', text: '1.1.0' },
+            { array: '1.1.0', text: '1.0.0' },
+          ]),
+        ],
+      },
       causes: [{
         kind: 'combination-missing',
-        holder: { name: 'map', version: '1.0.0' },
-        acceptedWith: [{ text: '1.1.0' }, { array: '1.1.0' }],
+        missing: {
+          kind: 'combination-missing',
+          holder: { name: 'map', version: '1.0.0' },
+          acceptedWith: [{ text: '1.1.0' }, { array: '1.1.0' }],
+        },
         standingRequirements: [
           { name: 'array', range: '=1.0.0', requester: root },
           { name: 'text', range: '=1.0.0', requester: root },
@@ -173,111 +179,148 @@ describe('searchDependencies', () =>
           { name: 'text', range: '^1.0.0', requester: { kind: 'registry', name: 'map', version: '1.0.0' } },
         ],
       }],
-    });
-  });
-
-  it('names a version decided earlier when the one it is about to take leaves it no combination', async () =>
-  {
-    const outcome = await search({ map: '^1.0.0' }, {
-      map: [buildCandidate('1.0.0', { array: '^1.0.0' }, [{ array: '1.0.0', glob: '1.0.0' }])],
-      array: [buildCandidate('1.1.0', { glob: '^1.0.0' })],
-      glob: [buildCandidate('1.0.0')],
-    });
-
-    expect(outcome).toMatchObject({
-      kind: 'conflict',
+    },
+    {
+      title: 'names a version decided earlier when the one it is about to take leaves it no combination',
+      ranges: { map: '^1.0.0' },
+      packages: {
+        map: [buildCandidate('1.0.0', { array: '^1.0.0' }, [{ array: '1.0.0', glob: '1.0.0' }])],
+        array: [buildCandidate('1.1.0', { glob: '^1.0.0' })],
+        glob: [buildCandidate('1.0.0')],
+      },
       causes: [{
         kind: 'combination-missing',
-        holder: { name: 'map', version: '1.0.0' },
-        acceptedWith: [{ array: '1.0.0' }],
+        missing: { holder: { name: 'map', version: '1.0.0' }, acceptedWith: [{ array: '1.0.0' }] },
         standingRequirements: [
           { name: 'map', range: '^1.0.0', requester: root },
           { name: 'array', range: '^1.0.0', requester: { kind: 'registry', name: 'map', version: '1.0.0' } },
           { name: 'glob', range: '^1.0.0', requester: { kind: 'registry', name: 'array', version: '1.1.0' } },
         ],
       }],
-    });
-  });
-
-  it('joins the causes of every candidate, those of the first one first', async () =>
-  {
-    const outcome = await search({ array: '=1.1.0', map: '^1.0.0' }, {
-      array: [buildCandidate('1.1.0')],
-      map: [
-        buildCandidate('1.1.0', { array: '>=1.0.0' }, [{ array: '1.2.0' }]),
-        buildCandidate('1.0.0', { array: '>=1.0.0' }, [{ array: '1.0.0' }]),
-      ],
-    });
-
-    expect(outcome).toMatchObject({
-      kind: 'conflict',
+    },
+    {
+      title: 'joins the causes of every candidate, those of the first one first',
+      ranges: { array: '=1.1.0', map: '^1.0.0' },
+      packages: {
+        array: [buildCandidate('1.1.0')],
+        map: [
+          buildCandidate('1.1.0', { array: '>=1.0.0' }, [{ array: '1.2.0' }]),
+          buildCandidate('1.0.0', { array: '>=1.0.0' }, [{ array: '1.0.0' }]),
+        ],
+      },
       causes: [
-        { holder: { name: 'map', version: '1.1.0' }, acceptedWith: [{ array: '1.2.0' }] },
-        { holder: { name: 'map', version: '1.0.0' }, acceptedWith: [{ array: '1.0.0' }] },
+        { missing: { holder: { name: 'map', version: '1.1.0' }, acceptedWith: [{ array: '1.2.0' }] } },
+        { missing: { holder: { name: 'map', version: '1.0.0' }, acceptedWith: [{ array: '1.0.0' }] } },
       ],
-    });
-  });
-
-  it('names a cause that several candidates meet once', async () =>
-  {
-    const outcome = await search({ map: '^1.0.0' }, {
-      map: [buildCandidate('1.0.0', { array: '^1.0.0' }, [{ array: '1.0.0' }])],
-      array: [buildCandidate('1.2.0'), buildCandidate('1.1.0')],
-    });
-
-    expect(outcome).toMatchObject({
-      kind: 'conflict',
-      causes: [{ kind: 'combination-missing', holder: { name: 'map', version: '1.0.0' } }],
-    });
-  });
-
-  it('passes the causes on unchanged when it jumps back past a name', async () =>
-  {
-    const outcome = await search({ array: '=1.1.0', text: '^1.0.0', map: '^1.0.0' }, {
-      array: [buildCandidate('1.1.0')],
-      // Falls by itself, so its cause would show if the jump back joined it.
-      text: [buildCandidate('1.1.0', {}, []), buildCandidate('1.0.0')],
-      map: [buildCandidate('1.0.0', { array: '^1.0.0' }, [{ array: '1.0.0' }])],
-    });
-
-    expect(outcome).toMatchObject({
-      kind: 'conflict',
-      causes: [{ kind: 'combination-missing', holder: { name: 'map', version: '1.0.0' } }],
-    });
-  });
-
-  it('tells which versions fell before the one it took, and by which combination', async () =>
-  {
-    const outcome = await search({ array: '=1.1.0', map: '^1.0.0' }, {
-      array: [buildCandidate('1.1.0')],
-      map: [
-        buildCandidate('1.2.0', { array: '^1.0.0' }, [{ array: '1.2.0' }]),
-        buildCandidate('1.1.0', { array: '^1.0.0' }, [{ array: '1.0.0' }]),
-        buildCandidate('1.0.0', { array: '^1.0.0' }, [{ array: '1.1.0' }]),
+    },
+    {
+      title: 'names a cause that several candidates meet once',
+      ranges: { map: '^1.0.0' },
+      packages: {
+        map: [buildCandidate('1.0.0', { array: '^1.0.0' }, [{ array: '1.0.0' }])],
+        array: [buildCandidate('1.2.0'), buildCandidate('1.1.0')],
+      },
+      causes: [{ kind: 'combination-missing', missing: { holder: { name: 'map', version: '1.0.0' } } }],
+    },
+    {
+      title: 'names a version once per set of names it fell by, each with the ranges of its branch',
+      ranges: { map: '^1.0.0' },
+      packages: {
+        map: [buildCandidate('1.0.0', { array: '^1.0.0' }, [{ array: '1.0.0', text: '1.0.0' }])],
+        array: [buildCandidate('1.2.0'), buildCandidate('1.1.0'), buildCandidate('1.0.0', { text: '^1.1.0' })],
+        text: [buildCandidate('1.1.0')],
+      },
+      causes: [
+        {
+          missing: { holder: { name: 'map', version: '1.0.0' }, acceptedWith: [{ array: '1.0.0' }] },
+          standingRequirements: [{ name: 'map' }, { name: 'array' }],
+        },
+        {
+          missing: { holder: { name: 'map', version: '1.0.0' }, acceptedWith: [{ text: '1.0.0' }] },
+          standingRequirements: [{ name: 'map' }, { name: 'array' }, { name: 'text', range: '^1.1.0' }],
+        },
       ],
-    });
-
-    expect(getRejections(outcome)).toMatchObject({
-      map: [
-        { version: '1.2.0', causes: [{ kind: 'combination-missing', acceptedWith: [{ array: '1.2.0' }] }] },
-        { version: '1.1.0', causes: [{ kind: 'combination-missing', acceptedWith: [{ array: '1.0.0' }] }] },
-      ],
-    });
+    },
+    {
+      title: 'passes the causes on unchanged when the search jumps back past a name',
+      ranges: { array: '=1.1.0', text: '^1.0.0', map: '^1.0.0' },
+      packages: {
+        array: [buildCandidate('1.1.0')],
+        // Falls by itself, so its cause would show if the jump back joined it.
+        text: [buildCandidate('1.1.0', {}, []), buildCandidate('1.0.0')],
+        map: [buildCandidate('1.0.0', { array: '^1.0.0' }, [{ array: '1.0.0' }])],
+      },
+      causes: [{ kind: 'combination-missing', missing: { holder: { name: 'map', version: '1.0.0' } } }],
+    },
+  ])('answers a conflict that $title', async ({ ranges, packages, causes }) =>
+  {
+    expect(await search(ranges, packages)).toMatchObject({ kind: 'conflict', causes: causes });
   });
 
-  it('tells which version fell by a range', async () =>
+  it.each<{
+    title: string;
+    ranges: Record<string, string>;
+    packages: Record<string, SearchCandidate[]>;
+    rejections: Record<string, object[]>;
+  }>([
+    {
+      title: 'which versions fell before the one it took, and by which combination',
+      ranges: { array: '=1.1.0', map: '^1.0.0' },
+      packages: {
+        array: [buildCandidate('1.1.0')],
+        map: [
+          buildCandidate('1.2.0', { array: '^1.0.0' }, [{ array: '1.2.0' }]),
+          buildCandidate('1.1.0', { array: '^1.0.0' }, [{ array: '1.0.0' }]),
+          buildCandidate('1.0.0', { array: '^1.0.0' }, [{ array: '1.1.0' }]),
+        ],
+      },
+      rejections: {
+        map: [
+          {
+            version: '1.2.0',
+            causes: [{ kind: 'combination-missing', missing: { acceptedWith: [{ array: '1.2.0' }] } }],
+          },
+          {
+            version: '1.1.0',
+            causes: [{ kind: 'combination-missing', missing: { acceptedWith: [{ array: '1.0.0' }] } }],
+          },
+        ],
+      },
+    },
+    {
+      title: 'which version fell by a range',
+      ranges: { array: '^1.0.0', map: '^1.0.0' },
+      packages: {
+        array: [buildCandidate('1.0.0')],
+        map: [buildCandidate('1.1.0', { array: '^2.0.0' }), buildCandidate('1.0.0')],
+      },
+      rejections: {
+        map: [{
+          version: '1.1.0',
+          causes: [{
+            kind: 'version-missing',
+            name: 'array',
+            requirements: [{ range: '^1.0.0' }, { range: '^2.0.0' }],
+          }],
+        }],
+      },
+    },
+    {
+      title: 'no rejection of a graph its first candidates give',
+      ranges: { map: '^1.0.0' },
+      packages: {
+        map: [buildCandidate('1.1.0', { array: '^1.0.0' }), buildCandidate('1.0.0')],
+        array: [buildCandidate('1.1.0'), buildCandidate('1.0.0')],
+      },
+      rejections: {},
+    },
+  ])('tells $title', async ({ ranges, packages, rejections }) =>
   {
-    const outcome = await search({ array: '^1.0.0', map: '^1.0.0' }, {
-      array: [buildCandidate('1.0.0')],
-      map: [buildCandidate('1.1.0', { array: '^2.0.0' }), buildCandidate('1.0.0')],
-    });
+    const actual = getRejections(await search(ranges, packages));
 
-    expect(getRejections(outcome)).toMatchObject({
-      map: [{
-        version: '1.1.0',
-        causes: [{ kind: 'version-missing', name: 'array', requirements: [{ range: '^1.0.0' }, { range: '^2.0.0' }] }],
-      }],
-    });
+    // toMatchObject lets a name pass that the case does not list.
+    expect(Object.keys(actual)).toEqual(Object.keys(rejections));
+    expect(actual).toMatchObject(rejections);
   });
 
   it('keeps no rejection of a branch it jumped back over', async () =>
@@ -293,18 +336,8 @@ describe('searchDependencies', () =>
     expect(getDecidedVersions(outcome)).toEqual({ array: '1.0.0', text: '1.1.0', map: '1.0.0' });
     expect(Object.keys(rejections)).toEqual(['array']);
     expect(rejections).toMatchObject({
-      array: [{ version: '1.1.0', causes: [{ kind: 'combination-missing', holder: { name: 'map' } }] }],
+      array: [{ version: '1.1.0', causes: [{ kind: 'combination-missing', missing: { holder: { name: 'map' } } }] }],
     });
-  });
-
-  it('tells no rejection of a graph its first candidates give', async () =>
-  {
-    const outcome = await search({ map: '^1.0.0' }, {
-      map: [buildCandidate('1.1.0', { array: '^1.0.0' }), buildCandidate('1.0.0')],
-      array: [buildCandidate('1.1.0'), buildCandidate('1.0.0')],
-    });
-
-    expect(getRejections(outcome)).toEqual({});
   });
 
   it('refuses a requirement on a fixed name before it loads a package', async () =>

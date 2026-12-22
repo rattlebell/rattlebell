@@ -9,7 +9,7 @@ import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectResults } from '@rattlebell/contract/errors';
 import { findNewestResolvableVersion, getVersionPlatformState } from '@rattlebell/contract/index-document';
-import { getDirectDependencies, isUnsafeDependency, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { findPackageEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 
@@ -21,7 +21,7 @@ import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
 import { formatTextColumns } from '../lib/text-columns.ts';
 import {
-  findAcceptanceRefusal,
+  findBindingAcceptanceRefusal,
   findReleaseAgeComingOfAge,
   formatVersionRefusal,
   isCombinationRefusal,
@@ -61,9 +61,12 @@ const findNewestCombinationRefusal = (params: {
   passedOver: PassedOverPackage[];
 }): CombinationRefusal | null =>
 {
-  const acceptanceRefusal = isUnsafeDependency(params.manifest, params.name)
-    ? null
-    : findAcceptanceRefusal(params.document, params.newest);
+  const acceptanceRefusal = findBindingAcceptanceRefusal({
+    root: params.manifest,
+    name: params.name,
+    document: params.document,
+    version: params.newest,
+  });
 
   if (acceptanceRefusal !== null)
   {
@@ -181,7 +184,8 @@ const formatNewestCell = (outdated: OutdatedPackage): string =>
     refusals.push({ kind: 'too-young', comesOfAgeAt: outdated.newestComesOfAgeAt });
   }
 
-  const versionText = [outdated.newestVersion, ...refusals.map(formatVersionRefusal)].join(' ');
+  const refusalTexts = refusals.map((refusal) => `(${formatVersionRefusal(refusal)})`);
+  const versionText = [outdated.newestVersion, ...refusalTexts].join(' ');
 
   if (outdated.newestOutsideOverride === null)
   {

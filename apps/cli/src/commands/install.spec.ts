@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { VersionYank } from '@rattlebell/contract/index-document';
-import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
+import type { LockedPackage } from '@rattlebell/contract/lockfile';
 
 import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 
@@ -14,7 +14,9 @@ import {
   addSpecStoredPackage,
   buildLockedRegistryPackage,
   buildSpecCommandContext,
+  buildSpecHttpDocument,
   buildSpecIntegrity,
+  buildSpecLockedHttpWithJson,
   buildSpecLockfile,
   buildSpecManifest,
   emptyCrateLinkChanges,
@@ -26,11 +28,11 @@ import {
   setSpecIntegrityMismatch,
   setSpecTarballFault,
   SPEC_PROJECT_FOLDER_PATH,
+  specJsonDocument,
   specWorld,
   toSpecName,
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
-import { buildSpecAcceptedCheck } from '../testing/index-versions.ts';
 import { addCommand } from './add.ts';
 import { formatInstallSummary, installCommand } from './install.ts';
 import { removeCommand } from './remove.ts';
@@ -106,23 +108,10 @@ const httpCombinationMissing: CombinationRefusal = {
   acceptedWith: [{ [toSpecName('json')]: toSpecVersion('1.0.0') }],
 };
 
-// http 1.0.0 depends on json, and the platform accepted it with each of these combinations.
 const setUpHttpWithJson = (acceptedCombinations: Record<string, string>[]): void =>
 {
-  publishSpecPackage('http', ['1.0.0'], {
-    dependencies: { '1.0.0': { json: '^1.0.0' } },
-    platformChecks: { '1.0.0': [buildSpecAcceptedCheck(acceptedCombinations)] },
-  });
-  publishSpecPackage('json', ['1.0.0', '1.1.0']);
+  specWorld.documents.push(buildSpecHttpDocument(acceptedCombinations), specJsonDocument);
   specWorld.manifest = buildSpecManifest({ http: '^1.0.0', json: '^1.0.0' });
-};
-
-const buildLockedHttpWithJson = (jsonVersion: string): Lockfile =>
-{
-  return buildSpecLockfile({
-    http: buildLockedRegistryPackage('http', '1.0.0', ['json']),
-    json: buildLockedRegistryPackage('json', jsonVersion),
-  });
 };
 
 describe('installCommand', () =>
@@ -292,7 +281,7 @@ describe('installCommand', () =>
     },
     {
       title: 'the platform has not accepted',
-      publish: (): void => publishSpecPackage('json', ['1.2.0'], { platformStates: { '1.2.0': 'refused' } }),
+      publish: (): void => publishSpecPackage('json', ['1.2.0'], { platforms: { '1.2.0': 'refused' } }),
       code: 'version-not-accepted',
     },
   ])('fails a frozen install on a locked version $title, before any write', async (example) =>
@@ -418,7 +407,7 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
   it('fails a frozen install on a pair of locked versions nobody accepted, before any write', async () =>
   {
     setUpHttpWithJson([{ json: '1.0.0' }]);
-    specWorld.lockfile = buildLockedHttpWithJson('1.1.0');
+    specWorld.lockfile = buildSpecLockedHttpWithJson('1.1.0');
 
     const installed = await runInstall(true);
 
@@ -435,7 +424,7 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
     { install: 'an install that resolves', frozenLockfile: null },
   ])('keeps a locked graph the platform accepted, though it accepted a newer one since, in $install', async (example) =>
   {
-    const locked = buildLockedHttpWithJson('1.0.0');
+    const locked = buildSpecLockedHttpWithJson('1.0.0');
 
     setUpHttpWithJson([{ json: '1.0.0' }, { json: '1.1.0' }]);
     specWorld.lockfile = locked;
@@ -448,7 +437,7 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
 
   it('installs a locked version the root waives, whatever the platform says, and reports its state', async () =>
   {
-    publishSpecPackage('json', ['1.2.0'], { platformStates: { '1.2.0': 'refused' } });
+    publishSpecPackage('json', ['1.2.0'], { platforms: { '1.2.0': 'refused' } });
     publishSpecPackage('acme__file_path', ['2.1.0']);
     publishSpecPackage('hello_anthropic', ['1.0.0'], { isCheckedByPlatform: false });
     specWorld.manifest = buildSpecManifest({ acme__file_path: '^2.0.0' }, {
