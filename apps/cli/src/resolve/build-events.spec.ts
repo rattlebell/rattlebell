@@ -60,13 +60,13 @@ describe('parseBuildEvents', () =>
   it('lists the label of a target built with success', () =>
   {
     expect(parseBuildEvents(formatBuildEventLines([builtTargetEvent])))
-      .toEqual({ builtLabels: ['//app:app'], failedActions: [] });
+      .toEqual({ builtLabels: ['//app:app'], failedActions: [], failedActionExitCodes: [] });
   });
 
   it('lists no label of a target that failed or that Bazel aborted', () =>
   {
     expect(parseBuildEvents(formatBuildEventLines([failedTargetEvent, abortedTargetEvent])))
-      .toEqual({ builtLabels: [], failedActions: [] });
+      .toEqual({ builtLabels: [], failedActions: [], failedActionExitCodes: [] });
   });
 
   it('reads a failed action with its stderr file and the detail of its spawn', () =>
@@ -124,7 +124,8 @@ describe('parseBuildEvents', () =>
     // Written from bes.proto in its proto3 JSON form, not recorded from a run.
     const event = buildSpecFailedActionEvent({ label: '//lib:lib', action: { success: true, type: 'RattleTheorem' } });
 
-    expect(parseBuildEvents(formatBuildEventLines([event])).failedActions).toEqual([]);
+    expect(parseBuildEvents(formatBuildEventLines([event])))
+      .toEqual({ builtLabels: [], failedActions: [], failedActionExitCodes: [] });
   });
 
   it('reads a label of the main repository in its canonical form and skips the labels of other repositories', () =>
@@ -142,7 +143,31 @@ describe('parseBuildEvents', () =>
       failedActions: [
         { packageName: 'lib', mnemonic: 'RattleContracts', spawnCode: null, exitCode: 1, stderr: null },
       ],
+      failedActionExitCodes: [1, 1],
     });
+  });
+
+  it('gathers the exit code of each failed action of every repository, that of its spawn before its own', () =>
+  {
+    // Written from bes.proto in its proto3 JSON form, not recorded from a run.
+    const events = [
+      buildSpecFailedActionEvent({
+        label: '@@rattle+//library/core:core',
+        action: { type: 'RattleTake', exitCode: 1, failureDetail: { spawn: { spawnExitCode: 132 } } },
+      }),
+      buildSpecFailedActionEvent({
+        label: '@@rattle+//library/std:std',
+        action: { type: 'RattleTake', exitCode: 137 },
+      }),
+      buildSpecFailedActionEvent({
+        label: '@@rattle+//library/std:std',
+        action: { success: true, type: 'RattleTake', exitCode: 9 },
+      }),
+    ];
+    const buildEvents = parseBuildEvents(formatBuildEventLines(events));
+
+    expect(buildEvents.failedActionExitCodes).toEqual([132, 137]);
+    expect(buildEvents.failedActions).toEqual([]);
   });
 
   it('skips lines that are no event it reads, and a last line cut off by an end', () =>
@@ -154,11 +179,11 @@ describe('parseBuildEvents', () =>
     const cutOffLine = JSON.stringify(failedTheoremActionEvent).slice(0, 80);
 
     expect(parseBuildEvents(`not json\n\n${fullLines}${cutOffLine}`))
-      .toEqual({ builtLabels: ['//app:app'], failedActions: [] });
+      .toEqual({ builtLabels: ['//app:app'], failedActions: [], failedActionExitCodes: [] });
   });
 
   it('answers an empty summary for an empty file', () =>
   {
-    expect(parseBuildEvents('')).toEqual({ builtLabels: [], failedActions: [] });
+    expect(parseBuildEvents('')).toEqual({ builtLabels: [], failedActions: [], failedActionExitCodes: [] });
   });
 });
