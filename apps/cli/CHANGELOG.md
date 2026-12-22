@@ -2,6 +2,18 @@
 
 What changed for a user of `bell` in each release of the npm package `rattlebell`, the newest first. The releases up to 0.2.0 came without a changelog.
 
+## 0.4.0
+
+### Features
+
+- add bell i as the alias of bell install (#23)
+- hold back every version of a package the registry does not check (#24)
+
+### Fixes
+
+- keep concurrent replaces of one proof kit from failing each other (#29)
+- fail a frozen install that cannot check a locked version (#32)
+
 ## 0.3.0
 
 ### Features
