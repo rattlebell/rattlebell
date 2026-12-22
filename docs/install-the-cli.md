@@ -62,6 +62,8 @@ Open a new shell, type `bell` and a space, and press Tab.
 bell --version
 ```
 
+This prints the version, and asks npm on every call whether a newer one is out, which a line below the version then names.
+
 Next, create your first project as [Getting started](/docs/getting-started) shows.
 
 ## Update
@@ -70,4 +72,4 @@ Next, create your first project as [Getting started](/docs/getting-started) show
 npm install --global rattlebell
 ```
 
-With pnpm, run `pnpm add --global rattlebell`; with bun, `bun add --global rattlebell`. Once a day, `bell` names a newer version on a line of its own when npm holds one; [RATTLEBELL_UPDATE_NOTICE](/docs/environment-variables#rattlebell_update_notice) switches that off.
+With pnpm, run `pnpm add --global rattlebell`; with bun, `bun add --global rattlebell`. When npm holds a newer version, `bell` names it now and then on a line of its own; [RATTLEBELL_UPDATE_NOTICE](/docs/environment-variables#rattlebell_update_notice) says how often, and switches that off.

@@ -10,15 +10,15 @@ export type TerminalOutput = {
   writeStderr: (text: string) => void;
 };
 
-// Writes what a run shows: each event while the command runs, then its outcome.
+// Writes what a run shows: each event while the command runs, then its outcome, then the notice of a newer bell as one
+// more event.
 export type TerminalRenderer = {
   renderEvent: (event: CommandEvent) => void;
   // Takes what the renderer keeps on the screen while the command runs off it, for a run that ends with no outcome;
   // nothing for a renderer of lines.
   close: () => void;
-  // Closes the renderer before it writes. A renderer for a person writes the notice of a newer bell, when there is
-  // one, as the last line on stderr.
-  renderOutcome: (outcome: BellResult<CommandOutput>, updateNotice: string | null) => void;
+  // Closes the renderer before it writes.
+  renderOutcome: (outcome: BellResult<CommandOutput>) => void;
 };
 
 // Every control character but the line break and the tab.
@@ -85,7 +85,7 @@ export const createPlainRenderer = (output: TerminalOutput): TerminalRenderer =>
       output.writeStderr(formatEventLine(event));
     },
     close: () => undefined,
-    renderOutcome: (outcome, updateNotice) =>
+    renderOutcome: (outcome) =>
     {
       if (!outcome.success)
       {
@@ -94,11 +94,6 @@ export const createPlainRenderer = (output: TerminalOutput): TerminalRenderer =>
       else if (outcome.value.text !== '')
       {
         output.writeStdout(`${stripTerminalControls(outcome.value.text)}\n`);
-      }
-
-      if (updateNotice !== null)
-      {
-        output.writeStderr(`${stripTerminalControls(updateNotice)}\n`);
       }
     },
   };
