@@ -58,8 +58,6 @@ const COMMAND_TEXT = 'bell check';
 // A character of UTF-8 takes at most four bytes, so this many bytes hold the first DIAGNOSTIC_MAX_LENGTH characters.
 const DIAGNOSTIC_MAX_BYTES = DIAGNOSTIC_MAX_LENGTH * 4;
 
-const FILE_URI_PROTOCOL = 'file:';
-
 const parseBazelTimeout = (timeoutText: string | null): BellResult<ChildProcessTimeout | null> =>
 {
   if (timeoutText === null)
@@ -254,11 +252,6 @@ const loadBuildEventsText = async (buildEventsPath: string): Promise<BellResult<
 // Null for another URI and for a file:// URI that names no local path, such as one with a host.
 const parseFileUriPath = (uri: string): string | null =>
 {
-  if (!URL.canParse(uri) || new URL(uri).protocol !== FILE_URI_PROTOCOL)
-  {
-    return null;
-  }
-
   try
   {
     return fileURLToPath(uri);
@@ -284,13 +277,19 @@ const loadDiagnosticText = async (bazel: Bazel, uri: string): Promise<string | n
   return bytes === null ? null : new TextDecoder().decode(bytes);
 };
 
+// Reads no file of an action of another repository, whose diagnostic no package carries.
 const loadDiagnostics = async (bazel: Bazel, events: BuildEventSummary): Promise<Record<string, string>> =>
 {
   const diagnostics: Record<string, string> = {};
 
   for (const action of events.failedActions)
   {
-    if (action.stderr === null || action.stderr.kind !== 'file' || action.stderr.uri in diagnostics)
+    if (action.packageName === null || action.stderr === null || action.stderr.kind !== 'file')
+    {
+      continue;
+    }
+
+    if (action.stderr.uri in diagnostics)
     {
       continue;
     }
@@ -510,7 +509,7 @@ export const checkCommand: Command<'check', CheckResult> = {
     };
     const hostFault = bazel.value.findHostFault({
       end: runEnd.value,
-      failedActionExitCodes: events.failedActionExitCodes,
+      failedActionExitCodes: events.failedActions.map((action) => action.exitCode),
     });
 
     if (hostFault !== null)

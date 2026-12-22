@@ -59,12 +59,14 @@ export type BuildEventStderr = BuildEventStderrFile | BuildEventStderrContents;
 
 export type BuildEventFailedAction = {
   // The package of the label of the action in the main repository, which names the crate of the project the action
-  // belongs to: the rules of Rattle name actions under targets of their own, such as //name:name.tests.
-  packageName: string;
+  // belongs to: the rules of Rattle name actions under targets of their own, such as //name:name.tests. Null for an
+  // action of another repository, such as the library of Rattle.
+  packageName: string | null;
   // The mnemonic of the action, such as RattleTheorem.
   mnemonic: string;
   // The code of the failure of the spawn, such as NON_ZERO_EXIT; null when the action carries no detail of a spawn.
   spawnCode: string | null;
+  // The exit code of the program the action ran, where the detail of its spawn carries one.
   exitCode: number;
   stderr: BuildEventStderr | null;
 };
@@ -72,13 +74,8 @@ export type BuildEventFailedAction = {
 export type BuildEventSummary = {
   // The labels of the targets of the main repository that Bazel built, each as //package:name.
   builtLabels: string[];
-  // The failed actions of the main repository, in the order Bazel reported them.
+  // The failed actions of every repository, in the order Bazel reported them.
   failedActions: BuildEventFailedAction[];
-};
-
-export type BuildEvents = BuildEventSummary & {
-  // The exit code of every failed action, of the main repository and of any other, such as the library of Rattle.
-  failedActionExitCodes: number[];
 };
 
 // A label of the main repository reads //package:name, and Bazel's label syntax admits @@ or @ before it.
@@ -123,7 +120,6 @@ const toBuildEventStderr = (file: BuildEventFile): BuildEventStderr | null =>
   return null;
 };
 
-// The exit code of the program the action ran, where the detail of its spawn carries one.
 const getFailedActionExitCode = (event: ActionCompletedEvent): number =>
 {
   const spawnExitCode = event.action.failureDetail?.spawn?.spawnExitCode ?? 0;
@@ -131,30 +127,22 @@ const getFailedActionExitCode = (event: ActionCompletedEvent): number =>
   return spawnExitCode === 0 ? event.action.exitCode : spawnExitCode;
 };
 
-// Null for a failed action of another repository.
-const toBuildEventFailedAction = (event: ActionCompletedEvent, exitCode: number): BuildEventFailedAction | null =>
+const toBuildEventFailedAction = (event: ActionCompletedEvent): BuildEventFailedAction =>
 {
-  const mainRepositoryLabel = parseMainRepositoryLabel(event.id.actionCompleted.label);
-
-  if (mainRepositoryLabel === null)
-  {
-    return null;
-  }
-
   return {
-    packageName: mainRepositoryLabel.packageName,
+    packageName: parseMainRepositoryLabel(event.id.actionCompleted.label)?.packageName ?? null,
     mnemonic: event.action.type,
     spawnCode: event.action.failureDetail?.spawn?.code ?? null,
-    exitCode: exitCode,
+    exitCode: getFailedActionExitCode(event),
     stderr: event.action.stderr === undefined ? null : toBuildEventStderr(event.action.stderr),
   };
 };
 
 // The text of a file Bazel wrote by --build_event_json_file: one event per line. A line that is no event the schemas
 // read, such as the last line of a run that ended while Bazel wrote it, is skipped.
-export const parseBuildEvents = (text: string): BuildEvents =>
+export const parseBuildEvents = (text: string): BuildEventSummary =>
 {
-  const events: BuildEvents = { builtLabels: [], failedActions: [], failedActionExitCodes: [] };
+  const events: BuildEventSummary = { builtLabels: [], failedActions: [] };
 
   for (const line of text.split('\n'))
   {
@@ -186,15 +174,7 @@ export const parseBuildEvents = (text: string): BuildEvents =>
       continue;
     }
 
-    const exitCode = getFailedActionExitCode(actionCompleted.data);
-    const failedAction = toBuildEventFailedAction(actionCompleted.data, exitCode);
-
-    events.failedActionExitCodes.push(exitCode);
-
-    if (failedAction !== null)
-    {
-      events.failedActions.push(failedAction);
-    }
+    events.failedActions.push(toBuildEventFailedAction(actionCompleted.data));
   }
 
   return events;
