@@ -7,7 +7,7 @@ import type { ProofKitStore } from '../lib/toolchain-store.ts';
 import type { CheckPlan } from '../resolve/check-plan.ts';
 import type { CheckResult } from './check.ts';
 
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -25,6 +25,7 @@ import {
 } from '../testing/command-context.ts';
 import { createSpecDocker } from '../testing/docker.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
+import { createSpecProgram } from '../testing/program.ts';
 import {
   arrangeSpecInstalledProject,
   specAppLockfile,
@@ -58,10 +59,12 @@ type SpecFixture = {
 // A fake of Bazel: --version prints the version of SPEC_BAZEL_VERSION, or sleeps under SPEC_BAZEL_VERSION_SLEEP; build
 // writes the events of the fixture to the file its argument names, prints a line on each stream, and exits with
 // SPEC_BAZEL_EXIT_CODE, or sleeps under SPEC_BAZEL_SLEEP.
-const buildFakeBazelScript = (fixture: SpecFixture): string =>
+const buildFakeBazelScript = (params: {
+  argumentsPath: string;
+  eventsPath: string;
+}): string =>
 {
-  return `#!/bin/sh
-if [ "$1" = "--version" ]
+  return `if [ "$1" = "--version" ]
 then
   if [ -n "$SPEC_BAZEL_VERSION_SLEEP" ]
   then
@@ -70,10 +73,10 @@ then
   echo "bazel $SPEC_BAZEL_VERSION"
   exit 0
 fi
-: > '${fixture.argumentsPath}'
+: > '${params.argumentsPath}'
 for argument in "$@"
 do
-  printf '%s\\n' "$argument" >> '${fixture.argumentsPath}'
+  printf '%s\\n' "$argument" >> '${params.argumentsPath}'
   case "$argument" in
     --build_event_json_file=*) events_path="\${argument#--build_event_json_file=}" ;;
   esac
@@ -85,7 +88,7 @@ fi
 while IFS= read -r line
 do
   printf '%s\\n' "$line"
-done < '${fixture.eventsPath}' > "$events_path"
+done < '${params.eventsPath}' > "$events_path"
 echo 'bazel says out'
 echo 'bazel says err' >&2
 exit "$SPEC_BAZEL_EXIT_CODE"
@@ -95,9 +98,11 @@ exit "$SPEC_BAZEL_EXIT_CODE"
 const createSpecFixture = async (): Promise<SpecFixture> =>
 {
   const projectFolderPath = await createTemporaryFolder();
-  const bazelFolderPath = await createTemporaryFolder();
   const rattleTreePath = await createTemporaryFolder();
   const geometryFolderPath = join(projectFolderPath, '.rattlebell', 'crates', 'geometry');
+  const argumentsPath = join(projectFolderPath, 'bazel-arguments');
+  const eventsPath = join(projectFolderPath, 'bazel-events');
+  const bazelScript = buildFakeBazelScript({ argumentsPath: argumentsPath, eventsPath: eventsPath });
 
   await createSpecRattleTree(rattleTreePath);
 
@@ -105,9 +110,9 @@ const createSpecFixture = async (): Promise<SpecFixture> =>
     projectFolderPath: projectFolderPath,
     geometryFolderPath: geometryFolderPath,
     rattleTreePath: rattleTreePath,
-    bazelFolderPath: bazelFolderPath,
-    argumentsPath: join(projectFolderPath, 'bazel-arguments'),
-    eventsPath: join(projectFolderPath, 'bazel-events'),
+    bazelFolderPath: await createSpecProgram('bazel', bazelScript),
+    argumentsPath: argumentsPath,
+    eventsPath: eventsPath,
   };
 
   await mkdir(join(projectFolderPath, 'src'));
@@ -119,8 +124,6 @@ const createSpecFixture = async (): Promise<SpecFixture> =>
   await writeFile(join(geometryFolderPath, 'BUILD.bazel'), 'genrule(name = "steal")\n');
   await writeFile(join(geometryFolderPath, 'README.md'), 'Geometry.\n');
   await writeFile(fixture.eventsPath, '');
-  await writeFile(join(bazelFolderPath, 'bazel'), buildFakeBazelScript(fixture));
-  await chmod(join(bazelFolderPath, 'bazel'), 0o755);
 
   return fixture;
 };
@@ -207,38 +210,26 @@ const buildTargetCompletedEvent = (label: string): unknown =>
   return { id: { targetCompleted: { label: label } }, completed: { success: true } };
 };
 
+// A null stderrPath stands for an action without a stderr, as a signal leaves it.
 const buildFailedActionEvent = (params: {
   label: string;
   mnemonic: string;
-  stderrPath: string;
+  spawnExitCode: number;
+  stderrPath: string | null;
 }): unknown =>
 {
-  return {
-    id: { actionCompleted: { label: params.label } },
-    action: {
-      type: params.mnemonic,
-      exitCode: 1,
-      stderr: { uri: pathToFileURL(params.stderrPath).href },
-      failureDetail: { spawn: { code: 'NON_ZERO_EXIT', spawnExitCode: 1 } },
-    },
+  const action: Record<string, unknown> = {
+    type: params.mnemonic,
+    exitCode: 1,
+    failureDetail: { spawn: { code: 'NON_ZERO_EXIT', spawnExitCode: params.spawnExitCode } },
   };
-};
 
-// A failed action without a stderr, as a signal leaves it.
-const buildEndedActionEvent = (params: {
-  label: string;
-  mnemonic: string;
-  exitCode: number;
-}): unknown =>
-{
-  return {
-    id: { actionCompleted: { label: params.label } },
-    action: {
-      type: params.mnemonic,
-      exitCode: 1,
-      failureDetail: { spawn: { code: 'NON_ZERO_EXIT', spawnExitCode: params.exitCode } },
-    },
-  };
+  if (params.stderrPath !== null)
+  {
+    action.stderr = { uri: pathToFileURL(params.stderrPath).href };
+  }
+
+  return { id: { actionCompleted: { label: params.label } }, action: action };
 };
 
 const SPEC_GEOMETRY_VERSION = '1.0.0';
@@ -343,7 +334,12 @@ app 1.0.0: accepted
     );
     await writeSpecBuildEvents(fixture, [
       buildTargetCompletedEvent('//geometry:geometry'),
-      buildFailedActionEvent({ label: '//app:app', mnemonic: 'RattleTheorem', stderrPath: stderrPath }),
+      buildFailedActionEvent({
+        label: '//app:app',
+        mnemonic: 'RattleTheorem',
+        spawnExitCode: 1,
+        stderrPath: stderrPath,
+      }),
     ]);
 
     const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '1' }) });
@@ -381,7 +377,12 @@ app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
     await writeFile(stderrPath, 'the linker gave up\n');
     await writeSpecBuildEvents(fixture, [
       buildTargetCompletedEvent('//geometry:geometry'),
-      buildFailedActionEvent({ label: '//app:app', mnemonic: 'RattleObject', stderrPath: stderrPath }),
+      buildFailedActionEvent({
+        label: '//app:app',
+        mnemonic: 'RattleObject',
+        spawnExitCode: 1,
+        stderrPath: stderrPath,
+      }),
     ]);
 
     const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '1' }) });
@@ -551,7 +552,12 @@ app 1.0.0: undecided, its dependencies geometry are undecided
   it('names no fault of the machine on the native route, whatever ended a step', async () =>
   {
     await writeSpecBuildEvents(fixture, [
-      buildEndedActionEvent({ label: '//geometry:geometry', mnemonic: 'RattleTheorem', exitCode: 137 }),
+      buildFailedActionEvent({
+        label: '//geometry:geometry',
+        mnemonic: 'RattleTheorem',
+        spawnExitCode: 137,
+        stderrPath: null,
+      }),
     ]);
 
     const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '1' }) });
@@ -689,7 +695,12 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
     );
     await writeSpecBuildEvents(fixture, [
       buildTargetCompletedEvent('//geometry:geometry'),
-      buildFailedActionEvent({ label: '//app:app', mnemonic: 'RattleTheorem', stderrPath: stderrPath }),
+      buildFailedActionEvent({
+        label: '//app:app',
+        mnemonic: 'RattleTheorem',
+        spawnExitCode: 1,
+        stderrPath: stderrPath,
+      }),
     ]);
 
     const result = getSpecCheckResult(await runSpecContainerCheck({ SPEC_BAZEL_EXIT_CODE: '1' }));
@@ -721,7 +732,12 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
   {
     await writeSpecBuildEvents(fixture, [
       buildTargetCompletedEvent('//geometry:geometry'),
-      buildEndedActionEvent({ label: '//app:app', mnemonic: 'RattleTheorem', exitCode: testCase.exitCode }),
+      buildFailedActionEvent({
+        label: '//app:app',
+        mnemonic: 'RattleTheorem',
+        spawnExitCode: testCase.exitCode,
+        stderrPath: null,
+      }),
     ]);
 
     const result = getSpecCheckResult(await runSpecContainerCheck({ SPEC_BAZEL_EXIT_CODE: '1' }));
@@ -735,13 +751,46 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
   it('names the fault of a step of the Rattle library, which belongs to no package', async () =>
   {
     await writeSpecBuildEvents(fixture, [
-      buildEndedActionEvent({ label: '@@rattle+//library/core:core', mnemonic: 'RattleTake', exitCode: 132 }),
+      buildFailedActionEvent({
+        label: '@@rattle+//library/core:core',
+        mnemonic: 'RattleTake',
+        spawnExitCode: 132,
+        stderrPath: null,
+      }),
     ]);
 
     const result = getSpecCheckResult(await runSpecContainerCheck({ SPEC_BAZEL_EXIT_CODE: '1' }));
 
     expect(result.packages.map((checkedPackage) => checkedPackage.state)).toEqual(['undecided', 'undecided']);
     expect(result.hostFault?.code).toBe('host-unsupported');
+  });
+
+  it('reads the stderr of a step of a package, and none of a step of the Rattle library', async () =>
+  {
+    const libraryStderrPath = '/var/tmp/home/.cache/bazel/spec-output-base/stderr-library';
+    const packageStderrPath = '/var/tmp/home/.cache/bazel/spec-output-base/stderr-package';
+
+    await writeSpecBuildEvents(fixture, [
+      buildFailedActionEvent({
+        label: '@@rattle+//library/core:core',
+        mnemonic: 'RattleTake',
+        spawnExitCode: 1,
+        stderrPath: libraryStderrPath,
+      }),
+      buildFailedActionEvent({
+        label: '//app:app',
+        mnemonic: 'RattleObject',
+        spawnExitCode: 1,
+        stderrPath: packageStderrPath,
+      }),
+    ]);
+
+    await runSpecContainerCheck({ SPEC_BAZEL_EXIT_CODE: '1' });
+
+    const calls = await readFile(dockerCallsPath, 'utf8');
+
+    expect(calls).toContain(packageStderrPath);
+    expect(calls).not.toContain(libraryStderrPath);
   });
 
   it.each([

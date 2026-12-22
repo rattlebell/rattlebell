@@ -60,13 +60,13 @@ describe('parseBuildEvents', () =>
   it('lists the label of a target built with success', () =>
   {
     expect(parseBuildEvents(formatBuildEventLines([builtTargetEvent])))
-      .toEqual({ builtLabels: ['//app:app'], failedActions: [], failedActionExitCodes: [] });
+      .toEqual({ builtLabels: ['//app:app'], failedActions: [] });
   });
 
   it('lists no label of a target that failed or that Bazel aborted', () =>
   {
     expect(parseBuildEvents(formatBuildEventLines([failedTargetEvent, abortedTargetEvent])))
-      .toEqual({ builtLabels: [], failedActions: [], failedActionExitCodes: [] });
+      .toEqual({ builtLabels: [], failedActions: [] });
   });
 
   it('reads a failed action with its stderr file and the detail of its spawn', () =>
@@ -125,10 +125,10 @@ describe('parseBuildEvents', () =>
     const event = buildSpecFailedActionEvent({ label: '//lib:lib', action: { success: true, type: 'RattleTheorem' } });
 
     expect(parseBuildEvents(formatBuildEventLines([event])))
-      .toEqual({ builtLabels: [], failedActions: [], failedActionExitCodes: [] });
+      .toEqual({ builtLabels: [], failedActions: [] });
   });
 
-  it('reads a label of the main repository in its canonical form and skips the labels of other repositories', () =>
+  it('reads a label of the main repository in its canonical form and skips a built target of another', () =>
   {
     // Written from bes.proto in its proto3 JSON form, not recorded from a run.
     const events = [
@@ -142,12 +142,12 @@ describe('parseBuildEvents', () =>
       builtLabels: ['//app:app'],
       failedActions: [
         { packageName: 'lib', mnemonic: 'RattleContracts', spawnCode: null, exitCode: 1, stderr: null },
+        { packageName: null, mnemonic: 'RattleTake', spawnCode: null, exitCode: 1, stderr: null },
       ],
-      failedActionExitCodes: [1, 1],
     });
   });
 
-  it('gathers the exit code of each failed action of every repository, that of its spawn before its own', () =>
+  it('reads a failed action of another repository without a package, the exit code of its spawn before its own', () =>
   {
     // Written from bes.proto in its proto3 JSON form, not recorded from a run.
     const events = [
@@ -164,10 +164,11 @@ describe('parseBuildEvents', () =>
         action: { success: true, type: 'RattleTake', exitCode: 9 },
       }),
     ];
-    const buildEvents = parseBuildEvents(formatBuildEventLines(events));
 
-    expect(buildEvents.failedActionExitCodes).toEqual([132, 137]);
-    expect(buildEvents.failedActions).toEqual([]);
+    expect(parseBuildEvents(formatBuildEventLines(events)).failedActions).toEqual([
+      { packageName: null, mnemonic: 'RattleTake', spawnCode: 'SPAWN_UNKNOWN', exitCode: 132, stderr: null },
+      { packageName: null, mnemonic: 'RattleTake', spawnCode: null, exitCode: 137, stderr: null },
+    ]);
   });
 
   it('skips lines that are no event it reads, and a last line cut off by an end', () =>
@@ -179,11 +180,11 @@ describe('parseBuildEvents', () =>
     const cutOffLine = JSON.stringify(failedTheoremActionEvent).slice(0, 80);
 
     expect(parseBuildEvents(`not json\n\n${fullLines}${cutOffLine}`))
-      .toEqual({ builtLabels: ['//app:app'], failedActions: [], failedActionExitCodes: [] });
+      .toEqual({ builtLabels: ['//app:app'], failedActions: [] });
   });
 
   it('answers an empty summary for an empty file', () =>
   {
-    expect(parseBuildEvents('')).toEqual({ builtLabels: [], failedActions: [], failedActionExitCodes: [] });
+    expect(parseBuildEvents('')).toEqual({ builtLabels: [], failedActions: [] });
   });
 });
