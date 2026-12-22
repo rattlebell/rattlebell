@@ -178,17 +178,38 @@ export const moveStoreFolderAside = async (params: {
   asideFolderPath: string;
 }): Promise<BellResult<null>> =>
 {
-  const writable = await attemptFileSystemCall({
-    action: 'restore the write rights of',
-    path: params.folderPath,
-    call: () => chmod(params.folderPath, params.mode | 0o200),
-  });
+  const writable = await restoreStoreFolderWriteRight({ folderPath: params.folderPath, mode: params.mode });
 
   if (!writable.success)
   {
     return writable;
   }
 
+  return moveWritableStoreFolder({ folderPath: params.folderPath, asideFolderPath: params.asideFolderPath });
+};
+
+const restoreStoreFolderWriteRight = async (params: {
+  folderPath: string;
+  mode: number;
+}): Promise<BellResult<null>> =>
+{
+  return attemptFileSystemCall({
+    action: 'restore the write rights of',
+    path: params.folderPath,
+    call: async () =>
+    {
+      await chmod(params.folderPath, params.mode | 0o200);
+
+      return null;
+    },
+  });
+};
+
+const moveWritableStoreFolder = async (params: {
+  folderPath: string;
+  asideFolderPath: string;
+}): Promise<BellResult<null>> =>
+{
   return attemptFileSystemCall({
     action: `move the folder ${params.folderPath} to`,
     path: params.asideFolderPath,
@@ -652,9 +673,22 @@ const loadStandingEntryStats = async (entryPath: string): Promise<BellResult<Sta
   });
 };
 
+// A rename keeps the device and the inode of a folder, so they tell a tree from the one another replace placed since.
+const isSameEntry = (entry: Stats, other: Stats): boolean =>
+{
+  return entry.dev === other.dev && entry.ino === other.ino;
+};
+
+// Each attempt gives the tree that stands its write right back and moves it aside, as moveStoreFolderAside does. A
+// concurrent replace may take that tree first and place its own in the gap: the next attempt meets the other tree, and
+// each replace places one. The replace that placed the tree removes its write right once it stands, and where that
+// falls between the two steps, the move is refused: the next attempt restores the right again. A second refusal of one
+// tree is the answer, since a cause that stays would otherwise be tried forever. Either way the attempts end.
 const moveStandingTreeAside = async (params: {
   folderPath: string;
   asideFolderPath: string;
+  // The tree the attempt before this one restored the write right of and could not move; null where there is none.
+  refusedTree: Stats | null;
 }): Promise<BellResult<null>> =>
 {
   const stats = await loadStandingEntryStats(params.folderPath);
@@ -682,26 +716,82 @@ const moveStandingTreeAside = async (params: {
     };
   }
 
-  const moved = await moveStoreFolderAside({
-    folderPath: params.folderPath,
-    mode: stats.value.mode,
-    asideFolderPath: params.asideFolderPath,
-  });
+  const writable = await restoreStoreFolderWriteRight({ folderPath: params.folderPath, mode: stats.value.mode });
+  const moved = writable.success
+    ? await moveWritableStoreFolder({ folderPath: params.folderPath, asideFolderPath: params.asideFolderPath })
+    : writable;
 
   if (moved.success)
   {
     return moved;
   }
 
-  // A concurrent replace moved the tree aside first.
   const remaining = await loadStandingEntryStats(params.folderPath);
 
-  return remaining.success && remaining.value === null ? { success: true, value: null } : moved;
+  if (!remaining.success)
+  {
+    return moved;
+  }
+
+  // A concurrent replace moved the tree aside first.
+  if (remaining.value === null)
+  {
+    return { success: true, value: null };
+  }
+
+  if (!isSameEntry(remaining.value, stats.value))
+  {
+    return moveStandingTreeAside({ ...params, refusedTree: null });
+  }
+
+  if (!writable.success || (params.refusedTree !== null && isSameEntry(params.refusedTree, stats.value)))
+  {
+    return moved;
+  }
+
+  return moveStandingTreeAside({ ...params, refusedTree: stats.value });
 };
 
+// Removes the write right of the top folder of a tree the replace placed. A concurrent replace may have moved that tree
+// aside since, and may have placed its own: the tree stood whole in place, which is all its replace owes, and the write
+// right of another tree is for the replace that placed it to remove.
+const removePlacedTreeWriteRights = async (params: {
+  folderPath: string;
+  // The top folder of the tree, read before the tree went into place.
+  tree: Stats;
+}): Promise<BellResult<null>> =>
+{
+  const standing = await loadStandingEntryStats(params.folderPath);
+
+  if (!standing.success)
+  {
+    return standing;
+  }
+
+  if (standing.value === null || !isSameEntry(standing.value, params.tree))
+  {
+    return { success: true, value: null };
+  }
+
+  return attemptFileSystemCallTolerating({
+    action: 'remove the write rights of',
+    path: params.folderPath,
+    toleratedSystemCodes: ['ENOENT'],
+    call: async () =>
+    {
+      await chmod(params.folderPath, params.tree.mode & ~0o222);
+
+      return null;
+    },
+  });
+};
+
+// What a rename onto a folder that holds entries answers: ENOTEMPTY on Linux and macOS, EEXIST where POSIX allows it.
+const FOLDER_IN_THE_WAY_SYSTEM_CODES = ['ENOTEMPTY', 'EEXIST'];
+
 // Each attempt moves the tree that stands aside, then renames the new tree into place; a rename refused because a
-// concurrent replace placed its tree in that gap moves that tree aside too. Every refused attempt follows another
-// replace that placed its tree, so the attempts end.
+// concurrent replace placed its tree in that gap moves that tree aside too, even when a third replace took it since.
+// Every refused attempt follows another replace that placed its tree, so the attempts end.
 const swapTreeIntoPlace = async (params: {
   treeFolderPath: string;
   folderPath: string;
@@ -712,6 +802,7 @@ const swapTreeIntoPlace = async (params: {
   const movedAside = await moveStandingTreeAside({
     folderPath: params.folderPath,
     asideFolderPath: join(params.workFolderPath, `replaced-${params.attempt}`),
+    refusedTree: null,
   });
 
   if (!movedAside.success)
@@ -719,27 +810,31 @@ const swapTreeIntoPlace = async (params: {
     return movedAside;
   }
 
-  const renamed = await attemptFileSystemCall({
+  const renamed = await attemptFileSystemCallTolerating({
     action: `move the unpacked archive ${params.treeFolderPath} to`,
     path: params.folderPath,
+    toleratedSystemCodes: FOLDER_IN_THE_WAY_SYSTEM_CODES,
     call: async () =>
     {
       await rename(params.treeFolderPath, params.folderPath);
 
-      return null;
+      return 'placed' as const;
     },
   });
 
-  if (renamed.success)
+  if (renamed.success && renamed.value === 'placed')
   {
-    return renamed;
+    return { success: true, value: null };
   }
 
-  const standing = await loadStandingEntryStats(params.folderPath);
-
-  if (!standing.success || standing.value === null)
+  if (!renamed.success)
   {
-    return renamed;
+    const standing = await loadStandingEntryStats(params.folderPath);
+
+    if (!standing.success || standing.value === null)
+    {
+      return renamed;
+    }
   }
 
   return swapTreeIntoPlace({ ...params, attempt: params.attempt + 1 });
@@ -823,6 +918,17 @@ export const createReplacingArchiveStore = <TKey>(
       return contentRemoved;
     }
 
+    const tree = await attemptFileSystemCall({
+      action: 'read the rights of',
+      path: params.workFolder.treeFolderPath,
+      call: () => lstat(params.workFolder.treeFolderPath),
+    });
+
+    if (!tree.success)
+    {
+      return tree;
+    }
+
     const swapped = await swapTreeIntoPlace({
       treeFolderPath: params.workFolder.treeFolderPath,
       folderPath: params.folderPath,
@@ -835,7 +941,7 @@ export const createReplacingArchiveStore = <TKey>(
       return swapped;
     }
 
-    const folderRemoved = await removePlacedFolderWriteRights(params.folderPath);
+    const folderRemoved = await removePlacedTreeWriteRights({ folderPath: params.folderPath, tree: tree.value });
 
     if (!folderRemoved.success)
     {

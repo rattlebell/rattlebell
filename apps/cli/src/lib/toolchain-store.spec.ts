@@ -398,11 +398,37 @@ describe('createProofKitStore', () =>
     ]);
 
     const folderPath = proofKits.getFolderPath(TOOLCHAIN_KEY);
-    expect(outcomes.map((outcome) => outcome.success)).toEqual([true, true]);
+    const placed = { success: true, value: { folderPath: folderPath } };
+    expect(outcomes).toEqual([placed, placed]);
     const expectedIntegrity = (await readLogicTar(folderPath)) === 'recorded results'
       ? computeIntegrity(KIT_BYTES)
       : computeIntegrity(OTHER_KIT_BYTES);
     expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toEqual({ success: true, value: expectedIntegrity });
+    expect(await readdir(getKeyParentFolderPath(rootFolderPath))).toEqual([
+      integrityToHexDigest(TOOLCHAIN_KEY.integrity),
+    ]);
+  });
+
+  it('places one whole kit of three concurrent replaces of a kit that stands, read-only', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const proofKits = createProofKitStore(rootFolderPath);
+    await replaceKit({ proofKits: proofKits, bytes: KIT_BYTES });
+
+    const outcomes = await Promise.all([
+      replaceKit({ proofKits: proofKits, bytes: OTHER_KIT_BYTES }),
+      replaceKit({ proofKits: proofKits, bytes: KIT_BYTES }),
+      replaceKit({ proofKits: proofKits, bytes: OTHER_KIT_BYTES }),
+    ]);
+
+    const folderPath = proofKits.getFolderPath(TOOLCHAIN_KEY);
+    const placed = { success: true, value: { folderPath: folderPath } };
+    expect(outcomes).toEqual([placed, placed, placed]);
+    const expectedIntegrity = (await readLogicTar(folderPath)) === 'recorded results'
+      ? computeIntegrity(KIT_BYTES)
+      : computeIntegrity(OTHER_KIT_BYTES);
+    expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toEqual({ success: true, value: expectedIntegrity });
+    expect(await readRightsBits(folderPath) & 0o222).toBe(0);
     expect(await readdir(getKeyParentFolderPath(rootFolderPath))).toEqual([
       integrityToHexDigest(TOOLCHAIN_KEY.integrity),
     ]);
@@ -429,6 +455,153 @@ describe('createProofKitStore', () =>
     expect(await readdir(getKeyParentFolderPath(rootFolderPath))).toEqual([
       integrityToHexDigest(TOOLCHAIN_KEY.integrity),
     ]);
+  });
+
+  it('places its tree though a third replace took the tree that stood in the way of its rename', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const proofKits = createProofKitStore(rootFolderPath);
+    const folderPath = proofKits.getFolderPath(TOOLCHAIN_KEY);
+    vi.mocked(rename).mockImplementationOnce(async (oldPath: PathLike, newPath: PathLike) =>
+    {
+      await mkdir(folderPath);
+      await writeFile(join(folderPath, 'intruder.txt'), 'placed in the gap');
+
+      try
+      {
+        await actualFileSystem.rename(oldPath, newPath);
+      }
+      finally
+      {
+        await actualFileSystem.rename(folderPath, join(rootFolderPath, 'taken'));
+      }
+    });
+
+    const outcome = await replaceKit({ proofKits: proofKits, bytes: KIT_BYTES });
+
+    expect(outcome).toEqual({ success: true, value: { folderPath: folderPath } });
+    expect(await readLogicTar(folderPath)).toBe('recorded results');
+    expect(await readdir(getKeyParentFolderPath(rootFolderPath))).toEqual([
+      integrityToHexDigest(TOOLCHAIN_KEY.integrity),
+    ]);
+  });
+
+  it('moves aside a tree whose write right a concurrent replace removed between the two steps of the move, and places its own', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const proofKits = createProofKitStore(rootFolderPath);
+    const folderPath = proofKits.getFolderPath(TOOLCHAIN_KEY);
+    await replaceKit({ proofKits: proofKits, bytes: KIT_BYTES });
+    vi.mocked(rename).mockImplementationOnce(async (oldPath: PathLike, newPath: PathLike) =>
+    {
+      await chmod(folderPath, 0o555);
+
+      return actualFileSystem.rename(oldPath, newPath);
+    });
+
+    const outcome = await replaceKit({ proofKits: proofKits, bytes: OTHER_KIT_BYTES });
+
+    expect(outcome).toEqual({ success: true, value: { folderPath: folderPath } });
+    expect(await readLogicTar(folderPath)).toBe('other recorded results');
+    expect(await readdir(getKeyParentFolderPath(rootFolderPath))).toEqual([
+      integrityToHexDigest(TOOLCHAIN_KEY.integrity),
+    ]);
+  });
+
+  it('moves aside the tree a concurrent replace placed after it took the tree that stood, and places its own', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const proofKits = createProofKitStore(rootFolderPath);
+    const folderPath = proofKits.getFolderPath(TOOLCHAIN_KEY);
+    await replaceKit({ proofKits: proofKits, bytes: KIT_BYTES });
+    vi.mocked(rename).mockImplementationOnce(async (oldPath: PathLike, newPath: PathLike) =>
+    {
+      await actualFileSystem.rename(folderPath, join(rootFolderPath, 'taken'));
+
+      try
+      {
+        await actualFileSystem.rename(oldPath, newPath);
+      }
+      finally
+      {
+        await mkdir(folderPath);
+        await writeFile(join(folderPath, 'intruder.txt'), 'placed in the gap');
+      }
+    });
+
+    const outcome = await replaceKit({ proofKits: proofKits, bytes: OTHER_KIT_BYTES });
+
+    expect(outcome).toEqual({ success: true, value: { folderPath: folderPath } });
+    expect(await readLogicTar(folderPath)).toBe('other recorded results');
+    expect(await readdir(folderPath)).not.toContain('intruder.txt');
+    expect(await readdir(getKeyParentFolderPath(rootFolderPath))).toEqual([
+      integrityToHexDigest(TOOLCHAIN_KEY.integrity),
+    ]);
+  });
+
+  it('answers the place of its tree though a concurrent replace moved the tree aside before its write right went', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const proofKits = createProofKitStore(rootFolderPath);
+    const folderPath = proofKits.getFolderPath(TOOLCHAIN_KEY);
+    const takenFolderPath = join(rootFolderPath, 'taken');
+    vi.mocked(rename).mockImplementationOnce(async (oldPath: PathLike, newPath: PathLike) =>
+    {
+      await actualFileSystem.rename(oldPath, newPath);
+      await actualFileSystem.rename(folderPath, takenFolderPath);
+    });
+
+    const outcome = await replaceKit({ proofKits: proofKits, bytes: KIT_BYTES });
+
+    expect(outcome).toEqual({ success: true, value: { folderPath: folderPath } });
+    expect(await readLogicTar(takenFolderPath)).toBe('recorded results');
+    expect(await readdir(getKeyParentFolderPath(rootFolderPath))).toEqual([]);
+  });
+
+  it('leaves the write right of a tree a concurrent replace placed over its own to that replace', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const proofKits = createProofKitStore(rootFolderPath);
+    const folderPath = proofKits.getFolderPath(TOOLCHAIN_KEY);
+    vi.mocked(rename).mockImplementationOnce(async (oldPath: PathLike, newPath: PathLike) =>
+    {
+      await actualFileSystem.rename(oldPath, newPath);
+      await actualFileSystem.rename(folderPath, join(rootFolderPath, 'taken'));
+      await mkdir(folderPath);
+    });
+
+    const outcome = await replaceKit({ proofKits: proofKits, bytes: KIT_BYTES });
+
+    expect(outcome).toEqual({ success: true, value: { folderPath: folderPath } });
+    expect(await readRightsBits(folderPath) & 0o200).toBe(0o200);
+  });
+
+  it('answers the refusal of a move aside that fails twice on the tree that stands, and tries no third time', async () =>
+  {
+    const rootFolderPath = await createTemporaryFolder();
+    const proofKits = createProofKitStore(rootFolderPath);
+    const folderPath = proofKits.getFolderPath(TOOLCHAIN_KEY);
+    await replaceKit({ proofKits: proofKits, bytes: KIT_BYTES });
+    const refuseMoveAside = (): Promise<void> =>
+    {
+      return Promise.reject(Object.assign(new Error('refused'), { code: 'EACCES' }));
+    };
+    vi.mocked(rename).mockClear();
+    vi.mocked(rename).mockImplementationOnce(refuseMoveAside).mockImplementationOnce(refuseMoveAside);
+
+    const outcome = await replaceKit({ proofKits: proofKits, bytes: OTHER_KIT_BYTES });
+
+    expect(outcome.success ? null : outcome.error).toEqual({
+      code: 'file-system-failed',
+      message: expect.stringMatching(
+        new RegExp(
+          `^rattlebell could not move the folder ${folderPath} to .+/replaced-1: the file system answered EACCES\\.$`,
+        ),
+      ) as unknown,
+      fix: expect.stringContaining('EACCES') as unknown,
+    });
+    expect(vi.mocked(rename)).toHaveBeenCalledTimes(2);
+    expect(await readLogicTar(folderPath)).toBe('recorded results');
   });
 
   it('sweeps the dead work folders beside the key and keeps the live, the young foreign, and the unnamed', async () =>
