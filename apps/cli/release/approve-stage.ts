@@ -4,7 +4,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
-import { fetchNpmLatestVersion } from '../src/update-notice/notice.ts';
+import { readProcessEnvironment } from '../src/lib/process-environment.ts';
+import { fetchNpmLatestVersion, NPM_DIST_TAGS_URL } from '../src/update-notice/notice.ts';
 import { getDistTag } from './npm-release-tag.ts';
 
 const NPM_REQUEST_TIMEOUT_MS = 10_000;
@@ -16,7 +17,8 @@ const cliFolder = join(import.meta.dirname, '..');
 const isLatestOnNpm = async (version: string): Promise<boolean> =>
 {
   const latestVersion = await fetchNpmLatestVersion({
-    fetch: fetch,
+    distTagsUrl: NPM_DIST_TAGS_URL,
+    env: readProcessEnvironment(),
     signal: AbortSignal.timeout(NPM_REQUEST_TIMEOUT_MS),
   });
 

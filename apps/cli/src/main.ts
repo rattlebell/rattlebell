@@ -9,6 +9,7 @@ import type { Version } from '@rattlebell/contract/versions';
 
 import { buildCommandOptionRows, DEFAULT_REGISTRY_URL, globalCommandOptions } from '@rattlebell/contract/commands';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
 import type { CommandContext, CommandEntry, CommandInput, CommandOutput, ReportCommandEvent } from './command.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
@@ -19,6 +20,7 @@ import type { UpdateNoticeSources } from './update-notice/notice.ts';
 import { buildInvalidArgumentsError, buildParseArgsOptions, listCommandNames } from './command.ts';
 import { commands } from './commands/index.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials.ts';
+import { readProcessEnvironment } from './lib/process-environment.ts';
 import { buildRegistryClient, parseRegistryUrl } from './lib/registry.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
 import { formatTextColumns } from './lib/text-columns.ts';
@@ -30,8 +32,13 @@ import {
 } from './lib/toolchain-store.ts';
 import { createTerminalRenderer, isPersonReadingStderr } from './terminal/index.ts';
 import { findProcessScreen, processTerminalOutput } from './terminal/process-terminal.ts';
-import { createUpdateNoticeSources, startUpdateNotice } from './update-notice/notice.ts';
-import { isUpdateNoticeWanted, UPDATE_CHECK_FILE_NAME } from './update-notice/rules.ts';
+import { createUpdateNoticeSources, NPM_DIST_TAGS_URL, startUpdateNotice } from './update-notice/notice.ts';
+import {
+  askedVersionPace,
+  besideCommandPace,
+  isUpdateNoticeWanted,
+  UPDATE_CHECK_FILE_NAME,
+} from './update-notice/rules.ts';
 import { findUpdateCommand } from './update-notice/update-command.ts';
 
 const GENERAL_USAGE = 'bell <command> [options]';
@@ -94,7 +101,7 @@ const environmentHelpRows: HelpRow[] = [
     text: 'The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.',
   },
   { label: 'RATTLEBELL_ANIMATION', text: 'Set to off for plain lines on a terminal, in place of the animated line.' },
-  { label: 'RATTLEBELL_UPDATE_NOTICE', text: 'Set to off to stop the daily check for a newer bell and its notice.' },
+  { label: 'RATTLEBELL_UPDATE_NOTICE', text: 'Set to off to stop the check for a newer bell and its notice.' },
   {
     label: 'RATTLE_HOME',
     text: 'The folder of the Rattle tree that bell build and bell check use, before any pinned toolchain.',
@@ -265,21 +272,10 @@ const parseCommandArguments = (entry: CommandEntry, argv: string[]): BellResult<
   };
 };
 
-const loadCliVersion = async (): Promise<string> =>
+const loadCliVersion = (): Promise<string> =>
 {
   // The bundle in dist/ and the source in src/ both sit one folder below package.json.
-  const text = await readFile(new URL('../package.json', import.meta.url), 'utf8');
-  const packageJson: unknown = JSON.parse(text);
-
-  if (
-    typeof packageJson !== 'object' || packageJson === null || !('version' in packageJson)
-    || typeof packageJson.version !== 'string'
-  )
-  {
-    throw new Error('The package.json of bell holds no version.');
-  }
-
-  return packageJson.version;
+  return loadManifestVersion(join(import.meta.dirname, '..', 'package.json'));
 };
 
 // The notice of a newer bell is no part of the command, so a version that cannot be read or parsed means no notice.
@@ -371,7 +367,11 @@ export const runBell = async (params: {
   const runningVersion = noticeWanted ? await loadRunningVersion() : null;
   const startedNotice = runningVersion === null
     ? null
-    : await startUpdateNotice({ sources: params.updateNotice, runningVersion: runningVersion });
+    : await startUpdateNotice({
+      sources: params.updateNotice,
+      pace: globals.version ? askedVersionPace : besideCommandPace,
+      runningVersion: runningVersion,
+    });
   const renderer = createTerminalRenderer({
     isJson: globals.json,
     screen: params.screen,
@@ -396,9 +396,15 @@ export const runBell = async (params: {
     throw error;
   });
 
+  // Written before the wait for npm, so the person reads the outcome at once and keeps it when they interrupt the wait.
+  renderer.renderOutcome(outcome);
+
   const notice = startedNotice === null ? null : await startedNotice.finish();
 
-  renderer.renderOutcome(outcome, notice);
+  if (notice !== null)
+  {
+    renderer.renderEvent({ kind: 'notice', text: notice });
+  }
 
   return outcome.success ? outcome.value.exitStatus : 1;
 };
@@ -485,22 +491,13 @@ const findProcessUser = (): HostUser | null =>
   return { userId: process.getuid(), groupId: process.getgid() };
 };
 
-const readProcessEnvironment = (): Record<string, string> =>
-{
-  const entries = Object.entries(process.env).flatMap(([name, value]) =>
-  {
-    return value === undefined ? [] : [[name, value] as const];
-  });
-
-  return Object.fromEntries(entries);
-};
-
 if (import.meta.main)
 {
   const env = readProcessEnvironment();
   const updateNotice = createUpdateNoticeSources({
     checkFilePath: join(findRattlebellHomePath(env), UPDATE_CHECK_FILE_NAME),
-    fetch: fetch,
+    distTagsUrl: NPM_DIST_TAGS_URL,
+    env: env,
     updateCommand: findUpdateCommand(import.meta.url),
   });
 
