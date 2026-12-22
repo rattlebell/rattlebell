@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -8,6 +8,7 @@ import type { ChildProcessTimeout } from '@rattlebell/child-process/child-proces
 import type { DockerRun } from './run.ts';
 
 import { createSpecDocker } from '../../testing/docker.ts';
+import { createSpecProgram } from '../../testing/program.ts';
 import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import { findDockerFault, loadBindMounts, runDockerContainer } from './client.ts';
 
@@ -44,6 +45,7 @@ const runSpecContainer = async (params: {
     commandText: 'bell check',
     programText: 'the tool',
     platform: 'linux',
+    runFailedCode: 'docker-run-failed',
     // No folder of the system, which may hold a real docker.
     env: { PATH: params.dockerFolderPath },
     timeout: params.timeout ?? null,
@@ -178,8 +180,25 @@ exit 3`);
       timeout: { afterMs: 1000, graceMs: 200 },
     });
 
-    expect(result.end).toEqual({ success: true, value: { kind: 'timed-out' } });
+    expect(result.end).toEqual({ success: true, value: { kind: 'timed-out', exitCode: null } });
     expect(await loadSpecCalls(docker.callsPath)).toEqual([REMOVE_CALL, 'run', REMOVE_CALL]);
+  });
+
+  it('removes nothing after a timeout whose client exited by itself within the grace', async () =>
+  {
+    const docker = await createSpecDocker(`trap 'kill $pid; exit 3' INT
+/bin/sleep 30 > /dev/null 2>&1 &
+pid=$!
+wait $pid`);
+
+    const result = await runSpecContainer({
+      dockerFolderPath: docker.folderPath,
+      containerName: CONTAINER_NAME,
+      timeout: { afterMs: 1000, graceMs: 10_000 },
+    });
+
+    expect(result.end).toEqual({ success: true, value: { kind: 'timed-out', exitCode: 3 } });
+    expect(await loadSpecCalls(docker.callsPath)).toEqual([REMOVE_CALL, 'run']);
   });
 
   it('removes the container again after a signal ended the client', async () =>
@@ -189,6 +208,17 @@ exit 3`);
     const result = await runSpecContainer({ dockerFolderPath: docker.folderPath, containerName: CONTAINER_NAME });
 
     expect(result.end).toEqual({ success: true, value: { kind: 'killed', signal: 'SIGKILL' } });
+    expect(await loadSpecCalls(docker.callsPath)).toEqual([REMOVE_CALL, 'run', REMOVE_CALL]);
+  });
+
+  it('removes the container again after a third SIGINT made the client exit without it', async () =>
+  {
+    const docker = await createSpecDocker(`echo 'got 3 SIGTERM/SIGINTs, forcefully exiting' >&2
+exit 1`);
+
+    const result = await runSpecContainer({ dockerFolderPath: docker.folderPath, containerName: CONTAINER_NAME });
+
+    expect(result.end).toEqual({ success: true, value: { kind: 'killed', signal: 'SIGINT' } });
     expect(await loadSpecCalls(docker.callsPath)).toEqual([REMOVE_CALL, 'run', REMOVE_CALL]);
   });
 
@@ -224,13 +254,9 @@ exit 1`);
 
   it('reports the stderr of a removal that fails and runs the container all the same', async () =>
   {
-    const dockerFolderPath = await createTemporaryFolder();
-    const dockerPath = join(dockerFolderPath, 'docker');
-
-    await writeFile(
-      dockerPath,
-      `#!/bin/sh
-if [ "$1" = rm ]
+    const dockerFolderPath = await createSpecProgram(
+      'docker',
+      `if [ "$1" = rm ]
 then
   echo 'removal output'
   echo 'cannot remove the container' >&2
@@ -239,7 +265,6 @@ fi
 echo 'ran'
 `,
     );
-    await chmod(dockerPath, 0o755);
 
     const result = await runSpecContainer({ dockerFolderPath: dockerFolderPath, containerName: CONTAINER_NAME });
 
@@ -248,5 +273,29 @@ echo 'ran'
       stdoutLines: ['ran'],
       stderrLines: ['cannot remove the container'],
     });
+  });
+
+  it('starts no run after a SIGINT during the removal, though the docker client catches it', async () =>
+  {
+    const listenerCount = process.listenerCount('SIGINT');
+    const dockerFolderPath = await createSpecProgram(
+      'docker',
+      `printf '%s\\n' "$*" >> "\${0%/*}/calls"
+if [ "$1" = rm ]
+then
+  trap 'kill $pid; exit 1' INT
+  /bin/sleep 30 > /dev/null 2>&1 &
+  pid=$!
+  kill -INT $PPID
+  wait $pid
+fi
+`,
+    );
+
+    const result = await runSpecContainer({ dockerFolderPath: dockerFolderPath, containerName: CONTAINER_NAME });
+
+    expect(result.end).toEqual({ success: true, value: { kind: 'killed', signal: 'SIGINT' } });
+    expect(await loadSpecCalls(join(dockerFolderPath, 'calls'))).toEqual([REMOVE_CALL]);
+    expect(process.listenerCount('SIGINT')).toBe(listenerCount);
   });
 });

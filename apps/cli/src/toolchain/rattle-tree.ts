@@ -6,13 +6,13 @@ import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
 import type { CompilerRoute } from './host.ts';
 import type { RattleTreeFolderFound } from './rattle-home.ts';
 
-import { realpath, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { PROOF_KIT_X86_MODEL_PATH } from '@rattlebell/archive/proof-kit-rules';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 
-import { attemptFileSystemCall, isExecutableFile } from '../lib/file-system.ts';
+import { isExecutableFile, loadRealPath } from '../lib/file-system.ts';
 import { findRattleTreeFolder, rattleHomeCheckoutAdvice, validateRattleTreeFolder } from './rattle-home.ts';
 
 type RattleTreePathKind = 'file' | 'executable-file' | 'folder';
@@ -110,11 +110,7 @@ export const loadRattleTreeFolders = async (
     return { success: true, value: folders };
   }
 
-  const realTreePath = await attemptFileSystemCall({
-    action: 'resolve the path',
-    path: tree.folderPath,
-    call: () => realpath(tree.folderPath),
-  });
+  const realTreePath = await loadRealPath(tree.folderPath);
 
   if (!realTreePath.success)
   {

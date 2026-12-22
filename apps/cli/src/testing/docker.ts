@@ -1,7 +1,6 @@
-import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { createTemporaryFolder } from './temporary-folder.ts';
+import { createSpecProgram } from './program.ts';
 
 export type SpecDocker = {
   // Holds the `docker` a spec puts on the PATH.
@@ -14,19 +13,14 @@ export type SpecDocker = {
 // all arguments of the call.
 export const createSpecDocker = async (runScript: string): Promise<SpecDocker> =>
 {
-  const folderPath = await createTemporaryFolder();
-  const callsPath = join(folderPath, 'calls');
-
-  await writeFile(
-    join(folderPath, 'docker'),
-    `#!/bin/sh
-printf '%s\\n' "$*" >> '${callsPath}'
+  const folderPath = await createSpecProgram(
+    'docker',
+    `printf '%s\\n' "$*" >> "\${0%/*}/calls"
 case "$1" in
   version | rm) exit 0 ;;
 esac
 ${runScript}`,
   );
-  await chmod(join(folderPath, 'docker'), 0o755);
 
-  return { folderPath: folderPath, callsPath: callsPath };
+  return { folderPath: folderPath, callsPath: join(folderPath, 'calls') };
 };

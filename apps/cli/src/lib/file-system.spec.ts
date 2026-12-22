@@ -1,4 +1,4 @@
-import { chmod, mkdir, readdir, readFile, readlink, rmdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, readlink, realpath, rmdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import {
   attemptFileSystemCallTolerating,
   createFileWhole,
   deleteFolderTree,
+  loadRealPath,
   replaceFileWhole,
   saveLinkAtomically,
 } from './file-system.ts';
@@ -70,6 +71,30 @@ describe('attemptFileSystemCall', () =>
     });
 
     await expect(outcome).rejects.toThrow('a bug');
+  });
+});
+
+describe('loadRealPath', () =>
+{
+  it('answers the path a link leads to', async () =>
+  {
+    const targetPath = join(await realpath(testFolderPath), 'target');
+    const linkPath = join(testFolderPath, 'link');
+
+    await mkdir(targetPath);
+    await symlink(targetPath, linkPath);
+
+    expect(await loadRealPath(linkPath)).toEqual({ success: true, value: targetPath });
+  });
+
+  it('answers file-system-failed naming a path that is missing', async () =>
+  {
+    const missingPath = join(testFolderPath, 'missing');
+
+    const realPath = await loadRealPath(missingPath);
+
+    expect(realPath).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
+    expect(realPath.success ? '' : realPath.error.message).toContain(`could not resolve the path ${missingPath}`);
   });
 });
 

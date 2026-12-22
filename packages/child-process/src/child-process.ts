@@ -16,6 +16,8 @@ type ChildProcessEndKilled = {
 
 type ChildProcessEndTimedOut = {
   kind: 'timed-out';
+  // Null when a signal ended the child; a child may also exit by itself within the grace.
+  exitCode: number | null;
 };
 
 // How a child that started ended; the pure core reads it as a type.
@@ -310,7 +312,7 @@ export const runChildProcess = (params: {
 
       if (timedOut)
       {
-        settleAfterExit({ kind: 'timed-out' });
+        settleAfterExit({ kind: 'timed-out', exitCode: exitCode });
       }
       else if (exitCode !== null)
       {

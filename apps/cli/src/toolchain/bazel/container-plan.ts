@@ -26,6 +26,16 @@ export const buildCheckContainerName = (userId: number, workspacePathSha256Hex: 
   return `rattlebell-check-${userId}-${workspacePathSha256Hex.slice(0, WORKSPACE_PATH_DIGEST_LENGTH)}`;
 };
 
+const buildCheckVolumeMount = (userId: number, isReadOnly: boolean): DockerMount =>
+{
+  return {
+    kind: 'volume',
+    source: buildCheckVolumeName(userId),
+    containerPath: CHECK_VOLUME_PATH,
+    isReadOnly: isReadOnly,
+  };
+};
+
 export const buildBazelDockerRun = (params: {
   command: string[];
   containerName: string;
@@ -43,15 +53,7 @@ export const buildBazelDockerRun = (params: {
     // The user of the host has no passwd entry in the image, which would name both.
     env: { HOME: `${CHECK_VOLUME_PATH}/home`, USER: 'bell' },
     folderPath: params.workspaceFolderPath,
-    mounts: [
-      ...params.bindMounts,
-      {
-        kind: 'volume',
-        source: buildCheckVolumeName(params.user.userId),
-        containerPath: CHECK_VOLUME_PATH,
-        isReadOnly: false,
-      },
-    ],
+    mounts: [...params.bindMounts, buildCheckVolumeMount(params.user.userId, false)],
     command: params.command,
   };
 };
@@ -71,14 +73,7 @@ export const buildFileReadDockerRun = (params: {
     network: 'none',
     env: {},
     folderPath: '/',
-    mounts: [
-      {
-        kind: 'volume',
-        source: buildCheckVolumeName(params.user.userId),
-        containerPath: CHECK_VOLUME_PATH,
-        isReadOnly: true,
-      },
-    ],
+    mounts: [buildCheckVolumeMount(params.user.userId, true)],
     command: [
       '/bin/bash',
       '-o',
