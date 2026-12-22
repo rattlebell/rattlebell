@@ -342,4 +342,22 @@ describe('orderProjectCrates', () =>
     expect(outcome.error.fix).toContain('`bell check`');
     expect(outcome.error.fix).not.toContain('bell build');
   });
+
+  it('answers not-installed for a dependency named constructor, which no lock entry holds', () =>
+  {
+    const outcome = orderProjectCrates({
+      lockfile: lockfileSchema.parse({ formatVersion: 1, packages: {} }),
+      rootManifest: buildSpecCrateManifest({ name: 'app', dependencies: { constructor: '^1.0.0' } }),
+      crateManifests: {},
+      projectFolderPath: SPEC_PROJECT_FOLDER_PATH,
+      commandText: 'bell build',
+    });
+
+    if (outcome.success)
+    {
+      throw new Error('The walk succeeded.');
+    }
+
+    expect(outcome.error.code).toBe('not-installed');
+  });
 });

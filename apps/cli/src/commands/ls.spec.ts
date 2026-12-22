@@ -131,6 +131,22 @@ describe('bell ls', () =>
     ]);
   });
 
+  it('lists a dependency named like a member of every object with locked null without an entry of its own', async () =>
+  {
+    const constructorProject: Project = {
+      folderPath: '/project',
+      manifest: manifestSchema.parse({ ...project.manifest, dependencies: { constructor: '^1.0.0' } }),
+    };
+    arrangeProject({
+      project: { success: true, value: constructorProject },
+      lockfile: { success: true, value: lockfile },
+    });
+
+    const outcome = await runLs();
+
+    expect(outcome.success && outcome.value.dependencies.map((dependency) => dependency.locked)).toEqual([null]);
+  });
+
   it('passes on manifest-not-found outside a project', async () =>
   {
     const error = {
