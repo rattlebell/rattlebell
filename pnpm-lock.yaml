@@ -229,6 +229,9 @@ importers:
       '@rattlebell/release':
         specifier: workspace:*
         version: link:../../packages/release
+      '@rattlebell/resolver':
+        specifier: workspace:*
+        version: link:../../packages/resolver
       '@xterm/headless':
         specifier: 6.0.0
         version: 6.0.0
@@ -279,6 +282,12 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+
+  packages/resolver:
+    dependencies:
+      '@rattlebell/contract':
+        specifier: workspace:*
+        version: link:../contract
 
 packages:
 

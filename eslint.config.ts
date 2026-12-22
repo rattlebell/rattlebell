@@ -156,6 +156,7 @@ const getPartPatterns = (folder: string): ImportPattern[] =>
 
 const archivePatterns = getPartPatterns('packages/archive');
 const releasePatterns = getPartPatterns('packages/release');
+const resolverPatterns = getPartPatterns('packages/resolver');
 const cliPatterns = getPartPatterns('apps/cli');
 const checkerPatterns = getPartPatterns('apps/checker');
 const cliSourcePatterns = [...cliPatterns, terminalFolderPattern];
@@ -179,6 +180,7 @@ const pureFiles: { file: string; patterns: ImportPattern[]; nodeImports?: NodeIm
   { file: 'packages/archive/src/proof-kit-rules.ts', patterns: archivePatterns },
   { file: 'packages/release/src/release-tag.ts', patterns: releasePatterns },
   { file: 'packages/release/src/third-party-notices.ts', patterns: releasePatterns },
+  { file: 'packages/resolver/src/**', patterns: resolverPatterns },
   { file: 'apps/cli/src/resolve/**', patterns: cliSourcePatterns },
   { file: 'apps/cli/src/update-notice/rules.ts', patterns: cliSourcePatterns },
   { file: 'apps/cli/release/npm-release-tag.ts', patterns: cliPatterns },
