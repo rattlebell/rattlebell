@@ -5,8 +5,7 @@ import { indexDocumentSchema } from '../index-document.ts';
 import { keywordQuerySchema } from '../keywords.ts';
 import { ARCHIVE_FILE_MAX_COUNT } from '../limits.ts';
 import { packageNameSchema, scopeSchema } from '../names.ts';
-import { platformCheckSchema, platformCheckStateSchema } from '../platform-checks.ts';
-import { rattleRevisionSchema } from '../toolchains.ts';
+import { platformCheckIdentitySchema, platformCheckSchema, platformCheckStateSchema } from '../platform-checks.ts';
 import { versionSchema } from '../versions.ts';
 import { downloadCountSchema } from './downloads.ts';
 
@@ -108,18 +107,14 @@ export const packagesRoutes = {
     }),
     response: versionFileSchema.extend({ content: versionFileContentSchema }),
   },
-  // The platform check of a version under one toolchain, as its entry in the index document names it; not-found when
-  // the version has no check under that toolchain.
+  // The latest run of the platform check of a version under one toolchain, whose state can differ from the one its entry
+  // in the index document names; not-found when the version has no check under that toolchain.
   getPlatformCheck: {
     kind: 'json',
     method: 'GET',
     path: '/packages/:name/versions/:version/platform-checks/:rattle',
     accepts: [],
-    request: z.object({
-      name: packageNameSchema,
-      version: versionSchema,
-      rattle: rattleRevisionSchema,
-    }),
+    request: platformCheckIdentitySchema,
     response: platformCheckSchema,
   },
 } satisfies RouteGroup;

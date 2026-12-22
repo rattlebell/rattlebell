@@ -8,6 +8,7 @@ import type { CompilerCommandText } from '../toolchain/host.ts';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
+import { findPackageEntry, listSortedPackageNames } from '@rattlebell/contract/names';
 
 // Relative to the folder of the project. It stands here, in pure code, because the plan reads each crate through its
 // link and lib/links.ts writes the links.
@@ -46,15 +47,6 @@ type CrateArgument = {
 export const buildCompilerPath = (rattleHome: string): string =>
 {
   return `${rattleHome}/${TOOLCHAIN_COMPILER_PATH}`;
-};
-
-// The keys of a record of crates, such as the packages of a lockfile, in an order alike on every machine.
-export const getSortedPackageNames = (record: Record<PackageName, unknown>): PackageName[] =>
-{
-  // The schema that parsed the record checked each key as a package name; Object.keys widens them to string.
-  const names = Object.keys(record) as PackageName[];
-
-  return names.toSorted(compareCodeUnits);
 };
 
 const buildNotInstalledError = (params: {
@@ -135,9 +127,9 @@ export const orderProjectCrates = (params: {
       };
     }
 
-    const manifest = params.crateManifests[name];
+    const manifest = findPackageEntry(params.crateManifests, name);
 
-    if (manifest === undefined)
+    if (manifest === null)
     {
       throw new Error(`The crate ${name} of rattlebell.lock has no manifest among the crate manifests.`);
     }
@@ -154,12 +146,12 @@ export const orderProjectCrates = (params: {
   {
     if (name === rootName)
     {
-      return getSortedPackageNames(getDirectDependencies(params.rootManifest));
+      return listSortedPackageNames(getDirectDependencies(params.rootManifest));
     }
 
-    const entry = params.lockfile.packages[name];
+    const entry = findPackageEntry(params.lockfile.packages, name);
 
-    if (entry === undefined)
+    if (entry === null)
     {
       return null;
     }
@@ -222,7 +214,7 @@ export const orderProjectCrates = (params: {
     return null;
   };
 
-  for (const name of [...getSortedPackageNames(params.lockfile.packages), rootName])
+  for (const name of [...listSortedPackageNames(params.lockfile.packages), rootName])
   {
     const error = visitCrate(name);
 

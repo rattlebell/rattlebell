@@ -3,9 +3,11 @@ import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
+import { listSortedPackageNames } from '@rattlebell/contract/names';
+
 import type { CompilerCommandText } from '../toolchain/host.ts';
 
-import { buildCrateLinkFolderPath, getSortedPackageNames } from '../resolve/build-plan.ts';
+import { buildCrateLinkFolderPath } from '../resolve/build-plan.ts';
 import { loadManifest } from './project.ts';
 
 // The manifest of each crate the lockfile locks, read through its link in the project; commandText is the command its
@@ -18,7 +20,7 @@ export const loadCrateManifests = async (params: {
 {
   const crateManifests: Record<PackageName, Manifest> = {};
 
-  for (const name of getSortedPackageNames(params.lockfile.packages))
+  for (const name of listSortedPackageNames(params.lockfile.packages))
   {
     const linkFolderPath = buildCrateLinkFolderPath(params.projectFolderPath, name);
     const manifest = await loadManifest(linkFolderPath);

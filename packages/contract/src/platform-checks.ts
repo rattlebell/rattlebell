@@ -7,8 +7,8 @@ import { rattleRevisionSchema } from './toolchains.ts';
 import { versionSchema } from './versions.ts';
 
 // The platform checks each published version itself, by a verified build with a toolchain; it reads apart from the
-// proof a publisher declares, which nobody verifies. A version has at most one check per toolchain, so its name, its
-// version, and the rattle of the toolchain key it; a retry after a timeout is the same check.
+// proof a publisher declares, which nobody verifies. A version has at most one check per toolchain, keyed by its name,
+// its version, and the rattle; a retry after a timeout and a run with newer versions below are the same check.
 
 // pending is "not checked yet": queued, running, or no check at all. Closed, as kind and step below: a new fact adds a
 // field, never a value, since a released bell refuses a value it does not know.
@@ -45,27 +45,39 @@ export const platformCheckRefusalSchema = z.discriminatedUnion('kind', [
 
 export type PlatformCheckRefusal = z.infer<typeof platformCheckRefusalSchema>;
 
-const platformCheckIdentitySchema = z.object({
+// Every package below a version, not only its direct dependencies, each with its exact version.
+export const dependencyCombinationSchema = z.record(packageNameSchema, versionSchema);
+
+export type DependencyCombination = z.infer<typeof dependencyCombinationSchema>;
+
+export const platformCheckIdentitySchema = z.object({
   name: packageNameSchema,
   version: versionSchema,
   rattle: rattleRevisionSchema,
-  // Every package of the build below the version, with the exact version whose contracts the build used, fixed when
-  // the check is queued.
-  dependencies: z.record(packageNameSchema, versionSchema),
+});
+
+const platformCheckRunSchema = platformCheckIdentitySchema.extend({
+  // The versions whose contracts the build used, fixed when the check starts.
+  dependencies: dependencyCombinationSchema,
   queuedAt: z.iso.datetime(),
 });
 
-// The detail of one check, which the route getPlatformCheck answers.
+// The latest run of one check, which the route getPlatformCheck answers. A check runs again once a newer version below
+// is accepted, so the run can read pending or refused while the index document says accepted.
 export const platformCheckSchema = z.discriminatedUnion('state', [
-  platformCheckIdentitySchema.extend({ state: z.literal('pending') }),
-  platformCheckIdentitySchema.extend({ state: z.literal('accepted'), finishedAt: z.iso.datetime() }),
-  platformCheckIdentitySchema.extend({
+  platformCheckRunSchema.extend({
+    state: z.literal('pending'),
+    // null while the check is queued: its dependencies name a build only once it started.
+    startedAt: z.iso.datetime().nullable().default(null),
+  }),
+  platformCheckRunSchema.extend({ state: z.literal('accepted'), finishedAt: z.iso.datetime() }),
+  platformCheckRunSchema.extend({
     state: z.literal('refused'),
     finishedAt: z.iso.datetime(),
     refusal: platformCheckRefusalSchema,
   }),
   // The build outlasted the timeout twice; timeoutSeconds is the timeout of its last attempt.
-  platformCheckIdentitySchema.extend({
+  platformCheckRunSchema.extend({
     state: z.literal('undecided'),
     finishedAt: z.iso.datetime(),
     timeoutSeconds: z.number().int().positive(),
@@ -117,17 +129,25 @@ export const buildPlatformCheckResultKey = (params: {
 };
 
 // A check as the index document lists it beside its version; the detail stays on its route.
-export const indexPlatformCheckSchema = z.object({
-  rattle: rattleRevisionSchema,
-  state: platformCheckStateSchema,
-});
+export const indexPlatformCheckSchema = z.discriminatedUnion('state', [
+  z.object({
+    rattle: rattleRevisionSchema,
+    state: z.literal('accepted'),
+    // The version counts as accepted with each of these, listed in no order; the registry alone knows why one counts.
+    // [{}] says accepted without a dependency. A registry that lists no combinations yet leaves the field out.
+    acceptedCombinations: z.array(dependencyCombinationSchema).optional(),
+  }),
+  z.object({
+    rattle: rattleRevisionSchema,
+    state: platformCheckStateSchema.exclude(['accepted']),
+  }),
+]);
 
 export type IndexPlatformCheck = z.infer<typeof indexPlatformCheckSchema>;
 
 // The one rule of which check of a version counts, for an install and for every reader that shows the state. It takes
-// one entry per toolchain, the newest toolchain first, and reads only the state, so an entry of the index document and a
-// check of the registry both answer it. The newest answer counts; pending and undecided are no answer, so an older
-// answer stands behind them.
+// the states the index document lists, one per toolchain, the newest first, and never the latest run getPlatformCheck
+// answers. The newest answer counts; pending and undecided are no answer, so an older answer stands behind them.
 export const getVersionPlatformCheckState = (platformChecks: { state: PlatformCheckState; }[]): PlatformCheckState =>
 {
   const newestAnswer = platformChecks.find((check) => check.state === 'accepted' || check.state === 'refused');

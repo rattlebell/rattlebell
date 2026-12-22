@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { BellError, BellResult } from './errors.ts';
 import type { Version } from './versions.ts';
 
+import { compareCodeUnits } from './code-unit-order.ts';
 import { PACKAGE_LOCAL_NAME_MAX_LENGTH, SCOPE_MAX_LENGTH } from './limits.ts';
 
 const SEGMENTS_PATTERN = '[a-z0-9]+(?:_[a-z0-9]+)*';
@@ -111,6 +112,16 @@ export const listPackageEntries = <TValue>(record: Record<PackageName, TValue>):
 {
   // Object.entries widens the branded keys of the record to string; the record itself declares them.
   return Object.entries(record) as [PackageName, TValue][];
+};
+
+export const listSortedPackageEntries = <TValue>(record: Record<PackageName, TValue>): [PackageName, TValue][] =>
+{
+  return listPackageEntries(record).toSorted((left, right) => compareCodeUnits(left[0], right[0]));
+};
+
+export const listSortedPackageNames = (record: Record<PackageName, unknown>): PackageName[] =>
+{
+  return listPackageNames(record).toSorted(compareCodeUnits);
 };
 
 // A parsed record inherits Object.prototype, and a package may be named constructor: only an own key is an entry.

@@ -10,6 +10,8 @@ import {
   libraryCrateNameSchema,
   listPackageEntries,
   listPackageNames,
+  listSortedPackageEntries,
+  listSortedPackageNames,
   packageNameSchema,
   parsePackageDisplayName,
   parsePackageName,
@@ -164,6 +166,21 @@ describe('listPackageNames and listPackageEntries', () =>
   {
     expect(listPackageNames({})).toEqual([]);
     expect(listPackageEntries({})).toEqual([]);
+  });
+});
+
+describe('listSortedPackageNames and listSortedPackageEntries', () =>
+{
+  it('order by code unit, whatever the order of the record: an underscore after a digit and before a letter', () =>
+  {
+    const record = {
+      [packageNameSchema.parse('mapper')]: 1,
+      [packageNameSchema.parse('map_set')]: 2,
+      [packageNameSchema.parse('map2')]: 3,
+    };
+
+    expect(listSortedPackageNames(record)).toEqual(['map2', 'map_set', 'mapper']);
+    expect(listSortedPackageEntries(record)).toEqual([['map2', 3], ['map_set', 2], ['mapper', 1]]);
   });
 });
 

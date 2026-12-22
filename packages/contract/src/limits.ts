@@ -42,6 +42,10 @@ export const PLATFORM_CHECK_GOAL_MAX_LENGTH = 4096;
 // The result document of a platform check in UTF-8 bytes: the checker writes no larger one, and the registry reads no
 // more.
 export const PLATFORM_CHECK_RESULT_MAX_BYTES = 65_536;
+// The combinations the registry lists per version and toolchain, the ones accepted last. A document of 20 versions with
+// 10 packages below each then takes 92 kB, 2.8 kB as gzip, against 16 kB and 1.7 kB without them. No schema enforces
+// the bound, since a released bell would refuse the whole document once it rises.
+export const ACCEPTED_COMBINATION_MAX_COUNT = 16;
 // How long `bell check` waits after its timeout for Bazel to cancel its actions and close its files on SIGINT before it
 // kills Bazel; the platform checker counts it into the time a check takes.
 export const CHECK_BAZEL_STOP_GRACE_SECONDS = 10;
