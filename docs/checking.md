@@ -8,7 +8,7 @@ This page explains how `bell check` proves the project and its dependencies in a
 
 The platform checker runs `bell check` on each published version, with real Bazel and the proof kit of the registry: it has accepted packages, and it has met a goal that no proof answers. Two parts no run has seen work:
 
-- No run has shown `bell check` on a Mac or on an Arm machine. The [check in Docker](#check-in-docker) has run on one x86-64 Linux machine alone, made to take the Docker route: it accepted an example of the repository of rattlebell, and refused a changed copy of it with its goal and place. Neither an Intel Mac nor Apple silicon is proven yet.
+- No run has shown `bell check` on a Mac or on an Arm machine. The [check in Docker](#check-in-docker) has run on one x86-64 Linux machine alone, made to take the Docker route: it accepted an example of the repository of rattlebell, and refused a changed copy of it with its goal and place. Neither an Intel Mac nor Apple silicon is proven yet. No check in Docker has used a `RATTLE_HOME` checkout that was built from source. The one run with `RATTLE_HOME` took a tree made from the proof kit.
 - No run has shown how Rattle prints a goal whose proof fails. `bell check` reads a refusal as Rattle `3237c14` prints a goal that no proof answers: a line `--> <path>:<line>:<column>` that places the function, and below it a line `goal <name>, line <n> : <statement>`. It takes the first goal of the text, with the place above it. A refusal in any other form reads as `undecided` with the text Rattle printed, never as `accepted`.
 
 ## bell check
@@ -165,7 +165,7 @@ docker volume rm rattlebell-check-$(id -u)
 
 Docker Desktop gives its containers a part of the memory of the machine, set under Settings, Resources. The README of Rattle asks for 16 GiB for a verified build.
 
-One example of the repository of rattlebell, a package of one function, was checked in Docker with the proof kit on an x86-64 Linux machine with 4 CPUs and 16 GB of memory: 54 s cold, with the image already there, and 14 s warm. It was accepted with the container held to 2 GiB too. With 520 MiB, Bazel was killed and the package stayed `undecided`. Emulation on Apple silicon or on Arm Linux takes longer; nobody has measured how much.
+One example of the repository of rattlebell, a package of one function, was checked in Docker with the proof kit on an x86-64 Linux machine with 4 CPUs and 16 GB of memory: 54 s cold, with the image already there, and 14 s warm. It was accepted with the container held to 2 GiB too. With 520 MiB, Bazel was killed and the package stayed `undecided`. Nobody has measured a check under emulation, on Apple silicon or on Arm Linux.
 
 ### A fault of the machine
 
@@ -175,6 +175,29 @@ An instruction the emulated processor lacks, or a kill for lack of memory, ends 
 - `docker-build-aborted`: a program of the build was killed, or Bazel ran out of memory or ended abnormally. Most likely Docker has too little memory. The other cause is a second `bell check` of the same project: it ends the container of the first, since two builds cannot share one workspace. Checks of two projects run side by side.
 
 The field is absent when no such fault showed. When one of them shows before the build, at the probe of `bazel --version`, it is an error with the exit status `1`.
+
+Once the build runs, `ok` stays `true`, since the packages the build decided keep their results. The result then holds `hostFault` beside `packages`:
+
+```json
+{
+  "ok": true,
+  "result": {
+    "packages": [
+      {
+        "name": "app",
+        "version": "1.0.0",
+        "state": "undecided",
+        "cause": { "kind": "bazel-ended", "end": { "kind": "exited", "exitCode": 37 } }
+      }
+    ],
+    "hostFault": {
+      "code": "docker-build-aborted",
+      "message": "In the container, Bazel ended abnormally.",
+      "fix": "Most likely Docker has too little memory; [...]"
+    }
+  }
+}
+```
 
 ## The proof declaration does not count
 

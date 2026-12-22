@@ -144,31 +144,6 @@ Two more fields hold `null` or an object of one of these two kinds:
 - `combinationRefusal`, in each entry of `platform.unsafe` in the same results: why the locked version of a package still needs its entry in `unsafeDependencies`, although the platform accepted it.
 - `newestCombinationRefusal`, in each entry of `packages` in the result of `bell outdated`: why this rule holds the newest version back.
 
-## A fault of the machine in bell check
-
-The result of `bell check` holds `hostFault` beside `packages` when a fault of the machine ended a step of a check in Docker, such as a lack of memory. It has the `code`, the `message`, and the `fix` of an error, while `ok` stays `true`, since the packages the build decided keep their results. Without such a fault the field is absent. See [Checking](/docs/checking#a-fault-of-the-machine).
-
-```json
-{
-  "ok": true,
-  "result": {
-    "packages": [
-      {
-        "name": "app",
-        "version": "1.0.0",
-        "state": "undecided",
-        "cause": { "kind": "bazel-ended", "end": { "kind": "exited", "exitCode": 37 } }
-      }
-    ],
-    "hostFault": {
-      "code": "docker-build-aborted",
-      "message": "In the container, Bazel ended abnormally.",
-      "fix": "Most likely Docker has too little memory; [...]"
-    }
-  }
-}
-```
-
 ## Exit status
 
 | Status | Outcome     |
@@ -188,3 +163,5 @@ A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a 
 | `3`    | `ok: true`, no package is refused, and a package is undecided. |
 
 See [Checking](/docs/checking#exit-status).
+
+A fault of the machine in a check in Docker keeps `ok: true` once the build runs, with `result.hostFault` beside `packages`; see [Checking](/docs/checking#a-fault-of-the-machine).
