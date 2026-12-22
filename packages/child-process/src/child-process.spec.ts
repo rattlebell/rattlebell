@@ -42,6 +42,20 @@ const runSpecScript = async (params: {
   return { outcome: outcome, lines: lines };
 };
 
+const isProcessRunning = (processId: number): boolean =>
+{
+  try
+  {
+    process.kill(processId, 0);
+
+    return true;
+  }
+  catch
+  {
+    return false;
+  }
+};
+
 describe('buildChildProcessEnv', () =>
 {
   it('drops every RATTLEBELL_ variable and keeps the others', () =>
@@ -246,16 +260,40 @@ describe('runChildProcess', () =>
   {
     const startedAt = Date.now();
 
-    // setsid runs the holder in a session of its own, so the SIGKILL of the timeout to the child's group never reaches
-    // it; it keeps the output pipe open after the child the timeout kills has gone.
+    // Under the job control of bash the holder leads a group of its own, so no signal to the child's group reaches it.
     const run = await runSpecScript({
-      script: 'setsid sleep 30 & exec sleep 30',
+      script: `exec bash -c 'set -m; sleep 30 & echo $!; exec sleep 30'`,
       folderPath: await createTemporaryFolder(),
-      timeout: { afterMs: 200, graceMs: 300 },
+      timeout: { afterMs: 1000, graceMs: 300 },
     });
+    const settledAfterMs = Date.now() - startedAt;
+    const holderId = Number(run.lines[0]?.line);
 
     expect(run.outcome).toEqual({ kind: 'timed-out' });
-    expect(Date.now() - startedAt).toBeLessThan(5000);
+    expect(settledAfterMs).toBeLessThan(5000);
+    expect(holderId).toBeGreaterThan(0);
+    expect(isProcessRunning(holderId)).toBe(true);
+
+    process.kill(holderId, 'SIGKILL');
+  }, 10_000);
+
+  it('kills a process of the group that ignores SIGINT, though the child itself ended on it', async () =>
+  {
+    const startedAt = Date.now();
+
+    // sh starts a background process with SIGINT ignored, so the SIGINT of the timeout ends the child alone.
+    const run = await runSpecScript({
+      script: 'sleep 30 & echo $!; exec sleep 30',
+      folderPath: await createTemporaryFolder(),
+      timeout: { afterMs: 1000, graceMs: 10_000 },
+    });
+    const settledAfterMs = Date.now() - startedAt;
+    const backgroundId = Number(run.lines[0]?.line);
+
+    expect(run.outcome).toEqual({ kind: 'timed-out' });
+    expect(settledAfterMs).toBeLessThan(5000);
+    expect(backgroundId).toBeGreaterThan(0);
+    await expect.poll(() => isProcessRunning(backgroundId)).toBe(false);
   }, 10_000);
 
   it('forwards a SIGINT that bell receives to the child, and stops listening once the child closed', async () =>
