@@ -5,6 +5,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
 import type { Range, Version } from '@rattlebell/contract/versions';
 import type {
+  DeclaredRequirement,
   MissingCombination,
   RangeRequirement,
   Requester,
@@ -87,13 +88,9 @@ type CombinedVersion = DisputedVersion & {
   name: PackageName;
 };
 
-// An accepted combination cut to the versions something keeps out. When nothing keeps one out by itself, the
-// combination is not explained, and the cut holds the versions another package in the way disputes, else those the
-// search contradicted.
-type CombinationCut = {
-  versions: CombinedVersion[];
-  isExplained: boolean;
-};
+// An accepted combination cut to the versions something keeps out, never empty. When nothing keeps one out by itself, it
+// holds the versions another package in the way disputes, else those the search contradicted.
+type CombinationCut = CombinedVersion[];
 
 // A dependency with the versions of it in the cuts.
 type DisputedDependency = {
@@ -110,11 +107,45 @@ type BlockedHolder = {
 type BlockedPackage = {
   // Its combinations as the cuts, each cut once.
   missing: MissingCombination;
-  cuts: CombinationCut[];
   disputed: DisputedDependency[];
   // Whether something keeps out a version of each of its combinations.
   isExplained: boolean;
 };
+
+// A version of an accepted graph that a range keeps out.
+type AcceptedVersion = {
+  name: PackageName;
+  version: Version;
+};
+
+type RangeChangeOverride = {
+  kind: 'override';
+  accepted: AcceptedVersion;
+};
+
+// The range that the project or one of its path dependencies declares.
+type RangeChangeDeclared = {
+  kind: 'declared';
+  requirement: DeclaredRequirement;
+  accepted: AcceptedVersion;
+};
+
+// Another version of a package of the registry, whose ranges keep out each of these.
+export type RangeChangeRegistry = {
+  kind: 'registry';
+  requester: Requester;
+  accepted: AcceptedVersion[];
+};
+
+export type ProjectRangeChange = RangeChangeOverride | RangeChangeDeclared;
+
+export type RangeChange = ProjectRangeChange | RangeChangeRegistry;
+
+type RangePlaceOverride = {
+  kind: 'override';
+};
+
+type RangePlace = RangePlaceOverride | Requester;
 
 const formatRequester = (requester: Requester): string =>
 {
@@ -148,33 +179,44 @@ const formatKeepingOut = (requirements: RangeRequirement[]): string =>
   return `${formatRequirements(requirements)} ${requirements.length === 1 ? 'keeps' : 'keep'} out`;
 };
 
-// Where the range of the requirement lives and what the user changes there; each error names the version the new range
-// has to reach, such as "a published version", and where to list the versions.
+const getRangePlace = (requirement: RangeRequirement): RangePlace =>
+{
+  return requirement.overriddenRange === null ? requirement.requester : { kind: 'override' };
+};
+
+const formatReplacementFix = (name: PackageName, rangesText: string): string =>
+{
+  return `Depend on another version of ${
+    formatPackageDisplayName(name)
+  }, whose ${rangesText}, or ask its maintainers to publish one.`;
+};
+
+// What the user changes where the range on the package lives; each error names the version the new range has to reach,
+// such as "a published version", and where to list the versions.
 const formatRangeFix = (params: {
-  requirement: RangeRequirement;
+  name: PackageName;
+  place: RangePlace;
   reachableVersion: string;
   versionListHint: string;
 }): string =>
 {
-  const packageText = formatPackageDisplayName(params.requirement.name);
+  const packageText = formatPackageDisplayName(params.name);
 
-  if (params.requirement.overriddenRange !== null)
+  switch (params.place.kind)
   {
-    return `Change the override of ${packageText} in ${MANIFEST_FILE_NAME} to a range that ${params.reachableVersion} satisfies; ${params.versionListHint}.`;
-  }
-
-  switch (params.requirement.requester.kind)
-  {
+    case 'override':
+      return `Change the override of ${packageText} in ${MANIFEST_FILE_NAME} to a range that ${params.reachableVersion} satisfies; ${params.versionListHint}.`;
     case 'root':
       return `Change the range of ${packageText} in ${MANIFEST_FILE_NAME} to one that ${params.reachableVersion} satisfies; ${params.versionListHint}.`;
     case 'path':
       return `Change the range of ${packageText} in the ${MANIFEST_FILE_NAME} of the path dependency ${
-        formatPackageDisplayName(params.requirement.requester.name)
+        formatPackageDisplayName(params.place.name)
       } to one that ${params.reachableVersion} satisfies; ${params.versionListHint}.`;
     case 'registry':
-      return `Depend on another version of ${
-        formatPackageDisplayName(params.requirement.requester.name)
-      }, whose range on ${packageText} ${params.reachableVersion} satisfies, or ask its maintainers to publish one.`;
+      return formatReplacementFix(
+        params.place.name,
+        `range on ${packageText} ${params.reachableVersion} satisfies`,
+      );
   }
 };
 
@@ -379,7 +421,8 @@ const buildYankedError = (params: {
   const fixes = params.requirements.map((requirement) =>
   {
     return formatRangeFix({
-      requirement: requirement,
+      name: requirement.name,
+      place: getRangePlace(requirement),
       reachableVersion: 'a version that is not yanked',
       versionListHint: `bell info ${packageText} lists its versions and their yanks`,
     });
@@ -548,7 +591,8 @@ const buildUnresolvableError = (params: {
           formatUnsatisfiedRequirement(reason.requirement)
         }.`,
         fix: formatRangeFix({
-          requirement: reason.requirement,
+          name: reason.requirement.name,
+          place: getRangePlace(reason.requirement),
           reachableVersion: 'a published version',
           versionListHint: `bell info ${packageText} lists its versions`,
         }),
@@ -703,6 +747,11 @@ const listExcludingRequirements = (params: {
   });
 };
 
+const isKeptOut = (disputed: DisputedVersion): boolean =>
+{
+  return disputed.refusal !== null || disputed.excludingRequirements.length > 0;
+};
+
 // The ranges of the graph the search met the conflict in come before those of another branch, which stand beside them
 // only in a graph the search never built. The cut of the search comes last, since it depends on the order of the search.
 const cutCombination = (params: {
@@ -736,14 +785,11 @@ const cutCombination = (params: {
       }),
     };
   });
-  const keptOut = versions.filter((combined) =>
-  {
-    return combined.refusal !== null || combined.excludingRequirements.length > 0;
-  });
+  const keptOut = versions.filter(isKeptOut);
 
   if (keptOut.length > 0)
   {
-    return { versions: keptOut, isExplained: true };
+    return keptOut;
   }
 
   const furtherRequirements = listRequirementsInForce({
@@ -764,7 +810,7 @@ const cutCombination = (params: {
 
   if (keptOutElsewhere.length > 0)
   {
-    return { versions: keptOutElsewhere, isExplained: true };
+    return keptOutElsewhere;
   }
 
   const combinedGraph: VersionGraph = new Map(versions.map((combined) => [combined.name, { version: combined }]));
@@ -776,7 +822,7 @@ const cutCombination = (params: {
 
   if (disputed.length > 0)
   {
-    return { versions: disputed, isExplained: false };
+    return disputed;
   }
 
   const searchedCut = params.cause.missing.acceptedWith.find((cut) =>
@@ -791,17 +837,14 @@ const cutCombination = (params: {
     );
   }
 
-  return {
-    versions: versions.filter((combined) => findPackageEntry(searchedCut, combined.name) !== null),
-    isExplained: false,
-  };
+  return versions.filter((combined) => findPackageEntry(searchedCut, combined.name) !== null);
 };
 
 const listDistinctCombinations = (cuts: CombinationCut[]): DependencyCombination[] =>
 {
   const combinations = cuts.map((cut): DependencyCombination =>
   {
-    return Object.fromEntries(cut.versions.map((combined) => [combined.name, combined.version]));
+    return Object.fromEntries(cut.map((combined) => [combined.name, combined.version]));
   });
 
   // Every cut stands in the order of its names, so equal cuts have equal texts.
@@ -813,7 +856,7 @@ const listDisputedDependencies = (cuts: CombinationCut[]): DisputedDependency[] 
 {
   const versionsByName = new Map<PackageName, Map<Version, DisputedVersion>>();
 
-  for (const { name, version, refusal, excludingRequirements } of cuts.flatMap((cut) => cut.versions))
+  for (const { name, version, refusal, excludingRequirements } of cuts.flat())
   {
     const versions = versionsByName.get(name) ?? new Map<Version, DisputedVersion>();
     const knownRequirements = versions.get(version)?.excludingRequirements ?? [];
@@ -829,9 +872,11 @@ const listDisputedDependencies = (cuts: CombinationCut[]): DisputedDependency[] 
   return [...versionsByName].map(([name, versions]) => ({ name: name, versions: [...versions.values()] }));
 };
 
-const buildBlockedHolder = (context: ConflictContext, cause: SearchConflictCauseCombinationMissing): BlockedHolder =>
+export const listHolderCombinations = (
+  context: ConflictContext,
+  holder: MissingCombination['holder'],
+): DependencyCombination[] =>
 {
-  const { holder } = cause.missing;
   const document = getSearchedDocument(context, holder.name);
   const indexed = document.versions.find((version) => version.version === holder.version);
 
@@ -840,7 +885,12 @@ const buildBlockedHolder = (context: ConflictContext, cause: SearchConflictCause
     throw new Error(`The search decided ${holder.name} ${holder.version}, which its index document does not list.`);
   }
 
-  return { cause: cause, acceptedCombinations: listAcceptedCombinations(indexed) };
+  return listAcceptedCombinations(indexed);
+};
+
+const buildBlockedHolder = (context: ConflictContext, cause: SearchConflictCauseCombinationMissing): BlockedHolder =>
+{
+  return { cause: cause, acceptedCombinations: listHolderCombinations(context, cause.missing.holder) };
 };
 
 const buildBlockedPackage = (params: {
@@ -875,9 +925,8 @@ const buildBlockedPackage = (params: {
       holder: params.blockedHolder.cause.missing.holder,
       acceptedWith: listDistinctCombinations(cuts),
     },
-    cuts: cuts,
     disputed: listDisputedDependencies(cuts),
-    isExplained: cuts.every((cut) => cut.isExplained),
+    isExplained: cuts.flat().every(isKeptOut),
   };
 };
 
@@ -967,56 +1016,50 @@ const listWaivedDependencyTexts = (root: Manifest, blocked: BlockedPackage): str
   });
 };
 
-// Whether ranges alone keep the combination out. A range of the package itself is no way out, since the fix names
-// another version of the package already.
-const isKeptOutByRanges = (holder: MissingCombination['holder'], cut: CombinationCut): boolean =>
+const formatAcceptedRangeFix = (accepted: AcceptedVersion, place: RangePlace): string =>
 {
-  return cut.isExplained && cut.versions.every((combined) =>
-  {
-    return combined.refusal === null && combined.excludingRequirements.every((excluding) =>
-    {
-      return excluding.overriddenRange !== null || excluding.requester.name !== holder.name;
-    });
+  return formatRangeFix({
+    name: accepted.name,
+    place: place,
+    reachableVersion: `the accepted version ${accepted.version}`,
+    versionListHint: `bell info ${formatPackageDisplayName(accepted.name)} lists its versions`,
   });
 };
 
-// Each change once, since one override stands in place of the ranges of several packages.
-const listRangeFixes = (cut: CombinationCut): string[] =>
+const formatRegistryChange = (change: RangeChangeRegistry): string =>
 {
-  const rangeFixes = cut.versions.flatMap((combined) =>
+  const [onlyAccepted] = change.accepted;
+
+  if (change.accepted.length === 1 && onlyAccepted !== undefined)
   {
-    return combined.excludingRequirements.map((requirement) =>
-    {
-      return formatRangeFix({
-        requirement: requirement,
-        reachableVersion: `the accepted version ${combined.version}`,
-        versionListHint: `bell info ${formatPackageDisplayName(combined.name)} lists its versions`,
-      });
-    });
-  });
-
-  return [...new Set(rangeFixes)];
-};
-
-// The changes of ranges that let an accepted combination in, of the one that takes the fewest. null when no change of a
-// range lets one in.
-const findAcceptedRangeFix = (blocked: BlockedPackage): string | null =>
-{
-  const [rangeFixes] = blocked.cuts
-    .filter((cut) => isKeptOutByRanges(blocked.missing.holder, cut))
-    .map(listRangeFixes)
-    .toSorted((left, right) => left.length - right.length);
-
-  if (rangeFixes === undefined)
-  {
-    return null;
+    return formatAcceptedRangeFix(onlyAccepted, change.requester);
   }
 
-  const rangeFixText = rangeFixes.join(' ');
+  const versionsText = change.accepted
+    .map((accepted) => formatPackageVersionDisplayName(accepted.name, accepted.version))
+    .join(' and ');
 
-  return rangeFixes.length === 1
-    ? rangeFixText
-    : `Make these ${rangeFixes.length} changes together, since no single one is enough: ${rangeFixText}`;
+  return formatReplacementFix(change.requester.name, `ranges the accepted versions ${versionsText} satisfy`);
+};
+
+const formatRangeChange = (change: RangeChange): string =>
+{
+  switch (change.kind)
+  {
+    case 'override':
+      return formatAcceptedRangeFix(change.accepted, { kind: 'override' });
+    case 'declared':
+      return formatAcceptedRangeFix(change.accepted, change.requirement.requester);
+    case 'registry':
+      return formatRegistryChange(change);
+  }
+};
+
+const formatRangeChanges = (changes: RangeChange[]): string =>
+{
+  const changesText = changes.map(formatRangeChange).join(' ');
+
+  return changes.length === 1 ? changesText : `Make these ${changes.length} changes together: ${changesText}`;
 };
 
 // The first conflict of ranges that holds by itself. The search also names one for a name whose candidates it gave up
@@ -1059,6 +1102,7 @@ const buildCombinationConflictError = (params: {
   combinationCauses: [SearchConflictCauseCombinationMissing, ...SearchConflictCauseCombinationMissing[]];
   // Every cause of the conflict.
   causes: SearchConflictCauses;
+  rangeChanges: RangeChange[];
 }): BellError =>
 {
   const [firstCause, ...furtherCauses] = params.combinationCauses;
@@ -1098,11 +1142,10 @@ const buildCombinationConflictError = (params: {
     firstCause.standingRequirements.filter((requirement) => requirement.name === holder.name),
   );
   const fixTexts = ['Stop and ask your user which of these ways to take.'];
-  const rangeFix = findAcceptedRangeFix(firstBlocked);
 
-  if (rangeFix !== null)
+  if (params.rangeChanges.length > 0)
   {
-    fixTexts.push(rangeFix);
+    fixTexts.push(formatRangeChanges(params.rangeChanges));
   }
 
   const holderText = formatPackageVersionDisplayName(holder.name, holder.version);
@@ -1136,26 +1179,32 @@ const listCombinationCauses = (causes: SearchConflictCauses): SearchConflictCaus
   return [...firstCauses.values()];
 };
 
-export const buildConflictError = (context: ConflictContext, causes: SearchConflictCauses): BellError =>
+export const buildConflictError = (params: {
+  context: ConflictContext;
+  causes: SearchConflictCauses;
+  // The changes that together let an accepted graph stand; empty when none does, or when ranges alone conflict.
+  rangeChanges: RangeChange[];
+}): BellError =>
 {
-  const [firstCombinationCause, ...furtherCombinationCauses] = listCombinationCauses(causes);
+  const [firstCombinationCause, ...furtherCombinationCauses] = listCombinationCauses(params.causes);
 
   if (firstCombinationCause !== undefined)
   {
     return buildCombinationConflictError({
-      context: context,
+      context: params.context,
       combinationCauses: [firstCombinationCause, ...furtherCombinationCauses],
-      causes: causes,
+      causes: params.causes,
+      rangeChanges: params.rangeChanges,
     });
   }
 
-  const rangeCause = findStandaloneRangeCause(context, causes)
-    ?? causes.find((cause) => cause.kind !== 'combination-missing');
+  const rangeCause = findStandaloneRangeCause(params.context, params.causes)
+    ?? params.causes.find((cause) => cause.kind !== 'combination-missing');
 
   if (rangeCause === undefined)
   {
     throw new Error('The search named a conflict without a cause.');
   }
 
-  return buildRangeCauseError(context, rangeCause);
+  return buildRangeCauseError(params.context, rangeCause);
 };
