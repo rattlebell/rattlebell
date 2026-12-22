@@ -41,12 +41,8 @@ import { loadLockfile, saveLockfile, validateFrozenLockfile } from '../lib/lockf
 import { loadLocalPackages, loadProject, saveManifest } from '../lib/project.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/build-plan.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
-import {
-  formatRefusedVersions,
-  formatVersionRefusal,
-  isCombinationRefusal,
-  resolveDependencies,
-} from '../resolve/resolve.ts';
+import { resolveDependencies } from '../resolve/resolve.ts';
+import { formatRefusedVersions, formatVersionRefusal, isCombinationRefusal } from '../resolve/version-refusals.ts';
 
 // What the lockfile cannot say of an install stands beside its packages: a registry package outside downloaded was
 // reused from the store, and a package the links name in neither list was linked already.

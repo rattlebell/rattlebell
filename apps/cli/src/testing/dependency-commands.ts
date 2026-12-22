@@ -354,11 +354,8 @@ const resolveSpecDependency = async (params: {
   return { success: true, value: buildLockedRegistryPackage(params.name, version) };
 };
 
-const actualResolveModule = await vi.importActual<typeof ResolveModule>('../resolve/resolve.ts');
-
 // A resolver of the direct dependencies alone: a locked version that still fits stands, else the newest that fits.
 export const fakeResolveModule: typeof ResolveModule = {
-  ...actualResolveModule,
   resolveDependencies: async (params) =>
   {
     if (specWorld.resolutionError !== null)
