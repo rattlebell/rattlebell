@@ -156,6 +156,8 @@ export const runDockerContainer = async (params: {
     });
   };
 
+  // The new run takes the name on purpose, also from a container another bell still runs, whose run ends by it: the
+  // name stands for work only one container at a time may do.
   const interrupted = await removeNamedContainer();
 
   if (interrupted)

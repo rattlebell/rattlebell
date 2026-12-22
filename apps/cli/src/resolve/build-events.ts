@@ -66,7 +66,8 @@ export type BuildEventFailedAction = {
   mnemonic: string;
   // The code of the failure of the spawn, such as NON_ZERO_EXIT; null when the action carries no detail of a spawn.
   spawnCode: string | null;
-  // The exit code of the program the action ran, where the detail of its spawn carries one.
+  // The exit code of the program the action ran, from the detail of its spawn; the exit code of the action itself where
+  // no detail carries one.
   exitCode: number;
   stderr: BuildEventStderr | null;
 };
