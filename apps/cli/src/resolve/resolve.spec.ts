@@ -8,7 +8,8 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
 
 import type { SpecIndexVersionParams, SpecPlatform, SpecPlatformCheck } from '../testing/index-versions.ts';
-import type { CandidateRefusal, LoadDocument, LocalPackage, PassedOverPackage, Resolution } from './resolve.ts';
+import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from './resolve.ts';
+import type { CandidateRefusal } from './version-refusals.ts';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { manifestSchema } from '@rattlebell/contract/manifest';
@@ -20,7 +21,8 @@ import {
   buildSpecIndexVersion,
   SPEC_RATTLE_REVISION,
 } from '../testing/index-versions.ts';
-import { formatVersionRefusal, resolveDependencies } from './resolve.ts';
+import { resolveDependencies } from './resolve.ts';
+import { formatVersionRefusal } from './version-refusals.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
 const OLD_HOURS_AGO = 1000;

@@ -14,7 +14,8 @@ import { findPackageEntry, formatPackageDisplayName } from '@rattlebell/contract
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { Command } from '../command.ts';
-import type { CandidateRefusal, CombinationRefusal, LoadDocument, PassedOverPackage } from '../resolve/resolve.ts';
+import type { LoadDocument, PassedOverPackage } from '../resolve/resolve.ts';
+import type { CandidateRefusal, CombinationRefusal } from '../resolve/version-refusals.ts';
 
 import { findRegistryVersion } from '../lib/locked-packages.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
@@ -22,11 +23,11 @@ import { loadProject } from '../lib/project.ts';
 import { formatTextColumns } from '../lib/text-columns.ts';
 import {
   findBindingAcceptanceRefusal,
-  findReleaseAgeComingOfAge,
+  findReleaseAgeRefusal,
   formatVersionRefusal,
   isCombinationRefusal,
   toPlatformRefusal,
-} from '../resolve/resolve.ts';
+} from '../resolve/version-refusals.ts';
 import { buildRunDocumentLoader, planReleasedLocks } from './install.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';
 
@@ -121,7 +122,7 @@ const findOutdatedPackage = async (params: {
     return { success: true, value: null };
   }
 
-  const comesOfAge = findReleaseAgeComingOfAge({
+  const releaseAgeRefusal = findReleaseAgeRefusal({
     root: params.manifest,
     now: params.now,
     name: params.name,
@@ -138,7 +139,7 @@ const findOutdatedPackage = async (params: {
       lockedVersion: lockedVersion,
       updateVersion: findRegistryVersion(plannedEntry),
       newestVersion: newest.version,
-      newestComesOfAgeAt: comesOfAge === null ? null : comesOfAge.toISOString(),
+      newestComesOfAgeAt: releaseAgeRefusal?.comesOfAgeAt ?? null,
       newestOutsideOverride: outsideOverride,
       newestPlatformCheckState: getVersionPlatformState(document.value, newest),
       newestCombinationRefusal: findNewestCombinationRefusal({
