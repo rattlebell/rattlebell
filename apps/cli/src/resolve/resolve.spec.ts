@@ -1546,6 +1546,21 @@ const newerJsonPassedOverForHttp = [{
 
 const waiveHttpText = 'To build with http anyway, add it to unsafeDependencies: bell add http@^1.0.0 --unsafe.';
 
+// The ways out that hold whatever keeps the accepted versions out.
+const httpWaysText =
+  'Depend on another version of http, or wait until the platform has accepted http 1.0.0 with the versions this project needs. Do not add http to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted.';
+
+const buildHttpWithTextDocument = (acceptedCombinations: Record<string, string>[]): IndexDocument =>
+{
+  return buildCheckedDocument({
+    name: 'http',
+    dependencies: { json: '^1.0.0', text: '^1.0.0' },
+    platform: [buildSpecAcceptedCheck(acceptedCombinations)],
+  });
+};
+
+const textWithYankDocument = buildIndexDocument('text', [{ version: '1.0.0', yank: cacheYank }, { version: '1.1.0' }]);
+
 // Accepted with each version of zlib, so only the package above it binds zlib.
 const zlibCheck = buildSpecAcceptedCheck([{ zlib: '1.0.0' }, { zlib: '1.1.0' }]);
 
@@ -2065,15 +2080,64 @@ describe('resolveDependencies with accepted combinations', () =>
       rangeFix:
         'Depend on another version of yaml, whose range on json the accepted version 1.1.0 satisfies, or ask its maintainers to publish one.',
     },
+    {
+      title: 'the range on the one combination that no yank holds back',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.2.0' } }),
+        documents: [
+          buildHttpWithTextDocument([{ json: '1.0.0', text: '1.0.0' }, { json: '1.1.0', text: '1.1.0' }]),
+          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0' }]),
+          textWithYankDocument,
+        ],
+      },
+      rangeFix:
+        'Change the range of json in rattlebell.json to one that the accepted version 1.1.0 satisfies; bell info json lists its versions.',
+    },
+    {
+      title: 'two ranges that only together let the one combination in',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0', text: '^1.1.0' } }),
+        documents: [
+          buildHttpWithTextDocument([{ json: '1.0.0', text: '1.0.0' }]),
+          jsonDocument,
+          buildIndexDocument('text', [{ version: '1.0.0' }, { version: '1.1.0' }]),
+        ],
+      },
+      rangeFix:
+        'Make these 2 changes together, since no single one is enough: Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. Change the range of text in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info text lists its versions.',
+    },
+    {
+      title: 'one override in place of the ranges of two packages',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.0.0' }, overrides: { json: '^1.1.0' } }),
+        documents: [buildHttpDocument(['1.0.0']), jsonDocument],
+      },
+      rangeFix:
+        'Change the override of json in rattlebell.json to a range that the accepted version 1.0.0 satisfies; bell info json lists its versions.',
+    },
   ])(
     'names in the fix each way out of $title that keeps the accepted version out, and leaves the waiver to the user',
     async (example) =>
     {
       const error = expectError(await resolveWith(example.project));
 
-      expect(error.fix).toBe(
-        `Stop and ask your user which of these ways to take. ${example.rangeFix} Depend on another version of http, or wait until the platform has accepted http 1.0.0 with the versions this project needs. Do not add http to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted.`,
-      );
+      expect(error.fix).toBe(`Stop and ask your user which of these ways to take. ${example.rangeFix} ${httpWaysText}`);
     },
   );
+
+  it('names no range in the fix when a yank holds back the only combination beside the range', async () =>
+  {
+    const error = expectError(
+      await resolveWith({
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0' } }),
+        documents: [
+          buildHttpWithTextDocument([{ json: '1.0.0', text: '1.0.0' }]),
+          jsonDocument,
+          textWithYankDocument,
+        ],
+      }),
+    );
+
+    expect(error.fix).toBe(`Stop and ask your user which of these ways to take. ${httpWaysText}`);
+  });
 });
