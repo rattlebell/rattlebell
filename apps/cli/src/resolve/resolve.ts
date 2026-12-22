@@ -37,28 +37,42 @@ import { quoteShellArgument } from '../lib/shell-arguments.ts';
 
 export type LoadDocument = (name: PackageName) => Promise<BellResult<IndexDocument>>;
 
-type CandidateRefusalYanked = {
+type VersionRefusalYanked = {
   kind: 'yanked';
 };
 
-type CandidateRefusalTooYoung = {
+type VersionRefusalTooYoung = {
   kind: 'too-young';
   // An ISO time.
   comesOfAgeAt: string;
 };
 
-type CandidateRefusalNotAccepted = {
+export type VersionRefusalNotAccepted = {
   kind: 'not-accepted';
   state: UnacceptedVersionPlatformState;
 };
 
-// Why a published version that satisfies the ranges is no candidate, or why the resolution passed it over.
-export type CandidateRefusal = CandidateRefusalYanked | CandidateRefusalTooYoung | CandidateRefusalNotAccepted;
-
-export type PassedOverVersion = {
-  version: Version;
-  reason: CandidateRefusal;
+// The index document of the package holds no entry for the version.
+export type VersionRefusalNotListed = {
+  kind: 'not-listed';
 };
+
+export type VersionRefusalUnpublished = {
+  kind: 'unpublished';
+};
+
+// Why a published version that satisfies the ranges is no candidate, or why the resolution passed it over.
+export type CandidateRefusal = VersionRefusalYanked | VersionRefusalTooYoung | VersionRefusalNotAccepted;
+
+// Every reason that holds a version back, of a resolution or of a lockfile.
+export type VersionRefusal = CandidateRefusal | VersionRefusalNotListed | VersionRefusalUnpublished;
+
+export type RefusedVersion<TRefusal extends VersionRefusal> = {
+  version: Version;
+  reason: TRefusal;
+};
+
+type PassedOverVersion = RefusedVersion<CandidateRefusal>;
 
 // A decided name with the versions of its final ranges that a candidate refusal kept from the version it took: the newer
 // ones, and the locked one it moved off.
@@ -114,11 +128,6 @@ type SearchContext = {
 };
 
 type LockedRegistryPackage = Extract<LockedPackage, { source: 'registry'; }>;
-
-type UnacceptedVersion = {
-  version: Version;
-  state: UnacceptedVersionPlatformState;
-};
 
 // not-checked shares the rank of no answer: every version of one document has it or none does, so it never orders two
 // versions of different states.
@@ -375,7 +384,7 @@ export const findReleaseAgeComingOfAge = (params: {
 };
 
 // The one rule of the platform for the state of a version: null only when the platform accepted it.
-export const toPlatformRefusal = (state: VersionPlatformState): CandidateRefusalNotAccepted | null =>
+export const toPlatformRefusal = (state: VersionPlatformState): VersionRefusalNotAccepted | null =>
 {
   if (state === 'accepted')
   {
@@ -388,7 +397,7 @@ export const toPlatformRefusal = (state: VersionPlatformState): CandidateRefusal
 const findPlatformRefusal = (
   document: IndexDocument,
   version: IndexVersion,
-): CandidateRefusalNotAccepted | null =>
+): VersionRefusalNotAccepted | null =>
 {
   return toPlatformRefusal(getVersionPlatformState(document, version));
 };
@@ -399,7 +408,7 @@ export const formatUnacceptedPlatformState = (state: UnacceptedVersionPlatformSt
   return unacceptedPlatformStateTexts[state];
 };
 
-export const formatCandidateRefusal = (refusal: CandidateRefusal): string =>
+export const formatVersionRefusal = (refusal: VersionRefusal): string =>
 {
   switch (refusal.kind)
   {
@@ -409,11 +418,22 @@ export const formatCandidateRefusal = (refusal: CandidateRefusal): string =>
       return `(younger than the minimum release age until ${refusal.comesOfAgeAt})`;
     case 'not-accepted':
       return `(${formatUnacceptedPlatformState(refusal.state)})`;
+    case 'not-listed':
+      return '(not listed by its registry)';
+    case 'unpublished':
+      return '(unpublished)';
   }
 };
 
+export const formatRefusedVersions = (versions: RefusedVersion<VersionRefusal>[]): string =>
+{
+  return versions
+    .map((refused) => `${refused.version} ${formatVersionRefusal(refused.reason)}`)
+    .join(', ');
+};
+
 // Accepted first, then no answer yet, then refused.
-const rankPlatformTier = (refusal: CandidateRefusalNotAccepted | null): number =>
+const rankPlatformTier = (refusal: VersionRefusalNotAccepted | null): number =>
 {
   return refusal === null ? 0 : platformTierRanks[refusal.state];
 };
@@ -528,21 +548,19 @@ const orderCandidates = (params: {
 const listUnacceptedVersions = (
   versions: IndexVersion[],
   findRefusal: (version: IndexVersion) => CandidateRefusal | null,
-): UnacceptedVersion[] =>
+): RefusedVersion<VersionRefusalNotAccepted>[] =>
 {
-  return versions.flatMap((version): UnacceptedVersion[] =>
+  return versions.flatMap((version): RefusedVersion<VersionRefusalNotAccepted>[] =>
   {
     const refusal = findRefusal(version);
 
-    return refusal?.kind === 'not-accepted' ? [{ version: version.version, state: refusal.state }] : [];
+    return refusal?.kind === 'not-accepted' ? [{ version: version.version, reason: refusal }] : [];
   });
 };
 
-const formatUnacceptedVersions = (unaccepted: UnacceptedVersion[]): string =>
+const formatUnacceptedVersions = (unaccepted: RefusedVersion<VersionRefusalNotAccepted>[]): string =>
 {
-  return sortVersionsNewestFirst(unaccepted)
-    .map((version) => `${version.version} (${formatUnacceptedPlatformState(version.state)})`)
-    .join(', ');
+  return formatRefusedVersions(sortVersionsNewestFirst(unaccepted));
 };
 
 // tooYoung holds the versions the minimum release age alone holds back, unaccepted those the platform holds back; every
@@ -552,7 +570,7 @@ const buildReleaseAgeError = (params: {
   name: PackageName;
   requirements: RangeRequirement[];
   tooYoung: IndexVersion[];
-  unaccepted: UnacceptedVersion[];
+  unaccepted: RefusedVersion<VersionRefusalNotAccepted>[];
 }): BellError =>
 {
   const packageText = formatPackageDisplayName(params.name);
@@ -631,7 +649,7 @@ const buildYankedError = (params: {
 const buildNotAcceptedError = (params: {
   name: PackageName;
   requirements: RangeRequirement[];
-  unaccepted: UnacceptedVersion[];
+  unaccepted: RefusedVersion<VersionRefusalNotAccepted>[];
   commandRange: Range | null;
 }): BellError =>
 {

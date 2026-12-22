@@ -88,7 +88,7 @@ jobs:
 
 ## The frozen lockfile
 
-In CI, `bell install` uses `rattlebell.lock` as it stands. It is frozen when the environment sets `CI` to any value but an empty one, `0`, or `false`; GitHub Actions sets `CI=true`. A frozen install fails with `lockfile-frozen` when `rattlebell.lock` is missing or no longer fits `rattlebell.json`, instead of changing it. Run `bell install` on your machine and commit the new lockfile.
+In CI, `bell install` uses `rattlebell.lock` as it stands. It is frozen when the environment sets `CI` to any value but an empty one, `0`, or `false`; GitHub Actions sets `CI=true`. A frozen install fails with `lockfile-frozen` when `rattlebell.lock` is missing or no longer fits `rattlebell.json`, instead of changing it, and with `version-not-accepted` when a locked version does not pass the [platform checks](/docs/platform-checks#what-an-install-takes). Run `bell install` on your machine and commit the new lockfile. The install asks the registry about each locked package, also when a cache restored the store, so a run in CI needs the registry.
 
 To let a run in CI change the lockfile, lift the freeze:
 

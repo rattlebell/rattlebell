@@ -1,22 +1,30 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type {
-  IndexDocument,
-  UnacceptedVersionPlatformState,
-  VersionPlatformState,
-  YankedVersion,
-} from '@rattlebell/contract/index-document';
-import type { Lockfile } from '@rattlebell/contract/lockfile';
+import type { IndexDocument, VersionPlatformState, YankedVersion } from '@rattlebell/contract/index-document';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { getVersionPlatformState } from '@rattlebell/contract/index-document';
+import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { isUnsafeDependency } from '@rattlebell/contract/manifest';
+import { formatPackageDisplayNames, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
-import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
-import { toPlatformRefusal } from './resolve.ts';
+import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
+import type {
+  RefusedVersion,
+  VersionRefusalNotAccepted,
+  VersionRefusalNotListed,
+  VersionRefusalUnpublished,
+} from './resolve.ts';
 
-// A package of the lockfile whose index document did not load, so neither its yank nor its platform state is known.
+import { formatVersionRefusal, toPlatformRefusal } from './resolve.ts';
+
+export type AnsweredLockedVersion = LockedRegistryVersion & {
+  document: BellResult<IndexDocument>;
+};
+
+// A package of unsafeDependencies of the root whose index document did not load, so neither its yank nor its platform
+// state is known.
 export type UncheckedPackage = {
   name: PackageName;
   error: BellError;
@@ -29,64 +37,91 @@ export type UnsafeLockedVersion = {
   state: VersionPlatformState;
 };
 
-// A locked version of a name the root does not waive that the platform has not accepted.
-export type UnacceptedLockedVersion = {
+type LockedVersionRefusal = VersionRefusalNotAccepted | VersionRefusalNotListed | VersionRefusalUnpublished;
+
+type RefusedLockedVersion = RefusedVersion<LockedVersionRefusal> & {
   name: PackageName;
-  version: Version;
-  state: UnacceptedVersionPlatformState;
 };
 
 export type LockedVersionReport = {
   yanked: YankedVersion[];
   unchecked: UncheckedPackage[];
   unsafe: UnsafeLockedVersion[];
-  unaccepted: UnacceptedLockedVersion[];
 };
 
 export type LockfileYankReport = Pick<LockedVersionReport, 'yanked' | 'unchecked'>;
 
 export type LockedPlatformReport = Pick<LockedVersionReport, 'unsafe'>;
 
-// The documents hold the answer of each registry package of the lockfile, by its name. A locked version its document
-// does not list counts as not yanked and carries no platform state.
+const buildUnacceptedLockError = (refused: RefusedLockedVersion[]): BellError =>
+{
+  const versionsText = refused
+    .map((locked) =>
+    {
+      return `${formatPackageVersionDisplayName(locked.name, locked.version)} ${formatVersionRefusal(locked.reason)}`;
+    })
+    .join(', ');
+  const namesText = formatPackageDisplayNames(refused.map((locked) => locked.name));
+  const eachText = refused.length === 1 ? '' : ' each';
+  const movesText =
+    `which moves ${namesText}${eachText} to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies`;
+
+  return {
+    code: 'version-not-accepted',
+    message:
+      `${LOCKFILE_FILE_NAME} locks versions that are held back: ${versionsText}. A frozen install resolves nothing, so it cannot move them.`,
+    fix: `Run \`bell install --no-frozen-lockfile\`, ${movesText}, and commit ${LOCKFILE_FILE_NAME}.`,
+  };
+};
+
+// For a name the root does not waive, the first document that did not load fails the report before any refused version.
 export const buildLockedVersionReport = (params: {
-  lockfile: Lockfile;
-  documents: Map<PackageName, BellResult<IndexDocument>>;
+  locked: AnsweredLockedVersion[];
   // The root manifest, whose unsafeDependencies alone waive the platform rule.
   root: Pick<Manifest, 'unsafeDependencies'>;
-}): LockedVersionReport =>
+}): BellResult<LockedVersionReport> =>
 {
   const report: LockedVersionReport = {
     yanked: [],
     unchecked: [],
     unsafe: [],
-    unaccepted: [],
   };
+  const refused: RefusedLockedVersion[] = [];
 
-  for (const locked of listLockedRegistryVersions(params.lockfile))
+  for (const locked of params.locked)
   {
-    const document = params.documents.get(locked.name);
+    const waived = isUnsafeDependency(params.root, locked.name);
 
-    if (document === undefined)
+    if (!locked.document.success)
     {
-      throw new Error(
-        `The documents of the locked version report hold no answer for the locked package ${locked.name}.`,
-      );
-    }
+      if (!waived)
+      {
+        return locked.document;
+      }
 
-    if (!document.success)
-    {
-      report.unchecked.push({ name: locked.name, error: document.error });
+      report.unchecked.push({ name: locked.name, error: locked.document.error });
       continue;
     }
 
-    const indexVersion = document.value.versions.find((candidate) =>
+    const indexVersion = locked.document.value.versions.find((candidate) =>
     {
       return candidate.version === locked.version;
     });
 
     if (indexVersion === undefined)
     {
+      if (!waived)
+      {
+        refused.push({ name: locked.name, version: locked.version, reason: { kind: 'not-listed' } });
+      }
+
+      continue;
+    }
+
+    // An unpublished version keeps its entry and its checks, so its platform state says nothing against it.
+    if (indexVersion.state === 'unpublished' && !waived)
+    {
+      refused.push({ name: locked.name, version: locked.version, reason: { kind: 'unpublished' } });
       continue;
     }
 
@@ -95,9 +130,9 @@ export const buildLockedVersionReport = (params: {
       report.yanked.push({ name: locked.name, version: locked.version, yank: indexVersion.yank });
     }
 
-    const state = getVersionPlatformState(document.value, indexVersion);
+    const state = getVersionPlatformState(locked.document.value, indexVersion);
 
-    if (isUnsafeDependency(params.root, locked.name))
+    if (waived)
     {
       report.unsafe.push({ name: locked.name, version: locked.version, state: state });
       continue;
@@ -107,9 +142,14 @@ export const buildLockedVersionReport = (params: {
 
     if (refusal !== null)
     {
-      report.unaccepted.push({ name: locked.name, version: locked.version, state: refusal.state });
+      refused.push({ name: locked.name, version: locked.version, reason: refusal });
     }
   }
 
-  return report;
+  if (refused.length > 0)
+  {
+    return { success: false, error: buildUnacceptedLockError(refused) };
+  }
+
+  return { success: true, value: report };
 };

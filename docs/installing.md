@@ -10,7 +10,7 @@ bell install
 
 `bell install` resolves the dependencies of [rattlebell.json](/docs/manifest), writes [rattlebell.lock](/docs/lockfile), and links each package into the project. It takes `--frozen-lockfile` or `--no-frozen-lockfile`; left out, the lockfile is frozen when the environment sets `CI`.
 
-When the lockfile holds a version that its owner [yanked](/docs/unpublishing#yanking), `bell install` still installs it and reports the package with the message of its yank, in the text and as `yanks` in the `--json` result. A locked version the platform does not accept is different: a frozen install fails on it with `version-not-accepted`, and an install that is not frozen moves off it; see [Platform checks](/docs/platform-checks#what-an-install-takes).
+When the lockfile holds a version that its owner [yanked](/docs/unpublishing#yanking), `bell install` still installs it and reports the package with the message of its yank, in the text and as `yanks` in the `--json` result. A locked version the platform does not accept, or its registry does not list, is different: a frozen install fails on it with `version-not-accepted`, and an install that is not frozen moves off it. See [Platform checks](/docs/platform-checks#what-an-install-takes).
 
 ## bell update
 
@@ -66,7 +66,7 @@ Wrote rattlebell.lock.
 
 - The first line counts the packages of the lockfile by where each came from: downloaded from the registry in this run, reused from the store, or linked from a local path. Each downloaded package follows with its version.
 - The line of the links counts the links in `.rattlebell/crates/`: added, replaced because another entry stood in their place, already in place, and removed because the lockfile no longer holds their package.
-- The line of the lockfile says whether `rattlebell.lock` was written or is unchanged. A line for each package that stays locked at a yanked version follows it, and then one line that names the packages whose yank and platform state could not be checked. [Yanking](/docs/unpublishing#yanking) describes both.
+- The line of the lockfile says whether `rattlebell.lock` was written or is unchanged. A line for each package that stays locked at a yanked version follows it, and then one line that names the packages of `unsafeDependencies` whose yank and platform state could not be checked. [Yanking](/docs/unpublishing#yanking) describes both.
 - Then come the lines of the [platform checks](/docs/platform-checks). Each package of `unsafeDependencies` gets its state, as `foo 1.2.3 stands in unsafeDependencies, pending at the platform.` or, for a package the registry does not check, `bar 2.0.0 stands in unsafeDependencies, not checked by its registry.`, or, once accepted, `The platform accepts foo 1.3.0 now, so it no longer needs its entry in unsafeDependencies.`
 - Last, each package whose locked version the install added or changed gets the newer versions of its range that it passed over, with the reason, as `Took foo 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (yanked), 1.2.4 (younger than the minimum release age until <time>).` A version the lockfile or a conflict kept out is not listed.
 

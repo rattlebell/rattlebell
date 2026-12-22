@@ -20,7 +20,7 @@ import { findRegistryVersion } from '../lib/locked-packages.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
 import { formatTextColumns } from '../lib/text-columns.ts';
-import { findReleaseAgeComingOfAge, formatCandidateRefusal, toPlatformRefusal } from '../resolve/resolve.ts';
+import { findReleaseAgeComingOfAge, formatVersionRefusal, toPlatformRefusal } from '../resolve/resolve.ts';
 import { buildRunDocumentLoader, planReleasedLocks } from './install.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';
 
@@ -135,7 +135,7 @@ const formatNewestCell = (outdated: OutdatedPackage): string =>
     refusals.push({ kind: 'too-young', comesOfAgeAt: outdated.newestComesOfAgeAt });
   }
 
-  const versionText = [outdated.newestVersion, ...refusals.map(formatCandidateRefusal)].join(' ');
+  const versionText = [outdated.newestVersion, ...refusals.map(formatVersionRefusal)].join(' ');
 
   if (outdated.newestOutsideOverride === null)
   {
