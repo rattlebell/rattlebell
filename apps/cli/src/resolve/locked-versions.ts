@@ -23,14 +23,14 @@ import type {
   RefusedVersion,
   VersionRefusalNotListed,
   VersionRefusalUnpublished,
-} from './resolve.ts';
+} from './version-refusals.ts';
 
 import {
   findAcceptanceRefusal,
   findUnavailableVersionRefusal,
   formatRefusedVersion,
   isCombinationRefusal,
-} from './resolve.ts';
+} from './version-refusals.ts';
 
 export type AnsweredLockedVersion = LockedRegistryVersion & {
   document: BellResult<IndexDocument>;

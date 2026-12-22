@@ -6,7 +6,8 @@ import type { LockedPackage } from '@rattlebell/contract/lockfile';
 
 import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 
-import type { CombinationRefusal, PassedOverPackage } from '../resolve/resolve.ts';
+import type { PassedOverPackage } from '../resolve/resolve.ts';
+import type { CombinationRefusal } from '../resolve/version-refusals.ts';
 import type { InstallResult } from './install.ts';
 
 import { countTerminalWrites } from '../testing/command-context.ts';

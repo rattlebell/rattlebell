@@ -14,7 +14,8 @@ import { findPackageEntry, formatPackageDisplayName } from '@rattlebell/contract
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { Command } from '../command.ts';
-import type { CandidateRefusal, CombinationRefusal, LoadDocument, PassedOverPackage } from '../resolve/resolve.ts';
+import type { LoadDocument, PassedOverPackage } from '../resolve/resolve.ts';
+import type { CandidateRefusal, CombinationRefusal } from '../resolve/version-refusals.ts';
 
 import { findRegistryVersion } from '../lib/locked-packages.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
@@ -26,7 +27,7 @@ import {
   formatVersionRefusal,
   isCombinationRefusal,
   toPlatformRefusal,
-} from '../resolve/resolve.ts';
+} from '../resolve/version-refusals.ts';
 import { buildRunDocumentLoader, planReleasedLocks } from './install.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';
 
