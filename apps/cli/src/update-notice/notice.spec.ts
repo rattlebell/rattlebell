@@ -2,11 +2,12 @@ import type { IncomingMessage, RequestListener } from 'node:http';
 
 import type { Version } from '@rattlebell/contract/versions';
 
+import type { FakeUpdateNoticeSources } from '../testing/update-notice-sources.ts';
 import type { UpdateNoticeSources } from './notice.ts';
-import type { UpdateCheck } from './rules.ts';
+import type { UpdateCheck, UpdateCheckPace } from './rules.ts';
 
 import { once } from 'node:events';
-import { writeFile } from 'node:fs/promises';
+import { rmdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
@@ -69,29 +70,39 @@ describe('startUpdateNotice', () =>
     vi.useRealTimers();
   });
 
-  it('keeps an answer that arrived before finish and shows its line', async () =>
+  const startSpecNotice = async (params: {
+    kept: UpdateCheck | null;
+    answer: Promise<Version | null>;
+    pace: UpdateCheckPace;
+  }): Promise<FakeUpdateNoticeSources & { finish: () => Promise<string | null>; }> =>
   {
-    const fake = buildFakeUpdateNoticeSources({ kept: null, answer: Promise.resolve(LATEST_VERSION), now: NOW });
+    const fake = buildFakeUpdateNoticeSources({ kept: params.kept, answer: params.answer, now: NOW });
     const notice = await startUpdateNotice({
       sources: fake.sources,
-      pace: besideCommandPace,
+      pace: params.pace,
       runningVersion: RUNNING_VERSION,
     });
 
-    expect(await notice.finish()).toBe(NOTICE);
+    return { ...fake, finish: notice.finish };
+  };
+
+  it('keeps an answer that arrived before finish and shows its line', async () =>
+  {
+    const fake = await startSpecNotice({
+      kept: null,
+      answer: Promise.resolve(LATEST_VERSION),
+      pace: besideCommandPace,
+    });
+
+    expect(await fake.finish()).toBe(NOTICE);
     expect(fake.saved).toEqual([shownCheck]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('aborts a request pending at finish without a wait and shows the line of the kept check', async () =>
   {
-    const fake = buildFakeUpdateNoticeSources({ kept: dueCheck, answer: answerAfter(50), now: NOW });
-    const notice = await startUpdateNotice({
-      sources: fake.sources,
-      pace: besideCommandPace,
-      runningVersion: RUNNING_VERSION,
-    });
-    const finishing = notice.finish();
+    const fake = await startSpecNotice({ kept: dueCheck, answer: answerAfter(50), pace: besideCommandPace });
+    const finishing = fake.finish();
 
     await vi.advanceTimersByTimeAsync(1);
 
@@ -102,31 +113,21 @@ describe('startUpdateNotice', () =>
 
   it('starts no request and saves nothing when the check is fresh and the notice shown', async () =>
   {
-    const fake = buildFakeUpdateNoticeSources({ kept: shownCheck, answer: answerNever(), now: NOW });
-    const notice = await startUpdateNotice({
-      sources: fake.sources,
-      pace: besideCommandPace,
-      runningVersion: RUNNING_VERSION,
-    });
+    const fake = await startSpecNotice({ kept: shownCheck, answer: answerNever(), pace: besideCommandPace });
 
-    expect(await notice.finish()).toBeNull();
+    expect(await fake.finish()).toBeNull();
     expect(fake.requests).toEqual([]);
     expect(fake.saved).toEqual([]);
   });
 
   it('asks for --version with a fresh check and waits for an answer within the bound', async () =>
   {
-    const fake = buildFakeUpdateNoticeSources({
+    const fake = await startSpecNotice({
       kept: unknownCheck,
       answer: answerAfter(askedVersionPace.answerWaitMs - 1),
-      now: NOW,
-    });
-    const notice = await startUpdateNotice({
-      sources: fake.sources,
       pace: askedVersionPace,
-      runningVersion: RUNNING_VERSION,
     });
-    const finishing = notice.finish();
+    const finishing = fake.finish();
 
     await vi.advanceTimersByTimeAsync(askedVersionPace.answerWaitMs - 1);
 
@@ -137,13 +138,8 @@ describe('startUpdateNotice', () =>
 
   it('ends the wait of --version at the bound and names the kept version again', async () =>
   {
-    const fake = buildFakeUpdateNoticeSources({ kept: shownCheck, answer: answerNever(), now: NOW });
-    const notice = await startUpdateNotice({
-      sources: fake.sources,
-      pace: askedVersionPace,
-      runningVersion: RUNNING_VERSION,
-    });
-    const finishing = notice.finish();
+    const fake = await startSpecNotice({ kept: shownCheck, answer: answerNever(), pace: askedVersionPace });
+    const finishing = fake.finish();
 
     await vi.advanceTimersByTimeAsync(askedVersionPace.answerWaitMs);
 
@@ -249,6 +245,27 @@ describe('createUpdateNoticeSources', () =>
     });
 
     expect(await sources.fetchLatestVersion(new AbortController().signal)).toBeNull();
+  });
+
+  it('answers the version from a working folder that was removed', async () =>
+  {
+    const sources = await startSpecNpm((_request, response) =>
+    {
+      response.writeHead(200).end('{ "latest": "0.4.0" }');
+    });
+    const workingFolderPath = process.cwd();
+
+    onTestFinished(() =>
+    {
+      process.chdir(workingFolderPath);
+    });
+
+    const removedFolderPath = await createTemporaryFolder();
+
+    process.chdir(removedFolderPath);
+    await rmdir(removedFolderPath);
+
+    expect(await sources.fetchLatestVersion(new AbortController().signal)).toBe(LATEST_VERSION);
   });
 
   it('answers null on an abort and ends the request with it', async () =>

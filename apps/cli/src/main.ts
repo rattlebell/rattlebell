@@ -9,6 +9,7 @@ import type { Version } from '@rattlebell/contract/versions';
 
 import { buildCommandOptionRows, DEFAULT_REGISTRY_URL, globalCommandOptions } from '@rattlebell/contract/commands';
 import { versionSchema } from '@rattlebell/contract/versions';
+import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
 import type { CommandContext, CommandEntry, CommandInput, CommandOutput, ReportCommandEvent } from './command.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
@@ -269,21 +270,10 @@ const parseCommandArguments = (entry: CommandEntry, argv: string[]): BellResult<
   };
 };
 
-const loadCliVersion = async (): Promise<string> =>
+const loadCliVersion = (): Promise<string> =>
 {
   // The bundle in dist/ and the source in src/ both sit one folder below package.json.
-  const text = await readFile(new URL('../package.json', import.meta.url), 'utf8');
-  const packageJson: unknown = JSON.parse(text);
-
-  if (
-    typeof packageJson !== 'object' || packageJson === null || !('version' in packageJson)
-    || typeof packageJson.version !== 'string'
-  )
-  {
-    throw new Error('The package.json of bell holds no version.');
-  }
-
-  return packageJson.version;
+  return loadManifestVersion(join(import.meta.dirname, '..', 'package.json'));
 };
 
 // The notice of a newer bell is no part of the command, so a version that cannot be read or parsed means no notice.
