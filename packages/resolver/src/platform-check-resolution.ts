@@ -286,12 +286,37 @@ const loadUnresolvableCode = async (
   }
 };
 
+const buildWaiting = (graph: ExpectedGraph): PlatformCheckResolutionWaiting =>
+{
+  const waitsFor = graph.awaitedCandidates.map((candidate) =>
+  {
+    return { name: candidate.name, version: candidate.version.version };
+  });
+
+  return { kind: 'waiting', waitsFor: waitsFor };
+};
+
 // Tells the graph only acceptances are missing for from the one no acceptance can mend.
 const resolveWithoutExpectedGraph = async (
   context: ResolutionContext,
   dependent: DependentVersion,
 ): Promise<PlatformCheckResolution> =>
 {
+  // In a circle, a version below can be expected with nothing but a graph that leads back to this one. Its own check
+  // can still build with an older graph, so the answer names it: this search leaves the combinations aside.
+  const unboundOutcome = await searchBelow(dependent, async (name) =>
+  {
+    return (await loadCheckableCandidates(context, name)).map((candidate) =>
+    {
+      return { ...candidate, loadCombinations: null };
+    });
+  });
+
+  if (unboundOutcome.kind === 'resolved')
+  {
+    return buildWaiting(buildExpectedGraph(unboundOutcome.decisions));
+  }
+
   const outcome = await searchBelow(dependent, async (name) =>
   {
     return listResolvableVersions(await context.loadVersionsOnce(name)).map((version) =>
@@ -370,23 +395,24 @@ const resolveBelow = async (
 
   const stuckKeys = await findStuckVersionKeys(context, expected.awaitedCandidates);
 
-  if (stuckKeys === null)
+  // What a version is expected with depends on which version is under check, so in a circle each check can wait for
+  // another, and nothing would start. A version of the circle passes over the others, which may pay its check twice;
+  // one above the circle waits, because the circle gets through without it.
+  if (stuckKeys?.has(formatVersionKey(dependent.name, dependent.version)) === true)
   {
-    const waitsFor = expected.awaitedCandidates.map((candidate) =>
-    {
-      return { name: candidate.name, version: candidate.version.version };
-    });
+    const resolution = await resolveBelow({
+      ...context,
+      expectedGraphs: new Map(),
+      passedOverKeys: context.passedOverKeys.union(stuckKeys),
+    }, dependent);
 
-    return { kind: 'waiting', waitsFor: waitsFor };
+    if (resolution.kind === 'resolved')
+    {
+      return resolution;
+    }
   }
 
-  // What a version is expected with depends on which version is under check, so in a circle each check can wait for
-  // another, and nothing would start. Passing over the stuck versions lets one start, which may pay a check twice.
-  return await resolveBelow({
-    ...context,
-    expectedGraphs: new Map(),
-    passedOverKeys: context.passedOverKeys.union(stuckKeys),
-  }, dependent);
+  return buildWaiting(expected);
 };
 
 // Which versions below it the check of a version builds with, asked when the check starts.
