@@ -242,6 +242,32 @@ describe('searchDependencies', () =>
       ],
     },
     {
+      title: 'names a package without a version again for a range that no cause before it carries',
+      ranges: { array: '^1.0.0', map: '^1.0.0', text: '^1.0.0' },
+      packages: {
+        array: [buildCandidate('1.1.0'), buildCandidate('1.0.0')],
+        map: [buildCandidate('1.0.0', { array: '<1.1.0' })],
+        text: [buildCandidate('1.0.0', { array: '>=1.1.0' })],
+      },
+      causes: [
+        { kind: 'version-missing', name: 'array', requirements: [{ range: '^1.0.0' }, { range: '<1.1.0' }] },
+        {
+          kind: 'version-missing',
+          name: 'array',
+          requirements: [{ range: '^1.0.0' }, { range: '<1.1.0' }, { range: '>=1.1.0' }],
+        },
+      ],
+    },
+    {
+      title: 'names a package without a version once when a further cause brings no new range',
+      ranges: { array: '^1.0.0', map: '^1.0.0' },
+      packages: {
+        array: [buildCandidate('1.1.0'), buildCandidate('1.0.0')],
+        map: [buildCandidate('1.0.0', { array: '^2.0.0' })],
+      },
+      causes: [{ kind: 'version-missing', name: 'array', requirements: [{ range: '^1.0.0' }, { range: '^2.0.0' }] }],
+    },
+    {
       title: 'passes the causes on unchanged when the search jumps back past a name',
       ranges: { array: '=1.1.0', text: '^1.0.0', map: '^1.0.0' },
       packages: {

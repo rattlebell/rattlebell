@@ -90,8 +90,9 @@ export type SearchRangeConflictCause = SearchConflictCauseNameTaken | SearchConf
 
 export type SearchConflictCause = SearchRangeConflictCause | SearchConflictCauseCombinationMissing;
 
-// First the first conflict met along the first candidates, then the further ones in the order the search met them: one
-// per kind and package, and for a missing combination one per version of the holder and names it disputes.
+// First the first conflict met along the first candidates, then the further ones in the order the search met them: a
+// missing version again only with a requirement no cause before it carries, a missing combination once per version of
+// the holder and names it disputes.
 export type SearchConflictCauses = [SearchConflictCause, ...SearchConflictCause[]];
 
 // A version the search tried before the one it took.
@@ -388,41 +389,42 @@ const findCombinationConflict = (state: SearchState<SearchCandidate>): SearchOut
   return null;
 };
 
-const formatCauseKey = (cause: SearchConflictCause): string =>
+// What a cause tells, one key per fact. Each branch builds its requirements anew, so their texts compare them by value.
+const listCauseKeys = (cause: SearchConflictCause): string[] =>
 {
   switch (cause.kind)
   {
     case 'name-taken':
-      return `${cause.kind} ${cause.requirement.name}`;
+      return [`${cause.kind} ${cause.requirement.name}`];
     case 'version-missing':
-      return `${cause.kind} ${cause.name}`;
+      return cause.requirements.map((requirement) => `${cause.kind} ${JSON.stringify(requirement)}`);
     case 'combination-missing':
     {
       const { holder, acceptedWith } = cause.missing;
       const disputedNames = [...new Set(acceptedWith.flatMap(listPackageNames))].toSorted(compareCodeUnits);
 
-      return `${cause.kind} ${holder.name}@${holder.version} ${disputedNames.join(' ')}`;
+      return [`${cause.kind} ${holder.name}@${holder.version} ${disputedNames.join(' ')}`];
     }
   }
 };
 
-// One cause per key, the one met first, so the packages bound their number and not the steps of the search. A version
-// that fell by other packages in another branch has a cause for each, since each carries the ranges of its branch.
+// Keeps a further cause only when it brings a new key, so the packages and their requirements bound the number of causes
+// and not the steps of the search.
 const joinDistinctCauses = (
   firstCauses: SearchConflictCauses,
   furtherCauses: SearchConflictCause[],
 ): SearchConflictCauses =>
 {
   const joined: SearchConflictCauses = [...firstCauses];
-  const joinedKeys = new Set(firstCauses.map(formatCauseKey));
+  const joinedKeys = new Set(firstCauses.flatMap(listCauseKeys));
 
   for (const cause of furtherCauses)
   {
-    const key = formatCauseKey(cause);
+    const newKeys = listCauseKeys(cause).filter((key) => !joinedKeys.has(key));
 
-    if (!joinedKeys.has(key))
+    if (newKeys.length > 0)
     {
-      joinedKeys.add(key);
+      newKeys.forEach((key) => joinedKeys.add(key));
       joined.push(cause);
     }
   }

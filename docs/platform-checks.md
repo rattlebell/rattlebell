@@ -48,7 +48,7 @@ There is nothing to repair. Once the platform has accepted the newer version tog
 
 ## When no accepted graph exists
 
-When no graph satisfies every range and agrees with the combinations, the command fails with `version-not-accepted`. Its message names the package in the way with its version, the versions of the disputed dependency the platform accepted it with, and who requires another one, for at most three packages:
+When versions satisfy every range, but the platform accepted no graph of them, the command fails with `version-not-accepted`. Its message names the package in the way with its version, the versions of the disputed dependency the platform accepted it with, and who requires another one, for at most three packages:
 
 ```text
 The platform accepted a 1.0.0 only with b 1.0.0, which ^1.1.0 from the project app keeps out.
