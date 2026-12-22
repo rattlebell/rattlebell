@@ -7,10 +7,12 @@ import type { PackageName } from '@rattlebell/contract/names';
 import {
   buildLockedRegistryPackage,
   buildSpecIndexDocument,
+  buildSpecIntegrity,
   buildSpecLockfile,
   buildSpecManifest,
   toSpecName,
 } from '../testing/dependency-commands.ts';
+import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from '../testing/index-versions.ts';
 import { buildLockedVersionReport } from './locked-versions.ts';
 
 const yank: VersionYank = {
@@ -164,7 +166,34 @@ describe('buildLockedVersionReport', () =>
       error: {
         code: 'version-not-accepted',
         message:
-          'rattlebell.lock locks versions that are held back: json 1.2.0 (not published by its registry). A frozen install resolves nothing, so it cannot move them.',
+          'rattlebell.lock locks versions that are held back: json 1.2.0 (not listed by its registry). A frozen install resolves nothing, so it cannot move them.',
+        fix:
+          'Run `bell install --no-frozen-lockfile`, which moves json to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
+      },
+    });
+  });
+
+  it('fails on an unpublished locked version the platform accepted for a name the root does not waive', () =>
+  {
+    const lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
+    const unpublished = buildSpecIndexVersion({
+      name: 'json',
+      version: '1.2.0',
+      integrity: buildSpecIntegrity('json', '1.2.0'),
+      publishedAt: '2025-01-01T00:00:00.000Z',
+      state: 'unpublished',
+    });
+    const document = buildSpecIndexDocumentFromVersions({ name: 'json', versions: [unpublished] });
+    const documents = buildDocuments([['json', { success: true, value: document }]]);
+
+    const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
+
+    expect(report).toEqual({
+      success: false,
+      error: {
+        code: 'version-not-accepted',
+        message:
+          'rattlebell.lock locks versions that are held back: json 1.2.0 (unpublished). A frozen install resolves nothing, so it cannot move them.',
         fix:
           'Run `bell install --no-frozen-lockfile`, which moves json to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
       },
@@ -224,7 +253,7 @@ describe('buildLockedVersionReport', () =>
       error: {
         code: 'version-not-accepted',
         message:
-          'rattlebell.lock locks versions that are held back: json 1.2.0 (pending at the platform), yaml 0.3.0 (refused at the platform), zip 1.0.0 (not checked by its registry), csv 3.0.0 (undecided at the platform), xml 4.0.0 (not published by its registry). A frozen install resolves nothing, so it cannot move them.',
+          'rattlebell.lock locks versions that are held back: json 1.2.0 (pending at the platform), yaml 0.3.0 (refused at the platform), zip 1.0.0 (not checked by its registry), csv 3.0.0 (undecided at the platform), xml 4.0.0 (not listed by its registry). A frozen install resolves nothing, so it cannot move them.',
         fix:
           'Run `bell install --no-frozen-lockfile`, which moves json, yaml, zip, csv, xml each to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
       },

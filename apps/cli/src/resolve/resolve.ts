@@ -57,11 +57,15 @@ export type VersionRefusalNotListed = {
   kind: 'not-listed';
 };
 
+export type VersionRefusalUnpublished = {
+  kind: 'unpublished';
+};
+
 // Why a published version that satisfies the ranges is no candidate, or why the resolution passed it over.
 export type CandidateRefusal = VersionRefusalYanked | VersionRefusalTooYoung | VersionRefusalNotAccepted;
 
 // Every reason that holds a version back, of a resolution or of a lockfile.
-export type VersionRefusal = CandidateRefusal | VersionRefusalNotListed;
+export type VersionRefusal = CandidateRefusal | VersionRefusalNotListed | VersionRefusalUnpublished;
 
 export type RefusedVersion<TRefusal extends VersionRefusal> = {
   version: Version;
@@ -415,7 +419,9 @@ export const formatVersionRefusal = (refusal: VersionRefusal): string =>
     case 'not-accepted':
       return `(${formatUnacceptedPlatformState(refusal.state)})`;
     case 'not-listed':
-      return '(not published by its registry)';
+      return '(not listed by its registry)';
+    case 'unpublished':
+      return '(unpublished)';
   }
 };
 

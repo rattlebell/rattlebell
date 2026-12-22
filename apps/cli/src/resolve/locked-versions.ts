@@ -10,7 +10,12 @@ import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { isUnsafeDependency } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayNames, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
-import type { RefusedVersion, VersionRefusalNotAccepted, VersionRefusalNotListed } from './resolve.ts';
+import type {
+  RefusedVersion,
+  VersionRefusalNotAccepted,
+  VersionRefusalNotListed,
+  VersionRefusalUnpublished,
+} from './resolve.ts';
 
 import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { formatVersionRefusal, toPlatformRefusal } from './resolve.ts';
@@ -29,7 +34,9 @@ export type UnsafeLockedVersion = {
   state: VersionPlatformState;
 };
 
-type RefusedLockedVersion = RefusedVersion<VersionRefusalNotAccepted | VersionRefusalNotListed> & {
+type LockedVersionRefusal = VersionRefusalNotAccepted | VersionRefusalNotListed | VersionRefusalUnpublished;
+
+type RefusedLockedVersion = RefusedVersion<LockedVersionRefusal> & {
   name: PackageName;
 };
 
@@ -116,6 +123,13 @@ export const buildLockedVersionReport = (params: {
         refused.push({ name: locked.name, version: locked.version, reason: { kind: 'not-listed' } });
       }
 
+      continue;
+    }
+
+    // An unpublished version keeps its entry and its checks, so its platform state says nothing against it.
+    if (indexVersion.state === 'unpublished' && !waived)
+    {
+      refused.push({ name: locked.name, version: locked.version, reason: { kind: 'unpublished' } });
       continue;
     }
 
