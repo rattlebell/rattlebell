@@ -121,6 +121,23 @@ const buildStuckCirclePackages = (queueCheck: PendingCheck): Record<string, Vers
   };
 };
 
+// The circle leads through map 1.1.0 alone, so text above it could build with the accepted map 1.0.0 at once.
+const buildPackagesAboveStuckCircle = (): Record<string, VersionFacts[]> =>
+{
+  return {
+    ...buildStuckCirclePackages({ kind: 'queued' }),
+    map: [
+      buildAccepted('1.0.0'),
+      buildVersion('1.1.0', { dependencies: { array: '^1.0.0' }, pendingCheck: { kind: 'queued' } }),
+    ],
+    pipe: [
+      buildAccepted('1.0.0'),
+      buildVersion('1.1.0', { dependencies: { map: '^1.1.0' }, pendingCheck: { kind: 'queued' } }),
+    ],
+    text: [buildVersion('1.0.0', { dependencies: { map: '^1.0.0' }, pendingCheck: { kind: 'queued' } })],
+  };
+};
+
 // The check of a version the packages hold themselves.
 const resolveCheckOf = async (params: {
   name: string;
@@ -388,6 +405,26 @@ describe('resolvePlatformCheck, answered with a wait', () =>
       waitsFor: [{ name: 'map', version: '1.1.0' }],
     },
     {
+      behaviour: 'every pending version below it in a circle where each check awaits another one',
+      dependencies: { map: '^1.0.0' },
+      packages: buildStuckCirclePackages({ kind: 'queued' }),
+      waitsFor: [
+        { name: 'array', version: '1.1.0' },
+        { name: 'map', version: '1.0.0' },
+        { name: 'queue', version: '1.0.0' },
+      ],
+    },
+    {
+      behaviour: 'the newer version in such a circle beside an older accepted one',
+      dependencies: { map: '^1.0.0' },
+      packages: buildPackagesAboveStuckCircle(),
+      waitsFor: [
+        { name: 'array', version: '1.1.0' },
+        { name: 'map', version: '1.1.0' },
+        { name: 'queue', version: '1.0.0' },
+      ],
+    },
+    {
       behaviour: 'nothing it could name while every version of the range is refused or undecided',
       dependencies: { array: '^1.0.0' },
       packages: { array: [buildUnaccepted('1.0.0'), buildUnaccepted('1.1.0')] },
@@ -513,6 +550,17 @@ describe('resolvePlatformCheck', () =>
       .toEqual({ kind: 'resolved', dependencies: resolved });
   });
 
+  it.each([
+    { name: 'array', awaited: { name: 'queue', version: '1.0.0' } },
+    { name: 'pipe', awaited: { name: 'map', version: '1.0.0' } },
+  ])('names $awaited.name as what the check of $name waits for in such a circle', async ({ name, awaited }) =>
+  {
+    const packages = buildStuckCirclePackages({ kind: 'queued' });
+
+    expect(await resolveCheckOf({ name: name, version: '1.1.0', packages: packages }))
+      .toEqual({ kind: 'waiting', waitsFor: [awaited] });
+  });
+
   it('gets every check of such a circle through in two rounds', async () =>
   {
     const packages = buildStuckCirclePackages({ kind: 'queued' });
@@ -526,6 +574,21 @@ describe('resolvePlatformCheck', () =>
       'pipe@1.1.0': { array: '1.0.0', map: '1.0.0' },
     });
     expect(await playCheckRound(packages)).toEqual({});
+  });
+
+  it('builds a version above such a circle with the newer version once the circle is through', async () =>
+  {
+    const packages = buildPackagesAboveStuckCircle();
+
+    expect(await playCheckRound(packages)).toEqual({
+      'map@1.1.0': { array: '1.0.0' },
+      'queue@1.0.0': { pipe: '1.0.0' },
+    });
+    expect(await playCheckRound(packages)).toEqual({
+      'array@1.1.0': { pipe: '1.0.0', queue: '1.0.0' },
+      'pipe@1.1.0': { array: '1.0.0', map: '1.1.0' },
+    });
+    expect(await playCheckRound(packages)).toEqual({ 'text@1.0.0': { array: '1.0.0', map: '1.1.0' } });
   });
 
   it('keeps waiting in such a circle while the check of one version runs', async () =>
