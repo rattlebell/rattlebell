@@ -9,19 +9,19 @@ import type { SearchCandidate, SearchConflictCause, SearchOutcome } from './sear
 
 import { isVersionResolvable } from '@rattlebell/contract/index-document';
 import { listSortedPackageEntries } from '@rattlebell/contract/names';
-import { compareVersions } from '@rattlebell/contract/versions';
+import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
 import { memoizeLoad } from './memoize-load.ts';
-import { findContradictingName, findUnresolvableReason, searchDependencies } from './search.ts';
+import { buildUnresolvableReason, findContradictingName, searchDependencies } from './search.ts';
 
 // Waits for its start, or is still to come: the first check of a version just published, or a further one of an
 // accepted version with newer versions below it.
-export type PendingCheckQueued = {
+type PendingCheckQueued = {
   kind: 'queued';
 };
 
 // Its versions were fixed when it started, so a newer version below reaches only the check after it.
-export type PendingCheckRunning = {
+type PendingCheckRunning = {
   kind: 'running';
   dependencies: DependencyCombination;
 };
@@ -48,18 +48,18 @@ export type AwaitedVersion = {
   version: Version;
 };
 
-export type PlatformCheckResolutionResolved = {
+type PlatformCheckResolutionResolved = {
   kind: 'resolved';
   dependencies: DependencyCombination;
 };
 
-export type PlatformCheckResolutionWaiting = {
+type PlatformCheckResolutionWaiting = {
   kind: 'waiting';
   // Empty when no pending check can help: the check stays pending until another version is accepted.
   waitsFor: AwaitedVersion[];
 };
 
-export type PlatformCheckResolutionUnresolvable = {
+type PlatformCheckResolutionUnresolvable = {
   kind: 'unresolvable';
   code: Extract<BellErrorCode, 'version-unsatisfied' | 'version-yanked' | 'resolution-conflict'>;
 };
@@ -79,8 +79,9 @@ type ExpectedGraph = {
   awaitedVersions: AwaitedVersion[];
 };
 
-type DependentPackage = {
+type DependentVersion = {
   name: PackageName;
+  version: Version;
   dependencies: Record<PackageName, Range>;
 };
 
@@ -93,11 +94,11 @@ type ResolutionContext = {
 
 const listResolvableVersions = (versions: VersionFacts[]): VersionFacts[] =>
 {
-  return versions.filter(isVersionResolvable).toSorted((left, right) => compareVersions(right.version, left.version));
+  return sortVersionsNewestFirst(versions.filter(isVersionResolvable));
 };
 
 const searchBelow = async <TCandidate extends SearchCandidate>(
-  dependent: DependentPackage,
+  dependent: DependentVersion,
   loadCandidates: (name: PackageName) => Promise<TCandidate[]>,
 ): Promise<SearchOutcome<TCandidate, never>> =>
 {
@@ -146,7 +147,7 @@ const buildExpectedGraph = (decisions: Map<PackageName, CheckableCandidate>): Ex
 
 const findExpectedGraph = async (
   context: ResolutionContext,
-  dependent: DependentPackage,
+  dependent: DependentVersion,
 ): Promise<ExpectedGraph | null> =>
 {
   const outcome = await searchBelow(dependent, (name) => loadCheckableCandidates(context, name));
@@ -164,11 +165,10 @@ const findExpectedGraph = async (
 
 const findExpectedGraphOnce = async (
   context: ResolutionContext,
-  name: PackageName,
-  version: VersionFacts,
+  dependent: DependentVersion,
 ): Promise<ExpectedGraph | null> =>
 {
-  const key = `${name}@${version.version}`;
+  const key = `${dependent.name}@${dependent.version}`;
   const known = context.expectedGraphs.get(key);
 
   if (known !== undefined)
@@ -176,11 +176,12 @@ const findExpectedGraphOnce = async (
     return known;
   }
 
-  // Ends the recursion where packages depend on each other crosswise. A version met again further down then counts
-  // without its expected graph, so a wait can be missed and one check paid twice; no answer names a wrong graph.
+  // Ends the recursion where packages depend on each other crosswise: a version met again further down counts without
+  // its expected graph. No answer names a wrong graph by it, but a wait can be missed, which pays one check twice, and
+  // in rare sets two checks wait for each other.
   context.expectedGraphs.set(key, null);
 
-  const expected = await findExpectedGraph(context, { name: name, dependencies: version.dependencies });
+  const expected = await findExpectedGraph(context, dependent);
 
   context.expectedGraphs.set(key, expected);
 
@@ -196,7 +197,11 @@ const loadExpectedCombinations = async (params: {
 }): Promise<DependencyCombination[]> =>
 {
   const combinations = [...params.checkFacts.acceptedCombinations];
-  const expected = await findExpectedGraphOnce(params.context, params.name, params.version);
+  const expected = await findExpectedGraphOnce(params.context, {
+    name: params.name,
+    version: params.version.version,
+    dependencies: params.version.dependencies,
+  });
 
   if (params.checkFacts.pendingCheck?.kind === 'running')
   {
@@ -239,7 +244,7 @@ const loadCheckableCandidates = async (
   });
 };
 
-const findUnresolvableCode = async (
+const loadUnresolvableCode = async (
   context: ResolutionContext,
   cause: SearchConflictCause,
 ): Promise<PlatformCheckResolutionUnresolvable['code']> =>
@@ -250,7 +255,7 @@ const findUnresolvableCode = async (
   }
 
   const versions = await context.loadVersionsOnce(cause.name);
-  const reason = findUnresolvableReason({
+  const reason = buildUnresolvableReason({
     published: versions.filter((version) => version.state === 'published'),
     requirements: cause.requirements,
     findRefusal: (satisfying) => satisfying.every((version) => version.yank !== null) ? 'version-yanked' : null,
@@ -263,6 +268,7 @@ const findUnresolvableCode = async (
     case 'refused':
       return reason.refusal;
     case 'conflict':
+    case 'unrefused':
       return 'resolution-conflict';
   }
 };
@@ -270,7 +276,7 @@ const findUnresolvableCode = async (
 // Tells the graph only acceptances are missing for from the one no acceptance can mend.
 const resolveWithoutExpectedGraph = async (
   context: ResolutionContext,
-  dependent: DependentPackage,
+  dependent: DependentVersion,
 ): Promise<PlatformCheckResolution> =>
 {
   const outcome = await searchBelow(dependent, async (name) =>
@@ -286,7 +292,7 @@ const resolveWithoutExpectedGraph = async (
     case 'resolved':
       return { kind: 'waiting', waitsFor: [] };
     case 'conflict':
-      return { kind: 'unresolvable', code: await findUnresolvableCode(context, outcome.cause) };
+      return { kind: 'unresolvable', code: await loadUnresolvableCode(context, outcome.cause) };
     case 'aborted':
       return outcome.error;
   }
@@ -295,6 +301,7 @@ const resolveWithoutExpectedGraph = async (
 // Which versions below it the check of a version builds with, asked when the check starts.
 export const resolvePlatformCheck = async (params: {
   name: PackageName;
+  version: Version;
   dependencies: Record<PackageName, Range>;
   rattle: RattleRevision;
   // Every version of the package, an empty list for a package the registry does not hold. It throws when it cannot read.
@@ -306,8 +313,12 @@ export const resolvePlatformCheck = async (params: {
     loadVersionsOnce: memoizeLoad(params.loadVersions),
     expectedGraphs: new Map(),
   };
-  const dependent: DependentPackage = { name: params.name, dependencies: params.dependencies };
-  const expected = await findExpectedGraph(context, dependent);
+  const dependent: DependentVersion = {
+    name: params.name,
+    version: params.version,
+    dependencies: params.dependencies,
+  };
+  const expected = await findExpectedGraphOnce(context, dependent);
 
   if (expected === null)
   {

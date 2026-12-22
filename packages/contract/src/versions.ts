@@ -34,9 +34,14 @@ export const compareVersions = (left: Version, right: Version): number =>
   return compare(left, right);
 };
 
+export const sortVersionsNewestFirst = <TVersion extends { version: Version; }>(versions: TVersion[]): TVersion[] =>
+{
+  return versions.toSorted((left, right) => compareVersions(right.version, left.version));
+};
+
 export const findNewestVersion = <TVersion extends { version: Version; }>(versions: TVersion[]): TVersion | null =>
 {
-  return versions.toSorted((left, right) => compareVersions(right.version, left.version))[0] ?? null;
+  return sortVersionsNewestFirst(versions)[0] ?? null;
 };
 
 export const VERSION_RAISE_LEVELS = ['major', 'minor', 'patch'] as const;

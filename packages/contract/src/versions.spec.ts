@@ -8,6 +8,7 @@ import {
   isVersionSatisfying,
   raiseVersion,
   rangeSchema,
+  sortVersionsNewestFirst,
   VERSION_PART_MAX,
   versionSchema,
 } from './versions.ts';
@@ -45,6 +46,19 @@ describe('compareVersions', () =>
     const versions = ['1.10.0', '1.0.0-rc.1', '1.9.0', '0.2.0', '1.0.0'].map((text) => versionSchema.parse(text));
 
     expect(versions.toSorted(compareVersions)).toEqual(['0.2.0', '1.0.0-rc.1', '1.0.0', '1.9.0', '1.10.0']);
+  });
+});
+
+describe('sortVersionsNewestFirst', () =>
+{
+  it('lists the newest by semver precedence first and leaves its input as it is', () =>
+  {
+    const entries = ['1.9.0', '1.0.0-rc.1', '1.10.0', '1.0.0'].map((text) => ({ version: versionSchema.parse(text) }));
+    const entriesBefore = [...entries];
+
+    expect(sortVersionsNewestFirst(entries).map((entry) => entry.version))
+      .toEqual(['1.10.0', '1.9.0', '1.0.0', '1.0.0-rc.1']);
+    expect(entries).toEqual(entriesBefore);
   });
 });
 

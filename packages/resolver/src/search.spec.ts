@@ -1,15 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { Result } from '@rattlebell/contract/errors';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
 
-import type { DeclaredRequirement, LoadResult, RangeRequirement, SearchCandidate, SearchOutcome } from './search.ts';
+import type { DeclaredRequirement, RangeRequirement, SearchCandidate, SearchOutcome } from './search.ts';
 
 import { overridesSchema } from '@rattlebell/contract/manifest';
 import { listPackageEntries, packageNameSchema } from '@rattlebell/contract/names';
 import { dependencyCombinationSchema } from '@rattlebell/contract/platform-checks';
 import { rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 
-import { findContradictingName, findUnresolvableReason, searchDependencies } from './search.ts';
+import { buildUnresolvableReason, findContradictingName, searchDependencies } from './search.ts';
 
 const root = { kind: 'root', name: packageNameSchema.parse('project') } as const;
 
@@ -146,7 +147,7 @@ describe('searchDependencies', () =>
 
   it('refuses a requirement on a fixed name before it loads a package', async () =>
   {
-    const loadCandidates = vi.fn((): Promise<LoadResult<SearchCandidate[], never>> =>
+    const loadCandidates = vi.fn((): Promise<Result<SearchCandidate[], never>> =>
     {
       return Promise.resolve({ success: true, value: [] });
     });
@@ -185,7 +186,7 @@ describe('findContradictingName', () =>
   });
 });
 
-describe('findUnresolvableReason', () =>
+describe('buildUnresolvableReason', () =>
 {
   const published = ['1.0.0', '1.1.0', '2.0.0'].map((version) => ({ version: versionSchema.parse(version) }));
   const buildRequirement = (range: string): RangeRequirement =>
@@ -198,7 +199,7 @@ describe('findUnresolvableReason', () =>
     };
   };
 
-  it.each([
+  it.each<{ reason: string; ranges: string[]; refusedVersions: string[]; expected: object; }>([
     {
       reason: 'a range no version satisfies',
       ranges: ['^3.0.0', '^1.0.0'],
@@ -224,14 +225,14 @@ describe('findUnresolvableReason', () =>
       expected: { kind: 'conflict' },
     },
     {
-      reason: 'a conflict where the rule could take a version they leave',
-      ranges: ['>=1.1.0', '>=2.0.0'],
+      reason: 'the versions all ranges leave where the rule could take one of them',
+      ranges: ['>=1.0.0', '>=1.1.0'],
       refusedVersions: ['1.1.0'],
-      expected: { kind: 'conflict' },
+      expected: { kind: 'unrefused', matching: [{ version: '1.1.0' }, { version: '2.0.0' }] },
     },
   ])('names $reason', ({ ranges, refusedVersions, expected }) =>
   {
-    const found = findUnresolvableReason({
+    const reason = buildUnresolvableReason({
       published: published,
       requirements: ranges.map(buildRequirement),
       findRefusal: (candidates) =>
@@ -242,6 +243,6 @@ describe('findUnresolvableReason', () =>
       },
     });
 
-    expect(found).toMatchObject(expected);
+    expect(reason).toMatchObject(expected);
   });
 });
