@@ -19,6 +19,7 @@ import type {
   SearchConflictCause,
   SearchConflictCauseCombinationMissing,
   SearchConflictCauses,
+  SearchOutcome,
   SearchRangeConflictCause,
   SearchRejection,
 } from '@rattlebell/resolver/search';
@@ -171,7 +172,8 @@ type CombinedVersion = DisputedVersion & {
 };
 
 // An accepted combination cut to the versions something keeps out. When nothing keeps one out by itself, the
-// combination is not explained, and the cut holds the versions the search contradicted.
+// combination is not explained, and the cut holds the versions another package in the way disputes, else those the
+// search contradicted.
 type CombinationCut = {
   versions: CombinedVersion[];
   isExplained: boolean;
@@ -181,6 +183,12 @@ type CombinationCut = {
 type DisputedDependency = {
   name: PackageName;
   versions: DisputedVersion[];
+};
+
+// A version no accepted graph took in, with its accepted combinations in full, not as the cuts of the search.
+type BlockedHolder = {
+  cause: SearchConflictCauseCombinationMissing;
+  acceptedCombinations: DependencyCombination[];
 };
 
 type BlockedPackage = {
@@ -1067,6 +1075,41 @@ const loadCandidates = async (context: SearchContext, name: PackageName): Promis
   };
 };
 
+// The same candidates, bound by their ranges alone.
+const loadUnboundCandidates = async (
+  context: SearchContext,
+  name: PackageName,
+): Promise<BellResult<Decision[]>> =>
+{
+  const loaded = await loadCandidates(context, name);
+
+  if (!loaded.success)
+  {
+    return loaded;
+  }
+
+  return {
+    success: true,
+    value: loaded.value.map((candidate): Decision => ({ ...candidate, loadCombinations: null })),
+  };
+};
+
+const searchGraph = async (
+  context: SearchContext,
+  loadGraphCandidates: typeof loadCandidates,
+): Promise<SearchOutcome<Decision, BellError>> =>
+{
+  return await searchDependencies({
+    fixedNames: new Set([context.root.name, ...context.fixed.paths.keys()]),
+    // Only the overrides of the root manifest count; a path dependency's own overrides are never read.
+    overrides: context.root.overrides,
+    requirements: context.fixed.requirements,
+    // The newest version of a released name is decided before the locks of other names can bound it.
+    decidedFirst: context.released,
+    loadCandidates: (name) => loadGraphCandidates(context, name),
+  });
+};
+
 const buildNameTakenError = (fixed: FixedGraph, requirement: RangeRequirement): BellError =>
 {
   const path = fixed.paths.get(requirement.name);
@@ -1136,10 +1179,11 @@ const findDisputedVersionRefusal = (params: {
   });
 };
 
-// The search builds a requirement anew in each branch, so equal ones are different objects.
-const listDistinctRequirements = (requirements: RangeRequirement[]): RangeRequirement[] =>
+// By the text of each value, since equal ones are different objects: the search builds a requirement anew in each branch,
+// and each cut builds its combination.
+const listDistinctValues = <TValue extends object>(values: TValue[]): TValue[] =>
 {
-  return [...new Map(requirements.map((requirement) => [JSON.stringify(requirement), requirement])).values()];
+  return [...new Map(values.map((value) => [JSON.stringify(value), value])).values()];
 };
 
 const listCauseRequirements = (cause: SearchConflictCause): RangeRequirement[] =>
@@ -1189,18 +1233,29 @@ const listExcludingRequirements = (params: {
   });
 };
 
+const isVersionDisputed = (combined: CombinedVersion, combinations: DependencyCombination[]): boolean =>
+{
+  return combinations.some((combination) =>
+  {
+    const otherVersion = findPackageEntry(combination, combined.name);
+
+    return otherVersion !== null && otherVersion !== combined.version;
+  });
+};
+
 // The ranges of the graph the search met the conflict in come before those of another branch, which stand beside them
-// only in a graph the search never built.
+// only in a graph the search never built. The cut of the search comes last, since it depends on the order of the search.
 const cutCombination = (params: {
   context: SearchContext;
   cause: SearchConflictCauseCombinationMissing;
   combination: DependencyCombination;
   furtherRequirements: RangeRequirement[];
+  // Those of the other packages in the way.
+  otherCombinations: DependencyCombination[];
 }): CombinationCut =>
 {
-  const { holder, acceptedWith } = params.cause.missing;
   const standingRequirements = listRequirementsInForce({
-    holder: holder,
+    holder: params.cause.missing.holder,
     combination: params.combination,
     requirements: params.cause.standingRequirements,
   });
@@ -1232,19 +1287,19 @@ const cutCombination = (params: {
   }
 
   const furtherRequirements = listRequirementsInForce({
-    holder: holder,
+    holder: params.cause.missing.holder,
     combination: params.combination,
     requirements: params.furtherRequirements,
   });
   const keptOutElsewhere = versions.flatMap((combined): CombinedVersion[] =>
   {
-    const [excluding] = listExcludingRequirements({
+    const excludingRequirements = listExcludingRequirements({
       name: combined.name,
       version: combined.version,
       requirements: furtherRequirements,
     });
 
-    return excluding === undefined ? [] : [{ ...combined, excludingRequirements: [excluding] }];
+    return excludingRequirements.length === 0 ? [] : [{ ...combined, excludingRequirements: excludingRequirements }];
   });
 
   if (keptOutElsewhere.length > 0)
@@ -1252,14 +1307,23 @@ const cutCombination = (params: {
     return { versions: keptOutElsewhere, isExplained: true };
   }
 
-  const searchedCut = acceptedWith.find((cut) =>
+  const disputed = versions.filter((combined) => isVersionDisputed(combined, params.otherCombinations));
+
+  if (disputed.length > 0)
+  {
+    return { versions: disputed, isExplained: false };
+  }
+
+  const searchedCut = params.cause.missing.acceptedWith.find((cut) =>
   {
     return listPackageEntries(cut).every(([name, version]) => findPackageEntry(params.combination, name) === version);
   });
 
   if (searchedCut === undefined)
   {
-    throw new Error(`The search cut no combination of ${holder.name} ${holder.version} to versions it holds.`);
+    throw new Error(
+      `The search cut no combination of ${params.cause.missing.holder.name} ${params.cause.missing.holder.version} to versions it holds.`,
+    );
   }
 
   return {
@@ -1276,7 +1340,7 @@ const listDistinctCombinations = (cuts: CombinationCut[]): DependencyCombination
   });
 
   // Every cut stands in the order of its names, so equal cuts have equal texts.
-  return [...new Map(combinations.map((combination) => [JSON.stringify(combination), combination])).values()];
+  return listDistinctValues(combinations);
 };
 
 // Two combinations can hold one version beside different requesters, so the ranges that exclude it add up.
@@ -1292,7 +1356,7 @@ const listDisputedDependencies = (cuts: CombinationCut[]): DisputedDependency[] 
     versions.set(version, {
       version: version,
       refusal: refusal,
-      excludingRequirements: listDistinctRequirements([...knownRequirements, ...excludingRequirements]),
+      excludingRequirements: listDistinctValues([...knownRequirements, ...excludingRequirements]),
     });
     versionsByName.set(name, versions);
   }
@@ -1300,15 +1364,10 @@ const listDisputedDependencies = (cuts: CombinationCut[]): DisputedDependency[] 
   return [...versionsByName].map(([name, versions]) => ({ name: name, versions: [...versions.values()] }));
 };
 
-const buildBlockedPackage = (params: {
-  context: SearchContext;
-  cause: SearchConflictCauseCombinationMissing;
-  // Every cause of the conflict.
-  causes: SearchConflictCauses;
-}): BlockedPackage =>
+const buildBlockedHolder = (context: SearchContext, cause: SearchConflictCauseCombinationMissing): BlockedHolder =>
 {
-  const { holder } = params.cause.missing;
-  const document = getSearchedDocument(params.context, holder.name);
+  const { holder } = cause.missing;
+  const document = getSearchedDocument(context, holder.name);
   const indexed = document.versions.find((version) => version.version === holder.version);
 
   if (indexed === undefined)
@@ -1316,21 +1375,41 @@ const buildBlockedPackage = (params: {
     throw new Error(`The search decided ${holder.name} ${holder.version}, which its index document does not list.`);
   }
 
+  return { cause: cause, acceptedCombinations: listAcceptedCombinations(indexed) };
+};
+
+const buildBlockedPackage = (params: {
+  context: SearchContext;
+  blockedHolder: BlockedHolder;
+  // Of every package in the way, this one included.
+  blockedHolders: BlockedHolder[];
+  // Every cause of the conflict.
+  causes: SearchConflictCauses;
+}): BlockedPackage =>
+{
   const furtherRequirements = params.causes
-    .filter((cause) => cause !== params.cause)
+    .filter((cause) => cause !== params.blockedHolder.cause)
     .flatMap(listCauseRequirements);
-  const cuts = listAcceptedCombinations(indexed).map((combination) =>
+  const otherCombinations = params.blockedHolders
+    .filter((blockedHolder) => blockedHolder !== params.blockedHolder)
+    .flatMap((blockedHolder) => blockedHolder.acceptedCombinations);
+  const cuts = params.blockedHolder.acceptedCombinations.map((combination) =>
   {
     return cutCombination({
       context: params.context,
-      cause: params.cause,
+      cause: params.blockedHolder.cause,
       combination: combination,
       furtherRequirements: furtherRequirements,
+      otherCombinations: otherCombinations,
     });
   });
 
   return {
-    missing: { kind: 'combination-missing', holder: holder, acceptedWith: listDistinctCombinations(cuts) },
+    missing: {
+      kind: 'combination-missing',
+      holder: params.blockedHolder.cause.missing.holder,
+      acceptedWith: listDistinctCombinations(cuts),
+    },
     disputed: listDisputedDependencies(cuts),
     isExplained: cuts.every((cut) => cut.isExplained),
   };
@@ -1345,7 +1424,7 @@ const listDisputeClauses = (dependency: DisputedDependency): string[] =>
   {
     return disputed.refusal === null ? [] : [{ version: disputed.version, reason: disputed.refusal }];
   });
-  const requirements = listDistinctRequirements(excluded.flatMap((disputed) => disputed.excludingRequirements));
+  const requirements = listDistinctValues(excluded.flatMap((disputed) => disputed.excludingRequirements));
   const clauses: string[] = [];
 
   if (excluded.length > 0)
@@ -1422,35 +1501,40 @@ const listWaivedDependencyTexts = (root: Manifest, blocked: BlockedPackage): str
   });
 };
 
-// The change of a range that lets an accepted version of a dependency in. null when no range alone keeps one out; a
-// range of the package itself is no way out, since the fix names another version of the package already.
+// The change of a range that lets an accepted version of a dependency in, first of one that a single range keeps out,
+// since that change is enough. null when no range alone keeps one out; a range of the package itself is no way out,
+// since the fix names another version of the package already.
 const findAcceptedRangeFix = (blocked: BlockedPackage): string | null =>
 {
-  for (const dependency of blocked.disputed)
-  {
-    for (const disputed of dependency.versions)
+  const excluded = blocked.disputed
+    .flatMap((dependency) => dependency.versions)
+    .flatMap((disputed) =>
     {
       const requirement = disputed.excludingRequirements.find((excluding) =>
       {
         return excluding.overriddenRange !== null || excluding.requester.name !== blocked.missing.holder.name;
       });
 
-      if (disputed.refusal === null && requirement !== undefined)
-      {
-        return formatRangeFix({
-          requirement: requirement,
-          reachableVersion: `the accepted version ${disputed.version}`,
-          versionListHint: `bell info ${formatPackageDisplayName(dependency.name)} lists its versions`,
-        });
-      }
-    }
+      return disputed.refusal === null && requirement !== undefined
+        ? [{ disputed: disputed, requirement: requirement }]
+        : [];
+    });
+  const chosen = excluded.find(({ disputed }) => disputed.excludingRequirements.length === 1) ?? excluded[0];
+
+  if (chosen === undefined)
+  {
+    return null;
   }
 
-  return null;
+  return formatRangeFix({
+    requirement: chosen.requirement,
+    reachableVersion: `the accepted version ${chosen.disputed.version}`,
+    versionListHint: `bell info ${formatPackageDisplayName(chosen.requirement.name)} lists its versions`,
+  });
 };
 
-// The first conflict of ranges that holds without the combinations beside it. The search also names one for a name whose
-// candidates it gave up for a combination, and a version of that name satisfies its ranges.
+// The first conflict of ranges that holds by itself. The search also names one for a name whose candidates it gave up
+// for what stands below them, and a version of that name satisfies its ranges.
 const findStandaloneRangeCause = (
   context: SearchContext,
   causes: SearchConflictCauses,
@@ -1492,14 +1576,23 @@ const buildCombinationConflictError = (params: {
 }): BellError =>
 {
   const [firstCause, ...furtherCauses] = params.combinationCauses;
+  const firstHolder = buildBlockedHolder(params.context, firstCause);
+  const furtherHolders = furtherCauses.map((cause) => buildBlockedHolder(params.context, cause));
+  const blockedHolders = [firstHolder, ...furtherHolders];
   const firstBlocked = buildBlockedPackage({
     context: params.context,
-    cause: firstCause,
+    blockedHolder: firstHolder,
+    blockedHolders: blockedHolders,
     causes: params.causes,
   });
-  const furtherBlocked = furtherCauses.map((cause) =>
+  const furtherBlocked = furtherHolders.map((blockedHolder) =>
   {
-    return buildBlockedPackage({ context: params.context, cause: cause, causes: params.causes });
+    return buildBlockedPackage({
+      context: params.context,
+      blockedHolder: blockedHolder,
+      blockedHolders: blockedHolders,
+      causes: params.causes,
+    });
   });
   const blockedPackages = [firstBlocked, ...furtherBlocked];
   const namedPackages = blockedPackages.slice(0, BLOCKED_PACKAGE_MAX_COUNT);
@@ -1570,7 +1663,8 @@ const buildConflictError = (context: SearchContext, causes: SearchConflictCauses
     });
   }
 
-  const rangeCause = causes.find((cause) => cause.kind !== 'combination-missing');
+  const rangeCause = findStandaloneRangeCause(context, causes)
+    ?? causes.find((cause) => cause.kind !== 'combination-missing');
 
   if (rangeCause === undefined)
   {
@@ -1578,6 +1672,24 @@ const buildConflictError = (context: SearchContext, causes: SearchConflictCauses
   }
 
   return buildRangeCauseError(context, rangeCause);
+};
+
+// A waiver of the combinations helps only where a graph stands without them, so ranges that leave none by themselves
+// are the conflict to name.
+const loadConflictError = async (context: SearchContext, causes: SearchConflictCauses): Promise<BellError> =>
+{
+  if (causes.every((cause) => cause.kind !== 'combination-missing'))
+  {
+    return buildConflictError(context, causes);
+  }
+
+  // Documents of its own, so what this search reads beyond the first one changes no text about the first one.
+  const unboundContext: SearchContext = { ...context, searchedDocuments: new Map() };
+  const unboundOutcome = await searchGraph(unboundContext, loadUnboundCandidates);
+
+  return unboundOutcome.kind === 'conflict'
+    ? buildConflictError(unboundContext, unboundOutcome.causes)
+    : buildConflictError(context, causes);
 };
 
 // By version, why the search gave a version up for the graphs the platform accepted; one that fell by ranges alone
@@ -1780,15 +1892,7 @@ export const resolveDependencies = async (params: {
     loadDocument: params.loadDocument,
     searchedDocuments: new Map(),
   };
-  const outcome = await searchDependencies({
-    fixedNames: new Set([params.root.name, ...fixed.value.paths.keys()]),
-    // Only the overrides of the root manifest count; a path dependency's own overrides are never read.
-    overrides: params.root.overrides,
-    requirements: fixed.value.requirements,
-    // The newest version of a released name is decided before the locks of other names can bound it.
-    decidedFirst: params.released,
-    loadCandidates: (name) => loadCandidates(context, name),
-  });
+  const outcome = await searchGraph(context, loadCandidates);
 
   switch (outcome.kind)
   {
@@ -1808,6 +1912,6 @@ export const resolveDependencies = async (params: {
     case 'aborted':
       return { success: false, error: outcome.error };
     case 'conflict':
-      return { success: false, error: buildConflictError(context, outcome.causes) };
+      return { success: false, error: await loadConflictError(context, outcome.causes) };
   }
 };
