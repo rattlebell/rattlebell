@@ -6,8 +6,6 @@ Three small packages of Rattle source: the first packages of the registry, and t
 - `bell_example_shout`: a library that depends on `bell_example_greeting`.
 - `bell_example_app`: a program with the root `src/main.rt` that depends on `bell_example_shout` and exits with `10`.
 
-The Rattle sources were written without a compiler at hand, so the first build of the round trip is their first check.
-
 ## Round trip
 
 Publish them in the order of their dependencies, greeting, shout, app, since the registry takes a version only once each range it depends on has a version to resolve. From the root of the repository, against a stage:
