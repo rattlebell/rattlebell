@@ -24,7 +24,15 @@ const notFound: BellError = {
   fix: 'Check the name.',
 };
 
+const registryFailed: BellError = {
+  code: 'internal',
+  message: 'The registry failed.',
+  fix: 'Retry.',
+};
+
 const rootWithoutWaivers = buildSpecManifest({});
+
+const emptyReport = { yanked: [], unchecked: [], unsafe: [] };
 
 const buildDocuments = (
   entries: [string, BellResult<IndexDocument>][],
@@ -55,29 +63,74 @@ describe('buildLockedVersionReport', () =>
     const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
 
     expect(report).toEqual({
-      yanked: [{ name: 'json', version: '1.2.0', yank: yank }],
-      unchecked: [],
-      unsafe: [],
-      unaccepted: [],
+      success: true,
+      value: { ...emptyReport, yanked: [{ name: 'json', version: '1.2.0', yank: yank }] },
     });
   });
 
-  it('reports the name of a document that failed as unchecked with its error, and with no platform state', () =>
+  it('fails with the error of a document that did not load for a name the root does not waive', () =>
   {
     const lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
     const documents = buildDocuments([['json', { success: false, error: notFound }]]);
 
     const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
 
+    expect(report).toEqual({ success: false, error: notFound });
+  });
+
+  it('fails with the first failed document in the order of the lockfile', () =>
+  {
+    const lockfile = buildSpecLockfile({
+      json: buildLockedRegistryPackage('json', '1.2.0'),
+      yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
+    });
+    const documents = buildDocuments([
+      ['yaml', { success: false, error: registryFailed }],
+      ['json', { success: false, error: notFound }],
+    ]);
+
+    const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
+
+    expect(report).toEqual({ success: false, error: notFound });
+  });
+
+  it('fails with the error of a failed document before a refused version that stands ahead of it', () =>
+  {
+    const lockfile = buildSpecLockfile({
+      json: buildLockedRegistryPackage('json', '1.2.0'),
+      yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
+    });
+    const documents = buildDocuments([
+      ['json', {
+        success: true,
+        value: buildSpecIndexDocument('json', ['1.2.0'], { platformStates: { '1.2.0': 'refused' } }),
+      }],
+      ['yaml', { success: false, error: registryFailed }],
+    ]);
+
+    const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
+
+    expect(report).toEqual({ success: false, error: registryFailed });
+  });
+
+  it('reports a waived name whose document failed as unchecked with its error, and with no platform state', () =>
+  {
+    const lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
+    const documents = buildDocuments([['json', { success: false, error: notFound }]]);
+
+    const report = buildLockedVersionReport({
+      lockfile: lockfile,
+      documents: documents,
+      root: buildSpecManifest({}, { json: '^1.0.0' }),
+    });
+
     expect(report).toEqual({
-      yanked: [],
-      unchecked: [{ name: 'json', error: notFound }],
-      unsafe: [],
-      unaccepted: [],
+      success: true,
+      value: { ...emptyReport, unchecked: [{ name: 'json', error: notFound }] },
     });
   });
 
-  it('counts a locked version its document does not list as not yanked and without a platform state', () =>
+  it('stays silent on a waived locked version its document does not list', () =>
   {
     const lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
     const documents = buildDocuments([
@@ -90,9 +143,32 @@ describe('buildLockedVersionReport', () =>
       }],
     ]);
 
+    const report = buildLockedVersionReport({
+      lockfile: lockfile,
+      documents: documents,
+      root: buildSpecManifest({}, { json: '^1.0.0' }),
+    });
+
+    expect(report).toEqual({ success: true, value: emptyReport });
+  });
+
+  it('fails on a locked version its document does not list for a name the root does not waive', () =>
+  {
+    const lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
+    const documents = buildDocuments([['json', { success: true, value: buildSpecIndexDocument('json', ['1.3.0']) }]]);
+
     const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
 
-    expect(report).toEqual({ yanked: [], unchecked: [], unsafe: [], unaccepted: [] });
+    expect(report).toEqual({
+      success: false,
+      error: {
+        code: 'version-not-accepted',
+        message:
+          'rattlebell.lock locks versions that are held back: json 1.2.0 (not published by its registry). A frozen install resolves nothing, so it cannot move them.',
+        fix:
+          'Run `bell install --no-frozen-lockfile`, which moves json to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
+      },
+    });
   });
 
   it('skips a path package, which has no document', () =>
@@ -101,16 +177,18 @@ describe('buildLockedVersionReport', () =>
 
     const report = buildLockedVersionReport({ lockfile: lockfile, documents: new Map(), root: rootWithoutWaivers });
 
-    expect(report).toEqual({ yanked: [], unchecked: [], unsafe: [], unaccepted: [] });
+    expect(report).toEqual({ success: true, value: emptyReport });
   });
 
-  it('reports a locked version of a name the root does not waive as unaccepted with its state, and an accepted one not', () =>
+  it('names every refused version with its state in one error, and an accepted one not', () =>
   {
     const lockfile = buildSpecLockfile({
       json: buildLockedRegistryPackage('json', '1.2.0'),
       yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
       toml: buildLockedRegistryPackage('toml', '2.0.0'),
       zip: buildLockedRegistryPackage('zip', '1.0.0'),
+      csv: buildLockedRegistryPackage('csv', '3.0.0'),
+      xml: buildLockedRegistryPackage('xml', '4.0.0'),
     });
     const documents = buildDocuments([
       ['json', {
@@ -132,19 +210,28 @@ describe('buildLockedVersionReport', () =>
           isCheckedByPlatform: false,
         }),
       }],
+      ['csv', {
+        success: true,
+        value: buildSpecIndexDocument('csv', ['3.0.0'], { platformStates: { '3.0.0': 'undecided' } }),
+      }],
+      ['xml', { success: true, value: buildSpecIndexDocument('xml', ['4.1.0']) }],
     ]);
 
     const report = buildLockedVersionReport({ lockfile: lockfile, documents: documents, root: rootWithoutWaivers });
 
-    expect(report.unaccepted).toEqual([
-      { name: 'json', version: '1.2.0', state: 'pending' },
-      { name: 'yaml', version: '0.3.0', state: 'refused' },
-      { name: 'zip', version: '1.0.0', state: 'not-checked' },
-    ]);
-    expect(report.unsafe).toEqual([]);
+    expect(report).toEqual({
+      success: false,
+      error: {
+        code: 'version-not-accepted',
+        message:
+          'rattlebell.lock locks versions that are held back: json 1.2.0 (pending at the platform), yaml 0.3.0 (refused at the platform), zip 1.0.0 (not checked by its registry), csv 3.0.0 (undecided at the platform), xml 4.0.0 (not published by its registry). A frozen install resolves nothing, so it cannot move them.',
+        fix:
+          'Run `bell install --no-frozen-lockfile`, which moves json, yaml, zip, csv, xml each to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
+      },
+    });
   });
 
-  it('reports a locked version the root waives with its state, accepted and not-checked too, and never as unaccepted', () =>
+  it('reports a locked version the root waives with its state, accepted and not-checked too, and never refuses it', () =>
   {
     const lockfile = buildSpecLockfile({
       json: buildLockedRegistryPackage('json', '1.2.0'),
@@ -170,14 +257,15 @@ describe('buildLockedVersionReport', () =>
     });
 
     expect(report).toEqual({
-      yanked: [],
-      unchecked: [],
-      unsafe: [
-        { name: 'json', version: '1.2.0', state: 'undecided' },
-        { name: 'yaml', version: '0.3.0', state: 'accepted' },
-        { name: 'toml', version: '2.0.0', state: 'not-checked' },
-      ],
-      unaccepted: [],
+      success: true,
+      value: {
+        ...emptyReport,
+        unsafe: [
+          { name: 'json', version: '1.2.0', state: 'undecided' },
+          { name: 'yaml', version: '0.3.0', state: 'accepted' },
+          { name: 'toml', version: '2.0.0', state: 'not-checked' },
+        ],
+      },
     });
   });
 });

@@ -15,7 +15,7 @@ import { manifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from '../testing/index-versions.ts';
-import { formatCandidateRefusal, resolveDependencies } from './resolve.ts';
+import { formatVersionRefusal, resolveDependencies } from './resolve.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
 const OLD_HOURS_AGO = 1000;
@@ -1426,7 +1426,7 @@ describe('resolveDependencies with platform checks', () =>
         { version: '1.2.4', reason: { kind: 'too-young', comesOfAgeAt: '2026-06-03T19:00:00.000Z' } },
       ],
     }]);
-    expect(passedOver[0]?.passedOver.map((version) => formatCandidateRefusal(version.reason))).toEqual([
+    expect(passedOver[0]?.passedOver.map((version) => formatVersionRefusal(version.reason))).toEqual([
       '(pending at the platform)',
       '(yanked)',
       '(younger than the minimum release age until 2026-06-03T19:00:00.000Z)',

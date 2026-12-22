@@ -253,9 +253,36 @@ describe('installCommand', () =>
     });
   });
 
-  it('installs from a frozen lockfile whose index document does not load, and reports the package as unchecked', async () =>
+  it('fails a frozen install with the error of an index document that does not load, before any write', async () =>
   {
     specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
+    addSpecStoredPackage('json', '1.2.0');
+
+    const installed = await runInstall(true);
+
+    expect(installed).toMatchObject({ success: false, error: { code: 'not-found' } });
+    expect(specWorld.writes).toEqual([]);
+    expect(specWorld.savedLinks).toEqual([]);
+  });
+
+  it('fails a frozen install on a locked version its index document does not list, before any write', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0']);
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
+    addSpecStoredPackage('json', '1.2.0');
+
+    const installed = await runInstall(true);
+
+    expect(installed).toMatchObject({ success: false, error: { code: 'version-not-accepted' } });
+    expect(specWorld.writes).toEqual([]);
+    expect(specWorld.savedLinks).toEqual([]);
+  });
+
+  it('installs a waived package from a frozen lockfile whose index document does not load, and reports it as unchecked', async () =>
+  {
+    specWorld.manifest = buildSpecManifest({}, { json: '^1.0.0' });
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
     addSpecStoredPackage('json', '1.2.0');
 

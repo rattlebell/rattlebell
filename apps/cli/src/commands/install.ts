@@ -27,7 +27,6 @@ import type {
   LockedPlatformReport,
   LockedVersionReport,
   LockfileYankReport,
-  UnacceptedLockedVersion,
   UncheckedPackage,
   UnsafeLockedVersion,
 } from '../resolve/locked-versions.ts';
@@ -42,7 +41,7 @@ import { loadLockfile, saveLockfile, validateFrozenLockfile } from '../lib/lockf
 import { loadLocalPackages, loadProject, saveManifest } from '../lib/project.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/build-plan.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
-import { formatCandidateRefusal, formatUnacceptedPlatformState, resolveDependencies } from '../resolve/resolve.ts';
+import { formatRefusedVersions, formatUnacceptedPlatformState, resolveDependencies } from '../resolve/resolve.ts';
 
 // What the lockfile cannot say of an install stands beside its packages: a registry package outside downloaded was
 // reused from the store, and a package the links name in neither list was linked already.
@@ -304,32 +303,8 @@ const buildCrateLinkTargets = (params: {
   return Object.fromEntries(targets);
 };
 
-const buildUnacceptedLockError = (unaccepted: UnacceptedLockedVersion[]): BellError =>
-{
-  const versionsText = unaccepted
-    .map((locked) =>
-    {
-      return `${formatPackageVersionDisplayName(locked.name, locked.version)} (${
-        formatUnacceptedPlatformState(locked.state)
-      })`;
-    })
-    .join(', ');
-  const namesText = formatPackageDisplayNames(unaccepted.map((locked) => locked.name));
-  const eachText = unaccepted.length === 1 ? '' : ' each';
-  const movesText =
-    `which moves ${namesText}${eachText} to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies`;
-
-  return {
-    code: 'version-not-accepted',
-    message:
-      `${LOCKFILE_FILE_NAME} locks versions that are held back: ${versionsText}. A frozen install resolves nothing, so it cannot move them.`,
-    fix: `Run \`bell install --no-frozen-lockfile\`, ${movesText}, and commit ${LOCKFILE_FILE_NAME}.`,
-  };
-};
-
-// A locked version of a name the root does not waive that the platform has not accepted fails the report. A document
-// that does not load fails no install: the report names its package as unchecked. In a run that resolved, the memo of
-// loadDocument holds each document already.
+// A document that does not load fails the report unless the root waives its name, so no locked version installs
+// unchecked. In a run that resolved, the memo of loadDocument holds each document already.
 const loadLockedVersionReport = async (params: {
   context: CommandContext;
   loadDocument: LoadDocument;
@@ -347,18 +322,12 @@ const loadLockedVersionReport = async (params: {
       return [locked.name, await params.loadDocument(locked.name)];
     }),
   );
-  const report = buildLockedVersionReport({
+
+  return buildLockedVersionReport({
     lockfile: params.lockfile,
     documents: new Map(documents),
     root: params.root,
   });
-
-  if (report.unaccepted.length > 0)
-  {
-    return { success: false, error: buildUnacceptedLockError(report.unaccepted) };
-  }
-
-  return { success: true, value: report };
 };
 
 // Writes nothing unless the locked versions pass their report; then the record of the project, the settled manifest,
@@ -502,11 +471,9 @@ const formatUnsafeLockedVersionLine = (unsafe: UnsafeLockedVersion): string =>
 
 const formatPassedOverLine = (passed: PassedOverPackage): string =>
 {
-  const versionsText = passed.passedOver
-    .map((version) => `${version.version} ${formatCandidateRefusal(version.reason)}`)
-    .join(', ');
-
-  return `Took ${formatPackageVersionDisplayName(passed.name, passed.version)}; passed over ${versionsText}.`;
+  return `Took ${formatPackageVersionDisplayName(passed.name, passed.version)}; passed over ${
+    formatRefusedVersions(passed.passedOver)
+  }.`;
 };
 
 // The lines of the locked versions against their documents and of the versions the resolution passed over, which every

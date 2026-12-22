@@ -39,4 +39,6 @@ bell install --no-frozen-lockfile
 
 Outside CI, `bell install --frozen-lockfile` freezes it. See [Installing](/docs/installing), and [CI](/docs/ci) for a whole run in CI.
 
+A frozen install still asks the registry about each locked package, also when the store holds it already. It fails before it writes anything when the index document of a package does not load, or when a locked version is not one the platform accepted, a version its registry does not list among them. Only a package of `unsafeDependencies` is installed all the same. See [Platform checks](/docs/platform-checks#what-an-install-takes).
+
 The freeze binds `bell install` alone. `bell add`, `bell remove`, and `bell update` exist to change the lockfile, so they write it in CI too.
