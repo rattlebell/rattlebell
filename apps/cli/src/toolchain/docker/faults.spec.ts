@@ -1,24 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ChildProcessEnd, ChildProcessOutcome } from '@rattlebell/child-process/child-process';
-import type { BellErrorCode } from '@rattlebell/contract/errors';
 
 import type { CompilerCommandText } from '../host.ts';
+import type { DockerRunFailedCode } from './faults.ts';
 
+import { specCommandTexts } from '../../testing/compiler-host.ts';
 import {
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
   findIllegalInstructionError,
   isExecFormatErrorLine,
+  isForcedClientExitLine,
 } from './faults.ts';
-
-const commandTexts: CompilerCommandText[] = ['bell build', 'bell check'];
 
 const PROGRAM_TEXT = 'the compiler of the crate rattle-core';
 
 describe('dockerProbeOutcomeToError', () =>
 {
-  describe.each(commandTexts)('for %s', (commandText) =>
+  describe.each(specCommandTexts)('for %s', (commandText) =>
   {
     it('returns null when docker version exits with 0', () =>
     {
@@ -39,7 +39,7 @@ describe('dockerProbeOutcomeToError', () =>
     it.each<{ outcome: ChildProcessOutcome; text: string; }>([
       { outcome: { kind: 'exited', exitCode: 1 }, text: 'exited with the code 1' },
       { outcome: { kind: 'killed', signal: 'SIGTERM' }, text: 'was killed by the signal SIGTERM' },
-      { outcome: { kind: 'timed-out' }, text: 'was stopped by its timeout' },
+      { outcome: { kind: 'timed-out', exitCode: null }, text: 'was stopped by its timeout' },
       { outcome: { kind: 'not-started', errorCode: 'EACCES' }, text: 'could not start: EACCES' },
     ])('answers docker-not-running when docker version $text', (testCase) =>
     {
@@ -77,6 +77,23 @@ describe('isExecFormatErrorLine', () =>
   });
 });
 
+describe('isForcedClientExitLine', () =>
+{
+  it('counts the line the docker client prints at its third signal', () =>
+  {
+    expect(isForcedClientExitLine('got 3 SIGTERM/SIGINTs, forcefully exiting')).toBe(true);
+  });
+
+  it.each([
+    'step: got 3 SIGTERM/SIGINTs, forcefully exiting',
+    'Bazel caught interrupt signal; cancelling pending invocation.',
+    '',
+  ])('does not count the line "%s"', (line) =>
+  {
+    expect(isForcedClientExitLine(line)).toBe(false);
+  });
+});
+
 describe('dockerRunOutcomeToEnd', () =>
 {
   it.each<{ title: string; end: ChildProcessEnd; hasExecFormatError: boolean; }>([
@@ -89,42 +106,69 @@ describe('dockerRunOutcomeToEnd', () =>
     { title: 'exit 1', end: { kind: 'exited', exitCode: 1 }, hasExecFormatError: false },
     { title: 'exit 124', end: { kind: 'exited', exitCode: 124 }, hasExecFormatError: false },
     { title: 'exit 128', end: { kind: 'exited', exitCode: 128 }, hasExecFormatError: false },
-    { title: 'a timeout', end: { kind: 'timed-out' }, hasExecFormatError: false },
+    { title: 'a timeout', end: { kind: 'timed-out', exitCode: null }, hasExecFormatError: false },
+    {
+      title: 'a timeout after which docker exited with 125',
+      end: { kind: 'timed-out', exitCode: 125 },
+      hasExecFormatError: false,
+    },
     { title: 'a kill', end: { kind: 'killed', signal: 'SIGKILL' }, hasExecFormatError: false },
   ])('passes on $title as the end of the program', (testCase) =>
   {
     const end = dockerRunOutcomeToEnd({
       outcome: testCase.end,
       hasExecFormatError: testCase.hasExecFormatError,
+      hasForcedClientExit: false,
       commandText: 'bell check',
       programText: PROGRAM_TEXT,
       platform: 'linux',
+      runFailedCode: 'docker-run-failed',
     });
 
     expect(end).toEqual({ success: true, value: testCase.end });
   });
 
-  it.each<{ commandText: CompilerCommandText; exitCode: number; code: BellErrorCode; }>([
-    { commandText: 'bell build', exitCode: 125, code: 'build-failed' },
-    { commandText: 'bell build', exitCode: 126, code: 'build-failed' },
-    { commandText: 'bell build', exitCode: 127, code: 'build-failed' },
-    { commandText: 'bell check', exitCode: 125, code: 'docker-run-failed' },
-    { commandText: 'bell check', exitCode: 126, code: 'docker-run-failed' },
-    { commandText: 'bell check', exitCode: 127, code: 'docker-run-failed' },
-  ])('answers $code for $commandText when docker run exits with $exitCode', (testCase) =>
+  it.each<{ outcome: ChildProcessEnd; end: ChildProcessEnd; }>([
+    { outcome: { kind: 'exited', exitCode: 1 }, end: { kind: 'killed', signal: 'SIGINT' } },
+    { outcome: { kind: 'timed-out', exitCode: 1 }, end: { kind: 'timed-out', exitCode: 1 } },
+  ])('answers $end.kind when the client left its container and $outcome.kind', (testCase) =>
+  {
+    const end = dockerRunOutcomeToEnd({
+      outcome: testCase.outcome,
+      hasExecFormatError: false,
+      hasForcedClientExit: true,
+      commandText: 'bell check',
+      programText: PROGRAM_TEXT,
+      platform: 'linux',
+      runFailedCode: 'docker-run-failed',
+    });
+
+    expect(end).toEqual({ success: true, value: testCase.end });
+  });
+
+  it.each<{ commandText: CompilerCommandText; exitCode: number; runFailedCode: DockerRunFailedCode; }>([
+    { commandText: 'bell build', exitCode: 125, runFailedCode: 'build-failed' },
+    { commandText: 'bell build', exitCode: 126, runFailedCode: 'build-failed' },
+    { commandText: 'bell build', exitCode: 127, runFailedCode: 'build-failed' },
+    { commandText: 'bell check', exitCode: 125, runFailedCode: 'docker-run-failed' },
+    { commandText: 'bell check', exitCode: 126, runFailedCode: 'docker-run-failed' },
+    { commandText: 'bell check', exitCode: 127, runFailedCode: 'docker-run-failed' },
+  ])('answers the code $runFailedCode of $commandText when docker run exits with $exitCode', (testCase) =>
   {
     const end = dockerRunOutcomeToEnd({
       outcome: { kind: 'exited', exitCode: testCase.exitCode },
       hasExecFormatError: false,
+      hasForcedClientExit: false,
       commandText: testCase.commandText,
       programText: PROGRAM_TEXT,
       platform: 'darwin',
+      runFailedCode: testCase.runFailedCode,
     });
 
     expect(end).toEqual({
       success: false,
       error: {
-        code: testCase.code,
+        code: testCase.runFailedCode,
         message:
           `Docker could not run ${PROGRAM_TEXT} in the container: docker run exited with the code ${testCase.exitCode}.`,
         fix:
@@ -156,9 +200,11 @@ describe('dockerRunOutcomeToEnd', () =>
     const end = dockerRunOutcomeToEnd({
       outcome: { kind: 'exited', exitCode: testCase.exitCode },
       hasExecFormatError: true,
+      hasForcedClientExit: false,
       commandText: 'bell check',
       programText: PROGRAM_TEXT,
       platform: testCase.platform,
+      runFailedCode: 'docker-run-failed',
     });
 
     expect(end).toEqual({
@@ -177,9 +223,11 @@ describe('dockerRunOutcomeToEnd', () =>
     const end = dockerRunOutcomeToEnd({
       outcome: { kind: 'not-started', errorCode: 'ENOENT' },
       hasExecFormatError: false,
+      hasForcedClientExit: false,
       commandText: 'bell build',
       programText: PROGRAM_TEXT,
       platform: 'linux',
+      runFailedCode: 'build-failed',
     });
 
     expect(end).toMatchObject({ success: false, error: { code: 'docker-not-found' } });
@@ -190,9 +238,11 @@ describe('dockerRunOutcomeToEnd', () =>
     const end = dockerRunOutcomeToEnd({
       outcome: { kind: 'not-started', errorCode: 'EACCES' },
       hasExecFormatError: false,
+      hasForcedClientExit: false,
       commandText: 'bell build',
       programText: PROGRAM_TEXT,
       platform: 'linux',
+      runFailedCode: 'build-failed',
     });
 
     expect(end).toMatchObject({ success: false, error: { code: 'docker-not-running' } });

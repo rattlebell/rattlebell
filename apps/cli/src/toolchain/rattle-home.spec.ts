@@ -15,6 +15,7 @@ import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import { integritySchema, integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { createProofKitStore, createToolchainStore } from '../lib/toolchain-store.ts';
+import { SPEC_AVX2_CPU_INFO_TEXT, SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
 import { buildSpecCrateManifest, SPEC_LOCKED_TOOLCHAIN, SPEC_RATTLE } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { findAvx2Fault } from './host.ts';
@@ -272,9 +273,7 @@ describe('validateRattleTreeFolder', () =>
   const nativeRoute: CompilerRoute = { kind: 'native' };
   const containerRoute: CompilerRoute = { kind: 'container', user: { userId: 501, groupId: 20 } };
 
-  const AVX2_CPU_INFO_TEXT = 'flags\t\t: fpu avx2\n';
-  const NO_AVX2_CPU_INFO_TEXT = 'flags\t\t: fpu\n';
-  const avx2FaultResult = { success: false, error: findAvx2Fault(NO_AVX2_CPU_INFO_TEXT, 'bell check') };
+  const avx2FaultResult = { success: false, error: findAvx2Fault(SPEC_NO_AVX2_CPU_INFO_TEXT, 'bell check') };
 
   const buildSpecNotInStoreError = (folderPath: string): BellError =>
   {
@@ -296,49 +295,49 @@ describe('validateRattleTreeFolder', () =>
       title: 'answers a tree of RATTLE_HOME on a native route without AVX2',
       treeFolder: rattleHomeFolder,
       route: nativeRoute,
-      cpuInfoText: NO_AVX2_CPU_INFO_TEXT,
+      cpuInfoText: SPEC_NO_AVX2_CPU_INFO_TEXT,
       expected: { success: true, value: rattleHomeFolder },
     },
     {
       title: 'answers a tree of the store on a native route with AVX2',
       treeFolder: inStoreFolder,
       route: nativeRoute,
-      cpuInfoText: AVX2_CPU_INFO_TEXT,
+      cpuInfoText: SPEC_AVX2_CPU_INFO_TEXT,
       expected: { success: true, value: inStoreFolder },
     },
     {
       title: 'answers a tree of the store on a container route, whatever the CPU of the host',
       treeFolder: inStoreFolder,
       route: containerRoute,
-      cpuInfoText: NO_AVX2_CPU_INFO_TEXT,
+      cpuInfoText: SPEC_NO_AVX2_CPU_INFO_TEXT,
       expected: { success: true, value: inStoreFolder },
     },
     {
       title: 'answers the AVX2 fault for a tree of the store on a native route',
       treeFolder: inStoreFolder,
       route: nativeRoute,
-      cpuInfoText: NO_AVX2_CPU_INFO_TEXT,
+      cpuInfoText: SPEC_NO_AVX2_CPU_INFO_TEXT,
       expected: avx2FaultResult,
     },
     {
       title: 'answers the AVX2 fault before a missing pin',
       treeFolder: notPinnedFolder,
       route: nativeRoute,
-      cpuInfoText: NO_AVX2_CPU_INFO_TEXT,
+      cpuInfoText: SPEC_NO_AVX2_CPU_INFO_TEXT,
       expected: avx2FaultResult,
     },
     {
       title: 'answers toolchain-not-pinned for the command',
       treeFolder: notPinnedFolder,
       route: containerRoute,
-      cpuInfoText: NO_AVX2_CPU_INFO_TEXT,
+      cpuInfoText: SPEC_NO_AVX2_CPU_INFO_TEXT,
       expected: { success: false, error: buildToolchainNotPinnedError('bell check') },
     },
     {
       title: 'answers toolchain-not-installed for a pin the lockfile does not lock',
       treeFolder: { kind: 'not-locked', rattle: SPEC_RATTLE },
       route: nativeRoute,
-      cpuInfoText: AVX2_CPU_INFO_TEXT,
+      cpuInfoText: SPEC_AVX2_CPU_INFO_TEXT,
       expected: {
         success: false,
         error: buildToolchainNotInstalledError({ rattle: SPEC_RATTLE, commandText: 'bell check' }),
@@ -348,7 +347,7 @@ describe('validateRattleTreeFolder', () =>
       title: 'answers the error of the command for a tree the store does not hold',
       treeFolder: { kind: 'not-in-store', rattle: SPEC_RATTLE, folderPath: '/store/missing' },
       route: nativeRoute,
-      cpuInfoText: AVX2_CPU_INFO_TEXT,
+      cpuInfoText: SPEC_AVX2_CPU_INFO_TEXT,
       expected: { success: false, error: buildSpecNotInStoreError('/store/missing') },
     },
   ])('$title', async (testCase) =>

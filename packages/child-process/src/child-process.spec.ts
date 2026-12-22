@@ -95,7 +95,7 @@ describe('formatChildProcessOutcome', () =>
   it.each<{ outcome: ChildProcessOutcome; text: string; }>([
     { outcome: { kind: 'exited', exitCode: 1 }, text: 'exited with the code 1' },
     { outcome: { kind: 'killed', signal: 'SIGTERM' }, text: 'was killed by the signal SIGTERM' },
-    { outcome: { kind: 'timed-out' }, text: 'was stopped by its timeout' },
+    { outcome: { kind: 'timed-out', exitCode: null }, text: 'was stopped by its timeout' },
     { outcome: { kind: 'not-started', errorCode: 'ENOENT' }, text: 'could not start: ENOENT' },
   ])('formats $outcome.kind as "$text"', (testCase) =>
   {
@@ -226,9 +226,20 @@ describe('runChildProcess', () =>
       timeout: { afterMs: 200, graceMs: 10_000 },
     });
 
-    expect(run.outcome).toEqual({ kind: 'timed-out' });
+    expect(run.outcome).toEqual({ kind: 'timed-out', exitCode: null });
     expect(run.lines).toEqual([{ stream: 'stdout', line: 'started' }]);
     expect(Date.now() - startedAt).toBeLessThan(5000);
+  });
+
+  it('answers timed-out with the exit code of a child that traps the SIGINT and exits by itself', async () =>
+  {
+    const run = await runSpecScript({
+      script: "trap 'kill $pid; exit 7' INT; sleep 30 > /dev/null 2>&1 & pid=$!; wait $pid",
+      folderPath: await createTemporaryFolder(),
+      timeout: { afterMs: 1000, graceMs: 10_000 },
+    });
+
+    expect(run.outcome).toEqual({ kind: 'timed-out', exitCode: 7 });
   });
 
   it('kills a child that ignores SIGINT once the grace passed, and answers timed-out', async () =>
@@ -241,7 +252,7 @@ describe('runChildProcess', () =>
       timeout: { afterMs: 200, graceMs: 300 },
     });
 
-    expect(run.outcome).toEqual({ kind: 'timed-out' });
+    expect(run.outcome).toEqual({ kind: 'timed-out', exitCode: null });
     expect(Date.now() - startedAt).toBeGreaterThanOrEqual(500);
     expect(Date.now() - startedAt).toBeLessThan(5000);
   });
@@ -256,7 +267,7 @@ describe('runChildProcess', () =>
       timeout: { afterMs: 200, graceMs: 300 },
     });
 
-    expect(run.outcome).toEqual({ kind: 'timed-out' });
+    expect(run.outcome).toEqual({ kind: 'timed-out', exitCode: null });
     expect(Date.now() - startedAt).toBeLessThan(5000);
   });
 
@@ -288,7 +299,7 @@ describe('runChildProcess', () =>
     const settledAfterMs = Date.now() - startedAt;
     const holderId = Number(run.lines[0]?.line);
 
-    expect(run.outcome).toEqual({ kind: 'timed-out' });
+    expect(run.outcome).toEqual({ kind: 'timed-out', exitCode: null });
     expect(settledAfterMs).toBeLessThan(5000);
     expect(holderId).toBeGreaterThan(0);
     expect(isProcessRunning(holderId)).toBe(true);
@@ -309,7 +320,7 @@ describe('runChildProcess', () =>
     const settledAfterMs = Date.now() - startedAt;
     const backgroundId = Number(run.lines[0]?.line);
 
-    expect(run.outcome).toEqual({ kind: 'timed-out' });
+    expect(run.outcome).toEqual({ kind: 'timed-out', exitCode: null });
     expect(settledAfterMs).toBeLessThan(5000);
     expect(backgroundId).toBeGreaterThan(0);
     await expect.poll(() => isProcessRunning(backgroundId)).toBe(false);

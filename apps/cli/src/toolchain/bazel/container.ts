@@ -1,7 +1,12 @@
-import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
+import type {
+  ChildProcessEnd,
+  ChildProcessLineReporter,
+  ChildProcessTimeout,
+} from '@rattlebell/child-process/child-process';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { ReportCommandEvent } from '../../command.ts';
+import type { DockerRun } from '../docker/run.ts';
 import type { HostUser } from '../host.ts';
 import type { RattleTreeFolderFound } from '../rattle-home.ts';
 import type { Bazel } from './bazel.ts';
@@ -9,6 +14,7 @@ import type { Bazel } from './bazel.ts';
 import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
 
+import { getSystemErrorCode } from '../../lib/file-system.ts';
 import { findDockerFault, loadBindMounts, runDockerContainer } from '../docker/client.ts';
 import { loadRattleTreeFolders } from '../rattle-tree.ts';
 import {
@@ -19,50 +25,6 @@ import {
   findContainerHostFault,
   VERSION_TIMED_OUT_FIX,
 } from './container-plan.ts';
-
-const loadFileStart = async (params: {
-  path: string;
-  byteCount: number;
-  user: HostUser;
-  platform: string;
-  env: Record<string, string>;
-  timeout: ChildProcessTimeout | null;
-}): Promise<Uint8Array | null> =>
-{
-  const base64Lines: string[] = [];
-
-  try
-  {
-    const end = await runDockerContainer({
-      run: buildFileReadDockerRun({ path: params.path, byteCount: params.byteCount, user: params.user }),
-      commandText: 'bell check',
-      programText: 'the reader of a file of Bazel',
-      platform: params.platform,
-      env: params.env,
-      timeout: params.timeout,
-      onLine: (stream, line) =>
-      {
-        if (stream === 'stdout')
-        {
-          base64Lines.push(line);
-        }
-      },
-    });
-
-    if (!end.success || end.value.kind !== 'exited' || end.value.exitCode !== 0)
-    {
-      return null;
-    }
-  }
-  catch
-  {
-    // node throws for a path no process takes as an argument, such as one with a NUL or one past the limit of the
-    // system.
-    return null;
-  }
-
-  return Buffer.from(base64Lines.join(''), 'base64');
-};
 
 // Bazel in the image of the checker. The folders it reads and writes stand in the container at their paths of this
 // machine, so a command of a plan holds as it is.
@@ -120,37 +82,69 @@ export const createContainerBazel = async (params: {
   const workspacePathSha256Hex = createHash('sha256').update(params.workspaceFolderPath).digest('hex');
   const containerName = buildCheckContainerName(params.user.userId, workspacePathSha256Hex);
 
+  const runCheckContainer = (
+    run: DockerRun,
+    programText: string,
+    onLine: ChildProcessLineReporter,
+  ): Promise<BellResult<ChildProcessEnd>> =>
+  {
+    return runDockerContainer({
+      run: run,
+      commandText: 'bell check',
+      programText: programText,
+      platform: params.platform,
+      runFailedCode: 'docker-run-failed',
+      env: params.env,
+      timeout: params.timeout,
+      onLine: onLine,
+    });
+  };
+
   return {
     success: true,
     value: {
       run: (command, onLine) =>
       {
-        return runDockerContainer({
-          run: buildBazelDockerRun({
-            command: command,
-            containerName: containerName,
-            workspaceFolderPath: params.workspaceFolderPath,
-            bindMounts: bindMounts.value,
-            user: params.user,
-          }),
-          commandText: 'bell check',
-          programText: 'Bazel',
-          platform: params.platform,
-          env: params.env,
-          timeout: params.timeout,
-          onLine: onLine,
-        });
-      },
-      loadFileStart: (path, byteCount) =>
-      {
-        return loadFileStart({
-          path: path,
-          byteCount: byteCount,
+        const run = buildBazelDockerRun({
+          command: command,
+          containerName: containerName,
+          workspaceFolderPath: params.workspaceFolderPath,
+          bindMounts: bindMounts.value,
           user: params.user,
-          platform: params.platform,
-          env: params.env,
-          timeout: params.timeout,
         });
+
+        return runCheckContainer(run, 'Bazel', onLine);
+      },
+      loadFileStart: async (path, byteCount) =>
+      {
+        const run = buildFileReadDockerRun({ path: path, byteCount: byteCount, user: params.user });
+        const base64Lines: string[] = [];
+
+        try
+        {
+          const end = await runCheckContainer(run, 'the reader of a file of Bazel', (stream, line) =>
+          {
+            if (stream === 'stdout')
+            {
+              base64Lines.push(line);
+            }
+          });
+
+          if (!end.success || end.value.kind !== 'exited' || end.value.exitCode !== 0)
+          {
+            return null;
+          }
+        }
+        catch (e)
+        {
+          // node throws an error with a code for a path no process takes as an argument, such as one with a NUL or one
+          // past the limit of the system; an error without a code is a bug, which this call throws again.
+          getSystemErrorCode(e);
+
+          return null;
+        }
+
+        return Buffer.from(base64Lines.join(''), 'base64');
       },
       findHostFault: (run) =>
       {

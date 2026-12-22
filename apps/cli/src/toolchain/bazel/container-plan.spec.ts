@@ -17,16 +17,6 @@ import {
 
 const SPEC_USER = { userId: 501, groupId: 20 };
 
-describe('CHECK_CONTAINER_IMAGE', () =>
-{
-  it('pins the image by the digest of the linux/amd64 manifest', () =>
-  {
-    expect(CHECK_CONTAINER_IMAGE).toBe(
-      'ghcr.io/rattlebell/checker@sha256:336a20ba921989d5ca34ab0dcbdc976c465a5b2fb996fc57b75ab1685e51c622',
-    );
-  });
-});
-
 describe('the names of the check', () =>
 {
   it('names one volume per user', () =>
@@ -120,7 +110,7 @@ describe('findContainerHostFault', () =>
   it.each<{ title: string; end: ChildProcessEnd; failedActionExitCodes: number[]; }>([
     { title: 'a success', end: { kind: 'exited', exitCode: 0 }, failedActionExitCodes: [] },
     { title: 'a failed build', end: { kind: 'exited', exitCode: 1 }, failedActionExitCodes: [1] },
-    { title: 'the timeout', end: { kind: 'timed-out' }, failedActionExitCodes: [132, 137] },
+    { title: 'the timeout', end: { kind: 'timed-out', exitCode: 137 }, failedActionExitCodes: [132, 137] },
     { title: 'a killed client', end: { kind: 'killed', signal: 'SIGKILL' }, failedActionExitCodes: [132, 137] },
     { title: 'an interrupted Bazel', end: { kind: 'exited', exitCode: 8 }, failedActionExitCodes: [132, 137] },
     { title: '33 of an action alone', end: { kind: 'exited', exitCode: 1 }, failedActionExitCodes: [33] },

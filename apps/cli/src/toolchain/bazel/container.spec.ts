@@ -18,6 +18,8 @@ import { createContainerBazel } from './container.ts';
 const SPEC_USER = { userId: 501, groupId: 20 };
 
 type SpecContainerBazel = {
+  // The environment the Bazel holds and reads at each run.
+  env: Record<string, string>;
   created: BellResult<Bazel>;
   events: CommandEvent[];
 };
@@ -39,12 +41,13 @@ describe('createContainerBazel', () =>
   const createSpecContainerBazel = async (pathVariable: string): Promise<SpecContainerBazel> =>
   {
     const events: CommandEvent[] = [];
+    const env = { PATH: pathVariable };
     const created = await createContainerBazel({
       workspaceFolderPath: workspaceFolderPath,
       tree: { kind: 'in-store', folderPath: treePath },
       user: SPEC_USER,
       platform: 'darwin',
-      env: { PATH: pathVariable },
+      env: env,
       timeout: null,
       report: (event) =>
       {
@@ -52,11 +55,15 @@ describe('createContainerBazel', () =>
       },
     });
 
-    return { created: created, events: events };
+    return { env: env, created: created, events: events };
   };
 
   // The Bazel over a fake docker whose run is the script.
-  const createSpecBazel = async (runScript: string): Promise<{ bazel: Bazel; callsPath: string; }> =>
+  const createSpecBazel = async (runScript: string): Promise<{
+    env: Record<string, string>;
+    bazel: Bazel;
+    callsPath: string;
+  }> =>
   {
     const docker = await createSpecDocker(runScript);
     const spec = await createSpecContainerBazel(`${docker.folderPath}:/usr/bin:/bin`);
@@ -66,7 +73,7 @@ describe('createContainerBazel', () =>
       throw new Error(spec.created.error.message);
     }
 
-    return { bazel: spec.created.value, callsPath: docker.callsPath };
+    return { env: spec.env, bazel: spec.created.value, callsPath: docker.callsPath };
   };
 
   it('answers docker-not-found without an activity when the PATH holds no docker', async () =>
@@ -154,5 +161,20 @@ describe('createContainerBazel', () =>
     const spec = await createSpecBazel('echo QUJD');
 
     expect(await spec.bazel.loadFileStart(`/var/tmp/${String.fromCodePoint(0)}`, 64)).toBeNull();
+  });
+
+  it('rethrows an error without a code of the system while it starts the reader', async () =>
+  {
+    const spec = await createSpecBazel('echo QUJD');
+
+    Object.defineProperty(spec.env, 'SPEC_BROKEN', {
+      enumerable: true,
+      get: () =>
+      {
+        throw new Error('a bug');
+      },
+    });
+
+    await expect(spec.bazel.loadFileStart('/var/tmp/home/stderr', 64)).rejects.toThrow('a bug');
   });
 });

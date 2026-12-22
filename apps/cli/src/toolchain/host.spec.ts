@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CompilerCommandText } from './host.ts';
-
+import { SPEC_AVX2_CPU_INFO_TEXT, SPEC_NO_AVX2_CPU_INFO_TEXT, specCommandTexts } from '../testing/compiler-host.ts';
 import { findAvx2Fault, hostToCompilerRoute } from './host.ts';
 
-const commandTexts: CompilerCommandText[] = ['bell build', 'bell check'];
-
-const AVX2_CPU_INFO_TEXT = 'processor\t: 0\nflags\t\t: fpu sse2 avx avx2 bmi2\n';
-const AVX_CPU_INFO_TEXT = 'processor\t: 0\nflags\t\t: fpu sse2 avx\n';
 const USER = { userId: 1000, groupId: 1000 };
 
 describe('hostToCompilerRoute', () =>
@@ -41,7 +36,7 @@ describe('hostToCompilerRoute', () =>
     { platform: 'linux', arch: 'arm64', user: null, machine: 'linux/arm64' },
   ])('refuses $machine, names it, and names the hosts that run each command', (testCase) =>
   {
-    for (const commandText of commandTexts)
+    for (const commandText of specCommandTexts)
     {
       const route = hostToCompilerRoute({
         platform: testCase.platform,
@@ -66,11 +61,11 @@ describe('findAvx2Fault', () =>
 {
   it('finds no fault on a CPU with AVX2', () =>
   {
-    expect(findAvx2Fault(AVX2_CPU_INFO_TEXT, 'bell build')).toBeNull();
+    expect(findAvx2Fault(SPEC_AVX2_CPU_INFO_TEXT, 'bell build')).toBeNull();
   });
 
   it.each([
-    { cpuInfoText: AVX_CPU_INFO_TEXT, title: 'flags without avx2' },
+    { cpuInfoText: SPEC_NO_AVX2_CPU_INFO_TEXT, title: 'flags without avx2' },
     { cpuInfoText: 'processor\t: 0\n', title: 'no flags line' },
     { cpuInfoText: null, title: 'an unreadable /proc/cpuinfo' },
   ])('answers host-unsupported for $title, with the fix that a container does not help', (testCase) =>
@@ -82,9 +77,9 @@ describe('findAvx2Fault', () =>
     expect(fault?.fix).toContain('a container shares the CPU of this machine');
   });
 
-  it.each(commandTexts)('names %s in its message and its fix', (commandText) =>
+  it.each(specCommandTexts)('names %s in its message and its fix', (commandText) =>
   {
-    expect(findAvx2Fault(AVX_CPU_INFO_TEXT, commandText)).toEqual({
+    expect(findAvx2Fault(SPEC_NO_AVX2_CPU_INFO_TEXT, commandText)).toEqual({
       code: 'host-unsupported',
       message:
         `${commandText} runs the Rattle compiler, which runs on x86-64 Linux with AVX2 only, and this machine is x86-64 Linux without AVX2.`,

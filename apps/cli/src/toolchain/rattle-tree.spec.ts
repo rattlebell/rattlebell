@@ -14,6 +14,7 @@ import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
 import { createProofKitStore } from '../lib/toolchain-store.ts';
+import { SPEC_AVX2_CPU_INFO_TEXT, SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
 import { buildSpecCrateManifest, SPEC_LOCKED_TOOLCHAIN, SPEC_RATTLE } from '../testing/project-crates.ts';
 import { createSpecRattleTree } from '../testing/rattle-tree.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -32,8 +33,6 @@ const lockedLockfile: Lockfile = lockfileSchema.parse({
   packages: {},
 });
 
-const NO_AVX2_CPU_INFO_TEXT = 'flags\t\t: fpu\n';
-
 const findSpecTree = (params: {
   env: Record<string, string>;
   manifest?: Manifest;
@@ -51,7 +50,7 @@ const findSpecTree = (params: {
     route: { kind: 'native' },
     loadCpuInfoText: () =>
     {
-      return Promise.resolve(params.cpuInfoText ?? 'flags\t\t: fpu avx2\n');
+      return Promise.resolve(params.cpuInfoText ?? SPEC_AVX2_CPU_INFO_TEXT);
     },
   });
 };
@@ -66,7 +65,7 @@ describe('findVerifiedBuildTree', () =>
     const tree = await findSpecTree({
       env: { RATTLE_HOME: checkoutFolderPath },
       proofKits: createProofKitStore('/nowhere/proof-kits'),
-      cpuInfoText: NO_AVX2_CPU_INFO_TEXT,
+      cpuInfoText: SPEC_NO_AVX2_CPU_INFO_TEXT,
     });
 
     expect(tree).toEqual({ success: true, value: { kind: 'rattle-home', folderPath: checkoutFolderPath } });
@@ -167,7 +166,7 @@ describe('findVerifiedBuildTree', () =>
       env: {},
       manifest: unpinnedManifest,
       proofKits: createProofKitStore(await createTemporaryFolder()),
-      cpuInfoText: NO_AVX2_CPU_INFO_TEXT,
+      cpuInfoText: SPEC_NO_AVX2_CPU_INFO_TEXT,
     });
 
     expect(tree).toMatchObject({ success: false, error: { code: 'host-unsupported' } });

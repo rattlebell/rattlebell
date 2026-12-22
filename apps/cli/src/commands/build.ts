@@ -1,6 +1,7 @@
+import type { ChildProcessLineReporter, ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import type { Command, CommandContext } from '../command.ts';
+import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
 import type { BuildPlan } from '../resolve/build-plan.ts';
 import type { DockerMount } from '../toolchain/docker/run.ts';
 import type { CompilerRoute, HostUser } from '../toolchain/host.ts';
@@ -127,6 +128,41 @@ const createOutputFolder = (outputFolderPath: string): Promise<BellResult<string
   });
 };
 
+// Stops at the first step that fails; null when every step succeeded.
+const runBuildSteps = async (params: {
+  plan: BuildPlan;
+  report: ReportCommandEvent;
+  runStep: (
+    step: BuildPlan['steps'][number],
+    onLine: ChildProcessLineReporter,
+  ) => Promise<BellResult<ChildProcessOutcome>>;
+}): Promise<BellError | null> =>
+{
+  for (const step of params.plan.steps)
+  {
+    params.report({ kind: 'activity', label: `Compiling ${step.crateName}`, progress: null });
+
+    const outcome = await params.runStep(step, (stream, line) =>
+    {
+      params.report({ kind: 'compiler-output', stream: stream, line: line });
+    });
+
+    if (!outcome.success)
+    {
+      return outcome.error;
+    }
+
+    const stepError = compilerStepOutcomeToError({ outcome: outcome.value, crateName: step.crateName });
+
+    if (stepError !== null)
+    {
+      return stepError;
+    }
+  }
+
+  return null;
+};
+
 const runNativeBuild = async (params: {
   plan: BuildPlan;
   projectFolderPath: string;
@@ -143,29 +179,22 @@ const runNativeBuild = async (params: {
 
   const compilerEnv = buildChildProcessEnv(params.context.env);
 
-  for (const step of params.plan.steps)
-  {
-    params.context.report({ kind: 'activity', label: `Compiling ${step.crateName}`, progress: null });
-
-    const outcome = await runChildProcess({
-      command: step.command,
-      folderPath: params.projectFolderPath,
-      env: compilerEnv,
-      onLine: (stream, line) =>
-      {
-        params.context.report({ kind: 'compiler-output', stream: stream, line: line });
-      },
-      timeout: null,
-    });
-    const stepError = compilerStepOutcomeToError({ outcome: outcome, crateName: step.crateName });
-
-    if (stepError !== null)
+  return runBuildSteps({
+    plan: params.plan,
+    report: params.context.report,
+    runStep: async (step, onLine) =>
     {
-      return stepError;
-    }
-  }
+      const outcome = await runChildProcess({
+        command: step.command,
+        folderPath: params.projectFolderPath,
+        env: compilerEnv,
+        onLine: onLine,
+        timeout: null,
+      });
 
-  return null;
+      return { success: true, value: outcome };
+    },
+  });
 };
 
 // Each mount reaches the container at the path the plan names, so every command of the plan holds as it is.
@@ -233,55 +262,49 @@ const runContainerBuild = async (params: {
     return mounts.error;
   }
 
-  for (const step of params.plan.steps)
-  {
-    params.context.report({ kind: 'activity', label: `Compiling ${step.crateName}`, progress: null });
+  return runBuildSteps({
+    plan: params.plan,
+    report: params.context.report,
+    runStep: async (step, onLine) =>
+    {
+      const programText = `the compiler of the crate ${step.crateName}`;
+      const end = await runDockerContainer({
+        run: buildCompilerDockerRun({
+          command: step.command,
+          folderPath: params.projectFolderPath,
+          mounts: mounts.value,
+          user: params.user,
+        }),
+        commandText: 'bell build',
+        programText: programText,
+        // bell build has always named a run that Docker refused build-failed.
+        runFailedCode: 'build-failed',
+        platform: params.context.host.platform,
+        env: dockerEnv,
+        timeout: null,
+        onLine: onLine,
+      });
 
-    const programText = `the compiler of the crate ${step.crateName}`;
-    const end = await runDockerContainer({
-      run: buildCompilerDockerRun({
-        command: step.command,
-        folderPath: params.projectFolderPath,
-        mounts: mounts.value,
-        user: params.user,
-      }),
-      commandText: 'bell build',
-      programText: programText,
-      platform: params.context.host.platform,
-      env: dockerEnv,
-      timeout: null,
-      onLine: (stream, line) =>
+      if (!end.success)
       {
-        params.context.report({ kind: 'compiler-output', stream: stream, line: line });
-      },
-    });
+        return end;
+      }
 
-    if (!end.success)
-    {
-      return end.error;
-    }
+      const illegalInstructionError = findIllegalInstructionError({
+        exitCodes: end.value.kind === 'exited' ? [end.value.exitCode] : [],
+        commandText: 'bell build',
+        programText: programText,
+        platform: params.context.host.platform,
+      });
 
-    const illegalInstructionError = findIllegalInstructionError({
-      exitCodes: end.value.kind === 'exited' ? [end.value.exitCode] : [],
-      commandText: 'bell build',
-      programText: programText,
-      platform: params.context.host.platform,
-    });
+      if (illegalInstructionError !== null)
+      {
+        return { success: false, error: illegalInstructionError };
+      }
 
-    if (illegalInstructionError !== null)
-    {
-      return illegalInstructionError;
-    }
-
-    const stepError = compilerStepOutcomeToError({ outcome: end.value, crateName: step.crateName });
-
-    if (stepError !== null)
-    {
-      return stepError;
-    }
-  }
-
-  return null;
+      return end;
+    },
+  });
 };
 
 export const buildCommand: Command<'build', BuildResult> = {
@@ -373,27 +396,20 @@ export const buildCommand: Command<'build', BuildResult> = {
       return compilerHome;
     }
 
+    let buildError: BellError | null;
+
     switch (route.value.kind)
     {
       case 'native':
-      {
-        const buildError = await runNativeBuild({
+        buildError = await runNativeBuild({
           plan: plan.value,
           projectFolderPath: project.value.folderPath,
           outputFolderPath: outputFolderPath,
           context: context,
         });
-
-        if (buildError !== null)
-        {
-          return { success: false, error: buildError };
-        }
-
-        return { success: true, value: { isPrintOnly: false, outputPath: outputPath, isRunnableOnHost: true } };
-      }
+        break;
       case 'container':
-      {
-        const buildError = await runContainerBuild({
+        buildError = await runContainerBuild({
           plan: plan.value,
           projectFolderPath: project.value.folderPath,
           outputFolderPath: outputFolderPath,
@@ -401,15 +417,18 @@ export const buildCommand: Command<'build', BuildResult> = {
           user: route.value.user,
           context: context,
         });
-
-        if (buildError !== null)
-        {
-          return { success: false, error: buildError };
-        }
-
-        return { success: true, value: { isPrintOnly: false, outputPath: outputPath, isRunnableOnHost: false } };
-      }
+        break;
     }
+
+    if (buildError !== null)
+    {
+      return { success: false, error: buildError };
+    }
+
+    return {
+      success: true,
+      value: { isPrintOnly: false, outputPath: outputPath, isRunnableOnHost: route.value.kind === 'native' },
+    };
   },
   text: (result) =>
   {

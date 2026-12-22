@@ -255,19 +255,25 @@ describe('toCrateRunOutcomes', () =>
       failedActions: [buildSpecFailedAction({ packageName: 'base' })],
     };
 
-    expect(toCrateRunOutcomes({ crates: crates, events: events, runEnd: { kind: 'timed-out' }, diagnostics: {} }))
-      .toEqual([
-        expect.objectContaining({ name: 'base', kind: 'step-failed' }),
-        { name: 'util', kind: 'built' },
-        { name: 'lib', kind: 'not-built', cause: { kind: 'dependency', names: ['base'] } },
-        { name: 'app', kind: 'not-built', cause: { kind: 'dependency', names: ['lib'] } },
-      ]);
+    const outcomes = toCrateRunOutcomes({
+      crates: crates,
+      events: events,
+      runEnd: { kind: 'timed-out', exitCode: null },
+      diagnostics: {},
+    });
+
+    expect(outcomes).toEqual([
+      expect.objectContaining({ name: 'base', kind: 'step-failed' }),
+      { name: 'util', kind: 'built' },
+      { name: 'lib', kind: 'not-built', cause: { kind: 'dependency', names: ['base'] } },
+      { name: 'app', kind: 'not-built', cause: { kind: 'dependency', names: ['lib'] } },
+    ]);
   });
 
   it.each<{ title: string; runEnd: Parameters<typeof toCrateRunOutcomes>[0]['runEnd']; outcome: CrateRunOutcome; }>([
     {
       title: 'timed-out for a run that outlasted its timeout',
-      runEnd: { kind: 'timed-out' },
+      runEnd: { kind: 'timed-out', exitCode: 8 },
       outcome: { name: packageNameSchema.parse('lib'), kind: 'not-built', cause: { kind: 'timed-out' } },
     },
     {

@@ -1,5 +1,5 @@
 import type { ChildProcessEnd, ChildProcessOutcome } from '@rattlebell/child-process/child-process';
-import type { BellError, BellErrorCode, BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CompilerCommandText } from '../host.ts';
 
@@ -7,22 +7,23 @@ import { formatChildProcessOutcome } from '@rattlebell/child-process/child-proce
 
 const AMD64_EMULATION_COMMAND = 'docker run --privileged --rm tonistiigi/binfmt --install amd64';
 
-const buildDockerNotFoundError = (commandText: CompilerCommandText): BellError =>
-{
-  return {
-    code: 'docker-not-found',
-    message: `${commandText} runs the Rattle compiler in Docker on this machine, and finds no \`docker\` on the PATH.`,
-    fix:
-      `Install Docker Desktop, or Docker Engine on Linux, so that \`docker\` is on the PATH, then run \`${commandText}\` again.`,
-  };
-};
-
-const buildDockerNotRunningError = (params: {
+const buildDockerUnavailableError = (params: {
   outcome: ChildProcessOutcome;
   dockerCommandText: 'docker version' | 'docker run';
   commandText: CompilerCommandText;
 }): BellError =>
 {
+  if (params.outcome.kind === 'not-started' && params.outcome.errorCode === 'ENOENT')
+  {
+    return {
+      code: 'docker-not-found',
+      message:
+        `${params.commandText} runs the Rattle compiler in Docker on this machine, and finds no \`docker\` on the PATH.`,
+      fix:
+        `Install Docker Desktop, or Docker Engine on Linux, so that \`docker\` is on the PATH, then run \`${params.commandText}\` again.`,
+    };
+  }
+
   return {
     code: 'docker-not-running',
     message:
@@ -44,12 +45,7 @@ export const dockerProbeOutcomeToError = (
     return null;
   }
 
-  if (outcome.kind === 'not-started' && outcome.errorCode === 'ENOENT')
-  {
-    return buildDockerNotFoundError(commandText);
-  }
-
-  return buildDockerNotRunningError({
+  return buildDockerUnavailableError({
     outcome: outcome,
     dockerCommandText: 'docker version',
     commandText: commandText,
@@ -65,6 +61,14 @@ const execFormatErrorExpressions = [
 export const isExecFormatErrorLine = (line: string): boolean =>
 {
   return execFormatErrorExpressions.some((expression) => expression.test(line));
+};
+
+// The docker client prints it when a third signal ends it, and leaves its container running.
+const FORCED_CLIENT_EXIT_LINE = 'got 3 SIGTERM/SIGINTs, forcefully exiting';
+
+export const isForcedClientExitLine = (line: string): boolean =>
+{
+  return line === FORCED_CLIENT_EXIT_LINE;
 };
 
 const buildExecFormatError = (params: {
@@ -83,11 +87,8 @@ const buildExecFormatError = (params: {
   };
 };
 
-// The code of a run Docker itself refused, which bell build has always named build-failed.
-const dockerRunFailedCodes = {
-  'bell build': 'build-failed',
-  'bell check': 'docker-run-failed',
-} as const satisfies Record<CompilerCommandText, BellErrorCode>;
+// The code of the error for a run Docker itself refused.
+export type DockerRunFailedCode = 'build-failed' | 'docker-run-failed';
 
 const DOCKER_RUN_FAILED_MIN_EXIT_CODE = 125;
 const DOCKER_RUN_FAILED_MAX_EXIT_CODE = 127;
@@ -97,21 +98,19 @@ export const dockerRunOutcomeToEnd = (params: {
   outcome: ChildProcessOutcome;
   // True when the run reported a line of isExecFormatErrorLine.
   hasExecFormatError: boolean;
+  // True when the run reported a line of isForcedClientExitLine.
+  hasForcedClientExit: boolean;
   commandText: CompilerCommandText;
   programText: string;
   platform: string;
+  runFailedCode: DockerRunFailedCode;
 }): BellResult<ChildProcessEnd> =>
 {
   if (params.outcome.kind === 'not-started')
   {
-    if (params.outcome.errorCode === 'ENOENT')
-    {
-      return { success: false, error: buildDockerNotFoundError(params.commandText) };
-    }
-
     return {
       success: false,
-      error: buildDockerNotRunningError({
+      error: buildDockerUnavailableError({
         outcome: params.outcome,
         dockerCommandText: 'docker run',
         commandText: params.commandText,
@@ -122,6 +121,12 @@ export const dockerRunOutcomeToEnd = (params: {
   if (params.outcome.kind !== 'exited' || params.outcome.exitCode === 0)
   {
     return { success: true, value: params.outcome };
+  }
+
+  // The exit code is the client's own, and SIGINT is the one signal bell passes on to it.
+  if (params.hasForcedClientExit)
+  {
+    return { success: true, value: { kind: 'killed', signal: 'SIGINT' } };
   }
 
   if (params.hasExecFormatError)
@@ -144,7 +149,7 @@ export const dockerRunOutcomeToEnd = (params: {
     return {
       success: false,
       error: {
-        code: dockerRunFailedCodes[params.commandText],
+        code: params.runFailedCode,
         message:
           `Docker could not run ${params.programText} in the container: docker run exited with the code ${params.outcome.exitCode}.`,
         fix:
