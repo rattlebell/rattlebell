@@ -32,6 +32,7 @@ import { createTerminalRenderer, isPersonReadingStderr } from './terminal/index.
 import { findProcessScreen, processTerminalOutput } from './terminal/process-terminal.ts';
 import { createUpdateNoticeSources, startUpdateNotice } from './update-notice/notice.ts';
 import { isUpdateNoticeWanted, UPDATE_CHECK_FILE_NAME } from './update-notice/rules.ts';
+import { findUpdateCommand } from './update-notice/update-command.ts';
 
 const GENERAL_USAGE = 'bell <command> [options]';
 
@@ -500,6 +501,7 @@ if (import.meta.main)
   const updateNotice = createUpdateNoticeSources({
     checkFilePath: join(findRattlebellHomePath(env), UPDATE_CHECK_FILE_NAME),
     fetch: fetch,
+    updateCommand: findUpdateCommand(import.meta.url),
   });
 
   process.exitCode = await runBell({

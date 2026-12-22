@@ -192,6 +192,7 @@ const buildSpecUpdateNoticeSources = (keptCheck: UpdateCheck | null): UpdateNoti
     saveCheck: () => Promise.resolve(),
     fetchLatestVersion: () => Promise.resolve(null),
     now: () => SPEC_NOW,
+    updateCommand: 'npm install --global rattlebell',
   };
 };
 

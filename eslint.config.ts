@@ -193,6 +193,7 @@ const pureFiles: PureFile[] = [
   { file: 'packages/resolver/src/**' },
   { file: 'apps/cli/src/resolve/**' },
   { file: 'apps/cli/src/update-notice/rules.ts' },
+  { file: 'apps/cli/src/update-notice/update-command.ts' },
   { file: 'apps/cli/release/npm-release-tag.ts' },
   { file: 'apps/cli/release/changelog.ts' },
   { file: 'apps/cli/release/pull-request-title.ts', patterns: [installFreeTitleCheckPattern] },

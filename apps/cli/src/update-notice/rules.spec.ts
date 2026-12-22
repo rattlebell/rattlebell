@@ -19,6 +19,7 @@ const toVersion = (text: string): Version =>
 };
 
 const NOW = new Date('2026-12-21T12:00:00.000Z');
+const UPDATE_COMMAND = 'brew upgrade rattlebell';
 const HOURS_AGO_23 = '2026-12-20T13:00:00.000Z';
 const HOURS_AGO_24 = '2026-12-20T12:00:00.000Z';
 
@@ -65,9 +66,10 @@ describe('buildNextUpdateCheck', () =>
       answer: null,
       now: NOW,
       runningVersion: toVersion('0.3.0'),
+      updateCommand: UPDATE_COMMAND,
     })).toEqual({
       check: { ...buildCheck('0.4.0', NOW.toISOString()) },
-      notice: 'bell 0.4.0 is out, this is 0.3.0. Update with: npm install --global rattlebell',
+      notice: 'bell 0.4.0 is out, this is 0.3.0. Update with: brew upgrade rattlebell',
     });
   });
 
@@ -79,9 +81,10 @@ describe('buildNextUpdateCheck', () =>
       answer: null,
       now: NOW,
       runningVersion: toVersion('0.4.0-rc.1'),
+      updateCommand: UPDATE_COMMAND,
     });
 
-    expect(next.notice).toBe('bell 0.4.0 is out, this is 0.4.0-rc.1. Update with: npm install --global rattlebell');
+    expect(next.notice).toBe('bell 0.4.0 is out, this is 0.4.0-rc.1. Update with: brew upgrade rattlebell');
   });
 
   it.each(['0.4.0', '0.5.0', '0.5.0-rc.1'])('shows no notice to running %s against 0.4.0', (running) =>
@@ -94,6 +97,7 @@ describe('buildNextUpdateCheck', () =>
       answer: null,
       now: NOW,
       runningVersion: toVersion(running),
+      updateCommand: UPDATE_COMMAND,
     })).toEqual({ check: kept, notice: null });
   });
 
@@ -105,6 +109,7 @@ describe('buildNextUpdateCheck', () =>
       answer: null,
       now: NOW,
       runningVersion: toVersion('0.3.0'),
+      updateCommand: UPDATE_COMMAND,
     });
     const shownDayAgo = buildNextUpdateCheck({
       kept: buildCheck('0.4.0', HOURS_AGO_24),
@@ -112,6 +117,7 @@ describe('buildNextUpdateCheck', () =>
       answer: null,
       now: NOW,
       runningVersion: toVersion('0.3.0'),
+      updateCommand: UPDATE_COMMAND,
     });
 
     expect(shownRecently.notice).toBeNull();
@@ -128,6 +134,7 @@ describe('buildNextUpdateCheck', () =>
       answer: toVersion('0.2.1'),
       now: NOW,
       runningVersion: toVersion('0.2.1'),
+      updateCommand: UPDATE_COMMAND,
     })).toEqual({
       check: { checkedAt: startedAt.toISOString(), latestVersion: '0.2.1', noticeShownAt: null },
       notice: null,
@@ -143,6 +150,7 @@ describe('buildNextUpdateCheck', () =>
       answer: null,
       now: NOW,
       runningVersion: toVersion('0.3.0'),
+      updateCommand: UPDATE_COMMAND,
     });
     const firstNext = buildNextUpdateCheck({
       kept: null,
@@ -150,6 +158,7 @@ describe('buildNextUpdateCheck', () =>
       answer: null,
       now: NOW,
       runningVersion: toVersion('0.3.0'),
+      updateCommand: UPDATE_COMMAND,
     });
 
     expect(keptNext.check).toEqual({
@@ -171,6 +180,7 @@ describe('buildNextUpdateCheck', () =>
       answer: null,
       now: NOW,
       runningVersion: toVersion('0.3.0'),
+      updateCommand: UPDATE_COMMAND,
     })).toEqual({ check: null, notice: null });
   });
 });

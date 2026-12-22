@@ -21,7 +21,7 @@ The registry, when `--registry` is left out. With neither set, `bell` uses `http
 
 ## RATTLEBELL_HOME
 
-The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. Installed toolchains live under `<RATTLEBELL_HOME>/toolchains/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
+The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. Installed toolchains live under `<RATTLEBELL_HOME>/toolchains/`, and the [install with curl](/docs/install-the-cli#curl) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
 
 ## RATTLEBELL_ANIMATION
 
@@ -31,7 +31,7 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 
 At most once a day, `bell` asks npm for the newest version of the CLI with `GET https://registry.npmjs.org/-/package/rattlebell/dist-tags`, beside the command it runs and never waiting for the answer. It never asks in CI, under `--json`, when stderr is no terminal, or for `bell completion`. The request carries nothing beyond what an HTTP client sends. The answer is kept in `update-check.json` in `RATTLEBELL_HOME`.
 
-When npm holds a newer version than the one that runs, `bell` writes one line on stderr, at most once a day, that names `npm install --global rattlebell`. Set `RATTLEBELL_UPDATE_NOTICE` to `off` to switch off both the request and the notice.
+When npm holds a newer version than the one that runs, `bell` writes one line on stderr, at most once a day, that names the command that [updates your install](/docs/install-the-cli#update). Set `RATTLEBELL_UPDATE_NOTICE` to `off` to switch off both the request and the notice.
 
 ## RATTLE_HOME
 
