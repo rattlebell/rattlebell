@@ -5,10 +5,6 @@ const VERSION_LINE_PREFIX = 'bazel ';
 // An output that is no version line can be long, such as a page of a wrapper; the message quotes only its start.
 const QUOTED_OUTPUT_MAX_LENGTH = 200;
 
-// The fix of every fault of the Bazel bell check runs: a missing one and one of another version.
-export const BAZELISK_FIX =
-  'Install Bazelisk as `bazel` on the PATH, which runs the version that the .bazelversion of the Rattle tree names, then run `bell check` again.';
-
 const quoteOutputLine = (line: string): string =>
 {
   return line.length > QUOTED_OUTPUT_MAX_LENGTH ? `${line.slice(0, QUOTED_OUTPUT_MAX_LENGTH)}…` : line;
@@ -32,6 +28,8 @@ const findPrintedVersion = (versionOutput: string): string | null =>
 export const findBazelVersionFault = (params: {
   requiredVersionText: string;
   versionOutput: string;
+  // How to get the required version where this Bazel runs.
+  mismatchFix: string;
 }): BellError | null =>
 {
   const requiredVersion = params.requiredVersionText.trim();
@@ -50,7 +48,7 @@ export const findBazelVersionFault = (params: {
     return {
       code: 'bazel-version-mismatch',
       message: `\`bazel --version\` printed ${printed}; the Rattle tree needs Bazel ${requiredVersion}.`,
-      fix: BAZELISK_FIX,
+      fix: params.mismatchFix,
     };
   }
 
@@ -59,6 +57,6 @@ export const findBazelVersionFault = (params: {
   return {
     code: 'bazel-version-mismatch',
     message: `\`bazel --version\` printed Bazel ${quotedVersion}; the Rattle tree needs Bazel ${requiredVersion}.`,
-    fix: BAZELISK_FIX,
+    fix: params.mismatchFix,
   };
 };
