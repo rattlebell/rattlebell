@@ -1,4 +1,4 @@
-import { chmod, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -7,7 +7,6 @@ import type { ArchiveEntry } from '@rattlebell/archive/rules';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 
-import type { CommandContext } from '../command.ts';
 import type { ProofKitStore } from '../lib/toolchain-store.ts';
 
 import { proofKitArchiveRules } from '@rattlebell/archive/proof-kit-rules';
@@ -15,11 +14,16 @@ import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
 import { createProofKitStore } from '../lib/toolchain-store.ts';
-import { SPEC_CONTAINER_HOST, SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
+import { SPEC_AVX2_CPU_INFO_TEXT, SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
 import { buildSpecCrateManifest, SPEC_LOCKED_TOOLCHAIN, SPEC_RATTLE } from '../testing/project-crates.ts';
 import { createSpecRattleTree } from '../testing/rattle-tree.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { findTreeX86ModelPath, findVerifiedBuildTree, RATTLE_TREE_VERIFIED_BUILD_PATHS } from './rattle-tree.ts';
+import {
+  findTreeX86ModelPath,
+  findVerifiedBuildTree,
+  loadRattleTreeFolders,
+  RATTLE_TREE_VERIFIED_BUILD_PATHS,
+} from './rattle-tree.ts';
 
 const pinnedManifest = buildSpecCrateManifest({ name: 'app', rattle: SPEC_RATTLE });
 const unpinnedManifest = buildSpecCrateManifest({ name: 'app' });
@@ -34,7 +38,7 @@ const findSpecTree = (params: {
   manifest?: Manifest;
   lockfile?: Lockfile;
   proofKits: ProofKitStore;
-  host?: CommandContext['host'];
+  cpuInfoText?: string;
 }): ReturnType<typeof findVerifiedBuildTree> =>
 {
   return findVerifiedBuildTree({
@@ -43,13 +47,17 @@ const findSpecTree = (params: {
     manifest: params.manifest ?? pinnedManifest,
     lockfile: params.lockfile ?? lockedLockfile,
     proofKits: params.proofKits,
-    host: params.host ?? SPEC_SUPPORTED_HOST,
+    route: { kind: 'native' },
+    loadCpuInfoText: () =>
+    {
+      return Promise.resolve(params.cpuInfoText ?? SPEC_AVX2_CPU_INFO_TEXT);
+    },
   });
 };
 
 describe('findVerifiedBuildTree', () =>
 {
-  it('answers the checkout of RATTLE_HOME that holds every path, on any host', async () =>
+  it('answers the checkout of RATTLE_HOME that holds every path, on a CPU without AVX2 too', async () =>
   {
     const checkoutFolderPath = await createTemporaryFolder();
     await createSpecRattleTree(checkoutFolderPath);
@@ -57,7 +65,7 @@ describe('findVerifiedBuildTree', () =>
     const tree = await findSpecTree({
       env: { RATTLE_HOME: checkoutFolderPath },
       proofKits: createProofKitStore('/nowhere/proof-kits'),
-      host: SPEC_CONTAINER_HOST,
+      cpuInfoText: SPEC_NO_AVX2_CPU_INFO_TEXT,
     });
 
     expect(tree).toEqual({ success: true, value: { kind: 'rattle-home', folderPath: checkoutFolderPath } });
@@ -158,7 +166,7 @@ describe('findVerifiedBuildTree', () =>
       env: {},
       manifest: unpinnedManifest,
       proofKits: createProofKitStore(await createTemporaryFolder()),
-      host: SPEC_CONTAINER_HOST,
+      cpuInfoText: SPEC_NO_AVX2_CPU_INFO_TEXT,
     });
 
     expect(tree).toMatchObject({ success: false, error: { code: 'host-unsupported' } });
@@ -227,5 +235,76 @@ describe('findTreeX86ModelPath', () =>
   it('answers nothing for a checkout, whose module finds the model beside itself', () =>
   {
     expect(findTreeX86ModelPath({ kind: 'rattle-home', folderPath: '/home/dev/rattle/rattle' })).toBeNull();
+  });
+});
+
+describe('loadRattleTreeFolders', () =>
+{
+  // Creates the folders of a checkout and answers its real path.
+  const createSpecCheckout = async (folderNames: string[]): Promise<string> =>
+  {
+    const checkoutPath = await realpath(await createTemporaryFolder());
+
+    for (const folderName of folderNames)
+    {
+      await mkdir(join(checkoutPath, folderName));
+    }
+
+    return checkoutPath;
+  };
+
+  it('answers a tree of the store alone, whatever lies beside it', async () =>
+  {
+    const storePath = await createSpecCheckout(['kit', 'antt', 'x86-model']);
+    const treePath = join(storePath, 'kit');
+
+    expect(await loadRattleTreeFolders({ kind: 'in-store', folderPath: treePath })).toEqual({
+      success: true,
+      value: [{ path: treePath, sourcePath: treePath }],
+    });
+  });
+
+  it('answers a checkout with the folders antt and x86-model beside it', async () =>
+  {
+    const checkoutPath = await createSpecCheckout(['rattle', 'antt', 'x86-model', 'docs']);
+    const treePath = join(checkoutPath, 'rattle');
+
+    expect(await loadRattleTreeFolders({ kind: 'rattle-home', folderPath: treePath })).toEqual({
+      success: true,
+      value: [
+        { path: treePath, sourcePath: treePath },
+        { path: join(checkoutPath, 'antt'), sourcePath: join(checkoutPath, 'antt') },
+        { path: join(checkoutPath, 'x86-model'), sourcePath: join(checkoutPath, 'x86-model') },
+      ],
+    });
+  });
+
+  it('answers a checkout with nothing beside it alone', async () =>
+  {
+    const treePath = join(await createSpecCheckout(['rattle']), 'rattle');
+
+    expect(await loadRattleTreeFolders({ kind: 'rattle-home', folderPath: treePath })).toEqual({
+      success: true,
+      value: [{ path: treePath, sourcePath: treePath }],
+    });
+  });
+
+  it('takes the folders beside the real path of a linked checkout and names them beside the link', async () =>
+  {
+    const checkoutPath = await createSpecCheckout(['rattle', 'antt', 'x86-model']);
+    const linkFolderPath = await createTemporaryFolder();
+    const linkPath = join(linkFolderPath, 'rattle-link');
+    await symlink(join(checkoutPath, 'rattle'), linkPath);
+
+    const folders = await loadRattleTreeFolders({ kind: 'rattle-home', folderPath: linkPath });
+
+    expect(folders).toEqual({
+      success: true,
+      value: [
+        { path: linkPath, sourcePath: linkPath },
+        { path: join(linkFolderPath, 'antt'), sourcePath: join(checkoutPath, 'antt') },
+        { path: join(linkFolderPath, 'x86-model'), sourcePath: join(checkoutPath, 'x86-model') },
+      ],
+    });
   });
 });

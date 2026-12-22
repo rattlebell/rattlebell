@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PackageName } from '@rattlebell/contract/names';
 
-import { compilerStepOutcomeToError } from './compiler-step.ts';
+import { compilerStepOutcomeToError } from './step.ts';
 
 const CRATE_NAME = 'rattle-core' as PackageName;
 

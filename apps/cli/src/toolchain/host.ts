@@ -1,4 +1,4 @@
-import type { BellError } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 export type HostUser = {
   userId: number;
@@ -14,21 +14,10 @@ export type CompilerRouteContainer = {
   user: HostUser;
 };
 
-export type CompilerRouteUnsupported = {
-  kind: 'unsupported';
-  error: BellError;
-};
-
-export type CompilerRoute = CompilerRouteNative | CompilerRouteContainer | CompilerRouteUnsupported;
+export type CompilerRoute = CompilerRouteNative | CompilerRouteContainer;
 
 // The commands that run the Rattle compiler on this machine.
 export type CompilerCommandText = 'bell build' | 'bell check';
-
-// Completes the fix of a host fault: where the command runs the compiler natively.
-const nativeHostAdvice = {
-  'bell build': 'Build on an x86-64 Linux machine with AVX2',
-  'bell check': 'Run `bell check` on an x86-64 Linux machine with AVX2',
-} as const satisfies Record<CompilerCommandText, string>;
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 
@@ -58,24 +47,26 @@ export const hostToCompilerRoute = (params: {
   platform: string;
   arch: string;
   user: HostUser | null;
-}): CompilerRoute =>
+  commandText: CompilerCommandText;
+}): BellResult<CompilerRoute> =>
 {
   if (isNativeCompilerHost(params))
   {
-    return { kind: 'native' };
+    return { success: true, value: { kind: 'native' } };
   }
 
   if ((params.platform === 'darwin' || params.platform === 'linux') && params.user !== null)
   {
-    return { kind: 'container', user: params.user };
+    return { success: true, value: { kind: 'container', user: params.user } };
   }
 
   return {
-    kind: 'unsupported',
+    success: false,
     error: {
       code: 'host-unsupported',
-      message: `bell build cannot run the Rattle compiler on this machine, which is ${params.platform}/${params.arch}.`,
-      fix: 'Build on macOS, on Linux, or on an x86-64 Linux machine with AVX2.',
+      message:
+        `${params.commandText} cannot run the Rattle compiler on this machine, which is ${params.platform}/${params.arch}.`,
+      fix: `Run \`${params.commandText}\` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.`,
     },
   };
 };
@@ -92,28 +83,7 @@ export const findAvx2Fault = (cpuInfoText: string | null, commandText: CompilerC
     code: 'host-unsupported',
     message:
       `${commandText} runs the Rattle compiler, which runs on x86-64 Linux with AVX2 only, and this machine is x86-64 Linux without AVX2.`,
-    fix: `${nativeHostAdvice[commandText]}: a container shares the CPU of this machine, so it does not help.`,
+    fix:
+      `Run \`${commandText}\` on an x86-64 Linux machine with AVX2: a container shares the CPU of this machine, so it does not help.`,
   };
-};
-
-// Null when the machine runs the Rattle compiler natively, for a command that has no container route, else the error
-// that says why it does not.
-export const findNativeHostFault = (params: {
-  platform: string;
-  arch: string;
-  cpuInfoText: string | null;
-  commandText: CompilerCommandText;
-}): BellError | null =>
-{
-  if (!isNativeCompilerHost(params))
-  {
-    return {
-      code: 'host-unsupported',
-      message:
-        `${params.commandText} runs the Rattle compiler, which runs on x86-64 Linux with AVX2 only, and this machine is ${params.platform}/${params.arch}.`,
-      fix: `${nativeHostAdvice[params.commandText]}.`,
-    };
-  }
-
-  return findAvx2Fault(params.cpuInfoText, params.commandText);
 };

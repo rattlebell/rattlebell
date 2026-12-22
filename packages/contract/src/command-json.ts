@@ -22,13 +22,16 @@ export const commandJsonDocumentSchema = buildCommandJsonDocumentSchema(z.unknow
 
 const checkPackageIdentitySchema = z.object({ name: packageNameSchema, version: versionSchema });
 
-// The cause of an undecided package is for the reader of the output; a program reads only the state.
+// The cause of an undecided package and the fault of the machine are for the reader of the output; a program reads only
+// the state.
 export const checkCommandResultSchema = z.object({
   packages: z.array(z.discriminatedUnion('state', [
     checkPackageIdentitySchema.extend({ state: z.literal('accepted') }),
     checkPackageIdentitySchema.extend({ state: z.literal('refused'), refusal: platformCheckRefusalSchema }),
     checkPackageIdentitySchema.extend({ state: z.literal('undecided'), cause: z.unknown() }),
   ])),
+  // Unread, because a reader older than the CLI knows no error code added since and must not refuse the result for it.
+  hostFault: z.unknown().optional(),
 });
 
 export type CheckCommandResult = z.infer<typeof checkCommandResultSchema>;

@@ -154,8 +154,20 @@ const getPartPatterns = (file: string): ImportPattern[] =>
   return partPatterns(part);
 };
 
+const DOCKER_FOLDER_PATH = 'apps/cli/src/toolchain/docker/';
+
+const dockerUserPattern: ImportPattern = {
+  regex: '^\\.\\./(bazel|compiler)/',
+  message: 'The folder toolchain/docker knows of Docker alone; toolchain/bazel and toolchain/compiler build on it.',
+};
+
 const getFilePatterns = (file: string): ImportPattern[] =>
 {
+  if (file.startsWith(DOCKER_FOLDER_PATH))
+  {
+    return [...getPartPatterns(file), terminalFolderPattern, dockerUserPattern];
+  }
+
   if (file.startsWith('apps/cli/src/'))
   {
     return [...getPartPatterns(file), terminalFolderPattern];
@@ -203,7 +215,10 @@ const pureFiles: PureFile[] = [
   { file: 'apps/checker/src/passwd-entry.ts' },
   { file: 'apps/cli/src/terminal/animations.ts' },
   { file: 'apps/cli/src/toolchain/host.ts' },
-  { file: 'apps/cli/src/toolchain/container.ts' },
+  { file: 'apps/cli/src/toolchain/compiler/container.ts' },
+  { file: 'apps/cli/src/toolchain/docker/run.ts' },
+  { file: 'apps/cli/src/toolchain/docker/faults.ts' },
+  { file: 'apps/cli/src/toolchain/bazel/container-plan.ts' },
   {
     file: 'apps/cli/src/terminal/frame.ts',
     // Called with validateStream false, styleText formats a text and reads no stream and no environment; the syntax
@@ -244,6 +259,7 @@ export default defineConfig(
   restrictImports(['apps/cli/src/**'], getFilePatterns('apps/cli/src/**'), {
     ignores: ['apps/cli/src/main.ts', 'apps/cli/src/testing/**'],
   }),
+  restrictImports([`${DOCKER_FOLDER_PATH}**`], getFilePatterns(`${DOCKER_FOLDER_PATH}**`)),
   restrictImports(['apps/cli/src/main.ts'], [...getPartPatterns('apps/cli/src/main.ts'), terminalEntryPattern]),
   restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
   {

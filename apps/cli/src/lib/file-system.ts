@@ -7,6 +7,7 @@ import {
   link,
   lstat,
   readdir,
+  realpath,
   rename,
   rm,
   stat,
@@ -53,6 +54,15 @@ export const attemptFileSystemCall = async <T>(params: {
       },
     };
   }
+};
+
+export const loadRealPath = async (path: string): Promise<BellResult<string>> =>
+{
+  return attemptFileSystemCall({
+    action: 'resolve the path',
+    path: path,
+    call: () => realpath(path),
+  });
 };
 
 // The mode node gives a new file; the umask of the process narrows it.

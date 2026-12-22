@@ -16,6 +16,8 @@ type ChildProcessEndKilled = {
 
 type ChildProcessEndTimedOut = {
   kind: 'timed-out';
+  // Null when a signal ended the child; a child may also exit by itself within the grace.
+  exitCode: number | null;
 };
 
 // How a child that started ended; the pure core reads it as a type.
@@ -76,6 +78,8 @@ export type ChildProcessUser = {
   gid: number;
 };
 
+export type ChildProcessLineReporter = (stream: 'stdout' | 'stderr', line: string) => void;
+
 const isNoSuchProcessError = (error: unknown): boolean =>
 {
   return error instanceof Error && 'code' in error && error.code === 'ESRCH';
@@ -122,7 +126,7 @@ export const runChildProcess = (params: {
   command: string[];
   folderPath: string;
   env: Record<string, string>;
-  onLine: (stream: 'stdout' | 'stderr', line: string) => void;
+  onLine: ChildProcessLineReporter;
   // null runs the child without a bound.
   timeout: ChildProcessTimeout | null;
   // The user the child runs as; left out, it runs as the user of this process.
@@ -308,7 +312,7 @@ export const runChildProcess = (params: {
 
       if (timedOut)
       {
-        settleAfterExit({ kind: 'timed-out' });
+        settleAfterExit({ kind: 'timed-out', exitCode: exitCode });
       }
       else if (exitCode !== null)
       {

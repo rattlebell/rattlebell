@@ -124,10 +124,11 @@ describe('parseBuildEvents', () =>
     // Written from bes.proto in its proto3 JSON form, not recorded from a run.
     const event = buildSpecFailedActionEvent({ label: '//lib:lib', action: { success: true, type: 'RattleTheorem' } });
 
-    expect(parseBuildEvents(formatBuildEventLines([event])).failedActions).toEqual([]);
+    expect(parseBuildEvents(formatBuildEventLines([event])))
+      .toEqual({ builtLabels: [], failedActions: [] });
   });
 
-  it('reads a label of the main repository in its canonical form and skips the labels of other repositories', () =>
+  it('reads a label of the main repository in its canonical form and skips a built target of another', () =>
   {
     // Written from bes.proto in its proto3 JSON form, not recorded from a run.
     const events = [
@@ -141,8 +142,33 @@ describe('parseBuildEvents', () =>
       builtLabels: ['//app:app'],
       failedActions: [
         { packageName: 'lib', mnemonic: 'RattleContracts', spawnCode: null, exitCode: 1, stderr: null },
+        { packageName: null, mnemonic: 'RattleTake', spawnCode: null, exitCode: 1, stderr: null },
       ],
     });
+  });
+
+  it('reads a failed action of another repository without a package, the exit code of its spawn before its own', () =>
+  {
+    // Written from bes.proto in its proto3 JSON form, not recorded from a run.
+    const events = [
+      buildSpecFailedActionEvent({
+        label: '@@rattle+//library/core:core',
+        action: { type: 'RattleTake', exitCode: 1, failureDetail: { spawn: { spawnExitCode: 132 } } },
+      }),
+      buildSpecFailedActionEvent({
+        label: '@@rattle+//library/std:std',
+        action: { type: 'RattleTake', exitCode: 137 },
+      }),
+      buildSpecFailedActionEvent({
+        label: '@@rattle+//library/std:std',
+        action: { success: true, type: 'RattleTake', exitCode: 9 },
+      }),
+    ];
+
+    expect(parseBuildEvents(formatBuildEventLines(events)).failedActions).toEqual([
+      { packageName: null, mnemonic: 'RattleTake', spawnCode: 'SPAWN_UNKNOWN', exitCode: 132, stderr: null },
+      { packageName: null, mnemonic: 'RattleTake', spawnCode: null, exitCode: 137, stderr: null },
+    ]);
   });
 
   it('skips lines that are no event it reads, and a last line cut off by an end', () =>

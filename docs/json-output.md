@@ -163,3 +163,5 @@ A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a 
 | `3`    | `ok: true`, no package is refused, and a package is undecided. |
 
 See [Checking](/docs/checking#exit-status).
+
+A fault of the machine in a check in Docker keeps `ok: true` once the build runs, with `result.hostFault` beside `packages`; see [Checking](/docs/checking#a-fault-of-the-machine).

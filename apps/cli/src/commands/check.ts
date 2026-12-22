@@ -2,12 +2,15 @@ import type { ChildProcessTimeout } from '@rattlebell/child-process/child-proces
 import type { CheckCommandResult } from '@rattlebell/contract/command-json';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import type { Command } from '../command.ts';
+import type { Command, CommandContext } from '../command.ts';
 import type { BuildEventSummary } from '../resolve/build-events.ts';
 import type { PackageCheckResult, PackageCheckUndecidedCause } from '../resolve/check-outcome.ts';
 import type { CheckPlan } from '../resolve/check-plan.ts';
+import type { Bazel } from '../toolchain/bazel/bazel.ts';
+import type { CompilerRoute } from '../toolchain/host.ts';
+import type { RattleTreeFolderFound } from '../toolchain/rattle-home.ts';
 
-import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,7 +19,6 @@ import {
   CHILD_PROCESS_TIMEOUT_MAX_SECONDS,
   formatChildProcessOutcome,
   parseTimeoutSeconds,
-  runChildProcess,
 } from '@rattlebell/child-process/child-process';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { CHECK_BAZEL_STOP_GRACE_SECONDS } from '@rattlebell/contract/limits';
@@ -27,9 +29,10 @@ import { loadCrateManifests } from '../lib/crate-manifests.ts';
 import { copyCrateSources } from '../lib/crate-sources.ts';
 import { attemptFileSystemCall, attemptFileSystemCallTolerating, deleteFolderTree } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
+import { formatErrorText } from '../lib/format-error.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
-import { BAZELISK_FIX, findBazelVersionFault } from '../resolve/bazel-version.ts';
+import { findBazelVersionFault } from '../resolve/bazel-version.ts';
 import { parseBuildEvents } from '../resolve/build-events.ts';
 import {
   DIAGNOSTIC_MAX_LENGTH,
@@ -38,19 +41,22 @@ import {
   toPackageCheckResults,
 } from '../resolve/check-outcome.ts';
 import { planCheck } from '../resolve/check-plan.ts';
+import { createContainerBazel } from '../toolchain/bazel/container.ts';
+import { createNativeBazel } from '../toolchain/bazel/native.ts';
+import { hostToCompilerRoute } from '../toolchain/host.ts';
 import { findTreeX86ModelPath, findVerifiedBuildTree } from '../toolchain/rattle-tree.ts';
 
 export type CheckResult = {
   // One result per package of the graph, each after the packages it depends on, the root project last.
   packages: PackageCheckResult[];
+  // Present only when a fault of this machine ended a step of the build, which leaves packages undecided.
+  hostFault?: BellError;
 };
 
 const COMMAND_TEXT = 'bell check';
 
 // A character of UTF-8 takes at most four bytes, so this many bytes hold the first DIAGNOSTIC_MAX_LENGTH characters.
 const DIAGNOSTIC_MAX_BYTES = DIAGNOSTIC_MAX_LENGTH * 4;
-
-const FILE_URI_PROTOCOL = 'file:';
 
 const parseBazelTimeout = (timeoutText: string | null): BellResult<ChildProcessTimeout | null> =>
 {
@@ -73,15 +79,6 @@ const parseBazelTimeout = (timeoutText: string | null): BellResult<ChildProcessT
   }
 
   return { success: true, value: { afterMs: seconds * 1000, graceMs: CHECK_BAZEL_STOP_GRACE_SECONDS * 1000 } };
-};
-
-const buildBazelNotFoundError = (errorCode: string): BellError =>
-{
-  return {
-    code: 'bazel-not-found',
-    message: `bell check could not start \`bazel\` from the PATH: the system answered ${errorCode}.`,
-    fix: BAZELISK_FIX,
-  };
 };
 
 const loadBazelVersionText = (treeFolderPath: string): Promise<BellResult<string>> =>
@@ -141,61 +138,96 @@ const createCheckWorkspace = async (plan: CheckPlan): Promise<BellResult<null>> 
   return { success: true, value: null };
 };
 
-// Bazelisk downloads the Bazel of the .bazelversion on its first run, which may outlast the timeout.
-const buildBazelProbeTimedOutError = (params: {
+const createBazel = async (params: {
+  route: CompilerRoute;
+  tree: RattleTreeFolderFound;
   workspaceFolderPath: string;
-  timeout: ChildProcessTimeout;
-}): BellError =>
+  timeout: ChildProcessTimeout | null;
+  context: CommandContext;
+}): Promise<BellResult<Bazel>> =>
+{
+  const childEnv = buildChildProcessEnv(params.context.env);
+
+  switch (params.route.kind)
+  {
+    case 'native':
+    {
+      const bazel = createNativeBazel({
+        workspaceFolderPath: params.workspaceFolderPath,
+        env: childEnv,
+        timeout: params.timeout,
+      });
+
+      return { success: true, value: bazel };
+    }
+    case 'container':
+    {
+      return createContainerBazel({
+        workspaceFolderPath: params.workspaceFolderPath,
+        tree: params.tree,
+        user: params.route.user,
+        platform: params.context.host.platform,
+        env: childEnv,
+        timeout: params.timeout,
+        report: params.context.report,
+      });
+    }
+  }
+};
+
+const buildBazelProbeTimedOutError = (timeout: ChildProcessTimeout, fix: string): BellError =>
 {
   return {
     code: 'bazel-probe-timed-out',
     message: `\`bazel --version\` printed no version within the timeout of ${
-      formatCount(params.timeout.afterMs / 1000, 'second', 'seconds')
+      formatCount(timeout.afterMs / 1000, 'second', 'seconds')
     }.`,
-    fix:
-      `Run \`bazel --version\` once in ${params.workspaceFolderPath}, so that Bazelisk downloads the Bazel the Rattle tree needs, or give --timeout more seconds, then run \`bell check\` again.`,
+    fix: fix,
   };
 };
 
-// The probe of `bazel --version` in the workspace folder, so a Bazelisk there reads the .bazelversion of the plan.
+// The probe of `bazel --version`, which runs in the workspace, so a Bazelisk there reads the .bazelversion of the plan.
 const findBazelFault = async (params: {
-  plan: CheckPlan;
-  env: Record<string, string>;
+  bazel: Bazel;
   bazelVersionText: string;
   timeout: ChildProcessTimeout | null;
 }): Promise<BellError | null> =>
 {
   const versionLines: string[] = [];
-  const outcome = await runChildProcess({
-    command: ['bazel', '--version'],
-    folderPath: params.plan.workspaceFolderPath,
-    env: params.env,
-    onLine: (stream, line) =>
+  const end = await params.bazel.run(['bazel', '--version'], (stream, line) =>
+  {
+    switch (stream)
     {
-      if (stream === 'stdout')
-      {
+      case 'stdout':
         versionLines.push(line);
-      }
-    },
-    timeout: params.timeout,
+        break;
+      case 'stderr':
+        params.bazel.versionProbe.reportStderrLine(line);
+        break;
+    }
   });
 
-  if (outcome.kind === 'not-started')
+  if (!end.success)
   {
-    return buildBazelNotFoundError(outcome.errorCode);
+    return end.error;
   }
 
-  if (outcome.kind === 'timed-out' && params.timeout !== null)
+  if (end.value.kind === 'timed-out' && params.timeout !== null)
   {
-    return buildBazelProbeTimedOutError({
-      workspaceFolderPath: params.plan.workspaceFolderPath,
-      timeout: params.timeout,
-    });
+    return buildBazelProbeTimedOutError(params.timeout, params.bazel.versionProbe.timedOutFix);
+  }
+
+  const hostFault = params.bazel.findHostFault({ end: end.value, failedActionExitCodes: [] });
+
+  if (hostFault !== null)
+  {
+    return hostFault;
   }
 
   return findBazelVersionFault({
     requiredVersionText: params.bazelVersionText,
     versionOutput: versionLines.join('\n'),
+    mismatchFix: params.bazel.versionProbe.mismatchFix,
   });
 };
 
@@ -217,49 +249,52 @@ const loadBuildEventsText = async (buildEventsPath: string): Promise<BellResult<
   return { success: true, value: text.value ?? '' };
 };
 
-// The start of the file of a file:// URI; null for another URI and for a file that cannot be read.
-const loadDiagnosticText = async (uri: string): Promise<string | null> =>
+// Null for another URI and for a file:// URI that names no local path, such as one with a host.
+const parseFileUriPath = (uri: string): string | null =>
 {
-  if (!URL.canParse(uri) || new URL(uri).protocol !== FILE_URI_PROTOCOL)
+  try
+  {
+    return fileURLToPath(uri);
+  }
+  catch
+  {
+    return null;
+  }
+};
+
+// The start of the file of a file:// URI; null for another URI and for a file that cannot be read.
+const loadDiagnosticText = async (bazel: Bazel, uri: string): Promise<string | null> =>
+{
+  const path = parseFileUriPath(uri);
+
+  if (path === null)
   {
     return null;
   }
 
-  const text = await attemptFileSystemCall({
-    action: 'read',
-    path: uri,
-    call: async () =>
-    {
-      const file = await open(fileURLToPath(uri), 'r');
+  const bytes = await bazel.loadFileStart(path, DIAGNOSTIC_MAX_BYTES);
 
-      try
-      {
-        const read = await file.read({ buffer: Buffer.alloc(DIAGNOSTIC_MAX_BYTES), position: 0 });
-
-        return new TextDecoder().decode(read.buffer.subarray(0, read.bytesRead));
-      }
-      finally
-      {
-        await file.close();
-      }
-    },
-  });
-
-  return text.success ? text.value : null;
+  return bytes === null ? null : new TextDecoder().decode(bytes);
 };
 
-const loadDiagnostics = async (events: BuildEventSummary): Promise<Record<string, string>> =>
+// Reads no file of an action of another repository, whose diagnostic no package carries.
+const loadDiagnostics = async (bazel: Bazel, events: BuildEventSummary): Promise<Record<string, string>> =>
 {
   const diagnostics: Record<string, string> = {};
 
   for (const action of events.failedActions)
   {
-    if (action.stderr === null || action.stderr.kind !== 'file' || action.stderr.uri in diagnostics)
+    if (action.packageName === null || action.stderr === null || action.stderr.kind !== 'file')
     {
       continue;
     }
 
-    const text = await loadDiagnosticText(action.stderr.uri);
+    if (action.stderr.uri in diagnostics)
+    {
+      continue;
+    }
+
+    const text = await loadDiagnosticText(bazel, action.stderr.uri);
 
     if (text !== null)
     {
@@ -359,13 +394,26 @@ export const checkCommand: Command<'check', CheckResult> = {
       return crateManifests;
     }
 
+    const route = hostToCompilerRoute({
+      platform: context.host.platform,
+      arch: context.host.arch,
+      user: context.host.user,
+      commandText: COMMAND_TEXT,
+    });
+
+    if (!route.success)
+    {
+      return route;
+    }
+
     const tree = await findVerifiedBuildTree({
       env: context.env,
       cwd: context.cwd,
       manifest: project.value.manifest,
       lockfile: lockfile.value,
       proofKits: context.proofKits,
-      host: context.host,
+      route: route.value,
+      loadCpuInfoText: context.host.loadCpuInfoText,
     });
 
     if (!tree.success)
@@ -402,10 +450,21 @@ export const checkCommand: Command<'check', CheckResult> = {
       return workspace;
     }
 
-    const childEnv = buildChildProcessEnv(context.env);
+    const bazel = await createBazel({
+      route: route.value,
+      tree: tree.value,
+      workspaceFolderPath: plan.value.workspaceFolderPath,
+      timeout: timeout.value,
+      context: context,
+    });
+
+    if (!bazel.success)
+    {
+      return bazel;
+    }
+
     const bazelFault = await findBazelFault({
-      plan: plan.value,
-      env: childEnv,
+      bazel: bazel.value,
       bazelVersionText: bazelVersionText.value,
       timeout: timeout.value,
     });
@@ -421,20 +480,14 @@ export const checkCommand: Command<'check', CheckResult> = {
       progress: null,
     });
 
-    const runEnd = await runChildProcess({
-      command: plan.value.bazelCommand,
-      folderPath: plan.value.workspaceFolderPath,
-      env: childEnv,
-      onLine: (stream, line) =>
-      {
-        context.report({ kind: 'compiler-output', stream: stream, line: line });
-      },
-      timeout: timeout.value,
+    const runEnd = await bazel.value.run(plan.value.bazelCommand, (stream, line) =>
+    {
+      context.report({ kind: 'compiler-output', stream: stream, line: line });
     });
 
-    if (runEnd.kind === 'not-started')
+    if (!runEnd.success)
     {
-      return { success: false, error: buildBazelNotFoundError(runEnd.errorCode) };
+      return runEnd;
     }
 
     const buildEventsText = await loadBuildEventsText(plan.value.buildEventsPath);
@@ -448,20 +501,35 @@ export const checkCommand: Command<'check', CheckResult> = {
     const outcomes = toCrateRunOutcomes({
       crates: plan.value.crates,
       events: events,
-      runEnd: runEnd,
-      diagnostics: await loadDiagnostics(events),
+      runEnd: runEnd.value,
+      diagnostics: await loadDiagnostics(bazel.value, events),
+    });
+    const result: CheckResult = {
+      packages: toPackageCheckResults({ crates: plan.value.crates, outcomes: outcomes }),
+    };
+    const hostFault = bazel.value.findHostFault({
+      end: runEnd.value,
+      failedActionExitCodes: events.failedActions.map((action) => action.exitCode),
     });
 
-    // The contract reads this result from the --json output of bell check, so it stays a CheckCommandResult.
-    const result = {
-      packages: toPackageCheckResults({ crates: plan.value.crates, outcomes: outcomes }),
-    } satisfies CheckCommandResult;
+    if (hostFault !== null)
+    {
+      result.hostFault = hostFault;
+    }
 
-    return { success: true, value: result };
+    // The contract reads this result from the --json output of bell check, so it stays a CheckCommandResult.
+    return { success: true, value: result satisfies CheckCommandResult };
   },
   text: (result) =>
   {
-    return [...result.packages.map(formatPackageCheckLine), formatCountLine(result.packages)].join('\n');
+    const lines = [...result.packages.map(formatPackageCheckLine), formatCountLine(result.packages)];
+
+    if (result.hostFault !== undefined)
+    {
+      lines.push('', formatErrorText(result.hostFault));
+    }
+
+    return lines.join('\n');
   },
   exitStatus: (result) =>
   {

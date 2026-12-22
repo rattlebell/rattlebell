@@ -389,7 +389,7 @@ describe('runPlatformCheck', () =>
           exitCode: 0,
         },
       },
-      processesEnd: { kind: 'timed-out' },
+      processesEnd: { kind: 'timed-out', exitCode: null },
     });
 
     expect(run.savedDocuments).toEqual([undecidedDocument]);

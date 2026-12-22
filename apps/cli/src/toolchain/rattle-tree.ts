@@ -2,18 +2,17 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 
-import type { CommandContext } from '../command.ts';
 import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
+import type { CompilerRoute } from './host.ts';
 import type { RattleTreeFolderFound } from './rattle-home.ts';
 
 import { stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { PROOF_KIT_X86_MODEL_PATH } from '@rattlebell/archive/proof-kit-rules';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 
-import { isExecutableFile } from '../lib/file-system.ts';
-import { findNativeHostFault } from './host.ts';
+import { isExecutableFile, loadRealPath } from '../lib/file-system.ts';
 import { findRattleTreeFolder, rattleHomeCheckoutAdvice, validateRattleTreeFolder } from './rattle-home.ts';
 
 type RattleTreePathKind = 'file' | 'executable-file' | 'folder';
@@ -85,6 +84,50 @@ export const findTreeX86ModelPath = (tree: RattleTreeFolderFound): string | null
     case 'in-store':
       return join(tree.folderPath, PROOF_KIT_X86_MODEL_PATH);
   }
+};
+
+export type RattleTreeSourceFolder = {
+  // Where the plan and the links inside the tree look for the folder.
+  path: string;
+  // Where the folder lies.
+  sourcePath: string;
+};
+
+// A checkout of Rattle holds them beside its module: links inside the module lead into antt, and the module looks for
+// the model of x86 there.
+const checkoutSiblingFolderNames = ['antt', 'x86-model'];
+
+// The folders a build in the tree reads. A proof kit holds all of it inside. The siblings of a checkout lie beside the
+// real path of the tree, which RATTLE_HOME may name through a link.
+export const loadRattleTreeFolders = async (
+  tree: RattleTreeFolderFound,
+): Promise<BellResult<RattleTreeSourceFolder[]>> =>
+{
+  const folders: RattleTreeSourceFolder[] = [{ path: tree.folderPath, sourcePath: tree.folderPath }];
+
+  if (tree.kind === 'in-store')
+  {
+    return { success: true, value: folders };
+  }
+
+  const realTreePath = await loadRealPath(tree.folderPath);
+
+  if (!realTreePath.success)
+  {
+    return realTreePath;
+  }
+
+  for (const folderName of checkoutSiblingFolderNames)
+  {
+    const sourcePath = join(dirname(realTreePath.value), folderName);
+
+    if (await isRattleTreePathPresent(sourcePath, 'folder'))
+    {
+      folders.push({ path: join(dirname(tree.folderPath), folderName), sourcePath: sourcePath });
+    }
+  }
+
+  return { success: true, value: folders };
 };
 
 const buildRattleTreeIncompleteFix = (tree: RattleTreeFolderFound): string =>
@@ -159,7 +202,8 @@ export const findVerifiedBuildTree = async (params: {
   manifest: Manifest;
   lockfile: Lockfile;
   proofKits: StoreFolders<LockedToolchain>;
-  host: CommandContext['host'];
+  route: CompilerRoute;
+  loadCpuInfoText: () => Promise<string | null>;
 }): Promise<BellResult<RattleTreeFolderFound>> =>
 {
   const treeFolder = await findRattleTreeFolder({
@@ -171,16 +215,9 @@ export const findVerifiedBuildTree = async (params: {
   });
   const tree = await validateRattleTreeFolder({
     treeFolder: treeFolder,
+    route: params.route,
     commandText: 'bell check',
-    findStoreTreeHostFault: async () =>
-    {
-      return findNativeHostFault({
-        platform: params.host.platform,
-        arch: params.host.arch,
-        cpuInfoText: await params.host.loadCpuInfoText(),
-        commandText: 'bell check',
-      });
-    },
+    loadCpuInfoText: params.loadCpuInfoText,
     buildNotInStoreError: (notInStore) =>
     {
       return buildProofKitNotInstalledError({ rattle: notInStore.rattle, folderPath: notInStore.folderPath });
