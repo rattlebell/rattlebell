@@ -81,6 +81,11 @@ const lockedTwoRegistryDependencies = buildSpecLockfile({
   acme__file_path: buildLockedRegistryPackage('acme__file_path', '2.1.0'),
 });
 
+const lockedThreeRegistryDependencies = buildSpecLockfile({
+  ...lockedTwoRegistryDependencies.packages,
+  hello_anthropic: buildLockedRegistryPackage('hello_anthropic', '1.0.0'),
+});
+
 const jsonYank: VersionYank = {
   message: 'Corrupts the cache on Windows; use 1.2.1.',
   yankedAt: '2026-12-01T00:00:00.000Z',
@@ -115,7 +120,7 @@ describe('installCommand', () =>
         downloaded: ['json', 'acme__file_path'],
         links: emptyCrateLinkChanges,
         yanks: emptyLockfileYankReport,
-        platform: { unsafe: [], notCheckedByPlatform: ['json', 'acme__file_path'] },
+        platform: emptyLockedPlatformReport,
         passedOver: [],
       },
     });
@@ -288,7 +293,7 @@ rattlebell.lock is unchanged.
 Could not check 2 packages for a yank or the platform checks, because their index documents did not load: json, yaml. Nothing at json.`);
   });
 
-  it('appends a line per unsafe package, one for the packages the registry does not check, and one per package with passed-over versions', () =>
+  it('appends a line per unsafe package, with the state of its version, and one per package with passed-over versions', () =>
   {
     const text = installCommand.text({
       packages: lockedTwoRegistryDependencies.packages,
@@ -300,8 +305,8 @@ Could not check 2 packages for a yank or the platform checks, because their inde
         unsafe: [
           { name: toSpecName('json'), version: toSpecVersion('1.2.3'), state: 'pending' },
           { name: toSpecName('yaml'), version: toSpecVersion('1.3.0'), state: 'accepted' },
+          { name: toSpecName('hello_anthropic'), version: toSpecVersion('1.0.0'), state: 'not-checked' },
         ],
-        notCheckedByPlatform: [toSpecName('acme__file_path'), toSpecName('toml'), toSpecName('http')],
       },
       passedOver: [{
         name: toSpecName('acme__file_path'),
@@ -317,18 +322,19 @@ Could not check 2 packages for a yank or the platform checks, because their inde
     expect(text).toBe(`Installed 2 packages: 2 reused from the store.
 Links in .rattlebell/crates: 2 already in place.
 rattlebell.lock is unchanged.
-json 1.2.3 stands in unsafeDependencies: the platform has not accepted it (pending).
+json 1.2.3 stands in unsafeDependencies, pending at the platform.
 The platform accepts yaml 1.3.0 now, so it no longer needs its entry in unsafeDependencies.
-The registry does not run the platform checks for 3 packages yet, so bell held none of their versions back: @acme/file_path, toml, http.
+hello_anthropic 1.0.0 stands in unsafeDependencies, not checked by its registry.
 Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (yanked), 1.2.4 (younger than the minimum release age until 2026-12-24T00:00:00.000Z).`);
   });
 
   it('fails a frozen install on a locked version of a name no waiver covers that the platform has not accepted, before any write', async () =>
   {
     publishSpecPackage('json', ['1.0.0', '1.2.0'], { platformStates: { '1.0.0': 'accepted', '1.2.0': 'refused' } });
-    publishSpecPackage('acme__file_path', ['2.1.0'], { platformStates: {} });
-    specWorld.manifest = buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' });
-    specWorld.lockfile = lockedTwoRegistryDependencies;
+    publishSpecPackage('acme__file_path', ['2.1.0'], { platformStates: { '2.1.0': 'pending' } });
+    publishSpecPackage('hello_anthropic', ['1.0.0'], { isCheckedByPlatform: false });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0', hello_anthropic: '^1.0.0' });
+    specWorld.lockfile = lockedThreeRegistryDependencies;
 
     const installed = await runInstall(true);
 
@@ -337,9 +343,9 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
       error: {
         code: 'version-not-accepted',
         message:
-          'rattlebell.lock locks versions the platform has not accepted: json 1.2.0 (refused), @acme/file_path 2.1.0 (pending). A frozen install resolves nothing, so it cannot move them.',
+          'rattlebell.lock locks versions that are held back: json 1.2.0 (refused at the platform), @acme/file_path 2.1.0 (pending at the platform), hello_anthropic 1.0.0 (not checked by its registry). A frozen install resolves nothing, so it cannot move them.',
         fix:
-          'Run `bell install --no-frozen-lockfile`, which moves json, @acme/file_path each to the newest version of its range the platform accepted, and commit rattlebell.lock.',
+          'Run `bell install --no-frozen-lockfile`, which moves json, @acme/file_path, hello_anthropic each to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
       },
     });
     expect(specWorld.writes).toEqual([]);
@@ -350,8 +356,12 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
   {
     publishSpecPackage('json', ['1.2.0'], { platformStates: { '1.2.0': 'refused' } });
     publishSpecPackage('acme__file_path', ['2.1.0']);
-    specWorld.manifest = buildSpecManifest({ acme__file_path: '^2.0.0' }, { json: '^1.0.0' });
-    specWorld.lockfile = lockedTwoRegistryDependencies;
+    publishSpecPackage('hello_anthropic', ['1.0.0'], { isCheckedByPlatform: false });
+    specWorld.manifest = buildSpecManifest({ acme__file_path: '^2.0.0' }, {
+      json: '^1.0.0',
+      hello_anthropic: '^1.0.0',
+    });
+    specWorld.lockfile = lockedThreeRegistryDependencies;
 
     const installed = await runInstall(true);
 
@@ -359,8 +369,10 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
       success: true,
       value: {
         platform: {
-          unsafe: [{ name: 'json', version: '1.2.0', state: 'refused' }],
-          notCheckedByPlatform: ['acme__file_path'],
+          unsafe: [
+            { name: 'json', version: '1.2.0', state: 'refused' },
+            { name: 'hello_anthropic', version: '1.0.0', state: 'not-checked' },
+          ],
         },
       },
     });

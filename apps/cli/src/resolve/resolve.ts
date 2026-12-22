@@ -1,13 +1,17 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { IndexDocument, IndexVersion } from '@rattlebell/contract/index-document';
+import type {
+  IndexDocument,
+  IndexVersion,
+  UnacceptedVersionPlatformState,
+  VersionPlatformState,
+} from '@rattlebell/contract/index-document';
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest, Overrides } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PlatformCheckState, UnacceptedPlatformCheckState } from '@rattlebell/contract/platform-checks';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
-import { findVersionPlatformCheckState, isVersionResolvable } from '@rattlebell/contract/index-document';
+import { getVersionPlatformState, isVersionResolvable } from '@rattlebell/contract/index-document';
 import { getDirectDependencies, getEffectiveRange, isUnsafeDependency } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, getPackageScope, listPackageEntries } from '@rattlebell/contract/names';
 import { compareVersions, findNewestSatisfyingVersion, isVersionSatisfying } from '@rattlebell/contract/versions';
@@ -29,7 +33,7 @@ type CandidateRefusalTooYoung = {
 
 type CandidateRefusalNotAccepted = {
   kind: 'not-accepted';
-  state: UnacceptedPlatformCheckState;
+  state: UnacceptedVersionPlatformState;
 };
 
 // Why a published version that satisfies the ranges is no candidate, or why the resolution passed it over.
@@ -149,14 +153,24 @@ type LockedRegistryPackage = Extract<LockedPackage, { source: 'registry'; }>;
 
 type UnacceptedVersion = {
   version: Version;
-  state: UnacceptedPlatformCheckState;
+  state: UnacceptedVersionPlatformState;
 };
 
+// not-checked shares the rank of no answer: every version of one document has it or none does, so it never orders two
+// versions of different states.
 const platformTierRanks = {
-  pending: 1,
-  undecided: 1,
-  refused: 2,
-} as const satisfies Record<UnacceptedPlatformCheckState, number>;
+  'pending': 1,
+  'undecided': 1,
+  'not-checked': 1,
+  'refused': 2,
+} as const satisfies Record<UnacceptedVersionPlatformState, number>;
+
+const unacceptedPlatformStateTexts: Record<UnacceptedVersionPlatformState, string> = {
+  'pending': 'pending at the platform',
+  'refused': 'refused at the platform',
+  'undecided': 'undecided at the platform',
+  'not-checked': 'not checked by its registry',
+};
 
 const listSortedDependencyEntries = <TDependency>(
   dependencies: Record<PackageName, TDependency>,
@@ -452,11 +466,10 @@ export const findReleaseAgeComingOfAge = (params: {
   return comesOfAgeAtMs <= params.now.getTime() ? null : new Date(comesOfAgeAtMs);
 };
 
-// The one rule of the platform for the state of a version: null when the platform accepted it, or when the state is
-// null because its registry does not check the package.
-export const toPlatformRefusal = (state: PlatformCheckState | null): CandidateRefusalNotAccepted | null =>
+// The one rule of the platform for the state of a version: null only when the platform accepted it.
+export const toPlatformRefusal = (state: VersionPlatformState): CandidateRefusalNotAccepted | null =>
 {
-  if (state === null || state === 'accepted')
+  if (state === 'accepted')
   {
     return null;
   }
@@ -469,7 +482,13 @@ const findPlatformRefusal = (
   version: IndexVersion,
 ): CandidateRefusalNotAccepted | null =>
 {
-  return toPlatformRefusal(findVersionPlatformCheckState(document, version));
+  return toPlatformRefusal(getVersionPlatformState(document, version));
+};
+
+// The text of a state that holds a version back, as every line and error of bell names it.
+export const formatUnacceptedPlatformState = (state: UnacceptedVersionPlatformState): string =>
+{
+  return unacceptedPlatformStateTexts[state];
 };
 
 export const formatCandidateRefusal = (refusal: CandidateRefusal): string =>
@@ -481,12 +500,11 @@ export const formatCandidateRefusal = (refusal: CandidateRefusal): string =>
     case 'too-young':
       return `(younger than the minimum release age until ${refusal.comesOfAgeAt})`;
     case 'not-accepted':
-      return `(${refusal.state} at the platform)`;
+      return `(${formatUnacceptedPlatformState(refusal.state)})`;
   }
 };
 
-// Accepted first, then no answer yet, then refused; a version of a package the registry does not check counts as
-// accepted.
+// Accepted first, then no answer yet, then refused.
 const rankPlatformTier = (refusal: CandidateRefusalNotAccepted | null): number =>
 {
   return refusal === null ? 0 : platformTierRanks[refusal.state];
@@ -506,8 +524,9 @@ const listVersionsSatisfyingAll = (versions: IndexVersion[], requirements: Range
 };
 
 // Why a published version that satisfies the ranges is no candidate, null when it is one. The lockfile lifts the yank of
-// its own version alone, so every other condition of the rule of the contract still holds for it. A waiver of the root
-// keeps a version the platform has not accepted among the candidates, where its platform tier orders it.
+// its own version alone, so every other condition of the rule of the contract still holds for it. A version the platform
+// has not accepted is refused unless the root waives its name; the waiver keeps it among the candidates, where its
+// platform tier orders it.
 const findCandidateRefusal = (params: {
   context: SearchContext;
   name: PackageName;
@@ -628,7 +647,7 @@ const formatUnacceptedVersions = (unaccepted: UnacceptedVersion[]): string =>
 {
   return unaccepted
     .toSorted((left, right) => compareVersions(right.version, left.version))
-    .map((version) => `${version.version} (${version.state})`)
+    .map((version) => `${version.version} (${formatUnacceptedPlatformState(version.state)})`)
     .join(', ');
 };
 
@@ -663,11 +682,12 @@ const buildReleaseAgeError = (params: {
   const exclusionText = exclusions.map((exclusion) => `"${exclusion}"`).join(' or ');
   const requirementsText = formatRequirements(params.requirements);
   const ageText = `younger than ${hours} hours, the minimum release age of rattlebell.json`;
+  const heldBackVerb = params.unaccepted.length === 1 ? 'is' : 'are';
   const versionsText = params.unaccepted.length === 0
     ? `Every published version of ${packageText} that satisfies ${requirementsText} and is not yanked is ${ageText}.`
-    : `The platform has not accepted ${
+    : `${
       formatUnacceptedVersions(params.unaccepted)
-    } of ${packageText}, and every other published version of it that satisfies ${requirementsText} and is not yanked is ${ageText}.`;
+    } of ${packageText} ${heldBackVerb} held back, and every other published version of it that satisfies ${requirementsText} and is not yanked is ${ageText}.`;
 
   return {
     code: 'release-age-unmet',
@@ -726,9 +746,9 @@ const buildNotAcceptedError = (params: {
 
   return {
     code: 'version-not-accepted',
-    message: `No published version of ${packageText} that satisfies ${
+    message: `Every published version of ${packageText} that satisfies ${
       formatRequirementsClause(params.requirements)
-    } and is not yanked is accepted by the platform: ${
+    } and is not yanked is held back: ${
       formatUnacceptedVersions(params.unaccepted)
     }. To build with ${packageText} anyway, add it to unsafeDependencies: bell add ${
       quoteShellArgument(waiverArgument)
@@ -758,8 +778,8 @@ const buildRangeConflictError = (params: {
 };
 
 // The error when a yank or the platform holds back every version that satisfies the requirements: version-yanked when
-// each is yanked, else version-not-accepted when each that is not yanked is refused by the platform; null when a
-// version is a candidate or only too young.
+// each is yanked, else version-not-accepted when the platform has accepted none that is not yanked; null when a version
+// is a candidate or only too young.
 const findRefusedVersionsError = (params: {
   name: PackageName;
   requirements: RangeRequirement[];
@@ -1319,6 +1339,8 @@ const buildResolvedLockfile = (params: {
   return lockfile;
 };
 
+// Takes no version the platform has not accepted, none of a package its registry does not check among them, unless the
+// root waives the name in unsafeDependencies; a caller that fixes the versions of a check names each package there.
 export const resolveDependencies = async (params: {
   root: Manifest;
   // The path dependencies of the root and of each other, by crate name.

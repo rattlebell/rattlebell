@@ -18,9 +18,6 @@ export const platformCheckStateSchema = z.enum(platformCheckStates);
 
 export type PlatformCheckState = z.infer<typeof platformCheckStateSchema>;
 
-// The states that hold a version back where the platform rule applies.
-export type UnacceptedPlatformCheckState = Exclude<PlatformCheckState, 'accepted'>;
-
 // The steps of a verified build: contracts, theorem, and typing per crate, and a verdict per program.
 export const platformCheckStepSchema = z.enum(['contracts', 'theorem', 'typing', 'verdict']);
 

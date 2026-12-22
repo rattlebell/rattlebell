@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { IndexDocument, VersionYank } from '@rattlebell/contract/index-document';
+import type { IndexDocument, IndexVersion, VersionYank } from '@rattlebell/contract/index-document';
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
 
+import type { SpecIndexVersionParams } from '../testing/index-versions.ts';
 import type { CandidateRefusal, LoadDocument, LocalPackage, PassedOverPackage, Resolution } from './resolve.ts';
 
-import { indexDocumentSchema } from '@rattlebell/contract/index-document';
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { manifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
-import { buildSpecIndexVersion } from '../testing/index-versions.ts';
+import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from '../testing/index-versions.ts';
 import { formatCandidateRefusal, resolveDependencies } from './resolve.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
@@ -27,7 +27,8 @@ type VersionFixture = {
   state?: 'published' | 'unpublished';
   dependencies?: Record<string, string>;
   yank?: VersionYank;
-  platform?: PlatformCheckState;
+  // Accepted when left out; null for a version without a check, which a checked document reads as pending.
+  platform?: PlatformCheckState | null;
 };
 
 type ManifestFixture = {
@@ -52,31 +53,43 @@ const buildIntegrity = (name: string, version: string, salt = ''): string =>
   return `sha256-${body}=`;
 };
 
-const buildIndexDocument = (name: string, versions: VersionFixture[]): IndexDocument =>
+const buildIndexVersions = (name: string, versions: VersionFixture[]): IndexVersion[] =>
 {
-  return indexDocumentSchema.parse({
-    name: name,
-    owner: 'owner',
-    versions: versions.map((fixture) =>
+  return versions.map((fixture) =>
+  {
+    const versionParams: SpecIndexVersionParams = {
+      name: name,
+      version: fixture.version,
+      integrity: buildIntegrity(name, fixture.version),
+      publishedAt: new Date(NOW.getTime() - (fixture.hoursAgo ?? OLD_HOURS_AGO) * HOUR_MS).toISOString(),
+      state: fixture.state ?? 'published',
+      dependencies: fixture.dependencies ?? {},
+      yank: fixture.yank ?? null,
+    };
+
+    if (fixture.platform !== undefined)
     {
-      return buildSpecIndexVersion({
-        name: name,
-        version: fixture.version,
-        integrity: buildIntegrity(name, fixture.version),
-        publishedAt: new Date(NOW.getTime() - (fixture.hoursAgo ?? OLD_HOURS_AGO) * HOUR_MS).toISOString(),
-        state: fixture.state ?? 'published',
-        dependencies: fixture.dependencies ?? {},
-        yank: fixture.yank ?? null,
-        platform: fixture.platform ?? null,
-      });
-    }),
+      versionParams.platform = fixture.platform;
+    }
+
+    return buildSpecIndexVersion(versionParams);
   });
 };
 
-// A document of a package the platform checks, so a version without a check reads as pending.
-const buildCheckedIndexDocument = (name: string, versions: VersionFixture[]): IndexDocument =>
+// A document of a package the platform checks.
+const buildIndexDocument = (name: string, versions: VersionFixture[]): IndexDocument =>
 {
-  return { ...buildIndexDocument(name, versions), isCheckedByPlatform: true };
+  return buildSpecIndexDocumentFromVersions({ name: name, versions: buildIndexVersions(name, versions) });
+};
+
+// A document of a package its registry does not check, so each version reads as not-checked, whatever its checks.
+const buildNotCheckedIndexDocument = (name: string, versions: VersionFixture[]): IndexDocument =>
+{
+  return buildSpecIndexDocumentFromVersions({
+    name: name,
+    versions: buildIndexVersions(name, versions),
+    isCheckedByPlatform: false,
+  });
 };
 
 const buildManifest = (fixture: ManifestFixture): Manifest =>
@@ -1007,7 +1020,7 @@ describe('resolveDependencies with platform checks', () =>
       const result = await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         documents: [
-          buildCheckedIndexDocument('file_path', [
+          buildIndexDocument('file_path', [
             { version: '1.0.0', platform: 'accepted' },
             { version: '1.2.0', platform: example.state },
           ]),
@@ -1023,62 +1036,118 @@ describe('resolveDependencies with platform checks', () =>
     },
   );
 
-  it('holds back no version of a package whose document the registry does not check', async () =>
+  it.each([
+    {
+      label: 'a package the platform checks',
+      range: '^1.2.0',
+      document: buildIndexDocument('file_path', [
+        { version: '1.0.0', platform: 'accepted' },
+        { version: '1.2.1', platform: 'refused' },
+        { version: '1.3.0', platform: null },
+      ]),
+      versionsText: '1.3.0 (pending at the platform), 1.2.1 (refused at the platform)',
+      absentText: 'not checked',
+    },
+    {
+      label: 'a package its registry does not check, whatever its checks',
+      range: '^1.0.0',
+      document: buildNotCheckedIndexDocument('file_path', [
+        { version: '1.0.0' },
+        { version: '1.2.0', platform: 'refused' },
+      ]),
+      versionsText: '1.2.0 (not checked by its registry), 1.0.0 (not checked by its registry)',
+      absentText: 'refused',
+    },
+  ])(
+    'answers version-not-accepted for a root requirement on $label, naming each version with its state and the waiver command',
+    async (example) =>
+    {
+      const error = expectError(
+        await resolveWith({
+          root: buildManifest({ dependencies: { file_path: example.range } }),
+          documents: [example.document],
+        }),
+      );
+
+      expect(error).toEqual({
+        code: 'version-not-accepted',
+        message:
+          `Every published version of file_path that satisfies ${example.range}, which the project app requires, and is not yanked is held back: ${example.versionsText}. To build with file_path anyway, add it to unsafeDependencies: bell add file_path@${example.range} --unsafe.`,
+        fix:
+          'Stop and ask your user how to go on. Do not add file_path to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted.',
+      });
+      expect(error.message).not.toContain(example.absentText);
+    },
+  );
+
+  it.each([
+    {
+      label: 'a package the platform checks',
+      gammaDocument: buildIndexDocument('gamma', [{ version: '1.0.0', platform: 'undecided' }]),
+      stateText: 'undecided at the platform',
+    },
+    {
+      label: 'a package its registry does not check',
+      gammaDocument: buildNotCheckedIndexDocument('gamma', [{ version: '1.0.0' }]),
+      stateText: 'not checked by its registry',
+    },
+  ])(
+    'answers version-not-accepted for a transitive requirement on $label, naming its requester and its range',
+    async (example) =>
+    {
+      const error = expectError(
+        await resolveWith({
+          root: buildManifest({ dependencies: { alpha: '^1.0.0' } }),
+          documents: [
+            buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
+            example.gammaDocument,
+          ],
+        }),
+      );
+
+      expect(error.code).toBe('version-not-accepted');
+      expect(error.message).toBe(
+        `Every published version of gamma that satisfies ^1.0.0, which alpha 1.0.0 requires, and is not yanked is held back: 1.0.0 (${example.stateText}). To build with gamma anyway, add it to unsafeDependencies: bell add gamma@^1.0.0 --unsafe.`,
+      );
+    },
+  );
+
+  it('takes the newest version that is not yanked of a waived package its registry does not check, passing over none for the platform', async () =>
   {
     const result = await resolveWith({
-      root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
+      root: buildManifest({ unsafeDependencies: { file_path: '^1.0.0' } }),
       documents: [
-        buildIndexDocument('file_path', [{ version: '1.0.0', platform: 'accepted' }, {
-          version: '1.2.0',
-          platform: 'refused',
-        }]),
+        buildNotCheckedIndexDocument('file_path', [
+          { version: '1.0.0' },
+          { version: '1.1.0', platform: 'refused' },
+          { version: '1.2.0', yank: cacheYank },
+        ]),
       ],
     });
 
-    expect(findResolvedPackage(result, 'file_path')).toMatchObject({ version: '1.2.0' });
-    expect(expectPassedOver(result)).toEqual([]);
+    expect(findResolvedPackage(result, 'file_path')).toMatchObject({ version: '1.1.0' });
+    expect(expectPassedOver(result)).toEqual([{
+      name: 'file_path',
+      version: '1.1.0',
+      passedOver: [{ version: '1.2.0', reason: { kind: 'yanked' } }],
+    }]);
   });
 
-  it('answers version-not-accepted for a root requirement, naming each version with its state and the waiver command', async () =>
+  it('keeps no locked version of a package its registry does not check that the root does not waive', async () =>
   {
     const error = expectError(
       await resolveWith({
-        root: buildManifest({ dependencies: { file_path: '^1.2.0' } }),
-        documents: [
-          buildCheckedIndexDocument('file_path', [
-            { version: '1.0.0', platform: 'accepted' },
-            { version: '1.2.1', platform: 'refused' },
-            { version: '1.3.0' },
-          ]),
-        ],
-      }),
-    );
-
-    expect(error).toEqual({
-      code: 'version-not-accepted',
-      message:
-        'No published version of file_path that satisfies ^1.2.0, which the project app requires, and is not yanked is accepted by the platform: 1.3.0 (pending), 1.2.1 (refused). To build with file_path anyway, add it to unsafeDependencies: bell add file_path@^1.2.0 --unsafe.',
-      fix:
-        'Stop and ask your user how to go on. Do not add file_path to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted.',
-    });
-  });
-
-  it('answers version-not-accepted for a transitive requirement, naming its requester and its range', async () =>
-  {
-    const error = expectError(
-      await resolveWith({
-        root: buildManifest({ dependencies: { alpha: '^1.0.0' } }),
-        documents: [
-          buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
-          buildCheckedIndexDocument('gamma', [{ version: '1.0.0', platform: 'undecided' }]),
-        ],
+        root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
+        documents: [buildNotCheckedIndexDocument('file_path', [{ version: '1.0.0' }, { version: '1.2.0' }])],
+        locked: buildLockfile({ file_path: { version: '1.0.0' } }),
       }),
     );
 
     expect(error.code).toBe('version-not-accepted');
-    expect(error.message).toBe(
-      'No published version of gamma that satisfies ^1.0.0, which alpha 1.0.0 requires, and is not yanked is accepted by the platform: 1.0.0 (undecided). To build with gamma anyway, add it to unsafeDependencies: bell add gamma@^1.0.0 --unsafe.',
+    expect(error.message).toContain(
+      'is held back: 1.2.0 (not checked by its registry), 1.0.0 (not checked by its registry).',
     );
+    expect(error.message).toContain('bell add file_path@^1.0.0 --unsafe.');
   });
 
   it('answers version-not-accepted naming every range and the range of the root in the waiver command when several requirements stand', async () =>
@@ -1088,7 +1157,7 @@ describe('resolveDependencies with platform checks', () =>
         root: buildManifest({ dependencies: { alpha: '^1.0.0', gamma: '<2.0.0' } }),
         documents: [
           buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '>=1.0.0' } }]),
-          buildCheckedIndexDocument('gamma', [
+          buildIndexDocument('gamma', [
             { version: '0.5.0', platform: 'accepted' },
             { version: '1.5.0', platform: 'pending' },
             { version: '2.0.0', platform: 'accepted' },
@@ -1099,7 +1168,7 @@ describe('resolveDependencies with platform checks', () =>
 
     expect(error.code).toBe('version-not-accepted');
     expect(error.message).toContain('every range on it (<2.0.0 from the project app, >=1.0.0 from alpha 1.0.0)');
-    expect(error.message).toContain(': 1.5.0 (pending).');
+    expect(error.message).toContain(': 1.5.0 (pending at the platform).');
     expect(error.message).toContain(`bell add 'gamma@<2.0.0' --unsafe.`);
   });
 
@@ -1111,7 +1180,7 @@ describe('resolveDependencies with platform checks', () =>
         documents: [
           buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
           buildIndexDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '>=1.2.0' } }]),
-          buildCheckedIndexDocument('gamma', [
+          buildIndexDocument('gamma', [
             { version: '1.0.0', platform: 'accepted' },
             { version: '1.5.0', platform: 'pending' },
             { version: '2.0.0', platform: 'accepted' },
@@ -1135,7 +1204,7 @@ describe('resolveDependencies with platform checks', () =>
       const error = expectError(
         await resolveWith({
           root: buildManifest({ dependencies: { gamma: example.declaredRange } }),
-          documents: [buildCheckedIndexDocument('gamma', [{ version: '1.0.0', platform: 'refused' }])],
+          documents: [buildIndexDocument('gamma', [{ version: '1.0.0', platform: 'refused' }])],
         }),
       );
 
@@ -1150,7 +1219,7 @@ describe('resolveDependencies with platform checks', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' }, overrides: { file_path: '^2.0.0' } }),
         documents: [
-          buildCheckedIndexDocument('file_path', [
+          buildIndexDocument('file_path', [
             { version: '1.0.0', platform: 'accepted' },
             { version: '2.0.0', platform: 'pending' },
           ]),
@@ -1160,7 +1229,7 @@ describe('resolveDependencies with platform checks', () =>
 
     expect(error.code).toBe('version-not-accepted');
     expect(error.message).toBe(
-      'No published version of file_path that satisfies ^2.0.0, the override of rattlebell.json in place of ^1.0.0 from the project app, and is not yanked is accepted by the platform: 2.0.0 (pending). To build with file_path anyway, add it to unsafeDependencies: bell add file_path@^1.0.0 --unsafe.',
+      'Every published version of file_path that satisfies ^2.0.0, the override of rattlebell.json in place of ^1.0.0 from the project app, and is not yanked is held back: 2.0.0 (pending at the platform). To build with file_path anyway, add it to unsafeDependencies: bell add file_path@^1.0.0 --unsafe.',
     );
   });
 
@@ -1183,12 +1252,12 @@ describe('resolveDependencies with platform checks', () =>
     const error = expectError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
-        documents: [buildCheckedIndexDocument('file_path', example.versions)],
+        documents: [buildIndexDocument('file_path', example.versions)],
       }),
     );
 
     expect(error.code).toBe(example.code);
-    expect(error.message).not.toContain('1.0.0 (accepted)');
+    expect(error.message).not.toContain('1.0.0 (');
   });
 
   it('answers release-age-unmet when an accepted version is only too young, naming the versions the platform has not accepted', async () =>
@@ -1197,7 +1266,7 @@ describe('resolveDependencies with platform checks', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         documents: [
-          buildCheckedIndexDocument('file_path', [
+          buildIndexDocument('file_path', [
             { version: '1.0.0', hoursAgo: 10, platform: 'accepted' },
             { version: '1.2.0', platform: 'pending' },
             { version: '1.3.0', platform: 'refused' },
@@ -1209,7 +1278,7 @@ describe('resolveDependencies with platform checks', () =>
     expect(error).toEqual({
       code: 'release-age-unmet',
       message:
-        'The platform has not accepted 1.3.0 (refused), 1.2.0 (pending) of file_path, and every other published version of it that satisfies ^1.0.0 from the project app and is not yanked is younger than 72 hours, the minimum release age of rattlebell.json. The first comes of age at 2026-06-03T14:00:00.000Z.',
+        '1.3.0 (refused at the platform), 1.2.0 (pending at the platform) of file_path are held back, and every other published version of it that satisfies ^1.0.0 from the project app and is not yanked is younger than 72 hours, the minimum release age of rattlebell.json. The first comes of age at 2026-06-03T14:00:00.000Z.',
       fix:
         'Run the command again after 2026-06-03T14:00:00.000Z, or admit file_path now: add "file_path" to minimumReleaseAgeExclude in rattlebell.json.',
     });
@@ -1255,7 +1324,7 @@ describe('resolveDependencies with platform checks', () =>
   {
     const result = await resolveWith({
       root: buildManifest({ unsafeDependencies: { file_path: '^1.0.0' } }),
-      documents: [buildCheckedIndexDocument('file_path', example.versions)],
+      documents: [buildIndexDocument('file_path', example.versions)],
     });
 
     expect(findResolvedPackage(result, 'file_path')).toMatchObject({ version: example.expectedVersion });
@@ -1265,7 +1334,7 @@ describe('resolveDependencies with platform checks', () =>
   it('waives nothing by the unsafeDependencies of a path dependency, which stand as its requirements', async () =>
   {
     const localManifest = buildManifest({ name: 'local_lib', unsafeDependencies: { file_path: '^1.0.0' } });
-    const documents = [buildCheckedIndexDocument('file_path', [{ version: '1.0.0', platform: 'refused' }])];
+    const documents = [buildIndexDocument('file_path', [{ version: '1.0.0', platform: 'refused' }])];
     const locals = { local_lib: { manifest: localManifest, path: '../local_lib' } };
 
     const error = expectError(
@@ -1297,7 +1366,7 @@ describe('resolveDependencies with platform checks', () =>
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
       documents: [
-        buildCheckedIndexDocument('file_path', [
+        buildIndexDocument('file_path', [
           { version: '1.0.0', platform: 'refused' },
           { version: '1.1.0', platform: 'accepted' },
           { version: '1.2.0', platform: 'accepted' },
@@ -1319,7 +1388,7 @@ describe('resolveDependencies with platform checks', () =>
     const result = await resolveWith({
       root: buildManifest({ unsafeDependencies: { file_path: '^1.0.0' } }),
       documents: [
-        buildCheckedIndexDocument('file_path', [
+        buildIndexDocument('file_path', [
           { version: '1.0.0', platform: 'pending' },
           { version: '1.2.0', platform: 'accepted' },
         ]),
@@ -1336,11 +1405,11 @@ describe('resolveDependencies with platform checks', () =>
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
       documents: [
-        buildCheckedIndexDocument('file_path', [
+        buildIndexDocument('file_path', [
           { version: '1.0.0', platform: 'accepted' },
           { version: '1.2.4', hoursAgo: 5, platform: 'accepted' },
           { version: '1.2.5', yank: cacheYank, platform: 'accepted' },
-          { version: '1.3.0' },
+          { version: '1.3.0', platform: null },
           { version: '2.0.0', platform: 'refused' },
         ]),
       ],

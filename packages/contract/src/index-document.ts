@@ -78,21 +78,29 @@ export const indexDocumentSchema = z.object({
   owner: scopeSchema,
   versions: z.array(indexVersionSchema),
   // True once the platform checks each published version of the package, so an empty platformChecks reads as
-  // pending. A registry that checks nothing leaves it out, and a client then holds back no version for its checks.
+  // pending. A registry that checks nothing leaves it out, and a client then holds back every version of the package
+  // as not-checked.
   isCheckedByPlatform: z.boolean().default(false),
 });
 
 export type IndexDocument = z.infer<typeof indexDocumentSchema>;
 
-// The state of a version by the one rule of the contract; null while the registry does not check its package.
-export const findVersionPlatformCheckState = (
+// The state of a version as the platform rule reads it: the state of its checks, or not-checked while the registry does
+// not check its package. No value of the wire: a check never has it, so platformCheckStates stays closed.
+export type VersionPlatformState = PlatformCheckState | 'not-checked';
+
+// The states that hold a version back unless the root waives its package.
+export type UnacceptedVersionPlatformState = Exclude<VersionPlatformState, 'accepted'>;
+
+// The state of a version by the one rule of the contract.
+export const getVersionPlatformState = (
   document: Pick<IndexDocument, 'isCheckedByPlatform'>,
   version: Pick<IndexVersion, 'platformChecks'>,
-): PlatformCheckState | null =>
+): VersionPlatformState =>
 {
   if (!document.isCheckedByPlatform)
   {
-    return null;
+    return 'not-checked';
   }
 
   return getVersionPlatformCheckState(version.platformChecks);

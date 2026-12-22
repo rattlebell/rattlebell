@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { IndexDocument, IndexVersion } from '@rattlebell/contract/index-document';
 
-import { indexDocumentSchema } from '@rattlebell/contract/index-document';
-
 import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
-import { buildSpecIndexVersion } from '../testing/index-versions.ts';
+import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from '../testing/index-versions.ts';
 import { infoCommand } from './info.ts';
 
 const INTEGRITY = `sha256-${'A'.repeat(43)}=`;
@@ -29,7 +27,7 @@ const buildInfoVersion = (params: {
 
 const buildInfoDocument = (versions: IndexVersion[]): IndexDocument =>
 {
-  return indexDocumentSchema.parse({ name: 'acme__file_path', owner: 'acme', versions: versions });
+  return buildSpecIndexDocumentFromVersions({ name: 'acme__file_path', versions: versions });
 };
 
 const document = buildInfoDocument([

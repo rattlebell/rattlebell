@@ -1,14 +1,14 @@
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { VersionPlatformState } from '@rattlebell/contract/index-document';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectResults } from '@rattlebell/contract/errors';
-import { findNewestResolvableVersion, findVersionPlatformCheckState } from '@rattlebell/contract/index-document';
+import { findNewestResolvableVersion, getVersionPlatformState } from '@rattlebell/contract/index-document';
 import { getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { findPackageEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
@@ -36,8 +36,7 @@ type OutdatedPackage = {
   newestComesOfAgeAt: string | null;
   // The override of rattlebell.json the newest version falls outside; null when no override keeps it out.
   newestOutsideOverride: Range | null;
-  // null when the registry does not check the package.
-  newestPlatformCheckState: PlatformCheckState | null;
+  newestPlatformCheckState: VersionPlatformState;
 };
 
 export type OutdatedResult = {
@@ -104,7 +103,7 @@ const findOutdatedPackage = async (params: {
       newestVersion: newest.version,
       newestComesOfAgeAt: comesOfAge === null ? null : comesOfAge.toISOString(),
       newestOutsideOverride: outsideOverride,
-      newestPlatformCheckState: findVersionPlatformCheckState(document.value, newest),
+      newestPlatformCheckState: getVersionPlatformState(document.value, newest),
     },
   };
 };

@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { IndexVersion } from '@rattlebell/contract/index-document';
 
-import { scopeSchema } from '@rattlebell/contract/names';
 import { rangeSchema } from '@rattlebell/contract/versions';
 
 import type { OutdatedResult } from './outdated.ts';
@@ -19,7 +18,7 @@ import {
   specWorld,
   toSpecName,
 } from '../testing/dependency-commands.ts';
-import { buildSpecIndexVersion } from '../testing/index-versions.ts';
+import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from '../testing/index-versions.ts';
 import { outdatedCommand } from './outdated.ts';
 import { updateCommand } from './update.ts';
 
@@ -83,12 +82,7 @@ const buildSpecVersion = (params: {
 
 const publishSpecVersions = (name: string, versions: IndexVersion[]): void =>
 {
-  specWorld.documents.push({
-    name: toSpecName(name),
-    owner: scopeSchema.parse('acme'),
-    versions: versions,
-    isCheckedByPlatform: false,
-  });
+  specWorld.documents.push(buildSpecIndexDocumentFromVersions({ name: name, versions: versions }));
 };
 
 // json is a direct dependency with a newer major, @acme/file_path an indirect one through http, yaml is on its newest
@@ -137,7 +131,7 @@ describe('outdatedCommand', () =>
         newestVersion: '2.0.0',
         newestComesOfAgeAt: null,
         newestOutsideOverride: null,
-        newestPlatformCheckState: null,
+        newestPlatformCheckState: 'accepted',
       },
       {
         name: 'acme__file_path',
@@ -147,7 +141,7 @@ describe('outdatedCommand', () =>
         newestVersion: '3.0.0',
         newestComesOfAgeAt: null,
         newestOutsideOverride: null,
-        newestPlatformCheckState: null,
+        newestPlatformCheckState: 'accepted',
       },
     ]);
     expect(outdatedCommand.text(outdated)).toBe(
@@ -286,28 +280,38 @@ describe('outdatedCommand', () =>
     );
   });
 
-  it('marks a newest version the platform has not accepted with its state, takes the accepted one in the Update column, and counts unsafeDependencies as direct', async () =>
+  it('marks a newest version the platform has not accepted with its state, not checked by its registry too, takes the accepted one in the Update column, and counts unsafeDependencies as direct', async () =>
   {
     publishSpecPackage('json', ['1.0.0', '1.1.0', '1.2.0'], {
       platformStates: { '1.0.0': 'accepted', '1.1.0': 'accepted', '1.2.0': 'pending' },
     });
     publishSpecPackage('yaml', ['1.0.0', '1.1.0'], { platformStates: { '1.0.0': 'refused', '1.1.0': 'accepted' } });
-    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { yaml: '^1.0.0' });
+    publishSpecPackage('toml', ['1.0.0', '1.1.0'], { isCheckedByPlatform: false });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { yaml: '^1.0.0', toml: '^1.0.0' });
     specWorld.lockfile = buildSpecLockfile({
       json: buildLockedRegistryPackage('json', '1.0.0'),
       yaml: buildLockedRegistryPackage('yaml', '1.0.0'),
+      toml: buildLockedRegistryPackage('toml', '1.0.0'),
     });
 
     const outdated = expectOutdated(await runOutdated([]));
 
     expect(outdated.packages).toMatchObject([
       { name: 'json', isDirect: true, updateVersion: '1.1.0', newestPlatformCheckState: 'pending' },
+      {
+        name: 'toml',
+        isDirect: true,
+        updateVersion: '1.1.0',
+        newestVersion: '1.1.0',
+        newestPlatformCheckState: 'not-checked',
+      },
       { name: 'yaml', isDirect: true, updateVersion: '1.1.0', newestPlatformCheckState: 'accepted' },
     ]);
     expect(outdatedCommand.text(outdated)).toBe(
       [
         'Package  Dependency  Locked  Update  Newest',
         'json     direct      1.0.0   1.1.0   1.2.0 (pending at the platform)',
+        'toml     direct      1.0.0   1.1.0   1.1.0 (not checked by its registry)',
         'yaml     direct      1.0.0   1.1.0   1.1.0',
       ].join('\n'),
     );

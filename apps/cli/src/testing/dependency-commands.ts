@@ -9,7 +9,7 @@ import type { Integrity, Range, Version } from '@rattlebell/contract/versions';
 import { createHash } from 'node:crypto';
 
 import { getDirectDependencies, manifestSchema } from '@rattlebell/contract/manifest';
-import { packageNameSchema, scopeSchema } from '@rattlebell/contract/names';
+import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import {
   findNewestSatisfyingVersion,
@@ -29,10 +29,11 @@ import type { PackageStore } from '../lib/store.ts';
 import type { LockedPlatformReport, LockfileYankReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
 import type { LocalPackage, PassedOverPackage } from '../resolve/resolve.ts';
+import type { SpecIndexDocumentParams, SpecIndexVersionParams } from './index-versions.ts';
 
 import { createPackageStore } from '../lib/store.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
-import { buildSpecIndexVersion } from './index-versions.ts';
+import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from './index-versions.ts';
 
 type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links';
 
@@ -86,7 +87,7 @@ export const emptyCrateLinkChanges = buildEmptyCrateLinkChanges();
 
 export const emptyLockfileYankReport: LockfileYankReport = { yanked: [], unchecked: [] };
 
-export const emptyLockedPlatformReport: LockedPlatformReport = { unsafe: [], notCheckedByPlatform: [] };
+export const emptyLockedPlatformReport: LockedPlatformReport = { unsafe: [] };
 
 export const buildSpecManifest = (
   dependencies: Record<string, string | { path: string; }>,
@@ -184,47 +185,59 @@ export const buildLockedRegistryPackage = (
   };
 };
 
-// Keyed by the version.
-type SpecVersionDetails = {
+// Each map is keyed by the version.
+type SpecIndexDocumentDetails = {
   dependencies?: Record<string, Record<string, string>>;
   yanks?: Record<string, VersionYank>;
+  // A version without a state of its own reads as accepted.
   platformStates?: Record<string, PlatformCheckState>;
+  isCheckedByPlatform?: false;
 };
 
 // The index document of one package with its published versions, each with the ranges of its dependencies, its yank,
-// and its platform state. With platform states the platform checks the package, and a version without one reads as
-// pending.
+// and its platform state.
 export const buildSpecIndexDocument = (
   name: string,
   versions: string[],
-  byVersion: SpecVersionDetails = {},
+  details: SpecIndexDocumentDetails = {},
 ): IndexDocument =>
 {
   const indexVersions = versions.map((version) =>
   {
-    return buildSpecIndexVersion({
+    const versionParams: SpecIndexVersionParams = {
       name: name,
       version: version,
       integrity: buildSpecIntegrity(name, version),
       publishedAt: '2025-01-01T00:00:00.000Z',
-      dependencies: byVersion.dependencies?.[version] ?? {},
-      yank: byVersion.yanks?.[version] ?? null,
-      platform: byVersion.platformStates?.[version] ?? null,
-    });
-  });
+      dependencies: details.dependencies?.[version] ?? {},
+      yank: details.yanks?.[version] ?? null,
+    };
+    const platform = details.platformStates?.[version];
 
-  return {
-    name: toSpecName(name),
-    owner: scopeSchema.parse('acme'),
+    if (platform !== undefined)
+    {
+      versionParams.platform = platform;
+    }
+
+    return buildSpecIndexVersion(versionParams);
+  });
+  const documentParams: SpecIndexDocumentParams = {
+    name: name,
     versions: indexVersions,
-    isCheckedByPlatform: byVersion.platformStates !== undefined,
   };
+
+  if (details.isCheckedByPlatform !== undefined)
+  {
+    documentParams.isCheckedByPlatform = details.isCheckedByPlatform;
+  }
+
+  return buildSpecIndexDocumentFromVersions(documentParams);
 };
 
 // Adds the document of buildSpecIndexDocument to the registry of the spec.
-export const publishSpecPackage = (name: string, versions: string[], byVersion: SpecVersionDetails = {}): void =>
+export const publishSpecPackage = (name: string, versions: string[], details: SpecIndexDocumentDetails = {}): void =>
 {
-  specWorld.documents.push(buildSpecIndexDocument(name, versions, byVersion));
+  specWorld.documents.push(buildSpecIndexDocument(name, versions, details));
 };
 
 export const setSpecTarballFault = (name: string, version: string, fault: SpecTarballFault): void =>
