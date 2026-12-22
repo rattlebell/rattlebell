@@ -104,6 +104,77 @@ const circlePackages = {
   ],
 };
 
+// No older map or queue stands in for the first ones, so in this circle each check awaits another one.
+const buildStuckCirclePackages = (queueCheck: PendingCheck): Record<string, VersionFacts[]> =>
+{
+  return {
+    map: [buildVersion('1.0.0', { dependencies: { array: '^1.0.0' }, pendingCheck: { kind: 'queued' } })],
+    array: [
+      buildAccepted('1.0.0'),
+      buildVersion('1.1.0', { dependencies: { queue: '^1.0.0' }, pendingCheck: { kind: 'queued' } }),
+    ],
+    queue: [buildVersion('1.0.0', { dependencies: { pipe: '^1.0.0' }, pendingCheck: queueCheck })],
+    pipe: [
+      buildAccepted('1.0.0'),
+      buildVersion('1.1.0', { dependencies: { map: '^1.0.0' }, pendingCheck: { kind: 'queued' } }),
+    ],
+  };
+};
+
+// The check of a version the packages hold themselves.
+const resolveCheckOf = async (params: {
+  name: string;
+  version: string;
+  packages: Record<string, VersionFacts[]>;
+}): Promise<PlatformCheckResolution> =>
+{
+  const checked = params.packages[params.name]?.find((candidate) => candidate.version === params.version);
+
+  if (checked === undefined)
+  {
+    throw new Error(`The packages hold no ${params.name}@${params.version}.`);
+  }
+
+  return await resolvePlatformCheck({
+    name: packageNameSchema.parse(params.name),
+    version: checked.version,
+    dependencies: checked.dependencies,
+    rattle: rattle,
+    loadVersions: buildLoadVersions(params.packages),
+  });
+};
+
+// Asks every queued check on the same state, then accepts each resolved one with its versions, which it returns.
+const playCheckRound = async (
+  packages: Record<string, VersionFacts[]>,
+): Promise<Record<string, Record<string, string>>> =>
+{
+  const pending = Object.entries(packages).flatMap(([name, versions]) =>
+  {
+    return versions
+      .filter((version) => version.platformChecks[rattle]?.pendingCheck?.kind === 'queued')
+      .map((version) => ({ name: name, version: version }));
+  });
+  const answers = await Promise.all(pending.map(async ({ name, version }) =>
+  {
+    const resolution = await resolveCheckOf({ name: name, version: version.version, packages: packages });
+
+    return { name: name, version: version, resolution: resolution };
+  }));
+  const accepted: Record<string, Record<string, string>> = {};
+
+  for (const { name, version, resolution } of answers)
+  {
+    if (resolution.kind === 'resolved')
+    {
+      version.platformChecks[rattle] = { acceptedCombinations: [resolution.dependencies], pendingCheck: null };
+      accepted[`${name}@${version.version}`] = resolution.dependencies;
+    }
+  }
+
+  return accepted;
+};
+
 describe('resolvePlatformCheck, answered with the versions to build with', () =>
 {
   const cases: (ResolutionCase & { resolved: Record<string, string>; })[] = [
@@ -427,15 +498,44 @@ describe('resolvePlatformCheck', () =>
     { name: 'pipe', below: 'map' },
   ])('builds $name of a circle with the accepted $below below it, so no check waits for another', async (circle) =>
   {
-    const resolution = await resolvePlatformCheck({
-      name: packageNameSchema.parse(circle.name),
-      version: versionSchema.parse('1.1.0'),
-      dependencies: overridesSchema.parse({ [circle.below]: '^1.0.0' }),
-      rattle: rattle,
-      loadVersions: buildLoadVersions(circlePackages),
-    });
+    expect(await resolveCheckOf({ name: circle.name, version: '1.1.0', packages: circlePackages }))
+      .toEqual({ kind: 'resolved', dependencies: { [circle.below]: '1.0.0' } });
+  });
 
-    expect(resolution).toEqual({ kind: 'resolved', dependencies: { [circle.below]: '1.0.0' } });
+  it.each([
+    { name: 'map', resolved: { array: '1.0.0' } },
+    { name: 'queue', resolved: { pipe: '1.0.0' } },
+  ])('starts the check of $name in a circle where each check awaits another one', async ({ name, resolved }) =>
+  {
+    const packages = buildStuckCirclePackages({ kind: 'queued' });
+
+    expect(await resolveCheckOf({ name: name, version: '1.0.0', packages: packages }))
+      .toEqual({ kind: 'resolved', dependencies: resolved });
+  });
+
+  it('gets every check of such a circle through in two rounds', async () =>
+  {
+    const packages = buildStuckCirclePackages({ kind: 'queued' });
+
+    expect(await playCheckRound(packages)).toEqual({
+      'map@1.0.0': { array: '1.0.0' },
+      'queue@1.0.0': { pipe: '1.0.0' },
+    });
+    expect(await playCheckRound(packages)).toEqual({
+      'array@1.1.0': { pipe: '1.0.0', queue: '1.0.0' },
+      'pipe@1.1.0': { array: '1.0.0', map: '1.0.0' },
+    });
+    expect(await playCheckRound(packages)).toEqual({});
+  });
+
+  it('keeps waiting in such a circle while the check of one version runs', async () =>
+  {
+    const packages = buildStuckCirclePackages(buildRunningCheck({ pipe: '1.0.0' }));
+
+    expect(await resolveCheckOf({ name: 'map', version: '1.0.0', packages: packages })).toEqual({
+      kind: 'waiting',
+      waitsFor: [{ name: 'array', version: '1.1.0' }, { name: 'queue', version: '1.0.0' }],
+    });
   });
 
   it('loads each package once, also when it searches a second time by the ranges alone', async () =>
