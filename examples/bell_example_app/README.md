@@ -1,6 +1,6 @@
 # bell_example_app
 
-An example program of rattlebell, with the root `src/main.rt`, which depends on `bell_example_shout` by the range `^0.1.0`.
+An example program of rattlebell, with the root `src/main.rt`, which depends on `bell_example_shout`.
 
 `main` returns `shout_volume()` as the exit code of the program, so a run exits with `10`.
 
