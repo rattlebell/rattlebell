@@ -24,14 +24,16 @@ export type UpdateNoticeSources = {
 
 const runFile = promisify(execFile);
 
-// Prints nothing for an error status. The timeout ends a request whose bell is gone.
+// Prints nothing for an error status. The timeout ends a request whose bell is gone. CommonJS, because Node starts no
+// module from the command line in a working folder that was removed.
 const PRINT_ANSWER_SCRIPT = `
-const response = await fetch(process.argv[1], { signal: AbortSignal.timeout(10_000) });
-
-if (response.ok)
+fetch(process.argv[1], { signal: AbortSignal.timeout(10_000) }).then(async (response) =>
 {
-  process.stdout.write(await response.text());
-}
+  if (response.ok)
+  {
+    process.stdout.write(await response.text());
+  }
+});
 `;
 
 // Asks in a process of its own, because only the end of a process ends a DNS lookup that gets no answer: in the
@@ -47,7 +49,7 @@ export const fetchNpmLatestVersion = async (params: {
   {
     const child = await runFile(
       process.execPath,
-      ['--input-type=module', '--eval', PRINT_ANSWER_SCRIPT, params.distTagsUrl],
+      ['--input-type=commonjs', '--eval', PRINT_ANSWER_SCRIPT, params.distTagsUrl],
       { env: buildChildProcessEnv(params.env), signal: params.signal },
     );
     const parsed = npmDistTagsSchema.safeParse(JSON.parse(child.stdout));

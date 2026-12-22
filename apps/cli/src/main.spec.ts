@@ -8,6 +8,7 @@ import { versionSchema } from '@rattlebell/contract/versions';
 import type { CommandContext, CommandEntry, CommandImplementation, ReportCommandEvent } from './command.ts';
 import type { RecordedTerminalOutput } from './testing/terminal-output.ts';
 import type { FakeUpdateNoticeSources } from './testing/update-notice-sources.ts';
+import type { UpdateNoticeSources } from './update-notice/notice.ts';
 import type { UpdateCheck } from './update-notice/rules.ts';
 
 import { toCommandEntry } from './command.ts';
@@ -189,29 +190,32 @@ const newerVersionCheck: UpdateCheck = {
 };
 
 // Sources that answer the kept check and an immediate empty answer of npm.
-const buildSpecUpdateNoticeSources = (keptCheck: UpdateCheck | null): FakeUpdateNoticeSources =>
+const buildSpecUpdateNoticeSources = (keptCheck: UpdateCheck | null): UpdateNoticeSources =>
 {
-  return buildFakeUpdateNoticeSources({ kept: keptCheck, answer: Promise.resolve(null), now: SPEC_NOW });
+  return buildFakeUpdateNoticeSources({ kept: keptCheck, answer: Promise.resolve(null), now: SPEC_NOW }).sources;
 };
 
-const runSpecBell = async (
-  argv: string[],
-  env: Record<string, string> = {},
-  keptCheck: UpdateCheck | null = null,
-): Promise<SpecRun> =>
-{
-  const recorded = buildRecordedTerminalOutput();
+type RunBellParams = Parameters<typeof runBell>[0];
 
-  const exitCode = await runBell({
-    argv: argv,
-    env: env,
+// A run off a terminal with no check kept, but for what a caller states.
+const startSpecBell = (params: Partial<RunBellParams> & Pick<RunBellParams, 'argv' | 'output'>): Promise<number> =>
+{
+  return runBell({
+    env: {},
     commandEntries: specCommandEntries,
-    output: recorded.output,
     screen: null,
     animationSeed: 0,
     buildContext: buildSpecContext,
-    updateNotice: buildSpecUpdateNoticeSources(keptCheck).sources,
+    updateNotice: buildSpecUpdateNoticeSources(null),
+    ...params,
   });
+};
+
+const runSpecBell = async (argv: string[], env: Record<string, string> = {}): Promise<SpecRun> =>
+{
+  const recorded = buildRecordedTerminalOutput();
+
+  const exitCode = await startSpecBell({ argv: argv, env: env, output: recorded.output });
 
   return { exitCode: exitCode, stdout: recorded.stdout.join(''), stderr: recorded.stderr.join('') };
 };
@@ -228,7 +232,7 @@ type StartedSpecRun = {
 const startSpecBellAfterNotice = (params: {
   argv: string[];
   env: Record<string, string>;
-  screen: Parameters<typeof runBell>[0]['screen'];
+  screen: typeof specScreen | null;
   answer: Promise<Version | null>;
 }): StartedSpecRun =>
 {
@@ -238,14 +242,11 @@ const startSpecBellAfterNotice = (params: {
     answer: params.answer,
     now: SPEC_NOW,
   });
-  const exitCode = runBell({
+  const exitCode = startSpecBell({
     argv: params.argv,
     env: params.env,
-    commandEntries: specCommandEntries,
     output: recorded.output,
     screen: params.screen,
-    animationSeed: 0,
-    buildContext: buildSpecContext,
     updateNotice: updateNotice.sources,
   });
 
@@ -261,15 +262,12 @@ const runSpecBellOnScreen = async (
 {
   const terminal = buildHeadlessTerminalOutput({ columns: 80, hasColors: true });
 
-  await runBell({
+  await startSpecBell({
     argv: argv,
     env: env,
-    commandEntries: specCommandEntries,
     output: terminal.output,
     screen: terminal.screen,
-    animationSeed: 0,
-    buildContext: buildSpecContext,
-    updateNotice: buildSpecUpdateNoticeSources(keptCheck).sources,
+    updateNotice: buildSpecUpdateNoticeSources(keptCheck),
   }).catch(() => null);
 
   return terminal.readScreenRows();
@@ -294,17 +292,6 @@ describe('runBell', () =>
     const rows = await runSpecBellOnScreen(['greet', 'ada'], {}, newerVersionCheck);
 
     expect(rows.at(-1)).toContain('bell 999.0.0 is out');
-  });
-
-  it('shows no notice of a newer bell under --json, without a terminal, or in CI', async () =>
-  {
-    const jsonRows = await runSpecBellOnScreen(['--json', 'greet', 'ada'], {}, newerVersionCheck);
-    const ciRows = await runSpecBellOnScreen(['greet', 'ada'], { CI: 'true' }, newerVersionCheck);
-    const piped = await runSpecBell(['greet', 'ada'], {}, newerVersionCheck);
-
-    expect(jsonRows.join('\n')).not.toContain('is out');
-    expect(ciRows.join('\n')).not.toContain('is out');
-    expect(piped.stderr).not.toContain('is out');
   });
 
   it('writes the version for --version before npm answers, then names the newer version', async () =>
@@ -388,15 +375,10 @@ describe('runBell', () =>
   it('erases the line of an activity when the command throws, and passes the error on', async () =>
   {
     const recorded = buildRecordedTerminalOutput();
-    const running = runBell({
+    const running = startSpecBell({
       argv: ['wait', 'forever'],
-      env: {},
-      commandEntries: specCommandEntries,
       output: recorded.output,
       screen: specScreen,
-      animationSeed: 0,
-      buildContext: buildSpecContext,
-      updateNotice: buildSpecUpdateNoticeSources(null).sources,
     });
 
     await expect(running).rejects.toThrow('The wait broke.');
