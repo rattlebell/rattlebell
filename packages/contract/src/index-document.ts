@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
-import { packageNameSchema, scopeSchema } from './names.ts';
+import { listPackageNames, packageNameSchema, scopeSchema } from './names.ts';
 import { getVersionPlatformCheckState, indexPlatformCheckSchema } from './platform-checks.ts';
 import { findNewestVersion, integritySchema, rangeSchema, versionSchema } from './versions.ts';
 
-import type { PlatformCheckState } from './platform-checks.ts';
+import type { DependencyCombination, PlatformCheckState } from './platform-checks.ts';
 import type { Version } from './versions.ts';
 
 export const versionYankSchema = z.object({
@@ -104,6 +104,23 @@ export const getVersionPlatformState = (
   }
 
   return getVersionPlatformCheckState(version.platformChecks);
+};
+
+// Those of every toolchain, so a new toolchain never breaks a graph that stood before. Empty when nothing tells what
+// the version was accepted with. It does not judge the state of the version: ask getVersionPlatformState first.
+export const listAcceptedCombinations = (
+  version: Pick<IndexVersion, 'dependencies' | 'platformChecks'>,
+): DependencyCombination[] =>
+{
+  if (listPackageNames(version.dependencies).length === 0)
+  {
+    return [{}];
+  }
+
+  return version.platformChecks.flatMap((check) =>
+  {
+    return check.state === 'accepted' ? check.acceptedCombinations ?? [] : [];
+  });
 };
 
 // What the rule of resolvable versions reads of a version, so a row of the registry and an entry of this document
