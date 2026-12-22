@@ -9,6 +9,7 @@ import {
   indexDocumentSchema,
   indexVersionSchema,
   isVersionResolvable,
+  listAcceptedCombinations,
 } from './index-document.ts';
 import { rattleRevisionSchema } from './toolchains.ts';
 import { versionSchema } from './versions.ts';
@@ -164,5 +165,69 @@ describe('getVersionPlatformState', () =>
     expect(getVersionPlatformState(checked, { platformChecks: [] })).toBe('pending');
     expect(getVersionPlatformState(checked, { platformChecks: [{ rattle: rattle, state: 'accepted' }] }))
       .toBe('accepted');
+  });
+});
+
+describe('listAcceptedCombinations', () =>
+{
+  const newerRattle = 'fedcba9876543210fedcba9876543210fedcba98';
+  const olderRattle = '0123456789abcdef0123456789abcdef01234567';
+  const older = { glob: '1.0.0' };
+  const newer = { glob: '1.1.0' };
+
+  it.each<{ reading: string; dependencies: object; platformChecks: object[]; expected: object[]; }>([
+    {
+      reading: 'the empty combination of a version that declares no dependency',
+      dependencies: {},
+      platformChecks: [{ rattle: olderRattle, state: 'accepted' }],
+      expected: [{}],
+    },
+    {
+      reading: 'every combination of one accepted entry',
+      dependencies: { glob: '^1.0.0' },
+      platformChecks: [{ rattle: olderRattle, state: 'accepted', acceptedCombinations: [newer, older] }],
+      expected: [newer, older],
+    },
+    {
+      reading: 'the combinations of two toolchains, in the order of the entries',
+      dependencies: { glob: '^1.0.0' },
+      platformChecks: [
+        { rattle: newerRattle, state: 'accepted', acceptedCombinations: [newer] },
+        { rattle: olderRattle, state: 'accepted', acceptedCombinations: [older] },
+      ],
+      expected: [newer, older],
+    },
+    {
+      reading: 'those of an accepted entry behind a pending one',
+      dependencies: { glob: '^1.0.0' },
+      platformChecks: [
+        { rattle: newerRattle, state: 'pending' },
+        { rattle: olderRattle, state: 'accepted', acceptedCombinations: [older] },
+      ],
+      expected: [older],
+    },
+    {
+      reading: 'none where an accepted version with dependencies lacks the field',
+      dependencies: { glob: '^1.0.0' },
+      platformChecks: [{ rattle: olderRattle, state: 'accepted' }],
+      expected: [],
+    },
+    {
+      reading: 'those of an accepted entry beside a refused one',
+      dependencies: { glob: '^1.0.0' },
+      platformChecks: [
+        { rattle: newerRattle, state: 'refused' },
+        { rattle: olderRattle, state: 'accepted', acceptedCombinations: [older] },
+      ],
+      expected: [older],
+    },
+  ])('lists $reading', ({ dependencies, platformChecks, expected }) =>
+  {
+    const version = indexVersionSchema.pick({ dependencies: true, platformChecks: true }).parse({
+      dependencies: dependencies,
+      platformChecks: platformChecks,
+    });
+
+    expect(listAcceptedCombinations(version)).toEqual(expected);
   });
 });
