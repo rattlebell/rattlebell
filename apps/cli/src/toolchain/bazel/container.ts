@@ -1,12 +1,7 @@
-import type {
-  ChildProcessEnd,
-  ChildProcessLineReporter,
-  ChildProcessTimeout,
-} from '@rattlebell/child-process/child-process';
+import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { ReportCommandEvent } from '../../command.ts';
-import type { DockerRun } from '../docker/run.ts';
 import type { HostUser } from '../host.ts';
 import type { RattleTreeFolderFound } from '../rattle-home.ts';
 import type { Bazel } from './bazel.ts';
@@ -82,23 +77,14 @@ export const createContainerBazel = async (params: {
   const workspacePathSha256Hex = createHash('sha256').update(params.workspaceFolderPath).digest('hex');
   const containerName = buildCheckContainerName(params.user.userId, workspacePathSha256Hex);
 
-  const runCheckContainer = (
-    run: DockerRun,
-    programText: string,
-    onLine: ChildProcessLineReporter,
-  ): Promise<BellResult<ChildProcessEnd>> =>
-  {
-    return runDockerContainer({
-      run: run,
-      commandText: 'bell check',
-      programText: programText,
-      platform: params.platform,
-      runFailedCode: 'docker-run-failed',
-      env: params.env,
-      timeout: params.timeout,
-      onLine: onLine,
-    });
-  };
+  // What every container of the check has in common.
+  const checkContainerSettings = {
+    commandText: 'bell check',
+    platform: params.platform,
+    runFailedCode: 'docker-run-failed',
+    env: params.env,
+    timeout: params.timeout,
+  } as const;
 
   return {
     success: true,
@@ -113,7 +99,7 @@ export const createContainerBazel = async (params: {
           user: params.user,
         });
 
-        return runCheckContainer(run, 'Bazel', onLine);
+        return runDockerContainer({ ...checkContainerSettings, run: run, programText: 'Bazel', onLine: onLine });
       },
       loadFileStart: async (path, byteCount) =>
       {
@@ -122,12 +108,17 @@ export const createContainerBazel = async (params: {
 
         try
         {
-          const end = await runCheckContainer(run, 'the reader of a file of Bazel', (stream, line) =>
-          {
-            if (stream === 'stdout')
+          const end = await runDockerContainer({
+            ...checkContainerSettings,
+            run: run,
+            programText: 'the reader of a file of Bazel',
+            onLine: (stream, line) =>
             {
-              base64Lines.push(line);
-            }
+              if (stream === 'stdout')
+              {
+                base64Lines.push(line);
+              }
+            },
           });
 
           if (!end.success || end.value.kind !== 'exited' || end.value.exitCode !== 0)

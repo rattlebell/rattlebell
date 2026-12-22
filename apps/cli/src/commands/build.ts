@@ -2,7 +2,7 @@ import type { ChildProcessLineReporter, ChildProcessOutcome } from '@rattlebell/
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
-import type { BuildPlan } from '../resolve/build-plan.ts';
+import type { BuildPlan, BuildPlanStep } from '../resolve/build-plan.ts';
 import type { DockerMount } from '../toolchain/docker/run.ts';
 import type { CompilerRoute, HostUser } from '../toolchain/host.ts';
 import type { RattleTreeFolder } from '../toolchain/rattle-home.ts';
@@ -133,7 +133,7 @@ const runBuildSteps = async (params: {
   plan: BuildPlan;
   report: ReportCommandEvent;
   runStep: (
-    step: BuildPlan['steps'][number],
+    step: BuildPlanStep,
     onLine: ChildProcessLineReporter,
   ) => Promise<BellResult<ChildProcessOutcome>>;
 }): Promise<BellError | null> =>

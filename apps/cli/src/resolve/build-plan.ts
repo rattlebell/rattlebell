@@ -19,9 +19,14 @@ export const buildCrateLinkFolderPath = (projectFolderPath: string, crateName: P
   return `${projectFolderPath}/${CRATE_LINKS_FOLDER_PATH}/${crateName}`;
 };
 
+export type BuildPlanStep = {
+  crateName: PackageName;
+  command: string[];
+};
+
 export type BuildPlan = {
   // One step that holds every crate of the build, its crate arguments in dependency order.
-  steps: { crateName: PackageName; command: string[]; }[];
+  steps: BuildPlanStep[];
 };
 
 // The library crates of every Rattle build, each after the crates it depends on, as the compiler links them.
