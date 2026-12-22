@@ -18,7 +18,12 @@ import {
   specWorld,
   toSpecName,
 } from '../testing/dependency-commands.ts';
-import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from '../testing/index-versions.ts';
+import {
+  buildSpecAcceptedCheck,
+  buildSpecIndexDocumentFromVersions,
+  buildSpecIndexVersion,
+  SPEC_RATTLE_REVISION,
+} from '../testing/index-versions.ts';
 import { outdatedCommand } from './outdated.ts';
 import { updateCommand } from './update.ts';
 
@@ -132,6 +137,7 @@ describe('outdatedCommand', () =>
         newestComesOfAgeAt: null,
         newestOutsideOverride: null,
         newestPlatformCheckState: 'accepted',
+        newestCombinationRefusal: null,
       },
       {
         name: 'acme__file_path',
@@ -142,6 +148,7 @@ describe('outdatedCommand', () =>
         newestComesOfAgeAt: null,
         newestOutsideOverride: null,
         newestPlatformCheckState: 'accepted',
+        newestCombinationRefusal: null,
       },
     ]);
     expect(outdatedCommand.text(outdated)).toBe(
@@ -313,6 +320,53 @@ describe('outdatedCommand', () =>
         'json     direct      1.0.0   1.1.0   1.2.0 (pending at the platform)',
         'toml     direct      1.0.0   1.1.0   1.1.0 (not checked by its registry)',
         'yaml     direct      1.0.0   1.1.0   1.1.0',
+      ].join('\n'),
+    );
+  });
+
+  it('marks a newest version no accepted combination lets in with the package that holds it back, and one with unlisted combinations as such', async () =>
+  {
+    publishSpecPackage('http', ['1.0.0', '1.1.0'], {
+      dependencies: { '1.0.0': { json: '^1.0.0' }, '1.1.0': { json: '^1.0.0' } },
+      platformChecks: {
+        '1.0.0': [buildSpecAcceptedCheck([{ json: '1.0.0' }])],
+        '1.1.0': [{ rattle: SPEC_RATTLE_REVISION, state: 'accepted' }],
+      },
+    });
+    publishSpecPackage('json', ['1.0.0', '1.1.0']);
+    specWorld.manifest = buildSpecManifest({ http: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({
+      http: buildLockedRegistryPackage('http', '1.0.0', ['json']),
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+    });
+
+    const outdated = expectOutdated(await runOutdated([]));
+
+    expect(outdated.packages).toMatchObject([
+      {
+        name: 'http',
+        updateVersion: '1.0.0',
+        newestVersion: '1.1.0',
+        newestPlatformCheckState: 'accepted',
+        newestCombinationRefusal: { kind: 'combinations-unlisted' },
+      },
+      {
+        name: 'json',
+        updateVersion: '1.0.0',
+        newestVersion: '1.1.0',
+        newestPlatformCheckState: 'accepted',
+        newestCombinationRefusal: {
+          kind: 'combination-missing',
+          holder: { name: 'http', version: '1.0.0' },
+          acceptedWith: [{ json: '1.0.0' }],
+        },
+      },
+    ]);
+    expect(outdatedCommand.text(outdated)).toBe(
+      [
+        'Package  Dependency  Locked  Update  Newest',
+        'http     direct      1.0.0   1.0.0   1.1.0 (accepted at the platform, but its registry does not list with which dependencies)',
+        'json     indirect    1.0.0   1.0.0   1.1.0 (the platform accepted http 1.0.0 only with json 1.0.0)',
       ].join('\n'),
     );
   });

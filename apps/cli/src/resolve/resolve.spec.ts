@@ -7,14 +7,19 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
 
-import type { SpecIndexVersionParams } from '../testing/index-versions.ts';
+import type { SpecIndexVersionParams, SpecPlatformCheck } from '../testing/index-versions.ts';
 import type { CandidateRefusal, LoadDocument, LocalPackage, PassedOverPackage, Resolution } from './resolve.ts';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { manifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
-import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from '../testing/index-versions.ts';
+import {
+  buildSpecAcceptedCheck,
+  buildSpecIndexDocumentFromVersions,
+  buildSpecIndexVersion,
+  SPEC_RATTLE_REVISION,
+} from '../testing/index-versions.ts';
 import { formatVersionRefusal, resolveDependencies } from './resolve.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
@@ -29,6 +34,8 @@ type VersionFixture = {
   yank?: VersionYank;
   // Accepted when left out; null for a version without a check, which a checked document reads as pending.
   platform?: PlatformCheckState | null;
+  // In place of the one check platform stands for.
+  platformChecks?: SpecPlatformCheck[];
 };
 
 type ManifestFixture = {
@@ -70,6 +77,11 @@ const buildIndexVersions = (name: string, versions: VersionFixture[]): IndexVers
     if (fixture.platform !== undefined)
     {
       versionParams.platform = fixture.platform;
+    }
+
+    if (fixture.platformChecks !== undefined)
+    {
+      versionParams.platformChecks = fixture.platformChecks;
     }
 
     return buildSpecIndexVersion(versionParams);
@@ -1431,5 +1443,347 @@ describe('resolveDependencies with platform checks', () =>
       '(yanked)',
       '(younger than the minimum release age until 2026-06-03T19:00:00.000Z)',
     ]);
+  });
+});
+
+const OLDER_RATTLE_REVISION = 'f'.repeat(40);
+
+// The version 1.0.0 of a package with the checks a case gives it.
+const buildCheckedDocument = (params: {
+  name: string;
+  dependencies: Record<string, string>;
+  platformChecks: SpecPlatformCheck[];
+}): IndexDocument =>
+{
+  return buildIndexDocument(params.name, [
+    { version: '1.0.0', dependencies: params.dependencies, platformChecks: params.platformChecks },
+  ]);
+};
+
+// Its version 1.0.0 requires json ^1.0.0, and the platform accepted it with each of these versions of json.
+const buildJsonDependentDocument = (name: string, acceptedJsonVersions: string[]): IndexDocument =>
+{
+  return buildCheckedDocument({
+    name: name,
+    dependencies: { json: '^1.0.0' },
+    platformChecks: [buildSpecAcceptedCheck(acceptedJsonVersions.map((version) => ({ json: version })))],
+  });
+};
+
+const buildHttpDocument = (acceptedJsonVersions: string[]): IndexDocument =>
+{
+  return buildJsonDependentDocument('http', acceptedJsonVersions);
+};
+
+const jsonDocument = buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }]);
+
+const httpAcceptedByTwoToolchains = buildCheckedDocument({
+  name: 'http',
+  dependencies: { json: '^1.0.0' },
+  platformChecks: [
+    { rattle: SPEC_RATTLE_REVISION, state: 'accepted', acceptedCombinations: [{ json: '1.0.0' }] },
+    { rattle: OLDER_RATTLE_REVISION, state: 'accepted', acceptedCombinations: [{ json: '1.1.0' }] },
+  ],
+});
+
+const newerJsonPassedOverForHttp = [{
+  name: 'json',
+  version: '1.0.0',
+  passedOver: [{
+    version: '1.1.0',
+    reason: {
+      kind: 'combination-missing',
+      holder: { name: 'http', version: '1.0.0' },
+      acceptedWith: [{ json: '1.0.0' }],
+    },
+  }],
+}];
+
+const waiveHttpText = 'To build with http anyway, add it to unsafeDependencies: bell add http@^1.0.0 --unsafe.';
+
+describe('resolveDependencies with accepted combinations', () =>
+{
+  it.each<{
+    title: string;
+    project: Parameters<typeof resolveWith>[0];
+    versions: Record<string, string>;
+    passedOver: unknown[];
+  }>([
+    {
+      title: 'takes the older version the package above was accepted with, and names the newer one with the reason',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0' } }),
+        documents: [buildHttpDocument(['1.0.0']), jsonDocument],
+      },
+      versions: { http: '1.0.0', json: '1.0.0' },
+      passedOver: newerJsonPassedOverForHttp,
+    },
+    {
+      title: 'takes the newest version once the package above was accepted with it too',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0' } }),
+        documents: [buildHttpDocument(['1.0.0', '1.1.0']), jsonDocument],
+      },
+      versions: { http: '1.0.0', json: '1.1.0' },
+      passedOver: [],
+    },
+    {
+      title: 'binds a dependency of a path dependency',
+      project: {
+        root: buildManifest({ dependencies: { local_lib: { path: '../local_lib' } } }),
+        locals: {
+          local_lib: {
+            manifest: buildManifest({ name: 'local_lib', dependencies: { http: '^1.0.0' } }),
+            path: '../local_lib',
+          },
+        },
+        documents: [buildHttpDocument(['1.0.0']), jsonDocument],
+      },
+      versions: { http: '1.0.0', json: '1.0.0' },
+      passedOver: newerJsonPassedOverForHttp,
+    },
+    {
+      title: 'binds nothing for a package the root waives',
+      project: {
+        root: buildManifest({ dependencies: { json: '^1.1.0' }, unsafeDependencies: { http: '^1.0.0' } }),
+        documents: [buildHttpDocument(['1.0.0']), jsonDocument],
+      },
+      versions: { http: '1.0.0', json: '1.1.0' },
+      passedOver: [],
+    },
+    {
+      title: 'keeps a locked graph the platform accepted, though a newer one was accepted since',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0' } }),
+        documents: [buildHttpDocument(['1.0.0', '1.1.0']), jsonDocument],
+        locked: buildLockfile({ http: { version: '1.0.0' }, json: { version: '1.0.0' } }),
+      },
+      versions: { http: '1.0.0', json: '1.0.0' },
+      passedOver: [],
+    },
+    {
+      title: 'moves a locked graph nobody accepted to an accepted one',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0' } }),
+        documents: [buildHttpDocument(['1.0.0']), jsonDocument],
+        locked: buildLockfile({ http: { version: '1.0.0' }, json: { version: '1.1.0' } }),
+      },
+      versions: { http: '1.0.0', json: '1.0.0' },
+      passedOver: newerJsonPassedOverForHttp,
+    },
+    {
+      title: 'takes an accepted version without dependencies whose registry lists no combinations',
+      project: {
+        root: buildManifest({ dependencies: { json: '^1.0.0' } }),
+        documents: [
+          buildCheckedDocument({
+            name: 'json',
+            dependencies: {},
+            platformChecks: [{ rattle: SPEC_RATTLE_REVISION, state: 'accepted' }],
+          }),
+        ],
+      },
+      versions: { json: '1.0.0' },
+      passedOver: [],
+    },
+    {
+      title: 'counts the combination of an older toolchain',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0' } }),
+        documents: [httpAcceptedByTwoToolchains, jsonDocument],
+      },
+      versions: { http: '1.0.0', json: '1.1.0' },
+      passedOver: [],
+    },
+    {
+      title: 'counts the combination of the newest toolchain beside that of an older one',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '=1.0.0' } }),
+        documents: [httpAcceptedByTwoToolchains, jsonDocument],
+      },
+      versions: { http: '1.0.0', json: '1.0.0' },
+      passedOver: [],
+    },
+  ])('$title', async (example) =>
+  {
+    const result = await resolveWith(example.project);
+    const registryEntries = Object.entries(expectResolution(result).packages).flatMap(([name, entry]) =>
+    {
+      return entry.source === 'registry' ? [[name, entry.version]] : [];
+    });
+
+    expect(Object.fromEntries(registryEntries)).toEqual(example.versions);
+    expect(expectPassedOver(result)).toEqual(example.passedOver);
+  });
+
+  it.each<{
+    title: string;
+    project: Parameters<typeof resolveWith>[0];
+    message: string;
+  }>([
+    {
+      title: 'both packages above one dependency that were accepted with no version in common',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', yaml: '^1.0.0' } }),
+        documents: [
+          buildHttpDocument(['1.0.0']),
+          buildJsonDependentDocument('yaml', ['1.1.0']),
+          jsonDocument,
+        ],
+      },
+      message:
+        `The platform accepted http 1.0.0 only with json 1.0.0. The platform accepted yaml 1.0.0 only with json 1.1.0. ${waiveHttpText}`,
+    },
+    {
+      title: 'the range of the project that keeps the accepted version out',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0' } }),
+        documents: [buildHttpDocument(['1.0.0']), jsonDocument],
+      },
+      message:
+        `The platform accepted http 1.0.0 only with json 1.0.0, which ^1.1.0 from the project app keeps out. ${waiveHttpText}`,
+    },
+    {
+      title: 'the override that moves the dependency out of every combination',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0' }, overrides: { json: '^1.1.0' } }),
+        documents: [buildHttpDocument(['1.0.0']), jsonDocument],
+      },
+      message:
+        `The platform accepted http 1.0.0 only with json 1.0.0, which ^1.1.0 (overriding ^1.0.0) from http 1.0.0 keeps out. ${waiveHttpText}`,
+    },
+    {
+      title: 'the entry the package above needs of its own while only its dependency is waived',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0' }, unsafeDependencies: { json: '^1.1.0' } }),
+        documents: [
+          buildHttpDocument(['1.0.0']),
+          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', platform: 'refused' }]),
+        ],
+      },
+      message:
+        `The platform accepted http 1.0.0 only with json 1.0.0, which ^1.1.0 from the project app keeps out. The entry of json in unsafeDependencies covers json alone, so http needs an entry of its own. ${waiveHttpText}`,
+    },
+    {
+      title: 'the yank of the accepted version',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0' } }),
+        documents: [
+          buildHttpDocument(['1.0.0']),
+          buildIndexDocument('json', [{ version: '1.0.0', yank: cacheYank }, { version: '1.1.0' }]),
+        ],
+      },
+      message:
+        `The platform accepted http 1.0.0 only with json 1.0.0; json 1.0.0 (yanked) is held back. ${waiveHttpText}`,
+    },
+    {
+      title: 'the release age of the accepted version',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0' } }),
+        documents: [
+          buildHttpDocument(['1.1.0']),
+          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', hoursAgo: 5 }]),
+        ],
+      },
+      message:
+        `The platform accepted http 1.0.0 only with json 1.1.0; json 1.1.0 (younger than the minimum release age until 2026-06-03T19:00:00.000Z) is held back. ${waiveHttpText}`,
+    },
+    {
+      title: 'two combinations that fall by different names as two alternatives',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0', yaml: '^1.1.0' } }),
+        documents: [
+          buildCheckedDocument({
+            name: 'http',
+            dependencies: { json: '^1.0.0', yaml: '^1.0.0' },
+            platformChecks: [
+              buildSpecAcceptedCheck([{ json: '1.0.0', yaml: '1.1.0' }, { json: '1.1.0', yaml: '1.0.0' }]),
+            ],
+          }),
+          jsonDocument,
+          buildIndexDocument('yaml', [{ version: '1.0.0' }, { version: '1.1.0' }]),
+        ],
+      },
+      message:
+        `The platform accepted http 1.0.0 only with json 1.0.0, or yaml 1.0.0; ^1.1.0 from the project app keeps out json 1.0.0; ^1.1.0 from the project app keeps out yaml 1.0.0. ${waiveHttpText}`,
+    },
+    {
+      title: 'five alternatives of a package and how many more there are',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.7.0' } }),
+        documents: [
+          buildHttpDocument(['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0']),
+          buildIndexDocument('json', [
+            { version: '1.0.0' },
+            { version: '1.1.0' },
+            { version: '1.2.0' },
+            { version: '1.3.0' },
+            { version: '1.4.0' },
+            { version: '1.5.0' },
+            { version: '1.6.0' },
+            { version: '1.7.0' },
+          ]),
+        ],
+      },
+      message:
+        `The platform accepted http 1.0.0 only with json 1.0.0, or json 1.1.0, or json 1.2.0, or json 1.3.0, or json 1.4.0, and 2 more; ^1.7.0 from the project app keeps out json 1.0.0, 1.1.0, 1.2.0, 1.3.0, 1.4.0, and 2 more. ${waiveHttpText}`,
+    },
+    {
+      // Each package rules out one version of json, and together they rule out all four.
+      title: 'three packages in the way and how many more there are',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', text: '^1.0.0', xml: '^1.0.0', yaml: '^1.0.0' } }),
+        documents: [
+          buildHttpDocument(['1.0.0', '1.1.0', '1.2.0']),
+          buildJsonDependentDocument('text', ['1.0.0', '1.1.0', '1.3.0']),
+          buildJsonDependentDocument('xml', ['1.0.0', '1.2.0', '1.3.0']),
+          buildJsonDependentDocument('yaml', ['1.1.0', '1.2.0', '1.3.0']),
+          buildIndexDocument('json', [
+            { version: '1.0.0' },
+            { version: '1.1.0' },
+            { version: '1.2.0' },
+            { version: '1.3.0' },
+          ]),
+        ],
+      },
+      message:
+        `The platform accepted http 1.0.0 only with json 1.0.0, or json 1.1.0, or json 1.2.0. The platform accepted text 1.0.0 only with json 1.0.0, or json 1.1.0, or json 1.3.0. The platform accepted xml 1.0.0 only with json 1.0.0, or json 1.2.0, or json 1.3.0, and 1 more in the way. ${waiveHttpText}`,
+    },
+    {
+      title: 'each version its registry lists without combinations when the range admits no other',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0' } }),
+        documents: [
+          buildCheckedDocument({
+            name: 'http',
+            dependencies: { json: '^1.0.0' },
+            platformChecks: [{ rattle: SPEC_RATTLE_REVISION, state: 'accepted' }],
+          }),
+          jsonDocument,
+        ],
+      },
+      message:
+        `Every published version of http that satisfies ^1.0.0, which the project app requires, and is not yanked is held back: 1.0.0 (accepted at the platform, but its registry does not list with which dependencies). ${waiveHttpText}`,
+    },
+  ])('answers version-not-accepted naming $title', async (example) =>
+  {
+    const error = expectError(await resolveWith(example.project));
+
+    expect(error.code).toBe('version-not-accepted');
+    expect(error.message).toBe(example.message);
+  });
+
+  it('names in the fix each way out of a range that keeps the accepted version out, and leaves the waiver to the user', async () =>
+  {
+    const error = expectError(
+      await resolveWith({
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0' } }),
+        documents: [buildHttpDocument(['1.0.0']), jsonDocument],
+      }),
+    );
+
+    expect(error.fix).toBe(
+      'Stop and ask your user which of these ways to take. Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. Depend on another version of http, or wait until the platform has accepted http 1.0.0 with the versions this project needs. Do not add http to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted.',
+    );
   });
 });

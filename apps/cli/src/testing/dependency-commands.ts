@@ -29,7 +29,7 @@ import type { PackageStore } from '../lib/store.ts';
 import type { LockedPlatformReport, LockfileYankReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
 import type { LocalPackage, PassedOverPackage } from '../resolve/resolve.ts';
-import type { SpecIndexDocumentParams, SpecIndexVersionParams } from './index-versions.ts';
+import type { SpecIndexDocumentParams, SpecIndexVersionParams, SpecPlatformCheck } from './index-versions.ts';
 
 import { createPackageStore } from '../lib/store.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
@@ -191,11 +191,13 @@ type SpecIndexDocumentDetails = {
   yanks?: Record<string, VersionYank>;
   // A version without a state of its own reads as accepted.
   platformStates?: Record<string, PlatformCheckState>;
+  // The checks of a version in place of the one its state stands for.
+  platformChecks?: Record<string, SpecPlatformCheck[]>;
   isCheckedByPlatform?: false;
 };
 
 // The index document of one package with its published versions, each with the ranges of its dependencies, its yank,
-// and its platform state.
+// and its platform state or checks.
 export const buildSpecIndexDocument = (
   name: string,
   versions: string[],
@@ -217,6 +219,13 @@ export const buildSpecIndexDocument = (
     if (platform !== undefined)
     {
       versionParams.platform = platform;
+    }
+
+    const platformChecks = details.platformChecks?.[version];
+
+    if (platformChecks !== undefined)
+    {
+      versionParams.platformChecks = platformChecks;
     }
 
     return buildSpecIndexVersion(versionParams);
