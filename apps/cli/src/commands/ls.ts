@@ -4,11 +4,10 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Range } from '@rattlebell/contract/versions';
 
 import { getDirectDependencies, isUnsafeDependency } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, listSortedPackageEntries } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
-import { sortKeysByCodeUnit } from '../lib/json-file.ts';
 import { formatLockedPackage } from '../lib/locked-packages.ts';
 import { loadLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
@@ -63,12 +62,7 @@ export const lsCommand: Command<'ls', LsResult> = {
       return lockfile;
     }
 
-    // Object.entries and sortKeysByCodeUnit widen the keys of the record to string; the manifest schema parsed each
-    // as a PackageName.
-    const requestedByName = Object.entries(sortKeysByCodeUnit(getDirectDependencies(project.value.manifest))) as [
-      PackageName,
-      Range | PathDependency,
-    ][];
+    const requestedByName = listSortedPackageEntries(getDirectDependencies(project.value.manifest));
 
     const dependencies = requestedByName.map(([name, requested]): LsDependency =>
     {

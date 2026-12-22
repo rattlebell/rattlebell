@@ -5,8 +5,7 @@ import { indexDocumentSchema } from '../index-document.ts';
 import { keywordQuerySchema } from '../keywords.ts';
 import { ARCHIVE_FILE_MAX_COUNT } from '../limits.ts';
 import { packageNameSchema, scopeSchema } from '../names.ts';
-import { platformCheckSchema, platformCheckStateSchema } from '../platform-checks.ts';
-import { rattleRevisionSchema } from '../toolchains.ts';
+import { platformCheckIdentitySchema, platformCheckSchema, platformCheckStateSchema } from '../platform-checks.ts';
 import { versionSchema } from '../versions.ts';
 import { downloadCountSchema } from './downloads.ts';
 
@@ -115,11 +114,7 @@ export const packagesRoutes = {
     method: 'GET',
     path: '/packages/:name/versions/:version/platform-checks/:rattle',
     accepts: [],
-    request: z.object({
-      name: packageNameSchema,
-      version: versionSchema,
-      rattle: rattleRevisionSchema,
-    }),
+    request: platformCheckIdentitySchema,
     response: platformCheckSchema,
   },
 } satisfies RouteGroup;

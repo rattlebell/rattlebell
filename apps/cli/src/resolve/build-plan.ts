@@ -8,7 +8,7 @@ import type { CompilerCommandText } from '../toolchain/host.ts';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
-import { listSortedPackageNames } from '@rattlebell/contract/names';
+import { findPackageEntry, listSortedPackageNames } from '@rattlebell/contract/names';
 
 // Relative to the folder of the project. It stands here, in pure code, because the plan reads each crate through its
 // link and lib/links.ts writes the links.
@@ -127,9 +127,9 @@ export const orderProjectCrates = (params: {
       };
     }
 
-    const manifest = params.crateManifests[name];
+    const manifest = findPackageEntry(params.crateManifests, name);
 
-    if (manifest === undefined)
+    if (manifest === null)
     {
       throw new Error(`The crate ${name} of rattlebell.lock has no manifest among the crate manifests.`);
     }
@@ -149,9 +149,9 @@ export const orderProjectCrates = (params: {
       return listSortedPackageNames(getDirectDependencies(params.rootManifest));
     }
 
-    const entry = params.lockfile.packages[name];
+    const entry = findPackageEntry(params.lockfile.packages, name);
 
-    if (entry === undefined)
+    if (entry === null)
     {
       return null;
     }

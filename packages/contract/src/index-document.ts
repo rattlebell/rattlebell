@@ -108,7 +108,7 @@ export const getVersionPlatformState = (
 
 // What the rule of resolvable versions reads of a version, so a row of the registry and an entry of this document
 // both answer it.
-export type ResolvableVersionCandidate = {
+type ResolvableVersionCandidate = {
   version: Version;
   state: IndexVersion['state'];
   yank: { message: string; } | null;
