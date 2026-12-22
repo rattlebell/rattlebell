@@ -25,9 +25,13 @@ import {
   listSortedPackageEntries,
   listSortedPackageNames,
 } from '@rattlebell/contract/names';
-import { compareVersions, findNewestSatisfyingVersion } from '@rattlebell/contract/versions';
-import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
-import { findUnresolvableReason, listVersionsSatisfyingAll, searchDependencies } from '@rattlebell/resolver/search';
+import {
+  compareVersions,
+  findNewestSatisfyingVersion,
+  findNewestVersion,
+  sortVersionsNewestFirst,
+} from '@rattlebell/contract/versions';
+import { buildUnresolvableReason, listVersionsSatisfyingAll, searchDependencies } from '@rattlebell/resolver/search';
 
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
 
@@ -106,7 +110,7 @@ type SearchContext = {
   locked: Lockfile | null;
   released: Set<PackageName>;
   fixed: FixedGraph;
-  loadDocumentOnce: LoadDocument;
+  loadDocument: LoadDocument;
 };
 
 type LockedRegistryPackage = Extract<LockedPackage, { source: 'registry'; }>;
@@ -227,11 +231,11 @@ const buildOverrideEntryText = (params: {
   {
     const newest = findNewestSatisfyingVersion(versions, requirement.range);
 
-    return newest === null ? [] : [{ range: requirement.range, newest: newest }];
+    return newest === null ? [] : [{ range: requirement.range, version: newest }];
   });
-  const chosen = choices.toSorted((left, right) => compareVersions(right.newest, left.newest))[0];
+  const chosen = findNewestVersion(choices);
 
-  if (chosen === undefined)
+  if (chosen === null)
   {
     throw new Error(`No range on ${params.name} in a range conflict has a published version.`);
   }
@@ -536,8 +540,7 @@ const listUnacceptedVersions = (
 
 const formatUnacceptedVersions = (unaccepted: UnacceptedVersion[]): string =>
 {
-  return unaccepted
-    .toSorted((left, right) => compareVersions(right.version, left.version))
+  return sortVersionsNewestFirst(unaccepted)
     .map((version) => `${version.version} (${formatUnacceptedPlatformState(version.state)})`)
     .join(', ');
 };
@@ -741,7 +744,7 @@ const buildUnresolvableError = (params: {
     });
   };
   const commandRange = findWaiverCommandRange(params.requirements);
-  const reason = findUnresolvableReason({
+  const reason = buildUnresolvableReason({
     published: published,
     requirements: params.requirements,
     findRefusal: (versions, requirements) =>
@@ -773,22 +776,20 @@ const buildUnresolvableError = (params: {
     case 'refused':
       return reason.refusal;
     case 'conflict':
-    {
-      const matching = listVersionsSatisfyingAll(published, params.requirements);
-
-      if (matching.length > 0 && matching.every((version) => findVersionRefusal(version) !== null))
+      return buildRangeConflictError({ name: params.name, published: published, requirements: params.requirements });
+    case 'unrefused':
+      if (reason.matching.every((version) => findVersionRefusal(version) !== null))
       {
         return buildReleaseAgeError({
           context: params.context,
           name: params.name,
           requirements: params.requirements,
-          tooYoung: matching.filter((version) => findVersionRefusal(version)?.kind === 'too-young'),
-          unaccepted: listUnacceptedVersions(matching, findVersionRefusal),
+          tooYoung: reason.matching.filter((version) => findVersionRefusal(version)?.kind === 'too-young'),
+          unaccepted: listUnacceptedVersions(reason.matching, findVersionRefusal),
         });
       }
 
       return buildRangeConflictError({ name: params.name, published: published, requirements: params.requirements });
-    }
   }
 };
 
@@ -834,7 +835,7 @@ const findIntegrityMismatchError = (params: {
 // Every version of the package that is a candidate, in the order the search tries them.
 const loadCandidates = async (context: SearchContext, name: PackageName): Promise<BellResult<Decision[]>> =>
 {
-  const loaded = await context.loadDocumentOnce(name);
+  const loaded = await context.loadDocument(name);
 
   if (!loaded.success)
   {
@@ -892,8 +893,8 @@ const buildConflictError = async (context: SearchContext, cause: SearchConflictC
       return buildNameTakenError(context.fixed, cause.requirement);
     case 'version-missing':
     {
-      // The search read this document before it named the conflict, so the memo answers.
-      const loaded = await context.loadDocumentOnce(cause.name);
+      // The search read this document before it named the conflict, so the loader of the run answers from its memo.
+      const loaded = await context.loadDocument(cause.name);
 
       if (!loaded.success)
       {
@@ -953,9 +954,10 @@ const listPassedOverVersions = (params: {
   const document = params.decision.document;
   const takenTier = rankPlatformTier(findPlatformRefusal(document, params.decision.version));
   const satisfying = listVersionsSatisfyingAll(listPublishedVersions(document), params.requirements);
-  const newerVersions = satisfying
-    .filter((version) => compareVersions(version.version, params.decision.version.version) > 0)
-    .toSorted((left, right) => compareVersions(right.version, left.version));
+  const newerVersions = sortVersionsNewestFirst(satisfying.filter((version) =>
+  {
+    return compareVersions(version.version, params.decision.version.version) > 0;
+  }));
   const passedOverLocked = findPassedOverLockedVersion({
     context: params.context,
     name: params.name,
@@ -1047,7 +1049,7 @@ const buildResolvedLockfile = (params: {
 };
 
 // Takes no version the platform has not accepted, none of a package its registry does not check among them, unless the
-// root waives the name in unsafeDependencies; a caller that fixes the versions of a check names each package there.
+// root waives the name in unsafeDependencies.
 export const resolveDependencies = async (params: {
   root: Manifest;
   // The path dependencies of the root and of each other, by crate name.
@@ -1073,7 +1075,7 @@ export const resolveDependencies = async (params: {
     locked: params.locked,
     released: params.released,
     fixed: fixed.value,
-    loadDocumentOnce: memoizeLoad(params.loadDocument),
+    loadDocument: params.loadDocument,
   };
   const outcome = await searchDependencies({
     fixedNames: new Set([params.root.name, ...fixed.value.paths.keys()]),

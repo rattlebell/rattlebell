@@ -74,6 +74,7 @@ const resolve = async (
 {
   return await resolvePlatformCheck({
     name: packageNameSchema.parse('text'),
+    version: versionSchema.parse('1.0.0'),
     dependencies: overridesSchema.parse(dependencies),
     rattle: rattle,
     loadVersions: loadVersions,
@@ -87,6 +88,21 @@ type ResolutionCase = {
 };
 
 const bothArrays = [buildAccepted('1.0.0'), buildAccepted('1.1.0')];
+
+const circlePackages = {
+  map: [
+    buildAccepted('1.0.0'),
+    buildVersion('1.1.0', { dependencies: { queue: '^1.0.0' }, pendingCheck: { kind: 'queued' } }),
+  ],
+  queue: [
+    buildAccepted('1.0.0'),
+    buildVersion('1.1.0', { dependencies: { pipe: '^1.0.0' }, pendingCheck: { kind: 'queued' } }),
+  ],
+  pipe: [
+    buildAccepted('1.0.0'),
+    buildVersion('1.1.0', { dependencies: { map: '^1.0.0' }, pendingCheck: { kind: 'queued' } }),
+  ],
+};
 
 describe('resolvePlatformCheck, answered with the versions to build with', () =>
 {
@@ -297,20 +313,7 @@ describe('resolvePlatformCheck, answered with a wait', () =>
     {
       behaviour: 'one version of packages that depend on each other in a circle',
       dependencies: { map: '^1.0.0' },
-      packages: {
-        map: [
-          buildAccepted('1.0.0'),
-          buildVersion('1.1.0', { dependencies: { queue: '^1.0.0' }, pendingCheck: { kind: 'queued' } }),
-        ],
-        queue: [
-          buildAccepted('1.0.0'),
-          buildVersion('1.1.0', { dependencies: { pipe: '^1.0.0' }, pendingCheck: { kind: 'queued' } }),
-        ],
-        pipe: [
-          buildAccepted('1.0.0'),
-          buildVersion('1.1.0', { dependencies: { map: '^1.0.0' }, pendingCheck: { kind: 'queued' } }),
-        ],
-      },
+      packages: circlePackages,
       waitsFor: [{ name: 'map', version: '1.1.0' }],
     },
     {
@@ -416,6 +419,23 @@ describe('resolvePlatformCheck', () =>
       .toEqual({ kind: 'waiting', waitsFor: [{ name: 'map', version: '1.0.0' }] });
     expect(await resolve({ map: '^1.0.0' }, afterCheck))
       .toEqual({ kind: 'resolved', dependencies: { array: '1.1.0', map: '1.0.0' } });
+  });
+
+  it.each([
+    { name: 'map', below: 'queue' },
+    { name: 'queue', below: 'pipe' },
+    { name: 'pipe', below: 'map' },
+  ])('builds $name of a circle with the accepted $below below it, so no check waits for another', async (circle) =>
+  {
+    const resolution = await resolvePlatformCheck({
+      name: packageNameSchema.parse(circle.name),
+      version: versionSchema.parse('1.1.0'),
+      dependencies: overridesSchema.parse({ [circle.below]: '^1.0.0' }),
+      rattle: rattle,
+      loadVersions: buildLoadVersions(circlePackages),
+    });
+
+    expect(resolution).toEqual({ kind: 'resolved', dependencies: { [circle.below]: '1.0.0' } });
   });
 
   it('loads each package once, also when it searches a second time by the ranges alone', async () =>
