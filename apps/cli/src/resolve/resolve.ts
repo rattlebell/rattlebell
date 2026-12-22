@@ -1,9 +1,10 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { IndexDocument, IndexVersion, VersionPlatformState } from '@rattlebell/contract/index-document';
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { Manifest, Overrides } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
+import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
+import type { Range, Version } from '@rattlebell/contract/versions';
 import type {
   DeclaredRequirement,
   MissingCombination,
@@ -12,21 +13,37 @@ import type {
   SearchCandidate,
   SearchConflictCauses,
   SearchOutcome,
+  SearchOutcomeResolved,
   SearchRejection,
 } from '@rattlebell/resolver/search';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getVersionPlatformState, listAcceptedCombinations } from '@rattlebell/contract/index-document';
 import { getDirectDependencies, isUnsafeDependency } from '@rattlebell/contract/manifest';
-import { listSortedPackageEntries, listSortedPackageNames } from '@rattlebell/contract/names';
-import { compareVersions, sortVersionsNewestFirst } from '@rattlebell/contract/versions';
+import {
+  findPackageEntry,
+  listPackageEntries,
+  listSortedPackageEntries,
+  listSortedPackageNames,
+} from '@rattlebell/contract/names';
+import {
+  compareVersions,
+  isVersionSatisfying,
+  rangeSchema,
+  sortVersionsNewestFirst,
+} from '@rattlebell/contract/versions';
 import { listVersionsSatisfyingAll, searchDependencies } from '@rattlebell/resolver/search';
 
-import type { ConflictContext } from './resolution-errors.ts';
+import type { ConflictContext, ProjectRangeChange, RangeChange, RangeChangeRegistry } from './resolution-errors.ts';
 import type { CandidateRefusal, RefusedVersion } from './version-refusals.ts';
 
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
-import { buildConflictError, buildRootNameConflictError, findIntegrityMismatchError } from './resolution-errors.ts';
+import {
+  buildConflictError,
+  buildRootNameConflictError,
+  findIntegrityMismatchError,
+  listHolderCombinations,
+} from './resolution-errors.ts';
 import {
   findCandidateRefusal,
   findPlatformRefusal,
@@ -262,22 +279,252 @@ const searchGraph = async (
   });
 };
 
+// The narrowest range that admits the version, so what stands with it stands with every other range that admits it.
+const buildExactRange = (version: Version): Range =>
+{
+  return rangeSchema.parse(`=${version}`);
+};
+
+const buildExactOverrides = (versions: [PackageName, Version][]): Overrides =>
+{
+  return Object.fromEntries(versions.map(([name, version]) => [name, buildExactRange(version)]));
+};
+
+// The graph of the project with other overrides and ranges, null when none stands. It reads documents of its own, so no
+// text about the first search changes.
+const loadChangedGraph = async (params: {
+  context: SearchContext;
+  overrides: Overrides;
+  requirements: DeclaredRequirement[];
+  loadGraphCandidates: typeof loadCandidates;
+}): Promise<SearchOutcomeResolved<Decision> | null> =>
+{
+  const changedContext: SearchContext = {
+    ...params.context,
+    root: { ...params.context.root, overrides: params.overrides },
+    requirements: params.requirements,
+    searchedDocuments: new Map(),
+  };
+  const outcome = await searchGraph(changedContext, params.loadGraphCandidates);
+
+  return outcome.kind === 'resolved' ? outcome : null;
+};
+
+// The overrides and declared ranges of the project that keep out a version of the accepted graph. An override stands in
+// place of a declared range of the same text too, so only its own change helps.
+const listProjectChanges = (context: SearchContext, accepted: DependencyCombination): ProjectRangeChange[] =>
+{
+  return listSortedPackageEntries(accepted).flatMap(([name, version]): ProjectRangeChange[] =>
+  {
+    const override = findPackageEntry(context.root.overrides, name);
+
+    if (override !== null)
+    {
+      return isVersionSatisfying(version, override)
+        ? []
+        : [{ kind: 'override', accepted: { name: name, version: version } }];
+    }
+
+    return context.requirements
+      .filter((requirement) => requirement.name === name && !isVersionSatisfying(version, requirement.declaredRange))
+      .map((requirement): ProjectRangeChange =>
+      {
+        return { kind: 'declared', requirement: requirement, accepted: { name: name, version: version } };
+      });
+  });
+};
+
+const loadProjectChangedGraph = async (
+  context: SearchContext,
+  changes: ProjectRangeChange[],
+): Promise<SearchOutcomeResolved<Decision> | null> =>
+{
+  const changedOverrides = changes.flatMap((change): [PackageName, Version][] =>
+  {
+    return change.kind === 'override' ? [[change.accepted.name, change.accepted.version]] : [];
+  });
+  const changedRequirements = context.requirements.map((requirement): DeclaredRequirement =>
+  {
+    const change = changes.find((candidate) =>
+    {
+      return candidate.kind === 'declared' && candidate.requirement === requirement;
+    });
+
+    return change === undefined
+      ? requirement
+      : { ...requirement, declaredRange: buildExactRange(change.accepted.version) };
+  });
+
+  return await loadChangedGraph({
+    context: context,
+    overrides: { ...context.root.overrides, ...buildExactOverrides(changedOverrides) },
+    requirements: changedRequirements,
+    loadGraphCandidates: loadCandidates,
+  });
+};
+
+// The versions of the accepted graph that the ranges of a registry version keep out; an override of the project stands
+// in place of such a range.
+const listVersionsKeptOut = (params: {
+  root: Manifest;
+  accepted: DependencyCombination;
+  version: IndexVersion;
+}): RangeChangeRegistry['accepted'] =>
+{
+  return listSortedPackageEntries(params.version.dependencies).flatMap(([name, range]) =>
+  {
+    const acceptedVersion = findPackageEntry(params.accepted, name);
+    const isInTheWay = acceptedVersion !== null && findPackageEntry(params.root.overrides, name) === null
+      && !isVersionSatisfying(acceptedVersion, range);
+
+    return isInTheWay ? [{ name: name, version: acceptedVersion }] : [];
+  });
+};
+
+// The graph around an accepted one with every range on it lifted. A version whose ranges are in the way stands for the
+// other version of its package the fix asks for, so its own combinations do not bind it, and it comes last.
+const loadLiftedGraph = async (
+  context: SearchContext,
+  accepted: DependencyCombination,
+): Promise<SearchOutcomeResolved<Decision> | null> =>
+{
+  return await loadChangedGraph({
+    context: context,
+    overrides: { ...context.root.overrides, ...buildExactOverrides(listPackageEntries(accepted)) },
+    requirements: context.requirements,
+    loadGraphCandidates: async (changedContext, name) =>
+    {
+      const loaded = await loadCandidates(changedContext, name);
+
+      if (!loaded.success)
+      {
+        return loaded;
+      }
+
+      const isInTheWay = (candidate: Decision): boolean =>
+      {
+        return listVersionsKeptOut({ root: context.root, accepted: accepted, version: candidate.version }).length > 0;
+      };
+      const replaceable = loaded.value.filter(isInTheWay)
+        .map((candidate): Decision => ({ ...candidate, loadCombinations: null }));
+
+      return {
+        success: true,
+        value: [...loaded.value.filter((candidate) => !isInTheWay(candidate)), ...replaceable],
+      };
+    },
+  });
+};
+
+const listRegistryChanges = (params: {
+  root: Manifest;
+  accepted: DependencyCombination;
+  decisions: Map<PackageName, Decision>;
+}): RangeChangeRegistry[] =>
+{
+  return [...params.decisions].flatMap(([name, decision]): RangeChangeRegistry[] =>
+  {
+    const keptOut = listVersionsKeptOut({
+      root: params.root,
+      accepted: params.accepted,
+      version: decision.version,
+    });
+
+    return keptOut.length === 0
+      ? []
+      : [{
+        kind: 'registry',
+        requester: { kind: 'registry', name: name, version: decision.version.version },
+        accepted: keptOut,
+      }];
+  });
+};
+
+// The fewest changes that let a graph stand around an accepted combination of the holder, each proven by a search;
+// empty when none does. Another version of a registry package counts only when changes of the project are not enough.
+const loadRangeChanges = async (
+  context: SearchContext,
+  holder: MissingCombination['holder'],
+): Promise<RangeChange[]> =>
+{
+  // The holder belongs to the graph, since a registry package can keep its version out as well.
+  const choices = listHolderCombinations(context, holder).map((combination) =>
+  {
+    const accepted: DependencyCombination = { ...combination, [holder.name]: holder.version };
+
+    return { accepted: accepted, projectChanges: listProjectChanges(context, accepted) };
+  });
+  const projectChoices = choices
+    .filter((choice) => choice.projectChanges.length > 0)
+    .toSorted((left, right) => left.projectChanges.length - right.projectChanges.length);
+
+  for (const choice of projectChoices)
+  {
+    if (await loadProjectChangedGraph(context, choice.projectChanges) !== null)
+    {
+      return choice.projectChanges;
+    }
+  }
+
+  let fewestChanges: RangeChange[] = [];
+
+  for (const choice of choices)
+  {
+    const lifted = await loadLiftedGraph(context, choice.accepted);
+
+    if (lifted === null)
+    {
+      continue;
+    }
+
+    const registryChanges = listRegistryChanges({
+      root: context.root,
+      accepted: choice.accepted,
+      decisions: lifted.decisions,
+    });
+
+    // Another version of a package of the accepted graph would leave that graph.
+    if (registryChanges.some((change) => findPackageEntry(choice.accepted, change.requester.name) !== null))
+    {
+      continue;
+    }
+
+    const changes = [...choice.projectChanges, ...registryChanges];
+
+    if (fewestChanges.length === 0 || changes.length < fewestChanges.length)
+    {
+      fewestChanges = changes;
+    }
+  }
+
+  return fewestChanges;
+};
+
 // A waiver of the combinations helps only where a graph stands without them, so ranges that leave none by themselves
 // are the conflict to name.
 const loadConflictError = async (context: SearchContext, causes: SearchConflictCauses): Promise<BellError> =>
 {
-  if (causes.every((cause) => cause.kind !== 'combination-missing'))
+  const combinationCause = causes.find((cause) => cause.kind === 'combination-missing');
+
+  if (combinationCause === undefined)
   {
-    return buildConflictError(context, causes);
+    return buildConflictError({ context: context, causes: causes, rangeChanges: [] });
   }
 
   // Documents of its own, so what this search reads beyond the first one changes no text about the first one.
   const unboundContext: SearchContext = { ...context, searchedDocuments: new Map() };
   const unboundOutcome = await searchGraph(unboundContext, loadUnboundCandidates);
 
-  return unboundOutcome.kind === 'conflict'
-    ? buildConflictError(unboundContext, unboundOutcome.causes)
-    : buildConflictError(context, causes);
+  if (unboundOutcome.kind === 'conflict')
+  {
+    return buildConflictError({ context: unboundContext, causes: unboundOutcome.causes, rangeChanges: [] });
+  }
+
+  return buildConflictError({
+    context: context,
+    causes: causes,
+    rangeChanges: await loadRangeChanges(context, combinationCause.missing.holder),
+  });
 };
 
 // By version, why the search gave a version up for the graphs the platform accepted; one that fell by ranges alone
