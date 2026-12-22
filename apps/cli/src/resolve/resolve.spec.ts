@@ -1520,7 +1520,24 @@ const buildHttpDocument = (acceptedJsonVersions: string[]): IndexDocument =>
   return buildJsonDependentDocument('http', acceptedJsonVersions);
 };
 
+// The version 1.0.0 of http, accepted with each of these combinations.
+const buildHttpAcceptedWith = (
+  dependencies: Record<string, string>,
+  acceptedCombinations: Record<string, string>[],
+): IndexDocument =>
+{
+  return buildCheckedDocument({
+    name: 'http',
+    dependencies: dependencies,
+    platform: [buildSpecAcceptedCheck(acceptedCombinations)],
+  });
+};
+
 const jsonDocument = buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }]);
+
+const textDocument = buildIndexDocument('text', [{ version: '1.0.0' }, { version: '1.1.0' }]);
+
+const textWithYankDocument = buildIndexDocument('text', [{ version: '1.0.0', yank: cacheYank }, { version: '1.1.0' }]);
 
 const httpAcceptedByTwoToolchains = buildCheckedDocument({
   name: 'http',
@@ -1546,15 +1563,19 @@ const newerJsonPassedOverForHttp = [{
 
 const waiveHttpText = 'To build with http anyway, add it to unsafeDependencies: bell add http@^1.0.0 --unsafe.';
 
+// The ways out that hold whatever keeps the accepted versions out.
+const buildHolderWaysText = (name: string, version: string): string =>
+{
+  return `Depend on another version of ${name}, or wait until the platform has accepted ${name} ${version} with the versions this project needs. Do not add ${name} to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted.`;
+};
+
+const httpWaysText = buildHolderWaysText('http', '1.0.0');
+
 // Accepted with each version of zlib, so only the package above it binds zlib.
 const zlibCheck = buildSpecAcceptedCheck([{ zlib: '1.0.0' }, { zlib: '1.1.0' }]);
 
 const documentsWithZlibBelowJson = [
-  buildCheckedDocument({
-    name: 'http',
-    dependencies: { json: '^1.0.0' },
-    platform: [buildSpecAcceptedCheck([{ json: '1.0.0', zlib: '1.0.0' }])],
-  }),
+  buildHttpAcceptedWith({ json: '^1.0.0' }, [{ json: '1.0.0', zlib: '1.0.0' }]),
   buildIndexDocument('json', [
     { version: '1.0.0', dependencies: { zlib: '^1.0.0' }, platform: [zlibCheck] },
     { version: '1.1.0', dependencies: { zlib: '^1.0.0' }, platform: [zlibCheck] },
@@ -1566,6 +1587,12 @@ const yamlRequiringNewerJsonDocument = buildCheckedDocument({
   name: 'yaml',
   dependencies: { json: '^1.1.0' },
   platform: [buildSpecAcceptedCheck([{ json: '1.1.0' }])],
+});
+
+const yamlRequiringNewerTextDocument = buildCheckedDocument({
+  name: 'yaml',
+  dependencies: { text: '^1.1.0' },
+  platform: [buildSpecAcceptedCheck([{ text: '1.1.0' }])],
 });
 
 const projectWithZlibRange: Parameters<typeof resolveWith>[0] = {
@@ -1816,13 +1843,10 @@ describe('resolveDependencies with accepted combinations', () =>
       project: {
         root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0', yaml: '^1.1.0' } }),
         documents: [
-          buildCheckedDocument({
-            name: 'http',
-            dependencies: { json: '^1.0.0', yaml: '^1.0.0' },
-            platform: [
-              buildSpecAcceptedCheck([{ json: '1.0.0', yaml: '1.1.0' }, { json: '1.1.0', yaml: '1.0.0' }]),
-            ],
-          }),
+          buildHttpAcceptedWith({ json: '^1.0.0', yaml: '^1.0.0' }, [
+            { json: '1.0.0', yaml: '1.1.0' },
+            { json: '1.1.0', yaml: '1.0.0' },
+          ]),
           jsonDocument,
           buildIndexDocument('yaml', [{ version: '1.0.0' }, { version: '1.1.0' }]),
         ],
@@ -1892,11 +1916,7 @@ describe('resolveDependencies with accepted combinations', () =>
       project: {
         root: buildManifest({ dependencies: { http: '^1.0.0' } }),
         documents: [
-          buildCheckedDocument({
-            name: 'http',
-            dependencies: { json: '^1.0.0' },
-            platform: [buildSpecAcceptedCheck([{ json: '1.0.0', text: '1.0.0' }])],
-          }),
+          buildHttpAcceptedWith({ json: '^1.0.0' }, [{ json: '1.0.0', text: '1.0.0' }]),
           buildIndexDocument('json', [
             {
               version: '1.0.0',
@@ -1905,7 +1925,7 @@ describe('resolveDependencies with accepted combinations', () =>
             },
             { version: '1.1.0' },
           ]),
-          buildIndexDocument('text', [{ version: '1.0.0', yank: cacheYank }, { version: '1.1.0' }]),
+          textWithYankDocument,
         ],
       },
       message:
@@ -1922,11 +1942,7 @@ describe('resolveDependencies with accepted combinations', () =>
       project: {
         root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.0.0', yaml: '^1.0.0' } }),
         documents: [
-          buildCheckedDocument({
-            name: 'http',
-            dependencies: { json: '^1.0.0' },
-            platform: [buildSpecAcceptedCheck([{ json: '1.0.0', zlib: '1.0.0' }])],
-          }),
+          buildHttpAcceptedWith({ json: '^1.0.0' }, [{ json: '1.0.0', zlib: '1.0.0' }]),
           yamlRequiringNewerJsonDocument,
           buildIndexDocument('json', [
             { version: '1.0.0', dependencies: { zlib: '^1.0.0' } },
@@ -1943,16 +1959,13 @@ describe('resolveDependencies with accepted combinations', () =>
       project: {
         root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.0.0', text: '^1.0.0', yaml: '^1.0.0' } }),
         documents: [
-          buildCheckedDocument({
-            name: 'http',
-            dependencies: { json: '^1.0.0', text: '^1.0.0' },
-            platform: [
-              buildSpecAcceptedCheck([{ json: '1.0.0', text: '1.1.0' }, { json: '1.1.0', text: '1.0.0' }]),
-            ],
-          }),
+          buildHttpAcceptedWith({ json: '^1.0.0', text: '^1.0.0' }, [
+            { json: '1.0.0', text: '1.1.0' },
+            { json: '1.1.0', text: '1.0.0' },
+          ]),
           yamlRequiringNewerJsonDocument,
           jsonDocument,
-          buildIndexDocument('text', [{ version: '1.0.0', yank: cacheYank }, { version: '1.1.0' }]),
+          textWithYankDocument,
         ],
       },
       message:
@@ -1969,11 +1982,7 @@ describe('resolveDependencies with accepted combinations', () =>
       project: {
         root: buildManifest({ dependencies: { http: '^1.0.0', yaml: '^1.0.0' } }),
         documents: [
-          buildCheckedDocument({
-            name: 'http',
-            dependencies: { json: '^1.0.0' },
-            platform: [buildSpecAcceptedCheck([{ json: '1.0.0', text: '1.0.0' }])],
-          }),
+          buildHttpAcceptedWith({ json: '^1.0.0' }, [{ json: '1.0.0', text: '1.0.0' }]),
           buildCheckedDocument({
             name: 'yaml',
             dependencies: { text: '^1.0.0' },
@@ -1983,7 +1992,7 @@ describe('resolveDependencies with accepted combinations', () =>
             { version: '1.0.0', dependencies: { text: '^1.0.0' }, platform: [textCheck] },
             { version: '1.1.0', dependencies: { text: '^1.0.0' }, platform: [textCheck] },
           ]),
-          buildIndexDocument('text', [{ version: '1.0.0' }, { version: '1.1.0' }]),
+          textDocument,
         ],
       },
       message:
@@ -1995,11 +2004,7 @@ describe('resolveDependencies with accepted combinations', () =>
         root: buildManifest({ dependencies: { http: '^1.0.0', local_lib: { path: '../local_lib' } } }),
         locals: { local_lib: { manifest: buildManifest({ name: 'local_lib' }), path: '../local_lib' } },
         documents: [
-          buildCheckedDocument({
-            name: 'http',
-            dependencies: { json: '^1.0.0' },
-            platform: [buildSpecAcceptedCheck([{ json: '1.0.0', local_lib: '1.0.0' }])],
-          }),
+          buildHttpAcceptedWith({ json: '^1.0.0' }, [{ json: '1.0.0', local_lib: '1.0.0' }]),
           buildIndexDocument('json', [
             { version: '1.0.0', dependencies: { local_lib: '^1.0.0' } },
             { version: '1.1.0' },
@@ -2036,7 +2041,7 @@ describe('resolveDependencies with accepted combinations', () =>
   it.each<{
     title: string;
     project: Parameters<typeof resolveWith>[0];
-    rangeFix: string;
+    ways: string;
   }>([
     {
       title: 'a range of the project',
@@ -2044,36 +2049,269 @@ describe('resolveDependencies with accepted combinations', () =>
         root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0' } }),
         documents: [buildHttpDocument(['1.0.0']), jsonDocument],
       },
-      rangeFix:
-        'Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions.',
+      ways:
+        `Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. ${httpWaysText}`,
     },
     {
       title: 'a range of the project on a package two levels below',
       project: projectWithZlibRange,
-      rangeFix:
-        'Change the range of zlib in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info zlib lists its versions.',
+      ways:
+        `Change the range of zlib in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info zlib lists its versions. ${httpWaysText}`,
     },
     {
       title: 'a range of another package',
       project: projectWithYamlRange,
-      rangeFix:
-        'Depend on another version of yaml, whose range on json the accepted version 1.0.0 satisfies, or ask its maintainers to publish one.',
+      ways:
+        `Depend on another version of yaml, whose range on json the accepted version 1.0.0 satisfies, or ask its maintainers to publish one. ${httpWaysText}`,
     },
     {
       title: 'the one range that alone keeps an accepted version out',
       project: projectWithTwoRangesOnJson,
-      rangeFix:
-        'Depend on another version of yaml, whose range on json the accepted version 1.1.0 satisfies, or ask its maintainers to publish one.',
+      ways:
+        `Depend on another version of yaml, whose range on json the accepted version 1.1.0 satisfies, or ask its maintainers to publish one. ${httpWaysText}`,
     },
-  ])(
-    'names in the fix each way out of $title that keeps the accepted version out, and leaves the waiver to the user',
-    async (example) =>
     {
-      const error = expectError(await resolveWith(example.project));
-
-      expect(error.fix).toBe(
-        `Stop and ask your user which of these ways to take. ${example.rangeFix} Depend on another version of http, or wait until the platform has accepted http 1.0.0 with the versions this project needs. Do not add http to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted.`,
-      );
+      title: 'the range on the one combination that no yank holds back',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.2.0' } }),
+        documents: [
+          buildHttpAcceptedWith({ json: '^1.0.0', text: '^1.0.0' }, [
+            { json: '1.0.0', text: '1.0.0' },
+            { json: '1.1.0', text: '1.1.0' },
+          ]),
+          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0' }]),
+          textWithYankDocument,
+        ],
+      },
+      ways:
+        `Change the range of json in rattlebell.json to one that the accepted version 1.1.0 satisfies; bell info json lists its versions. ${httpWaysText}`,
     },
-  );
+    {
+      title: 'a range and a yank on the only combination, which no change of a range lets in',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0' } }),
+        documents: [
+          buildHttpAcceptedWith({ json: '^1.0.0', text: '^1.0.0' }, [{ json: '1.0.0', text: '1.0.0' }]),
+          jsonDocument,
+          textWithYankDocument,
+        ],
+      },
+      ways: httpWaysText,
+    },
+    {
+      title: 'two ranges that only together let the one combination in',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0', text: '^1.1.0' } }),
+        documents: [
+          buildHttpAcceptedWith({ json: '^1.0.0', text: '^1.0.0' }, [{ json: '1.0.0', text: '1.0.0' }]),
+          jsonDocument,
+          textDocument,
+        ],
+      },
+      ways:
+        `Make these 2 changes together: Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. Change the range of text in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info text lists its versions. ${httpWaysText}`,
+    },
+    {
+      title: 'one override in place of the ranges of two packages',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.0.0' }, overrides: { json: '^1.1.0' } }),
+        documents: [buildHttpDocument(['1.0.0']), jsonDocument],
+      },
+      ways:
+        `Change the override of json in rattlebell.json to a range that the accepted version 1.0.0 satisfies; bell info json lists its versions. ${httpWaysText}`,
+    },
+    {
+      title: 'an override with the text of the declared range it stands in place of',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0' }, overrides: { json: '^1.1.0' } }),
+        documents: [buildHttpDocument(['1.0.0']), jsonDocument],
+      },
+      ways:
+        `Change the override of json in rattlebell.json to a range that the accepted version 1.0.0 satisfies; bell info json lists its versions. ${httpWaysText}`,
+    },
+    {
+      title: 'one package of the registry whose ranges keep out two accepted versions',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', yaml: '^1.0.0' } }),
+        documents: [
+          buildHttpAcceptedWith({ json: '^1.0.0', text: '^1.0.0' }, [{ json: '1.0.0', text: '1.0.0' }]),
+          buildCheckedDocument({
+            name: 'yaml',
+            dependencies: { json: '^1.1.0', text: '^1.1.0' },
+            platform: [buildSpecAcceptedCheck([{ json: '1.1.0', text: '1.1.0' }])],
+          }),
+          jsonDocument,
+          textDocument,
+        ],
+      },
+      ways:
+        `Depend on another version of yaml, whose ranges the accepted versions json 1.0.0 and text 1.0.0 satisfy, or ask its maintainers to publish one. ${httpWaysText}`,
+    },
+    {
+      title: 'a range of the project that brings in the package whose range is in the way too',
+      project: {
+        root: buildManifest({ dependencies: { json: '^1.1.0', kit: '^1.0.0' } }),
+        documents: [
+          buildIndexDocument('kit', [{ version: '1.0.0', dependencies: { web: '^1.0.0' } }]),
+          buildCheckedDocument({
+            name: 'web',
+            dependencies: { json: '^1.0.0' },
+            platform: [buildSpecAcceptedCheck([{ json: '1.0.0', zlib: '1.0.0' }])],
+          }),
+          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', dependencies: { foo: '^1.0.0' } }]),
+          buildIndexDocument('foo', [{ version: '1.0.0', dependencies: { zlib: '^1.1.0' } }]),
+          buildIndexDocument('zlib', [{ version: '1.0.0' }, { version: '1.1.0' }]),
+        ],
+      },
+      ways:
+        `Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. ${
+          buildHolderWaysText('web', '1.0.0')
+        }`,
+    },
+    {
+      title: 'two ranges of the project and one of a package the search met later',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0', text: '^1.1.0', yaml: '^1.0.0' } }),
+        documents: [
+          buildHttpAcceptedWith({ json: '^1.0.0', text: '^1.0.0' }, [{ json: '1.0.0', text: '1.0.0' }]),
+          jsonDocument,
+          textDocument,
+          yamlRequiringNewerTextDocument,
+        ],
+      },
+      ways:
+        `Make these 3 changes together: Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. Change the range of text in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info text lists its versions. Depend on another version of yaml, whose range on text the accepted version 1.0.0 satisfies, or ask its maintainers to publish one. ${httpWaysText}`,
+    },
+    {
+      title: 'a yank that only the accepted version of a dependency brings in, which no change of a range lets in',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0', text: '^1.1.0' } }),
+        documents: [
+          buildHttpAcceptedWith({ json: '^1.0.0', text: '^1.0.0' }, [{ json: '1.0.0', text: '1.0.0', zlib: '1.0.0' }]),
+          buildIndexDocument('json', [{ version: '1.0.0', dependencies: { zlib: '^1.0.0' } }, { version: '1.1.0' }]),
+          textDocument,
+          buildIndexDocument('zlib', [{ version: '1.0.0', yank: cacheYank }, { version: '1.1.0' }]),
+        ],
+      },
+      ways: httpWaysText,
+    },
+    {
+      title: 'a path dependency that takes the name of an accepted version, which no change of a range lets in',
+      project: {
+        root: buildManifest({
+          dependencies: { http: '^1.0.0', json: '^1.1.0', local_lib: { path: '../local_lib' } },
+        }),
+        locals: { local_lib: { manifest: buildManifest({ name: 'local_lib' }), path: '../local_lib' } },
+        documents: [
+          buildHttpAcceptedWith({ json: '^1.0.0' }, [{ json: '1.0.0', local_lib: '1.0.0' }]),
+          buildIndexDocument('json', [
+            { version: '1.0.0', dependencies: { local_lib: '^1.0.0' } },
+            { version: '1.1.0' },
+          ]),
+        ],
+      },
+      ways: httpWaysText,
+    },
+    {
+      title: 'the newest version of two that were each accepted with another combination',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0', yaml: '^1.0.0' } }),
+        documents: [
+          buildIndexDocument('http', [
+            {
+              version: '1.0.0',
+              dependencies: { json: '^1.0.0', text: '^1.0.0' },
+              platform: [buildSpecAcceptedCheck([{ json: '1.1.0', text: '1.0.0' }])],
+            },
+            {
+              version: '1.1.0',
+              dependencies: { json: '^1.0.0', text: '^1.0.0' },
+              platform: [buildSpecAcceptedCheck([{ json: '1.0.0', text: '1.0.0' }])],
+            },
+          ]),
+          jsonDocument,
+          textDocument,
+          yamlRequiringNewerTextDocument,
+        ],
+      },
+      ways:
+        `Make these 2 changes together: Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. Depend on another version of yaml, whose range on text the accepted version 1.0.0 satisfies, or ask its maintainers to publish one. ${
+          buildHolderWaysText('http', '1.1.0')
+        }`,
+    },
+    {
+      title: 'the second combination, since a range the search met later keeps out the first as well',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.2.0', yaml: '^1.0.0' } }),
+        documents: [
+          buildHttpAcceptedWith({ json: '^1.0.0', text: '^1.0.0' }, [
+            { json: '1.0.0', text: '1.0.0' },
+            { json: '1.1.0', text: '1.1.0' },
+          ]),
+          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0' }]),
+          textDocument,
+          yamlRequiringNewerTextDocument,
+        ],
+      },
+      ways:
+        `Change the range of json in rattlebell.json to one that the accepted version 1.1.0 satisfies; bell info json lists its versions. ${httpWaysText}`,
+    },
+    {
+      title: 'a range of another package on the package in the way itself',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '=1.1.0', yaml: '^1.0.0' } }),
+        documents: [
+          buildIndexDocument('http', [
+            {
+              version: '1.0.0',
+              dependencies: { json: '^1.0.0' },
+              platform: [buildSpecAcceptedCheck([{ json: '1.2.0' }])],
+            },
+            {
+              version: '1.1.0',
+              dependencies: { json: '^1.0.0' },
+              platform: [buildSpecAcceptedCheck([{ json: '1.0.0' }])],
+            },
+          ]),
+          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0' }]),
+          buildIndexDocument('yaml', [{ version: '1.0.0', dependencies: { http: '~1.0.0' } }]),
+        ],
+      },
+      ways:
+        `Make these 2 changes together: Change the range of json in rattlebell.json to one that the accepted version 1.0.0 satisfies; bell info json lists its versions. Depend on another version of yaml, whose range on http the accepted version 1.1.0 satisfies, or ask its maintainers to publish one. ${
+          buildHolderWaysText('http', '1.1.0')
+        }`,
+    },
+    {
+      title: 'one package alone, beside another whose older version has no range in the way',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', xml: '^1.0.0', yaml: '^1.0.0' } }),
+        documents: [
+          buildHttpDocument(['1.0.0']),
+          jsonDocument,
+          buildIndexDocument('xml', [{ version: '1.0.0' }, { version: '1.1.0', dependencies: { json: '^1.1.0' } }]),
+          yamlRequiringNewerJsonDocument,
+        ],
+      },
+      ways:
+        `Depend on another version of yaml, whose range on json the accepted version 1.0.0 satisfies, or ask its maintainers to publish one. ${httpWaysText}`,
+    },
+    {
+      title: 'a range between two versions of the accepted graph, which no other version of either lets in',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0' } }),
+        documents: [
+          buildHttpAcceptedWith({ json: '^1.0.0', text: '^1.0.0' }, [{ json: '1.0.0', text: '1.0.0' }]),
+          buildIndexDocument('json', [{ version: '1.0.0', dependencies: { text: '^1.1.0' } }, { version: '1.1.0' }]),
+          textDocument,
+        ],
+      },
+      ways: httpWaysText,
+    },
+  ])('names in the fix the ways out of $title, and leaves the waiver to the user', async (example) =>
+  {
+    const error = expectError(await resolveWith(example.project));
+
+    expect(error.fix).toBe(`Stop and ask your user which of these ways to take. ${example.ways}`);
+  });
 });

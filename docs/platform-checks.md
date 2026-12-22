@@ -56,7 +56,7 @@ The platform accepted a 1.0.0 only with b 1.0.0, which ^1.1.0 from the project a
 
 You have four ways out:
 
-- Change the range that is in the way, here `^1.1.0` on `b`.
+- Change the range that is in the way, here `^1.1.0` on `b`. When more than one is in the way, the fix of the error names each one to change.
 - Take another version of the package, here of `a`.
 - Wait until the platform has checked the two versions together.
 - Waive the package with `bell add <name> --unsafe`, here `a`. You then build with versions whose proofs the platform has not accepted together.
