@@ -8,7 +8,7 @@ This page lists the environment variables `bell` reads: the ones you set, in the
 | `RATTLEBELL_REGISTRY`      | The registry, when `--registry` is left out.                                                       |
 | `RATTLEBELL_HOME`          | The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`.          |
 | `RATTLEBELL_ANIMATION`     | Set to `off` for plain lines on a terminal, in place of the animated line.                         |
-| `RATTLEBELL_UPDATE_NOTICE` | Set to `off` to stop the daily check for a newer `bell` and its notice.                            |
+| `RATTLEBELL_UPDATE_NOTICE` | Set to `off` to stop the check for a newer `bell` and its notice.                                  |
 | `RATTLE_HOME`              | The folder of the Rattle tree that `bell build` and `bell check` use, before any pinned toolchain. |
 
 ## RATTLEBELL_TOKEN
@@ -29,9 +29,11 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 
 ## RATTLEBELL_UPDATE_NOTICE
 
-At most once a day, `bell` asks npm for the newest version of the CLI with `GET https://registry.npmjs.org/-/package/rattlebell/dist-tags`, beside the command it runs and never waiting for the answer. It never asks in CI, under `--json`, when stderr is no terminal, or for `bell completion`. The request carries nothing beyond what an HTTP client sends. The answer is kept in `update-check.json` in `RATTLEBELL_HOME`.
+`bell` asks npm for the newest version of the CLI with `GET https://registry.npmjs.org/-/package/rattlebell/dist-tags`, beside the command it runs and never waiting for the answer. When npm holds a newer version than the one that runs, `bell` writes one line on stderr that names the command that [updates your install](/docs/install-the-cli#update). The request and the line each come at most once in 12 hours.
 
-When npm holds a newer version than the one that runs, `bell` writes one line on stderr, at most once a day, that names the command that [updates your install](/docs/install-the-cli#update). Set `RATTLEBELL_UPDATE_NOTICE` to `off` to switch off both the request and the notice.
+`bell --version` keeps to no such limit: it asks on every call, waits up to 2 seconds for the answer once the version is printed, and names a newer version each time.
+
+`bell` never asks in CI, under `--json`, when stderr is no terminal, or for `bell completion`. The request carries nothing beyond what an HTTP client sends. The answer is kept in `update-check.json` in `RATTLEBELL_HOME`. Set `RATTLEBELL_UPDATE_NOTICE` to `off` to switch off both the request and the line, for `bell --version` too.
 
 ## RATTLE_HOME
 

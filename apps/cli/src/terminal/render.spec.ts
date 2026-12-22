@@ -27,7 +27,7 @@ describe('createPlainRenderer', () =>
   {
     const recorded = buildRecordedTerminalOutput();
 
-    createPlainRenderer(recorded.output).renderOutcome(success, null);
+    createPlainRenderer(recorded.output).renderOutcome(success);
 
     expect(recorded.stdout).toEqual(['Added file_path 1.2.0.\n']);
     expect(recorded.stderr).toEqual([]);
@@ -40,7 +40,7 @@ describe('createPlainRenderer', () =>
     createPlainRenderer(recorded.output).renderOutcome({
       success: true,
       value: { result: null, text: '', exitStatus: 0 },
-    }, null);
+    });
 
     expect(recorded.stdout).toEqual([]);
     expect(recorded.stderr).toEqual([]);
@@ -50,7 +50,7 @@ describe('createPlainRenderer', () =>
   {
     const recorded = buildRecordedTerminalOutput();
 
-    createPlainRenderer(recorded.output).renderOutcome(failure, null);
+    createPlainRenderer(recorded.output).renderOutcome(failure);
 
     expect(recorded.stdout).toEqual([]);
     expect(recorded.stderr.join('')).toBe(`The package file_path does not exist.
@@ -94,11 +94,11 @@ Check the name with bell search.
     renderer.renderOutcome({
       success: false,
       error: { code: 'not-found', message: 'No\x1b[1A package.', fix: 'Check\x08 the name.' },
-    }, null);
-    renderer.renderOutcome(
-      { success: true, value: { result: null, text: 'one\x1b[2J\ntwo\x9b1A', exitStatus: 0 } },
-      'bell 2.0.0\x1b[2J is out.',
-    );
+    });
+    renderer.renderOutcome({
+      success: true,
+      value: { result: null, text: 'one\x1b[2J\ntwo\x9b1A', exitStatus: 0 },
+    });
 
     expect(recorded.stderr).toEqual([
       'abcd\tered\n',
@@ -107,7 +107,6 @@ Check the name with bell search.
 Fix prompt for an agent:
 Check the name.
 `,
-      'bell 2.0.0 is out.\n',
     ]);
     expect(recorded.stdout).toEqual(['one\ntwo\n']);
   });
@@ -128,7 +127,7 @@ describe('createJsonRenderer', () =>
   {
     const recorded = buildRecordedTerminalOutput();
 
-    createJsonRenderer(recorded.output).renderOutcome(success, null);
+    createJsonRenderer(recorded.output).renderOutcome(success);
 
     expect(recorded.stdout).toHaveLength(1);
     expect(JSON.parse(recorded.stdout[0] ?? '')).toEqual({ ok: true, result: { name: 'file_path', version: '1.2.0' } });
@@ -139,7 +138,7 @@ describe('createJsonRenderer', () =>
   {
     const recorded = buildRecordedTerminalOutput();
 
-    createJsonRenderer(recorded.output).renderOutcome(failure, null);
+    createJsonRenderer(recorded.output).renderOutcome(failure);
 
     expect(JSON.parse(recorded.stdout.join(''))).toEqual({
       ok: false,
