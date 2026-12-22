@@ -110,6 +110,7 @@ type BlockedHolder = {
 type BlockedPackage = {
   // Its combinations as the cuts, each cut once.
   missing: MissingCombination;
+  cuts: CombinationCut[];
   disputed: DisputedDependency[];
   // Whether something keeps out a version of each of its combinations.
   isExplained: boolean;
@@ -874,6 +875,7 @@ const buildBlockedPackage = (params: {
       holder: params.blockedHolder.cause.missing.holder,
       acceptedWith: listDistinctCombinations(cuts),
     },
+    cuts: cuts,
     disputed: listDisputedDependencies(cuts),
     isExplained: cuts.every((cut) => cut.isExplained),
   };
@@ -965,36 +967,56 @@ const listWaivedDependencyTexts = (root: Manifest, blocked: BlockedPackage): str
   });
 };
 
-// The change of a range that lets an accepted version of a dependency in, first of one that a single range keeps out,
-// since that change is enough. null when no range alone keeps one out; a range of the package itself is no way out,
-// since the fix names another version of the package already.
+// Whether ranges alone keep the combination out. A range of the package itself is no way out, since the fix names
+// another version of the package already.
+const isKeptOutByRanges = (holder: MissingCombination['holder'], cut: CombinationCut): boolean =>
+{
+  return cut.isExplained && cut.versions.every((combined) =>
+  {
+    return combined.refusal === null && combined.excludingRequirements.every((excluding) =>
+    {
+      return excluding.overriddenRange !== null || excluding.requester.name !== holder.name;
+    });
+  });
+};
+
+// Each change once, since one override stands in place of the ranges of several packages.
+const listRangeFixes = (cut: CombinationCut): string[] =>
+{
+  const rangeFixes = cut.versions.flatMap((combined) =>
+  {
+    return combined.excludingRequirements.map((requirement) =>
+    {
+      return formatRangeFix({
+        requirement: requirement,
+        reachableVersion: `the accepted version ${combined.version}`,
+        versionListHint: `bell info ${formatPackageDisplayName(combined.name)} lists its versions`,
+      });
+    });
+  });
+
+  return [...new Set(rangeFixes)];
+};
+
+// The changes of ranges that let an accepted combination in, of the one that takes the fewest. null when no change of a
+// range lets one in.
 const findAcceptedRangeFix = (blocked: BlockedPackage): string | null =>
 {
-  const excluded = blocked.disputed
-    .flatMap((dependency) => dependency.versions)
-    .flatMap((disputed) =>
-    {
-      const requirement = disputed.excludingRequirements.find((excluding) =>
-      {
-        return excluding.overriddenRange !== null || excluding.requester.name !== blocked.missing.holder.name;
-      });
+  const [rangeFixes] = blocked.cuts
+    .filter((cut) => isKeptOutByRanges(blocked.missing.holder, cut))
+    .map(listRangeFixes)
+    .toSorted((left, right) => left.length - right.length);
 
-      return disputed.refusal === null && requirement !== undefined
-        ? [{ disputed: disputed, requirement: requirement }]
-        : [];
-    });
-  const chosen = excluded.find(({ disputed }) => disputed.excludingRequirements.length === 1) ?? excluded[0];
-
-  if (chosen === undefined)
+  if (rangeFixes === undefined)
   {
     return null;
   }
 
-  return formatRangeFix({
-    requirement: chosen.requirement,
-    reachableVersion: `the accepted version ${chosen.disputed.version}`,
-    versionListHint: `bell info ${formatPackageDisplayName(chosen.requirement.name)} lists its versions`,
-  });
+  const rangeFixText = rangeFixes.join(' ');
+
+  return rangeFixes.length === 1
+    ? rangeFixText
+    : `Make these ${rangeFixes.length} changes together, since no single one is enough: ${rangeFixText}`;
 };
 
 // The first conflict of ranges that holds by itself. The search also names one for a name whose candidates it gave up
