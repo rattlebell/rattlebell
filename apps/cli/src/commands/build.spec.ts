@@ -581,6 +581,16 @@ ${buildFakeCompilerScript(fixture)}`);
       });
     };
 
+    const loadDockerArguments = async (): Promise<string[]> =>
+    {
+      return (await readFile(fixture.argumentsPath, 'utf8')).trimEnd().split('\n');
+    };
+
+    const getOptionValues = (dockerArguments: string[], option: string): string[] =>
+    {
+      return dockerArguments.filter((_, i) => dockerArguments[i - 1] === option);
+    };
+
     it('answers docker-not-found when no docker is on the PATH', async () =>
     {
       const outcome = await runSpecBuild({
@@ -601,7 +611,7 @@ ${buildFakeCompilerScript(fixture)}`);
       await symlink(crateFolderPath, join(fixture.projectFolderPath, '.rattlebell', 'crates', 'geometry'));
 
       const outcome = await runContainerBuild({ SPEC_EXIT_CODE: '0' });
-      const dockerArguments = (await readFile(fixture.argumentsPath, 'utf8')).trimEnd().split('\n');
+      const dockerArguments = await loadDockerArguments();
       const outputFolderPath = `${fixture.projectFolderPath}/.rattlebell/build`;
       const [compilerPath, ...compilerArguments] = planSpecCommand({
         fixture: fixture,
@@ -617,22 +627,55 @@ ${buildFakeCompilerScript(fixture)}`);
         },
       });
       expect(dockerArguments[0]).toBe('run');
-      expect(dockerArguments).toContain(
+      // The output lies inside the read-only mount of the project, so its writable mount comes last.
+      expect(getOptionValues(dockerArguments, '--mount')).toEqual([
         `type=bind,source=${await realpath(fixture.rattleHome)},target=${fixture.rattleHome},readonly`,
-      );
-      expect(dockerArguments).toContain(
         `type=bind,source=${await realpath(fixture.projectFolderPath)},target=${fixture.projectFolderPath},readonly`,
-      );
-      expect(dockerArguments).toContain(
         `type=bind,source=${await realpath(crateFolderPath)},target=${crateFolderPath},readonly`,
-      );
-      expect(dockerArguments).toContain(
         `type=bind,source=${await realpath(outputFolderPath)},target=${outputFolderPath}`,
-      );
+      ]);
       expect(dockerArguments[dockerArguments.indexOf('--entrypoint') + 1]).toBe(compilerPath);
       expect(dockerArguments.slice(-compilerArguments.length)).toEqual(compilerArguments);
       expect(buildCommand.text(outcome.success ? outcome.value : { isPrintOnly: true, commands: [] })).toContain(
         'x86-64 Linux',
+      );
+    });
+
+    it('runs the compiler under the init of Docker without a name, a network, or a variable of its own', async () =>
+    {
+      await runContainerBuild({ SPEC_EXIT_CODE: '0' });
+      const dockerArguments = await loadDockerArguments();
+
+      expect(dockerArguments).toContain('--init');
+      expect(getOptionValues(dockerArguments, '--env')).toEqual(['TINI_KILL_PROCESS_GROUP=1']);
+      expect(getOptionValues(dockerArguments, '--network')).toEqual(['none']);
+      expect(getOptionValues(dockerArguments, '--user')).toEqual(['501:20']);
+      expect(dockerArguments).not.toContain('--name');
+    });
+
+    it('builds with a crate whose link leads to a path that holds a comma', async () =>
+    {
+      const crateFolderPath = join(await createTemporaryFolder(), 'my,geometry');
+
+      await mkdir(crateFolderPath);
+      await mkdir(join(fixture.projectFolderPath, '.rattlebell', 'crates'), { recursive: true });
+      await symlink(crateFolderPath, join(fixture.projectFolderPath, '.rattlebell', 'crates', 'geometry'));
+
+      const outcome = await runContainerBuild({ SPEC_EXIT_CODE: '0' });
+
+      expect(outcome).toMatchObject({ success: true });
+      expect(getOptionValues(await loadDockerArguments(), '--mount')).toContain(
+        `type=bind,"source=${await realpath(crateFolderPath)}","target=${crateFolderPath}",readonly`,
+      );
+    });
+
+    it('answers build-failed with the code of docker run when Docker refuses the run', async () =>
+    {
+      const outcome = await runContainerBuild({ SPEC_EXIT_CODE: '125' });
+
+      expect(outcome).toMatchObject({ success: false, error: { code: 'build-failed' } });
+      expect(outcome.success ? '' : outcome.error.message).toBe(
+        'Docker could not run the compiler of the crate app in the container: docker run exited with the code 125.',
       );
     });
 
@@ -643,11 +686,14 @@ ${buildFakeCompilerScript(fixture)}`);
       expect(outcome).toMatchObject({ success: false, error: { code: 'host-unsupported' } });
     });
 
-    it('answers host-unsupported when the container exits with 255 after an exec format error', async () =>
+    it.each([
+      { exitCode: '255', line: 'exec /x: exec format error' },
+      { exitCode: '1', line: '[FATAL tini (7)] exec /x failed: Exec format error' },
+    ])('answers host-unsupported when the container exits with $exitCode after "$line"', async (testCase) =>
     {
       const outcome = await runContainerBuild({
-        SPEC_EXIT_CODE: '255',
-        SPEC_STDERR_LINE: 'exec /x: exec format error',
+        SPEC_EXIT_CODE: testCase.exitCode,
+        SPEC_STDERR_LINE: testCase.line,
       });
 
       expect(outcome).toMatchObject({ success: false, error: { code: 'host-unsupported' } });
