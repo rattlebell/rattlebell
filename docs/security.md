@@ -76,7 +76,7 @@ See [Logging in](/docs/logging-in) and [CI](/docs/ci).
 
 They protect against building with a package whose proofs do not hold.
 
-The platform builds each published version itself, by a verified build with a toolchain, and accepts or refuses it. `bell install` takes only versions the platform accepted, and fails with `version-not-accepted` when a range holds none, as for every package the registry does not check yet. Only your project decides to build with a package the platform has not accepted, by naming it in `unsafeDependencies`, and each install names those packages with their state. See [Platform checks](/docs/platform-checks).
+The platform builds each published version itself, by a verified build with a toolchain, and accepts or refuses it. `bell install` takes only versions the platform accepted, and fails with `version-not-accepted` when a range holds none, as for every package the registry does not check yet. It puts together only versions the platform accepted with each other, since a proof holds for the versions of the dependencies it was proved with. Only your project decides to build with a package the platform has not accepted, by naming it in `unsafeDependencies`, and each install names those packages with their state. See [Platform checks](/docs/platform-checks).
 
 ## What rattlebell does not check
 

@@ -109,6 +109,41 @@ Every error code is listed in [Errors](/docs/errors).
 
 These examples are spread over several lines to be read; `bell` prints each object on one line.
 
+## Versions held back
+
+The result of `bell install` and of `bell update` names in `passedOver` each package with the versions the command passed over, each with its `reason`. The result of `bell add` and of `bell remove` holds the same under `install`. Two kinds of `reason` say that the platform has not accepted a version [together with the rest of the graph](/docs/platform-checks#versions-accepted-together):
+
+- `combination-missing`: the platform accepted another package only with other versions. `holder` is that package, with its `name` and `version`. `acceptedWith` lists the alternatives, each an object from package name to version that holds only the names in dispute.
+- `combinations-unlisted`: the platform accepted the version, but its registry does not list with which dependencies. It has no further field.
+
+```json
+{
+  "passedOver": [
+    {
+      "name": "json",
+      "version": "1.0.0",
+      "passedOver": [
+        {
+          "version": "1.1.0",
+          "reason": {
+            "kind": "combination-missing",
+            "holder": { "name": "http", "version": "1.0.0" },
+            "acceptedWith": [{ "json": "1.0.0" }]
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+`passedOver` also holds an entry for a package the command released from its lock that did not move, such as one `bell update` was asked to update. Such an entry holds reasons of these two kinds alone.
+
+Two more fields hold `null` or an object of one of these two kinds:
+
+- `combinationRefusal`, in each entry of `platform.unsafe` in the same results: why the locked version of a package in `unsafeDependencies` does not fit the locked graph.
+- `newestCombinationRefusal`, in each entry of `packages` in the result of `bell outdated`: why the newest version is held back.
+
 ## Exit status
 
 | Status | Outcome     |
