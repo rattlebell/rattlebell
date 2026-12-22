@@ -926,6 +926,10 @@ const buildConflictError = async (context: SearchContext, cause: SearchConflictC
         requirements: cause.requirements,
       });
     }
+    case 'combination-missing':
+      throw new Error(
+        `The search bound ${cause.holder.name} by its combinations, but bell binds no version by them yet.`,
+      );
   }
 };
 
@@ -1122,6 +1126,6 @@ export const resolveDependencies = async (params: {
     case 'aborted':
       return { success: false, error: outcome.error };
     case 'conflict':
-      return { success: false, error: await buildConflictError(context, outcome.cause) };
+      return { success: false, error: await buildConflictError(context, outcome.causes[0]) };
   }
 };
