@@ -101,10 +101,10 @@ export const createLiveRenderer = (params: {
       drawLineAfter(`${LINE_START}${ERASE_TO_LINE_END}${formatEventLine(event)}`);
     },
     close: close,
-    renderOutcome: (outcome, updateNotice) =>
+    renderOutcome: (outcome) =>
     {
       close();
-      plain.renderOutcome(outcome, updateNotice);
+      plain.renderOutcome(outcome);
     },
   };
 };

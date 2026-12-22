@@ -1,36 +1,56 @@
 import type { Version } from '@rattlebell/contract/versions';
-import type { UpdateCheck } from './rules.ts';
+import type { UpdateCheck, UpdateCheckPace } from './rules.ts';
+
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 
 import { loadJsonFile, saveJsonFileInPrivateFolder } from '../lib/json-file.ts';
-import { buildNextUpdateCheck, isUpdateCheckDue, npmDistTagsSchema, updateCheckSchema } from './rules.ts';
+import { buildNextUpdateCheck, isIntervalPassedSince, npmDistTagsSchema, updateCheckSchema } from './rules.ts';
 
-const NPM_DIST_TAGS_URL = 'https://registry.npmjs.org/-/package/rattlebell/dist-tags';
+export const NPM_DIST_TAGS_URL = 'https://registry.npmjs.org/-/package/rattlebell/dist-tags';
 
 // Each source never throws or rejects: the notice is a side line that no command may fail by.
 export type UpdateNoticeSources = {
   loadCheck: () => Promise<UpdateCheck | null>;
   saveCheck: (check: UpdateCheck) => Promise<void>;
+  // Answers null at once when the signal aborts, and leaves nothing behind that holds the process.
   fetchLatestVersion: (signal: AbortSignal) => Promise<Version | null>;
   now: () => Date;
   // The command the notice names.
   updateCommand: string;
 };
 
+const runFile = promisify(execFile);
+
+// Prints nothing for an error status. The timeout ends a request whose bell is gone.
+const PRINT_ANSWER_SCRIPT = `
+const response = await fetch(process.argv[1], { signal: AbortSignal.timeout(10_000) });
+
+if (response.ok)
+{
+  process.stdout.write(await response.text());
+}
+`;
+
+// Asks in a process of its own, because only the end of a process ends a DNS lookup that gets no answer: in the
+// process of bell it holds even process.exit for about 10 seconds. Not through runChildProcess, which takes Ctrl+C
+// from bell while its child runs.
 export const fetchNpmLatestVersion = async (params: {
-  fetch: typeof fetch;
+  distTagsUrl: string;
+  env: Record<string, string>;
   signal: AbortSignal;
 }): Promise<Version | null> =>
 {
   try
   {
-    const response = await params.fetch(NPM_DIST_TAGS_URL, { signal: params.signal });
-
-    if (!response.ok)
-    {
-      return null;
-    }
-
-    const parsed = npmDistTagsSchema.safeParse(await response.json());
+    const child = await runFile(
+      process.execPath,
+      ['--input-type=module', '--eval', PRINT_ANSWER_SCRIPT, params.distTagsUrl],
+      { env: buildChildProcessEnv(params.env), signal: params.signal },
+    );
+    const parsed = npmDistTagsSchema.safeParse(JSON.parse(child.stdout));
 
     return parsed.success ? parsed.data.latest : null;
   }
@@ -42,7 +62,8 @@ export const fetchNpmLatestVersion = async (params: {
 
 export const createUpdateNoticeSources = (params: {
   checkFilePath: string;
-  fetch: typeof fetch;
+  distTagsUrl: string;
+  env: Record<string, string>;
   updateCommand: string;
 }): UpdateNoticeSources =>
 {
@@ -55,12 +76,12 @@ export const createUpdateNoticeSources = (params: {
     },
     saveCheck: async (check) =>
     {
-      // A check that is not kept costs one more request tomorrow, nothing a command should fail by.
+      // A check that is not kept costs one more request at the next command, nothing a command should fail by.
       await saveJsonFileInPrivateFolder({ filePath: params.checkFilePath, value: check });
     },
     fetchLatestVersion: (signal) =>
     {
-      return fetchNpmLatestVersion({ fetch: params.fetch, signal: signal });
+      return fetchNpmLatestVersion({ distTagsUrl: params.distTagsUrl, env: params.env, signal: signal });
     },
     now: () =>
     {
@@ -73,42 +94,58 @@ export const createUpdateNoticeSources = (params: {
 type UpdateRequest = {
   startedAt: Date;
   controller: AbortController;
-  answer: Version | null;
+  answer: Promise<Version | null>;
 };
 
 const startUpdateRequest = (sources: UpdateNoticeSources): UpdateRequest =>
 {
-  const request: UpdateRequest = { startedAt: sources.now(), controller: new AbortController(), answer: null };
+  const controller = new AbortController();
 
-  void sources.fetchLatestVersion(request.controller.signal).then((answer) =>
-  {
-    request.answer = answer;
-  });
-
-  return request;
+  return {
+    startedAt: sources.now(),
+    controller: controller,
+    answer: sources.fetchLatestVersion(controller.signal),
+  };
 };
 
-// The request runs beside the command; finish takes only an answer that arrived before it and waits on no network.
+const waitForAnswer = async (request: UpdateRequest, waitMs: number): Promise<Version | null> =>
+{
+  const timer = setTimeout(() =>
+  {
+    request.controller.abort();
+  }, waitMs);
+  const answer = await request.answer;
+
+  clearTimeout(timer);
+
+  return answer;
+};
+
+// The request runs beside the command; finish waits for its answer as long as the pace says, then aborts it.
 export const startUpdateNotice = async (params: {
   sources: UpdateNoticeSources;
+  pace: UpdateCheckPace;
   runningVersion: Version;
 }): Promise<{ finish: () => Promise<string | null>; }> =>
 {
   const kept = await params.sources.loadCheck();
-  const request = isUpdateCheckDue(kept, params.sources.now()) ? startUpdateRequest(params.sources) : null;
+  const requestDue = isIntervalPassedSince({
+    moment: kept?.checkedAt ?? null,
+    now: params.sources.now(),
+    intervalMs: params.pace.intervalMs,
+  });
+  const request = requestDue ? startUpdateRequest(params.sources) : null;
 
   return {
     finish: async () =>
     {
-      const answer = request?.answer ?? null;
-
-      request?.controller.abort();
-
+      const answer = request === null ? null : await waitForAnswer(request, params.pace.answerWaitMs);
       const next = buildNextUpdateCheck({
         kept: kept,
         startedAt: request?.startedAt ?? null,
         answer: answer,
         now: params.sources.now(),
+        intervalMs: params.pace.intervalMs,
         runningVersion: params.runningVersion,
         updateCommand: params.sources.updateCommand,
       });

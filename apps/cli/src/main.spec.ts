@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { CommandDescription } from '@rattlebell/contract/commands';
+import type { Version } from '@rattlebell/contract/versions';
 
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandContext, CommandEntry, CommandImplementation, ReportCommandEvent } from './command.ts';
-import type { UpdateNoticeSources } from './update-notice/notice.ts';
+import type { RecordedTerminalOutput } from './testing/terminal-output.ts';
+import type { FakeUpdateNoticeSources } from './testing/update-notice-sources.ts';
 import type { UpdateCheck } from './update-notice/rules.ts';
 
 import { toCommandEntry } from './command.ts';
@@ -14,6 +16,7 @@ import { createPackageStore } from './lib/store.ts';
 import { buildProcessContext, loadRegistryToken, runBell } from './main.ts';
 import { buildSpecCommandContextFromFetch } from './testing/command-context.ts';
 import { buildHeadlessTerminalOutput, buildRecordedTerminalOutput } from './testing/terminal-output.ts';
+import { buildFakeUpdateNoticeSources } from './testing/update-notice-sources.ts';
 
 type GreetResult = {
   greeting: string;
@@ -176,24 +179,19 @@ type SpecRun = {
 };
 
 const SPEC_NOW = new Date('2026-12-21T12:00:00.000Z');
+const NEWER_VERSION = versionSchema.parse('999.0.0');
 
-// A check kept a moment ago, so a run reads it and asks npm nothing.
+// A check kept a moment ago, so a command reads it and asks npm nothing.
 const newerVersionCheck: UpdateCheck = {
   checkedAt: SPEC_NOW.toISOString(),
-  latestVersion: versionSchema.parse('999.0.0'),
+  latestVersion: NEWER_VERSION,
   noticeShownAt: null,
 };
 
-// Sources that answer the kept check and an immediate empty answer of npm, and save nothing.
-const buildSpecUpdateNoticeSources = (keptCheck: UpdateCheck | null): UpdateNoticeSources =>
+// Sources that answer the kept check and an immediate empty answer of npm.
+const buildSpecUpdateNoticeSources = (keptCheck: UpdateCheck | null): FakeUpdateNoticeSources =>
 {
-  return {
-    loadCheck: () => Promise.resolve(keptCheck),
-    saveCheck: () => Promise.resolve(),
-    fetchLatestVersion: () => Promise.resolve(null),
-    now: () => SPEC_NOW,
-    updateCommand: 'npm install --global rattlebell',
-  };
+  return buildFakeUpdateNoticeSources({ kept: keptCheck, answer: Promise.resolve(null), now: SPEC_NOW });
 };
 
 const runSpecBell = async (
@@ -212,10 +210,46 @@ const runSpecBell = async (
     screen: null,
     animationSeed: 0,
     buildContext: buildSpecContext,
-    updateNotice: buildSpecUpdateNoticeSources(keptCheck),
+    updateNotice: buildSpecUpdateNoticeSources(keptCheck).sources,
   });
 
   return { exitCode: exitCode, stdout: recorded.stdout.join(''), stderr: recorded.stderr.join('') };
+};
+
+const specScreen = { getColumns: () => 80, hasColors: false };
+
+type StartedSpecRun = {
+  recorded: RecordedTerminalOutput;
+  updateNotice: FakeUpdateNoticeSources;
+  exitCode: Promise<number>;
+};
+
+// A run still under way, after a command that named the newer version a moment ago.
+const startSpecBellAfterNotice = (params: {
+  argv: string[];
+  env: Record<string, string>;
+  screen: Parameters<typeof runBell>[0]['screen'];
+  answer: Promise<Version | null>;
+}): StartedSpecRun =>
+{
+  const recorded = buildRecordedTerminalOutput();
+  const updateNotice = buildFakeUpdateNoticeSources({
+    kept: { ...newerVersionCheck, noticeShownAt: SPEC_NOW.toISOString() },
+    answer: params.answer,
+    now: SPEC_NOW,
+  });
+  const exitCode = runBell({
+    argv: params.argv,
+    env: params.env,
+    commandEntries: specCommandEntries,
+    output: recorded.output,
+    screen: params.screen,
+    animationSeed: 0,
+    buildContext: buildSpecContext,
+    updateNotice: updateNotice.sources,
+  });
+
+  return { recorded: recorded, updateNotice: updateNotice, exitCode: exitCode };
 };
 
 // A run whose stdout and stderr show on one terminal; answers the rows of its screen, also when the command throws.
@@ -235,7 +269,7 @@ const runSpecBellOnScreen = async (
     screen: terminal.screen,
     animationSeed: 0,
     buildContext: buildSpecContext,
-    updateNotice: buildSpecUpdateNoticeSources(keptCheck),
+    updateNotice: buildSpecUpdateNoticeSources(keptCheck).sources,
   }).catch(() => null);
 
   return terminal.readScreenRows();
@@ -273,6 +307,64 @@ describe('runBell', () =>
     expect(piped.stderr).not.toContain('is out');
   });
 
+  it('writes the version for --version before npm answers, then names the newer version', async () =>
+  {
+    const answer = Promise.withResolvers<Version | null>();
+    const run = startSpecBellAfterNotice({
+      argv: ['--version'],
+      env: {},
+      screen: specScreen,
+      answer: answer.promise,
+    });
+
+    await vi.waitFor(() =>
+    {
+      expect(run.recorded.stdout).toEqual([expect.stringMatching(/^\d+\.\d+\.\d+\S*\n$/u)]);
+    });
+
+    expect(run.recorded.stderr).toEqual([]);
+
+    answer.resolve(NEWER_VERSION);
+
+    expect(await run.exitCode).toBe(0);
+    expect(run.recorded.stdout).toHaveLength(1);
+    expect(run.recorded.stderr).toEqual([expect.stringMatching(/^bell 999\.0\.0 is out, .*\n$/u)]);
+  });
+
+  it.each([
+    { argv: ['--version'], env: { RATTLEBELL_UPDATE_NOTICE: 'off' }, screen: specScreen },
+    { argv: ['--version'], env: { CI: 'true' }, screen: specScreen },
+    { argv: ['--version'], env: {}, screen: null },
+    { argv: ['--version', '--json'], env: {}, screen: specScreen },
+    { argv: ['completion', '--version'], env: {}, screen: specScreen },
+  ])('asks npm nothing and names no newer version for $argv with $env on the screen $screen', async (testCase) =>
+  {
+    const run = startSpecBellAfterNotice({
+      argv: testCase.argv,
+      env: testCase.env,
+      screen: testCase.screen,
+      answer: Promise.resolve(NEWER_VERSION),
+    });
+
+    expect(await run.exitCode).toBe(0);
+    expect(run.updateNotice.requests).toEqual([]);
+    expect(run.recorded.stderr).toEqual([]);
+  });
+
+  it('asks npm nothing for another command within the interval', async () =>
+  {
+    const run = startSpecBellAfterNotice({
+      argv: ['greet', 'ada'],
+      env: {},
+      screen: specScreen,
+      answer: Promise.resolve(NEWER_VERSION),
+    });
+
+    expect(await run.exitCode).toBe(0);
+    expect(run.updateNotice.requests).toEqual([]);
+    expect(run.recorded.stderr).toEqual(['Greeting.\n']);
+  });
+
   it('writes an activity as a line of its own where no terminal shows stderr', async () =>
   {
     const run = await runSpecBell(['wait']);
@@ -301,10 +393,10 @@ describe('runBell', () =>
       env: {},
       commandEntries: specCommandEntries,
       output: recorded.output,
-      screen: { getColumns: () => 80, hasColors: false },
+      screen: specScreen,
       animationSeed: 0,
       buildContext: buildSpecContext,
-      updateNotice: buildSpecUpdateNoticeSources(null),
+      updateNotice: buildSpecUpdateNoticeSources(null).sources,
     });
 
     await expect(running).rejects.toThrow('The wait broke.');
@@ -484,7 +576,7 @@ Options:
   --json            Print each event and the outcome as JSON. Default: false.
   --registry <url>  The registry, by default RATTLEBELL_REGISTRY or https://rattlebell.com.
   --help            Print the general help, or with a command its usage and its options. Default: false.
-  --version         Print the version of bell. Default: false.
+  --version         Print the version of bell, and name a newer one when npm holds it. Default: false.
 `);
   });
 
@@ -497,7 +589,7 @@ Options:
   RATTLEBELL_REGISTRY       The registry, when --registry is left out.
   RATTLEBELL_HOME           The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.
   RATTLEBELL_ANIMATION      Set to off for plain lines on a terminal, in place of the animated line.
-  RATTLEBELL_UPDATE_NOTICE  Set to off to stop the daily check for a newer bell and its notice.
+  RATTLEBELL_UPDATE_NOTICE  Set to off to stop the check for a newer bell and its notice.
   RATTLE_HOME               The folder of the Rattle tree that bell build and bell check use, before any pinned toolchain.
 `);
   });
