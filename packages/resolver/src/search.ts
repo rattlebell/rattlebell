@@ -231,7 +231,10 @@ export const buildUnresolvableReason = <TVersion extends { version: Version; }, 
 
 // Each name of the graph that stands in the combination with another version, with the version of the combination, in
 // the order of the graph; empty when the two agree.
-const listContradictedVersions = (combination: DependencyCombination, graph: VersionGraph): [PackageName, Version][] =>
+export const listContradictedVersions = (
+  combination: DependencyCombination,
+  graph: VersionGraph,
+): [PackageName, Version][] =>
 {
   return [...graph].flatMap(([name, decision]): [PackageName, Version][] =>
   {

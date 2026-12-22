@@ -22,6 +22,7 @@ import type {
   SearchOutcome,
   SearchRangeConflictCause,
   SearchRejection,
+  VersionGraph,
 } from '@rattlebell/resolver/search';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
@@ -47,7 +48,12 @@ import {
   isVersionSatisfying,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
-import { buildUnresolvableReason, listVersionsSatisfyingAll, searchDependencies } from '@rattlebell/resolver/search';
+import {
+  buildUnresolvableReason,
+  listContradictedVersions,
+  listVersionsSatisfyingAll,
+  searchDependencies,
+} from '@rattlebell/resolver/search';
 
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
 
@@ -1233,16 +1239,6 @@ const listExcludingRequirements = (params: {
   });
 };
 
-const isVersionDisputed = (combined: CombinedVersion, combinations: DependencyCombination[]): boolean =>
-{
-  return combinations.some((combination) =>
-  {
-    const otherVersion = findPackageEntry(combination, combined.name);
-
-    return otherVersion !== null && otherVersion !== combined.version;
-  });
-};
-
 // The ranges of the graph the search met the conflict in come before those of another branch, which stand beside them
 // only in a graph the search never built. The cut of the search comes last, since it depends on the order of the search.
 const cutCombination = (params: {
@@ -1307,7 +1303,12 @@ const cutCombination = (params: {
     return { versions: keptOutElsewhere, isExplained: true };
   }
 
-  const disputed = versions.filter((combined) => isVersionDisputed(combined, params.otherCombinations));
+  const combinedGraph: VersionGraph = new Map(versions.map((combined) => [combined.name, { version: combined }]));
+  const disputedNames = new Set(params.otherCombinations.flatMap((otherCombination) =>
+  {
+    return listContradictedVersions(otherCombination, combinedGraph).map(([name]) => name);
+  }));
+  const disputed = versions.filter((combined) => disputedNames.has(combined.name));
 
   if (disputed.length > 0)
   {
