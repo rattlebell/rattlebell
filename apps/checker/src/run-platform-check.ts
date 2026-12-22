@@ -14,6 +14,7 @@ import { dirname } from 'node:path';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import { createRegistryClient } from '@rattlebell/contract/client';
+import { commandJsonDocumentSchema } from '@rattlebell/contract/command-json';
 
 import { buildUndecidedAnswer, parseCheckCommandOutput, toPlatformCheckAnswer } from './check-answer.ts';
 import { getCheckBudgetSeconds, getCheckerCommandTimeout, getPlatformCheckDeadlineMs } from './check-deadline.ts';
@@ -176,6 +177,47 @@ const registryOriginFailureToLogFacts = (failure: RegistryOriginFailure): Record
   }
 };
 
+// The code of the error a command wrote to its --json stdout, so a failed install names why, not only its exit code;
+// null for a stdout the runner could not read, held no one JSON line, or whose line was no failed --json document.
+const findCommandErrorCode = (stdoutLines: string[] | null): string | null =>
+{
+  if (stdoutLines === null || stdoutLines.length !== 1)
+  {
+    return null;
+  }
+
+  const [line] = stdoutLines;
+
+  let json: unknown;
+
+  try
+  {
+    json = JSON.parse(line ?? '');
+  }
+  catch
+  {
+    return null;
+  }
+
+  const document = commandJsonDocumentSchema.safeParse(json);
+
+  if (!document.success || document.data.ok)
+  {
+    return null;
+  }
+
+  return document.data.error.code;
+};
+
+// Names a failed install by its outcome and, where its --json stdout carries one, the error code it ended with.
+const formatInstallFault = (install: BellCommand, run: CheckerCommandRun): string =>
+{
+  const outcome = `${formatBellCommand(install)} ${formatChildProcessOutcome(run.end)}`;
+  const errorCode = findCommandErrorCode(run.stdoutLines);
+
+  return errorCode === null ? outcome : `${outcome} with the error ${errorCode}`;
+};
+
 // The two installs against the registry origin, which closes before the build starts.
 const runInstalls = async (params: {
   run: PlatformCheckRunParams;
@@ -213,7 +255,7 @@ const runInstalls = async (params: {
 
       if (installed.run.end.kind !== 'exited' || installed.run.end.exitCode !== 0)
       {
-        return `${formatBellCommand(install)} ${formatChildProcessOutcome(installed.run.end)}`;
+        return formatInstallFault(install, installed.run);
       }
     }
 

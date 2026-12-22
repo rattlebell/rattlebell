@@ -42,6 +42,20 @@ const runSpecScript = async (params: {
   return { outcome: outcome, lines: lines };
 };
 
+const isProcessRunning = (processId: number): boolean =>
+{
+  try
+  {
+    process.kill(processId, 0);
+
+    return true;
+  }
+  catch
+  {
+    return false;
+  }
+};
+
 describe('buildChildProcessEnv', () =>
 {
   it('drops every RATTLEBELL_ variable and keeps the others', () =>
@@ -226,6 +240,61 @@ describe('runChildProcess', () =>
     expect(run.outcome).toEqual({ kind: 'timed-out' });
     expect(Date.now() - startedAt).toBeLessThan(5000);
   });
+
+  it('settles on the exit of the child, though a process it started holds its output open', async () =>
+  {
+    const startedAt = Date.now();
+
+    const run = await runSpecScript({
+      script: 'sleep 30 & echo exiting; exit 0',
+      folderPath: await createTemporaryFolder(),
+      timeout: null,
+    });
+
+    expect(run.outcome).toEqual({ kind: 'exited', exitCode: 0 });
+    expect(run.lines).toEqual([{ stream: 'stdout', line: 'exiting' }]);
+    expect(Date.now() - startedAt).toBeLessThan(5000);
+  }, 10_000);
+
+  it('holds the hard stop against a process that left the group and holds the output open', async () =>
+  {
+    const startedAt = Date.now();
+
+    // Under the job control of bash the holder leads a group of its own, so no signal to the child's group reaches it.
+    const run = await runSpecScript({
+      script: `exec bash -c 'set -m; sleep 30 & echo $!; exec sleep 30'`,
+      folderPath: await createTemporaryFolder(),
+      timeout: { afterMs: 1000, graceMs: 300 },
+    });
+    const settledAfterMs = Date.now() - startedAt;
+    const holderId = Number(run.lines[0]?.line);
+
+    expect(run.outcome).toEqual({ kind: 'timed-out' });
+    expect(settledAfterMs).toBeLessThan(5000);
+    expect(holderId).toBeGreaterThan(0);
+    expect(isProcessRunning(holderId)).toBe(true);
+
+    process.kill(holderId, 'SIGKILL');
+  }, 10_000);
+
+  it('kills a process of the group that ignores SIGINT, though the child itself ended on it', async () =>
+  {
+    const startedAt = Date.now();
+
+    // sh starts a background process with SIGINT ignored, so the SIGINT of the timeout ends the child alone.
+    const run = await runSpecScript({
+      script: 'sleep 30 & echo $!; exec sleep 30',
+      folderPath: await createTemporaryFolder(),
+      timeout: { afterMs: 1000, graceMs: 10_000 },
+    });
+    const settledAfterMs = Date.now() - startedAt;
+    const backgroundId = Number(run.lines[0]?.line);
+
+    expect(run.outcome).toEqual({ kind: 'timed-out' });
+    expect(settledAfterMs).toBeLessThan(5000);
+    expect(backgroundId).toBeGreaterThan(0);
+    await expect.poll(() => isProcessRunning(backgroundId)).toBe(false);
+  }, 10_000);
 
   it('forwards a SIGINT that bell receives to the child, and stops listening once the child closed', async () =>
   {

@@ -323,6 +323,27 @@ describe('runPlatformCheck', () =>
     expect(run.callsAtProcessesEnd).toEqual(run.calls);
   });
 
+  it('names the error code the --json output of a failed install gives in the undecided reason', async () =>
+  {
+    const run = await runSpecCheck({
+      bellAnswers: {
+        install: {
+          stdout: JSON.stringify({
+            ok: false,
+            error: { code: 'registry-unreachable', message: 'the registry did not answer', fix: 'try again' },
+          }),
+          exitCode: 1,
+        },
+      },
+    });
+
+    expect(run.savedDocuments).toEqual([undecidedDocument]);
+    expect(findUndecidedReason(run)).toBe(
+      'bell install --json exited with the code 1 with the error registry-unreachable',
+    );
+    expect(run.calls).toHaveLength(2);
+  });
+
   it('saves undecided for a check that is not pending, and runs no command', async () =>
   {
     const run = await runSpecCheck({
