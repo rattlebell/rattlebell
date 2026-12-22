@@ -76,6 +76,11 @@ export type BuildEventSummary = {
   failedActions: BuildEventFailedAction[];
 };
 
+export type BuildEvents = BuildEventSummary & {
+  // The exit code of every failed action, of the main repository and of any other, such as the library of Rattle.
+  failedActionExitCodes: number[];
+};
+
 // A label of the main repository reads //package:name, and Bazel's label syntax admits @@ or @ before it.
 const MAIN_REPOSITORY_LABEL_PATTERN = /^@{0,2}(\/\/([^:]*):.*)$/;
 
@@ -118,32 +123,38 @@ const toBuildEventStderr = (file: BuildEventFile): BuildEventStderr | null =>
   return null;
 };
 
-const toBuildEventFailedAction = (event: ActionCompletedEvent): BuildEventFailedAction | null =>
+// The exit code of the program the action ran, where the detail of its spawn carries one.
+const getFailedActionExitCode = (event: ActionCompletedEvent): number =>
+{
+  const spawnExitCode = event.action.failureDetail?.spawn?.spawnExitCode ?? 0;
+
+  return spawnExitCode === 0 ? event.action.exitCode : spawnExitCode;
+};
+
+// Null for a failed action of another repository.
+const toBuildEventFailedAction = (event: ActionCompletedEvent, exitCode: number): BuildEventFailedAction | null =>
 {
   const mainRepositoryLabel = parseMainRepositoryLabel(event.id.actionCompleted.label);
 
-  if (event.action.success || mainRepositoryLabel === null)
+  if (mainRepositoryLabel === null)
   {
     return null;
   }
 
-  const spawn = event.action.failureDetail?.spawn ?? null;
-  const spawnExitCode = spawn === null ? 0 : spawn.spawnExitCode;
-
   return {
     packageName: mainRepositoryLabel.packageName,
     mnemonic: event.action.type,
-    spawnCode: spawn === null ? null : spawn.code,
-    exitCode: spawnExitCode === 0 ? event.action.exitCode : spawnExitCode,
+    spawnCode: event.action.failureDetail?.spawn?.code ?? null,
+    exitCode: exitCode,
     stderr: event.action.stderr === undefined ? null : toBuildEventStderr(event.action.stderr),
   };
 };
 
 // The text of a file Bazel wrote by --build_event_json_file: one event per line. A line that is no event the schemas
 // read, such as the last line of a run that ended while Bazel wrote it, is skipped.
-export const parseBuildEvents = (text: string): BuildEventSummary =>
+export const parseBuildEvents = (text: string): BuildEvents =>
 {
-  const summary: BuildEventSummary = { builtLabels: [], failedActions: [] };
+  const events: BuildEvents = { builtLabels: [], failedActions: [], failedActionExitCodes: [] };
 
   for (const line of text.split('\n'))
   {
@@ -162,7 +173,7 @@ export const parseBuildEvents = (text: string): BuildEventSummary =>
 
       if (targetCompleted.data.completed.success && mainRepositoryLabel !== null)
       {
-        summary.builtLabels.push(mainRepositoryLabel.label);
+        events.builtLabels.push(mainRepositoryLabel.label);
       }
 
       continue;
@@ -170,18 +181,21 @@ export const parseBuildEvents = (text: string): BuildEventSummary =>
 
     const actionCompleted = actionCompletedEventSchema.safeParse(json.value);
 
-    if (!actionCompleted.success)
+    if (!actionCompleted.success || actionCompleted.data.action.success)
     {
       continue;
     }
 
-    const failedAction = toBuildEventFailedAction(actionCompleted.data);
+    const exitCode = getFailedActionExitCode(actionCompleted.data);
+    const failedAction = toBuildEventFailedAction(actionCompleted.data, exitCode);
+
+    events.failedActionExitCodes.push(exitCode);
 
     if (failedAction !== null)
     {
-      summary.failedActions.push(failedAction);
+      events.failedActions.push(failedAction);
     }
   }
 
-  return summary;
+  return events;
 };
