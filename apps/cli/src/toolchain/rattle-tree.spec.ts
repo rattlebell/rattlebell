@@ -7,7 +7,6 @@ import type { ArchiveEntry } from '@rattlebell/archive/rules';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 
-import type { CommandContext } from '../command.ts';
 import type { ProofKitStore } from '../lib/toolchain-store.ts';
 
 import { proofKitArchiveRules } from '@rattlebell/archive/proof-kit-rules';
@@ -15,7 +14,6 @@ import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
 import { createProofKitStore } from '../lib/toolchain-store.ts';
-import { SPEC_CONTAINER_HOST, SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
 import { buildSpecCrateManifest, SPEC_LOCKED_TOOLCHAIN, SPEC_RATTLE } from '../testing/project-crates.ts';
 import { createSpecRattleTree } from '../testing/rattle-tree.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -29,12 +27,14 @@ const lockedLockfile: Lockfile = lockfileSchema.parse({
   packages: {},
 });
 
+const NO_AVX2_CPU_INFO_TEXT = 'flags\t\t: fpu\n';
+
 const findSpecTree = (params: {
   env: Record<string, string>;
   manifest?: Manifest;
   lockfile?: Lockfile;
   proofKits: ProofKitStore;
-  host?: CommandContext['host'];
+  cpuInfoText?: string;
 }): ReturnType<typeof findVerifiedBuildTree> =>
 {
   return findVerifiedBuildTree({
@@ -43,13 +43,17 @@ const findSpecTree = (params: {
     manifest: params.manifest ?? pinnedManifest,
     lockfile: params.lockfile ?? lockedLockfile,
     proofKits: params.proofKits,
-    host: params.host ?? SPEC_SUPPORTED_HOST,
+    route: { kind: 'native' },
+    loadCpuInfoText: () =>
+    {
+      return Promise.resolve(params.cpuInfoText ?? 'flags\t\t: fpu avx2\n');
+    },
   });
 };
 
 describe('findVerifiedBuildTree', () =>
 {
-  it('answers the checkout of RATTLE_HOME that holds every path, on any host', async () =>
+  it('answers the checkout of RATTLE_HOME that holds every path, on a CPU without AVX2 too', async () =>
   {
     const checkoutFolderPath = await createTemporaryFolder();
     await createSpecRattleTree(checkoutFolderPath);
@@ -57,7 +61,7 @@ describe('findVerifiedBuildTree', () =>
     const tree = await findSpecTree({
       env: { RATTLE_HOME: checkoutFolderPath },
       proofKits: createProofKitStore('/nowhere/proof-kits'),
-      host: SPEC_CONTAINER_HOST,
+      cpuInfoText: NO_AVX2_CPU_INFO_TEXT,
     });
 
     expect(tree).toEqual({ success: true, value: { kind: 'rattle-home', folderPath: checkoutFolderPath } });
@@ -158,7 +162,7 @@ describe('findVerifiedBuildTree', () =>
       env: {},
       manifest: unpinnedManifest,
       proofKits: createProofKitStore(await createTemporaryFolder()),
-      host: SPEC_CONTAINER_HOST,
+      cpuInfoText: NO_AVX2_CPU_INFO_TEXT,
     });
 
     expect(tree).toMatchObject({ success: false, error: { code: 'host-unsupported' } });

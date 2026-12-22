@@ -29,7 +29,7 @@ export const SPEC_SUPPORTED_HOST: CommandContext['host'] = {
   user: { userId: 1000, groupId: 1000 },
 };
 
-// A machine that runs the Rattle compiler in a container only, so bell build runs and bell check does not.
+// A machine that runs the Rattle compiler in a container only.
 export const SPEC_CONTAINER_HOST: CommandContext['host'] = {
   platform: 'darwin',
   arch: 'arm64',

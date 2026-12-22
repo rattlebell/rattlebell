@@ -4,9 +4,11 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 import type { RattleRevision, ToolchainTarget } from '@rattlebell/contract/toolchains';
 
 import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
-import type { CompilerCommandText } from './host.ts';
+import type { CompilerCommandText, CompilerRoute } from './host.ts';
 
 import { resolve } from 'node:path';
+
+import { findAvx2Fault } from './host.ts';
 
 // The one target Rattle builds for, so the target of every toolchain bell installs.
 export const HOST_TOOLCHAIN_TARGET: ToolchainTarget = 'x86_64-linux';
@@ -158,22 +160,24 @@ export const buildToolchainNotInstalledError = (params: {
   };
 };
 
-// The tree folder a command runs, or the error that says why it has none. A tree of RATTLE_HOME runs on every host
-// the command allows; for any other, the host fault of the command comes first.
+// The tree folder a command runs, or the error that says why it has none. The CPU counts only where a tree of the store
+// runs natively, and comes first then: a container emulates its own, and a compiler of RATTLE_HOME runs unchecked.
 export const validateRattleTreeFolder = async (params: {
   treeFolder: RattleTreeFolder;
+  route: CompilerRoute;
   commandText: CompilerCommandText;
-  findStoreTreeHostFault: () => Promise<BellError | null>;
+  // The text of /proc/cpuinfo; null when it cannot be read.
+  loadCpuInfoText: () => Promise<string | null>;
   buildNotInStoreError: (treeFolder: RattleTreeFolderNotInStore) => BellError;
 }): Promise<BellResult<RattleTreeFolderFound>> =>
 {
-  if (params.treeFolder.kind !== 'rattle-home')
+  if (params.treeFolder.kind !== 'rattle-home' && params.route.kind === 'native')
   {
-    const hostFault = await params.findStoreTreeHostFault();
+    const avx2Fault = findAvx2Fault(await params.loadCpuInfoText(), params.commandText);
 
-    if (hostFault !== null)
+    if (avx2Fault !== null)
     {
-      return { success: false, error: hostFault };
+      return { success: false, error: avx2Fault };
     }
   }
 

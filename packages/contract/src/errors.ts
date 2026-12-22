@@ -46,6 +46,8 @@ export const bellErrorStatus = {
   'host-unsupported': null,
   'docker-not-found': null,
   'docker-not-running': null,
+  'docker-run-failed': null,
+  'docker-build-aborted': null,
   'proof-kit-not-installed': null,
   'proof-kit-not-found': null,
   'disk-space-insufficient': null,
