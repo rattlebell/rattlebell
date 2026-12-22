@@ -4,13 +4,13 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-import { formatPackageDisplayName, formatPackageDisplayNames, listPackageEntries } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, formatPackageDisplayNames } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 import type { PackageChange } from '../lib/locked-packages.ts';
 import type { InstallResult } from './install.ts';
 
-import { listPackageChanges } from '../lib/locked-packages.ts';
+import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
 import { loadLockfile } from '../lib/lockfile.ts';
 import { parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
@@ -18,16 +18,6 @@ import { formatInstallReportLines, formatLockfileLine, installReleasedLocks } fr
 
 export type UpdateResult = Pick<InstallResult, 'lockfileChanged' | 'yanks' | 'platform' | 'passedOver'> & {
   changes: PackageChange[];
-};
-
-const listRegistryNames = (packages: Lockfile['packages']): PackageName[] =>
-{
-  const registryEntries = listPackageEntries(packages).filter(([, entry]) =>
-  {
-    return entry.source === 'registry';
-  });
-
-  return registryEntries.map(([name]) => name);
 };
 
 // null when no name is given, which releases every package.
@@ -48,7 +38,9 @@ export const findReleasedNames = (params: {
   usage: string;
 }): BellResult<Set<PackageName>> =>
 {
-  const lockedNames = params.lockfile === null ? [] : listRegistryNames(params.lockfile.packages);
+  const lockedNames = params.lockfile === null
+    ? []
+    : listLockedRegistryVersions(params.lockfile).map((locked) => locked.name);
 
   if (params.names === null)
   {
