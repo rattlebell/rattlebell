@@ -1,9 +1,11 @@
 import type { CommandJsonDocument } from '@rattlebell/contract/command-json';
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { CommandEvent, CommandEventActivity, CommandOutput } from '../command.ts';
 
 import { stripVTControlCharacters } from 'node:util';
+
+import { formatErrorText } from '../lib/format-error.ts';
 
 export type TerminalOutput = {
   writeStdout: (text: string) => void;
@@ -67,15 +69,6 @@ export const formatEventLine = (event: CommandEvent): string =>
   return `${formatEventText(event)}\n`;
 };
 
-const formatErrorText = (error: BellError): string =>
-{
-  return stripTerminalControls(`${error.message}
-
-Fix prompt for an agent:
-${error.fix}
-`);
-};
-
 // Events go to stderr, so stdout holds the outcome alone.
 export const createPlainRenderer = (output: TerminalOutput): TerminalRenderer =>
 {
@@ -89,7 +82,7 @@ export const createPlainRenderer = (output: TerminalOutput): TerminalRenderer =>
     {
       if (!outcome.success)
       {
-        output.writeStderr(formatErrorText(outcome.error));
+        output.writeStderr(`${stripTerminalControls(formatErrorText(outcome.error))}\n`);
       }
       else if (outcome.value.text !== '')
       {

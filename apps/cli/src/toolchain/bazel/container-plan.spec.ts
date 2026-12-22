@@ -108,7 +108,7 @@ describe('the fixes of the version probe', () =>
 
   it('names the image to pull for a timeout', () =>
   {
-    expect(VERSION_TIMED_OUT_FIX).toContain(`\`docker pull ${CHECK_CONTAINER_IMAGE}\``);
+    expect(VERSION_TIMED_OUT_FIX).toContain(`\`docker pull --platform linux/amd64 ${CHECK_CONTAINER_IMAGE}\``);
     expect(VERSION_TIMED_OUT_FIX).toContain('--timeout');
   });
 });
