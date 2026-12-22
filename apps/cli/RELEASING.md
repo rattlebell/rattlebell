@@ -26,7 +26,7 @@ Set `version` in `apps/cli/package.json` to the new version, and merge it into m
 
 When a command was added, removed, or its summary changed, the table of `README.md` follows `bell --help` in the same pull request, since npm shows the README and cannot run the CLI.
 
-In the same pull request, renew the image of the [build in Docker](../../docs/building.md#build-in-docker): `COMPILER_CONTAINER_IMAGE` in `src/toolchain/container.ts` pins the `linux/amd64` image of `gcr.io/distroless/static-debian13` by its digest. Read the current digest of that image, not the digest of its index:
+In the same pull request, renew the image of the [build in Docker](../../docs/building.md#build-in-docker): `COMPILER_CONTAINER_IMAGE` in `src/toolchain/compiler/container.ts` pins the `linux/amd64` image of `gcr.io/distroless/static-debian13` by its digest. Read the current digest of that image, not the digest of its index:
 
 ```sh
 curl -sS -H 'Accept: application/vnd.oci.image.index.v1+json' \
@@ -35,6 +35,14 @@ curl -sS -H 'Accept: application/vnd.oci.image.index.v1+json' \
 ```
 
 When it differs from the pinned digest, replace it, and run `bell build` of an example on a Mac before the release.
+
+Renew the image of the [check in Docker](../../docs/checking.md#check-in-docker) the same way when a newer version of the image of the [platform checker](../../docs/platform-checker.md) is published: `CHECK_CONTAINER_IMAGE` in `src/toolchain/bazel/container-plan.ts` pins the `linux/amd64` image of `ghcr.io/rattlebell/checker` by its digest. Take the digest this command names beside `linux/amd64`, not the digest of the index above it:
+
+```sh
+docker buildx imagetools inspect ghcr.io/rattlebell/checker:<version>
+```
+
+Then run `bell check` of an example on a Mac before the release. Never delete a version of that image a released CLI pins: every `bell check` in Docker of that CLI would fail.
 
 Last in that pull request, write the section of the version into `CHANGELOG.md`, from the root of the repository:
 
