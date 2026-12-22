@@ -93,7 +93,7 @@ A path dependency names no version of the registry, so the platform rule does no
 
 ## What an install reports
 
-Each install ends its summary with the platform lines: the state of each unsafe package, `not checked by its registry` among them, or that the platform accepts it now and it no longer needs its entry, or that the platform accepted it only with other versions than the locked ones; and the newer versions passed over for each package the install added or moved. `bell update` also names a package it was asked to update that did not move, when only a combination held its newer version back. See [What an install reports](/docs/installing#what-an-install-reports).
+Each install ends its summary with the platform lines: the state of each unsafe package, `not checked by its registry` among them, or that the platform accepts it now and it no longer needs its entry, or that the platform accepted it only with other versions than the locked ones; and the newer versions passed over for each package the install added or moved. `bell update` also names a package it was asked to update that did not move, when a newer version of it was held back only because the platform did not accept it together with the rest of the graph. See [What an install reports](/docs/installing#what-an-install-reports).
 
 ## Publishing with unsafe dependencies
 
