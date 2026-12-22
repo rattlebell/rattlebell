@@ -22,6 +22,12 @@ export const systemRoutes = {
       // The packages whose latestVersionPlatformCheckState of listPackages is accepted: the newest toolchain that
       // answered for their newest version accepted it. A package with no version never counts.
       acceptedPackageCount: z.number().int().min(0),
+      // The packages with at least one version whose state is published, whatever its platform checks answered: refused,
+      // pending, and not checked ones count too. Never below acceptedPackageCount.
+      submittedPackageCount: z.number().int().min(0),
+      // The versions whose state in the index document is published, over all packages. A yanked version stays published
+      // and counts; an unpublished one does not.
+      publishedVersionCount: z.number().int().min(0),
     }),
   },
 } satisfies RouteGroup;
