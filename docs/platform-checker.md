@@ -86,6 +86,8 @@ bell install
 bell check
 ```
 
+On macOS and on Linux on a processor other than x86-64, that `bell check` runs Bazel in this same image, pinned by a digest of its own; see [Check in Docker](/docs/checking#check-in-docker).
+
 With the image, run each command as `checker`. Each run starts from the image again, so keep the project and the store of bell in folders of the machine, here `project` and `store`, both given to the user ID 10001, since `checker` writes into them:
 
 ```sh
@@ -97,4 +99,4 @@ docker run --rm --user checker --env HOME=/home/checker \
 
 Then the same with `install`, and with `check`. The check needs the network, for the Bazel modules of the Rattle tree.
 
-No registry lists a proof kit yet. Until one does, `bell toolchain install --proof-kit` ends with `proof-kit-not-found`, so the checker answers every check `undecided`, and you run the check with a Rattle tree of your own in `RATTLE_HOME` and `bell toolchain install` without `--proof-kit`; see [The Rattle tree](/docs/checking#the-rattle-tree). Mount the tree into the container and pass `--env RATTLE_HOME=<its path in the container>`. The machine and the cost are those of any check; see [The machine](/docs/checking#the-machine).
+A toolchain the registry lists without a proof kit ends `bell toolchain install --proof-kit` with `proof-kit-not-found`. For such a toolchain the checker answers `undecided`, and you run the check with a Rattle tree of your own in `RATTLE_HOME` and `bell toolchain install` without `--proof-kit`; see [The Rattle tree](/docs/checking#the-rattle-tree). Mount the tree into the container and pass `--env RATTLE_HOME=<its path in the container>`. The machine and the cost are those of any check; see [The machine](/docs/checking#the-machine).

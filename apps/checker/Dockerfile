@@ -1,6 +1,10 @@
 # The image of the platform checker, ghcr.io/rattlebell/checker. Build it from the repository root:
 #   docker build --platform linux/amd64 --file apps/checker/Dockerfile .
 # See docs/platform-checker.md.
+#
+# bell check runs Bazel in this image on a machine that is no x86-64 Linux, as a user the image does not know, with a
+# read-only root. It needs bazel on the PATH as Bazelisk, g++, unzip, zip, bash, head, and base64. Each released CLI
+# pins one version by its digest, so no published version is ever deleted.
 
 # node:24.21.0-trixie-slim, the digest of its linux/amd64 manifest; both stages stand on it.
 ARG BASE_IMAGE=node:24.21.0-trixie-slim@sha256:c83040f7e24bacea68e58a0b96a484ba430bf24abb2973eab7ba4701144b7b63
