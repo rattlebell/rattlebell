@@ -111,9 +111,9 @@ These examples are spread over several lines to be read; `bell` prints each obje
 
 ## Versions held back
 
-The result of `bell install` and of `bell update` names in `passedOver` each package with the versions the command passed over, each with its `reason`. The result of `bell add` and of `bell remove` holds the same under `install`. Two kinds of `reason` say that the platform has not accepted a version [together with the rest of the graph](/docs/platform-checks#versions-accepted-together):
+The result of `bell install` and of `bell update` names in `passedOver` each package with the versions the command passed over, each with its `reason`. The result of `bell add` and of `bell remove` holds the same under `install`. Two kinds of `reason` come from the rule that a graph holds only versions the platform [accepted together](/docs/platform-checks#versions-accepted-together):
 
-- `combination-missing`: the platform accepted another package only with other versions. `holder` is that package, with its `name` and `version`. `acceptedWith` lists the alternatives, each an object from package name to version that holds only the names in dispute.
+- `combination-missing`: the platform accepted `holder` only with other versions. `holder` is the package in the way, with its `name` and `version`: another package of the graph, or the version itself. `acceptedWith` lists the alternatives, each an object from package name to version that holds only the names in dispute.
 - `combinations-unlisted`: the platform accepted the version, but its registry does not list with which dependencies. It has no further field.
 
 ```json
@@ -141,8 +141,8 @@ The result of `bell install` and of `bell update` names in `passedOver` each pac
 
 Two more fields hold `null` or an object of one of these two kinds:
 
-- `combinationRefusal`, in each entry of `platform.unsafe` in the same results: why the locked version of a package in `unsafeDependencies` does not fit the locked graph.
-- `newestCombinationRefusal`, in each entry of `packages` in the result of `bell outdated`: why the newest version is held back.
+- `combinationRefusal`, in each entry of `platform.unsafe` in the same results: why the locked version of a package still needs its entry in `unsafeDependencies`, although the platform accepted it.
+- `newestCombinationRefusal`, in each entry of `packages` in the result of `bell outdated`: why this rule holds the newest version back.
 
 ## Exit status
 
