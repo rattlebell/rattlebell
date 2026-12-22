@@ -16,7 +16,8 @@ import { UPDATE_CHECK_FILE_NAME } from './rules.ts';
 const NOW = new Date('2026-12-21T12:00:00.000Z');
 const RUNNING_VERSION = versionSchema.parse('0.3.0');
 const LATEST_VERSION = versionSchema.parse('0.4.0');
-const NOTICE = 'bell 0.4.0 is out, this is 0.3.0. Update with: npm install --global rattlebell';
+const UPDATE_COMMAND = 'brew upgrade rattlebell';
+const NOTICE = 'bell 0.4.0 is out, this is 0.3.0. Update with: brew upgrade rattlebell';
 
 const buildFakeSources = (params: {
   kept: UpdateCheck | null;
@@ -40,6 +41,7 @@ const buildFakeSources = (params: {
     {
       return NOW;
     },
+    updateCommand: UPDATE_COMMAND,
   };
 
   return { sources: sources, saved: saved };
@@ -118,6 +120,15 @@ describe('createUpdateNoticeSources', () =>
     return Promise.reject(new TypeError('fetch failed'));
   };
 
+  const createSpecSources = (checkFilePath: string, fetchAnswer: typeof fetch): UpdateNoticeSources =>
+  {
+    return createUpdateNoticeSources({
+      checkFilePath: checkFilePath,
+      fetch: fetchAnswer,
+      updateCommand: UPDATE_COMMAND,
+    });
+  };
+
   it('loads no check from a missing or damaged file', async () =>
   {
     const folderPath = await createTemporaryFolder();
@@ -125,20 +136,14 @@ describe('createUpdateNoticeSources', () =>
 
     await writeFile(damagedPath, '{ "checkedAt": ');
 
-    expect(
-      await createUpdateNoticeSources({ checkFilePath: join(folderPath, UPDATE_CHECK_FILE_NAME), fetch: failingFetch })
-        .loadCheck(),
-    ).toBeNull();
-    expect(await createUpdateNoticeSources({ checkFilePath: damagedPath, fetch: failingFetch }).loadCheck()).toBeNull();
+    expect(await createSpecSources(join(folderPath, UPDATE_CHECK_FILE_NAME), failingFetch).loadCheck()).toBeNull();
+    expect(await createSpecSources(damagedPath, failingFetch).loadCheck()).toBeNull();
   });
 
   it('saves a check into a new folder and loads it back', async () =>
   {
     const folderPath = await createTemporaryFolder();
-    const sources = createUpdateNoticeSources({
-      checkFilePath: join(folderPath, 'bell', UPDATE_CHECK_FILE_NAME),
-      fetch: failingFetch,
-    });
+    const sources = createSpecSources(join(folderPath, 'bell', UPDATE_CHECK_FILE_NAME), failingFetch);
     const check: UpdateCheck = { checkedAt: NOW.toISOString(), latestVersion: LATEST_VERSION, noticeShownAt: null };
 
     await sources.saveCheck(check);
@@ -154,10 +159,7 @@ describe('createUpdateNoticeSources', () =>
 
     await writeFile(plainPath, '');
 
-    const sources = createUpdateNoticeSources({
-      checkFilePath: join(plainPath, UPDATE_CHECK_FILE_NAME),
-      fetch: failingFetch,
-    });
+    const sources = createSpecSources(join(plainPath, UPDATE_CHECK_FILE_NAME), failingFetch);
 
     await expect(sources.saveCheck({ checkedAt: NOW.toISOString(), latestVersion: null, noticeShownAt: null }))
       .resolves.toBeUndefined();
@@ -175,11 +177,8 @@ describe('createUpdateNoticeSources', () =>
     };
     const signal = new AbortController().signal;
 
-    expect(await createUpdateNoticeSources({ checkFilePath: '', fetch: answeringFetch }).fetchLatestVersion(signal))
-      .toBe('0.4.0');
-    expect(await createUpdateNoticeSources({ checkFilePath: '', fetch: unparsableFetch }).fetchLatestVersion(signal))
-      .toBeNull();
-    expect(await createUpdateNoticeSources({ checkFilePath: '', fetch: failingFetch }).fetchLatestVersion(signal))
-      .toBeNull();
+    expect(await createSpecSources('', answeringFetch).fetchLatestVersion(signal)).toBe('0.4.0');
+    expect(await createSpecSources('', unparsableFetch).fetchLatestVersion(signal)).toBeNull();
+    expect(await createSpecSources('', failingFetch).fetchLatestVersion(signal)).toBeNull();
   });
 });

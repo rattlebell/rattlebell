@@ -5,10 +5,17 @@ rattlebell is the package manager and registry of the language Rattle. Its comma
 ## Install
 
 ```sh
+curl -fsSL https://rattlebell.com/install | sh
+```
+
+Or with Homebrew, or with npm and Node.js 24.15 or newer:
+
+```sh
+brew install rattlebell/rattlebell/rattlebell
 npm install --global rattlebell
 ```
 
-It needs Node.js 24.15 or newer and gives the commands `bell` and `rattlebell`, which are the same.
+Each gives the commands `bell`, `b`, and `rattlebell`, which are the same.
 
 ## Commands
 

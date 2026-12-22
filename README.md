@@ -7,10 +7,17 @@ rattlebell is a security-first package manager and registry for the language Rat
 ## Install
 
 ```sh
+curl -fsSL https://rattlebell.com/install | sh
+```
+
+Or with Homebrew, or with npm and Node.js 24.15 or newer:
+
+```sh
+brew install rattlebell/rattlebell/rattlebell
 npm install --global rattlebell
 ```
 
-It needs Node.js 24.15 or newer and gives the commands `bell` and `rattlebell`, which are the same. [Install the CLI](https://rattlebell.com/docs/install-the-cli) shows the other ways, and [Getting started](https://rattlebell.com/docs/getting-started) the first project.
+Each gives the commands `bell`, `b`, and `rattlebell`, which are the same. [Install the CLI](https://rattlebell.com/docs/install-the-cli) shows every way, and [Getting started](https://rattlebell.com/docs/getting-started) the first project.
 
 ## What this repository is
 

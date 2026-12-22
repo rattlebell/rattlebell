@@ -1,6 +1,6 @@
 # Releasing the CLI
 
-A release of `rattlebell` to npm, which the Homebrew tap follows by itself. A tag publishes to npm through the workflow `Publish CLI`, `.github/workflows/publish-cli.yml`; the publish by hand stays as the fallback.
+A release of `rattlebell` to npm, which the Homebrew tap and the install script follow by themselves. A tag publishes to npm through the workflow `Publish CLI`, `.github/workflows/publish-cli.yml`; the publish by hand stays as the fallback.
 
 ## Once: the trusted publisher
 
@@ -56,11 +56,13 @@ git tag cli-v<version>
 git push origin cli-v<version>
 ```
 
-The tag starts a run of `Publish CLI` under Actions of the repository. It runs `pnpm run check`, checks the tag, and stages the version. Then approve the stage on npmjs.com under Staged Packages, or from a machine logged in with `pnpm login`:
+The tag starts a run of `Publish CLI` under Actions of the repository. It runs `pnpm run check`, checks the tag, and stages the version. Then approve the stage at the same commit, from a machine logged in with `pnpm login` and `gh auth login`:
 
 ```sh
-pnpm stage approve
+node apps/cli/release/approve-stage.ts
 ```
+
+The script opens the picker of `pnpm stage approve`, waits until npm serves the version, and starts the update of [the tap](#3-the-tap). When you approved the stage on npmjs.com under Staged Packages, run it all the same: it then only starts the update.
 
 A version with a prerelease part, such as `0.2.0-beta.1`, takes the dist-tag `next`; every other version takes `latest`, which npm installs when no version is named.
 
@@ -101,9 +103,15 @@ The script `prepack` bundles `dist/bell.mjs` anew, copies `LICENSE` and `NOTICE`
 
 ## 3. The tap
 
-The Homebrew tap `homebrew-rattlebell` takes each release from npm by itself. Its workflow `Update formula` runs every hour: it points `Formula/rattlebell.rb` at the latest release, installs and tests the formula on macOS and Linux, and commits it. A prerelease never reaches the tap.
+The Homebrew tap `homebrew-rattlebell` takes each release from npm by itself. Its workflow `Update formula` points `Formula/rattlebell.rb` at the latest release, installs and tests the formula on macOS and Linux, and commits it. A prerelease never reaches the tap.
 
-To take a release at once, run that workflow by hand, then check it with `brew upgrade rattlebell` and `brew test rattlebell`.
+`approve-stage.ts` starts that workflow. Its hourly schedule is the fallback for a release approved without the script, and GitHub may run it hours late. Check a release with `brew upgrade rattlebell` and `brew test rattlebell`.
+
+## 4. The install script
+
+`install.sh`, which the website serves as `https://rattlebell.com/install`, asks npm for the latest release each time it runs, so a release needs no step for it. A change of the script itself reaches users with the next deploy of the website that takes the commit.
+
+The script pins the Node.js it installs. When `.tool-versions` moves to another Node.js, set `NODE_VERSION` in the same pull request, and replace `NODE_CHECKSUMS` with the lines of the same archives in `https://nodejs.org/dist/v<version>/SHASUMS256.txt`. The workflow `Install script`, `.github/workflows/install-script.yml`, fails while they differ, and runs the script on macOS and Linux.
 
 ## The changelog
 

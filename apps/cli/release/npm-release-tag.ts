@@ -95,6 +95,13 @@ const findNpmReleaseFailures = (params: {
   return failures;
 };
 
+// npm installs latest when no version is named, so a prerelease never takes it. A version as semver prints it, without
+// build metadata, holds a hyphen only before its prerelease part.
+export const getDistTag = (version: string): DistTag =>
+{
+  return version.includes('-') ? 'next' : 'latest';
+};
+
 // registryStatus is the HTTP status of a read of rattlebell@<version> from the registry, null when it gave no answer,
 // and changelog the text of apps/cli/CHANGELOG.md.
 export const validateNpmReleaseTag = (params: {
@@ -128,11 +135,7 @@ export const validateNpmReleaseTag = (params: {
     return { isReleasable: false, failures: npmReleaseFailures };
   }
 
-  // npm installs latest when no version is named, so a prerelease never takes it. A version as semver prints it,
-  // without build metadata, holds a hyphen only before its prerelease part.
-  const distTag: DistTag = validation.version.includes('-') ? 'next' : 'latest';
-
-  return { isReleasable: true, distTag: distTag };
+  return { isReleasable: true, distTag: getDistTag(validation.version) };
 };
 
 export const formatNpmReleaseTagFailure = (failure: NpmReleaseTagFailure): string =>

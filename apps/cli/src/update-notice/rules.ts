@@ -55,9 +55,10 @@ export const isUpdateCheckDue = (check: UpdateCheck | null, now: Date): boolean 
 export const formatUpdateNotice = (params: {
   latestVersion: Version;
   runningVersion: Version;
+  updateCommand: string;
 }): string =>
 {
-  return `bell ${params.latestVersion} is out, this is ${params.runningVersion}. Update with: npm install --global rattlebell`;
+  return `bell ${params.latestVersion} is out, this is ${params.runningVersion}. Update with: ${params.updateCommand}`;
 };
 
 const buildCheckedUpdateCheck = (params: {
@@ -95,6 +96,7 @@ export const buildNextUpdateCheck = (params: {
   answer: Version | null;
   now: Date;
   runningVersion: Version;
+  updateCommand: string;
 }): { check: UpdateCheck | null; notice: string | null; } =>
 {
   const check = buildCheckedUpdateCheck(params);
@@ -113,6 +115,10 @@ export const buildNextUpdateCheck = (params: {
 
   return {
     check: { ...check, noticeShownAt: params.now.toISOString() },
-    notice: formatUpdateNotice({ latestVersion: check.latestVersion, runningVersion: params.runningVersion }),
+    notice: formatUpdateNotice({
+      latestVersion: check.latestVersion,
+      runningVersion: params.runningVersion,
+      updateCommand: params.updateCommand,
+    }),
   };
 };

@@ -12,9 +12,11 @@ export type UpdateNoticeSources = {
   saveCheck: (check: UpdateCheck) => Promise<void>;
   fetchLatestVersion: (signal: AbortSignal) => Promise<Version | null>;
   now: () => Date;
+  // The command the notice names.
+  updateCommand: string;
 };
 
-const fetchNpmLatestVersion = async (params: {
+export const fetchNpmLatestVersion = async (params: {
   fetch: typeof fetch;
   signal: AbortSignal;
 }): Promise<Version | null> =>
@@ -41,6 +43,7 @@ const fetchNpmLatestVersion = async (params: {
 export const createUpdateNoticeSources = (params: {
   checkFilePath: string;
   fetch: typeof fetch;
+  updateCommand: string;
 }): UpdateNoticeSources =>
 {
   return {
@@ -63,6 +66,7 @@ export const createUpdateNoticeSources = (params: {
     {
       return new Date();
     },
+    updateCommand: params.updateCommand,
   };
 };
 
@@ -106,6 +110,7 @@ export const startUpdateNotice = async (params: {
         answer: answer,
         now: params.sources.now(),
         runningVersion: params.runningVersion,
+        updateCommand: params.sources.updateCommand,
       });
 
       if (next.check !== null && next.check !== kept)

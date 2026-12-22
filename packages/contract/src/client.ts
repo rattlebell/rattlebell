@@ -11,6 +11,7 @@ import { bellErrorSchema } from './errors.ts';
 import { buildProofKitArchivePath, buildTarballPath, buildToolchainArchivePath } from './registry-layout.ts';
 import { API_BASE_PATH } from './routes/entry.ts';
 import { routeGroups } from './routes/groups.ts';
+import { PRODUCTION_ORIGIN } from './site.ts';
 
 // A json route is a call that answers with its response or a BellError; a navigation route is the URL to navigate to.
 type RouteCall<TEntry extends RouteEntry> = TEntry extends JsonRouteEntry
@@ -45,7 +46,8 @@ type RegistryClientParams = {
   token: string | null;
 };
 
-const UPDATE_FIX = 'Update the CLI with `npm install --global rattlebell@latest` and run the command again.';
+const UPDATE_FIX =
+  `Update the CLI as ${PRODUCTION_ORIGIN}/docs/install-the-cli#update shows, and run the command again.`;
 
 const buildUnreachableError = (url: string): BellError =>
 {
