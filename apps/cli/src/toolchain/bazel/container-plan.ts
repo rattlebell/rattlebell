@@ -100,7 +100,7 @@ export const buildVersionMismatchFix = (userId: number): string =>
 };
 
 export const VERSION_TIMED_OUT_FIX =
-  `Run \`docker pull ${CHECK_CONTAINER_IMAGE}\` once, so that the image is on this machine, or give --timeout more seconds, then run \`bell check\` again.`;
+  `Run \`docker pull --platform linux/amd64 ${CHECK_CONTAINER_IMAGE}\` once, so that the image is on this machine, or give --timeout more seconds, then run \`bell check\` again.`;
 
 const BAZEL_INTERRUPTED_EXIT_CODE = 8;
 const BAZEL_OUT_OF_MEMORY_EXIT_CODE = 33;

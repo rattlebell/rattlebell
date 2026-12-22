@@ -29,6 +29,7 @@ import { loadCrateManifests } from '../lib/crate-manifests.ts';
 import { copyCrateSources } from '../lib/crate-sources.ts';
 import { attemptFileSystemCall, attemptFileSystemCallTolerating, deleteFolderTree } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
+import { formatErrorText } from '../lib/format-error.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
 import { findBazelVersionFault } from '../resolve/bazel-version.ts';
@@ -359,15 +360,6 @@ const formatCountLine = (results: PackageCheckResult[]): string =>
   } refused, ${countOf('undecided')} undecided.`;
 };
 
-// The form in which the terminal prints the error a command ends with.
-const formatHostFault = (hostFault: BellError): string =>
-{
-  return `${hostFault.message}
-
-Fix prompt for an agent:
-${hostFault.fix}`;
-};
-
 export const checkCommand: Command<'check', CheckResult> = {
   run: async (input, context) =>
   {
@@ -535,7 +527,7 @@ export const checkCommand: Command<'check', CheckResult> = {
 
     if (result.hostFault !== undefined)
     {
-      lines.push('', formatHostFault(result.hostFault));
+      lines.push('', formatErrorText(result.hostFault));
     }
 
     return lines.join('\n');
