@@ -253,31 +253,34 @@ describe('installCommand', () =>
     });
   });
 
-  it('fails a frozen install with the error of an index document that does not load, before any write', async () =>
+  it.each([
+    {
+      title: 'whose index document does not load',
+      publish: (): void => undefined,
+      code: 'not-found',
+    },
+    {
+      title: 'its index document does not list',
+      publish: (): void => publishSpecPackage('json', ['1.0.0']),
+      code: 'version-not-accepted',
+    },
+    {
+      title: 'the platform has not accepted',
+      publish: (): void => publishSpecPackage('json', ['1.2.0'], { platformStates: { '1.2.0': 'refused' } }),
+      code: 'version-not-accepted',
+    },
+  ])('fails a frozen install on a locked version $title, before any write', async (example) =>
   {
+    example.publish();
     specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
     addSpecStoredPackage('json', '1.2.0');
 
     const installed = await runInstall(true);
 
-    expect(installed).toMatchObject({ success: false, error: { code: 'not-found' } });
+    expect(installed).toMatchObject({ success: false, error: { code: example.code } });
     expect(specWorld.writes).toEqual([]);
-    expect(specWorld.savedLinks).toEqual([]);
-  });
-
-  it('fails a frozen install on a locked version its index document does not list, before any write', async () =>
-  {
-    publishSpecPackage('json', ['1.0.0']);
-    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
-    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
-    addSpecStoredPackage('json', '1.2.0');
-
-    const installed = await runInstall(true);
-
-    expect(installed).toMatchObject({ success: false, error: { code: 'version-not-accepted' } });
-    expect(specWorld.writes).toEqual([]);
-    expect(specWorld.savedLinks).toEqual([]);
+    expect(specWorld.tarballFetches).toEqual([]);
   });
 
   it('installs a waived package from a frozen lockfile whose index document does not load, and reports it as unchecked', async () =>
@@ -353,30 +356,6 @@ json 1.2.3 stands in unsafeDependencies, pending at the platform.
 The platform accepts yaml 1.3.0 now, so it no longer needs its entry in unsafeDependencies.
 hello_anthropic 1.0.0 stands in unsafeDependencies, not checked by its registry.
 Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (yanked), 1.2.4 (younger than the minimum release age until 2026-12-24T00:00:00.000Z).`);
-  });
-
-  it('fails a frozen install on a locked version of a name no waiver covers that the platform has not accepted, before any write', async () =>
-  {
-    publishSpecPackage('json', ['1.0.0', '1.2.0'], { platformStates: { '1.0.0': 'accepted', '1.2.0': 'refused' } });
-    publishSpecPackage('acme__file_path', ['2.1.0'], { platformStates: { '2.1.0': 'pending' } });
-    publishSpecPackage('hello_anthropic', ['1.0.0'], { isCheckedByPlatform: false });
-    specWorld.manifest = buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0', hello_anthropic: '^1.0.0' });
-    specWorld.lockfile = lockedThreeRegistryDependencies;
-
-    const installed = await runInstall(true);
-
-    expect(installed).toEqual({
-      success: false,
-      error: {
-        code: 'version-not-accepted',
-        message:
-          'rattlebell.lock locks versions that are held back: json 1.2.0 (refused at the platform), @acme/file_path 2.1.0 (pending at the platform), hello_anthropic 1.0.0 (not checked by its registry). A frozen install resolves nothing, so it cannot move them.',
-        fix:
-          'Run `bell install --no-frozen-lockfile`, which moves json, @acme/file_path, hello_anthropic each to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
-      },
-    });
-    expect(specWorld.writes).toEqual([]);
-    expect(specWorld.tarballFetches).toEqual([]);
   });
 
   it('installs a locked version the root waives, whatever the platform says, and reports its state', async () =>

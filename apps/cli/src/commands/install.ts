@@ -1,5 +1,4 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { IndexDocument } from '@rattlebell/contract/index-document';
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -24,6 +23,7 @@ import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { Project } from '../lib/project.ts';
 import type { PackageStore } from '../lib/store.ts';
 import type {
+  AnsweredLockedVersion,
   LockedPlatformReport,
   LockedVersionReport,
   LockfileYankReport,
@@ -303,8 +303,7 @@ const buildCrateLinkTargets = (params: {
   return Object.fromEntries(targets);
 };
 
-// A document that does not load fails the report unless the root waives its name, so no locked version installs
-// unchecked. In a run that resolved, the memo of loadDocument holds each document already.
+// In a run that resolved, the memo of loadDocument holds each document already.
 const loadLockedVersionReport = async (params: {
   context: CommandContext;
   loadDocument: LoadDocument;
@@ -314,20 +313,14 @@ const loadLockedVersionReport = async (params: {
 {
   params.context.report({ kind: 'activity', label: 'Checking the locked versions', progress: null });
 
-  const documents = await Promise.all(
-    listLockedRegistryVersions(params.lockfile).map(async (locked): Promise<
-      [PackageName, BellResult<IndexDocument>]
-    > =>
+  const answered = await Promise.all(
+    listLockedRegistryVersions(params.lockfile).map(async (locked): Promise<AnsweredLockedVersion> =>
     {
-      return [locked.name, await params.loadDocument(locked.name)];
+      return { ...locked, document: await params.loadDocument(locked.name) };
     }),
   );
 
-  return buildLockedVersionReport({
-    lockfile: params.lockfile,
-    documents: new Map(documents),
-    root: params.root,
-  });
+  return buildLockedVersionReport({ locked: answered, root: params.root });
 };
 
 // Writes nothing unless the locked versions pass their report; then the record of the project, the settled manifest,

@@ -1,6 +1,5 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { IndexDocument, VersionPlatformState, YankedVersion } from '@rattlebell/contract/index-document';
-import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
@@ -10,6 +9,7 @@ import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { isUnsafeDependency } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayNames, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
+import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type {
   RefusedVersion,
   VersionRefusalNotAccepted,
@@ -17,8 +17,11 @@ import type {
   VersionRefusalUnpublished,
 } from './resolve.ts';
 
-import { listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { formatVersionRefusal, toPlatformRefusal } from './resolve.ts';
+
+export type AnsweredLockedVersion = LockedRegistryVersion & {
+  document: BellResult<IndexDocument>;
+};
 
 // A package of unsafeDependencies of the root whose index document did not load, so neither its yank nor its platform
 // state is known.
@@ -71,11 +74,9 @@ const buildUnacceptedLockError = (refused: RefusedLockedVersion[]): BellError =>
   };
 };
 
-// The documents hold the answer of each registry package of the lockfile, by its name. For a name the root does not
-// waive, the first document that did not load fails the report before any version the platform has not accepted.
+// For a name the root does not waive, the first document that did not load fails the report before any refused version.
 export const buildLockedVersionReport = (params: {
-  lockfile: Lockfile;
-  documents: Map<PackageName, BellResult<IndexDocument>>;
+  locked: AnsweredLockedVersion[];
   // The root manifest, whose unsafeDependencies alone waive the platform rule.
   root: Pick<Manifest, 'unsafeDependencies'>;
 }): BellResult<LockedVersionReport> =>
@@ -87,31 +88,22 @@ export const buildLockedVersionReport = (params: {
   };
   const refused: RefusedLockedVersion[] = [];
 
-  for (const locked of listLockedRegistryVersions(params.lockfile))
+  for (const locked of params.locked)
   {
-    const document = params.documents.get(locked.name);
-
-    if (document === undefined)
-    {
-      throw new Error(
-        `The documents of the locked version report hold no answer for the locked package ${locked.name}.`,
-      );
-    }
-
     const waived = isUnsafeDependency(params.root, locked.name);
 
-    if (!document.success)
+    if (!locked.document.success)
     {
       if (!waived)
       {
-        return document;
+        return locked.document;
       }
 
-      report.unchecked.push({ name: locked.name, error: document.error });
+      report.unchecked.push({ name: locked.name, error: locked.document.error });
       continue;
     }
 
-    const indexVersion = document.value.versions.find((candidate) =>
+    const indexVersion = locked.document.value.versions.find((candidate) =>
     {
       return candidate.version === locked.version;
     });
@@ -138,7 +130,7 @@ export const buildLockedVersionReport = (params: {
       report.yanked.push({ name: locked.name, version: locked.version, yank: indexVersion.yank });
     }
 
-    const state = getVersionPlatformState(document.value, indexVersion);
+    const state = getVersionPlatformState(locked.document.value, indexVersion);
 
     if (waived)
     {
