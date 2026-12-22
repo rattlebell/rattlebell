@@ -23,7 +23,7 @@ import { loadProject } from '../lib/project.ts';
 import { formatTextColumns } from '../lib/text-columns.ts';
 import {
   findBindingAcceptanceRefusal,
-  findReleaseAgeComingOfAge,
+  findReleaseAgeRefusal,
   formatVersionRefusal,
   isCombinationRefusal,
   toPlatformRefusal,
@@ -122,7 +122,7 @@ const findOutdatedPackage = async (params: {
     return { success: true, value: null };
   }
 
-  const comesOfAge = findReleaseAgeComingOfAge({
+  const releaseAgeRefusal = findReleaseAgeRefusal({
     root: params.manifest,
     now: params.now,
     name: params.name,
@@ -139,7 +139,7 @@ const findOutdatedPackage = async (params: {
       lockedVersion: lockedVersion,
       updateVersion: findRegistryVersion(plannedEntry),
       newestVersion: newest.version,
-      newestComesOfAgeAt: comesOfAge === null ? null : comesOfAge.toISOString(),
+      newestComesOfAgeAt: releaseAgeRefusal?.comesOfAgeAt ?? null,
       newestOutsideOverride: outsideOverride,
       newestPlatformCheckState: getVersionPlatformState(document.value, newest),
       newestCombinationRefusal: findNewestCombinationRefusal({

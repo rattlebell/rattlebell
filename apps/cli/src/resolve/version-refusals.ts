@@ -4,7 +4,7 @@ import type {
   UnacceptedVersionPlatformState,
   VersionPlatformState,
 } from '@rattlebell/contract/index-document';
-import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
+import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
@@ -19,27 +19,29 @@ import {
 import { isUnsafeDependency } from '@rattlebell/contract/manifest';
 import { formatPackageVersionDisplayName, getPackageScope, listPackageEntries } from '@rattlebell/contract/names';
 
+import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
+
 type VersionRefusalYanked = {
   kind: 'yanked';
 };
 
-type VersionRefusalTooYoung = {
+export type VersionRefusalTooYoung = {
   kind: 'too-young';
   // An ISO time.
   comesOfAgeAt: string;
 };
 
-export type VersionRefusalNotAccepted = {
+type VersionRefusalNotAccepted = {
   kind: 'not-accepted';
   state: UnacceptedVersionPlatformState;
 };
 
 // The index document of the package holds no entry for the version.
-export type VersionRefusalNotListed = {
+type VersionRefusalNotListed = {
   kind: 'not-listed';
 };
 
-export type VersionRefusalUnpublished = {
+type VersionRefusalUnpublished = {
   kind: 'unpublished';
 };
 
@@ -50,6 +52,9 @@ type VersionRefusalCombinationsUnlisted = {
 
 // Why the platform lets a version into no graph.
 export type AcceptanceRefusal = VersionRefusalNotAccepted | VersionRefusalCombinationsUnlisted;
+
+// Why the index document offers no version: it lists none, or it lists one that is unpublished.
+export type UnavailableVersionRefusal = VersionRefusalNotListed | VersionRefusalUnpublished;
 
 // Why a published version that satisfies the ranges is no candidate.
 export type CandidateRefusal = AcceptanceRefusal | VersionRefusalYanked | VersionRefusalTooYoung;
@@ -62,15 +67,12 @@ export type CombinationRefusal = VersionRefusalCombinationsUnlisted | MissingCom
 type VersionRefusal =
   | CandidateRefusal
   | MissingCombination
-  | VersionRefusalNotListed
-  | VersionRefusalUnpublished;
+  | UnavailableVersionRefusal;
 
 export type RefusedVersion<TRefusal extends VersionRefusal> = {
   version: Version;
   reason: TRefusal;
 };
-
-export type LockedRegistryPackage = Extract<LockedPackage, { source: 'registry'; }>;
 
 // What decides whether a version is a candidate, beside its index document.
 export type CandidateContext = {
@@ -101,12 +103,12 @@ export const listReleaseAgeExclusions = (name: PackageName): string[] =>
 };
 
 // null when the minimum release age of the root admits the version already.
-export const findReleaseAgeComingOfAge = (params: {
+export const findReleaseAgeRefusal = (params: {
   root: Manifest;
   now: Date;
   name: PackageName;
   publishedAt: string;
-}): Date | null =>
+}): VersionRefusalTooYoung | null =>
 {
   const exclusions = listReleaseAgeExclusions(params.name);
   const excluded = params.root.minimumReleaseAgeExclude.some((exclusion) => exclusions.includes(exclusion));
@@ -118,7 +120,12 @@ export const findReleaseAgeComingOfAge = (params: {
 
   const comesOfAgeAtMs = Date.parse(params.publishedAt) + params.root.minimumReleaseAgeHours * MILLISECONDS_PER_HOUR;
 
-  return comesOfAgeAtMs <= params.now.getTime() ? null : new Date(comesOfAgeAtMs);
+  if (comesOfAgeAtMs <= params.now.getTime())
+  {
+    return null;
+  }
+
+  return { kind: 'too-young', comesOfAgeAt: new Date(comesOfAgeAtMs).toISOString() };
 };
 
 // The one rule of the platform for the state of a version: null only when the platform accepted it.
@@ -172,7 +179,7 @@ export const isCombinationRefusal = (refusal: VersionRefusal): refusal is Combin
 // An unpublished version keeps its entry and its checks, so its platform state says nothing against it.
 export const findUnavailableVersionRefusal = (
   indexed: IndexVersion | null,
-): VersionRefusalNotListed | VersionRefusalUnpublished | null =>
+): UnavailableVersionRefusal | null =>
 {
   if (indexed === null)
   {
@@ -249,26 +256,6 @@ export const formatRefusedVersions = (versions: RefusedVersion<VersionRefusal>[]
   return versions.map(formatRefusedVersion).join(', ');
 };
 
-export const findLockedRegistryPackage = (
-  locked: Lockfile | null,
-  name: PackageName,
-): LockedRegistryPackage | null =>
-{
-  if (locked === null)
-  {
-    return null;
-  }
-
-  const entry = locked.packages[name];
-
-  if (entry === undefined || entry.source !== 'registry')
-  {
-    return null;
-  }
-
-  return entry;
-};
-
 export const listPublishedVersions = (document: IndexDocument): IndexVersion[] =>
 {
   return document.versions.filter((version) => version.state === 'published');
@@ -303,19 +290,12 @@ export const findCandidateRefusal = (params: {
     return acceptanceRefusal;
   }
 
-  const comesOfAge = findReleaseAgeComingOfAge({
+  return findReleaseAgeRefusal({
     root: params.context.root,
     now: params.context.now,
     name: params.name,
     publishedAt: params.version.publishedAt,
   });
-
-  if (comesOfAge !== null)
-  {
-    return { kind: 'too-young', comesOfAgeAt: comesOfAge.toISOString() };
-  }
-
-  return null;
 };
 
 export const listCandidateVersions = (params: {

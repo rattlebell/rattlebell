@@ -21,8 +21,7 @@ import type {
   AcceptanceRefusal,
   CombinationRefusal,
   RefusedVersion,
-  VersionRefusalNotListed,
-  VersionRefusalUnpublished,
+  UnavailableVersionRefusal,
 } from './version-refusals.ts';
 
 import {
@@ -55,8 +54,7 @@ export type UnsafeLockedVersion = {
 type LockedVersionRefusal =
   | AcceptanceRefusal
   | MissingCombination
-  | VersionRefusalNotListed
-  | VersionRefusalUnpublished;
+  | UnavailableVersionRefusal;
 
 type RefusedLockedVersion = RefusedVersion<LockedVersionRefusal> & {
   name: PackageName;
