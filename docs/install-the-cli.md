@@ -1,8 +1,33 @@
 # Install the CLI
 
-This page shows how to install the command `bell` through npm, pnpm, bun, or Homebrew, and how to load its shell completion.
+This page shows how to install the command `bell` with curl, Homebrew, npm, pnpm, or bun, and how to load its shell completion.
 
-npm, pnpm, and bun install the CLI today. Homebrew does not yet: its tap is not published.
+Every way installs the same release, the one npm holds, with the command `bell`, its short form `b`, and its long form `rattlebell`. All three run the same program.
+
+## curl
+
+On macOS or Linux, with neither Node.js nor npm on the machine:
+
+```sh
+curl -fsSL https://rattlebell.com/install | sh
+```
+
+The script needs no root and edits no startup file of your shell. It installs for your user alone:
+
+- the npm package `rattlebell` and a Node.js of its own, into `~/.rattlebell/cli`, or `cli` in [RATTLEBELL_HOME](/docs/environment-variables#rattlebell_home);
+- links to the three commands, into `~/.local/bin`, or the folder `RATTLEBELL_BIN_DIR` names. When that folder is not in your `PATH`, the script prints the line that adds it.
+
+It checks Node.js against a SHA-256 the script pins, and the package against the integrity npm records for it, and unpacks neither before its check passed. A command of another install in the folder of the links is never replaced: the script stops and names it.
+
+To install a certain version, name it:
+
+```sh
+curl -fsSL https://rattlebell.com/install | sh -s -- 0.5.0
+```
+
+The script lies in the [public repository](https://github.com/rattlebell/rattlebell/blob/main/apps/cli/install.sh), to read before you run it.
+
+To uninstall, delete `~/.rattlebell/cli` and the three links.
 
 ## npm, pnpm, or bun
 
@@ -20,17 +45,15 @@ pnpm add --global rattlebell
 bun add --global rattlebell
 ```
 
-The package installs the command `bell` and its long form `rattlebell`. Both run the same program.
+The package needs Node.js 24.15 or newer.
 
 ## Homebrew
 
-The CLI comes from the Homebrew tap `homebrew-rattlebell`:
+The CLI comes from the Homebrew tap [`homebrew-rattlebell`](https://github.com/rattlebell/homebrew-rattlebell), with the Node.js of Homebrew:
 
 ```sh
-brew install <organization>/rattlebell/rattlebell
+brew install rattlebell/rattlebell/rattlebell
 ```
-
-This command does not work yet: the tap is not published while the GitHub organization that holds it is not named, and `<organization>` is a placeholder for that organization.
 
 ## Shell completion
 
@@ -66,8 +89,12 @@ Next, create your first project as [Getting started](/docs/getting-started) show
 
 ## Update
 
-```sh
-npm install --global rattlebell
-```
+Update `bell` the way you installed it:
 
-With pnpm, run `pnpm add --global rattlebell`; with bun, `bun add --global rattlebell`. Once a day, `bell` names a newer version on a line of its own when npm holds one; [RATTLEBELL_UPDATE_NOTICE](/docs/environment-variables#rattlebell_update_notice) switches that off.
+- curl: `curl -fsSL https://rattlebell.com/install | sh`
+- Homebrew: `brew upgrade rattlebell`
+- npm: `npm install --global rattlebell`
+- pnpm: `pnpm add --global rattlebell`
+- bun: `bun add --global rattlebell`
+
+Once a day, `bell` names a newer version on a line of its own when npm holds one, with the command that updates your install; [RATTLEBELL_UPDATE_NOTICE](/docs/environment-variables#rattlebell_update_notice) switches that off.

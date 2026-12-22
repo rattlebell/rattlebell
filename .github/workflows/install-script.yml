@@ -1,0 +1,68 @@
+name: Install script
+
+# Runs apps/cli/install.sh against npm and nodejs.org as a user does, on each change of it and once a week, since both
+# can change without a commit here.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/install-script.yml
+      - .tool-versions
+      - apps/cli/install.sh
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck apps/cli/install.sh
+      - name: Compare the pinned Node.js with .tool-versions and nodejs.org
+        run: |
+          version="$(sed -n "s/^NODE_VERSION='\(.*\)'$/\1/p" apps/cli/install.sh)"
+          grep --line-regexp --fixed-strings "nodejs $version" .tool-versions
+          curl --fail --silent --show-error --location --output published.txt "https://nodejs.org/dist/v$version/SHASUMS256.txt"
+          grep --only-matching --extended-regexp '[0-9a-f]{64}  node-v[0-9a-z.-]+\.tar\.gz' apps/cli/install.sh > pinned.txt
+          while read -r line; do
+            grep --line-regexp --fixed-strings "$line" published.txt
+          done < pinned.txt
+
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Without the Node.js of the runner in the PATH, and twice, since a second run is the update.
+      - run: |
+          for run in install update; do
+            env -i HOME="$RUNNER_TEMP" PATH=/usr/bin:/bin:/usr/sbin:/sbin sh < apps/cli/install.sh
+          done
+          env -i HOME="$RUNNER_TEMP" PATH=/usr/bin:/bin "$RUNNER_TEMP/.local/bin/bell" --version
+
+  install-on-alpine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          docker run --rm --interactive alpine:3 sh -c '
+            apk add --quiet curl libstdc++ && sh && ~/.local/bin/bell --version
+          ' < apps/cli/install.sh
