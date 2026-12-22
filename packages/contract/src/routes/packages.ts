@@ -108,8 +108,8 @@ export const packagesRoutes = {
     }),
     response: versionFileSchema.extend({ content: versionFileContentSchema }),
   },
-  // The platform check of a version under one toolchain, as its entry in the index document names it; not-found when
-  // the version has no check under that toolchain.
+  // The latest run of the platform check of a version under one toolchain, whose state can differ from the one its entry
+  // in the index document names; not-found when the version has no check under that toolchain.
   getPlatformCheck: {
     kind: 'json',
     method: 'GET',

@@ -60,8 +60,7 @@ const platformCheckIdentitySchema = z.object({
 });
 
 // The latest run of one check, which the route getPlatformCheck answers. A check runs again once a newer version below
-// is accepted, so the run can read pending or refused while the index document says accepted, with the combinations of
-// the runs before.
+// is accepted, so the run can read pending or refused while the index document says accepted.
 export const platformCheckSchema = z.discriminatedUnion('state', [
   platformCheckIdentitySchema.extend({
     state: z.literal('pending'),
