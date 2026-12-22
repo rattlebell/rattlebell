@@ -6,23 +6,34 @@ import type {
   VersionPlatformState,
 } from '@rattlebell/contract/index-document';
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest, Overrides } from '@rattlebell/contract/manifest';
+import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range, Version } from '@rattlebell/contract/versions';
+import type {
+  DeclaredRequirement,
+  RangeRequirement,
+  Requester,
+  SearchConflictCause,
+} from '@rattlebell/resolver/search';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getVersionPlatformState, isVersionResolvable } from '@rattlebell/contract/index-document';
-import { getDirectDependencies, getEffectiveRange, isUnsafeDependency } from '@rattlebell/contract/manifest';
+import { getDirectDependencies, isUnsafeDependency } from '@rattlebell/contract/manifest';
 import {
   formatPackageDisplayName,
   getPackageScope,
   listSortedPackageEntries,
   listSortedPackageNames,
 } from '@rattlebell/contract/names';
-import { compareVersions, findNewestSatisfyingVersion, isVersionSatisfying } from '@rattlebell/contract/versions';
+import {
+  compareVersions,
+  findNewestSatisfyingVersion,
+  findNewestVersion,
+  sortVersionsNewestFirst,
+} from '@rattlebell/contract/versions';
+import { buildUnresolvableReason, listVersionsSatisfyingAll, searchDependencies } from '@rattlebell/resolver/search';
 
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
-import { memoizeLoadDocument } from './load-document.ts';
 
 export type LoadDocument = (name: PackageName) => Promise<BellResult<IndexDocument>>;
 
@@ -73,32 +84,6 @@ export type LocalPackage = {
 
 const MILLISECONDS_PER_HOUR = 3_600_000;
 
-type RequesterRoot = {
-  kind: 'root';
-  name: PackageName;
-};
-
-type RequesterPath = {
-  kind: 'path';
-  name: PackageName;
-};
-
-type RequesterRegistry = {
-  kind: 'registry';
-  name: PackageName;
-  version: Version;
-};
-
-type Requester = RequesterRoot | RequesterPath | RequesterRegistry;
-
-type RangeRequirement = {
-  name: PackageName;
-  range: Range;
-  // The range the requester declares, when an override of the root stands in its place.
-  overriddenRange: Range | null;
-  requester: Requester;
-};
-
 type FixedPathPackage = {
   local: LocalPackage;
   // The first package of the walk that depends on it by path.
@@ -108,18 +93,15 @@ type FixedPathPackage = {
 // The root and the path dependencies it reaches: the packages that hold no choice of version.
 type FixedGraph = {
   paths: Map<PackageName, FixedPathPackage>;
-  requirements: RangeRequirement[];
+  requirements: DeclaredRequirement[];
 };
 
+// A candidate of the search, and once it is decided the version of its name.
 type Decision = {
   document: IndexDocument;
   version: IndexVersion;
-};
-
-type SearchState = {
-  // In the order of the decisions, which orders the requirements too.
-  decisions: Map<PackageName, Decision>;
-  requirements: RangeRequirement[];
+  // bell binds a version by its ranges alone.
+  loadCombinations: null;
 };
 
 type SearchContext = {
@@ -128,31 +110,8 @@ type SearchContext = {
   locked: Lockfile | null;
   released: Set<PackageName>;
   fixed: FixedGraph;
-  loadDocumentOnce: LoadDocument;
+  loadDocument: LoadDocument;
 };
-
-type SearchOutcomeResolved = {
-  kind: 'resolved';
-  decisions: Map<PackageName, Decision>;
-  // Every requirement on the decided names, the ranges each decision satisfies.
-  requirements: RangeRequirement[];
-};
-
-// A failure no other choice of version can mend, such as an error of loadDocument.
-type SearchOutcomeAborted = {
-  kind: 'aborted';
-  error: BellError;
-};
-
-type SearchOutcomeConflict = {
-  kind: 'conflict';
-  error: BellError;
-  // The decided registry names whose versions together cause the conflict: only another version of one of them can
-  // mend it.
-  culprits: Set<PackageName>;
-};
-
-type SearchOutcome = SearchOutcomeResolved | SearchOutcomeAborted | SearchOutcomeConflict;
 
 type LockedRegistryPackage = Extract<LockedPackage, { source: 'registry'; }>;
 
@@ -175,28 +134,6 @@ const unacceptedPlatformStateTexts: Record<UnacceptedVersionPlatformState, strin
   'refused': 'refused at the platform',
   'undecided': 'undecided at the platform',
   'not-checked': 'not checked by its registry',
-};
-
-// Only the overrides of the root manifest count; a path dependency's own overrides are never read.
-const buildRangeRequirement = (params: {
-  overrides: Overrides;
-  name: PackageName;
-  declaredRange: Range;
-  requester: Requester;
-}): RangeRequirement =>
-{
-  const effective = getEffectiveRange({
-    overrides: params.overrides,
-    name: params.name,
-    declaredRange: params.declaredRange,
-  });
-
-  return {
-    name: params.name,
-    range: effective.range,
-    overriddenRange: effective.overriddenRange,
-    requester: params.requester,
-  };
 };
 
 const formatRequester = (requester: Requester): string =>
@@ -294,11 +231,11 @@ const buildOverrideEntryText = (params: {
   {
     const newest = findNewestSatisfyingVersion(versions, requirement.range);
 
-    return newest === null ? [] : [{ range: requirement.range, newest: newest }];
+    return newest === null ? [] : [{ range: requirement.range, version: newest }];
   });
-  const chosen = choices.toSorted((left, right) => compareVersions(right.newest, left.newest))[0];
+  const chosen = findNewestVersion(choices);
 
-  if (chosen === undefined)
+  if (chosen === null)
   {
     throw new Error(`No range on ${params.name} in a range conflict has a published version.`);
   }
@@ -368,7 +305,7 @@ const buildFixedGraph = (params: {
 }): BellResult<FixedGraph> =>
 {
   const paths = new Map<PackageName, FixedPathPackage>();
-  const requirements: RangeRequirement[] = [];
+  const requirements: DeclaredRequirement[] = [];
   const walk: { requester: Requester; manifest: Manifest; }[] = [
     { requester: { kind: 'root', name: params.root.name }, manifest: params.root },
   ];
@@ -384,12 +321,7 @@ const buildFixedGraph = (params: {
 
       if (typeof dependency === 'string')
       {
-        requirements.push(buildRangeRequirement({
-          overrides: params.root.overrides,
-          name: name,
-          declaredRange: dependency,
-          requester: visit.requester,
-        }));
+        requirements.push({ name: name, declaredRange: dependency, requester: visit.requester });
 
         continue;
       }
@@ -408,23 +340,6 @@ const buildFixedGraph = (params: {
 
       paths.set(name, { local: local, requester: visit.requester });
       walk.push({ requester: { kind: 'path', name: name }, manifest: local.manifest });
-    }
-  }
-
-  for (const requirement of requirements)
-  {
-    const path = paths.get(requirement.name);
-
-    if (path !== undefined)
-    {
-      return {
-        success: false,
-        error: buildSourceConflictError({
-          name: requirement.name,
-          pathRequester: path.requester,
-          rangeRequirement: requirement,
-        }),
-      };
     }
   }
 
@@ -508,14 +423,6 @@ const listPublishedVersions = (document: IndexDocument): IndexVersion[] =>
   return document.versions.filter((version) => version.state === 'published');
 };
 
-const listVersionsSatisfyingAll = (versions: IndexVersion[], requirements: RangeRequirement[]): IndexVersion[] =>
-{
-  return versions.filter((version) =>
-  {
-    return requirements.every((requirement) => isVersionSatisfying(version.version, requirement.range));
-  });
-};
-
 // Why a published version that satisfies the ranges is no candidate, null when it is one. The lockfile lifts the yank of
 // its own version alone, so every other condition of the rule of the contract still holds for it. A version the platform
 // has not accepted is refused unless the root waives its name; the waiver keeps it among the candidates, where its
@@ -561,13 +468,10 @@ const listCandidateVersions = (params: {
   context: SearchContext;
   name: PackageName;
   document: IndexDocument;
-  requirements: RangeRequirement[];
   lockedVersion: Version | null;
 }): IndexVersion[] =>
 {
-  const matching = listVersionsSatisfyingAll(listPublishedVersions(params.document), params.requirements);
-
-  return matching.filter((version) =>
+  return listPublishedVersions(params.document).filter((version) =>
   {
     return findCandidateRefusal({
       context: params.context,
@@ -581,12 +485,10 @@ const listCandidateVersions = (params: {
 
 // The locked version a command keeps first, then newest first, a yanked candidate last: only its lock makes it one, and
 // a released lock yields to every version that is not yanked. Between them the platform tier: only a waived name holds
-// a candidate the platform has not accepted. Every candidate satisfies every range on the name, so the range of any one
-// requirement lets the rule of the contract order them.
+// a candidate the platform has not accepted.
 const orderCandidates = (params: {
   document: IndexDocument;
   candidates: IndexVersion[];
-  range: Range;
   keptLockedVersion: Version | null;
 }): IndexVersion[] =>
 {
@@ -618,7 +520,7 @@ const orderCandidates = (params: {
       return tierOrder;
     }
 
-    return findNewestSatisfyingVersion([left.version, right.version], params.range) === left.version ? -1 : 1;
+    return compareVersions(right.version, left.version);
   });
 };
 
@@ -638,8 +540,7 @@ const listUnacceptedVersions = (
 
 const formatUnacceptedVersions = (unaccepted: UnacceptedVersion[]): string =>
 {
-  return unaccepted
-    .toSorted((left, right) => compareVersions(right.version, left.version))
+  return sortVersionsNewestFirst(unaccepted)
     .map((version) => `${version.version} (${formatUnacceptedPlatformState(version.state)})`)
     .join(', ');
 };
@@ -820,9 +721,8 @@ const findWaiverCommandRange = (requirements: RangeRequirement[]): Range | null 
   return declaredRange === '*' ? null : declaredRange;
 };
 
-// Why no version of the name stands under these requirements, as precisely as its document tells: each requirement
-// alone first, then all of them together, and a yank before the platform before the release age, since waiting mends
-// neither a yank nor, for an agent, a refusal of the platform.
+// Why no version of the name stands under these requirements, as precisely as its document tells: a yank before the
+// platform before the release age, since waiting mends neither a yank nor, for an agent, a refusal of the platform.
 const buildUnresolvableError = (params: {
   context: SearchContext;
   name: PackageName;
@@ -833,7 +733,7 @@ const buildUnresolvableError = (params: {
   const packageText = formatPackageDisplayName(params.name);
   const published = listPublishedVersions(params.document);
   const lockedVersion = findLockedRegistryPackage(params.context.locked, params.name)?.version ?? null;
-  const findRefusal = (version: IndexVersion): CandidateRefusal | null =>
+  const findVersionRefusal = (version: IndexVersion): CandidateRefusal | null =>
   {
     return findCandidateRefusal({
       context: params.context,
@@ -844,70 +744,53 @@ const buildUnresolvableError = (params: {
     });
   };
   const commandRange = findWaiverCommandRange(params.requirements);
-
-  for (const requirement of params.requirements)
-  {
-    const satisfying = listVersionsSatisfyingAll(published, [requirement]);
-
-    if (satisfying.length === 0)
+  const reason = buildUnresolvableReason({
+    published: published,
+    requirements: params.requirements,
+    findRefusal: (versions, requirements) =>
     {
+      return findRefusedVersionsError({
+        name: params.name,
+        requirements: requirements,
+        versions: versions,
+        findRefusal: findVersionRefusal,
+        commandRange: commandRange,
+      });
+    },
+  });
+
+  switch (reason.kind)
+  {
+    case 'unsatisfied':
       return {
         code: 'version-unsatisfied',
-        message: `No published version of ${packageText} satisfies ${formatUnsatisfiedRequirement(requirement)}.`,
+        message: `No published version of ${packageText} satisfies ${
+          formatUnsatisfiedRequirement(reason.requirement)
+        }.`,
         fix: formatRangeFix({
-          requirement: requirement,
+          requirement: reason.requirement,
           reachableVersion: 'a published version',
           versionListHint: `bell info ${packageText} lists its versions`,
         }),
       };
-    }
+    case 'refused':
+      return reason.refusal;
+    case 'conflict':
+      return buildRangeConflictError({ name: params.name, published: published, requirements: params.requirements });
+    case 'unrefused':
+      if (reason.matching.every((version) => findVersionRefusal(version) !== null))
+      {
+        return buildReleaseAgeError({
+          context: params.context,
+          name: params.name,
+          requirements: params.requirements,
+          tooYoung: reason.matching.filter((version) => findVersionRefusal(version)?.kind === 'too-young'),
+          unaccepted: listUnacceptedVersions(reason.matching, findVersionRefusal),
+        });
+      }
 
-    const requirementError = findRefusedVersionsError({
-      name: params.name,
-      requirements: [requirement],
-      versions: satisfying,
-      findRefusal: findRefusal,
-      commandRange: commandRange,
-    });
-
-    if (requirementError !== null)
-    {
-      return requirementError;
-    }
+      return buildRangeConflictError({ name: params.name, published: published, requirements: params.requirements });
   }
-
-  const matching = listVersionsSatisfyingAll(published, params.requirements);
-
-  if (matching.length === 0)
-  {
-    return buildRangeConflictError({ name: params.name, published: published, requirements: params.requirements });
-  }
-
-  const refusedError = findRefusedVersionsError({
-    name: params.name,
-    requirements: params.requirements,
-    versions: matching,
-    findRefusal: findRefusal,
-    commandRange: commandRange,
-  });
-
-  if (refusedError !== null)
-  {
-    return refusedError;
-  }
-
-  if (matching.every((version) => findRefusal(version) !== null))
-  {
-    return buildReleaseAgeError({
-      context: params.context,
-      name: params.name,
-      requirements: params.requirements,
-      tooYoung: matching.filter((version) => findRefusal(version)?.kind === 'too-young'),
-      unaccepted: listUnacceptedVersions(matching, findRefusal),
-    });
-  }
-
-  return buildRangeConflictError({ name: params.name, published: published, requirements: params.requirements });
 };
 
 const findLockedRegistryPackage = (locked: Lockfile | null, name: PackageName): LockedRegistryPackage | null =>
@@ -949,251 +832,83 @@ const findIntegrityMismatchError = (params: {
   return buildIntegrityMismatchError({ name: params.name, lockedPackage: lockedPackage, indexed: indexed });
 };
 
-const listPendingNames = (state: SearchState): PackageName[] =>
+// Every version of the package that is a candidate, in the order the search tries them.
+const loadCandidates = async (context: SearchContext, name: PackageName): Promise<BellResult<Decision[]>> =>
 {
-  const requiredNames = new Set(state.requirements.map((requirement) => requirement.name));
-
-  return [...requiredNames].filter((name) => !state.decisions.has(name));
-};
-
-const listRegistryRequesterNames = (requirements: RangeRequirement[]): Set<PackageName> =>
-{
-  return new Set(requirements.flatMap((requirement) =>
-  {
-    return requirement.requester.kind === 'registry' ? [requirement.requester.name] : [];
-  }));
-};
-
-const listVersionRequirements = (params: {
-  context: SearchContext;
-  name: PackageName;
-  version: IndexVersion;
-}): RangeRequirement[] =>
-{
-  const requester: Requester = { kind: 'registry', name: params.name, version: params.version.version };
-
-  return listSortedPackageEntries(params.version.dependencies).map(([dependencyName, range]) =>
-  {
-    return buildRangeRequirement({
-      overrides: params.context.root.overrides,
-      name: dependencyName,
-      declaredRange: range,
-      requester: requester,
-    });
-  });
-};
-
-// A dependency of the version that breaks what stands already: the root's name, a path dependency, or a decided
-// version outside its range.
-const findDecisionConflict = (params: {
-  context: SearchContext;
-  state: SearchState;
-  name: PackageName;
-  versionRequirements: RangeRequirement[];
-}): SearchOutcomeConflict | null =>
-{
-  for (const requirement of params.versionRequirements)
-  {
-    if (requirement.name === params.context.root.name)
-    {
-      return {
-        kind: 'conflict',
-        error: buildRootNameConflictError({ name: requirement.name, requester: requirement.requester }),
-        culprits: new Set([params.name]),
-      };
-    }
-
-    const path = params.context.fixed.paths.get(requirement.name);
-
-    if (path !== undefined)
-    {
-      return {
-        kind: 'conflict',
-        error: buildSourceConflictError({
-          name: requirement.name,
-          pathRequester: path.requester,
-          rangeRequirement: requirement,
-        }),
-        culprits: new Set([params.name]),
-      };
-    }
-
-    const decision = params.state.decisions.get(requirement.name);
-
-    if (decision !== undefined && !isVersionSatisfying(decision.version.version, requirement.range))
-    {
-      const requirements = [
-        ...params.state.requirements.filter((stated) => stated.name === requirement.name),
-        requirement,
-      ];
-
-      return {
-        kind: 'conflict',
-        error: buildUnresolvableError({
-          context: params.context,
-          name: requirement.name,
-          document: decision.document,
-          requirements: requirements,
-        }),
-        culprits: new Set([params.name, requirement.name]),
-      };
-    }
-  }
-
-  return null;
-};
-
-const searchWithDecision = async (params: {
-  context: SearchContext;
-  state: SearchState;
-  name: PackageName;
-  document: IndexDocument;
-  version: IndexVersion;
-}): Promise<SearchOutcome> =>
-{
-  const versionRequirements = listVersionRequirements({
-    context: params.context,
-    name: params.name,
-    version: params.version,
-  });
-  const conflict = findDecisionConflict({
-    context: params.context,
-    state: params.state,
-    name: params.name,
-    versionRequirements: versionRequirements,
-  });
-
-  if (conflict !== null)
-  {
-    return conflict;
-  }
-
-  const decision: Decision = { document: params.document, version: params.version };
-
-  return await searchDecisions(params.context, {
-    decisions: new Map(params.state.decisions).set(params.name, decision),
-    requirements: [...params.state.requirements, ...versionRequirements],
-  });
-};
-
-const searchCandidates = async (params: {
-  context: SearchContext;
-  state: SearchState;
-  name: PackageName;
-  document: IndexDocument;
-  requirements: RangeRequirement[];
-  candidates: IndexVersion[];
-}): Promise<SearchOutcome> =>
-{
-  const culprits = listRegistryRequesterNames(params.requirements);
-  let firstError: BellError | null = null;
-
-  for (const candidate of params.candidates)
-  {
-    const outcome = await searchWithDecision({
-      context: params.context,
-      state: params.state,
-      name: params.name,
-      document: params.document,
-      version: candidate,
-    });
-
-    if (outcome.kind !== 'conflict')
-    {
-      return outcome;
-    }
-
-    // Another version of this name cannot mend a conflict it takes no part in: jump back to the deepest culprit.
-    if (!outcome.culprits.has(params.name))
-    {
-      return outcome;
-    }
-
-    for (const culprit of outcome.culprits)
-    {
-      if (culprit !== params.name)
-      {
-        culprits.add(culprit);
-      }
-    }
-
-    firstError ??= outcome.error;
-  }
-
-  const error = firstError ?? buildUnresolvableError({
-    context: params.context,
-    name: params.name,
-    document: params.document,
-    requirements: params.requirements,
-  });
-
-  return { kind: 'conflict', error: error, culprits: culprits };
-};
-
-// A released name goes first, so its newest version is decided before the locks of other names can bound it.
-const findNextRequirement = (context: SearchContext, state: SearchState): RangeRequirement | null =>
-{
-  const pending = state.requirements.filter((requirement) => !state.decisions.has(requirement.name));
-
-  return pending.find((requirement) => context.released.has(requirement.name)) ?? pending[0] ?? null;
-};
-
-// Depth first over the registry names, released names first, else in the order their first requirement stands; each
-// conflict backjumps to its deepest culprit, and a conflict without one ends the search with the first failure met
-// along the newest picks.
-const searchDecisions = async (context: SearchContext, state: SearchState): Promise<SearchOutcome> =>
-{
-  const nextRequirement = findNextRequirement(context, state);
-
-  if (nextRequirement === null)
-  {
-    return { kind: 'resolved', decisions: state.decisions, requirements: state.requirements };
-  }
-
-  // The whole frontier loads side by side; the memo keeps each answer until its name is decided.
-  await Promise.all(listPendingNames(state).map((name) => context.loadDocumentOnce(name)));
-  const loaded = await context.loadDocumentOnce(nextRequirement.name);
+  const loaded = await context.loadDocument(name);
 
   if (!loaded.success)
   {
-    return { kind: 'aborted', error: loaded.error };
+    return loaded;
   }
 
-  const lockedPackage = findLockedRegistryPackage(context.locked, nextRequirement.name);
-  const integrityError = findIntegrityMismatchError({
-    name: nextRequirement.name,
-    document: loaded.value,
-    lockedPackage: lockedPackage,
-  });
+  const document = loaded.value;
+  const lockedPackage = findLockedRegistryPackage(context.locked, name);
+  const integrityError = findIntegrityMismatchError({ name: name, document: document, lockedPackage: lockedPackage });
 
   if (integrityError !== null)
   {
-    return { kind: 'aborted', error: integrityError };
+    return { success: false, error: integrityError };
   }
 
-  const requirements = state.requirements.filter((requirement) => requirement.name === nextRequirement.name);
   const lockedVersion = lockedPackage?.version ?? null;
   const candidates = orderCandidates({
-    document: loaded.value,
+    document: document,
     candidates: listCandidateVersions({
       context: context,
-      name: nextRequirement.name,
-      document: loaded.value,
-      requirements: requirements,
+      name: name,
+      document: document,
       lockedVersion: lockedVersion,
     }),
-    range: nextRequirement.range,
-    keptLockedVersion: context.released.has(nextRequirement.name) ? null : lockedVersion,
+    keptLockedVersion: context.released.has(name) ? null : lockedVersion,
   });
 
-  return await searchCandidates({
-    context: context,
-    state: state,
-    name: nextRequirement.name,
-    document: loaded.value,
-    requirements: requirements,
-    candidates: candidates,
+  return {
+    success: true,
+    value: candidates.map((version) => ({ document: document, version: version, loadCombinations: null })),
+  };
+};
+
+const buildNameTakenError = (fixed: FixedGraph, requirement: RangeRequirement): BellError =>
+{
+  const path = fixed.paths.get(requirement.name);
+
+  if (path === undefined)
+  {
+    return buildRootNameConflictError({ name: requirement.name, requester: requirement.requester });
+  }
+
+  return buildSourceConflictError({
+    name: requirement.name,
+    pathRequester: path.requester,
+    rangeRequirement: requirement,
   });
+};
+
+const buildConflictError = async (context: SearchContext, cause: SearchConflictCause): Promise<BellError> =>
+{
+  switch (cause.kind)
+  {
+    case 'name-taken':
+      return buildNameTakenError(context.fixed, cause.requirement);
+    case 'version-missing':
+    {
+      // The search read this document before it named the conflict, so the loader of the run answers from its memo.
+      const loaded = await context.loadDocument(cause.name);
+
+      if (!loaded.success)
+      {
+        return loaded.error;
+      }
+
+      return buildUnresolvableError({
+        context: context,
+        name: cause.name,
+        document: loaded.value,
+        requirements: cause.requirements,
+      });
+    }
+  }
 };
 
 // The locked version of the final ranges that a candidate refusal moved the decision off, judged with its lock as the
@@ -1239,9 +954,10 @@ const listPassedOverVersions = (params: {
   const document = params.decision.document;
   const takenTier = rankPlatformTier(findPlatformRefusal(document, params.decision.version));
   const satisfying = listVersionsSatisfyingAll(listPublishedVersions(document), params.requirements);
-  const newerVersions = satisfying
-    .filter((version) => compareVersions(version.version, params.decision.version.version) > 0)
-    .toSorted((left, right) => compareVersions(right.version, left.version));
+  const newerVersions = sortVersionsNewestFirst(satisfying.filter((version) =>
+  {
+    return compareVersions(version.version, params.decision.version.version) > 0;
+  }));
   const passedOverLocked = findPassedOverLockedVersion({
     context: params.context,
     name: params.name,
@@ -1333,7 +1049,7 @@ const buildResolvedLockfile = (params: {
 };
 
 // Takes no version the platform has not accepted, none of a package its registry does not check among them, unless the
-// root waives the name in unsafeDependencies; a caller that fixes the versions of a check names each package there.
+// root waives the name in unsafeDependencies.
 export const resolveDependencies = async (params: {
   root: Manifest;
   // The path dependencies of the root and of each other, by crate name.
@@ -1359,9 +1075,17 @@ export const resolveDependencies = async (params: {
     locked: params.locked,
     released: params.released,
     fixed: fixed.value,
-    loadDocumentOnce: memoizeLoadDocument(params.loadDocument),
+    loadDocument: params.loadDocument,
   };
-  const outcome = await searchDecisions(context, { decisions: new Map(), requirements: fixed.value.requirements });
+  const outcome = await searchDependencies({
+    fixedNames: new Set([params.root.name, ...fixed.value.paths.keys()]),
+    // Only the overrides of the root manifest count; a path dependency's own overrides are never read.
+    overrides: params.root.overrides,
+    requirements: fixed.value.requirements,
+    // The newest version of a released name is decided before the locks of other names can bound it.
+    decidedFirst: params.released,
+    loadCandidates: (name) => loadCandidates(context, name),
+  });
 
   switch (outcome.kind)
   {
@@ -1380,6 +1104,6 @@ export const resolveDependencies = async (params: {
     case 'aborted':
       return { success: false, error: outcome.error };
     case 'conflict':
-      return { success: false, error: outcome.error };
+      return { success: false, error: await buildConflictError(context, outcome.cause) };
   }
 };

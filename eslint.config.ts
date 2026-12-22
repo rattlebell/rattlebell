@@ -142,23 +142,27 @@ const partPatterns = (part: WorkspacePart): ImportPattern[] =>
   return [escapePackagePattern, forbidWorkspacePackagesExcept(part.allowed, part.folder)];
 };
 
-const getPartPatterns = (folder: string): ImportPattern[] =>
+const getPartPatterns = (file: string): ImportPattern[] =>
 {
-  const part = workspaceParts.find((candidate) => candidate.folder === folder);
+  const part = workspaceParts.find((candidate) => file.startsWith(`${candidate.folder}/`));
 
   if (part === undefined)
   {
-    throw new Error(`No package.json of the workspace stands in ${folder}.`);
+    throw new Error(`No folder of a package.json of the workspace holds ${file}.`);
   }
 
   return partPatterns(part);
 };
 
-const archivePatterns = getPartPatterns('packages/archive');
-const releasePatterns = getPartPatterns('packages/release');
-const cliPatterns = getPartPatterns('apps/cli');
-const checkerPatterns = getPartPatterns('apps/checker');
-const cliSourcePatterns = [...cliPatterns, terminalFolderPattern];
+const getFilePatterns = (file: string): ImportPattern[] =>
+{
+  if (file.startsWith('apps/cli/src/'))
+  {
+    return [...getPartPatterns(file), terminalFolderPattern];
+  }
+
+  return getPartPatterns(file);
+};
 
 const restrictImports = (
   files: string[],
@@ -173,27 +177,34 @@ const restrictImports = (
   };
 };
 
-const pureFiles: { file: string; patterns: ImportPattern[]; nodeImports?: NodeImports; }[] = [
-  { file: 'packages/archive/src/rules.ts', patterns: archivePatterns },
-  { file: 'packages/archive/src/toolchain-rules.ts', patterns: archivePatterns },
-  { file: 'packages/archive/src/proof-kit-rules.ts', patterns: archivePatterns },
-  { file: 'packages/release/src/release-tag.ts', patterns: releasePatterns },
-  { file: 'packages/release/src/third-party-notices.ts', patterns: releasePatterns },
-  { file: 'apps/cli/src/resolve/**', patterns: cliSourcePatterns },
-  { file: 'apps/cli/src/update-notice/rules.ts', patterns: cliSourcePatterns },
-  { file: 'apps/cli/release/npm-release-tag.ts', patterns: cliPatterns },
-  { file: 'apps/cli/release/changelog.ts', patterns: cliPatterns },
+type PureFile = {
+  file: string;
+  // Stands in the place of the patterns the path decides, because that file runs without an install.
+  patterns?: ImportPattern[];
+  nodeImports?: NodeImports;
+};
+
+const pureFiles: PureFile[] = [
+  { file: 'packages/archive/src/rules.ts' },
+  { file: 'packages/archive/src/toolchain-rules.ts' },
+  { file: 'packages/archive/src/proof-kit-rules.ts' },
+  { file: 'packages/release/src/release-tag.ts' },
+  { file: 'packages/release/src/third-party-notices.ts' },
+  { file: 'packages/resolver/src/**' },
+  { file: 'apps/cli/src/resolve/**' },
+  { file: 'apps/cli/src/update-notice/rules.ts' },
+  { file: 'apps/cli/release/npm-release-tag.ts' },
+  { file: 'apps/cli/release/changelog.ts' },
   { file: 'apps/cli/release/pull-request-title.ts', patterns: [installFreeTitleCheckPattern] },
-  { file: 'apps/checker/src/check-project.ts', patterns: checkerPatterns },
-  { file: 'apps/checker/src/check-answer.ts', patterns: checkerPatterns },
-  { file: 'apps/checker/src/check-deadline.ts', patterns: checkerPatterns },
-  { file: 'apps/checker/src/passwd-entry.ts', patterns: checkerPatterns },
-  { file: 'apps/cli/src/terminal/animations.ts', patterns: cliSourcePatterns },
-  { file: 'apps/cli/src/toolchain/host.ts', patterns: cliSourcePatterns },
-  { file: 'apps/cli/src/toolchain/container.ts', patterns: cliSourcePatterns },
+  { file: 'apps/checker/src/check-project.ts' },
+  { file: 'apps/checker/src/check-answer.ts' },
+  { file: 'apps/checker/src/check-deadline.ts' },
+  { file: 'apps/checker/src/passwd-entry.ts' },
+  { file: 'apps/cli/src/terminal/animations.ts' },
+  { file: 'apps/cli/src/toolchain/host.ts' },
+  { file: 'apps/cli/src/toolchain/container.ts' },
   {
     file: 'apps/cli/src/terminal/frame.ts',
-    patterns: cliSourcePatterns,
     // Called with validateStream false, styleText formats a text and reads no stream and no environment; the syntax
     // rule of the pure files holds that option.
     nodeImports: { moduleName: 'node:util', importNames: ['styleText'] },
@@ -227,12 +238,12 @@ export default defineConfig(
   },
   restrictImports(['**/*.{ts,tsx,mts}'], [escapePackagePattern]),
   ...workspaceParts.map((part) => restrictImports([`${part.folder}/**`], partPatterns(part))),
-  restrictImports(['packages/contract/**'], [...getPartPatterns('packages/contract'), nodePattern]),
+  restrictImports(['packages/contract/**'], [...getPartPatterns('packages/contract/**'), nodePattern]),
   // main.ts calls the folder terminal through its entry, and the fakes of the specs stand in for its parts.
-  restrictImports(['apps/cli/src/**'], cliSourcePatterns, {
+  restrictImports(['apps/cli/src/**'], getFilePatterns('apps/cli/src/**'), {
     ignores: ['apps/cli/src/main.ts', 'apps/cli/src/testing/**'],
   }),
-  restrictImports(['apps/cli/src/main.ts'], [...cliPatterns, terminalEntryPattern]),
+  restrictImports(['apps/cli/src/main.ts'], [...getPartPatterns('apps/cli/src/main.ts'), terminalEntryPattern]),
   restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
   {
     files: ['apps/cli/src/**'],
@@ -256,14 +267,16 @@ export default defineConfig(
   },
   ...pureFiles.map((pureFile) =>
   {
+    const patterns = pureFile.patterns ?? getFilePatterns(pureFile.file);
+
     if (pureFile.nodeImports === undefined)
     {
-      return restrictImports([pureFile.file], [...pureFile.patterns, nodePattern]);
+      return restrictImports([pureFile.file], [...patterns, nodePattern]);
     }
 
     return restrictImports(
       [pureFile.file],
-      [...pureFile.patterns, buildNodeModuleOnlyPattern(pureFile.nodeImports)],
+      [...patterns, buildNodeModuleOnlyPattern(pureFile.nodeImports)],
       { paths: [buildNodeModulePath(pureFile.nodeImports)] },
     );
   }),

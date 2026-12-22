@@ -3,7 +3,6 @@ import type { IndexDocument } from '@rattlebell/contract/index-document';
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -17,9 +16,11 @@ import {
   formatPackageVersionDisplayName,
   listPackageEntries,
 } from '@rattlebell/contract/names';
+import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
+import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { Project } from '../lib/project.ts';
 import type { PackageStore } from '../lib/store.ts';
 import type {
@@ -40,7 +41,6 @@ import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-p
 import { loadLockfile, saveLockfile, validateFrozenLockfile } from '../lib/lockfile.ts';
 import { loadLocalPackages, loadProject, saveManifest } from '../lib/project.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/build-plan.ts';
-import { memoizeLoadDocument } from '../resolve/load-document.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
 import { formatCandidateRefusal, formatUnacceptedPlatformState, resolveDependencies } from '../resolve/resolve.ts';
 
@@ -63,12 +63,6 @@ type InstallPlan = {
   // The lockfile on disk differs from this one, or there is none, so it must be written.
   lockfileChanged: boolean;
   passedOver: PassedOverPackage[];
-};
-
-type TarballReference = {
-  name: PackageName;
-  version: Version;
-  integrity: Integrity;
 };
 
 const TARBALL_FETCH_CONCURRENCY = 8;
@@ -101,7 +95,7 @@ const planFrozenInstall = (params: {
 // One loader per run of a command, so the resolution and the locked version report read each index document once.
 export const buildRunDocumentLoader = (context: CommandContext): LoadDocument =>
 {
-  return memoizeLoadDocument((name) =>
+  return memoizeLoad((name) =>
   {
     return context.registry.packages.getIndexDocument({ name: name });
   });
@@ -163,17 +157,9 @@ const planResolvedInstall = async (params: {
 const findMissingTarballs = async (params: {
   store: PackageStore;
   lockfile: Lockfile;
-}): Promise<TarballReference[]> =>
+}): Promise<LockedRegistryVersion[]> =>
 {
-  const references: TarballReference[] = [];
-
-  for (const [name, entry] of listPackageEntries(params.lockfile.packages))
-  {
-    if (entry.source === 'registry')
-    {
-      references.push({ name: name, version: entry.version, integrity: entry.integrity });
-    }
-  }
+  const references = listLockedRegistryVersions(params.lockfile);
 
   const stored = await Promise.all(references.map((reference) =>
   {
@@ -188,7 +174,7 @@ const findMissingTarballs = async (params: {
 
 const fetchTarballIntoStore = async (params: {
   context: CommandContext;
-  tarball: TarballReference;
+  tarball: LockedRegistryVersion;
 }): Promise<BellResult<null>> =>
 {
   const answer = await params.context.registry.fetchTarball({

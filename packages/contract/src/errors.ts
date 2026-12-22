@@ -96,17 +96,19 @@ export const formatInvalidFields = (issues: z.core.$ZodIssue[]): string =>
   return [...new Set(fields)].join('; ');
 };
 
-type BellResultSuccess<TValue> = {
+type ResultSuccess<TValue> = {
   success: true;
   value: TValue;
 };
 
-type BellResultFailure = {
+type ResultFailure<TError> = {
   success: false;
-  error: BellError;
+  error: TError;
 };
 
-export type BellResult<TValue> = BellResultSuccess<TValue> | BellResultFailure;
+export type Result<TValue, TError> = ResultSuccess<TValue> | ResultFailure<TError>;
+
+export type BellResult<TValue> = Result<TValue, BellError>;
 
 // The values of the results in their order, or the first failure in that order.
 export const collectResults = <TValue>(results: BellResult<TValue>[]): BellResult<TValue[]> =>
