@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./memoize-load": "./src/memoize-load.ts",
+    "./platform-check-resolution": "./src/platform-check-resolution.ts",
     "./search": "./src/search.ts"
   },
   "scripts": {
