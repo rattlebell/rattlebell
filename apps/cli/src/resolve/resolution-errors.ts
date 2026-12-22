@@ -16,7 +16,8 @@ import type {
 } from '@rattlebell/resolver/search';
 
 import { listAcceptedCombinations } from '@rattlebell/contract/index-document';
-import { isUnsafeDependency } from '@rattlebell/contract/manifest';
+import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
+import { isUnsafeDependency, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
   findPackageEntry,
   formatPackageDisplayName,
@@ -36,20 +37,19 @@ import {
   listVersionsSatisfyingAll,
 } from '@rattlebell/resolver/search';
 
+import type { LockedRegistryPackage } from '../lib/locked-packages.ts';
 import type {
   AcceptanceRefusal,
   CandidateContext,
   CandidateRefusal,
-  LockedRegistryPackage,
   RefusedVersion,
-  VersionRefusalNotListed,
-  VersionRefusalUnpublished,
+  UnavailableVersionRefusal,
+  VersionRefusalTooYoung,
 } from './version-refusals.ts';
 
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import {
   findCandidateRefusal,
-  findReleaseAgeComingOfAge,
   findUnavailableVersionRefusal,
   formatLimitedList,
   formatMissingCombination,
@@ -73,7 +73,7 @@ const BLOCKED_PACKAGE_MAX_COUNT = 3;
 const LISTED_VERSION_MAX_COUNT = 5;
 
 // Why a version the platform accepted a package with stands in no new graph.
-type DisputedVersionRefusal = CandidateRefusal | VersionRefusalNotListed | VersionRefusalUnpublished;
+type DisputedVersionRefusal = CandidateRefusal | UnavailableVersionRefusal;
 
 type DisputedVersion = {
   version: Version;
@@ -159,15 +159,15 @@ const formatRangeFix = (params: {
 
   if (params.requirement.overriddenRange !== null)
   {
-    return `Change the override of ${packageText} in rattlebell.json to a range that ${params.reachableVersion} satisfies; ${params.versionListHint}.`;
+    return `Change the override of ${packageText} in ${MANIFEST_FILE_NAME} to a range that ${params.reachableVersion} satisfies; ${params.versionListHint}.`;
   }
 
   switch (params.requirement.requester.kind)
   {
     case 'root':
-      return `Change the range of ${packageText} in rattlebell.json to one that ${params.reachableVersion} satisfies; ${params.versionListHint}.`;
+      return `Change the range of ${packageText} in ${MANIFEST_FILE_NAME} to one that ${params.reachableVersion} satisfies; ${params.versionListHint}.`;
     case 'path':
-      return `Change the range of ${packageText} in the rattlebell.json of the path dependency ${
+      return `Change the range of ${packageText} in the ${MANIFEST_FILE_NAME} of the path dependency ${
         formatPackageDisplayName(params.requirement.requester.name)
       } to one that ${params.reachableVersion} satisfies; ${params.versionListHint}.`;
     case 'registry':
@@ -184,7 +184,7 @@ const formatUnsatisfiedRequirement = (requirement: RangeRequirement): string =>
     return `${requirement.range}, which ${formatRequester(requirement.requester)} requires`;
   }
 
-  return `${requirement.range}, the override of rattlebell.json in place of ${requirement.overriddenRange} from ${
+  return `${requirement.range}, the override of ${MANIFEST_FILE_NAME} in place of ${requirement.overriddenRange} from ${
     formatRequester(requirement.requester)
   }`;
 };
@@ -239,7 +239,7 @@ export const buildRootNameConflictError = (params: {
     message: `${
       formatRequester(params.requester)
     } depends on ${packageText}, the name of this project, but one build holds each crate name once.`,
-    fix: `Remove the dependency on ${packageText}, or rename the project in rattlebell.json.`,
+    fix: `Remove the dependency on ${packageText}, or rename the project in ${MANIFEST_FILE_NAME}.`,
   };
 };
 
@@ -252,7 +252,7 @@ const buildSourceConflictError = (params: {
   const packageText = formatPackageDisplayName(params.name);
   const rangeText = params.rangeRequirement.overriddenRange === null
     ? params.rangeRequirement.range
-    : `${params.rangeRequirement.overriddenRange}, which the override ${params.rangeRequirement.range} of rattlebell.json replaces`;
+    : `${params.rangeRequirement.overriddenRange}, which the override ${params.rangeRequirement.range} of ${MANIFEST_FILE_NAME} replaces`;
 
   return {
     code: 'resolution-conflict',
@@ -277,9 +277,9 @@ const buildIntegrityMismatchError = (params: {
   return {
     code: 'integrity-mismatch',
     message:
-      `The registry names the integrity ${params.indexed.integrity} for ${packageText} ${params.lockedPackage.version}, but rattlebell.lock holds ${params.lockedPackage.integrity}. A published version never changes, so the registry or the lockfile was tampered with.`,
+      `The registry names the integrity ${params.indexed.integrity} for ${packageText} ${params.lockedPackage.version}, but ${LOCKFILE_FILE_NAME} holds ${params.lockedPackage.integrity}. A published version never changes, so the registry or the lockfile was tampered with.`,
     fix:
-      `Install nothing. Check the history of rattlebell.lock for an unreviewed change to ${packageText}; when the lockfile is unchanged, report the mismatch to the maintainers of rattlebell.`,
+      `Install nothing. Check the history of ${LOCKFILE_FILE_NAME} for an unreviewed change to ${packageText}; when the lockfile is unchanged, report the mismatch to the maintainers of rattlebell.`,
   };
 };
 
@@ -329,35 +329,23 @@ const formatUnacceptedVersions = (unaccepted: RefusedVersion<AcceptanceRefusal>[
   return formatRefusedVersions(sortVersionsNewestFirst(unaccepted));
 };
 
-// tooYoung holds the versions the minimum release age alone holds back, unaccepted those the platform holds back; every
-// other version of the requirements is yanked.
+// tooYoung holds the refusals of the versions the minimum release age alone holds back, unaccepted those the platform
+// holds back; every other version of the requirements is yanked.
 const buildReleaseAgeError = (params: {
   context: CandidateContext;
   name: PackageName;
   requirements: RangeRequirement[];
-  tooYoung: IndexVersion[];
+  tooYoung: VersionRefusalTooYoung[];
   unaccepted: RefusedVersion<AcceptanceRefusal>[];
 }): BellError =>
 {
   const packageText = formatPackageDisplayName(params.name);
   const hours = params.context.root.minimumReleaseAgeHours;
-  const firstPublishedAtMs = Math.min(...params.tooYoung.map((version) => Date.parse(version.publishedAt)));
-  const firstComesOfAge = findReleaseAgeComingOfAge({
-    root: params.context.root,
-    now: params.context.now,
-    name: params.name,
-    publishedAt: new Date(firstPublishedAtMs).toISOString(),
-  });
-
-  if (firstComesOfAge === null)
-  {
-    throw new Error(`buildReleaseAgeError ran while the minimum release age admits a version of ${params.name}.`);
-  }
-
-  const comesOfAgeAt = firstComesOfAge.toISOString();
+  const firstComesOfAgeMs = Math.min(...params.tooYoung.map((refusal) => Date.parse(refusal.comesOfAgeAt)));
+  const comesOfAgeAt = new Date(firstComesOfAgeMs).toISOString();
   const exclusionText = listReleaseAgeExclusions(params.name).map((exclusion) => `"${exclusion}"`).join(' or ');
   const requirementsText = formatRequirements(params.requirements);
-  const ageText = `younger than ${hours} hours, the minimum release age of rattlebell.json`;
+  const ageText = `younger than ${hours} hours, the minimum release age of ${MANIFEST_FILE_NAME}`;
   const heldBackVerb = params.unaccepted.length === 1 ? 'is' : 'are';
   const versionsText = params.unaccepted.length === 0
     ? `Every published version of ${packageText} that satisfies ${requirementsText} and is not yanked is ${ageText}.`
@@ -369,7 +357,7 @@ const buildReleaseAgeError = (params: {
     code: 'release-age-unmet',
     message: `${versionsText} The first comes of age at ${comesOfAgeAt}.`,
     fix:
-      `Run the command again after ${comesOfAgeAt}, or admit ${packageText} now: add ${exclusionText} to minimumReleaseAgeExclude in rattlebell.json.`,
+      `Run the command again after ${comesOfAgeAt}, or admit ${packageText} now: add ${exclusionText} to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME}.`,
   };
 };
 
@@ -460,7 +448,7 @@ const buildRangeConflictError = (params: {
     fix:
       `Change the ranges on ${packageText} so that one published version satisfies all of them, depend on other versions of the packages that ask for it, or force one range for the whole graph: add ${
         buildOverrideEntryText({ name: params.name, published: params.published, requirements: params.requirements })
-      } to rattlebell.json.`,
+      } to ${MANIFEST_FILE_NAME}.`,
   };
 };
 
@@ -569,18 +557,22 @@ const buildUnresolvableError = (params: {
     case 'conflict':
       return buildRangeConflictError({ name: params.name, published: published, requirements: params.requirements });
     case 'unrefused':
-      if (reason.matching.every((version) => findVersionRefusal(version) !== null))
+    {
+      const matchingRefusals = reason.matching.map((version) => findVersionRefusal(version));
+
+      if (matchingRefusals.every((refusal) => refusal !== null))
       {
         return buildReleaseAgeError({
           context: params.context,
           name: params.name,
           requirements: params.requirements,
-          tooYoung: reason.matching.filter((version) => findVersionRefusal(version)?.kind === 'too-young'),
+          tooYoung: matchingRefusals.flatMap((refusal) => refusal.kind === 'too-young' ? [refusal] : []),
           unaccepted: listUnacceptedVersions(reason.matching, findVersionRefusal),
         });
       }
 
       return buildRangeConflictError({ name: params.name, published: published, requirements: params.requirements });
+    }
   }
 };
 

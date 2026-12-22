@@ -1,5 +1,5 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { IndexDocument, IndexVersion, UnacceptedVersionPlatformState } from '@rattlebell/contract/index-document';
+import type { IndexDocument, IndexVersion, VersionPlatformState } from '@rattlebell/contract/index-document';
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -16,19 +16,19 @@ import type {
 } from '@rattlebell/resolver/search';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
-import { listAcceptedCombinations } from '@rattlebell/contract/index-document';
+import { getVersionPlatformState, listAcceptedCombinations } from '@rattlebell/contract/index-document';
 import { getDirectDependencies, isUnsafeDependency } from '@rattlebell/contract/manifest';
 import { listSortedPackageEntries, listSortedPackageNames } from '@rattlebell/contract/names';
 import { compareVersions, sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 import { listVersionsSatisfyingAll, searchDependencies } from '@rattlebell/resolver/search';
 
 import type { ConflictContext } from './resolution-errors.ts';
-import type { CandidateRefusal, RefusedVersion, VersionRefusalNotAccepted } from './version-refusals.ts';
+import type { CandidateRefusal, RefusedVersion } from './version-refusals.ts';
 
+import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
 import { buildConflictError, buildRootNameConflictError, findIntegrityMismatchError } from './resolution-errors.ts';
 import {
   findCandidateRefusal,
-  findLockedRegistryPackage,
   findPlatformRefusal,
   listCandidateVersions,
   listPublishedVersions,
@@ -86,14 +86,15 @@ type SearchContext = ConflictContext & {
   loadDocument: LoadDocument;
 };
 
-// not-checked shares the rank of no answer: every version of one document has it or none does, so it never orders two
-// versions of different states.
+// Accepted first, then no answer yet, then refused. not-checked shares the rank of no answer: every version of one
+// document has it or none does, so it never orders two versions of different states.
 const platformTierRanks = {
+  'accepted': 0,
   'pending': 1,
   'undecided': 1,
   'not-checked': 1,
   'refused': 2,
-} as const satisfies Record<UnacceptedVersionPlatformState, number>;
+} as const satisfies Record<VersionPlatformState, number>;
 
 const buildFixedGraph = (params: {
   root: Manifest;
@@ -142,12 +143,6 @@ const buildFixedGraph = (params: {
   return { success: true, value: { paths: paths, requirements: requirements } };
 };
 
-// Accepted first, then no answer yet, then refused.
-const rankPlatformTier = (refusal: VersionRefusalNotAccepted | null): number =>
-{
-  return refusal === null ? 0 : platformTierRanks[refusal.state];
-};
-
 // The locked version a command keeps first, then newest first, a yanked candidate last: only its lock makes it one, and
 // a released lock yields to every version that is not yanked. Between them the platform tier: only a waived name holds
 // a candidate the platform has not accepted.
@@ -177,8 +172,8 @@ const orderCandidates = (params: {
       return leftYanked ? 1 : -1;
     }
 
-    const tierOrder = rankPlatformTier(findPlatformRefusal(params.document, left))
-      - rankPlatformTier(findPlatformRefusal(params.document, right));
+    const tierOrder = platformTierRanks[getVersionPlatformState(params.document, left)]
+      - platformTierRanks[getVersionPlatformState(params.document, right)];
 
     if (tierOrder !== 0)
     {
@@ -353,7 +348,7 @@ const listPassedOverVersions = (params: {
 }): PassedOverVersion[] =>
 {
   const document = params.decision.document;
-  const takenTier = rankPlatformTier(findPlatformRefusal(document, params.decision.version));
+  const takenTier = platformTierRanks[getVersionPlatformState(document, params.decision.version)];
   const satisfying = listVersionsSatisfyingAll(listPublishedVersions(document), params.requirements);
   const newerVersions = sortVersionsNewestFirst(satisfying.filter((version) =>
   {
@@ -382,7 +377,7 @@ const listPassedOverVersions = (params: {
 
     const platformRefusal = findPlatformRefusal(document, version);
 
-    if (platformRefusal !== null && rankPlatformTier(platformRefusal) > takenTier)
+    if (platformRefusal !== null && platformTierRanks[platformRefusal.state] > takenTier)
     {
       return [{ version: version.version, reason: platformRefusal }];
     }
