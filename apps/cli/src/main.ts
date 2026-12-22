@@ -16,7 +16,7 @@ import type { TerminalOutput, TerminalScreen } from './terminal/index.ts';
 import type { HostUser } from './toolchain/host.ts';
 import type { UpdateNoticeSources } from './update-notice/notice.ts';
 
-import { buildInvalidArgumentsError, buildParseArgsOptions } from './command.ts';
+import { buildInvalidArgumentsError, buildParseArgsOptions, listCommandNames } from './command.ts';
 import { commands } from './commands/index.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials.ts';
 import { buildRegistryClient, parseRegistryUrl } from './lib/registry.ts';
@@ -104,7 +104,7 @@ const formatGeneralHelp = (commandEntries: CommandEntry[]): string =>
 {
   const commandRows = commandEntries.map((entry) =>
   {
-    return { label: entry.name, text: entry.description.summary };
+    return { label: listCommandNames(entry).join(', '), text: entry.description.summary };
   });
 
   return `Usage: ${GENERAL_USAGE}
@@ -119,9 +119,22 @@ Environment:
 ${formatHelpRows(environmentHelpRows)}`;
 };
 
+const formatUsageLines = (entry: CommandEntry): string =>
+{
+  const usageLine = `Usage: ${entry.description.usage}`;
+
+  if (entry.description.alias === null)
+  {
+    return usageLine;
+  }
+
+  return `${usageLine}
+Alias: bell ${entry.description.alias}`;
+};
+
 const formatCommandHelp = (entry: CommandEntry): string =>
 {
-  const usageBlock = `Usage: ${entry.description.usage}
+  const usageBlock = `${formatUsageLines(entry)}
 
 ${entry.description.summary}`;
   const optionRows = buildOptionHelpRows(entry.description.options);
@@ -153,18 +166,21 @@ const buildUnknownCommandError = (commandName: string, commandEntries: CommandEn
   };
 };
 
-// The command whose name matches the most leading words, so bell toolchain install x runs toolchain install with x.
+// The command whose name or alias matches the most leading words, so bell toolchain install x runs toolchain install
+// with x, and bell i runs install.
 const findCommandEntry = (commandEntries: CommandEntry[], commandWords: string[]): CommandEntry | null =>
 {
   const twoWordName = commandWords.join(' ');
-  const twoWordEntry = commandEntries.find((candidate) => candidate.name === twoWordName);
+  const twoWordEntry = commandEntries.find((candidate) => listCommandNames(candidate).includes(twoWordName));
 
   if (twoWordEntry !== undefined)
   {
     return twoWordEntry;
   }
 
-  return commandEntries.find((candidate) => candidate.name === commandWords[0]) ?? null;
+  const firstWord = commandWords[0] ?? '';
+
+  return commandEntries.find((candidate) => listCommandNames(candidate).includes(firstWord)) ?? null;
 };
 
 const isParseArgsError = (error: unknown): error is TypeError =>
@@ -213,7 +229,8 @@ const parseCommandArguments = (entry: CommandEntry, argv: string[]): BellResult<
     return parsed;
   }
 
-  // The first positionals are the words of the name of the command.
+  // The first positionals are the words the command was called by, its name or its alias, which by the rule of an
+  // alias in the catalogue has as many words as the name: one.
   const positionals = parsed.value.positionals.slice(entry.name.split(' ').length);
 
   if (!entry.description.allowPositionals && positionals.length > 0)

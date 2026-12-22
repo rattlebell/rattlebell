@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCommandOptionRows } from './commands.ts';
+import { buildCommandOptionRows, commandCatalogue } from './commands.ts';
 
 describe('buildCommandOptionRows', () =>
 {
@@ -29,4 +29,37 @@ describe('buildCommandOptionRows', () =>
   {
     expect(buildCommandOptionRows({})).toEqual([]);
   });
+});
+
+describe('commandCatalogue', () =>
+{
+  const names = Object.keys(commandCatalogue);
+  const firstWords = names.map((name) => name.split(' ')[0]);
+  const aliasedCommands = Object.entries(commandCatalogue).flatMap(([name, description]) =>
+  {
+    return description.alias === null ? [] : [{ name: name, alias: description.alias }];
+  });
+
+  it('calls install by the alias i', () =>
+  {
+    expect(commandCatalogue.install.alias).toBe('i');
+  });
+
+  it.each(aliasedCommands)('gives $name the alias $alias of one word, for a name of one word', (aliased) =>
+  {
+    expect(aliased.alias).toMatch(/^\S+$/u);
+    expect(aliased.name).toMatch(/^\S+$/u);
+  });
+
+  it.each(aliasedCommands)(
+    'gives $name the alias $alias, which no name, first word of a name, or other alias is',
+    (aliased) =>
+    {
+      const otherAliases = aliasedCommands.filter((other) => other.name !== aliased.name).map((other) => other.alias);
+
+      expect(names).not.toContain(aliased.alias);
+      expect(firstWords).not.toContain(aliased.alias);
+      expect(otherAliases).not.toContain(aliased.alias);
+    },
+  );
 });

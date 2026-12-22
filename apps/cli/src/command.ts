@@ -118,6 +118,22 @@ export type CommandEntry<TName extends string = string> = {
   execute: (input: CommandInput<CommandOptions>, context: CommandContext) => Promise<BellResult<CommandOutput>>;
 };
 
+export const listCommandAliases = (entry: { description: { alias: string | null; }; }): string[] =>
+{
+  if (entry.description.alias === null)
+  {
+    return [];
+  }
+
+  return [entry.description.alias];
+};
+
+// The names bell takes for the command: its name, then its aliases.
+export const listCommandNames = (entry: { name: string; description: { alias: string | null; }; }): string[] =>
+{
+  return [entry.name, ...listCommandAliases(entry)];
+};
+
 // The answer to every argument error of bell, from the parse of main.ts and from a command that reads its positionals.
 export const buildInvalidArgumentsError = (
   command: { name: string; description: { usage: string; }; },

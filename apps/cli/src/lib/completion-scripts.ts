@@ -2,6 +2,7 @@ import type { CommandOptions, CompletionShell } from '@rattlebell/contract/comma
 
 import type { CommandEntry } from '../command.ts';
 
+import { listCommandAliases } from '../command.ts';
 import { quotePosixShellText } from './shell-arguments.ts';
 
 // The package installs the program under all three names.
@@ -19,6 +20,8 @@ type CompletionFlag = {
 
 type CompletionCommand = {
   name: string;
+  // The name, then the aliases, such as install i: the scripts take each, and offer only the name.
+  words: string[];
   summary: string;
   flags: CompletionFlag[];
 };
@@ -68,12 +71,19 @@ const buildCompletionModel = (params: {
   const commandsByFirstWord = Map.groupBy(params.commands, (entry) => entry.name.split(' ')[0] ?? entry.name);
   const commands = [...commandsByFirstWord].map(([firstWord, entries]) =>
   {
-    validatePlainWord(firstWord);
+    const words = [firstWord, ...entries.flatMap(listCommandAliases)];
+
+    for (const word of words)
+    {
+      validatePlainWord(word);
+    }
+
     const flags = entries.flatMap((entry) => buildCompletionFlags(entry.description.options));
     const uniqueFlags = [...new Map(flags.map((flag) => [flag.name, flag])).values()];
 
     return {
       name: firstWord,
+      words: words,
       summary: entries[0]?.description.summary ?? '',
       flags: uniqueFlags,
     };
@@ -100,7 +110,10 @@ const quoteFishText = (text: string): string =>
 
 const formatBashCommandCase = (command: CompletionCommand): string =>
 {
-  const lines = [`    ${command.name})`, `      flags="$flags ${formatFlagWords(command.flags)}"`];
+  const lines = [
+    `    ${command.words.join('|')})`,
+    `      flags="$flags ${formatFlagWords(command.flags)}"`,
+  ];
   const valueFlagWords = formatValueFlagWords(command.flags);
 
   if (valueFlagWords !== '')
@@ -136,7 +149,7 @@ const formatBashScript = (model: CompletionModel): string =>
     .join('\n');
   const commandNames = model.commands.map((command) => command.name).join(' ');
 
-  return `# The completion of bell for bash. Load it with: eval "$(bell completionbash)"
+  return `# The completion of bell for bash. Load it with: eval "$(bell completion bash)"
 _bell_completion()
 {
   local current="\${COMP_WORDS[COMP_CWORD]}"
@@ -190,7 +203,7 @@ const formatZshFlagLines = (flags: CompletionFlag[], indent: string): string =>
 
 const formatZshCommandCase = (command: CompletionCommand): string =>
 {
-  return `        ${command.name})
+  return `        ${command.words.join('|')})
           command_flags=(
 ${formatZshFlagLines(command.flags, '            ')}
           )
@@ -209,7 +222,7 @@ const formatZshScript = (model: CompletionModel): string =>
 
   return `#compdef ${programNames.join(' ')}
 
-# The completion of bell for zsh. Load it with: eval "$(bell completionzsh)"
+# The completion of bell for zsh. Load it with: eval "$(bell completion zsh)"
 _bell()
 {
   local curcontext="$curcontext" state state_descr line
@@ -252,9 +265,25 @@ const formatFishFlagLine = (flag: CompletionFlag, condition: string): string =>
   return `    complete --command $program${condition} --long-option ${flag.name}${valueOption}`;
 };
 
+// As in bash, only a global option stands before the command, so only one skips the word of its value there.
+const formatFishGlobalValueSkip = (globalFlags: CompletionFlag[]): string =>
+{
+  const valueFlags = globalFlags.filter((flag) => flag.takesValue);
+
+  if (valueFlags.length === 0)
+  {
+    return '';
+  }
+
+  return `            case ${formatFlagWords(valueFlags)}
+                set -e words[1]
+`;
+};
+
+// The script reads the command word itself, because __fish_seen_subcommand_from matches any later word too, such as
+// the argument i of bell search i.
 const formatFishScript = (model: CompletionModel): string =>
 {
-  const commandNames = model.commands.map((command) => command.name).join(' ');
   const globalFlagLines = model.globalFlags.map((flag) => formatFishFlagLine(flag, ''));
   const commandLines = model.commands.map((command) =>
   {
@@ -264,16 +293,39 @@ const formatFishScript = (model: CompletionModel): string =>
   });
   const commandFlagLines = model.commands.flatMap((command) =>
   {
+    const condition = ` --condition '__bell_command_is ${command.words.join(' ')}'`;
+
     return command.flags.map((flag) =>
     {
-      return formatFishFlagLine(flag, ` --condition '__fish_seen_subcommand_from ${command.name}'`);
+      return formatFishFlagLine(flag, condition);
     });
   });
   const lines = [...globalFlagLines, ...commandLines, ...commandFlagLines].join('\n');
 
-  return `# The completion of bell for fish. Load it with: bell completionfish | source
+  return `# The completion of bell for fish. Load it with: bell completion fish | source
+# The command of the line: the first word after the program that is no option and no value of a global option.
+function __bell_command
+    set -l words (commandline -opc)
+    set -e words[1]
+    while set -q words[1]
+        switch $words[1]
+${formatFishGlobalValueSkip(model.globalFlags)}            case '-*'
+            case '*'
+                echo $words[1]
+                return 0
+        end
+        set -e words[1]
+    end
+    return 1
+end
+
 function __bell_needs_command
-    not __fish_seen_subcommand_from ${commandNames}
+    not __bell_command >/dev/null
+end
+
+function __bell_command_is
+    set -l command (__bell_command); or return 1
+    contains -- $command $argv
 end
 
 for program in ${programNames.join(' ')}

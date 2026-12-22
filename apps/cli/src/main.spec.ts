@@ -21,6 +21,7 @@ type GreetResult = {
 };
 
 const greetDescription = {
+  alias: 'hi',
   summary: 'Greet each name.',
   usage: 'bell greet [--loud] [--polite | --no-polite] [--salutation <word>] <name>...',
   options: {
@@ -37,6 +38,8 @@ const greetDescription = {
   guide: { title: 'Greeting', slug: 'greeting' },
   note: null,
 } as const satisfies CommandDescription;
+
+const teamGreetDescription = { ...greetDescription, alias: null } as const satisfies CommandDescription;
 
 const greetImplementation: CommandImplementation<typeof greetDescription.options, GreetResult> = {
   run: (input, context) =>
@@ -65,6 +68,7 @@ const greetImplementation: CommandImplementation<typeof greetDescription.options
 };
 
 const pingDescription = {
+  alias: null,
   summary: 'Answer with nothing.',
   usage: 'bell ping',
   options: {},
@@ -85,6 +89,7 @@ const pingImplementation: CommandImplementation<typeof pingDescription.options, 
 };
 
 const waitDescription = {
+  alias: null,
   summary: 'Wait, or with the argument forever break.',
   usage: 'bell wait [forever]',
   options: {},
@@ -113,6 +118,7 @@ const waitImplementation: CommandImplementation<typeof waitDescription.options, 
 };
 
 const gradeDescription = {
+  alias: null,
   summary: 'Answer with the grade given, which sets the exit status.',
   usage: 'bell grade <grade>',
   options: {},
@@ -139,7 +145,7 @@ const gradeImplementation: CommandImplementation<typeof gradeDescription.options
 const specCommandEntries: CommandEntry[] = [
   toCommandEntry({ name: 'greet', description: greetDescription, implementation: greetImplementation }),
   toCommandEntry({ name: 'ping', description: pingDescription, implementation: pingImplementation }),
-  toCommandEntry({ name: 'team greet', description: greetDescription, implementation: greetImplementation }),
+  toCommandEntry({ name: 'team greet', description: teamGreetDescription, implementation: greetImplementation }),
   toCommandEntry({ name: 'wait', description: waitDescription, implementation: waitImplementation }),
   toCommandEntry({ name: 'grade', description: gradeDescription, implementation: gradeImplementation }),
 ];
@@ -368,6 +374,23 @@ Pass a name to bell greet.
     expect(run.stdout).toBe('HELLO, ADA.\n');
   });
 
+  it('runs a command by its alias with the options and the positionals it takes by its name', async () =>
+  {
+    const byAlias = await runSpecBell(['hi', '--loud', 'ada', 'alan']);
+    const byName = await runSpecBell(['greet', '--loud', 'ada', 'alan']);
+
+    expect(byAlias).toEqual({ exitCode: 0, stdout: 'HELLO, ADA AND ALAN.\n', stderr: 'Greeting.\n' });
+    expect(byAlias).toEqual(byName);
+  });
+
+  it('writes the help of the command for its alias with --help', async () =>
+  {
+    const byAlias = await runSpecBell(['hi', '--help']);
+    const byName = await runSpecBell(['greet', '--help']);
+
+    expect(byAlias).toEqual(byName);
+  });
+
   it('refuses the first word of a command of two words alone or with an unknown second word', async () =>
   {
     const alone = await runSpecBell(['team', '--json']);
@@ -418,7 +441,7 @@ Pass a name to bell greet.
 
     expect(help.exitCode).toBe(0);
     expect(help.stdout).toMatch(/^Usage: bell <command> \[options\]/u);
-    expect(help.stdout).toMatch(/greet {7}Greet each name\./u);
+    expect(help.stdout).toMatch(/greet, hi {3}Greet each name\./u);
     expect(help.stdout).toMatch(/ping {8}Answer with nothing\./u);
     expect(help.stdout).toMatch(/team greet {2}Greet each name\./u);
     expect(bare).toEqual(help);
@@ -438,6 +461,7 @@ Pass a name to bell greet.
     expect(run).toEqual({
       exitCode: 0,
       stdout: `Usage: bell greet [--loud] [--polite | --no-polite] [--salutation <word>] <name>...
+Alias: bell hi
 
 Greet each name.
 
