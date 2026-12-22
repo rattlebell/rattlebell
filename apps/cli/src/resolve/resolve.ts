@@ -13,7 +13,12 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getVersionPlatformState, isVersionResolvable } from '@rattlebell/contract/index-document';
 import { getDirectDependencies, getEffectiveRange, isUnsafeDependency } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayName, getPackageScope, listPackageEntries } from '@rattlebell/contract/names';
+import {
+  formatPackageDisplayName,
+  getPackageScope,
+  listSortedPackageEntries,
+  listSortedPackageNames,
+} from '@rattlebell/contract/names';
 import { compareVersions, findNewestSatisfyingVersion, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
@@ -170,18 +175,6 @@ const unacceptedPlatformStateTexts: Record<UnacceptedVersionPlatformState, strin
   'refused': 'refused at the platform',
   'undecided': 'undecided at the platform',
   'not-checked': 'not checked by its registry',
-};
-
-const listSortedDependencyEntries = <TDependency>(
-  dependencies: Record<PackageName, TDependency>,
-): [PackageName, TDependency][] =>
-{
-  return listPackageEntries(dependencies).toSorted((left, right) => compareCodeUnits(left[0], right[0]));
-};
-
-const listSortedDependencyNames = (dependencies: Record<PackageName, unknown>): PackageName[] =>
-{
-  return listSortedDependencyEntries(dependencies).map((entry) => entry[0]);
 };
 
 // Only the overrides of the root manifest count; a path dependency's own overrides are never read.
@@ -382,7 +375,7 @@ const buildFixedGraph = (params: {
 
   for (const visit of walk)
   {
-    for (const [name, dependency] of listSortedDependencyEntries(getDirectDependencies(visit.manifest)))
+    for (const [name, dependency] of listSortedPackageEntries(getDirectDependencies(visit.manifest)))
     {
       if (name === params.root.name)
       {
@@ -979,7 +972,7 @@ const listVersionRequirements = (params: {
 {
   const requester: Requester = { kind: 'registry', name: params.name, version: params.version.version };
 
-  return listSortedDependencyEntries(params.version.dependencies).map(([dependencyName, range]) =>
+  return listSortedPackageEntries(params.version.dependencies).map(([dependencyName, range]) =>
   {
     return buildRangeRequirement({
       overrides: params.context.root.overrides,
@@ -1315,7 +1308,7 @@ const buildResolvedLockfile = (params: {
     return [name, {
       source: 'path',
       path: path.local.path,
-      dependencies: listSortedDependencyNames(getDirectDependencies(path.local.manifest)),
+      dependencies: listSortedPackageNames(getDirectDependencies(path.local.manifest)),
     }];
   });
   const registryEntries = [...params.decisions].map(([name, decision]): [PackageName, LockedPackage] =>
@@ -1324,7 +1317,7 @@ const buildResolvedLockfile = (params: {
       source: 'registry',
       version: decision.version.version,
       integrity: decision.version.integrity,
-      dependencies: listSortedDependencyNames(decision.version.dependencies),
+      dependencies: listSortedPackageNames(decision.version.dependencies),
     }];
   });
   const entries = [...pathEntries, ...registryEntries].toSorted((left, right) => compareCodeUnits(left[0], right[0]));

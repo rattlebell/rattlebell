@@ -50,10 +50,13 @@ export const dependencyCombinationSchema = z.record(packageNameSchema, versionSc
 
 export type DependencyCombination = z.infer<typeof dependencyCombinationSchema>;
 
-const platformCheckIdentitySchema = z.object({
+export const platformCheckIdentitySchema = z.object({
   name: packageNameSchema,
   version: versionSchema,
   rattle: rattleRevisionSchema,
+});
+
+const platformCheckRunSchema = platformCheckIdentitySchema.extend({
   // The versions whose contracts the build used, fixed when the check starts.
   dependencies: dependencyCombinationSchema,
   queuedAt: z.iso.datetime(),
@@ -62,19 +65,19 @@ const platformCheckIdentitySchema = z.object({
 // The latest run of one check, which the route getPlatformCheck answers. A check runs again once a newer version below
 // is accepted, so the run can read pending or refused while the index document says accepted.
 export const platformCheckSchema = z.discriminatedUnion('state', [
-  platformCheckIdentitySchema.extend({
+  platformCheckRunSchema.extend({
     state: z.literal('pending'),
     // null while the check is queued: its dependencies name a build only once it started.
     startedAt: z.iso.datetime().nullable().default(null),
   }),
-  platformCheckIdentitySchema.extend({ state: z.literal('accepted'), finishedAt: z.iso.datetime() }),
-  platformCheckIdentitySchema.extend({
+  platformCheckRunSchema.extend({ state: z.literal('accepted'), finishedAt: z.iso.datetime() }),
+  platformCheckRunSchema.extend({
     state: z.literal('refused'),
     finishedAt: z.iso.datetime(),
     refusal: platformCheckRefusalSchema,
   }),
   // The build outlasted the timeout twice; timeoutSeconds is the timeout of its last attempt.
-  platformCheckIdentitySchema.extend({
+  platformCheckRunSchema.extend({
     state: z.literal('undecided'),
     finishedAt: z.iso.datetime(),
     timeoutSeconds: z.number().int().positive(),
@@ -143,9 +146,8 @@ export const indexPlatformCheckSchema = z.discriminatedUnion('state', [
 export type IndexPlatformCheck = z.infer<typeof indexPlatformCheckSchema>;
 
 // The one rule of which check of a version counts, for an install and for every reader that shows the state. It takes
-// one entry per toolchain, the newest toolchain first, and reads only the state, so an entry of the index document and a
-// check of the registry both answer it. The newest answer counts; pending and undecided are no answer, so an older
-// answer stands behind them.
+// the states the index document lists, one per toolchain, the newest first, and never the latest run getPlatformCheck
+// answers. The newest answer counts; pending and undecided are no answer, so an older answer stands behind them.
 export const getVersionPlatformCheckState = (platformChecks: { state: PlatformCheckState; }[]): PlatformCheckState =>
 {
   const newestAnswer = platformChecks.find((check) => check.state === 'accepted' || check.state === 'refused');
