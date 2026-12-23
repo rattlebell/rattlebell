@@ -16,7 +16,7 @@ A toolchain is one gzip tar archive per commit of the Rattle repository, built f
 
 The registry follows the newest commit of the branch `main` of the Rattle repository. For each commit, two independent builds bootstrap the compiler from scratch, each on its own machine. The registry publishes the archive only once both builds produced the same bytes, the same SHA-256. Until then it is not listed and cannot be installed. The registry can withdraw a toolchain it finds defective and build its commit again; the integrity a lockfile pins for that commit then no longer matches.
 
-The page [Toolchains](/toolchains) lists every verified toolchain with its integrity and its two builds as the evidence, and shows how to check an archive yourself.
+The page [Toolchains](/toolchains) lists every verified toolchain with its integrity and its two builds as the evidence, and shows how to check an archive yourself. `bell` reads the same list, and passes over a toolchain whose target it does not know, or whose name is no commit.
 
 ## Proof kits
 

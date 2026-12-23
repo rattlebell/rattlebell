@@ -141,7 +141,7 @@ const findOutdatedPackage = async (params: {
       newestVersion: newest.version,
       newestComesOfAgeAt: releaseAgeRefusal?.comesOfAgeAt ?? null,
       newestOutsideOverride: outsideOverride,
-      newestPlatformCheckState: getVersionPlatformState(document.value, newest),
+      newestPlatformCheckState: getVersionPlatformState(document.value, newest, null),
       newestCombinationRefusal: findNewestCombinationRefusal({
         name: params.name,
         manifest: params.manifest,

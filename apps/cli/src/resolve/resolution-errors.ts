@@ -885,7 +885,7 @@ export const listHolderCombinations = (
     throw new Error(`The search decided ${holder.name} ${holder.version}, which its index document does not list.`);
   }
 
-  return listAcceptedCombinations(indexed);
+  return listAcceptedCombinations(indexed, null);
 };
 
 const buildBlockedHolder = (context: ConflictContext, cause: SearchConflictCauseCombinationMissing): BlockedHolder =>
