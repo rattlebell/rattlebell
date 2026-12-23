@@ -238,7 +238,7 @@ const findPathDeclaration = (path: string, kind: MarkedPathKind): OpenAssumption
 
 // The declarations of the crate that nothing proves, used or not, each once in the order of its bodies file. The file
 // has no documented format, so one that reads otherwise than Rattle 3237c14 writes it answers null, never an empty list.
-export const findDeclaredExternItems = (params: {
+export const findDeclaredAssumptions = (params: {
   bodies: Uint8Array;
   // Of a crate of the check or of the library of Rattle.
   crateName: string;

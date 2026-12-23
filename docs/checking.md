@@ -213,7 +213,7 @@ An instruction the emulated processor lacks, or a kill for lack of memory, ends 
 
 The field is absent when no such fault showed. When one of them shows before the build, at the probe of `bazel --version`, it is an error with the exit status `1`.
 
-Once the build runs, `ok` stays `true`, since the packages the build decided keep their results. The result then holds `hostFault` beside `packages`, here without `target` and `provenance`:
+Once the build runs, `ok` stays `true`, since the packages the build decided keep their results. The result then holds `hostFault` beside its other fields. This example leaves out `target` and `provenance`, which stand in every result:
 
 ```json
 {

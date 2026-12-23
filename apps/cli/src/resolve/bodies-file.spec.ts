@@ -16,7 +16,7 @@ import {
 } from './bodies-file.fixtures.ts';
 import {
   BODIES_FILE_MAX_BYTES,
-  findDeclaredExternItems,
+  findDeclaredAssumptions,
   getCrateDeclarations,
   listCheckBodiesFiles,
 } from './bodies-file.ts';
@@ -81,26 +81,26 @@ describe('getCrateDeclarations', () =>
   });
 });
 
-describe('findDeclaredExternItems on files of Rattle', () =>
+describe('findDeclaredAssumptions on files of Rattle', () =>
 {
   it('finds an item of an extern "Rattle" block the crate uses, and one that nothing uses', () =>
   {
-    expect(findDeclaredExternItems({ bodies: HOLE_LIB_BODIES, crateName: 'hole_lib' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: HOLE_LIB_BODIES, crateName: 'hole_lib' })).toEqual([
       { kind: 'extern-item', name: 'hole_lib::claimed_two' },
     ]);
-    expect(findDeclaredExternItems({ bodies: IDLE_LIB_BODIES, crateName: 'idle_lib' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: IDLE_LIB_BODIES, crateName: 'idle_lib' })).toEqual([
       { kind: 'extern-item', name: 'idle_lib::claimed_three' },
     ]);
   });
 
   it('finds none in a crate that defines the item of another crate', () =>
   {
-    expect(findDeclaredExternItems({ bodies: GIVES_LIB_BODIES, crateName: 'gives_lib' })).toEqual([]);
+    expect(findDeclaredAssumptions({ bodies: GIVES_LIB_BODIES, crateName: 'gives_lib' })).toEqual([]);
   });
 
   it('finds the functions of C, also in a module, under another link name, and from a macro', () =>
   {
-    expect(findDeclaredExternItems({ bodies: FORMS_BODIES, crateName: 'forms' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: FORMS_BODIES, crateName: 'forms' })).toEqual([
       { kind: 'foreign', name: 'forms::getpid' },
       { kind: 'foreign', name: 'forms::parent' },
       { kind: 'foreign', name: 'forms::deep::getuid' },
@@ -110,7 +110,7 @@ describe('findDeclaredExternItems on files of Rattle', () =>
 
   it('finds the functions of Rust, also a method of an impl', () =>
   {
-    expect(findDeclaredExternItems({ bodies: RUSTY_BODIES, crateName: 'rusty' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: RUSTY_BODIES, crateName: 'rusty' })).toEqual([
       { kind: 'foreign', name: 'rusty::text::empty' },
       { kind: 'foreign', name: 'rusty::text::impl-Drop-for-Text::drop' },
     ]);
@@ -118,12 +118,12 @@ describe('findDeclaredExternItems on files of Rattle', () =>
 
   it('takes no function of the source named adapter for a foreign one', () =>
   {
-    expect(findDeclaredExternItems({ bodies: DECOY_BODIES, crateName: 'decoy' })).toEqual([]);
+    expect(findDeclaredAssumptions({ bodies: DECOY_BODIES, crateName: 'decoy' })).toEqual([]);
   });
 
   it('finds a path at each side of the length Rattle writes in one byte, and behind a link symbol past it', () =>
   {
-    expect(findDeclaredExternItems({ bodies: LENGTHS_BODIES, crateName: 'lengths' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: LENGTHS_BODIES, crateName: 'lengths' })).toEqual([
       { kind: 'foreign', name: 'lengths::long_symbol' },
       { kind: 'extern-item', name: `lengths::n128_${'q'.repeat(107)}` },
       { kind: 'extern-item', name: `lengths::n254_${'q'.repeat(233)}` },
@@ -133,7 +133,7 @@ describe('findDeclaredExternItems on files of Rattle', () =>
 
   it('finds the declarations of the allocator in the library of Rattle', () =>
   {
-    expect(findDeclaredExternItems({ bodies: GLOBAL_BODIES, crateName: 'global' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: GLOBAL_BODIES, crateName: 'global' })).toEqual([
       { kind: 'extern-item', name: 'global::Held' },
       { kind: 'extern-item', name: 'global::allocate' },
       { kind: 'extern-item', name: 'global::deallocate' },
@@ -143,7 +143,7 @@ describe('findDeclaredExternItems on files of Rattle', () =>
   });
 });
 
-describe('findDeclaredExternItems on a file Rattle does not write so', () =>
+describe('findDeclaredAssumptions on a file Rattle does not write so', () =>
 {
   it.each([
     { title: 'an empty file', bodies: new Uint8Array() },
@@ -152,12 +152,12 @@ describe('findDeclaredExternItems on a file Rattle does not write so', () =>
     { title: 'the file of another crate', bodies: IDLE_LIB_BODIES },
   ])('cannot read $title', (testCase) =>
   {
-    expect(findDeclaredExternItems({ bodies: testCase.bodies, crateName: 'hole_lib' })).toBeNull();
+    expect(findDeclaredAssumptions({ bodies: testCase.bodies, crateName: 'hole_lib' })).toBeNull();
   });
 
   it('cannot read a file whose crate name only begins with the name of the crate', () =>
   {
-    expect(findDeclaredExternItems({ bodies: buildSpecBodiesFile('hole_lib', []), crateName: 'hole' })).toBeNull();
+    expect(findDeclaredAssumptions({ bodies: buildSpecBodiesFile('hole_lib', []), crateName: 'hole' })).toBeNull();
   });
 
   it('cannot read a file that reaches the limit, whose end may be cut off', () =>
@@ -166,8 +166,8 @@ describe('findDeclaredExternItems on a file Rattle does not write so', () =>
 
     bodies.set(GIVES_LIB_BODIES);
 
-    expect(findDeclaredExternItems({ bodies: bodies, crateName: 'gives_lib' })).toBeNull();
-    expect(findDeclaredExternItems({ bodies: bodies.subarray(0, -1), crateName: 'gives_lib' })).toEqual([]);
+    expect(findDeclaredAssumptions({ bodies: bodies, crateName: 'gives_lib' })).toBeNull();
+    expect(findDeclaredAssumptions({ bodies: bodies.subarray(0, -1), crateName: 'gives_lib' })).toEqual([]);
   });
 
   it.each([
@@ -179,7 +179,7 @@ describe('findDeclaredExternItems on a file Rattle does not write so', () =>
   {
     const bodies = buildSpecBodiesFile('lib', testCase.parts);
 
-    expect(findDeclaredExternItems({ bodies: bodies, crateName: 'lib' })).toBeNull();
+    expect(findDeclaredAssumptions({ bodies: bodies, crateName: 'lib' })).toBeNull();
   });
 
   it('cannot read a file whose string literal spells a declaration of the crate', () =>
@@ -188,8 +188,8 @@ describe('findDeclaredExternItems on a file Rattle does not write so', () =>
     const bodies = buildSpecBodiesFile('lib', [16, 0, 0, 0, 'lib::extern-area', 0]);
     const inSentence = buildSpecBodiesFile('lib', [25, 0, 0, 0, 'see lib::extern-area here', 0]);
 
-    expect(findDeclaredExternItems({ bodies: bodies, crateName: 'lib' })).toBeNull();
-    expect(findDeclaredExternItems({ bodies: inSentence, crateName: 'lib' })).toBeNull();
+    expect(findDeclaredAssumptions({ bodies: bodies, crateName: 'lib' })).toBeNull();
+    expect(findDeclaredAssumptions({ bodies: inSentence, crateName: 'lib' })).toBeNull();
   });
 
   it('cannot read a file whose literal spells the length as well', () =>
@@ -197,7 +197,7 @@ describe('findDeclaredExternItems on a file Rattle does not write so', () =>
     const literalText = `${String.fromCodePoint(16)}lib::extern-fake`;
     const bodies = buildSpecBodiesFile('lib', [17, 0, 0, 0, literalText, 0, ...buildSpecItemParts('lib::extern-area')]);
 
-    expect(findDeclaredExternItems({ bodies: bodies, crateName: 'lib' })).toBeNull();
+    expect(findDeclaredAssumptions({ bodies: bodies, crateName: 'lib' })).toBeNull();
   });
 
   it('finds a declaration whose length reads as a byte of a path', () =>
@@ -206,7 +206,7 @@ describe('findDeclaredExternItems on a file Rattle does not write so', () =>
     const longName = 'a'.repeat(58 - 'lib::extern-'.length);
     const bodies = buildSpecBodiesFile('lib', [...buildSpecItemParts(`lib::extern-${longName}`), 'lib::extern-b']);
 
-    expect(findDeclaredExternItems({ bodies: bodies, crateName: 'lib' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: bodies, crateName: 'lib' })).toEqual([
       { kind: 'extern-item', name: `lib::${longName}` },
     ]);
   });
@@ -217,7 +217,7 @@ describe('findDeclaredExternItems on a file Rattle does not write so', () =>
     const bodies = buildSpecBodiesFile('driver', [...id, 22, 'driver::audio::adapter', 1]);
 
     expect(buildSpecItemParts('driver::audio::adapter').slice(0, 8)).toEqual(id);
-    expect(findDeclaredExternItems({ bodies: bodies, crateName: 'driver' })).toEqual([]);
+    expect(findDeclaredAssumptions({ bodies: bodies, crateName: 'driver' })).toEqual([]);
   });
 
   // The byte before the inner path, of a colon or an underscore, spells the length of that path in each of them.
@@ -228,7 +228,7 @@ describe('findDeclaredExternItems on a file Rattle does not write so', () =>
   {
     const bodies = buildSpecBodiesFile(testCase.crateName, [testCase.path.length, testCase.path, 1]);
 
-    expect(findDeclaredExternItems({ bodies: bodies, crateName: testCase.crateName })).toEqual([]);
+    expect(findDeclaredAssumptions({ bodies: bodies, crateName: testCase.crateName })).toEqual([]);
   });
 
   it('answers a name with bytes that are no UTF-8, instead of hiding it', () =>
@@ -236,7 +236,7 @@ describe('findDeclaredExternItems on a file Rattle does not write so', () =>
     const id = [0x84, 0x55, 0x80, 0xb8, 0x8b, 0x72, 0xb1, 0x89];
     const bodies = buildSpecBodiesFile('lib', [...id, 13, 'lib::extern-', 0xc3, 1]);
 
-    expect(findDeclaredExternItems({ bodies: bodies, crateName: 'lib' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: bodies, crateName: 'lib' })).toEqual([
       { kind: 'extern-item', name: `lib::${String.fromCodePoint(0xfffd)}` },
     ]);
   });
@@ -260,7 +260,7 @@ describe('findDeclaredExternItems on a file Rattle does not write so', () =>
     bodies.set(head);
     bodies.set(body, head.length);
 
-    expect(findDeclaredExternItems({ bodies: bodies, crateName: 'lib' })).not.toBeNull();
+    expect(findDeclaredAssumptions({ bodies: bodies, crateName: 'lib' })).not.toBeNull();
     // A second pass per path would take hours, so the timeout is wide enough for a slow machine.
   }, 10_000);
 });

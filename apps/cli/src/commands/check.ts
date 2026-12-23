@@ -39,7 +39,7 @@ import { formatErrorText } from '../lib/format-error.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
 import { findBazelVersionFault } from '../resolve/bazel-version.ts';
-import { BODIES_FILE_MAX_BYTES, findDeclaredExternItems, listCheckBodiesFiles } from '../resolve/bodies-file.ts';
+import { BODIES_FILE_MAX_BYTES, findDeclaredAssumptions, listCheckBodiesFiles } from '../resolve/bodies-file.ts';
 import { parseBuildEvents } from '../resolve/build-events.ts';
 import {
   DIAGNOSTIC_MAX_LENGTH,
@@ -388,7 +388,7 @@ const loadDeclarations = async (params: {
 
     if (bodies !== null)
     {
-      declarations[bodiesFile.name] = findDeclaredExternItems({ bodies: bodies, crateName: bodiesFile.crateName });
+      declarations[bodiesFile.name] = findDeclaredAssumptions({ bodies: bodies, crateName: bodiesFile.crateName });
     }
   }
 

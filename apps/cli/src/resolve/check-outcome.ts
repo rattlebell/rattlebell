@@ -530,10 +530,10 @@ const decideCrate = (params: {
 {
   const isOwnTargetBuilt = params.outcome.ownOutcome.kind === 'built';
   const decidingOutcome = isOwnTargetBuilt ? params.outcome.verdictOutcome : params.outcome.ownOutcome;
-  const declaredItems = isOwnTargetBuilt ? params.outcome.declarations ?? [] : [];
+  const declaredAssumptions = isOwnTargetBuilt ? params.outcome.declarations ?? [] : [];
   const assumptions = cutAssumptionsToContract([
     ...findOutcomeAssumptions(decidingOutcome, params.crateNames),
-    ...declaredItems,
+    ...declaredAssumptions,
   ]);
 
   if (assumptions.length > 0)
