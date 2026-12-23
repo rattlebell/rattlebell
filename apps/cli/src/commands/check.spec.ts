@@ -253,6 +253,7 @@ describe('checkCommand', () =>
   {
     await writeSpecBuildEvents(fixture, [
       buildTargetCompletedEvent('//geometry:geometry'),
+      buildTargetCompletedEvent('//verdict/geometry:verdict'),
       buildTargetCompletedEvent('//app:app'),
     ]);
 
@@ -334,6 +335,7 @@ app 1.0.0: accepted
     );
     await writeSpecBuildEvents(fixture, [
       buildTargetCompletedEvent('//geometry:geometry'),
+      buildTargetCompletedEvent('//verdict/geometry:verdict'),
       buildFailedActionEvent({
         label: '//app:app',
         mnemonic: 'RattleTheorem',
@@ -377,6 +379,7 @@ app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
     await writeFile(stderrPath, 'the linker gave up\n');
     await writeSpecBuildEvents(fixture, [
       buildTargetCompletedEvent('//geometry:geometry'),
+      buildTargetCompletedEvent('//verdict/geometry:verdict'),
       buildFailedActionEvent({
         label: '//app:app',
         mnemonic: 'RattleObject',
@@ -402,6 +405,50 @@ app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
     expect(checkCommand.text(run.outcome.value)).toBe(`geometry 1.0.0: accepted
 app 1.0.0: undecided, the step RattleObject failed
 2 packages: 1 accepted, 0 refused, 1 undecided.`);
+    expect(parseSpecCheckResultJson(run.outcome.value)).toEqual(run.outcome.value);
+  });
+
+  it('leaves a library undecided when its verdict binary refuses though its own target built, and exits with 3', async () =>
+  {
+    const stderrPath = join(fixture.projectFolderPath, 'verdict-stderr');
+
+    await writeFile(stderrPath, 'error: the program needs a foreign function geometry leaves open\n');
+    await writeSpecBuildEvents(fixture, [
+      buildTargetCompletedEvent('//geometry:geometry'),
+      buildFailedActionEvent({
+        label: '//verdict/geometry:verdict',
+        mnemonic: 'RattleVerdict',
+        spawnExitCode: 1,
+        stderrPath: stderrPath,
+      }),
+    ]);
+
+    const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '1' }) });
+
+    if (!run.outcome.success)
+    {
+      throw new Error('The check failed.');
+    }
+
+    expect(run.outcome.value.packages).toEqual([
+      {
+        name: 'geometry',
+        version: SPEC_GEOMETRY_VERSION,
+        state: 'undecided',
+        cause: {
+          kind: 'refusal-unread',
+          step: 'verdict',
+          diagnostic: 'error: the program needs a foreign function geometry leaves open\n',
+        },
+      },
+      {
+        name: 'app',
+        version: '1.0.0',
+        state: 'undecided',
+        cause: { kind: 'dependency-undecided', names: ['geometry'] },
+      },
+    ]);
+    expect(checkCommand.exitStatus?.(run.outcome.value)).toBe(3);
     expect(parseSpecCheckResultJson(run.outcome.value)).toEqual(run.outcome.value);
   });
 
@@ -655,6 +702,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
   {
     await writeSpecBuildEvents(fixture, [
       buildTargetCompletedEvent('//geometry:geometry'),
+      buildTargetCompletedEvent('//verdict/geometry:verdict'),
       buildTargetCompletedEvent('//app:app'),
     ]);
 
@@ -695,6 +743,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
     );
     await writeSpecBuildEvents(fixture, [
       buildTargetCompletedEvent('//geometry:geometry'),
+      buildTargetCompletedEvent('//verdict/geometry:verdict'),
       buildFailedActionEvent({
         label: '//app:app',
         mnemonic: 'RattleTheorem',
@@ -732,6 +781,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
   {
     await writeSpecBuildEvents(fixture, [
       buildTargetCompletedEvent('//geometry:geometry'),
+      buildTargetCompletedEvent('//verdict/geometry:verdict'),
       buildFailedActionEvent({
         label: '//app:app',
         mnemonic: 'RattleTheorem',
