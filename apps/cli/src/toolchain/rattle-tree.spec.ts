@@ -7,8 +7,11 @@ import type { ArchiveEntry } from '@rattlebell/archive/rules';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 
+import type { CommandEvent } from '../command.ts';
 import type { ProofKitStore } from '../lib/toolchain-store.ts';
+import type { TreeDownloads } from './rattle-tree.ts';
 
+import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { proofKitArchiveRules } from '@rattlebell/archive/proof-kit-rules';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
@@ -22,6 +25,7 @@ import {
   findTreeX86ModelPath,
   findVerifiedBuildTree,
   loadRattleTreeFolders,
+  loadTreeDownloads,
   RATTLE_TREE_VERIFIED_BUILD_PATHS,
 } from './rattle-tree.ts';
 
@@ -244,6 +248,105 @@ describe('findTreeX86ModelPath', () =>
   it('answers nothing for a checkout, whose module finds the model beside itself', () =>
   {
     expect(findTreeX86ModelPath({ kind: 'rattle-home', folderPath: '/home/dev/rattle/rattle' })).toBeNull();
+  });
+});
+
+describe('loadTreeDownloads', () =>
+{
+  const loadSpecTreeDownloads = async (
+    treePath: string,
+  ): Promise<{ downloads: TreeDownloads | null; events: CommandEvent[]; }> =>
+  {
+    const events: CommandEvent[] = [];
+    const downloads = await loadTreeDownloads(treePath, (event) =>
+    {
+      events.push(event);
+    });
+
+    return { downloads: downloads, events: events };
+  };
+
+  const buildSpecUnreadableNotice = (path: string): CommandEvent =>
+  {
+    return {
+      kind: 'notice',
+      text: `rattlebell could not read ${path}: the file system answered EISDIR. bell check goes on without that file.`,
+    };
+  };
+
+  it('answers the lockfile and the repository cache of offline/ for a tree with both', async () =>
+  {
+    const treePath = await createTemporaryFolder();
+    await writeFolderFiles(treePath, {
+      'MODULE.bazel.lock': 'own',
+      'offline/MODULE.bazel.lock': 'offline',
+      'offline/repository-cache/entry': '',
+    });
+
+    expect(await loadSpecTreeDownloads(treePath)).toEqual({
+      downloads: {
+        moduleLockfileText: 'offline',
+        repositoryCachePath: join(treePath, 'offline', 'repository-cache'),
+      },
+      events: [],
+    });
+  });
+
+  // An entry below the path of a lockfile makes it a folder, which cannot be read as a file.
+  it.each<{ title: string; files: Record<string, string>; unreadablePaths: string[]; }>([
+    { title: 'without offline/', files: {}, unreadablePaths: [] },
+    {
+      title: 'without the repository cache',
+      files: { 'offline/MODULE.bazel.lock': 'offline' },
+      unreadablePaths: [],
+    },
+    {
+      title: 'with a file in place of the repository cache',
+      files: { 'offline/MODULE.bazel.lock': 'offline', 'offline/repository-cache': '' },
+      unreadablePaths: [],
+    },
+    {
+      title: 'without the lockfile of offline/',
+      files: { 'offline/repository-cache/entry': '' },
+      unreadablePaths: [],
+    },
+    {
+      title: 'with a lockfile of offline/ it cannot read',
+      files: { 'offline/repository-cache/entry': '', 'offline/MODULE.bazel.lock/entry': '' },
+      unreadablePaths: ['offline/MODULE.bazel.lock'],
+    },
+  ])('answers its own lockfile for a tree $title', async (testCase) =>
+  {
+    const treePath = await createTemporaryFolder();
+    await writeFolderFiles(treePath, { ...testCase.files, 'MODULE.bazel.lock': 'own' });
+
+    expect(await loadSpecTreeDownloads(treePath)).toEqual({
+      downloads: { moduleLockfileText: 'own', repositoryCachePath: null },
+      events: testCase.unreadablePaths.map((path) => buildSpecUnreadableNotice(join(treePath, path))),
+    });
+  });
+
+  it.each<{ title: string; files: Record<string, string>; unreadablePaths: string[]; }>([
+    { title: 'without a lockfile', files: {}, unreadablePaths: [] },
+    {
+      title: 'whose lockfile it cannot read',
+      files: { 'MODULE.bazel.lock/entry': '' },
+      unreadablePaths: ['MODULE.bazel.lock'],
+    },
+    {
+      title: 'with two lockfiles it cannot read',
+      files: { 'offline/MODULE.bazel.lock/entry': '', 'MODULE.bazel.lock/entry': '' },
+      unreadablePaths: ['offline/MODULE.bazel.lock', 'MODULE.bazel.lock'],
+    },
+  ])('answers null for a tree $title', async (testCase) =>
+  {
+    const treePath = await createTemporaryFolder();
+    await writeFolderFiles(treePath, testCase.files);
+
+    expect(await loadSpecTreeDownloads(treePath)).toEqual({
+      downloads: null,
+      events: testCase.unreadablePaths.map((path) => buildSpecUnreadableNotice(join(treePath, path))),
+    });
   });
 });
 

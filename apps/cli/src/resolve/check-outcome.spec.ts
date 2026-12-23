@@ -17,9 +17,12 @@ import { versionSchema } from '@rattlebell/contract/versions';
 
 import { parseBuildEvents } from './build-events.ts';
 import {
+  countDecidedCrates,
   DIAGNOSTIC_MAX_LENGTH,
   findRefusedGoal,
   getCheckExitStatus,
+  hasBazelEndedByItself,
+  hasCrateLeftOpen,
   toCrateRunOutcomes,
   toPackageCheckResults,
 } from './check-outcome.ts';
@@ -927,6 +930,91 @@ describe('toPackageCheckResults', () =>
         { name: 'top', version: '1.0.0', state: 'accepted' },
       ]);
     });
+  });
+});
+
+describe('hasCrateLeftOpen', () =>
+{
+  const lib = buildSpecCheckCrate({ name: 'lib' });
+
+  const leftOpen: TargetRunOutcome = {
+    kind: 'not-built',
+    cause: { kind: 'bazel-ended', end: { kind: 'exited', exitCode: 1 } },
+  };
+  const timedOut: TargetRunOutcome = { kind: 'not-built', cause: { kind: 'timed-out' } };
+  const refused = buildSpecStepFailedOutcome({ mnemonic: 'RattleTheorem', diagnostic: null });
+
+  it.each<{ title: string; ownOutcome: TargetRunOutcome; verdictOutcome: TargetRunOutcome; leftOpen: boolean; }>([
+    { title: 'an own target Bazel did not reach', ownOutcome: leftOpen, verdictOutcome: leftOpen, leftOpen: true },
+    { title: 'a verdict Bazel did not reach', ownOutcome: specBuilt, verdictOutcome: leftOpen, leftOpen: true },
+    { title: 'a crate that is built', ownOutcome: specBuilt, verdictOutcome: specBuilt, leftOpen: false },
+    { title: 'a failed crate without a verdict', ownOutcome: refused, verdictOutcome: leftOpen, leftOpen: false },
+    { title: 'a timeout', ownOutcome: timedOut, verdictOutcome: timedOut, leftOpen: true },
+    {
+      title: 'a crate above one not built',
+      ownOutcome: buildSpecBelowNotBuiltOutcome(['base']),
+      verdictOutcome: buildSpecBelowNotBuiltOutcome(['base']),
+      leftOpen: false,
+    },
+  ])('answers $leftOpen for $title', (testCase) =>
+  {
+    const outcomes = [
+      buildSpecRunOutcome({ crate: buildSpecCheckCrate({ name: 'base' }), ownOutcome: specBuilt }),
+      buildSpecRunOutcome({
+        crate: lib,
+        ownOutcome: testCase.ownOutcome,
+        verdictOutcome: testCase.verdictOutcome,
+      }),
+    ];
+
+    expect(hasCrateLeftOpen(outcomes)).toBe(testCase.leftOpen);
+  });
+});
+
+describe('hasBazelEndedByItself', () =>
+{
+  it.each<{ end: ChildProcessEnd; endedByItself: boolean; }>([
+    { end: { kind: 'exited', exitCode: 0 }, endedByItself: true },
+    { end: { kind: 'exited', exitCode: 8 }, endedByItself: false },
+    { end: { kind: 'exited', exitCode: 48 }, endedByItself: true },
+    { end: { kind: 'exited', exitCode: 127 }, endedByItself: true },
+    { end: { kind: 'exited', exitCode: 128 }, endedByItself: false },
+    { end: { kind: 'exited', exitCode: 137 }, endedByItself: false },
+    { end: { kind: 'killed', signal: 'SIGKILL' }, endedByItself: false },
+    { end: { kind: 'timed-out', exitCode: 1 }, endedByItself: false },
+  ])('answers $endedByItself for the end $end', (testCase) =>
+  {
+    expect(hasBazelEndedByItself(testCase.end)).toBe(testCase.endedByItself);
+  });
+});
+
+describe('countDecidedCrates', () =>
+{
+  it('counts the accepted and the refused crates, and no undecided one', () =>
+  {
+    const outcomes = runSpecOutcomes({
+      crates: [
+        buildSpecCheckCrate({ name: 'base' }),
+        buildSpecCheckCrate({ name: 'lib' }),
+        buildSpecCheckCrate({ name: 'above_lib', dependencyNames: ['lib'] }),
+        buildSpecCheckCrate({ name: 'open' }),
+        buildSpecCheckCrate({ name: 'above_open', dependencyNames: ['open'] }),
+      ],
+      events: {
+        builtLabels: ['//base:base', '//verdict/base:verdict'],
+        failedActions: [buildSpecFailedAction({ packageName: 'lib' })],
+      },
+      diagnostic: formatSpecRefusalDiagnostic({ goal: 'sum_positive', path: 'lib/src/sum.rt' }),
+    });
+
+    expect(countDecidedCrates(outcomes)).toBe(3);
+  });
+
+  it('answers 0 for a build that decided nothing', () =>
+  {
+    const outcomes = runSpecOutcomes({ crates: [buildSpecCheckCrate({ name: 'lib' })], events: {} });
+
+    expect(countDecidedCrates(outcomes)).toBe(0);
   });
 });
 

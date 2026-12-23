@@ -18,7 +18,6 @@ describe('createNativeBazel', () =>
     return createNativeBazel({
       workspaceFolderPath: workspaceFolderPath,
       env: { PATH: pathVariable },
-      timeout: null,
     });
   };
 
@@ -39,9 +38,13 @@ exit 7
     );
     const bazel = createSpecBazel(bazelFolderPath);
     const lines: string[] = [];
-    const end = await bazel.run(['bazel', 'build', '//app:app'], (stream, line) =>
-    {
-      lines.push(`${stream} ${line}`);
+    const end = await bazel.run({
+      command: ['bazel', 'build', '//app:app'],
+      timeout: null,
+      onLine: (stream, line) =>
+      {
+        lines.push(`${stream} ${line}`);
+      },
     });
 
     expect(end).toEqual({ success: true, value: { kind: 'exited', exitCode: 7 } });
@@ -51,10 +54,22 @@ exit 7
     );
   });
 
+  it('stops a run at the timeout of that run', async () =>
+  {
+    const bazel = createSpecBazel(await createSpecProgram('bazel', 'exec /bin/sleep 30\n'));
+    const end = await bazel.run({
+      command: ['bazel', 'build'],
+      timeout: { afterMs: 50, graceMs: 1000 },
+      onLine: () => undefined,
+    });
+
+    expect(end).toMatchObject({ success: true, value: { kind: 'timed-out' } });
+  });
+
   it('answers bazel-not-found with the advice to install Bazelisk when the PATH holds no bazel', async () =>
   {
     const bazel = createSpecBazel('/nowhere');
-    const end = await bazel.run(['bazel', '--version'], () => undefined);
+    const end = await bazel.run({ command: ['bazel', '--version'], timeout: null, onLine: () => undefined });
 
     expect(end).toEqual({
       success: false,

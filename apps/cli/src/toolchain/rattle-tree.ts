@@ -2,6 +2,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 
+import type { ReportCommandEvent } from '../command.ts';
 import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
 import type { CompilerRoute } from './host.ts';
 import type { RattleTreeFolderFound } from './rattle-home.ts';
@@ -9,10 +10,14 @@ import type { RattleTreeFolderFound } from './rattle-home.ts';
 import { stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { PROOF_KIT_X86_MODEL_PATH } from '@rattlebell/archive/proof-kit-rules';
+import {
+  PROOF_KIT_MODULE_LOCKFILE_PATH,
+  PROOF_KIT_REPOSITORY_CACHE_PATH,
+  PROOF_KIT_X86_MODEL_PATH,
+} from '@rattlebell/archive/proof-kit-rules';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 
-import { isExecutableFile, loadRealPath } from '../lib/file-system.ts';
+import { isExecutableFile, loadFileTextIfPresent, loadRealPath } from '../lib/file-system.ts';
 import { findRattleTreeFolder, rattleHomeCheckoutAdvice, validateRattleTreeFolder } from './rattle-home.ts';
 
 type RattleTreePathKind = 'file' | 'executable-file' | 'folder';
@@ -84,6 +89,51 @@ export const findTreeX86ModelPath = (tree: RattleTreeFolderFound): string | null
     case 'in-store':
       return join(tree.folderPath, PROOF_KIT_X86_MODEL_PATH);
   }
+};
+
+// What a Rattle tree carries of the downloads of Bazel; a null path means it carries the lockfile alone.
+export type TreeDownloads = {
+  moduleLockfileText: string;
+  repositoryCachePath: string | null;
+};
+
+// Null for a lockfile that is missing or cannot be read, because a build does without it.
+const loadModuleLockfileText = async (path: string, report: ReportCommandEvent): Promise<string | null> =>
+{
+  const text = await loadFileTextIfPresent(path);
+
+  if (!text.success)
+  {
+    report({ kind: 'notice', text: `${text.error.message} bell check goes on without that file.` });
+
+    return null;
+  }
+
+  return text.value;
+};
+
+export const loadTreeDownloads = async (
+  treeFolderPath: string,
+  report: ReportCommandEvent,
+): Promise<TreeDownloads | null> =>
+{
+  const repositoryCachePath = join(treeFolderPath, PROOF_KIT_REPOSITORY_CACHE_PATH);
+  const offlineLockfilePath = join(treeFolderPath, PROOF_KIT_MODULE_LOCKFILE_PATH);
+  const offlineLockfileText = await loadModuleLockfileText(offlineLockfilePath, report);
+
+  if (offlineLockfileText !== null && await isRattleTreePathPresent(repositoryCachePath, 'folder'))
+  {
+    return { moduleLockfileText: offlineLockfileText, repositoryCachePath: repositoryCachePath };
+  }
+
+  const lockfileText = await loadModuleLockfileText(join(treeFolderPath, 'MODULE.bazel.lock'), report);
+
+  if (lockfileText === null)
+  {
+    return null;
+  }
+
+  return { moduleLockfileText: lockfileText, repositoryCachePath: null };
 };
 
 export type RattleTreeSourceFolder = {

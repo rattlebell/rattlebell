@@ -24,6 +24,23 @@ Every package of the build stands in `failedProofDependencies`, because only an 
 
 The registry counts `undecided` and a check with no answer alike: neither is an answer, so an older answer stands; see [The states](/docs/platform-checks#the-states).
 
+## What the log says
+
+The checker prints its log to stdout, one JSON object per line, each with its `time`, the `runId` of the check, and its `event`. Two events tell how long each part took:
+
+- `command-ended` follows each `bell` command, with its `outcome` and its `durationMs`: the install of the toolchain and its proof kit, the install of the version under check, and `bell check`.
+- `command-stderr` carries each line such a command printed to stderr. One line of `bell check` says how long each part of the [build](/docs/checking#bell-check) took; a check that builds twice prints one for each build.
+
+```json
+{
+  "time": "2026-12-23T17:18:20.114Z",
+  "runId": "b0c1",
+  "event": "command-stderr",
+  "command": "bell check --json --timeout 3550",
+  "line": "{\"kind\":\"notice\",\"text\":\"Bazel took 34.6 s: 1.4 s to start, 4.9 s for fetches, 2.5 s for the analysis, 25.8 s for the actions.\"}"
+}
+```
+
 ## The isolation
 
 The boundary between the checker and the build is the user ID. The checker runs as root; `bell install`, `bell check`, Bazel, and every build action run as `checker`, with the user ID 10001. It holds three things:
@@ -53,7 +70,7 @@ The image builds from `apps/checker/Dockerfile` of this repository, on `node:24.
 - the user `checker`, with the user ID and group ID 10001 and the home `/home/checker`;
 - `LICENSE` and `NOTICE` of rattlebell, and the notices of the packages bundled into bell and into the checker, as `THIRD-PARTY-NOTICES-bell` and `THIRD-PARTY-NOTICES-checker`, all in `/opt/rattlebell/`.
 
-It holds no Bazel modules and no Bazel rc. Each check fetches the Bazel modules the `MODULE.bazel` of the Rattle tree names, and Bazel takes its default strategy, which takes the linux-sandbox wherever the kernel allows it.
+It holds no Bazel modules and no Bazel rc. Each check downloads the Bazel modules the `MODULE.bazel` of the Rattle tree names, unless the proof kit carries them, but not the Rust toolchain of Rattle's prover, which no step runs; see [What Bazel downloads](/docs/checking#what-bazel-downloads). Bazel takes its default strategy, which takes the linux-sandbox wherever the kernel allows it.
 
 The registry names the digest it pins. The label `org.opencontainers.image.revision` of the image names the commit it was built from.
 
@@ -97,6 +114,6 @@ docker run --rm --user checker --env HOME=/home/checker \
   --entrypoint bell ghcr.io/rattlebell/checker@sha256:<digest> toolchain install --proof-kit
 ```
 
-Then the same with `install`, and with `check`. The check needs the network, for the Bazel modules of the Rattle tree.
+Then the same with `install`, and with `check`. The check needs the network for the Bazel modules of the Rattle tree, unless the proof kit carries them.
 
 A toolchain the registry lists without a proof kit ends `bell toolchain install --proof-kit` with `proof-kit-not-found`. For such a toolchain the checker answers `undecided`, and you run the check with a Rattle tree of your own in `RATTLE_HOME` and `bell toolchain install` without `--proof-kit`; see [The Rattle tree](/docs/checking#the-rattle-tree). Mount the tree into the container and pass `--env RATTLE_HOME=<its path in the container>`. The machine and the cost are those of any check; see [The machine](/docs/checking#the-machine).

@@ -4,6 +4,7 @@ import type { BellError } from '@rattlebell/contract/errors';
 import type { DockerMount, DockerRun } from '../docker/run.ts';
 import type { HostUser } from '../host.ts';
 
+import { BAZEL_INTERRUPTED_EXIT_CODE } from '../../resolve/check-outcome.ts';
 import { findIllegalInstructionError } from '../docker/faults.ts';
 
 // The digest of the linux/amd64 manifest of 0.1.3, not of the index; a step of apps/cli/RELEASING.md renews it.
@@ -97,7 +98,6 @@ export const buildVersionMismatchFix = (userId: number): string =>
 export const VERSION_TIMED_OUT_FIX =
   `Run \`docker pull --platform linux/amd64 ${CHECK_CONTAINER_IMAGE}\` once, so that the image is on this machine, or give --timeout more seconds, then run \`bell check\` again.`;
 
-const BAZEL_INTERRUPTED_EXIT_CODE = 8;
 const BAZEL_OUT_OF_MEMORY_EXIT_CODE = 33;
 const BAZEL_ENDED_ABNORMALLY_EXIT_CODE = 37;
 // 128 plus SIGKILL.

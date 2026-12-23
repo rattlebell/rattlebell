@@ -13,6 +13,7 @@ import {
   createFileWhole,
   createFolder,
   deleteFolderTree,
+  loadFileTextIfPresent,
   loadRealPath,
   replaceFileWhole,
   saveLinkAtomically,
@@ -199,6 +200,23 @@ describe('attemptFileSystemCallTolerating', () =>
 
     expect(missing).toEqual({ success: true, value: null });
     expect(full).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
+  });
+});
+
+describe('loadFileTextIfPresent', () =>
+{
+  it('answers the text of a file, null for a missing one, and file-system-failed for any other failure', async () =>
+  {
+    const filePath = join(testFolderPath, 'present.txt');
+
+    await writeFile(filePath, 'content');
+
+    expect(await loadFileTextIfPresent(filePath)).toEqual({ success: true, value: 'content' });
+    expect(await loadFileTextIfPresent(join(testFolderPath, 'missing.txt'))).toEqual({ success: true, value: null });
+    expect(await loadFileTextIfPresent(testFolderPath)).toMatchObject({
+      success: false,
+      error: { code: 'file-system-failed' },
+    });
   });
 });
 

@@ -125,6 +125,7 @@ const runSpecCheck = async (params: {
   timeoutSeconds?: number;
   save?: PlatformCheckResultSave;
   processesEnd?: ChildProcessOutcome;
+  now?: () => number;
 }): Promise<SpecRun> =>
 {
   if (process.getuid === undefined || process.getgid === undefined)
@@ -180,7 +181,7 @@ const runSpecCheck = async (params: {
 
       return params.processesEnd ?? { kind: 'exited', exitCode: 0 };
     },
-    now: () => STARTED_AT_MS,
+    now: params.now ?? (() => STARTED_AT_MS),
     log: (event, facts) =>
     {
       logEntries.push({ event: event, facts: facts });
@@ -241,6 +242,39 @@ describe('runPlatformCheck', () =>
       facts: { command: 'bell check --json --timeout 3550', line: 'stderr of check' },
     });
     expect(run.logEntries.at(-1)).toEqual({ event: 'result-saved', facts: { state: 'accepted' } });
+  });
+
+  it('logs how long each command of bell took', async () =>
+  {
+    let nowMs = STARTED_AT_MS;
+
+    const run = await runSpecCheck({
+      bellAnswers: {
+        check: { stdout: buildCheckOutputLine([dependencyEntry, acceptedVersionEntry]), exitCode: 0 },
+      },
+      // Each read of the clock finds it two seconds later than the read before.
+      now: () =>
+      {
+        nowMs += 2000;
+
+        return nowMs;
+      },
+    });
+
+    const endedCommands = run.logEntries.filter((entry) => entry.event === 'command-ended').map((entry) =>
+    {
+      return entry.facts;
+    });
+
+    expect(endedCommands).toEqual([
+      {
+        command: `bell toolchain install ${CHECK_RATTLE} --proof-kit --json`,
+        outcome: 'exited with the code 0',
+        durationMs: 2000,
+      },
+      { command: 'bell install --json', outcome: 'exited with the code 0', durationMs: 2000 },
+      { command: 'bell check --json --timeout 3540', outcome: 'exited with the code 0', durationMs: 2000 },
+    ]);
   });
 
   it('writes the project of the check and runs bell with the allowlisted env alone', async () =>

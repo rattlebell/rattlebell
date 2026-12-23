@@ -9,7 +9,7 @@ import type { SpecPlatform } from '../testing/index-versions.ts';
 import type { AddResult } from './add.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
-import { buildSpecPerson } from '../testing/command-context.ts';
+import { buildSpecPerson, listSpecNoticeTexts } from '../testing/command-context.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -151,11 +151,6 @@ const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<FailedPro
   );
 
   return { added: added, questions: person?.questions ?? [], detailRequests: detailRequests };
-};
-
-const listNoticeTexts = (): string[] =>
-{
-  return specWorld.events.flatMap((event) => event.kind === 'notice' ? [event.text] : []);
 };
 
 const yamlYank: VersionYank = { message: 'Loses keys with a dot.', yankedAt: '2026-12-01T00:00:00.000Z' };
@@ -422,7 +417,7 @@ describe('addCommand with --allow-failed-proof', () =>
     expect(detailRequests).toEqual([
       { name: 'acme__file_path', version: '1.4.0', rattle: SPEC_RATTLE_REVISION, target: 'x86_64-linux' },
     ]);
-    expect(listNoticeTexts()[0]).toBe(FAILURE_TEXT);
+    expect(listSpecNoticeTexts(specWorld.events)[0]).toBe(FAILURE_TEXT);
     expect(questions).toEqual([
       'To build with @acme/file_path 1.4.0 although its proof failed, type the name of the package, @acme/file_path:',
     ]);
@@ -549,7 +544,7 @@ describe('addCommand with --allow-failed-proof', () =>
 
     await runFailedProofAdd({ detail: { ...goalFailedDetail, refusal: refusal } });
 
-    expect(listNoticeTexts()[0]).toBe(text);
+    expect(listSpecNoticeTexts(specWorld.events)[0]).toBe(text);
   });
 
   it.each([
@@ -563,7 +558,7 @@ describe('addCommand with --allow-failed-proof', () =>
     const { detailRequests } = await runFailedProofAdd();
 
     expect(detailRequests).toMatchObject([{ rattle: SPEC_OTHER_RATTLE_REVISION }]);
-    expect(listNoticeTexts()[0]).toBe(
+    expect(listSpecNoticeTexts(specWorld.events)[0]).toBe(
       `${FAILURE_TEXT} It was checked with Rattle fedcba9, which this project does not pin.`,
     );
   });

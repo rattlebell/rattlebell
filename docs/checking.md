@@ -21,9 +21,9 @@ Run it in a project after `bell install`. `bell check`:
 
 1. Loads the project, its `rattlebell.lock`, and the manifest of each installed package, as `bell build` does.
 2. Finds the Rattle tree and checks that it holds what a verified build needs.
-3. Writes a Bazel workspace under `.rattlebell/check/workspace/` of the project, anew on each run, copies the sources of each package into it, and adds a generated program for each library; see [The verdict of a library](#the-verdict-of-a-library).
+3. Writes a Bazel workspace under `.rattlebell/check/workspace/` of the project, anew on each run, copies the sources of each package into it, and adds a generated program for each library; see [The verdict of a library](#the-verdict-of-a-library). It also writes there what spares Bazel downloads; see [What Bazel downloads](#what-bazel-downloads).
 4. Checks that `bazel --version` prints the version the `.bazelversion` of the tree names.
-5. Runs `bazel build --keep_going` over every crate of the project and every generated program, and passes on each line Bazel prints.
+5. Runs `bazel build --keep_going` over every crate of the project and every generated program, passes on each line Bazel prints, and says how long Bazel took to start, for its fetches, for the analysis, and for the actions.
 6. Reads the build events Bazel wrote to `.rattlebell/check/build-events.json`, and in what Rattle built of each library the declarations nothing proves, and reports one result per package.
 
 On macOS and on Linux on a processor other than x86-64, the steps 4 and 5 run in a container; see [Check in Docker](#check-in-docker). The results, the exit status, and the output of `--json` have the same form on either route.
@@ -84,7 +84,7 @@ What Rattle writes of a library has no documented form. When `bell check` cannot
 bell check --timeout 3600
 ```
 
-`--timeout` bounds each run of Bazel to that many seconds, a whole number from 1: the probe of `bazel --version`, and then the build. On the timeout, `bell check` asks Bazel to stop with SIGINT, so it cancels its actions and closes its files, and ends it with SIGKILL 10 seconds later. Both signals reach every process Bazel started, such as the Bazel a Bazelisk runs. What the build decided before stays decided; every other package is `undecided` with the cause `timed-out`. A probe that outlasts the timeout, such as a Bazelisk that is still downloading its Bazel, or a Docker that is still downloading the image, ends `bell check` with `bazel-probe-timed-out` before the build. Without `--timeout` Bazel runs until it ends.
+`--timeout` bounds the probe of `bazel --version`, and then the build, to that many seconds each, a whole number from 1. A [second build](#what-bazel-downloads) gets the time the first one left. On the timeout, `bell check` asks Bazel to stop with SIGINT, so it cancels its actions and closes its files, and ends it with SIGKILL 10 seconds later. Both signals reach every process Bazel started, such as the Bazel a Bazelisk runs. What the build decided before stays decided; every other package is `undecided` with the cause `timed-out`. Where the timeout stops a second build and the results of the first one stand, the cause is that of the first, and a line on stderr names the timeout. A probe that outlasts the timeout, such as a Bazelisk that is still downloading its Bazel, or a Docker that is still downloading the image, ends `bell check` with `bazel-probe-timed-out` before the build. Without `--timeout` Bazel runs until it ends.
 
 Ctrl-C reaches Bazel the same way: `bell check` passes the SIGINT on to Bazel and its processes, and reports what Bazel decided before it stopped. In Docker, both end the build inside the container, and `bell check` removes a container that outlives its client.
 
@@ -124,7 +124,7 @@ With `--json`, the outcome says what the check was made with, and holds one entr
 - `target` is the target every crate was built for.
 - `provenance` names the rule of the check, the integrities of the archives the toolchain and its proof kit were installed from, and the version of `bell`. The rule is a number that rises whenever `accepted` comes to mean more; see [What the platform checks](/docs/platform-checks#what-the-platform-checks). Both integrities are `null` for the tree of `RATTLE_HOME`, which no archive gave, and that of the proof kit also where the store holds no record of it.
 
-A refusal by a dependency is `{ "kind": "dependency-refused", "name": ..., "version": ... }`, one for open assumptions `{ "kind": "assumption-open", "assumptions": [{ "kind": "extern-item", "name": "geometry::claimed_area" }] }`. An undecided entry carries a `cause` with a `kind` of `refusal-unread`, `step-failed`, `dependency-undecided`, `declarations-unread`, `timed-out`, or `bazel-ended`; a failed step keeps the text the action printed, at most 16,000 characters, as `diagnostic`. The lines of Bazel come as events of the kind `compiler-output`; see [JSON output](/docs/json-output).
+A refusal by a dependency is `{ "kind": "dependency-refused", "name": ..., "version": ... }`, one for open assumptions `{ "kind": "assumption-open", "assumptions": [{ "kind": "extern-item", "name": "geometry::claimed_area" }] }`. An undecided entry carries a `cause` with a `kind` of `refusal-unread`, `step-failed`, `dependency-undecided`, `declarations-unread`, `timed-out`, or `bazel-ended`; a failed step keeps the text the action printed, at most 16,000 characters, as `diagnostic`. The lines of Bazel come as events of the kind `compiler-output`, and how long Bazel took as one of the kind `notice`; see [JSON output](/docs/json-output).
 
 `result` also holds `hostFault` when a fault of the machine ended a step of a check in Docker; see [A fault of the machine](#a-fault-of-the-machine).
 
@@ -149,6 +149,8 @@ A proof kit is the Rattle tree of one toolchain, prepared for a verified build: 
 
 It lives read-only in the store, keyed exactly as its toolchain. It is a whole tree, apart from the toolchain, because Bazel takes one tree for the module `rattle` and takes the recorded results only beside the compiler that recorded them. A kit that lacks a path of [the list above](#the-rattle-tree) is damaged, and `bell check` ends with `rattle-tree-incomplete`, whose fix installs it again.
 
+A kit may also carry the downloads of Bazel, in `offline/MODULE.bazel.lock` and `offline/repository-cache/`; see [What Bazel downloads](#what-bazel-downloads). A kit without them, or with one of the two alone, works all the same.
+
 `bell toolchain install --proof-kit` installs it; where it stands in the store and how an install replaces it, see [Toolchains](/docs/toolchains#the-store).
 
 ## Bazel
@@ -156,6 +158,18 @@ It lives read-only in the store, keyed exactly as its toolchain. It is a whole t
 On x86-64 Linux, `bell check` runs `bazel` from the `PATH`. Install [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, as the README of Rattle asks: it runs the version the `.bazelversion` of the workspace names, which `bell check` copies from the tree. Without a `bazel`, `bell check` ends with `bazel-not-found`; with one that prints another version, with `bazel-version-mismatch`. In Docker, `bell check` runs the Bazelisk of the image, so your machine needs no `bazel`.
 
 The build runs with `--define=checked=take`, `--sandbox_default_allow_network=false`, and `--incompatible_strict_action_env`, so no action reads the variables of your shell, and none reaches the network where Bazel takes its linux-sandbox. Bazel takes that sandbox only where it can create a user namespace, which a container without privileges cannot; see [What runs on the machine](#what-runs-on-the-machine). No variable of `bell` itself, such as `RATTLEBELL_TOKEN`, reaches Bazel.
+
+### What Bazel downloads
+
+Bazel downloads the Bazel modules Rattle depends on, as named in the `MODULE.bazel` of the tree, and keeps them in its cache for later runs. `bell check` spares it the downloads no result depends on:
+
+- The workspace gets the `MODULE.bazel.lock` of the Rattle tree, which names each module file by its hash. Bazel then finds them in its cache, so a second check of a project downloads nothing.
+- Rattle builds its prover `antt` from source, with a Rust toolchain. No step of a check runs the prover, since the check takes the recorded results. `bell check` puts a stand-in in its place, so Bazel downloads neither the toolchain nor the crates of the prover. The stand-in always fails, so it can never pass for a proof.
+- Where the [proof kit](#the-proof-kit) carries the downloads of Bazel, the build takes them from there, and needs no network. Only Bazelisk still downloads its Bazel once.
+
+The lockfile comes from the tree on each run, and `bell check` keeps none between runs, since code that a package gets to run in a step could change a kept one.
+
+When this build ends with a crate still open and no failed step of a package to explain it, such as for a damaged lockfile, `bell check` says so, writes the workspace anew, and builds once more without any of this. The results of the second build count, unless it decides fewer packages than the first one did, such as on the timeout or without a network; then those of the first one stand. `bell check` never mixes the packages of the two, so a fault in what spares the downloads costs time and changes no result. A [fault of the machine](#a-fault-of-the-machine) stands beside the results whichever of the two builds it ended, as long as a package is still open. A timeout, an interrupt, and a kill start no second build.
 
 ## The machine
 
@@ -165,15 +179,24 @@ Rattle runs on x86-64 Linux with AVX2 only. Where a check runs depends on the ma
 - On macOS and on Linux on any other processor, it runs Bazel in Docker; see [Check in Docker](#check-in-docker).
 - On Windows, it ends with `host-unsupported`.
 
-The first run of a workspace needs the network: Bazel fetches the Bazel modules Rattle depends on, as named in the `MODULE.bazel` of the tree, and keeps them in its cache for later runs.
+The first run needs the network, unless the proof kit carries the downloads of Bazel; see [What Bazel downloads](#what-bazel-downloads). A later run of the same project needs none.
 
 The cost: the README of Rattle asks for 16 GiB of memory and about 10 GB of disk for a verified build. A proof kit takes about 4 GB of disk: 3 GB of recorded results, and the library, which the kit holds a second time beside the toolchain. How much room its install needs at once, and when its compiler takes room of its own, is in [Toolchains](/docs/toolchains#the-store).
 
-The owner of rattlebell measured the Bazel build `bell check` runs by hand, on an x86-64 Linux machine with 16 vCPUs and 64 GB of memory, with Bazel 9.3.1 and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. The platform checker, on a task of 8 vCPUs and 32 GB, checks a small package in two to three minutes: 40 to 55 s for the install of the toolchain and the proof kit, and 40 to 100 s for the build.
+The owner of rattlebell measured the Bazel build `bell check` runs by hand, on an x86-64 Linux machine with 16 vCPUs and 64 GB of memory, with Bazel 9.3.1 and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. The platform checker, on a task of 8 vCPUs and 32 GB, checked a small package in two to three minutes: 40 to 55 s for the install of the toolchain and the proof kit, and 40 to 100 s for the build, which at that time still downloaded a Rust toolchain.
 
 - Recording the results of the logic and the library of Rattle once, with `bazel build --define checked=record`, took 307 s with a peak of 15.3 GB of memory, and left 30 tar files of 3.0 GB.
 - The Rattle tree takes 1.1 GB of disk, and the output base of Bazel 4.9 GB.
-- A tiny package checked in about 59 s cold and about 5 s warm, on 6 CPUs.
+
+On an x86-64 Linux machine with 4 CPUs and 15 GB of memory, with the proof kit of the same commit, `bell check` itself took, for the three examples of the repository of rattlebell:
+
+| Example                 | Crates | First check | Second check, with nothing changed |
+| ----------------------- | ------ | ----------- | ---------------------------------- |
+| `bell_example_greeting` | 1      | 35 s        | 13 s                               |
+| `bell_example_shout`    | 2      | 43 s        | 11 s                               |
+| `bell_example_app`      | 3      | 42 s        | 11 s                               |
+
+Of a first check, about 5 s are downloads, and 24 to 32 s the actions, most of them for the library of Rattle: Bazel unpacks its recorded results and compiles it. A second check spends its time on the start of Bazel and on the analysis.
 
 ## Check in Docker
 
@@ -183,14 +206,14 @@ The container of a check:
 
 - is the public image `ghcr.io/rattlebell/checker`, pinned by the digest of its `linux/amd64` image, the image the registry checks with; [What the image holds](/docs/platform-checker#what-the-image-holds) lists its content. Docker downloads about 260 MB on the first run and keeps about 900 MB;
 - mounts the Rattle tree read-only, and `.rattlebell/check/` of the project to write into. For a checkout in `RATTLE_HOME` it also mounts, read-only, the folders `antt` and `x86-model` beside the tree, which the tree links into. It mounts nothing else of your machine, not even the rest of the project;
-- has the network, which Bazel needs for the Bazel modules of Rattle. `bell` passes no proxy on: a proxy for containers comes from the configuration of Docker. It passes `X86_MODEL` of your shell on neither;
+- has the network, which the first run needs: Bazelisk downloads its Bazel into the volume, and Bazel [its modules](#what-bazel-downloads), unless the proof kit carries them. `bell` passes no proxy on: a proxy for containers comes from the configuration of Docker. It passes `X86_MODEL` of your shell on neither;
 - ends with the build, and with it the Bazel server.
 
 A container that Docker cannot start, such as for an image it cannot download, ends `bell check` with `docker-run-failed`. What Docker printed stands before the error.
 
 ### The volume
 
-Bazel keeps its output base and its downloads in a Docker volume, `rattlebell-check-<your user ID>`, so a second check of a project is warm. One volume serves every project you check. It takes about 5 GB after the first project and about 3 GB more for each further one, and nothing shrinks it. Remove it to get the room back, or after a check of a package you do not trust; the next check then starts cold:
+Bazel keeps its output base and its downloads in a Docker volume, `rattlebell-check-<your user ID>`, so a second check of a project is warm. One volume serves every project you check. It takes about 4 GB after the first project and about 3 GB more for each further one, and nothing shrinks it. Remove it to get the room back, or after a check of a package you do not trust; the next check then starts cold:
 
 ```sh
 docker volume rm rattlebell-check-$(id -u)
@@ -200,9 +223,9 @@ docker volume rm rattlebell-check-$(id -u)
 
 Docker Desktop gives its containers a part of the memory of the machine, set under Settings, Resources. The README of Rattle asks for 16 GiB for a verified build.
 
-One example of the repository of rattlebell, a package of one function, was checked in Docker with the proof kit on an x86-64 Linux machine with 4 CPUs and 16 GB of memory: 54 s cold, with the image already there, and 14 s warm. It was accepted with the container held to 2 GiB too. With 520 MiB, Bazel was killed and the package stayed `undecided`.
+One example of the repository of rattlebell, a package of one function, was checked in Docker with the proof kit on an x86-64 Linux machine with 4 CPUs and 15 GB of memory: 38 s cold, with the image, Bazel, and its modules already there, and 11 s warm. It was accepted with the container held to 2 GiB too. With 520 MiB, Bazel was killed and the package stayed `undecided`.
 
-On an Intel Mac, the first check in Docker took about 21 minutes, and a later one about 8 minutes. Nobody has measured a check under emulation, on Apple silicon or on Arm Linux.
+On an Intel Mac, the first check in Docker took about 21 minutes, and a later one about 8 minutes, both while `bell check` still had Bazel download a Rust toolchain on the first run and the module files on each. Nobody has measured a check under emulation, on Apple silicon or on Arm Linux.
 
 ### A fault of the machine
 

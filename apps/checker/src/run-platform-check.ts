@@ -147,7 +147,8 @@ const runBellCommand = async (params: {
 }): Promise<BellCommandRun> =>
 {
   const commandText = formatBellCommand(params.command);
-  const timeout = getCheckerCommandTimeout({ deadlineMs: params.deadlineMs, nowMs: params.run.now() });
+  const commandStartedAtMs = params.run.now();
+  const timeout = getCheckerCommandTimeout({ deadlineMs: params.deadlineMs, nowMs: commandStartedAtMs });
 
   if (timeout === null)
   {
@@ -167,7 +168,11 @@ const runBellCommand = async (params: {
     },
   });
 
-  params.run.log('command-ended', { command: commandText, outcome: formatChildProcessOutcome(run.end) });
+  params.run.log('command-ended', {
+    command: commandText,
+    outcome: formatChildProcessOutcome(run.end),
+    durationMs: params.run.now() - commandStartedAtMs,
+  });
 
   return { kind: 'ran', run: run };
 };
