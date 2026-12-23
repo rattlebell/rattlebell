@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { PlatformCheckState } from './platform-checks.ts';
 
-import { ARCHIVE_PATH_MAX_LENGTH, PLATFORM_CHECK_GOAL_MAX_LENGTH, PLATFORM_CHECK_RESULT_MAX_BYTES } from './limits.ts';
+import {
+  ARCHIVE_PATH_MAX_LENGTH,
+  PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
+  PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH,
+  PLATFORM_CHECK_GOAL_MAX_LENGTH,
+  PLATFORM_CHECK_RESULT_MAX_BYTES,
+} from './limits.ts';
 import {
   buildPlatformCheckResultKey,
   getVersionPlatformCheckState,
@@ -24,6 +30,7 @@ const refusedCheck = {
   name: 'file_path',
   version: '1.2.0',
   rattle: RATTLE_REVISION,
+  target: 'x86_64-linux',
   dependencies: { acme__strings: '0.4.1' },
   queuedAt: '2026-12-20T09:00:00.000Z',
   state: 'refused',
@@ -34,6 +41,13 @@ const refusedCheck = {
     goal: 'len(join(parts)) == sum(len(part) for part in parts)',
     place: { path: 'src/join.rt', line: 42, column: 7 },
   },
+};
+
+const provenance = {
+  checkRule: 2,
+  toolchainIntegrity: `sha256-${'A'.repeat(43)}=`,
+  proofKitIntegrity: null,
+  bellVersion: '0.4.0',
 };
 
 describe('getVersionPlatformCheckState', () =>
@@ -103,11 +117,62 @@ describe('platformCheckSchema', () =>
     expect(platformCheckSchema.safeParse(check).success).toBe(false);
   });
 
-  it('refuses a refused check without its refusal', () =>
+  it('keeps the open assumptions a check was refused for', () =>
   {
-    const checkWithoutRefusal = { ...refusedCheck, refusal: undefined };
+    const check = {
+      ...refusedCheck,
+      refusal: {
+        kind: 'assumption-open',
+        assumptions: [
+          { kind: 'extern-item', name: 'file_path::read_link' },
+          { kind: 'foreign', name: 'file_path::getpid' },
+          { kind: 'unproved-module', name: 'rc-object-counts-unproved' },
+        ],
+      },
+    };
 
-    expect(platformCheckSchema.safeParse(checkWithoutRefusal).success).toBe(false);
+    expect(platformCheckSchema.parse(check)).toEqual(check);
+  });
+
+  it.each<[string, string[]]>([
+    ['no assumption', []],
+    ['more assumptions than its limit', Array(PLATFORM_CHECK_ASSUMPTION_MAX_COUNT + 1).fill('file_path::open')],
+    ['an empty name', ['']],
+    ['a name past its limit', ['n'.repeat(PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH + 1)]],
+    ['a name with a control character', [`file_path::${String.fromCodePoint(0x1b)}[31m`]],
+    ['a name with a line break at its end', ['file_path::open\n']],
+  ])('refuses open assumptions with %s', (_, names) =>
+  {
+    const refusal = {
+      kind: 'assumption-open',
+      assumptions: names.map((name) => ({ kind: 'extern-item', name: name })),
+    };
+
+    expect(platformCheckSchema.safeParse({ ...refusedCheck, refusal: refusal }).success).toBe(false);
+  });
+
+  it.each([
+    ['of a kind it does not know', { kind: 'budget-exceeded', budgetSeconds: 60 }],
+    ['that is missing', undefined],
+  ])('reads a refused check with a refusal %s as refused without a detail', (_, refusal) =>
+  {
+    expect(platformCheckSchema.parse({ ...refusedCheck, refusal: refusal })).toEqual({
+      ...refusedCheck,
+      refusal: null,
+    });
+  });
+
+  it('reads a check without a target as one on x86-64 Linux, and refuses one of a target it does not know', () =>
+  {
+    expect(platformCheckSchema.parse({ ...refusedCheck, target: undefined }).target).toBe('x86_64-linux');
+    expect(platformCheckSchema.safeParse({ ...refusedCheck, target: 'aarch64-linux' }).success).toBe(false);
+  });
+
+  it('keeps what an answer was made with, and drops of it what it does not know', () =>
+  {
+    const check = { ...refusedCheck, provenance: provenance, checkerImage: `sha256:${'0a'.repeat(32)}` };
+
+    expect(platformCheckSchema.parse({ ...check, provenance: { ...provenance, kernel: '6.18' } })).toEqual(check);
   });
 
   it('tells a queued check, which has fixed no versions yet, from a running one without a dependency', () =>
@@ -116,6 +181,7 @@ describe('platformCheckSchema', () =>
       name: 'file_path',
       version: '1.2.0',
       rattle: RATTLE_REVISION,
+      target: 'x86_64-linux',
       dependencies: {},
       queuedAt: '2026-12-20T09:00:00.000Z',
       state: 'pending',
@@ -129,10 +195,17 @@ describe('platformCheckSchema', () =>
 
 describe('platformCheckResultDocumentSchema', () =>
 {
-  const resultIdentity = { formatVersion: 1, name: 'file_path', version: '1.2.0', rattle: RATTLE_REVISION };
+  const resultIdentity = {
+    formatVersion: 1,
+    name: 'file_path',
+    version: '1.2.0',
+    rattle: RATTLE_REVISION,
+    target: 'x86_64-linux',
+  };
 
   it.each([
     ['an accepted answer', { ...resultIdentity, state: 'accepted' }],
+    ['an answer with what it was made with', { ...resultIdentity, provenance: provenance, state: 'accepted' }],
     ['a refused answer', { ...resultIdentity, state: 'refused', refusal: refusedCheck.refusal }],
     ['an undecided answer', { ...resultIdentity, state: 'undecided' }],
   ])('keeps %s', (_, document) =>
@@ -143,31 +216,65 @@ describe('platformCheckResultDocumentSchema', () =>
   it.each([
     ['another format version', { ...resultIdentity, formatVersion: 2, state: 'accepted' }],
     ['a field it does not know', { ...resultIdentity, state: 'accepted', cause: 'timed-out' }],
+    ['a fact of its making it does not know', {
+      ...resultIdentity,
+      provenance: { ...provenance, kernel: '6.18' },
+      state: 'accepted',
+    }],
+    ['the image of the checker, which the registry alone knows', {
+      ...resultIdentity,
+      checkerImage: `sha256:${'0a'.repeat(32)}`,
+      state: 'accepted',
+    }],
     ['a refused answer without its refusal', { ...resultIdentity, state: 'refused' }],
+    ['a refusal of a kind it does not know', {
+      ...resultIdentity,
+      state: 'refused',
+      refusal: { kind: 'budget-exceeded' },
+    }],
     ['the state pending', { ...resultIdentity, state: 'pending' }],
   ])('refuses %s', (_, document) =>
   {
     expect(platformCheckResultDocumentSchema.safeParse(document).success).toBe(false);
   });
 
-  it('holds its largest document within the size limit, so the checker never has to cut one', () =>
+  // JSON escapes a control character in six bytes, the most any character of a goal or a path takes.
+  const escapedCharacter = String.fromCodePoint(0x01);
+  // Three bytes of UTF-8 in one UTF-16 code unit, the most a character of the name of an assumption takes.
+  const threeByteCharacter = String.fromCodePoint(0x20ac);
+
+  it.each([
+    ['a failed goal', {
+      kind: 'goal-failed',
+      step: 'contracts',
+      goal: escapedCharacter.repeat(PLATFORM_CHECK_GOAL_MAX_LENGTH),
+      place: {
+        path: escapedCharacter.repeat(ARCHIVE_PATH_MAX_LENGTH),
+        line: Number.MAX_SAFE_INTEGER,
+        column: Number.MAX_SAFE_INTEGER,
+      },
+    }],
+    ['open assumptions', {
+      kind: 'assumption-open',
+      assumptions: Array(PLATFORM_CHECK_ASSUMPTION_MAX_COUNT).fill({
+        kind: 'unproved-module',
+        name: threeByteCharacter.repeat(PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH),
+      }),
+    }],
+  ])('holds its largest document of %s within the size limit, so the checker never has to cut one', (_, refusal) =>
   {
-    // JSON escapes a control character in six bytes, the most any character of a goal or a path takes.
-    const escapedCharacter = String.fromCodePoint(0x01);
+    const longestVersion = `1.0.0-${'a'.repeat(250)}`;
     const document = platformCheckResultDocumentSchema.parse({
       ...resultIdentity,
-      version: `1.0.0-${'a'.repeat(250)}`,
-      state: 'refused',
-      refusal: {
-        kind: 'goal-failed',
-        step: 'contracts',
-        goal: escapedCharacter.repeat(PLATFORM_CHECK_GOAL_MAX_LENGTH),
-        place: {
-          path: escapedCharacter.repeat(ARCHIVE_PATH_MAX_LENGTH),
-          line: Number.MAX_SAFE_INTEGER,
-          column: Number.MAX_SAFE_INTEGER,
-        },
+      version: longestVersion,
+      provenance: {
+        ...provenance,
+        checkRule: Number.MAX_SAFE_INTEGER,
+        proofKitIntegrity: provenance.toolchainIntegrity,
+        bellVersion: longestVersion,
       },
+      state: 'refused',
+      refusal: refusal,
     });
     const documentBytes = new TextEncoder().encode(JSON.stringify(document));
 
@@ -203,6 +310,24 @@ describe('buildPlatformCheckResultKey', () =>
 
 describe('indexPlatformCheckSchema', () =>
 {
+  const madeWith = { rattle: RATTLE_REVISION, target: 'x86_64-linux', checkRule: 2 };
+
+  it('reads an entry that names no target and no rule as one of rule 1 on x86-64 Linux', () =>
+  {
+    expect(indexPlatformCheckSchema.parse({ rattle: RATTLE_REVISION, state: 'refused' })).toStrictEqual({
+      rattle: RATTLE_REVISION,
+      target: 'x86_64-linux',
+      checkRule: 1,
+      state: 'refused',
+    });
+  });
+
+  it.each([0, 1.5, null])('refuses the check rule %j', (checkRule) =>
+  {
+    expect(indexPlatformCheckSchema.safeParse({ ...madeWith, checkRule: checkRule, state: 'accepted' }).success)
+      .toBe(false);
+  });
+
   it('refuses a state it does not know', () =>
   {
     expect(indexPlatformCheckSchema.safeParse({ rattle: RATTLE_REVISION, state: 'skipped' }).success).toBe(false);
@@ -216,14 +341,14 @@ describe('indexPlatformCheckSchema', () =>
     ['a registry that lists no combinations yet', {}],
   ])('keeps apart on an accepted check: %s', (_, listed) =>
   {
-    const check = { rattle: RATTLE_REVISION, state: 'accepted', ...listed };
+    const check = { ...madeWith, state: 'accepted', ...listed };
 
     expect(indexPlatformCheckSchema.parse(check)).toStrictEqual(check);
   });
 
   it.each(['pending', 'refused', 'undecided'])('drops the combinations from a check in the state %s', (state) =>
   {
-    const check = { rattle: RATTLE_REVISION, state: state };
+    const check = { ...madeWith, state: state };
 
     expect(indexPlatformCheckSchema.parse({ ...check, acceptedCombinations: [{}] })).toStrictEqual(check);
   });

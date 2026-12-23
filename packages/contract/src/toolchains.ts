@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { buildKnownListSchema } from './known-values.ts';
 import { libraryCrateNameSchema } from './names.ts';
 import { integritySchema } from './versions.ts';
 
@@ -13,6 +14,19 @@ export type RattleRevision = z.infer<typeof rattleRevisionSchema>;
 export const toolchainTargetSchema = z.enum(['x86_64-linux']);
 
 export type ToolchainTarget = z.infer<typeof toolchainTargetSchema>;
+
+// What an answer of the platform was made with. A check from before checks named their target ran on x86-64 Linux.
+export const toolchainIdentitySchema = z.object({
+  rattle: rattleRevisionSchema,
+  target: toolchainTargetSchema.default('x86_64-linux'),
+});
+
+export type ToolchainIdentity = z.infer<typeof toolchainIdentitySchema>;
+
+export const isSameToolchain = (left: ToolchainIdentity, right: ToolchainIdentity): boolean =>
+{
+  return left.rattle === right.rattle && left.target === right.target;
+};
 
 // The registry publishes an archive once this many independent builds of it have the same SHA-256.
 export const TOOLCHAIN_VERIFYING_BUILD_COUNT = 2;
@@ -54,10 +68,11 @@ export const indexToolchainSchema = z.object({
 
 export type IndexToolchain = z.infer<typeof indexToolchainSchema>;
 
-// The verified toolchains of the registry. It changes only by adding fields, so its schemas drop what they do not know.
+// The verified toolchains of the registry. It changes only by adding fields and entries, so its schemas drop what they do
+// not know.
 export const toolchainIndexDocumentSchema = z.object({
   // The newest verifiedAt first, so the first entry is the newest verified toolchain.
-  toolchains: z.array(indexToolchainSchema),
+  toolchains: buildKnownListSchema({ entry: indexToolchainSchema, marker: toolchainIdentitySchema }),
 });
 
 export type ToolchainIndexDocument = z.infer<typeof toolchainIndexDocumentSchema>;

@@ -8,7 +8,7 @@ The registry decides each [platform check](/docs/platform-checks) by a verified 
 
 The checker starts as root and runs every `bell` command as the user `checker`. One check runs these steps:
 
-1. It reads its settings from the environment of the container, and loads the check from the registry. The check must still be `pending`, and name the same package, version, and toolchain the container was started for.
+1. It reads its settings from the environment of the container, and loads the check from the registry. The check must still be `pending`, and name the same package, version, and toolchain, its commit and its target, the container was started for.
 2. It writes a throwaway project into the home of `checker`: a private `rattlebell.json` that pins the toolchain of the check with `rattle`, sets `minimumReleaseAgeHours` to `0`, and lists the version under check and every dependency version of the check in `unsafeDependencies`, each at its exact version, with no overrides, and an empty `src/lib.rt`.
 3. It starts a registry origin on the loopback address of the container. The origin answers the archives of packages, toolchains, and proof kits from the storage of the registry, passes the API of the registry on to the registry, and answers everything else with 404.
 4. As `checker`, it runs `bell toolchain install --proof-kit` and `bell install` against that origin. This is bell's own install, with its check of each archive against the integrity the index document and the toolchain list name.

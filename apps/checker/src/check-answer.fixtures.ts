@@ -30,7 +30,13 @@ export const goalFailedVersionEntry = {
   refusal: goalFailedRefusal,
 };
 
-export const resultIdentity = { formatVersion: 1, name: 'acme__parser', version: '1.4.0', rattle: CHECK_RATTLE };
+export const resultIdentity = {
+  formatVersion: 1,
+  name: 'acme__parser',
+  version: '1.4.0',
+  rattle: CHECK_RATTLE,
+  target: 'x86_64-linux',
+};
 export const undecidedDocument = { ...resultIdentity, state: 'undecided' };
 
 export const buildCheckOutput = (packages: unknown[]): CheckCommandJsonDocument =>

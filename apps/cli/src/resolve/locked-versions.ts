@@ -102,7 +102,7 @@ const findLockedGraphRefusal = (params: {
     return acceptanceRefusal;
   }
 
-  const combinations = listAcceptedCombinations(params.version);
+  const combinations = listAcceptedCombinations(params.version, null);
   const graph: VersionGraph = new Map(params.lockedGraph);
 
   // A combination holds every package below the version. The rule of agreement skips a name the graph lacks, so without
@@ -196,7 +196,7 @@ export const buildLockedVersionReport = (params: {
       report.unsafe.push({
         name: locked.name,
         version: locked.version,
-        state: getVersionPlatformState(locked.document.value, indexVersion),
+        state: getVersionPlatformState(locked.document.value, indexVersion, null),
         combinationRefusal: refusal !== null && isCombinationRefusal(refusal) ? refusal : null,
       });
       continue;

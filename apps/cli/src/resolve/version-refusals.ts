@@ -91,6 +91,7 @@ const unacceptedPlatformStateTexts: Record<UnacceptedVersionPlatformState, strin
   'pending': 'pending at the platform',
   'refused': 'refused at the platform',
   'undecided': 'undecided at the platform',
+  'accepted-elsewhere': 'accepted at the platform with another toolchain',
   'not-checked': 'not checked by its registry',
 };
 
@@ -144,7 +145,7 @@ export const findPlatformRefusal = (
   version: IndexVersion,
 ): VersionRefusalNotAccepted | null =>
 {
-  return toPlatformRefusal(getVersionPlatformState(document, version));
+  return toPlatformRefusal(getVersionPlatformState(document, version, null));
 };
 
 // Why the platform lets the version into no graph at all, whatever the graph holds.
@@ -157,7 +158,7 @@ export const findAcceptanceRefusal = (document: IndexDocument, version: IndexVer
     return platformRefusal;
   }
 
-  return listAcceptedCombinations(version).length === 0 ? { kind: 'combinations-unlisted' } : null;
+  return listAcceptedCombinations(version, null).length === 0 ? { kind: 'combinations-unlisted' } : null;
 };
 
 // null also for a refused version of a name the root waives.

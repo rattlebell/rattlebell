@@ -15,6 +15,7 @@ import { dirname } from 'node:path';
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { commandJsonDocumentSchema } from '@rattlebell/contract/command-json';
+import { isSameToolchain } from '@rattlebell/contract/toolchains';
 
 import { buildUndecidedAnswer, parseCheckCommandOutput, toPlatformCheckAnswer } from './check-answer.ts';
 import { getCheckBudgetSeconds, getCheckerCommandTimeout, getPlatformCheckDeadlineMs } from './check-deadline.ts';
@@ -67,7 +68,11 @@ const formatBellCommand = (command: BellCommand): string =>
 
 const findCheckMismatch = (check: PlatformCheck, environment: CheckerEnvironment): string | null =>
 {
-  if (check.name !== environment.name || check.version !== environment.version || check.rattle !== environment.rattle)
+  if (
+    check.name !== environment.name
+    || check.version !== environment.version
+    || !isSameToolchain(check, environment)
+  )
   {
     return 'the registry answered a check of another version or toolchain';
   }
@@ -322,6 +327,7 @@ const decidePlatformCheckAnswer = async (params: PlatformCheckRunParams): Promis
     name: params.environment.name,
     version: params.environment.version,
     rattle: params.environment.rattle,
+    target: params.environment.target,
   });
 
   if (!check.success)
