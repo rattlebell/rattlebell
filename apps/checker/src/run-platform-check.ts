@@ -21,6 +21,7 @@ import { buildUndecidedAnswer, parseCheckCommandOutput, toPlatformCheckAnswer } 
 import { getCheckBudgetSeconds, getCheckerCommandTimeout, getPlatformCheckDeadlineMs } from './check-deadline.ts';
 import { buildCheckProjectFiles, findCheckProjectRootName } from './check-project.ts';
 import { buildCheckerHomePaths, runAsCheckerUser } from './checker-user.ts';
+import { parseCommandOutput } from './command-output.ts';
 import { formatErrorCause } from './error-cause.ts';
 import { startRegistryOrigin } from './registry-origin.ts';
 
@@ -182,45 +183,23 @@ const registryOriginFailureToLogFacts = (failure: RegistryOriginFailure): Record
   }
 };
 
-// The code of the error a command wrote to its --json stdout, so a failed install names why, not only its exit code;
-// null for a stdout the runner could not read, held no one JSON line, or whose line was no failed --json document.
-const findCommandErrorCode = (stdoutLines: string[] | null): string | null =>
-{
-  if (stdoutLines === null || stdoutLines.length !== 1)
-  {
-    return null;
-  }
-
-  const [line] = stdoutLines;
-
-  let json: unknown;
-
-  try
-  {
-    json = JSON.parse(line ?? '');
-  }
-  catch
-  {
-    return null;
-  }
-
-  const document = commandJsonDocumentSchema.safeParse(json);
-
-  if (!document.success || document.data.ok)
-  {
-    return null;
-  }
-
-  return document.data.error.code;
-};
-
 // Names a failed install by its outcome and, where its --json stdout carries one, the error code it ended with.
 const formatInstallFault = (install: BellCommand, run: CheckerCommandRun): string =>
 {
-  const outcome = `${formatBellCommand(install)} ${formatChildProcessOutcome(run.end)}`;
-  const errorCode = findCommandErrorCode(run.stdoutLines);
+  const commandText = formatBellCommand(install);
+  const outcome = `${commandText} ${formatChildProcessOutcome(run.end)}`;
+  const output = parseCommandOutput({
+    stdoutLines: run.stdoutLines,
+    commandText: commandText,
+    schema: commandJsonDocumentSchema,
+  });
 
-  return errorCode === null ? outcome : `${outcome} with the error ${errorCode}`;
+  if (output.kind === 'unreadable' || output.document.ok)
+  {
+    return outcome;
+  }
+
+  return `${outcome} with the error ${output.document.error.code}`;
 };
 
 // The two installs against the registry origin, which closes before the build starts.

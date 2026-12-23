@@ -12,9 +12,8 @@ import { toolchainIdentitySchema } from './toolchains.ts';
 import { integritySchema, versionSchema } from './versions.ts';
 
 // The platform checks each published version itself, by a verified build with a toolchain; it reads apart from the
-// proof a publisher declares, which nobody verifies. A version has at most one check per toolchain, keyed by its name,
-// its version, the rattle, and the target; a retry after a timeout and a run with newer versions below are the same
-// check.
+// proof a publisher declares, which nobody verifies. A version has at most one check per toolchain: a retry after a
+// timeout and a run with newer versions below are the same check.
 
 // What accepted means. Rule 1: each target of the package built. Rule 2: a program that links the library gets its
 // verdict too, and no assumption stands open. It rises only when that meaning changes.
@@ -89,10 +88,17 @@ export const dependencyCombinationSchema = z.record(packageNameSchema, versionSc
 
 export type DependencyCombination = z.infer<typeof dependencyCombinationSchema>;
 
-export const platformCheckIdentitySchema = toolchainIdentitySchema.extend({
+// The toolchain of a check. One from before checks named their target ran on x86-64 Linux.
+export const checkedToolchainSchema = toolchainIdentitySchema.extend({
+  target: toolchainIdentitySchema.shape.target.default('x86_64-linux'),
+});
+
+export const platformCheckIdentitySchema = checkedToolchainSchema.extend({
   name: packageNameSchema,
   version: versionSchema,
 });
+
+export type PlatformCheckIdentity = z.infer<typeof platformCheckIdentitySchema>;
 
 // What an answer was made with beside its toolchain.
 export const platformCheckProvenanceSchema = z.object({
@@ -109,7 +115,11 @@ const platformCheckRunSchema = platformCheckIdentitySchema.extend({
   // The versions whose contracts the build used, fixed when the check starts.
   dependencies: dependencyCombinationSchema,
   queuedAt: z.iso.datetime(),
-  // Absent on a run without an answer, and on an answer from before checks recorded it.
+});
+
+const platformCheckFinishedRunSchema = platformCheckRunSchema.extend({
+  finishedAt: z.iso.datetime(),
+  // Absent on a run from before checks recorded it.
   provenance: platformCheckProvenanceSchema.optional(),
   // The digest of the image the check ran in, which the registry alone knows.
   checkerImage: z.string().regex(/^sha256:[0-9a-f]{64}$/u).optional(),
@@ -123,17 +133,15 @@ export const platformCheckSchema = z.discriminatedUnion('state', [
     // null while the check is queued: its dependencies name a build only once it started.
     startedAt: z.iso.datetime().nullable().default(null),
   }),
-  platformCheckRunSchema.extend({ state: z.literal('accepted'), finishedAt: z.iso.datetime() }),
-  platformCheckRunSchema.extend({
+  platformCheckFinishedRunSchema.extend({ state: z.literal('accepted') }),
+  platformCheckFinishedRunSchema.extend({
     state: z.literal('refused'),
-    finishedAt: z.iso.datetime(),
     // null for a refusal of a kind this reader does not know.
     refusal: buildKnownValueSchema({ value: platformCheckRefusalSchema, marker: knownRefusalMarkerSchema }),
   }),
   // The build outlasted the timeout twice; timeoutSeconds is the timeout of its last attempt.
-  platformCheckRunSchema.extend({
+  platformCheckFinishedRunSchema.extend({
     state: z.literal('undecided'),
-    finishedAt: z.iso.datetime(),
     timeoutSeconds: z.number().int().positive(),
   }),
 ]);
@@ -181,7 +189,7 @@ export const buildPlatformCheckResultKey = (params: {
   return `${params.resultFolder}/${params.callerId}/result.json`;
 };
 
-const indexPlatformCheckEntrySchema = toolchainIdentitySchema.extend({
+const indexPlatformCheckEntrySchema = checkedToolchainSchema.extend({
   // An answer from before checks named their rule came from rule 1. It never decides which answer counts.
   checkRule: checkRuleSchema.default(1),
 });
@@ -199,10 +207,13 @@ export const indexPlatformCheckSchema = z.discriminatedUnion('state', [
 
 export type IndexPlatformCheck = z.infer<typeof indexPlatformCheckSchema>;
 
-// pending and undecided are no answer, so an older answer stands behind them.
-export const isPlatformCheckAnswered = (check: { state: PlatformCheckState; }): boolean =>
+// Takes the newest check first, as the index document lists them. pending and undecided are no answer, so an older
+// answer stands behind them.
+export const findNewestPlatformCheckAnswer = <TCheck extends { state: PlatformCheckState; }>(
+  platformChecks: TCheck[],
+): TCheck | null =>
 {
-  return check.state === 'accepted' || check.state === 'refused';
+  return platformChecks.find((check) => check.state === 'accepted' || check.state === 'refused') ?? null;
 };
 
 // The state of a version for a reader without a toolchain of its own, by the newest answer. It takes the states the
@@ -210,9 +221,9 @@ export const isPlatformCheckAnswered = (check: { state: PlatformCheckState; }): 
 // project with a toolchain asks getVersionPlatformState of index-document.ts.
 export const getVersionPlatformCheckState = (platformChecks: { state: PlatformCheckState; }[]): PlatformCheckState =>
 {
-  const newestAnswer = platformChecks.find(isPlatformCheckAnswered);
+  const newestAnswer = findNewestPlatformCheckAnswer(platformChecks);
 
-  if (newestAnswer !== undefined)
+  if (newestAnswer !== null)
   {
     return newestAnswer.state;
   }

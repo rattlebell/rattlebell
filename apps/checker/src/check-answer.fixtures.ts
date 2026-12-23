@@ -46,11 +46,14 @@ export const checkProvenance = {
   bellVersion: '0.4.0',
 };
 
-// What a bell check that ran for the target of the check prints.
-export const buildCheckOutput = (packages: unknown[]): CheckCommandJsonDocument =>
+// What bell check prints, by default one that ran for the target of the check.
+export const buildCheckOutput = (
+  packages: unknown[],
+  madeWith: { target?: string; provenance?: unknown; } = {
+    target: resultIdentity.target,
+    provenance: checkProvenance,
+  },
+): CheckCommandJsonDocument =>
 {
-  return checkCommandJsonDocumentSchema.parse({
-    ok: true,
-    result: { target: resultIdentity.target, provenance: checkProvenance, packages: packages },
-  });
+  return checkCommandJsonDocumentSchema.parse({ ok: true, result: { ...madeWith, packages: packages } });
 };
