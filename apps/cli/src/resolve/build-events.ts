@@ -40,6 +40,15 @@ const actionCompletedEventSchema = z.object({
   }),
 });
 
+const namedSetOfFilesEventSchema = z.object({
+  id: z.object({
+    namedSet: z.object({}),
+  }),
+  namedSetOfFiles: z.object({
+    files: z.array(z.object({ name: z.string().default(''), uri: z.string().optional() })).default([]),
+  }),
+});
+
 type BuildEventFile = z.infer<typeof buildEventFileSchema>;
 
 type ActionCompletedEvent = z.infer<typeof actionCompletedEventSchema>;
@@ -77,7 +86,12 @@ export type BuildEventSummary = {
   builtLabels: string[];
   // The failed actions of every repository, in the order Bazel reported them.
   failedActions: BuildEventFailedAction[];
+  // The file:// URI of each bodies file Bazel built, by its name in the events, such as name/name.rtb.
+  bodiesFileUris: Record<string, string>;
 };
+
+// The file of a built library that holds the bodies of its functions and names the declarations nothing proves.
+const BODIES_FILE_EXTENSION = '.rtb';
 
 // A label of the main repository reads //package:name, and Bazel's label syntax admits @@ or @ before it.
 const MAIN_REPOSITORY_LABEL_PATTERN = /^@{0,2}(\/\/([^:]*):.*)$/;
@@ -143,7 +157,7 @@ const toBuildEventFailedAction = (event: ActionCompletedEvent): BuildEventFailed
 // read, such as the last line of a run that ended while Bazel wrote it, is skipped.
 export const parseBuildEvents = (text: string): BuildEventSummary =>
 {
-  const events: BuildEventSummary = { builtLabels: [], failedActions: [] };
+  const events: BuildEventSummary = { builtLabels: [], failedActions: [], bodiesFileUris: {} };
 
   for (const line of text.split('\n'))
   {
@@ -163,6 +177,21 @@ export const parseBuildEvents = (text: string): BuildEventSummary =>
       if (targetCompleted.data.completed.success && mainRepositoryLabel !== null)
       {
         events.builtLabels.push(mainRepositoryLabel.label);
+      }
+
+      continue;
+    }
+
+    const namedSetOfFiles = namedSetOfFilesEventSchema.safeParse(json.value);
+
+    if (namedSetOfFiles.success)
+    {
+      for (const file of namedSetOfFiles.data.namedSetOfFiles.files)
+      {
+        if (file.uri !== undefined && file.name.endsWith(BODIES_FILE_EXTENSION))
+        {
+          events.bodiesFileUris[file.name] = file.uri;
+        }
       }
 
       continue;
