@@ -74,3 +74,7 @@ export const DOWNLOADS_WEEKLY_WINDOW_DAYS = 7;
 export const DOWNLOADS_HISTORY_DAYS = 364;
 // The logs of the CDN, from which the downloads are counted, are deleted after this many days.
 export const CDN_LOG_RETENTION_DAYS = 30;
+
+// The packages in each list of getTrendingPackages. No schema enforces the bound, since a released client would refuse
+// the whole answer once it rises.
+export const TRENDING_PACKAGE_MAX_COUNT = 50;

@@ -27,6 +27,22 @@ const packageSummarySchema = z.object({
 
 export type PackageSummary = z.infer<typeof packageSummarySchema>;
 
+const trendingPackagesSchema = z.object({
+  // The most weeklyDownloads first. A package whose weeklyDownloads is 0 or whose latestVersion is null is absent.
+  mostDownloaded: z.array(packageSummarySchema.extend({
+    latestVersion: versionSchema,
+    latestVersionPlatformCheckState: platformCheckStateSchema,
+  })),
+  // The latest firstPublishedAt first. A package whose latestVersion is null is listed too.
+  newest: z.array(packageSummarySchema.extend({
+    // The earliest publishedAt over all versions of the package, the yanked and the unpublished ones included, so no
+    // later change of a version moves the package.
+    firstPublishedAt: z.iso.datetime(),
+  })),
+});
+
+export type TrendingPackages = z.infer<typeof trendingPackagesSchema>;
+
 const versionFileSchema = z.object({
   // As the archive of the version names it, relative to the root of the package.
   path: z.string(),
@@ -80,6 +96,17 @@ export const packagesRoutes = {
       cursor: z.string().min(1).nullable().default(null),
     }),
     response: z.object({ packages: z.array(packageSummarySchema), nextCursor: z.string().nullable() }),
+  },
+  // At most TRENDING_PACKAGE_MAX_COUNT packages in each list, equal ones by name. Packages of every owner and of every
+  // platform check state appear, the examples too; a reader that shows fewer picks them itself. A new ranking is a new
+  // field.
+  getTrendingPackages: {
+    kind: 'json',
+    method: 'GET',
+    path: '/trending',
+    accepts: [],
+    request: z.object({}),
+    response: trendingPackagesSchema,
   },
   // The files of a published version, in the order of its archive, one page at a time; folders follow from the paths.
   listVersionFiles: {
