@@ -2,6 +2,21 @@
 
 What changed for a user of `bell` in each release of the npm package `rattlebell`, the newest first. The releases up to 0.2.0 came without a changelog.
 
+## 0.7.0
+
+### Features
+
+- run on Node.js 22.15 and newer (#70)
+
+### Performance
+
+- spare bell check the downloads no result needs (#65)
+
+### Fixes
+
+- keep project edits made while a command resolves (#62)
+- answer not-in-graph for bell why constructor (#61)
+
 ## 0.6.0
 
 ### Breaking changes
