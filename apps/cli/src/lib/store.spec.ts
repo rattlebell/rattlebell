@@ -15,6 +15,7 @@ import { unpackArchive } from '@rattlebell/archive/unpack';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
+import { getSpecError } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createPackageStore, fromVersionFolderName } from './store.ts';
 
@@ -347,14 +348,7 @@ describe('createPackageStore', () =>
       expectedIntegrity: goodIntegrity,
     });
 
-    expect(outcome.success).toBe(false);
-
-    if (outcome.success)
-    {
-      return;
-    }
-
-    expect(outcome.error.code).toBe(example.code);
+    expect(getSpecError(outcome).code).toBe(example.code);
     expect(await store.has({ name: filePathName, version: firstVersion, integrity: goodIntegrity })).toBe(false);
     expect(await readdir(join(testFolderPath, 'file_path'))).toEqual([]);
   });

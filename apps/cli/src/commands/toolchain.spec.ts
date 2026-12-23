@@ -32,7 +32,7 @@ import { saveLockfile } from '../lib/lockfile.ts';
 import { saveManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createProofKitStore, createToolchainStore } from '../lib/toolchain-store.ts';
-import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
+import { buildSpecCommandContextFromFetch, buildSpecPerson } from '../testing/command-context.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecIndexDocument,
@@ -642,28 +642,6 @@ const setUpLockedWorld = async (params: {
   await writeLockfile(world.folderPath, buildLockfileOf(params.lockedNames));
 
   return world;
-};
-
-type SpecPerson = {
-  askPerson: AskPerson;
-  questions: string[];
-};
-
-// The edit happens while the question waits for its answer.
-const buildSpecPerson = (answer: string, editProject: () => Promise<void> = () => Promise.resolve()): SpecPerson =>
-{
-  const questions: string[] = [];
-
-  return {
-    askPerson: async (question) =>
-    {
-      questions.push(question);
-      await editProject();
-
-      return answer;
-    },
-    questions: questions,
-  };
 };
 
 const listPackageRequestPaths = (): string[] =>

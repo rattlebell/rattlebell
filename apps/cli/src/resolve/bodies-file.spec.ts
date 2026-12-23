@@ -5,14 +5,14 @@ import type { OpenAssumption } from '@rattlebell/contract/platform-checks';
 import {
   buildSpecBodiesFile,
   buildSpecItemParts,
-  DECOY_BODIES,
-  FORMS_BODIES,
-  GIVES_LIB_BODIES,
-  GLOBAL_BODIES,
-  HOLE_LIB_BODIES,
-  IDLE_LIB_BODIES,
-  LENGTHS_BODIES,
-  RUSTY_BODIES,
+  decoyBodies,
+  formsBodies,
+  givesLibBodies,
+  globalBodies,
+  holeLibBodies,
+  idleLibBodies,
+  lengthsBodies,
+  rustyBodies,
 } from './bodies-file.fixtures.ts';
 import {
   BODIES_FILE_MAX_BYTES,
@@ -85,22 +85,22 @@ describe('findDeclaredAssumptions on files of Rattle', () =>
 {
   it('finds an item of an extern "Rattle" block the crate uses, and one that nothing uses', () =>
   {
-    expect(findDeclaredAssumptions({ bodies: HOLE_LIB_BODIES, crateName: 'hole_lib' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: holeLibBodies, crateName: 'hole_lib' })).toEqual([
       { kind: 'extern-item', name: 'hole_lib::claimed_two' },
     ]);
-    expect(findDeclaredAssumptions({ bodies: IDLE_LIB_BODIES, crateName: 'idle_lib' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: idleLibBodies, crateName: 'idle_lib' })).toEqual([
       { kind: 'extern-item', name: 'idle_lib::claimed_three' },
     ]);
   });
 
   it('finds none in a crate that defines the item of another crate', () =>
   {
-    expect(findDeclaredAssumptions({ bodies: GIVES_LIB_BODIES, crateName: 'gives_lib' })).toEqual([]);
+    expect(findDeclaredAssumptions({ bodies: givesLibBodies, crateName: 'gives_lib' })).toEqual([]);
   });
 
   it('finds the functions of C, also in a module, under another link name, and from a macro', () =>
   {
-    expect(findDeclaredAssumptions({ bodies: FORMS_BODIES, crateName: 'forms' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: formsBodies, crateName: 'forms' })).toEqual([
       { kind: 'foreign', name: 'forms::getpid' },
       { kind: 'foreign', name: 'forms::parent' },
       { kind: 'foreign', name: 'forms::deep::getuid' },
@@ -110,7 +110,7 @@ describe('findDeclaredAssumptions on files of Rattle', () =>
 
   it('finds the functions of Rust, also a method of an impl', () =>
   {
-    expect(findDeclaredAssumptions({ bodies: RUSTY_BODIES, crateName: 'rusty' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: rustyBodies, crateName: 'rusty' })).toEqual([
       { kind: 'foreign', name: 'rusty::text::empty' },
       { kind: 'foreign', name: 'rusty::text::impl-Drop-for-Text::drop' },
     ]);
@@ -118,12 +118,12 @@ describe('findDeclaredAssumptions on files of Rattle', () =>
 
   it('takes no function of the source named adapter for a foreign one', () =>
   {
-    expect(findDeclaredAssumptions({ bodies: DECOY_BODIES, crateName: 'decoy' })).toEqual([]);
+    expect(findDeclaredAssumptions({ bodies: decoyBodies, crateName: 'decoy' })).toEqual([]);
   });
 
   it('finds a path at each side of the length Rattle writes in one byte, and behind a link symbol past it', () =>
   {
-    expect(findDeclaredAssumptions({ bodies: LENGTHS_BODIES, crateName: 'lengths' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: lengthsBodies, crateName: 'lengths' })).toEqual([
       { kind: 'foreign', name: 'lengths::long_symbol' },
       { kind: 'extern-item', name: `lengths::n128_${'q'.repeat(107)}` },
       { kind: 'extern-item', name: `lengths::n254_${'q'.repeat(233)}` },
@@ -133,7 +133,7 @@ describe('findDeclaredAssumptions on files of Rattle', () =>
 
   it('finds the declarations of the allocator in the library of Rattle', () =>
   {
-    expect(findDeclaredAssumptions({ bodies: GLOBAL_BODIES, crateName: 'global' })).toEqual([
+    expect(findDeclaredAssumptions({ bodies: globalBodies, crateName: 'global' })).toEqual([
       { kind: 'extern-item', name: 'global::Held' },
       { kind: 'extern-item', name: 'global::allocate' },
       { kind: 'extern-item', name: 'global::deallocate' },
@@ -147,9 +147,9 @@ describe('findDeclaredAssumptions on a file Rattle does not write so', () =>
 {
   it.each([
     { title: 'an empty file', bodies: new Uint8Array() },
-    { title: 'a file that ends in its header', bodies: HOLE_LIB_BODIES.subarray(0, 45) },
-    { title: 'a file without the header', bodies: HOLE_LIB_BODIES.subarray(1) },
-    { title: 'the file of another crate', bodies: IDLE_LIB_BODIES },
+    { title: 'a file that ends in its header', bodies: holeLibBodies.subarray(0, 45) },
+    { title: 'a file without the header', bodies: holeLibBodies.subarray(1) },
+    { title: 'the file of another crate', bodies: idleLibBodies },
   ])('cannot read $title', (testCase) =>
   {
     expect(findDeclaredAssumptions({ bodies: testCase.bodies, crateName: 'hole_lib' })).toBeNull();
@@ -164,7 +164,7 @@ describe('findDeclaredAssumptions on a file Rattle does not write so', () =>
   {
     const bodies = new Uint8Array(BODIES_FILE_MAX_BYTES);
 
-    bodies.set(GIVES_LIB_BODIES);
+    bodies.set(givesLibBodies);
 
     expect(findDeclaredAssumptions({ bodies: bodies, crateName: 'gives_lib' })).toBeNull();
     expect(findDeclaredAssumptions({ bodies: bodies.subarray(0, -1), crateName: 'gives_lib' })).toEqual([]);
