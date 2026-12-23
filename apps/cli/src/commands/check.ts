@@ -33,7 +33,7 @@ import { CHECK_RULE } from '@rattlebell/contract/platform-checks';
 import { buildInvalidArgumentsError } from '../command.ts';
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import { copyCrateSources } from '../lib/crate-sources.ts';
-import { attemptFileSystemCall, attemptFileSystemCallTolerating, deleteFolderTree } from '../lib/file-system.ts';
+import { attemptFileSystemCall, deleteFolderTree, loadFileTextIfPresent } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatErrorText } from '../lib/format-error.ts';
 import { formatBazelPhaseTimes, parseBazelProfile } from '../resolve/bazel-profile.ts';
@@ -41,6 +41,7 @@ import { findBazelVersionFault } from '../resolve/bazel-version.ts';
 import { BODIES_FILE_MAX_BYTES, findDeclaredAssumptions, listCheckBodiesFiles } from '../resolve/bodies-file.ts';
 import { parseBuildEvents } from '../resolve/build-events.ts';
 import {
+  countDecidedCrates,
   DIAGNOSTIC_MAX_LENGTH,
   getCheckExitStatus,
   hasCrateLeftOpen,
@@ -300,17 +301,6 @@ const findBazelFault = async (params: {
   });
 };
 
-// Null for a file Bazel ended without writing.
-const loadBazelFileText = (path: string): Promise<BellResult<string | null>> =>
-{
-  return attemptFileSystemCallTolerating({
-    action: 'read',
-    path: path,
-    toleratedSystemCodes: ['ENOENT'],
-    call: () => readFile(path, 'utf8'),
-  });
-};
-
 // Null for another URI and for a file:// URI that names no local path, such as one with a host.
 const parseFileUriPath = (uri: string): string | null =>
 {
@@ -405,7 +395,7 @@ const loadDeclarations = async (params: {
 // The times only inform, so a profile that is missing or cannot be read reports nothing.
 const reportBazelPhaseTimes = async (profilePath: string, report: ReportCommandEvent): Promise<void> =>
 {
-  const text = await loadBazelFileText(profilePath);
+  const text = await loadFileTextIfPresent(profilePath);
 
   if (!text.success || text.value === null)
   {
@@ -448,13 +438,14 @@ const runCheckBuild = async (params: {
     return end;
   }
 
-  const buildEventsText = await loadBazelFileText(params.plan.buildEventsPath);
+  const buildEventsText = await loadFileTextIfPresent(params.plan.buildEventsPath);
 
   if (!buildEventsText.success)
   {
     return buildEventsText;
   }
 
+  // Bazel may end before it writes the file.
   const events = parseBuildEvents(buildEventsText.value ?? '');
   const diagnostics = await loadDiagnostics(params.bazel, events);
   const declarations = await loadDeclarations({
@@ -486,8 +477,42 @@ const buildRemainingTimeout = (timeout: ChildProcessTimeout | null, elapsedMs: n
   return { afterMs: Math.max(1, timeout.afterMs - Math.max(0, elapsedMs)), graceMs: timeout.graceMs };
 };
 
+const runPlainCheckBuild = async (params: {
+  bazel: Bazel;
+  plan: CheckPlan;
+  timeout: ChildProcessTimeout | null;
+  report: ReportCommandEvent;
+}): Promise<BellResult<CheckBuild>> =>
+{
+  // An action of the first build may have written into the workspace.
+  const workspace = await createCheckWorkspace(params.plan);
+
+  if (!workspace.success)
+  {
+    return workspace;
+  }
+
+  return runCheckBuild({
+    bazel: params.bazel,
+    plan: params.plan,
+    command: params.plan.bazelCommands.plain,
+    timeout: params.timeout,
+    report: params.report,
+  });
+};
+
+const formatFirstBuildStands = (plainBuild: BellResult<CheckBuild>): string =>
+{
+  if (!plainBuild.success)
+  {
+    return `The second build ended with an error, so the results of the first one stand: ${plainBuild.error.message}`;
+  }
+
+  return 'The second build decided fewer packages, so the results of the first one stand.';
+};
+
 // Builds without the downloads a check can spare, and once more with them when that build left a crate open, since the
-// fault may lie in what it spared. The last build alone decides.
+// fault may lie in what it spared. The second build answers whole, unless it decides fewer crates than the first.
 const runCheckBuilds = async (params: {
   bazel: Bazel;
   plan: CheckPlan;
@@ -518,21 +543,22 @@ const runCheckBuilds = async (params: {
     } before it decided every crate, so ${COMMAND_TEXT} builds once more without sparing downloads.`,
   });
 
-  // An action of the first build may have written into the workspace.
-  const workspace = await createCheckWorkspace(params.plan);
-
-  if (!workspace.success)
-  {
-    return workspace;
-  }
-
-  return runCheckBuild({
+  const plainBuild = await runPlainCheckBuild({
     bazel: params.bazel,
     plan: params.plan,
-    command: params.plan.bazelCommands.plain,
     timeout: buildRemainingTimeout(params.timeout, elapsedMs),
     report: params.context.report,
   });
+  const plainDecidedCount = plainBuild.success ? countDecidedCrates(plainBuild.value.outcomes) : 0;
+
+  if (plainDecidedCount >= countDecidedCrates(sparingBuild.value.outcomes))
+  {
+    return plainBuild;
+  }
+
+  params.context.report({ kind: 'notice', text: formatFirstBuildStands(plainBuild) });
+
+  return sparingBuild;
 };
 
 const formatUndecidedCause = (cause: PackageCheckUndecidedCause): string =>
@@ -651,7 +677,7 @@ export const checkCommand: Command<'check', CheckResult> = {
       rattleTreePath: tree.value.folderPath,
       x86ModelPath: findTreeX86ModelPath(tree.value),
       bazelVersionText: bazelVersionText.value,
-      treeDownloads: await loadTreeDownloads(tree.value.folderPath),
+      treeDownloads: await loadTreeDownloads(tree.value.folderPath, context.report),
     });
 
     if (!plan.success)

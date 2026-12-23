@@ -8,6 +8,7 @@ import {
   lstat,
   mkdir,
   readdir,
+  readFile,
   realpath,
   rename,
   rm,
@@ -191,6 +192,17 @@ export const attemptFileSystemCallTolerating = async <T>(params: {
         throw e;
       }
     },
+  });
+};
+
+// Null for a file that is missing.
+export const loadFileTextIfPresent = async (path: string): Promise<BellResult<string | null>> =>
+{
+  return attemptFileSystemCallTolerating({
+    action: 'read',
+    path: path,
+    toleratedSystemCodes: ['ENOENT'],
+    call: () => readFile(path, 'utf8'),
   });
 };
 

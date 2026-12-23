@@ -169,7 +169,7 @@ Bazel downloads the Bazel modules Rattle depends on, as named in the `MODULE.baz
 
 The lockfile comes from the tree on each run, and `bell check` keeps none between runs, since code that a package gets to run in a step could change a kept one.
 
-When this build ends with a crate still open and no failed step of a package to explain it, such as for a damaged lockfile, `bell check` says so, writes the workspace anew, and builds once more without any of this. That second build decides alone, so a fault in what spares the downloads costs time and changes no result. A timeout, an interrupt, and a kill start no second build.
+When this build ends with a crate still open and no failed step of a package to explain it, such as for a damaged lockfile, `bell check` says so, writes the workspace anew, and builds once more without any of this. The results of the second build count, unless it decides fewer packages than the first one did, such as on the timeout or without a network; then those of the first one stand. `bell check` never mixes the two, so a fault in what spares the downloads costs time and changes no result. A timeout, an interrupt, and a kill start no second build.
 
 ## The machine
 

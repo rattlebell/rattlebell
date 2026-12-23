@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { OpenAssumption } from '@rattlebell/contract/platform-checks';
 import type { BuildEventFailedAction, BuildEventSummary } from './build-events.ts';
-import type { CrateRunOutcome, PackageCheckResult, TargetRunOutcome } from './check-outcome.ts';
+import type { BazelRunEnd, CrateRunOutcome, PackageCheckResult, TargetRunOutcome } from './check-outcome.ts';
 import type { CheckCrate, CheckCrateKind } from './check-plan.ts';
 
 import {
@@ -17,6 +17,7 @@ import { versionSchema } from '@rattlebell/contract/versions';
 
 import { parseBuildEvents } from './build-events.ts';
 import {
+  countDecidedCrates,
   DIAGNOSTIC_MAX_LENGTH,
   findRefusedGoal,
   getCheckExitStatus,
@@ -935,7 +936,7 @@ describe('hasCrateLeftOpen', () =>
 {
   const lib = buildSpecCheckCrate({ name: 'lib' });
 
-  const buildSpecEndedOutcome = (end: Exclude<ChildProcessEnd, { kind: 'timed-out'; }>): TargetRunOutcome =>
+  const buildSpecEndedOutcome = (end: BazelRunEnd): TargetRunOutcome =>
   {
     return { kind: 'not-built', cause: { kind: 'bazel-ended', end: end } };
   };
@@ -970,7 +971,7 @@ describe('hasCrateLeftOpen', () =>
     expect(hasCrateLeftOpen(outcomes)).toBe(testCase.leftOpen);
   });
 
-  it.each<{ end: Exclude<ChildProcessEnd, { kind: 'timed-out'; }>; leftOpen: boolean; }>([
+  it.each<{ end: BazelRunEnd; leftOpen: boolean; }>([
     { end: { kind: 'exited', exitCode: 0 }, leftOpen: true },
     { end: { kind: 'exited', exitCode: 8 }, leftOpen: false },
     { end: { kind: 'exited', exitCode: 48 }, leftOpen: true },
@@ -983,6 +984,36 @@ describe('hasCrateLeftOpen', () =>
     const outcome = buildSpecRunOutcome({ crate: lib, ownOutcome: buildSpecEndedOutcome(testCase.end) });
 
     expect(hasCrateLeftOpen([outcome])).toBe(testCase.leftOpen);
+  });
+});
+
+describe('countDecidedCrates', () =>
+{
+  it('counts the accepted and the refused crates, and no undecided one', () =>
+  {
+    const outcomes = runSpecOutcomes({
+      crates: [
+        buildSpecCheckCrate({ name: 'base' }),
+        buildSpecCheckCrate({ name: 'lib' }),
+        buildSpecCheckCrate({ name: 'above_lib', dependencyNames: ['lib'] }),
+        buildSpecCheckCrate({ name: 'open' }),
+        buildSpecCheckCrate({ name: 'above_open', dependencyNames: ['open'] }),
+      ],
+      events: {
+        builtLabels: ['//base:base', '//verdict/base:verdict'],
+        failedActions: [buildSpecFailedAction({ packageName: 'lib' })],
+      },
+      diagnostic: formatSpecRefusalDiagnostic({ goal: 'sum_positive', path: 'lib/src/sum.rt' }),
+    });
+
+    expect(countDecidedCrates(outcomes)).toBe(3);
+  });
+
+  it('answers 0 for a build that decided nothing', () =>
+  {
+    const outcomes = runSpecOutcomes({ crates: [buildSpecCheckCrate({ name: 'lib' })], events: {} });
+
+    expect(countDecidedCrates(outcomes)).toBe(0);
   });
 });
 

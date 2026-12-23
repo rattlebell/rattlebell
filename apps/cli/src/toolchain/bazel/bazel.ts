@@ -5,7 +5,7 @@ import type {
 } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-export type BazelRun = {
+type BazelRun = {
   command: string[];
   // Null runs the command without a bound.
   timeout: ChildProcessTimeout | null;

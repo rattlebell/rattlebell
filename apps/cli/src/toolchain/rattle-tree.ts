@@ -2,12 +2,12 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 
+import type { ReportCommandEvent } from '../command.ts';
 import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
-import type { TreeDownloads } from '../resolve/check-plan.ts';
 import type { CompilerRoute } from './host.ts';
 import type { RattleTreeFolderFound } from './rattle-home.ts';
 
-import { readFile, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import {
@@ -17,8 +17,7 @@ import {
 } from '@rattlebell/archive/proof-kit-rules';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 
-import { attemptFileSystemCall, isExecutableFile, loadRealPath } from '../lib/file-system.ts';
-import { MODULE_LOCKFILE_NAME } from '../resolve/check-plan.ts';
+import { isExecutableFile, loadFileTextIfPresent, loadRealPath } from '../lib/file-system.ts';
 import { findRattleTreeFolder, rattleHomeCheckoutAdvice, validateRattleTreeFolder } from './rattle-home.ts';
 
 type RattleTreePathKind = 'file' | 'executable-file' | 'folder';
@@ -92,29 +91,49 @@ export const findTreeX86ModelPath = (tree: RattleTreeFolderFound): string | null
   }
 };
 
-// Null for a file that is missing or cannot be read.
-const loadTreeFileText = async (path: string): Promise<string | null> =>
-{
-  const text = await attemptFileSystemCall({ action: 'read', path: path, call: () => readFile(path, 'utf8') });
-
-  return text.success ? text.value : null;
+// What a Rattle tree carries of the downloads of Bazel; a null path means it carries the lockfile alone.
+export type TreeDownloads = {
+  moduleLockfileText: string;
+  repositoryCachePath: string | null;
 };
 
-// What the tree spares a build. A part of it that is missing or cannot be read counts as absent, because a build does
-// without it.
-export const loadTreeDownloads = async (treeFolderPath: string): Promise<TreeDownloads> =>
+// Null for a lockfile that is missing or cannot be read, because a build does without it.
+const loadModuleLockfileText = async (path: string, report: ReportCommandEvent): Promise<string | null> =>
+{
+  const text = await loadFileTextIfPresent(path);
+
+  if (!text.success)
+  {
+    report({ kind: 'notice', text: `${text.error.message} bell check goes on without that file.` });
+
+    return null;
+  }
+
+  return text.value;
+};
+
+export const loadTreeDownloads = async (
+  treeFolderPath: string,
+  report: ReportCommandEvent,
+): Promise<TreeDownloads | null> =>
 {
   const repositoryCachePath = join(treeFolderPath, PROOF_KIT_REPOSITORY_CACHE_PATH);
-  const offlineLockfileText = await loadTreeFileText(join(treeFolderPath, PROOF_KIT_MODULE_LOCKFILE_PATH));
+  const offlineLockfilePath = join(treeFolderPath, PROOF_KIT_MODULE_LOCKFILE_PATH);
+  const offlineLockfileText = await loadModuleLockfileText(offlineLockfilePath, report);
 
   if (offlineLockfileText !== null && await isRattleTreePathPresent(repositoryCachePath, 'folder'))
   {
-    return { kind: 'offline', moduleLockfileText: offlineLockfileText, repositoryCachePath: repositoryCachePath };
+    return { moduleLockfileText: offlineLockfileText, repositoryCachePath: repositoryCachePath };
   }
 
-  const lockfileText = await loadTreeFileText(join(treeFolderPath, MODULE_LOCKFILE_NAME));
+  const lockfileText = await loadModuleLockfileText(join(treeFolderPath, 'MODULE.bazel.lock'), report);
 
-  return lockfileText === null ? { kind: 'none' } : { kind: 'locked', moduleLockfileText: lockfileText };
+  if (lockfileText === null)
+  {
+    return null;
+  }
+
+  return { moduleLockfileText: lockfileText, repositoryCachePath: null };
 };
 
 export type RattleTreeSourceFolder = {

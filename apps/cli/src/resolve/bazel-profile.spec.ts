@@ -44,7 +44,7 @@ describe('parseBazelProfile', () =>
       buildSpecEvent({ category: 'general information', startMs: 0, durationMs: 10_000 }),
     ]);
 
-    expect(parseBazelProfile(text)).toEqual({ startMs: 1000, fetchMs: 2000, analysisMs: 4000, actionMs: 4000 });
+    expect(parseBazelProfile(text)).toEqual({ launchMs: 1000, fetchMs: 2000, analysisMs: 4000, actionMs: 4000 });
   });
 
   it('answers no start for a run whose events begin after 0', () =>
@@ -54,7 +54,7 @@ describe('parseBazelProfile', () =>
       buildSpecEvent({ category: 'general information', startMs: 1000, durationMs: 1000 }),
     ]);
 
-    expect(parseBazelProfile(text)).toEqual({ startMs: 0, fetchMs: 0, analysisMs: 1000, actionMs: 1000 });
+    expect(parseBazelProfile(text)).toEqual({ launchMs: 0, fetchMs: 0, analysisMs: 1000, actionMs: 1000 });
   });
 
   it('counts an action before 0 for the start alone', () =>
@@ -64,7 +64,7 @@ describe('parseBazelProfile', () =>
       buildSpecEvent({ category: 'Fetching repository', startMs: -5000, durationMs: 1000 }),
     ]);
 
-    expect(parseBazelProfile(text)).toEqual({ startMs: 5000, fetchMs: 0, analysisMs: 0, actionMs: 1000 });
+    expect(parseBazelProfile(text)).toEqual({ launchMs: 5000, fetchMs: 0, analysisMs: 0, actionMs: 1000 });
   });
 
   it.each([
@@ -91,7 +91,7 @@ describe('parseBazelProfile', () =>
       { cat: 'action processing', ph: 'X', ts: 0 },
     ]);
 
-    expect(parseBazelProfile(text)).toEqual({ startMs: 1000, fetchMs: 0, analysisMs: 0, actionMs: 0 });
+    expect(parseBazelProfile(text)).toEqual({ launchMs: 1000, fetchMs: 0, analysisMs: 0, actionMs: 0 });
   });
 
   it('reads more events than a call takes arguments', () =>
@@ -102,7 +102,7 @@ describe('parseBazelProfile', () =>
     });
 
     expect(parseBazelProfile(formatSpecProfile(events))).toEqual({
-      startMs: 0,
+      launchMs: 0,
       fetchMs: 0,
       analysisMs: 0,
       actionMs: 1,
@@ -114,7 +114,7 @@ describe('formatBazelPhaseTimes', () =>
 {
   it('names the whole run and each part in seconds with one decimal', () =>
   {
-    expect(formatBazelPhaseTimes({ startMs: 1320, fetchMs: 5240, analysisMs: 2610, actionMs: 28_230 })).toBe(
+    expect(formatBazelPhaseTimes({ launchMs: 1320, fetchMs: 5240, analysisMs: 2610, actionMs: 28_230 })).toBe(
       'Bazel took 37.4 s: 1.3 s to start, 5.2 s for fetches, 2.6 s for the analysis, 28.2 s for the actions.',
     );
   });

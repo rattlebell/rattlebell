@@ -27,8 +27,8 @@ type ProfileInterval = {
 };
 
 // Disjoint parts that add up to the whole run.
-export type BazelPhaseTimes = {
-  startMs: number;
+type BazelPhaseTimes = {
+  launchMs: number;
   fetchMs: number;
   // What is neither of the others, for the most part the analysis.
   analysisMs: number;
@@ -98,14 +98,14 @@ export const parseBazelProfile = (text: string): BazelPhaseTimes | null =>
   const actions = intervals.filter((interval) => interval.category === ACTION_CATEGORY);
   const fetches = intervals.filter((interval) => FETCH_CATEGORIES.includes(interval.category));
 
-  const startUs = Math.max(0, Math.min(0, runEndUs) - runStartUs);
+  const launchUs = Math.max(0, Math.min(0, runEndUs) - runStartUs);
   const actionUs = measureCoveredUs(actions);
   const fetchUs = measureCoveredUs([...actions, ...fetches]) - actionUs;
   // A fraction in the times can leave a rest just below 0.
-  const analysisUs = Math.max(0, runEndUs - runStartUs - startUs - fetchUs - actionUs);
+  const analysisUs = Math.max(0, runEndUs - runStartUs - launchUs - fetchUs - actionUs);
 
   return {
-    startMs: startUs / 1000,
+    launchMs: launchUs / 1000,
     fetchMs: fetchUs / 1000,
     analysisMs: analysisUs / 1000,
     actionMs: actionUs / 1000,
@@ -119,9 +119,9 @@ const formatSeconds = (durationMs: number): string =>
 
 export const formatBazelPhaseTimes = (times: BazelPhaseTimes): string =>
 {
-  const runMs = times.startMs + times.fetchMs + times.analysisMs + times.actionMs;
+  const runMs = times.launchMs + times.fetchMs + times.analysisMs + times.actionMs;
 
-  return `Bazel took ${formatSeconds(runMs)}: ${formatSeconds(times.startMs)} to start, ${
+  return `Bazel took ${formatSeconds(runMs)}: ${formatSeconds(times.launchMs)} to start, ${
     formatSeconds(times.fetchMs)
   } for fetches, ${formatSeconds(times.analysisMs)} for the analysis, ${
     formatSeconds(times.actionMs)

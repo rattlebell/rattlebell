@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Manifest } from '@rattlebell/contract/manifest';
-import type { TreeDownloads } from './check-plan.ts';
+import type { TreeDownloads } from '../toolchain/rattle-tree.ts';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
@@ -19,13 +19,37 @@ const SPEC_BAZEL_VERSION_TEXT = '9.3.1\n';
 const SPEC_OVERRIDE_FLAG =
   '--override_repository=rattle++antt_src+antt_src=/work/app/.rattlebell/check/workspace/prover-stand-in';
 
+const buildSpecBazelCommand = (params: {
+  x86ModelFlags: string[];
+  downloadFlags: string[];
+  targetLabels: string[];
+}): string[] =>
+{
+  return [
+    'bazel',
+    'build',
+    '--keep_going',
+    '--define=checked=take',
+    ...params.x86ModelFlags,
+    '--sandbox_default_allow_network=false',
+    '--incompatible_strict_action_env',
+    '--build_event_json_file=/work/app/.rattlebell/check/build-events.json',
+    '--profile=/work/app/.rattlebell/check/bazel-profile.json',
+    '--color=no',
+    '--curses=no',
+    ...params.downloadFlags,
+    '--',
+    ...params.targetLabels,
+  ];
+};
+
 const planSpecCheck = (params: {
   packages: Record<string, unknown>;
   rootManifest: Manifest;
   crateManifests: Manifest[];
   rattleTreePath?: string;
   x86ModelPath?: string | null;
-  treeDownloads?: TreeDownloads;
+  treeDownloads?: TreeDownloads | null;
 }): ReturnType<typeof planCheck> =>
 {
   return planCheck({
@@ -36,7 +60,7 @@ const planSpecCheck = (params: {
     rattleTreePath: params.rattleTreePath ?? SPEC_RATTLE_TREE_PATH,
     x86ModelPath: params.x86ModelPath ?? null,
     bazelVersionText: SPEC_BAZEL_VERSION_TEXT,
-    treeDownloads: params.treeDownloads ?? { kind: 'none' },
+    treeDownloads: params.treeDownloads ?? null,
   });
 };
 
@@ -44,7 +68,7 @@ const planSpecRootCheck = (params: {
   root: string;
   rattleTreePath?: string;
   x86ModelPath?: string;
-  treeDownloads?: TreeDownloads;
+  treeDownloads?: TreeDownloads | null;
 }): ReturnType<typeof planCheck> =>
 {
   return planSpecCheck({
@@ -53,7 +77,7 @@ const planSpecRootCheck = (params: {
     crateManifests: [],
     rattleTreePath: params.rattleTreePath ?? SPEC_RATTLE_TREE_PATH,
     x86ModelPath: params.x86ModelPath ?? null,
-    treeDownloads: params.treeDownloads ?? { kind: 'none' },
+    treeDownloads: params.treeDownloads ?? null,
   });
 };
 
@@ -73,6 +97,15 @@ describe('planCheck', () =>
 {
   it('plans the workspace, the copies, and the Bazel run of a library with a chain of dependencies', () =>
   {
+    const targetLabels = [
+      '//text_utils:text_utils',
+      '//geometry:geometry',
+      '//app:app',
+      '//verdict/text_utils:verdict',
+      '//verdict/geometry:verdict',
+      '//verdict/app:verdict',
+    ];
+
     const outcome = planSpecCheck({
       packages: {
         geometry: buildSpecRegistryEntry(['text_utils']),
@@ -212,46 +245,16 @@ rattle_binary(
           { packageFolderPath: '/work/app', workspaceCrateFolderPath: '/work/app/.rattlebell/check/workspace/app' },
         ],
         bazelCommands: {
-          sparing: [
-            'bazel',
-            'build',
-            '--keep_going',
-            '--define=checked=take',
-            '--sandbox_default_allow_network=false',
-            '--incompatible_strict_action_env',
-            '--build_event_json_file=/work/app/.rattlebell/check/build-events.json',
-            '--profile=/work/app/.rattlebell/check/bazel-profile.json',
-            '--color=no',
-            '--curses=no',
-            SPEC_OVERRIDE_FLAG,
-            '--',
-            '//text_utils:text_utils',
-            '//geometry:geometry',
-            '//app:app',
-            '//verdict/text_utils:verdict',
-            '//verdict/geometry:verdict',
-            '//verdict/app:verdict',
-          ],
-          plain: [
-            'bazel',
-            'build',
-            '--keep_going',
-            '--define=checked=take',
-            '--sandbox_default_allow_network=false',
-            '--incompatible_strict_action_env',
-            '--build_event_json_file=/work/app/.rattlebell/check/build-events.json',
-            '--profile=/work/app/.rattlebell/check/bazel-profile.json',
-            '--color=no',
-            '--curses=no',
-            '--lockfile_mode=off',
-            '--',
-            '//text_utils:text_utils',
-            '//geometry:geometry',
-            '//app:app',
-            '//verdict/text_utils:verdict',
-            '//verdict/geometry:verdict',
-            '//verdict/app:verdict',
-          ],
+          sparing: buildSpecBazelCommand({
+            x86ModelFlags: [],
+            downloadFlags: [SPEC_OVERRIDE_FLAG],
+            targetLabels: targetLabels,
+          }),
+          plain: buildSpecBazelCommand({
+            x86ModelFlags: [],
+            downloadFlags: ['--lockfile_mode=off'],
+            targetLabels: targetLabels,
+          }),
         },
         crates: [
           {
@@ -366,37 +369,32 @@ rattle_binary(
   {
     const outcome = planSpecRootCheck({ root: 'src/lib.rt', x86ModelPath: '/store/proof-kits/kit/x86-model' });
 
-    expect(outcome.success && outcome.value.bazelCommands.sparing).toEqual([
-      'bazel',
-      'build',
-      '--keep_going',
-      '--define=checked=take',
-      '--repo_env=X86_MODEL=/store/proof-kits/kit/x86-model',
-      '--sandbox_default_allow_network=false',
-      '--incompatible_strict_action_env',
-      '--build_event_json_file=/work/app/.rattlebell/check/build-events.json',
-      '--profile=/work/app/.rattlebell/check/bazel-profile.json',
-      '--color=no',
-      '--curses=no',
-      SPEC_OVERRIDE_FLAG,
-      '--',
-      '//app:app',
-      '//verdict/app:verdict',
-    ]);
+    expect(outcome.success && outcome.value.bazelCommands.sparing).toEqual(buildSpecBazelCommand({
+      x86ModelFlags: ['--repo_env=X86_MODEL=/store/proof-kits/kit/x86-model'],
+      downloadFlags: [SPEC_OVERRIDE_FLAG],
+      targetLabels: ['//app:app', '//verdict/app:verdict'],
+    }));
     expect(outcome.success && outcome.value.bazelCommands.plain).toContain(
       '--repo_env=X86_MODEL=/store/proof-kits/kit/x86-model',
     );
   });
 
-  it.each<{ treeDownloads: TreeDownloads; lockfileTexts: string[]; offlineFlags: string[]; }>([
-    { treeDownloads: { kind: 'none' }, lockfileTexts: [], offlineFlags: [] },
+  it.each<{
+    title: string;
+    treeDownloads: TreeDownloads | null;
+    lockfileTexts: string[];
+    offlineFlags: string[];
+  }>([
+    { title: 'without a lockfile', treeDownloads: null, lockfileTexts: [], offlineFlags: [] },
     {
-      treeDownloads: { kind: 'locked', moduleLockfileText: '{"a":1}\n' },
+      title: 'with a lockfile alone',
+      treeDownloads: { moduleLockfileText: '{"a":1}\n', repositoryCachePath: null },
       lockfileTexts: ['{"a":1}\n'],
       offlineFlags: [],
     },
     {
-      treeDownloads: { kind: 'offline', moduleLockfileText: '{"b":2}\n', repositoryCachePath: '/kit/offline/cache' },
+      title: 'with a lockfile and a repository cache',
+      treeDownloads: { moduleLockfileText: '{"b":2}\n', repositoryCachePath: '/kit/offline/cache' },
       lockfileTexts: ['{"b":2}\n'],
       offlineFlags: [
         '--lockfile_mode=error',
@@ -405,7 +403,7 @@ rattle_binary(
         '--repo_contents_cache=',
       ],
     },
-  ])('spares what a tree with the downloads $treeDownloads.kind carries, in the sparing command alone', (testCase) =>
+  ])('spares what a tree $title carries, in the sparing command alone', (testCase) =>
   {
     const plan = getSpecValue(planSpecRootCheck({ root: 'src/main.rt', treeDownloads: testCase.treeDownloads }));
     const planWithoutDownloads = getSpecValue(planSpecRootCheck({ root: 'src/main.rt' }));

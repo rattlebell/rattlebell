@@ -191,6 +191,11 @@ export const buildFakeRegistrySpecContext = (params: {
   return { context: context, reportedEvents: reportedEvents };
 };
 
+export const listSpecNoticeTexts = (events: CommandEvent[]): string[] =>
+{
+  return events.flatMap((event) => event.kind === 'notice' ? [event.text] : []);
+};
+
 // The number of writes to the terminal, through console or the streams of the process, while run runs.
 export const countTerminalWrites = async (run: () => Promise<unknown>): Promise<number> =>
 {

@@ -25,7 +25,7 @@ export const DIAGNOSTIC_MAX_LENGTH = 16_000;
 export const BAZEL_INTERRUPTED_EXIT_CODE = 8;
 
 // An end of the run of Bazel other than its timeout.
-type BazelRunEnd = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
+export type BazelRunEnd = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
 
 type TargetNotBuiltCauseDependency = {
   kind: 'dependency';
@@ -612,6 +612,12 @@ export const toPackageCheckResults = (outcomes: CrateRunOutcome[]): PackageCheck
   }
 
   return [...results.values()];
+};
+
+// How many crates of a build are accepted or refused.
+export const countDecidedCrates = (outcomes: CrateRunOutcome[]): number =>
+{
+  return toPackageCheckResults(outcomes).filter((result) => result.state !== 'undecided').length;
 };
 
 // 2 when any package is refused, 3 when none is refused and any is undecided, 0 when every package is accepted; 1 stays
