@@ -1,7 +1,7 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
-import type { RattleRevision, ToolchainTarget } from '@rattlebell/contract/toolchains';
+import type { RattleRevision } from '@rattlebell/contract/toolchains';
 
 import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
 import type { CompilerCommandText, CompilerRoute } from './host.ts';
@@ -9,9 +9,6 @@ import type { CompilerCommandText, CompilerRoute } from './host.ts';
 import { resolve } from 'node:path';
 
 import { findAvx2Fault } from './host.ts';
-
-// The one target Rattle builds for, so the target of every toolchain bell installs.
-export const HOST_TOOLCHAIN_TARGET: ToolchainTarget = 'x86_64-linux';
 
 type RattleTreeFolderRattleHome = {
   kind: 'rattle-home';

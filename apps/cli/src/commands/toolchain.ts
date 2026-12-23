@@ -18,8 +18,9 @@ import { loadLockfile, saveLockfile } from '../lib/lockfile.ts';
 import { loadProject, saveManifest } from '../lib/project.ts';
 import { toArchiveStream } from '../lib/registry.ts';
 import { toListedToolchain } from '../lib/toolchain-store.ts';
+import { HOST_TOOLCHAIN_TARGET } from '../toolchain/host.ts';
 import { installProofKit, loadProofKitState, planProofKitInstall } from '../toolchain/proof-kit.ts';
-import { HOST_TOOLCHAIN_TARGET, matchLockedToolchain } from '../toolchain/rattle-home.ts';
+import { matchLockedToolchain } from '../toolchain/rattle-home.ts';
 
 const INSTALL_USAGE = 'bell toolchain install [<rattle>]';
 
