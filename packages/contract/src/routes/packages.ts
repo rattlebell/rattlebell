@@ -5,7 +5,12 @@ import { indexDocumentSchema } from '../index-document.ts';
 import { keywordQuerySchema } from '../keywords.ts';
 import { ARCHIVE_FILE_MAX_COUNT } from '../limits.ts';
 import { packageNameSchema, scopeSchema } from '../names.ts';
-import { platformCheckIdentitySchema, platformCheckSchema, platformCheckStateSchema } from '../platform-checks.ts';
+import {
+  latestPlatformChecksSchema,
+  platformCheckIdentitySchema,
+  platformCheckSchema,
+  platformCheckStateSchema,
+} from '../platform-checks.ts';
 import { versionSchema } from '../versions.ts';
 import { downloadCountSchema } from './downloads.ts';
 
@@ -144,5 +149,15 @@ export const packagesRoutes = {
     accepts: [],
     request: platformCheckIdentitySchema,
     response: platformCheckSchema,
+  },
+  // The first checks that finished last over all packages, accepted, refused, and undecided alike, and the checks that
+  // run now, at most LATEST_PLATFORM_CHECK_MAX_COUNT in each list. Packages of every owner appear, the examples too.
+  getLatestPlatformChecks: {
+    kind: 'json',
+    method: 'GET',
+    path: '/platform-checks/latest',
+    accepts: [],
+    request: z.object({}),
+    response: latestPlatformChecksSchema,
   },
 } satisfies RouteGroup;
