@@ -202,14 +202,23 @@ const findIndexTestedToolchain = async (params: {
   return { success: true, value: toolchain };
 };
 
-const buildFrozenError = (message: string, target: TestedToolchainTarget): BellError =>
+const buildFrozenError = (params: {
+  message: string;
+  target: TestedToolchainTarget;
+  // The commit the arguments name, which the fix keeps; null without one.
+  rattle: RattleRevision | null;
+}): BellError =>
 {
+  const commandText = [
+    buildInstallCommandText(params.target),
+    ...(params.rattle === null ? [] : [params.rattle]),
+    '--no-frozen-lockfile',
+  ].join(' ');
+
   return {
     code: 'lockfile-frozen',
-    message: message,
-    fix: `Run \`${
-      buildInstallCommandText(target)
-    } --no-frozen-lockfile\` outside CI, then commit the new ${LOCKFILE_FILE_NAME}.`,
+    message: params.message,
+    fix: `Run \`${commandText}\` outside CI, then commit the new ${LOCKFILE_FILE_NAME}.`,
   };
 };
 
@@ -263,12 +272,13 @@ export const installTestedToolchain = async (params: {
   {
     return {
       success: false,
-      error: buildFrozenError(
-        `${LOCKFILE_FILE_NAME} locks no tested toolchain for ${params.target}${
+      error: buildFrozenError({
+        message: `${LOCKFILE_FILE_NAME} locks no tested toolchain for ${params.target}${
           wanted === null ? '' : ` of Rattle ${wanted}`
         }, and a frozen install never writes one.`,
-        params.target,
-      ),
+        target: params.target,
+        rattle: params.rattle,
+      }),
     };
   }
 

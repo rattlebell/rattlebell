@@ -224,6 +224,16 @@ describe('bell toolchain install --target aarch64-darwin', () =>
     expect(fakeRegistry.requests).toEqual([]);
   });
 
+  it('keeps the commit of the arguments in the fix of a frozen lockfile', async () =>
+  {
+    const context = await setUpContext({ pin: null, lockfile: { formatVersion: 1, packages: {} } });
+    const installed = await runInstall(context, { frozen: true, positionals: [OTHER_RATTLE] });
+
+    expect(installed.success ? '' : installed.error.fix).toContain(
+      `bell toolchain install --target aarch64-darwin ${OTHER_RATTLE} --no-frozen-lockfile`,
+    );
+  });
+
   it('answers integrity-mismatch for other bytes and leaves the lockfile as it is', async () =>
   {
     const wanted = serveTestedToolchain({ rattle: SPEC_RATTLE, portText: 'wanted' });
