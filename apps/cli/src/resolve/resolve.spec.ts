@@ -19,6 +19,7 @@ import {
   buildContradictingRootRanges,
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
 
+import { getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecAcceptedCheck,
   buildSpecIndexDocumentFromVersions,
@@ -191,24 +192,14 @@ const resolveWith = (params: {
   });
 };
 
-const expectResolved = (result: BellResult<Resolution>): Resolution =>
-{
-  if (!result.success)
-  {
-    throw new Error(`Expected a resolution, got ${result.error.code}: ${result.error.message}`);
-  }
-
-  return result.value;
-};
-
 const expectResolution = (result: BellResult<Resolution>): Lockfile =>
 {
-  return expectResolved(result).lockfile;
+  return getSpecValue(result).lockfile;
 };
 
 const expectPassedOver = (result: BellResult<Resolution>): PassedOverPackage[] =>
 {
-  return expectResolved(result).passedOver;
+  return getSpecValue(result).passedOver;
 };
 
 const findResolvedPackage = (result: BellResult<Resolution>, name: string): LockedPackage | undefined =>

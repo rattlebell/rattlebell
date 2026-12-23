@@ -7,7 +7,7 @@ import type { ToolchainIdentity } from '@rattlebell/contract/toolchains';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { removeManifestDependencies } from '@rattlebell/contract/manifest';
+import { MANIFEST_FILE_NAME, removeManifestDependencies } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildExactRange, rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 
@@ -17,7 +17,7 @@ import type { Project } from '../lib/project.ts';
 import type { InstallResult } from './install.ts';
 
 import { parseDependencyArguments, parsePackageVersionArgument } from '../lib/package-arguments.ts';
-import { loadProject } from '../lib/project.ts';
+import { loadManifest, loadProject } from '../lib/project.ts';
 import {
   findRefusedPlatformCheck,
   findShownRefusal,
@@ -26,7 +26,7 @@ import {
 } from '../resolve/failed-proof.ts';
 import { getProjectToolchain } from '../toolchain/host.ts';
 import { formatInstallSummary, installChangedManifest } from './install.ts';
-import { buildUnconfirmedStepError } from './unconfirmed-step.ts';
+import { buildChangedProjectError, buildUnconfirmedStepError } from './unconfirmed-step.ts';
 
 const FAILED_PROOF_USAGE = 'bell add <name>@<exact version> --allow-failed-proof';
 
@@ -357,9 +357,29 @@ const addFailedProofDependency = async (
     return confirmed;
   }
 
+  // The question can wait for minutes, so an edit made meanwhile stays.
+  const manifest = await loadManifest(project.value.folderPath);
+
+  if (!manifest.success)
+  {
+    return manifest;
+  }
+
+  if (manifest.value.rattle !== project.value.manifest.rattle)
+  {
+    return {
+      success: false,
+      error: buildChangedProjectError({
+        shown: 'The proof that failed',
+        change: `${MANIFEST_FILE_NAME} holds another pin`,
+        fix: `Run \`${formatFailedProofAddCommand(argument.value)}\` again and answer its question anew.`,
+      }),
+    };
+  }
+
   return installAddedDependencies({
     context: context,
-    project: project.value,
+    project: { folderPath: project.value.folderPath, manifest: manifest.value },
     dependencyArguments: [{ name: argument.value.name, range: buildExactRange(argument.value.version) }],
     list: 'failedProofDependencies',
   });

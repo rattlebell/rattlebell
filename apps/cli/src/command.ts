@@ -57,7 +57,6 @@ export type AskPerson = (question: string) => Promise<string>;
 export type CommandContext = {
   cwd: string;
   env: Record<string, string>;
-  // The version of the bell that runs.
   bellVersion: Version;
   registryUrl: string;
   // Carries the token of RATTLEBELL_TOKEN, else the stored token of registryUrl, when there is one.

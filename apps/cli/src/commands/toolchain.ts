@@ -3,6 +3,8 @@ import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
 import type { IndexToolchain, RattleRevision, ToolchainIdentity } from '@rattlebell/contract/toolchains';
 import type { Integrity } from '@rattlebell/contract/versions';
 
+import { isDeepStrictEqual } from 'node:util';
+
 import { collectResults } from '@rattlebell/contract/errors';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
@@ -11,13 +13,13 @@ import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { Project } from '../lib/project.ts';
-import type { RefusedLockedVersion, UncheckedPackage } from '../resolve/locked-versions.ts';
+import type { UnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import type { ProofKitState } from '../resolve/proof-kit-state.ts';
 import type { ProofKitInstallPlan, ProofKitInstallResult } from '../toolchain/proof-kit.ts';
 
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { loadLockfile, saveLockfile } from '../lib/lockfile.ts';
-import { loadProject, saveManifest } from '../lib/project.ts';
+import { loadManifest, loadProject, saveManifest } from '../lib/project.ts';
 import { toArchiveStream } from '../lib/registry.ts';
 import { toListedToolchain } from '../lib/toolchain-store.ts';
 import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
@@ -26,28 +28,26 @@ import { HOST_TOOLCHAIN_TARGET } from '../toolchain/host.ts';
 import { installProofKit, loadProofKitState, planProofKitInstall } from '../toolchain/proof-kit.ts';
 import { matchLockedToolchain } from '../toolchain/rattle-home.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
-import { buildUnconfirmedStepError } from './unconfirmed-step.ts';
+import { buildChangedProjectError, buildUnconfirmedStepError } from './unconfirmed-step.ts';
 
 const INSTALL_USAGE = 'bell toolchain install [<rattle>]';
 
 const RATTLE_HOME_FALLBACK =
   'RATTLE_HOME still works: set it to the folder rattle of a checkout of the Rattle repository in which the compiler was built.';
 
-// The locked packages a change of the pin leaves without a known proof; both lists are empty when the pin stays.
-type PinChangeReport = {
-  unproved: RefusedLockedVersion[];
-  unchecked: UncheckedPackage[];
-};
+// What a run reports that leaves the pin as it is, so it leaves no locked package without a known proof.
+const emptyPinChangeReport: UnprovedLockedVersions = { unproved: [], unchecked: [] };
 
-const emptyPinChangeReport: PinChangeReport = { unproved: [], unchecked: [] };
-
-export type ToolchainInstallResult = PinChangeReport & {
+type StoreInstallResult = {
   toolchain: LockedToolchain;
   // false when the store already held the toolchain.
   installed: boolean;
   // null without --proof-kit.
   proofKit: ProofKitInstallResult | null;
 };
+
+// The lists hold the locked packages a change of the pin leaves without a known proof.
+export type ToolchainInstallResult = StoreInstallResult & UnprovedLockedVersions;
 
 type ToolchainLsEntry = {
   rattle: RattleRevision;
@@ -264,8 +264,7 @@ const installListedToolchain = async (params: {
   locked: LockedToolchain | null;
   // null without --proof-kit.
   proofKitPlan: ProofKitInstallPlan | null;
-  pinChange: PinChangeReport;
-}): Promise<BellResult<ToolchainInstallResult>> =>
+}): Promise<BellResult<StoreInstallResult>> =>
 {
   const listed = toListedToolchain(params.indexToolchain);
   const mismatch = findLockedIntegrityMismatch(params.locked, listed);
@@ -288,10 +287,7 @@ const installListedToolchain = async (params: {
 
   if (params.proofKitPlan === null)
   {
-    return {
-      success: true,
-      value: { toolchain: listed, installed: installed.value, proofKit: null, ...params.pinChange },
-    };
+    return { success: true, value: { toolchain: listed, installed: installed.value, proofKit: null } };
   }
 
   const proofKit = await installProofKit({
@@ -305,10 +301,7 @@ const installListedToolchain = async (params: {
     return proofKit;
   }
 
-  return {
-    success: true,
-    value: { toolchain: listed, installed: installed.value, proofKit: proofKit.value, ...params.pinChange },
-  };
+  return { success: true, value: { toolchain: listed, installed: installed.value, proofKit: proofKit.value } };
 };
 
 const isPinChanged = (files: ProjectFiles, toolchain: ToolchainIdentity): boolean =>
@@ -321,7 +314,7 @@ const loadPinChangeReport = async (params: {
   // null outside a project.
   files: ProjectFiles | null;
   toolchain: ToolchainIdentity;
-}): Promise<PinChangeReport> =>
+}): Promise<UnprovedLockedVersions> =>
 {
   const lockfile = params.files?.lockfile ?? null;
 
@@ -338,7 +331,7 @@ const loadPinChangeReport = async (params: {
   return listUnprovedLockedVersions({ locked: locked, toolchain: params.toolchain });
 };
 
-const formatPinChangeReport = (report: PinChangeReport, rattle: RattleRevision): string =>
+const formatPinChangeReport = (report: UnprovedLockedVersions, rattle: RattleRevision): string =>
 {
   const unprovedLines = report.unproved.map((unproved) =>
   {
@@ -373,7 +366,7 @@ const reviewPinChange = async (params: {
   context: CommandContext;
   files: ProjectFiles | null;
   toolchain: ToolchainIdentity;
-}): Promise<BellResult<PinChangeReport>> =>
+}): Promise<BellResult<UnprovedLockedVersions>> =>
 {
   const report = await loadPinChangeReport(params);
 
@@ -448,16 +441,85 @@ const findFrozenToolchain = (files: ProjectFiles, rattle: RattleRevision | null)
   return { success: true, value: locked };
 };
 
+// null when what the review judged still holds: the pin, and where the pin changes, the locked packages.
+const findChangeSinceReview = (params: {
+  reviewed: ProjectFiles;
+  current: ProjectFiles;
+  toolchain: ToolchainIdentity;
+}): string | null =>
+{
+  if (params.current.project.manifest.rattle !== params.reviewed.project.manifest.rattle)
+  {
+    return `${MANIFEST_FILE_NAME} holds another pin`;
+  }
+
+  if (!isPinChanged(params.reviewed, params.toolchain))
+  {
+    return null;
+  }
+
+  return isDeepStrictEqual(params.current.lockfile?.packages ?? {}, params.reviewed.lockfile?.packages ?? {})
+    ? null
+    : `${LOCKFILE_FILE_NAME} locks other packages`;
+};
+
+// Reads the project files again right before it writes them, so an edit made during the question or the download
+// stays, and sets the pin and the locked toolchain alone.
 const saveProjectToolchain = async (params: {
-  files: ProjectFiles;
+  reviewed: ProjectFiles;
   toolchain: LockedToolchain;
 }): Promise<BellResult<null>> =>
 {
-  if (isPinChanged(params.files, params.toolchain))
+  const folderPath = params.reviewed.project.folderPath;
+  const manifest = await loadManifest(folderPath);
+
+  if (!manifest.success)
+  {
+    return manifest;
+  }
+
+  const currentLockfile = await loadLockfile(folderPath);
+
+  if (!currentLockfile.success)
+  {
+    return currentLockfile;
+  }
+
+  const current: ProjectFiles = {
+    project: { folderPath: folderPath, manifest: manifest.value },
+    lockfile: currentLockfile.value,
+  };
+  const change = findChangeSinceReview({
+    reviewed: params.reviewed,
+    current: current,
+    toolchain: params.toolchain,
+  });
+
+  if (change !== null)
+  {
+    return {
+      success: false,
+      error: buildChangedProjectError({
+        shown: 'The packages the new pin leaves unproved',
+        change: change,
+        fix:
+          `Run \`bell toolchain install ${params.toolchain.rattle}\` again; the toolchain is in the store already, so it downloads nothing.`,
+      }),
+    };
+  }
+
+  const mismatch = findLockedIntegrityMismatch(current.lockfile?.toolchain ?? null, params.toolchain);
+
+  if (mismatch !== null)
+  {
+    return { success: false, error: mismatch };
+  }
+
+  if (isPinChanged(current, params.toolchain))
   {
     const saved = await saveManifest({
-      folderPath: params.files.project.folderPath,
-      manifest: { ...params.files.project.manifest, rattle: params.toolchain.rattle },
+      folderPath: folderPath,
+      manifest: { ...current.project.manifest, rattle: params.toolchain.rattle },
     });
 
     if (!saved.success)
@@ -466,10 +528,10 @@ const saveProjectToolchain = async (params: {
     }
   }
 
-  const lockfile: Lockfile = { ...(params.files.lockfile ?? { formatVersion: 1, packages: {} }) };
+  const lockfile: Lockfile = { ...(current.lockfile ?? { formatVersion: 1, packages: {} }) };
   lockfile.toolchain = params.toolchain;
 
-  return saveLockfile({ projectFolderPath: params.files.project.folderPath, lockfile: lockfile });
+  return saveLockfile({ projectFolderPath: folderPath, lockfile: lockfile });
 };
 
 export const toolchainInstallCommand: Command<'toolchain install', ToolchainInstallResult> = {
@@ -539,13 +601,16 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
         return frozenProofKitPlan;
       }
 
-      return installListedToolchain({
+      const installed = await installListedToolchain({
         context: context,
         indexToolchain: frozenIndexToolchain.value,
         locked: frozen.value,
         proofKitPlan: frozenProofKitPlan.value,
-        pinChange: emptyPinChangeReport,
       });
+
+      return installed.success
+        ? { success: true, value: { ...installed.value, ...emptyPinChangeReport } }
+        : installed;
     }
 
     const wanted = rattle.value ?? files.value?.project.manifest.rattle ?? null;
@@ -584,7 +649,6 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       indexToolchain: indexToolchain.value,
       locked: files.value?.lockfile?.toolchain ?? null,
       proofKitPlan: proofKitPlan.value,
-      pinChange: pinChange.value,
     });
 
     if (!installed.success)
@@ -595,7 +659,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
     if (files.value !== null)
     {
       const saved = await saveProjectToolchain({
-        files: files.value,
+        reviewed: files.value,
         toolchain: installed.value.toolchain,
       });
 
@@ -605,7 +669,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       }
     }
 
-    return installed;
+    return { success: true, value: { ...installed.value, ...pinChange.value } };
   },
   text: (result) =>
   {

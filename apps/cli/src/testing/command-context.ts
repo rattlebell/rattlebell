@@ -1,4 +1,4 @@
-import type { AskPerson, CommandContext, CommandEvent, ReportCommandEvent } from '../command.ts';
+import type { CommandContext, CommandEvent, ReportCommandEvent } from '../command.ts';
 import type { CredentialsStore } from '../lib/credentials.ts';
 import type { PackageStore } from '../lib/store.ts';
 import type { ProofKitStore, ToolchainStore } from '../lib/toolchain-store.ts';
@@ -49,8 +49,8 @@ export const SPEC_UNSUPPORTED_HOST: CommandContext['host'] = {
 };
 
 // The context of a command spec: every request of the registry client and of context.fetch goes to the fetch given.
-// Without a token it runs logged out, without credentials on a store whose file never exists, without a clock at one
-// fixed time, and without askPerson as in CI, where nobody answers.
+// Without a token it runs logged out, without credentials on a store whose file never exists, and without a clock at one
+// fixed time. As in CI, nobody answers a question; a spec that asks a person spreads the context with its askPerson.
 export const buildSpecCommandContextFromFetch = (params: {
   cwd: string;
   env: Record<string, string>;
@@ -64,7 +64,6 @@ export const buildSpecCommandContextFromFetch = (params: {
   credentials?: CredentialsStore;
   now?: () => Date;
   report: ReportCommandEvent;
-  askPerson?: AskPerson;
 }): CommandContext =>
 {
   const token = params.token ?? null;
@@ -85,7 +84,7 @@ export const buildSpecCommandContextFromFetch = (params: {
     host: params.host ?? SPEC_SUPPORTED_HOST,
     now: params.now ?? readFixedSpecTime,
     report: params.report,
-    askPerson: params.askPerson ?? null,
+    askPerson: null,
   };
 };
 

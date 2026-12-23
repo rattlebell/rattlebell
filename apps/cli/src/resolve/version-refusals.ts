@@ -389,6 +389,12 @@ export const formatRefusedVersions = (versions: RefusedVersion<VersionRefusal>[]
   return versions.map(formatRefusedVersion).join(', ');
 };
 
+// null for a version the document does not list.
+export const findIndexVersion = (document: IndexDocument, version: Version): IndexVersion | null =>
+{
+  return document.versions.find((candidate) => candidate.version === version) ?? null;
+};
+
 export const listPublishedVersions = (document: IndexDocument): IndexVersion[] =>
 {
   return document.versions.filter((version) => version.state === 'published');
