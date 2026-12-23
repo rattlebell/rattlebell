@@ -1,10 +1,11 @@
-import { chmod, mkdir, readdir, readFile, readlink, realpath, rmdir, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, readlink, realpath, rmdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { getSpecError } from '../testing/bell-result.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
+import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import {
   attemptFileSystemCall,
@@ -113,8 +114,8 @@ describe('createFolder', () =>
 
     await createFolder({ folderPath: folderPath, mode: 0o700 });
 
-    expect((await stat(parentFolderPath)).mode & 0o777).toBe(0o700);
-    expect((await stat(folderPath)).mode & 0o777).toBe(0o700);
+    expect(await loadPermissionBits(parentFolderPath)).toBe(0o700);
+    expect(await loadPermissionBits(folderPath)).toBe(0o700);
   });
 
   it('answers file-system-failed naming a path where a file stands', async () =>
