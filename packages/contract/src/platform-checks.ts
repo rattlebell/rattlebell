@@ -136,7 +136,7 @@ export const platformCheckSchema = z.discriminatedUnion('state', [
   platformCheckFinishedRunSchema.extend({ state: z.literal('accepted') }),
   platformCheckFinishedRunSchema.extend({
     state: z.literal('refused'),
-    // null for a refusal of a kind this reader does not know.
+    // null where the refusal is missing or of a kind this reader does not know.
     refusal: buildKnownValueSchema({ value: platformCheckRefusalSchema, marker: knownRefusalMarkerSchema }),
   }),
   // The build outlasted the timeout twice; timeoutSeconds is the timeout of its last attempt.
