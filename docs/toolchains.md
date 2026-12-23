@@ -73,7 +73,7 @@ bell toolchain install --target aarch64-darwin [<rattle>]
 
 It takes the newest tested toolchain of the commit `rattlebell.json` pins, and without a pin the newest of all. A commit other than the pin is refused, so both toolchains of a project hold one language and one library. It checks the SHA-256 before it unpacks, as for every toolchain, and works on every machine, so a colleague on Linux can lock it too.
 
-It writes the entry [`testedToolchain`](/docs/lockfile#tested-toolchain) into `rattlebell.lock` and never changes `rattlebell.json`. A tested toolchain that is locked stays: a newer one, or one of another port, is taken only after you remove that entry, or once the project pins another commit. The toolchain lies in the store at `<RATTLEBELL_HOME>/tested-toolchains/<target>/<rattle>/<sha256>/`.
+It writes the entry [`testedToolchain`](/docs/lockfile#tested-toolchain) into `rattlebell.lock` and never changes `rattlebell.json`. A tested toolchain that is locked stays: a newer one, or one of another port, is taken only after you remove that entry, once the project pins another commit, or, in a project without a pin, when you name another commit. The toolchain lies in the store at `<RATTLEBELL_HOME>/tested-toolchains/<target>/<rattle>/<sha256>/`.
 
 `bell toolchain ls` lists the tested toolchains below the verified ones, each with its port, its proof reach, its test run, and its builds.
 

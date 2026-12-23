@@ -33,7 +33,7 @@ The entry is written only for a project that pins a toolchain; without a pin the
 
 ### Tested toolchain
 
-A project that installed a [tested toolchain](/docs/toolchains#tested-toolchains) has the entry `testedToolchain` beside `toolchain`. It holds the same three fields, with the target `aarch64-darwin`, and `port`: the `repository`, the `commit`, and the `license` of the port that built it, and `programLicense`, the license of the code the port puts into each program. Read them in a review as you would a new dependency. Only `bell toolchain install --target aarch64-darwin` writes the entry, and a `bell` from before the tested toolchains refuses the lockfile that holds it.
+A project that installed a [tested toolchain](/docs/toolchains#tested-toolchains) has the entry `testedToolchain`, beside `toolchain` when the project pins a toolchain too. It holds the same three fields, with the target `aarch64-darwin`, and `port`: the `repository`, the `commit`, and the `license` of the port that built it, and `programLicense`, the license of the code the port puts into each program. Read them in a review as you would a new dependency. Only `bell toolchain install --target aarch64-darwin` writes the entry, and a `bell` from before the tested toolchains refuses the lockfile that holds it.
 
 ## Frozen lockfile
 

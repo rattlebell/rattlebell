@@ -87,7 +87,7 @@ A port can put code of its own into every program it builds, such as its runtime
 
 ## Nothing of a package runs
 
-`bell build` runs the Rattle compiler and nothing else. Rattle has no build scripts and no procedural macros, so a package brings no program that runs while it is built. What the compiler computes at compile time, such as a constant that calls a `const fn` of a dependency, the compiler evaluates itself. `bell` never evaluates the `BUILD.bazel` a package may carry.
+`bell build` runs the Rattle compiler and nothing of a package. The compiler of a [tested toolchain](/docs/toolchains#tested-toolchains) can start more programs, those of its port and of your Mac, such as clang. Rattle has no build scripts and no procedural macros, so a package brings no program that runs while it is built. What the compiler computes at compile time, such as a constant that calls a `const fn` of a dependency, the compiler evaluates itself. `bell` never evaluates the `BUILD.bazel` a package may carry.
 
 ## Print the commands
 
