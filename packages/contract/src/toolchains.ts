@@ -15,10 +15,9 @@ export const toolchainTargetSchema = z.enum(['x86_64-linux']);
 
 export type ToolchainTarget = z.infer<typeof toolchainTargetSchema>;
 
-// What an answer of the platform was made with. A check from before checks named their target ran on x86-64 Linux.
 export const toolchainIdentitySchema = z.object({
   rattle: rattleRevisionSchema,
-  target: toolchainTargetSchema.default('x86_64-linux'),
+  target: toolchainTargetSchema,
 });
 
 export type ToolchainIdentity = z.infer<typeof toolchainIdentitySchema>;
@@ -54,9 +53,7 @@ export const indexProofKitSchema = z.object({
 
 export type IndexProofKit = z.infer<typeof indexProofKitSchema>;
 
-export const indexToolchainSchema = z.object({
-  rattle: rattleRevisionSchema,
-  target: toolchainTargetSchema,
+export const indexToolchainSchema = toolchainIdentitySchema.extend({
   integrity: integritySchema,
   sizeBytes: z.number().int().positive(),
   // When the registry recorded the build that made the equal builds TOOLCHAIN_VERIFYING_BUILD_COUNT.

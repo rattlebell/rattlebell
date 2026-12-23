@@ -4,27 +4,23 @@ import type {
   CheckCommandResult,
 } from '@rattlebell/contract/command-json';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PlatformCheck, PlatformCheckResultDocument } from '@rattlebell/contract/platform-checks';
+import type {
+  PlatformCheck,
+  PlatformCheckIdentity,
+  PlatformCheckResultDocument,
+} from '@rattlebell/contract/platform-checks';
 import type { Version } from '@rattlebell/contract/versions';
+
+import type { CommandOutput } from './command-output.ts';
 
 import { checkCommandJsonDocumentSchema } from '@rattlebell/contract/command-json';
 import { findPackageEntry, formatPackageVersionDisplayName, listPackageEntries } from '@rattlebell/contract/names';
+import { platformCheckIdentitySchema } from '@rattlebell/contract/platform-checks';
 
 import { checkProjectRootVersion } from './check-project.ts';
+import { parseCommandOutput } from './command-output.ts';
 
-type CheckCommandOutputParsed = {
-  kind: 'parsed';
-  document: CheckCommandJsonDocument;
-};
-
-type CheckCommandOutputUnreadable = {
-  kind: 'unreadable';
-  reason: string;
-};
-
-export type CheckCommandOutput = CheckCommandOutputParsed | CheckCommandOutputUnreadable;
-
-export type PlatformCheckResultIdentity = Pick<PlatformCheckResultDocument, 'name' | 'version' | 'rattle' | 'target'>;
+export type CheckCommandOutput = CommandOutput<CheckCommandJsonDocument>;
 
 type PlatformCheckResultDocumentUndecided = Extract<PlatformCheckResultDocument, { state: 'undecided'; }>;
 
@@ -43,57 +39,25 @@ type PlatformCheckAnswerUndecided = {
 
 export type PlatformCheckAnswer = PlatformCheckAnswerDecided | PlatformCheckAnswerUndecided;
 
-// stdoutLines is null for a stdout past the bound of the runner.
 export const parseCheckCommandOutput = (stdoutLines: string[] | null): CheckCommandOutput =>
 {
-  if (stdoutLines === null)
-  {
-    return { kind: 'unreadable', reason: 'bell check wrote more to stdout than the runner reads' };
-  }
-
-  const [line] = stdoutLines;
-
-  if (line === undefined || stdoutLines.length !== 1)
-  {
-    return { kind: 'unreadable', reason: `bell check wrote ${stdoutLines.length} lines to stdout, not one` };
-  }
-
-  let json: unknown;
-
-  try
-  {
-    json = JSON.parse(line);
-  }
-  catch
-  {
-    return { kind: 'unreadable', reason: 'the stdout line of bell check is not JSON' };
-  }
-
-  const document = checkCommandJsonDocumentSchema.safeParse(json);
-
-  if (!document.success)
-  {
-    return { kind: 'unreadable', reason: 'the stdout line of bell check is not the JSON of bell check' };
-  }
-
-  return { kind: 'parsed', document: document.data };
+  return parseCommandOutput({
+    stdoutLines: stdoutLines,
+    commandText: 'bell check',
+    schema: checkCommandJsonDocumentSchema,
+  });
 };
 
+// The parse strips what a check or the environment holds beside the identity, which the closed document refuses.
 const buildResultIdentity = (
-  identity: PlatformCheckResultIdentity,
-): PlatformCheckResultIdentity & Pick<PlatformCheckResultDocument, 'formatVersion'> =>
+  identity: PlatformCheckIdentity,
+): PlatformCheckIdentity & Pick<PlatformCheckResultDocument, 'formatVersion'> =>
 {
-  return {
-    formatVersion: 1,
-    name: identity.name,
-    version: identity.version,
-    rattle: identity.rattle,
-    target: identity.target,
-  };
+  return { formatVersion: 1, ...platformCheckIdentitySchema.parse(identity) };
 };
 
 export const buildUndecidedAnswer = (
-  identity: PlatformCheckResultIdentity,
+  identity: PlatformCheckIdentity,
   reason: string,
 ): PlatformCheckAnswerUndecided =>
 {

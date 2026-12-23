@@ -2,8 +2,13 @@ import { z } from 'zod';
 
 import { buildKnownListSchema } from './known-values.ts';
 import { listPackageNames, packageNameSchema, scopeSchema } from './names.ts';
-import { getVersionPlatformCheckState, indexPlatformCheckSchema, isPlatformCheckAnswered } from './platform-checks.ts';
-import { isSameToolchain, toolchainIdentitySchema } from './toolchains.ts';
+import {
+  checkedToolchainSchema,
+  findNewestPlatformCheckAnswer,
+  getVersionPlatformCheckState,
+  indexPlatformCheckSchema,
+} from './platform-checks.ts';
+import { isSameToolchain } from './toolchains.ts';
 import { findNewestVersion, integritySchema, rangeSchema, versionSchema } from './versions.ts';
 
 import type { DependencyCombination, IndexPlatformCheck, PlatformCheckState } from './platform-checks.ts';
@@ -53,7 +58,7 @@ export const indexVersionSchema = z.object({
   // What the platform checked, unlike proof: one entry per toolchain, the newest toolchain first, as
   // findCountingPlatformCheck reads it, without the entries of a target this reader does not know. Empty from a registry
   // that lists no checks yet.
-  platformChecks: buildKnownListSchema({ entry: indexPlatformCheckSchema, marker: toolchainIdentitySchema })
+  platformChecks: buildKnownListSchema({ entry: indexPlatformCheckSchema, marker: checkedToolchainSchema })
     .default([]),
   // The URL the publisher wrote, of any scheme; a reader decides whether to link it. null when the manifest names none.
   repository: z.string().nullable(),
@@ -90,10 +95,9 @@ export const indexDocumentSchema = z.object({
 
 export type IndexDocument = z.infer<typeof indexDocumentSchema>;
 
-// The state of a version as the platform rule reads it: the state of its checks, accepted-elsewhere when the check that
-// counts accepted it under another toolchain than the one of the reader, or not-checked while the registry does not
-// check its package. The last two are no values of the wire: a check never has them, so platformCheckStates stays
-// closed.
+// accepted-elsewhere: the check that counts accepted the version under another toolchain than the one of the reader.
+// not-checked: the registry does not check the package. Both are no values of the wire: a check never has them, so
+// platformCheckStates stays closed.
 export type VersionPlatformState = PlatformCheckState | 'accepted-elsewhere' | 'not-checked';
 
 // The states that hold a version back unless the root waives its package.
@@ -107,10 +111,9 @@ export const findCountingPlatformCheck = (
   toolchain: ToolchainIdentity | null,
 ): IndexPlatformCheck | null =>
 {
-  const answeredChecks = version.platformChecks.filter(isPlatformCheckAnswered);
-  const ownCheck = answeredChecks.find((check) => toolchain !== null && isSameToolchain(check, toolchain));
+  const ownChecks = version.platformChecks.filter((check) => toolchain !== null && isSameToolchain(check, toolchain));
 
-  return ownCheck ?? answeredChecks[0] ?? null;
+  return findNewestPlatformCheckAnswer(ownChecks) ?? findNewestPlatformCheckAnswer(version.platformChecks);
 };
 
 export const getVersionPlatformState = (
