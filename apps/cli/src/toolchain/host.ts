@@ -1,8 +1,15 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { ToolchainTarget } from '@rattlebell/contract/toolchains';
+import type { Manifest } from '@rattlebell/contract/manifest';
+import type { ToolchainIdentity, ToolchainTarget } from '@rattlebell/contract/toolchains';
 
 // The one target Rattle builds for, so the target of every toolchain bell installs.
 export const HOST_TOOLCHAIN_TARGET: ToolchainTarget = 'x86_64-linux';
+
+// What the answers of the platform count for in the project; null when it pins no Rattle.
+export const getProjectToolchain = (root: Pick<Manifest, 'rattle'>): ToolchainIdentity | null =>
+{
+  return root.rattle === null ? null : { rattle: root.rattle, target: HOST_TOOLCHAIN_TARGET };
+};
 
 export type HostUser = {
   userId: number;

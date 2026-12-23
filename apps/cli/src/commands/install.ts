@@ -322,6 +322,20 @@ const buildCrateLinkTargets = (params: {
   return Object.fromEntries(targets);
 };
 
+// Each locked registry version with the index document of its package, or why that did not load.
+export const loadAnsweredLockedVersions = async (params: {
+  loadDocument: LoadDocument;
+  lockfile: Lockfile;
+}): Promise<AnsweredLockedVersion[]> =>
+{
+  return Promise.all(
+    listLockedRegistryVersions(params.lockfile).map(async (locked): Promise<AnsweredLockedVersion> =>
+    {
+      return { ...locked, document: await params.loadDocument(locked.name) };
+    }),
+  );
+};
+
 // In a run that resolved, the memo of loadDocument holds each document already.
 const loadLockedVersionReport = async (params: {
   context: CommandContext;
@@ -332,12 +346,7 @@ const loadLockedVersionReport = async (params: {
 {
   params.context.report({ kind: 'activity', label: 'Checking the locked versions', progress: null });
 
-  const answered = await Promise.all(
-    listLockedRegistryVersions(params.lockfile).map(async (locked): Promise<AnsweredLockedVersion> =>
-    {
-      return { ...locked, document: await params.loadDocument(locked.name) };
-    }),
-  );
+  const answered = await loadAnsweredLockedVersions({ loadDocument: params.loadDocument, lockfile: params.lockfile });
 
   return buildLockedVersionReport({ locked: answered, root: params.root });
 };
@@ -478,14 +487,12 @@ const formatUnsafeLockedVersionLine = (unsafe: UnsafeLockedVersion): string =>
     return `${versionText} stands in unsafeDependencies: ${formatVersionRefusal(unsafe.combinationRefusal)}.`;
   }
 
-  if (unsafe.state === 'accepted')
+  if (unsafe.platformRefusal === null)
   {
     return `The platform accepts ${versionText} now, so it no longer needs its entry in unsafeDependencies.`;
   }
 
-  return `${versionText} stands in unsafeDependencies, ${
-    formatVersionRefusal({ kind: 'not-accepted', state: unsafe.state })
-  }.`;
+  return `${versionText} stands in unsafeDependencies, ${formatVersionRefusal(unsafe.platformRefusal)}.`;
 };
 
 const formatPassedOverLine = (passed: PassedOverPackage): string =>

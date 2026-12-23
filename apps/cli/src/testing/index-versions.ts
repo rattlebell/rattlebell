@@ -6,6 +6,9 @@ import { indexDocumentSchema, indexVersionSchema } from '@rattlebell/contract/in
 
 export const SPEC_RATTLE_REVISION = '0123456789abcdef0123456789abcdef01234567';
 
+// A second Rattle, for a version the platform accepted with another one than the project pins.
+export const SPEC_OTHER_RATTLE_REVISION = 'fedcba9876543210fedcba9876543210fedcba98';
+
 export type SpecPlatformCheck = z.input<typeof indexPlatformCheckSchema>;
 
 // What the platform says of a version: a state for the one check that reads as it, the checks themselves, or null for
@@ -34,9 +37,12 @@ export type SpecIndexDocumentParams = {
 };
 
 // The check of a version the platform accepted with each of the given combinations of the versions below it.
-export const buildSpecAcceptedCheck = (acceptedCombinations: Record<string, string>[]): SpecPlatformCheck =>
+export const buildSpecAcceptedCheck = (
+  acceptedCombinations: Record<string, string>[],
+  rattle: string = SPEC_RATTLE_REVISION,
+): SpecPlatformCheck =>
 {
-  return { rattle: SPEC_RATTLE_REVISION, state: 'accepted', acceptedCombinations: acceptedCombinations };
+  return { rattle: rattle, state: 'accepted', acceptedCombinations: acceptedCombinations };
 };
 
 // A state stands for one check of a single toolchain, so the version reads as it. The empty combination contradicts no

@@ -8,14 +8,14 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectResults } from '@rattlebell/contract/errors';
-import { findNewestResolvableVersion, getVersionPlatformState } from '@rattlebell/contract/index-document';
+import { findNewestResolvableVersion } from '@rattlebell/contract/index-document';
 import { getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { findPackageEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { Command } from '../command.ts';
 import type { LoadDocument, PassedOverPackage } from '../resolve/resolve.ts';
-import type { CandidateRefusal, CombinationRefusal } from '../resolve/version-refusals.ts';
+import type { CandidateRefusal, CombinationRefusal, VersionRefusalNotAccepted } from '../resolve/version-refusals.ts';
 
 import { findRegistryVersion } from '../lib/locked-packages.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
@@ -23,11 +23,12 @@ import { loadProject } from '../lib/project.ts';
 import { formatTextColumns } from '../lib/text-columns.ts';
 import {
   findBindingAcceptanceRefusal,
+  findPlatformRefusal,
   findReleaseAgeRefusal,
   formatVersionRefusal,
   isCombinationRefusal,
-  toPlatformRefusal,
 } from '../resolve/version-refusals.ts';
+import { getProjectToolchain } from '../toolchain/host.ts';
 import { buildRunDocumentLoader, planReleasedLocks } from './install.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';
 
@@ -44,6 +45,8 @@ type OutdatedPackage = {
   // The override of rattlebell.json the newest version falls outside; null when no override keeps it out.
   newestOutsideOverride: Range | null;
   newestPlatformCheckState: VersionPlatformState;
+  // Why that state holds the newest version back, null when it is accepted.
+  newestPlatformRefusal: VersionRefusalNotAccepted | null;
   // Why the platform rule holds back a newest version whose state is accepted, null when it does not.
   newestCombinationRefusal: CombinationRefusal | null;
 };
@@ -130,6 +133,11 @@ const findOutdatedPackage = async (params: {
   });
   const override = findPackageEntry(params.manifest.overrides, params.name);
   const outsideOverride = override !== null && !isVersionSatisfying(newest.version, override) ? override : null;
+  const platformRefusal = findPlatformRefusal({
+    document: document.value,
+    version: newest,
+    toolchain: getProjectToolchain(params.manifest),
+  });
 
   return {
     success: true,
@@ -141,7 +149,8 @@ const findOutdatedPackage = async (params: {
       newestVersion: newest.version,
       newestComesOfAgeAt: releaseAgeRefusal?.comesOfAgeAt ?? null,
       newestOutsideOverride: outsideOverride,
-      newestPlatformCheckState: getVersionPlatformState(document.value, newest, null),
+      newestPlatformCheckState: platformRefusal?.state ?? 'accepted',
+      newestPlatformRefusal: platformRefusal,
       newestCombinationRefusal: findNewestCombinationRefusal({
         name: params.name,
         manifest: params.manifest,
@@ -168,11 +177,10 @@ const compareOutdatedPackages = (left: OutdatedPackage, right: OutdatedPackage):
 const formatNewestCell = (outdated: OutdatedPackage): string =>
 {
   const refusals: (CandidateRefusal | CombinationRefusal)[] = [];
-  const platformRefusal = toPlatformRefusal(outdated.newestPlatformCheckState);
 
-  if (platformRefusal !== null)
+  if (outdated.newestPlatformRefusal !== null)
   {
-    refusals.push(platformRefusal);
+    refusals.push(outdated.newestPlatformRefusal);
   }
 
   if (outdated.newestCombinationRefusal !== null)

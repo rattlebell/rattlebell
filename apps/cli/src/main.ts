@@ -474,6 +474,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       },
       now: () => new Date(),
       report: params.report,
+      askPerson: null,
     },
   };
 };

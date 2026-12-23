@@ -70,6 +70,7 @@ export const bellErrorStatus = {
   'crate-links-blocked': null,
   'tarball-exists': null,
   'not-in-graph': null,
+  'confirmation-required': null,
 } as const satisfies Record<string, number | null>;
 
 export type BellErrorCode = keyof typeof bellErrorStatus;
