@@ -60,3 +60,16 @@ it('reports incompatible releases without losing the others', () =>
   const long = packageNameSchema.parse('verylongscope__verylongpackagename');
   expect(buildCargoIndex({ ...input, document: { name: long, versions: [release] } }).omitted).toEqual([long]);
 });
+it('keeps the previous file as a prefix after an owner change and another release', () =>
+{
+  const previous = buildCargoIndex(input).text;
+  const next = { ...release, version: versionSchema.parse('1.0.1') };
+  const result = buildCargoIndex({
+    ...input,
+    previous,
+    owners: [{ id: 2, login: 'bob' }],
+    document: { name, versions: [next, release] },
+  });
+  expect(result.text.startsWith(previous + '{"t":"owners","github":[{"id":2,"login":"bob"}]}\n')).toBe(true);
+  expect(result.listed).toEqual(['1.0.0', '1.0.1']);
+});

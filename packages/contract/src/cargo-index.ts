@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { IndexDocument, IndexVersion } from './index-document.ts';
 
 import { compareCodeUnits } from './code-unit-order.ts';
-import { cargoIndexRoutes } from './routes/cargo-index.ts';
+import { cargoIndexOrigin, cargoIndexRoutes } from './routes/cargo-index.ts';
 
 const ownersSchema = z.array(
   z.object({ id: z.int().positive(), login: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/u) }),
@@ -38,7 +38,7 @@ export const cargoRequires = (dependencies: Release['dependencies']): Record<str
 export const isCargoRelease = (release: Release, now: number): boolean =>
   release.state === 'published' && now - Date.parse(release.publishedAt) >= 72 * 60 * 60 * 1000;
 
-type PackageFile = { text: string; omitted: string[]; };
+type PackageFile = { listed: string[]; text: string; omitted: string[]; };
 
 export const buildCargoIndex = (params: {
   document: Pick<IndexDocument, 'name'> & { versions: Release[]; };
@@ -55,16 +55,17 @@ export const buildCargoIndex = (params: {
   const omitted: string[] = [];
   if (!isCargoName(name))
   {
-    return { text: '', omitted: [name] };
+    return { listed: [], text: '', omitted: [name] };
   }
   const eligible = versions.filter((v) => isCargoRelease(v, params.now)).toSorted((a, b) =>
     Date.parse(a.publishedAt) - Date.parse(b.publishedAt) || compareCodeUnits(a.version, b.version)
   );
   let text = params.previous ?? '';
-  if (!eligible.length)
+  if (!eligible.length && !text)
   {
-    return { text, omitted };
+    return { listed: [], text, omitted };
   }
+  const origin = cargoIndexOrigin(params.origin);
   const github = ownersSchema.parse(params.owners).toSorted((a, b) => a.id - b.id);
   if (
     new Set(github.map((o) => o.id)).size !== github.length
@@ -121,10 +122,9 @@ export const buildCargoIndex = (params: {
           throw new Error('Unsupported version or license');
         }
         const { sha256, size, rattle } = params.archive(release);
-        const url = new URL(cargoIndexRoutes.archive.path(name, vers), params.origin);
+        const url = new URL(cargoIndexRoutes.archive.path(name, vers), origin);
         if (
-          url.protocol !== 'https:' || url.username || url.password || url.port
-          || (rattle !== undefined && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(rattle))
+          (rattle !== undefined && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(rattle))
           || !/[a-f0-9]{64}/u.test(sha256) || sha256.length !== 64 || !Number.isSafeInteger(size) || size < 22
           || size > 32 * 1024 * 1024
         )
@@ -173,5 +173,5 @@ export const buildCargoIndex = (params: {
   {
     throw new Error('Index file too large.');
   }
-  return { text: states.size ? text : '', omitted };
+  return { listed: Array.from(states.keys()), text: states.size ? text : '', omitted };
 };

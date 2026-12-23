@@ -16,6 +16,7 @@ export const docNavigation: DocNavigationGroup[] = [
       'package-names',
       'finding-packages',
       'downloads',
+      'cargo-index',
       'logging-in',
       'publishing',
       'unpublishing',
