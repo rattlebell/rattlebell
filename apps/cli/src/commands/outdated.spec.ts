@@ -138,6 +138,7 @@ describe('outdatedCommand', () =>
         newestComesOfAgeAt: null,
         newestOutsideOverride: null,
         newestPlatformCheckState: 'accepted',
+        newestPlatformRefusal: null,
         newestCombinationRefusal: null,
       },
       {
@@ -149,6 +150,7 @@ describe('outdatedCommand', () =>
         newestComesOfAgeAt: null,
         newestOutsideOverride: null,
         newestPlatformCheckState: 'accepted',
+        newestPlatformRefusal: null,
         newestCombinationRefusal: null,
       },
     ]);

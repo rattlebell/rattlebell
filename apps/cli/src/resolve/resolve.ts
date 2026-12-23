@@ -4,6 +4,7 @@ import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest, Overrides } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
+import type { ToolchainIdentity } from '@rattlebell/contract/toolchains';
 import type { Range, Version } from '@rattlebell/contract/versions';
 import type {
   DeclaredRequirement,
@@ -38,6 +39,7 @@ import type { ConflictContext, ProjectRangeChange, RangeChange, RangeChangeRegis
 import type { CandidateRefusal, RefusedVersion } from './version-refusals.ts';
 
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
+import { getProjectToolchain } from '../toolchain/host.ts';
 import {
   buildConflictError,
   buildRootNameConflictError,
@@ -168,6 +170,7 @@ const orderCandidates = (params: {
   document: IndexDocument;
   candidates: IndexVersion[];
   keptLockedVersion: Version | null;
+  toolchain: ToolchainIdentity | null;
 }): IndexVersion[] =>
 {
   return params.candidates.toSorted((left, right) =>
@@ -190,8 +193,8 @@ const orderCandidates = (params: {
       return leftYanked ? 1 : -1;
     }
 
-    const tierOrder = platformTierRanks[getVersionPlatformState(params.document, left, null)]
-      - platformTierRanks[getVersionPlatformState(params.document, right, null)];
+    const tierOrder = platformTierRanks[getVersionPlatformState(params.document, left, params.toolchain)]
+      - platformTierRanks[getVersionPlatformState(params.document, right, params.toolchain)];
 
     if (tierOrder !== 0)
     {
@@ -225,10 +228,12 @@ const loadCandidates = async (context: SearchContext, name: PackageName): Promis
   }
 
   const lockedVersion = lockedPackage?.version ?? null;
+  const toolchain = getProjectToolchain(context.root);
   const candidates = orderCandidates({
     document: document,
     candidates: listCandidateVersions({ context: context, name: name, document: document }),
     keptLockedVersion: context.released.has(name) ? null : lockedVersion,
+    toolchain: toolchain,
   });
   const waived = isUnsafeDependency(context.root, name);
 
@@ -239,7 +244,7 @@ const loadCandidates = async (context: SearchContext, name: PackageName): Promis
       return {
         document: document,
         version: version,
-        loadCombinations: waived ? null : () => Promise.resolve(listAcceptedCombinations(version, null)),
+        loadCombinations: waived ? null : () => Promise.resolve(listAcceptedCombinations(version, toolchain)),
       };
     }),
   };
@@ -596,7 +601,8 @@ const listPassedOverVersions = (params: {
 }): PassedOverVersion[] =>
 {
   const document = params.decision.document;
-  const takenTier = platformTierRanks[getVersionPlatformState(document, params.decision.version, null)];
+  const toolchain = getProjectToolchain(params.context.root);
+  const takenTier = platformTierRanks[getVersionPlatformState(document, params.decision.version, toolchain)];
   const satisfying = listVersionsSatisfyingAll(listPublishedVersions(document), params.requirements);
   const newerVersions = sortVersionsNewestFirst(satisfying.filter((version) =>
   {
@@ -623,7 +629,7 @@ const listPassedOverVersions = (params: {
       return [{ version: version.version, reason: refusal }];
     }
 
-    const platformRefusal = findPlatformRefusal(document, version);
+    const platformRefusal = findPlatformRefusal({ document: document, version: version, toolchain: toolchain });
 
     if (platformRefusal !== null && platformTierRanks[platformRefusal.state] > takenTier)
     {
