@@ -165,7 +165,9 @@ const checkInFolder = async (params: {
   source: DirectKitSource;
   treeFolderPath: string;
   runFolderPath: string;
+  // Bounds the whole check since startedMs, the copying of the sources included.
   timeout: ChildProcessTimeout | null;
+  startedMs: number;
   context: CommandContext;
 }): Promise<BellResult<LocalCheckResult>> =>
 {
@@ -246,7 +248,7 @@ const checkInFolder = async (params: {
     steps: steps,
     compilerPath: join(params.treeFolderPath, TOOLCHAIN_COMPILER_PATH),
     workspaceFolderPath: workspaceFolderPath,
-    timeout: params.timeout,
+    timeout: shortenTimeout(params.timeout, params.startedMs),
     report: (_step, lines) =>
     {
       for (const { stream, line } of lines)
@@ -318,7 +320,8 @@ export const runDirectCheck = async (params: {
       source: source,
       treeFolderPath: params.tree.folderPath,
       runFolderPath: runFolderPath.value,
-      timeout: shortenTimeout(params.timeout, startedMs),
+      timeout: params.timeout,
+      startedMs: startedMs,
       context: params.context,
     });
   }

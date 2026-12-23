@@ -101,6 +101,17 @@ describe('loadDirectKit', () =>
     expect(await loadSpecFault(digest)).toContain('its files are not those this bell knows');
   });
 
+  it('refuses a proof kit in which the key of a recorded result changed and its size did not', async () =>
+  {
+    await writeSpecRecord('abc.tar', 'abc');
+
+    const digest = await computeTreeDigest(recipe, treeFolderPath);
+
+    await writeSpecRecord('abc.tar', 'abd');
+
+    expect(await loadSpecFault(digest)).toContain('its files are not those this bell knows');
+  });
+
   it('refuses a proof kit without the record of a step no project reads, such as the typing', async () =>
   {
     const extensions = [

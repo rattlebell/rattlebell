@@ -108,7 +108,7 @@ const recipe3237c14: DirectRecipe = {
     'logic',
     'x86-model',
   ],
-  treeSha256: 'db5d91f4266bd84e8ff125056033a3c100c58cd312068d07c13099e6587be6ce',
+  treeSha256: 'b3975fc4423fbbe51e38dca1334c4d93e1041a7fd330b816f189753eec3af267',
 };
 
 const recipes: Record<string, DirectRecipe> = {

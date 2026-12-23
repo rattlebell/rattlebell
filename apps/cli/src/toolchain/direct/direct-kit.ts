@@ -6,7 +6,7 @@ import type { DirectStepEndStopped } from '../../resolve/direct/outcome.ts';
 import type { DirectRecipe, LogicLibrary } from '../../resolve/direct/recipe.ts';
 
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, open, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { PROOF_KIT_X86_MODEL_PATH } from '@rattlebell/archive/proof-kit-rules';
@@ -71,7 +71,31 @@ const listFilesBelow = async (folderPath: string): Promise<string[]> =>
     .toSorted(compareCodeUnits);
 };
 
-// Sums the paths of the recipe, each file by its path and its bytes, and the recorded results by their names and sizes.
+// How many files are read at once, well below the usual limit of 1,024 open files.
+const READ_BATCH_SIZE = 64;
+
+// A recorded result ends with the file of its key and the empty blocks tar fills its last record of 10,240 bytes with.
+const RECORDED_KEY_TAIL_BYTES = 10_240;
+
+const loadTail = async (path: string, sizeBytes: number): Promise<Buffer> =>
+{
+  const file = await open(path);
+
+  try
+  {
+    const lengthBytes = Math.min(sizeBytes, RECORDED_KEY_TAIL_BYTES);
+    const { buffer } = await file.read(Buffer.alloc(lengthBytes), 0, lengthBytes, sizeBytes - lengthBytes);
+
+    return buffer;
+  }
+  finally
+  {
+    await file.close();
+  }
+};
+
+// Sums the paths of the recipe, each file by its path and its bytes, and the recorded results by their names, sizes and
+// last bytes. Those hold the key Bazel compares; it does not sum the rest of a record either.
 export const computeTreeDigest = async (recipe: DirectRecipe, treeFolderPath: string): Promise<string> =>
 {
   const hash = createHash('sha256');
@@ -82,19 +106,25 @@ export const computeTreeDigest = async (recipe: DirectRecipe, treeFolderPath: st
     const filePaths = isFolder
       ? (await listFilesBelow(join(treeFolderPath, treePath))).map((path) => `${treePath}/${path}`)
       : [treePath];
-    const contents = await Promise.all(filePaths.map((filePath) => readFile(join(treeFolderPath, filePath))));
 
-    for (const [index, bytes] of contents.entries())
+    for (let start = 0; start < filePaths.length; start += READ_BATCH_SIZE)
     {
-      hash.update(`${filePaths[index]}\0${bytes.length}\0`).update(bytes);
+      const batchPaths = filePaths.slice(start, start + READ_BATCH_SIZE);
+      const contents = await Promise.all(batchPaths.map((filePath) => readFile(join(treeFolderPath, filePath))));
+
+      for (const [index, bytes] of contents.entries())
+      {
+        hash.update(`${batchPaths[index]}\0${bytes.length}\0`).update(bytes);
+      }
     }
   }
 
   for (const path of await listFilesBelow(join(treeFolderPath, RECORDED_RESULTS_PATH)))
   {
-    const { size } = await stat(join(treeFolderPath, RECORDED_RESULTS_PATH, path));
+    const recordPath = join(treeFolderPath, RECORDED_RESULTS_PATH, path);
+    const { size } = await stat(recordPath);
 
-    hash.update(`${RECORDED_RESULTS_PATH}/${path}\0${size}\0`);
+    hash.update(`${RECORDED_RESULTS_PATH}/${path}\0${size}\0`).update(await loadTail(recordPath, size));
   }
 
   return hash.digest('hex');
@@ -327,9 +357,9 @@ const fillKit = async (
   treeFolderPath: string,
   kitFolderPath: string,
   timeout: ChildProcessTimeout | null,
+  startedMs: number,
 ): Promise<KitFault | null> =>
 {
-  const startedMs = performance.now();
   const recordFault = await unpackRecordedResults(treeFolderPath, kitFolderPath)
     ?? await findMissingRecord(recipe, kitFolderPath)
     ?? await writeCallTable(treeFolderPath, kitFolderPath);
@@ -376,6 +406,7 @@ export const loadDirectKit = async (params: {
   reportPreparation: () => void;
 }): Promise<BellResult<LoadedDirectKit>> =>
 {
+  const startedMs = performance.now();
   const kitFolderPath = join(params.kitsFolderPath, integrityToHexDigest(params.proofKitIntegrity));
   const treeDigest = await attemptFileSystemCall({
     action: 'read',
@@ -428,7 +459,7 @@ export const loadDirectKit = async (params: {
 
       try
       {
-        const fault = await fillKit(params.recipe, params.treeFolderPath, workFolderPath, params.timeout);
+        const fault = await fillKit(params.recipe, params.treeFolderPath, workFolderPath, params.timeout, startedMs);
 
         if (fault === null)
         {
