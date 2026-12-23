@@ -5,7 +5,10 @@ import type { VersionYank } from '@rattlebell/contract/index-document';
 
 import type { UpdateResult } from './update.ts';
 
-import { buildContradictingDependencies } from '@rattlebell/resolver/contradicting-packages.fixtures';
+import {
+  buildContradictingDependencies,
+  buildContradictingRootRanges,
+} from '@rattlebell/resolver/contradicting-packages.fixtures';
 
 import {
   buildLockedRegistryPackage,
@@ -445,13 +448,11 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
 
   it('passes on a search that gave up and writes nothing', async () =>
   {
-    const packages = Object.entries(buildContradictingDependencies(20));
-
-    packages.forEach(([name, dependencies]) =>
+    Object.entries(buildContradictingDependencies(20)).forEach(([name, dependencies]) =>
     {
       publishSpecPackage(name, Object.keys(dependencies), { dependencies: dependencies });
     });
-    specWorld.manifest = buildSpecManifest(Object.fromEntries(packages.map(([name]) => [name, '>=1.0.0'])));
+    specWorld.manifest = buildSpecManifest(buildContradictingRootRanges(20));
 
     const updated = await runUpdate([]);
 

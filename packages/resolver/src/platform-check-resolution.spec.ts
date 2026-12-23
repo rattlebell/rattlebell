@@ -10,7 +10,7 @@ import { dependencyCombinationSchema } from '@rattlebell/contract/platform-check
 import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import { versionSchema } from '@rattlebell/contract/versions';
 
-import { buildContradictingDependencies } from './contradicting-packages.fixtures.ts';
+import { buildContradictingDependencies, buildContradictingRootRanges } from './contradicting-packages.fixtures.ts';
 import { resolvePlatformCheck } from './platform-check-resolution.ts';
 
 const rattle = rattleRevisionSchema.parse('a'.repeat(40));
@@ -137,6 +137,19 @@ const buildPackagesAboveStuckCircle = (): Record<string, VersionFacts[]> =>
     ],
     text: [buildVersion('1.0.0', { dependencies: { map: '^1.0.0' }, pendingCheck: { kind: 'queued' } })],
   };
+};
+
+// Each package requires the next one, and every check is queued.
+const buildQueuedChain = (packageCount: number): Record<string, VersionFacts[]> =>
+{
+  const names = Array.from({ length: packageCount }, (_, i) => `p${String(i).padStart(3, '0')}`);
+
+  return Object.fromEntries(names.map((name, i) =>
+  {
+    const dependencies = Object.fromEntries(names.slice(i + 1, i + 2).map((nextName) => [nextName, '^1.0.0']));
+
+    return [name, [buildVersion('1.0.0', { dependencies: dependencies, pendingCheck: { kind: 'queued' } })]];
+  }));
 };
 
 // The check of a version the packages hold themselves.
@@ -613,6 +626,16 @@ describe('resolvePlatformCheck', () =>
     expect(loadVersions.mock.calls.toSorted()).toEqual([['array'], ['map']]);
   });
 
+  it('waits for every version of a long chain of queued checks, and does not give up', async () =>
+  {
+    const chain = buildQueuedChain(110);
+
+    expect(await resolve({ p000: '^1.0.0' }, buildLoadVersions(chain))).toEqual({
+      kind: 'waiting',
+      waitsFor: Object.keys(chain).map((name) => ({ name: name, version: '1.0.0' })),
+    });
+  }, 30_000);
+
   it('gives up on packages that contradict each other, and answers no conflict', async () =>
   {
     const packages = Object.entries(buildContradictingDependencies(20)).map(([name, versions]) =>
@@ -624,9 +647,9 @@ describe('resolvePlatformCheck', () =>
 
       return [name, facts] as const;
     });
-    const dependencies = Object.fromEntries(packages.map(([name]) => [name, '>=1.0.0']));
+    const loadVersions = buildLoadVersions(Object.fromEntries(packages));
 
-    expect(await resolve(dependencies, buildLoadVersions(Object.fromEntries(packages)))).toEqual({ kind: 'gave-up' });
+    expect(await resolve(buildContradictingRootRanges(20), loadVersions)).toEqual({ kind: 'gave-up' });
   }, 60_000);
 
   it('passes on the failure of a read', async () =>

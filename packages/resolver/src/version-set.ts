@@ -2,6 +2,8 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
+import { getOrBuildValue } from './get-or-build-value.ts';
+
 // Some of the versions of one package, one bit each, so two sets meet in one operation however many versions there are.
 export type VersionSet = bigint;
 
@@ -30,19 +32,11 @@ export const getSingleVersionSet = (versions: PackageVersions, version: Version)
 
 export const getAdmittedVersionSet = (versions: PackageVersions, range: Range): VersionSet =>
 {
-  const known = versions.admittedByRange.get(range);
-
-  if (known !== undefined)
+  return getOrBuildValue(versions.admittedByRange, range, () =>
   {
-    return known;
-  }
-
-  const admitted = [...versions.singles].reduce((set, [version, single]) =>
-  {
-    return isVersionSatisfying(version, range) ? set | single : set;
-  }, EMPTY_VERSION_SET);
-
-  versions.admittedByRange.set(range, admitted);
-
-  return admitted;
+    return [...versions.singles].reduce((set, [version, single]) =>
+    {
+      return isVersionSatisfying(version, range) ? set | single : set;
+    }, EMPTY_VERSION_SET);
+  });
 };

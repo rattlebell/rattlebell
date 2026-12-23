@@ -14,7 +14,10 @@ import type { CandidateRefusal } from './version-refusals.ts';
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { manifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { buildContradictingDependencies } from '@rattlebell/resolver/contradicting-packages.fixtures';
+import {
+  buildContradictingDependencies,
+  buildContradictingRootRanges,
+} from '@rattlebell/resolver/contradicting-packages.fixtures';
 
 import {
   buildSpecAcceptedCheck,
@@ -2319,9 +2322,8 @@ describe('resolveDependencies with accepted combinations', () =>
 
 describe('resolveDependencies on packages that contradict each other', () =>
 {
-  const contradictingPackages = Object.entries(buildContradictingDependencies(20));
-  const contradictingRanges = Object.fromEntries(contradictingPackages.map(([name]) => [name, '>=1.0.0']));
-  const contradictingDocuments = contradictingPackages.map(([name, versions]) =>
+  const contradictingRanges = buildContradictingRootRanges(20);
+  const contradictingDocuments = Object.entries(buildContradictingDependencies(20)).map(([name, versions]) =>
   {
     return buildIndexDocument(
       name,

@@ -20,7 +20,7 @@ import { listPackageEntries, packageNameSchema } from '@rattlebell/contract/name
 import { dependencyCombinationSchema } from '@rattlebell/contract/platform-checks';
 import { isVersionSatisfying, rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 
-import { buildContradictingDependencies } from './contradicting-packages.fixtures.ts';
+import { buildContradictingDependencies, buildContradictingRootRanges } from './contradicting-packages.fixtures.ts';
 import { buildUnresolvableReason, findContradictedCombinations, searchDependencies } from './search.ts';
 
 const root = { kind: 'root', name: packageNameSchema.parse('project') } as const;
@@ -56,16 +56,19 @@ const listRequirements = (ranges: Record<string, string>): DeclaredRequirement[]
 const search = async (
   ranges: Record<string, string>,
   packages: Record<string, SearchCandidate[]>,
+  options: { overrides?: Overrides; budget?: SearchBudget; } = {},
 ): Promise<SearchOutcome<SearchCandidate, never>> =>
 {
   const candidatesByName = new Map(Object.entries(packages));
 
   return await searchDependencies<SearchCandidate, never>({
     fixedNames: new Set([root.name]),
-    overrides: {},
+    overrides: options.overrides ?? {},
     requirements: listRequirements(ranges),
     decidedFirst: new Set(),
     loadCandidates: (name) => Promise.resolve({ success: true, value: candidatesByName.get(name) ?? [] }),
+    // Without a limit, only the bound of the search itself ends it.
+    budget: options.budget ?? { versionTriesLeft: Number.POSITIVE_INFINITY },
   });
 };
 
@@ -80,16 +83,8 @@ const searchContradictingPackages = async (
 
     return [name, candidates] as const;
   });
-  const candidatesByName = new Map<string, SearchCandidate[]>(packages);
 
-  return await searchDependencies<SearchCandidate, never>({
-    fixedNames: new Set([root.name]),
-    overrides: {},
-    requirements: listRequirements(Object.fromEntries(packages.map(([name]) => [name, '>=1.0.0']))),
-    decidedFirst: new Set(),
-    loadCandidates: (name) => Promise.resolve({ success: true, value: candidatesByName.get(name) ?? [] }),
-    budget: budget,
-  });
+  return await search(buildContradictingRootRanges(packageCount), Object.fromEntries(packages), { budget: budget });
 };
 
 const getResolvedOutcome = (outcome: SearchOutcome<SearchCandidate, never>): SearchOutcomeResolved<SearchCandidate> =>
@@ -556,26 +551,17 @@ const isGraphOfProject = (project: GeneratedProject, graph: GeneratedGraph): boo
 
 const searchProject = async (project: GeneratedProject): Promise<SearchOutcome<SearchCandidate, never>> =>
 {
-  return await searchDependencies<SearchCandidate, never>({
-    fixedNames: new Set([root.name]),
-    overrides: project.overrides,
-    requirements: listRequirements(project.ranges),
-    decidedFirst: new Set(),
-    loadCandidates: (name) =>
+  const packages = [...project.packages].map(([name, versions]) =>
+  {
+    const candidates = versions.map((version) =>
     {
-      const candidates = (project.packages.get(name) ?? []).map((version): SearchCandidate =>
-      {
-        const { combinations } = version;
+      return buildCandidate(version.version, version.dependencies, version.combinations);
+    });
 
-        return {
-          version: version,
-          loadCombinations: combinations === null ? null : () => Promise.resolve(combinations),
-        };
-      });
-
-      return Promise.resolve({ success: true, value: candidates });
-    },
+    return [name, candidates] as const;
   });
+
+  return await search(project.ranges, Object.fromEntries(packages), { overrides: project.overrides });
 };
 
 describe('searchDependencies on generated projects', () =>

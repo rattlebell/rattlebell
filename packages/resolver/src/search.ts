@@ -17,6 +17,7 @@ import {
 } from '@rattlebell/contract/names';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
+import { getOrBuildValue } from './get-or-build-value.ts';
 import { findLearnedConflict, isConflictStanding, learnConflict } from './learned-conflicts.ts';
 import { memoizeLoad } from './memoize-load.ts';
 import { buildPackageVersions, EMPTY_VERSION_SET, getAdmittedVersionSet, getSingleVersionSet } from './version-set.ts';
@@ -342,46 +343,26 @@ const buildRangeRequirement = (overrides: Overrides, declared: DeclaredRequireme
   };
 };
 
-const listVersionRequirements = (params: {
-  overrides: Overrides;
-  name: PackageName;
-  version: SearchCandidate['version'];
-}): RangeRequirement[] =>
-{
-  const requester: Requester = { kind: 'registry', name: params.name, version: params.version.version };
-
-  return listSortedPackageEntries(params.version.dependencies).map(([dependencyName, range]) =>
-  {
-    return buildRangeRequirement(params.overrides, {
-      name: dependencyName,
-      declaredRange: range,
-      requester: requester,
-    });
-  });
-};
-
 const getVersionRequirements = (params: {
   context: SearchContext<SearchCandidate, unknown>;
   name: PackageName;
   candidate: SearchCandidate;
 }): RangeRequirement[] =>
 {
-  const known = params.context.requirementsByCandidate.get(params.candidate);
-
-  if (known !== undefined)
+  return getOrBuildValue(params.context.requirementsByCandidate, params.candidate, () =>
   {
-    return known;
-  }
+    const { version, dependencies } = params.candidate.version;
+    const requester: Requester = { kind: 'registry', name: params.name, version: version };
 
-  const requirements = listVersionRequirements({
-    overrides: params.context.overrides,
-    name: params.name,
-    version: params.candidate.version,
+    return listSortedPackageEntries(dependencies).map(([dependencyName, range]) =>
+    {
+      return buildRangeRequirement(params.context.overrides, {
+        name: dependencyName,
+        declaredRange: range,
+        requester: requester,
+      });
+    });
   });
-
-  params.context.requirementsByCandidate.set(params.candidate, requirements);
-
-  return requirements;
 };
 
 const listUndecidedNames = (state: SearchState<unknown>): PackageName[] =>
@@ -462,20 +443,22 @@ const getOtherVersions = (params: {
 };
 
 // Another version of the package that asks mends it, or one of the name inside the range.
-const buildRequirementMendingVersions = (
-  context: SearchContext<SearchCandidate, unknown>,
-  requirement: RangeRequirement,
-): MendingVersions =>
+const buildRequirementMendingVersions = (params: {
+  context: SearchContext<SearchCandidate, unknown>;
+  requirement: RangeRequirement;
+  // The versions of the name inside the range.
+  requiredVersions: VersionSet;
+}): MendingVersions =>
 {
-  const { name, requester } = requirement;
-  const mendingVersions: MendingVersions = new Map([[name, getRequiredVersionSet(context, requirement)]]);
+  const { name, requester } = params.requirement;
+  const mendingVersions: MendingVersions = new Map([[name, params.requiredVersions]]);
 
   if (requester.kind === 'registry')
   {
     addMendingVersions({
       mendingVersions: mendingVersions,
       name: requester.name,
-      versions: getOtherVersions({ context: context, name: requester.name, version: requester.version }),
+      versions: getOtherVersions({ context: params.context, name: requester.name, version: requester.version }),
     });
   }
 
@@ -503,19 +486,12 @@ const listCauseNames = (cause: SearchConflictCause): PackageName[] =>
   }
 };
 
-// Every conflict the search meets itself is built here, which counts its names.
-const buildMetConflict = (params: {
-  context: SearchContext<SearchCandidate, unknown>;
-  cause: SearchConflictCause;
-  mendingVersions: MendingVersions;
-}): MetConflict =>
+const countConflictNames = (context: SearchContext<SearchCandidate, unknown>, conflict: MetConflict): void =>
 {
-  for (const name of new Set(listCauseNames(params.cause)))
+  for (const name of new Set(conflict.causes.flatMap(listCauseNames)))
   {
-    params.context.conflictCounts.set(name, (params.context.conflictCounts.get(name) ?? 0) + 1);
+    context.conflictCounts.set(name, (context.conflictCounts.get(name) ?? 0) + 1);
   }
-
-  return { kind: 'conflict', causes: [params.cause], mendingVersions: params.mendingVersions };
 };
 
 // A new requirement that breaks what stands already: a fixed name, or a decided version outside its range.
@@ -527,29 +503,39 @@ const findRequirementConflict = (params: {
 {
   for (const requirement of params.newRequirements)
   {
+    const requiredVersions = getRequiredVersionSet(params.context, requirement);
+
     if (params.context.fixedNames.has(requirement.name))
     {
-      return buildMetConflict({
-        context: params.context,
-        cause: { kind: 'name-taken', requirement: requirement },
-        mendingVersions: buildRequirementMendingVersions(params.context, requirement),
-      });
+      return {
+        kind: 'conflict',
+        causes: [{ kind: 'name-taken', requirement: requirement }],
+        mendingVersions: buildRequirementMendingVersions({
+          context: params.context,
+          requirement: requirement,
+          requiredVersions: requiredVersions,
+        }),
+      };
     }
 
-    const decision = params.state.decisions.get(requirement.name);
+    const open = params.state.openVersions.get(requirement.name) ?? EMPTY_VERSION_SET;
 
-    if (decision !== undefined && !isVersionSatisfying(decision.version.version, requirement.range))
+    if (params.state.decisions.has(requirement.name) && (open & requiredVersions) === EMPTY_VERSION_SET)
     {
       const requirements = [
         ...params.state.requirements.filter((stated) => stated.name === requirement.name),
         requirement,
       ];
 
-      return buildMetConflict({
-        context: params.context,
-        cause: { kind: 'version-missing', name: requirement.name, requirements: requirements },
-        mendingVersions: buildRequirementMendingVersions(params.context, requirement),
-      });
+      return {
+        kind: 'conflict',
+        causes: [{ kind: 'version-missing', name: requirement.name, requirements: requirements }],
+        mendingVersions: buildRequirementMendingVersions({
+          context: params.context,
+          requirement: requirement,
+          requiredVersions: requiredVersions,
+        }),
+      };
     }
   }
 
@@ -608,11 +594,11 @@ const findCombinationConflict = (
         acceptedWith: acceptedWith,
       };
 
-      return buildMetConflict({
-        context: context,
-        cause: { kind: 'combination-missing', missing: missing, standingRequirements: state.requirements },
+      return {
+        kind: 'conflict',
+        causes: [{ kind: 'combination-missing', missing: missing, standingRequirements: state.requirements }],
         mendingVersions: buildCombinationMendingVersions(context, missing),
-      });
+      };
     }
   }
 
@@ -702,6 +688,8 @@ const searchWithDecision = async <TCandidate extends SearchCandidate, TError>(pa
 
   if (requirementConflict !== null)
   {
+    countConflictNames(params.context, requirementConflict);
+
     return requirementConflict;
   }
 
@@ -746,6 +734,8 @@ const searchWithDecision = async <TCandidate extends SearchCandidate, TError>(pa
 
   if (combinationConflict !== null)
   {
+    countConflictNames(params.context, combinationConflict);
+
     return combinationConflict;
   }
 
@@ -882,11 +872,15 @@ const searchCandidates = async <TCandidate extends SearchCandidate, TError>(para
   {
     const requirements = params.state.requirements.filter((requirement) => requirement.name === params.name);
 
-    return buildMetConflict({
-      context: params.context,
-      cause: { kind: 'version-missing', name: params.name, requirements: requirements },
+    const conflict: MetConflict = {
+      kind: 'conflict',
+      causes: [{ kind: 'version-missing', name: params.name, requirements: requirements }],
       mendingVersions: mendingVersions,
-    });
+    };
+
+    countConflictNames(params.context, conflict);
+
+    return conflict;
   }
 
   const furtherCauses = furtherRejections.flatMap((rejection) => rejection.causes);

@@ -2,6 +2,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import type { VersionSet } from './version-set.ts';
 
+import { getOrBuildValue } from './get-or-build-value.ts';
 import { EMPTY_VERSION_SET } from './version-set.ts';
 
 // Every graph that requires each of these names, and holds each at none of its versions here, meets the conflict.
@@ -41,24 +42,6 @@ export const isConflictStanding = (openVersions: OpenVersions, mendingVersions: 
   return findMendingName(openVersions, mendingVersions) === null;
 };
 
-const addConflict = <TConflict extends LearnableConflict>(params: {
-  learned: LearnedConflicts<TConflict>;
-  name: PackageName;
-  conflict: TConflict;
-}): void =>
-{
-  const conflicts = params.learned.get(params.name);
-
-  if (conflicts === undefined)
-  {
-    params.learned.set(params.name, [params.conflict]);
-  }
-  else
-  {
-    conflicts.push(params.conflict);
-  }
-};
-
 // Keeps nothing of a conflict that stands in this graph as well, because the search leaves the graph for it.
 export const learnConflict = <TConflict extends LearnableConflict>(params: {
   learned: LearnedConflicts<TConflict>;
@@ -70,24 +53,27 @@ export const learnConflict = <TConflict extends LearnableConflict>(params: {
 
   if (mendingName !== null)
   {
-    addConflict({ learned: params.learned, name: mendingName, conflict: params.conflict });
+    getOrBuildValue(params.learned, mendingName, () => []).push(params.conflict);
   }
 };
 
-// The first conflict under the name that stands. Each one before it that the name mends no more moves under a name that
-// still does.
-const findStandingConflict = <TConflict extends LearnableConflict>(params: {
-  learned: LearnedConflicts<TConflict>;
+type ConflictWalk<TConflict extends LearnableConflict> = {
+  // The first conflict that stands, where the walk ends.
+  standing: TConflict | null;
+  // Each conflict before it that the name mends no more, with a name that still does.
+  moved: Map<TConflict, PackageName>;
+};
+
+const walkConflicts = <TConflict extends LearnableConflict>(params: {
+  conflicts: TConflict[];
   openVersions: OpenVersions;
   name: PackageName;
-}): TConflict | null =>
+}): ConflictWalk<TConflict> =>
 {
-  const conflicts = params.learned.get(params.name) ?? [];
   const open = params.openVersions.get(params.name);
-  const moved = new Set<TConflict>();
-  let standing: TConflict | null = null;
+  const moved = new Map<TConflict, PackageName>();
 
-  for (const conflict of conflicts)
+  for (const conflict of params.conflicts)
   {
     if (canNameMend(open, conflict.mendingVersions.get(params.name) ?? EMPTY_VERSION_SET))
     {
@@ -98,13 +84,31 @@ const findStandingConflict = <TConflict extends LearnableConflict>(params: {
 
     if (mendingName === null)
     {
-      standing = conflict;
-
-      break;
+      return { standing: conflict, moved: moved };
     }
 
-    addConflict({ learned: params.learned, name: mendingName, conflict: conflict });
-    moved.add(conflict);
+    moved.set(conflict, mendingName);
+  }
+
+  return { standing: null, moved: moved };
+};
+
+const findStandingConflict = <TConflict extends LearnableConflict>(params: {
+  learned: LearnedConflicts<TConflict>;
+  openVersions: OpenVersions;
+  name: PackageName;
+}): TConflict | null =>
+{
+  const conflicts = params.learned.get(params.name) ?? [];
+  const { standing, moved } = walkConflicts({
+    conflicts: conflicts,
+    openVersions: params.openVersions,
+    name: params.name,
+  });
+
+  for (const [conflict, mendingName] of moved)
+  {
+    getOrBuildValue(params.learned, mendingName, () => []).push(conflict);
   }
 
   if (moved.size > 0)

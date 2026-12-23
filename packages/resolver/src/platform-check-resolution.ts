@@ -370,6 +370,35 @@ const resolveWithoutExpectedGraph = async (
   }
 };
 
+// A running check awaits nothing any more; a version without a known graph counts as the one that awaits the most.
+const countAwaitedVersions = (
+  knownGraphs: ResolutionContext['expectedGraphs'],
+  candidate: CheckableCandidate,
+): number =>
+{
+  if (candidate.checkFacts.pendingCheck?.kind === 'running')
+  {
+    return 0;
+  }
+
+  const known = knownGraphs.get(formatVersionKey(candidate.name, candidate.version.version));
+
+  return known?.awaitedCandidates.length ?? Number.MAX_SAFE_INTEGER;
+};
+
+// Where the waits form no circle, the first version awaits nothing, so the walk ends before the costly ones. The known
+// graphs only order the walk, because in a circle a graph depends on the version the search started from.
+const sortLeastAwaitingFirst = (
+  knownGraphs: ResolutionContext['expectedGraphs'],
+  candidates: CheckableCandidate[],
+): CheckableCandidate[] =>
+{
+  return candidates.toSorted((left, right) =>
+  {
+    return countAwaitedVersions(knownGraphs, left) - countAwaitedVersions(knownGraphs, right);
+  });
+};
+
 // The keys of every version the waits lead to, or null when the check of one of them runs or can start.
 const findStuckVersionKeys = async (
   context: ResolutionContext,
@@ -377,7 +406,7 @@ const findStuckVersionKeys = async (
 ): Promise<Set<string> | null> =>
 {
   const stuckKeys = new Set<string>();
-  const openCandidates = [...awaitedCandidates];
+  let openCandidates = sortLeastAwaitingFirst(context.expectedGraphs, awaitedCandidates);
 
   for (let candidate = openCandidates.shift(); candidate !== undefined; candidate = openCandidates.shift())
   {
@@ -404,7 +433,10 @@ const findStuckVersionKeys = async (
     }
 
     stuckKeys.add(key);
-    openCandidates.push(...(expected?.awaitedCandidates ?? []));
+    openCandidates = sortLeastAwaitingFirst(context.expectedGraphs, [
+      ...openCandidates,
+      ...(expected?.awaitedCandidates ?? []),
+    ]);
   }
 
   return stuckKeys;
