@@ -267,7 +267,7 @@ export const formatMissingCombination = (missing: MissingCombination): string =>
   } only with ${alternativesText}`;
 };
 
-const formatRattle = (rattle: RattleRevision): string =>
+export const formatRattle = (rattle: RattleRevision): string =>
 {
   return `Rattle ${rattle.slice(0, SHORT_REVISION_LENGTH)}`;
 };
