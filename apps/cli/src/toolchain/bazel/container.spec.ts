@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { getSpecValue } from '../../testing/bell-result.ts';
 import { createSpecDocker } from '../../testing/docker.ts';
 import { SPEC_LOCKED_TOOLCHAIN } from '../../testing/project-crates.ts';
 import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
@@ -69,12 +70,7 @@ describe('createContainerBazel', () =>
     const docker = await createSpecDocker(runScript);
     const spec = await createSpecContainerBazel(`${docker.folderPath}:/usr/bin:/bin`);
 
-    if (!spec.created.success)
-    {
-      throw new Error(spec.created.error.message);
-    }
-
-    return { env: spec.env, bazel: spec.created.value, callsPath: docker.callsPath };
+    return { env: spec.env, bazel: getSpecValue(spec.created), callsPath: docker.callsPath };
   };
 
   it('answers docker-not-found without an activity when the PATH holds no docker', async () =>

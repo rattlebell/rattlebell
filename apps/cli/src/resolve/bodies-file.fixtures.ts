@@ -42,7 +42,7 @@ const decodeBodiesText = (base64Lines: string): Uint8Array =>
 
 // unsafe extern "Rattle" { pub safe fn claimed_two() -> u8 ensures { result ≡ 2 }; }
 // pub fn two() -> u8 ensures { result ≡ 2 } { claimed_two() }
-export const HOLE_LIB_BODIES = decodeBodiesText(`
+export const holeLibBodies = decodeBodiesText(`
 cmF0dGxlIDE3ODgxMGU1NjA2YjAxMjkgYm9kaWVzCoAAAAAAAAAABAhob2xlX2xpYpXS3TFsxdhBCGhvbGVfbGliKXzGrABArEcIaG9sZV9saWKMmpLw
 STjwQAhob2xlX2xpYtAhreaxoLVxBARjb3JlPs2RBcg7FFMDc3RkqUAc00eUmY4EY29yZXFlmS6ueApBA3N0ZA1CPY3UHKe0/4Omp4eftvuAAAAA3vQF
 3sGHK8UBm0iTaKMm1vkNaG9sZV9saWI6OnR3bwEIAAAAAAAABgAAAAABKwAAAAAAAAYACgsAAAAGAAUFAgYCAAQFBQADEAAAAAQAAOBfJzWwXFPnAAAN
@@ -51,7 +51,7 @@ LWNsYWltZWRfdHdvAQgAAAAAAAAGAAAAAACEgScfblSnBAAAAAA2ocefbNgkGAAAAAA2ocefbNgkGA==
 `);
 
 // unsafe extern "Rattle" { pub safe fn claimed_three() -> u8 ensures { result ≡ 3 }; }
-export const IDLE_LIB_BODIES = decodeBodiesText(`
+export const idleLibBodies = decodeBodiesText(`
 cmF0dGxlIDE3ODgxMGU1NjA2YjAxMjkgYm9kaWVzCoAAAAAAAAAABAhpZGxlX2xpYtI6UkWd/2UdCGlkbGVfbGliLt2sq9qM/cAIaWRsZV9saWITHB/Z
 HUAnQQhpZGxlX2xpYskP+QGucRT7BARjb3JlPs2RBcg7FFMDc3RkqUAc00eUmY4EY29yZXFlmS6ueApBA3N0ZA1CPY3UHKe0WraSQqGe8ROAAAAA3vQF
 3sGHK8UBJcjHiZHqeWYNaWRsZV9saWI6Om9uZQEIAAAAAAAABgAAAAABLAAAAAAAAAYACgsAAAAGAAUFAgYCAAQFBQADEQAAAAAAAAEGAAEAAAAAAAAA
@@ -62,7 +62,7 @@ AAAAAAAABgAAAAAAGCQOst7YocIAAAAANqHHn2zYJBgAAAAANqHHn2zYJBg=
 // #[unsafe(defines(hole_lib::claimed_two))]
 // fn claimed_two() -> u8 { 2 }
 // pub fn use_two() -> u8 ensures { result ≡ 2 } { hole_lib::two() }
-export const GIVES_LIB_BODIES = decodeBodiesText(`
+export const givesLibBodies = decodeBodiesText(`
 cmF0dGxlIDE3ODgxMGU1NjA2YjAxMjkgYm9kaWVzCqYAAAAAAAAABAlnaXZlc19saWLwI6pDoHP+tAlnaXZlc19saWIivbWt2P2s5glnaXZlc19saWJi
 PNMC3UmtrQlnaXZlc19saWKMAZdM8n/hlwYEY29yZT7NkQXIOxRTA3N0ZKlAHNNHlJmOCGhvbGVfbGlildLdMWzF2EEEY29yZXFlmS6ueApBA3N0ZA1C
 PY3UHKe0CGhvbGVfbGliKXzGrABArEf0GiJim34EcIAAAADe9AXewYcrxQLgXyc1sFxT5xxob2xlX2xpYjo6ZXh0ZXJuLWNsYWltZWRfdHdvAQgAAAAA
@@ -74,7 +74,7 @@ AAAAAAAYAAAAAAAAAAAAAg0AAAAEAACbSJNooybW+QAAAAIdLNELUjbXBuBfJzWwXFPnAACkbSVjIPQ1
 // unsafe extern "C" { pub safe fn getpid() -> i32; #[link_name = "getppid"] pub safe fn parent() -> i32; }
 // pub mod deep { unsafe extern "C" { pub safe fn getuid() -> u32; } }
 // macro_rules! declare { ($n:ident) => { unsafe extern "C" { pub safe fn $n() -> u32; } } } declare!(getgid);
-export const FORMS_BODIES = decodeBodiesText(`
+export const formsBodies = decodeBodiesText(`
 cmF0dGxlIDE3ODgxMGU1NjA2YjAxMjkgYm9kaWVzCnQAAAAAAAAABAVmb3Jtc0pAwSAJ7BCiBWZvcm1z2E5TcHymtqEFZm9ybXPMh2szMiec1gVmb3Jt
 c9dvcxO5Xz6XBARjb3JlPs2RBcg7FFMDc3RkqUAc00eUmY4EY29yZXFlmS6ueApBA3N0ZA1CPY3UHKe0dpwLSrkMvP2AAAAA3vQF3sGHK8UFYTaOzMby
 eVANZm9ybXM6OmdldHBpZAEIAAAAAAAABgcAAAABIgAAAAAAAAYHAgIAAAAGBwADEAAAAAQAAOohtagDdzhvAAANAAABAAABAgAAAAAAAAAYAAAAAAAA
@@ -98,7 +98,7 @@ OmFkYXB0ZXIAdhzjJH0ALGgAAAAANqHHn2zYJBgAAAAANqHHn2zYJBg=
 // pub mod text { #[rust_path = "std::string"] unsafe extern "Rust" { #[rust_name = "String"] pub type Text;
 //   #[rust_name = "String::new"] pub safe fn empty() -> Text; }
 //   unsafe impl Drop for Text { fn drop(&mut self); } }
-export const RUSTY_BODIES = decodeBodiesText(`
+export const rustyBodies = decodeBodiesText(`
 cmF0dGxlIDE3ODgxMGU1NjA2YjAxMjkgYm9kaWVzCnQAAAAAAAAABAVydXN0eThRu7qcVpkJBXJ1c3R5qczVBYiGRcsFcnVzdHl3RjCB7O+RWwVydXN0
 eXD+cIkH7u7BBARjb3JlPs2RBcg7FFMDc3RkqUAc00eUmY4EY29yZXFlmS6ueApBA3N0ZA1CPY3UHKe09gcoZPQFWDOAAAAA3vQF3sGHK8UDk9M0Sjg4
 9rUScnVzdHk6OnRleHQ6OmVtcHR5ARYAAAAAAgoAAAAEI9gd32L9Yz4AAAkAAAAAATAAAAAAAgoAAAAEI9gd32L9Yz4AAAkAAgIAAAAJAAADEAAAAAQA
@@ -122,7 +122,7 @@ YTdmZGI2NS5ydXN0eTo6dGV4dDo6aW1wbC1Ecm9wLWZvci1UZXh0Ojpkcm9wOjphZGFwdGVyAA6nRqoy
 // pub mod getpid { pub fn adapter() -> u8 ensures { result ≡ 1 } { 1 } }
 // pub fn getpid() -> u8 ensures { result ≡ 1 } { getpid::adapter() }
 // pub extern "C" fn callback(x: u32) -> u32 { x }
-export const DECOY_BODIES = decodeBodiesText(`
+export const decoyBodies = decodeBodiesText(`
 cmF0dGxlIDE3ODgxMGU1NjA2YjAxMjkgYm9kaWVzCnQAAAAAAAAABAVkZWNvefzHMCfBB5OoBWRlY295Rydtwl5lN/EFZGVjb3kNHjzm90XbvwVkZWNv
 eaJ8MSSU7n1KBARjb3JlPs2RBcg7FFMDc3RkqUAc00eUmY4EY29yZXFlmS6ueApBA3N0ZA1CPY3UHKe05mcNG71MPSuAAAAA3vQF3sGHK8UDUmr4MmZX
 4VwWZGVjb3k6OmdldHBpZDo6YWRhcHRlcgEIAAAAAAAABgAAAAABLAAAAAAAAAYACgsAAAAGAAUFAgYCAAQFBQADEQAAAAAAAAEGAAEAAAAAAAAADQAA
@@ -137,7 +137,7 @@ wgNxz/EAAAAANqHHn2zYJBgAAAAANqHHn2zYJBg=
 // unsafe extern "Rattle" { pub safe fn n128_<q 107 times>() -> u8; pub safe fn n254_<q 233 times>() -> u8;
 //   pub safe fn n255_<q 234 times>() -> u8; }, so the path of each in the file has as many bytes as its name says
 // unsafe extern "C" { #[link_name = "<s 255 times>"] fn long_symbol() -> u32; }
-export const LENGTHS_BODIES = decodeBodiesText(`
+export const lengthsBodies = decodeBodiesText(`
 cmF0dGxlIDE3ODgxMGU1NjA2YjAxMjkgYm9kaWVzCnwAAAAAAAAABAdsZW5ndGhzjJAwsJXhtDoHbGVuZ3Roc3X912raUVrbB2xlbmd0aHPxAjAP+KNY
 igdsZW5ndGhzTFFqd44IuBcEBGNvcmU+zZEFyDsUUwNzdGSpQBzTR5SZjgRjb3JlcWWZLq54CkEDc3RkDUI9jdQcp7TIoeTNKZDEEoAAAADe9AXewYcr
 xQH/wnQ1dEakHxRsZW5ndGhzOjpsb25nX3N5bWJvbAEIAAAAAAAABgIAAAABIgAAAAAAAAYCAgIAAAAGAgADEAAAAAQAANSaeGQ/dXgdAAANAAABAAAB
@@ -156,7 +156,7 @@ cXEBCAAAAAAAAAYAAAAAAE72900GSRiuAAAAADahx59s2CQYAAAAADahx59s2CQY
 `);
 
 // The crate global of the library of Rattle itself.
-export const GLOBAL_BODIES = decodeBodiesText(`
+export const globalBodies = decodeBodiesText(`
 cmF0dGxlIDE3ODgxMGU1NjA2YjAxMjkgYm9kaWVzCmAAAAAAAAAABAZnbG9iYWw7wJmOCi9YhQZnbG9iYWw2/0Dnns3ktAZnbG9iYWwluvR20aI2mQZn
 bG9iYWzIna3QeX/GVwIEY29yZT7NkQXIOxRTBGNvcmVxZZkurngKQZwTqmqCwkO1gAAAAN70Bd7BhyvFAAJIeQ0qHqOIJRNnbG9iYWw6OmV4dGVybi1I
 ZWxkFgAAAAAAAAIBAAAAAAAAAAEAAAAAAAAAAABYYz4Z/D/YXA1nbG9iYWw6OkxlYXNlLwAAAAACAg8AAAAEpCRuu1NeZDICAQAAAAACBwAAAAICAAAA

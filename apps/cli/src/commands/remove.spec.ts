@@ -5,6 +5,7 @@ import type { VersionYank } from '@rattlebell/contract/index-document';
 
 import type { RemoveResult } from './remove.ts';
 
+import { getSpecValue } from '../testing/bell-result.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -150,15 +151,10 @@ describe('removeCommand', () =>
 
   it('ends its text with the summary of its install', async () =>
   {
-    const removed = await runRemove(['json']);
+    const removed = getSpecValue(await runRemove(['json']));
 
-    if (!removed.success)
-    {
-      throw new Error(removed.error.message);
-    }
-
-    expect(removeCommand.text(removed.value)).toBe(`Removed json.
-${formatInstallSummary(removed.value.install)}`);
+    expect(removeCommand.text(removed)).toBe(`Removed json.
+${formatInstallSummary(removed.install)}`);
   });
 
   it('answers invalid-request without a name', async () =>

@@ -21,7 +21,7 @@ export const buildUnconfirmedStepError = (params: {
 
 // The end of a command whose project files changed after it showed what its step does, so a yes no longer covers it.
 export const buildChangedProjectError = (params: {
-  // What the command showed, such as "the packages the change of the pin leaves unproved".
+  // What the command showed, as the start of a sentence, such as "The proof that failed".
   shown: string;
   // What changed meanwhile, as a clause.
   change: string;

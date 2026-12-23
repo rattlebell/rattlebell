@@ -7,6 +7,7 @@ import { rangeSchema } from '@rattlebell/contract/versions';
 
 import type { OutdatedResult } from './outdated.ts';
 
+import { getSpecValue } from '../testing/bell-result.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -53,16 +54,6 @@ vi.mock('../lib/links.ts', async () =>
 const runOutdated = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<OutdatedResult>> =>
 {
   return outdatedCommand.run({ options: {}, positionals: positionals }, buildSpecCommandContext(env));
-};
-
-const expectOutdated = (result: BellResult<OutdatedResult>): OutdatedResult =>
-{
-  if (!result.success)
-  {
-    throw new Error(`Expected the outdated packages, got ${result.error.code}: ${result.error.message}`);
-  }
-
-  return result.value;
 };
 
 const buildSpecVersion = (params: {
@@ -129,7 +120,7 @@ describe('outdatedCommand', () =>
   {
     setUpMixedProject();
 
-    const outdated = expectOutdated(await runOutdated([]));
+    const outdated = getSpecValue(await runOutdated([]));
 
     expect(outdated.packages).toEqual([
       {
@@ -170,7 +161,7 @@ describe('outdatedCommand', () =>
   {
     setUpMixedProject();
 
-    expectOutdated(await runOutdated([], { CI: 'true' }));
+    getSpecValue(await runOutdated([], { CI: 'true' }));
 
     expect(specWorld.writes).toEqual([]);
     expect(specWorld.indexReads.toSorted()).toEqual(['acme__file_path', 'http', 'json', 'yaml']);
@@ -180,7 +171,7 @@ describe('outdatedCommand', () =>
   {
     setUpMixedProject();
 
-    const outdated = expectOutdated(await runOutdated([]));
+    const outdated = getSpecValue(await runOutdated([]));
     const updated = await updateCommand.run({ options: {}, positionals: [] }, buildSpecCommandContext());
     const updatedPackages = specWorld.savedLockfiles[0]?.packages ?? {};
 
@@ -198,7 +189,7 @@ describe('outdatedCommand', () =>
   {
     setUpMixedProject();
 
-    const outdated = expectOutdated(await runOutdated(['@acme/file_path']));
+    const outdated = getSpecValue(await runOutdated(['@acme/file_path']));
 
     expect(outdated.packages.map((outdatedPackage) => outdatedPackage.name)).toEqual(['acme__file_path']);
   });
@@ -236,7 +227,7 @@ describe('outdatedCommand', () =>
     specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
 
-    const outdated = expectOutdated(await runOutdated([]));
+    const outdated = getSpecValue(await runOutdated([]));
 
     expect(outdated.packages.map((outdatedPackage) => outdatedPackage.newestVersion)).toEqual(['1.2.0']);
   });
@@ -250,7 +241,7 @@ describe('outdatedCommand', () =>
     specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
 
-    const outdated = expectOutdated(await runOutdated([]));
+    const outdated = getSpecValue(await runOutdated([]));
 
     expect(outdated.packages).toMatchObject([{
       lockedVersion: '1.2.0',
@@ -265,7 +256,7 @@ describe('outdatedCommand', () =>
     specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
 
-    const outdated = expectOutdated(await runOutdated([]));
+    const outdated = getSpecValue(await runOutdated([]));
 
     expect(outdated.packages).toEqual([]);
     expect(outdatedCommand.text(outdated)).toBe('Every listed package is on its newest version.');
@@ -280,7 +271,7 @@ describe('outdatedCommand', () =>
     specWorld.manifest = { ...buildSpecManifest({ json: '^1.0.0' }), minimumReleaseAgeHours: 48 };
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
 
-    const outdated = expectOutdated(await runOutdated([]));
+    const outdated = getSpecValue(await runOutdated([]));
 
     expect(outdated.packages).toMatchObject([
       { updateVersion: '1.0.0', newestVersion: '1.1.0', newestComesOfAgeAt: '2026-01-02T10:00:00.000Z' },
@@ -309,7 +300,7 @@ describe('outdatedCommand', () =>
       toml: buildLockedRegistryPackage('toml', '1.0.0'),
     });
 
-    const outdated = expectOutdated(await runOutdated([]));
+    const outdated = getSpecValue(await runOutdated([]));
 
     expect(outdated.packages).toMatchObject([
       { name: 'json', isDirect: true, updateVersion: '1.1.0', newestPlatformCheckState: 'pending' },
@@ -344,7 +335,7 @@ describe('outdatedCommand', () =>
       yaml: buildLockedRegistryPackage('yaml', '1.0.0'),
     });
 
-    const outdated = expectOutdated(await runOutdated([]));
+    const outdated = getSpecValue(await runOutdated([]));
     const marked = {
       updateVersion: '1.0.0',
       newestPlatformCheckState: 'accepted-elsewhere',
@@ -374,7 +365,7 @@ describe('outdatedCommand', () =>
     specWorld.manifest = buildSpecManifest({ http: '^1.0.0' });
     specWorld.lockfile = buildSpecLockedHttpWithJson('1.0.0');
 
-    const outdated = expectOutdated(await runOutdated([]));
+    const outdated = getSpecValue(await runOutdated([]));
 
     expect(outdated.packages).toMatchObject([
       {
@@ -418,7 +409,7 @@ describe('outdatedCommand', () =>
     };
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
 
-    const outdated = expectOutdated(await runOutdated([]));
+    const outdated = getSpecValue(await runOutdated([]));
 
     expect(outdated.packages).toMatchObject([{ updateVersion: '1.1.0', newestComesOfAgeAt: null }]);
   });
@@ -432,7 +423,7 @@ describe('outdatedCommand', () =>
     };
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
 
-    const outdated = expectOutdated(await runOutdated([]));
+    const outdated = getSpecValue(await runOutdated([]));
 
     expect(outdated.packages).toMatchObject([
       { updateVersion: '1.0.1', newestVersion: '2.0.0', newestOutsideOverride: '~1.0.0' },
@@ -455,7 +446,7 @@ describe('outdatedCommand', () =>
       yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
     });
 
-    const outdated = expectOutdated(await runOutdated([]));
+    const outdated = getSpecValue(await runOutdated([]));
 
     expect(outdated.packages).toMatchObject([
       { name: 'http', updateVersion: '1.1.0' },

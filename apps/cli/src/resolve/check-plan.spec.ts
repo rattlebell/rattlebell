@@ -4,7 +4,7 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
-import { getSpecValue } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecCrateManifest,
   buildSpecCrateManifestRecord,
@@ -392,17 +392,14 @@ rattle_binary(
   {
     const outcome = planSpecRootCheck({ root: testCase.root, rattleTreePath: testCase.rattleTreePath });
 
-    if (outcome.success)
-    {
-      throw new Error('The plan succeeded.');
-    }
+    const error = getSpecError(outcome);
 
-    expect(outcome.error.code).toBe('check-path-unsupported');
-    expect(outcome.error.fix).toContain('`bell check` again');
+    expect(error.code).toBe('check-path-unsupported');
+    expect(error.fix).toContain('`bell check` again');
 
     for (const messagePart of testCase.messageParts)
     {
-      expect(outcome.error.message).toContain(messagePart);
+      expect(error.message).toContain(messagePart);
     }
   });
 
@@ -414,14 +411,11 @@ rattle_binary(
       crateManifests: [buildSpecCrateManifest({ name: 'geometry', root: 'src/a:b.rt' })],
     });
 
-    if (outcome.success)
-    {
-      throw new Error('The plan succeeded.');
-    }
+    const error = getSpecError(outcome);
 
-    expect(outcome.error.code).toBe('check-path-unsupported');
-    expect(outcome.error.message).toContain('geometry');
-    expect(outcome.error.fix).toContain('Ask the owner of geometry');
+    expect(error.code).toBe('check-path-unsupported');
+    expect(error.message).toContain('geometry');
+    expect(error.fix).toContain('Ask the owner of geometry');
   });
 
   it('answers the errors of the walk with a fix that names bell check', () =>
@@ -432,13 +426,10 @@ rattle_binary(
       crateManifests: [],
     });
 
-    if (outcome.success)
-    {
-      throw new Error('The plan succeeded.');
-    }
+    const error = getSpecError(outcome);
 
-    expect(outcome.error.code).toBe('not-installed');
-    expect(outcome.error.fix).toContain('`bell check` again');
+    expect(error.code).toBe('not-installed');
+    expect(error.fix).toContain('`bell check` again');
   });
 });
 

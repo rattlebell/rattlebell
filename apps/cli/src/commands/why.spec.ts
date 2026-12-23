@@ -10,6 +10,7 @@ import type { Project } from '../lib/project.ts';
 
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
 import { whyCommand } from './why.ts';
 
@@ -88,14 +89,9 @@ const runWhy = (positionals: string[]): ReturnType<typeof whyCommand.run> =>
 
 const runWhyChainNames = async (positionals: string[]): Promise<string[][]> =>
 {
-  const outcome = await runWhy(positionals);
+  const result = getSpecValue(await runWhy(positionals));
 
-  if (!outcome.success)
-  {
-    throw new Error(`bell why failed with ${outcome.error.code}.`);
-  }
-
-  return outcome.value.chains.map((chain) => chain.map((link) => link.name));
+  return result.chains.map((chain) => chain.map((link) => link.name));
 };
 
 describe('bell why', () =>
@@ -200,15 +196,10 @@ describe('bell why', () =>
     };
     arrangeProject({ project: { success: true, value: waivingProject }, lockfile: { success: true, value: lockfile } });
 
-    const outcome = await runWhy(['text']);
+    const result = getSpecValue(await runWhy(['text']));
 
-    if (!outcome.success)
-    {
-      throw new Error(`bell why failed with ${outcome.error.code}.`);
-    }
-
-    expect(outcome.value).toMatchObject({ list: example.list, isUnsafe: example.isUnsafe });
-    expect(whyCommand.text(outcome.value)).toBe(
+    expect(result).toMatchObject({ list: example.list, isUnsafe: example.isUnsafe });
+    expect(whyCommand.text(result)).toBe(
       `text 2.0.3 (in ${example.list}) is in the graph of app through 1 chain:
   app → text 2.0.3`,
     );
@@ -228,18 +219,13 @@ describe('bell why', () =>
   {
     arrangeInstalledProject();
 
-    const outcome = await runWhy(['@acme/missing']);
+    const error = getSpecError(await runWhy(['@acme/missing']));
 
-    if (outcome.success)
-    {
-      throw new Error('bell why succeeded.');
-    }
-
-    expect(outcome.error.code).toBe('not-in-graph');
-    expect(outcome.error.message).toContain('@acme/missing');
-    expect(outcome.error.message).toContain('/project');
-    expect(outcome.error.fix).toContain('bell install');
-    expect(outcome.error.fix).toContain('bell why @acme/missing');
+    expect(error.code).toBe('not-in-graph');
+    expect(error.message).toContain('@acme/missing');
+    expect(error.message).toContain('/project');
+    expect(error.fix).toContain('bell install');
+    expect(error.fix).toContain('bell why @acme/missing');
   });
 
   it.each([
@@ -305,14 +291,8 @@ describe('bell why', () =>
     const runWhyText = async (name: string): Promise<string> =>
     {
       arrangeInstalledProject();
-      const outcome = await runWhy([name]);
 
-      if (!outcome.success)
-      {
-        throw new Error(`bell why failed with ${outcome.error.code}.`);
-      }
-
-      return whyCommand.text(outcome.value);
+      return whyCommand.text(getSpecValue(await runWhy([name])));
     };
 
     it('prints each chain from the project, with the locked version or path of each package', async () =>

@@ -19,7 +19,7 @@ import {
   buildContradictingRootRanges,
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
 
-import { getSpecValue } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecAcceptedCheck,
   buildSpecIndexDocumentFromVersions,
@@ -207,16 +207,6 @@ const findResolvedPackage = (result: BellResult<Resolution>, name: string): Lock
   return expectResolution(result).packages[packageNameSchema.parse(name)];
 };
 
-const expectError = (result: BellResult<Resolution>): BellError =>
-{
-  if (result.success)
-  {
-    throw new Error(`Expected an error, got ${JSON.stringify(result.value)}`);
-  }
-
-  return result.error;
-};
-
 const filePathDocument = buildIndexDocument('file_path', [
   { version: '1.0.0' },
   { version: '1.2.0', dependencies: { text_utils: '^2.0.0' } },
@@ -395,7 +385,7 @@ describe('resolveDependencies', () =>
 
   it('answers version-unsatisfied when no published version satisfies the range', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^3.0.0' } }),
         documents: [filePathDocument],
@@ -410,7 +400,7 @@ describe('resolveDependencies', () =>
 
   it('answers version-unsatisfied for a range that only an unpublished version satisfies', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.3.0' } }),
         documents: [
@@ -424,7 +414,7 @@ describe('resolveDependencies', () =>
 
   it('answers release-age-unmet when only too young versions satisfy, and the fix names the exclusion', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { acme__file_path: '^1.0.0' } }),
         documents: [buildIndexDocument('acme__file_path', [{ version: '1.0.0', hoursAgo: 10 }])],
@@ -442,7 +432,7 @@ describe('resolveDependencies', () =>
 
   it('answers resolution-conflict for two ranges on one name without a common version, naming both requesters', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0', beta: '^1.0.0' } }),
         documents: [
@@ -487,7 +477,7 @@ describe('resolveDependencies', () =>
     },
   ])('names ranges that no version satisfies together when $label', async (example) =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({ root: buildManifest({ dependencies: example.dependencies }), documents: example.documents }),
     );
 
@@ -497,7 +487,7 @@ describe('resolveDependencies', () =>
 
   it('names the dependency that no version satisfies, and not ranges the version above it satisfies', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0', beta: '^1.0.0' } }),
         documents: [
@@ -514,7 +504,7 @@ describe('resolveDependencies', () =>
 
   it('answers resolution-conflict for a name that is a path dependency and a range dependency', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { local_lib: { path: '../local_lib' }, file_path: '^1.0.0' } }),
         locals: {
@@ -535,7 +525,7 @@ describe('resolveDependencies', () =>
 
   it('answers resolution-conflict when a registry version depends on a name that is a path dependency', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { local_lib: { path: '../local_lib' }, file_path: '^1.0.0' } }),
         locals: { local_lib: { manifest: buildManifest({ name: 'local_lib' }), path: '../local_lib' } },
@@ -556,7 +546,7 @@ describe('resolveDependencies', () =>
     },
   ])('answers resolution-conflict for a dependency on the name of the root by $label', async (example) =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({ root: buildManifest({ dependencies: example.dependencies }), documents: example.documents }),
     );
 
@@ -682,7 +672,7 @@ describe('resolveDependencies', () =>
     example,
   ) =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '1.2.0' } }),
         documents: [
@@ -705,7 +695,7 @@ describe('resolveDependencies', () =>
 
   it('answers release-age-unmet for a yanked old version beside a young one, timed by the young one', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         documents: [
@@ -723,7 +713,7 @@ describe('resolveDependencies', () =>
 
   it('answers version-yanked naming a registry requester whose range only yanked versions satisfy', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0' } }),
         documents: [
@@ -742,7 +732,7 @@ describe('resolveDependencies', () =>
 
   it('answers version-yanked naming each requirement when only yanked versions satisfy all of them', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0', gamma: '<2.0.0' } }),
         documents: [
@@ -765,7 +755,7 @@ describe('resolveDependencies', () =>
 
   it('answers integrity-mismatch when the index document names another integrity for a locked version', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         documents: [filePathDocument, textUtilsDocument],
@@ -837,7 +827,7 @@ describe('resolveDependencies', () =>
 
   it('answers integrity-mismatch for a released name whose locked integrity the index document contradicts', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         documents: [filePathDocument, textUtilsDocument],
@@ -853,7 +843,7 @@ describe('resolveDependencies', () =>
 
   it('passes an error of loadDocument on as it came', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({ root: buildManifest({ dependencies: { missing_pkg: '^1.0.0' } }), documents: [] }),
     );
 
@@ -960,7 +950,7 @@ describe('resolveDependencies with overrides', () =>
 
   it('prints an overridden requirement with the range it replaces', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0' }, overrides: { gamma: '^2.0.0' } }),
         documents: [
@@ -990,7 +980,7 @@ describe('resolveDependencies with overrides', () =>
 
   it('answers version-unsatisfied on an override by naming the override and its fix', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' }, overrides: { file_path: '^9.0.0' } }),
         documents: [filePathDocument],
@@ -1008,7 +998,7 @@ describe('resolveDependencies with overrides', () =>
 
   it('answers version-yanked on an override that only yanked versions satisfy by naming the override and its fix', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' }, overrides: { file_path: '^2.0.0' } }),
         documents: [buildIndexDocument('file_path', [{ version: '1.0.0' }, { version: '2.0.0', yank: cacheYank }])],
@@ -1046,7 +1036,7 @@ describe('resolveDependencies with overrides', () =>
 
   it('names the override in a conflict of a path dependency with an overridden range', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({
           dependencies: { local_lib: { path: '../local_lib' }, file_path: '^1.0.0' },
@@ -1121,7 +1111,7 @@ describe('resolveDependencies with platform checks', () =>
     'answers version-not-accepted for a root requirement on $label, naming each version with its state and the waiver command',
     async (example) =>
     {
-      const error = expectError(
+      const error = getSpecError(
         await resolveWith({
           root: buildManifest({ dependencies: { file_path: example.range } }),
           documents: [example.document],
@@ -1154,7 +1144,7 @@ describe('resolveDependencies with platform checks', () =>
     'answers version-not-accepted for a transitive requirement on $label, naming its requester and its range',
     async (example) =>
     {
-      const error = expectError(
+      const error = getSpecError(
         await resolveWith({
           root: buildManifest({ dependencies: { alpha: '^1.0.0' } }),
           documents: [
@@ -1194,7 +1184,7 @@ describe('resolveDependencies with platform checks', () =>
 
   it('keeps no locked version of a package its registry does not check that the root does not waive', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         documents: [buildNotCheckedIndexDocument('file_path', [{ version: '1.0.0' }, { version: '1.2.0' }])],
@@ -1211,7 +1201,7 @@ describe('resolveDependencies with platform checks', () =>
 
   it('answers version-not-accepted naming every range and the range of the root in the waiver command when several requirements stand', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0', gamma: '<2.0.0' } }),
         documents: [
@@ -1233,7 +1223,7 @@ describe('resolveDependencies with platform checks', () =>
 
   it('answers version-not-accepted with a waiver command without a range when several transitive requirements stand', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0', beta: '^1.0.0' } }),
         documents: [
@@ -1260,7 +1250,7 @@ describe('resolveDependencies with platform checks', () =>
     'answers version-not-accepted for the declared range $declaredRange with the waiver command $command',
     async (example) =>
     {
-      const error = expectError(
+      const error = getSpecError(
         await resolveWith({
           root: buildManifest({ dependencies: { gamma: example.declaredRange } }),
           documents: [buildIndexDocument('gamma', [{ version: '1.0.0', platform: 'pending' }])],
@@ -1274,7 +1264,7 @@ describe('resolveDependencies with platform checks', () =>
 
   it('answers version-not-accepted naming the override that leaves no accepted version, with the declared range in the waiver command', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' }, overrides: { file_path: '^2.0.0' } }),
         documents: [
@@ -1308,7 +1298,7 @@ describe('resolveDependencies with platform checks', () =>
     },
   ])('answers $label', async (example) =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         documents: [buildIndexDocument('file_path', example.versions)],
@@ -1321,7 +1311,7 @@ describe('resolveDependencies with platform checks', () =>
 
   it('answers release-age-unmet when an accepted version is only too young, naming the versions the platform has not accepted', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         documents: [
@@ -1386,7 +1376,7 @@ describe('resolveDependencies with platform checks', () =>
 
   it('takes no refused version for an entry of unsafeDependencies, and names the command for the newest one', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ unsafeDependencies: { file_path: '^1.0.0' } }),
         documents: [
@@ -1437,7 +1427,7 @@ describe('resolveDependencies with platform checks', () =>
     const documents = [buildIndexDocument('file_path', [{ version: '1.0.0', platform: 'pending' }])];
     const locals = { local_lib: { manifest: localManifest, path: '../local_lib' } };
 
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { local_lib: { path: '../local_lib' } } }),
         locals: locals,
@@ -1637,7 +1627,7 @@ describe('resolveDependencies with a pinned Rattle', () =>
 
   it('answers version-not-accepted naming both Rattles and the waiver command when no version is proved with the pinned one', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ rattle: SPEC_RATTLE_REVISION, dependencies: { file_path: '^1.0.0' } }),
         documents: [
@@ -1797,7 +1787,7 @@ describe('resolveDependencies with accepted combinations', () =>
 {
   it('answers resolution-conflict without a waiver when the ranges alone leave no graph', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.0.0', yaml: '^1.0.0' } }),
         documents: [
@@ -2228,7 +2218,7 @@ describe('resolveDependencies with accepted combinations', () =>
     },
   ])('answers version-not-accepted naming $title', async (example) =>
   {
-    const error = expectError(await resolveWith(example.project));
+    const error = getSpecError(await resolveWith(example.project));
 
     expect(error.code).toBe('version-not-accepted');
     expect(error.message).toBe(example.message);
@@ -2506,7 +2496,7 @@ describe('resolveDependencies with accepted combinations', () =>
     },
   ])('names in the fix the ways out of $title, and leaves the waiver to the user', async (example) =>
   {
-    const error = expectError(await resolveWith(example.project));
+    const error = getSpecError(await resolveWith(example.project));
 
     expect(error.fix).toBe(`Stop and ask your user which of these ways to take. ${example.ways}`);
   });
@@ -2525,7 +2515,7 @@ describe('resolveDependencies on packages that contradict each other', () =>
 
   it('answers resolution-gave-up with the packages, and claims no conflict', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: contradictingRanges }),
         documents: contradictingDocuments,
@@ -2543,7 +2533,7 @@ describe('resolveDependencies on packages that contradict each other', () =>
 
   it('names no waiver command when the search without the accepted combinations gave up', async () =>
   {
-    const error = expectError(
+    const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0', ...contradictingRanges } }),
         documents: [buildHttpDocument(['1.0.0']), jsonDocument, ...contradictingDocuments],

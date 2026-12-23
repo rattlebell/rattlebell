@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { manifestSchema } from '@rattlebell/contract/manifest';
 
+import { getSpecValue } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadLocalPackages, loadManifest, loadProject, saveManifest } from './project.ts';
 
@@ -29,14 +30,7 @@ const writeSpecManifest = async (params: {
 
 const loadSpecProject = async (folderPath: string): Promise<Awaited<ReturnType<typeof loadLocalPackages>>> =>
 {
-  const project = await loadProject(folderPath);
-
-  if (!project.success)
-  {
-    throw new Error(project.error.message);
-  }
-
-  return await loadLocalPackages(project.value);
+  return await loadLocalPackages(getSpecValue(await loadProject(folderPath)));
 };
 
 describe('loadManifest', () =>

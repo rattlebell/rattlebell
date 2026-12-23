@@ -14,6 +14,7 @@ import { loadManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createToolchainStore } from '../lib/toolchain-store.ts';
 import { planBuild } from '../resolve/build-plan.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecCommandContextFromFetch,
   countTerminalWrites,
@@ -143,21 +144,21 @@ const planSpecCommand = (params: {
   rattleHome: string;
 }): string[] =>
 {
-  const plan = planBuild({
+  const plan = getSpecValue(planBuild({
     lockfile: specAppLockfile,
     rootManifest: specAppManifest,
     crateManifests: { [specGeometryManifest.name]: specGeometryManifest },
     rattleHome: params.rattleHome,
     projectFolderPath: params.fixture.projectFolderPath,
     outputPath: `${params.fixture.projectFolderPath}/.rattlebell/build/app`,
-  });
+  }));
 
-  if (!plan.success || plan.value.steps[0] === undefined)
+  if (plan.steps[0] === undefined)
   {
-    throw new Error('The spec plan failed.');
+    throw new Error('The spec plan holds no step.');
   }
 
-  return plan.value.steps[0].command;
+  return plan.steps[0].command;
 };
 
 const runSpecBuild = (params: {
@@ -218,12 +219,14 @@ describe('buildCommand', () =>
       value: { isPrintOnly: true, commands: [planSpecCommand({ fixture: fixture, rattleHome: '$RATTLE_HOME' })] },
     });
 
-    if (!outcome.success || !outcome.value.isPrintOnly)
+    const result = getSpecValue(outcome);
+
+    if (!result.isPrintOnly)
     {
       throw new Error('The build did not print.');
     }
 
-    expect(outcome.value.commands[0]?.[0]).toBe('$RATTLE_HOME/build/rattle');
+    expect(result.commands[0]?.[0]).toBe('$RATTLE_HOME/build/rattle');
   });
 
   it('answers compiler-not-found when RATTLE_HOME holds no build/rattle', async () =>
@@ -296,13 +299,10 @@ describe('buildCommand', () =>
       print: false,
     });
 
-    if (outcome.success)
-    {
-      throw new Error('The build succeeded.');
-    }
+    const error = getSpecError(outcome);
 
-    expect(outcome.error.code).toBe('not-installed');
-    expect(outcome.error.message).toContain('.rattlebell/crates/geometry');
+    expect(error.code).toBe('not-installed');
+    expect(error.message).toContain('.rattlebell/crates/geometry');
   });
 
   it('runs the compiler with the arguments of the plan and reports each line it writes', async () =>
@@ -350,14 +350,11 @@ describe('buildCommand', () =>
       print: false,
     });
 
-    if (outcome.success)
-    {
-      throw new Error('The build succeeded.');
-    }
+    const error = getSpecError(outcome);
 
-    expect(outcome.error.code).toBe('build-failed');
-    expect(outcome.error.message).toContain('app');
-    expect(outcome.error.message).toContain('3');
+    expect(error.code).toBe('build-failed');
+    expect(error.message).toContain('app');
+    expect(error.message).toContain('3');
     expect(await readFile(fixture.callsPath, 'utf8')).toBe('run\n');
   });
 
@@ -371,13 +368,10 @@ describe('buildCommand', () =>
       print: false,
     });
 
-    if (outcome.success)
-    {
-      throw new Error('The build succeeded.');
-    }
+    const error = getSpecError(outcome);
 
-    expect(outcome.error.code).toBe('file-system-failed');
-    expect(outcome.error.message).toContain(`${fixture.projectFolderPath}/.rattlebell/build`);
+    expect(error.code).toBe('file-system-failed');
+    expect(error.message).toContain(`${fixture.projectFolderPath}/.rattlebell/build`);
     expect(await isPathPresent(fixture.callsPath)).toBe(false);
   });
 
