@@ -35,13 +35,19 @@ export const platformCheckStepSchema = z.enum(['contracts', 'theorem', 'typing',
 
 export type PlatformCheckStep = z.infer<typeof platformCheckStepSchema>;
 
+// JSON escapes a control character or a lone surrogate in six bytes, so without both a full list of names keeps within
+// PLATFORM_CHECK_RESULT_MAX_BYTES.
+export const assumptionNameRefusedCharacters = /[\p{Cc}\p{Cs}]/gu;
+
 // What a proof rests on and nothing proves: an item of an extern "Rattle" block no crate defines, a function of another
 // language, or a module that says it is unproved.
 export const openAssumptionSchema = z.object({
   kind: z.enum(['extern-item', 'foreign', 'unproved-module']),
-  // The path as Rattle names it, such as file_path::open. JSON escapes a control character or a lone surrogate in six
-  // bytes, so without both a full list keeps within PLATFORM_CHECK_RESULT_MAX_BYTES.
-  name: z.string().max(PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH).regex(/^[^\p{Cc}\p{Cs}]+$/u),
+  // The path as Rattle names it, such as file_path::open.
+  name: z.string()
+    .min(1)
+    .max(PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH)
+    .refine((name) => name.search(assumptionNameRefusedCharacters) === -1, 'holds a character an assumption refuses'),
 });
 
 export type OpenAssumption = z.infer<typeof openAssumptionSchema>;
@@ -59,7 +65,8 @@ export const platformCheckRefusalSchema = z.discriminatedUnion('kind', [
       column: z.number().int().positive(),
     }),
   }),
-  // A package below whose crate the same build refused: a crate is never accepted while one below it is refused.
+  // A package below whose own target the same build refused. An assumption open below refuses the crate above only where
+  // the verdict of that crate names it.
   z.object({
     kind: z.literal('dependency-refused'),
     name: packageNameSchema,

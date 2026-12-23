@@ -13,7 +13,7 @@ import {
   PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH,
   PLATFORM_CHECK_GOAL_MAX_LENGTH,
 } from '@rattlebell/contract/limits';
-import { platformCheckStepSchema } from '@rattlebell/contract/platform-checks';
+import { assumptionNameRefusedCharacters, platformCheckStepSchema } from '@rattlebell/contract/platform-checks';
 
 import { isCrateSourcePath } from './check-plan.ts';
 import { findVerdictAssumptions } from './open-assumptions.ts';
@@ -361,8 +361,7 @@ const UNNAMED_ASSUMPTION_NAME = 'an item whose name bell cannot print';
 
 const cutAssumptionNameToContract = (name: string): string =>
 {
-  // What the name of the contract refuses: control characters and lone surrogates.
-  const printableName = name.replaceAll(/[\p{Cc}\p{Cs}]/gu, '');
+  const printableName = name.replaceAll(assumptionNameRefusedCharacters, '');
 
   if (printableName === '')
   {
