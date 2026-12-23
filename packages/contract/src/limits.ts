@@ -78,3 +78,5 @@ export const CDN_LOG_RETENTION_DAYS = 30;
 // The packages in each list of getTrendingPackages. No schema enforces the bound, since a released client would refuse
 // the whole answer once it rises.
 export const TRENDING_PACKAGE_MAX_COUNT = 50;
+// The entries in each list of getLatestPlatformChecks, bound by no schema either, for the same reason.
+export const LATEST_PLATFORM_CHECK_MAX_COUNT = 20;

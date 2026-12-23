@@ -13,6 +13,7 @@ import {
   buildPlatformCheckResultKey,
   getVersionPlatformCheckState,
   indexPlatformCheckSchema,
+  latestPlatformChecksSchema,
   platformCheckCallerIdSchema,
   platformCheckResultDocumentSchema,
   platformCheckResultFolderSchema,
@@ -199,6 +200,68 @@ describe('platformCheckSchema', () =>
     };
 
     expect(platformCheckSchema.parse({ ...pendingCheck, provenance: provenance })).toEqual(pendingCheck);
+  });
+});
+
+describe('latestPlatformChecksSchema', () =>
+{
+  const finishedRun = {
+    ...checkIdentity,
+    dependencies: {},
+    queuedAt: '2026-12-20T09:00:00.000Z',
+    finishedAt: '2026-12-20T09:12:00.000Z',
+  };
+  const runningCheck = {
+    ...checkIdentity,
+    dependencies: {},
+    queuedAt: '2026-12-20T09:00:00.000Z',
+    state: 'pending',
+    startedAt: '2026-12-20T09:03:00.000Z',
+  };
+
+  it.each([
+    ['accepted', { ...finishedRun, state: 'accepted' }, 'refused'],
+    ['refused', refusedCheck, 'accepted'],
+    ['undecided', { ...finishedRun, state: 'undecided', timeoutSeconds: 7200 }, 'pending'],
+  ])('keeps a first run that was %s beside the state its version has now', (_, firstRun, versionState) =>
+  {
+    const checks = {
+      finished: [{ firstRun: firstRun, versionPlatformCheckState: versionState }],
+      running: [runningCheck],
+    };
+
+    expect(latestPlatformChecksSchema.parse(checks)).toEqual(checks);
+  });
+
+  it('refuses a first run that has not finished, and a running check that has not started', () =>
+  {
+    const pendingEntry = { firstRun: runningCheck, versionPlatformCheckState: 'pending' };
+    const queuedCheck = { ...runningCheck, startedAt: null };
+
+    expect(latestPlatformChecksSchema.safeParse({ finished: [pendingEntry], running: [] }).success).toBe(false);
+    expect(latestPlatformChecksSchema.safeParse({ finished: [], running: [queuedCheck] }).success).toBe(false);
+  });
+
+  it('drops from either list a check of a target it does not know, and keeps the others', () =>
+  {
+    const entry = { firstRun: refusedCheck, versionPlatformCheckState: 'refused' };
+    const unknownTarget = { target: 'aarch64-linux' };
+
+    expect(latestPlatformChecksSchema.parse({
+      finished: [{ ...entry, firstRun: { ...refusedCheck, ...unknownTarget } }, entry],
+      running: [{ ...runningCheck, ...unknownTarget }, runningCheck],
+    })).toEqual({ finished: [entry], running: [runningCheck] });
+  });
+
+  it('reads a refusal of a kind it does not know as a first run refused without a detail', () =>
+  {
+    const entry = { firstRun: refusedCheck, versionPlatformCheckState: 'refused' };
+    const newerEntry = { ...entry, firstRun: { ...refusedCheck, refusal: { kind: 'budget-exceeded' } } };
+
+    expect(latestPlatformChecksSchema.parse({ finished: [newerEntry], running: [] })).toEqual({
+      finished: [{ ...entry, firstRun: { ...refusedCheck, refusal: null } }],
+      running: [],
+    });
   });
 });
 

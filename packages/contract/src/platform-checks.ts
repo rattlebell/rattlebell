@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { archivePathSchema } from './archive-paths.ts';
-import { buildKnownValueSchema } from './known-values.ts';
+import { buildKnownListSchema, buildKnownValueSchema } from './known-values.ts';
 import {
   PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
   PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH,
@@ -125,14 +125,13 @@ const platformCheckFinishedRunSchema = platformCheckRunSchema.extend({
   checkerImage: z.string().regex(/^sha256:[0-9a-f]{64}$/u).optional(),
 });
 
-// The latest run of one check, which the route getPlatformCheck answers. A check runs again once a newer version below
-// is accepted, so the run can read pending or refused while the index document says accepted.
-export const platformCheckSchema = z.discriminatedUnion('state', [
-  platformCheckRunSchema.extend({
-    state: z.literal('pending'),
-    // null while the check is queued: its dependencies name a build only once it started.
-    startedAt: z.iso.datetime().nullable().default(null),
-  }),
+const pendingPlatformCheckSchema = platformCheckRunSchema.extend({
+  state: z.literal('pending'),
+  // null while the check is queued: its dependencies name a build only once it started.
+  startedAt: z.iso.datetime().nullable().default(null),
+});
+
+const finishedPlatformCheckSchema = z.discriminatedUnion('state', [
   platformCheckFinishedRunSchema.extend({ state: z.literal('accepted') }),
   platformCheckFinishedRunSchema.extend({
     state: z.literal('refused'),
@@ -146,7 +145,40 @@ export const platformCheckSchema = z.discriminatedUnion('state', [
   }),
 ]);
 
+// The latest run of one check, which the route getPlatformCheck answers. A check runs again once a newer version below
+// is accepted, so the run can read pending or refused while the index document says accepted.
+export const platformCheckSchema = z.discriminatedUnion('state', [
+  pendingPlatformCheckSchema,
+  finishedPlatformCheckSchema,
+]);
+
 export type PlatformCheck = z.infer<typeof platformCheckSchema>;
+
+// An entry of finished is the first check of one published version, so a version stands there at most once.
+const firstPlatformCheckSchema = z.object({
+  // The run that finished first over all toolchains of the version. No later run replaces it, so a wave of renewals
+  // moves no entry. For a version checked before the registry kept first runs, it is the oldest run the registry knew
+  // when it began to keep them.
+  firstRun: finishedPlatformCheckSchema,
+  // What getVersionPlatformCheckState gives now for the states the index document lists of the version. It can differ
+  // from the state of firstRun, such as accepted after a renewal of a refused one.
+  versionPlatformCheckState: platformCheckStateSchema,
+});
+
+// A check that runs now, a renewal included.
+const runningPlatformCheckSchema = pendingPlatformCheckSchema.extend({ startedAt: z.iso.datetime() });
+
+export const latestPlatformChecksSchema = z.object({
+  // The latest finishedAt of firstRun first. An unpublished version is absent; a yanked one stays.
+  finished: buildKnownListSchema({
+    entry: firstPlatformCheckSchema,
+    marker: z.object({ firstRun: checkedToolchainSchema }),
+  }),
+  // The latest startedAt first, one entry per version and toolchain. A version can stand in finished too.
+  running: buildKnownListSchema({ entry: runningPlatformCheckSchema, marker: checkedToolchainSchema }),
+});
+
+export type LatestPlatformChecks = z.infer<typeof latestPlatformChecksSchema>;
 
 // The answer of the platform checker to one check, which it writes once to the results bucket and the registry reads.
 // Undecided carries no cause: the log of the run names it. Closed, since the registry stores what stands here: it learns

@@ -24,6 +24,10 @@ export const systemRoutes = {
       // The packages whose latestVersionPlatformCheckState of listPackages is accepted: the newest toolchain that
       // answered for their newest version accepted it. A package with no version never counts.
       acceptedPackageCount: z.number().int().min(0),
+      // The packages whose latestVersionPlatformCheckState of listPackages is pending. A newest version with no check at
+      // all counts; one whose answered check only runs again does not. With acceptedPackageCount, never above
+      // submittedPackageCount.
+      pendingPackageCount: z.number().int().min(0),
       // The packages with at least one version whose state is published, whatever its platform checks answered: refused,
       // pending, and not checked ones count too. Never below acceptedPackageCount.
       submittedPackageCount: z.number().int().min(0),
