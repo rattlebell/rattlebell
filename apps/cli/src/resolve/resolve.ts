@@ -105,8 +105,8 @@ type SearchContext = ConflictContext & {
   released: Set<PackageName>;
   requirements: DeclaredRequirement[];
   loadDocument: LoadDocument;
-  // What its search shares with others; null for a search that its own bound alone holds.
-  budget: SearchBudget | null;
+  // Counted down by every search made from this context, beside the bound each search has of its own.
+  budget: SearchBudget;
 };
 
 // Accepted first, then no answer yet, then refused. not-checked shares the rank of no answer: every version of one
@@ -274,7 +274,7 @@ const searchGraph = async (
   loadGraphCandidates: typeof loadCandidates,
 ): Promise<SearchOutcome<Decision, BellError>> =>
 {
-  const searchParams: Parameters<typeof searchDependencies<Decision, BellError>>[0] = {
+  return await searchDependencies({
     fixedNames: new Set([context.root.name, ...context.fixedPaths.keys()]),
     // Only the overrides of the root manifest count; a path dependency's own overrides are never read.
     overrides: context.root.overrides,
@@ -282,14 +282,8 @@ const searchGraph = async (
     // The newest version of a released name is decided before the locks of other names can bound it.
     decidedFirst: context.released,
     loadCandidates: (name) => loadGraphCandidates(context, name),
-  };
-
-  if (context.budget !== null)
-  {
-    searchParams.budget = context.budget;
-  }
-
-  return await searchDependencies(searchParams);
+    budget: context.budget,
+  });
 };
 
 // The narrowest range that admits the version, so what stands with it stands with every other range that admits it.
@@ -303,8 +297,8 @@ const buildExactOverrides = (versions: [PackageName, Version][]): Overrides =>
   return Object.fromEntries(versions.map(([name, version]) => [name, buildExactRange(version)]));
 };
 
-// The graph of the project with other overrides and ranges, null when none stands. It reads documents of its own, so no
-// text about the first search changes.
+// The graph of the project with other overrides and ranges, null when the search found none, also because it gave up
+// or was aborted. It reads documents of its own, so no text about the first search changes.
 const loadChangedGraph = async (params: {
   context: SearchContext;
   overrides: Overrides;
@@ -453,9 +447,9 @@ const listRegistryChanges = (params: {
   });
 };
 
-// The fewest changes that let a graph stand around an accepted combination of the holder, each proven by a search;
-// empty when none does, or when the budget of the context runs out first. Another version of a registry package counts
-// only when changes of the project are not enough.
+// The fewest changes among the choices searched before the budget of the context ran out that let a graph stand around
+// an accepted combination of the holder, each proven by a search; empty when none did. Another version of a registry
+// package counts only when changes of the project are not enough.
 const loadRangeChanges = async (
   context: SearchContext,
   holder: MissingCombination['holder'],
@@ -526,7 +520,11 @@ const loadConflictError = async (context: SearchContext, causes: SearchConflictC
   }
 
   // Documents of its own, so what this search reads beyond the first one changes no text about the first one.
-  const unboundContext: SearchContext = { ...context, searchedDocuments: new Map() };
+  const unboundContext: SearchContext = {
+    ...context,
+    searchedDocuments: new Map(),
+    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
+  };
   const unboundOutcome = await searchGraph(unboundContext, loadUnboundCandidates);
 
   switch (unboundOutcome.kind)
@@ -751,7 +749,7 @@ export const resolveDependencies = async (params: {
     requirements: fixed.value.requirements,
     loadDocument: params.loadDocument,
     searchedDocuments: new Map(),
-    budget: null,
+    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
   };
   const outcome = await searchGraph(context, loadCandidates);
 

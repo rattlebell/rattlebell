@@ -707,13 +707,6 @@ const findDisputedVersionRefusal = (params: {
   });
 };
 
-// By the text of each value, since equal ones are different objects: the search builds a requirement anew in each branch,
-// and each cut builds its combination.
-const listDistinctValues = <TValue extends object>(values: TValue[]): TValue[] =>
-{
-  return [...new Map(values.map((value) => [JSON.stringify(value), value])).values()];
-};
-
 const listCauseRequirements = (cause: SearchConflictCause): RangeRequirement[] =>
 {
   switch (cause.kind)
@@ -862,7 +855,7 @@ const listDistinctCombinations = (cuts: CombinationCut[]): DependencyCombination
   });
 
   // Every cut stands in the order of its names, so equal cuts have equal texts.
-  return listDistinctValues(combinations);
+  return [...new Map(combinations.map((combination) => [JSON.stringify(combination), combination])).values()];
 };
 
 // Two combinations can hold one version beside different requesters, so the ranges that exclude it add up.
@@ -878,7 +871,7 @@ const listDisputedDependencies = (cuts: CombinationCut[]): DisputedDependency[] 
     versions.set(version, {
       version: version,
       refusal: refusal,
-      excludingRequirements: listDistinctValues([...knownRequirements, ...excludingRequirements]),
+      excludingRequirements: [...new Set([...knownRequirements, ...excludingRequirements])],
     });
     versionsByName.set(name, versions);
   }
@@ -953,7 +946,7 @@ const listDisputeClauses = (dependency: DisputedDependency): string[] =>
   {
     return disputed.refusal === null ? [] : [{ version: disputed.version, reason: disputed.refusal }];
   });
-  const requirements = listDistinctValues(excluded.flatMap((disputed) => disputed.excludingRequirements));
+  const requirements = [...new Set(excluded.flatMap((disputed) => disputed.excludingRequirements))];
   const clauses: string[] = [];
 
   if (excluded.length > 0)
