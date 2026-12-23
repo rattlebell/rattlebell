@@ -13,15 +13,14 @@ import { buildExactRange, rangeSchema } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { DependencyArgument, PackageVersionArgument } from '../lib/package-arguments.ts';
-import type { Project } from '../lib/project.ts';
 import type { InstallResult } from './install.ts';
 
 import { formatAddCommand, isUnsafeList } from '../lib/dependency-lists.ts';
 import { parseDependencyArguments, parsePackageVersionArgument } from '../lib/package-arguments.ts';
-import { loadManifest, loadProject } from '../lib/project.ts';
+import { loadProject } from '../lib/project.ts';
 import { findRefusedPlatformCheck, findShownRefusal, formatFailedProof } from '../resolve/failed-proof.ts';
 import { getProjectToolchain } from '../toolchain/host.ts';
-import { formatInstallSummary, installChangedManifest } from './install.ts';
+import { formatInstallSummary, installProject, planResolvedInstall } from './install.ts';
 import { buildChangedProjectError, buildUnconfirmedStepError } from './unconfirmed-step.ts';
 
 const FAILED_PROOF_USAGE = 'bell add <name>@<exact version> --allow-failed-proof';
@@ -124,43 +123,14 @@ const listRangeEntries = (addition: ManifestAddition): RangeEntry[] =>
   }
 };
 
-const installAddition = async (params: {
-  context: CommandContext;
-  project: Project;
-  // What the resolution reads.
-  draft: ManifestAddition;
-  // What the manifest keeps, once the resolution picked its packages.
-  settleAddition: (packages: Lockfile['packages']) => ManifestAddition;
-}): Promise<BellResult<AddResult>> =>
+const buildAddResult = (addition: ManifestAddition, install: InstallResult): AddResult =>
 {
-  const draftManifest = setManifestDependencies(params.project.manifest, params.draft);
-
-  const installed = await installChangedManifest({
-    context: params.context,
-    project: params.project,
-    draftManifest: draftManifest,
-    settleManifest: (resolution) =>
-    {
-      return setManifestDependencies(draftManifest, params.settleAddition(resolution.packages));
-    },
-  });
-
-  if (!installed.success)
-  {
-    return installed;
-  }
-
-  const settled = params.settleAddition(installed.value.packages);
-
   return {
-    success: true,
-    value: {
-      added: listRangeEntries(settled).map(([name, range]): AddedDependency =>
-      {
-        return { name: name, range: range, list: settled.list, isUnsafe: isUnsafeList(settled.list) };
-      }),
-      install: installed.value,
-    },
+    added: listRangeEntries(addition).map(([name, range]): AddedDependency =>
+    {
+      return { name: name, range: range, list: addition.list, isUnsafe: isUnsafeList(addition.list) };
+    }),
+    install: install,
   };
 };
 
@@ -331,47 +301,48 @@ const addFailedProofDependency = async (
     return confirmed;
   }
 
-  // The question can wait for minutes, so an edit made meanwhile stays.
-  const manifest = await loadManifest(project.value.folderPath);
-
-  if (!manifest.success)
-  {
-    return manifest;
-  }
-
-  if (manifest.value.rattle !== project.value.manifest.rattle)
-  {
-    const command = formatAddCommand({
-      name: argument.value.name,
-      range: argument.value.version,
-      list: 'failedProofDependencies',
-    });
-
-    return {
-      success: false,
-      error: buildChangedProjectError({
-        shown: 'The proof that failed',
-        change: `${MANIFEST_FILE_NAME} holds another pin`,
-        fix: `Run \`${command}\` again and answer its question anew.`,
-      }),
-    };
-  }
-
   const addition: ManifestAddition = {
     list: 'failedProofDependencies',
     entries: [[argument.value.name, argument.value.version]],
   };
 
-  return installAddition({
+  const installed = await installProject({
     context: context,
-    project: { folderPath: project.value.folderPath, manifest: manifest.value },
-    draft: addition,
-    // The entry is one exact version, so the resolution settles nothing.
-    settleAddition: () =>
+    projectFolderPath: project.value.folderPath,
+    buildDraft: (manifest) => setManifestDependencies(manifest, addition),
+    planInstall: async (inputs, loadDocument) =>
     {
-      return addition;
+      // The yes covers the failure that was shown, and that one belongs to the pin of its time.
+      if (inputs.draft.rattle !== project.value.manifest.rattle)
+      {
+        const command = formatAddCommand({
+          name: argument.value.name,
+          range: argument.value.version,
+          list: 'failedProofDependencies',
+        });
+
+        return {
+          success: false,
+          error: buildChangedProjectError({
+            shown: 'The proof that failed',
+            change: `${MANIFEST_FILE_NAME} holds another pin`,
+            fix: `Run \`${command}\` again and answer its question anew.`,
+          }),
+        };
+      }
+
+      return planResolvedInstall({
+        context: context,
+        loadDocument: loadDocument,
+        inputs: inputs,
+        released: new Set(),
+      });
     },
   });
+
+  return installed.success
+    ? { success: true, value: buildAddResult(addition, installed.value.result) }
+    : installed;
 };
 
 export const addCommand: Command<'add', AddResult> = {
@@ -399,16 +370,52 @@ export const addCommand: Command<'add', AddResult> = {
     }
 
     const list = input.options.unsafe ? 'unsafeDependencies' : 'dependencies';
+    const buildSettledAddition = (packages: Lockfile['packages']): ManifestAddition =>
+    {
+      return { list: list, entries: buildSettledEntries(dependencyArguments.value, packages) };
+    };
 
-    return installAddition({
+    const installed = await installProject({
       context: context,
-      project: project.value,
-      draft: { list: list, entries: buildDraftEntries(dependencyArguments.value) },
-      settleAddition: (packages) =>
+      projectFolderPath: project.value.folderPath,
+      buildDraft: (manifest) =>
       {
-        return { list: list, entries: buildSettledEntries(dependencyArguments.value, packages) };
+        return setManifestDependencies(manifest, {
+          list: list,
+          entries: buildDraftEntries(dependencyArguments.value),
+        });
+      },
+      planInstall: async (inputs, loadDocument) =>
+      {
+        const plan = await planResolvedInstall({
+          context: context,
+          loadDocument: loadDocument,
+          inputs: inputs,
+          released: new Set(),
+        });
+
+        if (!plan.success)
+        {
+          return plan;
+        }
+
+        const manifest = setManifestDependencies(
+          plan.value.manifest,
+          buildSettledAddition(plan.value.lockfile.packages),
+        );
+
+        return { success: true, value: { ...plan.value, manifest: manifest } };
       },
     });
+
+    if (!installed.success)
+    {
+      return installed;
+    }
+
+    const { result } = installed.value;
+
+    return { success: true, value: buildAddResult(buildSettledAddition(result.packages), result) };
   },
   text: (result) =>
   {

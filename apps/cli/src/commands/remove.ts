@@ -10,7 +10,7 @@ import type { InstallResult } from './install.ts';
 
 import { parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { formatInstallSummary, installChangedManifest } from './install.ts';
+import { formatInstallSummary, installProject, planResolvedInstall } from './install.ts';
 
 export type RemoveResult = {
   removed: PackageName[];
@@ -61,15 +61,18 @@ export const removeCommand: Command<'remove', RemoveResult> = {
       };
     }
 
-    const draftManifest = removeManifestDependencies(project.value.manifest, names.value);
-
-    const installed = await installChangedManifest({
+    const installed = await installProject({
       context: context,
-      project: project.value,
-      draftManifest: draftManifest,
-      settleManifest: () =>
+      projectFolderPath: project.value.folderPath,
+      buildDraft: (manifest) => removeManifestDependencies(manifest, names.value),
+      planInstall: (inputs, loadDocument) =>
       {
-        return draftManifest;
+        return planResolvedInstall({
+          context: context,
+          loadDocument: loadDocument,
+          inputs: inputs,
+          released: new Set(),
+        });
       },
     });
 
@@ -78,7 +81,7 @@ export const removeCommand: Command<'remove', RemoveResult> = {
       return installed;
     }
 
-    return { success: true, value: { removed: names.value, install: installed.value } };
+    return { success: true, value: { removed: names.value, install: installed.value.result } };
   },
   text: (result) =>
   {

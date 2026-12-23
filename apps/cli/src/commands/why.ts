@@ -13,9 +13,8 @@ import type { Command } from '../command.ts';
 
 import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
 import { collectReachableNames, formatLockedPackage } from '../lib/locked-packages.ts';
-import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
-import { loadProject } from '../lib/project.ts';
+import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 
 type WhyChainLink = {
   name: PackageName;
@@ -160,46 +159,40 @@ export const whyCommand: Command<'why', WhyResult> = {
       return name;
     }
 
-    const project = await loadProject(context.cwd);
-
-    if (!project.success)
-    {
-      return project;
-    }
-
-    const lockfile = await loadInstalledLockfile(
-      project.value.folderPath,
+    const files = await loadInstalledProjectFiles(
+      context.cwd,
       `bell why ${formatPackageDisplayName(name.value)}`,
     );
 
-    if (!lockfile.success)
+    if (!files.success)
     {
-      return lockfile;
+      return files;
     }
 
-    const locked = lockfile.value.packages[name.value];
+    const { project, lockfile } = files.value;
+    const locked = lockfile.packages[name.value];
 
     if (locked === undefined)
     {
       return {
         success: false,
-        error: buildNotInGraphError({ projectFolderPath: project.value.folderPath, name: name.value }),
+        error: buildNotInGraphError({ projectFolderPath: project.folderPath, name: name.value }),
       };
     }
 
-    const rootDependencyNames = listPackageNames(getDirectDependencies(project.value.manifest));
+    const rootDependencyNames = listPackageNames(getDirectDependencies(project.manifest));
     const chains = findDependencyChains({
       rootDependencyNames: rootDependencyNames,
-      packages: lockfile.value.packages,
+      packages: lockfile.packages,
       targetName: name.value,
     });
 
-    const list = findDependencyList(project.value.manifest, name.value);
+    const list = findDependencyList(project.manifest, name.value);
 
     return {
       success: true,
       value: {
-        projectName: project.value.manifest.name,
+        projectName: project.manifest.name,
         name: name.value,
         locked: locked,
         list: list,

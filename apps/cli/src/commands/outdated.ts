@@ -18,8 +18,8 @@ import type { LoadDocument, PassedOverPackage } from '../resolve/resolve.ts';
 import type { CandidateRefusal, CombinationRefusal, VersionRefusalNotAccepted } from '../resolve/version-refusals.ts';
 
 import { findRegistryVersion } from '../lib/locked-packages.ts';
-import { loadInstalledLockfile } from '../lib/lockfile.ts';
-import { loadProject } from '../lib/project.ts';
+import { loadInstalledProjectFiles } from '../lib/project-files.ts';
+import { loadLocalPackages } from '../lib/project.ts';
 import { formatTextColumns } from '../lib/text-columns.ts';
 import {
   findBindingAcceptanceRefusal,
@@ -29,7 +29,7 @@ import {
   isCombinationRefusal,
 } from '../resolve/version-refusals.ts';
 import { getProjectToolchain } from '../toolchain/host.ts';
-import { buildRunDocumentLoader, planReleasedLocks } from './install.ts';
+import { buildRunDocumentLoader, planResolvedInstall } from './install.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';
 
 type OutdatedPackage = {
@@ -216,38 +216,38 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       return names;
     }
 
-    const project = await loadProject(context.cwd);
-
-    if (!project.success)
-    {
-      return project;
-    }
-
-    const lockfile = await loadInstalledLockfile(
-      project.value.folderPath,
+    const files = await loadInstalledProjectFiles(
+      context.cwd,
       ['bell outdated', ...input.positionals].join(' '),
     );
 
-    if (!lockfile.success)
+    if (!files.success)
     {
-      return lockfile;
+      return files;
     }
 
-    const released = findReleasedNames({ names: names.value, lockfile: lockfile.value, usage: usage });
+    const { project, lockfile } = files.value;
+    const released = findReleasedNames({ names: names.value, lockfile: lockfile, usage: usage });
 
     if (!released.success)
     {
       return released;
     }
 
+    const locals = await loadLocalPackages(project);
+
+    if (!locals.success)
+    {
+      return locals;
+    }
+
     // One loader for the resolution and the newest versions, so each index document is fetched once.
     const loadDocument = buildRunDocumentLoader(context);
     const now = context.now();
-    const plan = await planReleasedLocks({
+    const plan = await planResolvedInstall({
       context: context,
       loadDocument: loadDocument,
-      project: project.value,
-      lockfile: lockfile.value,
+      inputs: { project: project, lockfile: lockfile, draft: project.manifest, locals: locals.value },
       released: released.value,
     });
 
@@ -260,8 +260,8 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
     {
       return findOutdatedPackage({
         name: name,
-        manifest: project.value.manifest,
-        locked: lockfile.value,
+        manifest: project.manifest,
+        locked: lockfile,
         planned: plan.value.lockfile,
         passedOver: plan.value.passedOver,
         loadDocument: loadDocument,

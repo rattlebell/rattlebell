@@ -11,10 +11,9 @@ import type { PackageChange } from '../lib/locked-packages.ts';
 import type { InstallResult } from './install.ts';
 
 import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
-import { loadLockfile } from '../lib/lockfile.ts';
 import { parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { formatInstallReportLines, formatLockfileLine, installReleasedLocks } from './install.ts';
+import { formatInstallReportLines, formatLockfileLine, installProject, planResolvedInstall } from './install.ts';
 
 export type UpdateResult = Pick<InstallResult, 'lockfileChanged' | 'yanks' | 'platform' | 'passedOver'> & {
   changes: PackageChange[];
@@ -117,29 +116,30 @@ export const updateCommand: Command<'update', UpdateResult> = {
       return project;
     }
 
-    const lockfile = await loadLockfile(project.value.folderPath);
-
-    if (!lockfile.success)
-    {
-      return lockfile;
-    }
-
-    const released = findReleasedNames({
-      names: names.value,
-      lockfile: lockfile.value,
-      usage: commandCatalogue.update.usage,
-    });
-
-    if (!released.success)
-    {
-      return released;
-    }
-
-    const installed = await installReleasedLocks({
+    const installed = await installProject({
       context: context,
-      project: project.value,
-      lockfile: lockfile.value,
-      released: released.value,
+      projectFolderPath: project.value.folderPath,
+      buildDraft: (manifest) => manifest,
+      planInstall: async (inputs, loadDocument) =>
+      {
+        const released = findReleasedNames({
+          names: names.value,
+          lockfile: inputs.lockfile,
+          usage: commandCatalogue.update.usage,
+        });
+
+        if (!released.success)
+        {
+          return released;
+        }
+
+        return planResolvedInstall({
+          context: context,
+          loadDocument: loadDocument,
+          inputs: inputs,
+          released: released.value,
+        });
+      },
     });
 
     if (!installed.success)
@@ -147,14 +147,16 @@ export const updateCommand: Command<'update', UpdateResult> = {
       return installed;
     }
 
+    const { replaced, result } = installed.value;
+
     return {
       success: true,
       value: {
-        changes: listPackageChanges(lockfile.value, installed.value.packages),
-        lockfileChanged: installed.value.lockfileChanged,
-        yanks: installed.value.yanks,
-        platform: installed.value.platform,
-        passedOver: installed.value.passedOver,
+        changes: listPackageChanges(replaced.lockfile, result.packages),
+        lockfileChanged: result.lockfileChanged,
+        yanks: result.yanks,
+        platform: result.platform,
+        passedOver: result.passedOver,
       },
     };
   },

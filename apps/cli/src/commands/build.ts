@@ -14,8 +14,7 @@ import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process
 import { loadCrateManifests } from '../lib/crate-manifests.ts';
 import { attemptFileSystemCall, isExecutableFile } from '../lib/file-system.ts';
 import { loadCrateLinkTargets } from '../lib/links.ts';
-import { loadInstalledLockfile } from '../lib/lockfile.ts';
-import { loadProject } from '../lib/project.ts';
+import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { buildCompilerPath, planBuild } from '../resolve/build-plan.ts';
 import { buildCompilerDockerRun } from '../toolchain/compiler/container.ts';
@@ -310,23 +309,17 @@ const runContainerBuild = async (params: {
 export const buildCommand: Command<'build', BuildResult> = {
   run: async (input, context) =>
   {
-    const project = await loadProject(context.cwd);
+    const files = await loadInstalledProjectFiles(context.cwd, 'bell build');
 
-    if (!project.success)
+    if (!files.success)
     {
-      return project;
+      return files;
     }
 
-    const lockfile = await loadInstalledLockfile(project.value.folderPath, 'bell build');
-
-    if (!lockfile.success)
-    {
-      return lockfile;
-    }
-
+    const { project, lockfile } = files.value;
     const crateManifests = await loadCrateManifests({
-      projectFolderPath: project.value.folderPath,
-      lockfile: lockfile.value,
+      projectFolderPath: project.folderPath,
+      lockfile: lockfile,
       commandText: 'bell build',
     });
 
@@ -338,19 +331,19 @@ export const buildCommand: Command<'build', BuildResult> = {
     const treeFolder = await findRattleTreeFolder({
       env: context.env,
       cwd: context.cwd,
-      manifest: project.value.manifest,
-      lockfile: lockfile.value,
+      manifest: project.manifest,
+      lockfile: lockfile,
       folders: context.toolchains,
     });
-    const outputFolderPath = `${project.value.folderPath}/${BUILD_OUTPUT_FOLDER_PATH}`;
-    const outputPath = `${outputFolderPath}/${project.value.manifest.name}`;
+    const outputFolderPath = `${project.folderPath}/${BUILD_OUTPUT_FOLDER_PATH}`;
+    const outputPath = `${outputFolderPath}/${project.manifest.name}`;
 
     const plan = planBuild({
-      lockfile: lockfile.value,
-      rootManifest: project.value.manifest,
+      lockfile: lockfile,
+      rootManifest: project.manifest,
       crateManifests: crateManifests.value,
       rattleHome: getPlannedRattleHome(treeFolder),
-      projectFolderPath: project.value.folderPath,
+      projectFolderPath: project.folderPath,
       outputPath: outputPath,
     });
 
@@ -403,7 +396,7 @@ export const buildCommand: Command<'build', BuildResult> = {
       case 'native':
         buildError = await runNativeBuild({
           plan: plan.value,
-          projectFolderPath: project.value.folderPath,
+          projectFolderPath: project.folderPath,
           outputFolderPath: outputFolderPath,
           context: context,
         });
@@ -411,7 +404,7 @@ export const buildCommand: Command<'build', BuildResult> = {
       case 'container':
         buildError = await runContainerBuild({
           plan: plan.value,
-          projectFolderPath: project.value.folderPath,
+          projectFolderPath: project.folderPath,
           outputFolderPath: outputFolderPath,
           compilerHome: compilerHome.value,
           user: route.value.user,

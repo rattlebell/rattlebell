@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 
 import { checkCommandResultSchema } from '@rattlebell/contract/command-json';
 
-import { loadInstalledLockfile } from '../lib/lockfile.ts';
+import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createProofKitStore, PROOF_KIT_INTEGRITY_RECORD_PATH } from '../lib/toolchain-store.ts';
 import { buildSpecBodiesFile, buildSpecItemParts, globalBodies } from '../resolve/bodies-file.fixtures.ts';
@@ -44,12 +44,12 @@ import { checkCommand } from './check.ts';
 
 vi.mock('../lib/project.ts', () =>
 {
-  return { loadProject: vi.fn(), loadManifest: vi.fn() };
+  return { loadManifest: vi.fn() };
 });
 
-vi.mock('../lib/lockfile.ts', () =>
+vi.mock('../lib/project-files.ts', () =>
 {
-  return { loadInstalledLockfile: vi.fn() };
+  return { loadInstalledProjectFiles: vi.fn() };
 });
 
 type SpecFixture = {
@@ -728,11 +728,11 @@ app 1.0.0: undecided, its dependencies geometry are undecided
     expect(await isPathPresent(join(fixture.projectFolderPath, '.rattlebell', 'check'))).toBe(false);
   });
 
-  it('asks for the lockfile of the project with bell check as the command to run again', async () =>
+  it('asks for the project files with bell check as the command to run again', async () =>
   {
     await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, {}) });
 
-    expect(loadInstalledLockfile).toHaveBeenCalledWith(fixture.projectFolderPath, 'bell check');
+    expect(loadInstalledProjectFiles).toHaveBeenCalledWith(fixture.projectFolderPath, 'bell check');
   });
 
   it('names no fault of the machine on the native route, whatever ended a step', async () =>

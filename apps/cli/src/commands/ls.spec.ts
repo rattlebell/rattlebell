@@ -1,27 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { BellResult } from '@rattlebell/contract/errors';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { manifestSchema } from '@rattlebell/contract/manifest';
 
+import type { ProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
 
-import { loadLockfile } from '../lib/lockfile.ts';
-import { loadProject } from '../lib/project.ts';
+import { loadNearestProjectFiles } from '../lib/project-files.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
 import { lsCommand } from './ls.ts';
 
-vi.mock('../lib/project.ts', () =>
+vi.mock('../lib/project-files.ts', () =>
 {
-  return { loadProject: vi.fn() };
-});
-
-vi.mock('../lib/lockfile.ts', () =>
-{
-  return { loadLockfile: vi.fn() };
+  return { loadNearestProjectFiles: vi.fn() };
 });
 
 const INTEGRITY = `sha256-${'A'.repeat(43)}=`;
@@ -48,13 +42,9 @@ const lockfile: Lockfile = lockfileSchema.parse({
   packages: { serde: lockedSerde, acme__file_path: lockedFilePath },
 });
 
-const arrangeProject = (params: {
-  project: BellResult<Project>;
-  lockfile: BellResult<Lockfile | null>;
-}): void =>
+const arrangeProjectFiles = (files: ProjectFiles): void =>
 {
-  vi.mocked(loadProject).mockResolvedValue(params.project);
-  vi.mocked(loadLockfile).mockResolvedValue(params.lockfile);
+  vi.mocked(loadNearestProjectFiles).mockResolvedValue({ success: true, value: files });
 };
 
 const runLs = (): ReturnType<typeof lsCommand.run> =>
@@ -73,7 +63,7 @@ describe('bell ls', () =>
 
   it('lists a range and a path dependency by name with their locked entries, and calls no route', async () =>
   {
-    arrangeProject({ project: { success: true, value: project }, lockfile: { success: true, value: lockfile } });
+    arrangeProjectFiles({ project: project, lockfile: lockfile });
     const spec = buildRecordingSpecContext({ cwd: '/project/src', answers: [] });
 
     const outcome = await lsCommand.run({ options: {}, positionals: [] }, spec.context);
@@ -93,8 +83,7 @@ describe('bell ls', () =>
         ],
       },
     });
-    expect(loadProject).toHaveBeenCalledWith('/project/src');
-    expect(loadLockfile).toHaveBeenCalledWith('/project');
+    expect(loadNearestProjectFiles).toHaveBeenCalledWith('/project/src');
     expect(spec.requestedUrls).toEqual([]);
   });
 
@@ -107,7 +96,7 @@ describe('bell ls', () =>
         dependencies: { acme__file_path: { path: '../file_path', version: '^2.1.0' } },
       }),
     };
-    arrangeProject({ project: { success: true, value: rangedProject }, lockfile: { success: true, value: null } });
+    arrangeProjectFiles({ project: rangedProject, lockfile: null });
 
     const outcome = await runLs();
 
@@ -118,7 +107,7 @@ describe('bell ls', () =>
 
   it('lists each dependency with locked null without a lockfile', async () =>
   {
-    arrangeProject({ project: { success: true, value: project }, lockfile: { success: true, value: null } });
+    arrangeProjectFiles({ project: project, lockfile: null });
 
     const outcome = await runLs();
 
@@ -128,7 +117,7 @@ describe('bell ls', () =>
   it('lists a dependency the lockfile holds no entry for with locked null', async () =>
   {
     const partial = lockfileSchema.parse({ formatVersion: 1, packages: { serde: lockedSerde } });
-    arrangeProject({ project: { success: true, value: project }, lockfile: { success: true, value: partial } });
+    arrangeProjectFiles({ project: project, lockfile: partial });
 
     const outcome = await runLs();
 
@@ -144,44 +133,28 @@ describe('bell ls', () =>
       folderPath: '/project',
       manifest: manifestSchema.parse({ ...project.manifest, dependencies: { constructor: '^1.0.0' } }),
     };
-    arrangeProject({
-      project: { success: true, value: constructorProject },
-      lockfile: { success: true, value: lockfile },
-    });
+    arrangeProjectFiles({ project: constructorProject, lockfile: lockfile });
 
     const outcome = await runLs();
 
     expect(outcome.success && outcome.value.dependencies.map((dependency) => dependency.locked)).toEqual([null]);
   });
 
-  it('passes on manifest-not-found outside a project', async () =>
-  {
-    const error = {
-      code: 'manifest-not-found',
-      message: 'No rattlebell.json in /elsewhere or above.',
-      fix: 'Run bell init.',
-    } as const;
-    arrangeProject({ project: { success: false, error: error }, lockfile: { success: true, value: null } });
-
-    expect(await runLs()).toEqual({ success: false, error: error });
-    expect(loadLockfile).not.toHaveBeenCalled();
-  });
-
-  it('passes on a failure of the lockfile', async () =>
+  it('passes on a failure of the project files', async () =>
   {
     const error = {
       code: 'invalid-lockfile',
       message: 'rattlebell.lock does not parse.',
       fix: 'Run bell install.',
     } as const;
-    arrangeProject({ project: { success: true, value: project }, lockfile: { success: false, error: error } });
+    vi.mocked(loadNearestProjectFiles).mockResolvedValue({ success: false, error: error });
 
     expect(await runLs()).toEqual({ success: false, error: error });
   });
 
   it('writes nothing to the terminal', async () =>
   {
-    arrangeProject({ project: { success: true, value: project }, lockfile: { success: true, value: lockfile } });
+    arrangeProjectFiles({ project: project, lockfile: lockfile });
 
     expect(await countTerminalWrites(runLs)).toBe(0);
   });
@@ -189,7 +162,7 @@ describe('bell ls', () =>
   it('prints each dependency with its request and its locked version, path, or not installed', async () =>
   {
     const partial = lockfileSchema.parse({ formatVersion: 1, packages: { acme__file_path: lockedFilePath } });
-    arrangeProject({ project: { success: true, value: project }, lockfile: { success: true, value: partial } });
+    arrangeProjectFiles({ project: project, lockfile: partial });
 
     const result = getSpecValue(await runLs());
 
@@ -210,7 +183,7 @@ serde ^1.2.0: not installed`);
         [example.list]: { serde: example.range },
       }),
     };
-    arrangeProject({ project: { success: true, value: waivingProject }, lockfile: { success: true, value: lockfile } });
+    arrangeProjectFiles({ project: waivingProject, lockfile: lockfile });
 
     const result = getSpecValue(await runLs());
 
