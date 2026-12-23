@@ -141,13 +141,19 @@ export const commandCatalogue = {
   add: {
     alias: null,
     summary: 'Add dependencies to rattlebell.json and install them.',
-    usage: 'bell add [--unsafe] <name>[@<range>]...',
+    usage: 'bell add [--unsafe | --allow-failed-proof] <name>[@<range>]...',
     options: {
-      unsafe: {
+      'unsafe': {
         type: 'boolean',
         default: false,
         description:
-          'Add each package to unsafeDependencies, so the build takes it although the platform accepted no version of its range.',
+          'Add each package to unsafeDependencies, so the build takes it although the platform accepted no version of its range. It never takes a version the platform refused.',
+      },
+      'allow-failed-proof': {
+        type: 'boolean',
+        default: false,
+        description:
+          'Add one exact version the platform refused, written as <name>@<version>, to failedProofDependencies. It shows what failed and asks a person at a terminal to type the name of the package.',
       },
     },
     allowPositionals: true,

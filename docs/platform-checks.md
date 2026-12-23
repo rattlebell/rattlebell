@@ -30,11 +30,11 @@ A version can have one check per toolchain, so one state counts for it: the answ
 
 A range resolves only to a version the platform accepted, with [the Rattle that counts](/docs/installing#the-rattle-that-counts) for the project. `bell install`, `bell add`, `bell remove`, and `bell update` take the newest accepted version of the range that is not [yanked](/docs/unpublishing#yanking) and old enough for the [minimum release age](/docs/dependencies#minimum-release-age), and that the platform accepted together with the other versions of the graph; see [Versions accepted together](#versions-accepted-together). A package the registry does not check is no exception: the platform accepted none of its versions, so each reads as `not checked by its registry`; see [Until the registry checks a package](#until-the-registry-checks-a-package). Each install names the newer versions it passed over for each package it added or moved, with the reason, such as `(pending at the platform)`.
 
-When no version of the range is accepted, the install fails with `version-not-accepted`. Its message lists the versions it held back with their states, such as `1.3.0 (pending at the platform)` or `1.3.0 (not checked by its registry)`, and says how to add the package anyway, such as `bell add foo@^1.2.0 --unsafe`. Its fix tells an AI agent to stop and ask its user: only the user decides to build with a package the platform has not accepted.
+When no version of the range is accepted, the install fails with `version-not-accepted`. Its message lists the versions it held back with their states, such as `1.3.0 (pending at the platform)` or `1.3.0 (not checked by its registry)`, and says how to add the package anyway, such as `bell add foo@^1.2.0 --unsafe`, or, where the platform refused every one of them, `bell add foo@1.3.0 --allow-failed-proof`. Its fix tells an AI agent to stop and ask its user: only the user decides to build with a package the platform has not accepted.
 
-For a package outside `unsafeDependencies`, a version the lockfile holds stays only while the platform accepts it, together with the versions locked below it. It then stays also when a newer accepted graph exists. The lockfile keeps a yanked version, but not one the platform refuses later, since a refusal is a fact about the proofs of the code. So a later `bell install` moves the package off a locked version the platform does not accept, to the newest accepted version of its range, says that it passed the locked version over and why, and writes `rattlebell.lock`; when its range holds no accepted version, as for a package the registry does not check, it fails with `version-not-accepted` instead. A frozen install resolves nothing: it fails with `version-not-accepted` before it writes anything, and its fix is `bell install --no-frozen-lockfile`, which moves each such package or names the command that adds it to `unsafeDependencies`, and a commit of the lockfile. A locked version its registry does not list fails it the same way, as `(not listed by its registry)`, and so does one that was [unpublished](/docs/unpublishing), as `(unpublished)`.
+For a package outside `unsafeDependencies` and `failedProofDependencies`, a version the lockfile holds stays only while the platform accepts it, together with the versions locked below it. It then stays also when a newer accepted graph exists. The lockfile keeps a yanked version, but not one the platform refuses later, since a refusal is a fact about the proofs of the code. So a later `bell install` moves the package off a locked version the platform does not accept, to the newest accepted version of its range, says that it passed the locked version over and why, and writes `rattlebell.lock`; when its range holds no accepted version, as for a package the registry does not check, it fails with `version-not-accepted` instead. A frozen install resolves nothing: it fails with `version-not-accepted` before it writes anything, and its fix is `bell install --no-frozen-lockfile`, which moves each such package or names the command that adds it anyway, and a commit of the lockfile. A locked version its registry does not list fails it the same way, as `(not listed by its registry)`, and so does one that was [unpublished](/docs/unpublishing), as `(unpublished)`.
 
-When the index document of a locked package does not load, `bell` cannot tell whether the platform accepted the version, so a frozen install fails with the error of that load before it writes anything, also when the store holds the package. A package of `unsafeDependencies` does not fail it: the install names the package as one it could not check.
+When the index document of a locked package does not load, `bell` cannot tell whether the platform accepted the version, so a frozen install fails with the error of that load before it writes anything, also when the store holds the package. A package of `unsafeDependencies` or `failedProofDependencies` does not fail it: the install names the package as one it could not check.
 
 ## Versions accepted together
 
@@ -43,7 +43,7 @@ A proof of a package holds for the versions of its dependencies it was proved wi
 - The combinations of a version are those of the one check that counts for it; see [The states](#the-states). A combination proved with one toolchain says nothing about another, so a project that pins a Rattle goes by those of the pinned one alone, and without a pin those of an older toolchain count only until a newer one gives its answer.
 - An accepted version that declares dependencies, and whose registry does not list with which ones it was accepted, is held back as `(accepted at the platform, but its registry does not list with which dependencies)`. A version that declares no dependency needs no such list.
 - The project itself and its path dependencies have no platform check, so no combination binds them. Their dependencies from the registry are bound like any other.
-- A package in `unsafeDependencies` is bound by its ranges alone; see [Unsafe dependencies](#unsafe-dependencies).
+- A package in `unsafeDependencies` or `failedProofDependencies` is bound by its ranges alone; see [Unsafe dependencies](#unsafe-dependencies).
 
 A frozen install holds the locked graph against the combinations too, and [fails](#what-an-install-takes) when a locked version stands in none of its own, such as in a lockfile edited or merged by hand, or when the registry does not list the combination any more.
 
@@ -79,9 +79,11 @@ bell add foo --unsafe
 bell add foo@^1.2.0 --unsafe
 ```
 
-`--unsafe` writes the package into `unsafeDependencies` of [rattlebell.json](/docs/manifest#unsafedependencies) and takes it out of `dependencies`; `bell add` without the flag moves it back. A name stands in one of the two lists only. `bell remove` removes a name from either list.
+`--unsafe` writes the package into `unsafeDependencies` of [rattlebell.json](/docs/manifest#unsafedependencies) and takes it out of `dependencies`; `bell add` without the flag moves it back. A name stands in one list only: `dependencies`, `unsafeDependencies`, or `failedProofDependencies`. `bell remove` removes a name from each of them.
 
-An unsafe package orders the versions of its range by their state: the newest accepted version when there is one, else the newest one accepted only with another Rattle than the pinned one, else the newest version with no answer (`pending` or `undecided`), else the newest refused one. Every version of a package the registry does not check has the same state, so an unsafe one takes its newest version. The lockfile keeps its locked version, and yanked versions come last, as for any package. Each install names the newer versions it passed over, with their states.
+An entry never reaches a version the platform refused; for one, see [A version whose proof failed](#a-version-whose-proof-failed). A project whose entry took a refused version before this rule fails its install with `version-not-accepted`, unless the range holds another version. The fix is the command the error names.
+
+An unsafe package orders the versions of its range by their state: the newest accepted version when there is one, else the newest one accepted only with another Rattle than the pinned one, else the newest version with no answer (`pending` or `undecided`). Every version of a package the registry does not check has the same state, so an unsafe one takes its newest version. The lockfile keeps its locked version, and yanked versions come last, as for any package. Each install names the newer versions it passed over, with their states.
 
 Only the `unsafeDependencies` of your project waive the rule, as only its [overrides](/docs/dependencies#overrides) count. The `unsafeDependencies` of a path dependency are its dependencies, required like any other, and waive nothing; your project names such a package in its own list.
 
@@ -98,13 +100,34 @@ An entry of `unsafeDependencies` is a direct dependency of your project, also fo
 
 A path dependency names no version of the registry, so the platform rule does not apply to it; its own dependencies of the registry are required like any other. `unsafeDependencies` holds ranges only, never a path. An override changes the range of a name, never its waiver: the platform rule, its combinations included, applies inside the overridden range, and an overridden unsafe package orders its versions as above.
 
+## A version whose proof failed
+
+To build with a version the platform refused, name that one version:
+
+```sh
+bell add foo@1.2.0 --allow-failed-proof
+```
+
+The command shows what failed, such as the step, the goal, and its place in the source, and names the Rattle of the check when it is not the one the project pins. Then it asks you to type the name of the package as shown, and only that name goes on. Any other answer ends it with `confirmation-required`, and so does a run without a person at a terminal, as in CI or with `--json`; nothing is written then. No flag answers the question, and an AI agent leaves it to its user. When the command cannot show what failed, it stops before the question and says why.
+
+The version then stands in `failedProofDependencies` of [rattlebell.json](/docs/manifest#failedproofdependencies), and its package leaves the list it stood in. The question guards the command, not the file: an entry you write into `rattlebell.json` by hand counts the same, and is your own decision.
+
+- An entry covers its own package at that one version, whatever the platform says of it later, and no package above or below it. As with an unsafe package, no [combination](#versions-accepted-together) binds it, and only the entries of your project count.
+- Every install names the entry with its state.
+- `bell update` never moves it. `bell add foo` puts the package back into `dependencies`, at a version the platform accepted, and `bell remove foo` takes it out.
+- `bell pack` and `bell publish` refuse the project while an entry stands; see [Publishing with unsafe dependencies](#publishing-with-unsafe-dependencies).
+
+A version the platform did not refuse needs no such entry: the command then writes nothing and names the one that fits, `bell add foo@1.2.0` or `bell add foo@1.2.0 --unsafe`.
+
 ## What an install reports
 
-Each install ends its summary with the platform lines: the state of each unsafe package, `not checked by its registry` among them, or that the platform accepts it now and it no longer needs its entry, or that the platform accepted it only with other versions than the locked ones; and the newer versions passed over for each package the install added or moved. See [What an install reports](/docs/installing#what-an-install-reports), and [bell update](/docs/installing#bell-update) for the packages an update could not move.
+Each install ends its summary with the platform lines: the state of each package of `unsafeDependencies` and `failedProofDependencies`, `not checked by its registry` among them, or that the platform accepts it now and it no longer needs its entry, or that the platform accepted it only with other versions than the locked ones; and the newer versions passed over for each package the install added or moved. See [What an install reports](/docs/installing#what-an-install-reports), and [bell update](/docs/installing#bell-update) for the packages an update could not move.
 
 ## Publishing with unsafe dependencies
 
 A published `rattlebell.json` carries no `unsafeDependencies`: `bell pack` and `bell publish` move each entry into `dependencies`, and print a notice that names them. A waiver is a decision of the project that builds, so a project that installs the package needs a version the platform accepted of each of them, together with the rest of its graph, or its own entry in `unsafeDependencies`. See [Publishing](/docs/publishing#what-a-package-carries).
+
+An entry of `failedProofDependencies` moves nowhere: `bell pack` and `bell publish` refuse the project with `version-not-accepted` while one stands. A version whose proof failed is a risk you take for your own build, and a published package would hand it on to every project that installs it.
 
 ## Until the registry checks a package
 
