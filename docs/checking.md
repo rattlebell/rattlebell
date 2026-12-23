@@ -2,13 +2,13 @@
 
 This page explains how `bell check` proves the project and its dependencies in a verified build of Rattle, what it reports for each package, and what it needs on the machine.
 
-`bell build` compiles. `bell check` runs the whole verified build of Rattle through Bazel: the contracts, the theorem, and the typing of each crate, and the verdict of each program. The registry runs the same command on every published version; [Platform checker](/docs/platform-checker) describes the container it runs it in.
+`bell build` compiles. `bell check` runs the whole verified build of Rattle through Bazel: the contracts, the theorem, and the typing of each crate, and the verdict of a program that links it. The registry runs the same command on every published version; [Platform checker](/docs/platform-checker) describes the container it runs it in.
 
 ## What no run has proven yet
 
 The platform checker runs `bell check` on each published version, with real Bazel and the proof kit of the registry: it has accepted packages, and it has met a goal that no proof answers. Two parts no run has seen work:
 
-- No run has shown `bell check` on a Mac or on an Arm machine. The [check in Docker](#check-in-docker) has run on one x86-64 Linux machine alone, made to take the Docker route: it accepted an example of the repository of rattlebell, and refused a changed copy of it with its goal and place. Neither an Intel Mac nor Apple silicon is proven yet. No check in Docker has used a `RATTLE_HOME` checkout that was built from source. The one run with `RATTLE_HOME` took a tree made from the proof kit.
+- No run has shown `bell check` on Apple silicon or on another Arm machine. The [check in Docker](#check-in-docker) has run on an Intel Mac, whose times stand in [Memory and time](#memory-and-time), and on one x86-64 Linux machine, made to take the Docker route: there it accepted an example of the repository of rattlebell, and refused a changed copy of it with its goal and place. No check in Docker has used a `RATTLE_HOME` checkout that was built from source. The one run with `RATTLE_HOME` took a tree made from the proof kit.
 - No run has shown how Rattle prints a goal whose proof fails. `bell check` reads a refusal as Rattle `3237c14` prints a goal that no proof answers: a line `--> <path>:<line>:<column>` that places the function, and below it a line `goal <name>, line <n> : <statement>`. It takes the first goal of the text, with the place above it. A refusal in any other form reads as `undecided` with the text Rattle printed, never as `accepted`.
 
 ## bell check
@@ -21,10 +21,10 @@ Run it in a project after `bell install`. `bell check`:
 
 1. Loads the project, its `rattlebell.lock`, and the manifest of each installed package, as `bell build` does.
 2. Finds the Rattle tree and checks that it holds what a verified build needs.
-3. Writes a Bazel workspace under `.rattlebell/check/workspace/` of the project, anew on each run, and copies the sources of each package into it.
+3. Writes a Bazel workspace under `.rattlebell/check/workspace/` of the project, anew on each run, copies the sources of each package into it, and adds a generated program for each library; see [The verdict of a library](#the-verdict-of-a-library).
 4. Checks that `bazel --version` prints the version the `.bazelversion` of the tree names.
-5. Runs `bazel build --keep_going` over every crate of the project, and passes on each line Bazel prints.
-6. Reads the build events Bazel wrote to `.rattlebell/check/build-events.json` and reports one result per package.
+5. Runs `bazel build --keep_going` over every crate of the project and every generated program, and passes on each line Bazel prints.
+6. Reads the build events Bazel wrote to `.rattlebell/check/build-events.json`, and in what Rattle built of each library the declarations nothing proves, and reports one result per package.
 
 On macOS and on Linux on a processor other than x86-64, the steps 4 and 5 run in a container; see [Check in Docker](#check-in-docker). The results, the exit status, and the output of `--json` have the same form on either route.
 
@@ -32,9 +32,12 @@ On macOS and on Linux on a processor other than x86-64, the steps 4 and 5 run in
 
 Each package of the graph gets one result, the root project last, each after the packages it depends on. The library crates of Rattle are proved by the recorded results of the tree and get none.
 
-- `accepted`: Bazel built the crate with every proof.
-- `refused`: Rattle said no. A refusal carries either the step, `contracts`, `theorem`, `typing`, or `verdict`, with the failed goal and its place in the package, or the dependency that is refused, since a crate is never accepted while one below it is refused.
-- `undecided`: the build did not decide. Its cause says why: a proving step failed in a text `bell check` cannot read, another step failed (a compiling step, a crash or a kill of the prover), a dependency is undecided, the timeout stopped the build, or Bazel ended on its own.
+- `accepted`: Bazel built the crate with every proof, its verdict passed, and nothing it rests on stands open.
+- `refused`: Rattle said no. A refusal carries one of three things:
+  - the step, `contracts`, `theorem`, `typing`, or `verdict`, with the failed goal and its place in the package;
+  - the dependency whose own proofs are refused, since the crate builds on them;
+  - the open assumptions, each by its name: what the crate rests on and nobody proved; see [Open assumptions](#open-assumptions).
+- `undecided`: the build did not decide. Its cause says why: a proving step failed in a text `bell check` cannot read, another step failed (a compiling step, a crash or a kill of the prover), a dependency did not build and is undecided, `bell check` cannot read the declarations of the library, the timeout stopped the build, or Bazel ended on its own.
 
 For a person, `bell check` prints one line per package and a count:
 
@@ -43,6 +46,28 @@ geometry 1.0.0: accepted
 app 1.0.0: refused in the theorem step, goal overflow_add-result, line 4 : (count.result + 1) < (2 ^ 8) at src/main.rt:3:1
 2 packages: 1 accepted, 1 refused, 0 undecided.
 ```
+
+## The verdict of a library
+
+Rattle gives a verdict to a program alone: it says whether anything the program links still rests on something nobody proved. A library by itself gets none, so its own build passes also when its proofs rest on a declaration without a proof. `bell check` therefore writes a small program for each library, which links the library and does nothing else, and takes the verdict of that program as the verdict of the library.
+
+The verdict names a declaration only where something uses it. So `bell check` also reads the declarations from what Rattle built of the library, and refuses the library for each one, used or not.
+
+A crate waits only for the own build of the crates below it, not for their verdicts, and its own verdict decides it. So a crate that defines a function a library below it only declares is accepted, though the library alone is refused. A crate that uses such a library and defines nothing is refused, by the same name.
+
+## Open assumptions
+
+A refusal of the kind `assumption-open` lists at most 50 items, each with what it is:
+
+- `extern-item`: an item of an `extern "Rattle"` block. The library declares it with its contract, and leaves the proof to a crate above. To be accepted, the library must hold the item itself, with its proof, in place of the declaration. A crate above can define it with `#[unsafe(defines(geometry::claimed_area))]`; that crate is then accepted, the library is not.
+- `foreign`: a function of another language, such as one of an `extern "C"` block. No proof of Rattle reaches it. To be accepted, the crate must do without the declaration, also where it calls the function nowhere.
+- `unproved-module`: an item that its crate leaves out of its theorem, such as one of the library of Rattle. To be accepted, the crate must not use it.
+
+```text
+geometry 1.0.0: refused, since nothing proves geometry::claimed_area (an extern "Rattle" declaration)
+```
+
+What Rattle writes of a library has no documented form. When `bell check` cannot read the declarations in it, or finds none in the part of the library of Rattle that is known to hold some, it never takes that for a library without declarations: the library stays `undecided` with the cause `declarations-unread`. What the verdict refused stays refused. A library whose text literals spell such a declaration, such as `"geometry::extern-area"` in the crate `geometry`, reads the same way.
 
 ## Exit status
 
@@ -65,12 +90,19 @@ Ctrl-C reaches Bazel the same way: `bell check` passes the SIGINT on to Bazel an
 
 ## The JSON result
 
-With `--json`, the outcome is `{ "ok": true, "result": { "packages": [...] } }`, one entry per package:
+With `--json`, the outcome says what the check was made with, and holds one entry per package:
 
 ```json
 {
   "ok": true,
   "result": {
+    "target": "x86_64-linux",
+    "provenance": {
+      "checkRule": 2,
+      "toolchainIntegrity": "sha256-9S3dTIS9zMB+1hBepQjG5SikPk34H1w4z7Q9X0aIsJc=",
+      "proofKitIntegrity": "sha256-w24Aw9R6IVdFM230dJjmN1JP8h0mWZQG1hwmKQZ0rUQ=",
+      "bellVersion": "0.4.0"
+    },
     "packages": [
       { "name": "geometry", "version": "1.0.0", "state": "accepted" },
       {
@@ -89,7 +121,10 @@ With `--json`, the outcome is `{ "ok": true, "result": { "packages": [...] } }`,
 }
 ```
 
-A refusal by a dependency is `{ "kind": "dependency-refused", "name": ..., "version": ... }`. An undecided entry carries a `cause` with a `kind` of `refusal-unread`, `step-failed`, `dependency-undecided`, `timed-out`, or `bazel-ended`; a failed step keeps the text the action printed, at most 16,000 characters, as `diagnostic`. The lines of Bazel come as events of the kind `compiler-output`; see [JSON output](/docs/json-output).
+- `target` is the target every crate was built for.
+- `provenance` names the rule of the check, the integrities of the archives the toolchain and its proof kit were installed from, and the version of `bell`. The rule is a number that rises whenever `accepted` comes to mean more; see [What the platform checks](/docs/platform-checks#what-the-platform-checks). Both integrities are `null` for the tree of `RATTLE_HOME`, which no archive gave, and that of the proof kit also where the store holds no record of it.
+
+A refusal by a dependency is `{ "kind": "dependency-refused", "name": ..., "version": ... }`, one for open assumptions `{ "kind": "assumption-open", "assumptions": [{ "kind": "extern-item", "name": "geometry::claimed_area" }] }`. An undecided entry carries a `cause` with a `kind` of `refusal-unread`, `step-failed`, `dependency-undecided`, `declarations-unread`, `timed-out`, or `bazel-ended`; a failed step keeps the text the action printed, at most 16,000 characters, as `diagnostic`. The lines of Bazel come as events of the kind `compiler-output`; see [JSON output](/docs/json-output).
 
 `result` also holds `hostFault` when a fault of the machine ended a step of a check in Docker; see [A fault of the machine](#a-fault-of-the-machine).
 
@@ -165,7 +200,9 @@ docker volume rm rattlebell-check-$(id -u)
 
 Docker Desktop gives its containers a part of the memory of the machine, set under Settings, Resources. The README of Rattle asks for 16 GiB for a verified build.
 
-One example of the repository of rattlebell, a package of one function, was checked in Docker with the proof kit on an x86-64 Linux machine with 4 CPUs and 16 GB of memory: 54 s cold, with the image already there, and 14 s warm. It was accepted with the container held to 2 GiB too. With 520 MiB, Bazel was killed and the package stayed `undecided`. Nobody has measured a check under emulation, on Apple silicon or on Arm Linux.
+One example of the repository of rattlebell, a package of one function, was checked in Docker with the proof kit on an x86-64 Linux machine with 4 CPUs and 16 GB of memory: 54 s cold, with the image already there, and 14 s warm. It was accepted with the container held to 2 GiB too. With 520 MiB, Bazel was killed and the package stayed `undecided`.
+
+On an Intel Mac, the first check in Docker took about 21 minutes, and a later one about 8 minutes. Nobody has measured a check under emulation, on Apple silicon or on Arm Linux.
 
 ### A fault of the machine
 
@@ -176,7 +213,7 @@ An instruction the emulated processor lacks, or a kill for lack of memory, ends 
 
 The field is absent when no such fault showed. When one of them shows before the build, at the probe of `bazel --version`, it is an error with the exit status `1`.
 
-Once the build runs, `ok` stays `true`, since the packages the build decided keep their results. The result then holds `hostFault` beside `packages`:
+Once the build runs, `ok` stays `true`, since the packages the build decided keep their results. The result then holds `hostFault` beside `packages`, here without `target` and `provenance`:
 
 ```json
 {
@@ -201,7 +238,7 @@ Once the build runs, `ok` stays `true`, since the packages the build decided kee
 
 ## The proof declaration does not count
 
-`bell check` proves each crate whole. It ignores the `proof` of `rattlebell.json`, its `unprovedModules` and its `axioms`, which the registry shows as declared and nothing verifies; see [Manifest](/docs/manifest#proof). A crate whose proofs need an axiom it does not declare, or leave a module unproved, is refused where they do.
+`bell check` proves each crate whole. It ignores the `proof` of `rattlebell.json`, its `unprovedModules` and its `axioms`, which the registry shows as declared and nothing verifies; see [Manifest](/docs/manifest#proof). A crate whose proofs need an axiom it does not declare, or leave a module unproved, is refused where they do. So is a library that rests on [open assumptions](#open-assumptions), whether its `proof` names them or not.
 
 ## What runs on the machine
 

@@ -1,16 +1,22 @@
 import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { CheckCommandPackage } from '@rattlebell/contract/command-json';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PlatformCheckRefusal, PlatformCheckStep } from '@rattlebell/contract/platform-checks';
+import type { OpenAssumption, PlatformCheckRefusal, PlatformCheckStep } from '@rattlebell/contract/platform-checks';
 import type { BuildEventStderr, BuildEventSummary } from './build-events.ts';
-import type { CheckCrate } from './check-plan.ts';
+import type { CheckCrate, CheckTarget } from './check-plan.ts';
+import type { DeclaredExternItems } from './open-assumptions.ts';
 
 import { archivePathSchema } from '@rattlebell/contract/archive-paths';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
-import { PLATFORM_CHECK_GOAL_MAX_LENGTH } from '@rattlebell/contract/limits';
+import {
+  PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
+  PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH,
+  PLATFORM_CHECK_GOAL_MAX_LENGTH,
+} from '@rattlebell/contract/limits';
 import { platformCheckStepSchema } from '@rattlebell/contract/platform-checks';
 
 import { isCrateSourcePath } from './check-plan.ts';
+import { findVerdictAssumptions } from './open-assumptions.ts';
 
 // The most characters of a diagnostic a result carries; the shell reads at most this many of each stderr file.
 export const DIAGNOSTIC_MAX_LENGTH = 16_000;
@@ -18,30 +24,28 @@ export const DIAGNOSTIC_MAX_LENGTH = 16_000;
 // An end of the run of Bazel other than its timeout.
 type BazelRunEnd = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
 
-type CrateNotBuiltCauseDependency = {
+type TargetNotBuiltCauseDependency = {
   kind: 'dependency';
-  // The direct dependencies of the crate that were not built, in the order of its dependencies.
+  // The direct dependencies of the crate whose own target was not built, in the order of its dependencies.
   names: PackageName[];
 };
 
-type CrateNotBuiltCauseTimedOut = {
+type TargetNotBuiltCauseTimedOut = {
   kind: 'timed-out';
 };
 
-type CrateNotBuiltCauseBazelEnded = {
+type TargetNotBuiltCauseBazelEnded = {
   kind: 'bazel-ended';
   end: BazelRunEnd;
 };
 
-type CrateNotBuiltCause = CrateNotBuiltCauseDependency | CrateNotBuiltCauseTimedOut | CrateNotBuiltCauseBazelEnded;
+type TargetNotBuiltCause = TargetNotBuiltCauseDependency | TargetNotBuiltCauseTimedOut | TargetNotBuiltCauseBazelEnded;
 
-type CrateRunOutcomeBuilt = {
-  name: PackageName;
+type TargetRunOutcomeBuilt = {
   kind: 'built';
 };
 
-type CrateRunOutcomeStepFailed = {
-  name: PackageName;
+type TargetRunOutcomeStepFailed = {
   kind: 'step-failed';
   mnemonic: string;
   spawnCode: string | null;
@@ -50,14 +54,24 @@ type CrateRunOutcomeStepFailed = {
   diagnostic: string | null;
 };
 
-type CrateRunOutcomeNotBuilt = {
-  name: PackageName;
+type TargetRunOutcomeNotBuilt = {
   kind: 'not-built';
-  cause: CrateNotBuiltCause;
+  cause: TargetNotBuiltCause;
 };
 
+// What the run of Bazel did with one target of a crate.
+export type TargetRunOutcome = TargetRunOutcomeBuilt | TargetRunOutcomeStepFailed | TargetRunOutcomeNotBuilt;
+
 // What the run of Bazel did with one crate.
-export type CrateRunOutcome = CrateRunOutcomeBuilt | CrateRunOutcomeStepFailed | CrateRunOutcomeNotBuilt;
+export type CrateRunOutcome = {
+  name: PackageName;
+  ownOutcome: TargetRunOutcome;
+  // Decides the crate once its own target built; the crates above wait for the own target alone.
+  verdictOutcome: TargetRunOutcome;
+  // What a library declares and nothing proves, which its verdict passes over where nothing uses it. Null for a program,
+  // which no other crate links, so its verdict decides alone.
+  declarations: DeclaredExternItems | null;
+};
 
 type PackageCheckUndecidedCauseRefusalUnread = {
   kind: 'refusal-unread';
@@ -76,13 +90,19 @@ type PackageCheckUndecidedCauseDependencyUndecided = {
   names: PackageName[];
 };
 
+// The verdict of a library passed, and the check could not read which declarations of it nothing proves.
+type PackageCheckUndecidedCauseDeclarationsUnread = {
+  kind: 'declarations-unread';
+};
+
 // The detail of a run beside the state undecided, which the contract leaves to its timeout.
 export type PackageCheckUndecidedCause =
   | PackageCheckUndecidedCauseRefusalUnread
   | PackageCheckUndecidedCauseStepFailed
   | PackageCheckUndecidedCauseDependencyUndecided
-  | CrateNotBuiltCauseTimedOut
-  | CrateNotBuiltCauseBazelEnded;
+  | PackageCheckUndecidedCauseDeclarationsUnread
+  | TargetNotBuiltCauseTimedOut
+  | TargetNotBuiltCauseBazelEnded;
 
 type PackageCheckResultAccepted = Extract<CheckCommandPackage, { state: 'accepted'; }>;
 
@@ -134,25 +154,25 @@ const findActionDiagnostic = (params: {
   }
 };
 
-const toCrateRunOutcome = (params: {
-  crate: CheckCrate;
+const toTargetRunOutcome = (params: {
+  target: CheckTarget;
+  // The crates the target waits for whose own target was not built.
+  unbuiltDependencyNames: PackageName[];
   events: BuildEventSummary;
   runEnd: ChildProcessEnd;
   diagnostics: Record<string, string>;
-  outcomesBelow: Map<PackageName, CrateRunOutcome>;
-}): CrateRunOutcome =>
+}): TargetRunOutcome =>
 {
-  // The rules run proving actions under targets of their own, such as NAME.tests, so a failed action of the crate and a
-  // crate below it not built each outweigh a built label.
+  // The rules run proving actions under targets of their own, such as NAME.tests, so a failed action of the package and
+  // a crate below it not built each outweigh a built label.
   const failedAction = params.events.failedActions.find((action) =>
   {
-    return action.packageName === params.crate.bazelPackage;
+    return action.packageName === params.target.bazelPackage;
   });
 
   if (failedAction !== undefined)
   {
     return {
-      name: params.crate.name,
       kind: 'step-failed',
       mnemonic: failedAction.mnemonic,
       spawnCode: failedAction.spawnCode,
@@ -161,6 +181,79 @@ const toCrateRunOutcome = (params: {
     };
   }
 
+  if (params.unbuiltDependencyNames.length > 0)
+  {
+    return { kind: 'not-built', cause: { kind: 'dependency', names: params.unbuiltDependencyNames } };
+  }
+
+  if (params.events.builtLabels.includes(params.target.label))
+  {
+    return { kind: 'built' };
+  }
+
+  if (params.runEnd.kind === 'timed-out')
+  {
+    return { kind: 'not-built', cause: { kind: 'timed-out' } };
+  }
+
+  return { kind: 'not-built', cause: { kind: 'bazel-ended', end: params.runEnd } };
+};
+
+export type BodiesFile = {
+  // Its name in the build events.
+  name: string;
+  crateName: string;
+};
+
+// The crate global of the library of Rattle declares its allocator in an extern "Rattle" block, so a reader that finds
+// no declaration in it cannot read the bodies files of this Rattle.
+const GLOBAL_BODIES_FILE: BodiesFile = {
+  name: 'external/rattle+/library/global/global.rtb',
+  crateName: 'global',
+};
+
+const buildBodiesFile = (crate: CheckCrate): BodiesFile =>
+{
+  return { name: `${crate.ownTarget.bazelPackage}/${crate.name}.rtb`, crateName: crate.name };
+};
+
+// The bodies files whose declarations the outcomes of the crates need.
+export const listCheckBodiesFiles = (crates: CheckCrate[]): BodiesFile[] =>
+{
+  return [GLOBAL_BODIES_FILE, ...crates.filter((crate) => crate.kind === 'library').map(buildBodiesFile)];
+};
+
+const getCrateDeclarations = (params: {
+  crate: CheckCrate;
+  declarations: Record<string, DeclaredExternItems>;
+}): DeclaredExternItems | null =>
+{
+  if (params.crate.kind === 'program')
+  {
+    return null;
+  }
+
+  const globalDeclarations = params.declarations[GLOBAL_BODIES_FILE.name];
+  const isReaderProven = globalDeclarations?.kind === 'read' && globalDeclarations.items.length > 0;
+  const crateDeclarations = params.declarations[buildBodiesFile(params.crate).name];
+
+  if (!isReaderProven || crateDeclarations === undefined)
+  {
+    return { kind: 'unreadable' };
+  }
+
+  return crateDeclarations;
+};
+
+const toCrateRunOutcome = (params: {
+  crate: CheckCrate;
+  events: BuildEventSummary;
+  runEnd: ChildProcessEnd;
+  diagnostics: Record<string, string>;
+  declarations: Record<string, DeclaredExternItems>;
+  outcomesBelow: Map<PackageName, CrateRunOutcome>;
+}): CrateRunOutcome =>
+{
   const unbuiltDependencyNames = params.crate.dependencyNames.filter((dependencyName) =>
   {
     const outcome = params.outcomesBelow.get(dependencyName);
@@ -170,38 +263,37 @@ const toCrateRunOutcome = (params: {
       throw new Error(`The crate ${params.crate.name} stands before its dependency ${dependencyName} in the check.`);
     }
 
-    return outcome.kind !== 'built';
+    return outcome.ownOutcome.kind !== 'built';
   });
 
-  if (unbuiltDependencyNames.length > 0)
+  const toOutcome = (target: CheckTarget): TargetRunOutcome =>
   {
-    return {
-      name: params.crate.name,
-      kind: 'not-built',
-      cause: { kind: 'dependency', names: unbuiltDependencyNames },
-    };
-  }
+    return toTargetRunOutcome({
+      target: target,
+      unbuiltDependencyNames: unbuiltDependencyNames,
+      events: params.events,
+      runEnd: params.runEnd,
+      diagnostics: params.diagnostics,
+    });
+  };
 
-  if (params.events.builtLabels.includes(params.crate.label))
-  {
-    return { name: params.crate.name, kind: 'built' };
-  }
-
-  if (params.runEnd.kind === 'timed-out')
-  {
-    return { name: params.crate.name, kind: 'not-built', cause: { kind: 'timed-out' } };
-  }
-
-  return { name: params.crate.name, kind: 'not-built', cause: { kind: 'bazel-ended', end: params.runEnd } };
+  return {
+    name: params.crate.name,
+    ownOutcome: toOutcome(params.crate.ownTarget),
+    verdictOutcome: toOutcome(params.crate.verdictTarget),
+    declarations: getCrateDeclarations({ crate: params.crate, declarations: params.declarations }),
+  };
 };
 
-// One outcome per crate, in the order of the crates, each after the crates it depends on. The diagnostics hold the text
-// of each stderr file of a failed action by its URI, which the shell read; a file it could not read has no entry.
+// One outcome per crate, in the order of the crates, each after the crates it depends on.
 export const toCrateRunOutcomes = (params: {
   crates: CheckCrate[];
   events: BuildEventSummary;
   runEnd: ChildProcessEnd;
+  // The text of each stderr file of a failed action by its URI; a file the shell could not read has no entry.
   diagnostics: Record<string, string>;
+  // What each of the listed bodies files declares, by its name; a file the shell could not read has no entry.
+  declarations: Record<string, DeclaredExternItems>;
 }): CrateRunOutcome[] =>
 {
   const outcomes = new Map<PackageName, CrateRunOutcome>();
@@ -213,6 +305,7 @@ export const toCrateRunOutcomes = (params: {
       events: params.events,
       runEnd: params.runEnd,
       diagnostics: params.diagnostics,
+      declarations: params.declarations,
       outcomesBelow: outcomes,
     });
 
@@ -249,18 +342,52 @@ const findFirstPrintedGoal = (lines: string[]): PrintedGoal | null =>
   return null;
 };
 
-// The contract bounds a goal by UTF-16 code units; a statement past the bound is cut, one unit earlier where the cut
-// would split a surrogate pair, so a long goal still refuses.
-const cutGoalToContract = (goal: string): string =>
+// The contract bounds a goal and a name by UTF-16 code units; a text past the bound is cut, one unit earlier where the
+// cut would split a surrogate pair, so a long one still refuses.
+const cutToContract = (text: string, maxLength: number): string =>
 {
-  if (goal.length <= PLATFORM_CHECK_GOAL_MAX_LENGTH)
+  if (text.length <= maxLength)
   {
-    return goal;
+    return text;
   }
 
-  const cut = goal.slice(0, PLATFORM_CHECK_GOAL_MAX_LENGTH);
+  const cut = text.slice(0, maxLength);
 
   return cut.isWellFormed() ? cut : cut.slice(0, -1);
+};
+
+// Stands for a name of which the contract takes no character, so the item still refuses.
+const UNNAMED_ASSUMPTION_NAME = 'an item whose name bell cannot print';
+
+const cutAssumptionNameToContract = (name: string): string =>
+{
+  // What the name of the contract refuses: control characters and lone surrogates.
+  const printableName = name.replaceAll(/[\p{Cc}\p{Cs}]/gu, '');
+
+  if (printableName === '')
+  {
+    return UNNAMED_ASSUMPTION_NAME;
+  }
+
+  return cutToContract(printableName, PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH);
+};
+
+// Each name once, in the order given, at most as many as the contract takes, so a long list still refuses.
+const cutAssumptionsToContract = (assumptions: OpenAssumption[]): OpenAssumption[] =>
+{
+  const assumptionsByName = new Map<string, OpenAssumption>();
+
+  for (const assumption of assumptions)
+  {
+    const name = cutAssumptionNameToContract(assumption.name);
+
+    if (!assumptionsByName.has(name))
+    {
+      assumptionsByName.set(name, { kind: assumption.kind, name: name });
+    }
+  }
+
+  return [...assumptionsByName.values()].slice(0, PLATFORM_CHECK_ASSUMPTION_MAX_COUNT);
 };
 
 // The path Rattle prints leads to the workspace folder of the crate, its Bazel package; the first folder of that name
@@ -316,7 +443,10 @@ export const findRefusedGoal = (diagnostic: string, bazelPackage: string): Refus
     return null;
   }
 
-  return { goal: cutGoalToContract(goal.text), place: { path: path, line: line, column: column } };
+  return {
+    goal: cutToContract(goal.text, PLATFORM_CHECK_GOAL_MAX_LENGTH),
+    place: { path: path, line: line, column: column },
+  };
 };
 
 // The rules of Rattle name the action of each step "Rattle" + step.title().
@@ -332,21 +462,38 @@ const findProvingStep = (mnemonic: string): PlatformCheckStep | null =>
   return step ?? null;
 };
 
-// Assumed, since no run here saw Rattle refuse a proof: Rattle ends a failed proof by exiting itself with a code from 1
-// to 127. A code from 128 is a death by a signal, and another spawn code a crash or a kill of the prover.
-const isProofRefusalExit = (outcome: CrateRunOutcomeStepFailed): boolean =>
+// Rattle ends a refusal by exiting itself with a code from 1 to 127, as the runs with a failed verdict showed. A code
+// from 128 is a death by a signal, and another spawn code a crash or a kill of the prover.
+const isProofRefusalExit = (outcome: TargetRunOutcomeStepFailed): boolean =>
 {
   return outcome.spawnCode === 'NON_ZERO_EXIT' && outcome.exitCode >= 1 && outcome.exitCode <= 127;
 };
 
+// The proving step that said no; null for a step that proves nothing, and for one that did not end by itself.
+const findRefusingStep = (outcome: TargetRunOutcomeStepFailed): PlatformCheckStep | null =>
+{
+  return isProofRefusalExit(outcome) ? findProvingStep(outcome.mnemonic) : null;
+};
+
+// What the failed verdict of a target names as open; empty for every other outcome.
+const findOutcomeAssumptions = (outcome: TargetRunOutcome, crateNames: PackageName[]): OpenAssumption[] =>
+{
+  if (outcome.kind !== 'step-failed' || findRefusingStep(outcome) !== 'verdict' || outcome.diagnostic === null)
+  {
+    return [];
+  }
+
+  return findVerdictAssumptions({ text: outcome.diagnostic, crateNames: crateNames });
+};
+
 const toStepFailedCheckResult = (params: {
   crate: CheckCrate;
-  outcome: CrateRunOutcomeStepFailed;
+  outcome: TargetRunOutcomeStepFailed;
 }): PackageCheckResult =>
 {
-  const step = findProvingStep(params.outcome.mnemonic);
+  const step = findRefusingStep(params.outcome);
 
-  if (step === null || !isProofRefusalExit(params.outcome))
+  if (step === null)
   {
     return {
       name: params.crate.name,
@@ -358,7 +505,7 @@ const toStepFailedCheckResult = (params: {
 
   const refusedGoal = params.outcome.diagnostic === null
     ? null
-    : findRefusedGoal(params.outcome.diagnostic, params.crate.bazelPackage);
+    : findRefusedGoal(params.outcome.diagnostic, params.crate.ownTarget.bazelPackage);
 
   if (refusedGoal === null)
   {
@@ -395,7 +542,7 @@ const getResultBelow = (params: {
 
 const toNotBuiltCheckResult = (params: {
   crate: CheckCrate;
-  cause: CrateNotBuiltCause;
+  cause: TargetNotBuiltCause;
   resultsBelow: Map<PackageName, PackageCheckResult>;
 }): PackageCheckResult =>
 {
@@ -440,24 +587,55 @@ const toNotBuiltCheckResult = (params: {
 const toPackageCheckResult = (params: {
   crate: CheckCrate;
   outcome: CrateRunOutcome;
+  // Every crate of the check.
+  crateNames: PackageName[];
   resultsBelow: Map<PackageName, PackageCheckResult>;
 }): PackageCheckResult =>
 {
-  switch (params.outcome.kind)
+  const { ownOutcome, verdictOutcome, declarations } = params.outcome;
+  const isOwnTargetBuilt = ownOutcome.kind === 'built';
+  const decidingOutcome = isOwnTargetBuilt ? verdictOutcome : ownOutcome;
+  const declaredItems = isOwnTargetBuilt && declarations?.kind === 'read' ? declarations.items : [];
+  const assumptions = cutAssumptionsToContract([
+    ...findOutcomeAssumptions(decidingOutcome, params.crateNames),
+    ...declaredItems,
+  ]);
+
+  if (assumptions.length > 0)
+  {
+    return {
+      name: params.crate.name,
+      version: params.crate.version,
+      state: 'refused',
+      refusal: { kind: 'assumption-open', assumptions: assumptions },
+    };
+  }
+
+  switch (decidingOutcome.kind)
   {
     case 'built':
     {
+      if (declarations?.kind === 'unreadable')
+      {
+        return {
+          name: params.crate.name,
+          version: params.crate.version,
+          state: 'undecided',
+          cause: { kind: 'declarations-unread' },
+        };
+      }
+
       return { name: params.crate.name, version: params.crate.version, state: 'accepted' };
     }
     case 'step-failed':
     {
-      return toStepFailedCheckResult({ crate: params.crate, outcome: params.outcome });
+      return toStepFailedCheckResult({ crate: params.crate, outcome: decidingOutcome });
     }
     case 'not-built':
     {
       return toNotBuiltCheckResult({
         crate: params.crate,
-        cause: params.outcome.cause,
+        cause: decidingOutcome.cause,
         resultsBelow: params.resultsBelow,
       });
     }
@@ -470,6 +648,7 @@ export const toPackageCheckResults = (params: {
   outcomes: CrateRunOutcome[];
 }): PackageCheckResult[] =>
 {
+  const crateNames = params.crates.map((crate) => crate.name);
   const results = new Map<PackageName, PackageCheckResult>();
 
   for (const crate of params.crates)
@@ -481,7 +660,14 @@ export const toPackageCheckResults = (params: {
       throw new Error(`The run of the check holds no outcome for the crate ${crate.name}.`);
     }
 
-    results.set(crate.name, toPackageCheckResult({ crate: crate, outcome: outcome, resultsBelow: results }));
+    const result = toPackageCheckResult({
+      crate: crate,
+      outcome: outcome,
+      crateNames: crateNames,
+      resultsBelow: results,
+    });
+
+    results.set(crate.name, result);
   }
 
   return [...results.values()];

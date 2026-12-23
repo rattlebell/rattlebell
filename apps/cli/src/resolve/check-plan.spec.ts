@@ -139,6 +139,48 @@ rattle_library(
 )
 `,
           },
+          {
+            relativePath: 'verdict/text_utils/BUILD.bazel',
+            text: `# Written by bell check, which writes it anew on each run.
+
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "verdict",
+    root = "src/main.rt",
+    deps = ["@rattle//library/std", "//text_utils:text_utils"],
+)
+`,
+          },
+          { relativePath: 'verdict/text_utils/src/main.rt', text: 'fn main() {}\n' },
+          {
+            relativePath: 'verdict/geometry/BUILD.bazel',
+            text: `# Written by bell check, which writes it anew on each run.
+
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "verdict",
+    root = "src/main.rt",
+    deps = ["@rattle//library/std", "//geometry:geometry"],
+)
+`,
+          },
+          { relativePath: 'verdict/geometry/src/main.rt', text: 'fn main() {}\n' },
+          {
+            relativePath: 'verdict/app/BUILD.bazel',
+            text: `# Written by bell check, which writes it anew on each run.
+
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "verdict",
+    root = "src/main.rt",
+    deps = ["@rattle//library/std", "//app:app"],
+)
+`,
+          },
+          { relativePath: 'verdict/app/src/main.rt', text: 'fn main() {}\n' },
         ],
         sourceCopies: [
           {
@@ -165,6 +207,9 @@ rattle_library(
           '//text_utils:text_utils',
           '//geometry:geometry',
           '//app:app',
+          '//verdict/text_utils:verdict',
+          '//verdict/geometry:verdict',
+          '//verdict/app:verdict',
         ],
         crates: [
           {
@@ -172,24 +217,24 @@ rattle_library(
             version: '3.0.1',
             kind: 'library',
             dependencyNames: [],
-            bazelPackage: 'text_utils',
-            label: '//text_utils:text_utils',
+            ownTarget: { bazelPackage: 'text_utils', label: '//text_utils:text_utils' },
+            verdictTarget: { bazelPackage: 'verdict/text_utils', label: '//verdict/text_utils:verdict' },
           },
           {
             name: 'geometry',
             version: '1.2.0',
             kind: 'library',
             dependencyNames: ['text_utils'],
-            bazelPackage: 'geometry',
-            label: '//geometry:geometry',
+            ownTarget: { bazelPackage: 'geometry', label: '//geometry:geometry' },
+            verdictTarget: { bazelPackage: 'verdict/geometry', label: '//verdict/geometry:verdict' },
           },
           {
             name: 'app',
             version: '0.4.0',
             kind: 'library',
             dependencyNames: ['geometry'],
-            bazelPackage: 'app',
-            label: '//app:app',
+            ownTarget: { bazelPackage: 'app', label: '//app:app' },
+            verdictTarget: { bazelPackage: 'verdict/app', label: '//verdict/app:verdict' },
           },
         ],
       },
@@ -213,6 +258,69 @@ rattle_binary(
 
     expect(getPlannedFileText(outcome, 'app/BUILD.bazel')).toBe(expectedBuildFileText);
     expect(outcome.success && outcome.value.crates.map((crate) => crate.kind)).toEqual(['program']);
+  });
+
+  it('takes the own target of a program as its verdict, builds it once, and generates no program for it', () =>
+  {
+    const outcome = planSpecRootCheck({ root: 'src/main.rt' });
+
+    if (!outcome.success)
+    {
+      throw new Error(`The plan failed: ${outcome.error.message}`);
+    }
+
+    const ownTarget = { bazelPackage: 'app', label: '//app:app' };
+
+    expect(outcome.value.crates[0]).toMatchObject({ ownTarget: ownTarget, verdictTarget: ownTarget });
+    expect(outcome.value.files.filter((file) => file.relativePath.startsWith('verdict/'))).toEqual([]);
+    expect(outcome.value.bazelCommand.filter((argument) => argument.startsWith('//'))).toEqual(['//app:app']);
+  });
+
+  it('generates an empty program that links each library, whose verdict decides the library', () =>
+  {
+    const outcome = planSpecRootCheck({ root: 'src/lib.rt' });
+
+    if (!outcome.success)
+    {
+      throw new Error(`The plan failed: ${outcome.error.message}`);
+    }
+
+    expect(outcome.value.crates.map((crate) => crate.verdictTarget.label)).toEqual(['//verdict/app:verdict']);
+    expect(getPlannedFileText(outcome, 'verdict/app/BUILD.bazel')).toBe(
+      `# Written by bell check, which writes it anew on each run.
+
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "verdict",
+    root = "src/main.rt",
+    deps = ["@rattle//library/std", "//app:app"],
+)
+`,
+    );
+    expect(getPlannedFileText(outcome, 'verdict/app/src/main.rt')).toBe('fn main() {}\n');
+    expect(outcome.value.bazelCommand).toContain('//verdict/app:verdict');
+  });
+
+  it('names the verdict package so no crate of the project can share its folder', () =>
+  {
+    const outcome = planSpecCheck({
+      packages: { verdict: buildSpecRegistryEntry([]) },
+      rootManifest: buildSpecCrateManifest({ name: 'app', dependencies: { verdict: '^1.0.0' } }),
+      crateManifests: [buildSpecCrateManifest({ name: 'verdict' })],
+    });
+
+    if (!outcome.success)
+    {
+      throw new Error(`The plan failed: ${outcome.error.message}`);
+    }
+
+    const verdictCrate = outcome.value.crates.find((crate) => crate.name === 'verdict');
+    const appCrate = outcome.value.crates.find((crate) => crate.name === 'app');
+
+    expect(verdictCrate?.ownTarget.bazelPackage).toBe('verdict');
+    expect(verdictCrate?.verdictTarget.bazelPackage).toBe('verdict_1/verdict');
+    expect(appCrate?.verdictTarget.bazelPackage).toBe('verdict_1/app');
   });
 
   it.each<{ root: string; kind: string; }>([
@@ -244,6 +352,7 @@ rattle_binary(
       '--curses=no',
       '--',
       '//app:app',
+      '//verdict/app:verdict',
     ]);
   });
 

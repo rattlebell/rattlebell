@@ -23,16 +23,24 @@ const GENERATED_FILE_HEADER = '# Written by bell check, which writes it anew on 
 // The rule of Rattle that builds the crate: rattle_library or rattle_binary.
 export type CheckCrateKind = 'library' | 'program';
 
+export type CheckTarget = {
+  // Its folder in the workspace, such as name.
+  bazelPackage: string;
+  // Such as //name:name.
+  label: string;
+};
+
 export type CheckCrate = {
   name: PackageName;
   version: Version;
   kind: CheckCrateKind;
   // The crates of the project it depends on directly; the library crates of Rattle stand in no plan.
   dependencyNames: PackageName[];
-  // The Bazel package of its target, which is the folder of the crate in the workspace, such as name.
-  bazelPackage: string;
-  // The Bazel label of its target, such as //name:name.
-  label: string;
+  // What the crates above it build on.
+  ownTarget: CheckTarget;
+  // The program whose verdict decides the crate: its own target for a program, a generated program that links it for a
+  // library.
+  verdictTarget: CheckTarget;
 };
 
 export type CheckWorkspaceFile = {
@@ -121,15 +129,77 @@ const getCrateKind = (rootPath: string): CheckCrateKind =>
   return PROGRAM_ROOT_FILE_NAMES.includes(rootFileName) ? 'program' : 'library';
 };
 
-// Each crate has a folder of its name in the workspace, which is the Bazel package of its target.
-const getCrateBazelPackage = (crateName: PackageName): string =>
+// Each crate has a folder of its name in the workspace.
+const buildOwnTarget = (crateName: PackageName): CheckTarget =>
 {
-  return crateName;
+  return { bazelPackage: crateName, label: `//${crateName}:${crateName}` };
 };
 
-const buildCrateLabel = (crateName: PackageName): string =>
+// The crate name of every generated verdict program, and the first folder of each one's Bazel package. No crate of the
+// project may bear it: such a crate would share its folder in the workspace, and its name inside the program.
+const VERDICT_TOKEN_BASE = 'verdict';
+
+const findVerdictToken = (crateNames: ReadonlySet<string>): string =>
 {
-  return `//${getCrateBazelPackage(crateName)}:${crateName}`;
+  if (!crateNames.has(VERDICT_TOKEN_BASE))
+  {
+    return VERDICT_TOKEN_BASE;
+  }
+
+  for (let suffix = 1;; suffix += 1)
+  {
+    const candidate = `${VERDICT_TOKEN_BASE}_${suffix}`;
+
+    if (!crateNames.has(candidate))
+    {
+      return candidate;
+    }
+  }
+};
+
+const buildVerdictTarget = (params: {
+  verdictToken: string;
+  crateName: PackageName;
+  kind: CheckCrateKind;
+}): CheckTarget =>
+{
+  switch (params.kind)
+  {
+    case 'library':
+    {
+      const bazelPackage = `${params.verdictToken}/${params.crateName}`;
+
+      return { bazelPackage: bazelPackage, label: `//${bazelPackage}:${params.verdictToken}` };
+    }
+    case 'program':
+      return buildOwnTarget(params.crateName);
+  }
+};
+
+// The root of a verdict program, the only source its package carries.
+const VERDICT_ROOT_RELATIVE_PATH = 'src/main.rt';
+
+// It states no goal of its own, so its verdict fails only for what the library it links leaves open.
+const VERDICT_ROOT_SOURCE = 'fn main() {}\n';
+
+const formatVerdictBuildFile = (params: {
+  verdictToken: string;
+  libraryLabel: string;
+}): string =>
+{
+  const ruleName = crateKindRuleNames.program;
+  const dependencyLabels = [RATTLE_STD_LABEL, params.libraryLabel];
+
+  return `${GENERATED_FILE_HEADER}
+
+load(${formatStarlarkString(RATTLE_RULES_LABEL)}, ${formatStarlarkString(ruleName)})
+
+${ruleName}(
+    name = ${formatStarlarkString(params.verdictToken)},
+    root = ${formatStarlarkString(VERDICT_ROOT_RELATIVE_PATH)},
+    deps = [${dependencyLabels.map(formatStarlarkString).join(', ')}],
+)
+`;
 };
 
 const isControlCharacter = (character: string): boolean =>
@@ -252,7 +322,10 @@ const formatCrateBuildFile = (params: {
 }): string =>
 {
   const ruleName = crateKindRuleNames[params.kind];
-  const dependencyLabels = [RATTLE_STD_LABEL, ...params.crate.dependencyNames.map(buildCrateLabel)];
+  const dependencyLabels = [
+    RATTLE_STD_LABEL,
+    ...params.crate.dependencyNames.map((dependencyName) => buildOwnTarget(dependencyName).label),
+  ];
 
   return `${GENERATED_FILE_HEADER}
 
@@ -343,15 +416,19 @@ export const planCheck = (params: {
   const workspaceFolderPath = `${params.projectFolderPath}/${CHECK_WORKSPACE_FOLDER_PATH}`;
   const buildEventsPath = `${params.projectFolderPath}/${CHECK_BUILD_EVENTS_PATH}`;
 
+  const verdictToken = findVerdictToken(new Set(order.value.map((crate) => crate.name)));
+
   const plannedCrates = order.value.map((crate) =>
   {
+    const kind = getCrateKind(crate.manifest.root);
+
     const checkCrate: CheckCrate = {
       name: crate.name,
       version: crate.manifest.version,
-      kind: getCrateKind(crate.manifest.root),
+      kind: kind,
       dependencyNames: crate.dependencyNames,
-      bazelPackage: getCrateBazelPackage(crate.name),
-      label: buildCrateLabel(crate.name),
+      ownTarget: buildOwnTarget(crate.name),
+      verdictTarget: buildVerdictTarget({ verdictToken: verdictToken, crateName: crate.name, kind: kind }),
     };
 
     return { projectCrate: crate, checkCrate: checkCrate };
@@ -362,22 +439,39 @@ export const planCheck = (params: {
   const crateBuildFiles = plannedCrates.map((plannedCrate): CheckWorkspaceFile =>
   {
     return {
-      relativePath: `${plannedCrate.checkCrate.bazelPackage}/BUILD.bazel`,
+      relativePath: `${plannedCrate.checkCrate.ownTarget.bazelPackage}/BUILD.bazel`,
       text: formatCrateBuildFile({ crate: plannedCrate.projectCrate, kind: plannedCrate.checkCrate.kind }),
     };
+  });
+
+  const libraryCrates = crates.filter((crate) => crate.kind === 'library');
+
+  const verdictFiles = libraryCrates.flatMap((crate): CheckWorkspaceFile[] =>
+  {
+    return [
+      {
+        relativePath: `${crate.verdictTarget.bazelPackage}/BUILD.bazel`,
+        text: formatVerdictBuildFile({ verdictToken: verdictToken, libraryLabel: crate.ownTarget.label }),
+      },
+      {
+        relativePath: `${crate.verdictTarget.bazelPackage}/${VERDICT_ROOT_RELATIVE_PATH}`,
+        text: VERDICT_ROOT_SOURCE,
+      },
+    ];
   });
 
   const files: CheckWorkspaceFile[] = [
     { relativePath: 'MODULE.bazel', text: formatModuleFile(params.rattleTreePath) },
     { relativePath: '.bazelversion', text: params.bazelVersionText },
     ...crateBuildFiles,
+    ...verdictFiles,
   ];
 
   const sourceCopies = plannedCrates.map((plannedCrate): CheckSourceCopy =>
   {
     return {
       packageFolderPath: plannedCrate.projectCrate.folderPath,
-      workspaceCrateFolderPath: `${workspaceFolderPath}/${plannedCrate.checkCrate.bazelPackage}`,
+      workspaceCrateFolderPath: `${workspaceFolderPath}/${plannedCrate.checkCrate.ownTarget.bazelPackage}`,
     };
   });
 
@@ -393,7 +487,8 @@ export const planCheck = (params: {
     '--color=no',
     '--curses=no',
     '--',
-    ...crates.map((crate) => crate.label),
+    ...crates.map((crate) => crate.ownTarget.label),
+    ...libraryCrates.map((crate) => crate.verdictTarget.label),
   ];
 
   return {

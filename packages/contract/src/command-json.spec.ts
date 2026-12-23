@@ -4,7 +4,7 @@ import { checkCommandJsonDocumentSchema } from './command-json.ts';
 
 describe('checkCommandJsonDocumentSchema', () =>
 {
-  it('reads every state of a package, and keeps the cause of an undecided one as it came', () =>
+  it('reads every state of a package without a target or a provenance, as an older bell writes them', () =>
   {
     const document = {
       ok: true,
@@ -19,6 +19,30 @@ describe('checkCommandJsonDocumentSchema', () =>
           },
           { name: 'strings', version: '0.4.1', state: 'undecided', cause: { kind: 'timed-out' } },
         ],
+      },
+    };
+
+    expect(checkCommandJsonDocumentSchema.parse(document)).toEqual(document);
+  });
+
+  it('reads the target and the provenance of a result, also a target it does not know', () =>
+  {
+    const document = {
+      ok: true,
+      result: {
+        packages: [
+          {
+            name: 'geometry',
+            version: '1.0.0',
+            state: 'refused',
+            refusal: {
+              kind: 'assumption-open',
+              assumptions: [{ kind: 'extern-item', name: 'geometry::claimed_area' }],
+            },
+          },
+        ],
+        target: 'riscv64-linux',
+        provenance: { checkRule: 2, toolchainIntegrity: null, proofKitIntegrity: null, bellVersion: '0.4.0' },
       },
     };
 
