@@ -34,7 +34,7 @@ While the compiler works, `bell build` says which crate it compiles and passes o
 On macOS and on Linux on a processor other than x86-64, `bell build` runs the same compiler with the same arguments in a Docker container, so it leaves the same output as on x86-64 Linux. [bell check](/docs/checking#check-in-docker) runs its verified build in Docker on the same machines. For both commands:
 
 - They need Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` they end with `docker-not-found`, and when the engine does not answer, with `docker-not-running`.
-- The container runs as `linux/amd64`, so on Apple silicon and on Arm Linux its programs run under the x86-64 emulation of Docker.
+- The container runs as `linux/amd64`, so on Apple silicon and on Arm Linux its programs run under the x86-64 emulation of Docker. Both commands have run on a Mac with Apple silicon; no run has shown either on Arm Linux.
 - Each folder of your machine is mounted at the path it has there, so every message names the paths you know.
 - The container runs as your user and group, so the files it writes into the project belong to you.
 - No variable of your shell reaches the container, so no variable of `bell` does, such as `RATTLEBELL_TOKEN`.
