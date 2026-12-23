@@ -99,15 +99,25 @@ const toolchainProofReaches = Object.keys(toolchainProofReachStatements) as [
   ...ToolchainProofReach[],
 ];
 
+// Text a reader may print as it stands: no control character, and none that hides or reorders the text beside it.
+const printableTextSchema = z.string().regex(/^\P{C}+$/u);
+
 // One run of the test programs of the port with the compiler of the archive, on a machine of the target: what "tested"
 // stands on.
 export const toolchainTestRunSchema = z.object({
-  id: z.string().min(1),
+  id: printableTextSchema,
   passedCount: z.number().int().positive(),
   // The programs that failed, those the port knows to fail on the target among them.
   failedCount: z.number().int().nonnegative(),
   skippedCount: z.number().int().nonnegative(),
   finishedAt: z.iso.datetime(),
+});
+
+// A build as toolchainBuildSchema holds it, its texts printable.
+const testedToolchainBuildSchema = toolchainBuildSchema.extend({
+  id: printableTextSchema,
+  availabilityZone: printableTextSchema,
+  cpuModel: printableTextSchema,
 });
 
 export const indexTestedToolchainSchema = z.object({
@@ -121,12 +131,14 @@ export const indexTestedToolchainSchema = z.object({
   proofReach: z.enum(toolchainProofReaches),
   testRun: toolchainTestRunSchema,
   // Each build that gave the archive of the integrity, byte for byte; getTestedToolchainBuildEvidence reads what they show.
-  builds: z.array(toolchainBuildSchema).min(1),
+  builds: z.array(testedToolchainBuildSchema).min(1),
 });
 
 export type IndexTestedToolchain = z.infer<typeof indexTestedToolchainSchema>;
 
-// `reproduced`: independent builds gave the same bytes, as for every verified toolchain. `single-build`: one build gave
+// `reproduced`: at least TOOLCHAIN_VERIFYING_BUILD_COUNT builds of distinct ids gave the same bytes. That they were
+// independent, each on a machine of its own, is the word of the registry that lists them; the document cannot show it.
+// `single-build`: one build gave
 // the archive, so its evidence is where it came from, and nothing shows that the source gives these bytes. Neither says
 // anything about the correctness of what the toolchain builds.
 export type TestedToolchainBuildEvidence = 'reproduced' | 'single-build';

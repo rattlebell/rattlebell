@@ -179,6 +179,7 @@ describe('the tested toolchains of toolchainIndexDocumentSchema', () =>
 describe('indexTestedToolchainSchema', () =>
 {
   const port = TESTED_TOOLCHAIN_FIXTURE.port;
+  const testRun = TESTED_TOOLCHAIN_FIXTURE.testRun;
 
   it.each(['none', 'mir', 'machine-code', 'executable'])('accepts the proof reach %s', (proofReach) =>
   {
@@ -199,9 +200,19 @@ describe('indexTestedToolchainSchema', () =>
     { case: 'no test run', change: { testRun: undefined } },
     {
       case: 'a test run that passed nothing',
-      change: { testRun: { ...TESTED_TOOLCHAIN_FIXTURE.testRun, passedCount: 0 } },
+      change: { testRun: { ...testRun, passedCount: 0 } },
     },
     { case: 'no build', change: { builds: [] } },
+    { case: 'a control character in the id of the test run', change: { testRun: { ...testRun, id: 'run\u001b[2J' } } },
+    { case: 'a control character in the id of a build', change: { builds: [{ ...TOOLCHAIN_BUILD, id: '\u001b[2J' }] } },
+    {
+      case: 'a control character in the availability zone of a build',
+      change: { builds: [{ ...TOOLCHAIN_BUILD, availabilityZone: 'zone\n' }] },
+    },
+    {
+      case: 'a character that reorders text in the CPU model of a build',
+      change: { builds: [{ ...TOOLCHAIN_BUILD, cpuModel: 'Apple \u202eM4' }] },
+    },
     { case: 'an abbreviated commit of the port', change: { port: { ...port, commit: '89abcde' } } },
     { case: 'a port without https', change: { port: { ...port, repository: 'http://github.com/example/port' } } },
     {

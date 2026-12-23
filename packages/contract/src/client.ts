@@ -293,7 +293,7 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
             code: 'toolchain-not-found',
             message: `The registry holds no archive of a tested toolchain at ${url} (status ${status}).`,
             fix:
-              `Run \`bell toolchain install --target ${toolchain.target} --no-frozen-lockfile\` to lock a tested toolchain the registry lists.`,
+              `If rattlebell.lock names this toolchain, remove its entry testedToolchain, then run \`bell toolchain install --target ${toolchain.target} --no-frozen-lockfile\` to lock one the registry lists.`,
           };
         },
       });
