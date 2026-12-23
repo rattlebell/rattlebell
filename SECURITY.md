@@ -17,6 +17,6 @@ A report helps most with:
 - the CLI `bell` and the packages of this repository;
 - the registry at [rattlebell.com](https://rattlebell.com) and its API.
 
-## Alpha
+## Fixes
 
-rattlebell is in alpha, and a fix ships in a new release of the CLI. [rattlebell.com/security](https://rattlebell.com/security) describes the defaults of rattlebell and what they protect against.
+A fix ships in a new release of the CLI. [rattlebell.com/docs/security](https://rattlebell.com/docs/security) describes the defaults of rattlebell and what they protect against.

@@ -49,7 +49,7 @@ The repository is a pnpm workspace, and `.tool-versions` pins its Node.js and it
 
 ## An honest note
 
-rattlebell is in alpha. Feature releases can break things, bugs happen, and security, the reason this project exists, is not yet proven in the wild. Try it, break it, tell us.
+rattlebell is in beta. Feature releases can break things, bugs happen, and security, the reason this project exists, is not yet proven in the wild. Try it, break it, tell us.
 
 ## Tell us
 
@@ -67,7 +67,7 @@ Contributions come as issues and pull requests; [CONTRIBUTING.md](CONTRIBUTING.m
 
 - [Website](https://rattlebell.com)
 - [Docs](https://rattlebell.com/docs), from the first project to the first publish
-- [Security](https://rattlebell.com/security), the defaults and what they protect against
+- [Security](https://rattlebell.com/docs/security), the defaults and what they protect against
 - [Roadmap](https://rattlebell.com/roadmap)
 - [llms.txt](https://rattlebell.com/llms.txt), the docs for an AI agent
 
