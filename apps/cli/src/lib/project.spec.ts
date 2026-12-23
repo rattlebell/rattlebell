@@ -79,6 +79,27 @@ describe('loadManifest', () =>
     expect(outcome.success === false && outcome.error.message).toContain(join(folderPath, 'rattlebell.json'));
   });
 
+  it('answers invalid-manifest for a minimumReleaseAgeHours beyond the bound of a Date', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeFile(
+      join(folderPath, 'rattlebell.json'),
+      JSON.stringify({
+        name: 'demo',
+        version: '0.1.0',
+        description: 'Demo.',
+        license: 'MIT',
+        minimumReleaseAgeHours: 3_000_000_000,
+      }),
+    );
+
+    const outcome = await loadManifest(folderPath);
+
+    expect(outcome.success).toBe(false);
+    expect(outcome.success === false && outcome.error.code).toBe('invalid-manifest');
+  });
+
   it('answers invalid-manifest naming an unknown key', async () =>
   {
     const folderPath = await createTemporaryFolder();
