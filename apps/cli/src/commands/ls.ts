@@ -1,13 +1,14 @@
 import type { LockedPackage } from '@rattlebell/contract/lockfile';
-import type { PathDependency } from '@rattlebell/contract/manifest';
+import type { DependencyListName, PathDependency } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range } from '@rattlebell/contract/versions';
 
-import { getDirectDependencies, isUnsafeDependency } from '@rattlebell/contract/manifest';
+import { findDependencyList, getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findPackageEntry, formatPackageDisplayName, listSortedPackageEntries } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
+import { formatWaivingListNote } from '../lib/dependency-lists.ts';
 import { formatLockedPackage } from '../lib/locked-packages.ts';
 import { loadLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
@@ -15,7 +16,9 @@ import { loadProject } from '../lib/project.ts';
 type LsDependency = {
   name: PackageName;
   requested: Range | PathDependency;
-  // It stands in unsafeDependencies, else in dependencies.
+  // The list of rattlebell.json that holds it.
+  list: DependencyListName;
+  // Whether that list is unsafeDependencies.
   isUnsafe: boolean;
   // null when the lockfile holds no entry for the dependency.
   locked: LockedPackage | null;
@@ -66,10 +69,18 @@ export const lsCommand: Command<'ls', LsResult> = {
 
     const dependencies = requestedByName.map(([name, requested]): LsDependency =>
     {
+      const list = findDependencyList(project.value.manifest, name);
+
+      if (list === null)
+      {
+        throw new Error(`${name} is a direct dependency that stands in no list of the manifest.`);
+      }
+
       return {
         name: name,
         requested: requested,
-        isUnsafe: isUnsafeDependency(project.value.manifest, name),
+        list: list,
+        isUnsafe: list === 'unsafeDependencies',
         locked: lockfile.value === null ? null : findPackageEntry(lockfile.value.packages, name),
       };
     });
@@ -85,11 +96,9 @@ export const lsCommand: Command<'ls', LsResult> = {
 
     return result.dependencies.map((dependency) =>
     {
-      const unsafeText = dependency.isUnsafe ? ' (in unsafeDependencies)' : '';
+      const requestedText = `${formatRequested(dependency.requested)}${formatWaivingListNote(dependency.list)}`;
 
-      return `${formatPackageDisplayName(dependency.name)} ${formatRequested(dependency.requested)}${unsafeText}: ${
-        formatLocked(dependency.locked)
-      }`;
+      return `${formatPackageDisplayName(dependency.name)} ${requestedText}: ${formatLocked(dependency.locked)}`;
     }).join('\n');
   },
 };

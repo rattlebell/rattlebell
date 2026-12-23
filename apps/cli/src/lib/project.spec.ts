@@ -384,7 +384,7 @@ describe('saveManifest', () =>
     expect(dependencies).toEqual(['alpha', 'beta', 'zeta']);
   });
 
-  it('writes unsafeDependencies right after dependencies, sorted by name', async () =>
+  it('writes the lists that waive the platform rule right after dependencies, each sorted by name', async () =>
   {
     const folderPath = await createTemporaryFolder();
     const manifest = manifestSchema.parse({
@@ -394,6 +394,7 @@ describe('saveManifest', () =>
       license: 'MIT',
       dependencies: { json: '^1.0.0' },
       unsafeDependencies: { zeta: '^1.0.0', alpha: '^2.0.0' },
+      failedProofDependencies: { yaml: '0.3.0', csv: '1.0.0' },
       overrides: { json: '^1.2.0' },
     });
 
@@ -410,6 +411,10 @@ describe('saveManifest', () =>
   "unsafeDependencies": {
     "alpha": "^2.0.0",
     "zeta": "^1.0.0"
+  },
+  "failedProofDependencies": {
+    "csv": "1.0.0",
+    "yaml": "0.3.0"
   },
   "overrides": {
     "json": "^1.2.0"

@@ -138,6 +138,29 @@ describe('bell pack', () =>
     expect(run.requestedUrls).toEqual([]);
   });
 
+  it('refuses a project with an entry in failedProofDependencies ahead of its path dependency and writes no file', async () =>
+  {
+    const folderPath = await createProjectFolder({
+      ...manifestFields,
+      dependencies: { acme__other: { path: 'other' } },
+      failedProofDependencies: { ratgrep: '0.1.0', acme__glob: '2.0.0' },
+    });
+
+    const run = await runPack({ cwd: folderPath, overwrite: false });
+
+    expect(run.outcome).toEqual({
+      success: false,
+      error: {
+        code: 'version-not-accepted',
+        message:
+          'rattlebell.json lists ratgrep 0.1.0, @acme/glob 2.0.0 in failedProofDependencies. A project that builds with a package whose proof failed is not packed or published.',
+        fix:
+          'Replace ratgrep, @acme/glob with a version the platform accepted, added by `bell add` without a flag, or with another package, so that failedProofDependencies in rattlebell.json is empty, then run the command again.',
+      },
+    });
+    expect((await readdir(folderPath)).toSorted()).toEqual(['rattlebell.json', 'src']);
+  });
+
   it('tells that the package carries the unsafeDependencies of rattlebell.json as dependencies', async () =>
   {
     const folderPath = await createProjectFolder({

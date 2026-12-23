@@ -118,6 +118,7 @@ describe('bell why', () =>
         projectName: 'app',
         name: 'serde',
         locked: lockedSerde,
+        list: 'dependencies',
         isUnsafe: false,
         chains: [
           [{ name: 'serde', locked: lockedSerde }],
@@ -180,21 +181,24 @@ describe('bell why', () =>
 
     expect(outcome).toEqual({
       success: true,
-      value: { projectName: 'app', name: 'stale', locked: lockedStale, isUnsafe: false, chains: [] },
+      value: { projectName: 'app', name: 'stale', locked: lockedStale, list: null, isUnsafe: false, chains: [] },
     });
   });
 
-  it('starts chains at unsafeDependencies of the root too, and says in the head line that the package stands there', async () =>
+  it.each([
+    { list: 'unsafeDependencies', range: '^2.0.0', isUnsafe: true },
+    { list: 'failedProofDependencies', range: '2.0.3', isUnsafe: false },
+  ])('starts chains at $list of the root too, and names the list in the head line', async (example) =>
   {
-    const unsafeProject: Project = {
+    const waivingProject: Project = {
       folderPath: '/project',
       manifest: manifestSchema.parse({
         ...project.manifest,
         dependencies: { serde: '^1.2.0' },
-        unsafeDependencies: { text: '^2.0.0' },
+        [example.list]: { text: example.range },
       }),
     };
-    arrangeProject({ project: { success: true, value: unsafeProject }, lockfile: { success: true, value: lockfile } });
+    arrangeProject({ project: { success: true, value: waivingProject }, lockfile: { success: true, value: lockfile } });
 
     const outcome = await runWhy(['text']);
 
@@ -203,9 +207,9 @@ describe('bell why', () =>
       throw new Error(`bell why failed with ${outcome.error.code}.`);
     }
 
-    expect(outcome.value.isUnsafe).toBe(true);
+    expect(outcome.value).toMatchObject({ list: example.list, isUnsafe: example.isUnsafe });
     expect(whyCommand.text(outcome.value)).toBe(
-      `text 2.0.3 (in unsafeDependencies) is in the graph of app through 1 chain:
+      `text 2.0.3 (in ${example.list}) is in the graph of app through 1 chain:
   app → text 2.0.3`,
     );
   });

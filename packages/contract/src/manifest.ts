@@ -183,12 +183,6 @@ export const getPlatformWaiver = (manifest: ManifestDependencyLists, name: Packa
   return { kind: 'none' };
 };
 
-// Read on the root manifest, whose entries alone waive the platform check.
-export const isUnsafeDependency = (manifest: Pick<Manifest, 'unsafeDependencies'>, name: PackageName): boolean =>
-{
-  return findPackageEntry(manifest.unsafeDependencies, name) !== null;
-};
-
 // Takes each name out of whichever list holds it.
 export const removeManifestDependencies = (manifest: Manifest, names: PackageName[]): Manifest =>
 {

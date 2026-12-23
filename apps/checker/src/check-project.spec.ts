@@ -2,7 +2,6 @@ import type { PlatformCheck } from '@rattlebell/contract/platform-checks';
 
 import { manifestSchema } from '@rattlebell/contract/manifest';
 import { platformCheckSchema } from '@rattlebell/contract/platform-checks';
-import { isVersionSatisfying, rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
 import { buildCheckProjectFiles, findCheckProjectRootName } from './check-project.ts';
@@ -73,7 +72,7 @@ describe('buildCheckProjectFiles', () =>
     expect(findProjectFileText(check, 'src/lib.rt')).toBe('');
   });
 
-  it('writes a private manifest of the toolchain of the check with every package as an unsafe dependency', () =>
+  it('writes a private manifest of the toolchain of the check with the exact version of every package in failedProofDependencies', () =>
   {
     const manifest = manifestSchema.parse(JSON.parse(findProjectFileText(check, 'rattlebell.json')));
 
@@ -83,7 +82,8 @@ describe('buildCheckProjectFiles', () =>
     expect(manifest.minimumReleaseAgeHours).toBe(0);
     expect(manifest.dependencies).toEqual({});
     expect(manifest.overrides).toEqual({});
-    expect(manifest.unsafeDependencies).toEqual({
+    expect(manifest.unsafeDependencies).toEqual({});
+    expect(manifest.failedProofDependencies).toEqual({
       acme__parser: '1.4.0-beta.2',
       core_text: '2.0.1',
       acme__lexer: '0.3.0',
@@ -96,21 +96,6 @@ describe('buildCheckProjectFiles', () =>
     const manifest = manifestSchema.parse(JSON.parse(findProjectFileText(rootNamedCheck, 'rattlebell.json')));
 
     expect(manifest.name).toBe('platform_check_root_1');
-    expect(manifest.unsafeDependencies).toEqual({ platform_check_root: '1.4.0-beta.2' });
-  });
-
-  it.each([
-    { version: '1.4.0-beta.2', neighbours: ['1.4.0-beta.3', '1.4.0', '1.3.9'] },
-    { version: '2.0.1', neighbours: ['2.0.0', '2.0.2', '2.1.0'] },
-  ])('spells $version as a range that only it satisfies', (testCase) =>
-  {
-    const range = rangeSchema.parse(testCase.version);
-
-    expect(isVersionSatisfying(versionSchema.parse(testCase.version), range)).toBe(true);
-
-    for (const neighbour of testCase.neighbours)
-    {
-      expect(isVersionSatisfying(versionSchema.parse(neighbour), range)).toBe(false);
-    }
+    expect(manifest.failedProofDependencies).toEqual({ platform_check_root: '1.4.0-beta.2' });
   });
 });
