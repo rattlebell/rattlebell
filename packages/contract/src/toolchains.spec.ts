@@ -76,24 +76,13 @@ describe('toolchainTargetSchema', () =>
   });
 });
 
-describe('toolchainIdentitySchema', () =>
-{
-  it('reads a toolchain without a target as one for x86-64 Linux', () =>
-  {
-    expect(toolchainIdentitySchema.parse({ rattle: RATTLE_REVISION })).toEqual({
-      rattle: RATTLE_REVISION,
-      target: 'x86_64-linux',
-    });
-  });
-});
-
 describe('isSameToolchain', () =>
 {
   it('compares the commit and the target, whatever else the two values hold', () =>
   {
-    const toolchain = toolchainIdentitySchema.parse({ rattle: RATTLE_REVISION });
+    const toolchain = toolchainIdentitySchema.parse({ rattle: RATTLE_REVISION, target: 'x86_64-linux' });
     const checkOfToolchain = { ...toolchain, state: 'accepted' };
-    const otherCommit = toolchainIdentitySchema.parse({ rattle: 'f'.repeat(40) });
+    const otherCommit = { ...toolchain, rattle: rattleRevisionSchema.parse('f'.repeat(40)) };
 
     expect(isSameToolchain(toolchain, checkOfToolchain)).toBe(true);
     expect(isSameToolchain(toolchain, otherCommit)).toBe(false);
@@ -145,6 +134,13 @@ describe('toolchainIndexDocumentSchema', () =>
     expect(toolchainIndexDocumentSchema.parse(document)).toEqual({ toolchains: [INDEX_TOOLCHAIN] });
   });
 
+  it('drops a toolchain without a target, since the list always named one and only an old check stands for x86-64', () =>
+  {
+    const document = { toolchains: [{ ...INDEX_TOOLCHAIN, target: undefined }, INDEX_TOOLCHAIN] };
+
+    expect(toolchainIndexDocumentSchema.parse(document)).toEqual({ toolchains: [INDEX_TOOLCHAIN] });
+  });
+
   const emptyIdBuilds = [{ ...TOOLCHAIN_BUILD, id: '' }, SECOND_TOOLCHAIN_BUILD];
   const unfinishedBuilds = [{ ...TOOLCHAIN_BUILD, finishedAt: 'today' }, SECOND_TOOLCHAIN_BUILD];
 
@@ -153,7 +149,6 @@ describe('toolchainIndexDocumentSchema', () =>
     { case: 'no build', toolchain: { ...INDEX_TOOLCHAIN, builds: [] } },
     { case: 'a build with an empty id', toolchain: { ...INDEX_TOOLCHAIN, builds: emptyIdBuilds } },
     { case: 'a build that finished at no datetime', toolchain: { ...INDEX_TOOLCHAIN, builds: unfinishedBuilds } },
-    { case: 'no target', toolchain: { ...INDEX_TOOLCHAIN, target: undefined } },
     { case: 'an integrity of another digest', toolchain: { ...INDEX_TOOLCHAIN, integrity: 'sha512-AAAA' } },
     { case: 'a size of zero', toolchain: { ...INDEX_TOOLCHAIN, sizeBytes: 0 } },
     { case: 'a verifiedAt that is no datetime', toolchain: { ...INDEX_TOOLCHAIN, verifiedAt: '19.12.2026' } },
