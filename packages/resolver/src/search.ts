@@ -22,8 +22,9 @@ import { findLearnedConflict, isConflictStanding, learnConflict } from './learne
 import { memoizeLoad } from './memoize-load.ts';
 import { buildPackageVersions, EMPTY_VERSION_SET, getAdmittedVersionSet, getSingleVersionSet } from './version-set.ts';
 
-// The versions one search may try. An ordinary graph takes about one try per package, while packages built to
-// contradict each other would take a number that grows with every order of them.
+// The versions one search may try. Measured, a graph without contradictions took one try per package up to 1,481 of
+// them, and 13 packages that all contradict each other already exceed the bound. Reaching it took 1 to 2 s with 20 of
+// those and 2 to 5 s with 64.
 export const VERSION_TRY_MAX_COUNT = 20_000;
 
 // Counts versions and no time, so a search ends the same way on every machine. Searches that share one count it down
@@ -57,6 +58,7 @@ export type DeclaredRequirement = {
   requester: Requester;
 };
 
+// A search builds each one once, so within its outcome the same requirement is the same object.
 export type RangeRequirement = {
   name: PackageName;
   range: Range;
@@ -142,6 +144,7 @@ type SearchOutcomeConflict = {
   kind: 'conflict';
   causes: SearchConflictCauses;
   // Always empty: no conflict of an ended search has a culprit, a decided name another version of which could mend it.
+  // It stays for the registry, which imports this package from outside this repository and may read it.
   culprits: Set<PackageName>;
 };
 
@@ -543,7 +546,8 @@ const findRequirementConflict = (params: {
 };
 
 // Another version of the holder mends it, or per cut the version of the combination for the contradicted name decided
-// first.
+// first. One name per cut suffices: the combination agrees only once every name of its cut changed, so as long as this
+// one does not, the conflict stands.
 const buildCombinationMendingVersions = (
   context: SearchContext<SearchCandidate, unknown>,
   missing: MissingCombination,
@@ -823,6 +827,8 @@ const searchCandidates = async <TCandidate extends SearchCandidate, TError>(para
   {
     return (getSingleVersionSet(versions, candidate.version.version) & open) !== EMPTY_VERSION_SET;
   });
+  // A version the ranges shut out could mend the conflict too. The packages that declare those ranges need no entry: once
+  // one of them changes, the version is open again, and a conflict stands only while none of its versions here is open.
   const mendingVersions: MendingVersions = new Map([[params.name, versions.all & ~open]]);
   let rejections: SearchRejection[] = [];
 
@@ -950,7 +956,8 @@ export const searchDependencies = async <TCandidate extends SearchCandidate, TEr
   decidedFirst: Set<PackageName>;
   // Every candidate of the package, in the order the search tries them; the search filters them by the ranges.
   loadCandidates: (name: PackageName) => Promise<Result<TCandidate[], TError>>;
-  // One more bound beside VERSION_TRY_MAX_COUNT, which several searches share.
+  // A bound that several searches share, beside the VERSION_TRY_MAX_COUNT of each. Optional for the registry, whose
+  // calls may name none.
   budget?: SearchBudget;
 }): Promise<SearchOutcome<TCandidate, TError>> =>
 {
