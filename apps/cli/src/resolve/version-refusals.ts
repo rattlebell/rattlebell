@@ -1,6 +1,16 @@
-import type { IndexDocument, IndexVersion, UnacceptedVersionPlatformState } from '@rattlebell/contract/index-document';
+import type {
+  IndexDocument,
+  IndexVersion,
+  UnacceptedVersionPlatformState,
+  VersionPlatformState,
+} from '@rattlebell/contract/index-document';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type {
+  DependencyListName,
+  Manifest,
+  ManifestDependencyLists,
+  PlatformWaiver,
+} from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
 import type { RattleRevision, ToolchainIdentity } from '@rattlebell/contract/toolchains';
@@ -13,7 +23,7 @@ import {
   isVersionResolvable,
   listAcceptedCombinations,
 } from '@rattlebell/contract/index-document';
-import { isUnsafeDependency } from '@rattlebell/contract/manifest';
+import { findDependencyList, getPlatformWaiver } from '@rattlebell/contract/manifest';
 import { formatPackageVersionDisplayName, getPackageScope, listPackageEntries } from '@rattlebell/contract/names';
 
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
@@ -193,7 +203,48 @@ export const findAcceptanceRefusal = (params: {
     : null;
 };
 
-// null also for a refused version of a name the root waives.
+// The one judge of what an entry of the root lifts. That an accepted version needs no waiver is the business of
+// findAcceptanceRefusal, so a package without an entry stays bound by its accepted combinations.
+export const isPlatformRuleWaived = (params: {
+  waiver: PlatformWaiver;
+  version: Version;
+  state: VersionPlatformState;
+}): boolean =>
+{
+  switch (params.waiver.kind)
+  {
+    case 'none':
+      return false;
+    case 'unsafe':
+      return params.state !== 'refused';
+    case 'failed-proof':
+      return params.version === params.waiver.version;
+  }
+};
+
+export const isIndexVersionWaived = (params: {
+  root: ManifestDependencyLists;
+  name: PackageName;
+  document: IndexDocument;
+  version: IndexVersion;
+  toolchain: ToolchainIdentity | null;
+}): boolean =>
+{
+  return isPlatformRuleWaived({
+    waiver: getPlatformWaiver(params.root, params.name),
+    version: params.version.version,
+    state: getVersionPlatformState(params.document, params.version, params.toolchain),
+  });
+};
+
+// The list whose entry waives the platform rule for the name, for a reader that knows no state of a version; null for
+// a name without such an entry.
+export const findWaivingList = (root: ManifestDependencyLists, name: PackageName): DependencyListName | null =>
+{
+  return getPlatformWaiver(root, name).kind === 'none' ? null : findDependencyList(root, name);
+};
+
+// null also for a version the entry of its name in the root lifts.
 export const findBindingAcceptanceRefusal = (params: {
   root: Manifest;
   name: PackageName;
@@ -201,16 +252,25 @@ export const findBindingAcceptanceRefusal = (params: {
   version: IndexVersion;
 }): AcceptanceRefusal | null =>
 {
-  if (isUnsafeDependency(params.root, params.name))
+  const toolchain = getProjectToolchain(params.root);
+
+  if (isIndexVersionWaived({ ...params, toolchain: toolchain }))
   {
     return null;
   }
 
-  return findAcceptanceRefusal({
-    document: params.document,
-    version: params.version,
-    toolchain: getProjectToolchain(params.root),
-  });
+  return findAcceptanceRefusal({ document: params.document, version: params.version, toolchain: toolchain });
+};
+
+// The list whose entry lets in one of the versions held back: an entry of unsafeDependencies takes no refused version,
+// so it helps only where another one stands among them.
+export const getHelpingList = (
+  heldBack: RefusedVersion<VersionRefusal>[],
+): 'unsafeDependencies' | 'failedProofDependencies' =>
+{
+  const areAllRefused = heldBack.every(({ reason }) => reason.kind === 'not-accepted' && reason.state === 'refused');
+
+  return areAllRefused ? 'failedProofDependencies' : 'unsafeDependencies';
 };
 
 export const isCombinationRefusal = (refusal: VersionRefusal): refusal is CombinationRefusal =>
@@ -334,8 +394,8 @@ export const listPublishedVersions = (document: IndexDocument): IndexVersion[] =
   return document.versions.filter((version) => version.state === 'published');
 };
 
-// The lock lifts only the yank of its own version. A waived version the platform has not accepted for the project stays
-// a candidate, where its platform tier orders it.
+// The lock lifts only the yank of its own version. A version its entry in the root lifts stays a candidate, where its
+// platform tier orders it.
 export const findCandidateRefusal = (params: {
   context: CandidateContext;
   name: PackageName;

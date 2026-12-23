@@ -1,10 +1,10 @@
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PlatformCheck } from '@rattlebell/contract/platform-checks';
-import type { Range, Version } from '@rattlebell/contract/versions';
+import type { Version } from '@rattlebell/contract/versions';
 
 import { MANIFEST_FILE_NAME, MANIFEST_ROOT_DEFAULT } from '@rattlebell/contract/manifest';
-import { listPackageEntries, listPackageNames, packageNameSchema } from '@rattlebell/contract/names';
-import { rangeSchema, versionSchema } from '@rattlebell/contract/versions';
+import { listPackageNames, packageNameSchema } from '@rattlebell/contract/names';
+import { versionSchema } from '@rattlebell/contract/versions';
 
 const CHECK_PROJECT_ROOT_NAME_BASE = 'platform_check_root';
 
@@ -14,13 +14,6 @@ export type CheckProjectFile = {
   // Relative to the folder of the project, with / between segments.
   relativePath: string;
   text: string;
-};
-
-// A semantic version spelled as a range is satisfied by that one version alone, so the resolver has one candidate per
-// name.
-const toExactRange = (version: Version): Range =>
-{
-  return rangeSchema.parse(version);
 };
 
 // bell install refuses a project whose root name stands in its graph, so the root takes the first name of
@@ -41,21 +34,17 @@ export const findCheckProjectRootName = (check: PlatformCheck): PackageName =>
 };
 
 // The throwaway project of one check: the version under check and every dependency version of the check stand in
-// unsafeDependencies at their exact versions, since only a root entry there waives the platform check, and no override
-// forces a graph that contradicts a declared range.
+// failedProofDependencies, since another Rattle can have refused each of them, and only an entry there takes its exact
+// version in any state. No override forces a graph that contradicts a declared range.
 export const buildCheckProjectFiles = (params: {
   check: PlatformCheck;
   rootName: PackageName;
 }): CheckProjectFile[] =>
 {
-  const unsafeDependencies: Record<PackageName, Range> = {};
-
-  unsafeDependencies[params.check.name] = toExactRange(params.check.version);
-
-  for (const [name, version] of listPackageEntries(params.check.dependencies))
-  {
-    unsafeDependencies[name] = toExactRange(version);
-  }
+  const failedProofDependencies: Record<PackageName, Version> = {
+    [params.check.name]: params.check.version,
+    ...params.check.dependencies,
+  };
 
   const manifest = {
     name: params.rootName,
@@ -65,7 +54,7 @@ export const buildCheckProjectFiles = (params: {
     private: true,
     rattle: params.check.rattle,
     minimumReleaseAgeHours: 0,
-    unsafeDependencies: unsafeDependencies,
+    failedProofDependencies: failedProofDependencies,
   };
 
   return [

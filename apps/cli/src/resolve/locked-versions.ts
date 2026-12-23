@@ -5,7 +5,7 @@ import type {
   VersionPlatformState,
   YankedVersion,
 } from '@rattlebell/contract/index-document';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { DependencyListName, Manifest, ManifestDependencyLists } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { ToolchainIdentity } from '@rattlebell/contract/toolchains';
 import type { Version } from '@rattlebell/contract/versions';
@@ -13,7 +13,6 @@ import type { MissingCombination, VersionGraph } from '@rattlebell/resolver/sear
 
 import { listAcceptedCombinations } from '@rattlebell/contract/index-document';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-import { isUnsafeDependency } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageDisplayNames, listPackageNames } from '@rattlebell/contract/names';
 import { findContradictedCombinations } from '@rattlebell/resolver/search';
 
@@ -29,9 +28,13 @@ import type {
 import { getProjectToolchain } from '../toolchain/host.ts';
 import {
   findAcceptanceRefusal,
+  findPlatformRefusal,
   findUnavailableVersionRefusal,
+  findWaivingList,
   formatRefusedVersion,
+  getHelpingList,
   isCombinationRefusal,
+  isIndexVersionWaived,
 } from './version-refusals.ts';
 
 export type AnsweredLockedVersion = LockedRegistryVersion & {
@@ -44,10 +47,19 @@ export type UncheckedPackage = {
   error: BellError;
 };
 
-// A locked version of unsafeDependencies of the root, with its state.
+// A locked version the index document of its package lists.
+type IndexedLockedVersion = {
+  name: PackageName;
+  document: IndexDocument;
+  version: IndexVersion;
+};
+
+// A locked version of a name the root waives, with its state.
 export type UnsafeLockedVersion = {
   name: PackageName;
   version: Version;
+  // The list of the root that holds the entry.
+  list: DependencyListName;
   state: VersionPlatformState;
   // Why the state holds the version back, null when it is accepted.
   platformRefusal: VersionRefusalNotAccepted | null;
@@ -86,8 +98,9 @@ const buildUnacceptedLockError = (refused: RefusedLockedVersion[]): BellError =>
     .join(', ');
   const namesText = formatPackageDisplayNames(refused.map((locked) => locked.name));
   const eachText = refused.length === 1 ? '' : ' each';
+  const listsText = [...new Set(refused.map((locked) => getHelpingList([locked])))].join(' or ');
   const movesText =
-    `which moves ${namesText}${eachText} to the newest version of its range the platform accepted for this project or names the command that adds it to unsafeDependencies`;
+    `which moves ${namesText}${eachText} to the newest version of its range the platform accepted for this project or names the command that adds it to ${listsText}`;
 
   return {
     code: 'version-not-accepted',
@@ -206,24 +219,79 @@ export const listUnprovedLockedVersions = (params: {
   return listed;
 };
 
+const listIndexedLockedVersions = (locked: AnsweredLockedVersion[]): IndexedLockedVersion[] =>
+{
+  return locked.flatMap((answered): IndexedLockedVersion[] =>
+  {
+    if (!answered.document.success)
+    {
+      return [];
+    }
+
+    const document = answered.document.value;
+    const indexVersion = findLockedIndexVersion(document, answered.version);
+
+    return indexVersion === null ? [] : [{ name: answered.name, document: document, version: indexVersion }];
+  });
+};
+
+// The unproved versions no entry of the root lifts. A version its document does not list has no state to judge, so an
+// entry of either kind lets it pass.
+const listBindingRefusals = (params: {
+  root: ManifestDependencyLists;
+  unproved: RefusedLockedVersion[];
+  indexed: IndexedLockedVersion[];
+  toolchain: ToolchainIdentity | null;
+}): RefusedLockedVersion[] =>
+{
+  return params.unproved.flatMap((unproved): RefusedLockedVersion[] =>
+  {
+    if (findWaivingList(params.root, unproved.name) === null)
+    {
+      return [unproved];
+    }
+
+    const indexed = params.indexed.find((candidate) => candidate.name === unproved.name);
+
+    if (
+      indexed === undefined
+      || isIndexVersionWaived({ root: params.root, ...indexed, toolchain: params.toolchain })
+    )
+    {
+      return [];
+    }
+
+    // An unpublished version keeps its checks, and the state is what its entry does not lift.
+    const platformRefusal = findPlatformRefusal({ ...indexed, toolchain: params.toolchain });
+
+    return [platformRefusal === null ? unproved : { ...unproved, reason: platformRefusal }];
+  });
+};
+
 // For a name the root does not waive, the first document that did not load fails the report before any refused version.
 export const buildLockedVersionReport = (params: {
   locked: AnsweredLockedVersion[];
-  // The root manifest, whose pin says which answer of the platform counts, and whose unsafeDependencies alone waive the
-  // platform rule.
-  root: Pick<Manifest, 'rattle' | 'unsafeDependencies'>;
+  // The root manifest, whose pin says which answer of the platform counts, and whose entries alone waive the platform
+  // rule.
+  root: Pick<Manifest, 'rattle'> & ManifestDependencyLists;
 }): BellResult<LockedVersionReport> =>
 {
   const toolchain = getProjectToolchain(params.root);
   const listed = listUnprovedLockedVersions({ locked: params.locked, toolchain: toolchain });
-  const unanswered = listed.unchecked.find((unchecked) => !isUnsafeDependency(params.root, unchecked.name));
+  const unanswered = listed.unchecked.find((unchecked) => findWaivingList(params.root, unchecked.name) === null);
 
   if (unanswered !== undefined)
   {
     return { success: false, error: unanswered.error };
   }
 
-  const refused = listed.unproved.filter((unproved) => !isUnsafeDependency(params.root, unproved.name));
+  const indexed = listIndexedLockedVersions(params.locked);
+  const refused = listBindingRefusals({
+    root: params.root,
+    unproved: listed.unproved,
+    indexed: indexed,
+    toolchain: toolchain,
+  });
 
   if (refused.length > 0)
   {
@@ -233,39 +301,30 @@ export const buildLockedVersionReport = (params: {
   const report: LockedVersionReport = { yanked: [], unchecked: listed.unchecked, unsafe: [] };
   const lockedGraph = buildLockedGraph(params.locked);
 
-  for (const locked of params.locked)
+  for (const locked of indexed)
   {
-    const document = locked.document.success ? locked.document.value : null;
-    const indexVersion = document === null ? null : findLockedIndexVersion(document, locked.version);
+    const version = locked.version.version;
 
-    if (document === null || indexVersion === null)
+    if (locked.version.yank !== null)
     {
-      continue;
+      report.yanked.push({ name: locked.name, version: version, yank: locked.version.yank });
     }
 
-    if (indexVersion.yank !== null)
-    {
-      report.yanked.push({ name: locked.name, version: locked.version, yank: indexVersion.yank });
-    }
+    const waivingList = findWaivingList(params.root, locked.name);
 
-    if (!isUnsafeDependency(params.root, locked.name))
+    if (waivingList === null)
     {
       continue;
     }
 
     // Not the refusal listed above, since an unpublished version keeps its checks and still has a platform state.
-    const refusal = findLockedGraphRefusal({
-      name: locked.name,
-      document: document,
-      version: indexVersion,
-      lockedGraph: lockedGraph,
-      toolchain: toolchain,
-    });
+    const refusal = findLockedGraphRefusal({ ...locked, lockedGraph: lockedGraph, toolchain: toolchain });
     const platformRefusal = refusal?.kind === 'not-accepted' ? refusal : null;
 
     report.unsafe.push({
       name: locked.name,
-      version: locked.version,
+      version: version,
+      list: waivingList,
       state: platformRefusal?.state ?? 'accepted',
       platformRefusal: platformRefusal,
       combinationRefusal: refusal !== null && isCombinationRefusal(refusal) ? refusal : null,

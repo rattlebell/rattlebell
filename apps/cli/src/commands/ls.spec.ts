@@ -81,8 +81,14 @@ describe('bell ls', () =>
       success: true,
       value: {
         dependencies: [
-          { name: 'acme__file_path', requested: { path: '../file_path' }, isUnsafe: false, locked: lockedFilePath },
-          { name: 'serde', requested: '^1.2.0', isUnsafe: false, locked: lockedSerde },
+          {
+            name: 'acme__file_path',
+            requested: { path: '../file_path' },
+            list: 'dependencies',
+            isUnsafe: false,
+            locked: lockedFilePath,
+          },
+          { name: 'serde', requested: '^1.2.0', list: 'dependencies', isUnsafe: false, locked: lockedSerde },
         ],
       },
     });
@@ -195,17 +201,20 @@ describe('bell ls', () =>
 serde ^1.2.0: not installed`);
   });
 
-  it('lists the packages of unsafeDependencies among the others by name, each marked as unsafe', async () =>
+  it.each([
+    { list: 'unsafeDependencies', range: '^1.2.0', isUnsafe: true },
+    { list: 'failedProofDependencies', range: '1.2.3', isUnsafe: false },
+  ])('lists the packages of $list among the others by name, each marked with its list', async (example) =>
   {
-    const unsafeProject: Project = {
+    const waivingProject: Project = {
       folderPath: '/project',
       manifest: manifestSchema.parse({
         ...project.manifest,
         dependencies: { acme__file_path: { path: '../file_path' } },
-        unsafeDependencies: { serde: '^1.2.0' },
+        [example.list]: { serde: example.range },
       }),
     };
-    arrangeProject({ project: { success: true, value: unsafeProject }, lockfile: { success: true, value: lockfile } });
+    arrangeProject({ project: { success: true, value: waivingProject }, lockfile: { success: true, value: lockfile } });
 
     const outcome = await runLs();
 
@@ -214,11 +223,11 @@ serde ^1.2.0: not installed`);
       throw new Error(`bell ls failed with ${outcome.error.code}.`);
     }
 
-    expect(outcome.value.dependencies.map((dependency) => [dependency.name, dependency.isUnsafe])).toEqual([
-      ['acme__file_path', false],
-      ['serde', true],
+    expect(outcome.value.dependencies).toMatchObject([
+      { name: 'acme__file_path', list: 'dependencies', isUnsafe: false },
+      { name: 'serde', list: example.list, isUnsafe: example.isUnsafe },
     ]);
     expect(lsCommand.text(outcome.value)).toBe(`@acme/file_path path ../file_path: path ../file_path
-serde ^1.2.0 (in unsafeDependencies): 1.2.3`);
+serde ${example.range} (in ${example.list}): 1.2.3`);
   });
 });

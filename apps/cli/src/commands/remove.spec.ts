@@ -118,9 +118,12 @@ describe('removeCommand', () =>
     );
   });
 
-  it('removes a package of unsafeDependencies from that list', async () =>
+  it.each([
+    { list: 'unsafeDependencies', range: '^2.0.0' },
+    { list: 'failedProofDependencies', range: '2.1.0' },
+  ])('removes a package of $list from that list', async (example) =>
   {
-    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { acme__file_path: '^2.0.0' });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { [example.list]: { acme__file_path: example.range } });
 
     const removed = await runRemove(['acme__file_path']);
 

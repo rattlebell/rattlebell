@@ -73,7 +73,7 @@ describe('installCommand with a pinned Rattle', () =>
     },
     {
       title: 'keeps a waived locked version proved with another Rattle and says so',
-      manifest: buildSpecPinnedManifest({}, { json: '^1.0.0' }),
+      manifest: buildSpecPinnedManifest({}, { unsafeDependencies: { json: '^1.0.0' } }),
       isLocked: true,
       version: '1.5.0',
       line: 'json 1.5.0 stands in unsafeDependencies, proved with Rattle fedcba9, this project uses Rattle 0123456.',

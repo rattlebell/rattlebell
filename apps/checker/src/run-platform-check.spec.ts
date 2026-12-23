@@ -257,7 +257,7 @@ describe('runPlatformCheck', () =>
       JSON.parse(await readFile(join(run.homeFolderPath, 'project', 'rattlebell.json'), 'utf8')),
     );
 
-    expect(manifest.unsafeDependencies).toEqual({ acme__parser: '1.4.0', core_text: '2.0.1' });
+    expect(manifest.failedProofDependencies).toEqual({ acme__parser: '1.4.0', core_text: '2.0.1' });
     expect(await readFile(join(run.homeFolderPath, 'project', 'src', 'lib.rt'), 'utf8')).toBe('');
     expect(await loadEnvNames(run.binFolderPath, 'install')).toEqual([
       'HOME',

@@ -45,6 +45,7 @@ type ManifestFixture = {
   name?: string;
   dependencies?: Record<string, string | { path: string; }>;
   unsafeDependencies?: Record<string, string>;
+  failedProofDependencies?: Record<string, string>;
   minimumReleaseAgeHours?: number;
   minimumReleaseAgeExclude?: string[];
   overrides?: Record<string, string>;
@@ -112,6 +113,7 @@ const buildManifest = (fixture: ManifestFixture): Manifest =>
     license: 'MIT',
     dependencies: fixture.dependencies ?? {},
     unsafeDependencies: fixture.unsafeDependencies,
+    failedProofDependencies: fixture.failedProofDependencies,
     minimumReleaseAgeHours: fixture.minimumReleaseAgeHours,
     minimumReleaseAgeExclude: fixture.minimumReleaseAgeExclude,
     overrides: fixture.overrides,
@@ -1266,7 +1268,7 @@ describe('resolveDependencies with platform checks', () =>
       const error = expectError(
         await resolveWith({
           root: buildManifest({ dependencies: { gamma: example.declaredRange } }),
-          documents: [buildIndexDocument('gamma', [{ version: '1.0.0', platform: 'refused' }])],
+          documents: [buildIndexDocument('gamma', [{ version: '1.0.0', platform: 'pending' }])],
         }),
       );
 
@@ -1371,14 +1373,8 @@ describe('resolveDependencies with platform checks', () =>
       passedOver: [],
     },
     {
-      label: 'the newest refused version when the platform accepted none',
-      versions: [{ version: '1.0.0', platform: 'refused' }, { version: '1.2.0', platform: 'refused' }],
-      expectedVersion: '1.2.0',
-      passedOver: [],
-    },
-    {
       label: 'an older version over a newer one younger than the minimum release age',
-      versions: [{ version: '1.0.0', platform: 'refused' }, { version: '1.2.0', hoursAgo: 5, platform: 'pending' }],
+      versions: [{ version: '1.0.0', platform: 'pending' }, { version: '1.2.0', hoursAgo: 5, platform: 'pending' }],
       expectedVersion: '1.0.0',
       passedOver: [{ version: '1.2.0', reason: { kind: 'too-young', comesOfAgeAt: '2026-06-03T19:00:00.000Z' } }],
     },
@@ -1393,10 +1389,57 @@ describe('resolveDependencies with platform checks', () =>
     expect(expectPassedOver(result).flatMap((passed) => passed.passedOver)).toEqual(example.passedOver);
   });
 
+  it('takes no refused version for an entry of unsafeDependencies, and names the command for the newest one', async () =>
+  {
+    const error = expectError(
+      await resolveWith({
+        root: buildManifest({ unsafeDependencies: { file_path: '^1.0.0' } }),
+        documents: [
+          buildIndexDocument('file_path', [
+            { version: '1.0.0', platform: 'refused' },
+            { version: '1.2.0', platform: 'refused' },
+            { version: '1.3.0', platform: 'refused', yank: cacheYank },
+            { version: '2.0.0', platform: 'refused' },
+          ]),
+        ],
+      }),
+    );
+
+    expect(error).toEqual({
+      code: 'version-not-accepted',
+      message:
+        'Every published version of file_path that satisfies ^1.0.0, which the project app requires, and is not yanked is held back: 1.2.0 (refused at the platform), 1.0.0 (refused at the platform). To build with file_path anyway, add it to failedProofDependencies: bell add file_path@1.2.0 --allow-failed-proof. --unsafe never takes a version the platform refused.',
+      fix:
+        'Stop and ask your user how to go on. Do not add file_path to failedProofDependencies yourself: only your user decides to build with a package whose proof failed.',
+    });
+  });
+
+  it('takes the refused version of failedProofDependencies though a newer accepted one is published, and agrees with a range it satisfies', async () =>
+  {
+    const result = await resolveWith({
+      root: buildManifest({ dependencies: { alpha: '^1.0.0' }, failedProofDependencies: { file_path: '1.0.0' } }),
+      documents: [
+        buildIndexDocument('alpha', [{
+          version: '1.0.0',
+          dependencies: { file_path: '^1.0.0' },
+          platform: [buildSpecAcceptedCheck([{ file_path: '1.0.0' }])],
+        }]),
+        buildIndexDocument('file_path', [
+          { version: '1.0.0', platform: 'refused' },
+          { version: '1.2.0', platform: 'accepted' },
+        ]),
+      ],
+    });
+
+    expect(findResolvedPackage(result, 'alpha')).toMatchObject({ version: '1.0.0' });
+    expect(findResolvedPackage(result, 'file_path')).toMatchObject({ version: '1.0.0' });
+    expect(expectPassedOver(result)).toEqual([]);
+  });
+
   it('waives nothing by the unsafeDependencies of a path dependency, which stand as its requirements', async () =>
   {
     const localManifest = buildManifest({ name: 'local_lib', unsafeDependencies: { file_path: '^1.0.0' } });
-    const documents = [buildIndexDocument('file_path', [{ version: '1.0.0', platform: 'refused' }])];
+    const documents = [buildIndexDocument('file_path', [{ version: '1.0.0', platform: 'pending' }])];
     const locals = { local_lib: { manifest: localManifest, path: '../local_lib' } };
 
     const error = expectError(
@@ -1954,11 +1997,23 @@ describe('resolveDependencies with accepted combinations', () =>
         root: buildManifest({ dependencies: { http: '^1.0.0' }, unsafeDependencies: { json: '^1.1.0' } }),
         documents: [
           buildHttpDocument(['1.0.0']),
-          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', platform: 'refused' }]),
+          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', platform: 'pending' }]),
         ],
       },
       message:
         `The platform accepted http 1.0.0 only with json 1.0.0, which ^1.1.0 from the project app keeps out. The entry of json in unsafeDependencies covers json alone, so http needs an entry of its own. ${waiveHttpText}`,
+    },
+    {
+      title: 'the list of the entry when the dependency stands in failedProofDependencies',
+      project: {
+        root: buildManifest({ dependencies: { http: '^1.0.0' }, failedProofDependencies: { json: '1.1.0' } }),
+        documents: [
+          buildHttpDocument(['1.0.0']),
+          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', platform: 'refused' }]),
+        ],
+      },
+      message:
+        `The platform accepted http 1.0.0 only with json 1.0.0, which 1.1.0 from the project app keeps out. The entry of json in failedProofDependencies covers json alone, so http needs an entry of its own. ${waiveHttpText}`,
     },
     {
       title: 'the yank of the accepted version',

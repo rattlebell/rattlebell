@@ -300,7 +300,9 @@ describe('outdatedCommand', () =>
     });
     publishSpecPackage('yaml', ['1.0.0', '1.1.0'], { platforms: { '1.0.0': 'refused', '1.1.0': 'accepted' } });
     publishSpecPackage('toml', ['1.0.0', '1.1.0'], { isCheckedByPlatform: false });
-    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { yaml: '^1.0.0', toml: '^1.0.0' });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, {
+      unsafeDependencies: { yaml: '^1.0.0', toml: '^1.0.0' },
+    });
     specWorld.lockfile = buildSpecLockfile({
       json: buildLockedRegistryPackage('json', '1.0.0'),
       yaml: buildLockedRegistryPackage('yaml', '1.0.0'),
@@ -336,7 +338,7 @@ describe('outdatedCommand', () =>
 
     publishSpecPackage('json', ['1.0.0', '1.1.0'], { platforms: platforms });
     publishSpecPackage('yaml', ['1.0.0', '1.1.0'], { platforms: platforms });
-    specWorld.manifest = buildSpecPinnedManifest({ json: '^1.0.0' }, { yaml: '^1.0.0' });
+    specWorld.manifest = buildSpecPinnedManifest({ json: '^1.0.0' }, { unsafeDependencies: { yaml: '^1.0.0' } });
     specWorld.lockfile = buildSpecLockfile({
       json: buildLockedRegistryPackage('json', '1.0.0'),
       yaml: buildLockedRegistryPackage('yaml', '1.0.0'),

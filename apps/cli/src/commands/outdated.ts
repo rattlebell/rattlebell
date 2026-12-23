@@ -34,7 +34,7 @@ import { findReleasedNames, parseReleasedNames } from './update.ts';
 
 type OutdatedPackage = {
   name: PackageName;
-  // The root rattlebell.json declares it, in either list of dependencies.
+  // The root rattlebell.json declares it, in any of its lists of dependencies.
   isDirect: boolean;
   lockedVersion: Version;
   // null when bell update would drop the package from rattlebell.lock.
