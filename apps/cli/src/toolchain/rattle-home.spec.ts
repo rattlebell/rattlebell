@@ -233,7 +233,7 @@ describe('findRattleTreeFolder', () =>
       folders: createProofKitStore(rootFolderPath),
     });
 
-    expect(folder).toEqual({ kind: 'in-store', folderPath: folderPath });
+    expect(folder).toEqual({ kind: 'in-store', folderPath: folderPath, toolchain: SPEC_LOCKED_TOOLCHAIN });
   });
 });
 
@@ -281,7 +281,11 @@ describe('validateRattleTreeFolder', () =>
   };
 
   const rattleHomeFolder: RattleTreeFolder = { kind: 'rattle-home', folderPath: '/checkout/rattle' };
-  const inStoreFolder: RattleTreeFolder = { kind: 'in-store', folderPath: '/store/rattle' };
+  const inStoreFolder: RattleTreeFolder = {
+    kind: 'in-store',
+    folderPath: '/store/rattle',
+    toolchain: SPEC_LOCKED_TOOLCHAIN,
+  };
   const notPinnedFolder: RattleTreeFolder = { kind: 'not-pinned' };
 
   it.each<{

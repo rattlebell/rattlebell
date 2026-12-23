@@ -49,8 +49,9 @@ export const SPEC_UNSUPPORTED_HOST: CommandContext['host'] = {
 };
 
 // The context of a command spec: every request of the registry client and of context.fetch goes to the fetch given.
-// Without a token it runs logged out, without credentials on a store whose file never exists, without a clock at one
-// fixed time, and without askPerson as in CI, where nobody answers.
+// Without a token it runs logged out, without credentials on a store whose file never exists, and without a clock at one
+// fixed time. As in CI, nobody answers a question; a spec that asks a person spreads the context with the askPerson of
+// buildSpecPerson.
 export const buildSpecCommandContextFromFetch = (params: {
   cwd: string;
   env: Record<string, string>;
@@ -64,7 +65,6 @@ export const buildSpecCommandContextFromFetch = (params: {
   credentials?: CredentialsStore;
   now?: () => Date;
   report: ReportCommandEvent;
-  askPerson?: AskPerson;
 }): CommandContext =>
 {
   const token = params.token ?? null;
@@ -85,7 +85,29 @@ export const buildSpecCommandContextFromFetch = (params: {
     host: params.host ?? SPEC_SUPPORTED_HOST,
     now: params.now ?? readFixedSpecTime,
     report: params.report,
-    askPerson: params.askPerson ?? null,
+    askPerson: null,
+  };
+};
+
+export type SpecPerson = {
+  askPerson: AskPerson;
+  questions: string[];
+};
+
+// The edit happens while the question waits for its answer.
+export const buildSpecPerson = (answer: string, editProject?: () => void | Promise<void>): SpecPerson =>
+{
+  const questions: string[] = [];
+
+  return {
+    askPerson: async (question) =>
+    {
+      questions.push(question);
+      await editProject?.();
+
+      return answer;
+    },
+    questions: questions,
   };
 };
 

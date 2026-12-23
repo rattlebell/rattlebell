@@ -26,11 +26,10 @@ const buildChecks = (states: PlatformCheckState[]): { state: PlatformCheckState;
   return states.map((state) => ({ state: state }));
 };
 
+const checkIdentity = { name: 'file_path', version: '1.2.0', rattle: RATTLE_REVISION, target: 'x86_64-linux' };
+
 const refusedCheck = {
-  name: 'file_path',
-  version: '1.2.0',
-  rattle: RATTLE_REVISION,
-  target: 'x86_64-linux',
+  ...checkIdentity,
   dependencies: { acme__strings: '0.4.1' },
   queuedAt: '2026-12-20T09:00:00.000Z',
   state: 'refused',
@@ -178,10 +177,7 @@ describe('platformCheckSchema', () =>
   it('tells a queued check, which has fixed no versions yet, from a running one without a dependency', () =>
   {
     const queuedCheck = {
-      name: 'file_path',
-      version: '1.2.0',
-      rattle: RATTLE_REVISION,
-      target: 'x86_64-linux',
+      ...checkIdentity,
       dependencies: {},
       queuedAt: '2026-12-20T09:00:00.000Z',
       state: 'pending',
@@ -191,17 +187,24 @@ describe('platformCheckSchema', () =>
     expect(platformCheckSchema.parse(queuedCheck)).toEqual({ ...queuedCheck, startedAt: null });
     expect(platformCheckSchema.parse(runningCheck)).toEqual(runningCheck);
   });
+
+  it('drops from a pending check what only an answer was made with', () =>
+  {
+    const pendingCheck = {
+      ...checkIdentity,
+      dependencies: {},
+      queuedAt: '2026-12-20T09:00:00.000Z',
+      state: 'pending',
+      startedAt: null,
+    };
+
+    expect(platformCheckSchema.parse({ ...pendingCheck, provenance: provenance })).toEqual(pendingCheck);
+  });
 });
 
 describe('platformCheckResultDocumentSchema', () =>
 {
-  const resultIdentity = {
-    formatVersion: 1,
-    name: 'file_path',
-    version: '1.2.0',
-    rattle: RATTLE_REVISION,
-    target: 'x86_64-linux',
-  };
+  const resultIdentity = { ...checkIdentity, formatVersion: 1 };
 
   it.each([
     ['an accepted answer', { ...resultIdentity, state: 'accepted' }],

@@ -28,7 +28,7 @@ import type {
   LockedVersionReport,
   LockfileYankReport,
   UncheckedPackage,
-  UnsafeLockedVersion,
+  WaivedLockedVersion,
 } from '../resolve/locked-versions.ts';
 import type { LoadDocument, LocalPackage, PassedOverPackage } from '../resolve/resolve.ts';
 
@@ -358,7 +358,7 @@ const applyInstallPlan = async (params: {
   context: CommandContext;
   loadDocument: LoadDocument;
   projectFolderPath: string;
-  // The manifest the plan was made for, whose unsafeDependencies waive the platform rule.
+  // The manifest the plan was made for, whose entries waive the platform rule.
   root: Manifest;
   // Null when the manifest on disk stays as it is.
   settledManifest: Manifest | null;
@@ -478,21 +478,21 @@ const formatUncheckedPackagesLine = (unchecked: UncheckedPackage[], firstError: 
   return `Could not check ${unchecked.length} packages for a yank or the platform checks, because their index documents did not load: ${names}. ${firstError.message}`;
 };
 
-const formatUnsafeLockedVersionLine = (unsafe: UnsafeLockedVersion): string =>
+const formatWaivedLockedVersionLine = (waived: WaivedLockedVersion): string =>
 {
-  const versionText = formatPackageVersionDisplayName(unsafe.name, unsafe.version);
+  const versionText = formatPackageVersionDisplayName(waived.name, waived.version);
 
-  if (unsafe.combinationRefusal !== null)
+  if (waived.combinationRefusal !== null)
   {
-    return `${versionText} stands in unsafeDependencies: ${formatVersionRefusal(unsafe.combinationRefusal)}.`;
+    return `${versionText} stands in ${waived.list}: ${formatVersionRefusal(waived.combinationRefusal)}.`;
   }
 
-  if (unsafe.platformRefusal === null)
+  if (waived.platformRefusal === null)
   {
-    return `The platform accepts ${versionText} now, so it no longer needs its entry in unsafeDependencies.`;
+    return `The platform accepts ${versionText} now, so it no longer needs its entry in ${waived.list}.`;
   }
 
-  return `${versionText} stands in unsafeDependencies, ${formatVersionRefusal(unsafe.platformRefusal)}.`;
+  return `${versionText} stands in ${waived.list}, ${formatVersionRefusal(waived.platformRefusal)}.`;
 };
 
 const formatPassedOverLine = (passed: PassedOverPackage): string =>
@@ -519,7 +519,7 @@ export const formatInstallReportLines = (result: Pick<InstallResult, 'yanks' | '
     lines.push(formatUncheckedPackagesLine(result.yanks.unchecked, firstUnchecked.error));
   }
 
-  lines.push(...result.platform.unsafe.map(formatUnsafeLockedVersionLine));
+  lines.push(...result.platform.unsafe.map(formatWaivedLockedVersionLine));
   lines.push(...result.passedOver.map(formatPassedOverLine));
 
   return lines;

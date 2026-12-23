@@ -4,6 +4,7 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecCrateManifest,
   buildSpecCrateManifestRecord,
@@ -51,12 +52,7 @@ const planSpecRootCheck = (params: {
 
 const getPlannedFileText = (outcome: ReturnType<typeof planCheck>, relativePath: string): string =>
 {
-  if (!outcome.success)
-  {
-    throw new Error(`The plan failed: ${outcome.error.message}`);
-  }
-
-  const file = outcome.value.files.find((candidate) => candidate.relativePath === relativePath);
+  const file = getSpecValue(outcome).files.find((candidate) => candidate.relativePath === relativePath);
 
   if (file === undefined)
   {
@@ -262,30 +258,20 @@ rattle_binary(
 
   it('takes the own target of a program as its verdict, builds it once, and generates no program for it', () =>
   {
-    const outcome = planSpecRootCheck({ root: 'src/main.rt' });
-
-    if (!outcome.success)
-    {
-      throw new Error(`The plan failed: ${outcome.error.message}`);
-    }
-
+    const plan = getSpecValue(planSpecRootCheck({ root: 'src/main.rt' }));
     const ownTarget = { bazelPackage: 'app', label: '//app:app' };
 
-    expect(outcome.value.crates[0]).toMatchObject({ ownTarget: ownTarget, verdictTarget: ownTarget });
-    expect(outcome.value.files.filter((file) => file.relativePath.startsWith('verdict/'))).toEqual([]);
-    expect(outcome.value.bazelCommand.filter((argument) => argument.startsWith('//'))).toEqual(['//app:app']);
+    expect(plan.crates[0]).toMatchObject({ ownTarget: ownTarget, verdictTarget: ownTarget });
+    expect(plan.files.filter((file) => file.relativePath.startsWith('verdict/'))).toEqual([]);
+    expect(plan.bazelCommand.filter((argument) => argument.startsWith('//'))).toEqual(['//app:app']);
   });
 
   it('generates an empty program that links each library, whose verdict decides the library', () =>
   {
     const outcome = planSpecRootCheck({ root: 'src/lib.rt' });
+    const plan = getSpecValue(outcome);
 
-    if (!outcome.success)
-    {
-      throw new Error(`The plan failed: ${outcome.error.message}`);
-    }
-
-    expect(outcome.value.crates.map((crate) => crate.verdictTarget.label)).toEqual(['//verdict/app:verdict']);
+    expect(plan.crates.map((crate) => crate.verdictTarget.label)).toEqual(['//verdict/app:verdict']);
     expect(getPlannedFileText(outcome, 'verdict/app/BUILD.bazel')).toBe(
       `# Written by bell check, which writes it anew on each run.
 
@@ -299,24 +285,19 @@ rattle_binary(
 `,
     );
     expect(getPlannedFileText(outcome, 'verdict/app/src/main.rt')).toBe('fn main() {}\n');
-    expect(outcome.value.bazelCommand).toContain('//verdict/app:verdict');
+    expect(plan.bazelCommand).toContain('//verdict/app:verdict');
   });
 
   it('names the verdict package so no crate of the project can share its folder', () =>
   {
-    const outcome = planSpecCheck({
+    const plan = getSpecValue(planSpecCheck({
       packages: { verdict: buildSpecRegistryEntry([]) },
       rootManifest: buildSpecCrateManifest({ name: 'app', dependencies: { verdict: '^1.0.0' } }),
       crateManifests: [buildSpecCrateManifest({ name: 'verdict' })],
-    });
+    }));
 
-    if (!outcome.success)
-    {
-      throw new Error(`The plan failed: ${outcome.error.message}`);
-    }
-
-    const verdictCrate = outcome.value.crates.find((crate) => crate.name === 'verdict');
-    const appCrate = outcome.value.crates.find((crate) => crate.name === 'app');
+    const verdictCrate = plan.crates.find((crate) => crate.name === 'verdict');
+    const appCrate = plan.crates.find((crate) => crate.name === 'app');
 
     expect(verdictCrate?.ownTarget.bazelPackage).toBe('verdict');
     expect(verdictCrate?.verdictTarget.bazelPackage).toBe('verdict_1/verdict');
@@ -411,17 +392,14 @@ rattle_binary(
   {
     const outcome = planSpecRootCheck({ root: testCase.root, rattleTreePath: testCase.rattleTreePath });
 
-    if (outcome.success)
-    {
-      throw new Error('The plan succeeded.');
-    }
+    const error = getSpecError(outcome);
 
-    expect(outcome.error.code).toBe('check-path-unsupported');
-    expect(outcome.error.fix).toContain('`bell check` again');
+    expect(error.code).toBe('check-path-unsupported');
+    expect(error.fix).toContain('`bell check` again');
 
     for (const messagePart of testCase.messageParts)
     {
-      expect(outcome.error.message).toContain(messagePart);
+      expect(error.message).toContain(messagePart);
     }
   });
 
@@ -433,14 +411,11 @@ rattle_binary(
       crateManifests: [buildSpecCrateManifest({ name: 'geometry', root: 'src/a:b.rt' })],
     });
 
-    if (outcome.success)
-    {
-      throw new Error('The plan succeeded.');
-    }
+    const error = getSpecError(outcome);
 
-    expect(outcome.error.code).toBe('check-path-unsupported');
-    expect(outcome.error.message).toContain('geometry');
-    expect(outcome.error.fix).toContain('Ask the owner of geometry');
+    expect(error.code).toBe('check-path-unsupported');
+    expect(error.message).toContain('geometry');
+    expect(error.fix).toContain('Ask the owner of geometry');
   });
 
   it('answers the errors of the walk with a fix that names bell check', () =>
@@ -451,13 +426,10 @@ rattle_binary(
       crateManifests: [],
     });
 
-    if (outcome.success)
-    {
-      throw new Error('The plan succeeded.');
-    }
+    const error = getSpecError(outcome);
 
-    expect(outcome.error.code).toBe('not-installed');
-    expect(outcome.error.fix).toContain('`bell check` again');
+    expect(error.code).toBe('not-installed');
+    expect(error.fix).toContain('`bell check` again');
   });
 });
 

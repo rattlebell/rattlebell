@@ -14,7 +14,7 @@ import {
   resultIdentity,
   undecidedDocument,
 } from './check-answer.fixtures.ts';
-import { parseCheckCommandOutput, toPlatformCheckAnswer } from './check-answer.ts';
+import { toPlatformCheckAnswer } from './check-answer.ts';
 import { findCheckProjectRootName } from './check-project.ts';
 
 const rootName = findCheckProjectRootName(pendingCheck);
@@ -27,39 +27,6 @@ const assumptionOpenRefusal = {
     { kind: 'foreign', name: 'acme__parser::now' },
   ],
 };
-
-describe('parseCheckCommandOutput', () =>
-{
-  it('parses the one line of bell check --json', () =>
-  {
-    const document = buildCheckOutput([dependencyEntry]);
-
-    expect(parseCheckCommandOutput([JSON.stringify(document)])).toEqual({ kind: 'parsed', document: document });
-  });
-
-  it.each<{ title: string; stdoutLines: string[] | null; reason: string; }>([
-    {
-      title: 'a stdout past the bound',
-      stdoutLines: null,
-      reason: 'bell check wrote more to stdout than the runner reads',
-    },
-    { title: 'no line', stdoutLines: [], reason: 'bell check wrote 0 lines to stdout, not one' },
-    {
-      title: 'two lines',
-      stdoutLines: ['{"ok":true}', '{"ok":true}'],
-      reason: 'bell check wrote 2 lines to stdout, not one',
-    },
-    { title: 'a line that is not JSON', stdoutLines: ['{"ok":'], reason: 'the stdout line of bell check is not JSON' },
-    {
-      title: 'JSON of another shape',
-      stdoutLines: ['{"ok":true,"result":{}}'],
-      reason: 'the stdout line of bell check is not the JSON of bell check',
-    },
-  ])('answers unreadable for $title', (testCase) =>
-  {
-    expect(parseCheckCommandOutput(testCase.stdoutLines)).toEqual({ kind: 'unreadable', reason: testCase.reason });
-  });
-});
 
 describe('toPlatformCheckAnswer', () =>
 {
@@ -113,23 +80,20 @@ describe('toPlatformCheckAnswer', () =>
     expect(platformCheckResultDocumentSchema.parse(answer.document)).toEqual(answer.document);
   });
 
-  it.each<{ title: string; target: string | undefined; reason: string; }>([
+  it.each<{ title: string; madeWith: { target?: string; provenance: unknown; }; reason: string; }>([
     {
       title: 'another target than the check',
-      target: 'aarch64-linux',
+      madeWith: { target: 'aarch64-linux', provenance: checkProvenance },
       reason: 'bell check ran for another target than the check',
     },
-    { title: 'no target', target: undefined, reason: 'the output of bell check names no target' },
+    {
+      title: 'no target',
+      madeWith: { provenance: checkProvenance },
+      reason: 'the output of bell check names no target',
+    },
   ])('answers undecided for an accepted version of an output with $title', (testCase) =>
   {
-    const document = checkCommandJsonDocumentSchema.parse({
-      ok: true,
-      result: {
-        target: testCase.target,
-        provenance: checkProvenance,
-        packages: [dependencyEntry, acceptedVersionEntry],
-      },
-    });
+    const document = buildCheckOutput([dependencyEntry, acceptedVersionEntry], testCase.madeWith);
 
     const answer = toPlatformCheckAnswer({
       check: pendingCheck,
@@ -146,10 +110,7 @@ describe('toPlatformCheckAnswer', () =>
 
   it('answers without a provenance for an output that names none', () =>
   {
-    const document = checkCommandJsonDocumentSchema.parse({
-      ok: true,
-      result: { target: resultIdentity.target, packages: [dependencyEntry, acceptedVersionEntry] },
-    });
+    const document = buildCheckOutput([dependencyEntry, acceptedVersionEntry], { target: resultIdentity.target });
 
     const answer = toPlatformCheckAnswer({
       check: pendingCheck,
@@ -187,11 +148,9 @@ describe('toPlatformCheckAnswer', () =>
     expect(answer).toEqual({
       kind: 'decided',
       document: {
-        formatVersion: 1,
+        ...resultIdentity,
         name: 'platform_check_root',
         version: '1.0.0',
-        rattle: CHECK_RATTLE,
-        target: 'x86_64-linux',
         provenance: checkProvenance,
         state: 'accepted',
       },

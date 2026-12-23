@@ -26,6 +26,7 @@ import { proofKitArchiveRules } from '@rattlebell/archive/proof-kit-rules';
 import { rattleRevisionSchema, toolchainTargetSchema } from '@rattlebell/contract/toolchains';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
+import { getSpecValue } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createProofKitStore, createToolchainStore, PROOF_KIT_INTEGRITY_RECORD_PATH } from './toolchain-store.ts';
 import { buildWorkFolderOwnerHash, loadCurrentPidNamespace } from './unpacked-archive-store.ts';
@@ -184,19 +185,7 @@ const buildIntegrityAnswer = (bytes: Buffer): BellResult<Integrity | null> =>
   return { success: true, value: computeIntegrity(bytes) };
 };
 
-const loadPidNamespaceForSpec = async (): Promise<string> =>
-{
-  const pidNamespace = await loadCurrentPidNamespace();
-
-  if (!pidNamespace.success)
-  {
-    throw new Error(pidNamespace.error.message);
-  }
-
-  return pidNamespace.value;
-};
-
-const PID_NAMESPACE = await loadPidNamespaceForSpec();
+const PID_NAMESPACE = getSpecValue(await loadCurrentPidNamespace());
 const WORK_FOLDER_HOST = buildWorkFolderOwnerHash(hostname(), PID_NAMESPACE);
 // The owner of a process on this host name in another pid namespace, such as a container on the network of the host.
 const OTHER_PID_NAMESPACE_HOST = buildWorkFolderOwnerHash(hostname(), `${PID_NAMESPACE}-other`);

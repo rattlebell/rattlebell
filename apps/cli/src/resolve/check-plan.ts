@@ -5,6 +5,8 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 import type { ProjectCrate } from './build-plan.ts';
 
+import { findFreeCrateName } from '@rattlebell/contract/names';
+
 import { orderProjectCrates } from './build-plan.ts';
 
 // Relative to the folder of the project.
@@ -139,24 +141,6 @@ const buildOwnTarget = (crateName: PackageName): CheckTarget =>
 // project may bear it: such a crate would share its folder in the workspace, and its name inside the program.
 const VERDICT_TOKEN_BASE = 'verdict';
 
-const findVerdictToken = (crateNames: ReadonlySet<string>): string =>
-{
-  if (!crateNames.has(VERDICT_TOKEN_BASE))
-  {
-    return VERDICT_TOKEN_BASE;
-  }
-
-  for (let suffix = 1;; suffix += 1)
-  {
-    const candidate = `${VERDICT_TOKEN_BASE}_${suffix}`;
-
-    if (!crateNames.has(candidate))
-    {
-      return candidate;
-    }
-  }
-};
-
 const buildVerdictTarget = (params: {
   verdictToken: string;
   crateName: PackageName;
@@ -181,26 +165,6 @@ const VERDICT_ROOT_RELATIVE_PATH = 'src/main.rt';
 
 // It states no goal of its own, so its verdict fails only for what the library it links leaves open.
 const VERDICT_ROOT_SOURCE = 'fn main() {}\n';
-
-const formatVerdictBuildFile = (params: {
-  verdictToken: string;
-  libraryLabel: string;
-}): string =>
-{
-  const ruleName = crateKindRuleNames.program;
-  const dependencyLabels = [RATTLE_STD_LABEL, params.libraryLabel];
-
-  return `${GENERATED_FILE_HEADER}
-
-load(${formatStarlarkString(RATTLE_RULES_LABEL)}, ${formatStarlarkString(ruleName)})
-
-${ruleName}(
-    name = ${formatStarlarkString(params.verdictToken)},
-    root = ${formatStarlarkString(VERDICT_ROOT_RELATIVE_PATH)},
-    deps = [${dependencyLabels.map(formatStarlarkString).join(', ')}],
-)
-`;
-};
 
 const isControlCharacter = (character: string): boolean =>
 {
@@ -316,24 +280,25 @@ local_path_override(
 `;
 };
 
-const formatCrateBuildFile = (params: {
-  crate: ProjectCrate;
+const formatBuildFile = (params: {
   kind: CheckCrateKind;
+  name: string;
+  // The root file, relative to the folder of the build file.
+  rootPath: string;
+  // Beside std, which every crate depends on.
+  dependencyLabels: string[];
 }): string =>
 {
   const ruleName = crateKindRuleNames[params.kind];
-  const dependencyLabels = [
-    RATTLE_STD_LABEL,
-    ...params.crate.dependencyNames.map((dependencyName) => buildOwnTarget(dependencyName).label),
-  ];
+  const dependencyLabels = [RATTLE_STD_LABEL, ...params.dependencyLabels];
 
   return `${GENERATED_FILE_HEADER}
 
 load(${formatStarlarkString(RATTLE_RULES_LABEL)}, ${formatStarlarkString(ruleName)})
 
 ${ruleName}(
-    name = ${formatStarlarkString(params.crate.name)},
-    root = ${formatStarlarkString(params.crate.manifest.root)},
+    name = ${formatStarlarkString(params.name)},
+    root = ${formatStarlarkString(params.rootPath)},
     deps = [${dependencyLabels.map(formatStarlarkString).join(', ')}],
 )
 `;
@@ -416,7 +381,7 @@ export const planCheck = (params: {
   const workspaceFolderPath = `${params.projectFolderPath}/${CHECK_WORKSPACE_FOLDER_PATH}`;
   const buildEventsPath = `${params.projectFolderPath}/${CHECK_BUILD_EVENTS_PATH}`;
 
-  const verdictToken = findVerdictToken(new Set(order.value.map((crate) => crate.name)));
+  const verdictToken = findFreeCrateName(VERDICT_TOKEN_BASE, new Set(order.value.map((crate) => crate.name)));
 
   const plannedCrates = order.value.map((crate) =>
   {
@@ -440,7 +405,12 @@ export const planCheck = (params: {
   {
     return {
       relativePath: `${plannedCrate.checkCrate.ownTarget.bazelPackage}/BUILD.bazel`,
-      text: formatCrateBuildFile({ crate: plannedCrate.projectCrate, kind: plannedCrate.checkCrate.kind }),
+      text: formatBuildFile({
+        kind: plannedCrate.checkCrate.kind,
+        name: plannedCrate.checkCrate.name,
+        rootPath: plannedCrate.projectCrate.manifest.root,
+        dependencyLabels: plannedCrate.checkCrate.dependencyNames.map((name) => buildOwnTarget(name).label),
+      }),
     };
   });
 
@@ -451,7 +421,12 @@ export const planCheck = (params: {
     return [
       {
         relativePath: `${crate.verdictTarget.bazelPackage}/BUILD.bazel`,
-        text: formatVerdictBuildFile({ verdictToken: verdictToken, libraryLabel: crate.ownTarget.label }),
+        text: formatBuildFile({
+          kind: 'program',
+          name: verdictToken,
+          rootPath: VERDICT_ROOT_RELATIVE_PATH,
+          dependencyLabels: [crate.ownTarget.label],
+        }),
       },
       {
         relativePath: `${crate.verdictTarget.bazelPackage}/${VERDICT_ROOT_RELATIVE_PATH}`,

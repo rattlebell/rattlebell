@@ -1,15 +1,17 @@
 import type { BellError } from '@rattlebell/contract/errors';
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
+import type { DependencyListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-import { getDirectDependencies, isUnsafeDependency } from '@rattlebell/contract/manifest';
+import { findDependencyList, getDirectDependencies } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
+import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
 import { collectReachableNames, formatLockedPackage } from '../lib/locked-packages.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
@@ -24,7 +26,9 @@ export type WhyResult = {
   projectName: PackageName;
   name: PackageName;
   locked: LockedPackage;
-  // The root rattlebell.json lists it in unsafeDependencies.
+  // The list of the root rattlebell.json that holds it, null when none does.
+  list: DependencyListName | null;
+  // Whether that list is unsafeDependencies.
   isUnsafe: boolean;
   // Each chain runs from a direct dependency of the project to the package; empty when no chain reaches it.
   chains: WhyChainLink[][];
@@ -132,7 +136,7 @@ const formatLink = (link: WhyChainLink): string =>
 
 const formatHeadLine = (result: WhyResult): string =>
 {
-  const target = result.isUnsafe ? `${formatLink(result)} (in unsafeDependencies)` : formatLink(result);
+  const target = `${formatLink(result)}${formatWaivingListNote(result.list)}`;
   const projectName = formatPackageDisplayName(result.projectName);
 
   switch (result.chains.length)
@@ -190,13 +194,16 @@ export const whyCommand: Command<'why', WhyResult> = {
       targetName: name.value,
     });
 
+    const list = findDependencyList(project.value.manifest, name.value);
+
     return {
       success: true,
       value: {
         projectName: project.value.manifest.name,
         name: name.value,
         locked: locked,
-        isUnsafe: isUnsafeDependency(project.value.manifest, name.value),
+        list: list,
+        isUnsafe: isUnsafeList(list),
         chains: chains,
       },
     };

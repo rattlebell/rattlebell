@@ -8,13 +8,15 @@ import type { ToolchainIdentity } from './toolchains.ts';
 import {
   findCountingPlatformCheck,
   findNewestResolvableVersion,
+  getVersionPlatformJudgment,
   getVersionPlatformState,
   indexDocumentSchema,
   indexVersionSchema,
   isVersionResolvable,
   listAcceptedCombinations,
 } from './index-document.ts';
-import { rattleRevisionSchema, toolchainIdentitySchema } from './toolchains.ts';
+import { checkedToolchainSchema } from './platform-checks.ts';
+import { rattleRevisionSchema } from './toolchains.ts';
 import { versionSchema } from './versions.ts';
 
 type VersionEntry = Pick<IndexVersion, 'version' | 'state' | 'yank'> & { label: string; };
@@ -168,8 +170,8 @@ describe('indexDocumentSchema', () =>
 
 const newerRattle = 'fedcba9876543210fedcba9876543210fedcba98';
 const olderRattle = '0123456789abcdef0123456789abcdef01234567';
-const newerToolchain = toolchainIdentitySchema.parse({ rattle: newerRattle });
-const olderToolchain = toolchainIdentitySchema.parse({ rattle: olderRattle });
+const newerToolchain = checkedToolchainSchema.parse({ rattle: newerRattle });
+const olderToolchain = checkedToolchainSchema.parse({ rattle: olderRattle });
 
 type CheckedVersion = Pick<IndexVersion, 'dependencies' | 'platformChecks'>;
 
@@ -215,6 +217,75 @@ describe('findCountingPlatformCheck', () =>
   });
 });
 
+describe('getVersionPlatformJudgment', () =>
+{
+  it.each<{
+    judged: string;
+    newerState: PlatformCheckState | null;
+    olderState: PlatformCheckState | null;
+    toolchain: ToolchainIdentity | null;
+    expected: object;
+  }>([
+    {
+      judged: 'accepted by the check of the toolchain',
+      newerState: 'refused',
+      olderState: 'accepted',
+      toolchain: olderToolchain,
+      expected: { state: 'accepted', check: { rattle: olderRattle, state: 'accepted' } },
+    },
+    {
+      judged: 'accepted by the newest answer without a toolchain',
+      newerState: 'accepted',
+      olderState: 'refused',
+      toolchain: null,
+      expected: { state: 'accepted', check: { rattle: newerRattle, state: 'accepted' } },
+    },
+    {
+      judged: 'accepted elsewhere, beside the toolchain it was judged for',
+      newerState: 'accepted',
+      olderState: 'pending',
+      toolchain: olderToolchain,
+      expected: {
+        state: 'accepted-elsewhere',
+        check: { rattle: newerRattle, state: 'accepted' },
+        judgedToolchain: olderToolchain,
+      },
+    },
+    {
+      judged: 'refused by the check of the toolchain',
+      newerState: 'accepted',
+      olderState: 'refused',
+      toolchain: olderToolchain,
+      expected: { state: 'refused', check: { rattle: olderRattle, state: 'refused' } },
+    },
+    {
+      judged: 'refused by the check of another toolchain',
+      newerState: 'refused',
+      olderState: null,
+      toolchain: olderToolchain,
+      expected: { state: 'refused', check: { rattle: newerRattle, state: 'refused' } },
+    },
+  ])('answers a version $judged with that check', (testCase) =>
+  {
+    const version = buildVersionOfStates(testCase.newerState, testCase.olderState);
+
+    expect(getVersionPlatformJudgment({ isCheckedByPlatform: true }, version, testCase.toolchain))
+      .toMatchObject(testCase.expected);
+  });
+
+  it.each<{ isCheckedByPlatform: boolean; checkState: PlatformCheckState; expected: VersionPlatformState; }>([
+    { isCheckedByPlatform: true, checkState: 'pending', expected: 'pending' },
+    { isCheckedByPlatform: true, checkState: 'undecided', expected: 'undecided' },
+    { isCheckedByPlatform: false, checkState: 'accepted', expected: 'not-checked' },
+  ])('answers $expected without a check', (testCase) =>
+  {
+    const document = { isCheckedByPlatform: testCase.isCheckedByPlatform };
+    const version = buildVersionOfStates(testCase.checkState, null);
+
+    expect(getVersionPlatformJudgment(document, version, olderToolchain)).toEqual({ state: testCase.expected });
+  });
+});
+
 describe('getVersionPlatformState', () =>
 {
   const checked = { isCheckedByPlatform: true };
@@ -250,15 +321,9 @@ describe('getVersionPlatformState', () =>
     },
   );
 
-  it.each<[PlatformCheckState | null, PlatformCheckState | null, VersionPlatformState]>([
-    ['accepted', 'refused', 'accepted'],
-    ['refused', 'accepted', 'refused'],
-    ['pending', 'accepted', 'accepted'],
-    ['undecided', null, 'undecided'],
-    [null, null, 'pending'],
-  ])('reads %s and %s of an older toolchain as %s without a toolchain', (newerState, olderState, expected) =>
+  it('reads the newest answer without a toolchain, and never as accepted elsewhere', () =>
   {
-    expect(getVersionPlatformState(checked, buildVersionOfStates(newerState, olderState), null)).toBe(expected);
+    expect(getVersionPlatformState(checked, buildVersionOfStates('accepted', 'refused'), null)).toBe('accepted');
   });
 });
 

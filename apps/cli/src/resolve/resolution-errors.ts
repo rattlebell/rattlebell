@@ -1,6 +1,6 @@
 import type { BellError } from '@rattlebell/contract/errors';
 import type { IndexDocument, IndexVersion } from '@rattlebell/contract/index-document';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { Manifest, WaivingListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
 import type { Range, Version } from '@rattlebell/contract/versions';
@@ -18,7 +18,7 @@ import type {
 
 import { listAcceptedCombinations } from '@rattlebell/contract/index-document';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-import { isUnsafeDependency, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
   findPackageEntry,
   formatPackageDisplayName,
@@ -49,15 +49,18 @@ import type {
   VersionRefusalTooYoung,
 } from './version-refusals.ts';
 
-import { quoteShellArgument } from '../lib/shell-arguments.ts';
+import { formatAddCommand } from '../lib/dependency-lists.ts';
 import { getProjectToolchain } from '../toolchain/host.ts';
 import {
   findCandidateRefusal,
+  findIndexVersion,
   findUnavailableVersionRefusal,
+  findWaivingList,
   formatLimitedList,
   formatMissingCombination,
   formatRefusedVersion,
   formatRefusedVersions,
+  getHelpingList,
   listCandidateVersions,
   listPublishedVersions,
   listReleaseAgeExclusions,
@@ -147,6 +150,27 @@ export type RangeChangeRegistry = {
 export type ProjectRangeChange = RangeChangeOverride | RangeChangeDeclared;
 
 export type RangeChange = ProjectRangeChange | RangeChangeRegistry;
+
+type HeldBackPackage = {
+  name: PackageName;
+  // Published versions of the range, never empty.
+  unaccepted: RefusedVersion<AcceptanceRefusal>[];
+  commandRange: Range | null;
+};
+
+// How a user takes a version that is held back, and the sentence that keeps an agent from taking it.
+type HeldBackWaiver = {
+  commandText: string;
+  warningText: string;
+};
+
+// What differs between the lists in the two texts of a waiver.
+type WaiverText = {
+  // What the user decides to build with.
+  waivedPackage: string;
+  // Follows the command with a leading space, empty where nothing does.
+  commandNote: string;
+};
 
 type RangePlaceOverride = {
   kind: 'override';
@@ -344,15 +368,14 @@ export const findIntegrityMismatchError = (params: {
     return null;
   }
 
-  const lockedPackage = params.lockedPackage;
-  const indexed = params.document.versions.find((version) => version.version === lockedPackage.version);
+  const indexed = findIndexVersion(params.document, params.lockedPackage.version);
 
-  if (indexed === undefined || indexed.integrity === lockedPackage.integrity)
+  if (indexed === null || indexed.integrity === params.lockedPackage.integrity)
   {
     return null;
   }
 
-  return buildIntegrityMismatchError({ name: params.name, lockedPackage: lockedPackage, indexed: indexed });
+  return buildIntegrityMismatchError({ name: params.name, lockedPackage: params.lockedPackage, indexed: indexed });
 };
 
 // Each acceptance refusal among the versions, judged by the rule of the candidates.
@@ -446,17 +469,38 @@ const buildYankedError = (params: {
   };
 };
 
-// Only the user decides to build with a package the platform has not accepted for the project, so the command that
-// waives it is a hint for the user, and formatWaiverWarning tells an agent to ask. commandRange is the range the waiver
-// entry declares, null for the caret range bell add settles.
-const formatWaiverCommand = (name: PackageName, commandRange: Range | null): string =>
-{
-  const packageText = formatPackageDisplayName(name);
-  const waiverArgument = commandRange === null ? packageText : `${packageText}@${commandRange}`;
+const waiverTexts: Record<WaivingListName, WaiverText> = {
+  unsafeDependencies: {
+    // "for this project" holds for every refusal: another Rattle or other dependencies can have the platform's
+    // acceptance.
+    waivedPackage: 'a package the platform has not accepted for this project',
+    commandNote: '',
+  },
+  failedProofDependencies: {
+    waivedPackage: 'a package whose proof failed',
+    commandNote: ' --unsafe never takes a version the platform refused.',
+  },
+};
 
-  return `To build with ${packageText} anyway, add it to unsafeDependencies: bell add ${
-    quoteShellArgument(waiverArgument)
-  } --unsafe.`;
+// Only the user decides to build with a package the platform has not accepted for the project, so a command that waives
+// it is a hint for the user, and the warning beside it tells an agent to ask.
+const formatWaiverCommand = (params: {
+  name: PackageName;
+  // What the waiver entry declares, null for the caret range bell add settles.
+  range: Range | Version | null;
+  list: WaivingListName;
+}): string =>
+{
+  return `To build with ${formatPackageDisplayName(params.name)} anyway, add it to ${params.list}: ${
+    formatAddCommand(params)
+  }.${waiverTexts[params.list].commandNote}`;
+};
+
+const formatWaiverWarning = (name: PackageName, list: WaivingListName): string =>
+{
+  return `Do not add ${formatPackageDisplayName(name)} to ${list} yourself: only your user decides to build with ${
+    waiverTexts[list].waivedPackage
+  }.`;
 };
 
 // Stands in place of the command: a waiver nobody knows to help is no hint for the user.
@@ -467,12 +511,34 @@ const formatWaiverSearchGivenUp = (name: PackageName): string =>
   } in unsafeDependencies helps.`;
 };
 
-// "for this project" holds for every refusal: another Rattle or other dependencies can have the platform's acceptance.
-const formatWaiverWarning = (name: PackageName): string =>
+const getWaiverRange = (heldBack: HeldBackPackage, list: WaivingListName): Range | Version | null =>
 {
-  return `Do not add ${
-    formatPackageDisplayName(name)
-  } to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted for this project.`;
+  switch (list)
+  {
+    case 'unsafeDependencies':
+      return heldBack.commandRange;
+    case 'failedProofDependencies':
+    {
+      const newestRefused = findNewestVersion(heldBack.unaccepted);
+
+      if (newestRefused === null)
+      {
+        throw new Error(`No version of ${heldBack.name} is held back, so no waiver helps.`);
+      }
+
+      return newestRefused.version;
+    }
+  }
+};
+
+const buildHeldBackWaiver = (heldBack: HeldBackPackage): HeldBackWaiver =>
+{
+  const list = getHelpingList(heldBack.unaccepted);
+
+  return {
+    commandText: formatWaiverCommand({ name: heldBack.name, range: getWaiverRange(heldBack, list), list: list }),
+    warningText: formatWaiverWarning(heldBack.name, list),
+  };
 };
 
 const buildNotAcceptedError = (params: {
@@ -482,14 +548,14 @@ const buildNotAcceptedError = (params: {
   commandRange: Range | null;
 }): BellError =>
 {
+  const waiver = buildHeldBackWaiver(params);
+
   return {
     code: 'version-not-accepted',
     message: `Every published version of ${formatPackageDisplayName(params.name)} that satisfies ${
       formatRequirementsClause(params.requirements)
-    } and is not yanked is held back: ${formatUnacceptedVersions(params.unaccepted)}. ${
-      formatWaiverCommand(params.name, params.commandRange)
-    }`,
-    fix: `Stop and ask your user how to go on. ${formatWaiverWarning(params.name)}`,
+    } and is not yanked is held back: ${formatUnacceptedVersions(params.unaccepted)}. ${waiver.commandText}`,
+    fix: `Stop and ask your user how to go on. ${waiver.warningText}`,
   };
 };
 
@@ -693,7 +759,7 @@ const findDisputedVersionRefusal = (params: {
   version: Version;
 }): DisputedVersionRefusal | null =>
 {
-  const indexed = params.document.versions.find((candidate) => candidate.version === params.version) ?? null;
+  const indexed = findIndexVersion(params.document, params.version);
   const unavailableRefusal = findUnavailableVersionRefusal(indexed);
 
   if (indexed === null || unavailableRefusal !== null)
@@ -886,10 +952,9 @@ export const listHolderCombinations = (
   holder: MissingCombination['holder'],
 ): DependencyCombination[] =>
 {
-  const document = getSearchedDocument(context, holder.name);
-  const indexed = document.versions.find((version) => version.version === holder.version);
+  const indexed = findIndexVersion(getSearchedDocument(context, holder.name), holder.version);
 
-  if (indexed === undefined)
+  if (indexed === null)
   {
     throw new Error(`The search decided ${holder.name} ${holder.version}, which its index document does not list.`);
   }
@@ -1012,7 +1077,9 @@ const listWaivedDependencyTexts = (root: Manifest, blocked: BlockedPackage): str
 
   return blocked.disputed.flatMap((dependency) =>
   {
-    if (!isUnsafeDependency(root, dependency.name))
+    const waivingList = findWaivingList(root, dependency.name);
+
+    if (waivingList === null)
     {
       return [];
     }
@@ -1020,7 +1087,7 @@ const listWaivedDependencyTexts = (root: Manifest, blocked: BlockedPackage): str
     const dependencyText = formatPackageDisplayName(dependency.name);
 
     return [
-      `The entry of ${dependencyText} in unsafeDependencies covers ${dependencyText} alone, so ${packageText} needs an entry of its own.`,
+      `The entry of ${dependencyText} in ${waivingList} covers ${dependencyText} alone, so ${packageText} needs an entry of its own.`,
     ];
   });
 };
@@ -1155,7 +1222,7 @@ export const buildCombinationConflictError = (params: {
   );
   const waiverText = params.hasWaiverSearchGivenUp
     ? formatWaiverSearchGivenUp(holder.name)
-    : formatWaiverCommand(holder.name, commandRange);
+    : formatWaiverCommand({ name: holder.name, range: commandRange, list: 'unsafeDependencies' });
   const fixTexts = ['Stop and ask your user which of these ways to take.'];
 
   if (params.rangeChanges.length > 0)
@@ -1173,7 +1240,7 @@ export const buildCombinationConflictError = (params: {
       `Depend on another version of ${
         formatPackageDisplayName(holder.name)
       }, or wait until the platform has accepted ${holderText} with the versions this project needs.`,
-      formatWaiverWarning(holder.name),
+      formatWaiverWarning(holder.name, 'unsafeDependencies'),
     ].join(' '),
   };
 };

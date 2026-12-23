@@ -1,17 +1,16 @@
 import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 import type { CheckCommandResult } from '@rattlebell/contract/command-json';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { LockedToolchain } from '@rattlebell/contract/lockfile';
-import type { PlatformCheckProvenance } from '@rattlebell/contract/platform-checks';
+import type { OpenAssumption, PlatformCheckProvenance } from '@rattlebell/contract/platform-checks';
 import type { ToolchainTarget } from '@rattlebell/contract/toolchains';
-import type { Integrity, Version } from '@rattlebell/contract/versions';
+import type { Version } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { ProofKitStoreReader } from '../lib/toolchain-store.ts';
+import type { BodiesFile } from '../resolve/bodies-file.ts';
 import type { BuildEventSummary } from '../resolve/build-events.ts';
-import type { BodiesFile, PackageCheckResult, PackageCheckUndecidedCause } from '../resolve/check-outcome.ts';
+import type { PackageCheckResult, PackageCheckUndecidedCause } from '../resolve/check-outcome.ts';
 import type { CheckPlan } from '../resolve/check-plan.ts';
-import type { DeclaredExternItems } from '../resolve/open-assumptions.ts';
 import type { Bazel } from '../toolchain/bazel/bazel.ts';
 import type { CompilerRoute } from '../toolchain/host.ts';
 import type { RattleTreeFolderFound } from '../toolchain/rattle-home.ts';
@@ -27,7 +26,7 @@ import {
   parseTimeoutSeconds,
 } from '@rattlebell/child-process/child-process';
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { BODIES_FILE_MAX_BYTES, CHECK_BAZEL_STOP_GRACE_SECONDS } from '@rattlebell/contract/limits';
+import { CHECK_BAZEL_STOP_GRACE_SECONDS } from '@rattlebell/contract/limits';
 import { formatPackageDisplayNames, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { CHECK_RULE } from '@rattlebell/contract/platform-checks';
 
@@ -40,16 +39,15 @@ import { formatErrorText } from '../lib/format-error.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
 import { findBazelVersionFault } from '../resolve/bazel-version.ts';
+import { BODIES_FILE_MAX_BYTES, findDeclaredAssumptions, listCheckBodiesFiles } from '../resolve/bodies-file.ts';
 import { parseBuildEvents } from '../resolve/build-events.ts';
 import {
   DIAGNOSTIC_MAX_LENGTH,
   getCheckExitStatus,
-  listCheckBodiesFiles,
   toCrateRunOutcomes,
   toPackageCheckResults,
 } from '../resolve/check-outcome.ts';
 import { planCheck } from '../resolve/check-plan.ts';
-import { findDeclaredExternItems } from '../resolve/open-assumptions.ts';
 import { formatPlatformCheckRefusal } from '../resolve/refusal-text.ts';
 import { createContainerBazel } from '../toolchain/bazel/container.ts';
 import { createNativeBazel } from '../toolchain/bazel/native.ts';
@@ -101,41 +99,57 @@ const loadBazelVersionText = (treeFolderPath: string): Promise<BellResult<string
   return attemptFileSystemCall({ action: 'read', path: path, call: () => readFile(path, 'utf8') });
 };
 
-type TreeArchives = {
-  toolchain: LockedToolchain;
-  // Null where the store holds no record of the archive the proof kit was installed from.
-  proofKitIntegrity: Integrity | null;
+type ArchiveIntegrities = Pick<PlatformCheckProvenance, 'toolchainIntegrity' | 'proofKitIntegrity'>;
+
+const loadArchiveIntegrities = async (
+  tree: RattleTreeFolderFound,
+  proofKits: ProofKitStoreReader,
+): Promise<BellResult<ArchiveIntegrities>> =>
+{
+  switch (tree.kind)
+  {
+    // No archive gave the tree of RATTLE_HOME.
+    case 'rattle-home':
+      return { success: true, value: { toolchainIntegrity: null, proofKitIntegrity: null } };
+    case 'in-store':
+    {
+      // Null where the store holds no record of the archive the proof kit was installed from.
+      const proofKitIntegrity = await proofKits.loadIntegrity(tree.toolchain);
+
+      if (!proofKitIntegrity.success)
+      {
+        return proofKitIntegrity;
+      }
+
+      return {
+        success: true,
+        value: { toolchainIntegrity: tree.toolchain.integrity, proofKitIntegrity: proofKitIntegrity.value },
+      };
+    }
+  }
 };
 
-// The archives the store installed the tree from; null for the tree of RATTLE_HOME, which no archive gave.
-const loadTreeArchives = async (params: {
+const loadCheckProvenance = async (params: {
   tree: RattleTreeFolderFound;
-  toolchain: LockedToolchain | null;
   proofKits: ProofKitStoreReader;
-}): Promise<BellResult<TreeArchives | null>> =>
+  bellVersion: Version;
+}): Promise<BellResult<PlatformCheckProvenance>> =>
 {
-  if (params.tree.kind === 'rattle-home' || params.toolchain === null)
+  const integrities = await loadArchiveIntegrities(params.tree, params.proofKits);
+
+  if (!integrities.success)
   {
-    return { success: true, value: null };
+    return integrities;
   }
 
-  const proofKitIntegrity = await params.proofKits.loadIntegrity(params.toolchain);
-
-  if (!proofKitIntegrity.success)
-  {
-    return proofKitIntegrity;
-  }
-
-  return { success: true, value: { toolchain: params.toolchain, proofKitIntegrity: proofKitIntegrity.value } };
-};
-
-const buildCheckProvenance = (treeArchives: TreeArchives | null, bellVersion: Version): PlatformCheckProvenance =>
-{
   return {
-    checkRule: CHECK_RULE,
-    toolchainIntegrity: treeArchives?.toolchain.integrity ?? null,
-    proofKitIntegrity: treeArchives?.proofKitIntegrity ?? null,
-    bellVersion: bellVersion,
+    success: true,
+    value: {
+      checkRule: CHECK_RULE,
+      toolchainIntegrity: integrities.value.toolchainIntegrity,
+      proofKitIntegrity: integrities.value.proofKitIntegrity,
+      bellVersion: params.bellVersion,
+    },
   };
 };
 
@@ -363,9 +377,9 @@ const loadDeclarations = async (params: {
   bazel: Bazel;
   events: BuildEventSummary;
   bodiesFiles: BodiesFile[];
-}): Promise<Record<string, DeclaredExternItems>> =>
+}): Promise<Record<string, OpenAssumption[] | null>> =>
 {
-  const declarations: Record<string, DeclaredExternItems> = {};
+  const declarations: Record<string, OpenAssumption[] | null> = {};
 
   for (const bodiesFile of params.bodiesFiles)
   {
@@ -384,7 +398,7 @@ const loadDeclarations = async (params: {
 
     if (bodies !== null)
     {
-      declarations[bodiesFile.name] = findDeclaredExternItems({ bodies: bodies, crateName: bodiesFile.crateName });
+      declarations[bodiesFile.name] = findDeclaredAssumptions({ bodies: bodies, crateName: bodiesFile.crateName });
     }
   }
 
@@ -505,15 +519,15 @@ export const checkCommand: Command<'check', CheckResult> = {
       return bazelVersionText;
     }
 
-    const treeArchives = await loadTreeArchives({
+    const provenance = await loadCheckProvenance({
       tree: tree.value,
-      toolchain: lockfile.value.toolchain ?? null,
       proofKits: context.proofKits,
+      bellVersion: context.bellVersion,
     });
 
-    if (!treeArchives.success)
+    if (!provenance.success)
     {
-      return treeArchives;
+      return provenance;
     }
 
     const plan = planCheck({
@@ -601,8 +615,8 @@ export const checkCommand: Command<'check', CheckResult> = {
     });
     const result: CheckResult = {
       target: HOST_TOOLCHAIN_TARGET,
-      provenance: buildCheckProvenance(treeArchives.value, context.bellVersion),
-      packages: toPackageCheckResults({ crates: plan.value.crates, outcomes: outcomes }),
+      provenance: provenance.value,
+      packages: toPackageCheckResults(outcomes),
     };
     const hostFault = bazel.value.findHostFault({
       end: runEnd.value,

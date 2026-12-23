@@ -9,7 +9,9 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { getSpecValue } from '../../testing/bell-result.ts';
 import { createSpecDocker } from '../../testing/docker.ts';
+import { SPEC_LOCKED_TOOLCHAIN } from '../../testing/project-crates.ts';
 import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import { planDockerRun } from '../docker/run.ts';
 import { buildBazelDockerRun, buildFileReadDockerRun } from './container-plan.ts';
@@ -44,7 +46,7 @@ describe('createContainerBazel', () =>
     const env = { PATH: pathVariable };
     const created = await createContainerBazel({
       workspaceFolderPath: workspaceFolderPath,
-      tree: { kind: 'in-store', folderPath: treePath },
+      tree: { kind: 'in-store', folderPath: treePath, toolchain: SPEC_LOCKED_TOOLCHAIN },
       user: SPEC_USER,
       platform: 'darwin',
       env: env,
@@ -68,12 +70,7 @@ describe('createContainerBazel', () =>
     const docker = await createSpecDocker(runScript);
     const spec = await createSpecContainerBazel(`${docker.folderPath}:/usr/bin:/bin`);
 
-    if (!spec.created.success)
-    {
-      throw new Error(spec.created.error.message);
-    }
-
-    return { env: spec.env, bazel: spec.created.value, callsPath: docker.callsPath };
+    return { env: spec.env, bazel: getSpecValue(spec.created), callsPath: docker.callsPath };
   };
 
   it('answers docker-not-found without an activity when the PATH holds no docker', async () =>

@@ -11,7 +11,7 @@ import {
 } from './limits.ts';
 import { findPackageEntry, listPackageEntries, packageNameSchema, scopeSchema } from './names.ts';
 import { rattleRevisionSchema } from './toolchains.ts';
-import { rangeSchema, versionSchema } from './versions.ts';
+import { buildExactRange, rangeSchema, versionSchema } from './versions.ts';
 
 export const MANIFEST_FILE_NAME = 'rattlebell.json';
 
@@ -83,6 +83,14 @@ export const overridesSchema = z.record(packageNameSchema, rangeSchema);
 
 export type Overrides = z.infer<typeof overridesSchema>;
 
+// The keys of the manifest that list dependencies.
+export const dependencyListNames = ['dependencies', 'unsafeDependencies', 'failedProofDependencies'] as const;
+
+export type DependencyListName = (typeof dependencyListNames)[number];
+
+// The lists whose entries in the root manifest waive the platform check.
+export type WaivingListName = Exclude<DependencyListName, 'dependencies'>;
+
 // rattlebell.json as it stands in a project: a dependency is a range of the registry, or a path for local work.
 export const manifestSchema = z.strictObject({
   ...manifestFields,
@@ -96,40 +104,74 @@ export const manifestSchema = z.strictObject({
   // entries of the root manifest waive the platform check; in any other manifest they are plain dependencies. A pack
   // moves them into dependencies.
   unsafeDependencies: z.record(packageNameSchema, rangeSchema).default({}),
+  // The exact versions the project builds with although their proof failed at the platform. The entries of the root
+  // manifest count alone here too, and a project that holds one is not packed.
+  failedProofDependencies: z.record(packageNameSchema, versionSchema).default({}),
   overrides: overridesSchema.default({}),
-}).refine(
-  (manifest) => !Object.keys(manifest.unsafeDependencies).some((name) => Object.hasOwn(manifest.dependencies, name)),
-  { error: 'a name stands in dependencies or in unsafeDependencies, not in both', path: ['unsafeDependencies'] },
-);
+}).superRefine((manifest, context) =>
+{
+  const listByName = new Map<string, DependencyListName>();
+
+  for (const listName of dependencyListNames)
+  {
+    for (const name of Object.keys(manifest[listName]))
+    {
+      const otherListName = listByName.get(name);
+
+      if (otherListName !== undefined)
+      {
+        context.addIssue({
+          code: 'custom',
+          path: [listName, name],
+          message: `stands in ${otherListName} too, but a name stands in one list only`,
+        });
+      }
+
+      listByName.set(name, listName);
+    }
+  }
+});
 
 export type Manifest = z.infer<typeof manifestSchema>;
 
-// Every dependency of a manifest, the unsafe ones among them: the crates its crate builds against.
-export const getDirectDependencies = (manifest: Manifest): Manifest['dependencies'] =>
+export type ManifestDependencyLists = Pick<Manifest, DependencyListName>;
+
+// Every dependency of a manifest, the waived ones among them: the crates its crate builds against.
+export const getDirectDependencies = (manifest: ManifestDependencyLists): Manifest['dependencies'] =>
 {
-  return { ...manifest.dependencies, ...manifest.unsafeDependencies };
+  const failedProofEntries = listPackageEntries(manifest.failedProofDependencies).map(([name, version]) =>
+  {
+    return [name, buildExactRange(version)] as const;
+  });
+
+  return {
+    ...manifest.dependencies,
+    ...manifest.unsafeDependencies,
+    ...Object.fromEntries(failedProofEntries),
+  };
 };
 
-// Read on the root manifest, whose entries alone waive the platform check.
-export const isUnsafeDependency = (manifest: Pick<Manifest, 'unsafeDependencies'>, name: PackageName): boolean =>
+export const findDependencyList = (manifest: ManifestDependencyLists, name: PackageName): DependencyListName | null =>
 {
-  return findPackageEntry(manifest.unsafeDependencies, name) !== null;
+  return dependencyListNames.find((listName) => Object.hasOwn(manifest[listName], name)) ?? null;
 };
 
-// Takes each name out of whichever of the two lists holds it.
+// Takes each name out of whichever list holds it.
 export const removeManifestDependencies = (manifest: Manifest, names: PackageName[]): Manifest =>
 {
   const removedNames = new Set(names);
-  const isKeptEntry = (entry: [PackageName, unknown]): boolean =>
+  const removeNames = <TEntry>(list: Record<PackageName, TEntry>): Record<PackageName, TEntry> =>
   {
-    return !removedNames.has(entry[0]);
+    return Object.fromEntries(listPackageEntries(list).filter(([name]) => !removedNames.has(name)));
+  };
+  // Typed on its own, so the compiler reports a list that is missing here.
+  const keptLists: ManifestDependencyLists = {
+    dependencies: removeNames(manifest.dependencies),
+    unsafeDependencies: removeNames(manifest.unsafeDependencies),
+    failedProofDependencies: removeNames(manifest.failedProofDependencies),
   };
 
-  return {
-    ...manifest,
-    dependencies: Object.fromEntries(listPackageEntries(manifest.dependencies).filter(isKeptEntry)),
-    unsafeDependencies: Object.fromEntries(listPackageEntries(manifest.unsafeDependencies).filter(isKeptEntry)),
-  };
+  return { ...manifest, ...keptLists };
 };
 
 // rattlebell.json as it leaves the machine: every dependency is a range of the registry, so each resolves to an

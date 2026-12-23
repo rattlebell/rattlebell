@@ -301,7 +301,7 @@ describe('installCommand', () =>
 
   it('installs a waived package from a frozen lockfile whose index document does not load, and reports it as unchecked', async () =>
   {
-    specWorld.manifest = buildSpecManifest({}, { json: '^1.0.0' });
+    specWorld.manifest = buildSpecManifest({}, { unsafeDependencies: { json: '^1.0.0' } });
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
     addSpecStoredPackage('json', '1.2.0');
 
@@ -339,7 +339,7 @@ rattlebell.lock is unchanged.
 Could not check 2 packages for a yank or the platform checks, because their index documents did not load: json, yaml. Nothing at json.`);
   });
 
-  it('appends a line per unsafe package, with the state of its version, and one per package with passed-over versions', () =>
+  it('appends a line per waived package, with its list and the state of its version, and one per package with passed-over versions', () =>
   {
     const text = installCommand.text({
       packages: lockedTwoRegistryDependencies.packages,
@@ -352,6 +352,7 @@ Could not check 2 packages for a yank or the platform checks, because their inde
           {
             name: toSpecName('json'),
             version: toSpecVersion('1.2.3'),
+            list: 'unsafeDependencies',
             state: 'pending',
             platformRefusal: { kind: 'not-accepted', state: 'pending' },
             combinationRefusal: null,
@@ -359,6 +360,7 @@ Could not check 2 packages for a yank or the platform checks, because their inde
           {
             name: toSpecName('yaml'),
             version: toSpecVersion('1.3.0'),
+            list: 'unsafeDependencies',
             state: 'accepted',
             platformRefusal: null,
             combinationRefusal: null,
@@ -366,6 +368,7 @@ Could not check 2 packages for a yank or the platform checks, because their inde
           {
             name: toSpecName('hello_anthropic'),
             version: toSpecVersion('1.0.0'),
+            list: 'unsafeDependencies',
             state: 'not-checked',
             platformRefusal: { kind: 'not-accepted', state: 'not-checked' },
             combinationRefusal: null,
@@ -373,6 +376,7 @@ Could not check 2 packages for a yank or the platform checks, because their inde
           {
             name: toSpecName('http'),
             version: toSpecVersion('1.0.0'),
+            list: 'unsafeDependencies',
             state: 'accepted',
             platformRefusal: null,
             combinationRefusal: httpCombinationMissing,
@@ -380,9 +384,26 @@ Could not check 2 packages for a yank or the platform checks, because their inde
           {
             name: toSpecName('toml'),
             version: toSpecVersion('1.0.0'),
+            list: 'unsafeDependencies',
             state: 'accepted',
             platformRefusal: null,
             combinationRefusal: { kind: 'combinations-unlisted' },
+          },
+          {
+            name: toSpecName('ratgrep'),
+            version: toSpecVersion('0.1.0'),
+            list: 'failedProofDependencies',
+            state: 'refused',
+            platformRefusal: { kind: 'not-accepted', state: 'refused' },
+            combinationRefusal: null,
+          },
+          {
+            name: toSpecName('zip'),
+            version: toSpecVersion('0.2.0'),
+            list: 'failedProofDependencies',
+            state: 'accepted',
+            platformRefusal: null,
+            combinationRefusal: null,
           },
         ],
       },
@@ -407,6 +428,8 @@ The platform accepts yaml 1.3.0 now, so it no longer needs its entry in unsafeDe
 hello_anthropic 1.0.0 stands in unsafeDependencies, not checked by its registry.
 http 1.0.0 stands in unsafeDependencies: the platform accepted http 1.0.0 only with json 1.0.0.
 toml 1.0.0 stands in unsafeDependencies: accepted at the platform, but its registry does not list with which dependencies.
+ratgrep 0.1.0 stands in failedProofDependencies, refused at the platform.
+The platform accepts zip 0.2.0 now, so it no longer needs its entry in failedProofDependencies.
 Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (yanked), 1.2.4 (younger than the minimum release age until 2026-12-24T00:00:00.000Z), 1.2.3 (the platform accepted http 1.0.0 only with json 1.0.0), 1.2.2 (accepted at the platform, but its registry does not list with which dependencies).`);
   });
 
@@ -441,14 +464,14 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
     expect(specWorld.savedLockfiles).toEqual([]);
   });
 
-  it('installs a locked version the root waives, whatever the platform says, and reports its state', async () =>
+  it('installs a locked version the root waives by either list, and reports its list and its state', async () =>
   {
     publishSpecPackage('json', ['1.2.0'], { platforms: { '1.2.0': 'refused' } });
     publishSpecPackage('acme__file_path', ['2.1.0']);
     publishSpecPackage('hello_anthropic', ['1.0.0'], { isCheckedByPlatform: false });
     specWorld.manifest = buildSpecManifest({ acme__file_path: '^2.0.0' }, {
-      json: '^1.0.0',
-      hello_anthropic: '^1.0.0',
+      unsafeDependencies: { hello_anthropic: '^1.0.0' },
+      failedProofDependencies: { json: '1.2.0' },
     });
     specWorld.lockfile = lockedThreeRegistryDependencies;
 
@@ -459,8 +482,8 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
       value: {
         platform: {
           unsafe: [
-            { name: 'json', version: '1.2.0', state: 'refused' },
-            { name: 'hello_anthropic', version: '1.0.0', state: 'not-checked' },
+            { name: 'json', version: '1.2.0', list: 'failedProofDependencies', state: 'refused' },
+            { name: 'hello_anthropic', version: '1.0.0', list: 'unsafeDependencies', state: 'not-checked' },
           ],
         },
       },
@@ -729,7 +752,10 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
     const writeCount = await countTerminalWrites(async () =>
     {
       await runInstall(null);
-      await addCommand.run({ options: { unsafe: false }, positionals: ['yaml'] }, context);
+      await addCommand.run(
+        { options: { 'unsafe': false, 'allow-failed-proof': false }, positionals: ['yaml'] },
+        context,
+      );
       await removeCommand.run({ options: {}, positionals: ['yaml'] }, context);
     });
 

@@ -212,6 +212,7 @@ const pureFiles: PureFile[] = [
   { file: 'apps/checker/src/check-project.ts' },
   { file: 'apps/checker/src/check-answer.ts' },
   { file: 'apps/checker/src/check-deadline.ts' },
+  { file: 'apps/checker/src/command-output.ts' },
   { file: 'apps/checker/src/passwd-entry.ts' },
   { file: 'apps/cli/src/terminal/animations.ts' },
   { file: 'apps/cli/src/toolchain/host.ts' },

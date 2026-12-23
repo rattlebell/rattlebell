@@ -39,16 +39,13 @@ export const YANK_MESSAGE_MAX_LENGTH = 300;
 export const MINIMUM_RELEASE_AGE_DEFAULT_HOURS = 72;
 // The goal of a refused platform check as Rattle prints it, in UTF-16 code units; the registry cuts a longer one.
 export const PLATFORM_CHECK_GOAL_MAX_LENGTH = 4096;
-// The open assumptions a refused platform check names, and the length of one name in UTF-16 code units; the checker cuts
-// a longer list and a longer name.
+// The open assumptions a refused platform check names, and the length of one name in UTF-16 code units; `bell check`
+// cuts a longer list and a longer name.
 export const PLATFORM_CHECK_ASSUMPTION_MAX_COUNT = 50;
 export const PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH = 256;
 // The result document of a platform check in UTF-8 bytes: the checker writes no larger one, and the registry reads no
 // more.
 export const PLATFORM_CHECK_RESULT_MAX_BYTES = 65_536;
-// How much of a file of function bodies `bell check` reads to find the declarations nothing proves; a file that reaches it
-// counts as unread. The largest of Rattle's own library, core, takes 4.6 MB and the largest of a published crate 342 kB.
-export const BODIES_FILE_MAX_BYTES = 32 * 1024 * 1024;
 // The combinations the registry lists per version and toolchain, the ones accepted last. A document of 20 versions with
 // 10 packages below each then takes 92 kB, 2.8 kB as gzip, against 16 kB and 1.7 kB without them. No schema enforces
 // the bound, since a released bell would refuse the whole document once it rises.

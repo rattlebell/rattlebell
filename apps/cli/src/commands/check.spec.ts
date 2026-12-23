@@ -16,8 +16,9 @@ import { checkCommandResultSchema } from '@rattlebell/contract/command-json';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createProofKitStore, PROOF_KIT_INTEGRITY_RECORD_PATH } from '../lib/toolchain-store.ts';
+import { buildSpecBodiesFile, buildSpecItemParts, globalBodies } from '../resolve/bodies-file.fixtures.ts';
 import { planCheck } from '../resolve/check-plan.ts';
-import { buildSpecBodiesFile, GLOBAL_BODIES } from '../resolve/open-assumptions.fixtures.ts';
+import { getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecCommandContextFromFetch,
   SPEC_BELL_VERSION,
@@ -183,7 +184,7 @@ const runSpecCheck = async (params: {
 
 const planSpecCheck = (fixture: SpecFixture): CheckPlan =>
 {
-  const plan = planCheck({
+  return getSpecValue(planCheck({
     lockfile: specAppLockfile,
     rootManifest: specAppManifest,
     crateManifests: { [specGeometryManifest.name]: specGeometryManifest },
@@ -191,14 +192,7 @@ const planSpecCheck = (fixture: SpecFixture): CheckPlan =>
     rattleTreePath: fixture.rattleTreePath,
     x86ModelPath: null,
     bazelVersionText: `${SPEC_BAZEL_VERSION}\n`,
-  });
-
-  if (!plan.success)
-  {
-    throw new Error('The spec plan failed.');
-  }
-
-  return plan.value;
+  }));
 };
 
 // The result as the --json output of bell check carries it, read back as a program reads it.
@@ -242,14 +236,14 @@ const buildFailedActionEvent = (params: {
 const GLOBAL_BODIES_FILE_NAME = 'external/rattle+/library/global/global.rtb';
 const GEOMETRY_BODIES_FILE_NAME = 'geometry/geometry.rtb';
 
-const SPEC_CLOSED_GEOMETRY_BODIES = buildSpecBodiesFile('geometry', []);
-const SPEC_OPEN_GEOMETRY_BODIES = buildSpecBodiesFile('geometry', [29, 'geometry::extern-claimed_area', 1]);
+const specClosedGeometryBodies = buildSpecBodiesFile('geometry', []);
+const specOpenGeometryBodies = buildSpecBodiesFile('geometry', buildSpecItemParts('geometry::extern-claimed_area'));
 
 // Writes the bodies files Bazel names below outputFolderPath.
 const writeSpecBodiesFiles = async (outputFolderPath: string, geometryBodies: Uint8Array): Promise<void> =>
 {
   const bodiesFiles = [
-    { name: GLOBAL_BODIES_FILE_NAME, bodies: GLOBAL_BODIES },
+    { name: GLOBAL_BODIES_FILE_NAME, bodies: globalBodies },
     { name: GEOMETRY_BODIES_FILE_NAME, bodies: geometryBodies },
   ];
 
@@ -277,8 +271,18 @@ const buildBodiesFilesEvent = (outputFolderPath: string): unknown =>
   };
 };
 
+// The events of a run that built geometry and its verdict program.
+const buildAcceptedGeometryEvents = (outputFolderPath: string): unknown[] =>
+{
+  return [
+    buildBodiesFilesEvent(outputFolderPath),
+    buildTargetCompletedEvent('//geometry:geometry'),
+    buildTargetCompletedEvent('//verdict/geometry:verdict'),
+  ];
+};
+
 // What every result of bell check says it was made with, under RATTLE_HOME.
-const SPEC_CHECK_MADE_WITH = {
+const specCheckMadeWith = {
   target: 'x86_64-linux',
   provenance: {
     checkRule: 2,
@@ -298,7 +302,7 @@ describe('checkCommand', () =>
   {
     fixture = await createSpecFixture();
     arrangeSpecInstalledProject({ projectFolderPath: fixture.projectFolderPath, projectManifest: specAppManifest });
-    await writeSpecBodiesFiles(fixture.outputFolderPath, SPEC_CLOSED_GEOMETRY_BODIES);
+    await writeSpecBodiesFiles(fixture.outputFolderPath, specClosedGeometryBodies);
   });
 
   afterEach(() =>
@@ -309,9 +313,7 @@ describe('checkCommand', () =>
   it('accepts every package Bazel built, writes the workspace of the plan, and passes on each line of Bazel', async () =>
   {
     await writeSpecBuildEvents(fixture, [
-      buildBodiesFilesEvent(fixture.outputFolderPath),
-      buildTargetCompletedEvent('//geometry:geometry'),
-      buildTargetCompletedEvent('//verdict/geometry:verdict'),
+      ...buildAcceptedGeometryEvents(fixture.outputFolderPath),
       buildTargetCompletedEvent('//app:app'),
     ]);
 
@@ -321,7 +323,7 @@ describe('checkCommand', () =>
     expect(run.outcome).toEqual({
       success: true,
       value: {
-        ...SPEC_CHECK_MADE_WITH,
+        ...specCheckMadeWith,
         packages: [
           { name: 'geometry', version: SPEC_GEOMETRY_VERSION, state: 'accepted' },
           { name: 'app', version: '1.0.0', state: 'accepted' },
@@ -329,13 +331,10 @@ describe('checkCommand', () =>
       },
     });
 
-    if (!run.outcome.success)
-    {
-      throw new Error('The check failed.');
-    }
+    const result = getSpecValue(run.outcome);
 
-    expect(checkCommand.exitStatus?.(run.outcome.value)).toBe(0);
-    expect(checkCommand.text(run.outcome.value)).toBe(`geometry 1.0.0: accepted
+    expect(checkCommand.exitStatus?.(result)).toBe(0);
+    expect(checkCommand.text(result)).toBe(`geometry 1.0.0: accepted
 app 1.0.0: accepted
 2 packages: 2 accepted, 0 refused, 0 undecided.`);
     expect(run.events).toEqual([
@@ -393,9 +392,7 @@ app 1.0.0: accepted
 `,
     );
     await writeSpecBuildEvents(fixture, [
-      buildBodiesFilesEvent(fixture.outputFolderPath),
-      buildTargetCompletedEvent('//geometry:geometry'),
-      buildTargetCompletedEvent('//verdict/geometry:verdict'),
+      ...buildAcceptedGeometryEvents(fixture.outputFolderPath),
       buildFailedActionEvent({
         label: '//app:app',
         mnemonic: 'RattleTheorem',
@@ -406,12 +403,9 @@ app 1.0.0: accepted
 
     const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '1' }) });
 
-    if (!run.outcome.success)
-    {
-      throw new Error('The check failed.');
-    }
+    const result = getSpecValue(run.outcome);
 
-    expect(run.outcome.value.packages).toEqual([
+    expect(result.packages).toEqual([
       { name: 'geometry', version: SPEC_GEOMETRY_VERSION, state: 'accepted' },
       {
         name: 'app',
@@ -425,11 +419,11 @@ app 1.0.0: accepted
         },
       },
     ]);
-    expect(checkCommand.exitStatus?.(run.outcome.value)).toBe(2);
-    expect(checkCommand.text(run.outcome.value)).toBe(`geometry 1.0.0: accepted
+    expect(checkCommand.exitStatus?.(result)).toBe(2);
+    expect(checkCommand.text(result)).toBe(`geometry 1.0.0: accepted
 app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
 2 packages: 1 accepted, 1 refused, 0 undecided.`);
-    expect(parseSpecCheckResultJson(run.outcome.value)).toEqual(run.outcome.value);
+    expect(parseSpecCheckResultJson(result)).toEqual(result);
   });
 
   it('leaves a package undecided whose compiling step failed, with the diagnostic, and exits with 3', async () =>
@@ -438,9 +432,7 @@ app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
 
     await writeFile(stderrPath, 'the linker gave up\n');
     await writeSpecBuildEvents(fixture, [
-      buildBodiesFilesEvent(fixture.outputFolderPath),
-      buildTargetCompletedEvent('//geometry:geometry'),
-      buildTargetCompletedEvent('//verdict/geometry:verdict'),
+      ...buildAcceptedGeometryEvents(fixture.outputFolderPath),
       buildFailedActionEvent({
         label: '//app:app',
         mnemonic: 'RattleObject',
@@ -451,29 +443,26 @@ app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
 
     const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '1' }) });
 
-    if (!run.outcome.success)
-    {
-      throw new Error('The check failed.');
-    }
+    const result = getSpecValue(run.outcome);
 
-    expect(run.outcome.value.packages[1]).toEqual({
+    expect(result.packages[1]).toEqual({
       name: 'app',
       version: '1.0.0',
       state: 'undecided',
       cause: { kind: 'step-failed', mnemonic: 'RattleObject', diagnostic: 'the linker gave up\n' },
     });
-    expect(checkCommand.exitStatus?.(run.outcome.value)).toBe(3);
-    expect(checkCommand.text(run.outcome.value)).toBe(`geometry 1.0.0: accepted
+    expect(checkCommand.exitStatus?.(result)).toBe(3);
+    expect(checkCommand.text(result)).toBe(`geometry 1.0.0: accepted
 app 1.0.0: undecided, the step RattleObject failed
 2 packages: 1 accepted, 0 refused, 1 undecided.`);
-    expect(parseSpecCheckResultJson(run.outcome.value)).toEqual(run.outcome.value);
+    expect(parseSpecCheckResultJson(result)).toEqual(result);
   });
 
   it('refuses a library for what its verdict and its bodies file name, and accepts the crate above it by its own verdict', async () =>
   {
     const stderrPath = join(fixture.projectFolderPath, 'verdict-stderr');
 
-    await writeSpecBodiesFiles(fixture.outputFolderPath, SPEC_OPEN_GEOMETRY_BODIES);
+    await writeSpecBodiesFiles(fixture.outputFolderPath, specOpenGeometryBodies);
     await writeFile(
       stderrPath,
       `error: the program needs \`geometry::now\`, which is foreign or which its crate's theorem leaves out
@@ -497,12 +486,9 @@ found 1 error
 
     const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '1' }) });
 
-    if (!run.outcome.success)
-    {
-      throw new Error('The check failed.');
-    }
+    const result = getSpecValue(run.outcome);
 
-    expect(run.outcome.value.packages).toEqual([
+    expect(result.packages).toEqual([
       {
         name: 'geometry',
         version: SPEC_GEOMETRY_VERSION,
@@ -517,22 +503,20 @@ found 1 error
       },
       { name: 'app', version: '1.0.0', state: 'accepted' },
     ]);
-    expect(checkCommand.exitStatus?.(run.outcome.value)).toBe(2);
-    expect(checkCommand.text(run.outcome.value)).toBe(
+    expect(checkCommand.exitStatus?.(result)).toBe(2);
+    expect(checkCommand.text(result)).toBe(
       `geometry 1.0.0: refused, since nothing proves geometry::now (a foreign function), geometry::claimed_area (an extern "Rattle" declaration)
 app 1.0.0: accepted
 2 packages: 1 accepted, 1 refused, 0 undecided.`,
     );
-    expect(parseSpecCheckResultJson(run.outcome.value)).toEqual(run.outcome.value);
+    expect(parseSpecCheckResultJson(result)).toEqual(result);
   });
 
   it('refuses a library for a declaration nothing uses, though its verdict passed', async () =>
   {
-    await writeSpecBodiesFiles(fixture.outputFolderPath, SPEC_OPEN_GEOMETRY_BODIES);
+    await writeSpecBodiesFiles(fixture.outputFolderPath, specOpenGeometryBodies);
     await writeSpecBuildEvents(fixture, [
-      buildBodiesFilesEvent(fixture.outputFolderPath),
-      buildTargetCompletedEvent('//geometry:geometry'),
-      buildTargetCompletedEvent('//verdict/geometry:verdict'),
+      ...buildAcceptedGeometryEvents(fixture.outputFolderPath),
       buildTargetCompletedEvent('//app:app'),
     ]);
 
@@ -561,26 +545,21 @@ app 1.0.0: accepted
     {
       await rm(join(fixture.outputFolderPath, bodiesFileName));
       await writeSpecBuildEvents(fixture, [
-        buildBodiesFilesEvent(fixture.outputFolderPath),
-        buildTargetCompletedEvent('//geometry:geometry'),
-        buildTargetCompletedEvent('//verdict/geometry:verdict'),
+        ...buildAcceptedGeometryEvents(fixture.outputFolderPath),
         buildTargetCompletedEvent('//app:app'),
       ]);
 
       const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, {}) });
 
-      if (!run.outcome.success)
-      {
-        throw new Error('The check failed.');
-      }
+      const result = getSpecValue(run.outcome);
 
-      expect(checkCommand.exitStatus?.(run.outcome.value)).toBe(3);
-      expect(checkCommand.text(run.outcome.value)).toBe(
+      expect(checkCommand.exitStatus?.(result)).toBe(3);
+      expect(checkCommand.text(result)).toBe(
         `geometry 1.0.0: undecided, bell check cannot read which declarations of it nothing proves
 app 1.0.0: accepted
 2 packages: 1 accepted, 0 refused, 1 undecided.`,
       );
-      expect(parseSpecCheckResultJson(run.outcome.value)).toEqual(run.outcome.value);
+      expect(parseSpecCheckResultJson(result)).toEqual(result);
     },
   );
 
@@ -626,12 +605,9 @@ app 1.0.0: accepted
       timeout: '1',
     });
 
-    if (!run.outcome.success)
-    {
-      throw new Error('The check failed.');
-    }
+    const result = getSpecValue(run.outcome);
 
-    expect(run.outcome.value.packages).toEqual([
+    expect(result.packages).toEqual([
       { name: 'geometry', version: SPEC_GEOMETRY_VERSION, state: 'undecided', cause: { kind: 'timed-out' } },
       {
         name: 'app',
@@ -640,8 +616,8 @@ app 1.0.0: accepted
         cause: { kind: 'dependency-undecided', names: ['geometry'] },
       },
     ]);
-    expect(checkCommand.exitStatus?.(run.outcome.value)).toBe(3);
-    expect(checkCommand.text(run.outcome.value)).toBe(`geometry 1.0.0: undecided, the timeout stopped the build
+    expect(checkCommand.exitStatus?.(result)).toBe(3);
+    expect(checkCommand.text(result)).toBe(`geometry 1.0.0: undecided, the timeout stopped the build
 app 1.0.0: undecided, its dependencies geometry are undecided
 2 packages: 0 accepted, 0 refused, 2 undecided.`);
   }, 15_000);
@@ -650,12 +626,9 @@ app 1.0.0: undecided, its dependencies geometry are undecided
   {
     const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '37' }) });
 
-    if (!run.outcome.success)
-    {
-      throw new Error('The check failed.');
-    }
+    const result = getSpecValue(run.outcome);
 
-    expect(checkCommand.text(run.outcome.value)).toBe(`geometry 1.0.0: undecided, Bazel exited with the code 37
+    expect(checkCommand.text(result)).toBe(`geometry 1.0.0: undecided, Bazel exited with the code 37
 app 1.0.0: undecided, its dependencies geometry are undecided
 2 packages: 0 accepted, 0 refused, 2 undecided.`);
   });
@@ -841,7 +814,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
 
     dockerCallsPath = docker.callsPath;
     dockerFolderPath = docker.folderPath;
-    await writeSpecBodiesFiles(join(volumeFolderPath, CONTAINER_OUTPUT_FOLDER_PATH), SPEC_CLOSED_GEOMETRY_BODIES);
+    await writeSpecBodiesFiles(join(volumeFolderPath, CONTAINER_OUTPUT_FOLDER_PATH), specClosedGeometryBodies);
   });
 
   afterEach(() =>
@@ -858,22 +831,10 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
     });
   };
 
-  const getSpecCheckResult = (run: SpecCheckRun): CheckResult =>
-  {
-    if (!run.outcome.success)
-    {
-      throw new Error(`The check failed: ${run.outcome.error.message}`);
-    }
-
-    return run.outcome.value;
-  };
-
   it('accepts every package the Bazel of the container built, without a fault of the machine', async () =>
   {
     await writeSpecBuildEvents(fixture, [
-      buildBodiesFilesEvent(CONTAINER_OUTPUT_FOLDER_PATH),
-      buildTargetCompletedEvent('//geometry:geometry'),
-      buildTargetCompletedEvent('//verdict/geometry:verdict'),
+      ...buildAcceptedGeometryEvents(CONTAINER_OUTPUT_FOLDER_PATH),
       buildTargetCompletedEvent('//app:app'),
     ]);
 
@@ -883,7 +844,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
     expect(run.outcome).toEqual({
       success: true,
       value: {
-        ...SPEC_CHECK_MADE_WITH,
+        ...specCheckMadeWith,
         packages: [
           { name: 'geometry', version: SPEC_GEOMETRY_VERSION, state: 'accepted' },
           { name: 'app', version: '1.0.0', state: 'accepted' },
@@ -914,9 +875,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
 `,
     );
     await writeSpecBuildEvents(fixture, [
-      buildBodiesFilesEvent(CONTAINER_OUTPUT_FOLDER_PATH),
-      buildTargetCompletedEvent('//geometry:geometry'),
-      buildTargetCompletedEvent('//verdict/geometry:verdict'),
+      ...buildAcceptedGeometryEvents(CONTAINER_OUTPUT_FOLDER_PATH),
       buildFailedActionEvent({
         label: '//app:app',
         mnemonic: 'RattleTheorem',
@@ -925,11 +884,12 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
       }),
     ]);
 
-    const result = getSpecCheckResult(await runSpecContainerCheck({ SPEC_BAZEL_EXIT_CODE: '1' }));
+    const run = await runSpecContainerCheck({ SPEC_BAZEL_EXIT_CODE: '1' });
+    const result = getSpecValue(run.outcome);
 
     expect(await isPathPresent(stderrPath)).toBe(false);
     expect(result).toEqual({
-      ...SPEC_CHECK_MADE_WITH,
+      ...specCheckMadeWith,
       packages: [
         { name: 'geometry', version: SPEC_GEOMETRY_VERSION, state: 'accepted' },
         {
@@ -954,9 +914,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
   ])('leaves a package undecided whose step $signal ended, and names the fault', async (testCase) =>
   {
     await writeSpecBuildEvents(fixture, [
-      buildBodiesFilesEvent(CONTAINER_OUTPUT_FOLDER_PATH),
-      buildTargetCompletedEvent('//geometry:geometry'),
-      buildTargetCompletedEvent('//verdict/geometry:verdict'),
+      ...buildAcceptedGeometryEvents(CONTAINER_OUTPUT_FOLDER_PATH),
       buildFailedActionEvent({
         label: '//app:app',
         mnemonic: 'RattleTheorem',
@@ -965,7 +923,8 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
       }),
     ]);
 
-    const result = getSpecCheckResult(await runSpecContainerCheck({ SPEC_BAZEL_EXIT_CODE: '1' }));
+    const run = await runSpecContainerCheck({ SPEC_BAZEL_EXIT_CODE: '1' });
+    const result = getSpecValue(run.outcome);
 
     expect(result.packages.map((checkedPackage) => checkedPackage.state)).toEqual(['accepted', 'undecided']);
     expect(result.hostFault?.code).toBe(testCase.code);
@@ -984,7 +943,8 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
       }),
     ]);
 
-    const result = getSpecCheckResult(await runSpecContainerCheck({ SPEC_BAZEL_EXIT_CODE: '1' }));
+    const run = await runSpecContainerCheck({ SPEC_BAZEL_EXIT_CODE: '1' });
+    const result = getSpecValue(run.outcome);
 
     expect(result.packages.map((checkedPackage) => checkedPackage.state)).toEqual(['undecided', 'undecided']);
     expect(result.hostFault?.code).toBe('host-unsupported');
@@ -1024,7 +984,8 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
     { exitCode: '37', message: 'In the container, Bazel ended abnormally.' },
   ])('leaves every package undecided when the run ends with $exitCode, and prints the fault last', async (testCase) =>
   {
-    const result = getSpecCheckResult(await runSpecContainerCheck({ SPEC_BAZEL_EXIT_CODE: testCase.exitCode }));
+    const run = await runSpecContainerCheck({ SPEC_BAZEL_EXIT_CODE: testCase.exitCode });
+    const result = getSpecValue(run.outcome);
 
     expect(result.packages.map((checkedPackage) => checkedPackage.state)).toEqual(['undecided', 'undecided']);
     expect(result.hostFault).toMatchObject({ code: 'docker-build-aborted', message: testCase.message });
