@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DependencyListName } from './manifest.ts';
 
+import { MINIMUM_RELEASE_AGE_MAX_HOURS } from './limits.ts';
 import {
   findDependencyList,
   getDirectDependencies,
@@ -40,6 +41,22 @@ describe('manifestSchema', () =>
   it.each(refusedRevisions)('refuses the key rattle as %j', (rattle) =>
   {
     expect(manifestSchema.safeParse({ ...MANIFEST, rattle: rattle }).success).toBe(false);
+  });
+
+  it('accepts minimumReleaseAgeHours at its bound and refuses one hour above it', () =>
+  {
+    expect(
+      manifestSchema.parse({ ...MANIFEST, minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_MAX_HOURS })
+        .minimumReleaseAgeHours,
+    ).toBe(MINIMUM_RELEASE_AGE_MAX_HOURS);
+
+    const parsed = manifestSchema.safeParse({
+      ...MANIFEST,
+      minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_MAX_HOURS + 1,
+    });
+
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.some((issue) => issue.path.includes('minimumReleaseAgeHours'))).toBe(true);
   });
 
   it('reads a manifest without overrides as one with none', () =>

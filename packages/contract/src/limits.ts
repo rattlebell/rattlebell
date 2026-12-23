@@ -37,6 +37,9 @@ export const UNPUBLISH_WINDOW_HOURS = 72;
 // In UTF-16 code units, as the length of a string counts, so an emoji of the astral planes counts twice.
 export const YANK_MESSAGE_MAX_LENGTH = 300;
 export const MINIMUM_RELEASE_AGE_DEFAULT_HOURS = 72;
+// The latest publishedAt z.iso.datetime() accepts is 9999-12-31T23:59:59.999Z, and adding this many hours is the last
+// valid millisecond a Date holds; adding one more hour overflows new Date(...).toISOString().
+export const MINIMUM_RELEASE_AGE_MAX_HOURS = 2_329_610_472;
 // The goal of a refused platform check as Rattle prints it, in UTF-16 code units; the registry cuts a longer one.
 export const PLATFORM_CHECK_GOAL_MAX_LENGTH = 4096;
 // The open assumptions a refused platform check names, and the length of one name in UTF-16 code units; `bell check`

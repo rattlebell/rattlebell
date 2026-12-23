@@ -8,6 +8,7 @@ import {
   MANIFEST_DEPENDENCY_MAX_COUNT,
   MANIFEST_DESCRIPTION_MAX_LENGTH,
   MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
+  MINIMUM_RELEASE_AGE_MAX_HOURS,
 } from './limits.ts';
 import { findPackageEntry, listPackageEntries, packageNameSchema, scopeSchema } from './names.ts';
 import { rattleRevisionSchema } from './toolchains.ts';
@@ -73,7 +74,9 @@ const manifestFields = {
   targets: z.array(z.string().min(1)).default([]),
   proof: proofDeclarationSchema.nullable().default(null),
   // A version younger than this is not installed, unless an exclusion names its package.
-  minimumReleaseAgeHours: z.number().int().min(0).default(MINIMUM_RELEASE_AGE_DEFAULT_HOURS),
+  minimumReleaseAgeHours: z.number().int().min(0).max(MINIMUM_RELEASE_AGE_MAX_HOURS).default(
+    MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
+  ),
   minimumReleaseAgeExclude: z.array(releaseAgeExclusionSchema).default([]),
 };
 
