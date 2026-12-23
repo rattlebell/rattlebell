@@ -24,6 +24,9 @@ export type DirectRecipe = {
   linuxLogic: LogicLibrary[];
   // Each after its dependencies.
   libraryCrates: LibraryCrate[];
+  // The SHA-256 over what the steps read of the proof kit itself, as computeTreeDigest sums it. Bazel refuses the
+  // recorded results of a tree in which one of these files changed, so the direct route has to as well.
+  treeSha256: string;
 };
 
 const logic: LogicLibrary[] = [
@@ -83,6 +86,7 @@ const recipe3237c14: DirectRecipe = {
     { name: 'heap', dependencyNames: ['core', 'access', 'os'] },
     { name: 'std', dependencyNames: ['core', 'access', 'alloc', 'global', 'heap', 'os'] },
   ],
+  treeSha256: '2dc598a1ee71fb306eb61928ed3d2b0cac80080d244f0e037873fd00ef1f9a51',
 };
 
 const recipes: Record<string, DirectRecipe> = {

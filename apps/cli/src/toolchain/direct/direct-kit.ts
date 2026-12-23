@@ -26,9 +26,20 @@ import { runDirectSteps } from './run-steps.ts';
 const CALL_TABLE_LOCK_PATH = 'logic/linux/table/model.lock';
 const RECORDED_RESULTS_PATH = 'build/checked';
 
-// What the steps of a project read of a library crate; the proof kit records the first four and the direct kit adds the
-// compiled ones.
-const RECORDED_EXTENSIONS = ['contracts', 'contracts.layouts', 'contracts.below', 'contracts.records', 'theorem'];
+// What the proof kit records of each library crate. No step of a project reads the last two, but Bazel builds nothing
+// on a library crate without them.
+const RECORDED_EXTENSIONS = [
+  'contracts',
+  'contracts.layouts',
+  'contracts.below',
+  'contracts.records',
+  'theorem',
+  'tests.theorem',
+  'typing',
+];
+
+// Lists the files of a direct kit as they were when it was made.
+const LISTING_FILE_NAME = 'files.json';
 
 const buildKitUnusableError = (treeFolderPath: string, fault: string): BellError =>
 {
@@ -40,6 +51,15 @@ const buildKitUnusableError = (treeFolderPath: string, fault: string): BellError
   };
 };
 
+const buildKitChangedError = (kitFolderPath: string): BellError =>
+{
+  return {
+    code: 'rattle-tree-incomplete',
+    message: `${kitFolderPath}, which bell prepared for direct checks, has changed since.`,
+    fix: 'Delete that folder, then run the check again, which prepares it anew.',
+  };
+};
+
 const listFilesBelow = async (folderPath: string): Promise<string[]> =>
 {
   const entries = await readdir(folderPath, { recursive: true, withFileTypes: true });
@@ -47,6 +67,64 @@ const listFilesBelow = async (folderPath: string): Promise<string[]> =>
   return entries.filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name).slice(folderPath.length + 1))
     .toSorted(compareCodeUnits);
+};
+
+// Sums the compiler, the library crates and the sources of the logic of a proof kit, each file by its path and its bytes.
+export const computeTreeDigest = async (recipe: DirectRecipe, treeFolderPath: string): Promise<string> =>
+{
+  const hash = createHash('sha256');
+  const folderPaths = [
+    ...recipe.libraryCrates.map((libraryCrate) => `library/${libraryCrate.name}`),
+    ...recipe.linuxLogic.flatMap(({ sourceFolderPath }) => sourceFolderPath === null ? [] : [sourceFolderPath]),
+  ];
+
+  const addFiles = async (filePaths: string[]): Promise<void> =>
+  {
+    const contents = await Promise.all(filePaths.map((filePath) => readFile(join(treeFolderPath, filePath))));
+
+    for (const [index, bytes] of contents.entries())
+    {
+      hash.update(`${filePaths[index]}\0${bytes.length}\0`).update(bytes);
+    }
+  };
+
+  await addFiles([TOOLCHAIN_COMPILER_PATH]);
+
+  for (const folderPath of folderPaths)
+  {
+    const paths = await listFilesBelow(join(treeFolderPath, folderPath));
+
+    await addFiles(paths.map((path) => `${folderPath}/${path}`));
+  }
+
+  return hash.digest('hex');
+};
+
+// The size and the time of each file of a direct kit, which tell a change by accident as Bazel tells one in its outputs.
+// They stop nobody who means to forge a kit, who could as well change bell.
+const buildListing = async (kitFolderPath: string): Promise<string> =>
+{
+  const paths = (await listFilesBelow(kitFolderPath)).filter((path) => path !== LISTING_FILE_NAME);
+  const lines = await Promise.all(paths.map(async (path) =>
+  {
+    const stats = await stat(join(kitFolderPath, path));
+
+    return [path, stats.size, stats.mtimeMs];
+  }));
+
+  return JSON.stringify(lines);
+};
+
+const isKitUnchanged = async (kitFolderPath: string): Promise<boolean> =>
+{
+  try
+  {
+    return await readFile(join(kitFolderPath, LISTING_FILE_NAME), 'utf8') === await buildListing(kitFolderPath);
+  }
+  catch
+  {
+    return false;
+  }
 };
 
 // Null, or what is wrong with a record.
@@ -254,6 +332,7 @@ const fillKit = async (
 
   if (compileFault === null)
   {
+    await writeFile(join(kitFolderPath, LISTING_FILE_NAME), await buildListing(kitFolderPath));
     await makeReadOnly(kitFolderPath);
   }
 
@@ -274,6 +353,25 @@ export const loadDirectKit = async (params: {
 }): Promise<BellResult<string>> =>
 {
   const kitFolderPath = join(params.kitsFolderPath, integrityToHexDigest(params.proofKitIntegrity));
+  const treeDigest = await attemptFileSystemCall({
+    action: 'read',
+    path: params.treeFolderPath,
+    call: () => computeTreeDigest(params.recipe, params.treeFolderPath),
+  });
+
+  if (!treeDigest.success)
+  {
+    return treeDigest;
+  }
+
+  if (treeDigest.value !== params.recipe.treeSha256)
+  {
+    return {
+      success: false,
+      error: buildKitUnusableError(params.treeFolderPath, 'its files are not those this bell knows'),
+    };
+  }
+
   const existing = await attemptFileSystemCallTolerating({
     action: 'read',
     path: kitFolderPath,
@@ -288,7 +386,9 @@ export const loadDirectKit = async (params: {
 
   if (existing.value !== null)
   {
-    return { success: true, value: kitFolderPath };
+    return await isKitUnchanged(kitFolderPath)
+      ? { success: true, value: kitFolderPath }
+      : { success: false, error: buildKitChangedError(kitFolderPath) };
   }
 
   params.reportPreparation();

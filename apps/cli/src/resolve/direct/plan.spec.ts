@@ -14,6 +14,7 @@ const recipe: DirectRecipe = {
   logic: [{ name: 'std', sourceFolderPath: 'antt/lib/src' }],
   linuxLogic: [{ name: 'std', sourceFolderPath: 'antt/lib/src' }, { name: 'Host', sourceFolderPath: 'logic/host' }],
   libraryCrates: [{ name: 'core', dependencyNames: [] }, { name: 'std', dependencyNames: ['core'] }],
+  treeSha256: '',
 };
 
 const buildSpecDirectCrate = (params: {
