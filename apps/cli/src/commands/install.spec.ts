@@ -3,11 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { VersionYank } from '@rattlebell/contract/index-document';
 import type { LockedPackage } from '@rattlebell/contract/lockfile';
-
-import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
+import type { Manifest } from '@rattlebell/contract/manifest';
 
 import type { PassedOverPackage } from '../resolve/resolve.ts';
 import type { CombinationRefusal } from '../resolve/version-refusals.ts';
+import type { AddResult } from './add.ts';
 import type { InstallResult } from './install.ts';
 
 import { countTerminalWrites } from '../testing/command-context.ts';
@@ -34,9 +34,11 @@ import {
   toSpecName,
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
+import { SPEC_LOCKED_TOOLCHAIN } from '../testing/project-crates.ts';
 import { addCommand } from './add.ts';
 import { formatInstallSummary, installCommand } from './install.ts';
 import { removeCommand } from './remove.ts';
+import { updateCommand } from './update.ts';
 
 vi.mock('../lib/project.ts', async () =>
 {
@@ -115,6 +117,86 @@ const setUpHttpWithJson = (acceptedCombinations: Record<string, string>[]): void
   specWorld.manifest = buildSpecManifest({ http: '^1.0.0', json: '^1.0.0' });
 };
 
+const runAdd = (argument: string, isUnsafe: boolean): Promise<BellResult<AddResult>> =>
+{
+  return addCommand.run(
+    { options: { 'unsafe': isUnsafe, 'allow-failed-proof': false }, positionals: [argument] },
+    buildSpecCommandContext(),
+  );
+};
+
+// Each command that installs, on the project of setUpTwoRegistryDependencies, and the manifest it leaves there.
+const installingCommands: { title: string; run: () => Promise<BellResult<unknown>>; manifest: Manifest; }[] = [
+  {
+    title: 'bell add',
+    run: () => runAdd('json@^1.2.0', false),
+    manifest: buildSpecManifest({ json: '^1.2.0', acme__file_path: '^2.0.0' }),
+  },
+  {
+    title: 'bell add --unsafe',
+    run: () => runAdd('json@^1.2.0', true),
+    manifest: buildSpecManifest({ acme__file_path: '^2.0.0' }, { unsafeDependencies: { json: '^1.2.0' } }),
+  },
+  {
+    title: 'bell remove',
+    run: () => removeCommand.run({ options: {}, positionals: ['acme__file_path'] }, buildSpecCommandContext()),
+    manifest: buildSpecManifest({ json: '^1.0.0' }),
+  },
+  {
+    title: 'bell install',
+    run: () => runInstall(null),
+    manifest: buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' }),
+  },
+  {
+    title: 'bell update',
+    run: () => updateCommand.run({ options: {}, positionals: [] }, buildSpecCommandContext()),
+    manifest: buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' }),
+  },
+];
+
+describe('each command that installs', () =>
+{
+  beforeEach(() =>
+  {
+    resetSpecWorld();
+    setUpTwoRegistryDependencies();
+  });
+
+  it.each(installingCommands)('$title keeps an edit of both project files made while it resolves', async (command) =>
+  {
+    const description = 'Edited while the command resolved.';
+
+    specWorld.editDuringIndexRead = () =>
+    {
+      specWorld.manifest = { ...specWorld.manifest, description: description };
+      specWorld.lockfile = { ...buildSpecLockfile({}), toolchain: SPEC_LOCKED_TOOLCHAIN };
+    };
+
+    expect(await command.run()).toMatchObject({ success: true });
+    expect(specWorld.manifest).toEqual({ ...command.manifest, description: description });
+    expect(specWorld.savedLockfiles).toMatchObject([{ toolchain: SPEC_LOCKED_TOOLCHAIN }]);
+  });
+
+  it.each(installingCommands)('$title answers a failed record of the project and writes nothing', async (command) =>
+  {
+    specWorld.linkedProjectFailure = {
+      code: 'file-system-failed',
+      message: 'rattlebell could not create the folder /store/.projects: the file system answered EACCES.',
+      fix: 'Fix the rights of /store.',
+    };
+
+    expect(await command.run()).toEqual({ success: false, error: specWorld.linkedProjectFailure });
+    expect(specWorld.writes).toEqual([]);
+    expect(specWorld.tarballFetches).toEqual([]);
+  });
+
+  it.each(installingCommands)('$title writes nothing to the terminal', async (command) =>
+  {
+    expect(await countTerminalWrites(command.run)).toBe(0);
+    expect(specWorld.savedLinks).toHaveLength(1);
+  });
+});
+
 describe('installCommand', () =>
 {
   beforeEach(() =>
@@ -163,36 +245,14 @@ describe('installCommand', () =>
     expect(specWorld.linkedProjectFolderPaths).toEqual([SPEC_PROJECT_FOLDER_PATH]);
   });
 
-  it('answers the failure of the record of the project and fetches and links nothing', async () =>
-  {
-    setUpTwoRegistryDependencies();
-    specWorld.linkedProjectFailure = {
-      code: 'file-system-failed',
-      message: 'rattlebell could not create the folder /store/.projects: the file system answered EACCES.',
-      fix: 'Fix the rights of /store.',
-    };
-
-    const installed = await runInstall(null);
-
-    expect(installed).toEqual({ success: false, error: specWorld.linkedProjectFailure });
-    expect(specWorld.writes).toEqual([]);
-    expect(specWorld.tarballFetches).toEqual([]);
-    expect(specWorld.savedLinks).toEqual([]);
-  });
-
   it('keeps the toolchain entry of the lockfile when it writes the lockfile', async () =>
   {
     setUpTwoRegistryDependencies();
-    const toolchain = {
-      rattle: rattleRevisionSchema.parse('a'.repeat(40)),
-      target: 'x86_64-linux' as const,
-      integrity: buildSpecIntegrity('rattle', '1.0.0'),
-    };
-    specWorld.lockfile = { ...buildSpecLockfile({}), toolchain: toolchain };
+    specWorld.lockfile = { ...buildSpecLockfile({}), toolchain: SPEC_LOCKED_TOOLCHAIN };
 
     await runInstall(null);
 
-    expect(specWorld.savedLockfiles).toEqual([{ ...lockedTwoRegistryDependencies, toolchain: toolchain }]);
+    expect(specWorld.savedLockfiles).toEqual([{ ...lockedTwoRegistryDependencies, toolchain: SPEC_LOCKED_TOOLCHAIN }]);
   });
 
   it('answers the packages it fetched as downloaded, and the link changes of saveCrateLinks as they are', async () =>
@@ -741,27 +801,6 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
       }]);
     },
   );
-
-  it('writes nothing to the terminal in a run of install, add, or remove', async () =>
-  {
-    setUpTwoRegistryDependencies();
-    publishSpecPackage('yaml', ['0.3.0']);
-
-    const context = buildSpecCommandContext();
-
-    const writeCount = await countTerminalWrites(async () =>
-    {
-      await runInstall(null);
-      await addCommand.run(
-        { options: { 'unsafe': false, 'allow-failed-proof': false }, positionals: ['yaml'] },
-        context,
-      );
-      await removeCommand.run({ options: {}, positionals: ['yaml'] }, context);
-    });
-
-    expect(writeCount).toBe(0);
-    expect(specWorld.writes).toContain('manifest');
-  });
 });
 
 const lockedPathPackage: LockedPackage = { source: 'path', path: '../lib', dependencies: [] };

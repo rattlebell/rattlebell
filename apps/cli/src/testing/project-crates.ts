@@ -9,8 +9,8 @@ import { rattleRevisionSchema, toolchainTargetSchema } from '@rattlebell/contrac
 import { integritySchema } from '@rattlebell/contract/versions';
 import { vi } from 'vitest';
 
-import { loadInstalledLockfile } from '../lib/lockfile.ts';
-import { loadManifest, loadProject } from '../lib/project.ts';
+import { loadInstalledProjectFiles } from '../lib/project-files.ts';
+import { loadManifest } from '../lib/project.ts';
 import { buildCrateLinkFolderPath } from '../resolve/build-plan.ts';
 
 export const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
@@ -74,8 +74,8 @@ export const specAppLockfile: Lockfile = lockfileSchema.parse({
   packages: { geometry: buildSpecRegistryEntry([]) },
 });
 
-// Answers as the spec project installed in projectFolderPath; the spec mocks ../lib/project.ts and ../lib/lockfile.ts,
-// whose mocks this module imports.
+// Answers as the spec project installed in projectFolderPath; the spec mocks ../lib/project.ts and
+// ../lib/project-files.ts, whose mocks this module imports.
 export const arrangeSpecInstalledProject = (params: {
   projectFolderPath: string;
   projectManifest: Manifest;
@@ -83,11 +83,13 @@ export const arrangeSpecInstalledProject = (params: {
 {
   const geometryFolderPath = buildCrateLinkFolderPath(params.projectFolderPath, specGeometryManifest.name);
 
-  vi.mocked(loadProject).mockResolvedValue({
+  vi.mocked(loadInstalledProjectFiles).mockResolvedValue({
     success: true,
-    value: { folderPath: params.projectFolderPath, manifest: params.projectManifest },
+    value: {
+      project: { folderPath: params.projectFolderPath, manifest: params.projectManifest },
+      lockfile: specAppLockfile,
+    },
   });
-  vi.mocked(loadInstalledLockfile).mockResolvedValue({ success: true, value: specAppLockfile });
   vi.mocked(loadManifest).mockImplementation((folderPath) =>
   {
     if (folderPath === geometryFolderPath)

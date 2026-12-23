@@ -1,5 +1,5 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
+import type { LockedToolchain } from '@rattlebell/contract/lockfile';
 import type { IndexToolchain, RattleRevision, ToolchainIdentity } from '@rattlebell/contract/toolchains';
 import type { Integrity } from '@rattlebell/contract/versions';
 
@@ -12,14 +12,13 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 
 import type { Command, CommandContext } from '../command.ts';
-import type { Project } from '../lib/project.ts';
+import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { UnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import type { ProofKitState } from '../resolve/proof-kit-state.ts';
 import type { ProofKitInstallPlan, ProofKitInstallResult } from '../toolchain/proof-kit.ts';
 
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
-import { loadLockfile, saveLockfile } from '../lib/lockfile.ts';
-import { loadManifest, loadProject, saveManifest } from '../lib/project.ts';
+import { loadNearestProjectFiles, loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
 import { toArchiveStream } from '../lib/registry.ts';
 import { toListedToolchain } from '../lib/toolchain-store.ts';
 import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
@@ -76,29 +75,12 @@ export type ToolchainLsResult = {
   toolchains: ToolchainLsEntry[];
 };
 
-type ProjectFiles = {
-  project: Project;
-  lockfile: Lockfile | null;
-};
-
 // null outside a project, where bell installs into the store and writes no file.
-const loadProjectFiles = async (cwd: string): Promise<BellResult<ProjectFiles | null>> =>
+const findNearestProjectFiles = async (cwd: string): Promise<BellResult<ProjectFiles | null>> =>
 {
-  const project = await loadProject(cwd);
+  const files = await loadNearestProjectFiles(cwd);
 
-  if (!project.success)
-  {
-    return project.error.code === 'manifest-not-found' ? { success: true, value: null } : project;
-  }
-
-  const lockfile = await loadLockfile(project.value.folderPath);
-
-  if (!lockfile.success)
-  {
-    return lockfile;
-  }
-
-  return { success: true, value: { project: project.value, lockfile: lockfile.value } };
+  return !files.success && files.error.code === 'manifest-not-found' ? { success: true, value: null } : files;
 };
 
 const parseRattleArgument = (positionals: string[]): BellResult<RattleRevision | null> =>
@@ -463,37 +445,14 @@ const findChangeSinceReview = (params: {
     : `${LOCKFILE_FILE_NAME} locks other packages`;
 };
 
-// Reads the project files again right before it writes them, so an edit made during the question or the download
-// stays, and sets the pin and the locked toolchain alone.
-const saveProjectToolchain = async (params: {
+// Sets the pin and the locked toolchain alone.
+const planProjectToolchain = (params: {
   reviewed: ProjectFiles;
+  current: ProjectFiles;
   toolchain: LockedToolchain;
-}): Promise<BellResult<null>> =>
+}): BellResult<ProjectFilesPlan> =>
 {
-  const folderPath = params.reviewed.project.folderPath;
-  const manifest = await loadManifest(folderPath);
-
-  if (!manifest.success)
-  {
-    return manifest;
-  }
-
-  const currentLockfile = await loadLockfile(folderPath);
-
-  if (!currentLockfile.success)
-  {
-    return currentLockfile;
-  }
-
-  const current: ProjectFiles = {
-    project: { folderPath: folderPath, manifest: manifest.value },
-    lockfile: currentLockfile.value,
-  };
-  const change = findChangeSinceReview({
-    reviewed: params.reviewed,
-    current: current,
-    toolchain: params.toolchain,
-  });
+  const change = findChangeSinceReview(params);
 
   if (change !== null)
   {
@@ -508,30 +467,23 @@ const saveProjectToolchain = async (params: {
     };
   }
 
-  const mismatch = findLockedIntegrityMismatch(current.lockfile?.toolchain ?? null, params.toolchain);
+  const mismatch = findLockedIntegrityMismatch(params.current.lockfile?.toolchain ?? null, params.toolchain);
 
   if (mismatch !== null)
   {
     return { success: false, error: mismatch };
   }
 
-  if (isPinChanged(current, params.toolchain))
-  {
-    const saved = await saveManifest({
-      folderPath: folderPath,
-      manifest: { ...current.project.manifest, rattle: params.toolchain.rattle },
-    });
-
-    if (!saved.success)
-    {
-      return saved;
-    }
-  }
-
-  const lockfile: Lockfile = { ...(current.lockfile ?? { formatVersion: 1, packages: {} }) };
-  lockfile.toolchain = params.toolchain;
-
-  return saveLockfile({ projectFolderPath: folderPath, lockfile: lockfile });
+  return {
+    success: true,
+    value: {
+      manifest: { ...params.current.project.manifest, rattle: params.toolchain.rattle },
+      lockfile: {
+        ...(params.current.lockfile ?? { formatVersion: 1, packages: {} }),
+        toolchain: params.toolchain,
+      },
+    },
+  };
 };
 
 export const toolchainInstallCommand: Command<'toolchain install', ToolchainInstallResult> = {
@@ -544,7 +496,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       return rattle;
     }
 
-    const files = await loadProjectFiles(context.cwd);
+    const files = await findNearestProjectFiles(context.cwd);
 
     if (!files.success)
     {
@@ -658,9 +610,18 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
 
     if (files.value !== null)
     {
-      const saved = await saveProjectToolchain({
-        reviewed: files.value,
-        toolchain: installed.value.toolchain,
+      const reviewed = files.value;
+
+      const saved = await updateProjectFiles({
+        loadInputs: () => loadProjectFiles(reviewed.project.folderPath),
+        prepareUpdate: (current) =>
+        {
+          return Promise.resolve(planProjectToolchain({
+            reviewed: reviewed,
+            current: current,
+            toolchain: installed.value.toolchain,
+          }));
+        },
       });
 
       if (!saved.success)
@@ -693,7 +654,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
 export const toolchainLsCommand: Command<'toolchain ls', ToolchainLsResult> = {
   run: async (_, context) =>
   {
-    const files = await loadProjectFiles(context.cwd);
+    const files = await findNearestProjectFiles(context.cwd);
 
     if (!files.success)
     {

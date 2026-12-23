@@ -54,6 +54,8 @@ type SpecStoreAdd = {
 // The disk, the registry, and the store of one spec, behind the fakes of the modules the commands call.
 type SpecWorld = {
   manifest: Manifest;
+  // The answer of loadManifest instead of the manifest.
+  manifestFailure: BellError | null;
   lockfile: Lockfile | null;
   locals: Record<PackageName, LocalPackage>;
   resolutionError: BellError | null;
@@ -64,6 +66,8 @@ type SpecWorld = {
   storedPackages: Set<string>;
   integrityMismatches: Set<string>;
   storeAdds: SpecStoreAdd[];
+  // What a person does to the project while the next index request waits for its answer; it runs once.
+  editDuringIndexRead: (() => void) | null;
   indexReads: string[];
   tarballFetches: string[];
   savedManifests: Manifest[];
@@ -130,6 +134,7 @@ const buildEmptySpecWorld = (): SpecWorld =>
 {
   return {
     manifest: buildSpecManifest({}),
+    manifestFailure: null,
     lockfile: null,
     locals: {},
     resolutionError: null,
@@ -139,6 +144,7 @@ const buildEmptySpecWorld = (): SpecWorld =>
     storedPackages: new Set(),
     integrityMismatches: new Set(),
     storeAdds: [],
+    editDuringIndexRead: null,
     indexReads: [],
     tarballFetches: [],
     savedManifests: [],
@@ -416,7 +422,11 @@ export const fakeResolveModule: typeof ResolveModule = {
 export const fakeProjectModule: typeof ProjectModule = {
   loadManifest: () =>
   {
-    return Promise.resolve({ success: true, value: specWorld.manifest });
+    return Promise.resolve(
+      specWorld.manifestFailure === null
+        ? { success: true, value: specWorld.manifest }
+        : { success: false, error: specWorld.manifestFailure },
+    );
   },
   loadProject: () =>
   {
@@ -442,22 +452,6 @@ export const fakeProjectModule: typeof ProjectModule = {
 export const fakeLockfileModule: typeof LockfileModule = {
   loadLockfile: () =>
   {
-    return Promise.resolve({ success: true, value: specWorld.lockfile });
-  },
-  loadInstalledLockfile: (projectFolderPath, rerunCommandLine) =>
-  {
-    if (specWorld.lockfile === null)
-    {
-      return Promise.resolve({
-        success: false,
-        error: {
-          code: 'not-installed',
-          message: `The project folder ${projectFolderPath} holds no rattlebell.lock.`,
-          fix: `Run \`bell install\`, then run \`${rerunCommandLine}\` again.`,
-        },
-      });
-    }
-
     return Promise.resolve({ success: true, value: specWorld.lockfile });
   },
   saveLockfile: (params) =>
@@ -597,7 +591,11 @@ const answerSpecRequest = (url: string): Response =>
   {
     if (url === `${SPEC_REGISTRY_URL}/api/v1/packages/${document.name}/index`)
     {
+      const edit = specWorld.editDuringIndexRead;
+
       specWorld.indexReads.push(document.name);
+      specWorld.editDuringIndexRead = null;
+      edit?.();
 
       return Response.json(document);
     }
