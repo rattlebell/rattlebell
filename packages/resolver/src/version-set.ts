@@ -24,6 +24,14 @@ export const buildPackageVersions = (versions: Version[]): PackageVersions =>
   return { all: (1n << BigInt(singles.size)) - 1n, singles: singles, admittedByRange: new Map() };
 };
 
+// By the text of the version list: the bits depend on the versions and their order alone, not on the package.
+export type KnownPackageVersions = Map<string, PackageVersions>;
+
+export const getOrBuildPackageVersions = (known: KnownPackageVersions, versions: Version[]): PackageVersions =>
+{
+  return getOrBuildValue(known, versions.join(' '), () => buildPackageVersions(versions));
+};
+
 // Empty for a version the package does not hold, such as one an accepted combination names and a yank took away.
 export const getSingleVersionSet = (versions: PackageVersions, version: Version): VersionSet =>
 {

@@ -676,7 +676,7 @@ describe('resolvePlatformCheck', () =>
 
   it('gives up on packages that contradict each other, and answers no conflict', async () =>
   {
-    const packages = Object.entries(buildContradictingDependencies(20)).map(([name, versions]) =>
+    const packages = Object.entries(buildContradictingDependencies(64)).map(([name, versions]) =>
     {
       const facts = Object.entries(versions).map(([version, dependencies]) =>
       {
@@ -687,8 +687,8 @@ describe('resolvePlatformCheck', () =>
     });
     const loadVersions = buildLoadVersions(Object.fromEntries(packages));
 
-    expect(await resolve(buildContradictingRootRanges(20), loadVersions)).toEqual({ kind: 'gave-up' });
-  }, 60_000);
+    expect(await resolve(buildContradictingRootRanges(64), loadVersions)).toEqual({ kind: 'gave-up' });
+  }, 30_000);
 
   it('passes on the failure of a read', async () =>
   {

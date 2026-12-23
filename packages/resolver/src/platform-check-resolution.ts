@@ -6,6 +6,7 @@ import type { RattleRevision } from '@rattlebell/contract/toolchains';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
 import type { SearchBudget, SearchCandidate, SearchConflictCause, SearchOutcomeWithinBounds } from './search.ts';
+import type { KnownPackageVersions } from './version-set.ts';
 
 import { isVersionResolvable } from '@rattlebell/contract/index-document';
 import { listPackageNames, listSortedPackageEntries } from '@rattlebell/contract/names';
@@ -15,8 +16,8 @@ import { memoizeLoad } from './memoize-load.ts';
 import { buildUnresolvableReason, findContradictedCombinations, searchDependencies } from './search.ts';
 
 // The versions all searches of one resolution may try together, because each version below can start searches of its own.
-// A chain of n queued checks takes n(n+1)/2 tries, so the bound holds one of about 630. Measured, 500 of them took
-// 125,250 tries in about 30 s, and 64 packages that contradict each other reached the bound in 6 to 7 s.
+// A chain of n queued checks takes n(n+1)/2 tries, so the bound holds one of about 630; measured, 500 took 125,250 tries
+// in about 36 s. Packages that contradict each other end at the bound of one search before they reach this one.
 const PLATFORM_CHECK_VERSION_TRY_MAX_COUNT = 200_000;
 
 // Waits for its start, or is still to come: the first check of a version just published, or a further one of an
@@ -111,6 +112,7 @@ type ResolutionContext = {
   // By name and version: a pending check of theirs counts as none.
   passedOverKeys: Set<string>;
   budget: SearchBudget;
+  knownPackageVersions: KnownPackageVersions;
 };
 
 const formatVersionKey = (name: PackageName, version: Version): string =>
@@ -124,7 +126,7 @@ const listResolvableVersions = (versions: VersionFacts[]): VersionFacts[] =>
 };
 
 const searchBelow = async <TCandidate extends SearchCandidate>(params: {
-  budget: SearchBudget;
+  context: ResolutionContext;
   dependent: DependentVersion;
   loadCandidates: (name: PackageName) => Promise<TCandidate[]>;
 }): Promise<SearchOutcomeWithinBounds<TCandidate, never>> =>
@@ -141,7 +143,8 @@ const searchBelow = async <TCandidate extends SearchCandidate>(params: {
     {
       return { success: true, value: await params.loadCandidates(name) };
     },
-    budget: params.budget,
+    budget: params.context.budget,
+    knownPackageVersions: params.context.knownPackageVersions,
   });
 
   if (outcome.kind === 'gave-up')
@@ -180,7 +183,7 @@ const findExpectedGraph = async (
 ): Promise<ExpectedGraph | null> =>
 {
   const outcome = await searchBelow({
-    budget: context.budget,
+    context: context,
     dependent: dependent,
     loadCandidates: (name) => loadCheckableCandidates(context, name),
   });
@@ -333,7 +336,7 @@ const resolveWithoutExpectedGraph = async (
   // In a circle, a version below can be expected with nothing but a graph that leads back to this one. Its own check
   // can still build with an older graph, so the answer names it: this search leaves the combinations aside.
   const unboundOutcome = await searchBelow({
-    budget: context.budget,
+    context: context,
     dependent: dependent,
     loadCandidates: async (name) =>
     {
@@ -350,7 +353,7 @@ const resolveWithoutExpectedGraph = async (
   }
 
   const outcome = await searchBelow({
-    budget: context.budget,
+    context: context,
     dependent: dependent,
     loadCandidates: async (name) =>
     {
@@ -544,6 +547,7 @@ export const resolvePlatformCheck = async (params: {
     expectedGraphs: new Map(),
     passedOverKeys: new Set(),
     budget: { versionTriesLeft: PLATFORM_CHECK_VERSION_TRY_MAX_COUNT },
+    knownPackageVersions: new Map(),
   };
 
   try

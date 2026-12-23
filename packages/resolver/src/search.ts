@@ -5,7 +5,7 @@ import type { DependencyCombination } from '@rattlebell/contract/platform-checks
 import type { Range, Version } from '@rattlebell/contract/versions';
 
 import type { LearnedConflicts, MendingVersions, OpenVersions } from './learned-conflicts.ts';
-import type { PackageVersions, VersionSet } from './version-set.ts';
+import type { KnownPackageVersions, PackageVersions, VersionSet } from './version-set.ts';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getEffectiveRange } from '@rattlebell/contract/manifest';
@@ -20,7 +20,12 @@ import { isVersionSatisfying } from '@rattlebell/contract/versions';
 import { getOrBuildValue } from './get-or-build-value.ts';
 import { findLearnedConflict, isConflictStanding, learnConflict } from './learned-conflicts.ts';
 import { memoizeLoad } from './memoize-load.ts';
-import { buildPackageVersions, EMPTY_VERSION_SET, getAdmittedVersionSet, getSingleVersionSet } from './version-set.ts';
+import {
+  EMPTY_VERSION_SET,
+  getAdmittedVersionSet,
+  getOrBuildPackageVersions,
+  getSingleVersionSet,
+} from './version-set.ts';
 
 // The versions one search may try. Measured, a graph without contradictions took one try per package up to 1,481 of
 // them, and 13 packages that all contradict each other already exceed the bound. Reaching it took 1 to 2 s with 20 of
@@ -959,8 +964,12 @@ export const searchDependencies = async <TCandidate extends SearchCandidate, TEr
   // A bound that several searches share, beside the VERSION_TRY_MAX_COUNT of each. Optional for the registry, whose
   // calls may name none.
   budget?: SearchBudget;
+  // Shared by searches over the same packages, so each range is held against equal version lists once and not once per
+  // search.
+  knownPackageVersions?: KnownPackageVersions;
 }): Promise<SearchOutcome<TCandidate, TError>> =>
 {
+  const knownPackageVersions: KnownPackageVersions = params.knownPackageVersions ?? new Map<string, PackageVersions>();
   const requirements = params.requirements.map((declared) => buildRangeRequirement(params.overrides, declared));
   const versionsByName = new Map<PackageName, PackageVersions>();
   const ownBudget: SearchBudget = { versionTriesLeft: VERSION_TRY_MAX_COUNT };
@@ -974,7 +983,9 @@ export const searchDependencies = async <TCandidate extends SearchCandidate, TEr
 
       if (loaded.success)
       {
-        versionsByName.set(name, buildPackageVersions(loaded.value.map((candidate) => candidate.version.version)));
+        const versions = loaded.value.map((candidate) => candidate.version.version);
+
+        versionsByName.set(name, getOrBuildPackageVersions(knownPackageVersions, versions));
       }
 
       return loaded;

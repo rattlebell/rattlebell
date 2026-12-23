@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
+import type { KnownPackageVersions } from './version-set.ts';
+
 import { rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 
-import { buildPackageVersions, EMPTY_VERSION_SET, getAdmittedVersionSet, getSingleVersionSet } from './version-set.ts';
+import {
+  buildPackageVersions,
+  EMPTY_VERSION_SET,
+  getAdmittedVersionSet,
+  getOrBuildPackageVersions,
+  getSingleVersionSet,
+} from './version-set.ts';
 
 const oldest = versionSchema.parse('1.0.0');
 const middle = versionSchema.parse('1.1.0');
@@ -30,6 +38,29 @@ describe('buildPackageVersions', () =>
     const versions = buildPackageVersions(manyVersions);
 
     expect(new Set(manyVersions.map((version) => getSingleVersionSet(versions, version))).size).toBe(100);
+  });
+});
+
+describe('getOrBuildPackageVersions', () =>
+{
+  it('shares one entry between equal lists of versions', () =>
+  {
+    const known: KnownPackageVersions = new Map();
+
+    expect(getOrBuildPackageVersions(known, [newest, oldest])).toBe(getOrBuildPackageVersions(known, [newest, oldest]));
+  });
+
+  it.each([
+    { difference: 'other versions', versions: [newest, middle] },
+    { difference: 'another order', versions: [oldest, newest] },
+  ])('builds an entry of its own for a list with $difference', ({ versions }) =>
+  {
+    const known: KnownPackageVersions = new Map();
+    const first = getOrBuildPackageVersions(known, [newest, oldest]);
+    const second = getOrBuildPackageVersions(known, versions);
+
+    expect(second).not.toBe(first);
+    expect(second).toEqual(buildPackageVersions(versions));
   });
 });
 
