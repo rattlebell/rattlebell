@@ -215,27 +215,21 @@ describe('bell why', () =>
     },
   );
 
-  it('answers not-in-graph for a name the lockfile does not hold', async () =>
+  it.each([
+    ['@acme/missing'],
+    // Object.prototype holds a member of this name.
+    ['constructor'],
+  ])('answers not-in-graph for the name %s, which the lockfile does not hold', async (name) =>
   {
     arrangeInstalledProject();
 
-    const error = getSpecError(await runWhy(['@acme/missing']));
+    const error = getSpecError(await runWhy([name]));
 
     expect(error.code).toBe('not-in-graph');
-    expect(error.message).toContain('@acme/missing');
+    expect(error.message).toContain(`holds no package ${name}`);
     expect(error.message).toContain('/project');
     expect(error.fix).toContain('bell install');
-    expect(error.fix).toContain('bell why @acme/missing');
-  });
-
-  it('answers not-in-graph for the name constructor, which Object.prototype holds and the lockfile does not', async () =>
-  {
-    arrangeInstalledProject();
-
-    const error = getSpecError(await runWhy(['constructor']));
-
-    expect(error.code).toBe('not-in-graph');
-    expect(error.message).toContain('holds no package constructor');
+    expect(error.fix).toContain(`bell why ${name}`);
   });
 
   it('answers the chain to a package named constructor that the lockfile holds', async () =>
