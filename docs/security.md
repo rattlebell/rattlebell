@@ -2,6 +2,12 @@
 
 This page gathers what rattlebell does to keep a package and its install safe, what each part protects against, and what rattlebell does not check.
 
+The safe choice is the default. Many package managers leave it to you to know the options that make an install safe; `bell` asks you to name what you want less safe, such as with `--no-frozen-lockfile` or an entry in `unsafeDependencies`. Where a part has such an opt-out, its section names it.
+
+An agent that installs unattended takes the defaults as they are, so they must be the safe ones. It can read these docs as `/llms.txt` or as an agent skill, and each error of `bell` carries a `fix`, a ready prompt for it. See [For AI agents](/docs/getting-started#for-ai-agents).
+
+rattlebell is in beta and may be broken: nothing on this page is audited or proven in the field yet. What the page describes is the design.
+
 ## The integrity of a tarball
 
 It protects against a tarball that was changed after its publish, in storage or on the way to you.
@@ -9,6 +15,12 @@ It protects against a tarball that was changed after its publish, in storage or 
 At a publish, the registry computes the SHA-256 of the uploaded tarball and stores it as the integrity of the version, written as `sha256-` followed by the hash in base64. `bell install` pins it in `rattlebell.lock` for each package of the registry. Before it unpacks a tarball, `bell` reads it whole and compares its SHA-256 with the integrity of the lockfile; a tarball that does not match fails with `integrity-mismatch`, and not a byte of it is unpacked. An install that resolves against the registry also fails with `integrity-mismatch` when the lockfile pins another integrity than the registry holds.
 
 A package that passed the check stays in the store, read-only, in a folder that its version and that integrity name, and `bell` takes it from there without hashing it again. A lockfile that pins another integrity for the version reaches no such folder, so `bell` fetches the tarball and checks it against the integrity of that lockfile. See [Lockfile](/docs/lockfile#integrity) and [the store](/docs/installing#the-store).
+
+## The lockfile
+
+It protects against a run in CI that installs something other than what the lockfile you committed pins.
+
+`bell install` always writes `rattlebell.lock`, which pins every package of the graph. When the environment sets `CI`, the lockfile is frozen: the install takes it as it stands and fails with `lockfile-frozen` instead of changing it. `bell install --no-frozen-lockfile` opts out. See [Frozen lockfile](/docs/lockfile#frozen-lockfile).
 
 ## The minimum release age
 
