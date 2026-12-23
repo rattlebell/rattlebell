@@ -166,26 +166,6 @@ const VERDICT_ROOT_RELATIVE_PATH = 'src/main.rt';
 // It states no goal of its own, so its verdict fails only for what the library it links leaves open.
 const VERDICT_ROOT_SOURCE = 'fn main() {}\n';
 
-const formatVerdictBuildFile = (params: {
-  verdictToken: string;
-  libraryLabel: string;
-}): string =>
-{
-  const ruleName = crateKindRuleNames.program;
-  const dependencyLabels = [RATTLE_STD_LABEL, params.libraryLabel];
-
-  return `${GENERATED_FILE_HEADER}
-
-load(${formatStarlarkString(RATTLE_RULES_LABEL)}, ${formatStarlarkString(ruleName)})
-
-${ruleName}(
-    name = ${formatStarlarkString(params.verdictToken)},
-    root = ${formatStarlarkString(VERDICT_ROOT_RELATIVE_PATH)},
-    deps = [${dependencyLabels.map(formatStarlarkString).join(', ')}],
-)
-`;
-};
-
 const isControlCharacter = (character: string): boolean =>
 {
   const codePoint = character.codePointAt(0);
@@ -300,24 +280,25 @@ local_path_override(
 `;
 };
 
-const formatCrateBuildFile = (params: {
-  crate: ProjectCrate;
+const formatBuildFile = (params: {
   kind: CheckCrateKind;
+  name: string;
+  // The root file, relative to the folder of the build file.
+  rootPath: string;
+  // Beside std, which every crate depends on.
+  dependencyLabels: string[];
 }): string =>
 {
   const ruleName = crateKindRuleNames[params.kind];
-  const dependencyLabels = [
-    RATTLE_STD_LABEL,
-    ...params.crate.dependencyNames.map((dependencyName) => buildOwnTarget(dependencyName).label),
-  ];
+  const dependencyLabels = [RATTLE_STD_LABEL, ...params.dependencyLabels];
 
   return `${GENERATED_FILE_HEADER}
 
 load(${formatStarlarkString(RATTLE_RULES_LABEL)}, ${formatStarlarkString(ruleName)})
 
 ${ruleName}(
-    name = ${formatStarlarkString(params.crate.name)},
-    root = ${formatStarlarkString(params.crate.manifest.root)},
+    name = ${formatStarlarkString(params.name)},
+    root = ${formatStarlarkString(params.rootPath)},
     deps = [${dependencyLabels.map(formatStarlarkString).join(', ')}],
 )
 `;
@@ -424,7 +405,12 @@ export const planCheck = (params: {
   {
     return {
       relativePath: `${plannedCrate.checkCrate.ownTarget.bazelPackage}/BUILD.bazel`,
-      text: formatCrateBuildFile({ crate: plannedCrate.projectCrate, kind: plannedCrate.checkCrate.kind }),
+      text: formatBuildFile({
+        kind: plannedCrate.checkCrate.kind,
+        name: plannedCrate.checkCrate.name,
+        rootPath: plannedCrate.projectCrate.manifest.root,
+        dependencyLabels: plannedCrate.checkCrate.dependencyNames.map((name) => buildOwnTarget(name).label),
+      }),
     };
   });
 
@@ -435,7 +421,12 @@ export const planCheck = (params: {
     return [
       {
         relativePath: `${crate.verdictTarget.bazelPackage}/BUILD.bazel`,
-        text: formatVerdictBuildFile({ verdictToken: verdictToken, libraryLabel: crate.ownTarget.label }),
+        text: formatBuildFile({
+          kind: 'program',
+          name: verdictToken,
+          rootPath: VERDICT_ROOT_RELATIVE_PATH,
+          dependencyLabels: [crate.ownTarget.label],
+        }),
       },
       {
         relativePath: `${crate.verdictTarget.bazelPackage}/${VERDICT_ROOT_RELATIVE_PATH}`,

@@ -12,6 +12,25 @@ export const buildSpecBodiesFile = (crateName: string, parts: (string | number)[
   }));
 };
 
+// An item as Rattle writes it: the id of its path, 64 bits of FNV-1a, then the length of the path in one byte, and the
+// path.
+export const buildSpecItemParts = (path: string): (string | number)[] =>
+{
+  let id = 0xcbf29ce484222325n;
+
+  for (const segment of path.split('::'))
+  {
+    for (const byte of [...textEncoder.encode(segment), 0xff])
+    {
+      id = BigInt.asUintN(64, (id ^ BigInt(byte)) * 0x100000001b3n);
+    }
+  }
+
+  const idBytes = Array.from({ length: 8 }, (_, index) => Number((id >> BigInt(8 * index)) & 0xffn));
+
+  return [...idBytes, path.length, path];
+};
+
 // The files Rattle 3237c14 wrote for small libraries, each as base64 below the source it was built from. A source may
 // hold functions beside these, left out where they play no part.
 
