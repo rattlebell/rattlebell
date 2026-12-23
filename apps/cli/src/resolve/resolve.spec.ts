@@ -14,6 +14,7 @@ import type { CandidateRefusal } from './version-refusals.ts';
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { manifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { buildContradictingDependencies } from '@rattlebell/resolver/contradicting-packages.fixtures';
 
 import {
   buildSpecAcceptedCheck,
@@ -2314,4 +2315,51 @@ describe('resolveDependencies with accepted combinations', () =>
 
     expect(error.fix).toBe(`Stop and ask your user which of these ways to take. ${example.ways}`);
   });
+});
+
+describe('resolveDependencies on packages that contradict each other', () =>
+{
+  const contradictingPackages = Object.entries(buildContradictingDependencies(20));
+  const contradictingRanges = Object.fromEntries(contradictingPackages.map(([name]) => [name, '>=1.0.0']));
+  const contradictingDocuments = contradictingPackages.map(([name, versions]) =>
+  {
+    return buildIndexDocument(
+      name,
+      Object.entries(versions).map(([version, dependencies]) => ({ version: version, dependencies: dependencies })),
+    );
+  });
+
+  it('answers resolution-gave-up with the packages, and claims no conflict', async () =>
+  {
+    const error = expectError(
+      await resolveWith({
+        root: buildManifest({ dependencies: contradictingRanges }),
+        documents: contradictingDocuments,
+      }),
+    );
+
+    expect(error.code).toBe('resolution-gave-up');
+    expect(error.message).toMatch(
+      /^The search for versions that fit together gave up after 20,000 versions\. It found no set of them, and it did not prove that there is none\. The ranges and accepted combinations of these packages contradicted each other: (?:p\d+, ){10}and 10 more\.$/u,
+    );
+    expect(error.fix).toBe(
+      'Narrow the range on one of the packages in rattlebell.json, so that fewer versions fit, or force one range for the whole graph with an entry of overrides in rattlebell.json; bell info <name> lists the versions of a package.',
+    );
+  }, 30_000);
+
+  it('names no waiver command when the search without the accepted combinations gave up', async () =>
+  {
+    const error = expectError(
+      await resolveWith({
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0', ...contradictingRanges } }),
+        documents: [buildHttpDocument(['1.0.0']), jsonDocument, ...contradictingDocuments],
+      }),
+    );
+
+    expect(error.code).toBe('version-not-accepted');
+    expect(error.message).toBe(
+      'The platform accepted http 1.0.0 only with json 1.0.0, which ^1.1.0 from the project app keeps out. The search for a graph without the accepted combinations gave up after 20,000 versions, so nobody knows whether an entry of http in unsafeDependencies helps.',
+    );
+    expect(error.fix).toBe(`Stop and ask your user which of these ways to take. ${httpWaysText}`);
+  }, 60_000);
 });

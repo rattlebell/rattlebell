@@ -4,12 +4,32 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
+import type { LearnedConflicts, MendingVersions, OpenVersions } from './learned-conflicts.ts';
+import type { PackageVersions, VersionSet } from './version-set.ts';
+
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getEffectiveRange } from '@rattlebell/contract/manifest';
-import { findPackageEntry, listPackageNames, listSortedPackageEntries } from '@rattlebell/contract/names';
+import {
+  findPackageEntry,
+  listPackageEntries,
+  listPackageNames,
+  listSortedPackageEntries,
+} from '@rattlebell/contract/names';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
+import { findLearnedConflict, isConflictStanding, learnConflict } from './learned-conflicts.ts';
 import { memoizeLoad } from './memoize-load.ts';
+import { buildPackageVersions, EMPTY_VERSION_SET, getAdmittedVersionSet, getSingleVersionSet } from './version-set.ts';
+
+// The versions one search may try. An ordinary graph takes about one try per package, while packages built to
+// contradict each other would take a number that grows with every order of them.
+export const VERSION_TRY_MAX_COUNT = 20_000;
+
+// Counts versions and no time, so a search ends the same way on every machine. Searches that share one count it down
+// together.
+export type SearchBudget = {
+  versionTriesLeft: number;
+};
 
 type RequesterRoot = {
   kind: 'root';
@@ -90,9 +110,9 @@ export type SearchRangeConflictCause = SearchConflictCauseNameTaken | SearchConf
 
 export type SearchConflictCause = SearchRangeConflictCause | SearchConflictCauseCombinationMissing;
 
-// First the first conflict met along the first candidates, then the further ones in the order the search met them: a
-// missing version again only with a requirement no cause before it carries, a missing combination once per version of
-// the holder and names it disputes.
+// First the first conflict of the first candidate tried, as the search met it there or in an earlier branch, then the
+// further ones: a missing version again only with a requirement no cause before it carries, a missing combination once
+// per version of the holder and names it disputes.
 export type SearchConflictCauses = [SearchConflictCause, ...SearchConflictCause[]];
 
 // A version the search tried before the one it took.
@@ -120,21 +140,51 @@ type SearchOutcomeAborted<TError> = {
 type SearchOutcomeConflict = {
   kind: 'conflict';
   causes: SearchConflictCauses;
-  // The decided names whose versions together cause the conflict: only another version of one of them can mend it.
+  // Always empty: no conflict of an ended search has a culprit, a decided name another version of which could mend it.
   culprits: Set<PackageName>;
 };
 
-export type SearchOutcome<TCandidate, TError> =
+// A bound ended the search, so nobody proved that no version fits.
+type SearchOutcomeGaveUp = {
+  kind: 'gave-up';
+  // The packages of the conflicts the search met, the most frequent first; empty when it met none.
+  conflictingNames: PackageName[];
+};
+
+// The outcomes of a search that no bound ended.
+export type SearchOutcomeWithinBounds<TCandidate, TError> =
   | SearchOutcomeResolved<TCandidate>
   | SearchOutcomeAborted<TError>
   | SearchOutcomeConflict;
 
+export type SearchOutcome<TCandidate, TError> = SearchOutcomeWithinBounds<TCandidate, TError> | SearchOutcomeGaveUp;
+
+type MetConflict = {
+  kind: 'conflict';
+  causes: SearchConflictCauses;
+  mendingVersions: MendingVersions;
+};
+
+// How the search ends below a version it tries; another version can still mend a conflict here.
+type BranchOutcome<TCandidate, TError> =
+  | SearchOutcomeResolved<TCandidate>
+  | SearchOutcomeAborted<TError>
+  | SearchOutcomeGaveUp
+  | MetConflict;
+
+type HeldCombinations = {
+  all: DependencyCombination[];
+  // Those no decision contradicts so far.
+  agreeing: DependencyCombination[];
+};
+
 type SearchState<TCandidate> = {
-  // In the order of the decisions, which orders the requirements too.
+  // In the order of the decisions, which orders the combinations and the requirements too.
   decisions: Map<PackageName, TCandidate>;
   // Of each decided version that more than its ranges bind.
-  combinations: Map<PackageName, DependencyCombination[]>;
+  combinations: Map<PackageName, HeldCombinations>;
   requirements: RangeRequirement[];
+  openVersions: OpenVersions;
   rejections: Map<PackageName, SearchRejection[]>;
 };
 
@@ -150,6 +200,15 @@ type SearchContext<TCandidate, TError> = {
   overrides: Overrides;
   decidedFirst: Set<PackageName>;
   loadCandidatesOnce: (name: PackageName) => Promise<Result<TCandidate[], TError>>;
+  // Of every name whose candidates are loaded.
+  versionsByName: Map<PackageName, PackageVersions>;
+  // Built once per candidate, so one requirement is one object in every branch of the search.
+  requirementsByCandidate: Map<SearchCandidate, RangeRequirement[]>;
+  learned: LearnedConflicts<MetConflict>;
+  // How often each name stood in a conflict the search met itself; one found again among the learned counts no more.
+  conflictCounts: Map<PackageName, number>;
+  // Each try counts against every one of them.
+  budgets: SearchBudget[];
 };
 
 type UnresolvableReasonUnsatisfied = {
@@ -179,17 +238,15 @@ export type UnresolvableReason<TVersion, TRefusal> =
   | UnresolvableReasonConflict
   | UnresolvableReasonUnrefused<TVersion>;
 
-const isVersionSatisfyingAll = (version: Version, requirements: RangeRequirement[]): boolean =>
-{
-  return requirements.every((requirement) => isVersionSatisfying(version, requirement.range));
-};
-
 export const listVersionsSatisfyingAll = <TVersion extends { version: Version; }>(
   versions: TVersion[],
   requirements: RangeRequirement[],
 ): TVersion[] =>
 {
-  return versions.filter((version) => isVersionSatisfyingAll(version.version, requirements));
+  return versions.filter((version) =>
+  {
+    return requirements.every((requirement) => isVersionSatisfying(version.version, requirement.range));
+  });
 };
 
 // Why no version of a name stands under these requirements: each requirement alone first, then all of them together.
@@ -303,6 +360,30 @@ const listVersionRequirements = (params: {
   });
 };
 
+const getVersionRequirements = (params: {
+  context: SearchContext<SearchCandidate, unknown>;
+  name: PackageName;
+  candidate: SearchCandidate;
+}): RangeRequirement[] =>
+{
+  const known = params.context.requirementsByCandidate.get(params.candidate);
+
+  if (known !== undefined)
+  {
+    return known;
+  }
+
+  const requirements = listVersionRequirements({
+    overrides: params.context.overrides,
+    name: params.name,
+    version: params.candidate.version,
+  });
+
+  params.context.requirementsByCandidate.set(params.candidate, requirements);
+
+  return requirements;
+};
+
 const listUndecidedNames = (state: SearchState<unknown>): PackageName[] =>
 {
   const requiredNames = new Set(state.requirements.map((requirement) => requirement.name));
@@ -310,28 +391,149 @@ const listUndecidedNames = (state: SearchState<unknown>): PackageName[] =>
   return [...requiredNames].filter((name) => !state.decisions.has(name));
 };
 
-const listRegistryRequesterNames = (requirements: RangeRequirement[]): Set<PackageName> =>
+// Of a name the search tries or has decided, so its candidates are loaded.
+const getLoadedVersions = (context: SearchContext<SearchCandidate, unknown>, name: PackageName): PackageVersions =>
 {
-  return new Set(requirements.flatMap((requirement) =>
+  const versions = context.versionsByName.get(name);
+
+  if (versions === undefined)
+  {
+    throw new Error(`The search decides ${name} before it loaded its candidates.`);
+  }
+
+  return versions;
+};
+
+// Empty for a fixed name, which the search never loads.
+const getRequiredVersionSet = (
+  context: SearchContext<SearchCandidate, unknown>,
+  requirement: RangeRequirement,
+): VersionSet =>
+{
+  const versions = context.versionsByName.get(requirement.name);
+
+  return versions === undefined ? EMPTY_VERSION_SET : getAdmittedVersionSet(versions, requirement.range);
+};
+
+// Leaves out the names whose candidates are not loaded yet; searchDecisions adds them once they are.
+const narrowOpenVersions = (params: {
+  context: SearchContext<SearchCandidate, unknown>;
+  openVersions: OpenVersions;
+  requirements: RangeRequirement[];
+}): OpenVersions =>
+{
+  const narrowed: OpenVersions = new Map(params.openVersions);
+
+  for (const requirement of params.requirements)
+  {
+    const versions = params.context.versionsByName.get(requirement.name);
+
+    if (versions !== undefined)
+    {
+      const open = narrowed.get(requirement.name) ?? versions.all;
+
+      narrowed.set(requirement.name, open & getAdmittedVersionSet(versions, requirement.range));
+    }
+  }
+
+  return narrowed;
+};
+
+const addMendingVersions = (params: {
+  mendingVersions: MendingVersions;
+  name: PackageName;
+  versions: VersionSet;
+}): void =>
+{
+  const known = params.mendingVersions.get(params.name) ?? EMPTY_VERSION_SET;
+
+  params.mendingVersions.set(params.name, known | params.versions);
+};
+
+const getOtherVersions = (params: {
+  context: SearchContext<SearchCandidate, unknown>;
+  name: PackageName;
+  version: Version;
+}): VersionSet =>
+{
+  const versions = getLoadedVersions(params.context, params.name);
+
+  return versions.all & ~getSingleVersionSet(versions, params.version);
+};
+
+// Another version of the package that asks mends it, or one of the name inside the range.
+const buildRequirementMendingVersions = (
+  context: SearchContext<SearchCandidate, unknown>,
+  requirement: RangeRequirement,
+): MendingVersions =>
+{
+  const { name, requester } = requirement;
+  const mendingVersions: MendingVersions = new Map([[name, getRequiredVersionSet(context, requirement)]]);
+
+  if (requester.kind === 'registry')
+  {
+    addMendingVersions({
+      mendingVersions: mendingVersions,
+      name: requester.name,
+      versions: getOtherVersions({ context: context, name: requester.name, version: requester.version }),
+    });
+  }
+
+  return mendingVersions;
+};
+
+const listRequesterNames = (requirements: RangeRequirement[]): PackageName[] =>
+{
+  return requirements.flatMap((requirement) =>
   {
     return requirement.requester.kind === 'registry' ? [requirement.requester.name] : [];
-  }));
+  });
+};
+
+const listCauseNames = (cause: SearchConflictCause): PackageName[] =>
+{
+  switch (cause.kind)
+  {
+    case 'name-taken':
+      return [cause.requirement.name, ...listRequesterNames([cause.requirement])];
+    case 'version-missing':
+      return [cause.name, ...listRequesterNames(cause.requirements)];
+    case 'combination-missing':
+      return [cause.missing.holder.name, ...cause.missing.acceptedWith.flatMap(listPackageNames)];
+  }
+};
+
+// Every conflict the search meets itself is built here, which counts its names.
+const buildMetConflict = (params: {
+  context: SearchContext<SearchCandidate, unknown>;
+  cause: SearchConflictCause;
+  mendingVersions: MendingVersions;
+}): MetConflict =>
+{
+  for (const name of new Set(listCauseNames(params.cause)))
+  {
+    params.context.conflictCounts.set(name, (params.context.conflictCounts.get(name) ?? 0) + 1);
+  }
+
+  return { kind: 'conflict', causes: [params.cause], mendingVersions: params.mendingVersions };
 };
 
 // A new requirement that breaks what stands already: a fixed name, or a decided version outside its range.
 const findRequirementConflict = (params: {
-  fixedNames: Set<PackageName>;
+  context: SearchContext<SearchCandidate, unknown>;
   state: SearchState<SearchCandidate>;
   newRequirements: RangeRequirement[];
-}): SearchOutcomeConflict | null =>
+}): MetConflict | null =>
 {
   for (const requirement of params.newRequirements)
   {
-    const culprits = listRegistryRequesterNames([requirement]);
-
-    if (params.fixedNames.has(requirement.name))
+    if (params.context.fixedNames.has(requirement.name))
     {
-      return { kind: 'conflict', causes: [{ kind: 'name-taken', requirement: requirement }], culprits: culprits };
+      return buildMetConflict({
+        context: params.context,
+        cause: { kind: 'name-taken', requirement: requirement },
+        mendingVersions: buildRequirementMendingVersions(params.context, requirement),
+      });
     }
 
     const decision = params.state.decisions.get(requirement.name);
@@ -343,64 +545,89 @@ const findRequirementConflict = (params: {
         requirement,
       ];
 
-      return {
-        kind: 'conflict',
-        causes: [{ kind: 'version-missing', name: requirement.name, requirements: requirements }],
-        culprits: culprits.add(requirement.name),
-      };
+      return buildMetConflict({
+        context: params.context,
+        cause: { kind: 'version-missing', name: requirement.name, requirements: requirements },
+        mendingVersions: buildRequirementMendingVersions(params.context, requirement),
+      });
     }
   }
 
   return null;
 };
 
-// The first decided version that agrees with the others in none of its combinations; its culprits are the version itself
-// and, per combination, the contradicted name decided first.
-const findCombinationConflict = (state: SearchState<SearchCandidate>): SearchOutcomeConflict | null =>
+// Another version of the holder mends it, or per cut the version of the combination for the contradicted name decided
+// first.
+const buildCombinationMendingVersions = (
+  context: SearchContext<SearchCandidate, unknown>,
+  missing: MissingCombination,
+): MendingVersions =>
+{
+  const { name, version } = missing.holder;
+  const mendingVersions: MendingVersions = new Map([
+    [name, getOtherVersions({ context: context, name: name, version: version })],
+  ]);
+
+  for (const cut of missing.acceptedWith)
+  {
+    for (const [contradictedName, combinedVersion] of listPackageEntries(cut).slice(0, 1))
+    {
+      addMendingVersions({
+        mendingVersions: mendingVersions,
+        name: contradictedName,
+        versions: getSingleVersionSet(getLoadedVersions(context, contradictedName), combinedVersion),
+      });
+    }
+  }
+
+  return mendingVersions;
+};
+
+// The first decided version that agrees with the others in none of its combinations.
+const findCombinationConflict = (
+  context: SearchContext<SearchCandidate, unknown>,
+  state: SearchState<SearchCandidate>,
+): MetConflict | null =>
 {
   for (const [name, decision] of state.decisions)
   {
-    const combinations = state.combinations.get(name);
+    const held = state.combinations.get(name);
 
-    if (combinations === undefined)
+    if (held === undefined || held.agreeing.length > 0)
     {
       continue;
     }
 
-    const acceptedWith = findContradictedCombinations(combinations, state.decisions);
+    const acceptedWith = findContradictedCombinations(held.all, state.decisions);
 
     if (acceptedWith !== null)
     {
-      const contradictedNames = acceptedWith.flatMap((combination) => listPackageNames(combination).slice(0, 1));
-
-      return {
-        kind: 'conflict',
-        causes: [{
-          kind: 'combination-missing',
-          missing: {
-            kind: 'combination-missing',
-            holder: { name: name, version: decision.version.version },
-            acceptedWith: acceptedWith,
-          },
-          standingRequirements: state.requirements,
-        }],
-        culprits: new Set([name, ...contradictedNames]),
+      const missing: MissingCombination = {
+        kind: 'combination-missing',
+        holder: { name: name, version: decision.version.version },
+        acceptedWith: acceptedWith,
       };
+
+      return buildMetConflict({
+        context: context,
+        cause: { kind: 'combination-missing', missing: missing, standingRequirements: state.requirements },
+        mendingVersions: buildCombinationMendingVersions(context, missing),
+      });
     }
   }
 
   return null;
 };
 
-// What a cause tells, one key per fact. Each branch builds its requirements anew, so their texts compare them by value.
-const listCauseKeys = (cause: SearchConflictCause): string[] =>
+// What a cause tells, one key per fact. A requirement is its own key, since the search builds each one once.
+const listCauseKeys = (cause: SearchConflictCause): (string | RangeRequirement)[] =>
 {
   switch (cause.kind)
   {
     case 'name-taken':
       return [`${cause.kind} ${cause.requirement.name}`];
     case 'version-missing':
-      return cause.requirements.map((requirement) => `${cause.kind} ${JSON.stringify(requirement)}`);
+      return cause.requirements;
     case 'combination-missing':
     {
       const { holder, acceptedWith } = cause.missing;
@@ -435,20 +662,40 @@ const joinDistinctCauses = (
   return joined;
 };
 
+const listAgreeingCombinations = (
+  combinations: DependencyCombination[],
+  graph: VersionGraph,
+): DependencyCombination[] =>
+{
+  return combinations.filter((combination) => listContradictedVersions(combination, graph).length === 0);
+};
+
+// The combinations of every holder decided so far, held against the one name decided last.
+const narrowCombinations = (
+  combinations: Map<PackageName, HeldCombinations>,
+  decided: VersionGraph,
+): Map<PackageName, HeldCombinations> =>
+{
+  return new Map([...combinations].map(([holderName, held]) =>
+  {
+    return [holderName, { all: held.all, agreeing: listAgreeingCombinations(held.agreeing, decided) }];
+  }));
+};
+
 const searchWithDecision = async <TCandidate extends SearchCandidate, TError>(params: {
   context: SearchContext<TCandidate, TError>;
   state: SearchState<TCandidate>;
   name: PackageName;
   candidate: TCandidate;
-}): Promise<SearchOutcome<TCandidate, TError>> =>
+}): Promise<BranchOutcome<TCandidate, TError>> =>
 {
-  const newRequirements = listVersionRequirements({
-    overrides: params.context.overrides,
+  const newRequirements = getVersionRequirements({
+    context: params.context,
     name: params.name,
-    version: params.candidate.version,
+    candidate: params.candidate,
   });
   const requirementConflict = findRequirementConflict({
-    fixedNames: params.context.fixedNames,
+    context: params.context,
     state: params.state,
     newRequirements: newRequirements,
   });
@@ -458,36 +705,146 @@ const searchWithDecision = async <TCandidate extends SearchCandidate, TError>(pa
     return requirementConflict;
   }
 
-  const combinations = new Map(params.state.combinations);
+  // The decided version is set last: no range narrows it, not even one the version puts on its own name.
+  const openVersions = narrowOpenVersions({
+    context: params.context,
+    openVersions: params.state.openVersions,
+    requirements: newRequirements,
+  }).set(
+    params.name,
+    getSingleVersionSet(getLoadedVersions(params.context, params.name), params.candidate.version.version),
+  );
+  const learnedConflict = findLearnedConflict({
+    learned: params.context.learned,
+    openVersions: openVersions,
+    changedNames: [params.name, ...newRequirements.map((requirement) => requirement.name)],
+  });
+
+  if (learnedConflict !== null)
+  {
+    return learnedConflict;
+  }
+
+  const decisions = new Map(params.state.decisions).set(params.name, params.candidate);
+  const combinations = narrowCombinations(params.state.combinations, new Map([[params.name, params.candidate]]));
 
   if (params.candidate.loadCombinations !== null)
   {
-    combinations.set(params.name, await params.candidate.loadCombinations());
+    const loaded = await params.candidate.loadCombinations();
+
+    combinations.set(params.name, { all: loaded, agreeing: listAgreeingCombinations(loaded, decisions) });
   }
 
   const state: SearchState<TCandidate> = {
-    decisions: new Map(params.state.decisions).set(params.name, params.candidate),
+    decisions: decisions,
     combinations: combinations,
     requirements: [...params.state.requirements, ...newRequirements],
+    openVersions: openVersions,
     rejections: params.state.rejections,
   };
+  const combinationConflict = findCombinationConflict(params.context, state);
 
-  return findCombinationConflict(state) ?? await searchDecisions(params.context, state);
+  if (combinationConflict !== null)
+  {
+    return combinationConflict;
+  }
+
+  const outcome = await searchDecisions(params.context, state);
+
+  if (outcome.kind === 'conflict')
+  {
+    learnConflict({
+      learned: params.context.learned,
+      openVersions: params.state.openVersions,
+      conflict: outcome,
+    });
+  }
+
+  return outcome;
+};
+
+// Adds what mends the conflict of one candidate and leaves the candidate in place. Where the candidate requires a name,
+// only a version its range admits does.
+const addCandidateMendingVersions = (params: {
+  context: SearchContext<SearchCandidate, unknown>;
+  mendingVersions: MendingVersions;
+  name: PackageName;
+  candidate: SearchCandidate;
+  conflict: MetConflict;
+}): void =>
+{
+  const requirements = getVersionRequirements({
+    context: params.context,
+    name: params.name,
+    candidate: params.candidate,
+  });
+  const requirementsByName = new Map(requirements.map((requirement) => [requirement.name, requirement]));
+
+  for (const [mendingName, mending] of params.conflict.mendingVersions)
+  {
+    if (mendingName === params.name)
+    {
+      continue;
+    }
+
+    const requirement = requirementsByName.get(mendingName);
+    const reachable = requirement === undefined
+      ? mending
+      : mending & getRequiredVersionSet(params.context, requirement);
+
+    // A name the candidate does not require stays with an empty set too, because the conflict needs a graph with it.
+    if (requirement === undefined || reachable !== EMPTY_VERSION_SET)
+    {
+      addMendingVersions({ mendingVersions: params.mendingVersions, name: mendingName, versions: reachable });
+    }
+  }
+};
+
+const hasVersionTryLeft = (budgets: SearchBudget[]): boolean =>
+{
+  return budgets.every((budget) => budget.versionTriesLeft > 0);
+};
+
+const removeVersionTry = (budgets: SearchBudget[]): void =>
+{
+  for (const budget of budgets)
+  {
+    budget.versionTriesLeft -= 1;
+  }
+};
+
+const listConflictingNames = (conflictCounts: Map<PackageName, number>): PackageName[] =>
+{
+  return [...conflictCounts]
+    .toSorted((left, right) => right[1] - left[1] || compareCodeUnits(left[0], right[0]))
+    .map(([name]) => name);
 };
 
 const searchCandidates = async <TCandidate extends SearchCandidate, TError>(params: {
   context: SearchContext<TCandidate, TError>;
   state: SearchState<TCandidate>;
   name: PackageName;
-  requirements: RangeRequirement[];
   candidates: TCandidate[];
-}): Promise<SearchOutcome<TCandidate, TError>> =>
+}): Promise<BranchOutcome<TCandidate, TError>> =>
 {
-  const culprits = listRegistryRequesterNames(params.requirements);
+  const versions = getLoadedVersions(params.context, params.name);
+  const open = params.state.openVersions.get(params.name) ?? versions.all;
+  const openCandidates = params.candidates.filter((candidate) =>
+  {
+    return (getSingleVersionSet(versions, candidate.version.version) & open) !== EMPTY_VERSION_SET;
+  });
+  const mendingVersions: MendingVersions = new Map([[params.name, versions.all & ~open]]);
   let rejections: SearchRejection[] = [];
 
-  for (const candidate of params.candidates)
+  for (const candidate of openCandidates)
   {
+    if (!hasVersionTryLeft(params.context.budgets))
+    {
+      return { kind: 'gave-up', conflictingNames: listConflictingNames(params.context.conflictCounts) };
+    }
+
+    removeVersionTry(params.context.budgets);
+
     const state = rejections.length === 0
       ? params.state
       : { ...params.state, rejections: new Map(params.state.rejections).set(params.name, rejections) };
@@ -503,20 +860,19 @@ const searchCandidates = async <TCandidate extends SearchCandidate, TError>(para
       return outcome;
     }
 
-    // Another version of this name cannot mend a conflict it takes no part in: jump back to the deepest culprit.
-    if (!outcome.culprits.has(params.name))
+    // No version of this name mends a conflict that stands without it: jump back to a name that can.
+    if (isConflictStanding(params.state.openVersions, outcome.mendingVersions))
     {
       return outcome;
     }
 
-    for (const culprit of outcome.culprits)
-    {
-      if (culprit !== params.name)
-      {
-        culprits.add(culprit);
-      }
-    }
-
+    addCandidateMendingVersions({
+      context: params.context,
+      mendingVersions: mendingVersions,
+      name: params.name,
+      candidate: candidate,
+      conflict: outcome,
+    });
     rejections = [...rejections, { version: candidate.version.version, causes: outcome.causes }];
   }
 
@@ -524,11 +880,13 @@ const searchCandidates = async <TCandidate extends SearchCandidate, TError>(para
 
   if (firstRejection === undefined)
   {
-    return {
-      kind: 'conflict',
-      causes: [{ kind: 'version-missing', name: params.name, requirements: params.requirements }],
-      culprits: culprits,
-    };
+    const requirements = params.state.requirements.filter((requirement) => requirement.name === params.name);
+
+    return buildMetConflict({
+      context: params.context,
+      cause: { kind: 'version-missing', name: params.name, requirements: requirements },
+      mendingVersions: mendingVersions,
+    });
   }
 
   const furtherCauses = furtherRejections.flatMap((rejection) => rejection.causes);
@@ -536,7 +894,7 @@ const searchCandidates = async <TCandidate extends SearchCandidate, TError>(para
   return {
     kind: 'conflict',
     causes: joinDistinctCauses(firstRejection.causes, furtherCauses),
-    culprits: culprits,
+    mendingVersions: mendingVersions,
   };
 };
 
@@ -546,11 +904,11 @@ const findNextName = (decidedFirst: Set<PackageName>, undecidedNames: PackageNam
 };
 
 // Depth first over the names, those of decidedFirst first, else in the order their first requirement stands; each
-// conflict backjumps to its deepest culprit, and a conflict without one ends the search.
+// conflict jumps back to the deepest name another version of which can mend it, and one that none mends ends the search.
 const searchDecisions = async <TCandidate extends SearchCandidate, TError>(
   context: SearchContext<TCandidate, TError>,
   state: SearchState<TCandidate>,
-): Promise<SearchOutcome<TCandidate, TError>> =>
+): Promise<BranchOutcome<TCandidate, TError>> =>
 {
   const undecidedNames = listUndecidedNames(state);
   const nextName = findNextName(context.decidedFirst, undecidedNames);
@@ -574,14 +932,17 @@ const searchDecisions = async <TCandidate extends SearchCandidate, TError>(
     return { kind: 'aborted', error: loaded.error };
   }
 
-  const requirements = state.requirements.filter((requirement) => requirement.name === nextName);
+  const openVersions = narrowOpenVersions({
+    context: context,
+    openVersions: state.openVersions,
+    requirements: state.requirements.filter((requirement) => !state.openVersions.has(requirement.name)),
+  });
 
   return await searchCandidates({
     context: context,
-    state: state,
+    state: { ...state, openVersions: openVersions },
     name: nextName,
-    requirements: requirements,
-    candidates: loaded.value.filter((candidate) => isVersionSatisfyingAll(candidate.version.version, requirements)),
+    candidates: loaded.value,
   });
 };
 
@@ -595,32 +956,45 @@ export const searchDependencies = async <TCandidate extends SearchCandidate, TEr
   decidedFirst: Set<PackageName>;
   // Every candidate of the package, in the order the search tries them; the search filters them by the ranges.
   loadCandidates: (name: PackageName) => Promise<Result<TCandidate[], TError>>;
+  // One more bound beside VERSION_TRY_MAX_COUNT, which several searches share.
+  budget?: SearchBudget;
 }): Promise<SearchOutcome<TCandidate, TError>> =>
 {
   const requirements = params.requirements.map((declared) => buildRangeRequirement(params.overrides, declared));
-  const undecided: SearchState<TCandidate> = {
-    decisions: new Map(),
-    combinations: new Map(),
-    requirements: [],
-    rejections: new Map(),
-  };
-  const conflict = findRequirementConflict({
-    fixedNames: params.fixedNames,
-    state: undecided,
-    newRequirements: requirements,
-  });
-
-  if (conflict !== null)
-  {
-    return conflict;
-  }
-
+  const versionsByName = new Map<PackageName, PackageVersions>();
+  const ownBudget: SearchBudget = { versionTriesLeft: VERSION_TRY_MAX_COUNT };
   const context: SearchContext<TCandidate, TError> = {
     fixedNames: params.fixedNames,
     overrides: params.overrides,
     decidedFirst: params.decidedFirst,
-    loadCandidatesOnce: memoizeLoad(params.loadCandidates),
-  };
+    loadCandidatesOnce: memoizeLoad(async (name) =>
+    {
+      const loaded = await params.loadCandidates(name);
 
-  return await searchDecisions(context, { ...undecided, requirements: requirements });
+      if (loaded.success)
+      {
+        versionsByName.set(name, buildPackageVersions(loaded.value.map((candidate) => candidate.version.version)));
+      }
+
+      return loaded;
+    }),
+    versionsByName: versionsByName,
+    requirementsByCandidate: new Map(),
+    learned: new Map(),
+    conflictCounts: new Map(),
+    budgets: params.budget === undefined ? [ownBudget] : [ownBudget, params.budget],
+  };
+  const undecided: SearchState<TCandidate> = {
+    decisions: new Map(),
+    combinations: new Map(),
+    requirements: [],
+    openVersions: new Map(),
+    rejections: new Map(),
+  };
+  const conflict = findRequirementConflict({ context: context, state: undecided, newRequirements: requirements });
+  const outcome = conflict ?? await searchDecisions(context, { ...undecided, requirements: requirements });
+
+  return outcome.kind === 'conflict'
+    ? { kind: 'conflict', causes: outcome.causes, culprits: new Set() }
+    : outcome;
 };

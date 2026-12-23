@@ -10,6 +10,7 @@ import { dependencyCombinationSchema } from '@rattlebell/contract/platform-check
 import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import { versionSchema } from '@rattlebell/contract/versions';
 
+import { buildContradictingDependencies } from './contradicting-packages.fixtures.ts';
 import { resolvePlatformCheck } from './platform-check-resolution.ts';
 
 const rattle = rattleRevisionSchema.parse('a'.repeat(40));
@@ -611,6 +612,22 @@ describe('resolvePlatformCheck', () =>
     expect(await resolve({ array: '^1.0.0', map: '^1.0.0' }, loadVersions)).toEqual({ kind: 'waiting', waitsFor: [] });
     expect(loadVersions.mock.calls.toSorted()).toEqual([['array'], ['map']]);
   });
+
+  it('gives up on packages that contradict each other, and answers no conflict', async () =>
+  {
+    const packages = Object.entries(buildContradictingDependencies(20)).map(([name, versions]) =>
+    {
+      const facts = Object.entries(versions).map(([version, dependencies]) =>
+      {
+        return buildVersion(version, { dependencies: dependencies, acceptedWith: [{}] });
+      });
+
+      return [name, facts] as const;
+    });
+    const dependencies = Object.fromEntries(packages.map(([name]) => [name, '>=1.0.0']));
+
+    expect(await resolve(dependencies, buildLoadVersions(Object.fromEntries(packages)))).toEqual({ kind: 'gave-up' });
+  }, 60_000);
 
   it('passes on the failure of a read', async () =>
   {

@@ -5,7 +5,7 @@ import type { DependencyCombination } from '@rattlebell/contract/platform-checks
 import type { RattleRevision } from '@rattlebell/contract/toolchains';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
-import type { SearchCandidate, SearchConflictCause, SearchOutcome } from './search.ts';
+import type { SearchBudget, SearchCandidate, SearchConflictCause, SearchOutcomeWithinBounds } from './search.ts';
 
 import { isVersionResolvable } from '@rattlebell/contract/index-document';
 import { listSortedPackageEntries } from '@rattlebell/contract/names';
@@ -13,6 +13,9 @@ import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
 import { memoizeLoad } from './memoize-load.ts';
 import { buildUnresolvableReason, findContradictedCombinations, searchDependencies } from './search.ts';
+
+// The versions all searches of one resolution may try together, because each version below can start searches of its own.
+const PLATFORM_CHECK_VERSION_TRY_MAX_COUNT = 200_000;
 
 // Waits for its start, or is still to come: the first check of a version just published, or a further one of an
 // accepted version with newer versions below it.
@@ -64,10 +67,22 @@ type PlatformCheckResolutionUnresolvable = {
   code: Extract<BellErrorCode, 'version-unsatisfied' | 'version-yanked' | 'resolution-conflict'>;
 };
 
+// A search reached its bound. That proves nothing about the version: the same question can resolve once the versions
+// below it changed.
+type PlatformCheckResolutionGaveUp = {
+  kind: 'gave-up';
+};
+
 export type PlatformCheckResolution =
   | PlatformCheckResolutionResolved
   | PlatformCheckResolutionWaiting
-  | PlatformCheckResolutionUnresolvable;
+  | PlatformCheckResolutionUnresolvable
+  | PlatformCheckResolutionGaveUp;
+
+// Thrown through every search above, because they nest through loadCombinations, and one that went on would take the
+// missing answer for a graph that does not exist.
+class SearchGaveUpError extends Error
+{}
 
 type CheckableCandidate = SearchCandidate & {
   name: PackageName;
@@ -93,6 +108,7 @@ type ResolutionContext = {
   expectedGraphs: Map<string, ExpectedGraph | null>;
   // By name and version: a pending check of theirs counts as none.
   passedOverKeys: Set<string>;
+  budget: SearchBudget;
 };
 
 const formatVersionKey = (name: PackageName, version: Version): string =>
@@ -105,24 +121,33 @@ const listResolvableVersions = (versions: VersionFacts[]): VersionFacts[] =>
   return sortVersionsNewestFirst(versions.filter(isVersionResolvable));
 };
 
-const searchBelow = async <TCandidate extends SearchCandidate>(
-  dependent: DependentVersion,
-  loadCandidates: (name: PackageName) => Promise<TCandidate[]>,
-): Promise<SearchOutcome<TCandidate, never>> =>
+const searchBelow = async <TCandidate extends SearchCandidate>(params: {
+  budget: SearchBudget;
+  dependent: DependentVersion;
+  loadCandidates: (name: PackageName) => Promise<TCandidate[]>;
+}): Promise<SearchOutcomeWithinBounds<TCandidate, never>> =>
 {
-  return await searchDependencies<TCandidate, never>({
-    fixedNames: new Set([dependent.name]),
+  const outcome = await searchDependencies<TCandidate, never>({
+    fixedNames: new Set([params.dependent.name]),
     overrides: {},
-    requirements: listSortedPackageEntries(dependent.dependencies).map(([name, range]) =>
+    requirements: listSortedPackageEntries(params.dependent.dependencies).map(([name, range]) =>
     {
-      return { name: name, declaredRange: range, requester: { kind: 'root', name: dependent.name } };
+      return { name: name, declaredRange: range, requester: { kind: 'root', name: params.dependent.name } };
     }),
     decidedFirst: new Set(),
     loadCandidates: async (name) =>
     {
-      return { success: true, value: await loadCandidates(name) };
+      return { success: true, value: await params.loadCandidates(name) };
     },
+    budget: params.budget,
   });
+
+  if (outcome.kind === 'gave-up')
+  {
+    throw new SearchGaveUpError(`The search below ${params.dependent.name} gave up.`);
+  }
+
+  return outcome;
 };
 
 const isVersionAwaited = (
@@ -152,7 +177,11 @@ const findExpectedGraph = async (
   dependent: DependentVersion,
 ): Promise<ExpectedGraph | null> =>
 {
-  const outcome = await searchBelow(dependent, (name) => loadCheckableCandidates(context, name));
+  const outcome = await searchBelow({
+    budget: context.budget,
+    dependent: dependent,
+    loadCandidates: (name) => loadCheckableCandidates(context, name),
+  });
 
   switch (outcome.kind)
   {
@@ -301,12 +330,16 @@ const resolveWithoutExpectedGraph = async (
 {
   // In a circle, a version below can be expected with nothing but a graph that leads back to this one. Its own check
   // can still build with an older graph, so the answer names it: this search leaves the combinations aside.
-  const unboundOutcome = await searchBelow(dependent, async (name) =>
-  {
-    return (await loadCheckableCandidates(context, name)).map((candidate) =>
+  const unboundOutcome = await searchBelow({
+    budget: context.budget,
+    dependent: dependent,
+    loadCandidates: async (name) =>
     {
-      return { ...candidate, loadCombinations: null };
-    });
+      return (await loadCheckableCandidates(context, name)).map((candidate) =>
+      {
+        return { ...candidate, loadCombinations: null };
+      });
+    },
   });
 
   if (unboundOutcome.kind === 'resolved')
@@ -314,12 +347,16 @@ const resolveWithoutExpectedGraph = async (
     return buildWaiting(buildExpectedGraph(unboundOutcome.decisions));
   }
 
-  const outcome = await searchBelow(dependent, async (name) =>
-  {
-    return listResolvableVersions(await context.loadVersionsOnce(name)).map((version) =>
+  const outcome = await searchBelow({
+    budget: context.budget,
+    dependent: dependent,
+    loadCandidates: async (name) =>
     {
-      return { version: version, loadCombinations: null };
-    });
+      return listResolvableVersions(await context.loadVersionsOnce(name)).map((version) =>
+      {
+        return { version: version, loadCombinations: null };
+      });
+    },
   });
 
   switch (outcome.kind)
@@ -427,11 +464,24 @@ export const resolvePlatformCheck = async (params: {
     loadVersionsOnce: memoizeLoad(params.loadVersions),
     expectedGraphs: new Map(),
     passedOverKeys: new Set(),
+    budget: { versionTriesLeft: PLATFORM_CHECK_VERSION_TRY_MAX_COUNT },
   };
 
-  return await resolveBelow(context, {
-    name: params.name,
-    version: params.version,
-    dependencies: params.dependencies,
-  });
+  try
+  {
+    return await resolveBelow(context, {
+      name: params.name,
+      version: params.version,
+      dependencies: params.dependencies,
+    });
+  }
+  catch (error)
+  {
+    if (error instanceof SearchGaveUpError)
+    {
+      return { kind: 'gave-up' };
+    }
+
+    throw error;
+  }
 };

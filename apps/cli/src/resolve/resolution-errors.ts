@@ -36,6 +36,7 @@ import {
   buildUnresolvableReason,
   listContradictedVersions,
   listVersionsSatisfyingAll,
+  VERSION_TRY_MAX_COUNT,
 } from '@rattlebell/resolver/search';
 
 import type { LockedRegistryPackage } from '../lib/locked-packages.ts';
@@ -72,6 +73,11 @@ export type ConflictContext = CandidateContext & {
 // How much of a conflict of combinations a text names, so it stays readable whatever the registry lists.
 const BLOCKED_PACKAGE_MAX_COUNT = 3;
 const LISTED_VERSION_MAX_COUNT = 5;
+
+// How many packages the error of a search that gave up names; those of the most conflicts stand first.
+const CONFLICTING_PACKAGE_MAX_COUNT = 10;
+
+const versionTryMaxCountText = new Intl.NumberFormat('en-US').format(VERSION_TRY_MAX_COUNT);
 
 // Why a version the platform accepted a package with stands in no new graph.
 type DisputedVersionRefusal = CandidateRefusal | UnavailableVersionRefusal;
@@ -450,6 +456,14 @@ const formatWaiverCommand = (name: PackageName, commandRange: Range | null): str
   return `To build with ${packageText} anyway, add it to unsafeDependencies: bell add ${
     quoteShellArgument(waiverArgument)
   } --unsafe.`;
+};
+
+// Stands in place of the command: a waiver nobody knows to help is no hint for the user.
+const formatWaiverSearchGivenUp = (name: PackageName): string =>
+{
+  return `The search for a graph without the accepted combinations gave up after ${versionTryMaxCountText} versions, so nobody knows whether an entry of ${
+    formatPackageDisplayName(name)
+  } in unsafeDependencies helps.`;
 };
 
 const formatWaiverWarning = (name: PackageName): string =>
@@ -1096,13 +1110,16 @@ const findStandaloneRangeCause = (
 
 // The code is version-not-accepted and not resolution-conflict: nothing accepted what the graph would hold, so the user
 // decides, while the text of resolution-conflict promises an override, which lets in no version here.
-const buildCombinationConflictError = (params: {
+export const buildCombinationConflictError = (params: {
   context: ConflictContext;
   // One per package, in the order the search met them.
   combinationCauses: [SearchConflictCauseCombinationMissing, ...SearchConflictCauseCombinationMissing[]];
   // Every cause of the conflict.
   causes: SearchConflictCauses;
+  // The changes that together let an accepted graph stand; empty when the search found none.
   rangeChanges: RangeChange[];
+  // Whether the search without the combinations reached its bound, so a waiver of the package may not help.
+  hasWaiverSearchGivenUp: boolean;
 }): BellError =>
 {
   const [firstCause, ...furtherCauses] = params.combinationCauses;
@@ -1141,6 +1158,9 @@ const buildCombinationConflictError = (params: {
   const commandRange = findWaiverCommandRange(
     firstCause.standingRequirements.filter((requirement) => requirement.name === holder.name),
   );
+  const waiverText = params.hasWaiverSearchGivenUp
+    ? formatWaiverSearchGivenUp(holder.name)
+    : formatWaiverCommand(holder.name, commandRange);
   const fixTexts = ['Stop and ask your user which of these ways to take.'];
 
   if (params.rangeChanges.length > 0)
@@ -1152,7 +1172,7 @@ const buildCombinationConflictError = (params: {
 
   return {
     code: 'version-not-accepted',
-    message: [...messageTexts, formatWaiverCommand(holder.name, commandRange)].join(' '),
+    message: [...messageTexts, waiverText].join(' '),
     fix: [
       ...fixTexts,
       `Depend on another version of ${
@@ -1164,7 +1184,7 @@ const buildCombinationConflictError = (params: {
 };
 
 // The first version the search met of each package that no accepted graph took in.
-const listCombinationCauses = (causes: SearchConflictCauses): SearchConflictCauseCombinationMissing[] =>
+export const listCombinationCauses = (causes: SearchConflictCauses): SearchConflictCauseCombinationMissing[] =>
 {
   const firstCauses = new Map<PackageName, SearchConflictCauseCombinationMissing>();
 
@@ -1179,32 +1199,43 @@ const listCombinationCauses = (causes: SearchConflictCauses): SearchConflictCaus
   return [...firstCauses.values()];
 };
 
-export const buildConflictError = (params: {
-  context: ConflictContext;
-  causes: SearchConflictCauses;
-  // The changes that together let an accepted graph stand; empty when none does, or when ranges alone conflict.
-  rangeChanges: RangeChange[];
-}): BellError =>
+// The error of a conflict no accepted combination takes part in.
+export const buildRangeOnlyConflictError = (context: ConflictContext, causes: SearchConflictCauses): BellError =>
 {
-  const [firstCombinationCause, ...furtherCombinationCauses] = listCombinationCauses(params.causes);
-
-  if (firstCombinationCause !== undefined)
-  {
-    return buildCombinationConflictError({
-      context: params.context,
-      combinationCauses: [firstCombinationCause, ...furtherCombinationCauses],
-      causes: params.causes,
-      rangeChanges: params.rangeChanges,
-    });
-  }
-
-  const rangeCause = findStandaloneRangeCause(params.context, params.causes)
-    ?? params.causes.find((cause) => cause.kind !== 'combination-missing');
+  const rangeCause = findStandaloneRangeCause(context, causes)
+    ?? causes.find((cause) => cause.kind !== 'combination-missing');
 
   if (rangeCause === undefined)
   {
-    throw new Error('The search named a conflict without a cause.');
+    throw new Error('The search named a conflict without a cause of ranges.');
   }
 
-  return buildRangeCauseError(params.context, rangeCause);
+  return buildRangeCauseError(context, rangeCause);
+};
+
+export const buildResolutionGaveUpError = (conflictingNames: PackageName[]): BellError =>
+{
+  const messageTexts = [
+    `The search for versions that fit together gave up after ${versionTryMaxCountText} versions. It found no set of them, and it did not prove that there is none.`,
+  ];
+
+  if (conflictingNames.length > 0)
+  {
+    const packagesText = formatLimitedList({
+      texts: conflictingNames.map(formatPackageDisplayName),
+      limit: CONFLICTING_PACKAGE_MAX_COUNT,
+      separator: ', ',
+    });
+
+    messageTexts.push(
+      `The ranges and accepted combinations of these packages contradicted each other: ${packagesText}.`,
+    );
+  }
+
+  return {
+    code: 'resolution-gave-up',
+    message: messageTexts.join(' '),
+    fix:
+      `Narrow the range on one of the packages in ${MANIFEST_FILE_NAME}, so that fewer versions fit, or force one range for the whole graph with an entry of overrides in ${MANIFEST_FILE_NAME}; bell info <name> lists the versions of a package.`,
+  };
 };

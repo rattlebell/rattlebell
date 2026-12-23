@@ -10,6 +10,7 @@ import type {
   MissingCombination,
   RangeRequirement,
   Requester,
+  SearchBudget,
   SearchCandidate,
   SearchConflictCauses,
   SearchOutcome,
@@ -32,16 +33,19 @@ import {
   rangeSchema,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
-import { listVersionsSatisfyingAll, searchDependencies } from '@rattlebell/resolver/search';
+import { listVersionsSatisfyingAll, searchDependencies, VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
 
 import type { ConflictContext, ProjectRangeChange, RangeChange, RangeChangeRegistry } from './resolution-errors.ts';
 import type { CandidateRefusal, RefusedVersion } from './version-refusals.ts';
 
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
 import {
-  buildConflictError,
+  buildCombinationConflictError,
+  buildRangeOnlyConflictError,
+  buildResolutionGaveUpError,
   buildRootNameConflictError,
   findIntegrityMismatchError,
+  listCombinationCauses,
   listHolderCombinations,
 } from './resolution-errors.ts';
 import {
@@ -101,6 +105,8 @@ type SearchContext = ConflictContext & {
   released: Set<PackageName>;
   requirements: DeclaredRequirement[];
   loadDocument: LoadDocument;
+  // What its search shares with others; null for a search that its own bound alone holds.
+  budget: SearchBudget | null;
 };
 
 // Accepted first, then no answer yet, then refused. not-checked shares the rank of no answer: every version of one
@@ -268,7 +274,7 @@ const searchGraph = async (
   loadGraphCandidates: typeof loadCandidates,
 ): Promise<SearchOutcome<Decision, BellError>> =>
 {
-  return await searchDependencies({
+  const searchParams: Parameters<typeof searchDependencies<Decision, BellError>>[0] = {
     fixedNames: new Set([context.root.name, ...context.fixedPaths.keys()]),
     // Only the overrides of the root manifest count; a path dependency's own overrides are never read.
     overrides: context.root.overrides,
@@ -276,7 +282,14 @@ const searchGraph = async (
     // The newest version of a released name is decided before the locks of other names can bound it.
     decidedFirst: context.released,
     loadCandidates: (name) => loadGraphCandidates(context, name),
-  });
+  };
+
+  if (context.budget !== null)
+  {
+    searchParams.budget = context.budget;
+  }
+
+  return await searchDependencies(searchParams);
 };
 
 // The narrowest range that admits the version, so what stands with it stands with every other range that admits it.
@@ -441,7 +454,8 @@ const listRegistryChanges = (params: {
 };
 
 // The fewest changes that let a graph stand around an accepted combination of the holder, each proven by a search;
-// empty when none does. Another version of a registry package counts only when changes of the project are not enough.
+// empty when none does, or when the budget of the context runs out first. Another version of a registry package counts
+// only when changes of the project are not enough.
 const loadRangeChanges = async (
   context: SearchContext,
   holder: MissingCombination['holder'],
@@ -504,27 +518,37 @@ const loadRangeChanges = async (
 // are the conflict to name.
 const loadConflictError = async (context: SearchContext, causes: SearchConflictCauses): Promise<BellError> =>
 {
-  const combinationCause = causes.find((cause) => cause.kind === 'combination-missing');
+  const [firstCombinationCause, ...furtherCombinationCauses] = listCombinationCauses(causes);
 
-  if (combinationCause === undefined)
+  if (firstCombinationCause === undefined)
   {
-    return buildConflictError({ context: context, causes: causes, rangeChanges: [] });
+    return buildRangeOnlyConflictError(context, causes);
   }
 
   // Documents of its own, so what this search reads beyond the first one changes no text about the first one.
   const unboundContext: SearchContext = { ...context, searchedDocuments: new Map() };
   const unboundOutcome = await searchGraph(unboundContext, loadUnboundCandidates);
 
-  if (unboundOutcome.kind === 'conflict')
+  switch (unboundOutcome.kind)
   {
-    return buildConflictError({ context: unboundContext, causes: unboundOutcome.causes, rangeChanges: [] });
-  }
+    case 'conflict':
+      return buildRangeOnlyConflictError(unboundContext, unboundOutcome.causes);
+    case 'resolved':
+    case 'aborted':
+    case 'gave-up':
+    {
+      // One budget for all of them, because the registry sets how many combinations there are to search around.
+      const changesContext: SearchContext = { ...context, budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT } };
 
-  return buildConflictError({
-    context: context,
-    causes: causes,
-    rangeChanges: await loadRangeChanges(context, combinationCause.missing.holder),
-  });
+      return buildCombinationConflictError({
+        context: context,
+        combinationCauses: [firstCombinationCause, ...furtherCombinationCauses],
+        causes: causes,
+        rangeChanges: await loadRangeChanges(changesContext, firstCombinationCause.missing.holder),
+        hasWaiverSearchGivenUp: unboundOutcome.kind === 'gave-up',
+      });
+    }
+  }
 };
 
 // By version, why the search gave a version up for the graphs the platform accepted; one that fell by ranges alone
@@ -727,6 +751,7 @@ export const resolveDependencies = async (params: {
     requirements: fixed.value.requirements,
     loadDocument: params.loadDocument,
     searchedDocuments: new Map(),
+    budget: null,
   };
   const outcome = await searchGraph(context, loadCandidates);
 
@@ -749,5 +774,7 @@ export const resolveDependencies = async (params: {
       return { success: false, error: outcome.error };
     case 'conflict':
       return { success: false, error: await loadConflictError(context, outcome.causes) };
+    case 'gave-up':
+      return { success: false, error: buildResolutionGaveUpError(outcome.conflictingNames) };
   }
 };
