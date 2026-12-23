@@ -9,14 +9,14 @@ The registry decides each [platform check](/docs/platform-checks) by a verified 
 The checker starts as root and runs every `bell` command as the user `checker`. One check runs these steps:
 
 1. It reads its settings from the environment of the container, and loads the check from the registry. The check must still be `pending`, and name the same package, version, and toolchain, its commit and its target, the container was started for.
-2. It writes a throwaway project into the home of `checker`: a private `rattlebell.json` that pins the toolchain of the check with `rattle`, sets `minimumReleaseAgeHours` to `0`, and lists the version under check and every dependency version of the check in `unsafeDependencies`, each at its exact version, with no overrides, and an empty `src/lib.rt`.
+2. It writes a throwaway project into the home of `checker`: a private `rattlebell.json` that pins the toolchain of the check with `rattle`, sets `minimumReleaseAgeHours` to `0`, and lists the version under check and every dependency version of the check in `failedProofDependencies`, each at its exact version, with no overrides, and an empty `src/lib.rt`.
 3. It starts a registry origin on the loopback address of the container. The origin answers the archives of packages, toolchains, and proof kits from the storage of the registry, passes the API of the registry on to the registry, and answers everything else with 404.
 4. As `checker`, it runs `bell toolchain install --proof-kit` and `bell install` against that origin. This is bell's own install, with its check of each archive against the integrity the index document and the toolchain list name.
 5. It closes the origin, and runs `bell check --json` as `checker`, with a timeout that leaves room for the steps after it.
 6. It kills every process of `checker`, the Bazel server among them.
 7. It reads the one line of JSON `bell check` printed, and stores one answer for the check: `accepted`, `refused` with its refusal, or `undecided`. The answer carries the `provenance` of that line, what the check was made with; see [The JSON result](/docs/checking#the-json-result). An answer without such a line carries none.
 
-Every package of the build stands in `unsafeDependencies`, because only an entry of its own lets a version the platform has not accepted into a build; see [Unsafe dependencies](/docs/platform-checks#unsafe-dependencies). Exact versions leave the resolver one candidate per name, and with no override a graph that contradicts a declared range fails instead of being forced. The answer is the state `bell check` reports for the version under check:
+Every package of the build stands in `failedProofDependencies`, because only an entry there lets a version into a build in every state, a refused one too; see [A version whose proof failed](/docs/platform-checks#a-version-whose-proof-failed). Exact versions leave the resolver one candidate per name, and with no override a graph that contradicts a declared range fails instead of being forced. The answer is the state `bell check` reports for the version under check:
 
 - `accepted` when `bell check` accepts it.
 - `refused` when `bell check` refuses it, by a failed goal, by a dependency refused in the same build, or by an [open assumption](/docs/checking#open-assumptions).
@@ -59,7 +59,7 @@ The registry names the digest it pins. The label `org.opencontainers.image.revis
 
 ## Running the same check
 
-Run the check of a version yourself, with the image or with your own `bell`. Make a folder with a `rattlebell.json` that lists the version at its exact version in `unsafeDependencies`, holds no release age back, and pins the toolchain of the check:
+Run the check of a version yourself, with the image or with your own `bell`. Make a folder with a `rattlebell.json` that lists the version at its exact version in `failedProofDependencies`, holds no release age back, and pins the toolchain of the check:
 
 ```json
 {
@@ -70,7 +70,7 @@ Run the check of a version yourself, with the image or with your own `bell`. Mak
   "private": true,
   "minimumReleaseAgeHours": 0,
   "rattle": "0123456789abcdef0123456789abcdef01234567",
-  "unsafeDependencies": {
+  "failedProofDependencies": {
     "file_path": "1.2.0"
   }
 }

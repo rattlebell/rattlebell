@@ -107,7 +107,11 @@ The dependencies of the package, at most 64 entries. Each key is a package name,
 
 ### unsafeDependencies
 
-The dependencies the project builds with although the platform has not accepted them, or not with the pinned [rattle](#rattle), or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`, never a path. A name stands in `dependencies` or in `unsafeDependencies`, not in both. `bell add <name> --unsafe` writes an entry here. A published `rattlebell.json` carries the entries in `dependencies`. Defaults to `{}`. See [Platform checks](/docs/platform-checks#unsafe-dependencies).
+The dependencies the project builds with although the platform has not accepted them, or not with the pinned [rattle](#rattle), or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`, never a path. An entry never takes a version the platform refused. A name stands in one of `dependencies`, `unsafeDependencies`, and `failedProofDependencies` only. `bell add <name> --unsafe` writes an entry here. A published `rattlebell.json` carries the entries in `dependencies`. Defaults to `{}`. See [Platform checks](/docs/platform-checks#unsafe-dependencies).
+
+### failedProofDependencies
+
+The dependencies the project builds with although the platform refused their proofs. Each key is a package name, and each value is one exact version, such as `"2.1.0"`, never a range or a path. An entry covers its own package at that version only. `bell add <name>@<version> --allow-failed-proof` writes an entry here, once a person typed the name of the package. `bell pack` and `bell publish` refuse a project that holds an entry. Defaults to `{}`. See [Platform checks](/docs/platform-checks#a-version-whose-proof-failed).
 
 ### overrides
 
