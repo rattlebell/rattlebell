@@ -465,18 +465,24 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
     expect(specWorld.writes).toEqual([]);
   }, 30_000);
 
-  it('answers the failure of the record of the project and writes no lockfile', async () =>
+  it('resolves for an edit of the manifest of a path dependency made while it resolves', async () =>
   {
-    setUpTwoOutdatedDependencies();
-    specWorld.linkedProjectFailure = {
-      code: 'file-system-failed',
-      message: 'rattlebell could not create the folder /store/.projects: the file system answered EACCES.',
-      fix: 'Fix the rights of /store.',
+    publishSpecPackage('json', ['1.0.0']);
+    publishSpecPackage('yaml', ['0.3.0']);
+    specWorld.manifest = buildSpecManifest({ x: { path: '../x' } });
+    specWorld.locals = { [toSpecName('x')]: { manifest: buildSpecManifest({ json: '^1.0.0' }), path: '../x' } };
+    specWorld.editDuringIndexRead = () =>
+    {
+      specWorld.locals = { [toSpecName('x')]: { manifest: buildSpecManifest({ yaml: '^0.3.0' }), path: '../x' } };
     };
 
-    const updated = await runUpdate(['json']);
+    getSpecValue(await runUpdate([]));
 
-    expect(updated).toEqual({ success: false, error: specWorld.linkedProjectFailure });
-    expect(specWorld.writes).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([
+      buildSpecLockfile({
+        x: { source: 'path', path: '../x', dependencies: [toSpecName('yaml')] },
+        yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
+      }),
+    ]);
   });
 });

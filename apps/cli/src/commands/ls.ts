@@ -10,8 +10,7 @@ import type { Command } from '../command.ts';
 
 import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
 import { formatLockedPackage } from '../lib/locked-packages.ts';
-import { loadLockfile } from '../lib/lockfile.ts';
-import { loadProject } from '../lib/project.ts';
+import { loadNearestProjectFiles } from '../lib/project-files.ts';
 
 type LsDependency = {
   name: PackageName;
@@ -51,25 +50,19 @@ const formatLocked = (locked: LockedPackage | null): string =>
 export const lsCommand: Command<'ls', LsResult> = {
   run: async (_, context) =>
   {
-    const project = await loadProject(context.cwd);
+    const files = await loadNearestProjectFiles(context.cwd);
 
-    if (!project.success)
+    if (!files.success)
     {
-      return project;
+      return files;
     }
 
-    const lockfile = await loadLockfile(project.value.folderPath);
-
-    if (!lockfile.success)
-    {
-      return lockfile;
-    }
-
-    const requestedByName = listSortedPackageEntries(getDirectDependencies(project.value.manifest));
+    const { project, lockfile } = files.value;
+    const requestedByName = listSortedPackageEntries(getDirectDependencies(project.manifest));
 
     const dependencies = requestedByName.map(([name, requested]): LsDependency =>
     {
-      const list = findDependencyList(project.value.manifest, name);
+      const list = findDependencyList(project.manifest, name);
 
       if (list === null)
       {
@@ -81,7 +74,7 @@ export const lsCommand: Command<'ls', LsResult> = {
         requested: requested,
         list: list,
         isUnsafe: isUnsafeList(list),
-        locked: lockfile.value === null ? null : findPackageEntry(lockfile.value.packages, name),
+        locked: lockfile === null ? null : findPackageEntry(lockfile.packages, name),
       };
     });
 

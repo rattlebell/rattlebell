@@ -311,18 +311,59 @@ ${formatInstallSummary(added.install)}`);
     expect(specWorld.writes).toEqual(['record', 'manifest', 'lockfile', 'package', 'package', 'links']);
   });
 
-  it('answers the failure of the record of the project and writes no manifest', async () =>
+  it('installs for a pin and a dependency written by hand while it resolves', async () =>
   {
-    specWorld.linkedProjectFailure = {
-      code: 'file-system-failed',
-      message: 'rattlebell could not create the folder /store/.projects: the file system answered EACCES.',
-      fix: 'Fix the rights of /store.',
+    publishSpecPackage('yaml', ['0.3.0']);
+    specWorld.editDuringIndexRead = () =>
+    {
+      specWorld.manifest = buildSpecPinnedManifest({ json: '^1.0.0', yaml: '^0.3.0' });
     };
 
     const added = await runAdd(['acme__file_path']);
 
-    expect(added).toEqual({ success: false, error: specWorld.linkedProjectFailure });
-    expect(specWorld.writes).toEqual([]);
+    expect(added).toMatchObject({ success: true });
+    expect(specWorld.savedManifests).toEqual([
+      buildSpecPinnedManifest({ json: '^1.0.0', yaml: '^0.3.0', acme__file_path: '^1.4.0' }),
+    ]);
+    expect(specWorld.savedLockfiles).toEqual([
+      buildSpecLockfile({
+        json: buildLockedRegistryPackage('json', '1.3.2'),
+        yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
+        acme__file_path: buildLockedRegistryPackage('acme__file_path', '1.4.0'),
+      }),
+    ]);
+  });
+
+  it.each([
+    {
+      title: 'breaks rattlebell.json',
+      editProject: (): void =>
+      {
+        specWorld.manifestFailure = {
+          code: 'invalid-manifest',
+          message: 'rattlebell.json is not JSON.',
+          fix: 'Correct it.',
+        };
+      },
+      code: 'invalid-manifest',
+    },
+    {
+      title: 'asks for a range no version satisfies',
+      editProject: (): void =>
+      {
+        specWorld.manifest = buildSpecManifest({ json: '^9.0.0' });
+      },
+      code: 'version-unsatisfied',
+    },
+  ])('writes neither file after an edit that $title while it resolves', async ({ editProject, code }) =>
+  {
+    specWorld.editDuringIndexRead = editProject;
+
+    const added = await runAdd(['acme__file_path']);
+
+    expect(added).toMatchObject({ success: false, error: { code: code } });
+    expect(specWorld.savedManifests).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([]);
   });
 
   it('resolves even with CI set', async () =>
@@ -341,6 +382,24 @@ const publishFilePath = (platform: SpecPlatform): void =>
 {
   publishSpecPackage('acme__file_path', ['1.2.0', '1.4.0'], { platforms: { '1.4.0': platform } });
 };
+
+// Called while the question waits.
+const editMoments: { title: string; arrangeEdit: (edit: () => void) => void; }[] = [
+  {
+    title: 'while the question waits',
+    arrangeEdit: (edit) =>
+    {
+      edit();
+    },
+  },
+  {
+    title: 'while it resolves after the answer',
+    arrangeEdit: (edit) =>
+    {
+      specWorld.editDuringIndexRead = edit;
+    },
+  },
+];
 
 describe('addCommand with --allow-failed-proof', () =>
 {
@@ -402,7 +461,7 @@ describe('addCommand with --allow-failed-proof', () =>
     });
   });
 
-  it('keeps an edit of the manifest made while the question waits', async () =>
+  it.each(editMoments)('keeps an edit of the manifest made $title', async ({ arrangeEdit }) =>
   {
     publishFilePath('refused');
     publishSpecPackage('json', ['1.0.0']);
@@ -410,7 +469,10 @@ describe('addCommand with --allow-failed-proof', () =>
     const { added } = await runFailedProofAdd({
       editProject: () =>
       {
-        specWorld.manifest = buildSpecPinnedManifest({}, { unsafeDependencies: { json: '^1.0.0' } });
+        arrangeEdit(() =>
+        {
+          specWorld.manifest = buildSpecPinnedManifest({}, { unsafeDependencies: { json: '^1.0.0' } });
+        });
       },
     });
 
@@ -421,14 +483,17 @@ describe('addCommand with --allow-failed-proof', () =>
     });
   });
 
-  it('writes nothing when the pin changed while the question waited', async () =>
+  it.each(editMoments)('writes neither file when the pin changes $title', async ({ arrangeEdit }) =>
   {
     publishFilePath('refused');
 
     const { added } = await runFailedProofAdd({
       editProject: () =>
       {
-        specWorld.manifest = buildSpecManifest({});
+        arrangeEdit(() =>
+        {
+          specWorld.manifest = buildSpecManifest({});
+        });
       },
     });
 

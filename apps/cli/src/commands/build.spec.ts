@@ -9,7 +9,7 @@ import { join, relative } from 'node:path';
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { integritySchema } from '@rattlebell/contract/versions';
 
-import { loadInstalledLockfile } from '../lib/lockfile.ts';
+import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createToolchainStore } from '../lib/toolchain-store.ts';
@@ -37,12 +37,12 @@ import { buildCommand } from './build.ts';
 
 vi.mock('../lib/project.ts', () =>
 {
-  return { loadProject: vi.fn(), loadManifest: vi.fn() };
+  return { loadManifest: vi.fn() };
 });
 
-vi.mock('../lib/lockfile.ts', () =>
+vi.mock('../lib/project-files.ts', () =>
 {
-  return { loadInstalledLockfile: vi.fn() };
+  return { loadInstalledProjectFiles: vi.fn() };
 });
 
 type SpecFixture = {
@@ -266,14 +266,14 @@ describe('buildCommand', () =>
     expect(await isPathPresent(fixture.callsPath)).toBe(false);
   });
 
-  it('asks for the lockfile of the project with bell build as the command to run again, and passes on its failure', async () =>
+  it('asks for the project files with bell build as the command to run again, and passes on their failure', async () =>
   {
     const error = {
       code: 'not-installed',
       message: 'The project folder holds no rattlebell.lock.',
       fix: 'Run bell install.',
     } as const;
-    vi.mocked(loadInstalledLockfile).mockResolvedValue({ success: false, error: error });
+    vi.mocked(loadInstalledProjectFiles).mockResolvedValue({ success: false, error: error });
 
     const outcome = await runSpecBuild({
       fixture: fixture,
@@ -282,7 +282,7 @@ describe('buildCommand', () =>
     });
 
     expect(outcome).toEqual({ success: false, error: error });
-    expect(loadInstalledLockfile).toHaveBeenCalledWith(fixture.projectFolderPath, 'bell build');
+    expect(loadInstalledProjectFiles).toHaveBeenCalledWith(fixture.projectFolderPath, 'bell build');
     expect(await isPathPresent(fixture.callsPath)).toBe(false);
   });
 
@@ -478,9 +478,12 @@ describe('buildCommand', () =>
       projectFolderPath: fixture.projectFolderPath,
       projectManifest: specPinnedAppManifest,
     });
-    vi.mocked(loadInstalledLockfile).mockResolvedValue({
+    vi.mocked(loadInstalledProjectFiles).mockResolvedValue({
       success: true,
-      value: lockfileSchema.parse({ formatVersion: 1, packages: specAppLockfile.packages }),
+      value: {
+        project: { folderPath: fixture.projectFolderPath, manifest: specPinnedAppManifest },
+        lockfile: lockfileSchema.parse({ formatVersion: 1, packages: specAppLockfile.packages }),
+      },
     });
     const installed = await installSpecToolchain(fixture);
 

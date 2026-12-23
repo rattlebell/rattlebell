@@ -135,18 +135,20 @@ describe('removeCommand', () =>
     ]);
   });
 
-  it('answers the failure of the record of the project and writes no manifest', async () =>
+  it('leaves rattlebell.json as it is when the name is taken out by hand while it resolves', async () =>
   {
-    specWorld.linkedProjectFailure = {
-      code: 'file-system-failed',
-      message: 'rattlebell could not create the folder /store/.projects: the file system answered EACCES.',
-      fix: 'Fix the rights of /store.',
+    specWorld.editDuringIndexRead = () =>
+    {
+      specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
     };
 
-    const removed = await runRemove(['json']);
+    const removed = await runRemove(['acme__file_path']);
 
-    expect(removed).toEqual({ success: false, error: specWorld.linkedProjectFailure });
-    expect(specWorld.writes).toEqual([]);
+    expect(removed).toMatchObject({ success: true, value: { removed: ['acme__file_path'] } });
+    expect(specWorld.savedManifests).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([
+      buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') }),
+    ]);
   });
 
   it('ends its text with the summary of its install', async () =>

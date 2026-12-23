@@ -36,8 +36,7 @@ import { copyCrateSources } from '../lib/crate-sources.ts';
 import { attemptFileSystemCall, attemptFileSystemCallTolerating, deleteFolderTree } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatErrorText } from '../lib/format-error.ts';
-import { loadInstalledLockfile } from '../lib/lockfile.ts';
-import { loadProject } from '../lib/project.ts';
+import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { findBazelVersionFault } from '../resolve/bazel-version.ts';
 import { BODIES_FILE_MAX_BYTES, findDeclaredAssumptions, listCheckBodiesFiles } from '../resolve/bodies-file.ts';
 import { parseBuildEvents } from '../resolve/build-events.ts';
@@ -460,23 +459,17 @@ export const checkCommand: Command<'check', CheckResult> = {
       return timeout;
     }
 
-    const project = await loadProject(context.cwd);
+    const files = await loadInstalledProjectFiles(context.cwd, COMMAND_TEXT);
 
-    if (!project.success)
+    if (!files.success)
     {
-      return project;
+      return files;
     }
 
-    const lockfile = await loadInstalledLockfile(project.value.folderPath, COMMAND_TEXT);
-
-    if (!lockfile.success)
-    {
-      return lockfile;
-    }
-
+    const { project, lockfile } = files.value;
     const crateManifests = await loadCrateManifests({
-      projectFolderPath: project.value.folderPath,
-      lockfile: lockfile.value,
+      projectFolderPath: project.folderPath,
+      lockfile: lockfile,
       commandText: COMMAND_TEXT,
     });
 
@@ -500,8 +493,8 @@ export const checkCommand: Command<'check', CheckResult> = {
     const tree = await findVerifiedBuildTree({
       env: context.env,
       cwd: context.cwd,
-      manifest: project.value.manifest,
-      lockfile: lockfile.value,
+      manifest: project.manifest,
+      lockfile: lockfile,
       proofKits: context.proofKits,
       route: route.value,
       loadCpuInfoText: context.host.loadCpuInfoText,
@@ -531,10 +524,10 @@ export const checkCommand: Command<'check', CheckResult> = {
     }
 
     const plan = planCheck({
-      lockfile: lockfile.value,
-      rootManifest: project.value.manifest,
+      lockfile: lockfile,
+      rootManifest: project.manifest,
       crateManifests: crateManifests.value,
-      projectFolderPath: project.value.folderPath,
+      projectFolderPath: project.folderPath,
       rattleTreePath: tree.value.folderPath,
       x86ModelPath: findTreeX86ModelPath(tree.value),
       bazelVersionText: bazelVersionText.value,

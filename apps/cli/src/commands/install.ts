@@ -5,7 +5,6 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { isDeepStrictEqual } from 'node:util';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import {
@@ -20,7 +19,7 @@ import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 import type { Command, CommandContext } from '../command.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
-import type { Project } from '../lib/project.ts';
+import type { ProjectFiles } from '../lib/project-files.ts';
 import type { PackageStore } from '../lib/store.ts';
 import type {
   AnsweredLockedVersion,
@@ -37,8 +36,9 @@ import { formatCount } from '../lib/format-count.ts';
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { saveCrateLinks } from '../lib/links.ts';
 import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
-import { loadLockfile, saveLockfile, validateFrozenLockfile } from '../lib/lockfile.ts';
-import { loadLocalPackages, loadProject, saveManifest } from '../lib/project.ts';
+import { validateFrozenLockfile } from '../lib/lockfile.ts';
+import { loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
+import { loadLocalPackages, loadProject } from '../lib/project.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/build-plan.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
 import { resolveDependencies } from '../resolve/resolve.ts';
@@ -59,25 +59,28 @@ export type InstallResult = {
   passedOver: PassedOverPackage[];
 };
 
+// Everything an install reads of the disk.
+type InstallInputs = ProjectFiles & {
+  // The manifest the command asks for, built from the one of the project.
+  draft: Manifest;
+  // The path dependencies of the draft, so one the command removes is not read.
+  locals: Record<PackageName, LocalPackage>;
+};
+
 type InstallPlan = {
+  manifest: Manifest;
   lockfile: Lockfile;
-  // The lockfile on disk differs from this one, or there is none, so it must be written.
-  lockfileChanged: boolean;
   passedOver: PassedOverPackage[];
 };
 
 const TARBALL_FETCH_CONCURRENCY = 8;
 
-const planFrozenInstall = (params: {
-  manifest: Manifest;
-  locals: Record<PackageName, LocalPackage>;
-  lockfile: Lockfile | null;
-}): BellResult<InstallPlan> =>
+const planFrozenInstall = (inputs: InstallInputs): BellResult<InstallPlan> =>
 {
   const error = validateFrozenLockfile({
-    lockfile: params.lockfile,
-    rootManifest: params.manifest,
-    locals: params.locals,
+    lockfile: inputs.lockfile,
+    rootManifest: inputs.draft,
+    locals: inputs.locals,
   });
 
   if (error !== null)
@@ -85,12 +88,12 @@ const planFrozenInstall = (params: {
     return { success: false, error: error };
   }
 
-  if (params.lockfile === null)
+  if (inputs.lockfile === null)
   {
     throw new Error('validateFrozenLockfile passed a project without a lockfile.');
   }
 
-  return { success: true, value: { lockfile: params.lockfile, lockfileChanged: false, passedOver: [] } };
+  return { success: true, value: { manifest: inputs.draft, lockfile: inputs.lockfile, passedOver: [] } };
 };
 
 // One loader per run of a command, so the resolution and the locked version report read each index document once.
@@ -102,23 +105,22 @@ export const buildRunDocumentLoader = (context: CommandContext): LoadDocument =>
   });
 };
 
-const planResolvedInstall = async (params: {
+export const planResolvedInstall = async (params: {
   context: CommandContext;
   loadDocument: LoadDocument;
-  manifest: Manifest;
-  locals: Record<PackageName, LocalPackage>;
-  lockfile: Lockfile | null;
+  inputs: InstallInputs;
+  // The names that may move off their locks.
   released: Set<PackageName>;
 }): Promise<BellResult<InstallPlan>> =>
 {
   params.context.report({ kind: 'activity', label: 'Resolving dependencies', progress: null });
 
   const resolution = await resolveDependencies({
-    root: params.manifest,
-    locals: params.locals,
+    root: params.inputs.draft,
+    locals: params.inputs.locals,
     loadDocument: params.loadDocument,
     now: params.context.now(),
-    locked: params.lockfile,
+    locked: params.inputs.lockfile,
     released: params.released,
   });
 
@@ -130,13 +132,12 @@ const planResolvedInstall = async (params: {
   // The resolution knows only the packages; the toolchain bell toolchain install locked stays as it is.
   const lockfile: Lockfile = { ...resolution.value.lockfile };
 
-  if (params.lockfile?.toolchain !== undefined)
+  if (params.inputs.lockfile?.toolchain !== undefined)
   {
-    lockfile.toolchain = params.lockfile.toolchain;
+    lockfile.toolchain = params.inputs.lockfile.toolchain;
   }
 
-  const lockfileChanged = params.lockfile === null || !isDeepStrictEqual(params.lockfile, lockfile);
-  const previousPackages = params.lockfile?.packages ?? {};
+  const previousPackages = params.inputs.lockfile?.packages ?? {};
   const isNewRegistryLock = (name: PackageName): boolean =>
   {
     const tookVersion = findRegistryVersion(findPackageEntry(lockfile.packages, name));
@@ -164,8 +165,8 @@ const planResolvedInstall = async (params: {
   return {
     success: true,
     value: {
+      manifest: params.inputs.draft,
       lockfile: lockfile,
-      lockfileChanged: lockfileChanged,
       passedOver: passedOver,
     },
   };
@@ -351,63 +352,93 @@ const loadLockedVersionReport = async (params: {
   return buildLockedVersionReport({ locked: answered, root: params.root });
 };
 
-// Writes nothing unless the locked versions pass their report; then the record of the project, the settled manifest,
-// the lockfile, and the packages, in this order. The record comes first, so a project that links into the store is
-// recorded there, also after a failure halfway.
-const applyInstallPlan = async (params: {
-  context: CommandContext;
-  loadDocument: LoadDocument;
-  projectFolderPath: string;
-  // The manifest the plan was made for, whose entries waive the platform rule.
-  root: Manifest;
-  // Null when the manifest on disk stays as it is.
-  settledManifest: Manifest | null;
-  plan: InstallPlan;
-}): Promise<BellResult<InstallResult>> =>
+const loadInstallInputs = async (
+  projectFolderPath: string,
+  buildDraft: (manifest: Manifest) => Manifest,
+): Promise<BellResult<InstallInputs>> =>
 {
-  const report = await loadLockedVersionReport({
-    context: params.context,
-    loadDocument: params.loadDocument,
-    lockfile: params.plan.lockfile,
-    root: params.root,
+  const files = await loadProjectFiles(projectFolderPath);
+
+  if (!files.success)
+  {
+    return files;
+  }
+
+  const draft = buildDraft(files.value.project.manifest);
+  const locals = await loadLocalPackages({ folderPath: projectFolderPath, manifest: draft });
+
+  if (!locals.success)
+  {
+    return locals;
+  }
+
+  return { success: true, value: { ...files.value, draft: draft, locals: locals.value } };
+};
+
+type CheckedInstallPlan = InstallPlan & {
+  report: LockedVersionReport;
+};
+
+type ProjectInstall = {
+  // The files of the project as the install found them.
+  replaced: ProjectFiles;
+  result: InstallResult;
+};
+
+// Writes nothing unless the plan succeeds and its locked versions pass their report; then the record of the project,
+// the files of the project, and the packages, in this order. The record comes first, so a project that links into the
+// store is recorded there, also after a failure halfway.
+export const installProject = async (params: {
+  context: CommandContext;
+  projectFolderPath: string;
+  // Both run again for an edit of the project made meanwhile, so neither holds on to a manifest or a lockfile.
+  buildDraft: (manifest: Manifest) => Manifest;
+  planInstall: (inputs: InstallInputs, loadDocument: LoadDocument) => Promise<BellResult<InstallPlan>>;
+}): Promise<BellResult<ProjectInstall>> =>
+{
+  const loadDocument = buildRunDocumentLoader(params.context);
+
+  const updated = await updateProjectFiles({
+    loadInputs: () => loadInstallInputs(params.projectFolderPath, params.buildDraft),
+    prepareUpdate: async (inputs): Promise<BellResult<CheckedInstallPlan>> =>
+    {
+      const plan = await params.planInstall(inputs, loadDocument);
+
+      if (!plan.success)
+      {
+        return plan;
+      }
+
+      const report = await loadLockedVersionReport({
+        context: params.context,
+        loadDocument: loadDocument,
+        lockfile: plan.value.lockfile,
+        root: plan.value.manifest,
+      });
+
+      if (!report.success)
+      {
+        return report;
+      }
+
+      const recorded = await params.context.store.saveLinkedProject(params.projectFolderPath);
+
+      if (!recorded.success)
+      {
+        return recorded;
+      }
+
+      return { success: true, value: { ...plan.value, report: report.value } };
+    },
   });
 
-  if (!report.success)
+  if (!updated.success)
   {
-    return report;
+    return updated;
   }
 
-  const recorded = await params.context.store.saveLinkedProject(params.projectFolderPath);
-
-  if (!recorded.success)
-  {
-    return recorded;
-  }
-
-  if (params.settledManifest !== null)
-  {
-    const savedManifest = await saveManifest({
-      folderPath: params.projectFolderPath,
-      manifest: params.settledManifest,
-    });
-
-    if (!savedManifest.success)
-    {
-      return savedManifest;
-    }
-  }
-
-  if (params.plan.lockfileChanged)
-  {
-    const saved = await saveLockfile({ projectFolderPath: params.projectFolderPath, lockfile: params.plan.lockfile });
-
-    if (!saved.success)
-    {
-      return saved;
-    }
-  }
-
-  const missingTarballs = await findMissingTarballs({ store: params.context.store, lockfile: params.plan.lockfile });
+  const { replaced, plan, lockfileChanged } = updated.value;
+  const missingTarballs = await findMissingTarballs({ store: params.context.store, lockfile: plan.lockfile });
   const countDownloadedTarball = startCountedActivity({
     report: params.context.report,
     label: 'Downloading',
@@ -438,7 +469,7 @@ const applyInstallPlan = async (params: {
   params.context.report({ kind: 'activity', label: 'Linking packages', progress: null });
 
   const targetFolderPaths = buildCrateLinkTargets({
-    lockfile: params.plan.lockfile,
+    lockfile: plan.lockfile,
     projectFolderPath: params.projectFolderPath,
     getPackageFolderPath: params.context.store.getPackageFolderPath,
   });
@@ -455,13 +486,16 @@ const applyInstallPlan = async (params: {
   return {
     success: true,
     value: {
-      packages: params.plan.lockfile.packages,
-      lockfileChanged: params.plan.lockfileChanged,
-      downloaded: missingTarballs.map((tarball) => tarball.name),
-      links: linked.value,
-      yanks: { yanked: report.value.yanked, unchecked: report.value.unchecked },
-      platform: { unsafe: report.value.unsafe },
-      passedOver: params.plan.passedOver,
+      replaced: replaced,
+      result: {
+        packages: plan.lockfile.packages,
+        lockfileChanged: lockfileChanged,
+        downloaded: missingTarballs.map((tarball) => tarball.name),
+        links: linked.value,
+        yanks: { yanked: plan.report.yanked, unchecked: plan.report.unchecked },
+        platform: { unsafe: plan.report.unsafe },
+        passedOver: plan.passedOver,
+      },
     },
   };
 };
@@ -523,112 +557,6 @@ export const formatInstallReportLines = (result: Pick<InstallResult, 'yanks' | '
   lines.push(...result.passedOver.map(formatPassedOverLine));
 
   return lines;
-};
-
-// Writes nothing unless the draft resolves.
-export const installChangedManifest = async (params: {
-  context: CommandContext;
-  project: Project;
-  draftManifest: Manifest;
-  settleManifest: (resolution: Lockfile) => Manifest;
-}): Promise<BellResult<InstallResult>> =>
-{
-  const draftProject: Project = { folderPath: params.project.folderPath, manifest: params.draftManifest };
-  const locals = await loadLocalPackages(draftProject);
-
-  if (!locals.success)
-  {
-    return locals;
-  }
-
-  const lockfile = await loadLockfile(draftProject.folderPath);
-
-  if (!lockfile.success)
-  {
-    return lockfile;
-  }
-
-  const loadDocument = buildRunDocumentLoader(params.context);
-  const plan = await planResolvedInstall({
-    context: params.context,
-    loadDocument: loadDocument,
-    manifest: params.draftManifest,
-    locals: locals.value,
-    lockfile: lockfile.value,
-    released: new Set(),
-  });
-
-  if (!plan.success)
-  {
-    return plan;
-  }
-
-  return applyInstallPlan({
-    context: params.context,
-    loadDocument: loadDocument,
-    projectFolderPath: draftProject.folderPath,
-    root: params.draftManifest,
-    settledManifest: params.settleManifest(plan.value.lockfile),
-    plan: plan.value,
-  });
-};
-
-// What the project locks when the released names may move off their locks; writes nothing.
-export const planReleasedLocks = async (params: {
-  context: CommandContext;
-  loadDocument: LoadDocument;
-  project: Project;
-  lockfile: Lockfile | null;
-  released: Set<PackageName>;
-}): Promise<BellResult<InstallPlan>> =>
-{
-  const locals = await loadLocalPackages(params.project);
-
-  if (!locals.success)
-  {
-    return locals;
-  }
-
-  return planResolvedInstall({
-    context: params.context,
-    loadDocument: params.loadDocument,
-    manifest: params.project.manifest,
-    locals: locals.value,
-    lockfile: params.lockfile,
-    released: params.released,
-  });
-};
-
-// Writes nothing unless the resolution with the released names succeeds.
-export const installReleasedLocks = async (params: {
-  context: CommandContext;
-  project: Project;
-  lockfile: Lockfile | null;
-  released: Set<PackageName>;
-}): Promise<BellResult<InstallResult>> =>
-{
-  const loadDocument = buildRunDocumentLoader(params.context);
-  const plan = await planReleasedLocks({
-    context: params.context,
-    loadDocument: loadDocument,
-    project: params.project,
-    lockfile: params.lockfile,
-    released: params.released,
-  });
-
-  if (!plan.success)
-  {
-    return plan;
-  }
-
-  return applyInstallPlan({
-    context: params.context,
-    loadDocument: loadDocument,
-    projectFolderPath: params.project.folderPath,
-    root: params.project.manifest,
-    settledManifest: null,
-    plan: plan.value,
-  });
 };
 
 export const formatLockfileLine = (lockfileChanged: boolean): string =>
@@ -696,39 +624,26 @@ export const installCommand: Command<'install', InstallResult> = {
       return project;
     }
 
-    const locals = await loadLocalPackages(project.value);
+    const isFrozen = isLockfileFrozen(input.options['frozen-lockfile'], context.env);
 
-    if (!locals.success)
-    {
-      return locals;
-    }
-
-    const lockfile = await loadLockfile(project.value.folderPath);
-
-    if (!lockfile.success)
-    {
-      return lockfile;
-    }
-
-    const loadDocument = buildRunDocumentLoader(context);
-    const planParams = { manifest: project.value.manifest, locals: locals.value, lockfile: lockfile.value };
-    const plan = isLockfileFrozen(input.options['frozen-lockfile'], context.env)
-      ? planFrozenInstall(planParams)
-      : await planResolvedInstall({ context: context, loadDocument: loadDocument, ...planParams, released: new Set() });
-
-    if (!plan.success)
-    {
-      return plan;
-    }
-
-    return applyInstallPlan({
+    const installed = await installProject({
       context: context,
-      loadDocument: loadDocument,
       projectFolderPath: project.value.folderPath,
-      root: project.value.manifest,
-      settledManifest: null,
-      plan: plan.value,
+      buildDraft: (manifest) => manifest,
+      planInstall: async (inputs, loadDocument) =>
+      {
+        return isFrozen
+          ? planFrozenInstall(inputs)
+          : planResolvedInstall({
+            context: context,
+            loadDocument: loadDocument,
+            inputs: inputs,
+            released: new Set(),
+          });
+      },
     });
+
+    return installed.success ? { success: true, value: installed.value.result } : installed;
   },
   text: formatInstallSummary,
 };
