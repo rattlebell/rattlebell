@@ -5,7 +5,7 @@ import type {
   VersionPlatformState,
   YankedVersion,
 } from '@rattlebell/contract/index-document';
-import type { DependencyListName, Manifest, ManifestDependencyLists } from '@rattlebell/contract/manifest';
+import type { Manifest, ManifestDependencyLists, WaivingListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { ToolchainIdentity } from '@rattlebell/contract/toolchains';
 import type { Version } from '@rattlebell/contract/versions';
@@ -66,11 +66,11 @@ type JudgedLockedVersions = {
 };
 
 // A locked version of a name the root waives, with its state.
-export type UnsafeLockedVersion = {
+export type WaivedLockedVersion = {
   name: PackageName;
   version: Version;
   // The list of the root that holds the entry.
-  list: DependencyListName;
+  list: WaivingListName;
   // Follows from platformRefusal, and stays because scripts read it from the --json result.
   state: VersionPlatformState;
   // Why the state holds the version back, null when it is accepted.
@@ -96,7 +96,8 @@ export type UnprovedLockedVersions = {
 export type LockedVersionReport = {
   yanked: YankedVersion[];
   unchecked: UncheckedPackage[];
-  unsafe: UnsafeLockedVersion[];
+  // The entries of every waiving list; the field keeps its name, because scripts read it from the --json result.
+  unsafe: WaivedLockedVersion[];
 };
 
 export type LockfileYankReport = Pick<LockedVersionReport, 'yanked' | 'unchecked'>;
@@ -237,9 +238,8 @@ export const listUnprovedLockedVersions = (params: {
 // The unproved versions no entry of the root lifts. A version its document does not list has no state to judge, so an
 // entry of either kind lets it pass.
 const listBindingRefusals = (params: {
-  root: ManifestDependencyLists;
+  root: Pick<Manifest, 'rattle'> & ManifestDependencyLists;
   judged: JudgedLockedVersion[];
-  toolchain: ToolchainIdentity | null;
 }): RefusedLockedVersion[] =>
 {
   return params.judged.flatMap((locked): RefusedLockedVersion[] =>
@@ -258,7 +258,6 @@ const listBindingRefusals = (params: {
         name: locked.name,
         document: locked.document,
         version: locked.indexVersion,
-        toolchain: params.toolchain,
       })
     )
     {
@@ -282,8 +281,7 @@ export const buildLockedVersionReport = (params: {
   root: Pick<Manifest, 'rattle'> & ManifestDependencyLists;
 }): BellResult<LockedVersionReport> =>
 {
-  const toolchain = getProjectToolchain(params.root);
-  const versions = judgeLockedVersions({ locked: params.locked, toolchain: toolchain });
+  const versions = judgeLockedVersions({ locked: params.locked, toolchain: getProjectToolchain(params.root) });
   const unanswered = versions.unchecked.find((unchecked) => findWaivingList(params.root, unchecked.name) === null);
 
   if (unanswered !== undefined)
@@ -291,7 +289,7 @@ export const buildLockedVersionReport = (params: {
     return { success: false, error: unanswered.error };
   }
 
-  const refused = listBindingRefusals({ root: params.root, judged: versions.judged, toolchain: toolchain });
+  const refused = listBindingRefusals({ root: params.root, judged: versions.judged });
 
   if (refused.length > 0)
   {

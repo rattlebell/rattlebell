@@ -9,21 +9,17 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { MANIFEST_FILE_NAME, removeManifestDependencies } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { buildExactRange, rangeSchema, versionSchema } from '@rattlebell/contract/versions';
+import { buildExactRange, rangeSchema } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { DependencyArgument, PackageVersionArgument } from '../lib/package-arguments.ts';
 import type { Project } from '../lib/project.ts';
 import type { InstallResult } from './install.ts';
 
+import { formatAddCommand, isUnsafeList } from '../lib/dependency-lists.ts';
 import { parseDependencyArguments, parsePackageVersionArgument } from '../lib/package-arguments.ts';
 import { loadManifest, loadProject } from '../lib/project.ts';
-import {
-  findRefusedPlatformCheck,
-  findShownRefusal,
-  formatFailedProof,
-  formatFailedProofAddCommand,
-} from '../resolve/failed-proof.ts';
+import { findRefusedPlatformCheck, findShownRefusal, formatFailedProof } from '../resolve/failed-proof.ts';
 import { getProjectToolchain } from '../toolchain/host.ts';
 import { formatInstallSummary, installChangedManifest } from './install.ts';
 import { buildChangedProjectError, buildUnconfirmedStepError } from './unconfirmed-step.ts';
@@ -44,118 +40,100 @@ export type AddResult = {
   install: InstallResult;
 };
 
+type RangeEntry = [name: PackageName, range: Range];
+
+type ManifestAdditionRanges = {
+  list: 'dependencies' | 'unsafeDependencies';
+  entries: RangeEntry[];
+};
+
+type ManifestAdditionFailedProofs = {
+  list: 'failedProofDependencies';
+  entries: [name: PackageName, version: Version][];
+};
+
+// What the command writes into one list of the manifest, each name once.
+type ManifestAddition = ManifestAdditionRanges | ManifestAdditionFailedProofs;
+
 // What a dependency without a typed range resolves against, before its picked version settles it.
 const anyVersionRange = rangeSchema.parse('*');
 
-const buildAddedDependency = (params: {
-  name: PackageName;
-  range: Range;
-  list: DependencyListName;
-}): AddedDependency =>
-{
-  return {
-    name: params.name,
-    range: params.range,
-    list: params.list,
-    isUnsafe: params.list === 'unsafeDependencies',
-  };
-};
-
-const toRangeEntries = (dependencies: AddedDependency[]): Record<PackageName, Range> =>
-{
-  return Object.fromEntries(dependencies.map((dependency): [PackageName, Range] =>
-  {
-    return [dependency.name, dependency.range];
-  }));
-};
-
-// Each range is an exact one, whose text is its version.
-const toVersionEntries = (dependencies: AddedDependency[]): Record<PackageName, Version> =>
-{
-  return Object.fromEntries(dependencies.map((dependency): [PackageName, Version] =>
-  {
-    return [dependency.name, versionSchema.parse(dependency.range)];
-  }));
-};
-
 // A name stands in one of the lists only, so an added dependency leaves the list it stood in.
-const setManifestDependencies = (params: {
-  manifest: Manifest;
-  list: DependencyListName;
-  dependencies: AddedDependency[];
-}): Manifest =>
+const setManifestDependencies = (manifest: Manifest, addition: ManifestAddition): Manifest =>
 {
-  const cleared = removeManifestDependencies(params.manifest, params.dependencies.map((dependency) => dependency.name));
+  const cleared = removeManifestDependencies(manifest, addition.entries.map(([name]) => name));
 
-  switch (params.list)
+  switch (addition.list)
   {
     case 'dependencies':
-      return { ...cleared, dependencies: { ...cleared.dependencies, ...toRangeEntries(params.dependencies) } };
+      return {
+        ...cleared,
+        dependencies: { ...cleared.dependencies, ...Object.fromEntries(addition.entries) },
+      };
     case 'unsafeDependencies':
       return {
         ...cleared,
-        unsafeDependencies: { ...cleared.unsafeDependencies, ...toRangeEntries(params.dependencies) },
+        unsafeDependencies: { ...cleared.unsafeDependencies, ...Object.fromEntries(addition.entries) },
       };
     case 'failedProofDependencies':
       return {
         ...cleared,
-        failedProofDependencies: { ...cleared.failedProofDependencies, ...toVersionEntries(params.dependencies) },
+        failedProofDependencies: { ...cleared.failedProofDependencies, ...Object.fromEntries(addition.entries) },
       };
   }
 };
 
-const buildDraftDependencies = (
-  dependencyArguments: DependencyArgument[],
-  list: DependencyListName,
-): AddedDependency[] =>
+const buildDraftEntries = (dependencyArguments: DependencyArgument[]): RangeEntry[] =>
 {
-  return dependencyArguments.map((argument) =>
-  {
-    return buildAddedDependency({ name: argument.name, range: argument.range ?? anyVersionRange, list: list });
-  });
+  return dependencyArguments.map((argument) => [argument.name, argument.range ?? anyVersionRange]);
 };
 
 // A dependency without a typed range takes the caret range of the version the resolution picked for it.
-const buildSettledDependencies = (params: {
-  dependencyArguments: DependencyArgument[];
-  packages: Lockfile['packages'];
-  list: DependencyListName;
-}): AddedDependency[] =>
+const buildSettledEntries = (
+  dependencyArguments: DependencyArgument[],
+  packages: Lockfile['packages'],
+): RangeEntry[] =>
 {
-  return params.dependencyArguments.map((argument) =>
+  return dependencyArguments.map((argument) =>
   {
     if (argument.range !== null)
     {
-      return buildAddedDependency({ name: argument.name, range: argument.range, list: params.list });
+      return [argument.name, argument.range];
     }
 
-    const entry = params.packages[argument.name];
+    const entry = packages[argument.name];
 
     if (entry?.source !== 'registry')
     {
       throw new Error(`The resolution locks no registry version of the added dependency ${argument.name}.`);
     }
 
-    return buildAddedDependency({
-      name: argument.name,
-      range: rangeSchema.parse(`^${entry.version}`),
-      list: params.list,
-    });
+    return [argument.name, rangeSchema.parse(`^${entry.version}`)];
   });
 };
 
-const installAddedDependencies = async (params: {
+const listRangeEntries = (addition: ManifestAddition): RangeEntry[] =>
+{
+  switch (addition.list)
+  {
+    case 'dependencies':
+    case 'unsafeDependencies':
+      return addition.entries;
+    case 'failedProofDependencies':
+      return addition.entries.map(([name, version]) => [name, buildExactRange(version)]);
+  }
+};
+
+const installAddition = async (params: {
   context: CommandContext;
   project: Project;
-  dependencyArguments: DependencyArgument[];
-  list: DependencyListName;
+  // What the resolution reads.
+  draft: ManifestAddition;
+  // What the manifest keeps, once the resolution picked its packages.
+  settleAddition: (packages: Lockfile['packages']) => ManifestAddition;
 }): Promise<BellResult<AddResult>> =>
 {
-  const draftManifest = setManifestDependencies({
-    manifest: params.project.manifest,
-    list: params.list,
-    dependencies: buildDraftDependencies(params.dependencyArguments, params.list),
-  });
+  const draftManifest = setManifestDependencies(params.project.manifest, params.draft);
 
   const installed = await installChangedManifest({
     context: params.context,
@@ -163,15 +141,7 @@ const installAddedDependencies = async (params: {
     draftManifest: draftManifest,
     settleManifest: (resolution) =>
     {
-      return setManifestDependencies({
-        manifest: draftManifest,
-        list: params.list,
-        dependencies: buildSettledDependencies({
-          dependencyArguments: params.dependencyArguments,
-          packages: resolution.packages,
-          list: params.list,
-        }),
-      });
+      return setManifestDependencies(draftManifest, params.settleAddition(resolution.packages));
     },
   });
 
@@ -180,13 +150,14 @@ const installAddedDependencies = async (params: {
     return installed;
   }
 
+  const settled = params.settleAddition(installed.value.packages);
+
   return {
     success: true,
     value: {
-      added: buildSettledDependencies({
-        dependencyArguments: params.dependencyArguments,
-        packages: installed.value.packages,
-        list: params.list,
+      added: listRangeEntries(settled).map(([name, range]): AddedDependency =>
+      {
+        return { name: name, range: range, list: settled.list, isUnsafe: isUnsafeList(settled.list) };
       }),
       install: installed.value,
     },
@@ -275,9 +246,12 @@ const confirmFailedProof = async (params: {
   const displayName = formatPackageDisplayName(params.argument.name);
   const versionText = formatPackageVersionDisplayName(params.argument.name, params.argument.version);
   const step = `the entry of ${versionText} in failedProofDependencies`;
-  const confirmation = `Run \`${
-    formatFailedProofAddCommand(params.argument)
-  }\` at a terminal and answer the question with ${displayName}.`;
+  const command = formatAddCommand({
+    name: params.argument.name,
+    range: params.argument.version,
+    list: 'failedProofDependencies',
+  });
+  const confirmation = `Run \`${command}\` at a terminal and answer the question with ${displayName}.`;
 
   if (params.context.askPerson === null)
   {
@@ -367,21 +341,36 @@ const addFailedProofDependency = async (
 
   if (manifest.value.rattle !== project.value.manifest.rattle)
   {
+    const command = formatAddCommand({
+      name: argument.value.name,
+      range: argument.value.version,
+      list: 'failedProofDependencies',
+    });
+
     return {
       success: false,
       error: buildChangedProjectError({
         shown: 'The proof that failed',
         change: `${MANIFEST_FILE_NAME} holds another pin`,
-        fix: `Run \`${formatFailedProofAddCommand(argument.value)}\` again and answer its question anew.`,
+        fix: `Run \`${command}\` again and answer its question anew.`,
       }),
     };
   }
 
-  return installAddedDependencies({
+  const addition: ManifestAddition = {
+    list: 'failedProofDependencies',
+    entries: [[argument.value.name, argument.value.version]],
+  };
+
+  return installAddition({
     context: context,
     project: { folderPath: project.value.folderPath, manifest: manifest.value },
-    dependencyArguments: [{ name: argument.value.name, range: buildExactRange(argument.value.version) }],
-    list: 'failedProofDependencies',
+    draft: addition,
+    // The entry is one exact version, so the resolution settles nothing.
+    settleAddition: () =>
+    {
+      return addition;
+    },
   });
 };
 
@@ -409,11 +398,16 @@ export const addCommand: Command<'add', AddResult> = {
       return project;
     }
 
-    return installAddedDependencies({
+    const list = input.options.unsafe ? 'unsafeDependencies' : 'dependencies';
+
+    return installAddition({
       context: context,
       project: project.value,
-      dependencyArguments: dependencyArguments.value,
-      list: input.options.unsafe ? 'unsafeDependencies' : 'dependencies',
+      draft: { list: list, entries: buildDraftEntries(dependencyArguments.value) },
+      settleAddition: (packages) =>
+      {
+        return { list: list, entries: buildSettledEntries(dependencyArguments.value, packages) };
+      },
     });
   },
   text: (result) =>

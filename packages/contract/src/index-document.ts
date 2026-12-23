@@ -116,25 +116,70 @@ export const findCountingPlatformCheck = (
   return findNewestPlatformCheckAnswer(ownChecks) ?? findNewestPlatformCheckAnswer(version.platformChecks);
 };
 
+type VersionPlatformJudgmentAccepted = {
+  state: 'accepted';
+  check: IndexPlatformCheck;
+};
+
+type VersionPlatformJudgmentAcceptedElsewhere = {
+  state: 'accepted-elsewhere';
+  check: IndexPlatformCheck;
+  // The toolchain of the reader, which is not the one of the check.
+  judgedToolchain: ToolchainIdentity;
+};
+
+type VersionPlatformJudgmentRefused = {
+  state: 'refused';
+  check: IndexPlatformCheck;
+};
+
+type VersionPlatformJudgmentUnanswered = {
+  state: Exclude<VersionPlatformState, 'accepted' | 'accepted-elsewhere' | 'refused'>;
+};
+
+// The state of a version with the check that decides it, where one does.
+export type VersionPlatformJudgment =
+  | VersionPlatformJudgmentAccepted
+  | VersionPlatformJudgmentAcceptedElsewhere
+  | VersionPlatformJudgmentRefused
+  | VersionPlatformJudgmentUnanswered;
+
+export const getVersionPlatformJudgment = (
+  document: Pick<IndexDocument, 'isCheckedByPlatform'>,
+  version: Pick<IndexVersion, 'platformChecks'>,
+  toolchain: ToolchainIdentity | null,
+): VersionPlatformJudgment =>
+{
+  if (!document.isCheckedByPlatform)
+  {
+    return { state: 'not-checked' };
+  }
+
+  const check = findCountingPlatformCheck(version, toolchain);
+
+  switch (check?.state)
+  {
+    case 'accepted':
+      return toolchain === null || isSameToolchain(check, toolchain)
+        ? { state: 'accepted', check: check }
+        : { state: 'accepted-elsewhere', check: check, judgedToolchain: toolchain };
+    case 'refused':
+      return { state: 'refused', check: check };
+    // The check that counts is always an answer, so without one every check of the version is pending or undecided.
+    case 'pending':
+    case 'undecided':
+    case undefined:
+      return { state: getVersionPlatformCheckState(version.platformChecks) === 'undecided' ? 'undecided' : 'pending' };
+  }
+};
+
 export const getVersionPlatformState = (
   document: Pick<IndexDocument, 'isCheckedByPlatform'>,
   version: Pick<IndexVersion, 'platformChecks'>,
   toolchain: ToolchainIdentity | null,
 ): VersionPlatformState =>
 {
-  if (!document.isCheckedByPlatform)
-  {
-    return 'not-checked';
-  }
-
-  const countingCheck = findCountingPlatformCheck(version, toolchain);
-
-  if (countingCheck?.state === 'accepted' && toolchain !== null && !isSameToolchain(countingCheck, toolchain))
-  {
-    return 'accepted-elsewhere';
-  }
-
-  return countingCheck?.state ?? getVersionPlatformCheckState(version.platformChecks);
+  return getVersionPlatformJudgment(document, version, toolchain).state;
 };
 
 // Those of the check that counts alone, since a combination proved with one toolchain says nothing about another. Empty
