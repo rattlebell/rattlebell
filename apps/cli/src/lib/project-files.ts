@@ -88,14 +88,14 @@ export const loadProjectFiles = async (folderPath: string): Promise<BellResult<P
 
 type ProjectFilesUpdate<TInputs, TPlan> = {
   // The inputs the plan was prepared for, as they stood right before the write.
-  replaced: TInputs;
+  previous: TInputs;
   plan: TPlan;
   lockfileChanged: boolean;
 };
 
-// For a command that waits for a registry or a download between its read and its write of these files. The inputs are
-// read again right before the write, and an edit made meanwhile starts a preparation of its own, also after a failed
-// one: neither a plan nor a refusal of files that no longer stand reaches the caller.
+// For a command that waits for a registry or a download between its read and its write of these files. An edit made
+// meanwhile starts a new preparation, also after a failed one, so neither a plan nor a refusal of files that no longer
+// stand reaches the caller. Each file is written only when the plan changes it.
 export const updateProjectFiles = async <
   TInputs extends ProjectFiles,
   TPlan extends ProjectFilesPlan,
@@ -155,7 +155,7 @@ export const updateProjectFiles = async <
 
     return {
       success: true,
-      value: { replaced: inputs.value, plan: plan.value, lockfileChanged: lockfileChanged },
+      value: { previous: inputs.value, plan: plan.value, lockfileChanged: lockfileChanged },
     };
   }
 };
