@@ -666,7 +666,7 @@ const buildPinChangeNotice = (packageLine: string): CommandEvent =>
     kind: 'notice',
     text: `rattlebell.lock locks packages that are not known to be proved with Rattle ${NEWEST_RATTLE}:
   ${packageLine}
-The next \`bell install\` moves them to versions proved with that Rattle and fails where there is none, but leaves those of unsafeDependencies as they are.`,
+The next \`bell install\` moves them to versions proved with that Rattle and fails where there is none. It leaves those of failedProofDependencies and unsafeDependencies as they are, but fails on one of unsafeDependencies that Rattle refused, unless its range holds another version.`,
   };
 };
 

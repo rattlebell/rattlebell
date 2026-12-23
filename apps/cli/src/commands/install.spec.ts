@@ -752,7 +752,10 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
     const writeCount = await countTerminalWrites(async () =>
     {
       await runInstall(null);
-      await addCommand.run({ options: { unsafe: false }, positionals: ['yaml'] }, context);
+      await addCommand.run(
+        { options: { 'unsafe': false, 'allow-failed-proof': false }, positionals: ['yaml'] },
+        context,
+      );
       await removeCommand.run({ options: {}, positionals: ['yaml'] }, context);
     });
 

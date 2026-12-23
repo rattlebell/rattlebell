@@ -154,10 +154,21 @@ Two more kinds of `reason` come from the rule that a graph holds only versions t
 
 Two more fields hold `null` or an object of one of these two kinds:
 
-- `combinationRefusal`, in each entry of `platform.unsafe` in the same results: why the locked version of a package still needs its entry in `unsafeDependencies`, although the platform accepted it.
+- `combinationRefusal`, in each entry of `platform.unsafe` in the same results: why the locked version of a package still needs its entry in `unsafeDependencies` or `failedProofDependencies`, although the platform accepted it.
 - `newestCombinationRefusal`, in each entry of `packages` in the result of `bell outdated`: why this rule holds the newest version back.
 
 Beside them stand `platformRefusal` in `platform.unsafe` and `newestPlatformRefusal` in `bell outdated`, each `null` for a version accepted for the project, else a `reason` of the kind `not-accepted`. The state alone stands in `state` and in `newestPlatformCheckState`, `accepted-elsewhere` among its values.
+
+## The list of a dependency
+
+`list` names the list of [rattlebell.json](/docs/manifest) a package stands in: `dependencies`, `unsafeDependencies`, or `failedProofDependencies`. It stands in:
+
+- each entry of `added` in the result of `bell add`;
+- each entry of `dependencies` in the result of `bell ls`;
+- the result of `bell why`, `null` when the project does not list the package itself;
+- each entry of `platform.unsafe` in the result of `bell install` and `bell update`, and under `install` in that of `bell add` and `bell remove`. `platform.unsafe` holds the packages of `unsafeDependencies` and of `failedProofDependencies`.
+
+Where `isUnsafe` stands beside it, that is `true` for `unsafeDependencies` alone.
 
 ## A change of the pin
 
