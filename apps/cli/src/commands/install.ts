@@ -358,7 +358,7 @@ const applyInstallPlan = async (params: {
   context: CommandContext;
   loadDocument: LoadDocument;
   projectFolderPath: string;
-  // The manifest the plan was made for, whose unsafeDependencies waive the platform rule.
+  // The manifest the plan was made for, whose entries waive the platform rule.
   root: Manifest;
   // Null when the manifest on disk stays as it is.
   settledManifest: Manifest | null;
@@ -484,15 +484,15 @@ const formatUnsafeLockedVersionLine = (unsafe: UnsafeLockedVersion): string =>
 
   if (unsafe.combinationRefusal !== null)
   {
-    return `${versionText} stands in unsafeDependencies: ${formatVersionRefusal(unsafe.combinationRefusal)}.`;
+    return `${versionText} stands in ${unsafe.list}: ${formatVersionRefusal(unsafe.combinationRefusal)}.`;
   }
 
   if (unsafe.platformRefusal === null)
   {
-    return `The platform accepts ${versionText} now, so it no longer needs its entry in unsafeDependencies.`;
+    return `The platform accepts ${versionText} now, so it no longer needs its entry in ${unsafe.list}.`;
   }
 
-  return `${versionText} stands in unsafeDependencies, ${formatVersionRefusal(unsafe.platformRefusal)}.`;
+  return `${versionText} stands in ${unsafe.list}, ${formatVersionRefusal(unsafe.platformRefusal)}.`;
 };
 
 const formatPassedOverLine = (passed: PassedOverPackage): string =>

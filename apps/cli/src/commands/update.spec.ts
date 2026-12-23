@@ -249,6 +249,19 @@ Wrote rattlebell.lock.
 Took json 1.1.0; passed over 1.2.0 (pending at the platform).`);
   });
 
+  it('leaves a named package of failedProofDependencies at the version of its entry, though a newer one is accepted', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '1.1.0'], { platforms: { '1.0.0': 'refused', '1.1.0': 'accepted' } });
+    specWorld.manifest = buildSpecManifest({}, { failedProofDependencies: { json: '1.0.0' } });
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
+
+    const updated = expectUpdated(await runUpdate(['json']));
+
+    expect(updated.changes).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([]);
+    expect(specWorld.savedManifests).toEqual([]);
+  });
+
   it('names the newer version of a named package that the package above it holds back, and changes nothing', async () =>
   {
     specWorld.documents.push(buildSpecHttpDocument([{ json: '1.0.0' }]), specJsonDocument);

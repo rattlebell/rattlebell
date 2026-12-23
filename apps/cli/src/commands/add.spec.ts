@@ -138,7 +138,7 @@ describe('addCommand', () =>
 
   it('moves a package of unsafeDependencies back into dependencies when added without --unsafe', async () =>
   {
-    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { acme__file_path: '^1.2.0' });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { unsafeDependencies: { acme__file_path: '^1.2.0' } });
 
     const added = await runAdd(['acme__file_path@^1.4.0']);
 

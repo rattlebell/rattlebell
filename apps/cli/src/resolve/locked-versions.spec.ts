@@ -278,7 +278,40 @@ describe('buildLockedVersionReport', () =>
           message:
             'rattlebell.lock locks versions that are held back: json 1.2.0 (pending at the platform), yaml 0.3.0 (refused at the platform), zip 1.0.0 (not checked by its registry), csv 3.0.0 (undecided at the platform), @acme/xml 4.0.0 (not listed by its registry). A frozen install resolves nothing, so it cannot move them.',
           fix:
-            'Run `bell install --no-frozen-lockfile`, which moves json, yaml, zip, csv, @acme/xml each to the newest version of its range the platform accepted for this project or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
+            'Run `bell install --no-frozen-lockfile`, which moves json, yaml, zip, csv, @acme/xml each to the newest version of its range the platform accepted for this project or names the command that adds it to unsafeDependencies or failedProofDependencies, and commit rattlebell.lock.',
+        },
+      },
+    },
+    {
+      title: 'fails on a refused locked version an entry of unsafeDependencies does not lift, an unpublished one too',
+      locked: [
+        buildAnsweredVersion(
+          'json',
+          '1.2.0',
+          buildSpecIndexDocumentFromVersions({
+            name: 'json',
+            versions: [
+              buildSpecIndexVersion({
+                name: 'json',
+                version: '1.2.0',
+                integrity: buildSpecIntegrity('json', '1.2.0'),
+                publishedAt: '2025-01-01T00:00:00.000Z',
+                state: 'unpublished',
+                platform: 'refused',
+              }),
+            ],
+          }),
+        ),
+      ],
+      unsafeDependencies: { json: '^1.0.0' },
+      expected: {
+        success: false,
+        error: {
+          code: 'version-not-accepted',
+          message:
+            'rattlebell.lock locks versions that are held back: json 1.2.0 (refused at the platform). A frozen install resolves nothing, so it cannot move them.',
+          fix:
+            'Run `bell install --no-frozen-lockfile`, which moves json to the newest version of its range the platform accepted for this project or names the command that adds it to failedProofDependencies, and commit rattlebell.lock.',
         },
       },
     },
@@ -311,6 +344,7 @@ describe('buildLockedVersionReport', () =>
             {
               name: toSpecName('json'),
               version: toSpecVersion('1.2.0'),
+              list: 'unsafeDependencies',
               state: 'undecided',
               platformRefusal: { kind: 'not-accepted', state: 'undecided' },
               combinationRefusal: null,
@@ -318,6 +352,7 @@ describe('buildLockedVersionReport', () =>
             {
               name: toSpecName('yaml'),
               version: toSpecVersion('0.3.0'),
+              list: 'unsafeDependencies',
               state: 'accepted',
               platformRefusal: null,
               combinationRefusal: null,
@@ -325,6 +360,7 @@ describe('buildLockedVersionReport', () =>
             {
               name: toSpecName('toml'),
               version: toSpecVersion('2.0.0'),
+              list: 'unsafeDependencies',
               state: 'not-checked',
               platformRefusal: { kind: 'not-accepted', state: 'not-checked' },
               combinationRefusal: null,
@@ -412,6 +448,7 @@ describe('buildLockedVersionReport', () =>
           unsafe: [{
             name: toSpecName('http'),
             version: toSpecVersion('1.0.0'),
+            list: 'unsafeDependencies',
             state: 'accepted',
             platformRefusal: null,
             combinationRefusal: {
@@ -427,10 +464,43 @@ describe('buildLockedVersionReport', () =>
   {
     const report = buildLockedVersionReport({
       locked: example.locked,
-      root: buildSpecManifest({}, example.unsafeDependencies),
+      root: buildSpecManifest({}, { unsafeDependencies: example.unsafeDependencies }),
     });
 
     expect(report).toEqual(example.expected);
+  });
+
+  it('lifts for an entry of failedProofDependencies its refused version, and no other locked one', () =>
+  {
+    const buildReport = (entryVersion: string): BellResult<LockedVersionReport> =>
+    {
+      return buildLockedVersionReport({
+        locked: [
+          buildAnsweredVersion(
+            'json',
+            '1.2.0',
+            buildSpecIndexDocument('json', ['1.1.0', '1.2.0'], { platforms: { '1.2.0': 'refused' } }),
+          ),
+        ],
+        root: buildSpecManifest({}, { failedProofDependencies: { json: entryVersion } }),
+      });
+    };
+
+    expect(buildReport('1.2.0')).toEqual({
+      success: true,
+      value: {
+        ...emptyReport,
+        unsafe: [{
+          name: 'json',
+          version: '1.2.0',
+          list: 'failedProofDependencies',
+          state: 'refused',
+          platformRefusal: { kind: 'not-accepted', state: 'refused' },
+          combinationRefusal: null,
+        }],
+      },
+    });
+    expect(buildReport('1.1.0')).toMatchObject({ success: false, error: { code: 'version-not-accepted' } });
   });
 
   it('reports a waived version another Rattle than the pinned one proved with the two Rattles', () =>
@@ -443,7 +513,7 @@ describe('buildLockedVersionReport', () =>
           buildSpecIndexDocument('json', ['1.2.0'], { platforms: { '1.2.0': specAcceptedElsewhere } }),
         ),
       ],
-      root: buildSpecPinnedManifest({}, { json: '^1.0.0' }),
+      root: buildSpecPinnedManifest({}, { unsafeDependencies: { json: '^1.0.0' } }),
     });
 
     expect(report).toEqual({
@@ -453,6 +523,7 @@ describe('buildLockedVersionReport', () =>
         unsafe: [{
           name: 'json',
           version: '1.2.0',
+          list: 'unsafeDependencies',
           state: 'accepted-elsewhere',
           platformRefusal: specAcceptedElsewhereRefusal,
           combinationRefusal: null,

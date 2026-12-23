@@ -5,7 +5,7 @@ import type { Manifest, Overrides } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
 import type { ToolchainIdentity } from '@rattlebell/contract/toolchains';
-import type { Range, Version } from '@rattlebell/contract/versions';
+import type { Version } from '@rattlebell/contract/versions';
 import type {
   DeclaredRequirement,
   MissingCombination,
@@ -20,7 +20,7 @@ import type {
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getVersionPlatformState, listAcceptedCombinations } from '@rattlebell/contract/index-document';
-import { getDirectDependencies, isUnsafeDependency } from '@rattlebell/contract/manifest';
+import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import {
   findPackageEntry,
   listPackageEntries,
@@ -28,9 +28,9 @@ import {
   listSortedPackageNames,
 } from '@rattlebell/contract/names';
 import {
+  buildExactRange,
   compareVersions,
   isVersionSatisfying,
-  rangeSchema,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
 import { listVersionsSatisfyingAll, searchDependencies } from '@rattlebell/resolver/search';
@@ -49,6 +49,7 @@ import {
 import {
   findCandidateRefusal,
   findPlatformRefusal,
+  isIndexVersionWaived,
   listCandidateVersions,
   listPublishedVersions,
 } from './version-refusals.ts';
@@ -95,7 +96,7 @@ type FixedGraph = {
 type Decision = {
   document: IndexDocument;
   version: IndexVersion;
-  // null for a name the root waives, which its ranges alone bind.
+  // null for a version its entry in the root lifts, which the ranges alone bind.
   loadCombinations: SearchCandidate['loadCombinations'];
 };
 
@@ -105,8 +106,9 @@ type SearchContext = ConflictContext & {
   loadDocument: LoadDocument;
 };
 
-// Accepted first, then accepted with another toolchain, then no answer yet, then refused. not-checked shares the rank of
-// no answer: every version of one document has it or none does, so it never orders two versions of different states.
+// Accepted first, then accepted with another toolchain, then no answer yet, then refused, which only an entry of
+// failedProofDependencies lets in. not-checked shares the rank of no answer: every version of one document has it or
+// none does, so it never orders two versions of different states.
 const platformTierRanks = {
   'accepted': 0,
   'accepted-elsewhere': 1,
@@ -235,12 +237,19 @@ const loadCandidates = async (context: SearchContext, name: PackageName): Promis
     keptLockedVersion: context.released.has(name) ? null : lockedVersion,
     toolchain: toolchain,
   });
-  const waived = isUnsafeDependency(context.root, name);
 
   return {
     success: true,
     value: candidates.map((version): Decision =>
     {
+      const waived = isIndexVersionWaived({
+        root: context.root,
+        name: name,
+        document: document,
+        version: version,
+        toolchain: toolchain,
+      });
+
       return {
         document: document,
         version: version,
@@ -285,12 +294,8 @@ const searchGraph = async (
   });
 };
 
-// The narrowest range that admits the version, so what stands with it stands with every other range that admits it.
-const buildExactRange = (version: Version): Range =>
-{
-  return rangeSchema.parse(`=${version}`);
-};
-
+// An exact range is the narrowest that admits its version, so what stands with it stands with every other range that
+// admits it.
 const buildExactOverrides = (versions: [PackageName, Version][]): Overrides =>
 {
   return Object.fromEntries(versions.map(([name, version]) => [name, buildExactRange(version)]));
@@ -563,8 +568,8 @@ const listCombinationRefusals = (params: {
 };
 
 // The locked version of the final ranges that a refusal moved the decision off, judged with its lock as the search
-// judged it, so a waived name, whose platform state is no candidate refusal, lists none for it. A locked version above
-// the decision stands among the newer versions already.
+// judged it, so a state the entry of a waived name lifts lists none for it. A locked version above the decision stands
+// among the newer versions already.
 const findPassedOverLockedVersion = (params: {
   context: SearchContext;
   name: PackageName;
@@ -705,8 +710,8 @@ const buildResolvedLockfile = (params: {
 };
 
 // Takes no version the platform has not accepted for the Rattle the root pins, none of a package its registry does not
-// check among them, and none outside the graphs it was accepted with, unless the root waives the name in
-// unsafeDependencies.
+// check among them, and none outside the graphs it was accepted with, unless the entry of the name in
+// unsafeDependencies or failedProofDependencies of the root lifts the rule for it.
 export const resolveDependencies = async (params: {
   root: Manifest;
   // The path dependencies of the root and of each other, by crate name.

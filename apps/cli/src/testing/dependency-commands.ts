@@ -94,9 +94,14 @@ export const emptyLockfileYankReport: LockfileYankReport = { yanked: [], uncheck
 
 export const emptyLockedPlatformReport: LockedPlatformReport = { unsafe: [] };
 
+export type SpecWaivingLists = {
+  unsafeDependencies?: Record<string, string>;
+  failedProofDependencies?: Record<string, string>;
+};
+
 export const buildSpecManifest = (
   dependencies: Record<string, string | { path: string; }>,
-  unsafeDependencies: Record<string, string> = {},
+  waivingLists: SpecWaivingLists = {},
 ): Manifest =>
 {
   return manifestSchema.parse({
@@ -105,18 +110,18 @@ export const buildSpecManifest = (
     description: 'The application of the spec.',
     license: 'MIT',
     dependencies: dependencies,
-    unsafeDependencies: unsafeDependencies,
+    ...waivingLists,
   });
 };
 
 // The manifest of buildSpecManifest with the pin of SPEC_RATTLE_REVISION.
 export const buildSpecPinnedManifest = (
   dependencies: Record<string, string>,
-  unsafeDependencies: Record<string, string> = {},
+  waivingLists: SpecWaivingLists = {},
 ): Manifest =>
 {
   return {
-    ...buildSpecManifest(dependencies, unsafeDependencies),
+    ...buildSpecManifest(dependencies, waivingLists),
     rattle: rattleRevisionSchema.parse(SPEC_RATTLE_REVISION),
   };
 };
