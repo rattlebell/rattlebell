@@ -2,6 +2,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import { RATTLE_STD_CRATE } from '@rattlebell/contract/rattle-library';
 import type { Version } from '@rattlebell/contract/versions';
 import type { ProjectCrate } from './build-plan.ts';
 
@@ -16,7 +17,7 @@ const CHECK_COMMAND_TEXT = 'bell check';
 // The module name the Rattle tree declares in its MODULE.bazel.
 const RATTLE_MODULE_NAME = 'rattle';
 const RATTLE_RULES_LABEL = '@rattle//bazel:rules.bzl';
-const RATTLE_STD_LABEL = '@rattle//library/std';
+const RATTLE_STD_LABEL = `@rattle//library/${RATTLE_STD_CRATE}`;
 
 const GENERATED_FILE_HEADER = '# Written by bell check, which writes it anew on each run.';
 
