@@ -8,7 +8,7 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 import type { SearchBudget, SearchCandidate, SearchConflictCause, SearchOutcomeWithinBounds } from './search.ts';
 
 import { isVersionResolvable } from '@rattlebell/contract/index-document';
-import { listSortedPackageEntries } from '@rattlebell/contract/names';
+import { listPackageNames, listSortedPackageEntries } from '@rattlebell/contract/names';
 import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
 import { memoizeLoad } from './memoize-load.ts';
@@ -399,6 +399,40 @@ const sortLeastAwaitingFirst = (
   });
 };
 
+const listDependencyNames = (candidates: CheckableCandidate[]): PackageName[] =>
+{
+  return candidates.flatMap((candidate) => listPackageNames(candidate.version.dependencies));
+};
+
+// The walk over the waits matters only for a version under check that they lead back to. None of its graphs can hold a
+// name that no dependency reaches, so the names rule that out without the searches a long chain of waits would need.
+const canLeadBackToPackage = async (
+  context: ResolutionContext,
+  awaitedCandidates: CheckableCandidate[],
+  checkedName: PackageName,
+): Promise<boolean> =>
+{
+  // Grows while the loop runs, which also visits what is added meanwhile.
+  const reachedNames = new Set(listDependencyNames(awaitedCandidates));
+
+  for (const name of reachedNames)
+  {
+    if (name === checkedName)
+    {
+      return true;
+    }
+
+    const candidates = await loadCheckableCandidates({ ...context, passedOverKeys: new Set() }, name);
+
+    for (const dependencyName of listDependencyNames(candidates))
+    {
+      reachedNames.add(dependencyName);
+    }
+  }
+
+  return false;
+};
+
 // The keys of every version the waits lead to, or null when the check of one of them runs or can start.
 const findStuckVersionKeys = async (
   context: ResolutionContext,
@@ -457,6 +491,11 @@ const resolveBelow = async (
   if (expected.awaitedCandidates.length === 0)
   {
     return { kind: 'resolved', dependencies: expected.dependencies };
+  }
+
+  if (!(await canLeadBackToPackage(context, expected.awaitedCandidates, dependent.name)))
+  {
+    return buildWaiting(expected);
   }
 
   const stuckKeys = await findStuckVersionKeys(context, expected.awaitedCandidates);

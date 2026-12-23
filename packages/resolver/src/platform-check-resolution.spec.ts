@@ -139,14 +139,18 @@ const buildPackagesAboveStuckCircle = (): Record<string, VersionFacts[]> =>
   };
 };
 
-// Each package requires the next one, and every check is queued.
-const buildQueuedChain = (packageCount: number): Record<string, VersionFacts[]> =>
+// Each package requires the next one, the last one what is given, and every check is queued.
+const buildQueuedChain = (
+  packageCount: number,
+  lastDependencies: Record<string, string> = {},
+): Record<string, VersionFacts[]> =>
 {
   const names = Array.from({ length: packageCount }, (_, i) => `p${String(i).padStart(3, '0')}`);
 
   return Object.fromEntries(names.map((name, i) =>
   {
-    const dependencies = Object.fromEntries(names.slice(i + 1, i + 2).map((nextName) => [nextName, '^1.0.0']));
+    const nextName = names[i + 1];
+    const dependencies = nextName === undefined ? lastDependencies : { [nextName]: '^1.0.0' };
 
     return [name, [buildVersion('1.0.0', { dependencies: dependencies, pendingCheck: { kind: 'queued' } })]];
   }));
@@ -631,6 +635,40 @@ describe('resolvePlatformCheck', () =>
     const chain = buildQueuedChain(110);
 
     expect(await resolve({ p000: '^1.0.0' }, buildLoadVersions(chain))).toEqual({
+      kind: 'waiting',
+      waitsFor: Object.keys(chain).map((name) => ({ name: name, version: '1.0.0' })),
+    });
+  }, 30_000);
+
+  it('waits for every version of such a chain above a circle where each check awaits another one', async () =>
+  {
+    const chain = buildQueuedChain(110, { map: '^1.0.0' });
+    const packages = { ...chain, ...buildStuckCirclePackages({ kind: 'queued' }) };
+
+    expect(await resolve({ p000: '^1.0.0' }, buildLoadVersions(packages))).toEqual({
+      kind: 'waiting',
+      waitsFor: [
+        { name: 'array', version: '1.1.0' },
+        { name: 'map', version: '1.0.0' },
+        ...Object.keys(chain).map((name) => ({ name: name, version: '1.0.0' })),
+        { name: 'queue', version: '1.0.0' },
+      ],
+    });
+  }, 30_000);
+
+  it('waits for every version of such a chain that a newer version at its end leads back from', async () =>
+  {
+    const chain = buildQueuedChain(110, { side: '^1.0.0' });
+    const packages = {
+      ...chain,
+      side: [
+        buildAccepted('1.0.0'),
+        buildVersion('1.1.0', { dependencies: { text: '^1.0.0' }, pendingCheck: { kind: 'queued' } }),
+      ],
+      text: [buildVersion('1.0.0', { dependencies: { p000: '^1.0.0' }, pendingCheck: { kind: 'queued' } })],
+    };
+
+    expect(await resolveCheckOf({ name: 'text', version: '1.0.0', packages: packages })).toEqual({
       kind: 'waiting',
       waitsFor: Object.keys(chain).map((name) => ({ name: name, version: '1.0.0' })),
     });
