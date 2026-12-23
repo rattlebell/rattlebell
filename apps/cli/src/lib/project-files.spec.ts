@@ -154,7 +154,7 @@ describe('updateProjectFiles', () =>
       },
     });
 
-    expect(getSpecValue(updated).replaced.project.manifest).toEqual(changedManifest);
+    expect(getSpecValue(updated).previous.project.manifest).toEqual(changedManifest);
     expect(getSpecValue(await loadProjectFiles(folderPath)).lockfile).toEqual(changedLockfile);
   });
 });

@@ -142,12 +142,12 @@ export const updateCommand: Command<'update', UpdateResult> = {
       return installed;
     }
 
-    const { replaced, result } = installed.value;
+    const { previous, result } = installed.value;
 
     return {
       success: true,
       value: {
-        changes: listPackageChanges(replaced.lockfile, result.packages),
+        changes: listPackageChanges(previous.lockfile, result.packages),
         lockfileChanged: result.lockfileChanged,
         yanks: result.yanks,
         platform: result.platform,

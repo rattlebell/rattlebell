@@ -379,7 +379,7 @@ type CheckedInstallPlan = InstallPlan & {
 
 type ProjectInstall = {
   // The files of the project as the install found them.
-  replaced: ProjectFiles;
+  previous: ProjectFiles;
   result: InstallResult;
 };
 
@@ -446,7 +446,7 @@ export const installProject = async (params: {
     return updated;
   }
 
-  const { replaced, plan, lockfileChanged } = updated.value;
+  const { previous, plan, lockfileChanged } = updated.value;
   const missingTarballs = await findMissingTarballs({ store: params.context.store, lockfile: plan.lockfile });
   const countDownloadedTarball = startCountedActivity({
     report: params.context.report,
@@ -495,7 +495,7 @@ export const installProject = async (params: {
   return {
     success: true,
     value: {
-      replaced: replaced,
+      previous: previous,
       result: {
         packages: plan.lockfile.packages,
         lockfileChanged: lockfileChanged,
