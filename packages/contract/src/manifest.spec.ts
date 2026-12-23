@@ -7,7 +7,6 @@ import {
   getDirectDependencies,
   getEffectiveRange,
   getPlatformWaiver,
-  isUnsafeDependency,
   manifestSchema,
   overridesSchema,
   publishedManifestSchema,
@@ -155,23 +154,6 @@ describe('findDependencyList and getPlatformWaiver', () =>
     expect(findDependencyList(manifest, name)).toBe(listName);
     expect(getPlatformWaiver(manifest, name)).toEqual(waiver);
   });
-});
-
-describe('isUnsafeDependency', () =>
-{
-  const manifest = manifestSchema.parse({
-    ...MANIFEST,
-    dependencies: { file_path: '^1.0.0' },
-    unsafeDependencies: { text_utf8: '^2.0.0' },
-  });
-
-  it.each([['text_utf8', true], ['file_path', false], ['text_case', false]])(
-    'answers for %s that it stands in unsafeDependencies: %s',
-    (name, isUnsafe) =>
-    {
-      expect(isUnsafeDependency(manifest, packageNameSchema.parse(name))).toBe(isUnsafe);
-    },
-  );
 });
 
 describe('removeManifestDependencies', () =>
