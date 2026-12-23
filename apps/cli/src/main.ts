@@ -11,9 +11,16 @@ import { buildCommandOptionRows, DEFAULT_REGISTRY_URL, globalCommandOptions } fr
 import { versionSchema } from '@rattlebell/contract/versions';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
-import type { CommandContext, CommandEntry, CommandInput, CommandOutput, ReportCommandEvent } from './command.ts';
+import type {
+  AskPerson,
+  CommandContext,
+  CommandEntry,
+  CommandInput,
+  CommandOutput,
+  ReportCommandEvent,
+} from './command.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
-import type { TerminalOutput, TerminalScreen } from './terminal/index.ts';
+import type { TerminalInput, TerminalOutput, TerminalScreen } from './terminal/index.ts';
 import type { HostUser } from './toolchain/host.ts';
 import type { UpdateNoticeSources } from './update-notice/notice.ts';
 
@@ -30,8 +37,8 @@ import {
   PROOF_KITS_FOLDER_NAME,
   TOOLCHAINS_FOLDER_NAME,
 } from './lib/toolchain-store.ts';
-import { createTerminalRenderer, isPersonReadingStderr } from './terminal/index.ts';
-import { findProcessScreen, processTerminalOutput } from './terminal/process-terminal.ts';
+import { createAskPerson, createTerminalRenderer, isPersonReadingStderr } from './terminal/index.ts';
+import { findProcessScreen, findProcessTerminalInput, processTerminalOutput } from './terminal/process-terminal.ts';
 import { createUpdateNoticeSources, NPM_DIST_TAGS_URL, startUpdateNotice } from './update-notice/notice.ts';
 import {
   askedVersionPace,
@@ -49,6 +56,7 @@ type BuildCommandContext = (params: {
   env: Record<string, string>;
   registryUrl: string;
   report: ReportCommandEvent;
+  askPerson: AskPerson | null;
 }) => Promise<BellResult<CommandContext>>;
 
 type GlobalOptions = {
@@ -291,6 +299,7 @@ const dispatchCommand = async (params: {
   globals: GlobalOptions;
   buildContext: BuildCommandContext;
   report: ReportCommandEvent;
+  askPerson: AskPerson | null;
 }): Promise<BellResult<CommandOutput>> =>
 {
   if (params.globals.version)
@@ -335,7 +344,12 @@ const dispatchCommand = async (params: {
     return registryUrl;
   }
 
-  const context = await params.buildContext({ env: params.env, registryUrl: registryUrl.value, report: params.report });
+  const context = await params.buildContext({
+    env: params.env,
+    registryUrl: registryUrl.value,
+    report: params.report,
+    askPerson: params.askPerson,
+  });
 
   if (!context.success)
   {
@@ -352,6 +366,8 @@ export const runBell = async (params: {
   output: TerminalOutput;
   // The terminal that shows stderr; null when stderr is a file or a pipe.
   screen: TerminalScreen | null;
+  // The terminal behind stdin; null when stdin is a file or a pipe.
+  terminalInput: TerminalInput | null;
   // A value from 0 up to 1 that picks the animation of the run.
   animationSeed: number;
   buildContext: BuildCommandContext;
@@ -376,6 +392,13 @@ export const runBell = async (params: {
     output: params.output,
     seed: params.animationSeed,
   });
+  const askPerson = createAskPerson({
+    isJson: globals.json,
+    screen: params.screen,
+    input: params.terminalInput,
+    env: params.env,
+    renderer: renderer,
+  });
 
   // An outcome closes the renderer itself. A command that throws has none, so the renderer closes here, and nothing
   // of it stands where the stack trace starts.
@@ -386,6 +409,7 @@ export const runBell = async (params: {
     globals: globals,
     buildContext: params.buildContext,
     report: renderer.renderEvent,
+    askPerson: askPerson,
   }).catch((error: unknown) =>
   {
     renderer.close();
@@ -474,7 +498,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       },
       now: () => new Date(),
       report: params.report,
-      askPerson: null,
+      askPerson: params.askPerson,
     },
   };
 };
@@ -506,6 +530,7 @@ if (import.meta.main)
     commandEntries: commands,
     output: processTerminalOutput,
     screen: findProcessScreen(),
+    terminalInput: findProcessTerminalInput(),
     animationSeed: Math.random(),
     buildContext: buildProcessContext,
     updateNotice: updateNotice,

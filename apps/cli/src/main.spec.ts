@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -8,7 +9,7 @@ import type { Version } from '@rattlebell/contract/versions';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
-import type { CommandContext, CommandEntry, CommandImplementation, ReportCommandEvent } from './command.ts';
+import type { AskPerson, CommandContext, CommandEntry, CommandImplementation, ReportCommandEvent } from './command.ts';
 import type { RecordedTerminalOutput } from './testing/terminal-output.ts';
 import type { FakeUpdateNoticeSources } from './testing/update-notice-sources.ts';
 import type { UpdateNoticeSources } from './update-notice/notice.ts';
@@ -149,31 +150,55 @@ const gradeImplementation: CommandImplementation<typeof gradeDescription.options
   },
 };
 
+const askDescription = {
+  alias: null,
+  summary: 'Ask a person, and answer what they typed.',
+  usage: 'bell ask',
+  options: {},
+  allowPositionals: false,
+  guide: { title: 'Greeting', slug: 'greeting' },
+  note: null,
+} as const satisfies CommandDescription;
+
+const askImplementation: CommandImplementation<typeof askDescription.options, { answer: string | null; }> = {
+  run: async (_, context) =>
+  {
+    const answer = context.askPerson === null ? null : await context.askPerson('Who is there?');
+
+    return { success: true, value: { answer: answer } };
+  },
+  text: (result) =>
+  {
+    return result.answer === null ? 'Nobody to ask.' : `Answered ${result.answer}.`;
+  },
+};
+
 const specCommandEntries: CommandEntry[] = [
   toCommandEntry({ name: 'greet', description: greetDescription, implementation: greetImplementation }),
   toCommandEntry({ name: 'ping', description: pingDescription, implementation: pingImplementation }),
   toCommandEntry({ name: 'team greet', description: teamGreetDescription, implementation: greetImplementation }),
   toCommandEntry({ name: 'wait', description: waitDescription, implementation: waitImplementation }),
   toCommandEntry({ name: 'grade', description: gradeDescription, implementation: gradeImplementation }),
+  toCommandEntry({ name: 'ask', description: askDescription, implementation: askImplementation }),
 ];
 
 const buildSpecContext = (params: {
   env: Record<string, string>;
   registryUrl: string;
   report: ReportCommandEvent;
+  askPerson: AskPerson | null;
 }): Promise<{ success: true; value: CommandContext; }> =>
 {
-  return Promise.resolve({
-    success: true,
-    value: buildSpecCommandContextFromFetch({
-      cwd: '/project',
-      env: params.env,
-      registryUrl: params.registryUrl,
-      fetch: fetch,
-      store: createPackageStore('/nowhere/store'),
-      report: params.report,
-    }),
+  const context = buildSpecCommandContextFromFetch({
+    cwd: '/project',
+    env: params.env,
+    registryUrl: params.registryUrl,
+    fetch: fetch,
+    store: createPackageStore('/nowhere/store'),
+    report: params.report,
   });
+
+  return Promise.resolve({ success: true, value: { ...context, askPerson: params.askPerson } });
 };
 
 type SpecRun = {
@@ -207,6 +232,7 @@ const startSpecBell = (params: Partial<RunBellParams> & Pick<RunBellParams, 'arg
     env: {},
     commandEntries: specCommandEntries,
     screen: null,
+    terminalInput: null,
     animationSeed: 0,
     buildContext: buildSpecContext,
     updateNotice: buildSpecUpdateNoticeSources(null),
@@ -387,6 +413,28 @@ describe('runBell', () =>
     await expect(running).rejects.toThrow('The wait broke.');
     expect(recorded.stderr.at(-1)).toBe('\r\x1b[K');
     expect(await runSpecBellOnScreen(['wait', 'forever'])).toEqual(['Still waiting.']);
+  });
+
+  it.each([
+    { argv: ['ask'], screen: specScreen, stdout: 'Answered ada.\n', stderr: 'Who is there?\n' },
+    { argv: ['ask'], screen: null, stdout: 'Nobody to ask.\n', stderr: '' },
+    { argv: ['ask', '--json'], screen: specScreen, stdout: '{"ok":true,"result":{"answer":null}}\n', stderr: '' },
+  ])('hands the command a person to ask for $argv on the screen $screen only where one is there', async (testCase) =>
+  {
+    const recorded = buildRecordedTerminalOutput();
+    const typed = new PassThrough();
+    typed.write('ada\n');
+
+    const exitCode = await startSpecBell({
+      argv: testCase.argv,
+      output: recorded.output,
+      screen: testCase.screen,
+      terminalInput: { openStream: () => typed },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(recorded.stdout.join('')).toBe(testCase.stdout);
+    expect(recorded.stderr.join('')).toBe(testCase.stderr);
   });
 
   it('parses the options of the command', async () =>
@@ -636,9 +684,11 @@ describe('loadRegistryToken', () =>
 
 describe('buildProcessContext', () =>
 {
-  it('carries the token of RATTLEBELL_TOKEN, the global fetch and the version of bell', async () =>
+  it('carries the token of RATTLEBELL_TOKEN, the global fetch, the version of bell and the port to a person', async () =>
   {
+    const askPerson: AskPerson = () => Promise.resolve('');
     const context = await buildProcessContext({
+      askPerson: askPerson,
       env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: '/nowhere/rattlebell' },
       registryUrl: 'https://r.test',
       report: () => undefined,
@@ -651,6 +701,7 @@ describe('buildProcessContext', () =>
 
     expect(context.value.token).toBe('bell_ci_environment');
     expect(context.value.fetch).toBe(fetch);
+    expect(context.value.askPerson).toBe(askPerson);
     expect(context.value.bellVersion).toBe(
       await loadManifestVersion(join(import.meta.dirname, '..', 'package.json')),
     );
