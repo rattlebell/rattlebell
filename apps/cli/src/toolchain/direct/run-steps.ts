@@ -115,6 +115,17 @@ const runStep = async (params: {
     : { kind: 'failed', outcome: outcome, stderrText: stderrText, missingOutputPath: missingOutputPath };
 };
 
+// What is left of the timeout since the start; 0 or less once it is over.
+export const shortenTimeout = (
+  timeout: ChildProcessTimeout | null,
+  startedMs: number,
+): ChildProcessTimeout | null =>
+{
+  return timeout === null
+    ? null
+    : { afterMs: Math.floor(timeout.afterMs - (performance.now() - startedMs)), graceMs: STOP_GRACE_MS };
+};
+
 // Runs each step once every step it needs succeeded, side by side as far as the processors and the memory go, and goes
 // on after a failure with what does not need the failed step, as Bazel does under --keep_going. The end of each step
 // stands under its id.
@@ -141,13 +152,6 @@ export const runDirectSteps = async (params: {
     isInterrupted = true;
   };
 
-  const getRemainingTimeout = (timeout: ChildProcessTimeout | null): ChildProcessTimeout | null =>
-  {
-    return timeout === null
-      ? null
-      : { afterMs: Math.floor(timeout.afterMs - (performance.now() - startedMs)), graceMs: STOP_GRACE_MS };
-  };
-
   const start = (step: DirectStep, timeout: ChildProcessTimeout | null): void =>
   {
     reservedMegabytes += step.reservedMegabytes;
@@ -156,7 +160,7 @@ export const runDirectSteps = async (params: {
       runStep({ ...params, step: step, timeout: timeout }).then((end) =>
       {
         // A SIGINT ends the step however it answers, so its end says nothing about the crate.
-        ends.set(step.id, isInterrupted && end.kind === 'failed' ? { kind: 'stopped', by: 'interrupt' } : end);
+        ends.set(step.id, isInterrupted ? { kind: 'stopped', by: 'interrupt' } : end);
         reservedMegabytes -= step.reservedMegabytes;
         running.delete(step.id);
       }),
@@ -174,7 +178,7 @@ export const runDirectSteps = async (params: {
       for (const step of waiting)
       {
         const neededEnds = step.neededStepIds.map((id) => ends.get(id));
-        const timeout = getRemainingTimeout(params.timeout);
+        const timeout = shortenTimeout(params.timeout, startedMs);
 
         if (isInterrupted)
         {

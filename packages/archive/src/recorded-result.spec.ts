@@ -53,11 +53,11 @@ describe('unpackRecordedResult', () =>
     expect(await unpackSpecRecord('abd')).toBe(false);
   });
 
-  it('unpacks no link', async () =>
+  it('refuses a record with a link, and unpacks no link', async () =>
   {
     await symlink('/etc/passwd', join(sourceFolderPath, 'library', 'link'));
 
-    expect(await unpackSpecRecord('abc')).toBe(true);
+    expect(await unpackSpecRecord('abc')).toBe(false);
     expect(await readdir(join(targetFolderPath, 'library'))).toEqual(['core.theorem']);
   });
 });

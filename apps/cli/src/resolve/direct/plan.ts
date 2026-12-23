@@ -592,7 +592,12 @@ const REFUSED_CRATE_NAMES = ['external'];
 
 // Why the direct route decides nothing about the crate, though the compiler might take it: Bazel refuses the target, or
 // nobody has shown that both read the same files. Null when it may run.
-export const findDirectDoubt = (directCrate: DirectCrate, recipe: DirectRecipe): string | null =>
+export const findDirectDoubt = (
+  directCrate: DirectCrate,
+  // Every crate of the check.
+  crates: CheckCrate[],
+  recipe: DirectRecipe,
+): string | null =>
 {
   const name: PackageName = directCrate.crate.name;
 
@@ -604,6 +609,16 @@ export const findDirectDoubt = (directCrate: DirectCrate, recipe: DirectRecipe):
   if (REFUSED_CRATE_NAMES.includes(name))
   {
     return `Bazel takes no package named ${name}`;
+  }
+
+  const programBelow = directCrate.crate.dependencyNames.find((dependencyName) =>
+  {
+    return crates.some((crate) => crate.name === dependencyName && crate.kind === 'program');
+  });
+
+  if (programBelow !== undefined)
+  {
+    return `it depends on ${programBelow}, which is a program`;
   }
 
   if (!directCrate.filePaths.includes(directCrate.crate.rootPath))

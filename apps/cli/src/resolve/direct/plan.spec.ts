@@ -14,6 +14,7 @@ const recipe: DirectRecipe = {
   logic: [{ name: 'std', sourceFolderPath: 'antt/lib/src' }],
   linuxLogic: [{ name: 'std', sourceFolderPath: 'antt/lib/src' }, { name: 'Host', sourceFolderPath: 'logic/host' }],
   libraryCrates: [{ name: 'core', dependencyNames: [] }, { name: 'std', dependencyNames: ['core'] }],
+  treePaths: [],
   treeSha256: '',
 };
 
@@ -171,14 +172,22 @@ describe('findDirectDoubt', () =>
 {
   it('has none about a plain crate', () =>
   {
-    expect(findDirectDoubt(buildSpecDirectCrate({ name: 'geometry' }), recipe)).toBeNull();
+    expect(findDirectDoubt(buildSpecDirectCrate({ name: 'geometry' }), [], recipe)).toBeNull();
+  });
+
+  it('leaves a crate to Bazel that depends on a program', () =>
+  {
+    const program = buildSpecDirectCrate({ name: 'app', kind: 'program' });
+    const above = buildSpecDirectCrate({ name: 'geometry', dependencyNames: ['app'] });
+
+    expect(findDirectDoubt(above, [program.crate, above.crate], recipe)).toContain('app, which is a program');
   });
 
   it('leaves a crate to Bazel that has the name of a library crate', () =>
   {
     const takenRecipe = { ...recipe, libraryCrates: [{ name: 'geometry', dependencyNames: [] }] };
 
-    expect(findDirectDoubt(buildSpecDirectCrate({ name: 'geometry' }), takenRecipe)).toEqual(expect.any(String));
+    expect(findDirectDoubt(buildSpecDirectCrate({ name: 'geometry' }), [], takenRecipe)).toEqual(expect.any(String));
   });
 
   it.each([
@@ -191,7 +200,7 @@ describe('findDirectDoubt', () =>
     { name: 'geometry', filePaths: ['src/lib.rt', 'src/-x.rt'] },
   ])('leaves $name with $filePaths to Bazel', ({ name, filePaths }) =>
   {
-    expect(findDirectDoubt(buildSpecDirectCrate({ name: name, filePaths: filePaths }), recipe)).toEqual(
+    expect(findDirectDoubt(buildSpecDirectCrate({ name: name, filePaths: filePaths }), [], recipe)).toEqual(
       expect.any(String),
     );
   });

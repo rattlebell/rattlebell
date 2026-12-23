@@ -24,8 +24,10 @@ export type DirectRecipe = {
   linuxLogic: LogicLibrary[];
   // Each after its dependencies.
   libraryCrates: LibraryCrate[];
-  // The SHA-256 over what the steps read of the proof kit itself, as computeTreeDigest sums it. Bazel refuses the
-  // recorded results of a tree in which one of these files changed, so the direct route has to as well.
+  // The files and folders of the proof kit that decide what Bazel builds for a project, beside its recorded results.
+  treePaths: string[];
+  // The SHA-256 over those and over the names of the recorded results, as computeTreeDigest sums them. A recorded result
+  // is named by the hash of all its step reads, so in a tree that differs Bazel may find none and accept nothing.
   treeSha256: string;
 };
 
@@ -86,7 +88,27 @@ const recipe3237c14: DirectRecipe = {
     { name: 'heap', dependencyNames: ['core', 'access', 'os'] },
     { name: 'std', dependencyNames: ['core', 'access', 'alloc', 'global', 'heap', 'os'] },
   ],
-  treeSha256: '2dc598a1ee71fb306eb61928ed3d2b0cac80080d244f0e037873fd00ef1f9a51',
+  treePaths: [
+    '.bazelrc',
+    '.bazelversion',
+    'BUILD.bazel',
+    'MODULE.bazel',
+    'MODULE.bazel.lock',
+    'REPO.bazel',
+    'antt',
+    'bazel',
+    'build/rattle',
+    'library/access',
+    'library/alloc',
+    'library/core',
+    'library/global',
+    'library/heap',
+    'library/os',
+    'library/std',
+    'logic',
+    'x86-model',
+  ],
+  treeSha256: 'db5d91f4266bd84e8ff125056033a3c100c58cd312068d07c13099e6587be6ce',
 };
 
 const recipes: Record<string, DirectRecipe> = {

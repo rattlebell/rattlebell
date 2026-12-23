@@ -15,7 +15,12 @@ describe('parseCallTableLock', () =>
     expect(parseCallTableLock(`${sum('a')}  ${bitsPath}\n`)).toEqual([{ sha256: sum('a'), path: bitsPath }]);
   });
 
-  it.each([`${sum('a')} ${bitsPath}`, `${sum('a')}  x86/antt/X86/../Bits.antt`, `short  ${bitsPath}`])(
+  it.each([
+    `${sum('a')} ${bitsPath}`,
+    `${sum('a')}  x86/antt/X86/../Bits.antt`,
+    `short  ${bitsPath}`,
+    `${sum('a')}  ${bitsPath}\n\n${sum('a')}  ${bitsPath}`,
+  ])(
     'reads nothing from a lock with the line %s',
     (line) =>
     {

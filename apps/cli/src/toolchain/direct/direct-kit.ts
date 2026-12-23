@@ -1,6 +1,8 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
+import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
+import type { DirectStepEndStopped } from '../../resolve/direct/outcome.ts';
 import type { DirectRecipe, LogicLibrary } from '../../resolve/direct/recipe.ts';
 
 import { createHash } from 'node:crypto';
@@ -21,7 +23,7 @@ import {
 } from '../../lib/file-system.ts';
 import { buildCallTable, parseCallTableLock } from '../../resolve/direct/call-table.ts';
 import { buildLibraryCrateStem, directKitPaths, planLibraryCrates } from '../../resolve/direct/plan.ts';
-import { runDirectSteps } from './run-steps.ts';
+import { runDirectSteps, shortenTimeout } from './run-steps.ts';
 
 const CALL_TABLE_LOCK_PATH = 'logic/linux/table/model.lock';
 const RECORDED_RESULTS_PATH = 'build/checked';
@@ -69,32 +71,30 @@ const listFilesBelow = async (folderPath: string): Promise<string[]> =>
     .toSorted(compareCodeUnits);
 };
 
-// Sums the compiler, the library crates and the sources of the logic of a proof kit, each file by its path and its bytes.
+// Sums the paths of the recipe, each file by its path and its bytes, and the recorded results by their names and sizes.
 export const computeTreeDigest = async (recipe: DirectRecipe, treeFolderPath: string): Promise<string> =>
 {
   const hash = createHash('sha256');
-  const folderPaths = [
-    ...recipe.libraryCrates.map((libraryCrate) => `library/${libraryCrate.name}`),
-    ...recipe.linuxLogic.flatMap(({ sourceFolderPath }) => sourceFolderPath === null ? [] : [sourceFolderPath]),
-  ];
 
-  const addFiles = async (filePaths: string[]): Promise<void> =>
+  for (const treePath of recipe.treePaths)
   {
+    const isFolder = (await stat(join(treeFolderPath, treePath))).isDirectory();
+    const filePaths = isFolder
+      ? (await listFilesBelow(join(treeFolderPath, treePath))).map((path) => `${treePath}/${path}`)
+      : [treePath];
     const contents = await Promise.all(filePaths.map((filePath) => readFile(join(treeFolderPath, filePath))));
 
     for (const [index, bytes] of contents.entries())
     {
       hash.update(`${filePaths[index]}\0${bytes.length}\0`).update(bytes);
     }
-  };
+  }
 
-  await addFiles([TOOLCHAIN_COMPILER_PATH]);
-
-  for (const folderPath of folderPaths)
+  for (const path of await listFilesBelow(join(treeFolderPath, RECORDED_RESULTS_PATH)))
   {
-    const paths = await listFilesBelow(join(treeFolderPath, folderPath));
+    const { size } = await stat(join(treeFolderPath, RECORDED_RESULTS_PATH, path));
 
-    await addFiles(paths.map((path) => `${folderPath}/${path}`));
+    hash.update(`${RECORDED_RESULTS_PATH}/${path}\0${size}\0`);
   }
 
   return hash.digest('hex');
@@ -234,23 +234,34 @@ const writeLogicHashes = async (
   await writeFile(join(kitFolderPath, directKitPaths.linuxLogicHashes), buildText(recipe.linuxLogic));
 };
 
+// What is wrong with the proof kit, or what stopped the preparation, which says nothing about the proof kit.
+type KitFault = string | DirectStepEndStopped;
+
 const compileLibraryCrates = async (
   recipe: DirectRecipe,
   treeFolderPath: string,
   kitFolderPath: string,
-): Promise<string | null> =>
+  timeout: ChildProcessTimeout | null,
+): Promise<KitFault | null> =>
 {
   const steps = planLibraryCrates({ recipe: recipe, treeFolderPath: treeFolderPath, kitFolderPath: kitFolderPath });
   const ends = await runDirectSteps({
     steps: steps,
     compilerPath: join(treeFolderPath, TOOLCHAIN_COMPILER_PATH),
     workspaceFolderPath: kitFolderPath,
-    timeout: null,
+    timeout: timeout,
     report: () =>
     {
       // What the compiler says of the library concerns no package.
     },
   });
+  const stopped = [...ends.values()].find((end) => end.kind === 'stopped');
+
+  if (stopped !== undefined)
+  {
+    return stopped;
+  }
+
   const failed = steps.find((step) => ends.get(step.id)?.kind !== 'succeeded');
 
   return failed === undefined ? null : `the step ${failed.id} of its library did not succeed`;
@@ -315,8 +326,10 @@ const fillKit = async (
   recipe: DirectRecipe,
   treeFolderPath: string,
   kitFolderPath: string,
-): Promise<string | null> =>
+  timeout: ChildProcessTimeout | null,
+): Promise<KitFault | null> =>
 {
+  const startedMs = performance.now();
   const recordFault = await unpackRecordedResults(treeFolderPath, kitFolderPath)
     ?? await findMissingRecord(recipe, kitFolderPath)
     ?? await writeCallTable(treeFolderPath, kitFolderPath);
@@ -328,7 +341,12 @@ const fillKit = async (
 
   await writeLogicHashes(recipe, treeFolderPath, kitFolderPath);
 
-  const compileFault = await compileLibraryCrates(recipe, treeFolderPath, kitFolderPath);
+  const compileFault = await compileLibraryCrates(
+    recipe,
+    treeFolderPath,
+    kitFolderPath,
+    shortenTimeout(timeout, startedMs),
+  );
 
   if (compileFault === null)
   {
@@ -338,6 +356,11 @@ const fillKit = async (
 
   return compileFault;
 };
+
+// Where the kit stands, or what stopped its preparation.
+type LoadedDirectKit =
+  | { kind: 'ready'; folderPath: string; }
+  | DirectStepEndStopped;
 
 // The folder with what the direct route reads beside the proof kit: its recorded results, unpacked, and the library,
 // compiled. The first check with a proof kit makes it; the folder appears whole or not at all, and a proof kit built
@@ -349,8 +372,9 @@ export const loadDirectKit = async (params: {
   proofKitIntegrity: Integrity;
   // Where the kit of this toolchain goes, one folder per proof kit.
   kitsFolderPath: string;
+  timeout: ChildProcessTimeout | null;
   reportPreparation: () => void;
-}): Promise<BellResult<string>> =>
+}): Promise<BellResult<LoadedDirectKit>> =>
 {
   const kitFolderPath = join(params.kitsFolderPath, integrityToHexDigest(params.proofKitIntegrity));
   const treeDigest = await attemptFileSystemCall({
@@ -387,7 +411,7 @@ export const loadDirectKit = async (params: {
   if (existing.value !== null)
   {
     return await isKitUnchanged(kitFolderPath)
-      ? { success: true, value: kitFolderPath }
+      ? { success: true, value: { kind: 'ready', folderPath: kitFolderPath } }
       : { success: false, error: buildKitChangedError(kitFolderPath) };
   }
 
@@ -404,7 +428,7 @@ export const loadDirectKit = async (params: {
 
       try
       {
-        const fault = await fillKit(params.recipe, params.treeFolderPath, workFolderPath);
+        const fault = await fillKit(params.recipe, params.treeFolderPath, workFolderPath, params.timeout);
 
         if (fault === null)
         {
@@ -425,7 +449,12 @@ export const loadDirectKit = async (params: {
     return prepared;
   }
 
-  return prepared.value === null
-    ? { success: true, value: kitFolderPath }
-    : { success: false, error: buildKitUnusableError(params.treeFolderPath, prepared.value) };
+  const fault = prepared.value;
+
+  if (typeof fault === 'string')
+  {
+    return { success: false, error: buildKitUnusableError(params.treeFolderPath, fault) };
+  }
+
+  return { success: true, value: fault ?? { kind: 'ready', folderPath: kitFolderPath } };
 };

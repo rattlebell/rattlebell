@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { DirectRecipe } from '../../resolve/direct/recipe.ts';
 
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { buildFileEntryBlocks } from '@rattlebell/archive/archive.fixtures';
@@ -17,6 +17,7 @@ const recipe: DirectRecipe = {
   logic: [],
   linuxLogic: [],
   libraryCrates: [{ name: 'core', dependencyNames: [] }],
+  treePaths: [TOOLCHAIN_COMPILER_PATH, 'library/core'],
   treeSha256: '',
 };
 const proofKitIntegrity = computeIntegrity(Buffer.from('kit'));
@@ -26,7 +27,6 @@ describe('loadDirectKit', () =>
 {
   let treeFolderPath: string;
   let kitsFolderPath: string;
-  let treeSha256: string;
 
   beforeEach(async () =>
   {
@@ -36,7 +36,6 @@ describe('loadDirectKit', () =>
     await mkdir(join(treeFolderPath, 'library', 'core', 'src'), { recursive: true });
     await writeFile(join(treeFolderPath, TOOLCHAIN_COMPILER_PATH), 'compiler');
     await writeFile(join(treeFolderPath, 'library', 'core', 'src', 'lib.rt'), 'pub fn one() {}');
-    treeSha256 = await computeTreeDigest(recipe, treeFolderPath);
   });
 
   const writeSpecRecord = async (name: string, key: string, filePaths: string[] = []): Promise<void> =>
@@ -51,13 +50,15 @@ describe('loadDirectKit', () =>
     await writeFile(join(treeFolderPath, 'build', 'checked', name), Buffer.concat(blocks));
   };
 
-  const loadSpecFault = async (): Promise<string> =>
+  // With the digest of the tree as it stands, or with the one given.
+  const loadSpecFault = async (treeSha256?: string): Promise<string> =>
   {
     const kit = await loadDirectKit({
-      recipe: { ...recipe, treeSha256: treeSha256 },
+      recipe: { ...recipe, treeSha256: treeSha256 ?? await computeTreeDigest(recipe, treeFolderPath) },
       treeFolderPath: treeFolderPath,
       proofKitIntegrity: proofKitIntegrity,
       kitsFolderPath: kitsFolderPath,
+      timeout: null,
       reportPreparation: () =>
       {
         // No case here reads the report.
@@ -80,11 +81,25 @@ describe('loadDirectKit', () =>
     'refuses a proof kit in which %s changed',
     async (path) =>
     {
+      const digest = await computeTreeDigest(recipe, treeFolderPath);
+
       await writeFile(join(treeFolderPath, path), 'changed');
 
-      expect(await loadSpecFault()).toContain('its files are not those this bell knows');
+      expect(await loadSpecFault(digest)).toContain('its files are not those this bell knows');
     },
   );
+
+  it('refuses a proof kit that lost a recorded result, though a direct kit was made from it before', async () =>
+  {
+    await writeSpecRecord('abc.tar', 'abc');
+
+    const digest = await computeTreeDigest(recipe, treeFolderPath);
+
+    await rm(join(treeFolderPath, 'build', 'checked', 'abc.tar'));
+    await mkdir(join(kitsFolderPath, integrityToHexDigest(proofKitIntegrity)));
+
+    expect(await loadSpecFault(digest)).toContain('its files are not those this bell knows');
+  });
 
   it('refuses a proof kit without the record of a step no project reads, such as the typing', async () =>
   {

@@ -28,7 +28,7 @@ type DirectStepEndSkipped = {
   kind: 'skipped';
 };
 
-type DirectStepEndStopped = {
+export type DirectStepEndStopped = {
   kind: 'stopped';
   by: 'timeout' | 'interrupt';
 };
@@ -183,6 +183,12 @@ const toLocalCheckPackage = (params: {
   const isTimedOut = ends.some(({ end }) => end?.kind === 'stopped' && end.by === 'timeout');
 
   return toUndecided(crate, { kind: isTimedOut ? 'timed-out' : 'interrupted' });
+};
+
+// The results of a check that something stopped before its first step.
+export const toStoppedPackages = (crates: CheckCrate[], end: DirectStepEndStopped): LocalCheckPackage[] =>
+{
+  return crates.map((crate) => toUndecided(crate, { kind: end.by === 'timeout' ? 'timed-out' : 'interrupted' }));
 };
 
 // One result per crate, in the order of the crates, each after its dependencies.

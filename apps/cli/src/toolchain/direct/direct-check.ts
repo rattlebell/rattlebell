@@ -5,7 +5,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import type { CommandContext } from '../../command.ts';
 import type { CheckCrate, CheckPlan } from '../../resolve/check-plan.ts';
-import type { LocalCheckPackage } from '../../resolve/direct/outcome.ts';
+import type { DirectStepEndStopped, LocalCheckPackage } from '../../resolve/direct/outcome.ts';
 import type { DirectCrate } from '../../resolve/direct/plan.ts';
 import type { DirectRecipe } from '../../resolve/direct/recipe.ts';
 import type { CompilerRoute } from '../host.ts';
@@ -20,11 +20,11 @@ import { integrityToHexDigest } from '@rattlebell/contract/versions';
 import { copyCrateSources } from '../../lib/crate-sources.ts';
 import { attemptFileSystemCall, deleteFolderTree } from '../../lib/file-system.ts';
 import { formatCount } from '../../lib/format-count.ts';
-import { toLocalCheckPackages } from '../../resolve/direct/outcome.ts';
+import { toLocalCheckPackages, toStoppedPackages } from '../../resolve/direct/outcome.ts';
 import { findDirectDoubt, planDirectSteps } from '../../resolve/direct/plan.ts';
 import { findDirectRecipe } from '../../resolve/direct/recipe.ts';
 import { loadDirectKit } from './direct-kit.ts';
-import { runDirectSteps } from './run-steps.ts';
+import { runDirectSteps, shortenTimeout } from './run-steps.ts';
 
 const DIRECT_CHECK_FOLDER_PATH = '.rattlebell/check-direct';
 const DIRECT_KITS_FOLDER_NAME = 'direct-kits';
@@ -48,6 +48,7 @@ const buildUnsupportedError = (message: string): BellError =>
 };
 
 type DirectKitSource = {
+  kind: 'ready';
   recipe: DirectRecipe;
   kitFolderPath: string;
 };
@@ -56,8 +57,9 @@ const loadKitSource = async (params: {
   tree: RattleTreeFolderFound;
   route: CompilerRoute;
   lockfile: Lockfile;
+  timeout: ChildProcessTimeout | null;
   context: CommandContext;
-}): Promise<BellResult<DirectKitSource>> =>
+}): Promise<BellResult<DirectKitSource | DirectStepEndStopped>> =>
 {
   const toolchain = params.lockfile.toolchain;
 
@@ -117,6 +119,7 @@ const loadKitSource = async (params: {
       toolchain.rattle,
       integrityToHexDigest(toolchain.integrity),
     ),
+    timeout: params.timeout,
     reportPreparation: () =>
     {
       params.context.report({
@@ -127,7 +130,14 @@ const loadKitSource = async (params: {
     },
   });
 
-  return kit.success ? { success: true, value: { recipe: recipe, kitFolderPath: kit.value } } : kit;
+  if (!kit.success)
+  {
+    return kit;
+  }
+
+  return kit.value.kind === 'stopped'
+    ? { success: true, value: kit.value }
+    : { success: true, value: { kind: 'ready', recipe: recipe, kitFolderPath: kit.value.folderPath } };
 };
 
 const loadDirectCrate = async (workspaceFolderPath: string, crate: CheckCrate): Promise<BellResult<DirectCrate>> =>
@@ -207,7 +217,7 @@ const checkInFolder = async (params: {
   for (const directCrate of directCrates)
   {
     const { name, dependencyNames } = directCrate.crate;
-    const doubt = findDirectDoubt(directCrate, params.source.recipe);
+    const doubt = findDirectDoubt(directCrate, crates, params.source.recipe);
 
     if (doubt !== null)
     {
@@ -266,11 +276,22 @@ export const runDirectCheck = async (params: {
   context: CommandContext;
 }): Promise<BellResult<LocalCheckResult>> =>
 {
-  const source = await loadKitSource(params);
+  const startedMs = performance.now();
+  const loaded = await loadKitSource(params);
 
-  if (!source.success)
+  if (!loaded.success)
   {
-    return source;
+    return loaded;
+  }
+
+  const source = loaded.value;
+
+  if (source.kind === 'stopped')
+  {
+    return {
+      success: true,
+      value: { localCheck: { packages: toStoppedPackages(params.plan.crates, source) } },
+    };
   }
 
   const runsFolderPath = join(params.projectFolderPath, DIRECT_CHECK_FOLDER_PATH);
@@ -294,10 +315,10 @@ export const runDirectCheck = async (params: {
   {
     return await checkInFolder({
       plan: params.plan,
-      source: source.value,
+      source: source,
       treeFolderPath: params.tree.folderPath,
       runFolderPath: runFolderPath.value,
-      timeout: params.timeout,
+      timeout: shortenTimeout(params.timeout, startedMs),
       context: params.context,
     });
   }

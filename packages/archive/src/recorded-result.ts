@@ -7,18 +7,27 @@ import { extract } from 'tar';
 const KEY_FILE_NAME = 'key';
 
 // Unpacks one recorded result of a proof kit, a plain tar named <key>.tar, over the folder. False when it does not end
-// with its key; the folder is then of no use. Only files and folders are unpacked, and none outside the folder.
+// with its key or holds anything but files and folders; the folder is then of no use.
 export const unpackRecordedResult = async (params: {
   archivePath: string;
   key: string;
   folderPath: string;
 }): Promise<boolean> =>
 {
+  let hasOnlyFiles = true;
+
   await extract({
     file: params.archivePath,
     cwd: params.folderPath,
     strict: true,
-    filter: (_path, entry) => 'type' in entry && (entry.type === 'File' || entry.type === 'Directory'),
+    filter: (_path, entry) =>
+    {
+      const isPlain = 'type' in entry && (entry.type === 'File' || entry.type === 'Directory');
+
+      hasOnlyFiles &&= isPlain;
+
+      return isPlain;
+    },
   });
 
   const keyPath = join(params.folderPath, KEY_FILE_NAME);
@@ -27,7 +36,7 @@ export const unpackRecordedResult = async (params: {
   {
     const recordedKey = await readFile(keyPath, 'utf8');
 
-    return recordedKey.trim() === params.key;
+    return hasOnlyFiles && recordedKey.trim() === params.key;
   }
   catch
   {

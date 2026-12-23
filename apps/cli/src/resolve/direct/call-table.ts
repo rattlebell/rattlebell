@@ -17,7 +17,7 @@ const LOCK_LINE_PATTERN = /^([0-9a-f]{64}) {2}((?:[A-Za-z0-9_-]+\/){3}(?:[A-Za-z
 // The files of the model the table is made of; null for a lock with a line of another form.
 export const parseCallTableLock = (text: string): LockLine[] | null =>
 {
-  const lines = text.split('\n').filter((line) => line !== '').map((line): LockLine | null =>
+  const lines = text.replace(/\n$/u, '').split('\n').map((line): LockLine | null =>
   {
     const match = LOCK_LINE_PATTERN.exec(line);
 

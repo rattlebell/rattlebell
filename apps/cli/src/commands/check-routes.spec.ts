@@ -270,6 +270,13 @@ fn takes_five() {
 };
 
 const programCrates: Record<string, SpecCrate> = {
+  above_a_program: {
+    expected: 'undecided',
+    isLeftToBazel: true,
+    dependencyNames: ['small_program'],
+    files: { 'src/lib.rt': oneFunction('ensures { result ≡ 1 }', '1'), 'proofs/Lib.antt': defaultProof },
+  },
+  small_program: { expected: 'accepted', files: { 'src/main.rt': 'fn main() -> u8 {\n    1\n}\n' } },
   sound_program: {
     expected: 'accepted',
     dependencyNames: ['sound'],
@@ -353,9 +360,10 @@ const runBell = (folderPath: string, words: string[]): Promise<BellRun> =>
       },
       (error, stdout, stderr) =>
       {
-        const exitCode = typeof error?.code === 'number' ? error.code : 0;
+        // A signal and a start that failed have no exit code; neither may look like a success.
+        const failureCode = typeof error?.code === 'number' ? error.code : -1;
 
-        resolve({ exitCode: error === null ? 0 : exitCode, stdout: stdout, stderr: stderr });
+        resolve({ exitCode: error === null ? 0 : failureCode, stdout: stdout, stderr: stderr });
       },
     );
   });

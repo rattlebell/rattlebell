@@ -113,6 +113,17 @@ describe('runDirectSteps', () =>
     );
   });
 
+  it('counts no step as a success that ended after an interrupt, whatever its exit', async () =>
+  {
+    // The step sends SIGINT to this process, its parent, as a terminal does to both.
+    const ends = await runSpecSteps([
+      buildSpecStep('a', 'kill -INT $PPID; sleep 0.2; exit 0'),
+      buildSpecStep('b', 'exit 0', { neededStepIds: ['a'] }),
+    ]);
+
+    expect(ends).toEqual({ a: { kind: 'stopped', by: 'interrupt' }, b: { kind: 'stopped', by: 'interrupt' } });
+  });
+
   it('stops the running step at the timeout of the whole run and starts none after it', async () =>
   {
     const ends = await runSpecSteps([
