@@ -1,13 +1,23 @@
+import type { Readable } from 'node:stream';
+
+import type { AskPerson } from '../command.ts';
 import type { TerminalScreen } from './live-line.ts';
 import type { TerminalOutput, TerminalRenderer } from './render.ts';
 
 import { isCiEnvironment } from '../lib/ci-environment.ts';
 import { isEnvironmentSwitchOff } from '../lib/environment-switch.ts';
 import { createLiveRenderer } from './live-line.ts';
+import { readPersonLine } from './person-question.ts';
 import { createJsonRenderer, createPlainRenderer } from './render.ts';
 
 export type { TerminalScreen } from './live-line.ts';
 export type { TerminalOutput } from './render.ts';
+
+// The terminal a person types at.
+export type TerminalInput = {
+  // Answers the same stream on every call, so what one question leaves unread reaches the next.
+  openStream: () => Readable;
+};
 
 type RenderModeJson = {
   kind: 'json';
@@ -82,4 +92,31 @@ export const createTerminalRenderer = (params: {
     case 'live':
       return createLiveRenderer({ output: params.output, screen: mode.screen, seed: params.seed });
   }
+};
+
+// null unless a person both reads the question on stderr and can type the answer at a terminal.
+export const createAskPerson = (params: {
+  isJson: boolean;
+  screen: TerminalScreen | null;
+  // The terminal behind stdin; null when stdin is a file or a pipe.
+  input: TerminalInput | null;
+  env: Record<string, string>;
+  renderer: TerminalRenderer;
+}): AskPerson | null =>
+{
+  const input = params.input;
+
+  if (input === null || !isPersonReadingStderr(params))
+  {
+    return null;
+  }
+
+  return (question) =>
+  {
+    // A live line would redraw over what the person types.
+    params.renderer.close();
+    params.renderer.renderEvent({ kind: 'notice', text: question });
+
+    return readPersonLine(input.openStream());
+  };
 };
