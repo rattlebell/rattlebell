@@ -20,6 +20,8 @@ type RattleTreeFolderInStore = {
   kind: 'in-store';
   // Absolute.
   folderPath: string;
+  // The one the store installed the tree for.
+  toolchain: LockedToolchain;
 };
 
 type RattleTreeFolderNotPinned = {
@@ -122,7 +124,7 @@ export const findRattleTreeFolder = async (params: {
     return { kind: 'not-in-store', rattle: params.manifest.rattle, folderPath: folderPath };
   }
 
-  return { kind: 'in-store', folderPath: folderPath };
+  return { kind: 'in-store', folderPath: folderPath, toolchain: match.toolchain };
 };
 
 // The checkout RATTLE_HOME names for each command, completing "set RATTLE_HOME to".

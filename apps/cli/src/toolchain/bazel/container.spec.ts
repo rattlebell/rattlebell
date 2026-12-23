@@ -10,6 +10,7 @@ import { mkdir, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createSpecDocker } from '../../testing/docker.ts';
+import { SPEC_LOCKED_TOOLCHAIN } from '../../testing/project-crates.ts';
 import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import { planDockerRun } from '../docker/run.ts';
 import { buildBazelDockerRun, buildFileReadDockerRun } from './container-plan.ts';
@@ -44,7 +45,7 @@ describe('createContainerBazel', () =>
     const env = { PATH: pathVariable };
     const created = await createContainerBazel({
       workspaceFolderPath: workspaceFolderPath,
-      tree: { kind: 'in-store', folderPath: treePath },
+      tree: { kind: 'in-store', folderPath: treePath, toolchain: SPEC_LOCKED_TOOLCHAIN },
       user: SPEC_USER,
       platform: 'darwin',
       env: env,
