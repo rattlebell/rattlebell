@@ -6,9 +6,9 @@ import type { HostUser } from '../host.ts';
 
 import { findIllegalInstructionError } from '../docker/faults.ts';
 
-// The digest of the linux/amd64 manifest of 0.1.2, not of the index; a step of apps/cli/RELEASING.md renews it.
+// The digest of the linux/amd64 manifest of 0.1.3, not of the index; a step of apps/cli/RELEASING.md renews it.
 export const CHECK_CONTAINER_IMAGE =
-  'ghcr.io/rattlebell/checker@sha256:336a20ba921989d5ca34ab0dcbdc976c465a5b2fb996fc57b75ab1685e51c622';
+  'ghcr.io/rattlebell/checker@sha256:5b9dddb0b89cbc3a336e117fee9fb5f8458c3f6da39db45a64b3618f67d36804';
 
 // The volume keeps the output base, the repository cache, and the Bazel of Bazelisk between runs.
 const CHECK_VOLUME_PATH = '/var/tmp';

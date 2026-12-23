@@ -2,6 +2,22 @@
 
 What changed for a user of `bell` in each release of the npm package `rattlebell`, the newest first. The releases up to 0.2.0 came without a changelog.
 
+## 0.6.0
+
+### Breaking changes
+
+- take a version the platform refused only through `--allow-failed-proof`, no longer through `--unsafe`: a project whose entry of `unsafeDependencies` took such a version has to move it with `bell add <name>@<version> --allow-failed-proof` (#55)
+
+### Features
+
+- install only what is proved for the Rattle of the project (#54)
+
+### Fixes
+
+- refuse a minimum release age no date can hold (#58)
+- `bell check` decides a library through a program that links it, and refuses one that rests on an undefined `extern` item (#53)
+- a version search that finds no end stops at a bound and names the packages that contradict each other (#51)
+
 ## 0.5.0
 
 ### Features

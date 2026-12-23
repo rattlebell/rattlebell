@@ -235,9 +235,6 @@ importers:
       '@xterm/headless':
         specifier: 6.0.0
         version: 6.0.0
-      semver:
-        specifier: 7.8.5
-        version: 7.8.5
       zod:
         specifier: 4.5.4
         version: 4.5.4
