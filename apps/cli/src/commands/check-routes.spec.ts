@@ -369,8 +369,8 @@ const runBell = (folderPath: string, words: string[]): Promise<BellRun> =>
   });
 };
 
-// A source with an error fails both compiling steps, which run side by side, and Bazel names the one that ended first.
-const compilingMnemonics = ['RattleInterface', 'RattleBodies'];
+// A source with an error fails every compiling step, which run side by side, and Bazel names the one that ended first.
+const compilingMnemonics = ['RattleInterface', 'RattleBodies', 'RattleObject'];
 
 const toComparable = (result: CheckedPackage | LocalCheckPackage): unknown =>
 {
