@@ -23,21 +23,24 @@ const GENERATED_FILE_HEADER = '# Written by bell check, which writes it anew on 
 // The rule of Rattle that builds the crate: rattle_library or rattle_binary.
 export type CheckCrateKind = 'library' | 'program';
 
+export type CheckTarget = {
+  // Its folder in the workspace, such as name.
+  bazelPackage: string;
+  // Such as //name:name.
+  label: string;
+};
+
 export type CheckCrate = {
   name: PackageName;
   version: Version;
   kind: CheckCrateKind;
   // The crates of the project it depends on directly; the library crates of Rattle stand in no plan.
   dependencyNames: PackageName[];
-  // The Bazel package of its target, which is the folder of the crate in the workspace, such as name.
-  bazelPackage: string;
-  // The Bazel label of its target, such as //name:name.
-  label: string;
-  // For a library crate, the Bazel package of the generated binary that links it, which decides its verdict; null for a
-  // program crate, which its own target already links.
-  verdictBazelPackage: string | null;
-  // The Bazel label of that binary, such as //verdict/name:verdict; null for a program crate.
-  verdictLabel: string | null;
+  // What the crates above it build on.
+  ownTarget: CheckTarget;
+  // The program whose verdict decides the crate: its own target for a program, a generated program that links it for a
+  // library.
+  verdictTarget: CheckTarget;
 };
 
 export type CheckWorkspaceFile = {
@@ -126,20 +129,14 @@ const getCrateKind = (rootPath: string): CheckCrateKind =>
   return PROGRAM_ROOT_FILE_NAMES.includes(rootFileName) ? 'program' : 'library';
 };
 
-// Each crate has a folder of its name in the workspace, which is the Bazel package of its target.
-const getCrateBazelPackage = (crateName: PackageName): string =>
+// Each crate has a folder of its name in the workspace.
+const buildOwnTarget = (crateName: PackageName): CheckTarget =>
 {
-  return crateName;
+  return { bazelPackage: crateName, label: `//${crateName}:${crateName}` };
 };
 
-const buildCrateLabel = (crateName: PackageName): string =>
-{
-  return `//${getCrateBazelPackage(crateName)}:${crateName}`;
-};
-
-// The crate name of every generated verdict binary, and the first folder of each one's Bazel package. A crate name holds
-// no other character, so a token no crate of the project bears names a folder no source copy of the workspace writes and
-// a crate no verdict binary links beside the library it checks.
+// The crate name of every generated verdict program, and the first folder of each one's Bazel package. No crate of the
+// project may bear it: such a crate would share its folder in the workspace, and its name inside the program.
 const VERDICT_TOKEN_BASE = 'verdict';
 
 const findVerdictToken = (crateNames: ReadonlySet<string>): string =>
@@ -160,29 +157,29 @@ const findVerdictToken = (crateNames: ReadonlySet<string>): string =>
   }
 };
 
-// The Bazel package of the verdict binary of a library, a folder of the verdict token holding one of the library's name,
-// so the verdict binaries of two libraries never share a package.
-const buildVerdictBazelPackage = (params: {
+const buildVerdictTarget = (params: {
   verdictToken: string;
-  libraryBazelPackage: string;
-}): string =>
+  crateName: PackageName;
+  kind: CheckCrateKind;
+}): CheckTarget =>
 {
-  return `${params.verdictToken}/${params.libraryBazelPackage}`;
+  switch (params.kind)
+  {
+    case 'library':
+    {
+      const bazelPackage = `${params.verdictToken}/${params.crateName}`;
+
+      return { bazelPackage: bazelPackage, label: `//${bazelPackage}:${params.verdictToken}` };
+    }
+    case 'program':
+      return buildOwnTarget(params.crateName);
+  }
 };
 
-const buildVerdictLabel = (params: {
-  verdictToken: string;
-  libraryBazelPackage: string;
-}): string =>
-{
-  return `//${buildVerdictBazelPackage(params)}:${params.verdictToken}`;
-};
-
-// The root of a verdict binary, the only source its package carries.
+// The root of a verdict program, the only source its package carries.
 const VERDICT_ROOT_RELATIVE_PATH = 'src/main.rt';
 
-// An empty program: it names no goal of its own, so the verdict binary refuses only where linking the library does, as
-// when the library leaves a foreign hypothesis of a dependency undischarged.
+// It states no goal of its own, so its verdict fails only for what the library it links leaves open.
 const VERDICT_ROOT_SOURCE = 'fn main() {}\n';
 
 const formatVerdictBuildFile = (params: {
@@ -325,7 +322,10 @@ const formatCrateBuildFile = (params: {
 }): string =>
 {
   const ruleName = crateKindRuleNames[params.kind];
-  const dependencyLabels = [RATTLE_STD_LABEL, ...params.crate.dependencyNames.map(buildCrateLabel)];
+  const dependencyLabels = [
+    RATTLE_STD_LABEL,
+    ...params.crate.dependencyNames.map((dependencyName) => buildOwnTarget(dependencyName).label),
+  ];
 
   return `${GENERATED_FILE_HEADER}
 
@@ -421,27 +421,17 @@ export const planCheck = (params: {
   const plannedCrates = order.value.map((crate) =>
   {
     const kind = getCrateKind(crate.manifest.root);
-    const bazelPackage = getCrateBazelPackage(crate.name);
-    const label = buildCrateLabel(crate.name);
-    // Only a library hides a soundness hole its own target still builds past; a program its own target already links.
-    const hasVerdict = kind === 'library';
 
     const checkCrate: CheckCrate = {
       name: crate.name,
       version: crate.manifest.version,
       kind: kind,
       dependencyNames: crate.dependencyNames,
-      bazelPackage: bazelPackage,
-      label: label,
-      verdictBazelPackage: hasVerdict
-        ? buildVerdictBazelPackage({ verdictToken: verdictToken, libraryBazelPackage: bazelPackage })
-        : null,
-      verdictLabel: hasVerdict
-        ? buildVerdictLabel({ verdictToken: verdictToken, libraryBazelPackage: bazelPackage })
-        : null,
+      ownTarget: buildOwnTarget(crate.name),
+      verdictTarget: buildVerdictTarget({ verdictToken: verdictToken, crateName: crate.name, kind: kind }),
     };
 
-    return { projectCrate: crate, checkCrate: checkCrate, libraryLabel: label };
+    return { projectCrate: crate, checkCrate: checkCrate };
   });
 
   const crates = plannedCrates.map((plannedCrate) => plannedCrate.checkCrate);
@@ -449,25 +439,22 @@ export const planCheck = (params: {
   const crateBuildFiles = plannedCrates.map((plannedCrate): CheckWorkspaceFile =>
   {
     return {
-      relativePath: `${plannedCrate.checkCrate.bazelPackage}/BUILD.bazel`,
+      relativePath: `${plannedCrate.checkCrate.ownTarget.bazelPackage}/BUILD.bazel`,
       text: formatCrateBuildFile({ crate: plannedCrate.projectCrate, kind: plannedCrate.checkCrate.kind }),
     };
   });
 
-  const verdictFiles = plannedCrates.flatMap((plannedCrate): CheckWorkspaceFile[] =>
-  {
-    if (plannedCrate.checkCrate.verdictBazelPackage === null)
-    {
-      return [];
-    }
+  const libraryCrates = crates.filter((crate) => crate.kind === 'library');
 
+  const verdictFiles = libraryCrates.flatMap((crate): CheckWorkspaceFile[] =>
+  {
     return [
       {
-        relativePath: `${plannedCrate.checkCrate.verdictBazelPackage}/BUILD.bazel`,
-        text: formatVerdictBuildFile({ verdictToken: verdictToken, libraryLabel: plannedCrate.libraryLabel }),
+        relativePath: `${crate.verdictTarget.bazelPackage}/BUILD.bazel`,
+        text: formatVerdictBuildFile({ verdictToken: verdictToken, libraryLabel: crate.ownTarget.label }),
       },
       {
-        relativePath: `${plannedCrate.checkCrate.verdictBazelPackage}/${VERDICT_ROOT_RELATIVE_PATH}`,
+        relativePath: `${crate.verdictTarget.bazelPackage}/${VERDICT_ROOT_RELATIVE_PATH}`,
         text: VERDICT_ROOT_SOURCE,
       },
     ];
@@ -484,7 +471,7 @@ export const planCheck = (params: {
   {
     return {
       packageFolderPath: plannedCrate.projectCrate.folderPath,
-      workspaceCrateFolderPath: `${workspaceFolderPath}/${plannedCrate.checkCrate.bazelPackage}`,
+      workspaceCrateFolderPath: `${workspaceFolderPath}/${plannedCrate.checkCrate.ownTarget.bazelPackage}`,
     };
   });
 
@@ -500,8 +487,8 @@ export const planCheck = (params: {
     '--color=no',
     '--curses=no',
     '--',
-    ...crates.map((crate) => crate.label),
-    ...crates.flatMap((crate) => crate.verdictLabel === null ? [] : [crate.verdictLabel]),
+    ...crates.map((crate) => crate.ownTarget.label),
+    ...libraryCrates.map((crate) => crate.verdictTarget.label),
   ];
 
   return {

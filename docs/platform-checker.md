@@ -14,13 +14,13 @@ The checker starts as root and runs every `bell` command as the user `checker`. 
 4. As `checker`, it runs `bell toolchain install --proof-kit` and `bell install` against that origin. This is bell's own install, with its check of each archive against the integrity the index document and the toolchain list name.
 5. It closes the origin, and runs `bell check --json` as `checker`, with a timeout that leaves room for the steps after it.
 6. It kills every process of `checker`, the Bazel server among them.
-7. It reads the one line of JSON `bell check` printed, and stores one answer for the check: `accepted`, `refused` with its refusal, or `undecided`.
+7. It reads the one line of JSON `bell check` printed, and stores one answer for the check: `accepted`, `refused` with its refusal, or `undecided`. The answer carries the `provenance` of that line, what the check was made with; see [The JSON result](/docs/checking#the-json-result). An answer without such a line carries none.
 
 Every package of the build stands in `unsafeDependencies`, because only an entry of its own lets a version the platform has not accepted into a build; see [Unsafe dependencies](/docs/platform-checks#unsafe-dependencies). Exact versions leave the resolver one candidate per name, and with no override a graph that contradicts a declared range fails instead of being forced. The answer is the state `bell check` reports for the version under check:
 
 - `accepted` when `bell check` accepts it.
-- `refused` when `bell check` refuses it, by a failed goal or by a dependency refused in the same build.
-- `undecided` for everything else: `bell check` reports it undecided, the toolchain, its proof kit, or a dependency version cannot be installed, the build holds other packages than the check names, `bell check` fails or prints what the checker cannot read, or the time runs out.
+- `refused` when `bell check` refuses it, by a failed goal, by a dependency refused in the same build, or by an [open assumption](/docs/checking#open-assumptions).
+- `undecided` for everything else: `bell check` reports it undecided, or names another target than the check or none, the toolchain, its proof kit, or a dependency version cannot be installed, the build holds other packages than the check names, `bell check` fails or prints what the checker cannot read, or the time runs out.
 
 The registry counts `undecided` and a check with no answer alike: neither is an answer, so an older answer stands; see [The states](/docs/platform-checks#the-states).
 

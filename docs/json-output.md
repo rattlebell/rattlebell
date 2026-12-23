@@ -144,6 +144,10 @@ Two more fields hold `null` or an object of one of these two kinds:
 - `combinationRefusal`, in each entry of `platform.unsafe` in the same results: why the locked version of a package still needs its entry in `unsafeDependencies`, although the platform accepted it.
 - `newestCombinationRefusal`, in each entry of `packages` in the result of `bell outdated`: why this rule holds the newest version back.
 
+## What a check was made with
+
+The result of `bell check` names beside `packages` the `target` every crate was built for, and in `provenance` what the answers were made with: `checkRule`, `toolchainIntegrity`, `proofKitIntegrity`, and `bellVersion`. An older `bell` prints neither, so read both as optional. See [The JSON result](/docs/checking#the-json-result).
+
 ## Exit status
 
 | Status | Outcome     |

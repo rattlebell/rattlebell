@@ -302,7 +302,7 @@ const runBellCommands = async (params: {
     return { kind: 'failed', reason: checked.reason };
   }
 
-  // bell check exits 1 for a refused package too, so any exit code leaves its output to read.
+  // bell check exits 2 for a refused package and 3 for an undecided one, so any exit code leaves its output to read.
   if (checked.run.end.kind !== 'exited')
   {
     return { kind: 'failed', reason: `${formatBellCommand(check)} ${formatChildProcessOutcome(checked.run.end)}` };
