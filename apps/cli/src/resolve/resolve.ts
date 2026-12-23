@@ -165,7 +165,7 @@ const buildFixedGraph = (params: {
 
 // The locked version a command keeps first, then newest first, a yanked candidate last: only its lock makes it one, and
 // a released lock yields to every version that is not yanked. Between them the platform tier: only a waived name holds
-// a candidate the platform has not accepted.
+// a candidate the platform has not accepted for the toolchain.
 const orderCandidates = (params: {
   document: IndexDocument;
   candidates: IndexVersion[];
@@ -704,8 +704,9 @@ const buildResolvedLockfile = (params: {
   return lockfile;
 };
 
-// Takes no version the platform has not accepted, none of a package its registry does not check among them, and none
-// outside the graphs it was accepted with, unless the root waives the name in unsafeDependencies.
+// Takes no version the platform has not accepted for the Rattle the root pins, none of a package its registry does not
+// check among them, and none outside the graphs it was accepted with, unless the root waives the name in
+// unsafeDependencies.
 export const resolveDependencies = async (params: {
   root: Manifest;
   // The path dependencies of the root and of each other, by crate name.

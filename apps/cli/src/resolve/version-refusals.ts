@@ -334,8 +334,8 @@ export const listPublishedVersions = (document: IndexDocument): IndexVersion[] =
   return document.versions.filter((version) => version.state === 'published');
 };
 
-// The lock lifts only the yank of its own version. A waived version the platform has not accepted stays a candidate,
-// where its platform tier orders it.
+// The lock lifts only the yank of its own version. A waived version the platform has not accepted for the project stays
+// a candidate, where its platform tier orders it.
 export const findCandidateRefusal = (params: {
   context: CandidateContext;
   name: PackageName;
