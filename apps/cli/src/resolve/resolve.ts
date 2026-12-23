@@ -156,9 +156,9 @@ const buildFixedGraph = (params: {
         continue;
       }
 
-      const local = params.locals[name];
+      const local = findPackageEntry(params.locals, name);
 
-      if (local === undefined)
+      if (local === null)
       {
         throw new Error(`The locals of resolveDependencies lack the path dependency ${name}.`);
       }

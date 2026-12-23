@@ -228,6 +228,39 @@ describe('bell why', () =>
     expect(error.fix).toContain('bell why @acme/missing');
   });
 
+  it('answers not-in-graph for the name constructor, which Object.prototype holds and the lockfile does not', async () =>
+  {
+    arrangeInstalledProject();
+
+    const error = getSpecError(await runWhy(['constructor']));
+
+    expect(error.code).toBe('not-in-graph');
+    expect(error.message).toContain('holds no package constructor');
+  });
+
+  it('answers the chain to a package named constructor that the lockfile holds', async () =>
+  {
+    const lockedDependent = buildLockedRegistryPackage('1.0.0', ['constructor']);
+    const lockedConstructor = buildLockedRegistryPackage('2.1.0', []);
+    arrangeProject({
+      project: { success: true, value: buildProject({ json: '^1.0.0' }) },
+      lockfile: {
+        success: true,
+        value: lockfileSchema.parse({
+          formatVersion: 1,
+          packages: { json: lockedDependent, constructor: lockedConstructor },
+        }),
+      },
+    });
+
+    const result = getSpecValue(await runWhy(['constructor']));
+
+    expect(result.locked).toEqual(lockedConstructor);
+    expect(result.chains).toEqual([
+      [{ name: 'json', locked: lockedDependent }, { name: 'constructor', locked: lockedConstructor }],
+    ]);
+  });
+
   it.each([
     [[], 'none'],
     [['serde', 'json'], 'serde json'],

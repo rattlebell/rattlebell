@@ -8,7 +8,11 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { MANIFEST_FILE_NAME, removeManifestDependencies } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import {
+  findPackageEntry,
+  formatPackageDisplayName,
+  formatPackageVersionDisplayName,
+} from '@rattlebell/contract/names';
 import { buildExactRange, rangeSchema } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
@@ -101,7 +105,7 @@ const buildSettledEntries = (
       return [argument.name, argument.range];
     }
 
-    const entry = packages[argument.name];
+    const entry = findPackageEntry(packages, argument.name);
 
     if (entry?.source !== 'registry')
     {

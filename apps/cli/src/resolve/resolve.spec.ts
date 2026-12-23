@@ -584,11 +584,15 @@ describe('resolveDependencies', () =>
     });
   });
 
-  it('throws for a path dependency missing from the locals, a bug of the caller', async () =>
+  it.each([
+    ['local_lib'],
+    // Object.prototype holds a member of this name.
+    ['constructor'],
+  ])('throws for the path dependency %s missing from the locals, a bug of the caller', async (name) =>
   {
     await expect(
-      resolveWith({ root: buildManifest({ dependencies: { local_lib: { path: '../local_lib' } } }), documents: [] }),
-    ).rejects.toThrow('local_lib');
+      resolveWith({ root: buildManifest({ dependencies: { [name]: { path: '../elsewhere' } } }), documents: [] }),
+    ).rejects.toThrow(`lack the path dependency ${name}`);
   });
 
   it('keeps a locked version that still satisfies, though a newer one exists, and lists the newer one as passed over by no refusal', async () =>
