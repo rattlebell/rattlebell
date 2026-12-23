@@ -3,7 +3,7 @@ import type { PlatformCheck } from '@rattlebell/contract/platform-checks';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { MANIFEST_FILE_NAME, MANIFEST_ROOT_DEFAULT } from '@rattlebell/contract/manifest';
-import { listPackageNames, packageNameSchema } from '@rattlebell/contract/names';
+import { findFreeCrateName, listPackageNames, packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 const CHECK_PROJECT_ROOT_NAME_BASE = 'platform_check_root';
@@ -16,21 +16,12 @@ export type CheckProjectFile = {
   text: string;
 };
 
-// bell install refuses a project whose root name stands in its graph, so the root takes the first name of
-// platform_check_root, platform_check_root_1, … that no package of the check holds.
+// bell install refuses a project whose root name stands in its graph.
 export const findCheckProjectRootName = (check: PlatformCheck): PackageName =>
 {
-  const takenNames = new Set<string>([check.name, ...listPackageNames(check.dependencies)]);
-  let suffix = 0;
-  let candidate = CHECK_PROJECT_ROOT_NAME_BASE;
+  const takenNames = new Set([check.name, ...listPackageNames(check.dependencies)]);
 
-  while (takenNames.has(candidate))
-  {
-    suffix += 1;
-    candidate = `${CHECK_PROJECT_ROOT_NAME_BASE}_${suffix}`;
-  }
-
-  return packageNameSchema.parse(candidate);
+  return packageNameSchema.parse(findFreeCrateName(CHECK_PROJECT_ROOT_NAME_BASE, takenNames));
 };
 
 // The throwaway project of one check: the version under check and every dependency version of the check stand in
