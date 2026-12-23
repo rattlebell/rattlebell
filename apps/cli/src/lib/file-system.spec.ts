@@ -107,7 +107,7 @@ describe('createFolder', () =>
     expect(await createFolder({ folderPath: folderPath })).toEqual({ success: true, value: null });
   });
 
-  it('gives each folder it creates the mode', async () =>
+  it.skipIf(process.platform === 'win32')('gives each folder it creates the mode', async () =>
   {
     const parentFolderPath = join(testFolderPath, 'parent');
     const folderPath = join(parentFolderPath, 'folder');
