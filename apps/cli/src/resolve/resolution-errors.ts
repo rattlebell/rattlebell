@@ -49,6 +49,7 @@ import type {
 } from './version-refusals.ts';
 
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
+import { getProjectToolchain } from '../toolchain/host.ts';
 import {
   findCandidateRefusal,
   findUnavailableVersionRefusal,
@@ -885,7 +886,7 @@ export const listHolderCombinations = (
     throw new Error(`The search decided ${holder.name} ${holder.version}, which its index document does not list.`);
   }
 
-  return listAcceptedCombinations(indexed, null);
+  return listAcceptedCombinations(indexed, getProjectToolchain(context.root));
 };
 
 const buildBlockedHolder = (context: ConflictContext, cause: SearchConflictCauseCombinationMissing): BlockedHolder =>
