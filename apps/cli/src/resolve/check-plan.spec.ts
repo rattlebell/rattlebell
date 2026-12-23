@@ -190,7 +190,7 @@ rattle_library(
             version: '0.4.0',
             kind: 'library',
             dependencyNames: ['geometry'],
-            rootPath: 'src/main.rt',
+            rootPath: 'src/lib.rt',
             bazelPackage: 'app',
             label: '//app:app',
           },
