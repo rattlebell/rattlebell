@@ -7,7 +7,7 @@ import type { ProofKitStore } from '../lib/toolchain-store.ts';
 import type { CheckPlan } from '../resolve/check-plan.ts';
 import type { CheckResult } from './check.ts';
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -15,10 +15,12 @@ import { checkCommandResultSchema } from '@rattlebell/contract/command-json';
 
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { createPackageStore } from '../lib/store.ts';
-import { createProofKitStore } from '../lib/toolchain-store.ts';
+import { createProofKitStore, PROOF_KIT_INTEGRITY_RECORD_PATH } from '../lib/toolchain-store.ts';
 import { planCheck } from '../resolve/check-plan.ts';
+import { buildSpecBodiesFile, GLOBAL_BODIES } from '../resolve/open-assumptions.fixtures.ts';
 import {
   buildSpecCommandContextFromFetch,
+  SPEC_BELL_VERSION,
   SPEC_CONTAINER_HOST,
   SPEC_SUPPORTED_HOST,
   SPEC_UNSUPPORTED_HOST,
@@ -28,6 +30,8 @@ import { isPathPresent } from '../testing/path-presence.ts';
 import { createSpecProgram } from '../testing/program.ts';
 import {
   arrangeSpecInstalledProject,
+  SPEC_INTEGRITY,
+  SPEC_LOCKED_TOOLCHAIN,
   specAppLockfile,
   specAppManifest,
   specGeometryManifest,
@@ -54,6 +58,8 @@ type SpecFixture = {
   bazelFolderPath: string;
   argumentsPath: string;
   eventsPath: string;
+  // Where Bazel names its outputs on the native route.
+  outputFolderPath: string;
 };
 
 // A fake of Bazel: --version prints the version of SPEC_BAZEL_VERSION, or sleeps under SPEC_BAZEL_VERSION_SLEEP; build
@@ -113,6 +119,7 @@ const createSpecFixture = async (): Promise<SpecFixture> =>
     bazelFolderPath: await createSpecProgram('bazel', bazelScript),
     argumentsPath: argumentsPath,
     eventsPath: eventsPath,
+    outputFolderPath: join(projectFolderPath, 'bazel-output'),
   };
 
   await mkdir(join(projectFolderPath, 'src'));
@@ -232,6 +239,55 @@ const buildFailedActionEvent = (params: {
   return { id: { actionCompleted: { label: params.label } }, action: action };
 };
 
+const GLOBAL_BODIES_FILE_NAME = 'external/rattle+/library/global/global.rtb';
+const GEOMETRY_BODIES_FILE_NAME = 'geometry/geometry.rtb';
+
+const SPEC_CLOSED_GEOMETRY_BODIES = buildSpecBodiesFile('geometry', []);
+const SPEC_OPEN_GEOMETRY_BODIES = buildSpecBodiesFile('geometry', [29, 'geometry::extern-claimed_area', 1]);
+
+// Writes the bodies files Bazel names below outputFolderPath.
+const writeSpecBodiesFiles = async (outputFolderPath: string, geometryBodies: Uint8Array): Promise<void> =>
+{
+  const bodiesFiles = [
+    { name: GLOBAL_BODIES_FILE_NAME, bodies: GLOBAL_BODIES },
+    { name: GEOMETRY_BODIES_FILE_NAME, bodies: geometryBodies },
+  ];
+
+  for (const bodiesFile of bodiesFiles)
+  {
+    const path = join(outputFolderPath, bodiesFile.name);
+
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, bodiesFile.bodies);
+  }
+};
+
+const buildBodiesFilesEvent = (outputFolderPath: string): unknown =>
+{
+  const names = [GLOBAL_BODIES_FILE_NAME, GEOMETRY_BODIES_FILE_NAME];
+
+  return {
+    id: { namedSet: { id: '1' } },
+    namedSetOfFiles: {
+      files: names.map((name) =>
+      {
+        return { name: name, uri: pathToFileURL(join(outputFolderPath, name)).href };
+      }),
+    },
+  };
+};
+
+// What every result of bell check says it was made with, under RATTLE_HOME.
+const SPEC_CHECK_MADE_WITH = {
+  target: 'x86_64-linux',
+  provenance: {
+    checkRule: 2,
+    toolchainIntegrity: null,
+    proofKitIntegrity: null,
+    bellVersion: SPEC_BELL_VERSION,
+  },
+};
+
 const SPEC_GEOMETRY_VERSION = '1.0.0';
 
 describe('checkCommand', () =>
@@ -242,6 +298,7 @@ describe('checkCommand', () =>
   {
     fixture = await createSpecFixture();
     arrangeSpecInstalledProject({ projectFolderPath: fixture.projectFolderPath, projectManifest: specAppManifest });
+    await writeSpecBodiesFiles(fixture.outputFolderPath, SPEC_CLOSED_GEOMETRY_BODIES);
   });
 
   afterEach(() =>
@@ -252,6 +309,7 @@ describe('checkCommand', () =>
   it('accepts every package Bazel built, writes the workspace of the plan, and passes on each line of Bazel', async () =>
   {
     await writeSpecBuildEvents(fixture, [
+      buildBodiesFilesEvent(fixture.outputFolderPath),
       buildTargetCompletedEvent('//geometry:geometry'),
       buildTargetCompletedEvent('//verdict/geometry:verdict'),
       buildTargetCompletedEvent('//app:app'),
@@ -263,6 +321,7 @@ describe('checkCommand', () =>
     expect(run.outcome).toEqual({
       success: true,
       value: {
+        ...SPEC_CHECK_MADE_WITH,
         packages: [
           { name: 'geometry', version: SPEC_GEOMETRY_VERSION, state: 'accepted' },
           { name: 'app', version: '1.0.0', state: 'accepted' },
@@ -334,6 +393,7 @@ app 1.0.0: accepted
 `,
     );
     await writeSpecBuildEvents(fixture, [
+      buildBodiesFilesEvent(fixture.outputFolderPath),
       buildTargetCompletedEvent('//geometry:geometry'),
       buildTargetCompletedEvent('//verdict/geometry:verdict'),
       buildFailedActionEvent({
@@ -378,6 +438,7 @@ app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
 
     await writeFile(stderrPath, 'the linker gave up\n');
     await writeSpecBuildEvents(fixture, [
+      buildBodiesFilesEvent(fixture.outputFolderPath),
       buildTargetCompletedEvent('//geometry:geometry'),
       buildTargetCompletedEvent('//verdict/geometry:verdict'),
       buildFailedActionEvent({
@@ -408,12 +469,22 @@ app 1.0.0: undecided, the step RattleObject failed
     expect(parseSpecCheckResultJson(run.outcome.value)).toEqual(run.outcome.value);
   });
 
-  it('leaves a library undecided when its verdict binary refuses though its own target built, and exits with 3', async () =>
+  it('refuses a library for what its verdict and its bodies file name, and accepts the crate above it by its own verdict', async () =>
   {
     const stderrPath = join(fixture.projectFolderPath, 'verdict-stderr');
 
-    await writeFile(stderrPath, 'error: the program needs a foreign function geometry leaves open\n');
+    await writeSpecBodiesFiles(fixture.outputFolderPath, SPEC_OPEN_GEOMETRY_BODIES);
+    await writeFile(
+      stderrPath,
+      `error: the program needs \`geometry::now\`, which is foreign or which its crate's theorem leaves out
+
+    \`geometry\` uses it, and isn't sliced, so all of it counts
+
+found 1 error
+`,
+    );
     await writeSpecBuildEvents(fixture, [
+      buildBodiesFilesEvent(fixture.outputFolderPath),
       buildTargetCompletedEvent('//geometry:geometry'),
       buildFailedActionEvent({
         label: '//verdict/geometry:verdict',
@@ -421,6 +492,7 @@ app 1.0.0: undecided, the step RattleObject failed
         spawnExitCode: 1,
         stderrPath: stderrPath,
       }),
+      buildTargetCompletedEvent('//app:app'),
     ]);
 
     const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '1' }) });
@@ -434,22 +506,116 @@ app 1.0.0: undecided, the step RattleObject failed
       {
         name: 'geometry',
         version: SPEC_GEOMETRY_VERSION,
-        state: 'undecided',
-        cause: {
-          kind: 'refusal-unread',
-          step: 'verdict',
-          diagnostic: 'error: the program needs a foreign function geometry leaves open\n',
+        state: 'refused',
+        refusal: {
+          kind: 'assumption-open',
+          assumptions: [
+            { kind: 'foreign', name: 'geometry::now' },
+            { kind: 'extern-item', name: 'geometry::claimed_area' },
+          ],
         },
       },
-      {
-        name: 'app',
-        version: '1.0.0',
-        state: 'undecided',
-        cause: { kind: 'dependency-undecided', names: ['geometry'] },
-      },
+      { name: 'app', version: '1.0.0', state: 'accepted' },
     ]);
-    expect(checkCommand.exitStatus?.(run.outcome.value)).toBe(3);
+    expect(checkCommand.exitStatus?.(run.outcome.value)).toBe(2);
+    expect(checkCommand.text(run.outcome.value)).toBe(
+      `geometry 1.0.0: refused, since nothing proves geometry::now (a foreign function), geometry::claimed_area (an extern "Rattle" declaration)
+app 1.0.0: accepted
+2 packages: 1 accepted, 1 refused, 0 undecided.`,
+    );
     expect(parseSpecCheckResultJson(run.outcome.value)).toEqual(run.outcome.value);
+  });
+
+  it('refuses a library for a declaration nothing uses, though its verdict passed', async () =>
+  {
+    await writeSpecBodiesFiles(fixture.outputFolderPath, SPEC_OPEN_GEOMETRY_BODIES);
+    await writeSpecBuildEvents(fixture, [
+      buildBodiesFilesEvent(fixture.outputFolderPath),
+      buildTargetCompletedEvent('//geometry:geometry'),
+      buildTargetCompletedEvent('//verdict/geometry:verdict'),
+      buildTargetCompletedEvent('//app:app'),
+    ]);
+
+    const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, {}) });
+
+    expect(run.outcome).toMatchObject({
+      success: true,
+      value: {
+        packages: [
+          {
+            state: 'refused',
+            refusal: {
+              kind: 'assumption-open',
+              assumptions: [{ kind: 'extern-item', name: 'geometry::claimed_area' }],
+            },
+          },
+          { state: 'accepted' },
+        ],
+      },
+    });
+  });
+
+  it.each([GLOBAL_BODIES_FILE_NAME, GEOMETRY_BODIES_FILE_NAME])(
+    'leaves a library undecided when it cannot read %s, and exits with 3',
+    async (bodiesFileName) =>
+    {
+      await rm(join(fixture.outputFolderPath, bodiesFileName));
+      await writeSpecBuildEvents(fixture, [
+        buildBodiesFilesEvent(fixture.outputFolderPath),
+        buildTargetCompletedEvent('//geometry:geometry'),
+        buildTargetCompletedEvent('//verdict/geometry:verdict'),
+        buildTargetCompletedEvent('//app:app'),
+      ]);
+
+      const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, {}) });
+
+      if (!run.outcome.success)
+      {
+        throw new Error('The check failed.');
+      }
+
+      expect(checkCommand.exitStatus?.(run.outcome.value)).toBe(3);
+      expect(checkCommand.text(run.outcome.value)).toBe(
+        `geometry 1.0.0: undecided, bell check cannot read which declarations of it nothing proves
+app 1.0.0: accepted
+2 packages: 1 accepted, 0 refused, 1 undecided.`,
+      );
+      expect(parseSpecCheckResultJson(run.outcome.value)).toEqual(run.outcome.value);
+    },
+  );
+
+  it('names the archives of the toolchain and of the proof kit when the tree stands in the store', async () =>
+  {
+    const proofKits = createProofKitStore(await createTemporaryFolder());
+    const treeFolderPath = proofKits.getFolderPath(SPEC_LOCKED_TOOLCHAIN);
+    const proofKitIntegrity = `sha256-${'B'.repeat(42)}A=`;
+
+    arrangeSpecInstalledProject({
+      projectFolderPath: fixture.projectFolderPath,
+      projectManifest: specPinnedAppManifest,
+    });
+    await createSpecRattleTree(treeFolderPath);
+    await mkdir(dirname(join(treeFolderPath, PROOF_KIT_INTEGRITY_RECORD_PATH)), { recursive: true });
+    await writeFile(join(treeFolderPath, PROOF_KIT_INTEGRITY_RECORD_PATH), `${proofKitIntegrity}\n`);
+
+    const run = await runSpecCheck({
+      fixture: fixture,
+      env: { PATH: fixture.bazelFolderPath, SPEC_BAZEL_VERSION: SPEC_BAZEL_VERSION, SPEC_BAZEL_EXIT_CODE: '0' },
+      proofKits: proofKits,
+    });
+
+    expect(run.outcome).toMatchObject({
+      success: true,
+      value: {
+        target: 'x86_64-linux',
+        provenance: {
+          checkRule: 2,
+          toolchainIntegrity: SPEC_INTEGRITY,
+          proofKitIntegrity: proofKitIntegrity,
+          bellVersion: SPEC_BELL_VERSION,
+        },
+      },
+    });
   });
 
   it('leaves every package undecided when the timeout stops Bazel before it wrote an event', async () =>
@@ -649,6 +815,9 @@ esac
 `;
 };
 
+// Where the Bazel of the container names its outputs, which lie in the volume alone.
+const CONTAINER_OUTPUT_FOLDER_PATH = '/var/tmp/home/.cache/bazel/spec-output-base/bin';
+
 describe('checkCommand on a host that runs the compiler in a container', () =>
 {
   let fixture: SpecFixture;
@@ -672,6 +841,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
 
     dockerCallsPath = docker.callsPath;
     dockerFolderPath = docker.folderPath;
+    await writeSpecBodiesFiles(join(volumeFolderPath, CONTAINER_OUTPUT_FOLDER_PATH), SPEC_CLOSED_GEOMETRY_BODIES);
   });
 
   afterEach(() =>
@@ -701,6 +871,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
   it('accepts every package the Bazel of the container built, without a fault of the machine', async () =>
   {
     await writeSpecBuildEvents(fixture, [
+      buildBodiesFilesEvent(CONTAINER_OUTPUT_FOLDER_PATH),
       buildTargetCompletedEvent('//geometry:geometry'),
       buildTargetCompletedEvent('//verdict/geometry:verdict'),
       buildTargetCompletedEvent('//app:app'),
@@ -712,6 +883,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
     expect(run.outcome).toEqual({
       success: true,
       value: {
+        ...SPEC_CHECK_MADE_WITH,
         packages: [
           { name: 'geometry', version: SPEC_GEOMETRY_VERSION, state: 'accepted' },
           { name: 'app', version: '1.0.0', state: 'accepted' },
@@ -742,6 +914,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
 `,
     );
     await writeSpecBuildEvents(fixture, [
+      buildBodiesFilesEvent(CONTAINER_OUTPUT_FOLDER_PATH),
       buildTargetCompletedEvent('//geometry:geometry'),
       buildTargetCompletedEvent('//verdict/geometry:verdict'),
       buildFailedActionEvent({
@@ -756,6 +929,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
 
     expect(await isPathPresent(stderrPath)).toBe(false);
     expect(result).toEqual({
+      ...SPEC_CHECK_MADE_WITH,
       packages: [
         { name: 'geometry', version: SPEC_GEOMETRY_VERSION, state: 'accepted' },
         {
@@ -780,6 +954,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
   ])('leaves a package undecided whose step $signal ended, and names the fault', async (testCase) =>
   {
     await writeSpecBuildEvents(fixture, [
+      buildBodiesFilesEvent(CONTAINER_OUTPUT_FOLDER_PATH),
       buildTargetCompletedEvent('//geometry:geometry'),
       buildTargetCompletedEvent('//verdict/geometry:verdict'),
       buildFailedActionEvent({

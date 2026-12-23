@@ -1,11 +1,12 @@
 import { checkCommandJsonDocumentSchema } from '@rattlebell/contract/command-json';
-import { platformCheckSchema } from '@rattlebell/contract/platform-checks';
+import { platformCheckResultDocumentSchema, platformCheckSchema } from '@rattlebell/contract/platform-checks';
 import { describe, expect, it } from 'vitest';
 
 import {
   acceptedVersionEntry,
   buildCheckOutput,
   CHECK_RATTLE,
+  checkProvenance,
   dependencyEntry,
   goalFailedRefusal,
   goalFailedVersionEntry,
@@ -18,6 +19,14 @@ import { findCheckProjectRootName } from './check-project.ts';
 
 const rootName = findCheckProjectRootName(pendingCheck);
 const rootEntry = { name: rootName, version: '0.0.0', state: 'undecided', cause: { kind: 'timed-out' } };
+
+const assumptionOpenRefusal = {
+  kind: 'assumption-open',
+  assumptions: [
+    { kind: 'extern-item', name: 'acme__parser::claimed_total' },
+    { kind: 'foreign', name: 'acme__parser::now' },
+  ],
+};
 
 describe('parseCheckCommandOutput', () =>
 {
@@ -58,12 +67,20 @@ describe('toPlatformCheckAnswer', () =>
     {
       title: 'accepted for an accepted version',
       packages: [dependencyEntry, acceptedVersionEntry, rootEntry],
-      document: { ...resultIdentity, state: 'accepted' },
+      document: { ...resultIdentity, provenance: checkProvenance, state: 'accepted' },
     },
     {
       title: 'refused with the failed goal',
       packages: [dependencyEntry, goalFailedVersionEntry],
-      document: { ...resultIdentity, state: 'refused', refusal: goalFailedRefusal },
+      document: { ...resultIdentity, provenance: checkProvenance, state: 'refused', refusal: goalFailedRefusal },
+    },
+    {
+      title: 'refused with each open assumption',
+      packages: [
+        dependencyEntry,
+        { name: 'acme__parser', version: '1.4.0', state: 'refused', refusal: assumptionOpenRefusal },
+      ],
+      document: { ...resultIdentity, provenance: checkProvenance, state: 'refused', refusal: assumptionOpenRefusal },
     },
     {
       title: 'refused for a refused dependency version of the check',
@@ -78,6 +95,7 @@ describe('toPlatformCheckAnswer', () =>
       ],
       document: {
         ...resultIdentity,
+        provenance: checkProvenance,
         state: 'refused',
         refusal: { kind: 'dependency-refused', name: 'core_text', version: '2.0.1' },
       },
@@ -91,6 +109,55 @@ describe('toPlatformCheckAnswer', () =>
     });
 
     expect(answer).toEqual({ kind: 'decided', document: testCase.document });
+    // The registry reads the document as strictly as this.
+    expect(platformCheckResultDocumentSchema.parse(answer.document)).toEqual(answer.document);
+  });
+
+  it.each<{ title: string; target: string | undefined; reason: string; }>([
+    {
+      title: 'another target than the check',
+      target: 'aarch64-linux',
+      reason: 'bell check ran for another target than the check',
+    },
+    { title: 'no target', target: undefined, reason: 'the output of bell check names no target' },
+  ])('answers undecided for an accepted version of an output with $title', (testCase) =>
+  {
+    const document = checkCommandJsonDocumentSchema.parse({
+      ok: true,
+      result: {
+        target: testCase.target,
+        provenance: checkProvenance,
+        packages: [dependencyEntry, acceptedVersionEntry],
+      },
+    });
+
+    const answer = toPlatformCheckAnswer({
+      check: pendingCheck,
+      rootName: rootName,
+      output: { kind: 'parsed', document: document },
+    });
+
+    expect(answer).toEqual({
+      kind: 'undecided',
+      document: { ...undecidedDocument, provenance: checkProvenance },
+      reason: testCase.reason,
+    });
+  });
+
+  it('answers without a provenance for an output that names none', () =>
+  {
+    const document = checkCommandJsonDocumentSchema.parse({
+      ok: true,
+      result: { target: resultIdentity.target, packages: [dependencyEntry, acceptedVersionEntry] },
+    });
+
+    const answer = toPlatformCheckAnswer({
+      check: pendingCheck,
+      rootName: rootName,
+      output: { kind: 'parsed', document: document },
+    });
+
+    expect(answer).toStrictEqual({ kind: 'decided', document: { ...resultIdentity, state: 'accepted' } });
   });
 
   it('answers accepted for a check of the name platform_check_root beside its root project', () =>
@@ -125,6 +192,7 @@ describe('toPlatformCheckAnswer', () =>
         version: '1.0.0',
         rattle: CHECK_RATTLE,
         target: 'x86_64-linux',
+        provenance: checkProvenance,
         state: 'accepted',
       },
     });
@@ -194,7 +262,11 @@ describe('toPlatformCheckAnswer', () =>
       output: { kind: 'parsed', document: buildCheckOutput(testCase.packages) },
     });
 
-    expect(answer).toEqual({ kind: 'undecided', document: undecidedDocument, reason: testCase.reason });
+    expect(answer).toEqual({
+      kind: 'undecided',
+      document: { ...undecidedDocument, provenance: checkProvenance },
+      reason: testCase.reason,
+    });
   });
 
   it('answers undecided for an output that ended with an error', () =>

@@ -217,30 +217,24 @@ rattle_binary(
             version: '3.0.1',
             kind: 'library',
             dependencyNames: [],
-            bazelPackage: 'text_utils',
-            label: '//text_utils:text_utils',
-            verdictBazelPackage: 'verdict/text_utils',
-            verdictLabel: '//verdict/text_utils:verdict',
+            ownTarget: { bazelPackage: 'text_utils', label: '//text_utils:text_utils' },
+            verdictTarget: { bazelPackage: 'verdict/text_utils', label: '//verdict/text_utils:verdict' },
           },
           {
             name: 'geometry',
             version: '1.2.0',
             kind: 'library',
             dependencyNames: ['text_utils'],
-            bazelPackage: 'geometry',
-            label: '//geometry:geometry',
-            verdictBazelPackage: 'verdict/geometry',
-            verdictLabel: '//verdict/geometry:verdict',
+            ownTarget: { bazelPackage: 'geometry', label: '//geometry:geometry' },
+            verdictTarget: { bazelPackage: 'verdict/geometry', label: '//verdict/geometry:verdict' },
           },
           {
             name: 'app',
             version: '0.4.0',
             kind: 'library',
             dependencyNames: ['geometry'],
-            bazelPackage: 'app',
-            label: '//app:app',
-            verdictBazelPackage: 'verdict/app',
-            verdictLabel: '//verdict/app:verdict',
+            ownTarget: { bazelPackage: 'app', label: '//app:app' },
+            verdictTarget: { bazelPackage: 'verdict/app', label: '//verdict/app:verdict' },
           },
         ],
       },
@@ -266,7 +260,7 @@ rattle_binary(
     expect(outcome.success && outcome.value.crates.map((crate) => crate.kind)).toEqual(['program']);
   });
 
-  it('builds no verdict binary for a program, which its own target already links', () =>
+  it('takes the own target of a program as its verdict, builds it once, and generates no program for it', () =>
   {
     const outcome = planSpecRootCheck({ root: 'src/main.rt' });
 
@@ -275,13 +269,14 @@ rattle_binary(
       throw new Error(`The plan failed: ${outcome.error.message}`);
     }
 
-    expect(outcome.value.crates.map((crate) => crate.verdictBazelPackage)).toEqual([null]);
-    expect(outcome.value.crates.map((crate) => crate.verdictLabel)).toEqual([null]);
+    const ownTarget = { bazelPackage: 'app', label: '//app:app' };
+
+    expect(outcome.value.crates[0]).toMatchObject({ ownTarget: ownTarget, verdictTarget: ownTarget });
     expect(outcome.value.files.filter((file) => file.relativePath.startsWith('verdict/'))).toEqual([]);
-    expect(outcome.value.bazelCommand.filter((argument) => argument.endsWith(':verdict'))).toEqual([]);
+    expect(outcome.value.bazelCommand.filter((argument) => argument.startsWith('//'))).toEqual(['//app:app']);
   });
 
-  it('builds a verdict binary that links each library, to catch a soundness hole its own target builds past', () =>
+  it('generates an empty program that links each library, whose verdict decides the library', () =>
   {
     const outcome = planSpecRootCheck({ root: 'src/lib.rt' });
 
@@ -290,7 +285,7 @@ rattle_binary(
       throw new Error(`The plan failed: ${outcome.error.message}`);
     }
 
-    expect(outcome.value.crates.map((crate) => crate.verdictLabel)).toEqual(['//verdict/app:verdict']);
+    expect(outcome.value.crates.map((crate) => crate.verdictTarget.label)).toEqual(['//verdict/app:verdict']);
     expect(getPlannedFileText(outcome, 'verdict/app/BUILD.bazel')).toBe(
       `# Written by bell check, which writes it anew on each run.
 
@@ -323,9 +318,9 @@ rattle_binary(
     const verdictCrate = outcome.value.crates.find((crate) => crate.name === 'verdict');
     const appCrate = outcome.value.crates.find((crate) => crate.name === 'app');
 
-    expect(verdictCrate?.bazelPackage).toBe('verdict');
-    expect(verdictCrate?.verdictBazelPackage).toBe('verdict_1/verdict');
-    expect(appCrate?.verdictBazelPackage).toBe('verdict_1/app');
+    expect(verdictCrate?.ownTarget.bazelPackage).toBe('verdict');
+    expect(verdictCrate?.verdictTarget.bazelPackage).toBe('verdict_1/verdict');
+    expect(appCrate?.verdictTarget.bazelPackage).toBe('verdict_1/app');
   });
 
   it.each<{ root: string; kind: string; }>([
