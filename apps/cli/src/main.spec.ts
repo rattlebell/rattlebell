@@ -19,6 +19,7 @@ import { toCommandEntry } from './command.ts';
 import { createCredentialsStore } from './lib/credentials.ts';
 import { createPackageStore } from './lib/store.ts';
 import { buildProcessContext, loadRegistryToken, runBell } from './main.ts';
+import { getSpecValue } from './testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch } from './testing/command-context.ts';
 import { buildHeadlessTerminalOutput, buildRecordedTerminalOutput } from './testing/terminal-output.ts';
 import { buildFakeUpdateNoticeSources } from './testing/update-notice-sources.ts';
@@ -687,22 +688,19 @@ describe('buildProcessContext', () =>
   it('carries the token of RATTLEBELL_TOKEN, the global fetch, the version of bell and the port to a person', async () =>
   {
     const askPerson: AskPerson = () => Promise.resolve('');
-    const context = await buildProcessContext({
-      askPerson: askPerson,
-      env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: '/nowhere/rattlebell' },
-      registryUrl: 'https://r.test',
-      report: () => undefined,
-    });
+    const context = getSpecValue(
+      await buildProcessContext({
+        askPerson: askPerson,
+        env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: '/nowhere/rattlebell' },
+        registryUrl: 'https://r.test',
+        report: () => undefined,
+      }),
+    );
 
-    if (!context.success)
-    {
-      throw new Error(context.error.message);
-    }
-
-    expect(context.value.token).toBe('bell_ci_environment');
-    expect(context.value.fetch).toBe(fetch);
-    expect(context.value.askPerson).toBe(askPerson);
-    expect(context.value.bellVersion).toBe(
+    expect(context.token).toBe('bell_ci_environment');
+    expect(context.fetch).toBe(fetch);
+    expect(context.askPerson).toBe(askPerson);
+    expect(context.bellVersion).toBe(
       await loadManifestVersion(join(import.meta.dirname, '..', 'package.json')),
     );
   });

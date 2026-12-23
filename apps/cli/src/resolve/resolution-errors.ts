@@ -53,6 +53,7 @@ import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { getProjectToolchain } from '../toolchain/host.ts';
 import {
   findCandidateRefusal,
+  findIndexVersion,
   findUnavailableVersionRefusal,
   findWaivingList,
   formatLimitedList,
@@ -352,15 +353,14 @@ export const findIntegrityMismatchError = (params: {
     return null;
   }
 
-  const lockedPackage = params.lockedPackage;
-  const indexed = params.document.versions.find((version) => version.version === lockedPackage.version);
+  const indexed = findIndexVersion(params.document, params.lockedPackage.version);
 
-  if (indexed === undefined || indexed.integrity === lockedPackage.integrity)
+  if (indexed === null || indexed.integrity === params.lockedPackage.integrity)
   {
     return null;
   }
 
-  return buildIntegrityMismatchError({ name: params.name, lockedPackage: lockedPackage, indexed: indexed });
+  return buildIntegrityMismatchError({ name: params.name, lockedPackage: params.lockedPackage, indexed: indexed });
 };
 
 // Each acceptance refusal among the versions, judged by the rule of the candidates.
@@ -748,7 +748,7 @@ const findDisputedVersionRefusal = (params: {
   version: Version;
 }): DisputedVersionRefusal | null =>
 {
-  const indexed = params.document.versions.find((candidate) => candidate.version === params.version) ?? null;
+  const indexed = findIndexVersion(params.document, params.version);
   const unavailableRefusal = findUnavailableVersionRefusal(indexed);
 
   if (indexed === null || unavailableRefusal !== null)
@@ -941,10 +941,9 @@ export const listHolderCombinations = (
   holder: MissingCombination['holder'],
 ): DependencyCombination[] =>
 {
-  const document = getSearchedDocument(context, holder.name);
-  const indexed = document.versions.find((version) => version.version === holder.version);
+  const indexed = findIndexVersion(getSearchedDocument(context, holder.name), holder.version);
 
-  if (indexed === undefined)
+  if (indexed === null)
   {
     throw new Error(`The search decided ${holder.name} ${holder.version}, which its index document does not list.`);
   }

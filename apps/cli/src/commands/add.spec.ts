@@ -8,6 +8,7 @@ import { platformCheckSchema } from '@rattlebell/contract/platform-checks';
 import type { SpecPlatform } from '../testing/index-versions.ts';
 import type { AddResult } from './add.ts';
 
+import { getSpecValue } from '../testing/bell-result.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -74,6 +75,8 @@ type FailedProofRun = {
   answer?: string | null;
   // The state and what belongs to it of the run the registry answers, or the error of the load.
   detail?: Record<string, unknown> | BellError;
+  // What happens to the project while the question waits.
+  editProject?: () => void;
 };
 
 type FailedProofOutcome = {
@@ -120,6 +123,7 @@ const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<FailedPro
       askPerson: answer === null ? null : (question) =>
       {
         questions.push(question);
+        params.editProject?.();
 
         return Promise.resolve(answer);
       },
@@ -259,16 +263,11 @@ describe('addCommand', () =>
 
   it('ends its text with the summary of its install', async () =>
   {
-    const added = await runAdd(['acme__file_path']);
+    const added = getSpecValue(await runAdd(['acme__file_path']));
 
-    if (!added.success)
-    {
-      throw new Error(added.error.message);
-    }
-
-    expect(added.value.install.downloaded).toEqual(['json', 'acme__file_path']);
-    expect(addCommand.text(added.value)).toBe(`Added @acme/file_path ^1.4.0.
-${formatInstallSummary(added.value.install)}`);
+    expect(added.install.downloaded).toEqual(['json', 'acme__file_path']);
+    expect(addCommand.text(added)).toBe(`Added @acme/file_path ^1.4.0.
+${formatInstallSummary(added.install)}`);
   });
 
   it('replaces an existing entry of the same name, also a path dependency', async () =>
@@ -361,11 +360,7 @@ describe('addCommand with --allow-failed-proof', () =>
     publishFilePath('refused');
 
     const { added, questions, detailRequests } = await runFailedProofAdd();
-
-    if (!added.success)
-    {
-      throw new Error(added.error.message);
-    }
+    const result = getSpecValue(added);
 
     expect(detailRequests).toEqual([
       { name: 'acme__file_path', version: '1.4.0', rattle: SPEC_RATTLE_REVISION, target: 'x86_64-linux' },
@@ -375,10 +370,10 @@ describe('addCommand with --allow-failed-proof', () =>
       'To build with @acme/file_path 1.4.0 although its proof failed, type the name of the package, @acme/file_path:',
     ]);
     expect(specWorld.savedManifests[0]?.failedProofDependencies).toEqual({ acme__file_path: '1.4.0' });
-    expect(added.value.added).toEqual([
+    expect(result.added).toEqual([
       { name: 'acme__file_path', range: '1.4.0', list: 'failedProofDependencies', isUnsafe: false },
     ]);
-    expect(addCommand.text(added.value).split('\n')[0]).toBe(
+    expect(addCommand.text(result).split('\n')[0]).toBe(
       'Added @acme/file_path 1.4.0 to failedProofDependencies.',
     );
   });
@@ -410,6 +405,49 @@ describe('addCommand with --allow-failed-proof', () =>
       unsafeDependencies: {},
       failedProofDependencies: { acme__file_path: '1.4.0' },
     });
+  });
+
+  it('keeps an edit of the manifest made while the question waits', async () =>
+  {
+    publishFilePath('refused');
+    publishSpecPackage('json', ['1.0.0']);
+
+    const { added } = await runFailedProofAdd({
+      editProject: () =>
+      {
+        specWorld.manifest = buildSpecPinnedManifest({}, { unsafeDependencies: { json: '^1.0.0' } });
+      },
+    });
+
+    expect(added).toMatchObject({ success: true });
+    expect(specWorld.savedManifests[0]).toMatchObject({
+      unsafeDependencies: { json: '^1.0.0' },
+      failedProofDependencies: { acme__file_path: '1.4.0' },
+    });
+  });
+
+  it('writes nothing when the pin changed while the question waited', async () =>
+  {
+    publishFilePath('refused');
+
+    const { added } = await runFailedProofAdd({
+      editProject: () =>
+      {
+        specWorld.manifest = buildSpecManifest({});
+      },
+    });
+
+    expect(added).toEqual({
+      success: false,
+      error: {
+        code: 'confirmation-required',
+        message:
+          'The project changed while the command ran: rattlebell.json holds another pin. The proof that failed may differ now, so the command wrote neither rattlebell.json nor rattlebell.lock.',
+        fix: 'Run `bell add @acme/file_path@1.4.0 --allow-failed-proof` again and answer its question anew.',
+      },
+    });
+    expect(specWorld.savedManifests).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([]);
   });
 
   it('moves a package of failedProofDependencies back into dependencies when added without the flag', async () =>

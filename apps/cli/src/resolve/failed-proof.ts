@@ -12,6 +12,7 @@ import type { VersionRefusalNotAccepted } from './version-refusals.ts';
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { formatPlatformCheckRefusal } from './refusal-text.ts';
 import {
+  findIndexVersion,
   findPlatformRefusal,
   findUnavailableVersionRefusal,
   formatRattle,
@@ -65,7 +66,7 @@ export const findRefusedPlatformCheck = (params: {
 }): BellResult<IndexPlatformCheck> =>
 {
   const versionText = formatPackageVersionDisplayName(params.argument.name, params.argument.version);
-  const indexed = params.document.versions.find((candidate) => candidate.version === params.argument.version) ?? null;
+  const indexed = findIndexVersion(params.document, params.argument.version);
   const unavailableRefusal = findUnavailableVersionRefusal(indexed);
 
   if (indexed === null || unavailableRefusal !== null)

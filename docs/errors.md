@@ -33,9 +33,9 @@ The status is the HTTP status the registry answers the code with. A code without
 
 ## Confirmation errors
 
-This code comes from a command that asks a person before it goes on:
+This code comes from a command that shows what a step does, and may ask a person, before it goes on:
 
-- `confirmation-required`: nobody confirmed the step, because the answer was another one, or because `bell add --allow-failed-proof` ran without a person at a terminal, as in CI or with `--json`. The command changed nothing. The fix is to run the command again at a terminal and answer the question; an AI agent stops and leaves the answer to its user.
+- `confirmation-required`: nobody confirmed the step, because the answer was another one, or because `bell add --allow-failed-proof` ran without a person at a terminal, as in CI or with `--json`. The command changed nothing. The fix is to run the command again at a terminal and answer the question; an AI agent stops and leaves the answer to its user. The code also stands for a project that changed while the command ran, so that what the command showed may no longer hold: another pin in `rattlebell.json`, or, for a `bell toolchain install` that changes the pin, other packages in `rattlebell.lock`. The command then writes neither file, and the fix is to run it again.
 
 ## Platform check errors
 
