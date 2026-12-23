@@ -8,7 +8,7 @@ rattlebell is the package manager and registry of the language Rattle. Its comma
 curl -fsSL https://rattlebell.com/install | sh
 ```
 
-Or with Homebrew, or with npm and Node.js 24.15 or newer:
+Or with Homebrew, or with npm and Node.js 22.15 or newer:
 
 ```sh
 brew install rattlebell/rattlebell/rattlebell
