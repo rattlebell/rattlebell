@@ -2,11 +2,11 @@
 
 This page explains the prebuilt toolchains of the registry: what one holds, how the registry builds and verifies it, and how `bell toolchain` installs and pins it.
 
-Rattle compiles on x86-64 Linux only, and bootstrapping its compiler takes four to six hours on a large machine. A toolchain saves that: the registry bootstraps the compiler once per commit of the [Rattle repository](https://github.com/anthropics/rattle) and serves the result, so `bell build` can run without a checkout of your own.
+The Rattle repository compiles on x86-64 Linux only, and bootstrapping its compiler takes four to six hours on a large machine. A toolchain saves that: the registry bootstraps the compiler once per commit of the [Rattle repository](https://github.com/anthropics/rattle) and serves the result, so `bell build` can run without a checkout of your own.
 
 ## What a toolchain is
 
-A toolchain is one gzip tar archive per commit of the Rattle repository, built for the target `x86_64-linux`, the only target Rattle has. It is named by that commit, 40 lower-case hex digits, since Rattle has no versions yet. The archive holds the layout of `RATTLE_HOME`:
+A toolchain is one gzip tar archive per commit of the Rattle repository, built for the target `x86_64-linux`, the only target the Rattle repository has. It is named by that commit, 40 lower-case hex digits, since Rattle has no versions yet. The archive holds the layout of `RATTLE_HOME`:
 
 - `build/rattle`: the compiler, one static executable.
 - `library/`: the source of the library crates of Rattle.
@@ -25,6 +25,59 @@ A verified build of a project needs more than the toolchain: the Bazel module of
 The archive of a kit is a tar compressed with zstd, several gigabytes. It holds the folder `rattle` of the Rattle repository at the commit of its toolchain, whole, with the recorded results of `bazel build --define checked=record` under `build/checked/`. It also carries what the module reads beside itself in a checkout, each at a path inside the module: the crates of `antt` under `antt/`, and the files of the model of x86 under `x86-model/`, which `bell check` names to Bazel as `X86_MODEL`. It holds files and folders alone, no links, and under `build/` nothing but `checked/`. It leaves out the compiler `build/rattle`: that comes from the installed toolchain, whose two equal builds verified it, and is placed at `build/rattle` of the kit when it is installed.
 
 The registry lists a kit as the entry `proofKit` of its toolchain, absent while the toolchain has none, with the integrity and the size of its archive and the one build that produced it as the evidence. Recorded proofs may not come out byte for byte the same in two builds, so the registry builds a kit once and promises no second, equal build of it, as it does for a toolchain. The archive stands at `/registry/proof-kits/<target>/<rattle>/<sha256>.tar.zst`, with `<sha256>` the SHA-256 of the kit archive in hex, not that of its toolchain archive: a kit built again takes a new path, and the bytes behind a path never change.
+
+## Tested toolchains
+
+Others have ported Rattle to Apple silicon. A tested toolchain is built from such a port, for the target `aarch64-darwin`. It lets `bell build` run natively on a Mac; see [Building](/docs/building#build-natively-on-an-apple-silicon-mac).
+
+It is not a verified toolchain, and the registry lists it apart. What it builds is tested, not proved. It has no proof kit, `bell check` does not use it, and nothing it builds counts as accepted by the platform.
+
+The registry has published no tested toolchain yet, and no run on a Mac has shown one work with `bell`.
+
+### What the registry says about one
+
+Several ports exist, and they work in different ways, so each entry names its own:
+
+- `rattle`: the commit of the Rattle repository the port is based on. Its language and its library are those of the toolchain.
+- `port`: the repository of the port, its commit, and its license. `programLicense` is the license of the code the port puts into every program it builds, or `null` when it puts none.
+- `proofReach`: how far the proofs of the port reach, as the table below says.
+- `testRun`: how many of the test programs of the port passed, failed, and were skipped with this compiler on a Mac. "Tested" stands on this run and on nothing more.
+- `builds`: each build that gave this archive, byte for byte.
+
+| `proofReach`   | What the proofs of the port can cover                                                        |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| `none`         | No step of a build for this target.                                                          |
+| `mir`          | The way to MIR, the intermediate code of the compiler. Nothing from there to the executable. |
+| `machine-code` | The machine code of each function too. Not the executable as a whole.                        |
+| `executable`   | The executable, under the assumptions the port states.                                       |
+
+The proof reach describes the port, not your program. `bell build` runs no proof, so its output is tested, not proved, at every reach.
+
+An x86-64 toolchain is published only after two independent builds gave the same bytes. A tested toolchain needs one build. With one, the build shows only where the archive came from, and nothing confirms that the source gives these bytes. With two, they gave the same bytes. Neither says that the compiler is right.
+
+### The archive
+
+The archive holds the layout of a toolchain, and one folder more:
+
+- `build/rattle`: the entry point. It takes the arguments of `rattle build` and writes the arm64 executable to `--output`, whatever steps the port takes for that.
+- `library/`, `LICENSE`, and `NOTICE`, as in every toolchain.
+- `port/`: everything else of the port, such as its programs, its runtime, and its license.
+
+`bell` downloads such a toolchain and runs it as a separate program. `bell` holds no code of any port. The archive stands at `/registry/tested-toolchains/<target>/<rattle>/<sha256>.tgz`.
+
+### Install one
+
+```sh
+bell toolchain install --target aarch64-darwin [<rattle>]
+```
+
+It takes the newest tested toolchain of the commit `rattlebell.json` pins, and without a pin the newest of all. A commit other than the pin is refused, so both toolchains of a project hold one language and one library. It checks the SHA-256 before it unpacks, as for every toolchain, and works on every machine, so a colleague on Linux can lock it too.
+
+It writes the entry [`testedToolchain`](/docs/lockfile#tested-toolchain) into `rattlebell.lock` and never changes `rattlebell.json`. A tested toolchain that is locked stays: a newer one, or one of another port, is taken only after you remove that entry, or once the project pins another commit. The toolchain lies in the store at `<RATTLEBELL_HOME>/tested-toolchains/<target>/<rattle>/<sha256>/`.
+
+`bell toolchain ls` lists the tested toolchains below the verified ones, each with its port, its proof reach, its test run, and its builds.
+
+A `bell` from before the tested toolchains refuses a `rattlebell.lock` with this entry, so everyone on the project has to update `bell` once one is locked.
 
 ## bell toolchain install
 

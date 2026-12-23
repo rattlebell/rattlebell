@@ -47,11 +47,11 @@ These codes come from an install into the store under `RATTLEBELL_HOME`, of a pa
 
 These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/docs/building#how-bell-build-finds-the-compiler) and [bell check](/docs/checking#the-machine) find the compiler and the place to run it:
 
-- `toolchain-not-found`: the registry holds no verified toolchain of the commit named, or none at all yet.
+- `toolchain-not-found`: the registry holds no verified toolchain of the commit named, or none at all yet. With `--target aarch64-darwin` it means a [tested toolchain](/docs/toolchains#tested-toolchains).
 - `proof-kit-not-found`: `bell toolchain install --proof-kit` names a toolchain the registry has built no proof kit for yet, or the registry holds no archive of the kit it lists. The fix is to run the command again once `bell toolchain ls` shows a kit for the toolchain, or to set `RATTLE_HOME` to a checkout of your own.
 - `toolchain-not-pinned`: `rattlebell.json` names no `rattle`, and `RATTLE_HOME` is not set. The fix is `bell toolchain install`.
-- `toolchain-not-installed`: the store lacks the toolchain the project pins. The fix is `bell toolchain install`.
-- `host-unsupported`: the machine runs the compiler neither directly nor in Docker: it is x86-64 Linux without AVX2, or Windows. In [Docker](/docs/building#build-in-docker) it also stands for a fault of the x86-64 emulation: Docker runs no x86-64 program, or the emulated processor lacks AVX2.
+- `toolchain-not-installed`: the store lacks the toolchain the project pins. The fix is `bell toolchain install`. For `bell build --target aarch64-darwin` it is `bell toolchain install --target aarch64-darwin`; the code then also stands for a lockfile that locks no tested toolchain, or one of another commit than the pin.
+- `host-unsupported`: the machine runs the compiler neither directly nor in Docker: it is x86-64 Linux without AVX2, or Windows. In [Docker](/docs/building#build-in-docker) it also stands for a fault of the x86-64 emulation: Docker runs no x86-64 program, or the emulated processor lacks AVX2. For `bell build --target aarch64-darwin` it means that the machine is no Apple silicon Mac.
 - `docker-not-found`: the machine runs the compiler in Docker and finds no `docker` on the `PATH`. The fix is to install Docker Desktop, or Docker Engine on Linux.
 - `docker-not-running`: the machine runs the compiler in Docker, and `docker version` reaches no engine. The fix is to start Docker Desktop or the engine; on Linux, a user outside the group `docker` may lack the right to reach it.
 

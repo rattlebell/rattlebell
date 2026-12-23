@@ -21,7 +21,7 @@ The registry, when `--registry` is left out. With neither set, `bell` uses `http
 
 ## RATTLEBELL_HOME
 
-The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. Installed toolchains live under `<RATTLEBELL_HOME>/toolchains/`, and the [install with curl](/docs/install-the-cli#curl) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
+The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. Installed toolchains live under `<RATTLEBELL_HOME>/toolchains/`, the tested ones under `<RATTLEBELL_HOME>/tested-toolchains/`, and the [install with curl](/docs/install-the-cli#curl) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
 
 ## RATTLEBELL_ANIMATION
 
@@ -37,7 +37,7 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 
 ## RATTLE_HOME
 
-The folder of a Rattle checkout whose compiler you bootstrapped. When it is set, `bell build` takes the compiler and the library crates of Rattle from it and ignores the toolchain the project pins. See [Building](/docs/building).
+The folder of a Rattle checkout whose compiler you bootstrapped. When it is set, `bell build` takes the compiler and the library crates of Rattle from it and ignores the toolchain the project pins. A build with `--target aarch64-darwin` does not read it. See [Building](/docs/building).
 
 ### RATTLE_HOME for bell check
 
