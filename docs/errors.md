@@ -31,6 +31,12 @@ The status is the HTTP status the registry answers the code with. A code without
 
 <!-- bell:error-codes -->
 
+## Confirmation errors
+
+This code comes from a command that asks a person before it goes on:
+
+- `confirmation-required`: nobody confirmed the step, because the answer was another one. The command changed nothing. The fix is to run the command again at a terminal and answer the question; an AI agent stops and leaves the answer to its user.
+
 ## Platform check errors
 
 This code comes from [Platform checks](/docs/platform-checks#what-an-install-takes):
