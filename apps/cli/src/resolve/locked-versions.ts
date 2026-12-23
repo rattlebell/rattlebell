@@ -71,6 +71,7 @@ export type UnsafeLockedVersion = {
   version: Version;
   // The list of the root that holds the entry.
   list: DependencyListName;
+  // Follows from platformRefusal, and stays because scripts read it from the --json result.
   state: VersionPlatformState;
   // Why the state holds the version back, null when it is accepted.
   platformRefusal: VersionRefusalNotAccepted | null;
@@ -221,7 +222,8 @@ const listUnproved = (judged: JudgedLockedVersion[]): RefusedLockedVersion[] =>
   });
 };
 
-// Every locked version the platform rule holds back for the toolchain, whatever a root waives.
+// Every locked version the platform rule holds back for the toolchain, whatever a root waives, and every one the registry
+// no longer offers, proved or not, since no install takes it anew.
 export const listUnprovedLockedVersions = (params: {
   locked: AnsweredLockedVersion[];
   toolchain: ToolchainIdentity | null;

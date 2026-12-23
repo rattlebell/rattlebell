@@ -44,6 +44,7 @@ type OutdatedPackage = {
   newestComesOfAgeAt: string | null;
   // The override of rattlebell.json the newest version falls outside; null when no override keeps it out.
   newestOutsideOverride: Range | null;
+  // Follows from newestPlatformRefusal, and stays because scripts read it from the --json result.
   newestPlatformCheckState: VersionPlatformState;
   // Why that state holds the newest version back, null when it is accepted.
   newestPlatformRefusal: VersionRefusalNotAccepted | null;
