@@ -1,12 +1,17 @@
 import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 import type { CheckCommandResult } from '@rattlebell/contract/command-json';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { PlatformCheckRefusal } from '@rattlebell/contract/platform-checks';
+import type { LockedToolchain } from '@rattlebell/contract/lockfile';
+import type { PlatformCheckProvenance } from '@rattlebell/contract/platform-checks';
+import type { ToolchainTarget } from '@rattlebell/contract/toolchains';
+import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
+import type { ProofKitStoreReader } from '../lib/toolchain-store.ts';
 import type { BuildEventSummary } from '../resolve/build-events.ts';
-import type { PackageCheckResult, PackageCheckUndecidedCause } from '../resolve/check-outcome.ts';
+import type { BodiesFile, PackageCheckResult, PackageCheckUndecidedCause } from '../resolve/check-outcome.ts';
 import type { CheckPlan } from '../resolve/check-plan.ts';
+import type { DeclaredExternItems } from '../resolve/open-assumptions.ts';
 import type { Bazel } from '../toolchain/bazel/bazel.ts';
 import type { CompilerRoute } from '../toolchain/host.ts';
 import type { RattleTreeFolderFound } from '../toolchain/rattle-home.ts';
@@ -22,8 +27,9 @@ import {
   parseTimeoutSeconds,
 } from '@rattlebell/child-process/child-process';
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { CHECK_BAZEL_STOP_GRACE_SECONDS } from '@rattlebell/contract/limits';
+import { BODIES_FILE_MAX_BYTES, CHECK_BAZEL_STOP_GRACE_SECONDS } from '@rattlebell/contract/limits';
 import { formatPackageDisplayNames, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { CHECK_RULE } from '@rattlebell/contract/platform-checks';
 
 import { buildInvalidArgumentsError } from '../command.ts';
 import { loadCrateManifests } from '../lib/crate-manifests.ts';
@@ -38,16 +44,22 @@ import { parseBuildEvents } from '../resolve/build-events.ts';
 import {
   DIAGNOSTIC_MAX_LENGTH,
   getCheckExitStatus,
+  listCheckBodiesFiles,
   toCrateRunOutcomes,
   toPackageCheckResults,
 } from '../resolve/check-outcome.ts';
 import { planCheck } from '../resolve/check-plan.ts';
+import { findDeclaredExternItems } from '../resolve/open-assumptions.ts';
+import { formatPlatformCheckRefusal } from '../resolve/refusal-text.ts';
 import { createContainerBazel } from '../toolchain/bazel/container.ts';
 import { createNativeBazel } from '../toolchain/bazel/native.ts';
-import { hostToCompilerRoute } from '../toolchain/host.ts';
+import { HOST_TOOLCHAIN_TARGET, hostToCompilerRoute } from '../toolchain/host.ts';
 import { findTreeX86ModelPath, findVerifiedBuildTree } from '../toolchain/rattle-tree.ts';
 
 export type CheckResult = {
+  // The target every crate was built for.
+  target: ToolchainTarget;
+  provenance: PlatformCheckProvenance;
   // One result per package of the graph, each after the packages it depends on, the root project last.
   packages: PackageCheckResult[];
   // Present only when a fault of this machine ended a step of the build, which leaves packages undecided.
@@ -87,6 +99,44 @@ const loadBazelVersionText = (treeFolderPath: string): Promise<BellResult<string
   const path = `${treeFolderPath}/.bazelversion`;
 
   return attemptFileSystemCall({ action: 'read', path: path, call: () => readFile(path, 'utf8') });
+};
+
+type TreeArchives = {
+  toolchain: LockedToolchain;
+  // Null where the store holds no record of the archive the proof kit was installed from.
+  proofKitIntegrity: Integrity | null;
+};
+
+// The archives the store installed the tree from; null for the tree of RATTLE_HOME, which no archive gave.
+const loadTreeArchives = async (params: {
+  tree: RattleTreeFolderFound;
+  toolchain: LockedToolchain | null;
+  proofKits: ProofKitStoreReader;
+}): Promise<BellResult<TreeArchives | null>> =>
+{
+  if (params.tree.kind === 'rattle-home' || params.toolchain === null)
+  {
+    return { success: true, value: null };
+  }
+
+  const proofKitIntegrity = await params.proofKits.loadIntegrity(params.toolchain);
+
+  if (!proofKitIntegrity.success)
+  {
+    return proofKitIntegrity;
+  }
+
+  return { success: true, value: { toolchain: params.toolchain, proofKitIntegrity: proofKitIntegrity.value } };
+};
+
+const buildCheckProvenance = (treeArchives: TreeArchives | null, bellVersion: Version): PlatformCheckProvenance =>
+{
+  return {
+    checkRule: CHECK_RULE,
+    toolchainIntegrity: treeArchives?.toolchain.integrity ?? null,
+    proofKitIntegrity: treeArchives?.proofKitIntegrity ?? null,
+    bellVersion: bellVersion,
+  };
 };
 
 // Deletes what an earlier run left, so no file of it stays in the workspace or passes for an event of this run.
@@ -263,19 +313,16 @@ const parseFileUriPath = (uri: string): string | null =>
   }
 };
 
-// The start of the file of a file:// URI; null for another URI and for a file that cannot be read.
-const loadDiagnosticText = async (bazel: Bazel, uri: string): Promise<string | null> =>
+// The start of a file the build events name by its file:// URI; null for another URI and for a file that cannot be read.
+const loadBuildEventFileStart = async (params: {
+  bazel: Bazel;
+  uri: string;
+  byteCount: number;
+}): Promise<Uint8Array | null> =>
 {
-  const path = parseFileUriPath(uri);
+  const path = parseFileUriPath(params.uri);
 
-  if (path === null)
-  {
-    return null;
-  }
-
-  const bytes = await bazel.loadFileStart(path, DIAGNOSTIC_MAX_BYTES);
-
-  return bytes === null ? null : new TextDecoder().decode(bytes);
+  return path === null ? null : params.bazel.loadFileStart(path, params.byteCount);
 };
 
 // Reads no file of an action of another repository, whose diagnostic no package carries.
@@ -295,15 +342,53 @@ const loadDiagnostics = async (bazel: Bazel, events: BuildEventSummary): Promise
       continue;
     }
 
-    const text = await loadDiagnosticText(bazel, action.stderr.uri);
+    const bytes = await loadBuildEventFileStart({
+      bazel: bazel,
+      uri: action.stderr.uri,
+      byteCount: DIAGNOSTIC_MAX_BYTES,
+    });
 
-    if (text !== null)
+    if (bytes !== null)
     {
-      diagnostics[action.stderr.uri] = text;
+      diagnostics[action.stderr.uri] = new TextDecoder().decode(bytes);
     }
   }
 
   return diagnostics;
+};
+
+// Reads one file after the other and keeps only what it declares, so at most one of them stands in memory. A file Bazel
+// did not build and one that cannot be read have no entry.
+const loadDeclarations = async (params: {
+  bazel: Bazel;
+  events: BuildEventSummary;
+  bodiesFiles: BodiesFile[];
+}): Promise<Record<string, DeclaredExternItems>> =>
+{
+  const declarations: Record<string, DeclaredExternItems> = {};
+
+  for (const bodiesFile of params.bodiesFiles)
+  {
+    const uri = params.events.bodiesFileUris[bodiesFile.name];
+
+    if (uri === undefined)
+    {
+      continue;
+    }
+
+    const bodies = await loadBuildEventFileStart({
+      bazel: params.bazel,
+      uri: uri,
+      byteCount: BODIES_FILE_MAX_BYTES,
+    });
+
+    if (bodies !== null)
+    {
+      declarations[bodiesFile.name] = findDeclaredExternItems({ bodies: bodies, crateName: bodiesFile.crateName });
+    }
+  }
+
+  return declarations;
 };
 
 const formatUndecidedCause = (cause: PackageCheckUndecidedCause): string =>
@@ -316,27 +401,12 @@ const formatUndecidedCause = (cause: PackageCheckUndecidedCause): string =>
       return `the step ${cause.mnemonic} failed`;
     case 'dependency-undecided':
       return `its dependencies ${formatPackageDisplayNames(cause.names)} are undecided`;
+    case 'declarations-unread':
+      return 'bell check cannot read which declarations of it nothing proves';
     case 'timed-out':
       return 'the timeout stopped the build';
     case 'bazel-ended':
       return `Bazel ${formatChildProcessOutcome(cause.end)}`;
-  }
-};
-
-const formatPlatformCheckRefusal = (refusal: PlatformCheckRefusal): string =>
-{
-  switch (refusal.kind)
-  {
-    case 'goal-failed':
-      return `refused in the ${refusal.step} step, goal ${refusal.goal} at ${refusal.place.path}:${refusal.place.line}:${refusal.place.column}`;
-    case 'dependency-refused':
-      return `refused, since its dependency ${
-        formatPackageVersionDisplayName(refusal.name, refusal.version)
-      } is refused`;
-    case 'assumption-open':
-      return `refused, since nothing proves what it rests on: ${
-        refusal.assumptions.map((assumption) => assumption.name).join(', ')
-      }`;
   }
 };
 
@@ -435,6 +505,17 @@ export const checkCommand: Command<'check', CheckResult> = {
       return bazelVersionText;
     }
 
+    const treeArchives = await loadTreeArchives({
+      tree: tree.value,
+      toolchain: lockfile.value.toolchain ?? null,
+      proofKits: context.proofKits,
+    });
+
+    if (!treeArchives.success)
+    {
+      return treeArchives;
+    }
+
     const plan = planCheck({
       lockfile: lockfile.value,
       rootManifest: project.value.manifest,
@@ -505,13 +586,22 @@ export const checkCommand: Command<'check', CheckResult> = {
     }
 
     const events = parseBuildEvents(buildEventsText.value);
+    const diagnostics = await loadDiagnostics(bazel.value, events);
+    const declarations = await loadDeclarations({
+      bazel: bazel.value,
+      events: events,
+      bodiesFiles: listCheckBodiesFiles(plan.value.crates),
+    });
     const outcomes = toCrateRunOutcomes({
       crates: plan.value.crates,
       events: events,
       runEnd: runEnd.value,
-      diagnostics: await loadDiagnostics(bazel.value, events),
+      diagnostics: diagnostics,
+      declarations: declarations,
     });
     const result: CheckResult = {
+      target: HOST_TOOLCHAIN_TARGET,
+      provenance: buildCheckProvenance(treeArchives.value, context.bellVersion),
       packages: toPackageCheckResults({ crates: plan.value.crates, outcomes: outcomes }),
     };
     const hostFault = bazel.value.findHostFault({

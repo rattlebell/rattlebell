@@ -112,7 +112,7 @@ Cache the folder `store` alone, not all of `RATTLEBELL_HOME`: the folder also ho
 
 ## Exit status
 
-Every command of `bell` exits with status 0 when it succeeds and 1 when it fails, so a failed step fails the job. With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
+Every command of `bell` exits with status 0 when it succeeds and 1 when it fails, so a failed step fails the job. `bell check` adds two: 2 when a package is refused, and 3 when none is refused and one is undecided. Both fail the job; see [Checking](/docs/checking#exit-status). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
 
 ## A workflow of GitHub Actions
 

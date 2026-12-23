@@ -19,6 +19,7 @@ import {
   acceptedVersionEntry,
   buildCheckOutput,
   CHECK_RATTLE,
+  checkProvenance,
   dependencyEntry,
   goalFailedRefusal,
   goalFailedVersionEntry,
@@ -226,7 +227,7 @@ describe('runPlatformCheck', () =>
     });
 
     expect(run.end).toBe('result-saved');
-    expect(run.savedDocuments).toEqual([{ ...resultIdentity, state: 'accepted' }]);
+    expect(run.savedDocuments).toEqual([{ ...resultIdentity, provenance: checkProvenance, state: 'accepted' }]);
     const projectFolderPath = join(run.homeFolderPath, 'project');
 
     expect(formatCallsWithOrigin(run.calls)).toEqual([
@@ -278,16 +279,18 @@ describe('runPlatformCheck', () =>
     ]);
   });
 
-  it('saves refused for a check that exits 1 with a refusal', async () =>
+  it('saves refused for a check that exits 2 with a refusal', async () =>
   {
     const run = await runSpecCheck({
       bellAnswers: {
-        check: { stdout: buildCheckOutputLine([dependencyEntry, goalFailedVersionEntry]), exitCode: 1 },
+        check: { stdout: buildCheckOutputLine([dependencyEntry, goalFailedVersionEntry]), exitCode: 2 },
       },
     });
 
     expect(run.end).toBe('result-saved');
-    expect(run.savedDocuments).toEqual([{ ...resultIdentity, state: 'refused', refusal: goalFailedRefusal }]);
+    expect(run.savedDocuments).toEqual([
+      { ...resultIdentity, provenance: checkProvenance, state: 'refused', refusal: goalFailedRefusal },
+    ]);
     expect(findUndecidedReason(run)).toBeNull();
   });
 
@@ -300,13 +303,13 @@ describe('runPlatformCheck', () =>
             dependencyEntry,
             { name: 'acme__parser', version: '1.4.0', state: 'undecided', cause: { kind: 'timed-out' } },
           ]),
-          exitCode: 1,
+          exitCode: 3,
         },
       },
     });
 
     expect(run.end).toBe('result-saved');
-    expect(run.savedDocuments).toEqual([undecidedDocument]);
+    expect(run.savedDocuments).toEqual([{ ...undecidedDocument, provenance: checkProvenance }]);
     expect(findUndecidedReason(run)).toBe('bell check answered undecided for the version under check');
     expect(run.callsAtProcessesEnd).toHaveLength(3);
   });

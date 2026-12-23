@@ -39,7 +39,18 @@ export const resultIdentity = {
 };
 export const undecidedDocument = { ...resultIdentity, state: 'undecided' };
 
+export const checkProvenance = {
+  checkRule: 2,
+  toolchainIntegrity: `sha256-${'A'.repeat(43)}=`,
+  proofKitIntegrity: null,
+  bellVersion: '0.4.0',
+};
+
+// What a bell check that ran for the target of the check prints.
 export const buildCheckOutput = (packages: unknown[]): CheckCommandJsonDocument =>
 {
-  return checkCommandJsonDocumentSchema.parse({ ok: true, result: { packages: packages } });
+  return checkCommandJsonDocumentSchema.parse({
+    ok: true,
+    result: { target: resultIdentity.target, provenance: checkProvenance, packages: packages },
+  });
 };

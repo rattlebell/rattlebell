@@ -1,4 +1,8 @@
-import type { CheckCommandJsonDocument, CheckCommandPackage } from '@rattlebell/contract/command-json';
+import type {
+  CheckCommandJsonDocument,
+  CheckCommandPackage,
+  CheckCommandResult,
+} from '@rattlebell/contract/command-json';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PlatformCheck, PlatformCheckResultDocument } from '@rattlebell/contract/platform-checks';
 import type { Version } from '@rattlebell/contract/versions';
@@ -111,26 +115,24 @@ const isPackageSetOfCheck = (packages: CheckCommandPackage[], check: PlatformChe
   return expected.every(([name, version]) => versionsByName.get(name) === version);
 };
 
-export const toPlatformCheckAnswer = (params: {
+const resultToAnswer = (params: {
   check: PlatformCheck;
-  // The name of the throwaway project, whose entry at its version is no package of the check.
   rootName: PackageName;
-  output: CheckCommandOutput;
+  result: CheckCommandResult;
 }): PlatformCheckAnswer =>
 {
-  if (params.output.kind === 'unreadable')
+  // The document names the target of the check, so a build for another one must not answer it.
+  if (params.result.target !== params.check.target)
   {
-    return buildUndecidedAnswer(params.check, params.output.reason);
+    return buildUndecidedAnswer(
+      params.check,
+      params.result.target === undefined
+        ? 'the output of bell check names no target'
+        : 'bell check ran for another target than the check',
+    );
   }
 
-  const document = params.output.document;
-
-  if (!document.ok)
-  {
-    return buildUndecidedAnswer(params.check, `bell check ended with the error ${document.error.code}`);
-  }
-
-  const packages = document.result.packages.filter((entry) =>
+  const packages = params.result.packages.filter((entry) =>
     entry.name !== params.rootName || entry.version !== checkProjectRootVersion
   );
   const entry = packages.find((candidate) =>
@@ -178,4 +180,34 @@ export const toPlatformCheckAnswer = (params: {
     case 'undecided':
       return buildUndecidedAnswer(params.check, 'bell check answered undecided for the version under check');
   }
+};
+
+export const toPlatformCheckAnswer = (params: {
+  check: PlatformCheck;
+  // The name of the throwaway project, whose entry at its version is no package of the check.
+  rootName: PackageName;
+  output: CheckCommandOutput;
+}): PlatformCheckAnswer =>
+{
+  if (params.output.kind === 'unreadable')
+  {
+    return buildUndecidedAnswer(params.check, params.output.reason);
+  }
+
+  const document = params.output.document;
+
+  if (!document.ok)
+  {
+    return buildUndecidedAnswer(params.check, `bell check ended with the error ${document.error.code}`);
+  }
+
+  const answer = resultToAnswer({ check: params.check, rootName: params.rootName, result: document.result });
+
+  // Undecided or not, the answer says what it was made with.
+  if (document.result.provenance !== undefined)
+  {
+    answer.document.provenance = document.result.provenance;
+  }
+
+  return answer;
 };
