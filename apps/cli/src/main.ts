@@ -514,7 +514,7 @@ const findProcessUser = (): HostUser | null =>
   return { userId: process.getuid(), groupId: process.getgid() };
 };
 
-if (import.meta.main)
+export const runBellProcess = async (): Promise<void> =>
 {
   const env = readProcessEnvironment();
   const updateNotice = createUpdateNoticeSources({
@@ -535,4 +535,4 @@ if (import.meta.main)
     buildContext: buildProcessContext,
     updateNotice: updateNotice,
   });
-}
+};

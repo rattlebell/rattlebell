@@ -113,7 +113,7 @@ const installFreeTitleCheckPattern: ImportPattern = {
 const terminalFolderPattern: ImportPattern = {
   regex: '^\\.\\.?/(\\.\\./)*terminal/',
   message:
-    'A command reports events and returns data; the folder terminal alone renders them, and main.ts alone calls it.',
+    'A command reports events and returns data; the folder terminal alone renders them, and bell.ts and main.ts alone call it.',
 };
 
 // A file that stands beside a folder imports of it only its surface files.
@@ -134,8 +134,11 @@ const forbidPastSurface = (params: {
 const terminalEntryPattern = forbidPastSurface({
   folderExpression: 'terminal',
   surfaceFiles: ['index.ts', 'process-terminal.ts'],
-  message: 'main.ts imports of the folder terminal only index.ts and process-terminal.ts.',
+  message: 'bell.ts and main.ts import of the folder terminal only index.ts and process-terminal.ts.',
 });
+
+// The entry of the bundle, which says on the terminal that it does not run on this Node.js, and the program it loads.
+const terminalCallerFiles = ['apps/cli/src/bell.ts', 'apps/cli/src/main.ts'];
 
 const partPatterns = (part: WorkspacePart): ImportPattern[] =>
 {
@@ -256,12 +259,12 @@ export default defineConfig(
   restrictImports(['**/*.{ts,tsx,mts}'], [escapePackagePattern]),
   ...workspaceParts.map((part) => restrictImports([`${part.folder}/**`], partPatterns(part))),
   restrictImports(['packages/contract/**'], [...getPartPatterns('packages/contract/**'), nodePattern]),
-  // main.ts calls the folder terminal through its entry, and the fakes of the specs stand in for its parts.
+  // bell.ts and main.ts call the folder terminal through its entry, and the fakes of the specs stand in for its parts.
   restrictImports(['apps/cli/src/**'], getFilePatterns('apps/cli/src/**'), {
-    ignores: ['apps/cli/src/main.ts', 'apps/cli/src/testing/**'],
+    ignores: [...terminalCallerFiles, 'apps/cli/src/testing/**'],
   }),
   restrictImports([`${DOCKER_FOLDER_PATH}**`], getFilePatterns(`${DOCKER_FOLDER_PATH}**`)),
-  restrictImports(['apps/cli/src/main.ts'], [...getPartPatterns('apps/cli/src/main.ts'), terminalEntryPattern]),
+  restrictImports(terminalCallerFiles, [...getPartPatterns('apps/cli/src/**'), terminalEntryPattern]),
   restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
   {
     files: ['apps/cli/src/**'],

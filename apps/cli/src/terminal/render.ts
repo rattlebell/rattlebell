@@ -3,7 +3,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { CommandEvent, CommandEventActivity, CommandOutput } from '../command.ts';
 
-import { stripVTControlCharacters } from 'node:util';
+import ansiRegex from 'ansi-regex';
 
 import { formatErrorText } from '../lib/format-error.ts';
 
@@ -28,9 +28,10 @@ const CONTROL_CHARACTER_EXPRESSION = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/gu;
 
 // A text from outside bell, such as a line of the compiler, an error of the registry, or the description of a package,
 // may hold escape sequences that move the cursor or rewrite the screen, so the terminal gets its characters alone.
+// ansi-regex and not stripVTControlCharacters of node:util, whose pattern differs between the versions of Node.js.
 const stripTerminalControls = (text: string): string =>
 {
-  return stripVTControlCharacters(text).replace(CONTROL_CHARACTER_EXPRESSION, '');
+  return text.replace(ansiRegex(), '').replace(CONTROL_CHARACTER_EXPRESSION, '');
 };
 
 const formatActivityText = (activity: CommandEventActivity): string =>
