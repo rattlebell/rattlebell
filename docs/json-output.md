@@ -111,7 +111,20 @@ These examples are spread over several lines to be read; `bell` prints each obje
 
 ## Versions held back
 
-The result of `bell install` and of `bell update` names in `passedOver` each package with the versions the command passed over, each with its `reason`. The result of `bell add` and of `bell remove` holds the same under `install`. Two kinds of `reason` come from the rule that a graph holds only versions the platform [accepted together](/docs/platform-checks#versions-accepted-together):
+The result of `bell install` and of `bell update` names in `passedOver` each package with the versions the command passed over, each with its `reason`. The result of `bell add` and of `bell remove` holds the same under `install`.
+
+A `reason` of the kind `not-accepted` says that the platform has not accepted the version for this project. Its `state` is `pending`, `undecided`, `refused`, `not-checked`, or `accepted-elsewhere`, for a version accepted only with another Rattle than [the one that counts](/docs/installing#the-rattle-that-counts). With that last state alone it also names two commits: `acceptedRattle`, the Rattle the version is proved with, and `judgedRattle`, the one the project pins:
+
+```json
+{
+  "kind": "not-accepted",
+  "state": "accepted-elsewhere",
+  "acceptedRattle": "fedcba9876543210fedcba9876543210fedcba98",
+  "judgedRattle": "0123456789abcdef0123456789abcdef01234567"
+}
+```
+
+Two more kinds of `reason` come from the rule that a graph holds only versions the platform [accepted together](/docs/platform-checks#versions-accepted-together):
 
 - `combination-missing`: the platform accepted `holder` only with other versions. `holder` is the package in the way, with its `name` and `version`: another package of the graph, or the version itself. `acceptedWith` lists the alternatives, each an object from package name to version that holds only the names in dispute.
 - `combinations-unlisted`: the platform accepted the version, but its registry does not list with which dependencies. It has no further field.
@@ -143,6 +156,15 @@ Two more fields hold `null` or an object of one of these two kinds:
 
 - `combinationRefusal`, in each entry of `platform.unsafe` in the same results: why the locked version of a package still needs its entry in `unsafeDependencies`, although the platform accepted it.
 - `newestCombinationRefusal`, in each entry of `packages` in the result of `bell outdated`: why this rule holds the newest version back.
+
+Beside them stand `platformRefusal` in `platform.unsafe` and `newestPlatformRefusal` in `bell outdated`, each `null` for a version accepted for the project, else a `reason` of the kind `not-accepted`. The state alone stands in `state` and in `newestPlatformCheckState`, `accepted-elsewhere` among its values.
+
+## A change of the pin
+
+The result of `bell toolchain install` lists what a [change of the pin](/docs/toolchains#bell-toolchain-install) leaves without a known proof. Both lists are empty when the pin stays:
+
+- `unproved`: each locked package that is not proved with the new Rattle, with its `name`, its `version`, and a `reason` of a kind above, or of the kind `not-listed` or `unpublished` for a version its registry does not offer any more.
+- `unchecked`: each locked package whose index document did not load, with its `name` and the `error` of that load.
 
 ## What a check was made with
 

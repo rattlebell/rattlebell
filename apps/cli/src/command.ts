@@ -51,6 +51,9 @@ export type CommandEvent =
 
 export type ReportCommandEvent = (event: CommandEvent) => void;
 
+// Shows the question and answers the line the person typed, the empty text when they ended the input without one.
+export type AskPerson = (question: string) => Promise<string>;
+
 export type CommandContext = {
   cwd: string;
   env: Record<string, string>;
@@ -78,6 +81,8 @@ export type CommandContext = {
   };
   now: () => Date;
   report: ReportCommandEvent;
+  // null when no person reads and answers at a terminal, as under --json and in CI.
+  askPerson: AskPerson | null;
 };
 
 // An option whose description has no default is null when the arguments leave it out.

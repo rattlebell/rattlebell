@@ -50,6 +50,7 @@ import type {
 } from './version-refusals.ts';
 
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
+import { getProjectToolchain } from '../toolchain/host.ts';
 import {
   findCandidateRefusal,
   findUnavailableVersionRefusal,
@@ -445,9 +446,9 @@ const buildYankedError = (params: {
   };
 };
 
-// Only the user decides to build with a package the platform has not accepted, so the command that waives it is a hint
-// for the user, and formatWaiverWarning tells an agent to ask. commandRange is the range the waiver entry declares,
-// null for the caret range bell add settles.
+// Only the user decides to build with a package the platform has not accepted for the project, so the command that
+// waives it is a hint for the user, and formatWaiverWarning tells an agent to ask. commandRange is the range the waiver
+// entry declares, null for the caret range bell add settles.
 const formatWaiverCommand = (name: PackageName, commandRange: Range | null): string =>
 {
   const packageText = formatPackageDisplayName(name);
@@ -466,11 +467,12 @@ const formatWaiverSearchGivenUp = (name: PackageName): string =>
   } in unsafeDependencies helps.`;
 };
 
+// "for this project" holds for every refusal: another Rattle or other dependencies can have the platform's acceptance.
 const formatWaiverWarning = (name: PackageName): string =>
 {
   return `Do not add ${
     formatPackageDisplayName(name)
-  } to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted.`;
+  } to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted for this project.`;
 };
 
 const buildNotAcceptedError = (params: {
@@ -892,7 +894,7 @@ export const listHolderCombinations = (
     throw new Error(`The search decided ${holder.name} ${holder.version}, which its index document does not list.`);
   }
 
-  return listAcceptedCombinations(indexed, null);
+  return listAcceptedCombinations(indexed, getProjectToolchain(context.root));
 };
 
 const buildBlockedHolder = (context: ConflictContext, cause: SearchConflictCauseCombinationMissing): BlockedHolder =>
