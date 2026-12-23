@@ -5,6 +5,7 @@ import type { Lockfile } from '@rattlebell/contract/lockfile';
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { manifestSchema } from '@rattlebell/contract/manifest';
 
+import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
@@ -59,7 +60,7 @@ const lockfile: Lockfile = lockfileSchema.parse({
   },
 });
 
-const arrangeProjectFiles = (files: { project: Project; lockfile: Lockfile; }): void =>
+const arrangeProjectFiles = (files: InstalledProjectFiles): void =>
 {
   vi.mocked(loadInstalledProjectFiles).mockResolvedValue({ success: true, value: files });
 };

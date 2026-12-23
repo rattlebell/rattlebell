@@ -19,7 +19,7 @@ import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 import type { Command, CommandContext } from '../command.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
-import type { ProjectFiles } from '../lib/project-files.ts';
+import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { PackageStore } from '../lib/store.ts';
 import type {
   AnsweredLockedVersion,
@@ -67,9 +67,7 @@ type InstallInputs = ProjectFiles & {
   locals: Record<PackageName, LocalPackage>;
 };
 
-type InstallPlan = {
-  manifest: Manifest;
-  lockfile: Lockfile;
+type InstallPlan = ProjectFilesPlan & {
   passedOver: PassedOverPackage[];
 };
 
@@ -393,7 +391,10 @@ export const installProject = async (params: {
   projectFolderPath: string;
   // Both run again for an edit of the project made meanwhile, so neither holds on to a manifest or a lockfile.
   buildDraft: (manifest: Manifest) => Manifest;
-  planInstall: (inputs: InstallInputs, loadDocument: LoadDocument) => Promise<BellResult<InstallPlan>>;
+  planInstall: (
+    inputs: InstallInputs,
+    resolveInstall: (released: Set<PackageName>) => Promise<BellResult<InstallPlan>>,
+  ) => Promise<BellResult<InstallPlan>>;
 }): Promise<BellResult<ProjectInstall>> =>
 {
   const loadDocument = buildRunDocumentLoader(params.context);
@@ -402,7 +403,15 @@ export const installProject = async (params: {
     loadInputs: () => loadInstallInputs(params.projectFolderPath, params.buildDraft),
     prepareUpdate: async (inputs): Promise<BellResult<CheckedInstallPlan>> =>
     {
-      const plan = await params.planInstall(inputs, loadDocument);
+      const plan = await params.planInstall(inputs, (released) =>
+      {
+        return planResolvedInstall({
+          context: params.context,
+          loadDocument: loadDocument,
+          inputs: inputs,
+          released: released,
+        });
+      });
 
       if (!plan.success)
       {
@@ -630,16 +639,9 @@ export const installCommand: Command<'install', InstallResult> = {
       context: context,
       projectFolderPath: project.value.folderPath,
       buildDraft: (manifest) => manifest,
-      planInstall: async (inputs, loadDocument) =>
+      planInstall: async (inputs, resolveInstall) =>
       {
-        return isFrozen
-          ? planFrozenInstall(inputs)
-          : planResolvedInstall({
-            context: context,
-            loadDocument: loadDocument,
-            inputs: inputs,
-            released: new Set(),
-          });
+        return isFrozen ? planFrozenInstall(inputs) : resolveInstall(new Set());
       },
     });
 

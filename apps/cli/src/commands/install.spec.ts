@@ -189,6 +189,12 @@ describe('each command that installs', () =>
     expect(specWorld.writes).toEqual([]);
     expect(specWorld.tarballFetches).toEqual([]);
   });
+
+  it.each(installingCommands)('$title writes nothing to the terminal', async (command) =>
+  {
+    expect(await countTerminalWrites(command.run)).toBe(0);
+    expect(specWorld.savedLinks).toHaveLength(1);
+  });
 });
 
 describe('installCommand', () =>
@@ -795,27 +801,6 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
       }]);
     },
   );
-
-  it('writes nothing to the terminal in a run of install, add, or remove', async () =>
-  {
-    setUpTwoRegistryDependencies();
-    publishSpecPackage('yaml', ['0.3.0']);
-
-    const context = buildSpecCommandContext();
-
-    const writeCount = await countTerminalWrites(async () =>
-    {
-      await runInstall(null);
-      await addCommand.run(
-        { options: { 'unsafe': false, 'allow-failed-proof': false }, positionals: ['yaml'] },
-        context,
-      );
-      await removeCommand.run({ options: {}, positionals: ['yaml'] }, context);
-    });
-
-    expect(writeCount).toBe(0);
-    expect(specWorld.writes).toContain('manifest');
-  });
 });
 
 const lockedPathPackage: LockedPackage = { source: 'path', path: '../lib', dependencies: [] };

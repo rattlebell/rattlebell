@@ -31,12 +31,11 @@ import { formatPackageDisplayNames, formatPackageVersionDisplayName } from '@rat
 import { CHECK_RULE } from '@rattlebell/contract/platform-checks';
 
 import { buildInvalidArgumentsError } from '../command.ts';
-import { loadCrateManifests } from '../lib/crate-manifests.ts';
+import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import { copyCrateSources } from '../lib/crate-sources.ts';
 import { attemptFileSystemCall, attemptFileSystemCallTolerating, deleteFolderTree } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatErrorText } from '../lib/format-error.ts';
-import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { findBazelVersionFault } from '../resolve/bazel-version.ts';
 import { BODIES_FILE_MAX_BYTES, findDeclaredAssumptions, listCheckBodiesFiles } from '../resolve/bodies-file.ts';
 import { parseBuildEvents } from '../resolve/build-events.ts';
@@ -459,25 +458,14 @@ export const checkCommand: Command<'check', CheckResult> = {
       return timeout;
     }
 
-    const files = await loadInstalledProjectFiles(context.cwd, COMMAND_TEXT);
+    const installed = await loadInstalledCrates(context.cwd, COMMAND_TEXT);
 
-    if (!files.success)
+    if (!installed.success)
     {
-      return files;
+      return installed;
     }
 
-    const { project, lockfile } = files.value;
-    const crateManifests = await loadCrateManifests({
-      projectFolderPath: project.folderPath,
-      lockfile: lockfile,
-      commandText: COMMAND_TEXT,
-    });
-
-    if (!crateManifests.success)
-    {
-      return crateManifests;
-    }
-
+    const { project, lockfile, crateManifests } = installed.value;
     const route = hostToCompilerRoute({
       platform: context.host.platform,
       arch: context.host.arch,
@@ -526,7 +514,7 @@ export const checkCommand: Command<'check', CheckResult> = {
     const plan = planCheck({
       lockfile: lockfile,
       rootManifest: project.manifest,
-      crateManifests: crateManifests.value,
+      crateManifests: crateManifests,
       projectFolderPath: project.folderPath,
       rattleTreePath: tree.value.folderPath,
       x86ModelPath: findTreeX86ModelPath(tree.value),

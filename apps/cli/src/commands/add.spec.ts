@@ -383,8 +383,11 @@ const publishFilePath = (platform: SpecPlatform): void =>
   publishSpecPackage('acme__file_path', ['1.2.0', '1.4.0'], { platforms: { '1.4.0': platform } });
 };
 
-// Called while the question waits.
-const editMoments: { title: string; arrangeEdit: (edit: () => void) => void; }[] = [
+const editMoments: {
+  title: string;
+  // Called while the question waits.
+  arrangeEdit: (edit: () => void) => void;
+}[] = [
   {
     title: 'while the question waits',
     arrangeEdit: (edit) =>

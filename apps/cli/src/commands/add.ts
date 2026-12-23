@@ -19,12 +19,17 @@ import type { Command, CommandContext } from '../command.ts';
 import type { DependencyArgument, PackageVersionArgument } from '../lib/package-arguments.ts';
 import type { InstallResult } from './install.ts';
 
-import { formatAddCommand, isUnsafeList } from '../lib/dependency-lists.ts';
+import { isUnsafeList } from '../lib/dependency-lists.ts';
 import { parseDependencyArguments, parsePackageVersionArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { findRefusedPlatformCheck, findShownRefusal, formatFailedProof } from '../resolve/failed-proof.ts';
+import {
+  findRefusedPlatformCheck,
+  findShownRefusal,
+  formatAllowFailedProofCommand,
+  formatFailedProof,
+} from '../resolve/failed-proof.ts';
 import { getProjectToolchain } from '../toolchain/host.ts';
-import { formatInstallSummary, installProject, planResolvedInstall } from './install.ts';
+import { formatInstallSummary, installProject } from './install.ts';
 import { buildChangedProjectError, buildUnconfirmedStepError } from './unconfirmed-step.ts';
 
 const FAILED_PROOF_USAGE = 'bell add <name>@<exact version> --allow-failed-proof';
@@ -220,11 +225,7 @@ const confirmFailedProof = async (params: {
   const displayName = formatPackageDisplayName(params.argument.name);
   const versionText = formatPackageVersionDisplayName(params.argument.name, params.argument.version);
   const step = `the entry of ${versionText} in failedProofDependencies`;
-  const command = formatAddCommand({
-    name: params.argument.name,
-    range: params.argument.version,
-    list: 'failedProofDependencies',
-  });
+  const command = formatAllowFailedProofCommand(params.argument);
   const confirmation = `Run \`${command}\` at a terminal and answer the question with ${displayName}.`;
 
   if (params.context.askPerson === null)
@@ -314,16 +315,12 @@ const addFailedProofDependency = async (
     context: context,
     projectFolderPath: project.value.folderPath,
     buildDraft: (manifest) => setManifestDependencies(manifest, addition),
-    planInstall: async (inputs, loadDocument) =>
+    planInstall: async (inputs, resolveInstall) =>
     {
       // The yes covers the failure that was shown, and that one belongs to the pin of its time.
       if (inputs.draft.rattle !== project.value.manifest.rattle)
       {
-        const command = formatAddCommand({
-          name: argument.value.name,
-          range: argument.value.version,
-          list: 'failedProofDependencies',
-        });
+        const command = formatAllowFailedProofCommand(argument.value);
 
         return {
           success: false,
@@ -335,12 +332,7 @@ const addFailedProofDependency = async (
         };
       }
 
-      return planResolvedInstall({
-        context: context,
-        loadDocument: loadDocument,
-        inputs: inputs,
-        released: new Set(),
-      });
+      return resolveInstall(new Set());
     },
   });
 
@@ -389,14 +381,9 @@ export const addCommand: Command<'add', AddResult> = {
           entries: buildDraftEntries(dependencyArguments.value),
         });
       },
-      planInstall: async (inputs, loadDocument) =>
+      planInstall: async (_, resolveInstall) =>
       {
-        const plan = await planResolvedInstall({
-          context: context,
-          loadDocument: loadDocument,
-          inputs: inputs,
-          released: new Set(),
-        });
+        const plan = await resolveInstall(new Set());
 
         if (!plan.success)
         {

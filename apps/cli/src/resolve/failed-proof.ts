@@ -19,6 +19,11 @@ import {
   formatVersionRefusal,
 } from './version-refusals.ts';
 
+export const formatAllowFailedProofCommand = (argument: PackageVersionArgument): string =>
+{
+  return formatAddCommand({ name: argument.name, range: argument.version, list: 'failedProofDependencies' });
+};
+
 // null stands for a version the platform accepted.
 const buildNotRefusedError = (
   argument: PackageVersionArgument,
@@ -99,7 +104,7 @@ export const findShownRefusal = (
 ): BellResult<PlatformCheckRefusal> =>
 {
   const versionText = formatPackageVersionDisplayName(argument.name, argument.version);
-  const command = formatAddCommand({ name: argument.name, range: argument.version, list: 'failedProofDependencies' });
+  const command = formatAllowFailedProofCommand(argument);
 
   if (run.state !== 'refused')
   {
