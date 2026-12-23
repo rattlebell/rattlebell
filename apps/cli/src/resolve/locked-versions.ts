@@ -87,7 +87,7 @@ const buildUnacceptedLockError = (refused: RefusedLockedVersion[]): BellError =>
   const namesText = formatPackageDisplayNames(refused.map((locked) => locked.name));
   const eachText = refused.length === 1 ? '' : ' each';
   const movesText =
-    `which moves ${namesText}${eachText} to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies`;
+    `which moves ${namesText}${eachText} to the newest version of its range the platform accepted for this project or names the command that adds it to unsafeDependencies`;
 
   return {
     code: 'version-not-accepted',

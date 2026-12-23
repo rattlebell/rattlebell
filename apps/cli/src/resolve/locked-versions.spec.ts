@@ -1,4 +1,3 @@
-import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import { describe, expect, it } from 'vitest';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
@@ -11,6 +10,7 @@ import {
   buildSpecIndexDocument,
   buildSpecIntegrity,
   buildSpecManifest,
+  buildSpecPinnedManifest,
   emptyLockedPlatformReport,
   emptyLockfileYankReport,
   specJsonDocument,
@@ -23,6 +23,8 @@ import {
   buildSpecIndexVersion,
   SPEC_OTHER_RATTLE_REVISION,
   SPEC_RATTLE_REVISION,
+  specAcceptedElsewhere,
+  specAcceptedElsewhereRefusal,
 } from '../testing/index-versions.ts';
 import { getProjectToolchain } from '../toolchain/host.ts';
 import { buildLockedVersionReport, listUnprovedLockedVersions } from './locked-versions.ts';
@@ -67,7 +69,7 @@ const buildRefusedHttpError = (reasonText: string): BellError =>
     message:
       `rattlebell.lock locks versions that are held back: http 1.0.0 (${reasonText}). A frozen install resolves nothing, so it cannot move them.`,
     fix:
-      'Run `bell install --no-frozen-lockfile`, which moves http to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
+      'Run `bell install --no-frozen-lockfile`, which moves http to the newest version of its range the platform accepted for this project or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
   };
 };
 
@@ -75,18 +77,13 @@ describe('listUnprovedLockedVersions', () =>
 {
   it('lists each version the asked Rattle did not prove, and each package whose document did not load', () =>
   {
-    const rattle = rattleRevisionSchema.parse(SPEC_RATTLE_REVISION);
-    const otherRattle = rattleRevisionSchema.parse(SPEC_OTHER_RATTLE_REVISION);
-
     const listed = listUnprovedLockedVersions({
       locked: [
         buildAnsweredVersion('json', '1.2.0', buildSpecIndexDocument('json', ['1.2.0'])),
         buildAnsweredVersion(
           'yaml',
           '0.3.0',
-          buildSpecIndexDocument('yaml', ['0.3.0'], {
-            platforms: { '0.3.0': [buildSpecAcceptedCheck([{}], SPEC_OTHER_RATTLE_REVISION)] },
-          }),
+          buildSpecIndexDocument('yaml', ['0.3.0'], { platforms: { '0.3.0': specAcceptedElsewhere } }),
         ),
         buildAnsweredVersion(
           'toml',
@@ -95,7 +92,7 @@ describe('listUnprovedLockedVersions', () =>
         ),
         buildAnsweredVersion('csv', '3.0.0', notFound),
       ],
-      toolchain: getProjectToolchain({ rattle: rattle }),
+      toolchain: getProjectToolchain(buildSpecPinnedManifest({})),
     });
 
     expect(listed).toEqual({
@@ -103,12 +100,7 @@ describe('listUnprovedLockedVersions', () =>
         {
           name: toSpecName('yaml'),
           version: toSpecVersion('0.3.0'),
-          reason: {
-            kind: 'not-accepted',
-            state: 'accepted-elsewhere',
-            acceptedRattle: otherRattle,
-            judgedRattle: rattle,
-          },
+          reason: specAcceptedElsewhereRefusal,
         },
         {
           name: toSpecName('toml'),
@@ -209,7 +201,7 @@ describe('buildLockedVersionReport', () =>
           message:
             'rattlebell.lock locks versions that are held back: json 1.2.0 (not listed by its registry). A frozen install resolves nothing, so it cannot move them.',
           fix:
-            'Run `bell install --no-frozen-lockfile`, which moves json to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
+            'Run `bell install --no-frozen-lockfile`, which moves json to the newest version of its range the platform accepted for this project or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
         },
       },
     },
@@ -241,7 +233,7 @@ describe('buildLockedVersionReport', () =>
           message:
             'rattlebell.lock locks versions that are held back: json 1.2.0 (unpublished). A frozen install resolves nothing, so it cannot move them.',
           fix:
-            'Run `bell install --no-frozen-lockfile`, which moves json to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
+            'Run `bell install --no-frozen-lockfile`, which moves json to the newest version of its range the platform accepted for this project or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
         },
       },
     },
@@ -286,7 +278,7 @@ describe('buildLockedVersionReport', () =>
           message:
             'rattlebell.lock locks versions that are held back: json 1.2.0 (pending at the platform), yaml 0.3.0 (refused at the platform), zip 1.0.0 (not checked by its registry), csv 3.0.0 (undecided at the platform), @acme/xml 4.0.0 (not listed by its registry). A frozen install resolves nothing, so it cannot move them.',
           fix:
-            'Run `bell install --no-frozen-lockfile`, which moves json, yaml, zip, csv, @acme/xml each to the newest version of its range the platform accepted or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
+            'Run `bell install --no-frozen-lockfile`, which moves json, yaml, zip, csv, @acme/xml each to the newest version of its range the platform accepted for this project or names the command that adds it to unsafeDependencies, and commit rattlebell.lock.',
         },
       },
     },
@@ -439,5 +431,62 @@ describe('buildLockedVersionReport', () =>
     });
 
     expect(report).toEqual(example.expected);
+  });
+
+  it('reports a waived version another Rattle than the pinned one proved with the two Rattles', () =>
+  {
+    const report = buildLockedVersionReport({
+      locked: [
+        buildAnsweredVersion(
+          'json',
+          '1.2.0',
+          buildSpecIndexDocument('json', ['1.2.0'], { platforms: { '1.2.0': specAcceptedElsewhere } }),
+        ),
+      ],
+      root: buildSpecPinnedManifest({}, { json: '^1.0.0' }),
+    });
+
+    expect(report).toEqual({
+      success: true,
+      value: {
+        ...emptyReport,
+        unsafe: [{
+          name: 'json',
+          version: '1.2.0',
+          state: 'accepted-elsewhere',
+          platformRefusal: specAcceptedElsewhereRefusal,
+          combinationRefusal: null,
+        }],
+      },
+    });
+  });
+
+  it('holds the locked graph against the combinations of the pinned Rattle, not those of another', () =>
+  {
+    const httpDocument = buildSpecIndexDocument('http', ['1.0.0'], {
+      dependencies: { '1.0.0': { json: '^1.0.0' } },
+      platforms: {
+        '1.0.0': [
+          buildSpecAcceptedCheck([{ json: '1.1.0' }], SPEC_OTHER_RATTLE_REVISION),
+          buildSpecAcceptedCheck([{ json: '1.0.0' }]),
+        ],
+      },
+    });
+    const buildReport = (jsonVersion: string): BellResult<LockedVersionReport> =>
+    {
+      return buildLockedVersionReport({
+        locked: [
+          buildAnsweredVersion('http', '1.0.0', httpDocument),
+          buildAnsweredVersion('json', jsonVersion, specJsonDocument),
+        ],
+        root: buildSpecPinnedManifest({}),
+      });
+    };
+
+    expect(buildReport('1.0.0')).toEqual({ success: true, value: emptyReport });
+    expect(buildReport('1.1.0')).toEqual({
+      success: false,
+      error: buildRefusedHttpError('the platform accepted http 1.0.0 only with json 1.0.0'),
+    });
   });
 });

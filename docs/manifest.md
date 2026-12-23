@@ -97,6 +97,8 @@ With `false` the package publishes as usual. A published `rattlebell.json` never
 
 The commit of the [Rattle repository](https://github.com/anthropics/rattle) whose toolchain builds the project, 40 lower-case hex digits. Defaults to `null`. `bell toolchain install` writes it; see [Toolchains](/docs/toolchains).
 
+The pin also decides which versions an install takes: the ones the platform accepted with this Rattle; see [The Rattle that counts](/docs/installing#the-rattle-that-counts).
+
 The key belongs to the project alone. A published `rattlebell.json` never carries it: `bell publish` and `bell pack` leave it out of the `rattlebell.json` they pack. Only the pin of the root project counts, so a path dependency that names its own `rattle` is built with the toolchain of the root project.
 
 ### dependencies
@@ -105,7 +107,7 @@ The dependencies of the package, at most 64 entries. Each key is a package name,
 
 ### unsafeDependencies
 
-The dependencies the project builds with although the platform has not accepted them, or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`, never a path. A name stands in `dependencies` or in `unsafeDependencies`, not in both. `bell add <name> --unsafe` writes an entry here. A published `rattlebell.json` carries the entries in `dependencies`. Defaults to `{}`. See [Platform checks](/docs/platform-checks#unsafe-dependencies).
+The dependencies the project builds with although the platform has not accepted them, or not with the pinned [rattle](#rattle), or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`, never a path. A name stands in `dependencies` or in `unsafeDependencies`, not in both. `bell add <name> --unsafe` writes an entry here. A published `rattlebell.json` carries the entries in `dependencies`. Defaults to `{}`. See [Platform checks](/docs/platform-checks#unsafe-dependencies).
 
 ### overrides
 
