@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { getDirectDependencies, manifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
+import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import {
   findNewestSatisfyingVersion,
   integritySchema,
@@ -32,7 +33,12 @@ import type { SpecIndexDocumentParams, SpecIndexVersionParams, SpecPlatform } fr
 
 import { createPackageStore } from '../lib/store.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
-import { buildSpecAcceptedCheck, buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from './index-versions.ts';
+import {
+  buildSpecAcceptedCheck,
+  buildSpecIndexDocumentFromVersions,
+  buildSpecIndexVersion,
+  SPEC_RATTLE_REVISION,
+} from './index-versions.ts';
 
 type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links';
 
@@ -101,6 +107,18 @@ export const buildSpecManifest = (
     dependencies: dependencies,
     unsafeDependencies: unsafeDependencies,
   });
+};
+
+// The manifest of buildSpecManifest with the pin of SPEC_RATTLE_REVISION.
+export const buildSpecPinnedManifest = (
+  dependencies: Record<string, string>,
+  unsafeDependencies: Record<string, string> = {},
+): Manifest =>
+{
+  return {
+    ...buildSpecManifest(dependencies, unsafeDependencies),
+    rattle: rattleRevisionSchema.parse(SPEC_RATTLE_REVISION),
+  };
 };
 
 const buildEmptySpecWorld = (): SpecWorld =>

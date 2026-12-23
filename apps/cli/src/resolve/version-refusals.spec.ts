@@ -1,20 +1,14 @@
-import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
 import type { RefusedVersion, VersionRefusalNotAccepted } from './version-refusals.ts';
 
-import { SPEC_OTHER_RATTLE_REVISION, SPEC_RATTLE_REVISION } from '../testing/index-versions.ts';
+import { specAcceptedElsewhereRefusal } from '../testing/index-versions.ts';
 import { formatRefusedVersion, formatUnprovedVersion } from './version-refusals.ts';
 
 const provedWithOtherRattle: RefusedVersion<VersionRefusalNotAccepted> = {
   version: versionSchema.parse('1.5.0'),
-  reason: {
-    kind: 'not-accepted',
-    state: 'accepted-elsewhere',
-    acceptedRattle: rattleRevisionSchema.parse(SPEC_OTHER_RATTLE_REVISION),
-    judgedRattle: rattleRevisionSchema.parse(SPEC_RATTLE_REVISION),
-  },
+  reason: specAcceptedElsewhereRefusal,
 };
 
 const pending: RefusedVersion<VersionRefusalNotAccepted> = {

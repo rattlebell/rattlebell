@@ -14,6 +14,7 @@ import {
   buildSpecLockedHttpWithJson,
   buildSpecLockfile,
   buildSpecManifest,
+  buildSpecPinnedManifest,
   publishSpecPackage,
   resetSpecWorld,
   specWorld,
@@ -24,6 +25,8 @@ import {
   buildSpecIndexDocumentFromVersions,
   buildSpecIndexVersion,
   SPEC_RATTLE_REVISION,
+  specAcceptedElsewhere,
+  specAcceptedElsewhereRefusal,
 } from '../testing/index-versions.ts';
 import { outdatedCommand } from './outdated.ts';
 import { updateCommand } from './update.ts';
@@ -323,6 +326,35 @@ describe('outdatedCommand', () =>
         'json     direct      1.0.0   1.1.0   1.2.0 (pending at the platform)',
         'toml     direct      1.0.0   1.1.0   1.1.0 (not checked by its registry)',
         'yaml     direct      1.0.0   1.1.0   1.1.0',
+      ].join('\n'),
+    );
+  });
+
+  it('marks a newest version proved with another Rattle than the pinned one with both, also of a waived package', async () =>
+  {
+    const platforms = { '1.1.0': specAcceptedElsewhere };
+
+    publishSpecPackage('json', ['1.0.0', '1.1.0'], { platforms: platforms });
+    publishSpecPackage('yaml', ['1.0.0', '1.1.0'], { platforms: platforms });
+    specWorld.manifest = buildSpecPinnedManifest({ json: '^1.0.0' }, { yaml: '^1.0.0' });
+    specWorld.lockfile = buildSpecLockfile({
+      json: buildLockedRegistryPackage('json', '1.0.0'),
+      yaml: buildLockedRegistryPackage('yaml', '1.0.0'),
+    });
+
+    const outdated = expectOutdated(await runOutdated([]));
+    const marked = {
+      updateVersion: '1.0.0',
+      newestPlatformCheckState: 'accepted-elsewhere',
+      newestPlatformRefusal: specAcceptedElsewhereRefusal,
+    };
+
+    expect(outdated.packages).toMatchObject([{ name: 'json', ...marked }, { name: 'yaml', ...marked }]);
+    expect(outdatedCommand.text(outdated)).toBe(
+      [
+        'Package  Dependency  Locked  Update  Newest',
+        'json     direct      1.0.0   1.0.0   1.1.0 (proved with Rattle fedcba9, this project uses Rattle 0123456)',
+        'yaml     direct      1.0.0   1.0.0   1.1.0 (proved with Rattle fedcba9, this project uses Rattle 0123456)',
       ].join('\n'),
     );
   });
