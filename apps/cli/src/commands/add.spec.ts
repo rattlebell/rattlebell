@@ -74,6 +74,8 @@ type FailedProofRun = {
   answer?: string | null;
   // The state and what belongs to it of the run the registry answers, or the error of the load.
   detail?: Record<string, unknown> | BellError;
+  // What happens to the project while the question waits.
+  editProject?: () => void;
 };
 
 type FailedProofOutcome = {
@@ -120,6 +122,7 @@ const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<FailedPro
       askPerson: answer === null ? null : (question) =>
       {
         questions.push(question);
+        params.editProject?.();
 
         return Promise.resolve(answer);
       },
@@ -410,6 +413,49 @@ describe('addCommand with --allow-failed-proof', () =>
       unsafeDependencies: {},
       failedProofDependencies: { acme__file_path: '1.4.0' },
     });
+  });
+
+  it('keeps an edit of the manifest made while the question waits', async () =>
+  {
+    publishFilePath('refused');
+    publishSpecPackage('json', ['1.0.0']);
+
+    const { added } = await runFailedProofAdd({
+      editProject: () =>
+      {
+        specWorld.manifest = buildSpecPinnedManifest({}, { unsafeDependencies: { json: '^1.0.0' } });
+      },
+    });
+
+    expect(added).toMatchObject({ success: true });
+    expect(specWorld.savedManifests[0]).toMatchObject({
+      unsafeDependencies: { json: '^1.0.0' },
+      failedProofDependencies: { acme__file_path: '1.4.0' },
+    });
+  });
+
+  it('writes nothing when the pin changed while the question waited', async () =>
+  {
+    publishFilePath('refused');
+
+    const { added } = await runFailedProofAdd({
+      editProject: () =>
+      {
+        specWorld.manifest = buildSpecManifest({});
+      },
+    });
+
+    expect(added).toEqual({
+      success: false,
+      error: {
+        code: 'confirmation-required',
+        message:
+          'The project changed while the command ran: rattlebell.json holds another pin. The proof that failed may differ now, so the command wrote neither rattlebell.json nor rattlebell.lock.',
+        fix: 'Run `bell add @acme/file_path@1.4.0 --allow-failed-proof` again and answer its question anew.',
+      },
+    });
+    expect(specWorld.savedManifests).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([]);
   });
 
   it('moves a package of failedProofDependencies back into dependencies when added without the flag', async () =>
