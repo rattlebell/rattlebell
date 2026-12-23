@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import type { DependencyListName } from './manifest.ts';
+
 import {
+  findDependencyList,
   getDirectDependencies,
   getEffectiveRange,
+  getPlatformWaiver,
   isUnsafeDependency,
   manifestSchema,
   overridesSchema,
@@ -69,34 +73,87 @@ describe('manifestSchema', () =>
     ).toBe(false);
   });
 
-  it('refuses a name in both dependencies and unsafeDependencies, and names the field', () =>
+  it('reads a manifest without failedProofDependencies as one with none', () =>
+  {
+    expect(manifestSchema.parse(MANIFEST).failedProofDependencies).toEqual({});
+  });
+
+  it('reads failedProofDependencies as exact versions by package name', () =>
+  {
+    const manifest = manifestSchema.parse({ ...MANIFEST, failedProofDependencies: { text_utf8: '2.0.0' } });
+
+    expect(manifest.failedProofDependencies).toEqual({ text_utf8: '2.0.0' });
+  });
+
+  it.each(['^2.0.0', '*', '=2.0.0', { path: '../text' }])('refuses %j in failedProofDependencies', (entry) =>
+  {
+    expect(manifestSchema.safeParse({ ...MANIFEST, failedProofDependencies: { text_utf8: entry } }).success)
+      .toBe(false);
+  });
+
+  it.each([
+    ['dependencies', 'unsafeDependencies'],
+    ['dependencies', 'failedProofDependencies'],
+    ['unsafeDependencies', 'failedProofDependencies'],
+  ])('refuses a name in both %s and %s, and names the field of the second', (firstListName, secondListName) =>
   {
     const parsed = manifestSchema.safeParse({
       ...MANIFEST,
-      dependencies: { text_utf8: '^1.0.0' },
-      unsafeDependencies: { text_utf8: '^1.0.0' },
+      [firstListName]: { text_utf8: '1.0.0', json: '1.0.0' },
+      [secondListName]: { text_utf8: '1.0.0' },
     });
 
-    expect(parsed.success).toBe(false);
-    expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([['unsafeDependencies']]);
+    expect(parsed.error?.issues).toEqual([
+      expect.objectContaining({
+        path: [secondListName, 'text_utf8'],
+        message: `stands in ${firstListName} too, but a name stands in one list only`,
+      }),
+    ]);
   });
 });
 
 describe('getDirectDependencies', () =>
 {
-  it('answers the dependencies and the unsafe dependencies of a manifest in one record', () =>
+  it('answers the entries of every list of a manifest in one record', () =>
   {
     const manifest = manifestSchema.parse({
       ...MANIFEST,
       dependencies: { file_path: '^1.0.0', text_case: { path: '../text_case' } },
       unsafeDependencies: { text_utf8: '^2.0.0' },
+      failedProofDependencies: { json: '3.1.0' },
     });
 
     expect(getDirectDependencies(manifest)).toEqual({
       file_path: '^1.0.0',
       text_case: { path: '../text_case' },
       text_utf8: '^2.0.0',
+      json: '3.1.0',
     });
+  });
+});
+
+describe('findDependencyList and getPlatformWaiver', () =>
+{
+  const manifest = manifestSchema.parse({
+    ...MANIFEST,
+    dependencies: { file_path: '^1.0.0' },
+    unsafeDependencies: { text_utf8: '^2.0.0' },
+    failedProofDependencies: { json: '3.1.0' },
+  });
+
+  it.each<[string, DependencyListName | null, unknown]>([
+    ['file_path', 'dependencies', { kind: 'none' }],
+    ['text_utf8', 'unsafeDependencies', { kind: 'unsafe' }],
+    ['json', 'failedProofDependencies', { kind: 'failed-proof', version: '3.1.0' }],
+    ['text_case', null, { kind: 'none' }],
+    // Object.prototype holds the name.
+    ['constructor', null, { kind: 'none' }],
+  ])('answer for %s the list %s and the waiver %j', (nameText, listName, waiver) =>
+  {
+    const name = packageNameSchema.parse(nameText);
+
+    expect(findDependencyList(manifest, name)).toBe(listName);
+    expect(getPlatformWaiver(manifest, name)).toEqual(waiver);
   });
 });
 
@@ -125,12 +182,14 @@ describe('removeManifestDependencies', () =>
       ...MANIFEST,
       dependencies: { file_path: '^1.0.0', text_case: { path: '../text_case' } },
       unsafeDependencies: { text_utf8: '^2.0.0', json: '^3.0.0' },
+      failedProofDependencies: { sha2: '1.0.0', beasync: '0.2.0' },
     });
-    const names = ['text_case', 'text_utf8', 'serde'].map((name) => packageNameSchema.parse(name));
+    const names = ['text_case', 'text_utf8', 'sha2', 'serde'].map((name) => packageNameSchema.parse(name));
     const removed = removeManifestDependencies(manifest, names);
 
     expect(removed.dependencies).toEqual({ file_path: '^1.0.0' });
     expect(removed.unsafeDependencies).toEqual({ json: '^3.0.0' });
+    expect(removed.failedProofDependencies).toEqual({ beasync: '0.2.0' });
   });
 });
 
@@ -180,8 +239,8 @@ describe('publishedManifestSchema', () =>
     expect(publishedManifestSchema.safeParse({ ...MANIFEST, overrides: {} }).success).toBe(false);
   });
 
-  it('refuses unsafeDependencies, which a pack moves into dependencies', () =>
+  it.each(['unsafeDependencies', 'failedProofDependencies'])('refuses %s, which only a project knows', (listName) =>
   {
-    expect(publishedManifestSchema.safeParse({ ...MANIFEST, unsafeDependencies: {} }).success).toBe(false);
+    expect(publishedManifestSchema.safeParse({ ...MANIFEST, [listName]: {} }).success).toBe(false);
   });
 });
