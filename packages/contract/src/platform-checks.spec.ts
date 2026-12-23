@@ -29,12 +29,17 @@ const buildChecks = (states: PlatformCheckState[]): { state: PlatformCheckState;
 
 const checkIdentity = { name: 'file_path', version: '1.2.0', rattle: RATTLE_REVISION, target: 'x86_64-linux' };
 
-const refusedCheck = {
+const finishedRun = {
   ...checkIdentity,
-  dependencies: { acme__strings: '0.4.1' },
+  dependencies: {},
   queuedAt: '2026-12-20T09:00:00.000Z',
-  state: 'refused',
   finishedAt: '2026-12-20T09:12:00.000Z',
+};
+
+const refusedCheck = {
+  ...finishedRun,
+  dependencies: { acme__strings: '0.4.1' },
+  state: 'refused',
   refusal: {
     kind: 'goal-failed',
     step: 'theorem',
@@ -42,6 +47,15 @@ const refusedCheck = {
     place: { path: 'src/join.rt', line: 42, column: 7 },
   },
 };
+
+const queuedCheck = {
+  ...checkIdentity,
+  dependencies: {},
+  queuedAt: '2026-12-20T09:00:00.000Z',
+  state: 'pending',
+};
+
+const runningCheck = { ...queuedCheck, startedAt: '2026-12-20T09:03:00.000Z' };
 
 const provenance = {
   checkRule: 2,
@@ -177,27 +191,13 @@ describe('platformCheckSchema', () =>
 
   it('tells a queued check, which has fixed no versions yet, from a running one without a dependency', () =>
   {
-    const queuedCheck = {
-      ...checkIdentity,
-      dependencies: {},
-      queuedAt: '2026-12-20T09:00:00.000Z',
-      state: 'pending',
-    };
-    const runningCheck = { ...queuedCheck, startedAt: '2026-12-20T09:03:00.000Z' };
-
     expect(platformCheckSchema.parse(queuedCheck)).toEqual({ ...queuedCheck, startedAt: null });
     expect(platformCheckSchema.parse(runningCheck)).toEqual(runningCheck);
   });
 
   it('drops from a pending check what only an answer was made with', () =>
   {
-    const pendingCheck = {
-      ...checkIdentity,
-      dependencies: {},
-      queuedAt: '2026-12-20T09:00:00.000Z',
-      state: 'pending',
-      startedAt: null,
-    };
+    const pendingCheck = { ...queuedCheck, startedAt: null };
 
     expect(platformCheckSchema.parse({ ...pendingCheck, provenance: provenance })).toEqual(pendingCheck);
   });
@@ -205,20 +205,6 @@ describe('platformCheckSchema', () =>
 
 describe('latestPlatformChecksSchema', () =>
 {
-  const finishedRun = {
-    ...checkIdentity,
-    dependencies: {},
-    queuedAt: '2026-12-20T09:00:00.000Z',
-    finishedAt: '2026-12-20T09:12:00.000Z',
-  };
-  const runningCheck = {
-    ...checkIdentity,
-    dependencies: {},
-    queuedAt: '2026-12-20T09:00:00.000Z',
-    state: 'pending',
-    startedAt: '2026-12-20T09:03:00.000Z',
-  };
-
   it.each([
     ['accepted', { ...finishedRun, state: 'accepted' }, 'refused'],
     ['refused', refusedCheck, 'accepted'],
@@ -236,10 +222,14 @@ describe('latestPlatformChecksSchema', () =>
   it('refuses a first run that has not finished, and a running check that has not started', () =>
   {
     const pendingEntry = { firstRun: runningCheck, versionPlatformCheckState: 'pending' };
-    const queuedCheck = { ...runningCheck, startedAt: null };
 
     expect(latestPlatformChecksSchema.safeParse({ finished: [pendingEntry], running: [] }).success).toBe(false);
-    expect(latestPlatformChecksSchema.safeParse({ finished: [], running: [queuedCheck] }).success).toBe(false);
+    expect(
+      latestPlatformChecksSchema.safeParse({
+        finished: [],
+        running: [{ ...queuedCheck, startedAt: null }],
+      }).success,
+    ).toBe(false);
   });
 
   it('drops from either list a check of a target it does not know, and keeps the others', () =>
