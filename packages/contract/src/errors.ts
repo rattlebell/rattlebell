@@ -35,6 +35,7 @@ export const bellErrorStatus = {
   'manifest-not-found': null,
   'lockfile-frozen': null,
   'resolution-conflict': null,
+  'resolution-gave-up': null,
   'version-unsatisfied': null,
   'release-age-unmet': null,
   'version-yanked': null,

@@ -6,6 +6,11 @@ import type { VersionYank } from '@rattlebell/contract/index-document';
 import type { UpdateResult } from './update.ts';
 
 import {
+  buildContradictingDependencies,
+  buildContradictingRootRanges,
+} from '@rattlebell/resolver/contradicting-packages.fixtures';
+
+import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
   buildSpecHttpDocument,
@@ -440,6 +445,21 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
     expect(updated).toMatchObject({ success: false, error: { code: 'version-unsatisfied' } });
     expect(specWorld.writes).toEqual([]);
   });
+
+  it('passes on a search that gave up and writes nothing', async () =>
+  {
+    Object.entries(buildContradictingDependencies(20)).forEach(([name, dependencies]) =>
+    {
+      publishSpecPackage(name, Object.keys(dependencies), { dependencies: dependencies });
+    });
+    specWorld.manifest = buildSpecManifest(buildContradictingRootRanges(20));
+
+    const updated = await runUpdate([]);
+
+    expect(updated).toMatchObject({ success: false, error: { code: 'resolution-gave-up' } });
+    expect(updated.success ? null : updated.error.message).toMatch(/contradicted each other: p\d+, /u);
+    expect(specWorld.writes).toEqual([]);
+  }, 30_000);
 
   it('answers the failure of the record of the project and writes no lockfile', async () =>
   {

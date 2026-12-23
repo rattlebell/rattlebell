@@ -59,7 +59,7 @@ You have four ways out:
 - Change the range that is in the way, here `^1.1.0` on `b`. When more than one is in the way, the fix of the error names each one to change.
 - Take another version of the package, here of `a`.
 - Wait until the platform has checked the two versions together.
-- Waive the package with `bell add <name> --unsafe`, here `a`. You then build with versions whose proofs the platform has not accepted together.
+- Waive the package with `bell add <name> --unsafe`, here `a`. You then build with versions whose proofs the platform has not accepted together. When the search for a graph without the accepted combinations gave up, the message says so and names no command, because nobody knows whether the waiver helps.
 
 The fix of the error tells an AI agent to stop and ask its user before it waives anything.
 
