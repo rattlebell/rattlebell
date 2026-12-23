@@ -7,12 +7,10 @@ import type { DockerMount } from '../toolchain/docker/run.ts';
 import type { CompilerRoute, HostUser } from '../toolchain/host.ts';
 import type { RattleTreeFolder } from '../toolchain/rattle-home.ts';
 
-import { mkdir } from 'node:fs/promises';
-
 import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
 
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
-import { attemptFileSystemCall, isExecutableFile } from '../lib/file-system.ts';
+import { createFolder, isExecutableFile } from '../lib/file-system.ts';
 import { loadCrateLinkTargets } from '../lib/links.ts';
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { buildCompilerPath, planBuild } from '../resolve/build-plan.ts';
@@ -117,15 +115,6 @@ const loadCompilerHome = async (params: {
   return { success: true, value: tree.value.folderPath };
 };
 
-const createOutputFolder = (outputFolderPath: string): Promise<BellResult<string | undefined>> =>
-{
-  return attemptFileSystemCall({
-    action: 'create the folder',
-    path: outputFolderPath,
-    call: () => mkdir(outputFolderPath, { recursive: true }),
-  });
-};
-
 // Stops at the first step that fails; null when every step succeeded.
 const runBuildSteps = async (params: {
   plan: BuildPlan;
@@ -168,7 +157,7 @@ const runNativeBuild = async (params: {
   context: CommandContext;
 }): Promise<BellError | null> =>
 {
-  const outputFolder = await createOutputFolder(params.outputFolderPath);
+  const outputFolder = await createFolder({ folderPath: params.outputFolderPath });
 
   if (!outputFolder.success)
   {
@@ -242,7 +231,7 @@ const runContainerBuild = async (params: {
     return dockerFault;
   }
 
-  const outputFolder = await createOutputFolder(params.outputFolderPath);
+  const outputFolder = await createFolder({ folderPath: params.outputFolderPath });
 
   if (!outputFolder.success)
   {

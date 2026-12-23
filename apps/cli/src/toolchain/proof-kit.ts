@@ -7,13 +7,12 @@ import type { CommandContext } from '../command.ts';
 import type { ProofKitStoreReader } from '../lib/toolchain-store.ts';
 import type { ProofKitState } from '../resolve/proof-kit-state.ts';
 
-import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { proofKitArchiveRules } from '@rattlebell/archive/proof-kit-rules';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 
-import { attemptFileSystemCall, linkFileOrCopy } from '../lib/file-system.ts';
+import { createFolder, linkFileOrCopy } from '../lib/file-system.ts';
 import { toArchiveStream } from '../lib/registry.ts';
 import { toListedToolchain } from '../lib/toolchain-store.ts';
 import { findProofKitState } from '../resolve/proof-kit-state.ts';
@@ -134,12 +133,7 @@ const prepareProofKitTree = async (params: {
 }): Promise<BellResult<null>> =>
 {
   const compilerTargetPath = join(params.treeFolderPath, TOOLCHAIN_COMPILER_PATH);
-  const compilerFolderPath = dirname(compilerTargetPath);
-  const createdFolder = await attemptFileSystemCall({
-    action: 'create the folder',
-    path: compilerFolderPath,
-    call: () => mkdir(compilerFolderPath, { recursive: true }),
-  });
+  const createdFolder = await createFolder({ folderPath: dirname(compilerTargetPath) });
 
   if (!createdFolder.success)
   {

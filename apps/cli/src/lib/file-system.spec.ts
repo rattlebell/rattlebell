@@ -1,4 +1,4 @@
-import { chmod, mkdir, readdir, readFile, readlink, realpath, rmdir, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, readlink, realpath, rmdir, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
   createFileWhole,
+  createFolder,
   deleteFolderTree,
   loadRealPath,
   replaceFileWhole,
@@ -91,6 +92,41 @@ describe('loadRealPath', () =>
 
     expect(realPath).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
     expect(realPath.success ? '' : realPath.error.message).toContain(`could not resolve the path ${missingPath}`);
+  });
+});
+
+describe('createFolder', () =>
+{
+  it('creates a folder with its missing parents and accepts one that stands', async () =>
+  {
+    const folderPath = join(testFolderPath, 'parent', 'folder');
+
+    expect(await createFolder({ folderPath: folderPath })).toEqual({ success: true, value: null });
+    expect(await readdir(folderPath)).toEqual([]);
+    expect(await createFolder({ folderPath: folderPath })).toEqual({ success: true, value: null });
+  });
+
+  it('gives each folder it creates the mode', async () =>
+  {
+    const parentFolderPath = join(testFolderPath, 'parent');
+    const folderPath = join(parentFolderPath, 'folder');
+
+    await createFolder({ folderPath: folderPath, mode: 0o700 });
+
+    expect((await stat(parentFolderPath)).mode & 0o777).toBe(0o700);
+    expect((await stat(folderPath)).mode & 0o777).toBe(0o700);
+  });
+
+  it('answers file-system-failed naming a path where a file stands', async () =>
+  {
+    const filePath = join(testFolderPath, 'file.txt');
+
+    await writeFile(filePath, 'content');
+
+    const error = getSpecError(await createFolder({ folderPath: filePath }));
+
+    expect(error.code).toBe('file-system-failed');
+    expect(error.message).toBe(`rattlebell could not create the folder ${filePath}: the file system answered EEXIST.`);
   });
 });
 
