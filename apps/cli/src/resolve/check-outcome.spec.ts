@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { OpenAssumption } from '@rattlebell/contract/platform-checks';
 import type { BuildEventFailedAction, BuildEventSummary } from './build-events.ts';
-import type { BazelRunEnd, CrateRunOutcome, PackageCheckResult, TargetRunOutcome } from './check-outcome.ts';
+import type { CrateRunOutcome, PackageCheckResult, TargetRunOutcome } from './check-outcome.ts';
 import type { CheckCrate, CheckCrateKind } from './check-plan.ts';
 
 import {
@@ -21,6 +21,7 @@ import {
   DIAGNOSTIC_MAX_LENGTH,
   findRefusedGoal,
   getCheckExitStatus,
+  hasBazelEndedByItself,
   hasCrateLeftOpen,
   toCrateRunOutcomes,
   toPackageCheckResults,
@@ -936,12 +937,10 @@ describe('hasCrateLeftOpen', () =>
 {
   const lib = buildSpecCheckCrate({ name: 'lib' });
 
-  const buildSpecEndedOutcome = (end: BazelRunEnd): TargetRunOutcome =>
-  {
-    return { kind: 'not-built', cause: { kind: 'bazel-ended', end: end } };
+  const leftOpen: TargetRunOutcome = {
+    kind: 'not-built',
+    cause: { kind: 'bazel-ended', end: { kind: 'exited', exitCode: 1 } },
   };
-
-  const leftOpen = buildSpecEndedOutcome({ kind: 'exited', exitCode: 1 });
   const timedOut: TargetRunOutcome = { kind: 'not-built', cause: { kind: 'timed-out' } };
   const refused = buildSpecStepFailedOutcome({ mnemonic: 'RattleTheorem', diagnostic: null });
 
@@ -950,7 +949,7 @@ describe('hasCrateLeftOpen', () =>
     { title: 'a verdict Bazel did not reach', ownOutcome: specBuilt, verdictOutcome: leftOpen, leftOpen: true },
     { title: 'a crate that is built', ownOutcome: specBuilt, verdictOutcome: specBuilt, leftOpen: false },
     { title: 'a failed crate without a verdict', ownOutcome: refused, verdictOutcome: leftOpen, leftOpen: false },
-    { title: 'a timeout', ownOutcome: timedOut, verdictOutcome: timedOut, leftOpen: false },
+    { title: 'a timeout', ownOutcome: timedOut, verdictOutcome: timedOut, leftOpen: true },
     {
       title: 'a crate above one not built',
       ownOutcome: buildSpecBelowNotBuiltOutcome(['base']),
@@ -970,20 +969,22 @@ describe('hasCrateLeftOpen', () =>
 
     expect(hasCrateLeftOpen(outcomes)).toBe(testCase.leftOpen);
   });
+});
 
-  it.each<{ end: BazelRunEnd; leftOpen: boolean; }>([
-    { end: { kind: 'exited', exitCode: 0 }, leftOpen: true },
-    { end: { kind: 'exited', exitCode: 8 }, leftOpen: false },
-    { end: { kind: 'exited', exitCode: 48 }, leftOpen: true },
-    { end: { kind: 'exited', exitCode: 127 }, leftOpen: true },
-    { end: { kind: 'exited', exitCode: 128 }, leftOpen: false },
-    { end: { kind: 'exited', exitCode: 137 }, leftOpen: false },
-    { end: { kind: 'killed', signal: 'SIGKILL' }, leftOpen: false },
-  ])('answers $leftOpen for a crate not built when the end is $end', (testCase) =>
+describe('hasBazelEndedByItself', () =>
+{
+  it.each<{ end: ChildProcessEnd; endedByItself: boolean; }>([
+    { end: { kind: 'exited', exitCode: 0 }, endedByItself: true },
+    { end: { kind: 'exited', exitCode: 8 }, endedByItself: false },
+    { end: { kind: 'exited', exitCode: 48 }, endedByItself: true },
+    { end: { kind: 'exited', exitCode: 127 }, endedByItself: true },
+    { end: { kind: 'exited', exitCode: 128 }, endedByItself: false },
+    { end: { kind: 'exited', exitCode: 137 }, endedByItself: false },
+    { end: { kind: 'killed', signal: 'SIGKILL' }, endedByItself: false },
+    { end: { kind: 'timed-out', exitCode: 1 }, endedByItself: false },
+  ])('answers $endedByItself for the end $end', (testCase) =>
   {
-    const outcome = buildSpecRunOutcome({ crate: lib, ownOutcome: buildSpecEndedOutcome(testCase.end) });
-
-    expect(hasCrateLeftOpen([outcome])).toBe(testCase.leftOpen);
+    expect(hasBazelEndedByItself(testCase.end)).toBe(testCase.endedByItself);
   });
 });
 

@@ -44,6 +44,7 @@ import {
   countDecidedCrates,
   DIAGNOSTIC_MAX_LENGTH,
   getCheckExitStatus,
+  hasBazelEndedByItself,
   hasCrateLeftOpen,
   toCrateRunOutcomes,
   toPackageCheckResults,
@@ -61,7 +62,7 @@ export type CheckResult = {
   provenance: PlatformCheckProvenance;
   // One result per package of the graph, each after the packages it depends on, the root project last.
   packages: PackageCheckResult[];
-  // Present only when a fault of this machine ended a step of the build, which leaves packages undecided.
+  // Present only when a fault of this machine ended a build or a step of one, which leaves packages undecided.
   hostFault?: BellError;
 };
 
@@ -412,8 +413,8 @@ const reportBazelPhaseTimes = async (profilePath: string, report: ReportCommandE
 
 type CheckBuild = {
   end: ChildProcessEnd;
-  events: BuildEventSummary;
   outcomes: CrateRunOutcome[];
+  hostFault: BellError | null;
 };
 
 const runCheckBuild = async (params: {
@@ -460,10 +461,14 @@ const runCheckBuild = async (params: {
     diagnostics: diagnostics,
     declarations: declarations,
   });
+  const hostFault = params.bazel.findHostFault({
+    end: end.value,
+    failedActionExitCodes: events.failedActions.map((action) => action.exitCode),
+  });
 
   await reportBazelPhaseTimes(params.plan.profilePath, params.report);
 
-  return { success: true, value: { end: end.value, events: events, outcomes: outcomes } };
+  return { success: true, value: { end: end.value, outcomes: outcomes, hostFault: hostFault } };
 };
 
 // The clock may step back, which must not lengthen the timeout.
@@ -508,7 +513,20 @@ const formatFirstBuildStands = (plainBuild: BellResult<CheckBuild>): string =>
     return `The second build ended with an error, so the results of the first one stand: ${plainBuild.error.message}`;
   }
 
-  return 'The second build decided fewer packages, so the results of the first one stand.';
+  return `The second build ${
+    formatChildProcessOutcome(plainBuild.value.end)
+  } and decided fewer packages, so the results of the first one stand.`;
+};
+
+// A fault of the other build explains nothing where the answered one gave each package a reason of its own.
+const adoptHostFault = (answeredBuild: CheckBuild, otherBuild: CheckBuild): CheckBuild =>
+{
+  if (answeredBuild.hostFault !== null || !hasCrateLeftOpen(answeredBuild.outcomes))
+  {
+    return answeredBuild;
+  }
+
+  return { ...answeredBuild, hostFault: otherBuild.hostFault };
 };
 
 // Builds without the downloads a check can spare, and once more with them when that build left a crate open, since the
@@ -529,7 +547,12 @@ const runCheckBuilds = async (params: {
     report: params.context.report,
   });
 
-  if (!sparingBuild.success || !hasCrateLeftOpen(sparingBuild.value.outcomes))
+  if (!sparingBuild.success)
+  {
+    return sparingBuild;
+  }
+
+  if (!hasCrateLeftOpen(sparingBuild.value.outcomes) || !hasBazelEndedByItself(sparingBuild.value.end))
   {
     return sparingBuild;
   }
@@ -550,15 +573,24 @@ const runCheckBuilds = async (params: {
     report: params.context.report,
   });
   const plainDecidedCount = plainBuild.success ? countDecidedCrates(plainBuild.value.outcomes) : 0;
+  const isPlainBuildAnswered = plainDecidedCount >= countDecidedCrates(sparingBuild.value.outcomes);
 
-  if (plainDecidedCount >= countDecidedCrates(sparingBuild.value.outcomes))
+  if (!isPlainBuildAnswered)
   {
-    return plainBuild;
+    params.context.report({ kind: 'notice', text: formatFirstBuildStands(plainBuild) });
   }
 
-  params.context.report({ kind: 'notice', text: formatFirstBuildStands(plainBuild) });
+  if (!plainBuild.success)
+  {
+    return isPlainBuildAnswered ? plainBuild : sparingBuild;
+  }
 
-  return sparingBuild;
+  return {
+    success: true,
+    value: isPlainBuildAnswered
+      ? adoptHostFault(plainBuild.value, sparingBuild.value)
+      : adoptHostFault(sparingBuild.value, plainBuild.value),
+  };
 };
 
 const formatUndecidedCause = (cause: PackageCheckUndecidedCause): string =>
@@ -739,14 +771,10 @@ export const checkCommand: Command<'check', CheckResult> = {
       provenance: provenance.value,
       packages: toPackageCheckResults(build.value.outcomes),
     };
-    const hostFault = bazel.value.findHostFault({
-      end: build.value.end,
-      failedActionExitCodes: build.value.events.failedActions.map((action) => action.exitCode),
-    });
 
-    if (hostFault !== null)
+    if (build.value.hostFault !== null)
     {
-      result.hostFault = hostFault;
+      result.hostFault = build.value.hostFault;
     }
 
     // The contract reads this result from the --json output of bell check, so it stays a CheckCommandResult.

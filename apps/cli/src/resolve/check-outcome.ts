@@ -25,7 +25,7 @@ export const DIAGNOSTIC_MAX_LENGTH = 16_000;
 export const BAZEL_INTERRUPTED_EXIT_CODE = 8;
 
 // An end of the run of Bazel other than its timeout.
-export type BazelRunEnd = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
+type BazelRunEnd = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
 
 type TargetNotBuiltCauseDependency = {
   kind: 'dependency';
@@ -536,24 +536,22 @@ const getDecidingOutcome = (outcome: CrateRunOutcome): TargetRunOutcome =>
   return outcome.ownOutcome.kind === 'built' ? outcome.verdictOutcome : outcome.ownOutcome;
 };
 
-// Whether Bazel ended by itself before it decided a crate, so another build may decide it. An interrupt and a death by a
-// signal come from outside the build, which another one would meet again.
+// Whether Bazel ended before it decided a crate, so another build may decide it.
 export const hasCrateLeftOpen = (outcomes: CrateRunOutcome[]): boolean =>
 {
   return outcomes.some((outcome) =>
   {
     const decidingOutcome = getDecidingOutcome(outcome);
 
-    if (decidingOutcome.kind !== 'not-built' || decidingOutcome.cause.kind !== 'bazel-ended')
-    {
-      return false;
-    }
-
-    const end = decidingOutcome.cause.end;
-
-    return end.kind === 'exited' && end.exitCode !== BAZEL_INTERRUPTED_EXIT_CODE
-      && !isSignalDeathExitCode(end.exitCode);
+    return decidingOutcome.kind === 'not-built' && decidingOutcome.cause.kind !== 'dependency';
   });
+};
+
+// A timeout, an interrupt, and a death by a signal come from outside the build, which another one would meet again.
+export const hasBazelEndedByItself = (end: ChildProcessEnd): boolean =>
+{
+  return end.kind === 'exited' && end.exitCode !== BAZEL_INTERRUPTED_EXIT_CODE
+    && !isSignalDeathExitCode(end.exitCode);
 };
 
 const decideCrate = (params: {

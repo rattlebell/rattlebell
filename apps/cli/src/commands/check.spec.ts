@@ -232,6 +232,18 @@ const runSpecCheck = async (params: {
   return { outcome: outcome, events: events };
 };
 
+// The clock of a check whose first build takes all but one second of a timeout of 600 seconds.
+const buildSpecSlowFirstBuildClock = (): () => Date =>
+{
+  const startedAtMs = Date.parse('2026-01-01T00:00:00.000Z');
+  const times = [new Date(startedAtMs)];
+
+  return () =>
+  {
+    return times.shift() ?? new Date(startedAtMs + 599_000);
+  };
+};
+
 const planSpecCheck = (fixture: SpecFixture): CheckPlan =>
 {
   return getSpecValue(planCheck({
@@ -900,28 +912,18 @@ app 1.0.0: undecided, its dependencies geometry are undecided
     expect(await isPathPresent(join(plan.workspaceFolderPath, 'geometry', 'src', 'added.rt'))).toBe(false);
   });
 
-  // The clock of a check whose first build takes all but one second of a timeout of 600 seconds.
-  const buildSpecSlowFirstBuildClock = (): () => Date =>
-  {
-    const startedAtMs = Date.parse('2026-01-01T00:00:00.000Z');
-    const times = [new Date(startedAtMs)];
-
-    return () =>
-    {
-      return times.shift() ?? new Date(startedAtMs + 599_000);
-    };
-  };
-
   it.each<{ title: string; values: Record<string, string>; notice: string; }>([
     {
       title: 'exits with 32 and no event',
       values: { SPEC_BAZEL_PLAIN_EXIT_CODE: '32' },
-      notice: 'The second build decided fewer packages, so the results of the first one stand.',
+      notice:
+        'The second build exited with the code 32 and decided fewer packages, so the results of the first one stand.',
     },
     {
       title: 'runs into the timeout',
       values: { SPEC_BAZEL_PLAIN_SLEEP: '1' },
-      notice: 'The second build decided fewer packages, so the results of the first one stand.',
+      notice:
+        'The second build was stopped by its timeout and decided fewer packages, so the results of the first one stand.',
     },
     {
       title: 'cannot start',
@@ -1144,12 +1146,16 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
     vi.restoreAllMocks();
   });
 
-  const runSpecContainerCheck = (values: Record<string, string>): Promise<SpecCheckRun> =>
+  const runSpecContainerCheck = (
+    values: Record<string, string>,
+    timing: { timeout?: string; now?: () => Date; } = {},
+  ): Promise<SpecCheckRun> =>
   {
     return runSpecCheck({
       fixture: fixture,
       env: buildSpecEnv(fixture, { PATH: `${dockerFolderPath}:/usr/bin:/bin`, ...values }),
       host: SPEC_CONTAINER_HOST,
+      ...timing,
     });
   };
 
@@ -1320,6 +1326,70 @@ ${testCase.message}
 Fix prompt for an agent:
 ${result.hostFault?.fix}`,
     );
+  });
+
+  it('names the fault that killed the plain build when the results of the sparing one stand', async () =>
+  {
+    await writeSpecBuildEvents(fixture.eventsPath, buildAcceptedGeometryEvents(CONTAINER_OUTPUT_FOLDER_PATH));
+    await writeSpecBuildEvents(fixture.plainEventsPath, []);
+
+    const run = await runSpecContainerCheck({ SPEC_BAZEL_EXIT_CODE: '1', SPEC_BAZEL_PLAIN_EXIT_CODE: '137' });
+    const result = getSpecValue(run.outcome);
+
+    expect(result.packages).toMatchObject([
+      { state: 'accepted' },
+      { state: 'undecided', cause: { kind: 'bazel-ended', end: { kind: 'exited', exitCode: 1 } } },
+    ]);
+    expect(result.hostFault?.code).toBe('docker-build-aborted');
+  });
+
+  it('names the fault that ended the sparing build when the timeout stops the plain one', async () =>
+  {
+    const run = await runSpecContainerCheck(
+      { SPEC_BAZEL_EXIT_CODE: '33', SPEC_BAZEL_PLAIN_SLEEP: '1' },
+      { timeout: '600', now: buildSpecSlowFirstBuildClock() },
+    );
+    const result = getSpecValue(run.outcome);
+
+    expect(result.packages[0]).toMatchObject({ state: 'undecided', cause: { kind: 'timed-out' } });
+    expect(result.hostFault).toMatchObject({
+      code: 'docker-build-aborted',
+      message: 'In the container, Bazel ran out of memory.',
+    });
+  }, 15_000);
+
+  it.each<{ title: string; exitCode: string; events: unknown[]; states: string[]; }>([
+    {
+      title: 'decides every crate',
+      exitCode: '0',
+      events: buildAcceptedProjectEvents(CONTAINER_OUTPUT_FOLDER_PATH),
+      states: ['accepted', 'accepted'],
+    },
+    {
+      title: 'gives each package a reason of its own',
+      exitCode: '1',
+      events: [
+        buildFailedActionEvent({
+          label: '//geometry:geometry',
+          mnemonic: 'RattleObject',
+          spawnExitCode: 1,
+          stderrPath: null,
+        }),
+      ],
+      states: ['undecided', 'undecided'],
+    },
+  ])('names no fault of the sparing build when the plain one $title', async (testCase) =>
+  {
+    await writeSpecBuildEvents(fixture.plainEventsPath, testCase.events);
+
+    const run = await runSpecContainerCheck({
+      SPEC_BAZEL_EXIT_CODE: '33',
+      SPEC_BAZEL_PLAIN_EXIT_CODE: testCase.exitCode,
+    });
+    const result = getSpecValue(run.outcome);
+
+    expect(result.packages.map((checkedPackage) => checkedPackage.state)).toEqual(testCase.states);
+    expect(result).not.toHaveProperty('hostFault');
   });
 
   it('answers bazel-version-mismatch with the stderr of the probe shown and the volume in the fix', async () =>
