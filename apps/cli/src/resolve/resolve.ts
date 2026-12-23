@@ -253,7 +253,6 @@ const loadCandidates = async (context: SearchContext, name: PackageName): Promis
         name: name,
         document: document,
         version: version,
-        toolchain: toolchain,
       });
 
       return {

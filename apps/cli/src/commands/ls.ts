@@ -8,7 +8,7 @@ import { findPackageEntry, formatPackageDisplayName, listSortedPackageEntries } 
 
 import type { Command } from '../command.ts';
 
-import { formatWaivingListNote } from '../lib/dependency-lists.ts';
+import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
 import { formatLockedPackage } from '../lib/locked-packages.ts';
 import { loadLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
@@ -80,7 +80,7 @@ export const lsCommand: Command<'ls', LsResult> = {
         name: name,
         requested: requested,
         list: list,
-        isUnsafe: list === 'unsafeDependencies',
+        isUnsafe: isUnsafeList(list),
         locked: lockfile.value === null ? null : findPackageEntry(lockfile.value.packages, name),
       };
     });

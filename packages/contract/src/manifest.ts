@@ -2,7 +2,7 @@ import parseSpdxExpression from 'spdx-expression-parse';
 import { z } from 'zod';
 
 import type { PackageName } from './names.ts';
-import type { Range, Version } from './versions.ts';
+import type { Range } from './versions.ts';
 
 import {
   MANIFEST_DEPENDENCY_MAX_COUNT,
@@ -88,6 +88,9 @@ export const dependencyListNames = ['dependencies', 'unsafeDependencies', 'faile
 
 export type DependencyListName = (typeof dependencyListNames)[number];
 
+// The lists whose entries in the root manifest waive the platform check.
+export type WaivingListName = Exclude<DependencyListName, 'dependencies'>;
+
 // rattlebell.json as it stands in a project: a dependency is a range of the registry, or a path for local work.
 export const manifestSchema = z.strictObject({
   ...manifestFields,
@@ -151,36 +154,6 @@ export const getDirectDependencies = (manifest: ManifestDependencyLists): Manife
 export const findDependencyList = (manifest: ManifestDependencyLists, name: PackageName): DependencyListName | null =>
 {
   return dependencyListNames.find((listName) => Object.hasOwn(manifest[listName], name)) ?? null;
-};
-
-type PlatformWaiverNone = { kind: 'none'; };
-
-type PlatformWaiverUnsafe = { kind: 'unsafe'; };
-
-type PlatformWaiverFailedProof = {
-  kind: 'failed-proof';
-  // The one version the entry covers.
-  version: Version;
-};
-
-export type PlatformWaiver = PlatformWaiverNone | PlatformWaiverUnsafe | PlatformWaiverFailedProof;
-
-// Read on the root manifest, whose entries alone waive the platform check.
-export const getPlatformWaiver = (manifest: ManifestDependencyLists, name: PackageName): PlatformWaiver =>
-{
-  const failedProofVersion = findPackageEntry(manifest.failedProofDependencies, name);
-
-  if (failedProofVersion !== null)
-  {
-    return { kind: 'failed-proof', version: failedProofVersion };
-  }
-
-  if (findPackageEntry(manifest.unsafeDependencies, name) !== null)
-  {
-    return { kind: 'unsafe' };
-  }
-
-  return { kind: 'none' };
 };
 
 // Takes each name out of whichever list holds it.

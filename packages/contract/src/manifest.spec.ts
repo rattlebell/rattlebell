@@ -6,7 +6,6 @@ import {
   findDependencyList,
   getDirectDependencies,
   getEffectiveRange,
-  getPlatformWaiver,
   manifestSchema,
   overridesSchema,
   publishedManifestSchema,
@@ -131,7 +130,7 @@ describe('getDirectDependencies', () =>
   });
 });
 
-describe('findDependencyList and getPlatformWaiver', () =>
+describe('findDependencyList', () =>
 {
   const manifest = manifestSchema.parse({
     ...MANIFEST,
@@ -140,19 +139,16 @@ describe('findDependencyList and getPlatformWaiver', () =>
     failedProofDependencies: { json: '3.1.0' },
   });
 
-  it.each<[string, DependencyListName | null, unknown]>([
-    ['file_path', 'dependencies', { kind: 'none' }],
-    ['text_utf8', 'unsafeDependencies', { kind: 'unsafe' }],
-    ['json', 'failedProofDependencies', { kind: 'failed-proof', version: '3.1.0' }],
-    ['text_case', null, { kind: 'none' }],
+  it.each<[string, DependencyListName | null]>([
+    ['file_path', 'dependencies'],
+    ['text_utf8', 'unsafeDependencies'],
+    ['json', 'failedProofDependencies'],
+    ['text_case', null],
     // Object.prototype holds the name.
-    ['constructor', null, { kind: 'none' }],
-  ])('answer for %s the list %s and the waiver %j', (nameText, listName, waiver) =>
+    ['constructor', null],
+  ])('answers for %s the list %s', (nameText, listName) =>
   {
-    const name = packageNameSchema.parse(nameText);
-
-    expect(findDependencyList(manifest, name)).toBe(listName);
-    expect(getPlatformWaiver(manifest, name)).toEqual(waiver);
+    expect(findDependencyList(manifest, packageNameSchema.parse(nameText))).toBe(listName);
   });
 });
 

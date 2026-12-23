@@ -11,7 +11,7 @@ import { formatPackageDisplayName, listPackageEntries, listPackageNames } from '
 
 import type { Command } from '../command.ts';
 
-import { formatWaivingListNote } from '../lib/dependency-lists.ts';
+import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
 import { collectReachableNames, formatLockedPackage } from '../lib/locked-packages.ts';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
@@ -203,7 +203,7 @@ export const whyCommand: Command<'why', WhyResult> = {
         name: name.value,
         locked: locked,
         list: list,
-        isUnsafe: list === 'unsafeDependencies',
+        isUnsafe: isUnsafeList(list),
         chains: chains,
       },
     };
