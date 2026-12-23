@@ -19,7 +19,7 @@ import {
   parsePackedManifestText,
   parsePublishedManifestText,
 } from './rules.ts';
-import { toolchainArchiveRules } from './toolchain-rules.ts';
+import { testedToolchainArchiveRules, toolchainArchiveRules } from './toolchain-rules.ts';
 
 const emptyTotals = { entryCount: 0, unpackedBytes: 0 };
 
@@ -272,6 +272,42 @@ describe('toolchainArchiveRules', () =>
     expect(checkArchiveEntry({ ...entry, sizeBytes: 5 }, emptyTotals, smallRules)?.code).toBe('archive-too-large');
     expect(checkCompressedArchiveSize(10, smallRules)).toBeNull();
     expect(checkCompressedArchiveSize(11, smallRules)?.fix).toContain('maintainers of rattlebell');
+  });
+});
+
+describe('testedToolchainArchiveRules', () =>
+{
+  it.each<[string, ArchiveEntryKind, boolean]>([
+    ['build/rattle', 'file', true],
+    ['LICENSE', 'file', false],
+    ['library/core/lib.rt', 'file', false],
+    ['port/', 'directory', false],
+    ['port/bin/', 'directory', false],
+    ['port/bin/lower', 'file', true],
+    ['port/runtime/rt.c', 'file', false],
+    ['port/LICENSE', 'file', false],
+  ])('passes "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
+  {
+    const entry = buildToolchainEntry(entryPath, kind, isExecutable);
+
+    expect(checkArchiveEntry(entry, emptyTotals, testedToolchainArchiveRules)).toBeNull();
+  });
+
+  it.each<[string, ArchiveEntryKind, boolean]>([
+    ['build/rattle', 'file', false],
+    ['build/other', 'file', true],
+    ['library/run.sh', 'file', true],
+    ['port', 'file', true],
+    ['port/bin/lower', 'link', true],
+    ['port/../x', 'file', false],
+    ['ports/x', 'file', false],
+  ])('refuses "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
+  {
+    const entry = buildToolchainEntry(entryPath, kind, isExecutable);
+    const error = checkArchiveEntry(entry, emptyTotals, testedToolchainArchiveRules);
+
+    expect(error?.code).toBe('archive-entry-refused');
+    expect(error?.fix).toContain('report the tested toolchain');
   });
 });
 

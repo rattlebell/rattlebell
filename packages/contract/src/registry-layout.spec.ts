@@ -6,6 +6,8 @@ import {
   buildProofKitArchivePath,
   buildTarballKey,
   buildTarballPath,
+  buildTestedToolchainArchiveKey,
+  buildTestedToolchainArchivePath,
   buildToolchainArchiveKey,
   buildToolchainArchivePath,
   parseRegistryArchivePath,
@@ -18,6 +20,12 @@ const RATTLE_REVISION = rattleRevisionSchema.parse('0123456789abcdef0123456789ab
 
 const PROOF_KIT_INTEGRITY = integritySchema.parse('sha256-QjmWZPf5/iM6T/dqIXiEgIzJ3a9LYGdq67Nswew/3Ho=');
 const PROOF_KIT_HEX_DIGEST = '42399664f7f9fe233a4ff76a217884808cc9ddaf4b60676aebb36cc1ec3fdc7a';
+
+const TESTED_TOOLCHAIN = {
+  target: 'aarch64-darwin',
+  rattle: RATTLE_REVISION,
+  integrity: PROOF_KIT_INTEGRITY,
+} as const;
 
 describe('parseTarballPath', () =>
 {
@@ -75,6 +83,16 @@ describe('buildToolchainArchivePath', () =>
   });
 });
 
+describe('buildTestedToolchainArchivePath', () =>
+{
+  it('serves the archive below the registry by its target, its commit of Rattle, and its own SHA-256 in hex', () =>
+  {
+    expect(buildTestedToolchainArchivePath(TESTED_TOOLCHAIN)).toBe(
+      `/registry/tested-toolchains/aarch64-darwin/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tgz`,
+    );
+  });
+});
+
 describe('buildProofKitArchiveKey', () =>
 {
   it('keys the archive by the target and the commit of its toolchain and by its own SHA-256 in hex', () =>
@@ -121,6 +139,12 @@ describe('parseRegistryArchivePath', () =>
     expect(parseRegistryArchivePath(path)).toBe(buildToolchainArchiveKey('x86_64-linux', RATTLE_REVISION));
   });
 
+  it('takes back the key of the archive of a tested toolchain', () =>
+  {
+    expect(parseRegistryArchivePath(buildTestedToolchainArchivePath(TESTED_TOOLCHAIN)))
+      .toBe(buildTestedToolchainArchiveKey(TESTED_TOOLCHAIN));
+  });
+
   it('takes back the key of a proof kit archive', () =>
   {
     const params = { target: 'x86_64-linux', rattle: RATTLE_REVISION, proofKitIntegrity: PROOF_KIT_INTEGRITY } as const;
@@ -137,6 +161,10 @@ describe('parseRegistryArchivePath', () =>
     `/registry/toolchains/x86_64-linux/${RATTLE_REVISION.slice(1)}.tgz`,
     `/registry/toolchains/x86_64-linux/${RATTLE_REVISION}.tar.zst`,
     `/registry/toolchains/x86_64-linux/extra/${RATTLE_REVISION}.tgz`,
+    `/registry/toolchains/aarch64-darwin/${RATTLE_REVISION}.tgz`,
+    `/registry/proof-kits/aarch64-darwin/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
+    `/registry/tested-toolchains/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tgz`,
+    `/registry/tested-toolchains/aarch64-darwin/${RATTLE_REVISION}.tgz`,
     `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST.toUpperCase()}.tar.zst`,
     `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST.slice(2)}.tar.zst`,
     `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tgz`,
