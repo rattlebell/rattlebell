@@ -45,7 +45,6 @@
     "@rattlebell/release": "workspace:*",
     "@rattlebell/resolver": "workspace:*",
     "@xterm/headless": "6.0.0",
-    "semver": "7.8.5",
     "zod": "4.5.4"
   }
 }
