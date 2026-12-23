@@ -109,14 +109,15 @@ type SearchContext = ConflictContext & {
   budget: SearchBudget;
 };
 
-// Accepted first, then no answer yet, then refused. not-checked shares the rank of no answer: every version of one
-// document has it or none does, so it never orders two versions of different states.
+// Accepted first, then accepted with another toolchain, then no answer yet, then refused. not-checked shares the rank of
+// no answer: every version of one document has it or none does, so it never orders two versions of different states.
 const platformTierRanks = {
   'accepted': 0,
-  'pending': 1,
-  'undecided': 1,
-  'not-checked': 1,
-  'refused': 2,
+  'accepted-elsewhere': 1,
+  'pending': 2,
+  'undecided': 2,
+  'not-checked': 2,
+  'refused': 3,
 } as const satisfies Record<VersionPlatformState, number>;
 
 const buildFixedGraph = (params: {
@@ -195,8 +196,8 @@ const orderCandidates = (params: {
       return leftYanked ? 1 : -1;
     }
 
-    const tierOrder = platformTierRanks[getVersionPlatformState(params.document, left)]
-      - platformTierRanks[getVersionPlatformState(params.document, right)];
+    const tierOrder = platformTierRanks[getVersionPlatformState(params.document, left, null)]
+      - platformTierRanks[getVersionPlatformState(params.document, right, null)];
 
     if (tierOrder !== 0)
     {
@@ -244,7 +245,7 @@ const loadCandidates = async (context: SearchContext, name: PackageName): Promis
       return {
         document: document,
         version: version,
-        loadCombinations: waived ? null : () => Promise.resolve(listAcceptedCombinations(version)),
+        loadCombinations: waived ? null : () => Promise.resolve(listAcceptedCombinations(version, null)),
       };
     }),
   };
@@ -617,7 +618,7 @@ const listPassedOverVersions = (params: {
 }): PassedOverVersion[] =>
 {
   const document = params.decision.document;
-  const takenTier = platformTierRanks[getVersionPlatformState(document, params.decision.version)];
+  const takenTier = platformTierRanks[getVersionPlatformState(document, params.decision.version, null)];
   const satisfying = listVersionsSatisfyingAll(listPublishedVersions(document), params.requirements);
   const newerVersions = sortVersionsNewestFirst(satisfying.filter((version) =>
   {

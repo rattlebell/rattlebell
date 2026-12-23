@@ -4,7 +4,9 @@ This page explains how the platform checks each published version itself, which 
 
 ## What the platform checks
 
-The platform builds each published version of a package itself, by a verified build with a toolchain. The build runs the steps contracts, theorem, and typing for each crate, and a verdict for each program. A version has at most one check per toolchain; the retry after a run that gave no answer is the same check, with twice the timeout. How the registry runs that build, and what isolates it, is on [Platform checker](/docs/platform-checker).
+The platform builds each published version of a package itself, by a verified build with a toolchain. The build runs the steps contracts, theorem, and typing for each crate, and a verdict for each program. A version has at most one check per toolchain, which is one commit of Rattle for one target; the retry after a run that gave no answer is the same check, with twice the timeout. How the registry runs that build, and what isolates it, is on [Platform checker](/docs/platform-checker).
+
+An answer says what it was made with. The index document names the toolchain and the check rule of each check: the rule is a number that rises whenever `accepted` comes to mean more, and a check that names none is of rule 1. The check itself, which the registry answers for one version and one toolchain, adds the integrities of the toolchain and of its [proof kit](/docs/toolchains#proof-kits), the version of `bell`, and the image of the checker.
 
 The check reads apart from the `proof` of [rattlebell.json](/docs/manifest#proof). The publisher declares `proof`, and nobody verifies it; the platform check is a build the platform ran.
 
@@ -17,7 +19,7 @@ A check has one of four states:
 - `refused`: a goal failed, or a package below the version was refused in the same build. A crate is never accepted while one below it is refused.
 - `undecided`: the build gave no answer, and neither did its retry: it outlasted its timeout, or it failed for a reason that says nothing about the proofs, such as a dependency version it could not install.
 
-A version can have one check per toolchain, so one state counts for it: the newest answer, newest toolchain first. Only `accepted` and `refused` are answers, so `pending` and `undecided` let an older answer stand. A version with no answer at all is `pending` while one of its checks is pending or it has none, and `undecided` otherwise.
+A version can have one check per toolchain, so one state counts for it: the newest answer, newest toolchain first. Only `accepted` and `refused` are answers, so `pending` and `undecided` let an older answer stand. `bell` passes over a check of a target it does not know, so one for another target never counts. A version with no answer at all is `pending` while one of its checks is pending or it has none, and `undecided` otherwise.
 
 ## What an install takes
 
@@ -33,7 +35,7 @@ When the index document of a locked package does not load, `bell` cannot tell wh
 
 A proof of a package holds for the versions of its dependencies it was proved with. So the platform accepts a version together with exact versions of every package below it: one accepted combination, or several. `bell install`, `bell add`, `bell remove`, `bell update`, and `bell outdated` take a version only in a graph that agrees with one of its combinations, and they take the newest such graph.
 
-- A combination accepted under an older toolchain counts too, so a new toolchain does not break a lockfile.
+- The combinations of a version are those of the one check that counts for it; see [The states](#the-states). A combination proved with one toolchain says nothing about another, so those of an older toolchain count only until a newer one gives its answer.
 - An accepted version that declares dependencies, and whose registry does not list with which ones it was accepted, is held back as `(accepted at the platform, but its registry does not list with which dependencies)`. A version that declares no dependency needs no such list.
 - The project itself and its path dependencies have no platform check, so no combination binds them. Their dependencies from the registry are bound like any other.
 - A package in `unsafeDependencies` is bound by its ranges alone; see [Unsafe dependencies](#unsafe-dependencies).

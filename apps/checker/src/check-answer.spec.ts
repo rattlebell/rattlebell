@@ -124,6 +124,7 @@ describe('toPlatformCheckAnswer', () =>
         name: 'platform_check_root',
         version: '1.0.0',
         rattle: CHECK_RATTLE,
+        target: 'x86_64-linux',
         state: 'accepted',
       },
     });

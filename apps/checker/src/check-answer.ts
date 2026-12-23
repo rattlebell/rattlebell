@@ -20,7 +20,7 @@ type CheckCommandOutputUnreadable = {
 
 export type CheckCommandOutput = CheckCommandOutputParsed | CheckCommandOutputUnreadable;
 
-export type PlatformCheckResultIdentity = Pick<PlatformCheckResultDocument, 'name' | 'version' | 'rattle'>;
+export type PlatformCheckResultIdentity = Pick<PlatformCheckResultDocument, 'name' | 'version' | 'rattle' | 'target'>;
 
 type PlatformCheckResultDocumentUndecided = Extract<PlatformCheckResultDocument, { state: 'undecided'; }>;
 
@@ -77,9 +77,15 @@ export const parseCheckCommandOutput = (stdoutLines: string[] | null): CheckComm
 
 const buildResultIdentity = (
   identity: PlatformCheckResultIdentity,
-): Pick<PlatformCheckResultDocument, 'formatVersion' | 'name' | 'version' | 'rattle'> =>
+): PlatformCheckResultIdentity & Pick<PlatformCheckResultDocument, 'formatVersion'> =>
 {
-  return { formatVersion: 1, name: identity.name, version: identity.version, rattle: identity.rattle };
+  return {
+    formatVersion: 1,
+    name: identity.name,
+    version: identity.version,
+    rattle: identity.rattle,
+    target: identity.target,
+  };
 };
 
 export const buildUndecidedAnswer = (
