@@ -1,9 +1,12 @@
+import { join } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import type { CommandDescription } from '@rattlebell/contract/commands';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { versionSchema } from '@rattlebell/contract/versions';
+import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
 import type { CommandContext, CommandEntry, CommandImplementation, ReportCommandEvent } from './command.ts';
 import type { RecordedTerminalOutput } from './testing/terminal-output.ts';
@@ -633,7 +636,7 @@ describe('loadRegistryToken', () =>
 
 describe('buildProcessContext', () =>
 {
-  it('carries the token of RATTLEBELL_TOKEN and the global fetch', async () =>
+  it('carries the token of RATTLEBELL_TOKEN, the global fetch and the version of bell', async () =>
   {
     const context = await buildProcessContext({
       env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: '/nowhere/rattlebell' },
@@ -648,5 +651,8 @@ describe('buildProcessContext', () =>
 
     expect(context.value.token).toBe('bell_ci_environment');
     expect(context.value.fetch).toBe(fetch);
+    expect(context.value.bellVersion).toBe(
+      await loadManifestVersion(join(import.meta.dirname, '..', 'package.json')),
+    );
   });
 });

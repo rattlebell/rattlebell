@@ -5,6 +5,7 @@ import type { ProofKitStore, ToolchainStore } from '../lib/toolchain-store.ts';
 
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { versionSchema } from '@rattlebell/contract/versions';
 import { vi } from 'vitest';
 
 import { createCredentialsStore } from '../lib/credentials.ts';
@@ -12,6 +13,8 @@ import { createPackageStore } from '../lib/store.ts';
 import { createProofKitStore, createToolchainStore } from '../lib/toolchain-store.ts';
 
 export const SPEC_REGISTRY_URL = 'https://r.test';
+
+export const SPEC_BELL_VERSION = versionSchema.parse('0.4.0');
 
 const readFixedSpecTime = (): Date =>
 {
@@ -68,6 +71,7 @@ export const buildSpecCommandContextFromFetch = (params: {
   return {
     cwd: params.cwd,
     env: params.env,
+    bellVersion: SPEC_BELL_VERSION,
     registryUrl: registryUrl,
     registry: createRegistryClient({ baseUrl: registryUrl, fetch: params.fetch, token: token }),
     token: token,

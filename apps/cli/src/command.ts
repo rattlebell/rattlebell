@@ -9,6 +9,7 @@ import type {
   CommandOptions,
 } from '@rattlebell/contract/commands';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { Version } from '@rattlebell/contract/versions';
 
 import type { CredentialsStore } from './lib/credentials.ts';
 import type { PackageStore } from './lib/store.ts';
@@ -53,6 +54,8 @@ export type ReportCommandEvent = (event: CommandEvent) => void;
 export type CommandContext = {
   cwd: string;
   env: Record<string, string>;
+  // The version of the bell that runs.
+  bellVersion: Version;
   registryUrl: string;
   // Carries the token of RATTLEBELL_TOKEN, else the stored token of registryUrl, when there is one.
   registry: RegistryClient;

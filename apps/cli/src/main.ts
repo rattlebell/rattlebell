@@ -272,19 +272,16 @@ const parseCommandArguments = (entry: CommandEntry, argv: string[]): BellResult<
   };
 };
 
-const loadCliVersion = (): Promise<string> =>
+const loadCliVersion = async (): Promise<Version> =>
 {
   // The bundle in dist/ and the source in src/ both sit one folder below package.json.
-  return loadManifestVersion(join(import.meta.dirname, '..', 'package.json'));
+  return versionSchema.parse(await loadManifestVersion(join(import.meta.dirname, '..', 'package.json')));
 };
 
 // The notice of a newer bell is no part of the command, so a version that cannot be read or parsed means no notice.
-const loadRunningVersion = async (): Promise<Version | null> =>
+const loadRunningVersion = (): Promise<Version | null> =>
 {
-  const text = await loadCliVersion().catch(() => null);
-  const parsed = versionSchema.safeParse(text);
-
-  return parsed.success ? parsed.data : null;
+  return loadCliVersion().catch(() => null);
 };
 
 const dispatchCommand = async (params: {
@@ -460,6 +457,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
     value: {
       cwd: process.cwd(),
       env: params.env,
+      bellVersion: await loadCliVersion(),
       registryUrl: params.registryUrl,
       registry: buildRegistryClient({ registryUrl: params.registryUrl, fetch: fetch }, token.value),
       token: token.value,

@@ -1,4 +1,8 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { ToolchainTarget } from '@rattlebell/contract/toolchains';
+
+// The one target Rattle builds for, so the target of every toolchain bell installs.
+export const HOST_TOOLCHAIN_TARGET: ToolchainTarget = 'x86_64-linux';
 
 export type HostUser = {
   userId: number;
