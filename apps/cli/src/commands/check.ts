@@ -1,6 +1,7 @@
 import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 import type { CheckCommandResult } from '@rattlebell/contract/command-json';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { PlatformCheckRefusal } from '@rattlebell/contract/platform-checks';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { BuildEventSummary } from '../resolve/build-events.ts';
@@ -322,6 +323,23 @@ const formatUndecidedCause = (cause: PackageCheckUndecidedCause): string =>
   }
 };
 
+const formatPlatformCheckRefusal = (refusal: PlatformCheckRefusal): string =>
+{
+  switch (refusal.kind)
+  {
+    case 'goal-failed':
+      return `refused in the ${refusal.step} step, goal ${refusal.goal} at ${refusal.place.path}:${refusal.place.line}:${refusal.place.column}`;
+    case 'dependency-refused':
+      return `refused, since its dependency ${
+        formatPackageVersionDisplayName(refusal.name, refusal.version)
+      } is refused`;
+    case 'assumption-open':
+      return `refused, since nothing proves what it rests on: ${
+        refusal.assumptions.map((assumption) => assumption.name).join(', ')
+      }`;
+  }
+};
+
 const formatPackageCheckLine = (result: PackageCheckResult): string =>
 {
   const label = formatPackageVersionDisplayName(result.name, result.version);
@@ -331,18 +349,7 @@ const formatPackageCheckLine = (result: PackageCheckResult): string =>
     case 'accepted':
       return `${label}: accepted`;
     case 'refused':
-    {
-      const refusal = result.refusal;
-
-      if (refusal.kind === 'dependency-refused')
-      {
-        return `${label}: refused, since its dependency ${
-          formatPackageVersionDisplayName(refusal.name, refusal.version)
-        } is refused`;
-      }
-
-      return `${label}: refused in the ${refusal.step} step, goal ${refusal.goal} at ${refusal.place.path}:${refusal.place.line}:${refusal.place.column}`;
-    }
+      return `${label}: ${formatPlatformCheckRefusal(result.refusal)}`;
     case 'undecided':
       return `${label}: undecided, ${formatUndecidedCause(result.cause)}`;
   }

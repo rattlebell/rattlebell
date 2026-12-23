@@ -1741,22 +1741,13 @@ describe('resolveDependencies with accepted combinations', () =>
       passedOver: [],
     },
     {
-      title: 'counts the combination of an older toolchain',
+      title: 'counts the combinations of the newest toolchain alone, not those of an older one',
       project: {
         root: buildManifest({ dependencies: { http: '^1.0.0' } }),
         documents: [httpAcceptedByTwoToolchains, jsonDocument],
       },
-      versions: { http: '1.0.0', json: '1.1.0' },
-      passedOver: [],
-    },
-    {
-      title: 'counts the combination of the newest toolchain beside that of an older one',
-      project: {
-        root: buildManifest({ dependencies: { http: '^1.0.0', json: '=1.0.0' } }),
-        documents: [httpAcceptedByTwoToolchains, jsonDocument],
-      },
       versions: { http: '1.0.0', json: '1.0.0' },
-      passedOver: [],
+      passedOver: newerJsonPassedOverForHttp,
     },
   ])('$title', async (example) =>
   {
