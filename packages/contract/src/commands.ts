@@ -127,6 +127,11 @@ const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as con
 const findingPackagesGuide = { title: 'Finding packages', slug: 'finding-packages' } as const satisfies CommandGuide;
 const installTheCliGuide = { title: 'Install the CLI', slug: 'install-the-cli' } as const satisfies CommandGuide;
 
+const buildTargetOption = <TDescription extends string>(description: TDescription) =>
+{
+  return { type: 'string', default: null, valueName: 'target', description: description } as const;
+};
+
 // In the order bell --help lists the commands.
 export const commandCatalogue = {
   init: {
@@ -219,8 +224,11 @@ export const commandCatalogue = {
   build: {
     alias: null,
     summary: 'Build the project and its dependencies with rattle.',
-    usage: 'bell build [--print]',
+    usage: 'bell build [--print] [--target <target>]',
     options: {
+      target: buildTargetOption(
+        'The target to build for: x86_64-linux, which is the default, or aarch64-darwin, which builds natively on an Apple silicon Mac with a tested toolchain; its output is tested, not proved.',
+      ),
       print: { type: 'boolean', default: false, description: 'Print the rattle build commands and run none.' },
     },
     allowPositionals: false,
@@ -248,8 +256,12 @@ export const commandCatalogue = {
   'toolchain install': {
     alias: null,
     summary: 'Install a prebuilt Rattle toolchain into the store and pin it in rattlebell.json and rattlebell.lock.',
-    usage: 'bell toolchain install [<rattle>] [--proof-kit] [--frozen-lockfile | --no-frozen-lockfile]',
+    usage:
+      'bell toolchain install [<rattle>] [--target <target>] [--proof-kit] [--frozen-lockfile | --no-frozen-lockfile]',
     options: {
+      target: buildTargetOption(
+        'The target of the toolchain: x86_64-linux, which is the default, or aarch64-darwin, which installs a tested toolchain, locks it beside the verified one, and pins nothing.',
+      ),
       'proof-kit': {
         type: 'boolean',
         default: false,
@@ -271,7 +283,7 @@ export const commandCatalogue = {
   'toolchain ls': {
     alias: null,
     summary:
-      'List the Rattle toolchains the registry verified, newest first, which are installed, and the state of their proof kits.',
+      'List the Rattle toolchains the registry verified, newest first, which are installed, and the state of their proof kits, then the tested toolchains.',
     usage: 'bell toolchain ls',
     options: {},
     allowPositionals: false,

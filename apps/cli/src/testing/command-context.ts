@@ -1,7 +1,7 @@
 import type { CommandContext, CommandEvent, ReportCommandEvent } from '../command.ts';
 import type { CredentialsStore } from '../lib/credentials.ts';
 import type { PackageStore } from '../lib/store.ts';
-import type { ProofKitStore, ToolchainStore } from '../lib/toolchain-store.ts';
+import type { ProofKitStore, TestedToolchainStore, ToolchainStore } from '../lib/toolchain-store.ts';
 
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
@@ -9,7 +9,7 @@ import { vi } from 'vitest';
 
 import { createCredentialsStore } from '../lib/credentials.ts';
 import { createPackageStore } from '../lib/store.ts';
-import { createProofKitStore, createToolchainStore } from '../lib/toolchain-store.ts';
+import { createProofKitStore, createTestedToolchainStore, createToolchainStore } from '../lib/toolchain-store.ts';
 
 export const SPEC_REGISTRY_URL = 'https://r.test';
 
@@ -54,6 +54,7 @@ export const buildSpecCommandContextFromFetch = (params: {
   fetch: typeof fetch;
   store: PackageStore;
   toolchains?: ToolchainStore;
+  testedToolchains?: TestedToolchainStore;
   proofKits?: ProofKitStore;
   host?: CommandContext['host'];
   token?: string | null;
@@ -75,6 +76,7 @@ export const buildSpecCommandContextFromFetch = (params: {
     credentials: params.credentials ?? createCredentialsStore('/nowhere/credentials.json'),
     store: params.store,
     toolchains: params.toolchains ?? createToolchainStore('/nowhere/toolchains'),
+    testedToolchains: params.testedToolchains ?? createTestedToolchainStore('/nowhere/tested-toolchains'),
     proofKits: params.proofKits ?? createProofKitStore('/nowhere/proof-kits'),
     host: params.host ?? SPEC_SUPPORTED_HOST,
     now: params.now ?? readFixedSpecTime,

@@ -1,5 +1,9 @@
 import type { ChildProcessLineReporter, ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { LockedTestedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
+import type { Manifest } from '@rattlebell/contract/manifest';
+import type { PackageName } from '@rattlebell/contract/names';
+import type { TestedToolchainTarget } from '@rattlebell/contract/toolchains';
 
 import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
 import type { BuildPlan, BuildPlanStep } from '../resolve/build-plan.ts';
@@ -22,13 +26,18 @@ import { buildCompilerDockerRun } from '../toolchain/compiler/container.ts';
 import { compilerStepOutcomeToError } from '../toolchain/compiler/step.ts';
 import { findDockerFault, loadBindMounts, runDockerContainer } from '../toolchain/docker/client.ts';
 import { findIllegalInstructionError } from '../toolchain/docker/faults.ts';
-import { hostToCompilerRoute } from '../toolchain/host.ts';
+import { findTestedToolchainHostFault, hostToCompilerRoute } from '../toolchain/host.ts';
 import {
   buildToolchainNotInstalledError,
   findRattleTreeFolder,
   rattleHomeCheckoutAdvice,
   validateRattleTreeFolder,
 } from '../toolchain/rattle-home.ts';
+import {
+  findInstalledTestedToolchain,
+  formatToolchainPort,
+  parseToolchainChoice,
+} from '../toolchain/tested-toolchain.ts';
 
 type BuildResultPrinted = {
   isPrintOnly: true;
@@ -42,7 +51,13 @@ type BuildResultBuilt = {
   isRunnableOnHost: boolean;
 };
 
-export type BuildResult = BuildResultPrinted | BuildResultBuilt;
+type BuildResultBuiltTested = BuildResultBuilt & {
+  // What stands behind the executable, always: no proof covers it, and the platform accepts none.
+  assurance: 'tested-not-proved';
+  testedToolchain: LockedTestedToolchain;
+};
+
+export type BuildResult = BuildResultPrinted | BuildResultBuilt | BuildResultBuiltTested;
 
 // Relative to the folder of the project.
 const BUILD_OUTPUT_FOLDER_PATH = '.rattlebell/build';
@@ -307,9 +322,131 @@ const runContainerBuild = async (params: {
   });
 };
 
+const toPrintedResult = (plan: BuildPlan): BuildResultPrinted =>
+{
+  return { isPrintOnly: true, commands: plan.steps.map((step) => step.command) };
+};
+
+// The build with a tested toolchain, native on the machine of its target. It takes the toolchain of the lockfile alone.
+const runTestedBuild = async (params: {
+  target: TestedToolchainTarget;
+  isPrintOnly: boolean;
+  projectFolderPath: string;
+  manifest: Manifest;
+  lockfile: Lockfile;
+  crateManifests: Record<PackageName, Manifest>;
+  context: CommandContext;
+}): Promise<BellResult<BuildResult>> =>
+{
+  if (!params.isPrintOnly)
+  {
+    const hostFault = findTestedToolchainHostFault({
+      platform: params.context.host.platform,
+      arch: params.context.host.arch,
+      target: params.target,
+    });
+
+    if (hostFault !== null)
+    {
+      return { success: false, error: hostFault };
+    }
+  }
+
+  const installed = await findInstalledTestedToolchain({
+    context: params.context,
+    target: params.target,
+    pin: params.manifest.rattle,
+    lockfile: params.lockfile,
+  });
+
+  if (!installed.success)
+  {
+    return installed;
+  }
+
+  // A folder of its own, so no program for x86-64 Linux is taken for one of the target, nor the other way round.
+  const outputFolderPath = `${params.projectFolderPath}/${BUILD_OUTPUT_FOLDER_PATH}/${params.target}`;
+  const outputPath = `${outputFolderPath}/${params.manifest.name}`;
+  const plan = planBuild({
+    lockfile: params.lockfile,
+    rootManifest: params.manifest,
+    crateManifests: params.crateManifests,
+    rattleHome: installed.value.folderPath,
+    projectFolderPath: params.projectFolderPath,
+    outputPath: outputPath,
+  });
+
+  if (!plan.success)
+  {
+    return plan;
+  }
+
+  if (params.isPrintOnly)
+  {
+    return { success: true, value: toPrintedResult(plan.value) };
+  }
+
+  if ((params.context.env['RATTLE_HOME'] ?? '') !== '')
+  {
+    params.context.report({
+      kind: 'notice',
+      text: `RATTLE_HOME is set, but a build for ${params.target} takes the tested toolchain of rattlebell.lock.`,
+    });
+  }
+
+  const buildError = await runNativeBuild({
+    plan: plan.value,
+    projectFolderPath: params.projectFolderPath,
+    outputFolderPath: outputFolderPath,
+    context: params.context,
+  });
+
+  if (buildError !== null)
+  {
+    return { success: false, error: buildError };
+  }
+
+  return {
+    success: true,
+    value: {
+      isPrintOnly: false,
+      outputPath: outputPath,
+      isRunnableOnHost: true,
+      assurance: 'tested-not-proved',
+      testedToolchain: installed.value.toolchain,
+    },
+  };
+};
+
+const formatTestedBuild = (result: BuildResultBuiltTested): string =>
+{
+  const port = result.testedToolchain.port;
+  const lines = [
+    `Built ${result.outputPath}, a program for ${result.testedToolchain.target}.`,
+    'It is tested, not proved: no proof covers this executable, and it never counts as accepted by the platform.',
+    `Its toolchain comes from the port ${formatToolchainPort(port)}.`,
+  ];
+
+  if (port.programLicense !== null)
+  {
+    lines.push(
+      `The program holds code of the port under ${port.programLicense}: read that license before you give the program to others.`,
+    );
+  }
+
+  return lines.join('\n');
+};
+
 export const buildCommand: Command<'build', BuildResult> = {
   run: async (input, context) =>
   {
+    const choice = parseToolchainChoice(input.options.target);
+
+    if (!choice.success)
+    {
+      return choice;
+    }
+
     const project = await loadProject(context.cwd);
 
     if (!project.success)
@@ -333,6 +470,19 @@ export const buildCommand: Command<'build', BuildResult> = {
     if (!crateManifests.success)
     {
       return crateManifests;
+    }
+
+    if (choice.value.kind === 'tested')
+    {
+      return runTestedBuild({
+        target: choice.value.target,
+        isPrintOnly: input.options.print,
+        projectFolderPath: project.value.folderPath,
+        manifest: project.value.manifest,
+        lockfile: lockfile.value,
+        crateManifests: crateManifests.value,
+        context: context,
+      });
     }
 
     const treeFolder = await findRattleTreeFolder({
@@ -361,16 +511,7 @@ export const buildCommand: Command<'build', BuildResult> = {
 
     if (input.options.print)
     {
-      return {
-        success: true,
-        value: {
-          isPrintOnly: true,
-          commands: plan.value.steps.map((step) =>
-          {
-            return step.command;
-          }),
-        },
-      };
+      return { success: true, value: toPrintedResult(plan.value) };
     }
 
     const route = hostToCompilerRoute({
@@ -432,6 +573,11 @@ export const buildCommand: Command<'build', BuildResult> = {
   },
   text: (result) =>
   {
+    if (!result.isPrintOnly && 'assurance' in result)
+    {
+      return formatTestedBuild(result);
+    }
+
     if (!result.isPrintOnly && result.isRunnableOnHost)
     {
       return `Built ${result.outputPath}.`;

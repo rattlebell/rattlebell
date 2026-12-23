@@ -1,4 +1,5 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { TestedToolchainTarget } from '@rattlebell/contract/toolchains';
 
 export type HostUser = {
   userId: number;
@@ -68,6 +69,33 @@ export const hostToCompilerRoute = (params: {
         `${params.commandText} cannot run the Rattle compiler on this machine, which is ${params.platform}/${params.arch}.`,
       fix: `Run \`${params.commandText}\` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.`,
     },
+  };
+};
+
+// The machine that runs the compiler of a tested toolchain and what it builds.
+const testedToolchainHosts = {
+  'aarch64-darwin': { platform: 'darwin', arch: 'arm64', text: 'an Apple silicon Mac, with a Node.js for arm64' },
+} as const satisfies Record<TestedToolchainTarget, { platform: string; arch: string; text: string; }>;
+
+// Null when this machine builds for the target natively, the only way bell builds for it.
+export const findTestedToolchainHostFault = (params: {
+  platform: string;
+  arch: string;
+  target: TestedToolchainTarget;
+}): BellError | null =>
+{
+  const host = testedToolchainHosts[params.target];
+
+  if (params.platform === host.platform && params.arch === host.arch)
+  {
+    return null;
+  }
+
+  return {
+    code: 'host-unsupported',
+    message:
+      `\`bell build --target ${params.target}\` runs only on ${host.text}, and this machine is ${params.platform}/${params.arch}.`,
+    fix: `Run it on ${host.text}, or run \`bell build\` without --target, which builds for x86-64 Linux.`,
   };
 };
 

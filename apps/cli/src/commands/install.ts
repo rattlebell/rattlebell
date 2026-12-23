@@ -127,12 +127,17 @@ const planResolvedInstall = async (params: {
     return resolution;
   }
 
-  // The resolution knows only the packages; the toolchain bell toolchain install locked stays as it is.
+  // The resolution knows only the packages; the toolchains bell toolchain install locked stay as they are.
   const lockfile: Lockfile = { ...resolution.value.lockfile };
 
   if (params.lockfile?.toolchain !== undefined)
   {
     lockfile.toolchain = params.lockfile.toolchain;
+  }
+
+  if (params.lockfile?.testedToolchain !== undefined)
+  {
+    lockfile.testedToolchain = params.lockfile.testedToolchain;
   }
 
   const lockfileChanged = params.lockfile === null || !isDeepStrictEqual(params.lockfile, lockfile);

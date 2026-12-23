@@ -11,7 +11,9 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 
 import type { LocalPackage } from '../resolve/resolve.ts';
 
+import { SPEC_LOCKED_TOOLCHAIN } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { specLockedTestedToolchain } from '../testing/tested-toolchain.ts';
 import { loadInstalledLockfile, loadLockfile, saveLockfile, validateFrozenLockfile } from './lockfile.ts';
 
 const INTEGRITY = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
@@ -89,6 +91,23 @@ describe('loadLockfile', () =>
       success: true,
       value: null,
     });
+
+    const outcome = await loadLockfile(folderPath);
+
+    expect(outcome.success && outcome.value).toEqual(lockfile);
+  });
+
+  it('reads back a tested toolchain beside the verified one', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const lockfile = lockfileSchema.parse({
+      formatVersion: 1,
+      toolchain: SPEC_LOCKED_TOOLCHAIN,
+      testedToolchain: specLockedTestedToolchain,
+      packages: fittingPackages,
+    });
+
+    await saveLockfile({ projectFolderPath: folderPath, lockfile: lockfile });
 
     const outcome = await loadLockfile(folderPath);
 

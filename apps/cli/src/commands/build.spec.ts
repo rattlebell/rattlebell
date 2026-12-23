@@ -1,18 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
-import type { ToolchainStore } from '../lib/toolchain-store.ts';
+import type { TestedToolchainStore, ToolchainStore } from '../lib/toolchain-store.ts';
 
 import { chmod, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
+import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import { integritySchema } from '@rattlebell/contract/versions';
 
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { loadManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
-import { createToolchainStore } from '../lib/toolchain-store.ts';
+import { createTestedToolchainStore, createToolchainStore } from '../lib/toolchain-store.ts';
 import { planBuild } from '../resolve/build-plan.ts';
 import {
   buildSpecCommandContextFromFetch,
@@ -32,6 +33,7 @@ import {
   specPinnedAppManifest,
 } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { specLockedTestedToolchain } from '../testing/tested-toolchain.ts';
 import { buildCommand } from './build.ts';
 
 vi.mock('../lib/project.ts', () =>
@@ -175,7 +177,7 @@ const runSpecBuild = (params: {
     host: params.host ?? SPEC_SUPPORTED_HOST,
   });
 
-  return buildCommand.run({ options: { print: params.print }, positionals: [] }, spec.context);
+  return buildCommand.run({ options: { print: params.print, target: null }, positionals: [] }, spec.context);
 };
 
 describe('buildCommand', () =>
@@ -314,7 +316,7 @@ describe('buildCommand', () =>
       host: SPEC_SUPPORTED_HOST,
     });
 
-    const outcome = await buildCommand.run({ options: { print: false }, positionals: [] }, spec.context);
+    const outcome = await buildCommand.run({ options: { print: false, target: null }, positionals: [] }, spec.context);
 
     const linesOf = (stream: 'stdout' | 'stderr'): string[] =>
     {
@@ -562,6 +564,239 @@ describe('buildCommand', () =>
     expect(outcome).toEqual({
       success: true,
       value: { isPrintOnly: true, commands: [planSpecCommand({ fixture: fixture, rattleHome: '$RATTLE_HOME' })] },
+    });
+  });
+
+  describe('--target', () =>
+  {
+    // An Apple silicon Mac without user ids and without docker, so a build that falls back to the container fails.
+    const MAC_HOST = SPEC_UNSUPPORTED_HOST;
+
+    const runTargetBuild = async (params: {
+      target: string;
+      host?: CommandContext['host'];
+      env?: Record<string, string>;
+      print?: boolean;
+      isInstalled?: boolean;
+    }): Promise<{
+      outcome: Awaited<ReturnType<typeof buildCommand.run>>;
+      events: CommandEvent[];
+      rattleHome: string;
+    }> =>
+    {
+      const testedToolchains: TestedToolchainStore = createTestedToolchainStore(await createTemporaryFolder());
+      const rattleHome = testedToolchains.getFolderPath(specLockedTestedToolchain);
+
+      if (params.isInstalled ?? true)
+      {
+        await mkdir(join(rattleHome, 'build'), { recursive: true });
+        await writeFile(join(rattleHome, 'build', 'rattle'), buildFakeCompilerScript(fixture), { mode: 0o755 });
+      }
+
+      const events: CommandEvent[] = [];
+      const context = buildSpecCommandContextFromFetch({
+        cwd: fixture.projectFolderPath,
+        env: { SPEC_EXIT_CODE: '0', ...params.env },
+        fetch: fetch,
+        store: createPackageStore('/nowhere/store'),
+        testedToolchains: testedToolchains,
+        host: params.host ?? MAC_HOST,
+        report: (event) =>
+        {
+          events.push(event);
+        },
+      });
+      const outcome = await buildCommand.run(
+        { options: { print: params.print ?? false, target: params.target }, positionals: [] },
+        context,
+      );
+
+      return { outcome: outcome, events: events, rattleHome: rattleHome };
+    };
+
+    const lockTestedToolchain = (): void =>
+    {
+      vi.mocked(loadInstalledLockfile).mockResolvedValue({
+        success: true,
+        value: { ...specAppLockfile, testedToolchain: specLockedTestedToolchain },
+      });
+    };
+
+    beforeEach(() =>
+    {
+      arrangeSpecInstalledProject({
+        projectFolderPath: fixture.projectFolderPath,
+        projectManifest: specPinnedAppManifest,
+      });
+      lockTestedToolchain();
+    });
+
+    it('builds natively on an Apple silicon Mac with the tested toolchain, into a folder of its own', async () =>
+    {
+      const build = await runTargetBuild({ target: 'aarch64-darwin' });
+      const outputPath = `${fixture.projectFolderPath}/.rattlebell/build/aarch64-darwin/app`;
+      const compilerArguments = (await readFile(fixture.argumentsPath, 'utf8')).trimEnd().split('\n');
+
+      expect(build.outcome).toEqual({
+        success: true,
+        value: {
+          isPrintOnly: false,
+          outputPath: outputPath,
+          isRunnableOnHost: true,
+          assurance: 'tested-not-proved',
+          testedToolchain: specLockedTestedToolchain,
+        },
+      });
+      expect(compilerArguments.slice(0, 2)).toEqual(['build', '--unproved']);
+      expect(compilerArguments[compilerArguments.indexOf('--output') + 1]).toBe(outputPath);
+      expect(compilerArguments).toContain(`core=${build.rattleHome}/library/core/src/lib.rt`);
+      expect(await isPathPresent(join(fixture.projectFolderPath, '.rattlebell/build/aarch64-darwin'))).toBe(true);
+    });
+
+    it('says that the executable is tested, not proved, and names the port and the license it puts into it', async () =>
+    {
+      const build = await runTargetBuild({ target: 'aarch64-darwin' });
+
+      if (!build.outcome.success)
+      {
+        throw new Error('The build failed.');
+      }
+
+      const text = buildCommand.text(build.outcome.value);
+
+      expect(text).toContain('It is tested, not proved');
+      expect(text).toContain('never counts as accepted');
+      expect(text).toContain(
+        `${specLockedTestedToolchain.port.repository} at ${specLockedTestedToolchain.port.commit}`,
+      );
+      expect(text).toContain('The program holds code of the port under GPL-3.0-only');
+    });
+
+    it('says nothing of a license when the port puts no code into the program', () =>
+    {
+      const text = buildCommand.text({
+        isPrintOnly: false,
+        outputPath: '/app',
+        isRunnableOnHost: true,
+        assurance: 'tested-not-proved',
+        testedToolchain: {
+          ...specLockedTestedToolchain,
+          port: { ...specLockedTestedToolchain.port, programLicense: null },
+        },
+      });
+
+      expect(text).toContain('It is tested, not proved');
+      expect(text).not.toContain('The program holds code');
+    });
+
+    it('takes the tested toolchain though RATTLE_HOME is set, and says so', async () =>
+    {
+      const build = await runTargetBuild({ target: 'aarch64-darwin', env: { RATTLE_HOME: '/nowhere/rattle' } });
+
+      expect(build.outcome.success).toBe(true);
+      expect(build.events[0]).toMatchObject({ kind: 'notice' });
+      expect(JSON.stringify(build.events[0])).toContain('RATTLE_HOME is set');
+    });
+
+    it('answers build-failed when the compiler of the port fails', async () =>
+    {
+      const build = await runTargetBuild({ target: 'aarch64-darwin', env: { SPEC_EXIT_CODE: '3' } });
+
+      expect(build.outcome).toMatchObject({ success: false, error: { code: 'build-failed' } });
+    });
+
+    it.each([
+      { title: 'x86-64 Linux', host: SPEC_SUPPORTED_HOST },
+      { title: 'an Intel Mac', host: { ...SPEC_CONTAINER_HOST, arch: 'x64' } },
+    ])('answers host-unsupported on $title and runs nothing', async (testCase) =>
+    {
+      const build = await runTargetBuild({ target: 'aarch64-darwin', host: testCase.host });
+
+      expect(build.outcome).toMatchObject({ success: false, error: { code: 'host-unsupported' } });
+      expect(await isPathPresent(fixture.callsPath)).toBe(false);
+    });
+
+    it('prints the command on any host with the toolchain installed', async () =>
+    {
+      const build = await runTargetBuild({ target: 'aarch64-darwin', print: true, host: SPEC_SUPPORTED_HOST });
+
+      if (!build.outcome.success || !build.outcome.value.isPrintOnly)
+      {
+        throw new Error('The build did not print.');
+      }
+
+      expect(build.outcome.value.commands[0]?.[0]).toBe(`${build.rattleHome}/build/rattle`);
+      expect(await isPathPresent(fixture.callsPath)).toBe(false);
+    });
+
+    it('answers toolchain-not-installed when the store does not hold the toolchain, and builds in no container', async () =>
+    {
+      const build = await runTargetBuild({ target: 'aarch64-darwin', isInstalled: false });
+
+      expect(build.outcome).toMatchObject({ success: false, error: { code: 'toolchain-not-installed' } });
+      expect(build.outcome.success ? '' : build.outcome.error.fix).toContain(
+        'bell toolchain install --target aarch64-darwin',
+      );
+    });
+
+    it('answers toolchain-not-installed when the lockfile locks no tested toolchain', async () =>
+    {
+      vi.mocked(loadInstalledLockfile).mockResolvedValue({ success: true, value: specAppLockfile });
+
+      const build = await runTargetBuild({ target: 'aarch64-darwin' });
+
+      expect(build.outcome).toMatchObject({ success: false, error: { code: 'toolchain-not-installed' } });
+    });
+
+    it('answers toolchain-not-installed when rattlebell.json pins another commit than the tested toolchain', async () =>
+    {
+      arrangeSpecInstalledProject({
+        projectFolderPath: fixture.projectFolderPath,
+        projectManifest: { ...specPinnedAppManifest, rattle: rattleRevisionSchema.parse('d'.repeat(40)) },
+      });
+      lockTestedToolchain();
+
+      const build = await runTargetBuild({ target: 'aarch64-darwin' });
+
+      expect(build.outcome).toMatchObject({ success: false, error: { code: 'toolchain-not-installed' } });
+      expect(await isPathPresent(fixture.callsPath)).toBe(false);
+    });
+
+    it('takes the Docker route on a Mac without --target, though the lockfile locks a tested toolchain', async () =>
+    {
+      const outcome = await runSpecBuild({
+        fixture: fixture,
+        env: { RATTLE_HOME: fixture.rattleHome, PATH: '/nowhere', SPEC_EXIT_CODE: '0' },
+        print: false,
+        host: SPEC_CONTAINER_HOST,
+      });
+
+      expect(outcome).toMatchObject({ success: false, error: { code: 'docker-not-found' } });
+    });
+
+    it('builds as without the option for x86_64-linux', async () =>
+    {
+      const build = await runTargetBuild({
+        target: 'x86_64-linux',
+        host: SPEC_SUPPORTED_HOST,
+        env: { RATTLE_HOME: fixture.rattleHome },
+      });
+
+      expect(build.outcome).toEqual({
+        success: true,
+        value: {
+          isPrintOnly: false,
+          outputPath: `${fixture.projectFolderPath}/.rattlebell/build/app`,
+          isRunnableOnHost: true,
+        },
+      });
+    });
+
+    it('answers invalid-request for a target bell does not know', async () =>
+    {
+      const build = await runTargetBuild({ target: 'aarch64-linux' });
+
+      expect(build.outcome).toMatchObject({ success: false, error: { code: 'invalid-request' } });
     });
   });
 

@@ -180,6 +180,27 @@ describe('installCommand', () =>
     expect(specWorld.savedLinks).toEqual([]);
   });
 
+  it('keeps the tested toolchain of the lockfile when it writes the lockfile', async () =>
+  {
+    setUpTwoRegistryDependencies();
+    const testedToolchain = {
+      rattle: rattleRevisionSchema.parse('a'.repeat(40)),
+      target: 'aarch64-darwin' as const,
+      integrity: buildSpecIntegrity('rattle', '1.0.0'),
+      port: {
+        repository: 'https://github.com/example/rattle-port',
+        commit: 'b'.repeat(40),
+        license: 'MIT',
+        programLicense: null,
+      },
+    };
+    specWorld.lockfile = { ...buildSpecLockfile({}), testedToolchain: testedToolchain };
+
+    await runInstall(null);
+
+    expect(specWorld.savedLockfiles).toEqual([{ ...lockedTwoRegistryDependencies, testedToolchain: testedToolchain }]);
+  });
+
   it('keeps the toolchain entry of the lockfile when it writes the lockfile', async () =>
   {
     setUpTwoRegistryDependencies();
