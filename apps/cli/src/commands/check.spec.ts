@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CheckCommandResult } from '@rattlebell/contract/command-json';
+import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { ProofKitStore } from '../lib/toolchain-store.ts';
@@ -140,7 +141,7 @@ const buildSpecEnv = (fixture: SpecFixture, values: Record<string, string>): Rec
 };
 
 type SpecCheckRun = {
-  outcome: Awaited<ReturnType<typeof checkCommand.run>>;
+  outcome: BellResult<CheckResult>;
   events: CommandEvent[];
 };
 
@@ -148,6 +149,7 @@ const runSpecCheck = async (params: {
   fixture: SpecFixture;
   env: Record<string, string>;
   timeout?: string;
+  isDirect?: boolean;
   proofKits?: ProofKitStore;
   host?: CommandContext['host'];
 }): Promise<SpecCheckRun> =>
@@ -167,11 +169,23 @@ const runSpecCheck = async (params: {
   });
 
   const outcome = await checkCommand.run(
-    { options: { timeout: params.timeout ?? null }, positionals: [] },
+    { options: { 'experimental-direct': params.isDirect ?? false, timeout: params.timeout ?? null }, positionals: [] },
     context,
   );
 
-  return { outcome: outcome, events: events };
+  if (!outcome.success)
+  {
+    return { outcome: outcome, events: events };
+  }
+
+  const result = outcome.value;
+
+  if ('localCheck' in result)
+  {
+    throw new Error('A check through Bazel gave the result of a direct one.');
+  }
+
+  return { outcome: { success: true, value: result }, events: events };
 };
 
 const planSpecCheck = (fixture: SpecFixture): CheckPlan =>
@@ -368,6 +382,23 @@ app 1.0.0: accepted
 app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
 2 packages: 1 accepted, 1 refused, 0 undecided.`);
     expect(parseSpecCheckResultJson(run.outcome.value)).toEqual(run.outcome.value);
+  });
+
+  it.each([
+    { title: 'a Rattle tree that is not the proof kit of the store', host: SPEC_SUPPORTED_HOST },
+    { title: 'a machine the compiler does not run on', host: SPEC_CONTAINER_HOST },
+  ])('checks nothing directly with $title, and does not fall back to Bazel', async ({ host }) =>
+  {
+    const docker = await createSpecDocker('exit 1');
+    const run = await runSpecCheck({
+      fixture: fixture,
+      env: buildSpecEnv(fixture, { PATH: `${fixture.bazelFolderPath}:${docker.folderPath}:/usr/bin:/bin` }),
+      host: host,
+      isDirect: true,
+    });
+
+    expect(run.outcome).toMatchObject({ success: false, error: { code: 'direct-check-unsupported' } });
+    expect(await isPathPresent(fixture.argumentsPath)).toBe(false);
   });
 
   it('leaves a package undecided whose compiling step failed, with the diagnostic, and exits with 3', async () =>

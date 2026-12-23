@@ -40,7 +40,7 @@ type CrateRunOutcomeBuilt = {
   kind: 'built';
 };
 
-type CrateRunOutcomeStepFailed = {
+export type CrateRunOutcomeStepFailed = {
   name: PackageName;
   kind: 'step-failed';
   mnemonic: string;
@@ -339,10 +339,11 @@ const isProofRefusalExit = (outcome: CrateRunOutcomeStepFailed): boolean =>
   return outcome.spawnCode === 'NON_ZERO_EXIT' && outcome.exitCode >= 1 && outcome.exitCode <= 127;
 };
 
-const toStepFailedCheckResult = (params: {
+// The refusal or the undecided result of a crate whose own step failed, read alike for a run of Bazel and a direct one.
+export const toStepFailedCheckResult = (params: {
   crate: CheckCrate;
   outcome: CrateRunOutcomeStepFailed;
-}): PackageCheckResult =>
+}): PackageCheckResultRefused | PackageCheckResultUndecided =>
 {
   const step = findProvingStep(params.outcome.mnemonic);
 

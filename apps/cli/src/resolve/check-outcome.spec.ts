@@ -29,6 +29,7 @@ const buildSpecCheckCrate = (params: {
     name: packageNameSchema.parse(params.name),
     version: versionSchema.parse(params.version ?? '1.0.0'),
     kind: 'library',
+    rootPath: 'src/lib.rt',
     dependencyNames: (params.dependencyNames ?? []).map((name) => packageNameSchema.parse(name)),
     bazelPackage: params.name,
     label: `//${params.name}:${params.name}`,

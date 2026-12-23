@@ -56,6 +56,7 @@ export const bellErrorStatus = {
   'bazel-version-mismatch': null,
   'bazel-probe-timed-out': null,
   'check-path-unsupported': null,
+  'direct-check-unsupported': null,
   'not-logged-in': null,
   'registry-unreachable': null,
   'oidc-token-unavailable': null,

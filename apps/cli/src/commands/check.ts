@@ -1,12 +1,15 @@
 import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 import type { CheckCommandResult } from '@rattlebell/contract/command-json';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { PlatformCheckRefusal } from '@rattlebell/contract/platform-checks';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { BuildEventSummary } from '../resolve/build-events.ts';
 import type { PackageCheckResult, PackageCheckUndecidedCause } from '../resolve/check-outcome.ts';
 import type { CheckPlan } from '../resolve/check-plan.ts';
+import type { LocalCheckPackage, LocalCheckUndecidedCause } from '../resolve/direct/outcome.ts';
 import type { Bazel } from '../toolchain/bazel/bazel.ts';
+import type { LocalCheckResult } from '../toolchain/direct/direct-check.ts';
 import type { CompilerRoute } from '../toolchain/host.ts';
 import type { RattleTreeFolderFound } from '../toolchain/rattle-home.ts';
 
@@ -41,8 +44,10 @@ import {
   toPackageCheckResults,
 } from '../resolve/check-outcome.ts';
 import { planCheck } from '../resolve/check-plan.ts';
+import { getLocalCheckExitStatus } from '../resolve/direct/outcome.ts';
 import { createContainerBazel } from '../toolchain/bazel/container.ts';
 import { createNativeBazel } from '../toolchain/bazel/native.ts';
+import { runDirectCheck } from '../toolchain/direct/direct-check.ts';
 import { hostToCompilerRoute } from '../toolchain/host.ts';
 import { findTreeX86ModelPath, findVerifiedBuildTree } from '../toolchain/rattle-tree.ts';
 
@@ -305,7 +310,7 @@ const loadDiagnostics = async (bazel: Bazel, events: BuildEventSummary): Promise
   return diagnostics;
 };
 
-const formatUndecidedCause = (cause: PackageCheckUndecidedCause): string =>
+const formatUndecidedCause = (cause: PackageCheckUndecidedCause | LocalCheckUndecidedCause): string =>
 {
   switch (cause.kind)
   {
@@ -319,6 +324,21 @@ const formatUndecidedCause = (cause: PackageCheckUndecidedCause): string =>
       return 'the timeout stopped the build';
     case 'bazel-ended':
       return `Bazel ${formatChildProcessOutcome(cause.end)}`;
+    case 'not-comparable':
+      return `${cause.reason}, so only a check through Bazel decides`;
+    case 'interrupted':
+      return 'an interrupt stopped the check';
+  }
+};
+
+const formatRefusal = (refusal: PlatformCheckRefusal): string =>
+{
+  switch (refusal.kind)
+  {
+    case 'dependency-refused':
+      return `, since its dependency ${formatPackageVersionDisplayName(refusal.name, refusal.version)} is refused`;
+    case 'goal-failed':
+      return ` in the ${refusal.step} step, goal ${refusal.goal} at ${refusal.place.path}:${refusal.place.line}:${refusal.place.column}`;
   }
 };
 
@@ -331,18 +351,7 @@ const formatPackageCheckLine = (result: PackageCheckResult): string =>
     case 'accepted':
       return `${label}: accepted`;
     case 'refused':
-    {
-      const refusal = result.refusal;
-
-      if (refusal.kind === 'dependency-refused')
-      {
-        return `${label}: refused, since its dependency ${
-          formatPackageVersionDisplayName(refusal.name, refusal.version)
-        } is refused`;
-      }
-
-      return `${label}: refused in the ${refusal.step} step, goal ${refusal.goal} at ${refusal.place.path}:${refusal.place.line}:${refusal.place.column}`;
-    }
+      return `${label}: refused${formatRefusal(result.refusal)}`;
     case 'undecided':
       return `${label}: undecided, ${formatUndecidedCause(result.cause)}`;
   }
@@ -359,7 +368,38 @@ const formatCountLine = (results: PackageCheckResult[]): string =>
   } refused, ${countOf('undecided')} undecided.`;
 };
 
-export const checkCommand: Command<'check', CheckResult> = {
+const formatLocalCheckLine = (result: LocalCheckPackage): string =>
+{
+  const label = formatPackageVersionDisplayName(result.name, result.version);
+
+  switch (result.state)
+  {
+    case 'passed-locally':
+      return `${label}: passed the local check`;
+    case 'refused-locally':
+      return `${label}: refused by the local check${formatRefusal(result.refusal)}`;
+    case 'undecided':
+      return `${label}: undecided, ${formatUndecidedCause(result.cause)}`;
+  }
+};
+
+const formatLocalCheckText = (packages: LocalCheckPackage[]): string =>
+{
+  const countOf = (state: LocalCheckPackage['state']): number =>
+  {
+    return packages.filter((result) => result.state === state).length;
+  };
+
+  return [
+    ...packages.map(formatLocalCheckLine),
+    `${formatCount(packages.length, 'package', 'packages')}: ${countOf('passed-locally')} passed, ${
+      countOf('refused-locally')
+    } refused, ${countOf('undecided')} undecided.`,
+    'This was an experimental check without Bazel. It accepts no package: run `bell check` without --experimental-direct for that.',
+  ].join('\n');
+};
+
+export const checkCommand: Command<'check', CheckResult | LocalCheckResult> = {
   run: async (input, context) =>
   {
     const timeout = parseBazelTimeout(input.options.timeout);
@@ -443,6 +483,19 @@ export const checkCommand: Command<'check', CheckResult> = {
       return plan;
     }
 
+    if (input.options['experimental-direct'])
+    {
+      return runDirectCheck({
+        plan: plan.value,
+        tree: tree.value,
+        route: route.value,
+        lockfile: lockfile.value,
+        projectFolderPath: project.value.folderPath,
+        timeout: timeout.value,
+        context: context,
+      });
+    }
+
     const workspace = await createCheckWorkspace(plan.value);
 
     if (!workspace.success)
@@ -522,6 +575,11 @@ export const checkCommand: Command<'check', CheckResult> = {
   },
   text: (result) =>
   {
+    if ('localCheck' in result)
+    {
+      return formatLocalCheckText(result.localCheck.packages);
+    }
+
     const lines = [...result.packages.map(formatPackageCheckLine), formatCountLine(result.packages)];
 
     if (result.hostFault !== undefined)
@@ -533,6 +591,8 @@ export const checkCommand: Command<'check', CheckResult> = {
   },
   exitStatus: (result) =>
   {
-    return getCheckExitStatus(result.packages);
+    return 'localCheck' in result
+      ? getLocalCheckExitStatus(result.localCheck.packages)
+      : getCheckExitStatus(result.packages);
   },
 };

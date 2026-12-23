@@ -27,6 +27,8 @@ export type CheckCrate = {
   name: PackageName;
   version: Version;
   kind: CheckCrateKind;
+  // The file of its root module, relative to its folder.
+  rootPath: string;
   // The crates of the project it depends on directly; the library crates of Rattle stand in no plan.
   dependencyNames: PackageName[];
   // The Bazel package of its target, which is the folder of the crate in the workspace, such as name.
@@ -349,6 +351,7 @@ export const planCheck = (params: {
       name: crate.name,
       version: crate.manifest.version,
       kind: getCrateKind(crate.manifest.root),
+      rootPath: crate.manifest.root,
       dependencyNames: crate.dependencyNames,
       bazelPackage: getCrateBazelPackage(crate.name),
       label: buildCrateLabel(crate.name),
