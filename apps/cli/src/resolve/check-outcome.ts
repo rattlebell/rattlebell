@@ -21,6 +21,9 @@ import { findVerdictAssumptions } from './open-assumptions.ts';
 // The most characters of a diagnostic a result carries; the shell reads at most this many of each stderr file.
 export const DIAGNOSTIC_MAX_LENGTH = 16_000;
 
+// The code Bazel exits with after an interrupt.
+export const BAZEL_INTERRUPTED_EXIT_CODE = 8;
+
 // An end of the run of Bazel other than its timeout.
 type BazelRunEnd = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
 
@@ -421,11 +424,17 @@ const findProvingStep = (mnemonic: string): PlatformCheckStep | null =>
   return step ?? null;
 };
 
-// Rattle ends a refusal by exiting itself with a code from 1 to 127, as the runs with a failed verdict showed. A code
-// from 128 is a death by a signal, and another spawn code a crash or a kill of the prover.
+// A shell, a container, and Bazel answer 128 plus the number of the signal that ended a program.
+const isSignalDeathExitCode = (exitCode: number): boolean =>
+{
+  return exitCode >= 128;
+};
+
+// Rattle ends a refusal by exiting itself with a code other than 0, as the runs with a failed verdict showed. Another
+// spawn code is a crash or a kill of the prover.
 const isProofRefusalExit = (outcome: TargetRunOutcomeStepFailed): boolean =>
 {
-  return outcome.spawnCode === 'NON_ZERO_EXIT' && outcome.exitCode >= 1 && outcome.exitCode <= 127;
+  return outcome.spawnCode === 'NON_ZERO_EXIT' && outcome.exitCode >= 1 && !isSignalDeathExitCode(outcome.exitCode);
 };
 
 // The proving step that said no; null for a step that proves nothing, and for one that did not end by itself.
@@ -521,6 +530,32 @@ const decideNotBuilt = (
   }
 };
 
+// The own target decides a crate until it is built, then its verdict.
+const getDecidingOutcome = (outcome: CrateRunOutcome): TargetRunOutcome =>
+{
+  return outcome.ownOutcome.kind === 'built' ? outcome.verdictOutcome : outcome.ownOutcome;
+};
+
+// Whether Bazel ended by itself before it decided a crate, so another build may decide it. An interrupt and a death by a
+// signal come from outside the build, which another one would meet again.
+export const hasCrateLeftOpen = (outcomes: CrateRunOutcome[]): boolean =>
+{
+  return outcomes.some((outcome) =>
+  {
+    const decidingOutcome = getDecidingOutcome(outcome);
+
+    if (decidingOutcome.kind !== 'not-built' || decidingOutcome.cause.kind !== 'bazel-ended')
+    {
+      return false;
+    }
+
+    const end = decidingOutcome.cause.end;
+
+    return end.kind === 'exited' && end.exitCode !== BAZEL_INTERRUPTED_EXIT_CODE
+      && !isSignalDeathExitCode(end.exitCode);
+  });
+};
+
 const decideCrate = (params: {
   outcome: CrateRunOutcome;
   // Every crate of the check.
@@ -529,7 +564,7 @@ const decideCrate = (params: {
 }): PackageCheckDecision =>
 {
   const isOwnTargetBuilt = params.outcome.ownOutcome.kind === 'built';
-  const decidingOutcome = isOwnTargetBuilt ? params.outcome.verdictOutcome : params.outcome.ownOutcome;
+  const decidingOutcome = getDecidingOutcome(params.outcome);
   const declaredAssumptions = isOwnTargetBuilt ? params.outcome.declarations ?? [] : [];
   const assumptions = cutAssumptionsToContract([
     ...findOutcomeAssumptions(decidingOutcome, params.crateNames),

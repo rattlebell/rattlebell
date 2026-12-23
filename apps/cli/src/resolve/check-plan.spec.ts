@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Manifest } from '@rattlebell/contract/manifest';
+import type { TreeDownloads } from './check-plan.ts';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
@@ -15,6 +16,8 @@ import { isCrateSourceFolderPath, isCrateSourcePath, planCheck } from './check-p
 const SPEC_PROJECT_FOLDER_PATH = '/work/app';
 const SPEC_RATTLE_TREE_PATH = '/opt/rattle';
 const SPEC_BAZEL_VERSION_TEXT = '9.3.1\n';
+const SPEC_OVERRIDE_FLAG =
+  '--override_repository=rattle++antt_src+antt_src=/work/app/.rattlebell/check/workspace/prover-stand-in';
 
 const planSpecCheck = (params: {
   packages: Record<string, unknown>;
@@ -22,6 +25,7 @@ const planSpecCheck = (params: {
   crateManifests: Manifest[];
   rattleTreePath?: string;
   x86ModelPath?: string | null;
+  treeDownloads?: TreeDownloads;
 }): ReturnType<typeof planCheck> =>
 {
   return planCheck({
@@ -32,6 +36,7 @@ const planSpecCheck = (params: {
     rattleTreePath: params.rattleTreePath ?? SPEC_RATTLE_TREE_PATH,
     x86ModelPath: params.x86ModelPath ?? null,
     bazelVersionText: SPEC_BAZEL_VERSION_TEXT,
+    treeDownloads: params.treeDownloads ?? { kind: 'none' },
   });
 };
 
@@ -39,6 +44,7 @@ const planSpecRootCheck = (params: {
   root: string;
   rattleTreePath?: string;
   x86ModelPath?: string;
+  treeDownloads?: TreeDownloads;
 }): ReturnType<typeof planCheck> =>
 {
   return planSpecCheck({
@@ -47,6 +53,7 @@ const planSpecRootCheck = (params: {
     crateManifests: [],
     rattleTreePath: params.rattleTreePath ?? SPEC_RATTLE_TREE_PATH,
     x86ModelPath: params.x86ModelPath ?? null,
+    treeDownloads: params.treeDownloads ?? { kind: 'none' },
   });
 };
 
@@ -83,6 +90,7 @@ describe('planCheck', () =>
       value: {
         workspaceFolderPath: '/work/app/.rattlebell/check/workspace',
         buildEventsPath: '/work/app/.rattlebell/check/build-events.json',
+        profilePath: '/work/app/.rattlebell/check/bazel-profile.json',
         files: [
           {
             relativePath: 'MODULE.bazel',
@@ -96,6 +104,20 @@ local_path_override(
 `,
           },
           { relativePath: '.bazelversion', text: '9.3.1\n' },
+          { relativePath: 'prover-stand-in/REPO.bazel', text: '' },
+          {
+            relativePath: 'prover-stand-in/BUILD.bazel',
+            text: `# Written by bell check, which writes it anew on each run.
+
+genrule(
+    name = "antt",
+    outs = ["antt.sh"],
+    cmd = "echo 'bell check spared the download of the prover, which a step of this build needs.' >&2; exit 1",
+    executable = True,
+    visibility = ["//visibility:public"],
+)
+`,
+          },
           {
             relativePath: 'text_utils/BUILD.bazel',
             text: `# Written by bell check, which writes it anew on each run.
@@ -189,24 +211,48 @@ rattle_binary(
           },
           { packageFolderPath: '/work/app', workspaceCrateFolderPath: '/work/app/.rattlebell/check/workspace/app' },
         ],
-        bazelCommand: [
-          'bazel',
-          'build',
-          '--keep_going',
-          '--define=checked=take',
-          '--sandbox_default_allow_network=false',
-          '--incompatible_strict_action_env',
-          '--build_event_json_file=/work/app/.rattlebell/check/build-events.json',
-          '--color=no',
-          '--curses=no',
-          '--',
-          '//text_utils:text_utils',
-          '//geometry:geometry',
-          '//app:app',
-          '//verdict/text_utils:verdict',
-          '//verdict/geometry:verdict',
-          '//verdict/app:verdict',
-        ],
+        bazelCommands: {
+          sparing: [
+            'bazel',
+            'build',
+            '--keep_going',
+            '--define=checked=take',
+            '--sandbox_default_allow_network=false',
+            '--incompatible_strict_action_env',
+            '--build_event_json_file=/work/app/.rattlebell/check/build-events.json',
+            '--profile=/work/app/.rattlebell/check/bazel-profile.json',
+            '--color=no',
+            '--curses=no',
+            SPEC_OVERRIDE_FLAG,
+            '--',
+            '//text_utils:text_utils',
+            '//geometry:geometry',
+            '//app:app',
+            '//verdict/text_utils:verdict',
+            '//verdict/geometry:verdict',
+            '//verdict/app:verdict',
+          ],
+          plain: [
+            'bazel',
+            'build',
+            '--keep_going',
+            '--define=checked=take',
+            '--sandbox_default_allow_network=false',
+            '--incompatible_strict_action_env',
+            '--build_event_json_file=/work/app/.rattlebell/check/build-events.json',
+            '--profile=/work/app/.rattlebell/check/bazel-profile.json',
+            '--color=no',
+            '--curses=no',
+            '--lockfile_mode=off',
+            '--',
+            '//text_utils:text_utils',
+            '//geometry:geometry',
+            '//app:app',
+            '//verdict/text_utils:verdict',
+            '//verdict/geometry:verdict',
+            '//verdict/app:verdict',
+          ],
+        },
         crates: [
           {
             name: 'text_utils',
@@ -263,7 +309,7 @@ rattle_binary(
 
     expect(plan.crates[0]).toMatchObject({ ownTarget: ownTarget, verdictTarget: ownTarget });
     expect(plan.files.filter((file) => file.relativePath.startsWith('verdict/'))).toEqual([]);
-    expect(plan.bazelCommand.filter((argument) => argument.startsWith('//'))).toEqual(['//app:app']);
+    expect(plan.bazelCommands.sparing.filter((argument) => argument.startsWith('//'))).toEqual(['//app:app']);
   });
 
   it('generates an empty program that links each library, whose verdict decides the library', () =>
@@ -285,7 +331,7 @@ rattle_binary(
 `,
     );
     expect(getPlannedFileText(outcome, 'verdict/app/src/main.rt')).toBe('fn main() {}\n');
-    expect(plan.bazelCommand).toContain('//verdict/app:verdict');
+    expect(plan.bazelCommands.sparing).toContain('//verdict/app:verdict');
   });
 
   it('names the verdict package so no crate of the project can share its folder', () =>
@@ -320,7 +366,7 @@ rattle_binary(
   {
     const outcome = planSpecRootCheck({ root: 'src/lib.rt', x86ModelPath: '/store/proof-kits/kit/x86-model' });
 
-    expect(outcome.success && outcome.value.bazelCommand).toEqual([
+    expect(outcome.success && outcome.value.bazelCommands.sparing).toEqual([
       'bazel',
       'build',
       '--keep_going',
@@ -329,12 +375,48 @@ rattle_binary(
       '--sandbox_default_allow_network=false',
       '--incompatible_strict_action_env',
       '--build_event_json_file=/work/app/.rattlebell/check/build-events.json',
+      '--profile=/work/app/.rattlebell/check/bazel-profile.json',
       '--color=no',
       '--curses=no',
+      SPEC_OVERRIDE_FLAG,
       '--',
       '//app:app',
       '//verdict/app:verdict',
     ]);
+    expect(outcome.success && outcome.value.bazelCommands.plain).toContain(
+      '--repo_env=X86_MODEL=/store/proof-kits/kit/x86-model',
+    );
+  });
+
+  it.each<{ treeDownloads: TreeDownloads; lockfileTexts: string[]; offlineFlags: string[]; }>([
+    { treeDownloads: { kind: 'none' }, lockfileTexts: [], offlineFlags: [] },
+    {
+      treeDownloads: { kind: 'locked', moduleLockfileText: '{"a":1}\n' },
+      lockfileTexts: ['{"a":1}\n'],
+      offlineFlags: [],
+    },
+    {
+      treeDownloads: { kind: 'offline', moduleLockfileText: '{"b":2}\n', repositoryCachePath: '/kit/offline/cache' },
+      lockfileTexts: ['{"b":2}\n'],
+      offlineFlags: [
+        '--lockfile_mode=error',
+        '--repository_cache=/kit/offline/cache',
+        '--repository_disable_download',
+        '--repo_contents_cache=',
+      ],
+    },
+  ])('spares what a tree with the downloads $treeDownloads.kind carries, in the sparing command alone', (testCase) =>
+  {
+    const plan = getSpecValue(planSpecRootCheck({ root: 'src/main.rt', treeDownloads: testCase.treeDownloads }));
+    const planWithoutDownloads = getSpecValue(planSpecRootCheck({ root: 'src/main.rt' }));
+    const lockfiles = plan.files.filter((file) => file.relativePath === 'MODULE.bazel.lock');
+    const { sparing } = plan.bazelCommands;
+
+    expect(lockfiles.map((file) => file.text)).toEqual(testCase.lockfileTexts);
+    expect(sparing.slice(sparing.indexOf(SPEC_OVERRIDE_FLAG) + 1, sparing.indexOf('--'))).toEqual(
+      testCase.offlineFlags,
+    );
+    expect(plan.bazelCommands.plain).toEqual(planWithoutDownloads.bazelCommands.plain);
   });
 
   it('escapes a backslash and a quote in the path of the Rattle tree', () =>

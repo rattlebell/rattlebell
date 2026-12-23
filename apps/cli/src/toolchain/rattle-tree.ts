@@ -3,16 +3,22 @@ import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 
 import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
+import type { TreeDownloads } from '../resolve/check-plan.ts';
 import type { CompilerRoute } from './host.ts';
 import type { RattleTreeFolderFound } from './rattle-home.ts';
 
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { PROOF_KIT_X86_MODEL_PATH } from '@rattlebell/archive/proof-kit-rules';
+import {
+  PROOF_KIT_MODULE_LOCKFILE_PATH,
+  PROOF_KIT_REPOSITORY_CACHE_PATH,
+  PROOF_KIT_X86_MODEL_PATH,
+} from '@rattlebell/archive/proof-kit-rules';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 
-import { isExecutableFile, loadRealPath } from '../lib/file-system.ts';
+import { attemptFileSystemCall, isExecutableFile, loadRealPath } from '../lib/file-system.ts';
+import { MODULE_LOCKFILE_NAME } from '../resolve/check-plan.ts';
 import { findRattleTreeFolder, rattleHomeCheckoutAdvice, validateRattleTreeFolder } from './rattle-home.ts';
 
 type RattleTreePathKind = 'file' | 'executable-file' | 'folder';
@@ -84,6 +90,31 @@ export const findTreeX86ModelPath = (tree: RattleTreeFolderFound): string | null
     case 'in-store':
       return join(tree.folderPath, PROOF_KIT_X86_MODEL_PATH);
   }
+};
+
+// Null for a file that is missing or cannot be read.
+const loadTreeFileText = async (path: string): Promise<string | null> =>
+{
+  const text = await attemptFileSystemCall({ action: 'read', path: path, call: () => readFile(path, 'utf8') });
+
+  return text.success ? text.value : null;
+};
+
+// What the tree spares a build. A part of it that is missing or cannot be read counts as absent, because a build does
+// without it.
+export const loadTreeDownloads = async (treeFolderPath: string): Promise<TreeDownloads> =>
+{
+  const repositoryCachePath = join(treeFolderPath, PROOF_KIT_REPOSITORY_CACHE_PATH);
+  const offlineLockfileText = await loadTreeFileText(join(treeFolderPath, PROOF_KIT_MODULE_LOCKFILE_PATH));
+
+  if (offlineLockfileText !== null && await isRattleTreePathPresent(repositoryCachePath, 'folder'))
+  {
+    return { kind: 'offline', moduleLockfileText: offlineLockfileText, repositoryCachePath: repositoryCachePath };
+  }
+
+  const lockfileText = await loadTreeFileText(join(treeFolderPath, MODULE_LOCKFILE_NAME));
+
+  return lockfileText === null ? { kind: 'none' } : { kind: 'locked', moduleLockfileText: lockfileText };
 };
 
 export type RattleTreeSourceFolder = {

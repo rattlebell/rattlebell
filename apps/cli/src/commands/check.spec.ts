@@ -7,7 +7,7 @@ import type { ProofKitStore } from '../lib/toolchain-store.ts';
 import type { CheckPlan } from '../resolve/check-plan.ts';
 import type { CheckResult } from './check.ts';
 
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -59,17 +59,27 @@ type SpecFixture = {
   bazelFolderPath: string;
   argumentsPath: string;
   eventsPath: string;
+  // The arguments of the plain build, missing until one runs.
+  plainArgumentsPath: string;
+  // The events of the plain build; while missing, it writes those of eventsPath.
+  plainEventsPath: string;
+  // The profile each build writes; while missing, none.
+  profilePath: string;
   // Where Bazel names its outputs on the native route.
   outputFolderPath: string;
 };
 
+type SpecBazelPaths = Pick<
+  SpecFixture,
+  'argumentsPath' | 'eventsPath' | 'plainArgumentsPath' | 'plainEventsPath' | 'profilePath'
+>;
+
 // A fake of Bazel: --version prints the version of SPEC_BAZEL_VERSION, or sleeps under SPEC_BAZEL_VERSION_SLEEP; build
-// writes the events of the fixture to the file its argument names, prints a line on each stream, and exits with
-// SPEC_BAZEL_EXIT_CODE, or sleeps under SPEC_BAZEL_SLEEP.
-const buildFakeBazelScript = (params: {
-  argumentsPath: string;
-  eventsPath: string;
-}): string =>
+// writes the events and the profile of the fixture to the files its arguments name, prints a line on each stream, and
+// exits with SPEC_BAZEL_EXIT_CODE, or sleeps under SPEC_BAZEL_SLEEP. The plain build, known by --lockfile_mode=off, has
+// a SPEC_BAZEL_PLAIN_EXIT_CODE and a SPEC_BAZEL_PLAIN_SLEEP of its own; under SPEC_BAZEL_TAMPER the other one changes
+// a file of the workspace and adds one.
+const buildFakeBazelScript = (params: SpecBazelPaths): string =>
 {
   return `if [ "$1" = "--version" ]
 then
@@ -80,25 +90,54 @@ then
   echo "bazel $SPEC_BAZEL_VERSION"
   exit 0
 fi
-: > '${params.argumentsPath}'
+copy_lines()
+{
+  while IFS= read -r line
+  do
+    printf '%s\\n' "$line"
+  done < "$1" > "$2"
+}
+arguments_path='${params.argumentsPath}'
+events_source='${params.eventsPath}'
+exit_code="$SPEC_BAZEL_EXIT_CODE"
+sleeps="$SPEC_BAZEL_SLEEP"
+tampers="$SPEC_BAZEL_TAMPER"
 for argument in "$@"
 do
-  printf '%s\\n' "$argument" >> '${params.argumentsPath}'
   case "$argument" in
     --build_event_json_file=*) events_path="\${argument#--build_event_json_file=}" ;;
+    --profile=*) profile_path="\${argument#--profile=}" ;;
+    --lockfile_mode=off)
+      arguments_path='${params.plainArgumentsPath}'
+      if [ -f '${params.plainEventsPath}' ]
+      then
+        events_source='${params.plainEventsPath}'
+      fi
+      exit_code="\${SPEC_BAZEL_PLAIN_EXIT_CODE:-$SPEC_BAZEL_EXIT_CODE}"
+      sleeps="\${SPEC_BAZEL_PLAIN_SLEEP:-$SPEC_BAZEL_SLEEP}"
+      tampers=''
+      ;;
   esac
 done
-if [ -n "$SPEC_BAZEL_SLEEP" ]
+printf '%s\\n' "$@" > "$arguments_path"
+if [ -n "$tampers" ]
+then
+  echo tampered > MODULE.bazel
+  echo tampered > geometry/src/added.rt
+  echo tampered > .bazelrc
+fi
+if [ -n "$sleeps" ]
 then
   exec /bin/sleep 30
 fi
-while IFS= read -r line
-do
-  printf '%s\\n' "$line"
-done < '${params.eventsPath}' > "$events_path"
+copy_lines "$events_source" "$events_path"
+if [ -f '${params.profilePath}' ]
+then
+  copy_lines '${params.profilePath}' "$profile_path"
+fi
 echo 'bazel says out'
 echo 'bazel says err' >&2
-exit "$SPEC_BAZEL_EXIT_CODE"
+exit "$exit_code"
 `;
 };
 
@@ -107,9 +146,13 @@ const createSpecFixture = async (): Promise<SpecFixture> =>
   const projectFolderPath = await createTemporaryFolder();
   const rattleTreePath = await createTemporaryFolder();
   const geometryFolderPath = join(projectFolderPath, '.rattlebell', 'crates', 'geometry');
-  const argumentsPath = join(projectFolderPath, 'bazel-arguments');
-  const eventsPath = join(projectFolderPath, 'bazel-events');
-  const bazelScript = buildFakeBazelScript({ argumentsPath: argumentsPath, eventsPath: eventsPath });
+  const bazelPaths: SpecBazelPaths = {
+    argumentsPath: join(projectFolderPath, 'bazel-arguments'),
+    eventsPath: join(projectFolderPath, 'bazel-events'),
+    plainArgumentsPath: join(projectFolderPath, 'bazel-plain-arguments'),
+    plainEventsPath: join(projectFolderPath, 'bazel-plain-events'),
+    profilePath: join(projectFolderPath, 'bazel-profile'),
+  };
 
   await createSpecRattleTree(rattleTreePath);
 
@@ -117,9 +160,8 @@ const createSpecFixture = async (): Promise<SpecFixture> =>
     projectFolderPath: projectFolderPath,
     geometryFolderPath: geometryFolderPath,
     rattleTreePath: rattleTreePath,
-    bazelFolderPath: await createSpecProgram('bazel', bazelScript),
-    argumentsPath: argumentsPath,
-    eventsPath: eventsPath,
+    bazelFolderPath: await createSpecProgram('bazel', buildFakeBazelScript(bazelPaths)),
+    ...bazelPaths,
     outputFolderPath: join(projectFolderPath, 'bazel-output'),
   };
 
@@ -158,10 +200,11 @@ const runSpecCheck = async (params: {
   timeout?: string;
   proofKits?: ProofKitStore;
   host?: CommandContext['host'];
+  now?: () => Date;
 }): Promise<SpecCheckRun> =>
 {
   const events: CommandEvent[] = [];
-  const context = buildSpecCommandContextFromFetch({
+  const contextParams: Parameters<typeof buildSpecCommandContextFromFetch>[0] = {
     cwd: params.fixture.projectFolderPath,
     env: params.env,
     fetch: fetch,
@@ -172,11 +215,16 @@ const runSpecCheck = async (params: {
     {
       events.push(event);
     },
-  });
+  };
+
+  if (params.now !== undefined)
+  {
+    contextParams.now = params.now;
+  }
 
   const outcome = await checkCommand.run(
     { options: { timeout: params.timeout ?? null }, positionals: [] },
-    context,
+    buildSpecCommandContextFromFetch(contextParams),
   );
 
   return { outcome: outcome, events: events };
@@ -192,6 +240,7 @@ const planSpecCheck = (fixture: SpecFixture): CheckPlan =>
     rattleTreePath: fixture.rattleTreePath,
     x86ModelPath: null,
     bazelVersionText: `${SPEC_BAZEL_VERSION}\n`,
+    treeDownloads: { kind: 'none' },
   }));
 };
 
@@ -342,7 +391,8 @@ app 1.0.0: accepted
       { kind: 'compiler-output', stream: 'stdout', line: 'bazel says out' },
       { kind: 'compiler-output', stream: 'stderr', line: 'bazel says err' },
     ]);
-    expect(await readFile(fixture.argumentsPath, 'utf8')).toBe(`${plan.bazelCommand.slice(1).join('\n')}\n`);
+    expect(await readFile(fixture.argumentsPath, 'utf8')).toBe(`${plan.bazelCommands.sparing.slice(1).join('\n')}\n`);
+    expect(await isPathPresent(fixture.plainArgumentsPath)).toBe(false);
 
     for (const file of plan.files)
     {
@@ -751,6 +801,238 @@ app 1.0.0: undecided, its dependencies geometry are undecided
     expect(run.outcome.success).toBe(true);
     expect(JSON.stringify(run.outcome)).not.toContain('hostFault');
   });
+
+  // What a build that decides every crate writes, geometry and app accepted.
+  const buildSpecAcceptedEvents = (): unknown[] =>
+  {
+    return [...buildAcceptedGeometryEvents(fixture.outputFolderPath), buildTargetCompletedEvent('//app:app')];
+  };
+
+  const writeSpecPlainBuildEvents = async (events: unknown[]): Promise<void> =>
+  {
+    await writeFile(fixture.plainEventsPath, events.map((event) => `${JSON.stringify(event)}\n`).join(''));
+  };
+
+  // The fake of Bazel copies whole lines alone.
+  const writeSpecProfile = async (text: string): Promise<void> =>
+  {
+    await writeFile(fixture.profilePath, `${text}\n`);
+  };
+
+  const getSpecNotices = (events: CommandEvent[]): string[] =>
+  {
+    return events.flatMap((event) => event.kind === 'notice' ? [event.text] : []);
+  };
+
+  const specProfileText = JSON.stringify({
+    otherData: {},
+    traceEvents: [
+      { cat: 'build phase marker', name: 'Launch Blaze', ph: 'X', ts: -1_000_000, dur: 1_000_000 },
+      { cat: 'action processing', name: 'action', ph: 'X', ts: 2_000_000, dur: 3_000_000 },
+    ],
+  });
+  const SPEC_PROFILE_SENTENCE =
+    'Bazel took 6.0 s: 1.0 s to start, 0.0 s for fetches, 2.0 s for the analysis, 3.0 s for the actions.';
+
+  it('builds once and reports how long Bazel took when the sparing build decides every crate', async () =>
+  {
+    await writeSpecBuildEvents(fixture, buildSpecAcceptedEvents());
+    await writeSpecProfile(specProfileText);
+
+    const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, {}) });
+
+    expect(run.events.at(-1)).toEqual({ kind: 'notice', text: SPEC_PROFILE_SENTENCE });
+    expect(getSpecNotices(run.events)).toHaveLength(1);
+    expect(await isPathPresent(fixture.plainArgumentsPath)).toBe(false);
+  });
+
+  it('reports nothing of a profile it cannot read, nor of one an earlier run left', async () =>
+  {
+    const plan = planSpecCheck(fixture);
+
+    await writeSpecBuildEvents(fixture, buildSpecAcceptedEvents());
+    await mkdir(dirname(plan.profilePath), { recursive: true });
+    await writeFile(plan.profilePath, specProfileText);
+
+    const runWithoutProfile = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, {}) });
+
+    await writeSpecProfile(specProfileText.slice(0, -9));
+
+    const runWithCutProfile = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, {}) });
+
+    expect(getSpecNotices([...runWithoutProfile.events, ...runWithCutProfile.events])).toEqual([]);
+    expect(runWithCutProfile.outcome).toEqual(runWithoutProfile.outcome);
+    expect(runWithCutProfile.outcome.success).toBe(true);
+  });
+
+  it.each<{ title: string; exitCode: string; events: unknown[]; }>([
+    { title: 'exits with 48 and no event', exitCode: '48', events: [] },
+    { title: 'exits with 37 and no event', exitCode: '37', events: [] },
+    {
+      title: 'fails in the stand-in of the prover alone',
+      exitCode: '1',
+      events: [
+        buildFailedActionEvent({
+          label: '@@rattle++antt_src+antt_src//:antt',
+          mnemonic: 'Genrule',
+          spawnExitCode: 1,
+          stderrPath: null,
+        }),
+      ],
+    },
+  ])('runs the plain build in a workspace written anew when the sparing one $title', async (testCase) =>
+  {
+    const plan = planSpecCheck(fixture);
+
+    await writeSpecBuildEvents(fixture, testCase.events);
+    await writeSpecPlainBuildEvents(buildSpecAcceptedEvents());
+    await writeSpecProfile(specProfileText);
+
+    const run = await runSpecCheck({
+      fixture: fixture,
+      env: buildSpecEnv(fixture, {
+        SPEC_BAZEL_EXIT_CODE: testCase.exitCode,
+        SPEC_BAZEL_PLAIN_EXIT_CODE: '0',
+        SPEC_BAZEL_TAMPER: '1',
+      }),
+    });
+    const result = getSpecValue(run.outcome);
+
+    expect(result.packages.map((checkedPackage) => checkedPackage.state)).toEqual(['accepted', 'accepted']);
+    expect(getSpecNotices(run.events)).toEqual([
+      SPEC_PROFILE_SENTENCE,
+      `Bazel exited with the code ${testCase.exitCode} before it decided every crate, so bell check builds once more without sparing downloads.`,
+      SPEC_PROFILE_SENTENCE,
+    ]);
+    expect(await readFile(fixture.plainArgumentsPath, 'utf8')).toBe(
+      `${plan.bazelCommands.plain.slice(1).join('\n')}\n`,
+    );
+
+    for (const file of plan.files)
+    {
+      expect(await readFile(join(plan.workspaceFolderPath, file.relativePath), 'utf8')).toBe(file.text);
+    }
+
+    expect(await isPathPresent(join(plan.workspaceFolderPath, '.bazelrc'))).toBe(false);
+    expect(await isPathPresent(join(plan.workspaceFolderPath, 'geometry', 'src', 'added.rt'))).toBe(false);
+  });
+
+  it('answers the plain build alone, also where it decides less than the sparing one', async () =>
+  {
+    await writeSpecBuildEvents(fixture, buildAcceptedGeometryEvents(fixture.outputFolderPath));
+    await writeSpecPlainBuildEvents([]);
+
+    const run = await runSpecCheck({
+      fixture: fixture,
+      env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '1', SPEC_BAZEL_PLAIN_EXIT_CODE: '36' }),
+    });
+
+    expect(getSpecValue(run.outcome).packages[0]).toMatchObject({
+      state: 'undecided',
+      cause: { kind: 'bazel-ended', end: { kind: 'exited', exitCode: 36 } },
+    });
+  });
+
+  it('runs no second build for a refused library, whose verdict Bazel never built', async () =>
+  {
+    await writeSpecBuildEvents(fixture, [
+      buildFailedActionEvent({
+        label: '//geometry:geometry',
+        mnemonic: 'RattleTheorem',
+        spawnExitCode: 1,
+        stderrPath: null,
+      }),
+    ]);
+
+    const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '1' }) });
+
+    expect(run.outcome.success).toBe(true);
+    expect(getSpecNotices(run.events)).toEqual([]);
+    expect(await isPathPresent(fixture.plainArgumentsPath)).toBe(false);
+  });
+
+  it.each<{ title: string; values: Record<string, string>; timeout: string; }>([
+    { title: 'a timeout', values: { SPEC_BAZEL_SLEEP: '1' }, timeout: '1' },
+    { title: 'the interrupt code 8', values: { SPEC_BAZEL_EXIT_CODE: '8' }, timeout: '600' },
+    { title: 'the code 137 of a kill', values: { SPEC_BAZEL_EXIT_CODE: '137' }, timeout: '600' },
+  ])('runs no second build after $title', async (testCase) =>
+  {
+    const run = await runSpecCheck({
+      fixture: fixture,
+      env: buildSpecEnv(fixture, testCase.values),
+      timeout: testCase.timeout,
+    });
+
+    expect(getSpecValue(run.outcome).packages[0]?.state).toBe('undecided');
+    expect(await isPathPresent(fixture.argumentsPath)).toBe(true);
+    expect(await isPathPresent(fixture.plainArgumentsPath)).toBe(false);
+  }, 15_000);
+
+  it('gives the second build what the first left of the timeout', async () =>
+  {
+    const startedAtMs = Date.parse('2026-01-01T00:00:00.000Z');
+    // The first build takes all but one second of the timeout.
+    const times = [new Date(startedAtMs), new Date(startedAtMs + 599_000)];
+
+    const run = await runSpecCheck({
+      fixture: fixture,
+      env: buildSpecEnv(fixture, { SPEC_BAZEL_EXIT_CODE: '48', SPEC_BAZEL_PLAIN_SLEEP: '1' }),
+      timeout: '600',
+      now: () =>
+      {
+        return times.shift() ?? new Date(startedAtMs + 599_000);
+      },
+    });
+
+    expect(await isPathPresent(fixture.plainArgumentsPath)).toBe(true);
+    expect(getSpecValue(run.outcome).packages[0]).toMatchObject({
+      state: 'undecided',
+      cause: { kind: 'timed-out' },
+    });
+  }, 15_000);
+
+  it('builds with the downloads of a tree that carries offline/, whose lockfile is read-only', async () =>
+  {
+    const offlineFolderPath = join(fixture.rattleTreePath, 'offline');
+    const lockfilePath = join(offlineFolderPath, 'MODULE.bazel.lock');
+
+    await mkdir(join(offlineFolderPath, 'repository-cache'), { recursive: true });
+    await writeFile(lockfilePath, '{"offline":true}\n');
+    await chmod(lockfilePath, 0o444);
+    await writeSpecBuildEvents(fixture, buildSpecAcceptedEvents());
+
+    // The second run writes over the workspace of the first.
+    await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, {}) });
+    const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, {}) });
+
+    const bazelArguments = (await readFile(fixture.argumentsPath, 'utf8')).split('\n');
+
+    expect(run.outcome.success).toBe(true);
+    expect(bazelArguments).toEqual(expect.arrayContaining([
+      '--lockfile_mode=error',
+      `--repository_cache=${join(offlineFolderPath, 'repository-cache')}`,
+      '--repository_disable_download',
+      '--repo_contents_cache=',
+    ]));
+    expect(await readFile(join(planSpecCheck(fixture).workspaceFolderPath, 'MODULE.bazel.lock'), 'utf8')).toBe(
+      '{"offline":true}\n',
+    );
+  });
+
+  it('builds with the own lockfile of a tree that carries half of offline/', async () =>
+  {
+    await mkdir(join(fixture.rattleTreePath, 'offline'));
+    await writeFile(join(fixture.rattleTreePath, 'offline', 'MODULE.bazel.lock'), '{"offline":true}\n');
+    await writeFile(join(fixture.rattleTreePath, 'MODULE.bazel.lock'), '{"own":true}\n');
+    await writeSpecBuildEvents(fixture, buildSpecAcceptedEvents());
+
+    const plan = planSpecCheck(fixture);
+    const run = await runSpecCheck({ fixture: fixture, env: buildSpecEnv(fixture, {}) });
+
+    expect(run.outcome.success).toBe(true);
+    expect(await readFile(fixture.argumentsPath, 'utf8')).toBe(`${plan.bazelCommands.sparing.slice(1).join('\n')}\n`);
+    expect(await readFile(join(plan.workspaceFolderPath, 'MODULE.bazel.lock'), 'utf8')).toBe('{"own":true}\n');
+  });
 });
 
 // The run of a fake docker: finds the program of the container and acts as it. Bazel is the fake of the fixture, whose
@@ -858,7 +1140,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
       { kind: 'compiler-output', stream: 'stdout', line: 'bazel says out' },
       { kind: 'compiler-output', stream: 'stderr', line: 'bazel says err' },
     ]);
-    expect(await readFile(fixture.argumentsPath, 'utf8')).toBe(`${plan.bazelCommand.slice(1).join('\n')}\n`);
+    expect(await readFile(fixture.argumentsPath, 'utf8')).toBe(`${plan.bazelCommands.sparing.slice(1).join('\n')}\n`);
   });
 
   it('refuses a package with the goal and the place of a stderr that lies in the volume alone', async () =>

@@ -1,15 +1,15 @@
-import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
+import type { ChildProcessEnd, ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 import type { CheckCommandResult } from '@rattlebell/contract/command-json';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { OpenAssumption, PlatformCheckProvenance } from '@rattlebell/contract/platform-checks';
 import type { ToolchainTarget } from '@rattlebell/contract/toolchains';
 import type { Version } from '@rattlebell/contract/versions';
 
-import type { Command, CommandContext } from '../command.ts';
+import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
 import type { ProofKitStoreReader } from '../lib/toolchain-store.ts';
 import type { BodiesFile } from '../resolve/bodies-file.ts';
 import type { BuildEventSummary } from '../resolve/build-events.ts';
-import type { PackageCheckResult, PackageCheckUndecidedCause } from '../resolve/check-outcome.ts';
+import type { CrateRunOutcome, PackageCheckResult, PackageCheckUndecidedCause } from '../resolve/check-outcome.ts';
 import type { CheckPlan } from '../resolve/check-plan.ts';
 import type { Bazel } from '../toolchain/bazel/bazel.ts';
 import type { CompilerRoute } from '../toolchain/host.ts';
@@ -36,12 +36,14 @@ import { copyCrateSources } from '../lib/crate-sources.ts';
 import { attemptFileSystemCall, attemptFileSystemCallTolerating, deleteFolderTree } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatErrorText } from '../lib/format-error.ts';
+import { formatBazelPhaseTimes, parseBazelProfile } from '../resolve/bazel-profile.ts';
 import { findBazelVersionFault } from '../resolve/bazel-version.ts';
 import { BODIES_FILE_MAX_BYTES, findDeclaredAssumptions, listCheckBodiesFiles } from '../resolve/bodies-file.ts';
 import { parseBuildEvents } from '../resolve/build-events.ts';
 import {
   DIAGNOSTIC_MAX_LENGTH,
   getCheckExitStatus,
+  hasCrateLeftOpen,
   toCrateRunOutcomes,
   toPackageCheckResults,
 } from '../resolve/check-outcome.ts';
@@ -50,7 +52,7 @@ import { formatPlatformCheckRefusal } from '../resolve/refusal-text.ts';
 import { createContainerBazel } from '../toolchain/bazel/container.ts';
 import { createNativeBazel } from '../toolchain/bazel/native.ts';
 import { HOST_TOOLCHAIN_TARGET, hostToCompilerRoute } from '../toolchain/host.ts';
-import { findTreeX86ModelPath, findVerifiedBuildTree } from '../toolchain/rattle-tree.ts';
+import { findTreeX86ModelPath, findVerifiedBuildTree, loadTreeDownloads } from '../toolchain/rattle-tree.ts';
 
 export type CheckResult = {
   // The target every crate was built for.
@@ -151,7 +153,7 @@ const loadCheckProvenance = async (params: {
   };
 };
 
-// Deletes what an earlier run left, so no file of it stays in the workspace or passes for an event of this run.
+// Deletes what an earlier build left, so no file of it stays in the workspace or passes for an event of the next one.
 const createCheckWorkspace = async (plan: CheckPlan): Promise<BellResult<null>> =>
 {
   const cleared = await attemptFileSystemCall({
@@ -161,6 +163,7 @@ const createCheckWorkspace = async (plan: CheckPlan): Promise<BellResult<null>> 
     {
       await deleteFolderTree(plan.workspaceFolderPath);
       await rm(plan.buildEventsPath, { force: true });
+      await rm(plan.profilePath, { force: true });
     },
   });
 
@@ -218,7 +221,6 @@ const createBazel = async (params: {
       const bazel = createNativeBazel({
         workspaceFolderPath: params.workspaceFolderPath,
         env: childEnv,
-        timeout: params.timeout,
       });
 
       return { success: true, value: bazel };
@@ -257,17 +259,21 @@ const findBazelFault = async (params: {
 }): Promise<BellError | null> =>
 {
   const versionLines: string[] = [];
-  const end = await params.bazel.run(['bazel', '--version'], (stream, line) =>
-  {
-    switch (stream)
+  const end = await params.bazel.run({
+    command: ['bazel', '--version'],
+    timeout: params.timeout,
+    onLine: (stream, line) =>
     {
-      case 'stdout':
-        versionLines.push(line);
-        break;
-      case 'stderr':
-        params.bazel.versionProbe.reportStderrLine(line);
-        break;
-    }
+      switch (stream)
+      {
+        case 'stdout':
+          versionLines.push(line);
+          break;
+        case 'stderr':
+          params.bazel.versionProbe.reportStderrLine(line);
+          break;
+      }
+    },
   });
 
   if (!end.success)
@@ -294,22 +300,15 @@ const findBazelFault = async (params: {
   });
 };
 
-// Bazel may end before it writes the file, which then holds no event.
-const loadBuildEventsText = async (buildEventsPath: string): Promise<BellResult<string>> =>
+// Null for a file Bazel ended without writing.
+const loadBazelFileText = (path: string): Promise<BellResult<string | null>> =>
 {
-  const text = await attemptFileSystemCallTolerating({
+  return attemptFileSystemCallTolerating({
     action: 'read',
-    path: buildEventsPath,
+    path: path,
     toleratedSystemCodes: ['ENOENT'],
-    call: () => readFile(buildEventsPath, 'utf8'),
+    call: () => readFile(path, 'utf8'),
   });
-
-  if (!text.success)
-  {
-    return text;
-  }
-
-  return { success: true, value: text.value ?? '' };
 };
 
 // Null for another URI and for a file:// URI that names no local path, such as one with a host.
@@ -401,6 +400,139 @@ const loadDeclarations = async (params: {
   }
 
   return declarations;
+};
+
+// The times only inform, so a profile that is missing or cannot be read reports nothing.
+const reportBazelPhaseTimes = async (profilePath: string, report: ReportCommandEvent): Promise<void> =>
+{
+  const text = await loadBazelFileText(profilePath);
+
+  if (!text.success || text.value === null)
+  {
+    return;
+  }
+
+  const times = parseBazelProfile(text.value);
+
+  if (times !== null)
+  {
+    report({ kind: 'notice', text: formatBazelPhaseTimes(times) });
+  }
+};
+
+type CheckBuild = {
+  end: ChildProcessEnd;
+  events: BuildEventSummary;
+  outcomes: CrateRunOutcome[];
+};
+
+const runCheckBuild = async (params: {
+  bazel: Bazel;
+  plan: CheckPlan;
+  command: string[];
+  timeout: ChildProcessTimeout | null;
+  report: ReportCommandEvent;
+}): Promise<BellResult<CheckBuild>> =>
+{
+  const end = await params.bazel.run({
+    command: params.command,
+    timeout: params.timeout,
+    onLine: (stream, line) =>
+    {
+      params.report({ kind: 'compiler-output', stream: stream, line: line });
+    },
+  });
+
+  if (!end.success)
+  {
+    return end;
+  }
+
+  const buildEventsText = await loadBazelFileText(params.plan.buildEventsPath);
+
+  if (!buildEventsText.success)
+  {
+    return buildEventsText;
+  }
+
+  const events = parseBuildEvents(buildEventsText.value ?? '');
+  const diagnostics = await loadDiagnostics(params.bazel, events);
+  const declarations = await loadDeclarations({
+    bazel: params.bazel,
+    events: events,
+    bodiesFiles: listCheckBodiesFiles(params.plan.crates),
+  });
+  const outcomes = toCrateRunOutcomes({
+    crates: params.plan.crates,
+    events: events,
+    runEnd: end.value,
+    diagnostics: diagnostics,
+    declarations: declarations,
+  });
+
+  await reportBazelPhaseTimes(params.plan.profilePath, params.report);
+
+  return { success: true, value: { end: end.value, events: events, outcomes: outcomes } };
+};
+
+// The clock may step back, which must not lengthen the timeout.
+const buildRemainingTimeout = (timeout: ChildProcessTimeout | null, elapsedMs: number): ChildProcessTimeout | null =>
+{
+  if (timeout === null)
+  {
+    return null;
+  }
+
+  return { afterMs: Math.max(1, timeout.afterMs - Math.max(0, elapsedMs)), graceMs: timeout.graceMs };
+};
+
+// Builds without the downloads a check can spare, and once more with them when that build left a crate open, since the
+// fault may lie in what it spared. The last build alone decides.
+const runCheckBuilds = async (params: {
+  bazel: Bazel;
+  plan: CheckPlan;
+  timeout: ChildProcessTimeout | null;
+  context: CommandContext;
+}): Promise<BellResult<CheckBuild>> =>
+{
+  const startedAt = params.context.now();
+  const sparingBuild = await runCheckBuild({
+    bazel: params.bazel,
+    plan: params.plan,
+    command: params.plan.bazelCommands.sparing,
+    timeout: params.timeout,
+    report: params.context.report,
+  });
+
+  if (!sparingBuild.success || !hasCrateLeftOpen(sparingBuild.value.outcomes))
+  {
+    return sparingBuild;
+  }
+
+  const elapsedMs = params.context.now().getTime() - startedAt.getTime();
+
+  params.context.report({
+    kind: 'notice',
+    text: `Bazel ${
+      formatChildProcessOutcome(sparingBuild.value.end)
+    } before it decided every crate, so ${COMMAND_TEXT} builds once more without sparing downloads.`,
+  });
+
+  // An action of the first build may have written into the workspace.
+  const workspace = await createCheckWorkspace(params.plan);
+
+  if (!workspace.success)
+  {
+    return workspace;
+  }
+
+  return runCheckBuild({
+    bazel: params.bazel,
+    plan: params.plan,
+    command: params.plan.bazelCommands.plain,
+    timeout: buildRemainingTimeout(params.timeout, elapsedMs),
+    report: params.context.report,
+  });
 };
 
 const formatUndecidedCause = (cause: PackageCheckUndecidedCause): string =>
@@ -519,6 +651,7 @@ export const checkCommand: Command<'check', CheckResult> = {
       rattleTreePath: tree.value.folderPath,
       x86ModelPath: findTreeX86ModelPath(tree.value),
       bazelVersionText: bazelVersionText.value,
+      treeDownloads: await loadTreeDownloads(tree.value.folderPath),
     });
 
     if (!plan.success)
@@ -563,45 +696,26 @@ export const checkCommand: Command<'check', CheckResult> = {
       progress: null,
     });
 
-    const runEnd = await bazel.value.run(plan.value.bazelCommand, (stream, line) =>
-    {
-      context.report({ kind: 'compiler-output', stream: stream, line: line });
-    });
-
-    if (!runEnd.success)
-    {
-      return runEnd;
-    }
-
-    const buildEventsText = await loadBuildEventsText(plan.value.buildEventsPath);
-
-    if (!buildEventsText.success)
-    {
-      return buildEventsText;
-    }
-
-    const events = parseBuildEvents(buildEventsText.value);
-    const diagnostics = await loadDiagnostics(bazel.value, events);
-    const declarations = await loadDeclarations({
+    const build = await runCheckBuilds({
       bazel: bazel.value,
-      events: events,
-      bodiesFiles: listCheckBodiesFiles(plan.value.crates),
+      plan: plan.value,
+      timeout: timeout.value,
+      context: context,
     });
-    const outcomes = toCrateRunOutcomes({
-      crates: plan.value.crates,
-      events: events,
-      runEnd: runEnd.value,
-      diagnostics: diagnostics,
-      declarations: declarations,
-    });
+
+    if (!build.success)
+    {
+      return build;
+    }
+
     const result: CheckResult = {
       target: HOST_TOOLCHAIN_TARGET,
       provenance: provenance.value,
-      packages: toPackageCheckResults(outcomes),
+      packages: toPackageCheckResults(build.value.outcomes),
     };
     const hostFault = bazel.value.findHostFault({
-      end: runEnd.value,
-      failedActionExitCodes: events.failedActions.map((action) => action.exitCode),
+      end: build.value.end,
+      failedActionExitCodes: build.value.events.failedActions.map((action) => action.exitCode),
     });
 
     if (hostFault !== null)

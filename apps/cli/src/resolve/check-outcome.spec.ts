@@ -20,6 +20,7 @@ import {
   DIAGNOSTIC_MAX_LENGTH,
   findRefusedGoal,
   getCheckExitStatus,
+  hasCrateLeftOpen,
   toCrateRunOutcomes,
   toPackageCheckResults,
 } from './check-outcome.ts';
@@ -927,6 +928,61 @@ describe('toPackageCheckResults', () =>
         { name: 'top', version: '1.0.0', state: 'accepted' },
       ]);
     });
+  });
+});
+
+describe('hasCrateLeftOpen', () =>
+{
+  const lib = buildSpecCheckCrate({ name: 'lib' });
+
+  const buildSpecEndedOutcome = (end: Exclude<ChildProcessEnd, { kind: 'timed-out'; }>): TargetRunOutcome =>
+  {
+    return { kind: 'not-built', cause: { kind: 'bazel-ended', end: end } };
+  };
+
+  const leftOpen = buildSpecEndedOutcome({ kind: 'exited', exitCode: 1 });
+  const timedOut: TargetRunOutcome = { kind: 'not-built', cause: { kind: 'timed-out' } };
+  const refused = buildSpecStepFailedOutcome({ mnemonic: 'RattleTheorem', diagnostic: null });
+
+  it.each<{ title: string; ownOutcome: TargetRunOutcome; verdictOutcome: TargetRunOutcome; leftOpen: boolean; }>([
+    { title: 'an own target Bazel did not reach', ownOutcome: leftOpen, verdictOutcome: leftOpen, leftOpen: true },
+    { title: 'a verdict Bazel did not reach', ownOutcome: specBuilt, verdictOutcome: leftOpen, leftOpen: true },
+    { title: 'a crate that is built', ownOutcome: specBuilt, verdictOutcome: specBuilt, leftOpen: false },
+    { title: 'a failed crate without a verdict', ownOutcome: refused, verdictOutcome: leftOpen, leftOpen: false },
+    { title: 'a timeout', ownOutcome: timedOut, verdictOutcome: timedOut, leftOpen: false },
+    {
+      title: 'a crate above one not built',
+      ownOutcome: buildSpecBelowNotBuiltOutcome(['base']),
+      verdictOutcome: buildSpecBelowNotBuiltOutcome(['base']),
+      leftOpen: false,
+    },
+  ])('answers $leftOpen for $title', (testCase) =>
+  {
+    const outcomes = [
+      buildSpecRunOutcome({ crate: buildSpecCheckCrate({ name: 'base' }), ownOutcome: specBuilt }),
+      buildSpecRunOutcome({
+        crate: lib,
+        ownOutcome: testCase.ownOutcome,
+        verdictOutcome: testCase.verdictOutcome,
+      }),
+    ];
+
+    expect(hasCrateLeftOpen(outcomes)).toBe(testCase.leftOpen);
+  });
+
+  it.each<{ end: Exclude<ChildProcessEnd, { kind: 'timed-out'; }>; leftOpen: boolean; }>([
+    { end: { kind: 'exited', exitCode: 0 }, leftOpen: true },
+    { end: { kind: 'exited', exitCode: 8 }, leftOpen: false },
+    { end: { kind: 'exited', exitCode: 48 }, leftOpen: true },
+    { end: { kind: 'exited', exitCode: 127 }, leftOpen: true },
+    { end: { kind: 'exited', exitCode: 128 }, leftOpen: false },
+    { end: { kind: 'exited', exitCode: 137 }, leftOpen: false },
+    { end: { kind: 'killed', signal: 'SIGKILL' }, leftOpen: false },
+  ])('answers $leftOpen for a crate not built when the end is $end', (testCase) =>
+  {
+    const outcome = buildSpecRunOutcome({ crate: lib, ownOutcome: buildSpecEndedOutcome(testCase.end) });
+
+    expect(hasCrateLeftOpen([outcome])).toBe(testCase.leftOpen);
   });
 });
 

@@ -30,6 +30,7 @@ export const createContainerBazel = async (params: {
   platform: string;
   // The environment of the docker client, without the variables of bell.
   env: Record<string, string>;
+  // Bounds the probe of docker and each read of a file; a run of Bazel brings its own.
   timeout: ChildProcessTimeout | null;
   report: ReportCommandEvent;
 }): Promise<BellResult<Bazel>> =>
@@ -83,23 +84,28 @@ export const createContainerBazel = async (params: {
     platform: params.platform,
     runFailedCode: 'docker-run-failed',
     env: params.env,
-    timeout: params.timeout,
   } as const;
 
   return {
     success: true,
     value: {
-      run: (command, onLine) =>
+      run: (bazelRun) =>
       {
         const run = buildBazelDockerRun({
-          command: command,
+          command: bazelRun.command,
           containerName: containerName,
           workspaceFolderPath: params.workspaceFolderPath,
           bindMounts: bindMounts.value,
           user: params.user,
         });
 
-        return runDockerContainer({ ...checkContainerSettings, run: run, programText: 'Bazel', onLine: onLine });
+        return runDockerContainer({
+          ...checkContainerSettings,
+          run: run,
+          programText: 'Bazel',
+          timeout: bazelRun.timeout,
+          onLine: bazelRun.onLine,
+        });
       },
       loadFileStart: async (path, byteCount) =>
       {
@@ -112,6 +118,7 @@ export const createContainerBazel = async (params: {
             ...checkContainerSettings,
             run: run,
             programText: 'the reader of a file of Bazel',
+            timeout: params.timeout,
             onLine: (stream, line) =>
             {
               if (stream === 'stdout')

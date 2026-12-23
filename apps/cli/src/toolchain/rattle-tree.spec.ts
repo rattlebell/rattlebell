@@ -22,6 +22,7 @@ import {
   findTreeX86ModelPath,
   findVerifiedBuildTree,
   loadRattleTreeFolders,
+  loadTreeDownloads,
   RATTLE_TREE_VERIFIED_BUILD_PATHS,
 } from './rattle-tree.ts';
 
@@ -244,6 +245,79 @@ describe('findTreeX86ModelPath', () =>
   it('answers nothing for a checkout, whose module finds the model beside itself', () =>
   {
     expect(findTreeX86ModelPath({ kind: 'rattle-home', folderPath: '/home/dev/rattle/rattle' })).toBeNull();
+  });
+});
+
+describe('loadTreeDownloads', () =>
+{
+  const createSpecTree = async (params: {
+    files: Record<string, string>;
+    folderPaths: string[];
+  }): Promise<string> =>
+  {
+    const treePath = await createTemporaryFolder();
+
+    await mkdir(join(treePath, 'offline'));
+
+    for (const folderPath of params.folderPaths)
+    {
+      await mkdir(join(treePath, folderPath));
+    }
+
+    for (const [path, text] of Object.entries(params.files))
+    {
+      await writeFile(join(treePath, path), text);
+    }
+
+    return treePath;
+  };
+
+  it('answers offline for a tree with the lockfile and the repository cache of offline/', async () =>
+  {
+    const treePath = await createSpecTree({
+      files: { 'MODULE.bazel.lock': 'own', 'offline/MODULE.bazel.lock': 'offline' },
+      folderPaths: ['offline/repository-cache'],
+    });
+
+    expect(await loadTreeDownloads(treePath)).toEqual({
+      kind: 'offline',
+      moduleLockfileText: 'offline',
+      repositoryCachePath: join(treePath, 'offline', 'repository-cache'),
+    });
+  });
+
+  it.each<{ title: string; files: Record<string, string>; folderPaths: string[]; }>([
+    { title: 'without offline/', files: {}, folderPaths: [] },
+    { title: 'without the repository cache', files: { 'offline/MODULE.bazel.lock': 'offline' }, folderPaths: [] },
+    {
+      title: 'with a file in place of the repository cache',
+      files: { 'offline/MODULE.bazel.lock': 'offline', 'offline/repository-cache': '' },
+      folderPaths: [],
+    },
+    { title: 'without the lockfile of offline/', files: {}, folderPaths: ['offline/repository-cache'] },
+    {
+      title: 'with a lockfile of offline/ it cannot read',
+      files: {},
+      folderPaths: ['offline/repository-cache', 'offline/MODULE.bazel.lock'],
+    },
+  ])('answers its own lockfile for a tree $title', async (testCase) =>
+  {
+    const treePath = await createSpecTree({
+      files: { ...testCase.files, 'MODULE.bazel.lock': 'own' },
+      folderPaths: testCase.folderPaths,
+    });
+
+    expect(await loadTreeDownloads(treePath)).toEqual({ kind: 'locked', moduleLockfileText: 'own' });
+  });
+
+  it.each([
+    { title: 'without a lockfile', folderPaths: [] },
+    { title: 'whose lockfile it cannot read', folderPaths: ['MODULE.bazel.lock'] },
+  ])('answers none for a tree $title', async (testCase) =>
+  {
+    const treePath = await createSpecTree({ files: {}, folderPaths: testCase.folderPaths });
+
+    expect(await loadTreeDownloads(treePath)).toEqual({ kind: 'none' });
   });
 });
 

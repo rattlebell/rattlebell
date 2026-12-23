@@ -1,4 +1,3 @@
-import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 import type { BellError } from '@rattlebell/contract/errors';
 
 import type { Bazel } from './bazel.ts';
@@ -50,18 +49,17 @@ const loadFileStart = async (path: string, byteCount: number): Promise<Uint8Arra
 export const createNativeBazel = (params: {
   workspaceFolderPath: string;
   env: Record<string, string>;
-  timeout: ChildProcessTimeout | null;
 }): Bazel =>
 {
   return {
-    run: async (command, onLine) =>
+    run: async (bazelRun) =>
     {
       const outcome = await runChildProcess({
-        command: command,
+        command: bazelRun.command,
         folderPath: params.workspaceFolderPath,
         env: params.env,
-        onLine: onLine,
-        timeout: params.timeout,
+        onLine: bazelRun.onLine,
+        timeout: bazelRun.timeout,
       });
 
       if (outcome.kind === 'not-started')

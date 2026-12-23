@@ -12,6 +12,8 @@ import { orderProjectCrates } from './build-plan.ts';
 // Relative to the folder of the project.
 const CHECK_WORKSPACE_FOLDER_PATH = '.rattlebell/check/workspace';
 const CHECK_BUILD_EVENTS_PATH = '.rattlebell/check/build-events.json';
+// Bazel compresses the profile when its path ends in .gz.
+const CHECK_PROFILE_PATH = '.rattlebell/check/bazel-profile.json';
 
 const CHECK_COMMAND_TEXT = 'bell check';
 
@@ -20,7 +22,34 @@ const RATTLE_MODULE_NAME = 'rattle';
 const RATTLE_RULES_LABEL = '@rattle//bazel:rules.bzl';
 const RATTLE_STD_LABEL = '@rattle//library/std';
 
+// The lockfile Bazel reads at the root of a module.
+export const MODULE_LOCKFILE_NAME = 'MODULE.bazel.lock';
+
 const GENERATED_FILE_HEADER = '# Written by bell check, which writes it anew on each run.';
+
+// No crate name holds a hyphen, so no crate of the project shares the folder.
+const PROVER_STAND_IN_FOLDER_NAME = 'prover-stand-in';
+// The repository of the prover @antt_src//:antt, the only way the Rust toolchain enters the build.
+const PROVER_REPOSITORY_NAME = 'rattle++antt_src+antt_src';
+
+type TreeDownloadsOffline = {
+  kind: 'offline';
+  moduleLockfileText: string;
+  repositoryCachePath: string;
+};
+
+type TreeDownloadsLocked = {
+  kind: 'locked';
+  moduleLockfileText: string;
+};
+
+type TreeDownloadsNone = {
+  kind: 'none';
+};
+
+// What a Rattle tree carries of the downloads of Bazel: all of them, the lockfile that spares those of the module
+// files, or nothing.
+export type TreeDownloads = TreeDownloadsOffline | TreeDownloadsLocked | TreeDownloadsNone;
 
 // The rule of Rattle that builds the crate: rattle_library or rattle_binary.
 export type CheckCrateKind = 'library' | 'program';
@@ -56,13 +85,20 @@ export type CheckSourceCopy = {
   workspaceCrateFolderPath: string;
 };
 
+export type CheckBazelCommands = {
+  // Spares the downloads no check needs; a fault in what it spares them with leaves a crate open.
+  sparing: string[];
+  plain: string[];
+};
+
 export type CheckPlan = {
   workspaceFolderPath: string;
   buildEventsPath: string;
+  profilePath: string;
   files: CheckWorkspaceFile[];
   sourceCopies: CheckSourceCopy[];
   // Run in the workspace folder.
-  bazelCommand: string[];
+  bazelCommands: CheckBazelCommands;
   // Every crate of the project, each after the crates it depends on, the root last.
   crates: CheckCrate[];
 };
@@ -341,6 +377,79 @@ const buildX86ModelFlags = (x86ModelPath: string | null): string[] =>
   return [`--repo_env=X86_MODEL=${x86ModelPath}`];
 };
 
+const buildModuleLockfileFiles = (treeDownloads: TreeDownloads): CheckWorkspaceFile[] =>
+{
+  switch (treeDownloads.kind)
+  {
+    case 'offline':
+    case 'locked':
+      return [{ relativePath: MODULE_LOCKFILE_NAME, text: treeDownloads.moduleLockfileText }];
+    case 'none':
+      return [];
+  }
+};
+
+// Its target fails when a step runs it, so nothing passes for proved by it.
+const PROVER_STAND_IN_BUILD_FILE_TEXT = `${GENERATED_FILE_HEADER}
+
+genrule(
+    name = "antt",
+    outs = ["antt.sh"],
+    cmd = "echo 'bell check spared the download of the prover, which a step of this build needs.' >&2; exit 1",
+    executable = True,
+    visibility = ["//visibility:public"],
+)
+`;
+
+const proverStandInFiles: CheckWorkspaceFile[] = [
+  { relativePath: `${PROVER_STAND_IN_FOLDER_NAME}/REPO.bazel`, text: '' },
+  { relativePath: `${PROVER_STAND_IN_FOLDER_NAME}/BUILD.bazel`, text: PROVER_STAND_IN_BUILD_FILE_TEXT },
+];
+
+const buildOfflineFlags = (treeDownloads: TreeDownloads): string[] =>
+{
+  switch (treeDownloads.kind)
+  {
+    case 'offline':
+      return [
+        '--lockfile_mode=error',
+        `--repository_cache=${treeDownloads.repositoryCachePath}`,
+        '--repository_disable_download',
+        // Without the empty value Bazel crashes with the code 37 on a read-only kit.
+        '--repo_contents_cache=',
+      ];
+    case 'locked':
+    case 'none':
+      return [];
+  }
+};
+
+const buildBazelCommand = (params: {
+  x86ModelPath: string | null;
+  buildEventsPath: string;
+  profilePath: string;
+  downloadFlags: string[];
+  targetLabels: string[];
+}): string[] =>
+{
+  return [
+    'bazel',
+    'build',
+    '--keep_going',
+    '--define=checked=take',
+    ...buildX86ModelFlags(params.x86ModelPath),
+    '--sandbox_default_allow_network=false',
+    '--incompatible_strict_action_env',
+    `--build_event_json_file=${params.buildEventsPath}`,
+    `--profile=${params.profilePath}`,
+    '--color=no',
+    '--curses=no',
+    ...params.downloadFlags,
+    '--',
+    ...params.targetLabels,
+  ];
+};
+
 export const planCheck = (params: {
   lockfile: Lockfile;
   rootManifest: Manifest;
@@ -352,6 +461,7 @@ export const planCheck = (params: {
   x86ModelPath: string | null;
   // The text of the .bazelversion of the Rattle tree.
   bazelVersionText: string;
+  treeDownloads: TreeDownloads;
 }): BellResult<CheckPlan> =>
 {
   const order = orderProjectCrates({
@@ -380,6 +490,7 @@ export const planCheck = (params: {
 
   const workspaceFolderPath = `${params.projectFolderPath}/${CHECK_WORKSPACE_FOLDER_PATH}`;
   const buildEventsPath = `${params.projectFolderPath}/${CHECK_BUILD_EVENTS_PATH}`;
+  const profilePath = `${params.projectFolderPath}/${CHECK_PROFILE_PATH}`;
 
   const verdictToken = findFreeCrateName(VERDICT_TOKEN_BASE, new Set(order.value.map((crate) => crate.name)));
 
@@ -438,6 +549,8 @@ export const planCheck = (params: {
   const files: CheckWorkspaceFile[] = [
     { relativePath: 'MODULE.bazel', text: formatModuleFile(params.rattleTreePath) },
     { relativePath: '.bazelversion', text: params.bazelVersionText },
+    ...buildModuleLockfileFiles(params.treeDownloads),
+    ...proverStandInFiles,
     ...crateBuildFiles,
     ...verdictFiles,
   ];
@@ -450,30 +563,40 @@ export const planCheck = (params: {
     };
   });
 
-  const bazelCommand = [
-    'bazel',
-    'build',
-    '--keep_going',
-    '--define=checked=take',
-    ...buildX86ModelFlags(params.x86ModelPath),
-    '--sandbox_default_allow_network=false',
-    '--incompatible_strict_action_env',
-    `--build_event_json_file=${buildEventsPath}`,
-    '--color=no',
-    '--curses=no',
-    '--',
+  const targetLabels = [
     ...crates.map((crate) => crate.ownTarget.label),
     ...libraryCrates.map((crate) => crate.verdictTarget.label),
   ];
+
+  const buildCommand = (downloadFlags: string[]): string[] =>
+  {
+    return buildBazelCommand({
+      x86ModelPath: params.x86ModelPath,
+      buildEventsPath: buildEventsPath,
+      profilePath: profilePath,
+      downloadFlags: downloadFlags,
+      targetLabels: targetLabels,
+    });
+  };
+
+  const bazelCommands: CheckBazelCommands = {
+    sparing: buildCommand([
+      `--override_repository=${PROVER_REPOSITORY_NAME}=${workspaceFolderPath}/${PROVER_STAND_IN_FOLDER_NAME}`,
+      ...buildOfflineFlags(params.treeDownloads),
+    ]),
+    // Bazel then neither reads nor writes the lockfile in the workspace, so a damaged one does no harm.
+    plain: buildCommand(['--lockfile_mode=off']),
+  };
 
   return {
     success: true,
     value: {
       workspaceFolderPath: workspaceFolderPath,
       buildEventsPath: buildEventsPath,
+      profilePath: profilePath,
       files: files,
       sourceCopies: sourceCopies,
-      bazelCommand: bazelCommand,
+      bazelCommands: bazelCommands,
       crates: crates,
     },
   };

@@ -97,9 +97,13 @@ describe('createContainerBazel', () =>
   {
     const spec = await createSpecBazel('echo out; exit 3');
     const lines: string[] = [];
-    const end = await spec.bazel.run(['bazel', 'build'], (stream, line) =>
-    {
-      lines.push(`${stream} ${line}`);
+    const end = await spec.bazel.run({
+      command: ['bazel', 'build'],
+      timeout: null,
+      onLine: (stream, line) =>
+      {
+        lines.push(`${stream} ${line}`);
+      },
     });
     const digest = createHash('sha256').update(workspaceFolderPath).digest('hex').slice(0, 12);
     const [, ...dockerArguments] = planDockerRun(buildBazelDockerRun({
@@ -119,14 +123,24 @@ describe('createContainerBazel', () =>
     expect(calls.at(-1)).toBe(dockerArguments.join(' '));
   });
 
+  it('stops a run at the timeout of that run', async () =>
+  {
+    const spec = await createSpecBazel('exec sleep 30');
+    const end = await spec.bazel.run({
+      command: ['bazel', 'build'],
+      timeout: { afterMs: 50, graceMs: 1000 },
+      onLine: () => undefined,
+    });
+
+    expect(end).toMatchObject({ success: true, value: { kind: 'timed-out' } });
+  });
+
   it('answers docker-run-failed when Docker refuses the container', async () =>
   {
     const spec = await createSpecBazel('exit 125');
+    const end = await spec.bazel.run({ command: ['bazel', '--version'], timeout: null, onLine: () => undefined });
 
-    expect(await spec.bazel.run(['bazel', '--version'], () => undefined)).toMatchObject({
-      success: false,
-      error: { code: 'docker-run-failed' },
-    });
+    expect(end).toMatchObject({ success: false, error: { code: 'docker-run-failed' } });
   });
 
   it('reads the bytes of a file that are no UTF-8 unchanged', async () =>
