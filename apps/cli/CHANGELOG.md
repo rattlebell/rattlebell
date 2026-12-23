@@ -2,6 +2,19 @@
 
 What changed for a user of `bell` in each release of the npm package `rattlebell`, the newest first. The releases up to 0.2.0 came without a changelog.
 
+## 0.5.0
+
+### Features
+
+- ask npm for a newer bell on every bell --version (#35)
+- run bell check in Docker on macOS and on Linux that is not x86-64 (#41)
+- install bell with curl and name the update command of each install (#36)
+- take only dependency combinations the platform accepted (#34)
+
+### Fixes
+
+- name only changes that help when no accepted dependency graph exists (#39)
+
 ## 0.4.0
 
 ### Features
