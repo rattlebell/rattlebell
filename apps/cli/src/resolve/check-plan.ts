@@ -5,6 +5,8 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 import type { ProjectCrate } from './build-plan.ts';
 
+import { findFreeCrateName } from '@rattlebell/contract/names';
+
 import { orderProjectCrates } from './build-plan.ts';
 
 // Relative to the folder of the project.
@@ -138,24 +140,6 @@ const buildOwnTarget = (crateName: PackageName): CheckTarget =>
 // The crate name of every generated verdict program, and the first folder of each one's Bazel package. No crate of the
 // project may bear it: such a crate would share its folder in the workspace, and its name inside the program.
 const VERDICT_TOKEN_BASE = 'verdict';
-
-const findVerdictToken = (crateNames: ReadonlySet<string>): string =>
-{
-  if (!crateNames.has(VERDICT_TOKEN_BASE))
-  {
-    return VERDICT_TOKEN_BASE;
-  }
-
-  for (let suffix = 1;; suffix += 1)
-  {
-    const candidate = `${VERDICT_TOKEN_BASE}_${suffix}`;
-
-    if (!crateNames.has(candidate))
-    {
-      return candidate;
-    }
-  }
-};
 
 const buildVerdictTarget = (params: {
   verdictToken: string;
@@ -416,7 +400,7 @@ export const planCheck = (params: {
   const workspaceFolderPath = `${params.projectFolderPath}/${CHECK_WORKSPACE_FOLDER_PATH}`;
   const buildEventsPath = `${params.projectFolderPath}/${CHECK_BUILD_EVENTS_PATH}`;
 
-  const verdictToken = findVerdictToken(new Set(order.value.map((crate) => crate.name)));
+  const verdictToken = findFreeCrateName(VERDICT_TOKEN_BASE, new Set(order.value.map((crate) => crate.name)));
 
   const plannedCrates = order.value.map((crate) =>
   {
