@@ -1,20 +1,32 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { BellResult } from '@rattlebell/contract/errors';
-import type { VersionYank } from '@rattlebell/contract/index-document';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { IndexVersion, VersionYank } from '@rattlebell/contract/index-document';
 
+import { platformCheckSchema } from '@rattlebell/contract/platform-checks';
+
+import type { SpecPlatform } from '../testing/index-versions.ts';
 import type { AddResult } from './add.ts';
 
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
+  buildSpecIntegrity,
   buildSpecLockfile,
   buildSpecManifest,
+  buildSpecPinnedManifest,
   emptyLockfileYankReport,
   publishSpecPackage,
   resetSpecWorld,
   specWorld,
 } from '../testing/dependency-commands.ts';
+import {
+  buildSpecIndexDocumentFromVersions,
+  buildSpecIndexVersion,
+  SPEC_OTHER_RATTLE_REVISION,
+  SPEC_RATTLE_REVISION,
+  specAcceptedElsewhere,
+} from '../testing/index-versions.ts';
 import { addCommand } from './add.ts';
 import { formatInstallSummary } from './install.ts';
 
@@ -49,7 +61,102 @@ const runAdd = (
   isUnsafe = false,
 ): Promise<BellResult<AddResult>> =>
 {
-  return addCommand.run({ options: { unsafe: isUnsafe }, positionals: positionals }, buildSpecCommandContext(env));
+  return addCommand.run(
+    { options: { 'unsafe': isUnsafe, 'allow-failed-proof': false }, positionals: positionals },
+    buildSpecCommandContext(env),
+  );
+};
+
+type FailedProofRun = {
+  positionals?: string[];
+  isUnsafe?: boolean;
+  // null for a run without a person.
+  answer?: string | null;
+  // The state and what belongs to it of the run the registry answers, or the error of the load.
+  detail?: Record<string, unknown> | BellError;
+};
+
+type FailedProofOutcome = {
+  added: BellResult<AddResult>;
+  questions: string[];
+  detailRequests: unknown[];
+};
+
+const FILE_PATH_VERSION = '@acme/file_path@1.4.0';
+
+const goalFailedDetail = {
+  state: 'refused',
+  finishedAt: '2026-12-02T00:00:00.000Z',
+  refusal: {
+    kind: 'goal-failed',
+    step: 'theorem',
+    goal: 'sum_positive',
+    place: { path: 'src/lib.rt', line: 12, column: 5 },
+  },
+};
+
+const detailLoadError: BellError = {
+  code: 'registry-unreachable',
+  message: 'The registry did not answer.',
+  fix: 'Try again later.',
+};
+
+// Runs the command with --allow-failed-proof, at a terminal whose person types the display name unless a case says else.
+const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<FailedProofOutcome> =>
+{
+  const context = buildSpecCommandContext();
+  const questions: string[] = [];
+  const detailRequests: unknown[] = [];
+  const detail = params.detail ?? goalFailedDetail;
+  const answer = params.answer === undefined ? '@acme/file_path' : params.answer;
+
+  const added = await addCommand.run(
+    {
+      options: { 'unsafe': params.isUnsafe ?? false, 'allow-failed-proof': true },
+      positionals: params.positionals ?? [FILE_PATH_VERSION],
+    },
+    {
+      ...context,
+      askPerson: answer === null ? null : (question) =>
+      {
+        questions.push(question);
+
+        return Promise.resolve(answer);
+      },
+      registry: {
+        ...context.registry,
+        packages: {
+          ...context.registry.packages,
+          getPlatformCheck: (request) =>
+          {
+            detailRequests.push(request);
+
+            // Only an error carries a code.
+            return Promise.resolve(
+              'code' in detail
+                ? { success: false, error: detail as BellError }
+                : {
+                  success: true,
+                  value: platformCheckSchema.parse({
+                    ...request,
+                    dependencies: {},
+                    queuedAt: '2026-12-01T00:00:00.000Z',
+                    ...detail,
+                  }),
+                },
+            );
+          },
+        },
+      },
+    },
+  );
+
+  return { added: added, questions: questions, detailRequests: detailRequests };
+};
+
+const listNoticeTexts = (): string[] =>
+{
+  return specWorld.events.flatMap((event) => event.kind === 'notice' ? [event.text] : []);
 };
 
 const yamlYank: VersionYank = { message: 'Loses keys with a dot.', yankedAt: '2026-12-01T00:00:00.000Z' };
@@ -230,5 +337,302 @@ ${formatInstallSummary(added.value.install)}`);
 
     expect(added).toMatchObject({ success: true });
     expect(specWorld.indexReads).toContain('acme__file_path');
+  });
+});
+
+const FAILURE_TEXT = '@acme/file_path 1.4.0 is refused in the theorem step, goal sum_positive at src/lib.rt:12:5.';
+const RETRY_COMMAND = 'bell add @acme/file_path@1.4.0 --allow-failed-proof';
+
+const publishFilePath = (platform: SpecPlatform): void =>
+{
+  publishSpecPackage('acme__file_path', ['1.2.0', '1.4.0'], { platforms: { '1.4.0': platform } });
+};
+
+describe('addCommand with --allow-failed-proof', () =>
+{
+  beforeEach(() =>
+  {
+    resetSpecWorld();
+    specWorld.manifest = buildSpecPinnedManifest({});
+  });
+
+  it('shows what failed, takes the typed name, and writes the exact version', async () =>
+  {
+    publishFilePath('refused');
+
+    const { added, questions, detailRequests } = await runFailedProofAdd();
+
+    if (!added.success)
+    {
+      throw new Error(added.error.message);
+    }
+
+    expect(detailRequests).toEqual([
+      { name: 'acme__file_path', version: '1.4.0', rattle: SPEC_RATTLE_REVISION, target: 'x86_64-linux' },
+    ]);
+    expect(listNoticeTexts()[0]).toBe(FAILURE_TEXT);
+    expect(questions).toEqual([
+      'To build with @acme/file_path 1.4.0 although its proof failed, type the name of the package, @acme/file_path:',
+    ]);
+    expect(specWorld.savedManifests[0]?.failedProofDependencies).toEqual({ acme__file_path: '1.4.0' });
+    expect(added.value.added).toEqual([
+      { name: 'acme__file_path', range: '1.4.0', list: 'failedProofDependencies', isUnsafe: false },
+    ]);
+    expect(addCommand.text(added.value).split('\n')[0]).toBe(
+      'Added @acme/file_path 1.4.0 to failedProofDependencies.',
+    );
+  });
+
+  it('takes the right name with blanks around it', async () =>
+  {
+    publishFilePath('refused');
+
+    const { added } = await runFailedProofAdd({ answer: '  @acme/file_path\t' });
+
+    expect(added).toMatchObject({ success: true });
+  });
+
+  it.each([
+    { title: 'dependencies', manifest: buildSpecPinnedManifest({ acme__file_path: '^1.2.0' }) },
+    {
+      title: 'unsafeDependencies',
+      manifest: buildSpecPinnedManifest({}, { unsafeDependencies: { acme__file_path: '^1.2.0' } }),
+    },
+  ])('takes the package out of $title', async ({ manifest }) =>
+  {
+    publishFilePath('refused');
+    specWorld.manifest = manifest;
+
+    await runFailedProofAdd();
+
+    expect(specWorld.savedManifests[0]).toMatchObject({
+      dependencies: {},
+      unsafeDependencies: {},
+      failedProofDependencies: { acme__file_path: '1.4.0' },
+    });
+  });
+
+  it('moves a package of failedProofDependencies back into dependencies when added without the flag', async () =>
+  {
+    publishFilePath('accepted');
+    specWorld.manifest = buildSpecPinnedManifest({}, { failedProofDependencies: { acme__file_path: '1.2.0' } });
+
+    const added = await runAdd(['acme__file_path']);
+
+    expect(added).toMatchObject({ success: true, value: { added: [{ list: 'dependencies', isUnsafe: false }] } });
+    expect(specWorld.savedManifests[0]).toMatchObject({
+      dependencies: { acme__file_path: '^1.4.0' },
+      failedProofDependencies: {},
+    });
+  });
+
+  it.each([
+    {
+      title: 'a goal',
+      refusal: goalFailedDetail.refusal,
+      text: FAILURE_TEXT,
+    },
+    {
+      title: 'a refused dependency',
+      refusal: { kind: 'dependency-refused', name: 'acme__geometry', version: '1.2.0' },
+      text: '@acme/file_path 1.4.0 is refused, since its dependency @acme/geometry 1.2.0 is refused.',
+    },
+    {
+      title: 'an open assumption',
+      refusal: { kind: 'assumption-open', assumptions: [{ kind: 'foreign', name: 'clock::now' }] },
+      text: '@acme/file_path 1.4.0 is refused, since nothing proves clock::now (a foreign function).',
+    },
+  ])('shows $title that failed', async ({ refusal, text }) =>
+  {
+    publishFilePath('refused');
+
+    await runFailedProofAdd({ detail: { ...goalFailedDetail, refusal: refusal } });
+
+    expect(listNoticeTexts()[0]).toBe(text);
+  });
+
+  it.each([
+    { title: 'without a pin', manifest: buildSpecManifest({}) },
+    { title: 'with another pin', manifest: buildSpecPinnedManifest({}) },
+  ])('names the Rattle of the check $title', async ({ manifest }) =>
+  {
+    publishFilePath([{ rattle: SPEC_OTHER_RATTLE_REVISION, state: 'refused' }]);
+    specWorld.manifest = manifest;
+
+    const { detailRequests } = await runFailedProofAdd();
+
+    expect(detailRequests).toMatchObject([{ rattle: SPEC_OTHER_RATTLE_REVISION }]);
+    expect(listNoticeTexts()[0]).toBe(
+      `${FAILURE_TEXT} It was checked with Rattle fedcba9, which this project does not pin.`,
+    );
+  });
+
+  it.each([
+    { title: 'a range', positionals: ['acme__file_path@^1.4.0'] },
+    { title: 'no version', positionals: ['acme__file_path'] },
+    { title: 'two packages', positionals: [FILE_PATH_VERSION, 'json@1.0.0'] },
+  ])('answers invalid-request for $title and names the command', async ({ positionals }) =>
+  {
+    const { added, questions } = await runFailedProofAdd({ positionals: positionals });
+
+    expect(added).toMatchObject({ success: false, error: { code: 'invalid-request' } });
+    expect(added.success ? null : added.error.fix).toContain(
+      '`bell add <name>@<exact version> --allow-failed-proof`',
+    );
+    expect(questions).toEqual([]);
+    expect(specWorld.writes).toEqual([]);
+  });
+
+  it('refuses both flags together and says which one covers what', async () =>
+  {
+    const { added } = await runFailedProofAdd({ isUnsafe: true });
+
+    expect(added).toEqual({
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: 'bell add takes --unsafe or --allow-failed-proof, not both.',
+        fix:
+          'Use --unsafe for packages the platform has not accepted, which never takes a version it refused, or `bell add <name>@<exact version> --allow-failed-proof` for one version it refused.',
+      },
+    });
+    expect(specWorld.writes).toEqual([]);
+  });
+
+  it.each<{ title: string; platform: SpecPlatform; command: string; }>([
+    { title: 'accepted', platform: 'accepted', command: '`bell add @acme/file_path@1.4.0`' },
+    { title: 'pending', platform: 'pending', command: '`bell add @acme/file_path@1.4.0 --unsafe`' },
+    { title: 'undecided', platform: 'undecided', command: '`bell add @acme/file_path@1.4.0 --unsafe`' },
+    {
+      title: 'accepted elsewhere',
+      platform: specAcceptedElsewhere,
+      command: '`bell add @acme/file_path@1.4.0 --unsafe`',
+    },
+  ])('names the command for a version that is $title', async ({ platform, command }) =>
+  {
+    publishFilePath(platform);
+
+    const { added, questions, detailRequests } = await runFailedProofAdd();
+
+    expect(added).toMatchObject({ success: false, error: { code: 'invalid-request' } });
+    expect(added.success ? null : added.error.fix).toContain(command);
+    expect([questions, detailRequests, specWorld.writes]).toEqual([[], [], []]);
+  });
+
+  it('names --unsafe for a version the platform does not check', async () =>
+  {
+    publishSpecPackage('acme__file_path', ['1.4.0'], { isCheckedByPlatform: false, platforms: { '1.4.0': null } });
+
+    const { added } = await runFailedProofAdd();
+
+    expect(added).toMatchObject({ success: false, error: { code: 'invalid-request' } });
+    expect(added.success ? null : added.error.fix).toContain('`bell add @acme/file_path@1.4.0 --unsafe`');
+    expect(specWorld.writes).toEqual([]);
+  });
+
+  it.each<{ title: string; versions: IndexVersion[]; message: string; }>([
+    { title: 'not listed', versions: [], message: '@acme/file_path 1.4.0 is not listed by its registry.' },
+    {
+      title: 'unpublished',
+      versions: [
+        buildSpecIndexVersion({
+          name: 'acme__file_path',
+          version: '1.4.0',
+          integrity: buildSpecIntegrity('acme__file_path', '1.4.0'),
+          publishedAt: '2025-01-01T00:00:00.000Z',
+          state: 'unpublished',
+          platform: 'refused',
+        }),
+      ],
+      message: '@acme/file_path 1.4.0 is unpublished.',
+    },
+  ])('answers version-unsatisfied for a version that is $title', async ({ versions, message }) =>
+  {
+    specWorld.documents.push(buildSpecIndexDocumentFromVersions({ name: 'acme__file_path', versions: versions }));
+
+    const { added } = await runFailedProofAdd();
+
+    expect(added).toMatchObject({ success: false, error: { code: 'version-unsatisfied', message: message } });
+    expect(specWorld.writes).toEqual([]);
+  });
+
+  it.each<{ title: string; detail: Record<string, unknown> | BellError; error: Partial<BellError>; }>([
+    {
+      title: 'does not load',
+      detail: detailLoadError,
+      error: {
+        code: 'registry-unreachable',
+        message:
+          'The platform refused @acme/file_path 1.4.0, but the check that says what failed did not load: The registry did not answer.',
+        fix: 'Try again later.',
+      },
+    },
+    {
+      title: 'reads another state',
+      detail: { state: 'pending' },
+      error: {
+        code: 'version-not-accepted',
+        message:
+          'The registry lists @acme/file_path 1.4.0 as refused, but its latest check is pending and shows no failure, so there is nothing to allow yet.',
+      },
+    },
+    {
+      title: 'has a refusal of an unknown kind',
+      detail: { ...goalFailedDetail, refusal: { kind: 'moon-phase' } },
+      error: {
+        code: 'version-not-accepted',
+        fix: `Update bell to its newest version, then run \`${RETRY_COMMAND}\` again.`,
+      },
+    },
+  ])('stops before the question when the detail $title', async ({ detail, error }) =>
+  {
+    publishFilePath('refused');
+
+    const { added, questions } = await runFailedProofAdd({ detail: detail });
+
+    expect(added).toMatchObject({ success: false, error: error });
+    expect(questions).toEqual([]);
+    expect(specWorld.writes).toEqual([]);
+  });
+
+  it('says what failed and leaves the step to the user where there is no person to ask', async () =>
+  {
+    publishFilePath('refused');
+
+    const { added } = await runFailedProofAdd({ answer: null });
+
+    expect(added).toEqual({
+      success: false,
+      error: {
+        code: 'confirmation-required',
+        message:
+          `${FAILURE_TEXT} Nobody confirmed the entry of @acme/file_path 1.4.0 in failedProofDependencies, because the command runs without a person at a terminal. Nothing was changed.`,
+        fix:
+          `Run \`${RETRY_COMMAND}\` at a terminal and answer the question with @acme/file_path. An AI agent stops here and leaves the answer to its user.`,
+      },
+    });
+    expect(specWorld.writes).toEqual([]);
+  });
+
+  it.each([
+    { title: 'another name', answer: '@acme/file_paths' },
+    { title: 'an empty line', answer: '' },
+    { title: 'the crate name', answer: 'acme__file_path' },
+    { title: 'a yes', answer: 'y' },
+  ])('changes nothing after $title', async ({ answer }) =>
+  {
+    publishFilePath('refused');
+
+    const { added } = await runFailedProofAdd({ answer: answer });
+
+    expect(added).toMatchObject({
+      success: false,
+      error: {
+        code: 'confirmation-required',
+        message:
+          'Nobody confirmed the entry of @acme/file_path 1.4.0 in failedProofDependencies, because the answer was not @acme/file_path. Nothing was changed.',
+      },
+    });
+    expect(specWorld.writes).toEqual([]);
   });
 });

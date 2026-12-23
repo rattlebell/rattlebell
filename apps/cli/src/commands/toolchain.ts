@@ -26,6 +26,7 @@ import { HOST_TOOLCHAIN_TARGET } from '../toolchain/host.ts';
 import { installProofKit, loadProofKitState, planProofKitInstall } from '../toolchain/proof-kit.ts';
 import { matchLockedToolchain } from '../toolchain/rattle-home.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
+import { buildUnconfirmedStepError } from './unconfirmed-step.ts';
 
 const INSTALL_USAGE = 'bell toolchain install [<rattle>]';
 
@@ -350,7 +351,7 @@ const formatPinChangeReport = (report: PinChangeReport, rattle: RattleRevision):
 
   return `${LOCKFILE_FILE_NAME} locks packages that are not known to be proved with Rattle ${rattle}:
 ${[...unprovedLines, ...uncheckedLines].join('\n')}
-The next \`bell install\` moves them to versions proved with that Rattle and fails where there is none, but leaves those of unsafeDependencies as they are.`;
+The next \`bell install\` moves them to versions proved with that Rattle and fails where there is none. It leaves those of failedProofDependencies and unsafeDependencies as they are, but fails on one of unsafeDependencies that Rattle refused, unless its range holds another version.`;
 };
 
 const isYes = (answer: string): boolean =>
@@ -360,13 +361,11 @@ const isYes = (answer: string): boolean =>
 
 const buildPinChangeDeclinedError = (rattle: RattleRevision): BellError =>
 {
-  return {
-    code: 'confirmation-required',
-    message:
-      `Nobody confirmed the change of the pin to Rattle ${rattle}, because the answer was not yes. Nothing was changed.`,
-    fix:
-      `Run \`bell toolchain install ${rattle}\` again at a terminal and answer the question with y. An AI agent stops here and leaves the answer to its user.`,
-  };
+  return buildUnconfirmedStepError({
+    step: `the change of the pin to Rattle ${rattle}`,
+    cause: 'the answer was not yes',
+    confirmation: `Run \`bell toolchain install ${rattle}\` again at a terminal and answer the question with y.`,
+  });
 };
 
 // Shows what the change of the pin leaves unproved, and lets a person at a terminal stop it.
