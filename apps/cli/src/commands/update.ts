@@ -13,7 +13,7 @@ import type { InstallResult } from './install.ts';
 import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
 import { parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { formatInstallReportLines, formatLockfileLine, installProject, planResolvedInstall } from './install.ts';
+import { formatInstallReportLines, formatLockfileLine, installProject } from './install.ts';
 
 export type UpdateResult = Pick<InstallResult, 'lockfileChanged' | 'yanks' | 'platform' | 'passedOver'> & {
   changes: PackageChange[];
@@ -120,7 +120,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
       context: context,
       projectFolderPath: project.value.folderPath,
       buildDraft: (manifest) => manifest,
-      planInstall: async (inputs, loadDocument) =>
+      planInstall: async (inputs, resolveInstall) =>
       {
         const released = findReleasedNames({
           names: names.value,
@@ -133,12 +133,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
           return released;
         }
 
-        return planResolvedInstall({
-          context: context,
-          loadDocument: loadDocument,
-          inputs: inputs,
-          released: released.value,
-        });
+        return resolveInstall(released.value);
       },
     });
 

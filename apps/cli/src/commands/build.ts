@@ -11,10 +11,9 @@ import { mkdir } from 'node:fs/promises';
 
 import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
 
-import { loadCrateManifests } from '../lib/crate-manifests.ts';
+import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import { attemptFileSystemCall, isExecutableFile } from '../lib/file-system.ts';
 import { loadCrateLinkTargets } from '../lib/links.ts';
-import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { buildCompilerPath, planBuild } from '../resolve/build-plan.ts';
 import { buildCompilerDockerRun } from '../toolchain/compiler/container.ts';
@@ -309,25 +308,14 @@ const runContainerBuild = async (params: {
 export const buildCommand: Command<'build', BuildResult> = {
   run: async (input, context) =>
   {
-    const files = await loadInstalledProjectFiles(context.cwd, 'bell build');
+    const installed = await loadInstalledCrates(context.cwd, 'bell build');
 
-    if (!files.success)
+    if (!installed.success)
     {
-      return files;
+      return installed;
     }
 
-    const { project, lockfile } = files.value;
-    const crateManifests = await loadCrateManifests({
-      projectFolderPath: project.folderPath,
-      lockfile: lockfile,
-      commandText: 'bell build',
-    });
-
-    if (!crateManifests.success)
-    {
-      return crateManifests;
-    }
-
+    const { project, lockfile, crateManifests } = installed.value;
     const treeFolder = await findRattleTreeFolder({
       env: context.env,
       cwd: context.cwd,
@@ -341,7 +329,7 @@ export const buildCommand: Command<'build', BuildResult> = {
     const plan = planBuild({
       lockfile: lockfile,
       rootManifest: project.manifest,
-      crateManifests: crateManifests.value,
+      crateManifests: crateManifests,
       rattleHome: getPlannedRattleHome(treeFolder),
       projectFolderPath: project.folderPath,
       outputPath: outputPath,

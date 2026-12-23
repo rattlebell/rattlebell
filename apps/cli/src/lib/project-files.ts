@@ -17,8 +17,12 @@ export type ProjectFiles = {
   lockfile: Lockfile | null;
 };
 
-type InstalledProjectFiles = {
-  project: Project;
+export type InstalledProjectFiles = ProjectFiles & {
+  lockfile: Lockfile;
+};
+
+export type ProjectFilesPlan = {
+  manifest: Manifest;
   lockfile: Lockfile;
 };
 
@@ -89,12 +93,12 @@ type ProjectFilesUpdate<TInputs, TPlan> = {
   lockfileChanged: boolean;
 };
 
-// The one way to change the files of a project. A preparation can wait for a registry or a download, so the inputs are
+// For a command that waits for a registry or a download between its read and its write of these files. The inputs are
 // read again right before the write, and an edit made meanwhile starts a preparation of its own, also after a failed
 // one: neither a plan nor a refusal of files that no longer stand reaches the caller.
 export const updateProjectFiles = async <
   TInputs extends ProjectFiles,
-  TPlan extends { manifest: Manifest; lockfile: Lockfile; },
+  TPlan extends ProjectFilesPlan,
 >(params: {
   loadInputs: () => Promise<BellResult<TInputs>>;
   prepareUpdate: (inputs: TInputs) => Promise<BellResult<TPlan>>;

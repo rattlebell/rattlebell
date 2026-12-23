@@ -8,6 +8,8 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 
+import type { ProjectFilesPlan } from './project-files.ts';
+
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildLockedRegistryPackage, buildSpecLockfile, buildSpecManifest } from '../testing/dependency-commands.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -136,7 +138,7 @@ describe('updateProjectFiles', () =>
 
     const updated = await updateProjectFiles({
       loadInputs: () => loadProjectFiles(folderPath),
-      prepareUpdate: async (inputs): Promise<BellResult<{ manifest: Manifest; lockfile: Lockfile; }>> =>
+      prepareUpdate: async (inputs): Promise<BellResult<ProjectFilesPlan>> =>
       {
         if (isDeepStrictEqual(inputs.project.manifest, changedManifest))
         {

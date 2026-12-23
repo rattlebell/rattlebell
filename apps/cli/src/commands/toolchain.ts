@@ -1,6 +1,5 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { LockedToolchain } from '@rattlebell/contract/lockfile';
 import type { IndexToolchain, RattleRevision, ToolchainIdentity } from '@rattlebell/contract/toolchains';
 import type { Integrity } from '@rattlebell/contract/versions';
 
@@ -13,7 +12,7 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 
 import type { Command, CommandContext } from '../command.ts';
-import type { ProjectFiles } from '../lib/project-files.ts';
+import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { UnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import type { ProofKitState } from '../resolve/proof-kit-state.ts';
 import type { ProofKitInstallPlan, ProofKitInstallResult } from '../toolchain/proof-kit.ts';
@@ -446,17 +445,12 @@ const findChangeSinceReview = (params: {
     : `${LOCKFILE_FILE_NAME} locks other packages`;
 };
 
-type ToolchainPlan = {
-  manifest: Manifest;
-  lockfile: Lockfile;
-};
-
 // Sets the pin and the locked toolchain alone.
 const planProjectToolchain = (params: {
   reviewed: ProjectFiles;
   current: ProjectFiles;
   toolchain: LockedToolchain;
-}): BellResult<ToolchainPlan> =>
+}): BellResult<ProjectFilesPlan> =>
 {
   const change = findChangeSinceReview(params);
 

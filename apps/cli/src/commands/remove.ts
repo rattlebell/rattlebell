@@ -10,7 +10,7 @@ import type { InstallResult } from './install.ts';
 
 import { parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { formatInstallSummary, installProject, planResolvedInstall } from './install.ts';
+import { formatInstallSummary, installProject } from './install.ts';
 
 export type RemoveResult = {
   removed: PackageName[];
@@ -65,15 +65,7 @@ export const removeCommand: Command<'remove', RemoveResult> = {
       context: context,
       projectFolderPath: project.value.folderPath,
       buildDraft: (manifest) => removeManifestDependencies(manifest, names.value),
-      planInstall: (inputs, loadDocument) =>
-      {
-        return planResolvedInstall({
-          context: context,
-          loadDocument: loadDocument,
-          inputs: inputs,
-          released: new Set(),
-        });
-      },
+      planInstall: (_, resolveInstall) => resolveInstall(new Set()),
     });
 
     if (!installed.success)

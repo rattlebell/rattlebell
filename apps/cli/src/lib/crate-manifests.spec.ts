@@ -3,13 +3,28 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { lockfileSchema } from '@rattlebell/contract/lockfile';
-
-import { buildSpecRegistryEntry } from '../testing/project-crates.ts';
+import {
+  buildLockedRegistryPackage,
+  buildSpecLockfile,
+  buildSpecManifest,
+  toSpecName,
+} from '../testing/dependency-commands.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { loadCrateManifests } from './crate-manifests.ts';
+import { loadInstalledCrates } from './crate-manifests.ts';
 
-const lockfile = lockfileSchema.parse({ formatVersion: 1, packages: { geometry: buildSpecRegistryEntry([]) } });
+const manifest = buildSpecManifest({ geometry: '^1.0.0' });
+const lockfile = buildSpecLockfile({ geometry: buildLockedRegistryPackage('geometry', '1.0.0') });
+const geometryManifest = { ...buildSpecManifest({}), name: toSpecName('geometry') };
+
+const createSpecProjectFolder = async (): Promise<string> =>
+{
+  const folderPath = await createTemporaryFolder();
+
+  await writeFile(join(folderPath, 'rattlebell.json'), JSON.stringify(manifest));
+  await writeFile(join(folderPath, 'rattlebell.lock'), JSON.stringify(lockfile));
+
+  return folderPath;
+};
 
 const writeSpecCrateManifest = async (projectFolderPath: string, manifestText: string): Promise<void> =>
 {
@@ -19,45 +34,28 @@ const writeSpecCrateManifest = async (projectFolderPath: string, manifestText: s
   await writeFile(join(linkFolderPath, 'rattlebell.json'), manifestText);
 };
 
-describe('loadCrateManifests', () =>
+describe('loadInstalledCrates', () =>
 {
-  it('loads the manifest of each locked crate through its link', async () =>
+  it('loads the project files and the manifest of each locked crate through its link', async () =>
   {
-    const projectFolderPath = await createTemporaryFolder();
-    await writeSpecCrateManifest(
-      projectFolderPath,
-      JSON.stringify({
-        name: 'geometry',
-        version: '1.0.0',
-        description: 'A crate of the spec.',
-        license: 'MIT',
-        dependencies: {},
-      }),
-    );
+    const projectFolderPath = await createSpecProjectFolder();
+    await writeSpecCrateManifest(projectFolderPath, JSON.stringify(geometryManifest));
 
-    const crateManifests = await loadCrateManifests({
-      projectFolderPath: projectFolderPath,
-      lockfile: lockfile,
-      commandText: 'bell check',
-    });
-
-    expect(crateManifests).toMatchObject({
+    expect(await loadInstalledCrates(projectFolderPath, 'bell check')).toEqual({
       success: true,
-      value: { geometry: { name: 'geometry', version: '1.0.0' } },
+      value: {
+        project: { folderPath: projectFolderPath, manifest: manifest },
+        lockfile: lockfile,
+        crateManifests: { geometry: geometryManifest },
+      },
     });
   });
 
   it('answers not-installed with the command to run again when a link holds no manifest', async () =>
   {
-    const projectFolderPath = await createTemporaryFolder();
+    const projectFolderPath = await createSpecProjectFolder();
 
-    const crateManifests = await loadCrateManifests({
-      projectFolderPath: projectFolderPath,
-      lockfile: lockfile,
-      commandText: 'bell check',
-    });
-
-    expect(crateManifests).toEqual({
+    expect(await loadInstalledCrates(projectFolderPath, 'bell check')).toEqual({
       success: false,
       error: {
         code: 'not-installed',
@@ -70,16 +68,12 @@ describe('loadCrateManifests', () =>
 
   it('passes on any other failure of a manifest', async () =>
   {
-    const projectFolderPath = await createTemporaryFolder();
+    const projectFolderPath = await createSpecProjectFolder();
     await writeSpecCrateManifest(projectFolderPath, '{ not json');
 
-    const crateManifests = await loadCrateManifests({
-      projectFolderPath: projectFolderPath,
-      lockfile: lockfile,
-      commandText: 'bell check',
+    expect(await loadInstalledCrates(projectFolderPath, 'bell check')).toMatchObject({
+      success: false,
+      error: { code: 'invalid-manifest' },
     });
-
-    expect(crateManifests.success).toBe(false);
-    expect(crateManifests).not.toMatchObject({ error: { code: 'not-installed' } });
   });
 });
