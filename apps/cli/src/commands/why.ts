@@ -7,7 +7,12 @@ import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { findDependencyList, getDirectDependencies } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayName, listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
+import {
+  findPackageEntry,
+  formatPackageDisplayName,
+  listPackageEntries,
+  listPackageNames,
+} from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
@@ -101,9 +106,9 @@ const findDependencyChains = (params: {
 
   const findChainsFrom = (name: PackageName, chainBefore: WhyChainLink[]): WhyChainLink[][] =>
   {
-    const locked = params.packages[name];
+    const locked = findPackageEntry(params.packages, name);
 
-    if (locked === undefined)
+    if (locked === null)
     {
       return [];
     }
@@ -177,9 +182,9 @@ export const whyCommand: Command<'why', WhyResult> = {
       return lockfile;
     }
 
-    const locked = lockfile.value.packages[name.value];
+    const locked = findPackageEntry(lockfile.value.packages, name.value);
 
-    if (locked === undefined)
+    if (locked === null)
     {
       return {
         success: false,
