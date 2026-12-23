@@ -117,7 +117,11 @@ describe('findVerifiedBuildTree', () =>
 
     expect(tree).toEqual({
       success: true,
-      value: { kind: 'in-store', folderPath: proofKits.getFolderPath(SPEC_LOCKED_TOOLCHAIN) },
+      value: {
+        kind: 'in-store',
+        folderPath: proofKits.getFolderPath(SPEC_LOCKED_TOOLCHAIN),
+        toolchain: SPEC_LOCKED_TOOLCHAIN,
+      },
     });
   });
 
@@ -228,8 +232,13 @@ describe('findTreeX86ModelPath', () =>
 {
   it('answers the folder x86-model inside a proof kit of the store', () =>
   {
-    expect(findTreeX86ModelPath({ kind: 'in-store', folderPath: '/store/proof-kits/kit' }))
-      .toBe('/store/proof-kits/kit/x86-model');
+    const modelPath = findTreeX86ModelPath({
+      kind: 'in-store',
+      folderPath: '/store/proof-kits/kit',
+      toolchain: SPEC_LOCKED_TOOLCHAIN,
+    });
+
+    expect(modelPath).toBe('/store/proof-kits/kit/x86-model');
   });
 
   it('answers nothing for a checkout, whose module finds the model beside itself', () =>
@@ -258,7 +267,13 @@ describe('loadRattleTreeFolders', () =>
     const storePath = await createSpecCheckout(['kit', 'antt', 'x86-model']);
     const treePath = join(storePath, 'kit');
 
-    expect(await loadRattleTreeFolders({ kind: 'in-store', folderPath: treePath })).toEqual({
+    const folders = await loadRattleTreeFolders({
+      kind: 'in-store',
+      folderPath: treePath,
+      toolchain: SPEC_LOCKED_TOOLCHAIN,
+    });
+
+    expect(folders).toEqual({
       success: true,
       value: [{ path: treePath, sourcePath: treePath }],
     });

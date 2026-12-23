@@ -4,8 +4,7 @@ import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { OpenAssumption } from '@rattlebell/contract/platform-checks';
 import type { BuildEventFailedAction, BuildEventSummary } from './build-events.ts';
 import type { CrateRunOutcome, PackageCheckResult, TargetRunOutcome } from './check-outcome.ts';
-import type { CheckCrate, CheckCrateKind, CheckTarget } from './check-plan.ts';
-import type { DeclaredExternItems } from './open-assumptions.ts';
+import type { CheckCrate, CheckCrateKind } from './check-plan.ts';
 
 import {
   PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
@@ -21,44 +20,14 @@ import {
   DIAGNOSTIC_MAX_LENGTH,
   findRefusedGoal,
   getCheckExitStatus,
-  listCheckBodiesFiles,
   toCrateRunOutcomes,
   toPackageCheckResults,
 } from './check-outcome.ts';
+import { buildSpecCheckCrate } from './check-plan.fixtures.ts';
 
 const SPEC_STDERR_URI = 'file:///cache/execroot/_main/bazel-out/_tmp/actions/stderr-1';
-const SPEC_GLOBAL_BODIES_FILE_NAME = 'external/rattle+/library/global/global.rtb';
 
 const specBuilt: TargetRunOutcome = { kind: 'built' };
-
-const specNoDeclarations: DeclaredExternItems = { kind: 'read', items: [] };
-
-const specGlobalDeclarations: DeclaredExternItems = {
-  kind: 'read',
-  items: [{ kind: 'extern-item', name: 'global::allocate' }],
-};
-
-const buildSpecCheckCrate = (params: {
-  name: string;
-  version?: string;
-  kind?: CheckCrateKind;
-  dependencyNames?: string[];
-}): CheckCrate =>
-{
-  const kind = params.kind ?? 'library';
-  const ownTarget: CheckTarget = { bazelPackage: params.name, label: `//${params.name}:${params.name}` };
-
-  return {
-    name: packageNameSchema.parse(params.name),
-    version: versionSchema.parse(params.version ?? '1.0.0'),
-    kind: kind,
-    dependencyNames: (params.dependencyNames ?? []).map((name) => packageNameSchema.parse(name)),
-    ownTarget: ownTarget,
-    verdictTarget: kind === 'program'
-      ? ownTarget
-      : { bazelPackage: `verdict/${params.name}`, label: `//verdict/${params.name}:verdict` },
-  };
-};
 
 const buildSpecFailedAction = (params: {
   packageName: string;
@@ -82,15 +51,18 @@ const buildSpecEvents = (events: Partial<BuildEventSummary>): BuildEventSummary 
 // What the bodies files of a run declare: global as Rattle writes it, and nothing in every library but those named.
 const buildSpecDeclarations = (
   crates: CheckCrate[],
-  declarationsByCrateName: Record<string, DeclaredExternItems> = {},
-): Record<string, DeclaredExternItems> =>
+  declarationsByCrateName: Record<string, OpenAssumption[]> = {},
+): Record<string, OpenAssumption[]> =>
 {
-  const crateEntries = crates.map((crate) =>
+  const crateEntries = crates.map((crate): [string, OpenAssumption[]] =>
   {
-    return [`${crate.name}/${crate.name}.rtb`, declarationsByCrateName[crate.name] ?? specNoDeclarations] as const;
+    return [`${crate.name}/${crate.name}.rtb`, declarationsByCrateName[crate.name] ?? []];
   });
 
-  return { [SPEC_GLOBAL_BODIES_FILE_NAME]: specGlobalDeclarations, ...Object.fromEntries(crateEntries) };
+  return {
+    'external/rattle+/library/global/global.rtb': [{ kind: 'extern-item', name: 'global::allocate' }],
+    ...Object.fromEntries(crateEntries),
+  };
 };
 
 const runSpecOutcomes = (params: {
@@ -99,7 +71,7 @@ const runSpecOutcomes = (params: {
   runEnd?: ChildProcessEnd;
   // The text of the stderr file every failed action of buildSpecFailedAction names.
   diagnostic?: string;
-  declarations?: Record<string, DeclaredExternItems>;
+  declarations?: Record<string, OpenAssumption[] | null>;
 }): CrateRunOutcome[] =>
 {
   return toCrateRunOutcomes({
@@ -113,21 +85,21 @@ const runSpecOutcomes = (params: {
 
 const runSpecResults = (params: Parameters<typeof runSpecOutcomes>[0]): PackageCheckResult[] =>
 {
-  return toPackageCheckResults({ crates: params.crates, outcomes: runSpecOutcomes(params) });
+  return toPackageCheckResults(runSpecOutcomes(params));
 };
 
 const buildSpecRunOutcome = (params: {
-  name: string;
+  crate: CheckCrate;
   ownOutcome: TargetRunOutcome;
   verdictOutcome?: TargetRunOutcome;
-  declarations?: DeclaredExternItems | null;
+  declarations?: OpenAssumption[] | null;
 }): CrateRunOutcome =>
 {
   return {
-    name: packageNameSchema.parse(params.name),
+    crate: params.crate,
     ownOutcome: params.ownOutcome,
     verdictOutcome: params.verdictOutcome ?? params.ownOutcome,
-    declarations: params.declarations === undefined ? specNoDeclarations : params.declarations,
+    declarations: params.declarations === undefined ? [] : params.declarations,
   };
 };
 
@@ -206,22 +178,6 @@ const SPEC_RATTLE_UNANSWERED_GOAL_DIAGNOSTIC = `error: \`shout_volume\` has goal
 found 1 error
 `;
 
-describe('listCheckBodiesFiles', () =>
-{
-  it('lists the file of global first, then that of each library, and none of a program', () =>
-  {
-    const crates = [
-      buildSpecCheckCrate({ name: 'acme__base' }),
-      buildSpecCheckCrate({ name: 'app', kind: 'program', dependencyNames: ['acme__base'] }),
-    ];
-
-    expect(listCheckBodiesFiles(crates)).toEqual([
-      { name: SPEC_GLOBAL_BODIES_FILE_NAME, crateName: 'global' },
-      { name: 'acme__base/acme__base.rtb', crateName: 'acme__base' },
-    ]);
-  });
-});
-
 describe('toCrateRunOutcomes', () =>
 {
   const lib = buildSpecCheckCrate({ name: 'lib' });
@@ -237,7 +193,7 @@ describe('toCrateRunOutcomes', () =>
     });
 
     expect(outcomes).toEqual([
-      { name: 'lib', ownOutcome: specBuilt, verdictOutcome: specBuilt, declarations: specNoDeclarations },
+      { crate: lib, ownOutcome: specBuilt, verdictOutcome: specBuilt, declarations: [] },
     ]);
   });
 
@@ -361,11 +317,10 @@ describe('toCrateRunOutcomes', () =>
 
   it('waits for the own target of a crate below, never for its verdict', () =>
   {
+    const app = buildSpecCheckCrate({ name: 'app', kind: 'program', dependencyNames: ['base'] });
+
     const outcomes = runSpecOutcomes({
-      crates: [
-        buildSpecCheckCrate({ name: 'base' }),
-        buildSpecCheckCrate({ name: 'app', kind: 'program', dependencyNames: ['base'] }),
-      ],
+      crates: [buildSpecCheckCrate({ name: 'base' }), app],
       events: {
         builtLabels: ['//base:base', '//app:app'],
         failedActions: [buildSpecFailedAction({ packageName: 'verdict/base', mnemonic: 'RattleVerdict' })],
@@ -373,12 +328,7 @@ describe('toCrateRunOutcomes', () =>
     });
 
     expect(outcomes[0]).toMatchObject({ ownOutcome: specBuilt, verdictOutcome: { kind: 'step-failed' } });
-    expect(outcomes[1]).toEqual({
-      name: 'app',
-      ownOutcome: specBuilt,
-      verdictOutcome: specBuilt,
-      declarations: null,
-    });
+    expect(outcomes[1]).toEqual({ crate: app, ownOutcome: specBuilt, verdictOutcome: specBuilt, declarations: [] });
   });
 
   it.each<{ title: string; runEnd: ChildProcessEnd; outcome: TargetRunOutcome; }>([
@@ -406,7 +356,7 @@ describe('toCrateRunOutcomes', () =>
 
   it('carries what the bodies file of the library declares', () =>
   {
-    const declared: DeclaredExternItems = { kind: 'read', items: [{ kind: 'extern-item', name: 'lib::area' }] };
+    const declared: OpenAssumption[] = [{ kind: 'extern-item', name: 'lib::area' }];
 
     const [outcome] = runSpecOutcomes({
       crates: [lib],
@@ -417,22 +367,11 @@ describe('toCrateRunOutcomes', () =>
     expect(outcome?.declarations).toEqual(declared);
   });
 
-  it.each<{ title: string; declarations: Record<string, DeclaredExternItems>; }>([
-    { title: 'its file has no entry', declarations: { [SPEC_GLOBAL_BODIES_FILE_NAME]: specGlobalDeclarations } },
-    { title: 'the file of global has no entry', declarations: { 'lib/lib.rtb': specNoDeclarations } },
-    {
-      title: 'the file of global is unreadable',
-      declarations: { [SPEC_GLOBAL_BODIES_FILE_NAME]: { kind: 'unreadable' }, 'lib/lib.rtb': specNoDeclarations },
-    },
-    {
-      title: 'the file of global names no declaration',
-      declarations: { [SPEC_GLOBAL_BODIES_FILE_NAME]: specNoDeclarations, 'lib/lib.rtb': specNoDeclarations },
-    },
-  ])('counts the declarations of a library as unread where $title', (testCase) =>
+  it('carries null for a library whose bodies file was not read', () =>
   {
-    const [outcome] = runSpecOutcomes({ crates: [lib], events: {}, declarations: testCase.declarations });
+    const [outcome] = runSpecOutcomes({ crates: [lib], events: {}, declarations: {} });
 
-    expect(outcome?.declarations).toEqual({ kind: 'unreadable' });
+    expect(outcome?.declarations).toBeNull();
   });
 });
 
@@ -512,23 +451,11 @@ describe('toPackageCheckResults', () =>
   const lib = buildSpecCheckCrate({ name: 'lib', version: '2.1.0' });
   const refusalDiagnostic = formatSpecRefusalDiagnostic({ goal: 'sum_positive', path: 'lib/src/lib.rt' });
 
-  it.each<{ title: string; crate: CheckCrate; declarations: DeclaredExternItems | null; }>([
-    { title: 'a program that built', crate: buildSpecCheckCrate({ name: 'lib', kind: 'program' }), declarations: null },
-    {
-      title: 'a library whose verdict passed and whose bodies file declares nothing',
-      crate: buildSpecCheckCrate({ name: 'lib' }),
-      declarations: specNoDeclarations,
-    },
-  ])('answers accepted for $title', (testCase) =>
+  it('answers accepted for a crate whose verdict passed and that declares nothing', () =>
   {
-    const outcome = buildSpecRunOutcome({
-      name: 'lib',
-      ownOutcome: specBuilt,
-      declarations: testCase.declarations,
-    });
+    const outcome = buildSpecRunOutcome({ crate: lib, ownOutcome: specBuilt });
 
-    expect(toPackageCheckResults({ crates: [testCase.crate], outcomes: [outcome] }))
-      .toEqual([{ name: 'lib', version: '1.0.0', state: 'accepted' }]);
+    expect(toPackageCheckResults([outcome])).toEqual([{ name: 'lib', version: '2.1.0', state: 'accepted' }]);
   });
 
   it.each<{ mnemonic: string; step: string; }>([
@@ -539,7 +466,7 @@ describe('toPackageCheckResults', () =>
   ])('answers goal-failed of the step $step for a refusal of $mnemonic', (testCase) =>
   {
     const outcome = buildSpecRunOutcome({
-      name: 'lib',
+      crate: lib,
       ownOutcome: buildSpecStepFailedOutcome({
         mnemonic: testCase.mnemonic,
         exitCode: 127,
@@ -547,7 +474,7 @@ describe('toPackageCheckResults', () =>
       }),
     });
 
-    expect(toPackageCheckResults({ crates: [lib], outcomes: [outcome] })).toEqual([
+    expect(toPackageCheckResults([outcome])).toEqual([
       {
         name: 'lib',
         version: '2.1.0',
@@ -568,11 +495,11 @@ describe('toPackageCheckResults', () =>
   ])('answers refusal-unread for a proving step that said no in $title', (testCase) =>
   {
     const outcome = buildSpecRunOutcome({
-      name: 'lib',
+      crate: lib,
       ownOutcome: buildSpecStepFailedOutcome({ mnemonic: 'RattleTheorem', diagnostic: testCase.diagnostic }),
     });
 
-    expect(toPackageCheckResults({ crates: [lib], outcomes: [outcome] })).toEqual([
+    expect(toPackageCheckResults([outcome])).toEqual([
       {
         name: 'lib',
         version: '2.1.0',
@@ -594,7 +521,7 @@ describe('toPackageCheckResults', () =>
   {
     const diagnostic = `${formatSpecExternItemDiagnostic(['lib::extern-area'])}${refusalDiagnostic}`;
     const outcome = buildSpecRunOutcome({
-      name: 'lib',
+      crate: lib,
       ownOutcome: buildSpecStepFailedOutcome({
         mnemonic: testCase.mnemonic,
         spawnCode: testCase.spawnCode,
@@ -603,7 +530,7 @@ describe('toPackageCheckResults', () =>
       }),
     });
 
-    expect(toPackageCheckResults({ crates: [lib], outcomes: [outcome] })).toEqual([
+    expect(toPackageCheckResults([outcome])).toEqual([
       {
         name: 'lib',
         version: '2.1.0',
@@ -615,37 +542,36 @@ describe('toPackageCheckResults', () =>
 
   it('names the first refused dependency in name order, also through a crate between not built for its own', () =>
   {
-    const crates = [
-      buildSpecCheckCrate({ name: 'zeta', version: '3.0.0' }),
-      buildSpecCheckCrate({ name: 'beta', version: '1.2.0' }),
-      buildSpecCheckCrate({ name: 'gamma' }),
-      buildSpecCheckCrate({ name: 'delta', dependencyNames: ['beta'] }),
-      buildSpecCheckCrate({ name: 'app', dependencyNames: ['zeta', 'gamma', 'delta'] }),
-    ];
     const outcomes = [
       buildSpecRunOutcome({
-        name: 'zeta',
+        crate: buildSpecCheckCrate({ name: 'zeta', version: '3.0.0' }),
         ownOutcome: buildSpecStepFailedOutcome({ mnemonic: 'RattleTheorem', diagnostic: 'Theorem failed\n' }),
       }),
       buildSpecRunOutcome({
-        name: 'beta',
+        crate: buildSpecCheckCrate({ name: 'beta', version: '1.2.0' }),
         ownOutcome: buildSpecStepFailedOutcome({
           mnemonic: 'RattleTheorem',
           diagnostic: formatSpecRefusalDiagnostic({ goal: 'len', path: 'beta/src/lib.rt' }),
         }),
       }),
       buildSpecRunOutcome({
-        name: 'gamma',
+        crate: buildSpecCheckCrate({ name: 'gamma' }),
         ownOutcome: buildSpecStepFailedOutcome({
           mnemonic: 'RattleContracts',
           diagnostic: formatSpecRefusalDiagnostic({ goal: 'pre', path: 'gamma/specs/pre.antt' }),
         }),
       }),
-      buildSpecRunOutcome({ name: 'delta', ownOutcome: buildSpecBelowNotBuiltOutcome(['beta']) }),
-      buildSpecRunOutcome({ name: 'app', ownOutcome: buildSpecBelowNotBuiltOutcome(['zeta', 'gamma', 'delta']) }),
+      buildSpecRunOutcome({
+        crate: buildSpecCheckCrate({ name: 'delta', dependencyNames: ['beta'] }),
+        ownOutcome: buildSpecBelowNotBuiltOutcome(['beta']),
+      }),
+      buildSpecRunOutcome({
+        crate: buildSpecCheckCrate({ name: 'app', dependencyNames: ['zeta', 'gamma', 'delta'] }),
+        ownOutcome: buildSpecBelowNotBuiltOutcome(['zeta', 'gamma', 'delta']),
+      }),
     ];
 
-    const results = toPackageCheckResults({ crates: crates, outcomes: outcomes });
+    const results = toPackageCheckResults(outcomes);
 
     expect(results.map((result) => result.name)).toEqual(['zeta', 'beta', 'gamma', 'delta', 'app']);
     expect(results[3]).toEqual({
@@ -664,19 +590,18 @@ describe('toPackageCheckResults', () =>
 
   it('answers dependency-undecided for dependencies not built of which none is refused', () =>
   {
-    const crates = [
-      buildSpecCheckCrate({ name: 'base' }),
-      buildSpecCheckCrate({ name: 'lib', dependencyNames: ['base'] }),
-    ];
     const outcomes = [
       buildSpecRunOutcome({
-        name: 'base',
+        crate: buildSpecCheckCrate({ name: 'base' }),
         ownOutcome: buildSpecStepFailedOutcome({ mnemonic: 'RattleBodies', diagnostic: null }),
       }),
-      buildSpecRunOutcome({ name: 'lib', ownOutcome: buildSpecBelowNotBuiltOutcome(['base']) }),
+      buildSpecRunOutcome({
+        crate: buildSpecCheckCrate({ name: 'lib', dependencyNames: ['base'] }),
+        ownOutcome: buildSpecBelowNotBuiltOutcome(['base']),
+      }),
     ];
 
-    expect(toPackageCheckResults({ crates: crates, outcomes: outcomes })[1]).toEqual({
+    expect(toPackageCheckResults(outcomes)[1]).toEqual({
       name: 'lib',
       version: '1.0.0',
       state: 'undecided',
@@ -712,31 +637,28 @@ describe('toPackageCheckResults', () =>
   ])('answers undecided with $title', (testCase) =>
   {
     const outcome = buildSpecRunOutcome({
-      name: 'lib',
+      crate: lib,
       ownOutcome: testCase.ownOutcome,
       verdictOutcome: testCase.verdictOutcome,
     });
 
-    expect(toPackageCheckResults({ crates: [lib], outcomes: [outcome] }))
+    expect(toPackageCheckResults([outcome]))
       .toEqual([{ name: 'lib', version: '2.1.0', state: 'undecided', cause: testCase.cause }]);
   });
 
   it('refuses a library for the items its verdict names, then those its bodies file declares, each name once', () =>
   {
     const outcome = buildSpecRunOutcome({
-      name: 'lib',
+      crate: lib,
       ownOutcome: specBuilt,
       verdictOutcome: buildSpecStepFailedOutcome({
         mnemonic: 'RattleVerdict',
         diagnostic: formatSpecExternItemDiagnostic(['other::extern-size', 'lib::extern-area']),
       }),
-      declarations: {
-        kind: 'read',
-        items: [{ kind: 'foreign', name: 'lib::getpid' }, { kind: 'extern-item', name: 'lib::area' }],
-      },
+      declarations: [{ kind: 'foreign', name: 'lib::getpid' }, { kind: 'extern-item', name: 'lib::area' }],
     });
 
-    expect(toPackageCheckResults({ crates: [lib], outcomes: [outcome] })).toEqual([
+    expect(toPackageCheckResults([outcome])).toEqual([
       {
         name: 'lib',
         version: '2.1.0',
@@ -764,13 +686,13 @@ describe('toPackageCheckResults', () =>
   {
     const items: OpenAssumption[] = [{ kind: 'extern-item', name: 'lib::unused' }];
     const outcome = buildSpecRunOutcome({
-      name: 'lib',
+      crate: lib,
       ownOutcome: specBuilt,
       verdictOutcome: testCase.verdictOutcome,
-      declarations: { kind: 'read', items: items },
+      declarations: items,
     });
 
-    expect(toPackageCheckResults({ crates: [lib], outcomes: [outcome] })[0]).toMatchObject({
+    expect(toPackageCheckResults([outcome])[0]).toMatchObject({
       state: 'refused',
       refusal: { kind: 'assumption-open', assumptions: items },
     });
@@ -779,12 +701,12 @@ describe('toPackageCheckResults', () =>
   it('decides a library whose own target failed by that failure, whatever it declares', () =>
   {
     const outcome = buildSpecRunOutcome({
-      name: 'lib',
+      crate: lib,
       ownOutcome: buildSpecStepFailedOutcome({ mnemonic: 'RattleTheorem', diagnostic: refusalDiagnostic }),
-      declarations: { kind: 'read', items: [{ kind: 'extern-item', name: 'lib::area' }] },
+      declarations: [{ kind: 'extern-item', name: 'lib::area' }],
     });
 
-    expect(toPackageCheckResults({ crates: [lib], outcomes: [outcome] })[0]).toMatchObject({
+    expect(toPackageCheckResults([outcome])[0]).toMatchObject({
       state: 'refused',
       refusal: { kind: 'goal-failed', step: 'theorem' },
     });
@@ -820,13 +742,13 @@ describe('toPackageCheckResults', () =>
   ])('beside an unreadable bodies file, $title', (testCase) =>
   {
     const outcome = buildSpecRunOutcome({
-      name: 'lib',
+      crate: lib,
       ownOutcome: specBuilt,
       verdictOutcome: testCase.verdictOutcome,
-      declarations: { kind: 'unreadable' },
+      declarations: null,
     });
 
-    expect(toPackageCheckResults({ crates: [lib], outcomes: [outcome] })[0]).toMatchObject(testCase.result);
+    expect(toPackageCheckResults([outcome])[0]).toMatchObject(testCase.result);
   });
 
   it('cuts the open items to the count and the names to the form and the length the contract takes', () =>
@@ -843,12 +765,12 @@ describe('toPackageCheckResults', () =>
       }),
     ];
     const outcome = buildSpecRunOutcome({
-      name: 'lib',
+      crate: lib,
       ownOutcome: specBuilt,
-      declarations: { kind: 'read', items: items },
+      declarations: items,
     });
 
-    const [result] = toPackageCheckResults({ crates: [lib], outcomes: [outcome] });
+    const [result] = toPackageCheckResults([outcome]);
     const refusal = platformCheckRefusalSchema.parse(result?.state === 'refused' ? result.refusal : null);
     const names = refusal.kind === 'assumption-open' ? refusal.assumptions.map((assumption) => assumption.name) : [];
 
@@ -936,8 +858,8 @@ describe('toPackageCheckResults', () =>
       kind: 'assumption-open',
       assumptions: [{ kind: 'extern-item', name: 'hole::claimed' }],
     };
-    const holeDeclarations: Record<string, DeclaredExternItems> = {
-      hole: { kind: 'read', items: [{ kind: 'extern-item', name: 'hole::claimed' }] },
+    const holeDeclarations: Record<string, OpenAssumption[]> = {
+      hole: [{ kind: 'extern-item', name: 'hole::claimed' }],
     };
 
     it.each<{ title: string; kind: CheckCrateKind; builtLabels: string[]; }>([

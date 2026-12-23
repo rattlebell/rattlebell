@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { isBodiesFileName } from './bodies-file.ts';
 import { parseJsonText } from './json-text.ts';
 
 // The schemas read the subset of Bazel's build event protocol, in its JSON form, that the outcome of a check needs. The
@@ -89,9 +90,6 @@ export type BuildEventSummary = {
   // The file:// URI of each bodies file Bazel built, by its name in the events, such as name/name.rtb.
   bodiesFileUris: Record<string, string>;
 };
-
-// The file of a built library that holds the bodies of its functions and names the declarations nothing proves.
-const BODIES_FILE_EXTENSION = '.rtb';
 
 // A label of the main repository reads //package:name, and Bazel's label syntax admits @@ or @ before it.
 const MAIN_REPOSITORY_LABEL_PATTERN = /^@{0,2}(\/\/([^:]*):.*)$/;
@@ -188,7 +186,7 @@ export const parseBuildEvents = (text: string): BuildEventSummary =>
     {
       for (const file of namedSetOfFiles.data.namedSetOfFiles.files)
       {
-        if (file.uri !== undefined && file.name.endsWith(BODIES_FILE_EXTENSION))
+        if (file.uri !== undefined && isBodiesFileName(file.name))
         {
           events.bodiesFileUris[file.name] = file.uri;
         }
