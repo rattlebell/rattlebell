@@ -1,7 +1,7 @@
 import type { PathLike } from 'node:fs';
 import type * as FileSystem from 'node:fs/promises';
 
-import { chmod, mkdir, readdir, readFile, rename, stat, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rename, utimes, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -27,6 +27,7 @@ import { rattleRevisionSchema, toolchainTargetSchema } from '@rattlebell/contrac
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { getSpecValue } from '../testing/bell-result.ts';
+import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createProofKitStore, createToolchainStore, PROOF_KIT_INTEGRITY_RECORD_PATH } from './toolchain-store.ts';
 import { buildWorkFolderOwnerHash, loadCurrentPidNamespace } from './unpacked-archive-store.ts';
@@ -57,13 +58,6 @@ const buildToolchainStream = (entries: ArchiveFixtureEntry[]): Readable =>
   return Readable.from([buildToolchainTarball(entries)]);
 };
 
-const readRightsBits = async (path: string): Promise<number> =>
-{
-  const stats = await stat(path);
-
-  return stats.mode & 0o777;
-};
-
 describe('createToolchainStore', () =>
 {
   it('adds a toolchain at the folder of its target, commit, and hex integrity whole and read-only, with build/rattle executable', async () =>
@@ -90,8 +84,8 @@ describe('createToolchainStore', () =>
     expect(outcome).toEqual({ success: true, value: { folderPath: folderPath } });
     expect(await store.has(TOOLCHAIN_KEY)).toBe(true);
     expect(await readFile(join(folderPath, 'library', 'core', 'lib.rt'), 'utf8')).toBe('fn main() {}');
-    expect(await readRightsBits(join(folderPath, 'build', 'rattle'))).toBe(0o555);
-    expect(await readRightsBits(folderPath) & 0o222).toBe(0);
+    expect(await loadPermissionBits(join(folderPath, 'build', 'rattle'))).toBe(0o555);
+    expect(await loadPermissionBits(folderPath) & 0o222).toBe(0);
     expect(await readdir(join(rootFolderPath, 'x86_64-linux', TOOLCHAIN_KEY.rattle))).toEqual([
       integrityToHexDigest(TOOLCHAIN_KEY.integrity),
     ]);
@@ -293,7 +287,7 @@ describe('createProofKitStore', () =>
 
     for (const path of entryPaths)
     {
-      expect(await readRightsBits(join(folderPath, path)) & 0o222).toBe(0);
+      expect(await loadPermissionBits(join(folderPath, path)) & 0o222).toBe(0);
     }
   });
 
@@ -417,7 +411,7 @@ describe('createProofKitStore', () =>
       ? computeIntegrity(KIT_BYTES)
       : computeIntegrity(OTHER_KIT_BYTES);
     expect(await proofKits.loadIntegrity(TOOLCHAIN_KEY)).toEqual({ success: true, value: expectedIntegrity });
-    expect(await readRightsBits(folderPath) & 0o222).toBe(0);
+    expect(await loadPermissionBits(folderPath) & 0o222).toBe(0);
     expect(await readdir(getKeyParentFolderPath(rootFolderPath))).toEqual([
       integrityToHexDigest(TOOLCHAIN_KEY.integrity),
     ]);
@@ -562,7 +556,7 @@ describe('createProofKitStore', () =>
     const outcome = await replaceKit({ proofKits: proofKits, bytes: KIT_BYTES });
 
     expect(outcome).toEqual({ success: true, value: { folderPath: folderPath } });
-    expect(await readRightsBits(folderPath) & 0o200).toBe(0o200);
+    expect(await loadPermissionBits(folderPath) & 0o200).toBe(0o200);
   });
 
   it('answers the refusal of a move aside that fails twice on the tree that stands, and tries no third time', async () =>

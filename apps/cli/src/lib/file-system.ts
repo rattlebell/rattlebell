@@ -6,6 +6,7 @@ import {
   copyFile,
   link,
   lstat,
+  mkdir,
   readdir,
   realpath,
   rename,
@@ -62,6 +63,24 @@ export const loadRealPath = async (path: string): Promise<BellResult<string>> =>
     action: 'resolve the path',
     path: path,
     call: () => realpath(path),
+  });
+};
+
+// Creates the missing parents too, each with the mode; a folder that stands counts as created and keeps its mode.
+export const createFolder = async (params: {
+  folderPath: string;
+  mode?: number;
+}): Promise<BellResult<null>> =>
+{
+  return attemptFileSystemCall({
+    action: 'create the folder',
+    path: params.folderPath,
+    call: async () =>
+    {
+      await mkdir(params.folderPath, { recursive: true, mode: params.mode });
+
+      return null;
+    },
   });
 };
 

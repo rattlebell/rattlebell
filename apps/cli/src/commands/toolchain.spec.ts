@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -40,6 +40,7 @@ import {
   buildSpecManifest,
 } from '../testing/dependency-commands.ts';
 import { buildSpecAcceptedCheck } from '../testing/index-versions.ts';
+import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
 
@@ -961,7 +962,7 @@ describe('toolchainInstallCommand --proof-kit', () =>
     const kitCompilerPath = join(world.proofKits.getFolderPath(NEWEST_LOCKED), TOOLCHAIN_COMPILER_PATH);
     const toolchainCompilerPath = join(world.toolchains.getFolderPath(NEWEST_LOCKED), TOOLCHAIN_COMPILER_PATH);
 
-    expect((await stat(kitCompilerPath)).mode & 0o777).toBe(0o555);
+    expect(await loadPermissionBits(kitCompilerPath)).toBe(0o555);
     expect(await readFile(kitCompilerPath, 'utf8')).toBe(await readFile(toolchainCompilerPath, 'utf8'));
     expect(await world.proofKits.loadIntegrity(NEWEST_LOCKED)).toEqual({ success: true, value: KIT_INTEGRITY });
     expect(await readJsonFile(buildLockfilePath(world))).toMatchObject({ toolchain: NEWEST_LOCKED });

@@ -1,10 +1,11 @@
-import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
+import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
 
@@ -135,8 +136,8 @@ describe('saveJsonFile', () =>
     await saveJsonFile({ filePath: newFilePath, value: {}, fileMode: 0o600 });
     await saveJsonFile({ filePath: replacedFilePath, value: {}, fileMode: 0o600 });
 
-    expect((await stat(newFilePath)).mode & 0o777).toBe(0o600);
-    expect((await stat(replacedFilePath)).mode & 0o777).toBe(0o600);
+    expect(await loadPermissionBits(newFilePath)).toBe(0o600);
+    expect(await loadPermissionBits(replacedFilePath)).toBe(0o600);
   });
 
   it('answers file-system-failed with the path and the system code when the folder is missing', async () =>

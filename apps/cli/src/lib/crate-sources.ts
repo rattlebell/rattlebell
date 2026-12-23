@@ -1,22 +1,17 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { copyFile, mkdir, readdir } from 'node:fs/promises';
+import { copyFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { isCrateSourceFolderPath, isCrateSourcePath } from '../resolve/check-plan.ts';
-import { attemptFileSystemCall } from './file-system.ts';
+import { attemptFileSystemCall, createFolder } from './file-system.ts';
 
 const copyCrateSourceFile = async (params: {
   sourcePath: string;
   targetPath: string;
 }): Promise<BellResult<null>> =>
 {
-  const targetFolderPath = dirname(params.targetPath);
-  const created = await attemptFileSystemCall({
-    action: 'create the folder',
-    path: targetFolderPath,
-    call: () => mkdir(targetFolderPath, { recursive: true }),
-  });
+  const created = await createFolder({ folderPath: dirname(params.targetPath) });
 
   if (!created.success)
   {
