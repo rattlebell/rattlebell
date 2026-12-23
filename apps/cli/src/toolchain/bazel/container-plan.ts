@@ -7,9 +7,9 @@ import type { HostUser } from '../host.ts';
 import { BAZEL_INTERRUPTED_EXIT_CODE } from '../../resolve/check-outcome.ts';
 import { findIllegalInstructionError } from '../docker/faults.ts';
 
-// The digest of the linux/amd64 manifest of 0.1.3, not of the index; a step of apps/cli/RELEASING.md renews it.
+// The digest of the linux/amd64 manifest of 0.1.4, not of the index; a step of apps/cli/RELEASING.md renews it.
 export const CHECK_CONTAINER_IMAGE =
-  'ghcr.io/rattlebell/checker@sha256:5b9dddb0b89cbc3a336e117fee9fb5f8458c3f6da39db45a64b3618f67d36804';
+  'ghcr.io/rattlebell/checker@sha256:93530d03864bb690d65d41a1cd78e4ef04b1f8d6148f06763a0aff5d6be1d157';
 
 // The volume keeps the output base, the repository cache, and the Bazel of Bazelisk between runs.
 const CHECK_VOLUME_PATH = '/var/tmp';
