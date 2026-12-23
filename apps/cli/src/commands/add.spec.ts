@@ -9,6 +9,7 @@ import type { SpecPlatform } from '../testing/index-versions.ts';
 import type { AddResult } from './add.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
+import { buildSpecPerson } from '../testing/command-context.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -108,10 +109,10 @@ const detailLoadError: BellError = {
 const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<FailedProofOutcome> =>
 {
   const context = buildSpecCommandContext();
-  const questions: string[] = [];
   const detailRequests: unknown[] = [];
   const detail = params.detail ?? goalFailedDetail;
   const answer = params.answer === undefined ? '@acme/file_path' : params.answer;
+  const person = answer === null ? null : buildSpecPerson(answer, params.editProject);
 
   const added = await addCommand.run(
     {
@@ -120,13 +121,7 @@ const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<FailedPro
     },
     {
       ...context,
-      askPerson: answer === null ? null : (question) =>
-      {
-        questions.push(question);
-        params.editProject?.();
-
-        return Promise.resolve(answer);
-      },
+      askPerson: person?.askPerson ?? null,
       registry: {
         ...context.registry,
         packages: {
@@ -155,7 +150,7 @@ const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<FailedPro
     },
   );
 
-  return { added: added, questions: questions, detailRequests: detailRequests };
+  return { added: added, questions: person?.questions ?? [], detailRequests: detailRequests };
 };
 
 const listNoticeTexts = (): string[] =>

@@ -99,31 +99,22 @@ const loadBazelVersionText = (treeFolderPath: string): Promise<BellResult<string
   return attemptFileSystemCall({ action: 'read', path: path, call: () => readFile(path, 'utf8') });
 };
 
-const loadCheckProvenance = async (params: {
-  tree: RattleTreeFolderFound;
-  proofKits: ProofKitStoreReader;
-  bellVersion: Version;
-}): Promise<BellResult<PlatformCheckProvenance>> =>
+type ArchiveIntegrities = Pick<PlatformCheckProvenance, 'toolchainIntegrity' | 'proofKitIntegrity'>;
+
+const loadArchiveIntegrities = async (
+  tree: RattleTreeFolderFound,
+  proofKits: ProofKitStoreReader,
+): Promise<BellResult<ArchiveIntegrities>> =>
 {
-  switch (params.tree.kind)
+  switch (tree.kind)
   {
     // No archive gave the tree of RATTLE_HOME.
     case 'rattle-home':
-    {
-      return {
-        success: true,
-        value: {
-          checkRule: CHECK_RULE,
-          toolchainIntegrity: null,
-          proofKitIntegrity: null,
-          bellVersion: params.bellVersion,
-        },
-      };
-    }
+      return { success: true, value: { toolchainIntegrity: null, proofKitIntegrity: null } };
     case 'in-store':
     {
       // Null where the store holds no record of the archive the proof kit was installed from.
-      const proofKitIntegrity = await params.proofKits.loadIntegrity(params.tree.toolchain);
+      const proofKitIntegrity = await proofKits.loadIntegrity(tree.toolchain);
 
       if (!proofKitIntegrity.success)
       {
@@ -132,15 +123,34 @@ const loadCheckProvenance = async (params: {
 
       return {
         success: true,
-        value: {
-          checkRule: CHECK_RULE,
-          toolchainIntegrity: params.tree.toolchain.integrity,
-          proofKitIntegrity: proofKitIntegrity.value,
-          bellVersion: params.bellVersion,
-        },
+        value: { toolchainIntegrity: tree.toolchain.integrity, proofKitIntegrity: proofKitIntegrity.value },
       };
     }
   }
+};
+
+const loadCheckProvenance = async (params: {
+  tree: RattleTreeFolderFound;
+  proofKits: ProofKitStoreReader;
+  bellVersion: Version;
+}): Promise<BellResult<PlatformCheckProvenance>> =>
+{
+  const integrities = await loadArchiveIntegrities(params.tree, params.proofKits);
+
+  if (!integrities.success)
+  {
+    return integrities;
+  }
+
+  return {
+    success: true,
+    value: {
+      checkRule: CHECK_RULE,
+      toolchainIntegrity: integrities.value.toolchainIntegrity,
+      proofKitIntegrity: integrities.value.proofKitIntegrity,
+      bellVersion: params.bellVersion,
+    },
+  };
 };
 
 // Deletes what an earlier run left, so no file of it stays in the workspace or passes for an event of this run.

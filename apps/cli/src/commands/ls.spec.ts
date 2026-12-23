@@ -10,6 +10,7 @@ import type { Project } from '../lib/project.ts';
 
 import { loadLockfile } from '../lib/lockfile.ts';
 import { loadProject } from '../lib/project.ts';
+import { getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
 import { lsCommand } from './ls.ts';
 
@@ -190,14 +191,9 @@ describe('bell ls', () =>
     const partial = lockfileSchema.parse({ formatVersion: 1, packages: { acme__file_path: lockedFilePath } });
     arrangeProject({ project: { success: true, value: project }, lockfile: { success: true, value: partial } });
 
-    const outcome = await runLs();
+    const result = getSpecValue(await runLs());
 
-    if (!outcome.success)
-    {
-      throw new Error(`bell ls failed with ${outcome.error.code}.`);
-    }
-
-    expect(lsCommand.text(outcome.value)).toBe(`@acme/file_path path ../file_path: path ../file_path
+    expect(lsCommand.text(result)).toBe(`@acme/file_path path ../file_path: path ../file_path
 serde ^1.2.0: not installed`);
   });
 
@@ -216,18 +212,13 @@ serde ^1.2.0: not installed`);
     };
     arrangeProject({ project: { success: true, value: waivingProject }, lockfile: { success: true, value: lockfile } });
 
-    const outcome = await runLs();
+    const result = getSpecValue(await runLs());
 
-    if (!outcome.success)
-    {
-      throw new Error(`bell ls failed with ${outcome.error.code}.`);
-    }
-
-    expect(outcome.value.dependencies).toMatchObject([
+    expect(result.dependencies).toMatchObject([
       { name: 'acme__file_path', list: 'dependencies', isUnsafe: false },
       { name: 'serde', list: example.list, isUnsafe: example.isUnsafe },
     ]);
-    expect(lsCommand.text(outcome.value)).toBe(`@acme/file_path path ../file_path: path ../file_path
+    expect(lsCommand.text(result)).toBe(`@acme/file_path path ../file_path: path ../file_path
 serde ${example.range} (in ${example.list}): 1.2.3`);
   });
 });

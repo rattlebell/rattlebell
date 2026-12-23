@@ -67,7 +67,7 @@ export const getCrateDeclarations = (params: {
 };
 
 // A bodies file begins with a line that names its format, eight bytes, a byte 4, and the name of its crate.
-const HEADER_LINE_PATTERN = /^rattle [0-9a-f]{16} bodies\n$/;
+const headerLinePattern = /^rattle [0-9a-f]{16} bodies\n$/;
 const HEADER_LINE_LENGTH = 31;
 const CRATE_NAME_OFFSET = HEADER_LINE_LENGTH + 10;
 
@@ -75,7 +75,7 @@ const hasBodiesFileHeader = (bodies: Buffer, crateName: string): boolean =>
 {
   const crateNameBytes = Buffer.from(crateName);
 
-  return HEADER_LINE_PATTERN.test(bodies.toString('latin1', 0, HEADER_LINE_LENGTH))
+  return headerLinePattern.test(bodies.toString('latin1', 0, HEADER_LINE_LENGTH))
     && bodies[CRATE_NAME_OFFSET - 1] === crateNameBytes.length
     && bodies.subarray(CRATE_NAME_OFFSET, CRATE_NAME_OFFSET + crateNameBytes.length).equals(crateNameBytes);
 };
@@ -86,7 +86,7 @@ const ITEM_ID_BYTE_COUNT = 8;
 const WIDE_LENGTH_MARKER = 0xff;
 const WIDE_LENGTH_BYTE_COUNT = 5;
 
-const COLON = ':'.charCodeAt(0);
+const COLON = 0x3a;
 
 const isBetween = (byte: number, first: string, last: string): boolean =>
 {

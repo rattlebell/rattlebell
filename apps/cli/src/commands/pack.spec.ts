@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { packPackageFolder } from '@rattlebell/archive/pack';
 
 import type { CommandEvent } from '../command.ts';
+import { getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext } from '../testing/command-context.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { packCommand } from './pack.ts';
@@ -50,17 +51,9 @@ describe('bell pack', () =>
   it('writes the bytes of the pack to <name>-<version>.tgz in the folder and sends no request', async () =>
   {
     const folderPath = await createProjectFolder(manifestFields);
-    const expected = await packPackageFolder(folderPath);
+    const expected = getSpecValue(await packPackageFolder(folderPath));
 
     const run = await runPack({ cwd: folderPath, overwrite: false });
-
-    expect(expected.success).toBe(true);
-
-    if (!expected.success)
-    {
-      return;
-    }
-
     const filePath = join(folderPath, TARBALL_FILE_NAME);
 
     expect(run.outcome).toEqual({
@@ -70,12 +63,12 @@ describe('bell pack', () =>
         version: '1.2.0',
         fileName: TARBALL_FILE_NAME,
         filePath: filePath,
-        sizeBytes: expected.value.bytes.length,
-        integrity: expected.value.integrity,
+        sizeBytes: expected.bytes.length,
+        integrity: expected.integrity,
         entryPaths: ['rattlebell.json', 'src/lib.rt'],
       },
     });
-    expect(Buffer.from(await readFile(filePath)).equals(Buffer.from(expected.value.bytes))).toBe(true);
+    expect(Buffer.from(await readFile(filePath)).equals(Buffer.from(expected.bytes))).toBe(true);
     expect(run.requestedUrls).toEqual([]);
   });
 
@@ -105,15 +98,10 @@ describe('bell pack', () =>
 
     const second = await runPack({ cwd: folderPath, overwrite: true });
 
-    expect(first.outcome.success && second.outcome.success).toBe(true);
+    const firstPack = getSpecValue(first.outcome);
 
-    if (!first.outcome.success || !second.outcome.success)
-    {
-      return;
-    }
-
-    expect(second.outcome.value.integrity).toBe(first.outcome.value.integrity);
-    expect((await readFile(filePath)).length).toBe(first.outcome.value.sizeBytes);
+    expect(getSpecValue(second.outcome).integrity).toBe(firstPack.integrity);
+    expect((await readFile(filePath)).length).toBe(firstPack.sizeBytes);
     expect(await readdir(folderPath)).toEqual(expect.not.arrayContaining([expect.stringMatching(/\.tmp$/u)]));
     expect(second.requestedUrls).toEqual([]);
   });

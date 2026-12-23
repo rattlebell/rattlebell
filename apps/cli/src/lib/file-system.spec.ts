@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { getSpecError } from '../testing/bell-result.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import {
@@ -49,17 +50,12 @@ describe('attemptFileSystemCall', () =>
       call: () => readFile(filePath, 'utf8'),
     });
 
-    expect(outcome.success).toBe(false);
+    const error = getSpecError(outcome);
 
-    if (outcome.success)
-    {
-      return;
-    }
-
-    expect(outcome.error.code).toBe('file-system-failed');
-    expect(outcome.error.message).toContain(filePath);
-    expect(outcome.error.message).toContain('ENOENT');
-    expect(outcome.error.fix).toContain(filePath);
+    expect(error.code).toBe('file-system-failed');
+    expect(error.message).toContain(filePath);
+    expect(error.message).toContain('ENOENT');
+    expect(error.fix).toContain(filePath);
   });
 
   it('rethrows an error without an errno code', async () =>

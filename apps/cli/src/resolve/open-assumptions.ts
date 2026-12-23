@@ -7,9 +7,9 @@ export const PATH_SEPARATOR = '::';
 export const EXTERN_ITEM_MARKER = 'extern-';
 
 // The two texts of a verdict that names an open assumption, as Rattle 3237c14 prints them.
-const EXTERN_ITEM_LINE_PATTERN =
+const externItemLinePattern =
   /^error: the program uses `([^`]+)`, which is declared in an `extern "Rattle"` block and which no crate defines/;
-const UNPROVED_ITEM_LINE_PATTERN =
+const unprovedItemLinePattern =
   /^error: the program needs `([^`]+)`, which is foreign or which its crate's theorem leaves out/;
 
 // The path of an item of an extern "Rattle" block as the source spells it, without the marker.
@@ -27,14 +27,14 @@ export const formatExternItemName = (path: string): string =>
 
 const findLineAssumption = (line: string, crateNames: ReadonlySet<string>): OpenAssumption | null =>
 {
-  const externItemPath = EXTERN_ITEM_LINE_PATTERN.exec(line)?.[1];
+  const externItemPath = externItemLinePattern.exec(line)?.[1];
 
   if (externItemPath !== undefined)
   {
     return { kind: 'extern-item', name: formatExternItemName(externItemPath) };
   }
 
-  const unprovedItemPath = UNPROVED_ITEM_LINE_PATTERN.exec(line)?.[1];
+  const unprovedItemPath = unprovedItemLinePattern.exec(line)?.[1];
 
   if (unprovedItemPath === undefined)
   {

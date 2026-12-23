@@ -16,7 +16,7 @@ import { checkCommandResultSchema } from '@rattlebell/contract/command-json';
 import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { createProofKitStore, PROOF_KIT_INTEGRITY_RECORD_PATH } from '../lib/toolchain-store.ts';
-import { buildSpecBodiesFile, buildSpecItemParts, GLOBAL_BODIES } from '../resolve/bodies-file.fixtures.ts';
+import { buildSpecBodiesFile, buildSpecItemParts, globalBodies } from '../resolve/bodies-file.fixtures.ts';
 import { planCheck } from '../resolve/check-plan.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import {
@@ -236,14 +236,14 @@ const buildFailedActionEvent = (params: {
 const GLOBAL_BODIES_FILE_NAME = 'external/rattle+/library/global/global.rtb';
 const GEOMETRY_BODIES_FILE_NAME = 'geometry/geometry.rtb';
 
-const SPEC_CLOSED_GEOMETRY_BODIES = buildSpecBodiesFile('geometry', []);
-const SPEC_OPEN_GEOMETRY_BODIES = buildSpecBodiesFile('geometry', buildSpecItemParts('geometry::extern-claimed_area'));
+const specClosedGeometryBodies = buildSpecBodiesFile('geometry', []);
+const specOpenGeometryBodies = buildSpecBodiesFile('geometry', buildSpecItemParts('geometry::extern-claimed_area'));
 
 // Writes the bodies files Bazel names below outputFolderPath.
 const writeSpecBodiesFiles = async (outputFolderPath: string, geometryBodies: Uint8Array): Promise<void> =>
 {
   const bodiesFiles = [
-    { name: GLOBAL_BODIES_FILE_NAME, bodies: GLOBAL_BODIES },
+    { name: GLOBAL_BODIES_FILE_NAME, bodies: globalBodies },
     { name: GEOMETRY_BODIES_FILE_NAME, bodies: geometryBodies },
   ];
 
@@ -282,7 +282,7 @@ const buildAcceptedGeometryEvents = (outputFolderPath: string): unknown[] =>
 };
 
 // What every result of bell check says it was made with, under RATTLE_HOME.
-const SPEC_CHECK_MADE_WITH = {
+const specCheckMadeWith = {
   target: 'x86_64-linux',
   provenance: {
     checkRule: 2,
@@ -302,7 +302,7 @@ describe('checkCommand', () =>
   {
     fixture = await createSpecFixture();
     arrangeSpecInstalledProject({ projectFolderPath: fixture.projectFolderPath, projectManifest: specAppManifest });
-    await writeSpecBodiesFiles(fixture.outputFolderPath, SPEC_CLOSED_GEOMETRY_BODIES);
+    await writeSpecBodiesFiles(fixture.outputFolderPath, specClosedGeometryBodies);
   });
 
   afterEach(() =>
@@ -323,7 +323,7 @@ describe('checkCommand', () =>
     expect(run.outcome).toEqual({
       success: true,
       value: {
-        ...SPEC_CHECK_MADE_WITH,
+        ...specCheckMadeWith,
         packages: [
           { name: 'geometry', version: SPEC_GEOMETRY_VERSION, state: 'accepted' },
           { name: 'app', version: '1.0.0', state: 'accepted' },
@@ -462,7 +462,7 @@ app 1.0.0: undecided, the step RattleObject failed
   {
     const stderrPath = join(fixture.projectFolderPath, 'verdict-stderr');
 
-    await writeSpecBodiesFiles(fixture.outputFolderPath, SPEC_OPEN_GEOMETRY_BODIES);
+    await writeSpecBodiesFiles(fixture.outputFolderPath, specOpenGeometryBodies);
     await writeFile(
       stderrPath,
       `error: the program needs \`geometry::now\`, which is foreign or which its crate's theorem leaves out
@@ -514,7 +514,7 @@ app 1.0.0: accepted
 
   it('refuses a library for a declaration nothing uses, though its verdict passed', async () =>
   {
-    await writeSpecBodiesFiles(fixture.outputFolderPath, SPEC_OPEN_GEOMETRY_BODIES);
+    await writeSpecBodiesFiles(fixture.outputFolderPath, specOpenGeometryBodies);
     await writeSpecBuildEvents(fixture, [
       ...buildAcceptedGeometryEvents(fixture.outputFolderPath),
       buildTargetCompletedEvent('//app:app'),
@@ -814,7 +814,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
 
     dockerCallsPath = docker.callsPath;
     dockerFolderPath = docker.folderPath;
-    await writeSpecBodiesFiles(join(volumeFolderPath, CONTAINER_OUTPUT_FOLDER_PATH), SPEC_CLOSED_GEOMETRY_BODIES);
+    await writeSpecBodiesFiles(join(volumeFolderPath, CONTAINER_OUTPUT_FOLDER_PATH), specClosedGeometryBodies);
   });
 
   afterEach(() =>
@@ -844,7 +844,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
     expect(run.outcome).toEqual({
       success: true,
       value: {
-        ...SPEC_CHECK_MADE_WITH,
+        ...specCheckMadeWith,
         packages: [
           { name: 'geometry', version: SPEC_GEOMETRY_VERSION, state: 'accepted' },
           { name: 'app', version: '1.0.0', state: 'accepted' },
@@ -889,7 +889,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
 
     expect(await isPathPresent(stderrPath)).toBe(false);
     expect(result).toEqual({
-      ...SPEC_CHECK_MADE_WITH,
+      ...specCheckMadeWith,
       packages: [
         { name: 'geometry', version: SPEC_GEOMETRY_VERSION, state: 'accepted' },
         {
