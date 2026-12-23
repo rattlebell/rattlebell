@@ -406,23 +406,23 @@ const listDependencyNames = (candidates: CheckableCandidate[]): PackageName[] =>
 
 // The walk over the waits matters only for a version under check that they lead back to. None of its graphs can hold a
 // name that no dependency reaches, so the names rule that out without the searches a long chain of waits would need.
-const canLeadBackToPackage = async (
-  context: ResolutionContext,
-  awaitedCandidates: CheckableCandidate[],
-  checkedName: PackageName,
-): Promise<boolean> =>
+const canLeadBackToPackage = async (params: {
+  context: ResolutionContext;
+  awaitedCandidates: CheckableCandidate[];
+  checkedName: PackageName;
+}): Promise<boolean> =>
 {
   // Grows while the loop runs, which also visits what is added meanwhile.
-  const reachedNames = new Set(listDependencyNames(awaitedCandidates));
+  const reachedNames = new Set(listDependencyNames(params.awaitedCandidates));
 
   for (const name of reachedNames)
   {
-    if (name === checkedName)
+    if (name === params.checkedName)
     {
       return true;
     }
 
-    const candidates = await loadCheckableCandidates({ ...context, passedOverKeys: new Set() }, name);
+    const candidates = await loadCheckableCandidates({ ...params.context, passedOverKeys: new Set() }, name);
 
     for (const dependencyName of listDependencyNames(candidates))
     {
@@ -493,7 +493,13 @@ const resolveBelow = async (
     return { kind: 'resolved', dependencies: expected.dependencies };
   }
 
-  if (!(await canLeadBackToPackage(context, expected.awaitedCandidates, dependent.name)))
+  const canLeadBack = await canLeadBackToPackage({
+    context: context,
+    awaitedCandidates: expected.awaitedCandidates,
+    checkedName: dependent.name,
+  });
+
+  if (!canLeadBack)
   {
     return buildWaiting(expected);
   }
