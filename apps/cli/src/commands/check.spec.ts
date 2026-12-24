@@ -19,6 +19,7 @@ import { checkCommandResultSchema } from '@rattlebell/contract/command-json';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { createProofKitStore, PROOF_KIT_INTEGRITY_RECORD_PATH } from '../lib/toolchain-store.ts';
 import { buildSpecBodiesFile, buildSpecItemParts, globalBodies } from '../resolve/bodies-file.fixtures.ts';
+import { FAILED_STEP_TEXT_MAX_BYTES } from '../resolve/check-outcome.ts';
 import { planCheckBuild } from '../resolve/check-plan.ts';
 import { planWorkspace } from '../resolve/workspace-plan.ts';
 import {
@@ -290,27 +291,15 @@ app 1.0.0: accepted
     expect(await isPathPresent(staleFilePath)).toBe(false);
   });
 
-  it('refuses a package whose proving step names a failed goal, and exits with 2', async () =>
+  // The result of a check whose step of app failed with the text.
+  const runSpecFailedAppStep = async (mnemonic: string, text: string): Promise<CheckResult> =>
   {
-    const stderrPath = join(project.projectFolderPath, 'theorem-stderr');
-    const plan = planSpecCheck(project);
+    const stderrPath = join(project.projectFolderPath, 'app-stderr');
 
-    // The form of Rattle 3237c14 for a goal that no proof answers.
-    await writeFile(
-      stderrPath,
-      `error: \`main\` has goals that proofs/ doesn't answer
- --> ${plan.workspaceFolderPath}/app/src/main.rt:3:5
-    goal main_terminates
-`,
-    );
+    await writeFile(stderrPath, text);
     await writeSpecBuildEvents(project.eventsPath, [
       ...buildAcceptedGeometryEvents(project.outputFolderPath),
-      buildFailedActionEvent({
-        label: '//app:app',
-        mnemonic: 'RattleTheorem',
-        spawnExitCode: 1,
-        stderrPath: stderrPath,
-      }),
+      buildFailedActionEvent({ label: '//app:app', mnemonic: mnemonic, spawnExitCode: 1, stderrPath: stderrPath }),
     ]);
 
     const run = await runSpecCheck({
@@ -318,7 +307,78 @@ app 1.0.0: accepted
       env: buildSpecBazelEnv(project, { SPEC_BAZEL_EXIT_CODE: '1' }),
     });
 
-    const result = getSpecValue(run.outcome);
+    return getSpecValue(run.outcome);
+  };
+
+  it('names every goal of a refused package on a line of its own', async () =>
+  {
+    const result = await runSpecFailedAppStep(
+      'RattleTheorem',
+      `error: \`main\` has goals that proofs/ doesn't answer
+ --> app/src/main.rt:3:5
+    goal terminates, line 4 : true
+    goal returns, line 6 : true
+
+error: \`run\` has goals that proofs/ doesn't answer
+ --> app/src/main.rt:9:1
+    goal returns, line 10 : true
+
+found 2 errors
+`,
+    );
+
+    expect(checkCommand.exitStatus?.(result)).toBe(2);
+    expect(checkCommand.text(result)).toBe(`geometry 1.0.0: accepted
+app 1.0.0: refused in the theorem step, goal terminates, line 4 : true at src/main.rt:3:5
+  goal returns, line 6 : true at src/main.rt:3:5
+  goal returns, line 10 : true at src/main.rt:9:1
+2 packages: 1 accepted, 1 refused, 0 undecided.`);
+    expect(parseSpecCheckResultJson(result)).toEqual(result);
+  });
+
+  it('refuses a package whose source Rattle rejects, with its message and place, and exits with 2', async () =>
+  {
+    const result = await runSpecFailedAppStep(
+      'RattleContracts',
+      'error: `lbt` is not in scope\n --> app/specs/Lib.antt:7:20\n\nfound 1 error\n',
+    );
+
+    expect(checkCommand.exitStatus?.(result)).toBe(2);
+    expect(checkCommand.text(result)).toBe(`geometry 1.0.0: accepted
+app 1.0.0: refused, since Rattle rejects its source: \`lbt\` is not in scope at specs/Lib.antt:7:20
+2 packages: 1 accepted, 1 refused, 0 undecided.`);
+    expect(parseSpecCheckResultJson(result)).toEqual(result);
+  });
+
+  it('reads the text of a failed step up to its bound, and no goal in half', async () =>
+  {
+    const start = "error: `main` has goals that proofs/ doesn't answer\n --> app/src/main.rt:3:5\n";
+    const cutGoalStart = '    goal cut : tr';
+    const wholeGoalStart = '    goal whole : ';
+    const statement = 't'.repeat(
+      FAILED_STEP_TEXT_MAX_BYTES - start.length - wholeGoalStart.length - '\n'.length - cutGoalStart.length,
+    );
+
+    const result = await runSpecFailedAppStep(
+      'RattleTheorem',
+      `${start}${wholeGoalStart}${statement}\n${cutGoalStart}ue\n`,
+    );
+    const app = result.packages[1];
+
+    expect(app?.state === 'refused' ? app.goals?.map((goal) => goal.goal.slice(0, 7)) : null).toEqual(['whole :']);
+  });
+
+  it('refuses a package whose proving step names a failed goal, and exits with 2', async () =>
+  {
+    const plan = planSpecCheck(project);
+
+    const result = await runSpecFailedAppStep(
+      'RattleTheorem',
+      `error: \`main\` has goals that proofs/ doesn't answer
+ --> ${plan.workspaceFolderPath}/app/src/main.rt:3:5
+    goal main_terminates, line 4 : true
+`,
+    );
 
     expect(result.packages).toEqual([
       { name: 'geometry', version: SPEC_GEOMETRY_VERSION, state: 'accepted' },
@@ -329,39 +389,22 @@ app 1.0.0: accepted
         refusal: {
           kind: 'goal-failed',
           step: 'theorem',
-          goal: 'main_terminates',
+          goal: 'main_terminates, line 4 : true',
           place: { path: 'src/main.rt', line: 3, column: 5 },
         },
+        goals: [{ goal: 'main_terminates, line 4 : true', place: { path: 'src/main.rt', line: 3, column: 5 } }],
       },
     ]);
     expect(checkCommand.exitStatus?.(result)).toBe(2);
     expect(checkCommand.text(result)).toBe(`geometry 1.0.0: accepted
-app 1.0.0: refused in the theorem step, goal main_terminates at src/main.rt:3:5
+app 1.0.0: refused in the theorem step, goal main_terminates, line 4 : true at src/main.rt:3:5
 2 packages: 1 accepted, 1 refused, 0 undecided.`);
     expect(parseSpecCheckResultJson(result)).toEqual(result);
   });
 
   it('leaves a package undecided whose compiling step failed, with the diagnostic, and exits with 3', async () =>
   {
-    const stderrPath = join(project.projectFolderPath, 'object-stderr');
-
-    await writeFile(stderrPath, 'the linker gave up\n');
-    await writeSpecBuildEvents(project.eventsPath, [
-      ...buildAcceptedGeometryEvents(project.outputFolderPath),
-      buildFailedActionEvent({
-        label: '//app:app',
-        mnemonic: 'RattleObject',
-        spawnExitCode: 1,
-        stderrPath: stderrPath,
-      }),
-    ]);
-
-    const run = await runSpecCheck({
-      project: project,
-      env: buildSpecBazelEnv(project, { SPEC_BAZEL_EXIT_CODE: '1' }),
-    });
-
-    const result = getSpecValue(run.outcome);
+    const result = await runSpecFailedAppStep('RattleObject', 'the linker gave up\n');
 
     expect(result.packages[1]).toEqual({
       name: 'app',
@@ -533,7 +576,7 @@ app 1.0.0: accepted
     ]);
     expect(checkCommand.exitStatus?.(result)).toBe(3);
     expect(checkCommand.text(result)).toBe(`geometry 1.0.0: undecided, the timeout stopped the build
-app 1.0.0: undecided, its dependencies geometry are undecided
+app 1.0.0: undecided, its dependencies geometry did not build
 2 packages: 0 accepted, 0 refused, 2 undecided.`);
   }, 15_000);
 
@@ -547,7 +590,7 @@ app 1.0.0: undecided, its dependencies geometry are undecided
     const result = getSpecValue(run.outcome);
 
     expect(checkCommand.text(result)).toBe(`geometry 1.0.0: undecided, Bazel exited with the code 37
-app 1.0.0: undecided, its dependencies geometry are undecided
+app 1.0.0: undecided, its dependencies geometry did not build
 2 packages: 0 accepted, 0 refused, 2 undecided.`);
   });
 
@@ -1017,7 +1060,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
       join(container.volumeFolderPath, stderrPath),
       `error: \`main\` has goals that proofs/ doesn't answer
  --> ${plan.workspaceFolderPath}/app/src/main.rt:3:5
-    goal main_terminates
+    goal main_terminates, line 4 : true
 `,
     );
     await writeSpecBuildEvents(project.eventsPath, [
@@ -1045,9 +1088,10 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
           refusal: {
             kind: 'goal-failed',
             step: 'theorem',
-            goal: 'main_terminates',
+            goal: 'main_terminates, line 4 : true',
             place: { path: 'src/main.rt', line: 3, column: 5 },
           },
+          goals: [{ goal: 'main_terminates, line 4 : true', place: { path: 'src/main.rt', line: 3, column: 5 } }],
         },
       ],
     });
@@ -1139,7 +1183,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
     expect(parseSpecCheckResultJson(result)).toEqual(result);
     expect(checkCommand.text(result)).toBe(
       `geometry 1.0.0: undecided, Bazel exited with the code ${testCase.exitCode}
-app 1.0.0: undecided, its dependencies geometry are undecided
+app 1.0.0: undecided, its dependencies geometry did not build
 2 packages: 0 accepted, 0 refused, 2 undecided.
 
 ${testCase.message}

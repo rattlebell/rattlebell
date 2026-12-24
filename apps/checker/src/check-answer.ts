@@ -126,6 +126,12 @@ const resultToAnswer = (params: {
     {
       const refusal = entry.refusal;
 
+      // The registry knows no such refusal.
+      if (refusal.kind === 'source-rejected')
+      {
+        return buildUndecidedAnswer(params.check, 'Rattle rejects the source of the version under check');
+      }
+
       if (
         refusal.kind === 'dependency-refused'
         && findPackageEntry(params.check.dependencies, refusal.name) !== refusal.version

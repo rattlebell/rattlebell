@@ -1,13 +1,15 @@
 import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
-import type { CheckCommandPackage } from '@rattlebell/contract/command-json';
+import type { CheckCommandPackage, CheckCommandRefusal } from '@rattlebell/contract/command-json';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { OpenAssumption, PlatformCheckRefusal, PlatformCheckStep } from '@rattlebell/contract/platform-checks';
+import type { FailedGoal, OpenAssumption, PlatformCheckStep } from '@rattlebell/contract/platform-checks';
 import type { BuildEventStderr, BuildEventSummary } from './build-events.ts';
+import type { RattleError } from './rattle-errors.ts';
 import type { WorkspaceCrate, WorkspaceTarget } from './workspace-plan.ts';
 
-import { archivePathSchema } from '@rattlebell/contract/archive-paths';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import {
+  CHECK_GOAL_MAX_COUNT,
+  CHECK_SOURCE_MESSAGE_MAX_LENGTH,
   PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
   PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH,
   PLATFORM_CHECK_GOAL_MAX_LENGTH,
@@ -17,10 +19,13 @@ import { assumptionNameRefusedCharacters, platformCheckStepSchema } from '@rattl
 import { isSignalDeathExitCode } from './bazel-end.ts';
 import { getCrateDeclarations } from './bodies-file.ts';
 import { findVerdictAssumptions } from './open-assumptions.ts';
-import { isCrateSourcePath } from './workspace-plan.ts';
+import { parseRattleErrors } from './rattle-errors.ts';
 
-// The most characters of a diagnostic a result carries; the shell reads at most this many of each stderr file.
+// The most characters of a diagnostic a result carries.
 export const DIAGNOSTIC_MAX_LENGTH = 16_000;
+
+// The most bytes the shell reads of the stderr file of a failed step, by which the step is judged.
+export const FAILED_STEP_TEXT_MAX_BYTES = 1024 * 1024;
 
 // An end of the run of Bazel other than its timeout.
 type BazelRunEnd = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
@@ -51,8 +56,8 @@ type TargetRunOutcomeStepFailed = {
   mnemonic: string;
   spawnCode: string | null;
   exitCode: number;
-  // The stderr text of the action; null when it printed none or the shell could not read it.
-  diagnostic: string | null;
+  // The stderr text of the action as read; null when it printed none or the shell could not read it.
+  text: string | null;
 };
 
 type TargetRunOutcomeNotBuilt = {
@@ -122,7 +127,7 @@ type PackageCheckDecision =
   | Omit<PackageCheckResultRefused, 'name' | 'version'>
   | Omit<PackageCheckResultUndecided, 'name' | 'version'>;
 
-type RefusedGoal = Pick<Extract<PlatformCheckRefusal, { kind: 'goal-failed'; }>, 'goal' | 'place'>;
+type SourceRejectedRefusal = Extract<CheckCommandRefusal, { kind: 'source-rejected'; }>;
 
 const truncateDiagnostic = (text: string): string =>
 {
@@ -136,7 +141,7 @@ const truncateDiagnostic = (text: string): string =>
   return characters.slice(0, DIAGNOSTIC_MAX_LENGTH).join('');
 };
 
-const findActionDiagnostic = (params: {
+const findActionText = (params: {
   stderr: BuildEventStderr | null;
   diagnostics: Record<string, string>;
 }): string | null =>
@@ -149,15 +154,9 @@ const findActionDiagnostic = (params: {
   switch (params.stderr.kind)
   {
     case 'file':
-    {
-      const text = params.diagnostics[params.stderr.uri];
-
-      return text === undefined ? null : truncateDiagnostic(text);
-    }
+      return params.diagnostics[params.stderr.uri] ?? null;
     case 'contents':
-    {
-      return truncateDiagnostic(params.stderr.text);
-    }
+      return params.stderr.text;
   }
 };
 
@@ -184,7 +183,7 @@ const toTargetRunOutcome = (params: {
       mnemonic: failedAction.mnemonic,
       spawnCode: failedAction.spawnCode,
       exitCode: failedAction.exitCode,
-      diagnostic: findActionDiagnostic({ stderr: failedAction.stderr, diagnostics: params.diagnostics }),
+      text: findActionText({ stderr: failedAction.stderr, diagnostics: params.diagnostics }),
     };
   }
 
@@ -276,34 +275,7 @@ export const toCrateRunOutcomes = (params: {
   return [...outcomes.values()];
 };
 
-// As Rattle 3237c14 prints a goal that no proof answers, read from the first platform checks: a line
-// --> <path>:<line>:<column> places the function, and below it stands one line goal <name>, line <n> : <statement> per
-// goal. No run has shown yet how Rattle prints a goal whose proof fails.
-const GOAL_LINE_PATTERN = /^\s*goal (\S.*)$/;
-const GOAL_PLACE_PATTERN = /^\s*--> (.+):(\d+):(\d+)\s*$/;
-
-type PrintedGoal = {
-  text: string;
-  // The index of its line in the diagnostic.
-  lineIndex: number;
-};
-
-const findFirstPrintedGoal = (lines: string[]): PrintedGoal | null =>
-{
-  for (const [lineIndex, line] of lines.entries())
-  {
-    const text = GOAL_LINE_PATTERN.exec(line)?.[1];
-
-    if (text !== undefined)
-    {
-      return { text: text.trimEnd(), lineIndex: lineIndex };
-    }
-  }
-
-  return null;
-};
-
-// The contract bounds a goal and a name by UTF-16 code units; a text past the bound is cut, one unit earlier where the
+// The contract bounds a goal, a message, and a name by UTF-16 code units; a text past the bound is cut, one unit earlier where the
 // cut would split a surrogate pair, so a long one still refuses.
 const cutToContract = (text: string, maxLength: number): string =>
 {
@@ -350,69 +322,57 @@ const cutAssumptionsToContract = (assumptions: OpenAssumption[]): OpenAssumption
   return [...assumptionsByName.values()].slice(0, PLATFORM_CHECK_ASSUMPTION_MAX_COUNT);
 };
 
-// The path Rattle prints leads to the workspace folder of the crate, its Bazel package; the first folder of that name
-// after which a source path of the package follows ends that lead.
-const findPackageRelativePath = (printedPath: string, bazelPackage: string): string | null =>
+// Every goal with the place of its function, in the order of Rattle, at most as many as the contract takes; a goal
+// without a place in the package is none.
+const listFailedGoals = (errors: RattleError[]): FailedGoal[] =>
 {
-  const segments = printedPath.split('/');
-
-  for (const [index, segment] of segments.entries())
+  const failedGoals = errors.flatMap((error): FailedGoal[] =>
   {
-    if (segment !== bazelPackage)
+    const place = error.place;
+
+    if (error.kind !== 'goals' || place === null)
     {
-      continue;
+      return [];
     }
 
-    const relativePath = segments.slice(index + 1).join('/');
-
-    if (isCrateSourcePath(relativePath) && archivePathSchema.safeParse(relativePath).success)
+    return error.goals.map((goal) =>
     {
-      return relativePath;
+      return { goal: cutToContract(goal.text, PLATFORM_CHECK_GOAL_MAX_LENGTH), place: place };
+    });
+  });
+
+  return failedGoals.slice(0, CHECK_GOAL_MAX_COUNT);
+};
+
+// The first hole or mistake Rattle places in the package; null beside a goal, also one without such a place.
+const findSourceRejection = (errors: RattleError[]): SourceRejectedRefusal | null =>
+{
+  if (errors.some((error) => error.kind === 'goals'))
+  {
+    return null;
+  }
+
+  for (const error of errors)
+  {
+    if (error.kind !== 'compiler-fault' && error.place !== null)
+    {
+      return {
+        kind: 'source-rejected',
+        message: cutToContract(error.message, CHECK_SOURCE_MESSAGE_MAX_LENGTH),
+        place: error.place,
+      };
     }
   }
 
   return null;
 };
 
-// The first goal of the stderr text of a failed proving step of the crate, with the place printed above it; null for any
-// text of another form.
-export const findRefusedGoal = (diagnostic: string, bazelPackage: string): RefusedGoal | null =>
-{
-  const lines = diagnostic.split('\n');
-  const goal = findFirstPrintedGoal(lines);
-
-  if (goal === null)
-  {
-    return null;
-  }
-
-  const placeMatches = lines.slice(0, goal.lineIndex).map((line) => GOAL_PLACE_PATTERN.exec(line));
-  const placeMatch = placeMatches.findLast((match) => match !== null) ?? null;
-
-  if (placeMatch === null || placeMatch[1] === undefined)
-  {
-    return null;
-  }
-
-  const path = findPackageRelativePath(placeMatch[1], bazelPackage);
-  const line = Number(placeMatch[2]);
-  const column = Number(placeMatch[3]);
-
-  if (path === null || line < 1 || column < 1)
-  {
-    return null;
-  }
-
-  return {
-    goal: cutToContract(goal.text, PLATFORM_CHECK_GOAL_MAX_LENGTH),
-    place: { path: path, line: line, column: column },
-  };
-};
+const RATTLE_MNEMONIC_PREFIX = 'Rattle';
 
 // The rules of Rattle name the action of each step "Rattle" + step.title().
 const buildStepMnemonic = (step: PlatformCheckStep): string =>
 {
-  return `Rattle${step.charAt(0).toUpperCase()}${step.slice(1)}`;
+  return `${RATTLE_MNEMONIC_PREFIX}${step.charAt(0).toUpperCase()}${step.slice(1)}`;
 };
 
 const findProvingStep = (mnemonic: string): PlatformCheckStep | null =>
@@ -424,51 +384,77 @@ const findProvingStep = (mnemonic: string): PlatformCheckStep | null =>
 
 // Rattle ends a refusal by exiting itself with a code other than 0, as the runs with a failed verdict showed. Another
 // spawn code is a crash or a kill of the prover.
-const isProofRefusalExit = (outcome: TargetRunOutcomeStepFailed): boolean =>
+const isRattleRefusal = (outcome: TargetRunOutcomeStepFailed): boolean =>
 {
-  return outcome.spawnCode === 'NON_ZERO_EXIT' && outcome.exitCode >= 1 && !isSignalDeathExitCode(outcome.exitCode);
+  return outcome.mnemonic.startsWith(RATTLE_MNEMONIC_PREFIX) && outcome.spawnCode === 'NON_ZERO_EXIT'
+    && outcome.exitCode >= 1 && !isSignalDeathExitCode(outcome.exitCode);
 };
 
 // The proving step that said no; null for a step that proves nothing, and for one that did not end by itself.
 const findRefusingStep = (outcome: TargetRunOutcomeStepFailed): PlatformCheckStep | null =>
 {
-  return isProofRefusalExit(outcome) ? findProvingStep(outcome.mnemonic) : null;
+  return isRattleRefusal(outcome) ? findProvingStep(outcome.mnemonic) : null;
 };
 
-// What the failed verdict of a target names as open; empty for every other outcome.
-const findOutcomeAssumptions = (outcome: TargetRunOutcome, crateNames: PackageName[]): OpenAssumption[] =>
+// The errors of the step by which Rattle refused the target; empty for every other outcome.
+const listRefusalErrors = (outcome: TargetRunOutcome, bazelPackage: string): RattleError[] =>
 {
-  if (outcome.kind !== 'step-failed' || findRefusingStep(outcome) !== 'verdict' || outcome.diagnostic === null)
+  if (outcome.kind !== 'step-failed' || !isRattleRefusal(outcome) || outcome.text === null)
   {
     return [];
   }
 
-  return findVerdictAssumptions({ text: outcome.diagnostic, crateNames: crateNames });
+  return parseRattleErrors(outcome.text, bazelPackage).errors;
 };
 
-const decideStepFailed = (outcome: TargetRunOutcomeStepFailed, bazelPackage: string): PackageCheckDecision =>
+// What the failed verdict of a target names as open; empty for every other outcome.
+const findOutcomeAssumptions = (params: {
+  outcome: TargetRunOutcome;
+  errors: RattleError[];
+  crateNames: PackageName[];
+}): OpenAssumption[] =>
+{
+  if (params.outcome.kind !== 'step-failed' || findRefusingStep(params.outcome) !== 'verdict')
+  {
+    return [];
+  }
+
+  return findVerdictAssumptions({ errors: params.errors, crateNames: params.crateNames });
+};
+
+const decideStepFailed = (outcome: TargetRunOutcomeStepFailed, errors: RattleError[]): PackageCheckDecision =>
 {
   const step = findRefusingStep(outcome);
+  const goals = listFailedGoals(errors);
+  const firstGoal = goals[0];
+
+  if (step !== null && firstGoal !== undefined)
+  {
+    return {
+      state: 'refused',
+      refusal: { kind: 'goal-failed', step: step, goal: firstGoal.goal, place: firstGoal.place },
+      goals: goals,
+    };
+  }
+
+  const sourceRejection = findSourceRejection(errors);
+
+  if (sourceRejection !== null)
+  {
+    return { state: 'refused', refusal: sourceRejection };
+  }
+
+  const diagnostic = outcome.text === null ? null : truncateDiagnostic(outcome.text);
 
   if (step === null)
   {
     return {
       state: 'undecided',
-      cause: { kind: 'step-failed', mnemonic: outcome.mnemonic, diagnostic: outcome.diagnostic },
+      cause: { kind: 'step-failed', mnemonic: outcome.mnemonic, diagnostic: diagnostic },
     };
   }
 
-  const refusedGoal = outcome.diagnostic === null ? null : findRefusedGoal(outcome.diagnostic, bazelPackage);
-
-  if (refusedGoal === null)
-  {
-    return { state: 'undecided', cause: { kind: 'refusal-unread', step: step, diagnostic: outcome.diagnostic } };
-  }
-
-  return {
-    state: 'refused',
-    refusal: { kind: 'goal-failed', step: step, goal: refusedGoal.goal, place: refusedGoal.place },
-  };
+  return { state: 'undecided', cause: { kind: 'refusal-unread', step: step, diagnostic: diagnostic } };
 };
 
 const getResultBelow = (params: {
@@ -499,8 +485,10 @@ const decideNotBuilt = (
       {
         return getResultBelow({ dependencyName: dependencyName, resultsBelow: resultsBelow });
       });
+      // A rejected source refuses its package alone, so the registry stores no refusal that rests on a kind it does not
+      // know.
       const refusedDependency = dependencyResults
-        .filter((result) => result.state === 'refused')
+        .filter((result) => result.state === 'refused' && result.refusal.kind !== 'source-rejected')
         .toSorted((left, right) => compareCodeUnits(left.name, right.name))
         .at(0);
 
@@ -548,9 +536,10 @@ const decideCrate = (params: {
 {
   const isOwnTargetBuilt = params.outcome.ownOutcome.kind === 'built';
   const decidingOutcome = getDecidingOutcome(params.outcome);
+  const errors = listRefusalErrors(decidingOutcome, params.outcome.crate.ownTarget.bazelPackage);
   const declaredAssumptions = isOwnTargetBuilt ? params.outcome.declarations ?? [] : [];
   const assumptions = cutAssumptionsToContract([
-    ...findOutcomeAssumptions(decidingOutcome, params.crateNames),
+    ...findOutcomeAssumptions({ outcome: decidingOutcome, errors: errors, crateNames: params.crateNames }),
     ...declaredAssumptions,
   ]);
 
@@ -572,7 +561,7 @@ const decideCrate = (params: {
     }
     case 'step-failed':
     {
-      return decideStepFailed(decidingOutcome, params.outcome.crate.ownTarget.bazelPackage);
+      return decideStepFailed(decidingOutcome, errors);
     }
     case 'not-built':
     {

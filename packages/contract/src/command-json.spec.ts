@@ -49,6 +49,40 @@ describe('checkCommandJsonDocumentSchema', () =>
     expect(checkCommandJsonDocumentSchema.parse(document)).toEqual(document);
   });
 
+  it('reads every goal of a refused package, and a rejected source', () =>
+  {
+    const goals = [
+      { goal: 'returns, line 5 : true', place: { path: 'src/lib.rt', line: 2, column: 1 } },
+      { goal: 'overflow_add-result, line 9 : true', place: { path: 'src/lib.rt', line: 8, column: 1 } },
+    ];
+    const document = {
+      ok: true,
+      result: {
+        packages: [
+          {
+            name: 'geometry',
+            version: '1.0.0',
+            state: 'refused',
+            refusal: { kind: 'goal-failed', step: 'theorem', ...goals[0] },
+            goals: goals,
+          },
+          {
+            name: 'app',
+            version: '1.0.0',
+            state: 'refused',
+            refusal: {
+              kind: 'source-rejected',
+              message: '`lbt` is not in scope',
+              place: { path: 'specs/Lib.antt', line: 7, column: 20 },
+            },
+          },
+        ],
+      },
+    };
+
+    expect(checkCommandJsonDocumentSchema.parse(document)).toEqual(document);
+  });
+
   it('reads the error bell check ended with', () =>
   {
     const document = {

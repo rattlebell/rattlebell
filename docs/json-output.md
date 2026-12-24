@@ -177,6 +177,26 @@ The result of `bell toolchain install` lists what a [change of the pin](/docs/to
 - `unproved`: each locked package that is not proved with the new Rattle, with its `name`, its `version`, and a `reason` of a kind above, or of the kind `not-listed` or `unpublished` for a version its registry does not offer any more.
 - `unchecked`: each locked package whose index document did not load, with its `name` and the `error` of that load.
 
+## What a check refused
+
+Each refused entry of `packages` in the result of `bell check` carries a `refusal` with a `kind`: `goal-failed`, `dependency-refused`, `assumption-open`, or `source-rejected`. See [The JSON result](/docs/checking#the-json-result) for the fields of each.
+
+- Beside a refusal of the kind `goal-failed`, `goals` lists every goal of the failed step, at most 100, each with its `goal` and its `place`. The first one is the goal of the `refusal`. An older `bell` prints no `goals`, so read it as optional.
+- `source-rejected` is a mistake or a hole in a file of the package, with the `message` of Rattle and its `place`. `bell check` alone gives it: no answer of the registry holds this kind.
+
+```json
+{
+  "name": "app",
+  "version": "1.0.0",
+  "state": "refused",
+  "refusal": {
+    "kind": "source-rejected",
+    "message": "`lbt` is not in scope",
+    "place": { "path": "specs/Lib.antt", "line": 7, "column": 20 }
+  }
+}
+```
+
 ## What a check was made with
 
 The result of `bell check` names beside `packages` the `target` every crate was built for, and in `provenance` what the answers were made with: `checkRule`, `toolchainIntegrity`, `proofKitIntegrity`, and `bellVersion`. An older `bell` prints neither, so read both as optional. See [The JSON result](/docs/checking#the-json-result).
