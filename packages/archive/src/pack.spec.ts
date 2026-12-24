@@ -32,6 +32,9 @@ type ListedEntry = {
   gname: string | undefined;
 };
 
+// Root reads a folder and a file of any mode, and Windows knows no such mode.
+const isReadPermissionIgnored = process.getuid === undefined || process.getuid() === 0;
+
 let folderPath = '';
 
 const listTarballEntries = async (bytes: Uint8Array): Promise<ListedEntry[]> =>
@@ -266,6 +269,30 @@ describe('packPackageFolder', () =>
     const packed = await packPackageFolder(folderPath);
 
     expect(packed.success ? null : packed.error.code).toBe('archive-entry-refused');
+  });
+
+  it.skipIf(isReadPermissionIgnored).each([
+    { read: 'the listing of a folder', changedPath: 'build', mode: 0o000, failedPath: 'build' },
+    { read: 'the type of an entry', changedPath: 'build', mode: 0o444, failedPath: 'build/notes.md' },
+    { read: 'the bytes of a file', changedPath: 'src/lib.rt', mode: 0o000, failedPath: 'src/lib.rt' },
+  ])('answers file-system-failed with the path and the system code when $read is refused', async (refused) =>
+  {
+    await writeFolderFiles(folderPath, {
+      'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST),
+      'src/lib.rt': 'lib',
+      'build/notes.md': 'notes',
+    });
+    await chmod(path.join(folderPath, refused.changedPath), refused.mode);
+
+    const packed = await packPackageFolder(folderPath).finally(async () =>
+    {
+      // The cleanup of the spec has to list the folder.
+      await chmod(path.join(folderPath, refused.changedPath), 0o755);
+    });
+
+    expect(packed.success ? null : packed.error.code).toBe('file-system-failed');
+    expect(packed.success ? null : packed.error.message).toContain(`"${path.join(folderPath, refused.failedPath)}"`);
+    expect(packed.success ? null : packed.error.message).toContain('EACCES');
   });
 
   it('answers archive-entry-refused for A.md beside a.md', async (context) =>
