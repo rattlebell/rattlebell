@@ -1,6 +1,7 @@
 import { buffer } from 'node:stream/consumers';
+import { setImmediate } from 'node:timers/promises';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { toArchiveStream } from './archive-stream.ts';
 
@@ -11,6 +12,31 @@ describe('toArchiveStream', () =>
     const stream = toArchiveStream({ response: new Response('archive bytes'), archiveText: 'the spec archive' });
 
     expect(stream.success ? (await buffer(stream.value)).toString('utf8') : null).toBe('archive bytes');
+  });
+
+  it('keeps the error of a body that breaks off before the read for the reader, with no uncaught exception', async () =>
+  {
+    const body = new ReadableStream({
+      start: (controller) =>
+      {
+        controller.error(new Error('connection reset'));
+      },
+    });
+    const stream = toArchiveStream({ response: new Response(body), archiveText: 'the spec archive' });
+
+    if (!stream.success)
+    {
+      throw new Error(stream.error.message);
+    }
+
+    // An error event without a listener throws out of emit, uncaught, which the spy sees.
+    const emit = vi.spyOn(stream.value, 'emit');
+
+    await setImmediate();
+
+    expect(emit).toHaveBeenCalledWith('error', expect.any(Error));
+    expect(emit.mock.results.filter((result) => result.type === 'throw')).toEqual([]);
+    await expect(buffer(stream.value)).rejects.toThrow('connection reset');
   });
 
   it('answers internal for a response without a body, naming the archive', () =>

@@ -350,7 +350,14 @@ const fetchRegistryFile = async (params: {
 
   if (!answer.ok)
   {
-    return { success: false, error: await params.readRefusedError(url, answer) };
+    const error = await params.readRefusedError(url, answer);
+
+    if (answer.body !== null)
+    {
+      cancelBody(answer.body);
+    }
+
+    return { success: false, error: error };
   }
 
   return { success: true, value: answer };

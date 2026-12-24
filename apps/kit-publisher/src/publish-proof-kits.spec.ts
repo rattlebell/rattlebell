@@ -7,6 +7,7 @@ import type { KitPublisherRunEnd } from './publish-proof-kits.ts';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
+import { Readable } from 'node:stream';
 
 import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.fixtures';
 import { createRegistryClient } from '@rattlebell/contract/client';
@@ -22,7 +23,7 @@ import {
   buildProofKitReleaseTag,
 } from '@rattlebell/contract/registry-layout';
 import { buildSpecIndexToolchain } from '@rattlebell/contract/toolchains.fixtures';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createDeadlineFetch } from './deadline-fetch.ts';
 import { buildSpecKit } from './listed-kits.fixtures.ts';
@@ -445,19 +446,47 @@ describe('publishProofKits', () =>
     ]);
   });
 
-  it('ends a download that stalls in its body at the deadline as an error, and publishes the next kit', async () =>
-  {
-    const stallingUrl = await startLoopbackServer((_, response) =>
+  it.each<{ case: string; fetchFirstKit: () => Promise<Response>; }>([
     {
-      response.write(firstBytes.subarray(0, 5));
-    });
-    const deadlineFetch = createDeadlineFetch(300);
-    const stalledUrl = `${REGISTRY_ORIGIN}${buildProofKitArchivePath(firstKit)}`;
+      case: 'stalls in its body until the deadline',
+      fetchFirstKit: async () =>
+      {
+        const stallingUrl = await startLoopbackServer((_, response) =>
+        {
+          response.write(firstBytes.subarray(0, 5));
+        });
+
+        return createDeadlineFetch(300)(stallingUrl);
+      },
+    },
+    {
+      case: 'breaks off right after its headers',
+      fetchFirstKit: () =>
+      {
+        const body = new ReadableStream({
+          start: (controller) =>
+          {
+            controller.error(new Error('connection reset'));
+          },
+        });
+
+        return Promise.resolve(new Response(body));
+      },
+    },
+  ])('reports a download that $case as an error, and publishes the next kit', async (testCase) =>
+  {
+    const firstKitUrl = `${REGISTRY_ORIGIN}${buildProofKitArchivePath(firstKit)}`;
     const answerOthers = createAnsweringFetch(bothKitAnswers);
     const github = createStandInGithub({});
+    // An error event without a listener throws out of emit and ends the process, which no test of Vitest fails for.
+    const emit = vi.spyOn(Readable.prototype, 'emit');
+    onTestFinished(() =>
+    {
+      emit.mockRestore();
+    });
 
     const run = await runPublisherWithFetch(
-      (input, init) => input === stalledUrl ? deadlineFetch(stallingUrl, init) : answerOthers(input, init),
+      (input, init) => input === firstKitUrl ? testCase.fetchFirstKit() : answerOthers(input, init),
       github,
     );
 
@@ -465,6 +494,7 @@ describe('publishProofKits', () =>
     expect(run.lines).toHaveLength(2);
     expect(run.lines[0]).toMatch(`::error::${firstTag} is not published: Reading the archive stream failed`);
     expect(run.lines[1]).toBe(`Published ${secondTag}.`);
+    expect(emit.mock.results.filter((result) => result.type === 'throw')).toEqual([]);
     expect(listReleaseStates(github)).toEqual([`published ${secondTag}`]);
   });
 

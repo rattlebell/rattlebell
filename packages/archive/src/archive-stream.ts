@@ -22,5 +22,11 @@ export const toArchiveStream = (params: {
     };
   }
 
-  return { success: true, value: Readable.fromWeb(params.response.body) };
+  const stream = Readable.fromWeb(params.response.body);
+
+  // A body that breaks off before the caller reads emits its error to nobody, and an error event without a listener ends
+  // the process. The stream still answers the error to its reader.
+  stream.on('error', () => null);
+
+  return { success: true, value: stream };
 };

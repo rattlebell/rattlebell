@@ -1,5 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import type { RegistryClient } from './client.ts';
 import type { BellError, BellResult } from './errors.ts';
 import type { PackageName } from './names.ts';
 
@@ -301,13 +302,27 @@ describe('createRegistryClient', () =>
   });
 
   // An open body nobody reads holds the process of the client until its connection ends.
-  it('cancels the body of a refusal it does not read', async () =>
+  it.each<{ download: string; fetchArchive: (client: RegistryClient) => Promise<BellResult<Response>>; }>([
+    { download: 'proof kit', fetchArchive: (client) => client.fetchProofKitArchive(proofKit) },
+    { download: 'toolchain', fetchArchive: (client) => client.fetchToolchainArchive(proofKit) },
+    {
+      download: 'tarball',
+      fetchArchive: (client) =>
+      {
+        return client.fetchTarball({ name: parseNameOrThrow('json'), version: versionSchema.parse('1.2.3') });
+      },
+    },
+  ])('cancels the body of a refusal it does not read, of a $download', async (testCase) =>
   {
     const cancel = vi.fn();
     const body = new ReadableStream({ cancel: cancel });
+    const refusal = new Response(body, { status: 403, headers: { 'content-type': 'application/xml' } });
+    const recording = createRecordingFetch([refusal]);
+    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
 
-    await fetchRefusedProofKit(new Response(body, { status: 403, headers: { 'content-type': 'application/xml' } }));
+    const refused = await testCase.fetchArchive(client);
 
+    expect(refused.success).toBe(false);
     expect(cancel).toHaveBeenCalledOnce();
   });
 
