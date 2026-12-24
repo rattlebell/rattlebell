@@ -21,6 +21,7 @@ import { proofKitArchiveRules } from '@rattlebell/archive/proof-kit-rules';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 import { buildProofKitArchivePath } from '@rattlebell/contract/registry-layout';
 import { rattleRevisionSchema, toolchainTargetSchema } from '@rattlebell/contract/toolchains';
+import { buildSpecIndexToolchain } from '@rattlebell/contract/toolchains.fixtures';
 
 import { createPackageStore } from '../lib/store.ts';
 import { createToolchainStore } from '../lib/toolchain-store.ts';
@@ -48,23 +49,12 @@ const ACTIVITY_LABEL = `Downloading and unpacking the proof kit of Rattle ${RATT
 // The kit it lists has the integrity given and the size of the fixture archive; null lists none.
 const buildIndexToolchain = (kitIntegrity: Integrity | null): IndexToolchain =>
 {
-  const finishedAt = '2026-03-02T10:00:00.000Z';
-  const build = { id: 'build-1', availabilityZone: 'zone-a', cpuModel: 'Test CPU', finishedAt: finishedAt };
-  const indexToolchain: IndexToolchain = {
+  return buildSpecIndexToolchain({
     rattle: TOOLCHAIN.rattle,
-    target: TOOLCHAIN.target,
-    integrity: TOOLCHAIN.integrity,
-    sizeBytes: 1000,
-    verifiedAt: finishedAt,
-    builds: [build],
-  };
-
-  if (kitIntegrity !== null)
-  {
-    indexToolchain.proofKit = { integrity: kitIntegrity, sizeBytes: KIT_ARCHIVE_BYTES.length, build: build };
-  }
-
-  return indexToolchain;
+    verifiedAt: '2026-03-02T10:00:00.000Z',
+    archive: { integrity: TOOLCHAIN.integrity, sizeBytes: 1000 },
+    proofKit: kitIntegrity === null ? null : { integrity: kitIntegrity, sizeBytes: KIT_ARCHIVE_BYTES.length },
+  });
 };
 
 type ReplaceCall = {

@@ -4,7 +4,7 @@ import type { BellError, BellResult } from './errors.ts';
 import type { PackageName } from './names.ts';
 import type { JsonRouteEntry, NavigationRouteEntry, RouteEntry, RouteGroup } from './routes/entry.ts';
 import type { RouteGroups } from './routes/groups.ts';
-import type { ProofKitIdentity, RattleRevision, ToolchainTarget } from './toolchains.ts';
+import type { ProofKitIdentity, ToolchainIdentity } from './toolchains.ts';
 import type { Version } from './versions.ts';
 
 import { bellErrorSchema } from './errors.ts';
@@ -30,9 +30,7 @@ type RouteGroupClients = {
 export type RegistryClient = RouteGroupClients & {
   // The answer whose body is the tarball, read from the bucket of the registry.
   fetchTarball: (params: { name: PackageName; version: Version; }) => Promise<BellResult<Response>>;
-  fetchToolchainArchive: (
-    params: { target: ToolchainTarget; rattle: RattleRevision; },
-  ) => Promise<BellResult<Response>>;
+  fetchToolchainArchive: (toolchain: ToolchainIdentity) => Promise<BellResult<Response>>;
   fetchProofKitArchive: (proofKit: ProofKitIdentity) => Promise<BellResult<Response>>;
 };
 

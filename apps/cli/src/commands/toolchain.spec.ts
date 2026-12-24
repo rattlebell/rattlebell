@@ -27,6 +27,7 @@ import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { buildProofKitArchivePath } from '@rattlebell/contract/registry-layout';
 import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
+import { buildSpecIndexToolchain } from '@rattlebell/contract/toolchains.fixtures';
 
 import { saveLockfile } from '../lib/lockfile.ts';
 import { saveManifest } from '../lib/project.ts';
@@ -70,36 +71,21 @@ const FROZEN_MODES: {
   { label: 'CI=true', frozen: null, env: { CI: 'true' } },
 ];
 
-const buildIndexToolchain = (params: { rattle: RattleRevision; verifiedAt: string; }): IndexToolchain =>
-{
-  return {
-    rattle: params.rattle,
-    target: TARGET,
-    integrity: ARCHIVE_INTEGRITY,
-    sizeBytes: ARCHIVE_BYTES.length,
-    verifiedAt: params.verifiedAt,
-    builds: [
-      { id: 'build-1', availabilityZone: 'zone-a', cpuModel: 'Test CPU', finishedAt: params.verifiedAt },
-      { id: 'build-2', availabilityZone: 'zone-b', cpuModel: 'Test CPU', finishedAt: params.verifiedAt },
-    ],
-  };
-};
-
-const NEWEST_ENTRY = buildIndexToolchain({ rattle: NEWEST_RATTLE, verifiedAt: NEWEST_VERIFIED_AT });
-const PINNED_ENTRY = buildIndexToolchain({ rattle: PINNED_RATTLE, verifiedAt: PINNED_VERIFIED_AT });
-
 const KIT_ARCHIVE_BYTES = buildProofKitArchive(PROOF_KIT_FIXTURE_ENTRIES);
 const KIT_INTEGRITY: Integrity = computeIntegrity(KIT_ARCHIVE_BYTES);
 
-const addListedProofKit = (entry: IndexToolchain): IndexToolchain =>
-{
-  const build = { id: 'kit-build-1', availabilityZone: 'zone-a', cpuModel: 'Test CPU', finishedAt: entry.verifiedAt };
-
-  return { ...entry, proofKit: { integrity: KIT_INTEGRITY, sizeBytes: KIT_ARCHIVE_BYTES.length, build: build } };
+const newestListing = {
+  rattle: NEWEST_RATTLE,
+  verifiedAt: NEWEST_VERIFIED_AT,
+  archive: { integrity: ARCHIVE_INTEGRITY, sizeBytes: ARCHIVE_BYTES.length },
 };
+const pinnedListing = { ...newestListing, rattle: PINNED_RATTLE, verifiedAt: PINNED_VERIFIED_AT };
+const listedKit = { integrity: KIT_INTEGRITY, sizeBytes: KIT_ARCHIVE_BYTES.length };
 
-const NEWEST_ENTRY_WITH_KIT = addListedProofKit(NEWEST_ENTRY);
-const PINNED_ENTRY_WITH_KIT = addListedProofKit(PINNED_ENTRY);
+const NEWEST_ENTRY = buildSpecIndexToolchain({ ...newestListing, proofKit: null });
+const PINNED_ENTRY = buildSpecIndexToolchain({ ...pinnedListing, proofKit: null });
+const NEWEST_ENTRY_WITH_KIT = buildSpecIndexToolchain({ ...newestListing, proofKit: listedKit });
+const PINNED_ENTRY_WITH_KIT = buildSpecIndexToolchain({ ...pinnedListing, proofKit: listedKit });
 
 const PROOF_KIT_STATE_CASES: {
   state: ProofKitState;

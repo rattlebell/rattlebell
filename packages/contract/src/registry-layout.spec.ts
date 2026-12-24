@@ -17,7 +17,6 @@ import {
   isProofKitReleaseTag,
   parseRegistryArchivePath,
   parseTarballPath,
-  PROOF_KIT_RELEASE_TAG_PREFIX,
 } from './registry-layout.ts';
 import { rattleRevisionSchema } from './toolchains.ts';
 import { integritySchema, versionSchema } from './versions.ts';
@@ -123,10 +122,9 @@ describe('the release of a proof kit', () =>
   const tag = `proof-kit-x86_64-linux-${RATTLE_REVISION}-${PROOF_KIT_HEX_DIGEST}`;
   const asset = { name: `${tag}.tar.zst`, sizeBytes: 401_792_428, digest: `sha256:${PROOF_KIT_HEX_DIGEST}` };
 
-  it('is tagged by the target and the commit of the toolchain and by the SHA-256 of the kit, below the prefix', () =>
+  it('is tagged by the target and the commit of the toolchain and by the SHA-256 of the kit', () =>
   {
     expect(buildProofKitReleaseTag(kit)).toBe(tag);
-    expect(tag.startsWith(PROOF_KIT_RELEASE_TAG_PREFIX)).toBe(true);
     expect(isProofKitReleaseTag(tag)).toBe(true);
   });
 
@@ -135,7 +133,7 @@ describe('the release of a proof kit', () =>
     `v1-${tag}`,
     `${tag}\n`,
     `${tag}-1`,
-    PROOF_KIT_RELEASE_TAG_PREFIX,
+    'proof-kit-',
     `proof-kit-${RATTLE_REVISION}-${PROOF_KIT_HEX_DIGEST}`,
     `proof-kit-aarch64-linux-${RATTLE_REVISION}-${PROOF_KIT_HEX_DIGEST}`,
     `proof-kit-x86_64-linux-1.0.0-${PROOF_KIT_HEX_DIGEST}`,

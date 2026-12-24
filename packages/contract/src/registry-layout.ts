@@ -109,7 +109,7 @@ export const buildProofKitArchivePath = (proofKit: ProofKitIdentity): string =>
   return `${REGISTRY_BASE_PATH}/${buildProofKitArchiveKey(proofKit)}`;
 };
 
-export const PROOF_KIT_RELEASE_TAG_PREFIX = 'proof-kit-';
+const PROOF_KIT_RELEASE_TAG_PREFIX = 'proof-kit-';
 
 // The tag of the release that holds the archive of the kit as its one asset. The SHA-256 of the kit stands in it, so a
 // rebuilt kit takes a new release, and the bytes behind a tag never change.

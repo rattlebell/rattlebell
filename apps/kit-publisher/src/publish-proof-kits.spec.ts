@@ -1,3 +1,4 @@
+import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
 import type { ListedProofKit } from '@rattlebell/contract/toolchains';
 
 import type { RunGh } from './gh.ts';
@@ -10,10 +11,17 @@ import { basename, dirname } from 'node:path';
 
 import { createRegistryClient } from '@rattlebell/contract/client';
 import {
+  buildBytesAnswer,
+  buildJsonAnswer,
+  createFakeRegistry,
+  UNREACHABLE_ANSWER,
+} from '@rattlebell/contract/client.fixtures';
+import {
   buildProofKitArchivePath,
   buildProofKitReleaseAssetName,
   buildProofKitReleaseTag,
 } from '@rattlebell/contract/registry-layout';
+import { buildSpecIndexToolchain } from '@rattlebell/contract/toolchains.fixtures';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { createDeadlineFetch } from './deadline-fetch.ts';
@@ -22,7 +30,7 @@ import { publishProofKits } from './publish-proof-kits.ts';
 import { buildReleaseBody, buildReleaseTitle } from './release-text.ts';
 
 const REGISTRY_ORIGIN = 'https://registry.test';
-const LIST_URL = `${REGISTRY_ORIGIN}/api/v1/toolchains`;
+const LIST_ROUTE = 'GET /api/v1/toolchains';
 const RELEASES_CALL = 'api --paginate --slurp repos/rattlebell/rattlebell/releases?per_page=100';
 
 const firstBytes = Buffer.from('the archive of the first kit');
@@ -32,39 +40,27 @@ const secondKit = buildSpecKit('b', secondBytes);
 const firstTag = buildProofKitReleaseTag(firstKit);
 const secondTag = buildProofKitReleaseTag(secondKit);
 
-type RegistryAnswers = Record<string, () => Response>;
+// By the route of createFakeRegistry.
+type RegistryAnswers = Record<string, FakeRegistryAnswer>;
 
-const buildKitUrl = (kit: ListedProofKit): string =>
+const buildKitRoute = (kit: ListedProofKit): string =>
 {
-  return `${REGISTRY_ORIGIN}${buildProofKitArchivePath(kit)}`;
+  return `GET ${buildProofKitArchivePath(kit)}`;
 };
 
-const answerList = (kits: ListedProofKit[]): () => Response =>
+const buildListAnswer = (kits: ListedProofKit[]): FakeRegistryAnswer =>
 {
-  const build = { id: 'run', availabilityZone: 'zone', cpuModel: 'CPU', finishedAt: '2026-12-21T10:00:00Z' };
-
-  return () =>
+  const toolchains = kits.map((kit) =>
   {
-    return Response.json({
-      toolchains: kits.map((kit) =>
-      {
-        return {
-          rattle: kit.rattle,
-          target: kit.target,
-          integrity: kit.proofKitIntegrity,
-          sizeBytes: 1,
-          verifiedAt: '2026-12-21T10:00:00Z',
-          builds: [build, build],
-          proofKit: { integrity: kit.proofKitIntegrity, sizeBytes: kit.sizeBytes, build: build },
-        };
-      }),
+    return buildSpecIndexToolchain({
+      rattle: kit.rattle,
+      verifiedAt: '2026-12-21T10:00:00Z',
+      archive: { integrity: kit.proofKitIntegrity, sizeBytes: 1 },
+      proofKit: { integrity: kit.proofKitIntegrity, sizeBytes: kit.sizeBytes },
     });
-  };
-};
+  });
 
-const answerBytes = (bytes: Buffer): () => Response =>
-{
-  return () => new Response(new Uint8Array(bytes));
+  return buildJsonAnswer(200, { toolchains: toolchains });
 };
 
 type StandInAsset = {
@@ -204,14 +200,16 @@ const createStandInGithub = (params: {
   return github;
 };
 
-const answerRequest = (answers: RegistryAnswers): typeof fetch =>
+const createAnsweringFetch = (answers: RegistryAnswers): typeof fetch =>
 {
-  return (input) =>
-  {
-    const answer = typeof input === 'string' ? answers[input] : undefined;
+  const registry = createFakeRegistry();
 
-    return answer === undefined ? Promise.reject(new TypeError('fetch failed')) : Promise.resolve(answer());
-  };
+  for (const [route, answer] of Object.entries(answers))
+  {
+    registry.answerRoute(route, [answer]);
+  }
+
+  return registry.fetch;
 };
 
 const runPublisherWithFetch = async (
@@ -237,7 +235,7 @@ const runPublisher = (
   github: StandInGithub,
 ): Promise<{ end: KitPublisherRunEnd; lines: string[]; }> =>
 {
-  return runPublisherWithFetch(answerRequest(answers), github);
+  return runPublisherWithFetch(createAnsweringFetch(answers), github);
 };
 
 // The URL of a server that sends the start of a body and never its end, and closes with the test.
@@ -274,9 +272,9 @@ const listReleaseStates = (github: StandInGithub): string[] =>
 };
 
 const bothKitAnswers: RegistryAnswers = {
-  [LIST_URL]: answerList([firstKit, secondKit]),
-  [buildKitUrl(firstKit)]: answerBytes(firstBytes),
-  [buildKitUrl(secondKit)]: answerBytes(secondBytes),
+  [LIST_ROUTE]: buildListAnswer([firstKit, secondKit]),
+  [buildKitRoute(firstKit)]: buildBytesAnswer(200, firstBytes),
+  [buildKitRoute(secondKit)]: buildBytesAnswer(200, secondBytes),
 };
 
 describe('publishProofKits', () =>
@@ -286,7 +284,7 @@ describe('publishProofKits', () =>
     const github = createStandInGithub({});
 
     const run = await runPublisher(
-      { [LIST_URL]: answerList([firstKit]), [buildKitUrl(firstKit)]: answerBytes(firstBytes) },
+      { [LIST_ROUTE]: buildListAnswer([firstKit]), [buildKitRoute(firstKit)]: buildBytesAnswer(200, firstBytes) },
       github,
     );
 
@@ -311,7 +309,9 @@ describe('publishProofKits', () =>
       releases: [buildStandInRelease({ kit: firstKit, bytes: firstBytes, isDraft: false })],
     });
 
-    expect(await runPublisher({ [LIST_URL]: answerList([firstKit]) }, github)).toEqual({ end: 'complete', lines: [] });
+    const run = await runPublisher({ [LIST_ROUTE]: buildListAnswer([firstKit]) }, github);
+
+    expect(run).toEqual({ end: 'complete', lines: [] });
     expect(github.calls).toEqual([RELEASES_CALL]);
   });
 
@@ -320,7 +320,7 @@ describe('publishProofKits', () =>
     const github = createStandInGithub({});
 
     const run = await runPublisher(
-      { ...bothKitAnswers, [buildKitUrl(firstKit)]: () => new Response(null, { status: 403 }) },
+      { ...bothKitAnswers, [buildKitRoute(firstKit)]: buildBytesAnswer(403, null) },
       github,
     );
 
@@ -338,9 +338,9 @@ describe('publishProofKits', () =>
     const notFound = { code: 'proof-kit-not-found', message: 'No such kit.\n::notice::x', fix: 'None.' };
 
     const run = await runPublisher({
-      [LIST_URL]: answerList([firstKit, secondKit]),
-      [buildKitUrl(firstKit)]: () => Response.json(notFound, { status: 404 }),
-      [buildKitUrl(secondKit)]: answerBytes(Buffer.alloc(secondBytes.length)),
+      [LIST_ROUTE]: buildListAnswer([firstKit, secondKit]),
+      [buildKitRoute(firstKit)]: buildJsonAnswer(404, notFound),
+      [buildKitRoute(secondKit)]: buildBytesAnswer(200, Buffer.alloc(secondBytes.length)),
     }, github);
 
     expect(run.end).toBe('faulty');
@@ -406,7 +406,7 @@ describe('publishProofKits', () =>
       ],
     });
 
-    expect(await runPublisher({ [LIST_URL]: answerList([secondKit]) }, github)).toEqual({
+    expect(await runPublisher({ [LIST_ROUTE]: buildListAnswer([secondKit]) }, github)).toEqual({
       end: 'complete',
       lines: [`Withdrew the release ${firstTag}, whose kit the registry no longer lists.`],
     });
@@ -425,7 +425,7 @@ describe('publishProofKits', () =>
     });
 
     await runPublisher(
-      { [LIST_URL]: answerList([firstKit]), [buildKitUrl(firstKit)]: answerBytes(firstBytes) },
+      { [LIST_ROUTE]: buildListAnswer([firstKit]), [buildKitRoute(firstKit)]: buildBytesAnswer(200, firstBytes) },
       github,
     );
 
@@ -441,11 +441,12 @@ describe('publishProofKits', () =>
   {
     const stallingUrl = await startStallingServer();
     const deadlineFetch = createDeadlineFetch(300);
-    const answerOthers = answerRequest(bothKitAnswers);
+    const stalledUrl = `${REGISTRY_ORIGIN}${buildProofKitArchivePath(firstKit)}`;
+    const answerOthers = createAnsweringFetch(bothKitAnswers);
     const github = createStandInGithub({});
 
     const run = await runPublisherWithFetch(
-      (input, init) => input === buildKitUrl(firstKit) ? deadlineFetch(stallingUrl, init) : answerOthers(input, init),
+      (input, init) => input === stalledUrl ? deadlineFetch(stallingUrl, init) : answerOthers(input, init),
       github,
     );
 
@@ -457,9 +458,9 @@ describe('publishProofKits', () =>
   });
 
   it.each<{ case: string; answers: RegistryAnswers; }>([
-    { case: 'names no toolchain', answers: { [LIST_URL]: answerList([]) } },
-    { case: 'does not load', answers: {} },
-    { case: 'does not parse', answers: { [LIST_URL]: () => Response.json({ toolchains: 'none' }) } },
+    { case: 'names no toolchain', answers: { [LIST_ROUTE]: buildListAnswer([]) } },
+    { case: 'does not load', answers: { [LIST_ROUTE]: UNREACHABLE_ANSWER } },
+    { case: 'does not parse', answers: { [LIST_ROUTE]: buildJsonAnswer(200, { toolchains: 'none' }) } },
   ])('calls no gh and ends faulty when the list $case', async (testCase) =>
   {
     const github = createStandInGithub({
@@ -492,7 +493,7 @@ describe('publishProofKits', () =>
       releases: [buildStandInRelease({ kit: secondKit, bytes: Buffer.from('changed'), isDraft: false })],
     });
 
-    const run = await runPublisher({ [LIST_URL]: answerList([tooLargeKit, secondKit]) }, github);
+    const run = await runPublisher({ [LIST_ROUTE]: buildListAnswer([tooLargeKit, secondKit]) }, github);
 
     expect(run.end).toBe('faulty');
     expect(run.lines).toHaveLength(2);
