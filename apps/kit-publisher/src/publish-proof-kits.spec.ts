@@ -6,9 +6,9 @@ import type { KitPublisherRunEnd } from './publish-proof-kits.ts';
 
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { basename, dirname } from 'node:path';
 
+import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.fixtures';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import {
   buildBytesAnswer,
@@ -22,7 +22,7 @@ import {
   buildProofKitReleaseTag,
 } from '@rattlebell/contract/registry-layout';
 import { buildSpecIndexToolchain } from '@rattlebell/contract/toolchains.fixtures';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createDeadlineFetch } from './deadline-fetch.ts';
 import { buildSpecKit } from './listed-kits.fixtures.ts';
@@ -114,11 +114,18 @@ const createStandInGithub = (params: {
   releases?: StandInRelease[];
   // The tag whose upload arrives with other bytes.
   corruptedTag?: string;
-  // The call, by its first three arguments, that fails.
+  // The call, in the form of the calls below, that fails.
   failingCall?: string;
+  // Which of the equal calls fails, counted from 1; the first when left out.
+  failingOccurrence?: number;
 }): StandInGithub =>
 {
-  const github: StandInGithub = { runGh: () => Promise.resolve(''), releases: [], calls: [], uploadedFilePaths: [] };
+  const github: StandInGithub = {
+    runGh: () => Promise.resolve({ success: true, value: '' }),
+    releases: [],
+    calls: [],
+    uploadedFilePaths: [],
+  };
   github.releases.push(...(params.releases ?? []));
 
   const findRelease = (tag: string): StandInRelease =>
@@ -158,14 +165,16 @@ const createStandInGithub = (params: {
 
     github.calls.push(call);
 
-    if (call === params.failingCall)
+    const occurrence = github.calls.filter((earlierCall) => earlierCall === call).length;
+
+    if (call === params.failingCall && occurrence === (params.failingOccurrence ?? 1))
     {
-      throw new Error(`gh ${call} exited with the code 1.\nHTTP 502`);
+      return { success: false, error: `gh ${call} exited with the code 1.\nHTTP 502` };
     }
 
     if (isRead)
     {
-      return JSON.stringify([github.releases]);
+      return { success: true, value: JSON.stringify([github.releases]) };
     }
 
     expect(args[args.indexOf('--repo') + 1]).toBe('rattlebell/rattlebell');
@@ -194,7 +203,7 @@ const createStandInGithub = (params: {
         throw new Error(`The spec expected no call gh ${call}.`);
     }
 
-    return '';
+    return { success: true, value: '' };
   };
 
   return github;
@@ -236,34 +245,6 @@ const runPublisher = (
 ): Promise<{ end: KitPublisherRunEnd; lines: string[]; }> =>
 {
   return runPublisherWithFetch(createAnsweringFetch(answers), github);
-};
-
-// The URL of a server that sends the start of a body and never its end, and closes with the test.
-const startStallingServer = async (): Promise<string> =>
-{
-  const server = createServer((_, response) =>
-  {
-    response.write(firstBytes.subarray(0, 5));
-  });
-
-  await new Promise<void>((resolve) =>
-  {
-    server.listen(0, '127.0.0.1', resolve);
-  });
-  onTestFinished(() =>
-  {
-    server.closeAllConnections();
-    server.close();
-  });
-
-  const address = server.address();
-
-  if (address === null || typeof address === 'string')
-  {
-    throw new Error('A server that listens on TCP has an address with a port.');
-  }
-
-  return `http://127.0.0.1:${address.port}/`;
 };
 
 const listReleaseStates = (github: StandInGithub): string[] =>
@@ -393,6 +374,33 @@ describe('publishProofKits', () =>
         `Published ${secondTag}.`,
       ],
     });
+    expect(github.calls).toEqual([
+      RELEASES_CALL,
+      `release create ${firstTag}`,
+      `release create ${secondTag}`,
+      RELEASES_CALL,
+      `release edit ${secondTag}`,
+    ]);
+  });
+
+  it.each([
+    { case: 'the read of its draft', failingCall: RELEASES_CALL, failingOccurrence: 2 },
+    { case: 'its edit', failingCall: `release edit ${firstTag}`, failingOccurrence: 1 },
+  ])('leaves a kit as a draft when $case fails, publishes the next, and ends faulty', async (testCase) =>
+  {
+    const github = createStandInGithub({
+      failingCall: testCase.failingCall,
+      failingOccurrence: testCase.failingOccurrence,
+    });
+
+    expect(await runPublisher(bothKitAnswers, github)).toEqual({
+      end: 'faulty',
+      lines: [
+        `::error::gh ${testCase.failingCall} exited with the code 1.%0AHTTP 502`,
+        `Published ${secondTag}.`,
+      ],
+    });
+    expect(listReleaseStates(github)).toEqual([`draft ${firstTag}`, `published ${secondTag}`]);
   });
 
   it('withdraws the release of a kit the registry no longer lists, with its tag, and no release of another kind', async () =>
@@ -439,7 +447,10 @@ describe('publishProofKits', () =>
 
   it('ends a download that stalls in its body at the deadline as an error, and publishes the next kit', async () =>
   {
-    const stallingUrl = await startStallingServer();
+    const stallingUrl = await startLoopbackServer((_, response) =>
+    {
+      response.write(firstBytes.subarray(0, 5));
+    });
     const deadlineFetch = createDeadlineFetch(300);
     const stalledUrl = `${REGISTRY_ORIGIN}${buildProofKitArchivePath(firstKit)}`;
     const answerOthers = createAnsweringFetch(bothKitAnswers);

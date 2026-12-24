@@ -8,11 +8,11 @@ import type { UpdateCheck, UpdateCheckPace } from './rules.ts';
 
 import { once } from 'node:events';
 import { rmdir, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -163,26 +163,9 @@ describe('createUpdateNoticeSources', () =>
 
   const startSpecNpm = async (answerRequest: RequestListener): Promise<UpdateNoticeSources> =>
   {
-    const server = createServer(answerRequest);
-
-    server.listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    onTestFinished(() =>
-    {
-      server.close();
-      server.closeAllConnections();
-    });
-
-    const address = server.address();
-
-    if (address === null || typeof address === 'string')
-    {
-      throw new Error('The server of the spec has no port.');
-    }
-
     return createUpdateNoticeSources({
       checkFilePath: '',
-      distTagsUrl: `http://127.0.0.1:${address.port}/`,
+      distTagsUrl: await startLoopbackServer(answerRequest),
       env: {
         RATTLEBELL_TOKEN: 'spec-token',
         // Fails the request of a process that got a variable of bell.

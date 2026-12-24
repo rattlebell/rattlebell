@@ -120,7 +120,7 @@ export const buildProofKitReleaseTag = (proofKit: ProofKitIdentity): string =>
   return `${PROOF_KIT_RELEASE_TAG_PREFIX}${proofKit.target}-${proofKit.rattle}-${digest}`;
 };
 
-const areSegmentsOfForm = (segments: string[], form: ArchivePathForm): boolean =>
+const hasSegmentsOfForm = (form: ArchivePathForm, segments: string[]): boolean =>
 {
   return segments.length === form.segmentSchemas.length && form.segmentSchemas.every((schema, i) =>
   {
@@ -141,7 +141,7 @@ export const isProofKitReleaseTag = (tag: string): boolean =>
   // A target may hold a hyphen itself, the commit and the SHA-256 never do.
   const match = /^(.+)-([^-]+)-([^-]+)$/u.exec(tag.slice(PROOF_KIT_RELEASE_TAG_PREFIX.length));
 
-  return match !== null && areSegmentsOfForm(match.slice(1), archivePathForms.proofKit);
+  return match !== null && hasSegmentsOfForm(archivePathForms.proofKit, match.slice(1));
 };
 
 export const buildProofKitReleaseAssetName = (proofKit: ProofKitIdentity): string =>
@@ -174,7 +174,7 @@ const isArchivePathOfForm = (path: string, form: ArchivePathForm): boolean =>
 {
   const segments = splitArchivePath(path, form);
 
-  return segments !== null && areSegmentsOfForm(segments, form);
+  return segments !== null && hasSegmentsOfForm(form, segments);
 };
 
 // The inverse of every archive path above on a decoded path: the key of its archive in the registry bucket, or null for

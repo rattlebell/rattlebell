@@ -5,6 +5,7 @@ import type { Integrity } from '@rattlebell/contract/versions';
 
 import { isDeepStrictEqual } from 'node:util';
 
+import { toArchiveStream } from '@rattlebell/archive/archive-stream';
 import { collectResults } from '@rattlebell/contract/errors';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
@@ -19,7 +20,6 @@ import type { ProofKitInstallPlan, ProofKitInstallResult } from '../toolchain/pr
 
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { loadNearestProjectFiles, loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
-import { toArchiveStream } from '../lib/registry.ts';
 import { toListedToolchain } from '../lib/toolchain-store.ts';
 import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import { formatUnprovedVersion } from '../resolve/version-refusals.ts';

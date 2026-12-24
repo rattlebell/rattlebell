@@ -44,7 +44,7 @@ const parseNameOrThrow = (text: string): PackageName =>
   return parsed.value;
 };
 
-const PROOF_KIT = {
+const proofKit = {
   target: toolchainTargetSchema.parse('x86_64-linux'),
   rattle: rattleRevisionSchema.parse('a'.repeat(40)),
   proofKitIntegrity: integritySchema.parse(`sha256-${Buffer.alloc(32, 0xab).toString('base64')}`),
@@ -59,7 +59,7 @@ const fetchRefusedProofKit = async (refusal: Response): Promise<BellError | null
     fetch: createRecordingFetch([refusal]).fetch,
     token: null,
   });
-  const answer = await client.fetchProofKitArchive(PROOF_KIT);
+  const answer = await client.fetchProofKitArchive(proofKit);
 
   return answer.success ? null : answer.error;
 };
@@ -182,7 +182,7 @@ describe('createRegistryClient', () =>
     const recording = createRecordingFetch([new Response('bytes')]);
     const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
 
-    const found = await client.fetchProofKitArchive(PROOF_KIT);
+    const found = await client.fetchProofKitArchive(proofKit);
 
     expect(found.success ? await found.value.text() : '').toBe('bytes');
     expect(recording.seen[0]?.url).toBe(PROOF_KIT_URL);
@@ -197,7 +197,7 @@ describe('createRegistryClient', () =>
     const recording = createRecordingFetch([Response.json(error, { status: testCase.status })]);
     const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
 
-    expect(await client.fetchProofKitArchive(PROOF_KIT)).toEqual({ success: false, error: error });
+    expect(await client.fetchProofKitArchive(proofKit)).toEqual({ success: false, error: error });
   });
 
   const readableError = JSON.stringify({ code: 'proof-kit-not-found', message: 'No kit.', fix: 'None.' });
@@ -221,22 +221,10 @@ describe('createRegistryClient', () =>
     });
   });
 
-  it('names the address a redirect led to, without the signature in its query', async () =>
-  {
-    const refusal = new Response('', { status: 502 });
-    Object.defineProperty(refusal, 'url', { value: 'https://assets.test/kit.tar.zst?sig=secret#part' });
-    Object.defineProperty(refusal, 'redirected', { value: true });
-
-    expect(await fetchRefusedProofKit(refusal)).toMatchObject({
-      message:
-        'The proof kit archive is not available at the moment: https://assets.test/kit.tar.zst answered with the status 502.',
-    });
-  });
-
-  it('takes no message and no fix from the host a redirect led to', async () =>
+  it('takes no message and no fix from the host a redirect led to, and names its address without the query', async () =>
   {
     const refusal = new Response(readableError, { status: 404, headers: jsonHeaders });
-    Object.defineProperty(refusal, 'url', { value: 'https://assets.test/kit.tar.zst' });
+    Object.defineProperty(refusal, 'url', { value: 'https://assets.test/kit.tar.zst?sig=secret#part' });
     Object.defineProperty(refusal, 'redirected', { value: true });
 
     expect(await fetchRefusedProofKit(refusal)).toEqual({
@@ -328,10 +316,10 @@ describe('createRegistryClient', () =>
     const recording = createRecordingFetch([null, null]);
     const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
 
-    const proofKit = await client.fetchProofKitArchive(PROOF_KIT);
-    const toolchain = await client.fetchToolchainArchive(PROOF_KIT);
+    const unansweredProofKit = await client.fetchProofKitArchive(proofKit);
+    const unansweredToolchain = await client.fetchToolchainArchive(proofKit);
 
-    expect(proofKit).toEqual({
+    expect(unansweredProofKit).toEqual({
       success: false,
       error: {
         code: 'registry-unreachable',
@@ -341,7 +329,9 @@ describe('createRegistryClient', () =>
           'Check the registry URL and that the network connection reaches both the registry and GitHub, then run the command again.',
       },
     });
-    expect(toolchain.success ? '' : toolchain.error.message).toMatch(/^The registry did not answer at /u);
+    expect(unansweredToolchain.success ? '' : unansweredToolchain.error.message).toMatch(
+      /^The registry did not answer at /u,
+    );
   });
 
   it.each([

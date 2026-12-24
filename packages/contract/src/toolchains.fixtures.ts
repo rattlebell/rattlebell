@@ -1,6 +1,4 @@
-import type { z } from 'zod';
-
-import type { IndexToolchain, RattleRevision, toolchainBuildSchema } from './toolchains.ts';
+import type { IndexToolchain, RattleRevision, ToolchainBuild } from './toolchains.ts';
 import type { Integrity } from './versions.ts';
 
 type SpecArchive = {
@@ -8,7 +6,7 @@ type SpecArchive = {
   sizeBytes: number;
 };
 
-const buildSpecBuild = (id: string, finishedAt: string): z.infer<typeof toolchainBuildSchema> =>
+const buildSpecBuild = (id: string, finishedAt: string): ToolchainBuild =>
 {
   return { id: id, availabilityZone: 'zone-a', cpuModel: 'Test CPU', finishedAt: finishedAt };
 };

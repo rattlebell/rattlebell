@@ -300,15 +300,8 @@ const readRefusalJson = async (answer: Response): Promise<unknown> =>
 
 // The registry may send the download of a kit on to another host, so an answer that holds no BellError is named by the
 // address that gave it, without its query, which carries a signature there.
-const buildProofKitRefusedError = async (url: string, answer: Response): Promise<BellError> =>
+const buildProofKitUnavailableError = (url: string, answer: Response): BellError =>
 {
-  const error = bellErrorSchema.safeParse(await readRefusalJson(answer));
-
-  if (error.success)
-  {
-    return error.data;
-  }
-
   // The URL of an answer is empty where no network gave it.
   const address = (answer.url === '' ? url : answer.url).replace(/[?#].*$/su, '');
 
@@ -318,6 +311,13 @@ const buildProofKitRefusedError = async (url: string, answer: Response): Promise
       `The proof kit archive is not available at the moment: ${address} answered with the status ${answer.status}.`,
     fix: 'Run the command again later; if it keeps failing, report this message to the maintainers of rattlebell.',
   };
+};
+
+const readProofKitRefusedError = async (url: string, answer: Response): Promise<BellError> =>
+{
+  const error = bellErrorSchema.safeParse(await readRefusalJson(answer));
+
+  return error.success ? error.data : buildProofKitUnavailableError(url, answer);
 };
 
 // A failed fetch does not say whether the registry or the host behind its redirect gave no answer.
@@ -337,7 +337,7 @@ const fetchRegistryFile = async (params: {
   client: RegistryClientParams;
   path: string;
   buildUnansweredError: (url: string) => BellError;
-  buildRefusedError: (url: string, answer: Response) => BellError | Promise<BellError>;
+  readRefusedError: (url: string, answer: Response) => BellError | Promise<BellError>;
 }): Promise<BellResult<Response>> =>
 {
   const url = `${params.client.baseUrl}${params.path}`;
@@ -350,7 +350,7 @@ const fetchRegistryFile = async (params: {
 
   if (!answer.ok)
   {
-    return { success: false, error: await params.buildRefusedError(url, answer) };
+    return { success: false, error: await params.readRefusedError(url, answer) };
   }
 
   return { success: true, value: answer };
@@ -366,7 +366,7 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
         client: params,
         path: buildTarballPath(tarball.name, tarball.version),
         buildUnansweredError: buildUnreachableError,
-        buildRefusedError: (url, answer) =>
+        readRefusedError: (url, answer) =>
         {
           return {
             code: 'not-found',
@@ -383,7 +383,7 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
         client: params,
         path: buildToolchainArchivePath(toolchain.target, toolchain.rattle),
         buildUnansweredError: buildUnreachableError,
-        buildRefusedError: (url, answer) =>
+        readRefusedError: (url, answer) =>
         {
           return {
             code: 'toolchain-not-found',
@@ -399,7 +399,7 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
         client: params,
         path: buildProofKitArchivePath(proofKit),
         buildUnansweredError: buildProofKitUnreachableError,
-        buildRefusedError: buildProofKitRefusedError,
+        readRefusedError: readProofKitRefusedError,
       });
     },
   };

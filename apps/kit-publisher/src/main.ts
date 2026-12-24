@@ -5,8 +5,9 @@ import { createDeadlineFetch } from './deadline-fetch.ts';
 import { createGhRunner } from './gh.ts';
 import { publishProofKits } from './publish-proof-kits.ts';
 
-// As long as one call of gh may take, since a download and an upload carry the same archive.
-const REQUEST_TIMEOUT_MS = 30 * 60 * 1000;
+// The runs of the workflow follow one another, so a hanging transfer would hold back every later one. The largest asset
+// GitHub takes, just under 2 GiB, passes within the half hour at 1.2 MB/s, which leaves room for a slow day.
+const ARCHIVE_TRANSFER_TIMEOUT_MS = 30 * 60 * 1000;
 
 const pathVariable = process.env['PATH'];
 const home = process.env['HOME'];
@@ -20,10 +21,15 @@ if (pathVariable === undefined || home === undefined || token === undefined)
 const end = await publishProofKits({
   registry: createRegistryClient({
     baseUrl: PRODUCTION_ORIGIN,
-    fetch: createDeadlineFetch(REQUEST_TIMEOUT_MS),
+    fetch: createDeadlineFetch(ARCHIVE_TRANSFER_TIMEOUT_MS),
     token: null,
   }),
-  runGh: createGhRunner({ pathVariable: pathVariable, home: home, token: token }),
+  runGh: createGhRunner({
+    pathVariable: pathVariable,
+    home: home,
+    token: token,
+    timeoutMs: ARCHIVE_TRANSFER_TIMEOUT_MS,
+  }),
   writeLine: (line) =>
   {
     console.log(line);

@@ -41,6 +41,8 @@ export const toolchainBuildSchema = z.object({
   finishedAt: z.iso.datetime(),
 });
 
+export type ToolchainBuild = z.infer<typeof toolchainBuildSchema>;
+
 // The proof kit the registry built for a toolchain: the Bazel module of Rattle with the recorded results of its proofs.
 // Its evidence is the one build whose archive the registry serves; no second build of it is compared.
 export const indexProofKitSchema = z.object({

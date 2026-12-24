@@ -4,8 +4,8 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import path from 'node:path';
-import { Readable } from 'node:stream';
 
+import { toArchiveStream } from '@rattlebell/archive/archive-stream';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import {
   findPackageEntry,
@@ -204,27 +204,20 @@ const fetchTarballIntoStore = async (params: {
     return answer;
   }
 
-  const body = answer.value.body;
+  const archive = toArchiveStream({
+    response: answer.value,
+    archiveText: `the tarball of ${formatPackageDisplayName(params.tarball.name)}@${params.tarball.version}`,
+  });
 
-  if (body === null)
+  if (!archive.success)
   {
-    const displayName = formatPackageDisplayName(params.tarball.name);
-
-    return {
-      success: false,
-      error: {
-        code: 'internal',
-        message: `The registry answered the tarball of ${displayName}@${params.tarball.version} without a body.`,
-        fix:
-          `Run \`bell install\` again. When the registry keeps answering the tarball of ${displayName}@${params.tarball.version} without a body, report the package and the version to the maintainers of the registry.`,
-      },
-    };
+    return archive;
   }
 
   const added = await params.context.store.add({
     name: params.tarball.name,
     version: params.tarball.version,
-    archive: Readable.fromWeb(body),
+    archive: archive.value,
     expectedIntegrity: params.tarball.integrity,
   });
 

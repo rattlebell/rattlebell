@@ -2,7 +2,7 @@ import { buffer } from 'node:stream/consumers';
 
 import { describe, expect, it } from 'vitest';
 
-import { toArchiveStream } from './registry.ts';
+import { toArchiveStream } from './archive-stream.ts';
 
 describe('toArchiveStream', () =>
 {

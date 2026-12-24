@@ -22,7 +22,12 @@ import {
 } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
-import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
+import {
+  buildBytesAnswer,
+  buildJsonAnswer,
+  fakeRegistry,
+  UNREACHABLE_ANSWER,
+} from '@rattlebell/contract/client.fixtures';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { buildProofKitArchivePath } from '@rattlebell/contract/registry-layout';
@@ -114,46 +119,31 @@ const kitArchivePathOf = (rattle: RattleRevision): string =>
   return buildProofKitArchivePath({ target: TARGET, rattle: rattle, proofKitIntegrity: KIT_INTEGRITY });
 };
 
-// The archive bytes by path; a path without them goes to the fake registry, which answers the index.
-const servedArchives = new Map<string, Buffer>();
-const archiveRequestPaths: string[] = [];
 const reportedEvents: CommandEvent[] = [];
-
-const fetchRegistry = (input: string | URL | Request, init?: RequestInit): Promise<Response> =>
-{
-  if (typeof input !== 'string')
-  {
-    throw new Error('The registry client passes each URL as a string.');
-  }
-
-  const path = new URL(input).pathname;
-  const archive = servedArchives.get(path);
-
-  if (archive === undefined)
-  {
-    return fakeRegistry.fetch(input, init);
-  }
-
-  archiveRequestPaths.push(path);
-
-  return Promise.resolve(new Response(archive));
-};
 
 const answerIndex = (toolchains: IndexToolchain[]): void =>
 {
   fakeRegistry.answerRoute('GET /api/v1/toolchains', [buildJsonAnswer(200, buildIndexDocument(toolchains))]);
 };
 
+const answerArchive = (path: string, bytes: Buffer): void =>
+{
+  fakeRegistry.answerRoute(`GET ${path}`, [buildBytesAnswer(200, bytes)]);
+};
+
+const listArchiveRequestPaths = (): string[] =>
+{
+  return fakeRegistry.requests.map((request) => request.path).filter((path) => path.startsWith('/registry/'));
+};
+
 // Forgets every request, archive, and event, then lists the toolchains and serves the archives of both.
 const resetSpecRegistry = (toolchains: IndexToolchain[]): void =>
 {
   fakeRegistry.reset();
-  servedArchives.clear();
-  servedArchives.set(archivePathOf(NEWEST_RATTLE), ARCHIVE_BYTES);
-  servedArchives.set(archivePathOf(PINNED_RATTLE), ARCHIVE_BYTES);
-  servedArchives.set(kitArchivePathOf(NEWEST_RATTLE), KIT_ARCHIVE_BYTES);
-  servedArchives.set(kitArchivePathOf(PINNED_RATTLE), KIT_ARCHIVE_BYTES);
-  archiveRequestPaths.splice(0);
+  answerArchive(archivePathOf(NEWEST_RATTLE), ARCHIVE_BYTES);
+  answerArchive(archivePathOf(PINNED_RATTLE), ARCHIVE_BYTES);
+  answerArchive(kitArchivePathOf(NEWEST_RATTLE), KIT_ARCHIVE_BYTES);
+  answerArchive(kitArchivePathOf(PINNED_RATTLE), KIT_ARCHIVE_BYTES);
   reportedEvents.splice(0);
   answerIndex(toolchains);
 };
@@ -183,7 +173,7 @@ const buildSpecContext = (world: SpecWorld, env: Record<string, string>): Comman
   return buildSpecCommandContextFromFetch({
     cwd: world.folderPath,
     env: env,
-    fetch: fetchRegistry,
+    fetch: fakeRegistry.fetch,
     store: createPackageStore('/nowhere/store'),
     toolchains: world.toolchains,
     proofKits: world.proofKits,
@@ -391,7 +381,7 @@ describe('toolchainInstallCommand', () =>
     expect(installed.success && toolchainInstallCommand.text(installed.value)).toBe(
       `Found in the store: the toolchain of Rattle ${NEWEST_RATTLE} for ${TARGET}.`,
     );
-    expect(archiveRequestPaths).toEqual([]);
+    expect(listArchiveRequestPaths()).toEqual([]);
     expect(reportedEvents).toEqual([]);
   });
 
@@ -460,14 +450,14 @@ describe('toolchainInstallCommand', () =>
     expect(installed).toMatchObject({ success: false, error: { code: 'integrity-mismatch' } });
     expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
     expect(await world.toolchains.has(NEWEST_LOCKED)).toBe(false);
-    expect(archiveRequestPaths).toEqual([]);
+    expect(listArchiveRequestPaths()).toEqual([]);
   });
 
   it('answers integrity-mismatch for an archive that does not match the index, and leaves no folder', async () =>
   {
     const world = await setUpSpecWorld();
     await writeManifest({ folderPath: world.folderPath, rattle: null });
-    servedArchives.set(archivePathOf(NEWEST_RATTLE), OTHER_ARCHIVE_BYTES);
+    answerArchive(archivePathOf(NEWEST_RATTLE), OTHER_ARCHIVE_BYTES);
     const before = await readProjectFileTexts(world.folderPath);
 
     const installed = await runInstall({ world: world });
@@ -493,8 +483,7 @@ describe('toolchainInstallCommand', () =>
       value: { toolchain: locked, installed: true, proofKit: null, ...emptyPinChangeReport },
     });
     expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
-    expect(fakeRegistry.requests).toEqual([]);
-    expect(archiveRequestPaths).toEqual([archivePathOf(PINNED_RATTLE)]);
+    expect(fakeRegistry.requests.map((request) => request.path)).toEqual([archivePathOf(PINNED_RATTLE)]);
   });
 
   it('installs the locked integrity on a frozen install while the store holds the locked commit under another', async () =>
@@ -516,7 +505,7 @@ describe('toolchainInstallCommand', () =>
       success: true,
       value: { toolchain: locked, installed: true, proofKit: null, ...emptyPinChangeReport },
     });
-    expect(archiveRequestPaths).toEqual([archivePathOf(PINNED_RATTLE)]);
+    expect(listArchiveRequestPaths()).toEqual([archivePathOf(PINNED_RATTLE)]);
     expect(await world.toolchains.has(locked)).toBe(true);
   });
 
@@ -706,7 +695,7 @@ describe('toolchainInstallCommand on a change of the pin', () =>
     expect(installed).toMatchObject({ success: false, error: { code: 'confirmation-required' } });
     expect(reportedEvents).toEqual([fooNotice]);
     expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
-    expect(archiveRequestPaths).toEqual([]);
+    expect(listArchiveRequestPaths()).toEqual([]);
     expect(await listStoredToolchainFolderPaths(world.storeRootPath)).toEqual([]);
   });
 
@@ -959,7 +948,7 @@ describe('toolchainInstallCommand --proof-kit', () =>
     const world = await setUpSpecWorld();
     await writeManifest({ folderPath: world.folderPath, rattle: null });
     await runInstall({ world: world, isProofKitRequested: true });
-    archiveRequestPaths.splice(0);
+    fakeRegistry.requests.splice(0);
     answerIndex([NEWEST_ENTRY_WITH_KIT, PINNED_ENTRY_WITH_KIT]);
 
     const installed = await runInstall({ world: world, isProofKitRequested: true });
@@ -976,7 +965,7 @@ describe('toolchainInstallCommand --proof-kit', () =>
     expect(installed.success && toolchainInstallCommand.text(installed.value)).toBe(
       `Found in the store: the toolchain of Rattle ${NEWEST_RATTLE} for ${TARGET}, and its proof kit.`,
     );
-    expect(archiveRequestPaths).toEqual([]);
+    expect(listArchiveRequestPaths()).toEqual([]);
   });
 
   it('answers proof-kit-not-found for a toolchain listed without a kit, and changes nothing', async () =>
@@ -991,7 +980,7 @@ describe('toolchainInstallCommand --proof-kit', () =>
     expect(installed).toMatchObject({ success: false, error: { code: 'proof-kit-not-found' } });
     expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
     expect(await world.toolchains.has(NEWEST_LOCKED)).toBe(false);
-    expect(archiveRequestPaths).toEqual([]);
+    expect(listArchiveRequestPaths()).toEqual([]);
   });
 
   it.each(FROZEN_MODES)('installs the locked toolchain and its kit with $label and writes no file', async (testCase) =>
@@ -1019,7 +1008,7 @@ describe('toolchainInstallCommand --proof-kit', () =>
       },
     });
     expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
-    expect(archiveRequestPaths).toEqual([archivePathOf(PINNED_RATTLE), kitArchivePathOf(PINNED_RATTLE)]);
+    expect(listArchiveRequestPaths()).toEqual([archivePathOf(PINNED_RATTLE), kitArchivePathOf(PINNED_RATTLE)]);
     expect(await world.proofKits.has(locked)).toBe(true);
   });
 
@@ -1040,7 +1029,7 @@ describe('toolchainInstallCommand --proof-kit', () =>
     expect(installed).toMatchObject({ success: false, error: { code: 'integrity-mismatch' } });
     expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
     expect(await listStoredToolchainFolderPaths(world.storeRootPath)).toEqual([]);
-    expect(archiveRequestPaths).toEqual([]);
+    expect(listArchiveRequestPaths()).toEqual([]);
   });
 });
 
@@ -1108,9 +1097,8 @@ describe('toolchainLsCommand', () =>
   it('lists a proof kit installed beside a listed kit not installed, through the real stores', async () =>
   {
     const world = await setUpSpecWorld();
-    servedArchives.clear();
-    servedArchives.set(archivePathOf(NEWEST_RATTLE), ARCHIVE_BYTES);
-    servedArchives.set(kitArchivePathOf(NEWEST_RATTLE), KIT_ARCHIVE_BYTES);
+    answerArchive(archivePathOf(NEWEST_RATTLE), ARCHIVE_BYTES);
+    answerArchive(kitArchivePathOf(NEWEST_RATTLE), KIT_ARCHIVE_BYTES);
     answerIndex([NEWEST_ENTRY_WITH_KIT, PINNED_ENTRY_WITH_KIT]);
     await runInstall({ world: world, isProofKitRequested: true });
     answerIndex([NEWEST_ENTRY_WITH_KIT, PINNED_ENTRY_WITH_KIT]);

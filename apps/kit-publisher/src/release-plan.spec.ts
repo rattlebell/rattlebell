@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { buildSpecKit } from './listed-kits.fixtures.ts';
 import { planProofKitReleases } from './release-plan.ts';
 
-const EMPTY_PLAN: ProofKitReleasePlan = {
+const emptyPlan: ProofKitReleasePlan = {
   draftTagsToDiscard: [],
   kitsToPublish: [],
   tooLargeKits: [],
@@ -44,7 +44,7 @@ describe('planProofKitReleases', () =>
     expect(planProofKitReleases({
       kits: [secondKit, firstKit, thirdKit],
       releases: [buildKitRelease(firstKit, false)],
-    })).toEqual({ ...EMPTY_PLAN, kitsToPublish: [secondKit, thirdKit] });
+    })).toEqual({ ...emptyPlan, kitsToPublish: [secondKit, thirdKit] });
   });
 
   it('publishes a rebuilt kit and withdraws the release of the kit before', () =>
@@ -52,7 +52,7 @@ describe('planProofKitReleases', () =>
     const rebuiltKit = buildSpecKit('a', Buffer.from('the first kit, built again'));
 
     expect(planProofKitReleases({ kits: [rebuiltKit], releases: [buildKitRelease(firstKit, false)] })).toEqual({
-      ...EMPTY_PLAN,
+      ...emptyPlan,
       kitsToPublish: [rebuiltKit],
       releaseTagsToWithdraw: [firstTag],
     });
@@ -64,7 +64,7 @@ describe('planProofKitReleases', () =>
       kits: [firstKit],
       releases: [buildKitRelease(firstKit, true), buildKitRelease(firstKit, true), buildKitRelease(secondKit, true)],
     })).toEqual({
-      ...EMPTY_PLAN,
+      ...emptyPlan,
       draftTagsToDiscard: [firstTag, firstTag, buildProofKitReleaseTag(secondKit)],
       kitsToPublish: [firstKit],
     });
@@ -75,7 +75,7 @@ describe('planProofKitReleases', () =>
     expect(planProofKitReleases({
       kits: [firstKit],
       releases: [buildKitRelease(firstKit, true), buildKitRelease(firstKit, false)],
-    })).toEqual(EMPTY_PLAN);
+    })).toEqual(emptyPlan);
   });
 
   // The list drops an entry of a target or a revision form this code does not know, so a release of such a kit looks
@@ -91,7 +91,7 @@ describe('planProofKitReleases', () =>
       expect(planProofKitReleases({
         kits: [],
         releases: [{ tag: testCase.tag, isDraft: isDraft, assets: [] }],
-      })).toEqual(EMPTY_PLAN);
+      })).toEqual(emptyPlan);
     }
   });
 
@@ -101,7 +101,7 @@ describe('planProofKitReleases', () =>
     const tooLargeKit = { ...secondKit, sizeBytes: 2 ** 31 };
 
     expect(planProofKitReleases({ kits: [largestKit, tooLargeKit], releases: [] })).toEqual({
-      ...EMPTY_PLAN,
+      ...emptyPlan,
       kitsToPublish: [largestKit],
       tooLargeKits: [tooLargeKit],
     });
@@ -115,6 +115,6 @@ describe('planProofKitReleases', () =>
     expect(planProofKitReleases({
       kits: [firstKit],
       releases: [{ tag: firstTag, isDraft: false, assets: testCase.assets }],
-    })).toEqual({ ...EMPTY_PLAN, mismatchedReleaseTags: [firstTag] });
+    })).toEqual({ ...emptyPlan, mismatchedReleaseTags: [firstTag] });
   });
 });

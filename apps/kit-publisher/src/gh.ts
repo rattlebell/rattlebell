@@ -1,19 +1,21 @@
-import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
+import type { Result } from '@rattlebell/contract/errors';
 
+import { toErrorMessage } from '@rattlebell/archive/error-message';
 import { formatChildProcessOutcome, hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
+import { formatInvalidFields } from '@rattlebell/contract/errors';
 import { z } from 'zod';
 
-// The runs of the workflow follow one another, so a hanging upload would hold back every later one. The largest asset
-// GitHub takes, just under 2 GiB, passes within the half hour at 1.2 MB/s, which leaves room for a slow day.
-const GH_TIMEOUT: ChildProcessTimeout = { afterMs: 30 * 60 * 1000, graceMs: 10_000 };
+const GH_TIMEOUT_GRACE_MS = 10_000;
 
-// Runs gh with the arguments and answers its stdout on one line; throws on every end but the exit code 0.
-export type RunGh = (args: string[]) => Promise<string>;
+// Runs gh with the arguments and answers its stdout on one line; every end but the exit code 0 is a failure, whose text
+// is that end with the stderr of gh.
+export type RunGh = (args: string[]) => Promise<Result<string, string>>;
 
-export const createGhRunner = (environment: {
+export const createGhRunner = (params: {
   pathVariable: string;
   home: string;
   token: string;
+  timeoutMs: number;
 }): RunGh =>
 {
   return async (args) =>
@@ -24,22 +26,25 @@ export const createGhRunner = (environment: {
     const outcome = await runChildProcess({
       command: ['gh', ...args],
       folderPath: process.cwd(),
-      env: { PATH: environment.pathVariable, HOME: environment.home, GH_TOKEN: environment.token },
+      env: { PATH: params.pathVariable, HOME: params.home, GH_TOKEN: params.token },
       onLine: (stream, line) =>
       {
         (stream === 'stdout' ? stdoutLines : stderrLines).push(line);
       },
-      timeout: GH_TIMEOUT,
+      timeout: { afterMs: params.timeoutMs, graceMs: GH_TIMEOUT_GRACE_MS },
     });
 
     if (!hasSucceeded(outcome))
     {
-      throw new Error([`gh ${args.join(' ')} ${formatChildProcessOutcome(outcome)}.`, ...stderrLines].join('\n'));
+      return {
+        success: false,
+        error: [`gh ${args.join(' ')} ${formatChildProcessOutcome(outcome)}.`, ...stderrLines].join('\n'),
+      };
     }
 
     // The reader of the lines also splits at U+2028 and U+2029, which JSON holds raw in a text, such as that of a
     // release. A line break there would break the JSON; a space is valid wherever the split fell.
-    return stdoutLines.join(' ');
+    return { success: true, value: stdoutLines.join(' ') };
   };
 };
 
@@ -71,10 +76,39 @@ export type RepositoryRelease = z.infer<typeof repositoryReleaseSchema>;
 
 const releasePagesSchema = z.array(z.array(repositoryReleaseSchema));
 
-// Every release of the repository, the drafts among them, which GitHub lists only for a token that may write them.
-export const loadRepositoryReleases = async (runGh: RunGh, repository: string): Promise<RepositoryRelease[]> =>
+const parseReleasePages = (pagesText: string): Result<RepositoryRelease[], string> =>
 {
-  const pagesText = await runGh(['api', '--paginate', '--slurp', `repos/${repository}/releases?per_page=100`]);
+  let json: unknown;
 
-  return releasePagesSchema.parse(JSON.parse(pagesText)).flat();
+  try
+  {
+    json = JSON.parse(pagesText);
+  }
+  catch (e)
+  {
+    return { success: false, error: `The answer of gh is no JSON: ${toErrorMessage(e)}` };
+  }
+
+  const pages = releasePagesSchema.safeParse(json);
+
+  if (!pages.success)
+  {
+    return {
+      success: false,
+      error: `The answer of gh is no list of releases: ${formatInvalidFields(pages.error.issues)}`,
+    };
+  }
+
+  return { success: true, value: pages.data.flat() };
+};
+
+// Every release of the repository, the drafts among them, which GitHub lists only for a token that may write them.
+export const loadRepositoryReleases = async (
+  runGh: RunGh,
+  repository: string,
+): Promise<Result<RepositoryRelease[], string>> =>
+{
+  const answer = await runGh(['api', '--paginate', '--slurp', `repos/${repository}/releases?per_page=100`]);
+
+  return answer.success ? parseReleasePages(answer.value) : answer;
 };

@@ -5,7 +5,8 @@ import type { Bazel } from './bazel.ts';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { createSpecProgram } from '../../testing/program.ts';
+import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
+
 import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import { createNativeBazel } from './native.ts';
 

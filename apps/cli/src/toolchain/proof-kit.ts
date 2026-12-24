@@ -9,11 +9,11 @@ import type { ProofKitState } from '../resolve/proof-kit-state.ts';
 
 import { dirname, join } from 'node:path';
 
+import { toArchiveStream } from '@rattlebell/archive/archive-stream';
 import { proofKitArchiveRules } from '@rattlebell/archive/proof-kit-rules';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 
 import { createFolder, linkFileOrCopy } from '../lib/file-system.ts';
-import { toArchiveStream } from '../lib/registry.ts';
 import { toListedToolchain } from '../lib/toolchain-store.ts';
 import { findProofKitState } from '../resolve/proof-kit-state.ts';
 import { compilerCommands } from './host.ts';

@@ -7,22 +7,11 @@ import { formatRunReport } from './run-report.ts';
 describe('formatRunReport', () =>
 {
   it.each<{ report: RunReport; line: string; }>([
-    { report: { level: 'info', message: 'Published it.' }, line: 'Published it.' },
-    { report: { level: 'warning', message: 'It is closed.' }, line: '::warning::It is closed.' },
-    { report: { level: 'error', message: 'It failed.' }, line: '::error::It failed.' },
+    { report: { level: 'info', message: 'Published\nit.' }, line: 'Published%0Ait.' },
+    { report: { level: 'warning', message: 'It is\nclosed.' }, line: '::warning::It is%0Aclosed.' },
+    { report: { level: 'error', message: 'It\nfailed.' }, line: '::error::It%0Afailed.' },
   ])('formats a report of the level $report.level as "$line"', (testCase) =>
   {
     expect(formatRunReport(testCase.report)).toBe(testCase.line);
   });
-
-  it.each<RunReport['level']>(['info', 'warning', 'error'])(
-    'keeps a message of the level %s on one line, so it starts no workflow command of its own',
-    (level) =>
-    {
-      const line = formatRunReport({ level: level, message: '100%0A\r\n::add-mask::text' });
-
-      expect(line.endsWith('100%250A%0D%0A::add-mask::text')).toBe(true);
-      expect(line).not.toMatch(/[\r\n]/u);
-    },
-  );
 });

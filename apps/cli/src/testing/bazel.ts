@@ -14,10 +14,10 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
 import { createSpecDocker } from './docker.ts';
-import { createSpecProgram } from './program.ts';
 import { createSpecRattleTree, SPEC_BAZEL_VERSION } from './rattle-tree.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
 

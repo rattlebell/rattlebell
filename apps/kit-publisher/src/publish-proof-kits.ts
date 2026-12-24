@@ -9,9 +9,8 @@ import type { RunReport } from './run-report.ts';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
 
-import { toErrorMessage } from '@rattlebell/archive/error-message';
+import { toArchiveStream } from '@rattlebell/archive/archive-stream';
 import { proofKitArchiveRules } from '@rattlebell/archive/proof-kit-rules';
 import { spoolVerifiedArchive } from '@rattlebell/archive/unpack';
 import {
@@ -58,44 +57,59 @@ const loadReleasePlan = async (effects: KitPublisherEffects): Promise<Result<Pro
 
   const kits = listProofKits(list.value.toolchains);
 
-  try
-  {
-    const releases = await loadRepositoryReleases(effects.runGh, repository);
+  const releases = await loadRepositoryReleases(effects.runGh, repository);
 
-    return { success: true, value: planProofKitReleases({ kits: kits, releases: releases }) };
-  }
-  catch (e)
+  if (!releases.success)
   {
-    return { success: false, error: `The releases of ${repository} did not load: ${toErrorMessage(e)}` };
+    return { success: false, error: `The releases of ${repository} did not load: ${releases.error}` };
   }
+
+  return { success: true, value: planProofKitReleases({ kits: kits, releases: releases.value }) };
 };
 
 const discardDraft = async (runGh: RunGh, tag: string): Promise<RunReport> =>
 {
   // No --cleanup-tag, since the tag of a draft does not exist yet.
-  await runGh(['release', 'delete', tag, '--repo', repository, '--yes']);
+  const deletion = await runGh(['release', 'delete', tag, '--repo', repository, '--yes']);
+
+  if (!deletion.success)
+  {
+    return { level: 'error', message: deletion.error };
+  }
 
   return { level: 'info', message: `Discarded the draft ${tag}, which an earlier run left.` };
 };
 
 const withdrawRelease = async (runGh: RunGh, tag: string): Promise<RunReport> =>
 {
-  await runGh(['release', 'delete', tag, '--repo', repository, '--yes', '--cleanup-tag']);
+  const deletion = await runGh(['release', 'delete', tag, '--repo', repository, '--yes', '--cleanup-tag']);
+
+  if (!deletion.success)
+  {
+    return { level: 'error', message: deletion.error };
+  }
 
   return { level: 'info', message: `Withdrew the release ${tag}, whose kit the registry no longer lists.` };
 };
 
 // Every call of gh names a release by its tag alone, so the draft must also be the only release of the tag.
-const hasVerifiedDraft = async (runGh: RunGh, kit: ListedProofKit): Promise<boolean> =>
+const hasVerifiedDraft = async (runGh: RunGh, kit: ListedProofKit): Promise<Result<boolean, string>> =>
 {
   const tag = buildProofKitReleaseTag(kit);
   const releases = await loadRepositoryReleases(runGh, repository);
-  const [release, ...otherReleases] = releases.filter((candidate) => candidate.tag === tag);
 
-  return release !== undefined
+  if (!releases.success)
+  {
+    return releases;
+  }
+
+  const [release, ...otherReleases] = releases.value.filter((candidate) => candidate.tag === tag);
+  const verified = release !== undefined
     && otherReleases.length === 0
     && release.isDraft
     && release.assets.some((asset) => isProofKitReleaseAsset(kit, asset));
+
+  return { success: true, value: verified };
 };
 
 const publishVerifiedArchive = async (params: {
@@ -108,7 +122,8 @@ const publishVerifiedArchive = async (params: {
   const tag = buildProofKitReleaseTag(params.kit);
 
   await writeFile(params.bodyFilePath, buildReleaseBody(params.kit));
-  await params.runGh([
+
+  const creation = await params.runGh([
     'release',
     'create',
     tag,
@@ -123,7 +138,19 @@ const publishVerifiedArchive = async (params: {
     params.bodyFilePath,
   ]);
 
-  if (!(await hasVerifiedDraft(params.runGh, params.kit)))
+  if (!creation.success)
+  {
+    return { level: 'error', message: creation.error };
+  }
+
+  const verification = await hasVerifiedDraft(params.runGh, params.kit);
+
+  if (!verification.success)
+  {
+    return { level: 'error', message: verification.error };
+  }
+
+  if (!verification.value)
   {
     return {
       level: 'error',
@@ -132,7 +159,20 @@ const publishVerifiedArchive = async (params: {
     };
   }
 
-  await params.runGh(['release', 'edit', tag, '--repo', repository, '--draft=false', '--latest=false']);
+  const publication = await params.runGh([
+    'release',
+    'edit',
+    tag,
+    '--repo',
+    repository,
+    '--draft=false',
+    '--latest=false',
+  ]);
+
+  if (!publication.success)
+  {
+    return { level: 'error', message: publication.error };
+  }
 
   return { level: 'info', message: `Published ${tag}.` };
 };
@@ -154,14 +194,16 @@ const copyKitIntoRelease = async (params: {
     return { level: level, message: `${tag} is not published: ${answer.error.message}` };
   }
 
-  if (answer.value.body === null)
+  const stream = toArchiveStream({ response: answer.value, archiveText: 'the archive of the proof kit' });
+
+  if (!stream.success)
   {
-    return { level: 'error', message: `${tag} is not published: the registry answered without a body.` };
+    return { level: 'error', message: `${tag} is not published: ${stream.error.message}` };
   }
 
   const archiveFilePath = join(params.workFolderPath, buildProofKitReleaseAssetName(params.kit));
   const spooled = await spoolVerifiedArchive({
-    stream: Readable.fromWeb(answer.value.body),
+    stream: stream.value,
     archiveFilePath: archiveFilePath,
     expectedIntegrity: params.kit.proofKitIntegrity,
     expectedSizeBytes: params.kit.sizeBytes,
@@ -230,19 +272,6 @@ const planToSteps = (effects: KitPublisherEffects, plan: ProofKitReleasePlan): R
   ];
 };
 
-// One failed step stops no other.
-const attemptStep = async (step: RunStep): Promise<RunReport> =>
-{
-  try
-  {
-    return await step();
-  }
-  catch (e)
-  {
-    return { level: 'error', message: toErrorMessage(e) };
-  }
-};
-
 // Brings the releases of the proof kits in line with the list of the registry, and writes one line per outcome.
 export const publishProofKits = async (effects: KitPublisherEffects): Promise<KitPublisherRunEnd> =>
 {
@@ -262,9 +291,10 @@ export const publishProofKits = async (effects: KitPublisherEffects): Promise<Ki
     effects.writeLine(formatRunReport(report));
   }
 
+  // A failed step answers a report and stops no other; only an unexpected throw ends the run early.
   for (const step of planToSteps(effects, plan.value))
   {
-    const report = await attemptStep(step);
+    const report = await step();
 
     effects.writeLine(formatRunReport(report));
     reports.push(report);
