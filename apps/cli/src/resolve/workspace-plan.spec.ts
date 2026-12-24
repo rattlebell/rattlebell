@@ -216,7 +216,7 @@ rattle_binary(
           },
           { relativePath: 'verdict/app/src/main.rt', text: 'fn main() {}\n' },
         ],
-        sourceCopies: [
+        dependencySourceCopies: [
           {
             packageFolderPath: '/work/app/.rattlebell/crates/text_utils',
             workspaceCrateFolderPath: '/work/app/.rattlebell/check/workspace/text_utils',
@@ -225,10 +225,14 @@ rattle_binary(
             packageFolderPath: '/work/app/.rattlebell/crates/geometry',
             workspaceCrateFolderPath: '/work/app/.rattlebell/check/workspace/geometry',
           },
-          { packageFolderPath: '/work/app', workspaceCrateFolderPath: '/work/app/.rattlebell/check/workspace/app' },
         ],
+        rootSourceCopy: {
+          packageFolderPath: '/work/app',
+          workspaceCrateFolderPath: '/work/app/.rattlebell/check/workspace/app',
+        },
+        rootTarget: { bazelPackage: 'app', label: '//app:app' },
         buildFlags: buildSpecBuildFlags([]),
-        downloadFlags: { sparing: [SPEC_OVERRIDE_FLAG], plain: ['--lockfile_mode=off'] },
+        downloadFlags: { sparingFlags: [SPEC_OVERRIDE_FLAG], plainFlags: ['--lockfile_mode=off'] },
         crates: [
           {
             name: 'text_utils',
@@ -316,9 +320,8 @@ rattle_binary(
 
     expect(plan.outputFolderPath).toBe('/work/app/.rattlebell/prove');
     expect(plan.workspaceFolderPath).toBe('/work/app/.rattlebell/prove/workspace');
-    expect(plan.sourceCopies.map((copy) => copy.workspaceCrateFolderPath))
-      .toEqual(['/work/app/.rattlebell/prove/workspace/app']);
-    expect(plan.downloadFlags.sparing[0])
+    expect(plan.rootSourceCopy.workspaceCrateFolderPath).toBe('/work/app/.rattlebell/prove/workspace/app');
+    expect(plan.downloadFlags.sparingFlags[0])
       .toBe('--override_repository=rattle++antt_src+antt_src=/work/app/.rattlebell/prove/workspace/prover-stand-in');
     expect(plan.files.filter((file) => file.text.includes('bell check'))).toEqual([]);
     expect(getPlannedFileText(outcome, 'MODULE.bazel')).toContain('# Written by bell prove,');
@@ -392,8 +395,8 @@ rattle_binary(
 
     expect(lockfiles.map((file) => file.text)).toEqual(testCase.lockfileTexts);
     expect(plan.downloadFlags).toEqual({
-      sparing: [SPEC_OVERRIDE_FLAG, ...testCase.offlineFlags],
-      plain: ['--lockfile_mode=off'],
+      sparingFlags: [SPEC_OVERRIDE_FLAG, ...testCase.offlineFlags],
+      plainFlags: ['--lockfile_mode=off'],
     });
   });
 

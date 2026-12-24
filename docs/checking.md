@@ -6,10 +6,9 @@ This page explains how `bell check` proves the project and its dependencies in a
 
 ## What no run has proven yet
 
-The platform checker runs `bell check` on each published version, with real Bazel and the proof kit of the registry: it has accepted packages, and it has met a goal that no proof answers. Two parts no run has seen work:
+The platform checker runs `bell check` on each published version, with real Bazel and the proof kit of the registry: it has accepted packages, and it has met a goal that no proof answers. One part no run has seen work:
 
 - No run has shown `bell check` on an Arm machine other than a Mac with Apple silicon, such as one with Arm Linux. The [check in Docker](#check-in-docker) has run on a Mac with Apple silicon, on an Intel Mac, whose times stand in [Memory and time](#memory-and-time), and on one x86-64 Linux machine, made to take the Docker route: there it accepted an example of the repository of rattlebell, and refused a changed copy of it with its goal and place. No check in Docker has used a `RATTLE_HOME` checkout that was built from source. The one run with `RATTLE_HOME` took a tree made from the proof kit.
-- `bell check` reads the errors of Rattle in the form Rattle `3237c14` prints them, which nobody documents: a line `error: <message>`, below it a line `--> <path>:<line>:<column>` that places the error, and for a function with open goals one line `goal <name>, line <n> : <statement>` per goal. A text in any other form reads as `undecided` with the text Rattle printed, never as `accepted`.
 
 ## bell check
 
@@ -38,7 +37,9 @@ Each package of the graph gets one result, the root project last, each after the
   - the message of Rattle and its place, where Rattle rejects a file of the package; see [A rejected source](#a-rejected-source);
   - the dependency that is refused itself, since the crate builds on it;
   - the open assumptions, each by its name: what the crate rests on and nobody proved; see [Open assumptions](#open-assumptions).
-- `undecided`: the build did not decide. Its cause says why: a proving step failed in a text `bell check` cannot read, another step failed without an error in a file of the package (a compiling step, a crash or a kill of the prover), a dependency did not build and is undecided or has a rejected source, `bell check` cannot read the declarations of the library, the timeout stopped the build, or Bazel ended on its own.
+- `undecided`: the build did not decide. Its cause says why: a proving step failed in a text `bell check` cannot read, another step failed without an error in a file of the package (a compiling step, a crash or a kill of the prover), a dependency did not build and is undecided, `bell check` cannot read the declarations of the library, the timeout stopped the build, or Bazel ended on its own.
+
+`bell check` reads the errors of Rattle in the form Rattle `3237c14` prints them, which nobody documents: a line `error: <message>`, below it a line `--> <path>:<line>:<column>` that places the error, and for a function with open goals one line `goal <name>, line <n> : <statement>` per goal. A text in any other form reads as `undecided` with the text Rattle printed, never as `accepted`.
 
 For a person, `bell check` prints one line per package, below a refused one a line for each further goal, and a count:
 
@@ -49,7 +50,7 @@ app 1.0.0: refused in the theorem step, goal overflow_add-result, line 4 : (coun
 2 packages: 1 accepted, 1 refused, 0 undecided.
 ```
 
-It names the goals of the step that failed, at most 100 per package.
+It names the goals of the step that failed, up to the limit of [The JSON result](#the-json-result) per package.
 
 ## A rejected source
 
@@ -61,13 +62,15 @@ app 1.0.0: refused, since Rattle rejects its source: `lbt` is not in scope at sp
 
 Where the same step also names goals, the refusal names the goals. An error Rattle calls a compiler bug or an internal error, and one without a place in the package, leaves the package `undecided`.
 
-A rejected source refuses its own package alone. A package above it is `undecided`, unless another of its dependencies is refused for another reason:
+A rejected source refuses its own package and each package above it, which builds on it:
 
 ```text
 geometry 1.0.0: refused, since Rattle rejects its source: expected `u8`, found `bool` at src/lib.rt:9:13
-app 1.0.0: undecided, its dependencies geometry did not build
-2 packages: 0 accepted, 1 refused, 1 undecided.
+app 1.0.0: refused, since its dependency geometry 1.0.0 is refused
+2 packages: 0 accepted, 2 refused, 0 undecided.
 ```
+
+The [platform checker](/docs/platform-checker#what-the-checker-does) answers `undecided` for a version that is refused only this way, since the registry does not know a rejected source as a refusal.
 
 ## The verdict of a library
 

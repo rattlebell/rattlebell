@@ -29,7 +29,9 @@ import {
 import {
   SPEC_ERRORS_BAZEL_PACKAGE,
   specFalseContractsText,
+  specGoalOfTwoLinesText,
   specHolesText,
+  specMissingModuleText,
   specTypeErrorText,
   specUnansweredGoalsText,
   specUnknownNameText,
@@ -84,7 +86,7 @@ const runSpecOutcomes = (params: {
   events: Partial<BuildEventSummary>;
   runEnd?: ChildProcessEnd;
   // The text of the stderr file every failed action of buildSpecFailedAction names.
-  diagnostic?: string;
+  failedStepText?: string;
   declarations?: Record<string, OpenAssumption[] | null>;
 }): CrateRunOutcome[] =>
 {
@@ -92,7 +94,7 @@ const runSpecOutcomes = (params: {
     crates: params.crates,
     events: buildSpecEvents(params.events),
     runEnd: params.runEnd ?? { kind: 'exited', exitCode: 1 },
-    diagnostics: params.diagnostic === undefined ? {} : { [SPEC_STDERR_URI]: params.diagnostic },
+    failedStepTexts: params.failedStepText === undefined ? {} : { [SPEC_STDERR_URI]: params.failedStepText },
     declarations: params.declarations ?? buildSpecDeclarations(params.crates),
   });
 };
@@ -171,28 +173,6 @@ const formatSpecExternItemDiagnostic = (paths: string[]): string =>
   }).join('');
 };
 
-// The stderr of the theorem step of the package bell_example_shout 0.1.0 under Rattle 3237c14, whole.
-const SPEC_RATTLE_UNANSWERED_GOAL_DIAGNOSTIC = `error: \`shout_volume\` has goals that proofs/ doesn't answer
- --> bell_example_shout/src/lib.rt:3:1
-  |
-3 | pub fn shout_volume() -> u8 {
-  | ^
-      this-call : ThisCall
-      greeting_volume : { result : ℕ; range : greeting_volume.result < (2 ^ 8); }
-    goal overflow_mul-result, line 4 : (greeting_volume.result * 10) < (2 ^ 8)
-    to have the default tactic try every goal, put this line in proofs/Lib.antt:
-      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-    or answer each goal in proofs/, like this:
-      from RattleGenerated.Prelude use ThisTarget
-      mod proofs ⦃this_target : ThisTarget⦄ where
-      from Rattle.bell_example_shout.crate.needs use shout_volume-overflow_mul-result-goal
-      pub shout_volume-overflow_mul-result {𝓁} : shout_volume-overflow_mul-result-goal {𝓁}
-      -- A tactic sees inside an \`unfoldable\` spec only with the line \`unfolding NAME\` here.
-      shout_volume-overflow_mul-result known = grind_qf
-
-found 1 error
-`;
-
 describe('toCrateRunOutcomes', () =>
 {
   const lib = buildSpecWorkspaceCrate({ name: 'lib' });
@@ -259,7 +239,7 @@ describe('toCrateRunOutcomes', () =>
           buildSpecFailedAction({ packageName: 'lib', mnemonic: 'RattleBodies' }),
         ],
       },
-      diagnostic: 'error: contracts\n',
+      failedStepText: 'error: contracts\n',
     });
 
     expect(outcomes[1]?.ownOutcome).toEqual({
@@ -303,7 +283,7 @@ describe('toCrateRunOutcomes', () =>
     const [outcome] = runSpecOutcomes({
       crates: [lib],
       events: { failedActions: [testCase.failedAction] },
-      diagnostic: 'from the file',
+      failedStepText: 'from the file',
     });
 
     expect(outcome?.ownOutcome).toMatchObject({ kind: 'step-failed', text: testCase.text });
@@ -397,36 +377,15 @@ describe('toPackageCheckResults for the text of a failed step', () =>
 {
   const spikes = buildSpecWorkspaceCrate({ name: SPEC_ERRORS_BAZEL_PACKAGE });
 
-  const decideSpecStep = (params: {
-    text: string;
-    mnemonic?: string;
-    crate?: WorkspaceCrate;
-  }): PackageCheckResult | undefined =>
+  const decideSpecStep = (params: { text: string; mnemonic?: string; }): PackageCheckResult | undefined =>
   {
     const outcome = buildSpecRunOutcome({
-      crate: params.crate ?? spikes,
+      crate: spikes,
       ownOutcome: buildSpecStepFailedOutcome({ mnemonic: params.mnemonic ?? 'RattleTheorem', text: params.text }),
     });
 
     return toPackageCheckResults([outcome])[0];
   };
-
-  it('names the goal and the place of the function from the text Rattle printed in a platform check', () =>
-  {
-    const goal = {
-      goal: 'overflow_mul-result, line 4 : (greeting_volume.result * 10) < (2 ^ 8)',
-      place: { path: 'src/lib.rt', line: 3, column: 1 },
-    };
-
-    expect(decideSpecStep({
-      text: SPEC_RATTLE_UNANSWERED_GOAL_DIAGNOSTIC,
-      crate: buildSpecWorkspaceCrate({ name: 'bell_example_shout' }),
-    })).toMatchObject({
-      state: 'refused',
-      refusal: { kind: 'goal-failed', step: 'theorem', ...goal },
-      goals: [goal],
-    });
-  });
 
   it('names every goal of every function, the first one as the goal of the refusal', () =>
   {
@@ -441,7 +400,20 @@ describe('toPackageCheckResults for the text of a failed step', () =>
       ['overflow_add-count, line 19', 13],
       ['returns, line 22', 13],
     ]);
-    expect(result).toMatchObject({ refusal: { kind: 'goal-failed', ...goals[0] } });
+    expect(result).toMatchObject({ state: 'refused', refusal: { kind: 'goal-failed', step: 'theorem', ...goals[0] } });
+  });
+
+  it('names a goal of two lines whole, in a form the contract takes', () =>
+  {
+    const goal = {
+      goal: `returns, line 8 : ⟦result ≡ specs.larger x y -- the larger one
+ + 1⟧ where x = args.x, y = args.y, result = if-x-y.value`,
+      place: { path: 'src/lib.rt', line: 2, column: 1 },
+    };
+    const refusal = { kind: 'goal-failed', step: 'theorem', ...goal };
+
+    expect(decideSpecStep({ text: specGoalOfTwoLinesText })).toMatchObject({ refusal: refusal, goals: [goal] });
+    expect(checkCommandRefusalSchema.parse(refusal)).toEqual(refusal);
   });
 
   it('names at most as many goals as the contract takes', () =>
@@ -552,10 +524,22 @@ describe('toPackageCheckResults for the text of a failed step', () =>
       cause: { kind: 'step-failed', mnemonic: 'RattleBodies' },
     },
     {
+      title: 'a bug of the compiler that Rattle names without a colon',
+      mnemonic: 'RattleTheorem',
+      text: 'error: a compiler bug left this term incomplete\n --> spikes/src/lib.rt:2:1\n',
+      cause: { kind: 'refusal-unread', step: 'theorem' },
+    },
+    {
       title: 'an error without a place',
       mnemonic: 'RattleTheorem',
       text: specUnknownPrefixText,
       cause: { kind: 'refusal-unread', step: 'theorem' },
+    },
+    {
+      title: 'a missing module file, whose path stands in the message alone',
+      mnemonic: 'RattleBodies',
+      text: specMissingModuleText,
+      cause: { kind: 'step-failed', mnemonic: 'RattleBodies' },
     },
     {
       title: 'an error in another package',
@@ -593,7 +577,7 @@ describe('toPackageCheckResults for the text of a failed step', () =>
     expect(decideSpecStep({ text: text })).toMatchObject({ state: 'refused', refusal: { kind: 'goal-failed' } });
   });
 
-  it('leaves each package of a chain above a rejected source undecided', () =>
+  it('refuses each package of a chain above a rejected source for the one below it', () =>
   {
     const results = toPackageCheckResults([
       buildSpecRunOutcome({
@@ -612,12 +596,15 @@ describe('toPackageCheckResults for the text of a failed step', () =>
 
     expect(results).toMatchObject([
       { state: 'refused', refusal: { kind: 'source-rejected' } },
-      { state: 'undecided', cause: { kind: 'dependency-undecided', names: ['spikes'] } },
-      { state: 'undecided', cause: { kind: 'dependency-undecided', names: ['middle'] } },
+      { state: 'refused', refusal: { kind: 'dependency-refused', name: 'spikes', version: '1.0.0' } },
+      { state: 'refused', refusal: { kind: 'dependency-refused', name: 'middle', version: '1.0.0' } },
     ]);
   });
 
-  it('names the dependency with a failed goal above one of each kind', () =>
+  it.each([
+    { title: 'the source of its first dependency is rejected', topDependencyNames: ['spikes', 'zeta'] },
+    { title: 'its first dependency is refused for a rejected source', topDependencyNames: ['middle', 'zeta'] },
+  ])('names the dependency with a failed goal where $title', (testCase) =>
   {
     const results = toPackageCheckResults([
       buildSpecRunOutcome({
@@ -632,12 +619,16 @@ describe('toPackageCheckResults for the text of a failed step', () =>
         }),
       }),
       buildSpecRunOutcome({
-        crate: buildSpecWorkspaceCrate({ name: 'top', dependencyNames: ['spikes', 'zeta'] }),
-        ownOutcome: buildSpecBelowNotBuiltOutcome(['spikes', 'zeta']),
+        crate: buildSpecWorkspaceCrate({ name: 'middle', dependencyNames: ['spikes'] }),
+        ownOutcome: buildSpecBelowNotBuiltOutcome(['spikes']),
+      }),
+      buildSpecRunOutcome({
+        crate: buildSpecWorkspaceCrate({ name: 'top', dependencyNames: testCase.topDependencyNames }),
+        ownOutcome: buildSpecBelowNotBuiltOutcome(testCase.topDependencyNames),
       }),
     ]);
 
-    expect(results[2]).toMatchObject({ state: 'refused', refusal: { kind: 'dependency-refused', name: 'zeta' } });
+    expect(results[3]).toMatchObject({ state: 'refused', refusal: { kind: 'dependency-refused', name: 'zeta' } });
   });
 });
 
@@ -1016,7 +1007,7 @@ describe('toPackageCheckResults', () =>
     const results = runSpecResults({
       crates: crates,
       events: parseBuildEvents(eventLines.map((event) => JSON.stringify(event)).join('\n')),
-      diagnostic: formatSpecRefusalDiagnostic({ goal: SPEC_GOAL, path: 'lib/src/sum.rt' }),
+      failedStepText: formatSpecRefusalDiagnostic({ goal: SPEC_GOAL, path: 'lib/src/sum.rt' }),
     });
 
     expect(results).toEqual([
@@ -1053,7 +1044,7 @@ describe('toPackageCheckResults', () =>
         builtLabels: ['//base:base', '//app:app'],
         failedActions: [buildSpecFailedAction({ packageName: 'base' })],
       },
-      diagnostic: formatSpecRefusalDiagnostic({ goal: SPEC_GOAL, path: 'base/src/sum.rt' }),
+      failedStepText: formatSpecRefusalDiagnostic({ goal: SPEC_GOAL, path: 'base/src/sum.rt' }),
     });
 
     expect(results[1]).toEqual({
@@ -1088,7 +1079,7 @@ describe('toPackageCheckResults', () =>
           builtLabels: testCase.builtLabels,
           failedActions: [buildSpecFailedAction({ packageName: 'verdict/hole', mnemonic: 'RattleVerdict' })],
         },
-        diagnostic: formatSpecExternItemDiagnostic(['hole::extern-claimed']),
+        failedStepText: formatSpecExternItemDiagnostic(['hole::extern-claimed']),
         declarations: buildSpecDeclarations(crates, holeDeclarations),
       });
 
@@ -1114,7 +1105,7 @@ describe('toPackageCheckResults', () =>
             buildSpecFailedAction({ packageName: testCase.verdictPackage, mnemonic: 'RattleVerdict' }),
           ],
         },
-        diagnostic: formatSpecExternItemDiagnostic(['hole::extern-claimed']),
+        failedStepText: formatSpecExternItemDiagnostic(['hole::extern-claimed']),
         declarations: buildSpecDeclarations(crates, holeDeclarations),
       });
 
@@ -1197,7 +1188,7 @@ describe('countDecidedCrates', () =>
         builtLabels: ['//base:base', '//verdict/base:verdict'],
         failedActions: [buildSpecFailedAction({ packageName: 'lib' })],
       },
-      diagnostic: formatSpecRefusalDiagnostic({ goal: SPEC_GOAL, path: 'lib/src/sum.rt' }),
+      failedStepText: formatSpecRefusalDiagnostic({ goal: SPEC_GOAL, path: 'lib/src/sum.rt' }),
     });
 
     expect(countDecidedCrates(outcomes)).toBe(3);

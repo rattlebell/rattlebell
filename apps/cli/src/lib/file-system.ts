@@ -206,80 +206,60 @@ export const loadFileTextIfPresent = async (path: string): Promise<BellResult<st
   });
 };
 
-const restoreFolderWriteRights = async (folderPath: string): Promise<void> =>
+// Gives the folder and each folder in it the write right. A missing entry, one that another process deletes meanwhile, a
+// file, and a link are no folder and stay as they are.
+const restoreFolderWriteRights = async (folderPath: string): Promise<'restored' | 'no-folder'> =>
 {
-  const stats = await lstat(folderPath);
-
-  if (!stats.isDirectory())
+  try
   {
-    return;
-  }
+    const stats = await lstat(folderPath);
 
-  await chmod(folderPath, stats.mode | 0o700);
-
-  const entries = await readdir(folderPath, { withFileTypes: true });
-
-  for (const entry of entries)
-  {
-    if (entry.isDirectory())
+    if (!stats.isDirectory())
     {
-      await restoreFolderWriteRights(join(folderPath, entry.name));
+      return 'no-folder';
     }
+
+    await chmod(folderPath, stats.mode | 0o700);
+
+    for (const entry of await readdir(folderPath, { withFileTypes: true }))
+    {
+      if (entry.isDirectory())
+      {
+        await restoreFolderWriteRights(join(folderPath, entry.name));
+      }
+    }
+
+    return 'restored';
+  }
+  catch (e)
+  {
+    if (getSystemErrorCode(e) === 'ENOENT')
+    {
+      return 'no-folder';
+    }
+
+    throw e;
   }
 };
 
 // Removing an entry needs the write right of its folder, which the store takes from every folder it fills.
 export const deleteFolderTree = async (folderPath: string): Promise<void> =>
 {
-  try
-  {
-    await restoreFolderWriteRights(folderPath);
-  }
-  catch (e)
-  {
-    if (getSystemErrorCode(e) === 'ENOENT')
-    {
-      return;
-    }
-
-    throw e;
-  }
+  await restoreFolderWriteRights(folderPath);
 
   await rm(folderPath, { recursive: true, force: true });
-};
-
-// False for a link to a folder.
-const isFolder = async (path: string): Promise<boolean> =>
-{
-  try
-  {
-    const stats = await lstat(path);
-
-    return stats.isDirectory();
-  }
-  catch (e)
-  {
-    if (getSystemErrorCode(e) === 'ENOENT')
-    {
-      return false;
-    }
-
-    throw e;
-  }
 };
 
 // Deletes what the folder holds and keeps the folder itself. A link or a file in its place goes instead, and what the
 // link leads to stays.
 export const emptyFolder = async (folderPath: string): Promise<void> =>
 {
-  if (!(await isFolder(folderPath)))
+  if (await restoreFolderWriteRights(folderPath) === 'no-folder')
   {
-    await deleteFolderTree(folderPath);
+    await rm(folderPath, { recursive: true, force: true });
 
     return;
   }
-
-  await restoreFolderWriteRights(folderPath);
 
   for (const entryName of await readdir(folderPath))
   {

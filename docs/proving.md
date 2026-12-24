@@ -117,6 +117,8 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 A `proofs/Lib.antt` that exists stays as it is, and a line on stderr says so; add the last line to it yourself. The file is part of your sources, so commit it. Without the flag, `bell prove` names it when Rattle advises that line and the file is missing.
 
+`bell` reads no link. When `proofs/Lib.antt` or the folder `proofs/` is a link, a line on stderr says so, no proof behind it counts, and `--default-tactic` writes nothing. Put the files themselves in its place.
+
 ## Exit status
 
 | Status | Outcome                                                                               |
@@ -179,7 +181,9 @@ A round has two steps:
 
 On an x86-64 Linux machine with 4 CPUs and 15 GB of memory, the first round of a package of three functions took about 20 s, a round after an edit of one function about 2 s, and a round that prepared again 3 to 4 s, or about 20 s once Bazel had ended its server.
 
-When a kept preparation gives no answer, such as after you removed the output of Bazel, `bell prove` says so and prepares anew once. When the trial of a fresh preparation gives none either, it prints what the trial printed and ends with an error, mostly `build-failed`. When the preparation itself fails, such as for a dependency whose proofs fail, it prints the lines of Bazel and ends the same way.
+When a kept preparation gives no answer, such as after you removed the output of Bazel, `bell prove` says so and prepares anew once. When the trial of a fresh preparation gives none either, it prints what the trial printed and ends with an error, mostly `build-failed`. When the script itself cannot start, such as in a project on a file system mounted `noexec`, the error names the script and what the system or Docker answered.
+
+When the preparation itself fails, such as for a dependency whose proofs fail, `bell prove` prints the lines of Bazel and ends the same way. A first run of Bazel spares downloads, and a second one without that follows when the first fails. When both fail, it prints the lines of both in their order. So on a machine without a network, read the lines of the first run: the second may name only the downloads it lacks.
 
 Ctrl-C stops the preparation or the trial, and nothing runs after it.
 

@@ -19,32 +19,25 @@ export type TrialPlan = {
 // The trial of the root project, the target the rules of Rattle declare beside each crate as <crate>.dev.
 export const planTrial = (workspace: WorkspacePlan): TrialPlan =>
 {
-  const root = workspace.crates.at(-1);
-
-  if (root === undefined)
-  {
-    throw new Error('A workspace plan holds no crate.');
-  }
-
   const scriptPath = `${workspace.outputFolderPath}/trial.sh`;
   const bazelCommands = buildBazelCommands(workspace, {
     verb: 'run',
     flags: [`--script_path=${scriptPath}`],
-    targetLabels: [`${root.ownTarget.label}.dev`],
+    targetLabels: [`${workspace.rootTarget.label}.dev`],
   });
 
   return {
-    bazelPackage: root.ownTarget.bazelPackage,
+    bazelPackage: workspace.rootTarget.bazelPackage,
     scriptPath: scriptPath,
     keyPath: `${workspace.outputFolderPath}/preparation-key`,
     bazelCommands: bazelCommands,
   };
 };
 
-// The command that tries the functions whose name starts with only, every function for null.
-export const buildTrialCommand = (trial: TrialPlan, only: string | null): string[] =>
+// The arguments of the script that try the functions whose name starts with only, every function for null.
+export const buildTrialArguments = (only: string | null): string[] =>
 {
-  return only === null ? [trial.scriptPath] : [trial.scriptPath, '--only', only];
+  return only === null ? [] : ['--only', only];
 };
 
 // Null for a lockfile with a path package, whose content no integrity names.

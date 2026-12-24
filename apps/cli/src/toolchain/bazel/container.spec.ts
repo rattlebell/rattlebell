@@ -144,6 +144,42 @@ describe('createContainerBazel', () =>
     expect(end).toMatchObject({ success: false, error: { code: 'docker-run-failed' } });
   });
 
+  it('runs the script of a trial with its arguments in the container of the workspace', async () =>
+  {
+    const spec = await createSpecBazel('exit 1');
+    const end = await spec.bazel.runTrial({
+      scriptPath: '/project/trial.sh',
+      scriptArguments: ['--only', 'max'],
+      onLine: () => undefined,
+    });
+    const calls = (await readFile(spec.callsPath, 'utf8')).trimEnd().split('\n');
+
+    expect(end).toEqual({ success: true, value: { kind: 'exited', exitCode: 1 } });
+    expect(calls.at(-1)).toContain('/project/trial.sh');
+    expect(calls.at(-1)).toMatch(/--only max$/u);
+  });
+
+  it.each([126, 127])('names the script of a trial Docker ends with %d, and not Bazel', async (exitCode) =>
+  {
+    const spec = await createSpecBazel(`exit ${exitCode}`);
+    const end = await spec.bazel.runTrial({
+      scriptPath: '/project/trial.sh',
+      scriptArguments: [],
+      onLine: () => undefined,
+    });
+
+    expect(end).toEqual({
+      success: false,
+      error: {
+        code: 'build-failed',
+        message:
+          `Docker could not run the trial script /project/trial.sh in the container: docker run exited with the code ${exitCode}.`,
+        fix:
+          'Read the Docker output bell check reported before this error. The script lies in the folder of the project, and a file system mounted noexec starts no program. If that is the cause, mount it without noexec or move the project to another file system, then run `bell check` again.',
+      },
+    });
+  });
+
   it('reads the bytes of a file that are no UTF-8 unchanged', async () =>
   {
     const bytes = Buffer.from([0xff, 0x00, 0x0a, 0xc3, 0x28]);

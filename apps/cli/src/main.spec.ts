@@ -17,7 +17,6 @@ import type { UpdateCheck } from './update-notice/rules.ts';
 
 import { toCommandEntry } from './command.ts';
 import { createCredentialsStore } from './lib/credentials.ts';
-import { createPackageStore } from './lib/store.ts';
 import { buildProcessContext, loadRegistryToken, runBell } from './main.ts';
 import { getSpecValue } from './testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch } from './testing/command-context.ts';
@@ -195,7 +194,6 @@ const buildSpecContext = (params: {
     env: params.env,
     registryUrl: params.registryUrl,
     fetch: fetch,
-    store: createPackageStore('/nowhere/store'),
     report: params.report,
   });
 

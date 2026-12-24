@@ -5,28 +5,29 @@ import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { DockerMount } from '../docker/run.ts';
 
 import {
+  BAZEL_CONTAINER_IMAGE,
+  buildBazelContainerName,
   buildBazelDockerRun,
-  buildCheckContainerName,
-  buildCheckVolumeName,
+  buildBazelVolumeName,
   buildFileReadDockerRun,
   buildVersionMismatchFix,
   buildVersionTimedOutFix,
-  CHECK_CONTAINER_IMAGE,
   findContainerHostFault,
+  findContainerTrialHostFault,
 } from './container-plan.ts';
 
 const SPEC_USER = { userId: 501, groupId: 20 };
 
-describe('the names of the check', () =>
+describe('the names of the volume and the container of Bazel', () =>
 {
   it('names one volume per user', () =>
   {
-    expect(buildCheckVolumeName(501)).toBe('rattlebell-check-501');
+    expect(buildBazelVolumeName(501)).toBe('rattlebell-check-501');
   });
 
   it('names one container per user and workspace, by the first 12 digits of its digest', () =>
   {
-    expect(buildCheckContainerName(501, `0123456789ab${'c'.repeat(52)}`)).toBe('rattlebell-check-501-0123456789ab');
+    expect(buildBazelContainerName(501, `0123456789ab${'c'.repeat(52)}`)).toBe('rattlebell-check-501-0123456789ab');
   });
 });
 
@@ -46,7 +47,7 @@ describe('buildBazelDockerRun', () =>
       bindMounts: bindMounts,
       user: SPEC_USER,
     })).toEqual({
-      image: CHECK_CONTAINER_IMAGE,
+      image: BAZEL_CONTAINER_IMAGE,
       containerName: 'rattlebell-check-501-0123456789ab',
       user: SPEC_USER,
       network: 'bridge',
@@ -68,7 +69,7 @@ describe('buildFileReadDockerRun', () =>
     const path = '/var/tmp/home/$(reboot)"; reboot';
 
     expect(buildFileReadDockerRun({ path: path, byteCount: 64_000, user: SPEC_USER })).toEqual({
-      image: CHECK_CONTAINER_IMAGE,
+      image: BAZEL_CONTAINER_IMAGE,
       containerName: null,
       user: SPEC_USER,
       network: 'none',
@@ -103,7 +104,7 @@ describe('the fixes of the version probe', () =>
   {
     const fix = buildVersionTimedOutFix('bell check');
 
-    expect(fix).toContain(`\`docker pull --platform linux/amd64 ${CHECK_CONTAINER_IMAGE}\``);
+    expect(fix).toContain(`\`docker pull --platform linux/amd64 ${BAZEL_CONTAINER_IMAGE}\``);
     expect(fix).toContain('--timeout');
     expect(fix).toContain('run `bell check` again');
   });
@@ -196,5 +197,35 @@ describe('findContainerHostFault', () =>
     expect(fault?.message).toBe(testCase.message);
     expect(fault?.fix).toContain('16 GiB');
     expect(fault?.fix).toContain('a second `bell check` of the same project');
+  });
+});
+
+describe('findContainerTrialHostFault', () =>
+{
+  const findSpecTrialHostFault = (end: ChildProcessEnd): ReturnType<typeof findContainerTrialHostFault> =>
+  {
+    return findContainerTrialHostFault({ end: end, platform: 'darwin', commandText: 'bell prove' });
+  };
+
+  it.each<{ end: ChildProcessEnd; }>([
+    { end: { kind: 'exited', exitCode: 1 } },
+    { end: { kind: 'exited', exitCode: 8 } },
+    { end: { kind: 'exited', exitCode: 33 } },
+    { end: { kind: 'exited', exitCode: 37 } },
+    { end: { kind: 'killed', signal: 'SIGKILL' } },
+  ])('names no fault for the end $end', (testCase) =>
+  {
+    expect(findSpecTrialHostFault(testCase.end)).toBeNull();
+  });
+
+  it.each([
+    { exitCode: 132, code: 'host-unsupported', messagePart: 'the trial stopped on an instruction' },
+    { exitCode: 137, code: 'docker-build-aborted', messagePart: 'In the container, the trial was killed.' },
+  ])('names the fault $code for the code $exitCode', (testCase) =>
+  {
+    const fault = findSpecTrialHostFault({ kind: 'exited', exitCode: testCase.exitCode });
+
+    expect(fault?.code).toBe(testCase.code);
+    expect(fault?.message).toContain(testCase.messagePart);
   });
 });

@@ -24,6 +24,7 @@ import { planCheckBuild } from '../resolve/check-plan.ts';
 import { planWorkspace } from '../resolve/workspace-plan.ts';
 import {
   buildSpecBazelEnv,
+  buildSpecBazelStoreEnv,
   createSpecBazelContainer,
   createSpecBazelProject,
   runSpecBazelCommand,
@@ -40,6 +41,7 @@ import {
   arrangeSpecInstalledProject,
   SPEC_INTEGRITY,
   SPEC_LOCKED_TOOLCHAIN,
+  SPEC_OTHER_INTEGRITY,
   specAppLockfile,
   specAppManifest,
   specGeometryManifest,
@@ -70,9 +72,15 @@ const runSpecCheck = (params: {
   now?: () => Date;
 }): Promise<SpecCheckRun> =>
 {
-  const { timeout, ...run } = params;
-
-  return runSpecBazelCommand({ ...run, command: checkCommand, options: { timeout: timeout ?? null } });
+  return runSpecBazelCommand({
+    command: checkCommand,
+    options: { timeout: params.timeout ?? null },
+    project: params.project,
+    env: params.env,
+    proofKits: params.proofKits,
+    host: params.host,
+    now: params.now,
+  });
 };
 
 // The clock of a check whose first build takes all but one second of a timeout of 600 seconds.
@@ -523,8 +531,7 @@ app 1.0.0: accepted
 
   it('names the archives of the toolchain and of the proof kit when the tree stands in the store', async () =>
   {
-    const proofKitIntegrity = `sha256-${'B'.repeat(42)}A=`;
-    const { proofKits } = await createSpecProofKit(SPEC_LOCKED_TOOLCHAIN, proofKitIntegrity);
+    const { proofKits } = await createSpecProofKit(SPEC_LOCKED_TOOLCHAIN, SPEC_OTHER_INTEGRITY);
 
     arrangeSpecInstalledProject({
       projectFolderPath: project.projectFolderPath,
@@ -533,7 +540,7 @@ app 1.0.0: accepted
 
     const run = await runSpecCheck({
       project: project,
-      env: { PATH: project.bazelFolderPath, SPEC_BAZEL_VERSION: SPEC_BAZEL_VERSION, SPEC_BAZEL_EXIT_CODE: '0' },
+      env: buildSpecBazelStoreEnv(project, {}),
       proofKits: proofKits,
     });
 
@@ -544,7 +551,7 @@ app 1.0.0: accepted
         provenance: {
           checkRule: 2,
           toolchainIntegrity: SPEC_INTEGRITY,
-          proofKitIntegrity: proofKitIntegrity,
+          proofKitIntegrity: SPEC_OTHER_INTEGRITY,
           bellVersion: SPEC_BELL_VERSION,
         },
       },
@@ -672,7 +679,7 @@ app 1.0.0: undecided, its dependencies geometry did not build
 
     const run = await runSpecCheck({
       project: project,
-      env: { PATH: project.bazelFolderPath, SPEC_BAZEL_VERSION: SPEC_BAZEL_VERSION },
+      env: buildSpecBazelStoreEnv(project, {}),
       proofKits: createProofKitStore(await createTemporaryFolder()),
     });
 
@@ -904,39 +911,6 @@ app 1.0.0: undecided, its dependencies geometry did not build
     expect(listSpecNoticeTexts(run.events)).toEqual([]);
     expect(await isPathPresent(project.plainArgumentsPath)).toBe(false);
   });
-
-  it.each<{ title: string; values: Record<string, string>; timeout: string; }>([
-    { title: 'a timeout', values: { SPEC_BAZEL_SLEEP: '1' }, timeout: '1' },
-    { title: 'the interrupt code 8', values: { SPEC_BAZEL_EXIT_CODE: '8' }, timeout: '600' },
-    { title: 'the code 137 of a kill', values: { SPEC_BAZEL_EXIT_CODE: '137' }, timeout: '600' },
-  ])('runs no second build after $title', async (testCase) =>
-  {
-    const run = await runSpecCheck({
-      project: project,
-      env: buildSpecBazelEnv(project, testCase.values),
-      timeout: testCase.timeout,
-    });
-
-    expect(getSpecValue(run.outcome).packages[0]?.state).toBe('undecided');
-    expect(await isPathPresent(project.argumentsPath)).toBe(true);
-    expect(await isPathPresent(project.plainArgumentsPath)).toBe(false);
-  }, 15_000);
-
-  it('gives the second build what the first left of the timeout', async () =>
-  {
-    const run = await runSpecCheck({
-      project: project,
-      env: buildSpecBazelEnv(project, { SPEC_BAZEL_EXIT_CODE: '48', SPEC_BAZEL_PLAIN_SLEEP: '1' }),
-      timeout: '600',
-      now: buildSpecSlowFirstBuildClock(),
-    });
-
-    expect(await isPathPresent(project.plainArgumentsPath)).toBe(true);
-    expect(getSpecValue(run.outcome).packages[0]).toMatchObject({
-      state: 'undecided',
-      cause: { kind: 'timed-out' },
-    });
-  }, 15_000);
 
   it('builds with the downloads of a tree that carries offline/, whose lockfile is read-only', async () =>
   {

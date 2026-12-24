@@ -16,7 +16,7 @@ import {
 } from '@rattlebell/contract/limits';
 import { assumptionNameRefusedCharacters, platformCheckStepSchema } from '@rattlebell/contract/platform-checks';
 
-import { isSignalDeathExitCode } from './bazel-end.ts';
+import { isSignalDeathExitCode } from './bazel/end.ts';
 import { getCrateDeclarations } from './bodies-file.ts';
 import { findVerdictAssumptions } from './open-assumptions.ts';
 import { parseRattleErrors } from './rattle-errors.ts';
@@ -143,7 +143,7 @@ const truncateDiagnostic = (text: string): string =>
 
 const findActionText = (params: {
   stderr: BuildEventStderr | null;
-  diagnostics: Record<string, string>;
+  failedStepTexts: Record<string, string>;
 }): string | null =>
 {
   if (params.stderr === null)
@@ -154,7 +154,7 @@ const findActionText = (params: {
   switch (params.stderr.kind)
   {
     case 'file':
-      return params.diagnostics[params.stderr.uri] ?? null;
+      return params.failedStepTexts[params.stderr.uri] ?? null;
     case 'contents':
       return params.stderr.text;
   }
@@ -166,7 +166,7 @@ const toTargetRunOutcome = (params: {
   unbuiltDependencyNames: PackageName[];
   events: BuildEventSummary;
   runEnd: ChildProcessEnd;
-  diagnostics: Record<string, string>;
+  failedStepTexts: Record<string, string>;
 }): TargetRunOutcome =>
 {
   // The rules run proving actions under targets of their own, such as NAME.tests, so a failed action of the package and
@@ -183,7 +183,7 @@ const toTargetRunOutcome = (params: {
       mnemonic: failedAction.mnemonic,
       spawnCode: failedAction.spawnCode,
       exitCode: failedAction.exitCode,
-      text: findActionText({ stderr: failedAction.stderr, diagnostics: params.diagnostics }),
+      text: findActionText({ stderr: failedAction.stderr, failedStepTexts: params.failedStepTexts }),
     };
   }
 
@@ -209,7 +209,7 @@ const toCrateRunOutcome = (params: {
   crate: WorkspaceCrate;
   events: BuildEventSummary;
   runEnd: ChildProcessEnd;
-  diagnostics: Record<string, string>;
+  failedStepTexts: Record<string, string>;
   declarations: Record<string, OpenAssumption[] | null>;
   outcomesBelow: Map<PackageName, CrateRunOutcome>;
 }): CrateRunOutcome =>
@@ -233,7 +233,7 @@ const toCrateRunOutcome = (params: {
       unbuiltDependencyNames: unbuiltDependencyNames,
       events: params.events,
       runEnd: params.runEnd,
-      diagnostics: params.diagnostics,
+      failedStepTexts: params.failedStepTexts,
     });
   };
 
@@ -251,7 +251,7 @@ export const toCrateRunOutcomes = (params: {
   events: BuildEventSummary;
   runEnd: ChildProcessEnd;
   // The text of each stderr file of a failed action by its URI; a file the shell could not read has no entry.
-  diagnostics: Record<string, string>;
+  failedStepTexts: Record<string, string>;
   // What each of the listed bodies files declares, by its name; null, or no entry, where it was not read.
   declarations: Record<string, OpenAssumption[] | null>;
 }): CrateRunOutcome[] =>
@@ -264,7 +264,7 @@ export const toCrateRunOutcomes = (params: {
       crate: crate,
       events: params.events,
       runEnd: params.runEnd,
-      diagnostics: params.diagnostics,
+      failedStepTexts: params.failedStepTexts,
       declarations: params.declarations,
       outcomesBelow: outcomes,
     });
@@ -428,8 +428,7 @@ const decideStepFailed = (params: {
   isOwnTargetBuilt: boolean;
 }): PackageCheckDecision =>
 {
-  const { outcome } = params;
-  const step = findRefusingStep(outcome);
+  const step = findRefusingStep(params.outcome);
   const goals = listFailedGoals(params.errors);
   const firstGoal = goals[0];
 
@@ -450,13 +449,13 @@ const decideStepFailed = (params: {
     return { state: 'refused', refusal: sourceRejection };
   }
 
-  const diagnostic = outcome.text === null ? null : truncateDiagnostic(outcome.text);
+  const diagnostic = params.outcome.text === null ? null : truncateDiagnostic(params.outcome.text);
 
   if (step === null)
   {
     return {
       state: 'undecided',
-      cause: { kind: 'step-failed', mnemonic: outcome.mnemonic, diagnostic: diagnostic },
+      cause: { kind: 'step-failed', mnemonic: params.outcome.mnemonic, diagnostic: diagnostic },
     };
   }
 
@@ -478,6 +477,22 @@ const getResultBelow = (params: {
   return result;
 };
 
+// Whether the refusal is a rejected source, or names a dependency whose refusal leads to one.
+const restsOnRejectedSource = (
+  result: PackageCheckResultRefused,
+  resultsBelow: Map<PackageName, PackageCheckResult>,
+): boolean =>
+{
+  if (result.refusal.kind !== 'dependency-refused')
+  {
+    return result.refusal.kind === 'source-rejected';
+  }
+
+  const resultBelow = getResultBelow({ dependencyName: result.refusal.name, resultsBelow: resultsBelow });
+
+  return resultBelow.state === 'refused' && restsOnRejectedSource(resultBelow, resultsBelow);
+};
+
 const decideNotBuilt = (
   cause: TargetNotBuiltCause,
   resultsBelow: Map<PackageName, PackageCheckResult>,
@@ -491,12 +506,13 @@ const decideNotBuilt = (
       {
         return getResultBelow({ dependencyName: dependencyName, resultsBelow: resultsBelow });
       });
-      // A rejected source refuses its package alone, so the registry stores no refusal that rests on a kind it does not
-      // know.
-      const refusedDependency = dependencyResults
-        .filter((result) => result.state === 'refused' && result.refusal.kind !== 'source-rejected')
-        .toSorted((left, right) => compareCodeUnits(left.name, right.name))
-        .at(0);
+      const refusedDependencies = dependencyResults
+        .filter((result) => result.state === 'refused')
+        .toSorted((left, right) => compareCodeUnits(left.name, right.name));
+      // One entry names one dependency, and the platform stores no refusal that rests on a rejected source, so a
+      // dependency refused for its proof goes before one refused for its source.
+      const refusedDependency = refusedDependencies.find((result) => !restsOnRejectedSource(result, resultsBelow))
+        ?? refusedDependencies[0];
 
       if (refusedDependency === undefined)
       {

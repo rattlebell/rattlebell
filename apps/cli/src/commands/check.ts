@@ -30,7 +30,7 @@ import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import { deleteFiles, loadFileTextIfPresent } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatErrorText } from '../lib/format-error.ts';
-import { formatBazelPhaseTimes, parseBazelProfile } from '../resolve/bazel-profile.ts';
+import { formatBazelPhaseTimes, parseBazelProfile } from '../resolve/bazel/profile.ts';
 import { BODIES_FILE_MAX_BYTES, findDeclaredAssumptions, listCheckBodiesFiles } from '../resolve/bodies-file.ts';
 import { parseBuildEvents } from '../resolve/build-events.ts';
 import {
@@ -116,10 +116,11 @@ const decodeFailedStepText = (bytes: Uint8Array): string =>
   return new TextDecoder().decode(isCut ? bytes.subarray(0, lastLineEndIndex + 1) : bytes);
 };
 
-// Reads no file of an action of another repository, whose diagnostic no package carries.
-const loadDiagnostics = async (bazel: Bazel, events: BuildEventSummary): Promise<Record<string, string>> =>
+// By the URI of the file that holds each. Reads no file of an action of another repository, whose text decides no
+// package.
+const loadFailedStepTexts = async (bazel: Bazel, events: BuildEventSummary): Promise<Record<string, string>> =>
 {
-  const diagnostics: Record<string, string> = {};
+  const failedStepTexts: Record<string, string> = {};
 
   for (const action of events.failedActions)
   {
@@ -128,7 +129,7 @@ const loadDiagnostics = async (bazel: Bazel, events: BuildEventSummary): Promise
       continue;
     }
 
-    if (action.stderr.uri in diagnostics)
+    if (action.stderr.uri in failedStepTexts)
     {
       continue;
     }
@@ -141,11 +142,11 @@ const loadDiagnostics = async (bazel: Bazel, events: BuildEventSummary): Promise
 
     if (bytes !== null)
     {
-      diagnostics[action.stderr.uri] = decodeFailedStepText(bytes);
+      failedStepTexts[action.stderr.uri] = decodeFailedStepText(bytes);
     }
   }
 
-  return diagnostics;
+  return failedStepTexts;
 };
 
 // Reads one file after the other and keeps only what it declares, so at most one of them stands in memory. A file Bazel
@@ -214,7 +215,6 @@ const runCheckBuild = async (params: {
   report: ReportCommandEvent;
 }): Promise<BellResult<CheckBuild>> =>
 {
-  const { bazel, plan } = params.workspace;
   // So neither the events nor the profile of an earlier build pass for those of this one.
   const deleted = await deleteFiles([params.buildPlan.buildEventsPath, params.buildPlan.profilePath]);
 
@@ -223,7 +223,7 @@ const runCheckBuild = async (params: {
     return deleted;
   }
 
-  const end = await bazel.run({
+  const end = await params.workspace.bazel.run({
     command: params.command,
     timeout: params.timeout,
     onLine: (stream, line) =>
@@ -246,20 +246,20 @@ const runCheckBuild = async (params: {
 
   // Bazel may end before it writes the file.
   const events = parseBuildEvents(buildEventsText.value ?? '');
-  const diagnostics = await loadDiagnostics(bazel, events);
+  const failedStepTexts = await loadFailedStepTexts(params.workspace.bazel, events);
   const declarations = await loadDeclarations({
-    bazel: bazel,
+    bazel: params.workspace.bazel,
     events: events,
-    bodiesFiles: listCheckBodiesFiles(plan.crates),
+    bodiesFiles: listCheckBodiesFiles(params.workspace.plan.crates),
   });
   const outcomes = toCrateRunOutcomes({
-    crates: plan.crates,
+    crates: params.workspace.plan.crates,
     events: events,
     runEnd: end.value,
-    diagnostics: diagnostics,
+    failedStepTexts: failedStepTexts,
     declarations: declarations,
   });
-  const hostFault = bazel.findHostFault({
+  const hostFault = params.workspace.bazel.findHostFault({
     end: end.value,
     failedActionExitCodes: events.failedActions.map((action) => action.exitCode),
   });
@@ -304,7 +304,7 @@ const runCheckBuilds = async (params: {
     workspace: params.workspace,
     commands: buildPlan.bazelCommands,
     timeout: params.timeout,
-    now: params.context.now,
+    context: params.context,
     run: (command, timeout) =>
     {
       return runCheckBuild({
@@ -319,15 +319,7 @@ const runCheckBuilds = async (params: {
     {
       return hasCrateLeftOpen(build.outcomes) ? build.end : null;
     },
-    reportFallback: (end) =>
-    {
-      params.context.report({
-        kind: 'notice',
-        text: `Bazel ${
-          formatChildProcessOutcome(end)
-        } before it decided every crate, so ${COMMAND_TEXT} builds once more without sparing downloads.`,
-      });
-    },
+    fallbackText: `it decided every crate, so ${COMMAND_TEXT} builds`,
   });
 
   if (!builds.success)

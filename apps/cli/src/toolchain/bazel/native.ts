@@ -1,4 +1,9 @@
-import type { BellError } from '@rattlebell/contract/errors';
+import type {
+  ChildProcessEnd,
+  ChildProcessLineReporter,
+  ChildProcessTimeout,
+} from '@rattlebell/child-process/child-process';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { VerifiedBuildCommandText } from '../host.ts';
 import type { Bazel } from './bazel.ts';
@@ -8,6 +13,7 @@ import { open } from 'node:fs/promises';
 import { runChildProcess } from '@rattlebell/child-process/child-process';
 
 import { attemptFileSystemCall } from '../../lib/file-system.ts';
+import { buildTrialScriptFix } from './trial-script-fix.ts';
 
 const buildBazeliskFix = (commandText: VerifiedBuildCommandText): string =>
 {
@@ -20,6 +26,20 @@ const buildBazelNotFoundError = (errorCode: string, commandText: VerifiedBuildCo
     code: 'bazel-not-found',
     message: `${commandText} could not start \`bazel\` from the PATH: the system answered ${errorCode}.`,
     fix: buildBazeliskFix(commandText),
+  };
+};
+
+const buildTrialNotStartedError = (params: {
+  scriptPath: string;
+  errorCode: string;
+  commandText: VerifiedBuildCommandText;
+}): BellError =>
+{
+  return {
+    code: 'build-failed',
+    message:
+      `${params.commandText} could not start the trial script ${params.scriptPath}: the system answered ${params.errorCode}.`,
+    fix: buildTrialScriptFix(params.commandText),
   };
 };
 
@@ -55,26 +75,61 @@ export const createNativeBazel = (params: {
   commandText: VerifiedBuildCommandText;
 }): Bazel =>
 {
-  return {
-    run: async (bazelRun) =>
+  const runInWorkspace = async (run: {
+    command: string[];
+    timeout: ChildProcessTimeout | null;
+    onLine: ChildProcessLineReporter;
+    buildNotStartedError: (errorCode: string) => BellError;
+  }): Promise<BellResult<ChildProcessEnd>> =>
+  {
+    const outcome = await runChildProcess({
+      command: run.command,
+      folderPath: params.workspaceFolderPath,
+      env: params.env,
+      onLine: run.onLine,
+      timeout: run.timeout,
+    });
+
+    if (outcome.kind === 'not-started')
     {
-      const outcome = await runChildProcess({
+      return { success: false, error: run.buildNotStartedError(outcome.errorCode) };
+    }
+
+    return { success: true, value: outcome };
+  };
+
+  return {
+    run: (bazelRun) =>
+    {
+      return runInWorkspace({
         command: bazelRun.command,
-        folderPath: params.workspaceFolderPath,
-        env: params.env,
-        onLine: bazelRun.onLine,
         timeout: bazelRun.timeout,
+        onLine: bazelRun.onLine,
+        buildNotStartedError: (errorCode) => buildBazelNotFoundError(errorCode, params.commandText),
       });
-
-      if (outcome.kind === 'not-started')
-      {
-        return { success: false, error: buildBazelNotFoundError(outcome.errorCode, params.commandText) };
-      }
-
-      return { success: true, value: outcome };
+    },
+    runTrial: (trialRun) =>
+    {
+      return runInWorkspace({
+        command: [trialRun.scriptPath, ...trialRun.scriptArguments],
+        timeout: null,
+        onLine: trialRun.onLine,
+        buildNotStartedError: (errorCode) =>
+        {
+          return buildTrialNotStartedError({
+            scriptPath: trialRun.scriptPath,
+            errorCode: errorCode,
+            commandText: params.commandText,
+          });
+        },
+      });
     },
     loadFileStart: loadFileStart,
     findHostFault: () =>
+    {
+      return null;
+    },
+    findTrialHostFault: () =>
     {
       return null;
     },

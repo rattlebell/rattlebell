@@ -3,31 +3,33 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ArchiveIntegrities } from '@rattlebell/contract/platform-checks';
 
 import type { CommandContext } from '../command.ts';
-import type { BazelCommands, CrateSourceCopy, WorkspacePlan } from '../resolve/workspace-plan.ts';
+import type { BazelCommands, WorkspacePlan } from '../resolve/workspace-plan.ts';
 import type { Bazel } from '../toolchain/bazel/bazel.ts';
 import type { CompilerRoute, VerifiedBuildCommandText } from '../toolchain/host.ts';
 import type { RattleTreeFolderFound } from '../toolchain/rattle-home.ts';
 import type { InstalledCrates } from './crate-manifests.ts';
 import type { ProofKitStoreReader } from './toolchain-store.ts';
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
-import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
+import { buildChildProcessEnv, formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 
-import { hasEndedByItself } from '../resolve/bazel-end.ts';
-import { findBazelVersionFault } from '../resolve/bazel-version.ts';
+import { hasBazelEndedByItself } from '../resolve/bazel/end.ts';
+import { findBazelVersionFault } from '../resolve/bazel/version.ts';
 import { planWorkspace } from '../resolve/workspace-plan.ts';
 import { createContainerBazel } from '../toolchain/bazel/container.ts';
 import { createNativeBazel } from '../toolchain/bazel/native.ts';
 import { hostToCompilerRoute } from '../toolchain/host.ts';
 import { findTreeX86ModelPath, findVerifiedBuildTree, loadTreeDownloads } from '../toolchain/rattle-tree.ts';
 import { copyCrateSources } from './crate-sources.ts';
-import { attemptFileSystemCall, emptyFolder } from './file-system.ts';
+import { attemptFileSystemCall, attemptFileSystemCallTolerating, emptyFolder } from './file-system.ts';
 import { formatCount } from './format-count.ts';
 
 // The written workspace of a verified build, and a Bazel that runs in it.
 export type BazelWorkspace = {
+  // The command the workspace was written for, which the fix of an error names to run again.
+  commandText: VerifiedBuildCommandText;
   integrities: ArchiveIntegrities;
   plan: WorkspacePlan;
   // The sources of the root project in the workspace, relative to its folder, in the order of their code units.
@@ -72,12 +74,44 @@ const loadArchiveIntegrities = async (
   }
 };
 
-// Answers the copied paths of the last crate, the root project.
-const copyWorkspaceSources = async (sourceCopies: CrateSourceCopy[]): Promise<BellResult<string[]>> =>
+// The first entry on the way to a source of a package that is a link, relative to the package; null when none is. No
+// workspace takes a link or what it leads to.
+export const findLinkedSourcePath = async (
+  packageFolderPath: string,
+  sourcePath: string,
+): Promise<BellResult<string | null>> =>
 {
-  let lastCopiedPaths: string[] = [];
+  const segments = sourcePath.split('/');
+  const entryPaths = segments.map((_, i) => segments.slice(0, i + 1).join('/'));
 
-  for (const sourceCopy of sourceCopies)
+  for (const entryPath of entryPaths)
+  {
+    const path = join(packageFolderPath, entryPath);
+    const stats = await attemptFileSystemCallTolerating({
+      action: 'read',
+      path: path,
+      toleratedSystemCodes: ['ENOENT', 'ENOTDIR'],
+      call: () => lstat(path),
+    });
+
+    if (!stats.success)
+    {
+      return stats;
+    }
+
+    if (stats.value?.isSymbolicLink() === true)
+    {
+      return { success: true, value: entryPath };
+    }
+  }
+
+  return { success: true, value: null };
+};
+
+// Answers the ownSourcePaths.
+const copyWorkspaceSources = async (plan: WorkspacePlan): Promise<BellResult<string[]>> =>
+{
+  for (const sourceCopy of plan.dependencySourceCopies)
   {
     const copied = await copyCrateSources(sourceCopy);
 
@@ -85,11 +119,9 @@ const copyWorkspaceSources = async (sourceCopies: CrateSourceCopy[]): Promise<Be
     {
       return copied;
     }
-
-    lastCopiedPaths = copied.value;
   }
 
-  return { success: true, value: lastCopiedPaths };
+  return copyCrateSources(plan.rootSourceCopy);
 };
 
 // Deletes what an earlier run left, so no file of it stays in the workspace. The folder itself stays, because the server
@@ -126,7 +158,7 @@ const writeWorkspace = async (plan: WorkspacePlan): Promise<BellResult<string[]>
     }
   }
 
-  return copyWorkspaceSources(plan.sourceCopies);
+  return copyWorkspaceSources(plan);
 };
 
 const createBazel = async (params: {
@@ -178,7 +210,6 @@ export const openBazelWorkspace = async (params: {
   context: CommandContext;
 }): Promise<BellResult<BazelWorkspace>> =>
 {
-  const { project, lockfile, crateManifests } = params.installed;
   const route = hostToCompilerRoute({
     platform: params.context.host.platform,
     arch: params.context.host.arch,
@@ -194,8 +225,8 @@ export const openBazelWorkspace = async (params: {
   const tree = await findVerifiedBuildTree({
     env: params.context.env,
     cwd: params.context.cwd,
-    manifest: project.manifest,
-    lockfile: lockfile,
+    manifest: params.installed.project.manifest,
+    lockfile: params.installed.lockfile,
     proofKits: params.context.proofKits,
     route: route.value,
     commandText: params.commandText,
@@ -228,10 +259,10 @@ export const openBazelWorkspace = async (params: {
   });
   const plan = planWorkspace({
     commandText: params.commandText,
-    lockfile: lockfile,
-    rootManifest: project.manifest,
-    crateManifests: crateManifests,
-    projectFolderPath: project.folderPath,
+    lockfile: params.installed.lockfile,
+    rootManifest: params.installed.project.manifest,
+    crateManifests: params.installed.crateManifests,
+    projectFolderPath: params.installed.project.folderPath,
     rattleTreePath: tree.value.folderPath,
     x86ModelPath: findTreeX86ModelPath(tree.value),
     bazelVersionText: bazelVersionText.value,
@@ -267,6 +298,7 @@ export const openBazelWorkspace = async (params: {
   return {
     success: true,
     value: {
+      commandText: params.commandText,
       integrities: integrities.value,
       plan: plan.value,
       ownSourcePaths: ownSourcePaths.value,
@@ -284,6 +316,15 @@ const buildBazelProbeTimedOutError = (timeout: ChildProcessTimeout, fix: string)
       formatCount(timeout.afterMs / 1000, 'second', 'seconds')
     }.`,
     fix: fix,
+  };
+};
+
+const buildBazelProbeStoppedError = (end: ChildProcessEnd, commandText: VerifiedBuildCommandText): BellError =>
+{
+  return {
+    code: 'build-failed',
+    message: `\`bazel --version\` was stopped before it answered: it ${formatChildProcessOutcome(end)}.`,
+    fix: `Run \`${commandText}\` again, and let it run to its end.`,
   };
 };
 
@@ -326,6 +367,11 @@ export const findBazelFault = async (
   if (hostFault !== null)
   {
     return hostFault;
+  }
+
+  if (!hasBazelEndedByItself(end.value))
+  {
+    return buildBazelProbeStoppedError(end.value, workspace.commandText);
   }
 
   return findBazelVersionFault({
@@ -373,14 +419,15 @@ export const runWithDownloadFallback = async <TRun>(params: {
   commands: BazelCommands;
   // Of both runs together.
   timeout: ChildProcessTimeout | null;
-  now: () => Date;
+  context: Pick<CommandContext, 'now' | 'report'>;
   run: RunBazelCommand<TRun>;
-  // The end of a run that left something open; null for one that left nothing open.
+  // The end of a run that left something open; null for one another run has nothing to add to.
   findOpenEnd: (run: TRun) => ChildProcessEnd | null;
-  reportFallback: (end: ChildProcessEnd) => void;
+  // What the sparing run did not reach and what the command does again, in the middle of the sentence that reports it.
+  fallbackText: string;
 }): Promise<BellResult<{ sparing: TRun; plain: BellResult<TRun> | null; }>> =>
 {
-  const startedAt = params.now();
+  const startedAt = params.context.now();
   const sparing = await params.run(params.commands.sparing, params.timeout);
 
   if (!sparing.success)
@@ -390,14 +437,19 @@ export const runWithDownloadFallback = async <TRun>(params: {
 
   const openEnd = params.findOpenEnd(sparing.value);
 
-  if (openEnd === null || !hasEndedByItself(openEnd))
+  if (openEnd === null || !hasBazelEndedByItself(openEnd))
   {
     return { success: true, value: { sparing: sparing.value, plain: null } };
   }
 
-  const elapsedMs = params.now().getTime() - startedAt.getTime();
+  const elapsedMs = params.context.now().getTime() - startedAt.getTime();
 
-  params.reportFallback(openEnd);
+  params.context.report({
+    kind: 'notice',
+    text: `Bazel ${
+      formatChildProcessOutcome(openEnd)
+    } before ${params.fallbackText} once more without sparing downloads.`,
+  });
 
   const plain = await runPlainCommand({
     workspace: params.workspace,

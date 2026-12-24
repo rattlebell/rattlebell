@@ -179,23 +179,9 @@ The result of `bell toolchain install` lists what a [change of the pin](/docs/to
 
 ## What a check refused
 
-Each refused entry of `packages` in the result of `bell check` carries a `refusal` with a `kind`: `goal-failed`, `dependency-refused`, `assumption-open`, or `source-rejected`. See [The JSON result](/docs/checking#the-json-result) for the fields of each.
+Each refused entry of `packages` in the result of `bell check` carries a `refusal`, whose fields stand in [The JSON result](/docs/checking#the-json-result).
 
-- Beside a refusal of the kind `goal-failed`, `goals` lists every goal of the failed step, at most 100, each with its `goal` and its `place`. The first one is the goal of the `refusal`. An older `bell` prints no `goals`, so read it as optional.
-- `source-rejected` is a mistake or a hole in a file of the package, with the `message` of Rattle and its `place`. `bell check` alone gives it: no answer of the registry holds this kind.
-
-```json
-{
-  "name": "app",
-  "version": "1.0.0",
-  "state": "refused",
-  "refusal": {
-    "kind": "source-rejected",
-    "message": "`lbt` is not in scope",
-    "place": { "path": "specs/Lib.antt", "line": 7, "column": 20 }
-  }
-}
-```
+An older `bell` prints no `goals` beside a `goal-failed` refusal, so read it as optional. `bell check` alone gives `source-rejected`: no answer of the registry holds this kind.
 
 ## What a check was made with
 

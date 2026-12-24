@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { parseJsonText } from './json-text.ts';
+import { parseJsonText } from '../json-text.ts';
 
 const bazelProfileSchema = z.object({
   traceEvents: z.array(z.unknown()),

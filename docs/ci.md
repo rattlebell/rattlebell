@@ -116,7 +116,7 @@ To prove the package in CI, run `bell check`, not `bell prove`. `bell prove` is 
 
 ## Exit status
 
-Every command of `bell` exits with status 0 when it succeeds and 1 when it fails, so a failed step fails the job. `bell check` adds two: 2 when a package is refused, and 3 when none is refused and one is undecided. Both fail the job; see [Checking](/docs/checking#exit-status). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
+Every command of `bell` exits with status 0 when it succeeds and 1 when it fails, so a failed step fails the job. `bell check` adds two: 2 when a package is refused, and 3 when none is refused and one is undecided. `bell prove` adds 2 when goals or holes are open, and its 1 comes with a result when Rattle names a mistake. Each of these fails the job; see [Checking](/docs/checking#exit-status) and [Proving](/docs/proving#exit-status). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
 
 ## A workflow of GitHub Actions
 

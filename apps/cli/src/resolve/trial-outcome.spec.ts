@@ -8,6 +8,7 @@ import {
   SPEC_ERRORS_BAZEL_PACKAGE,
   specDerivedGoalText,
   specFalseContractsText,
+  specGoalOfTwoLinesText,
   specHolesText,
   specTypeErrorText,
   specUnansweredGoalsText,
@@ -86,6 +87,18 @@ describe('readTrial', () =>
         statement: 'result ≡ x',
         path: 'src/lib.rt',
         line: 2,
+      },
+    ]);
+  });
+
+  it('answers the whole statement of a goal that a comment breaks over two lines', () =>
+  {
+    expect(readSpecTrial(specGoalOfTwoLinesText).goals).toMatchObject([
+      {
+        name: 'max-returns',
+        statement: `⟦result ≡ specs.larger x y -- the larger one
+ + 1⟧ where x = args.x, y = args.y, result = if-x-y.value`,
+        line: 8,
       },
     ]);
   });

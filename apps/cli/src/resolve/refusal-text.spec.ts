@@ -20,6 +20,17 @@ describe('formatCheckRefusal', () =>
       text: 'refused in the theorem step, goal sum_positive at src/lib.rt:12:5',
     },
     {
+      title: 'each line of a goal of two lines, the second one indented',
+      refusal: checkCommandRefusalSchema.parse({
+        kind: 'goal-failed',
+        step: 'theorem',
+        goal: 'returns, line 8 : ⟦result ≡ x -- the first\n + 1⟧ where x = args.x',
+        place: { path: 'src/lib.rt', line: 2, column: 1 },
+      }),
+      text: `refused in the theorem step, goal returns, line 8 : ⟦result ≡ x -- the first
+     + 1⟧ where x = args.x at src/lib.rt:2:1`,
+    },
+    {
       title: 'the refused dependency by its display name',
       refusal: checkCommandRefusalSchema.parse({
         kind: 'dependency-refused',

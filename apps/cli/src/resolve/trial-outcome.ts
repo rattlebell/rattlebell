@@ -1,11 +1,14 @@
 import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
+import type { SourcePlace } from '@rattlebell/contract/platform-checks';
 
 import type { RattleError, RattleErrorMistake } from './rattle-errors.ts';
 
-import { hasEndedByItself } from './bazel-end.ts';
+import { hasSucceeded } from '@rattlebell/child-process/child-process';
+
+import { hasEndedByItself } from './bazel/end.ts';
 import { parseRattleErrors } from './rattle-errors.ts';
 
-export type OpenGoalUnproved = {
+type OpenGoalUnproved = {
   kind: 'goal';
   function: string;
   // The name an answer in proofs/ bears, such as max-returns.
@@ -15,16 +18,13 @@ export type OpenGoalUnproved = {
   line: number;
 };
 
-export type OpenGoalHole = {
+type OpenGoalHole = SourcePlace & {
   kind: 'hole';
   // The type the hole needs.
   statement: string;
-  path: string;
-  line: number;
-  column: number;
 };
 
-export type OpenGoal = OpenGoalUnproved | OpenGoalHole;
+type OpenGoal = OpenGoalUnproved | OpenGoalHole;
 
 type ProveMistake = Pick<RattleErrorMistake, 'message' | 'place'>;
 
@@ -37,64 +37,37 @@ export type ProveResult = {
   reports: string[];
 };
 
-type ErrorReading = Pick<ProveResult, 'goals' | 'mistakes'>;
-
-// A goal or a hole without a place in the package is no goal the author can open, so it counts as a mistake.
-const readRattleError = (error: RattleError): ErrorReading =>
+// None for an error that counts as a mistake. A goal or a hole without a place in the package is no goal the author can
+// open, so it is one too.
+const toOpenGoals = (error: RattleError): OpenGoal[] =>
 {
-  const mistakeReading: ErrorReading = { goals: [], mistakes: [{ message: error.message, place: error.place }] };
+  const place = error.place;
+
+  if (place === null)
+  {
+    return [];
+  }
 
   switch (error.kind)
   {
     case 'goals':
-    {
-      const { place, functionName } = error;
-
-      if (place === null)
-      {
-        return mistakeReading;
-      }
-
-      const goals = error.goals.map((goal): OpenGoalUnproved =>
+      return error.goals.map((goal) =>
       {
         return {
           kind: 'goal',
-          function: functionName,
-          name: `${functionName}-${goal.name}`,
+          function: error.functionName,
+          name: `${error.functionName}-${goal.name}`,
           statement: goal.statement,
           path: place.path,
           line: goal.line ?? place.line,
         };
       });
-
-      return { goals: goals, mistakes: [] };
-    }
     case 'hole':
-    {
-      if (error.place === null)
-      {
-        return mistakeReading;
-      }
-
-      const hole: OpenGoalHole = {
-        kind: 'hole',
-        statement: error.neededType,
-        path: error.place.path,
-        line: error.place.line,
-        column: error.place.column,
-      };
-
-      return { goals: [hole], mistakes: [] };
-    }
+      return [{ kind: 'hole', statement: error.neededType, ...place }];
     case 'mistake':
     case 'compiler-fault':
-      return mistakeReading;
+      return [];
   }
-};
-
-const hasPassed = (end: ChildProcessEnd): boolean =>
-{
-  return end.kind === 'exited' && end.exitCode === 0;
 };
 
 // What the trial answers. Null where Rattle gave no answer: a trial that was stopped or crashed, and one that failed
@@ -113,16 +86,16 @@ export const readTrial = (params: {
 
   const { errors, unprintedErrorCount } = parseRattleErrors(params.text, params.bazelPackage);
 
-  if (errors.length === 0 && !hasPassed(params.end))
+  if (errors.length === 0 && !hasSucceeded(params.end))
   {
     return null;
   }
 
-  const readings = errors.map(readRattleError);
+  const mistakes = errors.filter((error) => toOpenGoals(error).length === 0);
 
   return {
-    goals: readings.flatMap((reading) => reading.goals),
-    mistakes: readings.flatMap((reading) => reading.mistakes),
+    goals: errors.flatMap(toOpenGoals),
+    mistakes: mistakes.map((error) => ({ message: error.message, place: error.place })),
     unprintedErrorCount: unprintedErrorCount,
     reports: errors.map((error) => error.text),
   };

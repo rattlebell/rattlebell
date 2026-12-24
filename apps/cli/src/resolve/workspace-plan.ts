@@ -50,7 +50,7 @@ export type WorkspaceCrate = {
   verdictTarget: WorkspaceTarget;
 };
 
-export type WorkspaceFile = {
+type WorkspaceFile = {
   // Relative to the workspace folder, with forward slashes.
   relativePath: string;
   text: string;
@@ -61,11 +61,17 @@ export type CrateSourceCopy = {
   workspaceCrateFolderPath: string;
 };
 
-// A command of Bazel in two forms, or the flags in which the two differ.
+// A command of Bazel in two forms.
 export type BazelCommands = {
   // Spares the downloads no verified build needs; a fault in what it spares them with leaves something open.
   sparing: string[];
   plain: string[];
+};
+
+// The flags in which the two forms of a command differ.
+type DownloadFlags = {
+  sparingFlags: string[];
+  plainFlags: string[];
 };
 
 export type WorkspacePlan = {
@@ -73,12 +79,16 @@ export type WorkspacePlan = {
   // Holds the workspace and the other files Bazel writes for the command; a container mounts it writable.
   outputFolderPath: string;
   files: WorkspaceFile[];
-  sourceCopies: CrateSourceCopy[];
+  dependencySourceCopies: CrateSourceCopy[];
+  // Of the root project.
+  rootSourceCopy: CrateSourceCopy;
   // Every crate of the project, each after the crates it depends on, the root last.
   crates: WorkspaceCrate[];
+  // The own target of the root project.
+  rootTarget: WorkspaceTarget;
   // The flags of every build in the workspace.
   buildFlags: string[];
-  downloadFlags: BazelCommands;
+  downloadFlags: DownloadFlags;
 };
 
 // The folder of the srcs, which holds the root file of a crate.
@@ -524,13 +534,20 @@ export const planWorkspace = (params: {
     ...verdictFiles,
   ];
 
-  const sourceCopies = plannedCrates.map((plannedCrate): CrateSourceCopy =>
-  {
-    return {
-      packageFolderPath: plannedCrate.projectCrate.folderPath,
-      workspaceCrateFolderPath: `${workspaceFolderPath}/${plannedCrate.workspaceCrate.ownTarget.bazelPackage}`,
-    };
-  });
+  const rootTarget = buildOwnTarget(params.rootManifest.name);
+  const rootSourceCopy: CrateSourceCopy = {
+    packageFolderPath: params.projectFolderPath,
+    workspaceCrateFolderPath: `${workspaceFolderPath}/${rootTarget.bazelPackage}`,
+  };
+  const dependencySourceCopies = plannedCrates
+    .filter((plannedCrate) => plannedCrate.projectCrate.name !== params.rootManifest.name)
+    .map((plannedCrate): CrateSourceCopy =>
+    {
+      return {
+        packageFolderPath: plannedCrate.projectCrate.folderPath,
+        workspaceCrateFolderPath: `${workspaceFolderPath}/${plannedCrate.workspaceCrate.ownTarget.bazelPackage}`,
+      };
+    });
 
   const buildFlags = [
     '--define=checked=take',
@@ -541,13 +558,13 @@ export const planWorkspace = (params: {
     '--curses=no',
   ];
 
-  const downloadFlags: BazelCommands = {
-    sparing: [
+  const downloadFlags: DownloadFlags = {
+    sparingFlags: [
       `--override_repository=${PROVER_REPOSITORY_NAME}=${workspaceFolderPath}/${PROVER_STAND_IN_FOLDER_NAME}`,
       ...buildOfflineFlags(params.treeDownloads?.repositoryCachePath ?? null),
     ],
     // Bazel then neither reads nor writes the lockfile in the workspace, so a damaged one does no harm.
-    plain: ['--lockfile_mode=off'],
+    plainFlags: ['--lockfile_mode=off'],
   };
 
   return {
@@ -556,8 +573,10 @@ export const planWorkspace = (params: {
       workspaceFolderPath: workspaceFolderPath,
       outputFolderPath: outputFolderPath,
       files: files,
-      sourceCopies: sourceCopies,
+      dependencySourceCopies: dependencySourceCopies,
+      rootSourceCopy: rootSourceCopy,
       crates: crates,
+      rootTarget: rootTarget,
       buildFlags: buildFlags,
       downloadFlags: downloadFlags,
     },
@@ -576,7 +595,7 @@ export const buildBazelCommands = (
   };
 
   return {
-    sparing: buildCommand(workspace.downloadFlags.sparing),
-    plain: buildCommand(workspace.downloadFlags.plain),
+    sparing: buildCommand(workspace.downloadFlags.sparingFlags),
+    plain: buildCommand(workspace.downloadFlags.plainFlags),
   };
 };

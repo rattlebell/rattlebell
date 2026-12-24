@@ -3,37 +3,29 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { ChildProcessEnd, ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import type { CommandContext } from '../command.ts';
+import type { CommandEvent } from '../command.ts';
 import type { SpecBazelProject } from '../testing/bazel.ts';
 import type { VerifiedBuildCommandText } from '../toolchain/host.ts';
 import type { BazelWorkspace } from './bazel-workspace.ts';
 
-import { readFile, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { hasSucceeded } from '@rattlebell/child-process/child-process';
 
-import { buildSpecBazelEnv, createSpecBazelProject } from '../testing/bazel.ts';
+import { buildSpecBazelContext, buildSpecBazelEnv, createSpecBazelProject } from '../testing/bazel.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
+import { createSpecProgram } from '../testing/program.ts';
 import { specAppLockfile, specAppManifest, specGeometryManifest } from '../testing/project-crates.ts';
-import { findBazelFault, openBazelWorkspace, runWithDownloadFallback } from './bazel-workspace.ts';
-import { createPackageStore } from './store.ts';
-
-const buildSpecContext = (project: SpecBazelProject, values: Record<string, string>): CommandContext =>
-{
-  return buildSpecCommandContextFromFetch({
-    cwd: project.projectFolderPath,
-    env: buildSpecBazelEnv(project, values),
-    fetch: fetch,
-    store: createPackageStore('/nowhere/store'),
-    report: () =>
-    {
-      // No spec here reads what is reported.
-    },
-  });
-};
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import {
+  findBazelFault,
+  findLinkedSourcePath,
+  openBazelWorkspace,
+  runWithDownloadFallback,
+} from './bazel-workspace.ts';
 
 const openSpecWorkspace = (params: {
   project: SpecBazelProject;
@@ -41,6 +33,15 @@ const openSpecWorkspace = (params: {
   values?: Record<string, string>;
 }): Promise<BellResult<BazelWorkspace>> =>
 {
+  const context = buildSpecBazelContext({
+    project: params.project,
+    env: buildSpecBazelEnv(params.project, params.values ?? {}),
+    report: () =>
+    {
+      // No spec reads what the opening reports.
+    },
+  });
+
   return openBazelWorkspace({
     installed: {
       project: { folderPath: params.project.projectFolderPath, manifest: specAppManifest },
@@ -49,7 +50,7 @@ const openSpecWorkspace = (params: {
     },
     commandText: params.commandText,
     timeout: null,
-    context: buildSpecContext(params.project, params.values ?? {}),
+    context: context,
   });
 };
 
@@ -118,6 +119,58 @@ describe('findBazelFault', () =>
     expect(fault?.code).toBe('bazel-version-mismatch');
     expect(fault?.fix).toContain('`bell prove` again');
   });
+
+  it('says that a probe an interrupt ended was stopped, and nothing of a wrong version', async () =>
+  {
+    const project = await createSpecBazelProject();
+    const workspace = getSpecValue(
+      await openSpecWorkspace({
+        project: project,
+        commandText: 'bell prove',
+        values: { PATH: await createSpecProgram('bazel', 'kill -INT $$\n') },
+      }),
+    );
+
+    expect(await findBazelFault(workspace, null)).toEqual({
+      code: 'build-failed',
+      message: '`bazel --version` was stopped before it answered: it was killed by the signal SIGINT.',
+      fix: 'Run `bell prove` again, and let it run to its end.',
+    });
+  });
+});
+
+describe('findLinkedSourcePath', () =>
+{
+  let packageFolderPath: string;
+
+  beforeEach(async () =>
+  {
+    packageFolderPath = await createTemporaryFolder();
+  });
+
+  it('answers null for a regular file and for a missing one', async () =>
+  {
+    await writeFolderFiles(packageFolderPath, { 'proofs/Lib.antt': 'proofs\n' });
+
+    expect(await findLinkedSourcePath(packageFolderPath, 'proofs/Lib.antt')).toEqual({ success: true, value: null });
+    expect(await findLinkedSourcePath(packageFolderPath, 'specs/Lib.antt')).toEqual({ success: true, value: null });
+  });
+
+  it.each([
+    { title: 'a linked file', linkPath: 'proofs/Lib.antt' },
+    { title: 'a linked folder above it', linkPath: 'proofs' },
+  ])('answers $title, also one that leads nowhere', async (testCase) =>
+  {
+    const linkPath = join(packageFolderPath, testCase.linkPath);
+
+    await mkdir(dirname(linkPath), { recursive: true });
+    await symlink('/nowhere/proofs', linkPath);
+
+    expect(await findLinkedSourcePath(packageFolderPath, 'proofs/Lib.antt')).toEqual({
+      success: true,
+      value: testCase.linkPath,
+    });
+  });
 });
 
 type SpecRun = {
@@ -133,7 +186,7 @@ describe('runWithDownloadFallback', () =>
 {
   let workspace: BazelWorkspace;
   let runs: SpecRun[];
-  let fallbackEnds: ChildProcessEnd[];
+  let events: CommandEvent[];
 
   beforeEach(async () =>
   {
@@ -141,8 +194,13 @@ describe('runWithDownloadFallback', () =>
 
     workspace = getSpecValue(await openSpecWorkspace({ project: project, commandText: 'bell check' }));
     runs = [];
-    fallbackEnds = [];
+    events = [];
   });
+
+  const recordEvent = (event: CommandEvent): void =>
+  {
+    events.push(event);
+  };
 
   // Each run ends with the next of the ends and leaves a file in the workspace; an end other than 0 leaves something
   // open.
@@ -156,21 +214,23 @@ describe('runWithDownloadFallback', () =>
     const ends = [...params.ends];
     const times = [...(params.times ?? [0, 0])];
 
+    const readNextTime = (): Date =>
+    {
+      const time = times.shift();
+
+      if (time === undefined)
+      {
+        throw new Error('The clock was read more than twice.');
+      }
+
+      return new Date(time);
+    };
+
     return runWithDownloadFallback<ChildProcessEnd>({
       workspace: params.workspace ?? workspace,
       commands: { sparing: ['bazel', 'sparing'], plain: ['bazel', 'plain'] },
       timeout: params.timeout ?? null,
-      now: () =>
-      {
-        const time = times.shift();
-
-        if (time === undefined)
-        {
-          throw new Error('The clock was read more than twice.');
-        }
-
-        return new Date(time);
-      },
+      context: { now: readNextTime, report: recordEvent },
       run: async (command, timeout) =>
       {
         const end = ends.shift();
@@ -188,12 +248,9 @@ describe('runWithDownloadFallback', () =>
       },
       findOpenEnd: (end) =>
       {
-        return end.kind === 'exited' && end.exitCode === 0 ? null : end;
+        return hasSucceeded(end) ? null : end;
       },
-      reportFallback: (end) =>
-      {
-        fallbackEnds.push(end);
-      },
+      fallbackText: 'it ended the spec, so the spec runs',
     });
   };
 
@@ -218,7 +275,11 @@ describe('runWithDownloadFallback', () =>
       value: { sparing: specFailedEnd, plain: { success: true, value: plainEnd } },
     });
     expect(runs.map((run) => run.command)).toEqual([['bazel', 'sparing'], ['bazel', 'plain']]);
-    expect(fallbackEnds).toEqual([specFailedEnd]);
+    expect(events).toEqual([{
+      kind: 'notice',
+      text:
+        'Bazel exited with the code 1 before it ended the spec, so the spec runs once more without sparing downloads.',
+    }]);
   });
 
   it.each<{ title: string; end: ChildProcessEnd; }>([
@@ -230,7 +291,7 @@ describe('runWithDownloadFallback', () =>
     const outcome = await runSpecFallback({ ends: [testCase.end] });
 
     expect(outcome).toEqual({ success: true, value: { sparing: testCase.end, plain: null } });
-    expect(fallbackEnds).toEqual([]);
+    expect(events).toEqual([]);
   });
 
   it.each<{ title: string; times: number[]; afterMs: number; }>([
@@ -259,10 +320,7 @@ describe('runWithDownloadFallback', () =>
         ...workspace,
         plan: {
           ...workspace.plan,
-          sourceCopies: [{
-            packageFolderPath: '/nowhere/app',
-            workspaceCrateFolderPath: join(workspace.plan.workspaceFolderPath, 'app'),
-          }],
+          rootSourceCopy: { ...workspace.plan.rootSourceCopy, packageFolderPath: '/nowhere/app' },
         },
       },
     });
@@ -282,16 +340,13 @@ describe('runWithDownloadFallback', () =>
       workspace: workspace,
       commands: { sparing: ['bazel', 'sparing'], plain: ['bazel', 'plain'] },
       timeout: null,
-      now: () => new Date(0),
+      context: { now: () => new Date(0), report: recordEvent },
       run: () => Promise.resolve({ success: false, error: error }),
       findOpenEnd: (end) => end,
-      reportFallback: (end) =>
-      {
-        fallbackEnds.push(end);
-      },
+      fallbackText: 'it ended the spec, so the spec runs',
     });
 
     expect(outcome).toEqual({ success: false, error: error });
-    expect(fallbackEnds).toEqual([]);
+    expect(events).toEqual([]);
   });
 });

@@ -14,14 +14,15 @@ const formatOpenAssumption = (assumption: OpenAssumption): string =>
   return `${assumption.name} (${openAssumptionKindTexts[assumption.kind]})`;
 };
 
-const formatSourcePlace = (place: SourcePlace): string =>
+export const formatSourcePlace = (place: SourcePlace): string =>
 {
   return `${place.path}:${place.line}:${place.column}`;
 };
 
+// Each further line of the goal stands deeper than the line that names it, also where that one is indented itself.
 export const formatFailedGoal = (goal: FailedGoal): string =>
 {
-  return `goal ${goal.goal} at ${formatSourcePlace(goal.place)}`;
+  return `goal ${goal.goal.replaceAll('\n', '\n    ')} at ${formatSourcePlace(goal.place)}`;
 };
 
 // What failed, as the clause that follows the name of the package.

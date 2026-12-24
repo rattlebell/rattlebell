@@ -1,4 +1,4 @@
-import type { WorkspaceCrate, WorkspaceCrateKind, WorkspaceTarget } from './workspace-plan.ts';
+import type { WorkspaceCrate, WorkspaceCrateKind, WorkspacePlan, WorkspaceTarget } from './workspace-plan.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
@@ -23,5 +23,25 @@ export const buildSpecWorkspaceCrate = (params: {
     verdictTarget: kind === 'program'
       ? ownTarget
       : { bazelPackage: `verdict/${params.name}`, label: `//verdict/${params.name}:verdict` },
+  };
+};
+
+// The plan of the program app above the library geometry, with one file and one flag of each kind.
+export const buildSpecWorkspacePlan = (folderName: 'check' | 'prove'): WorkspacePlan =>
+{
+  const outputFolderPath = `/work/app/.rattlebell/${folderName}`;
+  const workspaceFolderPath = `${outputFolderPath}/workspace`;
+  const rootCrate = buildSpecWorkspaceCrate({ name: 'app', kind: 'program', dependencyNames: ['geometry'] });
+
+  return {
+    workspaceFolderPath: workspaceFolderPath,
+    outputFolderPath: outputFolderPath,
+    files: [{ relativePath: 'MODULE.bazel', text: 'bazel_dep(name = "rattle")\n' }],
+    dependencySourceCopies: [],
+    rootSourceCopy: { packageFolderPath: '/work/app', workspaceCrateFolderPath: `${workspaceFolderPath}/app` },
+    crates: [buildSpecWorkspaceCrate({ name: 'geometry' }), rootCrate],
+    rootTarget: rootCrate.ownTarget,
+    buildFlags: ['--color=no'],
+    downloadFlags: { sparingFlags: ['--spare'], plainFlags: ['--plain'] },
   };
 };

@@ -51,19 +51,19 @@ export const SPEC_UNSUPPORTED_HOST: CommandContext['host'] = {
 // The context of a command spec: every request of the registry client and of context.fetch goes to the fetch given.
 // Without a token it runs logged out, without credentials on a store whose file never exists, and without a clock at one
 // fixed time. As in CI, nobody answers a question; a spec that asks a person spreads the context with the askPerson of
-// buildSpecPerson.
+// buildSpecPerson. An undefined field counts as left out, so a helper passes on what its spec left out.
 export const buildSpecCommandContextFromFetch = (params: {
   cwd: string;
   env: Record<string, string>;
   registryUrl?: string;
   fetch: typeof fetch;
-  store: PackageStore;
+  store?: PackageStore;
   toolchains?: ToolchainStore;
-  proofKits?: ProofKitStore;
-  host?: CommandContext['host'];
+  proofKits?: ProofKitStore | undefined;
+  host?: CommandContext['host'] | undefined;
   token?: string | null;
   credentials?: CredentialsStore;
-  now?: () => Date;
+  now?: (() => Date) | undefined;
   report: ReportCommandEvent;
 }): CommandContext =>
 {
@@ -79,7 +79,7 @@ export const buildSpecCommandContextFromFetch = (params: {
     token: token,
     fetch: params.fetch,
     credentials: params.credentials ?? createCredentialsStore('/nowhere/credentials.json'),
-    store: params.store,
+    store: params.store ?? createPackageStore('/nowhere/store'),
     toolchains: params.toolchains ?? createToolchainStore('/nowhere/toolchains'),
     proofKits: params.proofKits ?? createProofKitStore('/nowhere/proof-kits'),
     host: params.host ?? SPEC_SUPPORTED_HOST,
@@ -146,7 +146,6 @@ export const buildRecordingSpecContext = (params: {
     cwd: params.cwd,
     env: {},
     fetch: answerNext,
-    store: createPackageStore('/nowhere/store'),
     report: (event) =>
     {
       reportedEvents.push(event);
@@ -174,7 +173,6 @@ export const buildFakeRegistrySpecContext = (params: {
     cwd: '/project',
     env: params.env,
     fetch: fakeRegistry.fetch,
-    store: createPackageStore('/nowhere/store'),
     token: params.token,
     credentials: params.credentials,
     // bell login measures the lifetime of its device code on this clock, so fake timers have to move it.

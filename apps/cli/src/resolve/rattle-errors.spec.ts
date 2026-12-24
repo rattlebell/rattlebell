@@ -6,11 +6,17 @@ import {
   SPEC_ERRORS_BAZEL_PACKAGE,
   specDerivedGoalText,
   specFalseContractsText,
+  specGoalOfTwoLinesText,
   specHolesText,
+  specInvariantHoleText,
+  specMissingModuleText,
+  specProofSyntaxErrorText,
   specTypeErrorText,
   specUnansweredGoalsText,
+  specUnknownClauseNameText,
   specUnknownNameText,
   specUnknownPrefixText,
+  specWrongProofText,
 } from './rattle-errors.fixtures.ts';
 import { parseRattleErrors } from './rattle-errors.ts';
 
@@ -67,19 +73,53 @@ describe('parseRattleErrors', () =>
     expect(error?.kind === 'goals' ? error.goals.map((goal) => goal.name) : null).toEqual(['eq-allowed']);
   });
 
-  it('gives a goal without a line that of its function, and none where neither has one', () =>
+  it('gives a goal without a line of its own none', () =>
   {
-    const text = `error: \`f\` has goals that proofs/ doesn't answer
+    const [error] = parseSpecErrors(`error: \`f\` has goals that proofs/ doesn't answer
  --> spikes/src/lib.rt:3:1
     goal returns : true
+`);
 
-error: \`g\` has goals that proofs/ doesn't answer
-    goal returns : true
-`;
+    expect(error).toMatchObject({ kind: 'goals', goals: [{ name: 'returns', line: null }] });
+  });
 
-    const errors = parseSpecErrors(text);
+  it('keeps the line breaks of a goal whose clause holds a comment', () =>
+  {
+    const statement = `⟦result ≡ specs.larger x y -- the larger one
+ + 1⟧ where x = args.x, y = args.y, result = if-x-y.value`;
 
-    expect(errors.map((error) => error.kind === 'goals' ? error.goals[0]?.line : null)).toEqual([3, null]);
+    expect(parseSpecErrors(specGoalOfTwoLinesText)).toMatchObject([
+      { goals: [{ text: `returns, line 8 : ${statement}`, name: 'returns', statement: statement, line: 8 }] },
+    ]);
+  });
+
+  it.each<{ title: string; goalLines: string[]; statements: string[]; }>([
+    {
+      title: 'past the brackets in its comments',
+      goalLines: ['goal a : ⟦x -- not ⟧', '  y -- nor ⟦', '⟧ where x = ⟦z -- z', ' ⟧', '  -- a hint ⟧'],
+      statements: ['⟦x -- not ⟧\n  y -- nor ⟦\n⟧ where x = ⟦z -- z\n ⟧'],
+    },
+    {
+      title: 'and none of the next goal',
+      goalLines: ['goal a : ⟦x -- y', ' z⟧', 'goal b : true', '  -- a hint'],
+      statements: ['⟦x -- y\n z⟧', 'true'],
+    },
+    {
+      title: 'and the first alone where nothing closes its clause before the next goal',
+      goalLines: ['goal a : ⟦x', '  -- a hint', 'goal b : ⟦y⟧'],
+      statements: ['⟦x', '⟦y⟧'],
+    },
+    {
+      title: 'and the first alone where nothing closes its clause at all',
+      goalLines: ['goal a : ⟦x', '  -- a hint'],
+      statements: ['⟦x'],
+    },
+  ])('reads each line of a goal $title', (testCase) =>
+  {
+    const goalText = testCase.goalLines.map((line) => `    ${line}\n`).join('');
+    const [error] = parseSpecErrors(`error: \`f\` has goals that proofs/ doesn't answer\n${goalText}`);
+
+    expect(error?.kind === 'goals' ? error.goals.map((goal) => goal.statement) : null).toEqual(testCase.statements);
   });
 
   it('reads the needed type and the place of each hole, a probe included', () =>
@@ -98,7 +138,57 @@ error: \`g\` has goals that proofs/ doesn't answer
     ]);
   });
 
+  it('reads a hole in an invariant', () =>
+  {
+    expect(parseSpecErrors(specInvariantHoleText)).toMatchObject([
+      {
+        kind: 'hole',
+        neededType: 'Type ?ℓ0',
+        place: { path: 'proofs/Invariants.antt', line: 12, column: 102 },
+      },
+    ]);
+  });
+
   it.each<{ title: string; text: string; error: Partial<RattleError>; }>([
+    {
+      title: 'a misspelled name in a clause',
+      text: specUnknownClauseNameText,
+      error: {
+        kind: 'mistake',
+        message:
+          '`specs.lager`: module `Rattle.spikes.specs` has no `lager` that can be named from here (did you mean `larger`?)',
+        place: { path: 'src/lib.rt', line: 3, column: 24 },
+      },
+    },
+    {
+      title: 'a syntax error in proofs/',
+      text: specProofSyntaxErrorText,
+      error: {
+        kind: 'mistake',
+        message: 'expected an expression, found `=`',
+        place: { path: 'proofs/Lib.antt', line: 5, column: 21 },
+      },
+    },
+    {
+      title: 'a wrong proof',
+      text: specWrongProofText,
+      error: {
+        kind: 'mistake',
+        message:
+          'expected type `known.args.a / 2 + 1 < 2 ^ 8`, but this has type `known.args.a < 2 ^ 8` — `omega` may prove what is wanted; `omega h` also reads a term `h`',
+        place: { path: 'proofs/Lib.antt', line: 11, column: 37 },
+      },
+    },
+    {
+      title: 'a missing module file, without a place',
+      text: specMissingModuleText,
+      error: {
+        kind: 'mistake',
+        message: "can't read src/extra.rt: No such file or directory (os error 2)",
+        place: null,
+        text: "error: can't read src/extra.rt: No such file or directory (os error 2)",
+      },
+    },
     {
       title: 'a misspelled name',
       text: specUnknownNameText,
@@ -135,7 +225,16 @@ error: \`g\` has goals that proofs/ doesn't answer
     expect(errors[0]).toMatchObject(testCase.error);
   });
 
-  it.each(["compiler bug: the proof generated for `f` doesn't check", 'internal error: no such local'])(
+  it.each([
+    "compiler bug: the proof generated for `f` doesn't check",
+    'a compiler bug left this term incomplete',
+    'a compiler bug left a level without its number',
+    "a compiler bug named a level that this definition doesn't take",
+    'internal error: no such local',
+    "internal error in antt: an internal check of antt's failed while this was being elaborated (no row)",
+    'internal error in the compiler of matches: no such row',
+    'internal: a fault',
+  ])(
     'reads "%s" as a fault of the compiler',
     (message) =>
     {
@@ -144,6 +243,34 @@ error: \`g\` has goals that proofs/ doesn't answer
       ]);
     },
   );
+
+  it.each([
+    { message: 'internal errors stay `u8`', title: 'a word that only starts like it' },
+    { message: 'this is no compiler bug', title: 'the words further in' },
+  ])('reads no fault of the compiler in $title', (testCase) =>
+  {
+    expect(parseSpecErrors(`error: ${testCase.message}\n`)).toMatchObject([{ kind: 'mistake' }]);
+  });
+
+  it.each([
+    {
+      printed: 'the module in spikes/src/a.rt has a second file, which ends in `.rs`; remove one',
+      message: 'the module in src/a.rt has a second file, which ends in `.rs`; remove one',
+    },
+    {
+      printed: "a `#[path]` can't lead to a `.rt` file, such as bazel-out/k8-fastbuild/bin/spikes/src/a.rt",
+      message: "a `#[path]` can't lead to a `.rt` file, such as src/a.rt",
+    },
+    {
+      printed: "can't read geometry/src/a.rt: No such file or directory (os error 2)",
+      message: "can't read geometry/src/a.rt: No such file or directory (os error 2)",
+    },
+  ])('answers the message "$message" with the paths of the package alone relative to it', (testCase) =>
+  {
+    expect(parseSpecErrors(`error: ${testCase.printed}\n`)).toMatchObject([
+      { message: testCase.message, text: `error: ${testCase.message}` },
+    ]);
+  });
 
   it.each<{ title: string; printedPath: string; }>([
     { title: 'the output tree', printedPath: 'bazel-out/k8-fastbuild/bin/spikes/src/lib.rt' },

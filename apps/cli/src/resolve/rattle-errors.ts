@@ -2,48 +2,50 @@ import type { SourcePlace } from '@rattlebell/contract/platform-checks';
 
 import { sourcePlaceSchema } from '@rattlebell/contract/platform-checks';
 
+import { formatSourcePlace } from './refusal-text.ts';
 import { isCrateSourcePath } from './workspace-plan.ts';
 
 type RattleErrorBase = {
-  // The first line, without `error: `.
+  // The first line, without `error: `, with each path of the package relative to the package.
   message: string;
   // Relative to the package; null where Rattle prints none in the sources of the package.
   place: SourcePlace | null;
-  // The whole error as Rattle prints it, with each path of the package relative to the package.
+  // The whole error as Rattle prints it, with each path in its message and its places relative to the package.
   text: string;
 };
 
-export type RattleGoal = {
-  // As Rattle prints it after the word goal, its line included.
+type RattleGoal = {
+  // As Rattle prints it after the word goal, its line included. A comment in a clause ends a line of it, and of the
+  // statement.
   text: string;
   // Without the function, such as returns.
   name: string;
   statement: string;
-  // Its own, else that of its function; null where Rattle prints neither.
+  // Null where Rattle prints none for the goal itself.
   line: number | null;
 };
 
-export type RattleErrorGoals = RattleErrorBase & {
+type RattleErrorGoals = RattleErrorBase & {
   kind: 'goals';
   functionName: string;
   // At least one.
   goals: RattleGoal[];
 };
 
-export type RattleErrorHole = RattleErrorBase & {
+type RattleErrorHole = RattleErrorBase & {
   kind: 'hole';
   neededType: string;
 };
 
 // A bug of the compiler, as Rattle calls it, which no change of the package is sure to mend.
-export type RattleErrorCompilerFault = RattleErrorBase & { kind: 'compiler-fault'; };
+type RattleErrorCompilerFault = RattleErrorBase & { kind: 'compiler-fault'; };
 
 // Every other error.
 export type RattleErrorMistake = RattleErrorBase & { kind: 'mistake'; };
 
 export type RattleError = RattleErrorGoals | RattleErrorHole | RattleErrorCompilerFault | RattleErrorMistake;
 
-export type RattleErrors = {
+type RattleErrors = {
   errors: RattleError[];
   // Rattle prints a bounded number of errors, then the count of all.
   unprintedErrorCount: number;
@@ -54,11 +56,18 @@ const ERROR_START = 'error: ';
 const ERROR_COUNT_PATTERN = /^found (\d+) errors?$/u;
 const GOALS_MESSAGE_PATTERN = /^`([^`]+)` has goals that /u;
 const HOLE_MESSAGE_PATTERN = /^this hole needs `(.+?)`?$/u;
-const COMPILER_FAULT_MESSAGE_PATTERN = /^(?:compiler bug|internal error):/u;
+const COMPILER_FAULT_MESSAGE_PATTERN = /^(?:(?:a )?compiler bug\b|internal error\b|internal:)/u;
+// Every line below the message and the excerpt of the source stands this deep.
+const DETAIL_INDENTATION_PATTERN = /^ {4}/u;
 // What is known of a goal stands deeper, so a local named goal is none.
 const GOAL_LINE_PATTERN = /^ {4}goal ((\S+?)(?:, line (\d+))? : (.+))$/u;
+const CLAUSE_START = '⟦';
+const CLAUSE_END = '⟧';
+const COMMENT_START = '--';
 // An arrow leads to the place of the error itself; a note leads from a macro to its call, or to a second place.
 const PLACE_LINE_PATTERN = /^( *-->|note: .+ at) (.+):(\d+):(\d+)$/u;
+// A path in a message ends at a blank, a quote, or a mark, such as in "can't read spikes/src/extra.rt: No such file".
+const MESSAGE_WORD_PATTERN = /[^\s`'",;:()]+/gu;
 
 // The path Rattle prints leads to the workspace folder of the crate, its Bazel package; the first folder of that name
 // after which a source path of the package follows ends that lead.
@@ -108,20 +117,63 @@ const parsePlaceLine = (line: string, bazelPackage: string): PlaceLine | null =>
   return place.success ? { lead: lead, place: place.data } : null;
 };
 
-const parseGoalLine = (line: string, functionPlace: SourcePlace | null): RattleGoal | null =>
+const toPackageRelativeMessage = (message: string, bazelPackage: string): string =>
 {
-  const [, text, name, lineText, statement] = GOAL_LINE_PATTERN.exec(line) ?? [];
+  return message.replaceAll(MESSAGE_WORD_PATTERN, (word) => findPackageRelativePath(word, bazelPackage) ?? word);
+};
+
+// How many more clauses the line opens than it closes; the brackets of a comment are none.
+const countOpenedClauses = (line: string): number =>
+{
+  const [code = ''] = line.split(COMMENT_START, 1);
+
+  return code.split(CLAUSE_START).length - code.split(CLAUSE_END).length;
+};
+
+// Rattle joins the lines of a clause except after one with a comment, so a goal ends with the line that closes its last
+// clause. One that nothing closes before the next goal keeps its first line alone.
+const findGoalEndIndex = (detailLines: string[], startIndex: number): number =>
+{
+  let openClauseCount = 0;
+
+  for (const [offset, line] of detailLines.slice(startIndex).entries())
+  {
+    if (offset > 0 && GOAL_LINE_PATTERN.test(line))
+    {
+      return startIndex;
+    }
+
+    openClauseCount += countOpenedClauses(line);
+
+    if (openClauseCount <= 0)
+    {
+      return startIndex + offset;
+    }
+  }
+
+  return startIndex;
+};
+
+// Null for a line that starts no goal.
+const parseGoal = (detailLines: string[], startIndex: number): RattleGoal | null =>
+{
+  const [, text, name, lineText, statement] = GOAL_LINE_PATTERN.exec(detailLines[startIndex] ?? '') ?? [];
 
   if (text === undefined || name === undefined || statement === undefined)
   {
     return null;
   }
 
+  const furtherText = detailLines
+    .slice(startIndex + 1, findGoalEndIndex(detailLines, startIndex) + 1)
+    .map((line) => `\n${line.replace(DETAIL_INDENTATION_PATTERN, '')}`)
+    .join('');
+
   return {
-    text: text,
+    text: `${text}${furtherText}`,
     name: name,
-    statement: statement,
-    line: lineText === undefined ? functionPlace?.line ?? null : Number(lineText),
+    statement: `${statement}${furtherText}`,
+    line: lineText === undefined ? null : Number(lineText),
   };
 };
 
@@ -151,6 +203,7 @@ const splitErrorBlocks = (lines: string[]): ErrorBlock[] =>
 
 const parseErrorBlock = (block: ErrorBlock, bazelPackage: string): RattleError =>
 {
+  const message = toPackageRelativeMessage(block.message, bazelPackage);
   const placeLines = block.detailLines.map((line) => parsePlaceLine(line, bazelPackage));
   const place = placeLines.find((placeLine) => placeLine !== null)?.place ?? null;
   const textLines = block.detailLines.map((line, index) =>
@@ -162,28 +215,28 @@ const parseErrorBlock = (block: ErrorBlock, bazelPackage: string): RattleError =
       return line;
     }
 
-    return `${placeLine.lead} ${placeLine.place.path}:${placeLine.place.line}:${placeLine.place.column}`;
+    return `${placeLine.lead} ${formatSourcePlace(placeLine.place)}`;
   });
   const base: RattleErrorBase = {
-    message: block.message,
+    message: message,
     place: place,
-    text: [`${ERROR_START}${block.message}`, ...textLines].join('\n').trimEnd(),
+    text: [`${ERROR_START}${message}`, ...textLines].join('\n').trimEnd(),
   };
 
-  if (COMPILER_FAULT_MESSAGE_PATTERN.test(block.message))
+  if (COMPILER_FAULT_MESSAGE_PATTERN.test(message))
   {
     return { ...base, kind: 'compiler-fault' };
   }
 
-  const neededType = HOLE_MESSAGE_PATTERN.exec(block.message)?.[1];
+  const neededType = HOLE_MESSAGE_PATTERN.exec(message)?.[1];
 
   if (neededType !== undefined)
   {
     return { ...base, kind: 'hole', neededType: neededType };
   }
 
-  const functionName = GOALS_MESSAGE_PATTERN.exec(block.message)?.[1];
-  const goals = block.detailLines.flatMap((line) => parseGoalLine(line, place) ?? []);
+  const functionName = GOALS_MESSAGE_PATTERN.exec(message)?.[1];
+  const goals = block.detailLines.flatMap((_, index) => parseGoal(block.detailLines, index) ?? []);
 
   if (functionName !== undefined && goals.length > 0)
   {

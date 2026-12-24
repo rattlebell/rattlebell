@@ -1,7 +1,13 @@
 import type { CommandOptions } from '@rattlebell/contract/commands';
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import type { CommandContext, CommandEvent, CommandImplementation, CommandOptionValues } from '../command.ts';
+import type {
+  CommandContext,
+  CommandEvent,
+  CommandImplementation,
+  CommandOptionValues,
+  ReportCommandEvent,
+} from '../command.ts';
 import type { ProofKitStore } from '../lib/toolchain-store.ts';
 
 import { writeFile } from 'node:fs/promises';
@@ -9,9 +15,7 @@ import { join } from 'node:path';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 
-import { createPackageStore } from '../lib/store.ts';
-import { createProofKitStore } from '../lib/toolchain-store.ts';
-import { buildSpecCommandContextFromFetch, SPEC_SUPPORTED_HOST } from './command-context.ts';
+import { buildSpecCommandContextFromFetch } from './command-context.ts';
 import { createSpecDocker } from './docker.ts';
 import { createSpecProgram } from './program.ts';
 import { createSpecRattleTree, SPEC_BAZEL_VERSION } from './rattle-tree.ts';
@@ -20,7 +24,6 @@ import { createTemporaryFolder } from './temporary-folder.ts';
 // A project of a program above the library geometry, a Rattle tree, and a fake Bazel that answers from files.
 export type SpecBazelProject = {
   projectFolderPath: string;
-  geometryFolderPath: string;
   rattleTreePath: string;
   bazelFolderPath: string;
   argumentsPath: string;
@@ -80,6 +83,7 @@ events_source='${params.eventsPath}'
 exit_code="$SPEC_BAZEL_EXIT_CODE"
 sleeps="$SPEC_BAZEL_SLEEP"
 tampers="$SPEC_BAZEL_TAMPER"
+form=''
 for argument in "$@"
 do
   case "$argument" in
@@ -95,6 +99,7 @@ do
       exit_code="\${SPEC_BAZEL_PLAIN_EXIT_CODE:-$SPEC_BAZEL_EXIT_CODE}"
       sleeps="\${SPEC_BAZEL_PLAIN_SLEEP:-$SPEC_BAZEL_SLEEP}"
       tampers=''
+      form=' in the plain form'
       ;;
   esac
 done
@@ -127,8 +132,8 @@ if [ -f '${params.profilePath}' ]
 then
   copy_lines '${params.profilePath}' "$profile_path"
 fi
-echo 'bazel says out'
-echo 'bazel says err' >&2
+echo "bazel says out$form"
+echo "bazel says err$form" >&2
 exit "$exit_code"
 `;
 };
@@ -152,7 +157,6 @@ export const createSpecBazelProject = async (): Promise<SpecBazelProject> =>
 
   const project: SpecBazelProject = {
     projectFolderPath: projectFolderPath,
-    geometryFolderPath: geometryFolderPath,
     rattleTreePath: rattleTreePath,
     bazelFolderPath: await createSpecProgram('bazel', buildFakeBazelScript(bazelPaths)),
     ...bazelPaths,
@@ -181,19 +185,51 @@ printf '%s\\n' "$*" >> '${project.trialCallsPath}'
   return project;
 };
 
-// The environment of bell in the project, with the values the fake Bazel reads.
-export const buildSpecBazelEnv = (
+// The environment of bell in the project, with the values the fake Bazel reads, for a Rattle tree of the store.
+export const buildSpecBazelStoreEnv = (
   project: SpecBazelProject,
   values: Record<string, string>,
 ): Record<string, string> =>
 {
   return {
     PATH: project.bazelFolderPath,
-    RATTLE_HOME: project.rattleTreePath,
     SPEC_BAZEL_VERSION: SPEC_BAZEL_VERSION,
     SPEC_BAZEL_EXIT_CODE: '0',
     ...values,
   };
+};
+
+// The same for the Rattle tree of the project, which RATTLE_HOME names.
+export const buildSpecBazelEnv = (
+  project: SpecBazelProject,
+  values: Record<string, string>,
+): Record<string, string> =>
+{
+  return buildSpecBazelStoreEnv(project, { RATTLE_HOME: project.rattleTreePath, ...values });
+};
+
+type SpecBazelContextParams = {
+  project: SpecBazelProject;
+  env: Record<string, string>;
+  proofKits?: ProofKitStore | undefined;
+  host?: CommandContext['host'] | undefined;
+  now?: (() => Date) | undefined;
+};
+
+// The context of bell in the project, which reaches no registry and no store but the one given.
+export const buildSpecBazelContext = (
+  params: SpecBazelContextParams & { report: ReportCommandEvent; },
+): CommandContext =>
+{
+  return buildSpecCommandContextFromFetch({
+    cwd: params.project.projectFolderPath,
+    env: params.env,
+    fetch: fetch,
+    proofKits: params.proofKits,
+    host: params.host,
+    now: params.now,
+    report: params.report,
+  });
 };
 
 export type SpecBazelCommandRun<TResult> = {
@@ -201,40 +237,27 @@ export type SpecBazelCommandRun<TResult> = {
   events: CommandEvent[];
 };
 
-// Runs the command in the project with a context that reaches no registry and no store but the one given.
-export const runSpecBazelCommand = async <TOptions extends CommandOptions, TResult>(params: {
-  command: CommandImplementation<TOptions, TResult>;
-  options: CommandOptionValues<TOptions>;
-  project: SpecBazelProject;
-  env: Record<string, string>;
-  proofKits?: ProofKitStore;
-  host?: CommandContext['host'];
-  now?: () => Date;
-}): Promise<SpecBazelCommandRun<TResult>> =>
+// Runs the command in the context of buildSpecBazelContext and records its events.
+export const runSpecBazelCommand = async <TOptions extends CommandOptions, TResult>(
+  params: SpecBazelContextParams & {
+    command: CommandImplementation<TOptions, TResult>;
+    options: CommandOptionValues<TOptions>;
+  },
+): Promise<SpecBazelCommandRun<TResult>> =>
 {
   const events: CommandEvent[] = [];
-  const contextParams: Parameters<typeof buildSpecCommandContextFromFetch>[0] = {
-    cwd: params.project.projectFolderPath,
+  const context = buildSpecBazelContext({
+    project: params.project,
     env: params.env,
-    fetch: fetch,
-    store: createPackageStore('/nowhere/store'),
-    proofKits: params.proofKits ?? createProofKitStore(await createTemporaryFolder()),
-    host: params.host ?? SPEC_SUPPORTED_HOST,
+    proofKits: params.proofKits,
+    host: params.host,
+    now: params.now,
     report: (event) =>
     {
       events.push(event);
     },
-  };
-
-  if (params.now !== undefined)
-  {
-    contextParams.now = params.now;
-  }
-
-  const outcome = await params.command.run(
-    { options: params.options, positionals: [] },
-    buildSpecCommandContextFromFetch(contextParams),
-  );
+  });
+  const outcome = await params.command.run({ options: params.options, positionals: [] }, context);
 
   return { outcome: outcome, events: events };
 };

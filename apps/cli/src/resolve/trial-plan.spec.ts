@@ -1,46 +1,31 @@
 import type { Lockfile } from '@rattlebell/contract/lockfile';
-import type { Integrity } from '@rattlebell/contract/versions';
 
 import { describe, expect, it } from 'vitest';
-
-import type { WorkspacePlan } from './workspace-plan.ts';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { integritySchema } from '@rattlebell/contract/versions';
 
-import { buildTrialCommand, formatPreparationKey, planTrial } from './trial-plan.ts';
-import { buildSpecWorkspaceCrate } from './workspace-plan.fixtures.ts';
+import { SPEC_INTEGRITY, SPEC_OTHER_INTEGRITY } from '../testing/project-crates.ts';
+import { buildTrialArguments, formatPreparationKey, planTrial } from './trial-plan.ts';
+import { buildSpecWorkspacePlan } from './workspace-plan.fixtures.ts';
 
-const specWorkspace: WorkspacePlan = {
-  workspaceFolderPath: '/work/app/.rattlebell/prove/workspace',
-  outputFolderPath: '/work/app/.rattlebell/prove',
-  files: [{ relativePath: 'MODULE.bazel', text: 'bazel_dep(name = "rattle")\n' }],
-  sourceCopies: [],
-  crates: [
-    buildSpecWorkspaceCrate({ name: 'geometry' }),
-    buildSpecWorkspaceCrate({ name: 'app', kind: 'program', dependencyNames: ['geometry'] }),
-  ],
-  buildFlags: ['--color=no'],
-  downloadFlags: { sparing: ['--spare'], plain: ['--plain'] },
-};
+const specWorkspace = buildSpecWorkspacePlan('prove');
 
-const buildSpecIntegrity = (letter: string): Integrity =>
-{
-  return integritySchema.parse(`sha256-${letter.repeat(43)}=`);
-};
+const specIntegrity = integritySchema.parse(SPEC_INTEGRITY);
+const specOtherIntegrity = integritySchema.parse(SPEC_OTHER_INTEGRITY);
 
 const buildSpecLockfile = (geometryEntry: Record<string, unknown>): Lockfile =>
 {
   return lockfileSchema.parse({ formatVersion: 1, packages: { geometry: { ...geometryEntry, dependencies: [] } } });
 };
 
-const specLockfile = buildSpecLockfile({ source: 'registry', version: '1.0.0', integrity: buildSpecIntegrity('A') });
+const specLockfile = buildSpecLockfile({ source: 'registry', version: '1.0.0', integrity: SPEC_INTEGRITY });
 
 const specKeyParams: Parameters<typeof formatPreparationKey>[0] = {
   workspace: specWorkspace,
   trial: planTrial(specWorkspace),
   lockfile: specLockfile,
-  integrities: { toolchainIntegrity: buildSpecIntegrity('A'), proofKitIntegrity: buildSpecIntegrity('A') },
+  integrities: { toolchainIntegrity: specIntegrity, proofKitIntegrity: specIntegrity },
   ownSourcePaths: ['src/main.rt'],
 };
 
@@ -62,14 +47,14 @@ describe('planTrial', () =>
   });
 });
 
-describe('buildTrialCommand', () =>
+describe('buildTrialArguments', () =>
 {
   it.each([
-    { only: null, command: ['/work/app/.rattlebell/prove/trial.sh'] },
-    { only: 'max', command: ['/work/app/.rattlebell/prove/trial.sh', '--only', 'max'] },
-  ])('starts the script for the prefix $only', (testCase) =>
+    { only: null, scriptArguments: [] },
+    { only: 'max', scriptArguments: ['--only', 'max'] },
+  ])('passes the prefix $only to the script', (testCase) =>
   {
-    expect(buildTrialCommand(planTrial(specWorkspace), testCase.only)).toEqual(testCase.command);
+    expect(buildTrialArguments(testCase.only)).toEqual(testCase.scriptArguments);
   });
 });
 
@@ -96,16 +81,16 @@ describe('formatPreparationKey', () =>
     {
       title: 'the integrity of a locked package',
       change: {
-        lockfile: buildSpecLockfile({ source: 'registry', version: '1.0.0', integrity: buildSpecIntegrity('E') }),
+        lockfile: buildSpecLockfile({ source: 'registry', version: '1.0.0', integrity: SPEC_OTHER_INTEGRITY }),
       },
     },
     {
       title: 'the integrity of the toolchain',
-      change: { integrities: { ...specKeyParams.integrities, toolchainIntegrity: buildSpecIntegrity('E') } },
+      change: { integrities: { ...specKeyParams.integrities, toolchainIntegrity: specOtherIntegrity } },
     },
     {
       title: 'the integrity of the proof kit',
-      change: { integrities: { ...specKeyParams.integrities, proofKitIntegrity: buildSpecIntegrity('E') } },
+      change: { integrities: { ...specKeyParams.integrities, proofKitIntegrity: specOtherIntegrity } },
     },
     { title: 'the paths of the own sources', change: { ownSourcePaths: ['src/extra.rt', 'src/main.rt'] } },
   ])('changes with $title', (testCase) =>

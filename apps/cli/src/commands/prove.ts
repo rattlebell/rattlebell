@@ -1,7 +1,7 @@
-import type { ChildProcessEnd, ChildProcessTimeout } from '@rattlebell/child-process/child-process';
+import type { ChildProcessEnd, ChildProcessLineReporter } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
+import type { Command, CommandContext, CommandEventCompilerOutput, ReportCommandEvent } from '../command.ts';
 import type { BazelWorkspace } from '../lib/bazel-workspace.ts';
 import type { ProveResult } from '../resolve/trial-outcome.ts';
 import type { TrialPlan } from '../resolve/trial-plan.ts';
@@ -9,9 +9,14 @@ import type { Bazel } from '../toolchain/bazel/bazel.ts';
 
 import { dirname, join } from 'node:path';
 
-import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 
-import { findBazelFault, openBazelWorkspace, runWithDownloadFallback } from '../lib/bazel-workspace.ts';
+import {
+  findBazelFault,
+  findLinkedSourcePath,
+  openBazelWorkspace,
+  runWithDownloadFallback,
+} from '../lib/bazel-workspace.ts';
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import {
   createFileWhole,
@@ -21,9 +26,9 @@ import {
   replaceFileWhole,
 } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
-import { isInterrupted } from '../resolve/bazel-end.ts';
+import { isInterrupted } from '../resolve/bazel/end.ts';
 import { getProveExitStatus, isDefaultTacticAdvised, readTrial } from '../resolve/trial-outcome.ts';
-import { buildTrialCommand, formatPreparationKey, planTrial } from '../resolve/trial-plan.ts';
+import { buildTrialArguments, formatPreparationKey, planTrial } from '../resolve/trial-plan.ts';
 
 const COMMAND_TEXT = 'bell prove';
 
@@ -68,37 +73,31 @@ const createDefaultTacticProofs = async (
   return { success: true, value: null };
 };
 
-// A line of Bazel or of the trial, shown only once the run it belongs to gives no answer.
-type HeldLine = {
-  stream: 'stdout' | 'stderr';
-  line: string;
+// A run of Bazel or of the trial, whose lines are shown only when it gives no answer.
+type HeldRun = {
+  // Its error says why the run never started, where the lines may name the cause, such as those of Docker.
+  end: BellResult<ChildProcessEnd>;
+  lines: CommandEventCompilerOutput[];
 };
 
-const runHoldingLines = (params: {
-  bazel: Bazel;
-  command: string[];
-  timeout: ChildProcessTimeout | null;
-  // Holds the lines of this run alone afterwards, none of a run before it.
-  heldLines: HeldLine[];
-}): Promise<BellResult<ChildProcessEnd>> =>
+const holdRunLines = async (
+  run: (onLine: ChildProcessLineReporter) => Promise<BellResult<ChildProcessEnd>>,
+): Promise<HeldRun> =>
 {
-  params.heldLines.splice(0);
-
-  return params.bazel.run({
-    command: params.command,
-    timeout: params.timeout,
-    onLine: (stream, line) =>
-    {
-      params.heldLines.push({ stream: stream, line: line });
-    },
-  });
-};
-
-const reportHeldLines = (heldLines: HeldLine[], report: ReportCommandEvent): void =>
-{
-  for (const heldLine of heldLines)
+  const lines: CommandEventCompilerOutput[] = [];
+  const end = await run((stream, line) =>
   {
-    report({ kind: 'compiler-output', stream: heldLine.stream, line: heldLine.line });
+    lines.push({ kind: 'compiler-output', stream: stream, line: line });
+  });
+
+  return { end: end, lines: lines };
+};
+
+const reportLines = (lines: CommandEventCompilerOutput[], report: ReportCommandEvent): void =>
+{
+  for (const line of lines)
+  {
+    report(line);
   }
 };
 
@@ -123,58 +122,77 @@ type TrialRound = {
   context: CommandContext;
 };
 
-const findPreparationRunFault = async (round: TrialRound, heldLines: HeldLine[]): Promise<BellError | null> =>
+const findBazelEndError = (bazel: Bazel, end: BellResult<ChildProcessEnd>): BellError | null =>
 {
-  const { workspace, context } = round;
-  const runs = await runWithDownloadFallback<ChildProcessEnd>({
-    workspace: workspace,
-    commands: round.trial.bazelCommands,
-    timeout: null,
-    now: context.now,
-    run: (command, timeout) =>
-    {
-      return runHoldingLines({ bazel: workspace.bazel, command: command, timeout: timeout, heldLines: heldLines });
-    },
-    findOpenEnd: (end) =>
-    {
-      return end.kind === 'exited' && end.exitCode === 0 ? null : end;
-    },
-    reportFallback: (end) =>
-    {
-      context.report({
-        kind: 'notice',
-        text: `Bazel ${
-          formatChildProcessOutcome(end)
-        } before the trial was prepared, so ${COMMAND_TEXT} prepares once more without sparing downloads.`,
-      });
-    },
-  });
-
-  if (!runs.success)
+  if (!end.success)
   {
-    return runs.error;
+    return end.error;
   }
 
-  const answered = runs.value.plain ?? { success: true, value: runs.value.sparing };
-
-  if (!answered.success)
-  {
-    return answered.error;
-  }
-
-  const end = answered.value;
-
-  if (end.kind === 'exited' && end.exitCode === 0)
+  if (hasSucceeded(end.value))
   {
     return null;
   }
 
-  return workspace.bazel.findHostFault({ end: end, failedActionExitCodes: [] }) ?? {
+  return bazel.findHostFault({ end: end.value, failedActionExitCodes: [] }) ?? {
     code: 'build-failed',
-    message: `Bazel ${formatChildProcessOutcome(end)} before the trial was prepared.`,
+    message: `Bazel ${formatChildProcessOutcome(end.value)} before the trial was prepared.`,
     fix:
       `If you stopped it, run \`${COMMAND_TEXT}\` again. Otherwise read the output of Bazel that ${COMMAND_TEXT} reported before this error and fix the cause it names, such as a dependency whose proofs fail, then run \`${COMMAND_TEXT}\` again.`,
   };
+};
+
+type PreparationFault = {
+  error: BellError;
+  // The lines of every run of Bazel, in their order: without a network, the sparing run alone may name the cause.
+  lines: CommandEventCompilerOutput[];
+};
+
+const findPreparationRunFault = async (round: TrialRound): Promise<PreparationFault | null> =>
+{
+  const runs = await runWithDownloadFallback<HeldRun>({
+    workspace: round.workspace,
+    commands: round.trial.bazelCommands,
+    timeout: null,
+    context: round.context,
+    run: async (command, timeout) =>
+    {
+      const run = await holdRunLines((onLine) =>
+      {
+        return round.workspace.bazel.run({ command: command, timeout: timeout, onLine: onLine });
+      });
+
+      return { success: true, value: run };
+    },
+    findOpenEnd: (run) =>
+    {
+      return run.end.success && !hasSucceeded(run.end.value) ? run.end.value : null;
+    },
+    fallbackText: `the trial was prepared, so ${COMMAND_TEXT} prepares`,
+  });
+
+  if (!runs.success)
+  {
+    return { error: runs.error, lines: [] };
+  }
+
+  const { sparing, plain } = runs.value;
+
+  if (plain === null)
+  {
+    const sparingError = findBazelEndError(round.workspace.bazel, sparing.end);
+
+    return sparingError === null ? null : { error: sparingError, lines: sparing.lines };
+  }
+
+  if (!plain.success)
+  {
+    return { error: plain.error, lines: sparing.lines };
+  }
+
+  const plainError = findBazelEndError(round.workspace.bazel, plain.value.end);
+
+  return plainError === null ? null : { error: plainError, lines: [...sparing.lines, ...plain.value.lines] };
 };
 
 // Builds what the trial needs and writes its script, then the key that says so.
@@ -197,14 +215,13 @@ const prepareTrial = async (round: TrialRound): Promise<BellError | null> =>
 
   round.context.report({ kind: 'activity', label: 'Preparing the trial with Bazel', progress: null });
 
-  const heldLines: HeldLine[] = [];
-  const runFault = await findPreparationRunFault(round, heldLines);
+  const runFault = await findPreparationRunFault(round);
 
   if (runFault !== null)
   {
-    reportHeldLines(heldLines, round.context.report);
+    reportLines(runFault.lines, round.context.report);
 
-    return runFault;
+    return runFault.error;
   }
 
   if (round.key === null)
@@ -225,7 +242,7 @@ type TrialRunAnswered = {
 type TrialRunUnanswered = {
   isAnswered: false;
   hasBeenInterrupted: boolean;
-  heldLines: HeldLine[];
+  lines: CommandEventCompilerOutput[];
   error: BellError;
 };
 
@@ -233,24 +250,23 @@ type TrialRun = TrialRunAnswered | TrialRunUnanswered;
 
 const runTrial = async (round: TrialRound): Promise<TrialRun> =>
 {
-  const { bazel } = round.workspace;
-  const heldLines: HeldLine[] = [];
-
   round.context.report({ kind: 'activity', label: 'Trying the goals of the project', progress: null });
 
-  const end = await runHoldingLines({
-    bazel: bazel,
-    command: buildTrialCommand(round.trial, round.only),
-    timeout: null,
-    heldLines: heldLines,
+  const { end, lines } = await holdRunLines((onLine) =>
+  {
+    return round.workspace.bazel.runTrial({
+      scriptPath: round.trial.scriptPath,
+      scriptArguments: buildTrialArguments(round.only),
+      onLine: onLine,
+    });
   });
 
   if (!end.success)
   {
-    return { isAnswered: false, hasBeenInterrupted: false, heldLines: heldLines, error: end.error };
+    return { isAnswered: false, hasBeenInterrupted: false, lines: lines, error: end.error };
   }
 
-  const errorLines = heldLines.filter((heldLine) => heldLine.stream === 'stderr').map((heldLine) => heldLine.line);
+  const errorLines = lines.filter((line) => line.stream === 'stderr').map((line) => line.line);
   const result = readTrial({
     text: errorLines.join('\n'),
     end: end.value,
@@ -262,13 +278,11 @@ const runTrial = async (round: TrialRound): Promise<TrialRun> =>
     return { isAnswered: true, result: result };
   }
 
-  const hostFault = bazel.findHostFault({ end: end.value, failedActionExitCodes: [] });
-
   return {
     isAnswered: false,
     hasBeenInterrupted: isInterrupted(end.value),
-    heldLines: heldLines,
-    error: hostFault ?? {
+    lines: lines,
+    error: round.workspace.bazel.findTrialHostFault(end.value) ?? {
       code: 'build-failed',
       message: `The trial ${formatChildProcessOutcome(end.value)} without an answer of Rattle.`,
       fix:
@@ -284,7 +298,7 @@ const finishTrial = (run: TrialRun, report: ReportCommandEvent): BellResult<Prov
     return { success: true, value: run.result };
   }
 
-  reportHeldLines(run.heldLines, report);
+  reportLines(run.lines, report);
 
   return { success: false, error: run.error };
 };
@@ -365,7 +379,23 @@ export const proveCommand: Command<'prove', ProveResult> = {
       return installed;
     }
 
-    if (input.options['default-tactic'])
+    const linkedProofsPath = await findLinkedSourcePath(installed.value.project.folderPath, PROOFS_ROOT_PATH);
+
+    if (!linkedProofsPath.success)
+    {
+      return linkedProofsPath;
+    }
+
+    if (linkedProofsPath.value !== null)
+    {
+      context.report({
+        kind: 'notice',
+        text:
+          `${linkedProofsPath.value} is a link, and bell reads no link, so no proof it leads to counts. Put the files themselves in its place.`,
+      });
+    }
+
+    if (input.options['default-tactic'] && linkedProofsPath.value === null)
     {
       const proofs = await createDefaultTacticProofs(installed.value.project.folderPath, context.report);
 
@@ -404,7 +434,9 @@ export const proveCommand: Command<'prove', ProveResult> = {
       context: context,
     });
 
-    if (proved.success && isDefaultTacticAdvised(proved.value) && !ownSourcePaths.includes(PROOFS_ROOT_PATH))
+    const isProofsRootMissing = linkedProofsPath.value === null && !ownSourcePaths.includes(PROOFS_ROOT_PATH);
+
+    if (proved.success && isDefaultTacticAdvised(proved.value) && isProofsRootMissing)
     {
       context.report({
         kind: 'notice',
@@ -417,7 +449,8 @@ export const proveCommand: Command<'prove', ProveResult> = {
   },
   text: (result) =>
   {
-    const summary = `${formatCountLine(result)}\nOnly \`bell check\` gives the verdict.`;
+    const summary = `${formatCountLine(result)}
+Only \`bell check\` gives the verdict.`;
 
     return [...result.reports, summary].join('\n\n');
   },

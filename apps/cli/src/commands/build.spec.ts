@@ -11,7 +11,6 @@ import { integritySchema } from '@rattlebell/contract/versions';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadManifest } from '../lib/project.ts';
-import { createPackageStore } from '../lib/store.ts';
 import { createToolchainStore } from '../lib/toolchain-store.ts';
 import { planBuild } from '../resolve/build-plan.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -27,6 +26,7 @@ import { isPathPresent } from '../testing/path-presence.ts';
 import {
   arrangeSpecInstalledProject,
   SPEC_LOCKED_TOOLCHAIN,
+  SPEC_OTHER_INTEGRITY,
   specAppLockfile,
   specAppManifest,
   specGeometryManifest,
@@ -127,7 +127,6 @@ const buildSpecContext = (params: {
     cwd: params.fixture.projectFolderPath,
     env: params.env,
     fetch: fetch,
-    store: createPackageStore('/nowhere/store'),
     toolchains: params.toolchains,
     host: params.host,
     report: (event) =>
@@ -459,7 +458,7 @@ describe('buildCommand', () =>
       projectFolderPath: fixture.projectFolderPath,
       projectManifest: specPinnedAppManifest,
     });
-    const installed = await installSpecToolchain(fixture, `sha256-${'B'.repeat(43)}=`);
+    const installed = await installSpecToolchain(fixture, SPEC_OTHER_INTEGRITY);
 
     const outcome = await runSpecBuild({
       fixture: fixture,
@@ -477,13 +476,7 @@ describe('buildCommand', () =>
     arrangeSpecInstalledProject({
       projectFolderPath: fixture.projectFolderPath,
       projectManifest: specPinnedAppManifest,
-    });
-    vi.mocked(loadInstalledProjectFiles).mockResolvedValue({
-      success: true,
-      value: {
-        project: { folderPath: fixture.projectFolderPath, manifest: specPinnedAppManifest },
-        lockfile: lockfileSchema.parse({ formatVersion: 1, packages: specAppLockfile.packages }),
-      },
+      lockfile: lockfileSchema.parse({ formatVersion: 1, packages: specAppLockfile.packages }),
     });
     const installed = await installSpecToolchain(fixture);
 
