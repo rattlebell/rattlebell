@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { PlatformCheckRefusal } from './platform-checks.ts';
+
 import { bellErrorSchema } from './errors.ts';
 import { CHECK_GOAL_MAX_COUNT, CHECK_SOURCE_MESSAGE_MAX_LENGTH } from './limits.ts';
 import { packageNameSchema } from './names.ts';
@@ -41,6 +43,12 @@ export const checkCommandRefusalSchema = z.discriminatedUnion('kind', [
 
 export type CheckCommandRefusal = z.infer<typeof checkCommandRefusalSchema>;
 
+// Whether the refusal is of a kind the platform knows, and not of bell check alone.
+export const isPlatformCheckRefusal = (refusal: CheckCommandRefusal): refusal is PlatformCheckRefusal =>
+{
+  return platformCheckRefusalSchema.options.some((option) => option.shape.kind.value === refusal.kind);
+};
+
 // The cause of an undecided package and the fault of the machine are for the reader of the output; a program reads only
 // the state.
 export const checkCommandResultSchema = z.object({
@@ -65,6 +73,31 @@ export const checkCommandResultSchema = z.object({
 export type CheckCommandResult = z.infer<typeof checkCommandResultSchema>;
 
 export type CheckCommandPackage = CheckCommandResult['packages'][number];
+
+// The refusal at the end of the chain of refused dependencies, the given one where it names no dependency. Null where
+// the chain leads to no refused entry or in a circle.
+export const findRootRefusal = (
+  refusal: CheckCommandRefusal,
+  packages: CheckCommandPackage[],
+): CheckCommandRefusal | null =>
+{
+  if (refusal.kind !== 'dependency-refused')
+  {
+    return refusal;
+  }
+
+  const dependency = packages.find((candidate) =>
+    candidate.name === refusal.name && candidate.version === refusal.version
+  );
+
+  if (dependency?.state !== 'refused')
+  {
+    return null;
+  }
+
+  // Each entry leads on once, so a circle ends at a missing one.
+  return findRootRefusal(dependency.refusal, packages.filter((candidate) => candidate !== dependency));
+};
 
 export const checkCommandJsonDocumentSchema = buildCommandJsonDocumentSchema(checkCommandResultSchema);
 

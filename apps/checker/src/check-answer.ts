@@ -1,7 +1,6 @@
 import type {
   CheckCommandJsonDocument,
   CheckCommandPackage,
-  CheckCommandRefusal,
   CheckCommandResult,
 } from '@rattlebell/contract/command-json';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -14,7 +13,11 @@ import type { Version } from '@rattlebell/contract/versions';
 
 import type { CommandOutput } from './command-output.ts';
 
-import { checkCommandJsonDocumentSchema } from '@rattlebell/contract/command-json';
+import {
+  checkCommandJsonDocumentSchema,
+  findRootRefusal,
+  isPlatformCheckRefusal,
+} from '@rattlebell/contract/command-json';
 import { listPackageEntries } from '@rattlebell/contract/names';
 import { platformCheckIdentitySchema } from '@rattlebell/contract/platform-checks';
 
@@ -80,31 +83,6 @@ const isPackageSetOfCheck = (packages: CheckCommandPackage[], check: PlatformChe
   return expected.every(([name, version]) => versionsByName.get(name) === version);
 };
 
-// The refusal at the end of the chain of refused dependencies, the given one where it names no dependency. Null where
-// the chain leads to no refused entry or in a circle.
-const findRootRefusal = (
-  refusal: CheckCommandRefusal,
-  packages: CheckCommandPackage[],
-): CheckCommandRefusal | null =>
-{
-  if (refusal.kind !== 'dependency-refused')
-  {
-    return refusal;
-  }
-
-  const dependency = packages.find((candidate) =>
-    candidate.name === refusal.name && candidate.version === refusal.version
-  );
-
-  if (dependency?.state !== 'refused')
-  {
-    return null;
-  }
-
-  // Each entry leads on once, so a circle ends at a missing one.
-  return findRootRefusal(dependency.refusal, packages.filter((candidate) => candidate !== dependency));
-};
-
 const resultToAnswer = (params: {
   check: PlatformCheck;
   rootName: PackageName;
@@ -152,8 +130,7 @@ const resultToAnswer = (params: {
     {
       const refusal = entry.refusal;
 
-      // The registry knows no such refusal.
-      if (refusal.kind === 'source-rejected')
+      if (!isPlatformCheckRefusal(refusal))
       {
         return buildUndecidedAnswer(params.check, 'Rattle rejects the source of the version under check');
       }
@@ -169,7 +146,7 @@ const resultToAnswer = (params: {
       }
 
       // The registry would store a refusal whose cause it does not know.
-      if (rootRefusal.kind === 'source-rejected')
+      if (!isPlatformCheckRefusal(rootRefusal))
       {
         return buildUndecidedAnswer(
           params.check,

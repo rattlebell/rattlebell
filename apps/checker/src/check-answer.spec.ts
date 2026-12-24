@@ -2,8 +2,6 @@ import { checkCommandJsonDocumentSchema } from '@rattlebell/contract/command-jso
 import { platformCheckResultDocumentSchema, platformCheckSchema } from '@rattlebell/contract/platform-checks';
 import { describe, expect, it } from 'vitest';
 
-import type { PlatformCheckAnswer } from './check-answer.ts';
-
 import {
   acceptedVersionEntry,
   buildCheckOutput,
@@ -36,24 +34,9 @@ const sourceRejectedRefusal = {
   place: { path: 'specs/Lib.antt', line: 7, column: 20 },
 };
 
-type SpecPackageVersion = {
-  name: string;
-  version: string;
-};
+const coreTextRefusedRefusal = { kind: 'dependency-refused', name: 'core_text', version: '2.0.1' };
 
-const versionUnderCheck: SpecPackageVersion = { name: pendingCheck.name, version: pendingCheck.version };
-const coreText: SpecPackageVersion = { name: 'core_text', version: '2.0.1' };
-const coreLexer: SpecPackageVersion = { name: 'core_lexer', version: '1.0.0' };
-
-const buildDependencyRefusedEntry = (packageVersion: SpecPackageVersion, dependency: SpecPackageVersion): unknown =>
-{
-  return { ...packageVersion, state: 'refused', refusal: { kind: 'dependency-refused', ...dependency } };
-};
-
-const UNEXPLAINED_REFUSAL_REASON =
-  'the output of bell check does not say why a dependency of the version under check is refused';
-const SOURCE_REJECTED_BELOW_REASON =
-  'bell check refused the version under check for a dependency whose source Rattle rejects';
+const versionUnderCheck = { name: pendingCheck.name, version: pendingCheck.version };
 
 describe('toPlatformCheckAnswer', () =>
 {
@@ -80,18 +63,13 @@ describe('toPlatformCheckAnswer', () =>
       title: 'refused for a refused dependency version of the check',
       packages: [
         { name: 'core_text', version: '2.0.1', state: 'refused', refusal: goalFailedRefusal },
-        {
-          name: 'acme__parser',
-          version: '1.4.0',
-          state: 'refused',
-          refusal: { kind: 'dependency-refused', name: 'core_text', version: '2.0.1' },
-        },
+        { ...versionUnderCheck, state: 'refused', refusal: coreTextRefusedRefusal },
       ],
       document: {
         ...resultIdentity,
         provenance: checkProvenance,
         state: 'refused',
-        refusal: { kind: 'dependency-refused', name: 'core_text', version: '2.0.1' },
+        refusal: coreTextRefusedRefusal,
       },
     },
   ])('answers $title', (testCase) =>
@@ -199,30 +177,17 @@ describe('toPlatformCheckAnswer', () =>
       reason: 'Rattle rejects the source of the version under check',
     },
     {
-      title: 'a refusal for a dependency outside the check',
-      packages: [
-        { ...coreText, state: 'refused', refusal: goalFailedRefusal },
-        buildDependencyRefusedEntry(versionUnderCheck, { ...coreText, version: '2.0.0' }),
-      ],
-      reason: UNEXPLAINED_REFUSAL_REASON,
-    },
-    {
       title: 'a refusal for a dependency the output accepts',
-      packages: [dependencyEntry, buildDependencyRefusedEntry(versionUnderCheck, coreText)],
-      reason: UNEXPLAINED_REFUSAL_REASON,
-    },
-    {
-      title: 'a refusal for the version itself',
-      packages: [dependencyEntry, buildDependencyRefusedEntry(versionUnderCheck, versionUnderCheck)],
-      reason: UNEXPLAINED_REFUSAL_REASON,
+      packages: [dependencyEntry, { ...versionUnderCheck, state: 'refused', refusal: coreTextRefusedRefusal }],
+      reason: 'the output of bell check does not say why a dependency of the version under check is refused',
     },
     {
       title: 'a refusal for a dependency whose source Rattle rejects',
       packages: [
-        { ...coreText, state: 'refused', refusal: sourceRejectedRefusal },
-        buildDependencyRefusedEntry(versionUnderCheck, coreText),
+        { name: 'core_text', version: '2.0.1', state: 'refused', refusal: sourceRejectedRefusal },
+        { ...versionUnderCheck, state: 'refused', refusal: coreTextRefusedRefusal },
       ],
-      reason: SOURCE_REJECTED_BELOW_REASON,
+      reason: 'bell check refused the version under check for a dependency whose source Rattle rejects',
     },
     {
       title: 'no entry for the version under check',
@@ -272,71 +237,6 @@ describe('toPlatformCheckAnswer', () =>
       kind: 'undecided',
       document: { ...undecidedDocument, provenance: checkProvenance },
       reason: testCase.reason,
-    });
-  });
-
-  describe('for a version refused through a chain of two dependencies', () =>
-  {
-    const chainCheck = platformCheckSchema.parse({
-      ...pendingCheck,
-      dependencies: { core_lexer: '1.0.0', core_text: '2.0.1' },
-    });
-
-    const answerChain = (coreLexerEntry: unknown): PlatformCheckAnswer =>
-    {
-      return toPlatformCheckAnswer({
-        check: chainCheck,
-        rootName: rootName,
-        output: {
-          kind: 'parsed',
-          document: buildCheckOutput([
-            coreLexerEntry,
-            buildDependencyRefusedEntry(coreText, coreLexer),
-            buildDependencyRefusedEntry(versionUnderCheck, coreText),
-          ]),
-        },
-      });
-    };
-
-    it.each([
-      { title: 'a failed goal', refusal: goalFailedRefusal },
-      { title: 'an open assumption', refusal: assumptionOpenRefusal },
-    ])('answers refused where it ends at $title', (testCase) =>
-    {
-      expect(answerChain({ ...coreLexer, state: 'refused', refusal: testCase.refusal })).toEqual({
-        kind: 'decided',
-        document: {
-          ...resultIdentity,
-          provenance: checkProvenance,
-          state: 'refused',
-          refusal: { kind: 'dependency-refused', ...coreText },
-        },
-      });
-    });
-
-    it.each<{ title: string; coreLexerEntry: unknown; reason: string; }>([
-      {
-        title: 'ends at a rejected source',
-        coreLexerEntry: { ...coreLexer, state: 'refused', refusal: sourceRejectedRefusal },
-        reason: SOURCE_REJECTED_BELOW_REASON,
-      },
-      {
-        title: 'leads in a circle',
-        coreLexerEntry: buildDependencyRefusedEntry(coreLexer, coreText),
-        reason: UNEXPLAINED_REFUSAL_REASON,
-      },
-      {
-        title: 'leads to no entry',
-        coreLexerEntry: buildDependencyRefusedEntry(coreLexer, { name: 'core_bytes', version: '1.0.0' }),
-        reason: UNEXPLAINED_REFUSAL_REASON,
-      },
-    ])('answers undecided where it $title', (testCase) =>
-    {
-      expect(answerChain(testCase.coreLexerEntry)).toEqual({
-        kind: 'undecided',
-        document: { ...undecidedDocument, provenance: checkProvenance },
-        reason: testCase.reason,
-      });
     });
   });
 

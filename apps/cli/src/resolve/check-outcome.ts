@@ -7,6 +7,7 @@ import type { RattleError } from './rattle-errors.ts';
 import type { WorkspaceCrate, WorkspaceTarget } from './workspace-plan.ts';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+import { findRootRefusal, isPlatformCheckRefusal } from '@rattlebell/contract/command-json';
 import {
   CHECK_GOAL_MAX_COUNT,
   CHECK_SOURCE_MESSAGE_MAX_LENGTH,
@@ -477,22 +478,6 @@ const getResultBelow = (params: {
   return result;
 };
 
-// Whether the refusal is a rejected source, or names a dependency whose refusal leads to one.
-const restsOnRejectedSource = (
-  result: PackageCheckResultRefused,
-  resultsBelow: Map<PackageName, PackageCheckResult>,
-): boolean =>
-{
-  if (result.refusal.kind !== 'dependency-refused')
-  {
-    return result.refusal.kind === 'source-rejected';
-  }
-
-  const resultBelow = getResultBelow({ dependencyName: result.refusal.name, resultsBelow: resultsBelow });
-
-  return resultBelow.state === 'refused' && restsOnRejectedSource(resultBelow, resultsBelow);
-};
-
 const decideNotBuilt = (
   cause: TargetNotBuiltCause,
   resultsBelow: Map<PackageName, PackageCheckResult>,
@@ -509,10 +494,15 @@ const decideNotBuilt = (
       const refusedDependencies = dependencyResults
         .filter((result) => result.state === 'refused')
         .toSorted((left, right) => compareCodeUnits(left.name, right.name));
-      // One entry names one dependency, and the platform stores no refusal that rests on a rejected source, so a
-      // dependency refused for its proof goes before one refused for its source.
-      const refusedDependency = refusedDependencies.find((result) => !restsOnRejectedSource(result, resultsBelow))
-        ?? refusedDependencies[0];
+      const packagesBelow = [...resultsBelow.values()];
+      // One entry names one dependency, and the platform stores no refusal that rests on one it does not know, so a
+      // dependency whose root refusal it knows goes first.
+      const refusedDependency = refusedDependencies.find((result) =>
+      {
+        const rootRefusal = findRootRefusal(result.refusal, packagesBelow);
+
+        return rootRefusal !== null && isPlatformCheckRefusal(rootRefusal);
+      }) ?? refusedDependencies[0];
 
       if (refusedDependency === undefined)
       {
