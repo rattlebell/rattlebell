@@ -10,7 +10,7 @@ The checker starts as root and runs every `bell` command as the user `checker`. 
 
 1. It reads its settings from the environment of the container, and loads the check from the registry. The check must still be `pending`, and name the same package, version, and toolchain, its commit and its target, the container was started for.
 2. It writes a throwaway project into the home of `checker`: a private `rattlebell.json` that pins the toolchain of the check with `rattle`, sets `minimumReleaseAgeHours` to `0`, and lists the version under check and every dependency version of the check in `failedProofDependencies`, each at its exact version, with no overrides, and an empty `src/lib.rt`.
-3. It starts a registry origin on the loopback address of the container. The origin answers the archives of packages, toolchains, and proof kits from the storage of the registry, passes the API of the registry on to the registry, and answers everything else with 404.
+3. It starts a registry origin on the loopback address of the container. The origin answers the archives of packages, toolchains, and proof kits from the storage of the registry, passes the API of the registry on to the registry, and answers everything else with 404. So a check takes the proof kit from that storage too, and never follows the [redirect to GitHub](/docs/toolchains#proof-kits) other downloads of a kit take.
 4. As `checker`, it runs `bell toolchain install --proof-kit` and `bell install` against that origin. This is bell's own install, with its check of each archive against the integrity the index document and the toolchain list name.
 5. It closes the origin, and runs `bell check --json` as `checker`, with a timeout that leaves room for the steps after it.
 6. It kills every process of `checker`, the Bazel server among them.
@@ -117,3 +117,5 @@ docker run --rm --user checker --env HOME=/home/checker \
 Then the same with `install`, and with `check`. The check needs the network for the Bazel modules of the Rattle tree, unless the proof kit carries them.
 
 A toolchain the registry lists without a proof kit ends `bell toolchain install --proof-kit` with `proof-kit-not-found`. For such a toolchain the checker answers `undecided`, and you run the check with a Rattle tree of your own in `RATTLE_HOME` and `bell toolchain install` without `--proof-kit`; see [The Rattle tree](/docs/checking#the-rattle-tree). Mount the tree into the container and pass `--env RATTLE_HOME=<its path in the container>`. The machine and the cost are those of any check; see [The machine](/docs/checking#the-machine).
+
+Your own install downloads the kit as any other does, from GitHub or from the registry, so it can also end with `proof-kit-unavailable`, which says nothing about the check of the platform; run it again later.

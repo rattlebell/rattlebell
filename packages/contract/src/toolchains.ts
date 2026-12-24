@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import type { Integrity } from './versions.ts';
+
 import { buildKnownListSchema } from './known-values.ts';
 import { libraryCrateNameSchema } from './names.ts';
 import { integritySchema } from './versions.ts';
@@ -39,6 +41,8 @@ export const toolchainBuildSchema = z.object({
   finishedAt: z.iso.datetime(),
 });
 
+export type ToolchainBuild = z.infer<typeof toolchainBuildSchema>;
+
 // The proof kit the registry built for a toolchain: the Bazel module of Rattle with the recorded results of its proofs.
 // Its evidence is the one build whose archive the registry serves; no second build of it is compared.
 export const indexProofKitSchema = z.object({
@@ -73,6 +77,33 @@ export const toolchainIndexDocumentSchema = z.object({
 });
 
 export type ToolchainIndexDocument = z.infer<typeof toolchainIndexDocumentSchema>;
+
+// What names one proof kit archive: its toolchain and its own SHA-256.
+export type ProofKitIdentity = ToolchainIdentity & {
+  proofKitIntegrity: Integrity;
+};
+
+export type ListedProofKit = ProofKitIdentity & {
+  sizeBytes: number;
+};
+
+export const listProofKits = (toolchains: IndexToolchain[]): ListedProofKit[] =>
+{
+  return toolchains.flatMap((toolchain) =>
+  {
+    if (toolchain.proofKit === undefined)
+    {
+      return [];
+    }
+
+    return [{
+      target: toolchain.target,
+      rattle: toolchain.rattle,
+      proofKitIntegrity: toolchain.proofKit.integrity,
+      sizeBytes: toolchain.proofKit.sizeBytes,
+    }];
+  });
+};
 
 // The figure of the library crates proved with the newest verified toolchain; null while that toolchain has no kit that
 // names its crates, never the figure of an older kit.

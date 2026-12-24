@@ -37,10 +37,11 @@ Watch the repository to see each one arrive.
 | ------------------------ | ----------------------------------------------------------------- |
 | `apps/cli`               | the command `bell`, published to npm as `rattlebell`              |
 | `apps/checker`           | the platform checker: runs `bell check` on one published version  |
+| `apps/kit-publisher`     | the hourly job that publishes the proof kits as GitHub releases   |
 | `packages/contract`      | the formats that cross a boundary, and the client of the registry |
 | `packages/resolver`      | the search for dependency versions, for `bell` and the registry   |
 | `packages/archive`       | the tarballs of packages: pack, inspect, unpack                   |
-| `packages/child-process` | the runner of a child process, for the CLI and the checker        |
+| `packages/child-process` | the runner of a child process, for every app                      |
 | `packages/release`       | the release of an app: its bundle, its notices, its release tag   |
 | `examples`               | three small packages of Rattle source                             |
 | `docs`                   | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |

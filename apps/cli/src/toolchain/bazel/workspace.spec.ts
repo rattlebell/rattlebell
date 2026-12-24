@@ -13,11 +13,11 @@ import { join } from 'node:path';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { hasSucceeded } from '@rattlebell/child-process/child-process';
+import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 
 import { buildSpecBazelContext, buildSpecBazelEnv, createSpecBazelProject } from '../../testing/bazel.ts';
 import { getSpecError, getSpecValue } from '../../testing/bell-result.ts';
 import { isPathPresent } from '../../testing/path-presence.ts';
-import { createSpecProgram } from '../../testing/program.ts';
 import { specAppLockfile, specAppManifest, specGeometryManifest } from '../../testing/project-crates.ts';
 import { findBazelFault, openBazelWorkspace, runWithDownloadFallback } from './workspace.ts';
 
