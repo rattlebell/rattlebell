@@ -177,7 +177,7 @@ A round has two steps:
 
 `bell prove` keeps a preparation and prepares again only when something Bazel reads has changed: a new, renamed, or removed source file, a changed dependency, another toolchain or proof kit, or a new version of `bell` that writes its workspace in another way. An edit of a file needs no preparation. In two cases every round prepares, since nothing names the exact content Bazel would read: with `RATTLE_HOME`, and with a path dependency.
 
-On an x86-64 Linux machine with 4 CPUs and 15 GB of memory, the first preparation of a package of three functions took about 20 s, and a round after an edit of one function less than 2 s.
+On an x86-64 Linux machine with 4 CPUs and 15 GB of memory, the first round of a package of three functions took about 20 s, a round after an edit of one function about 2 s, and a round that prepared again 3 to 4 s, or about 20 s once Bazel had ended its server.
 
 When a kept preparation gives no answer, such as after you removed the output of Bazel, `bell prove` says so and prepares anew once. When the trial of a fresh preparation gives none either, it prints what the trial printed and ends with an error, mostly `build-failed`. When the preparation itself fails, such as for a dependency whose proofs fail, it prints the lines of Bazel and ends the same way.
 
