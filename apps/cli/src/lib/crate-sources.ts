@@ -1,12 +1,14 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { copyFile, readdir } from 'node:fs/promises';
+import type { CrateSourceCopy } from '../resolve/workspace-plan.ts';
+
+import { copyFile, lstat, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
 import { isCrateSourceFolderPath, isCrateSourcePath } from '../resolve/workspace-plan.ts';
-import { attemptFileSystemCall, createFolder } from './file-system.ts';
+import { attemptFileSystemCall, attemptFileSystemCallTolerating, createFolder } from './file-system.ts';
 
 const copyCrateSourceFile = async (params: {
   sourcePath: string;
@@ -98,10 +100,7 @@ const copyCrateSourceFolder = async (params: {
 // Copies each regular file of the package that the rules of Rattle read into the folder of its crate in the workspace;
 // a link, a build file, and every other file stay out. Answers the copied paths, relative to the package and in the
 // order of their code units.
-export const copyCrateSources = async (params: {
-  packageFolderPath: string;
-  workspaceCrateFolderPath: string;
-}): Promise<BellResult<string[]>> =>
+export const copyCrateSources = async (params: CrateSourceCopy): Promise<BellResult<string[]>> =>
 {
   const copiedPaths = await copyCrateSourceFolder({
     packageFolderPath: params.packageFolderPath,
@@ -115,4 +114,38 @@ export const copyCrateSources = async (params: {
   }
 
   return { success: true, value: copiedPaths.value.toSorted(compareCodeUnits) };
+};
+
+// The first entry on the way to a source of a package that is a link, relative to the package; null when none is. No
+// workspace takes a link or what it leads to.
+export const findLinkedSourcePath = async (
+  packageFolderPath: string,
+  sourcePath: string,
+): Promise<BellResult<string | null>> =>
+{
+  const segments = sourcePath.split('/');
+  const entryPaths = segments.map((_, i) => segments.slice(0, i + 1).join('/'));
+
+  for (const entryPath of entryPaths)
+  {
+    const path = join(packageFolderPath, entryPath);
+    const stats = await attemptFileSystemCallTolerating({
+      action: 'read',
+      path: path,
+      toleratedSystemCodes: ['ENOENT', 'ENOTDIR'],
+      call: () => lstat(path),
+    });
+
+    if (!stats.success)
+    {
+      return stats;
+    }
+
+    if (stats.value?.isSymbolicLink() === true)
+    {
+      return { success: true, value: entryPath };
+    }
+  }
+
+  return { success: true, value: null };
 };

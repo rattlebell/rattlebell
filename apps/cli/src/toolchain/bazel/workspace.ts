@@ -2,29 +2,29 @@ import type { ChildProcessEnd, ChildProcessTimeout } from '@rattlebell/child-pro
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ArchiveIntegrities } from '@rattlebell/contract/platform-checks';
 
-import type { CommandContext } from '../command.ts';
-import type { BazelCommands, WorkspacePlan } from '../resolve/workspace-plan.ts';
-import type { Bazel } from '../toolchain/bazel/bazel.ts';
-import type { CompilerRoute, VerifiedBuildCommandText } from '../toolchain/host.ts';
-import type { RattleTreeFolderFound } from '../toolchain/rattle-home.ts';
-import type { InstalledCrates } from './crate-manifests.ts';
-import type { ProofKitStoreReader } from './toolchain-store.ts';
+import type { CommandContext } from '../../command.ts';
+import type { InstalledCrates } from '../../lib/crate-manifests.ts';
+import type { ProofKitStoreReader } from '../../lib/toolchain-store.ts';
+import type { BazelCommands, WorkspacePlan } from '../../resolve/workspace-plan.ts';
+import type { CompilerRoute, VerifiedBuildCommandText } from '../host.ts';
+import type { RattleTreeFolderFound } from '../rattle-home.ts';
+import type { Bazel } from './bazel.ts';
 
-import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
 import { buildChildProcessEnv, formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 
-import { hasBazelEndedByItself } from '../resolve/bazel/end.ts';
-import { findBazelVersionFault } from '../resolve/bazel/version.ts';
-import { planWorkspace } from '../resolve/workspace-plan.ts';
-import { createContainerBazel } from '../toolchain/bazel/container.ts';
-import { createNativeBazel } from '../toolchain/bazel/native.ts';
-import { hostToCompilerRoute } from '../toolchain/host.ts';
-import { findTreeX86ModelPath, findVerifiedBuildTree, loadTreeDownloads } from '../toolchain/rattle-tree.ts';
-import { copyCrateSources } from './crate-sources.ts';
-import { attemptFileSystemCall, attemptFileSystemCallTolerating, emptyFolder } from './file-system.ts';
-import { formatCount } from './format-count.ts';
+import { copyCrateSources } from '../../lib/crate-sources.ts';
+import { attemptFileSystemCall, emptyFolder } from '../../lib/file-system.ts';
+import { formatCount } from '../../lib/format-count.ts';
+import { hasBazelEndedByItself } from '../../resolve/bazel/end.ts';
+import { findBazelVersionFault } from '../../resolve/bazel/version.ts';
+import { planWorkspace } from '../../resolve/workspace-plan.ts';
+import { hostToCompilerRoute } from '../host.ts';
+import { findTreeX86ModelPath, findVerifiedBuildTree, loadTreeDownloads } from '../rattle-tree.ts';
+import { createContainerBazel } from './container.ts';
+import { createNativeBazel } from './native.ts';
 
 // The written workspace of a verified build, and a Bazel that runs in it.
 export type BazelWorkspace = {
@@ -72,40 +72,6 @@ const loadArchiveIntegrities = async (
       };
     }
   }
-};
-
-// The first entry on the way to a source of a package that is a link, relative to the package; null when none is. No
-// workspace takes a link or what it leads to.
-export const findLinkedSourcePath = async (
-  packageFolderPath: string,
-  sourcePath: string,
-): Promise<BellResult<string | null>> =>
-{
-  const segments = sourcePath.split('/');
-  const entryPaths = segments.map((_, i) => segments.slice(0, i + 1).join('/'));
-
-  for (const entryPath of entryPaths)
-  {
-    const path = join(packageFolderPath, entryPath);
-    const stats = await attemptFileSystemCallTolerating({
-      action: 'read',
-      path: path,
-      toleratedSystemCodes: ['ENOENT', 'ENOTDIR'],
-      call: () => lstat(path),
-    });
-
-    if (!stats.success)
-    {
-      return stats;
-    }
-
-    if (stats.value?.isSymbolicLink() === true)
-    {
-      return { success: true, value: entryPath };
-    }
-  }
-
-  return { success: true, value: null };
 };
 
 // Answers the ownSourcePaths.

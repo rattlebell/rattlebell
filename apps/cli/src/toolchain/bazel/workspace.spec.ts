@@ -3,29 +3,23 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { ChildProcessEnd, ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import type { CommandEvent } from '../command.ts';
-import type { SpecBazelProject } from '../testing/bazel.ts';
-import type { VerifiedBuildCommandText } from '../toolchain/host.ts';
-import type { BazelWorkspace } from './bazel-workspace.ts';
+import type { CommandEvent } from '../../command.ts';
+import type { SpecBazelProject } from '../../testing/bazel.ts';
+import type { VerifiedBuildCommandText } from '../host.ts';
+import type { BazelWorkspace } from './workspace.ts';
 
-import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { hasSucceeded } from '@rattlebell/child-process/child-process';
 
-import { buildSpecBazelContext, buildSpecBazelEnv, createSpecBazelProject } from '../testing/bazel.ts';
-import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { isPathPresent } from '../testing/path-presence.ts';
-import { createSpecProgram } from '../testing/program.ts';
-import { specAppLockfile, specAppManifest, specGeometryManifest } from '../testing/project-crates.ts';
-import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import {
-  findBazelFault,
-  findLinkedSourcePath,
-  openBazelWorkspace,
-  runWithDownloadFallback,
-} from './bazel-workspace.ts';
+import { buildSpecBazelContext, buildSpecBazelEnv, createSpecBazelProject } from '../../testing/bazel.ts';
+import { getSpecError, getSpecValue } from '../../testing/bell-result.ts';
+import { isPathPresent } from '../../testing/path-presence.ts';
+import { createSpecProgram } from '../../testing/program.ts';
+import { specAppLockfile, specAppManifest, specGeometryManifest } from '../../testing/project-crates.ts';
+import { findBazelFault, openBazelWorkspace, runWithDownloadFallback } from './workspace.ts';
 
 const openSpecWorkspace = (params: {
   project: SpecBazelProject;
@@ -135,40 +129,6 @@ describe('findBazelFault', () =>
       code: 'build-failed',
       message: '`bazel --version` was stopped before it answered: it was killed by the signal SIGINT.',
       fix: 'Run `bell prove` again, and let it run to its end.',
-    });
-  });
-});
-
-describe('findLinkedSourcePath', () =>
-{
-  let packageFolderPath: string;
-
-  beforeEach(async () =>
-  {
-    packageFolderPath = await createTemporaryFolder();
-  });
-
-  it('answers null for a regular file and for a missing one', async () =>
-  {
-    await writeFolderFiles(packageFolderPath, { 'proofs/Lib.antt': 'proofs\n' });
-
-    expect(await findLinkedSourcePath(packageFolderPath, 'proofs/Lib.antt')).toEqual({ success: true, value: null });
-    expect(await findLinkedSourcePath(packageFolderPath, 'specs/Lib.antt')).toEqual({ success: true, value: null });
-  });
-
-  it.each([
-    { title: 'a linked file', linkPath: 'proofs/Lib.antt' },
-    { title: 'a linked folder above it', linkPath: 'proofs' },
-  ])('answers $title, also one that leads nowhere', async (testCase) =>
-  {
-    const linkPath = join(packageFolderPath, testCase.linkPath);
-
-    await mkdir(dirname(linkPath), { recursive: true });
-    await symlink('/nowhere/proofs', linkPath);
-
-    expect(await findLinkedSourcePath(packageFolderPath, 'proofs/Lib.antt')).toEqual({
-      success: true,
-      value: testCase.linkPath,
     });
   });
 });

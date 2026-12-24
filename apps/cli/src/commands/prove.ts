@@ -1,23 +1,18 @@
-import type { ChildProcessEnd, ChildProcessLineReporter } from '@rattlebell/child-process/child-process';
+import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { Command, CommandContext, CommandEventCompilerOutput, ReportCommandEvent } from '../command.ts';
-import type { BazelWorkspace } from '../lib/bazel-workspace.ts';
 import type { ProveResult } from '../resolve/trial-outcome.ts';
 import type { TrialPlan } from '../resolve/trial-plan.ts';
 import type { Bazel } from '../toolchain/bazel/bazel.ts';
+import type { BazelWorkspace } from '../toolchain/bazel/workspace.ts';
 
 import { dirname, join } from 'node:path';
 
 import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 
-import {
-  findBazelFault,
-  findLinkedSourcePath,
-  openBazelWorkspace,
-  runWithDownloadFallback,
-} from '../lib/bazel-workspace.ts';
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
+import { findLinkedSourcePath } from '../lib/crate-sources.ts';
 import {
   createFileWhole,
   createFolder,
@@ -29,6 +24,7 @@ import { formatCount } from '../lib/format-count.ts';
 import { isInterrupted } from '../resolve/bazel/end.ts';
 import { getProveExitStatus, isDefaultTacticAdvised, readTrial } from '../resolve/trial-outcome.ts';
 import { buildTrialArguments, formatPreparationKey, planTrial } from '../resolve/trial-plan.ts';
+import { findBazelFault, openBazelWorkspace, runWithDownloadFallback } from '../toolchain/bazel/workspace.ts';
 
 const COMMAND_TEXT = 'bell prove';
 
@@ -71,26 +67,6 @@ const createDefaultTacticProofs = async (
   }
 
   return { success: true, value: null };
-};
-
-// A run of Bazel or of the trial, whose lines are shown only when it gives no answer.
-type HeldRun = {
-  // Its error says why the run never started, where the lines may name the cause, such as those of Docker.
-  end: BellResult<ChildProcessEnd>;
-  lines: CommandEventCompilerOutput[];
-};
-
-const holdRunLines = async (
-  run: (onLine: ChildProcessLineReporter) => Promise<BellResult<ChildProcessEnd>>,
-): Promise<HeldRun> =>
-{
-  const lines: CommandEventCompilerOutput[] = [];
-  const end = await run((stream, line) =>
-  {
-    lines.push({ kind: 'compiler-output', stream: stream, line: line });
-  });
-
-  return { end: end, lines: lines };
 };
 
 const reportLines = (lines: CommandEventCompilerOutput[], report: ReportCommandEvent): void =>
@@ -142,57 +118,42 @@ const findBazelEndError = (bazel: Bazel, end: BellResult<ChildProcessEnd>): Bell
   };
 };
 
-type PreparationFault = {
-  error: BellError;
-  // The lines of every run of Bazel, in their order: without a network, the sparing run alone may name the cause.
-  lines: CommandEventCompilerOutput[];
-};
-
-const findPreparationRunFault = async (round: TrialRound): Promise<PreparationFault | null> =>
+// Reports the lines of Bazel only with a fault.
+const findPreparationRunFault = async (round: TrialRound): Promise<BellError | null> =>
 {
-  const runs = await runWithDownloadFallback<HeldRun>({
+  // Of every run of Bazel, in their order: without a network, the sparing run alone may name the cause.
+  const lines: CommandEventCompilerOutput[] = [];
+  const runs = await runWithDownloadFallback<ChildProcessEnd>({
     workspace: round.workspace,
     commands: round.trial.bazelCommands,
     timeout: null,
     context: round.context,
-    run: async (command, timeout) =>
+    run: (command, timeout) =>
     {
-      const run = await holdRunLines((onLine) =>
-      {
-        return round.workspace.bazel.run({ command: command, timeout: timeout, onLine: onLine });
+      return round.workspace.bazel.run({
+        command: command,
+        timeout: timeout,
+        onLine: (stream, line) =>
+        {
+          lines.push({ kind: 'compiler-output', stream: stream, line: line });
+        },
       });
-
-      return { success: true, value: run };
     },
-    findOpenEnd: (run) =>
+    findOpenEnd: (end) =>
     {
-      return run.end.success && !hasSucceeded(run.end.value) ? run.end.value : null;
+      return hasSucceeded(end) ? null : end;
     },
     fallbackText: `the trial was prepared, so ${COMMAND_TEXT} prepares`,
   });
+  const lastEnd = runs.success ? runs.value.plain ?? { success: true, value: runs.value.sparing } : runs;
+  const error = findBazelEndError(round.workspace.bazel, lastEnd);
 
-  if (!runs.success)
+  if (error !== null)
   {
-    return { error: runs.error, lines: [] };
+    reportLines(lines, round.context.report);
   }
 
-  const { sparing, plain } = runs.value;
-
-  if (plain === null)
-  {
-    const sparingError = findBazelEndError(round.workspace.bazel, sparing.end);
-
-    return sparingError === null ? null : { error: sparingError, lines: sparing.lines };
-  }
-
-  if (!plain.success)
-  {
-    return { error: plain.error, lines: sparing.lines };
-  }
-
-  const plainError = findBazelEndError(round.workspace.bazel, plain.value.end);
-
-  return plainError === null ? null : { error: plainError, lines: [...sparing.lines, ...plain.value.lines] };
+  return error;
 };
 
 // Builds what the trial needs and writes its script, then the key that says so.
@@ -219,9 +180,7 @@ const prepareTrial = async (round: TrialRound): Promise<BellError | null> =>
 
   if (runFault !== null)
   {
-    reportLines(runFault.lines, round.context.report);
-
-    return runFault.error;
+    return runFault;
   }
 
   if (round.key === null)
@@ -252,13 +211,14 @@ const runTrial = async (round: TrialRound): Promise<TrialRun> =>
 {
   round.context.report({ kind: 'activity', label: 'Trying the goals of the project', progress: null });
 
-  const { end, lines } = await holdRunLines((onLine) =>
-  {
-    return round.workspace.bazel.runTrial({
-      scriptPath: round.trial.scriptPath,
-      scriptArguments: buildTrialArguments(round.only),
-      onLine: onLine,
-    });
+  const lines: CommandEventCompilerOutput[] = [];
+  const end = await round.workspace.bazel.runTrial({
+    scriptPath: round.trial.scriptPath,
+    scriptArguments: buildTrialArguments(round.only),
+    onLine: (stream, line) =>
+    {
+      lines.push({ kind: 'compiler-output', stream: stream, line: line });
+    },
   });
 
   if (!end.success)

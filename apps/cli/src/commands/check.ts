@@ -5,12 +5,12 @@ import type { OpenAssumption, PlatformCheckProvenance } from '@rattlebell/contra
 import type { ToolchainTarget } from '@rattlebell/contract/toolchains';
 
 import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
-import type { BazelWorkspace } from '../lib/bazel-workspace.ts';
 import type { BodiesFile } from '../resolve/bodies-file.ts';
 import type { BuildEventSummary } from '../resolve/build-events.ts';
 import type { CrateRunOutcome, PackageCheckResult, PackageCheckUndecidedCause } from '../resolve/check-outcome.ts';
 import type { CheckBuildPlan } from '../resolve/check-plan.ts';
 import type { Bazel } from '../toolchain/bazel/bazel.ts';
+import type { BazelWorkspace } from '../toolchain/bazel/workspace.ts';
 
 import { fileURLToPath } from 'node:url';
 
@@ -25,7 +25,6 @@ import { formatPackageDisplayNames, formatPackageVersionDisplayName } from '@rat
 import { CHECK_RULE } from '@rattlebell/contract/platform-checks';
 
 import { buildInvalidArgumentsError } from '../command.ts';
-import { findBazelFault, openBazelWorkspace, runWithDownloadFallback } from '../lib/bazel-workspace.ts';
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import { deleteFiles, loadFileTextIfPresent } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
@@ -43,6 +42,7 @@ import {
 } from '../resolve/check-outcome.ts';
 import { planCheckBuild } from '../resolve/check-plan.ts';
 import { formatCheckRefusal, formatFailedGoal } from '../resolve/refusal-text.ts';
+import { findBazelFault, openBazelWorkspace, runWithDownloadFallback } from '../toolchain/bazel/workspace.ts';
 import { HOST_TOOLCHAIN_TARGET } from '../toolchain/host.ts';
 
 export type CheckResult = {
