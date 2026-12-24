@@ -383,13 +383,13 @@ describe('installProofKit', () =>
     expect(world.proofKits.replaceCalls).toEqual([]);
   });
 
-  it('answers proof-kit-not-found when the registry holds no archive of the listed kit', async () =>
+  it('answers proof-kit-unavailable when the listed kit is refused without an error of the registry', async () =>
   {
     const world = await setUpSpecWorld({ standingKit: 'none', recordedIntegrity: null, missingTreePaths: [] });
 
     const installed = await planAndInstallProofKit(world, buildIndexToolchain(OTHER_KIT_INTEGRITY));
 
-    expect(installed).toMatchObject({ success: false, error: { code: 'proof-kit-not-found' } });
+    expect(installed).toMatchObject({ success: false, error: { code: 'proof-kit-unavailable' } });
     expect(world.proofKits.replaceCalls).toEqual([]);
   });
 });

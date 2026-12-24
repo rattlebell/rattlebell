@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { BellError, BellResult } from './errors.ts';
 import type { PackageName } from './names.ts';
@@ -42,6 +42,26 @@ const parseNameOrThrow = (text: string): PackageName =>
   }
 
   return parsed.value;
+};
+
+const PROOF_KIT = {
+  target: toolchainTargetSchema.parse('x86_64-linux'),
+  rattle: rattleRevisionSchema.parse('a'.repeat(40)),
+  proofKitIntegrity: integritySchema.parse(`sha256-${Buffer.alloc(32, 0xab).toString('base64')}`),
+};
+const PROOF_KIT_URL = `https://r.test/registry/proof-kits/x86_64-linux/${'a'.repeat(40)}/${'ab'.repeat(32)}.tar.zst`;
+
+// The error the client answers for the refusal of a proof kit; null when it takes the answer for the archive.
+const fetchRefusedProofKit = async (refusal: Response): Promise<BellError | null> =>
+{
+  const client = createRegistryClient({
+    baseUrl: 'https://r.test',
+    fetch: createRecordingFetch([refusal]).fetch,
+    token: null,
+  });
+  const answer = await client.fetchProofKitArchive(PROOF_KIT);
+
+  return answer.success ? null : answer.error;
 };
 
 describe('createRegistryClient', () =>
@@ -157,24 +177,171 @@ describe('createRegistryClient', () =>
     expect(recording.seen[0]?.url).toBe(`https://r.test/registry/toolchains/x86_64-linux/${'a'.repeat(40)}.tgz`);
   });
 
-  it('reads a proof kit archive at the path of the registry layout, and answers proof-kit-not-found on 404', async () =>
+  it('reads a proof kit archive at the path of the registry layout', async () =>
   {
-    const recording = createRecordingFetch([new Response('bytes'), new Response('', { status: 404 })]);
+    const recording = createRecordingFetch([new Response('bytes')]);
     const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
-    const proofKit = {
-      target: toolchainTargetSchema.parse('x86_64-linux'),
-      rattle: rattleRevisionSchema.parse('a'.repeat(40)),
-      proofKitIntegrity: integritySchema.parse(`sha256-${Buffer.alloc(32, 0xab).toString('base64')}`),
-    };
 
-    const found = await client.fetchProofKitArchive(proofKit);
-    const missing = await client.fetchProofKitArchive(proofKit);
+    const found = await client.fetchProofKitArchive(PROOF_KIT);
 
     expect(found.success ? await found.value.text() : '').toBe('bytes');
-    expect(missing.success ? '' : missing.error.code).toBe('proof-kit-not-found');
-    expect(recording.seen[0]?.url).toBe(
-      `https://r.test/registry/proof-kits/x86_64-linux/${'a'.repeat(40)}/${'ab'.repeat(32)}.tar.zst`,
-    );
+    expect(recording.seen[0]?.url).toBe(PROOF_KIT_URL);
+  });
+
+  it.each([
+    { code: 'proof-kit-not-found', status: 404 },
+    { code: 'proof-kit-unavailable', status: 503 },
+  ])('answers a refused proof kit archive with the BellError $code of the registry', async (testCase) =>
+  {
+    const error = { code: testCase.code, message: 'What the registry says.', fix: 'What the registry advises.' };
+    const recording = createRecordingFetch([Response.json(error, { status: testCase.status })]);
+    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+
+    expect(await client.fetchProofKitArchive(PROOF_KIT)).toEqual({ success: false, error: error });
+  });
+
+  const readableError = JSON.stringify({ code: 'proof-kit-not-found', message: 'No kit.', fix: 'None.' });
+  const jsonHeaders = { 'content-type': 'application/json; charset=utf-8' };
+
+  it.each<{ case: string; body: string | null; headers: Record<string, string>; }>([
+    { case: 'no body', body: null, headers: {} },
+    { case: 'the XML of a bucket', body: '<Error/>', headers: { 'content-type': 'application/xml' } },
+    { case: 'a BellError of another content type', body: readableError, headers: { 'content-type': 'text/plain' } },
+    { case: 'JSON that is no BellError', body: '{"message":"Not Found"}', headers: jsonHeaders },
+    { case: 'broken JSON', body: '{', headers: jsonHeaders },
+    { case: 'a BellError past the bound', body: `${readableError}${' '.repeat(64 * 1024)}`, headers: jsonHeaders },
+  ])('answers proof-kit-unavailable with the address and the status for a refusal with $case', async (testCase) =>
+  {
+    const refusal = new Response(testCase.body, { status: 403, headers: testCase.headers });
+
+    expect(await fetchRefusedProofKit(refusal)).toEqual({
+      code: 'proof-kit-unavailable',
+      message: `The proof kit archive is not available at the moment: ${PROOF_KIT_URL} answered with the status 403.`,
+      fix: 'Run the command again later; if it keeps failing, report this message to the maintainers of rattlebell.',
+    });
+  });
+
+  it('names the address a redirect led to, without the signature in its query', async () =>
+  {
+    const refusal = new Response('', { status: 502 });
+    Object.defineProperty(refusal, 'url', { value: 'https://assets.test/kit.tar.zst?sig=secret#part' });
+    Object.defineProperty(refusal, 'redirected', { value: true });
+
+    expect(await fetchRefusedProofKit(refusal)).toMatchObject({
+      message:
+        'The proof kit archive is not available at the moment: https://assets.test/kit.tar.zst answered with the status 502.',
+    });
+  });
+
+  it('takes no message and no fix from the host a redirect led to', async () =>
+  {
+    const refusal = new Response(readableError, { status: 404, headers: jsonHeaders });
+    Object.defineProperty(refusal, 'url', { value: 'https://assets.test/kit.tar.zst' });
+    Object.defineProperty(refusal, 'redirected', { value: true });
+
+    expect(await fetchRefusedProofKit(refusal)).toEqual({
+      code: 'proof-kit-unavailable',
+      message:
+        'The proof kit archive is not available at the moment: https://assets.test/kit.tar.zst answered with the status 404.',
+      fix: 'Run the command again later; if it keeps failing, report this message to the maintainers of rattlebell.',
+    });
+  });
+
+  // Each holds a whole BellError, so only the deadline keeps it from being the answer.
+  it.each([
+    { case: 'stalls', dripEveryMs: null },
+    { case: 'drips', dripEveryMs: 1000 },
+  ])('gives up the body of a refusal that $case after 5 seconds, and cancels it', async (testCase) =>
+  {
+    vi.useFakeTimers();
+    onTestFinished(() =>
+    {
+      vi.useRealTimers();
+    });
+
+    const cancel = vi.fn();
+    let dripTimer: ReturnType<typeof setInterval> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) =>
+      {
+        controller.enqueue(new TextEncoder().encode(readableError));
+
+        if (testCase.dripEveryMs !== null)
+        {
+          dripTimer = setInterval(() =>
+          {
+            controller.enqueue(new TextEncoder().encode(' '));
+          }, testCase.dripEveryMs);
+        }
+      },
+      cancel: () =>
+      {
+        clearInterval(dripTimer);
+        cancel();
+      },
+    });
+    const settled = vi.fn();
+    const refused = fetchRefusedProofKit(new Response(body, { status: 503, headers: jsonHeaders })).then((error) =>
+    {
+      settled();
+
+      return error;
+    });
+
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(settled).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect((await refused)?.code).toBe('proof-kit-unavailable');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('leaves no timer behind once the body of a refusal is read', async () =>
+  {
+    vi.useFakeTimers();
+    onTestFinished(() =>
+    {
+      vi.useRealTimers();
+    });
+
+    const refused = await fetchRefusedProofKit(new Response(readableError, { status: 404, headers: jsonHeaders }));
+
+    expect(refused?.code).toBe('proof-kit-not-found');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  // An open body nobody reads holds the process of the client until its connection ends.
+  it('cancels the body of a refusal it does not read', async () =>
+  {
+    const cancel = vi.fn();
+    const body = new ReadableStream({ cancel: cancel });
+
+    await fetchRefusedProofKit(new Response(body, { status: 403, headers: { 'content-type': 'application/xml' } }));
+
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('names both hosts of a proof kit download that got no answer, and the registry alone for a toolchain', async () =>
+  {
+    const recording = createRecordingFetch([null, null]);
+    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+
+    const proofKit = await client.fetchProofKitArchive(PROOF_KIT);
+    const toolchain = await client.fetchToolchainArchive(PROOF_KIT);
+
+    expect(proofKit).toEqual({
+      success: false,
+      error: {
+        code: 'registry-unreachable',
+        message:
+          `The download of the proof kit archive at ${PROOF_KIT_URL} got no answer, from the registry or from GitHub, where the registry sends the download on to.`,
+        fix:
+          'Check the registry URL and that the network connection reaches both the registry and GitHub, then run the command again.',
+      },
+    });
+    expect(toolchain.success ? '' : toolchain.error.message).toMatch(/^The registry did not answer at /u);
   });
 
   it.each([

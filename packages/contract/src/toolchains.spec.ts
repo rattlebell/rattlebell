@@ -5,6 +5,7 @@ import type { ToolchainIndexDocument } from './toolchains.ts';
 import {
   getNewestToolchainProvedLibraryCrateCount,
   isSameToolchain,
+  listProofKits,
   rattleRevisionSchema,
   toolchainIdentitySchema,
   toolchainIndexDocumentSchema,
@@ -169,6 +170,32 @@ describe('toolchainIndexDocumentSchema', () =>
   ])('refuses a toolchain with $case', (testCase) =>
   {
     expect(toolchainIndexDocumentSchema.safeParse({ toolchains: [testCase.toolchain] }).success).toBe(false);
+  });
+});
+
+describe('listProofKits', () =>
+{
+  it('lists the kit of each toolchain in the order of the list, and passes over a toolchain without one', () =>
+  {
+    const otherRattle = 'f'.repeat(40);
+    const otherKit = { ...PROOF_KIT, integrity: INDEX_TOOLCHAIN.integrity, sizeBytes: 7 };
+    const document = toolchainIndexDocumentSchema.parse({
+      toolchains: [
+        { ...INDEX_TOOLCHAIN, rattle: otherRattle, proofKit: otherKit },
+        { ...INDEX_TOOLCHAIN, rattle: 'e'.repeat(40) },
+        { ...INDEX_TOOLCHAIN, proofKit: PROOF_KIT },
+      ],
+    });
+
+    expect(listProofKits(document.toolchains)).toEqual([
+      { target: 'x86_64-linux', rattle: otherRattle, proofKitIntegrity: otherKit.integrity, sizeBytes: 7 },
+      {
+        target: 'x86_64-linux',
+        rattle: RATTLE_REVISION,
+        proofKitIntegrity: PROOF_KIT.integrity,
+        sizeBytes: PROOF_KIT.sizeBytes,
+      },
+    ]);
   });
 });
 

@@ -134,20 +134,16 @@ const extractArchiveFile = (params: {
   });
 };
 
-// Spools the archive into its file, compares the integrity before it reads a single entry, admits every entry, lets
-// the caller check the unpacked size, and only then writes the target folder. Deletes nothing: the caller hands it a
-// fresh folder for the archive file and the target, and deletes that folder whatever it answers.
-export const unpackArchive = async (params: {
+// Spools the archive into its file and compares its integrity, reading no entry. Deletes nothing: a refused archive
+// leaves its file, whole or in part, to the caller.
+export const spoolVerifiedArchive = async (params: {
   stream: Readable;
   // A path where no file stands yet.
   archiveFilePath: string;
-  targetFolderPath: string;
   expectedIntegrity: Integrity;
   // The size the caller expects of the archive, such as the one the registry lists; null for none.
   expectedSizeBytes: number | null;
   rules: ArchiveRules;
-  // Runs once every entry is admitted, before the first file is written; an error is answered as it is.
-  validateUnpackedSize: (unpackedBytes: number) => Promise<BellError | null>;
 }): Promise<BellResult<null>> =>
 {
   const spooled = await spoolArchiveStream({
@@ -171,6 +167,38 @@ export const unpackArchive = async (params: {
     };
 
     return { success: false, error: buildArchiveRefusalError(refusal, params.rules) };
+  }
+
+  return { success: true, value: null };
+};
+
+// Spools the archive into its file, compares the integrity before it reads a single entry, admits every entry, lets
+// the caller check the unpacked size, and only then writes the target folder. Deletes nothing: the caller hands it a
+// fresh folder for the archive file and the target, and deletes that folder whatever it answers.
+export const unpackArchive = async (params: {
+  stream: Readable;
+  // A path where no file stands yet.
+  archiveFilePath: string;
+  targetFolderPath: string;
+  expectedIntegrity: Integrity;
+  // The size the caller expects of the archive, such as the one the registry lists; null for none.
+  expectedSizeBytes: number | null;
+  rules: ArchiveRules;
+  // Runs once every entry is admitted, before the first file is written; an error is answered as it is.
+  validateUnpackedSize: (unpackedBytes: number) => Promise<BellError | null>;
+}): Promise<BellResult<null>> =>
+{
+  const spooled = await spoolVerifiedArchive({
+    stream: params.stream,
+    archiveFilePath: params.archiveFilePath,
+    expectedIntegrity: params.expectedIntegrity,
+    expectedSizeBytes: params.expectedSizeBytes,
+    rules: params.rules,
+  });
+
+  if (!spooled.success)
+  {
+    return spooled;
   }
 
   const contents = await readArchiveEntries(createReadStream(params.archiveFilePath), params.rules);

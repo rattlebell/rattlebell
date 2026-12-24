@@ -41,9 +41,9 @@ jobs:
         with:
           node-version: ${{ steps.lowest.outputs.version }}
           package-manager-cache: false
-      # Without pnpm from here on, since the workspace itself takes the pinned Node.js alone. The checker and the docs are
-      # no part of the CLI.
-      - run: node node_modules/vitest/vitest.mjs run --project '!@rattlebell/checker' --project '!@rattlebell/docs'
+      # Without pnpm from here on, since the workspace itself takes the pinned Node.js alone. The checker, the publisher of
+      # the proof kits, and the docs are no part of the CLI.
+      - run: node node_modules/vitest/vitest.mjs run --project '!@rattlebell/checker' --project '!@rattlebell/kit-publisher' --project '!@rattlebell/docs'
       - run: node apps/cli/dist/bell.mjs --version
 
   image:

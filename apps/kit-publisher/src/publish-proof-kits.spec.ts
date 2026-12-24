@@ -1,0 +1,503 @@
+import type { ListedProofKit } from '@rattlebell/contract/toolchains';
+
+import type { RunGh } from './gh.ts';
+import type { KitPublisherRunEnd } from './publish-proof-kits.ts';
+
+import { createHash } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { basename, dirname } from 'node:path';
+
+import { createRegistryClient } from '@rattlebell/contract/client';
+import {
+  buildProofKitArchivePath,
+  buildProofKitReleaseAssetName,
+  buildProofKitReleaseTag,
+} from '@rattlebell/contract/registry-layout';
+import { describe, expect, it, onTestFinished } from 'vitest';
+
+import { createDeadlineFetch } from './deadline-fetch.ts';
+import { buildSpecKit } from './listed-kits.fixtures.ts';
+import { publishProofKits } from './publish-proof-kits.ts';
+import { buildReleaseBody, buildReleaseTitle } from './release-text.ts';
+
+const REGISTRY_ORIGIN = 'https://registry.test';
+const LIST_URL = `${REGISTRY_ORIGIN}/api/v1/toolchains`;
+const RELEASES_CALL = 'api --paginate --slurp repos/rattlebell/rattlebell/releases?per_page=100';
+
+const firstBytes = Buffer.from('the archive of the first kit');
+const secondBytes = Buffer.from('the archive of the second kit');
+const firstKit = buildSpecKit('a', firstBytes);
+const secondKit = buildSpecKit('b', secondBytes);
+const firstTag = buildProofKitReleaseTag(firstKit);
+const secondTag = buildProofKitReleaseTag(secondKit);
+
+type RegistryAnswers = Record<string, () => Response>;
+
+const buildKitUrl = (kit: ListedProofKit): string =>
+{
+  return `${REGISTRY_ORIGIN}${buildProofKitArchivePath(kit)}`;
+};
+
+const answerList = (kits: ListedProofKit[]): () => Response =>
+{
+  const build = { id: 'run', availabilityZone: 'zone', cpuModel: 'CPU', finishedAt: '2026-12-21T10:00:00Z' };
+
+  return () =>
+  {
+    return Response.json({
+      toolchains: kits.map((kit) =>
+      {
+        return {
+          rattle: kit.rattle,
+          target: kit.target,
+          integrity: kit.proofKitIntegrity,
+          sizeBytes: 1,
+          verifiedAt: '2026-12-21T10:00:00Z',
+          builds: [build, build],
+          proofKit: { integrity: kit.proofKitIntegrity, sizeBytes: kit.sizeBytes, build: build },
+        };
+      }),
+    });
+  };
+};
+
+const answerBytes = (bytes: Buffer): () => Response =>
+{
+  return () => new Response(new Uint8Array(bytes));
+};
+
+type StandInAsset = {
+  name: string;
+  size: number;
+  state: string;
+  digest: string;
+};
+
+const buildStandInAsset = (name: string, bytes: Buffer): StandInAsset =>
+{
+  return {
+    name: name,
+    size: bytes.length,
+    state: 'uploaded',
+    digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
+  };
+};
+
+// A release as the REST API of GitHub answers it, with the text it was created with.
+type StandInRelease = {
+  tag_name: string;
+  draft: boolean;
+  assets: StandInAsset[];
+  title: string;
+  body: string;
+};
+
+const buildStandInRelease = (params: { kit: ListedProofKit; bytes: Buffer; isDraft: boolean; }): StandInRelease =>
+{
+  return {
+    tag_name: buildProofKitReleaseTag(params.kit),
+    draft: params.isDraft,
+    assets: [buildStandInAsset(buildProofKitReleaseAssetName(params.kit), params.bytes)],
+    title: '',
+    body: '',
+  };
+};
+
+type StandInGithub = {
+  runGh: RunGh;
+  releases: StandInRelease[];
+  // The first three arguments of each call, with the whole of a read.
+  calls: string[];
+  uploadedFilePaths: string[];
+};
+
+// Keeps the releases the calls of gh leave, as GitHub would: a draft becomes a release by an edit. A delete takes the
+// published release of a tag first, the worse of the two gh may take.
+const createStandInGithub = (params: {
+  releases?: StandInRelease[];
+  // The tag whose upload arrives with other bytes.
+  corruptedTag?: string;
+  // The call, by its first three arguments, that fails.
+  failingCall?: string;
+}): StandInGithub =>
+{
+  const github: StandInGithub = { runGh: () => Promise.resolve(''), releases: [], calls: [], uploadedFilePaths: [] };
+  github.releases.push(...(params.releases ?? []));
+
+  const findRelease = (tag: string): StandInRelease =>
+  {
+    const release = github.releases.find((candidate) => candidate.tag_name === tag && !candidate.draft)
+      ?? github.releases.find((candidate) => candidate.tag_name === tag);
+
+    if (release === undefined)
+    {
+      throw new Error(`release not found: ${tag}`);
+    }
+
+    return release;
+  };
+
+  const createRelease = async (args: string[]): Promise<void> =>
+  {
+    const [, , tag = '', filePath = ''] = args;
+    const bytes = await readFile(filePath);
+    const storedBytes = tag === params.corruptedTag ? Buffer.alloc(bytes.length) : bytes;
+    const release: StandInRelease = {
+      tag_name: tag,
+      draft: args.includes('--draft'),
+      assets: [buildStandInAsset(basename(filePath), storedBytes)],
+      title: args[args.indexOf('--title') + 1] ?? '',
+      body: await readFile(args[args.indexOf('--notes-file') + 1] ?? '', 'utf8'),
+    };
+
+    github.uploadedFilePaths.push(filePath);
+    github.releases.push(release);
+  };
+
+  github.runGh = async (args) =>
+  {
+    const isRead = args[0] === 'api';
+    const call = isRead ? args.join(' ') : args.slice(0, 3).join(' ');
+
+    github.calls.push(call);
+
+    if (call === params.failingCall)
+    {
+      throw new Error(`gh ${call} exited with the code 1.\nHTTP 502`);
+    }
+
+    if (isRead)
+    {
+      return JSON.stringify([github.releases]);
+    }
+
+    expect(args[args.indexOf('--repo') + 1]).toBe('rattlebell/rattlebell');
+
+    const [, action, tag = ''] = args;
+
+    switch (action)
+    {
+      case 'create':
+        await createRelease(args);
+        break;
+      case 'edit':
+        expect(args).toContain('--latest=false');
+        findRelease(tag).draft = !args.includes('--draft=false');
+        break;
+      case 'delete':
+      {
+        const release = findRelease(tag);
+
+        // A draft has no tag to clean up.
+        expect(args.includes('--cleanup-tag')).toBe(!release.draft);
+        github.releases.splice(github.releases.indexOf(release), 1);
+        break;
+      }
+      default:
+        throw new Error(`The spec expected no call gh ${call}.`);
+    }
+
+    return '';
+  };
+
+  return github;
+};
+
+const answerRequest = (answers: RegistryAnswers): typeof fetch =>
+{
+  return (input) =>
+  {
+    const answer = typeof input === 'string' ? answers[input] : undefined;
+
+    return answer === undefined ? Promise.reject(new TypeError('fetch failed')) : Promise.resolve(answer());
+  };
+};
+
+const runPublisherWithFetch = async (
+  registryFetch: typeof fetch,
+  github: StandInGithub,
+): Promise<{ end: KitPublisherRunEnd; lines: string[]; }> =>
+{
+  const lines: string[] = [];
+  const end = await publishProofKits({
+    registry: createRegistryClient({ baseUrl: REGISTRY_ORIGIN, token: null, fetch: registryFetch }),
+    runGh: github.runGh,
+    writeLine: (line) =>
+    {
+      lines.push(line);
+    },
+  });
+
+  return { end: end, lines: lines };
+};
+
+const runPublisher = (
+  answers: RegistryAnswers,
+  github: StandInGithub,
+): Promise<{ end: KitPublisherRunEnd; lines: string[]; }> =>
+{
+  return runPublisherWithFetch(answerRequest(answers), github);
+};
+
+// The URL of a server that sends the start of a body and never its end, and closes with the test.
+const startStallingServer = async (): Promise<string> =>
+{
+  const server = createServer((_, response) =>
+  {
+    response.write(firstBytes.subarray(0, 5));
+  });
+
+  await new Promise<void>((resolve) =>
+  {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  onTestFinished(() =>
+  {
+    server.closeAllConnections();
+    server.close();
+  });
+
+  const address = server.address();
+
+  if (address === null || typeof address === 'string')
+  {
+    throw new Error('A server that listens on TCP has an address with a port.');
+  }
+
+  return `http://127.0.0.1:${address.port}/`;
+};
+
+const listReleaseStates = (github: StandInGithub): string[] =>
+{
+  return github.releases.map((release) => `${release.draft ? 'draft' : 'published'} ${release.tag_name}`);
+};
+
+const bothKitAnswers: RegistryAnswers = {
+  [LIST_URL]: answerList([firstKit, secondKit]),
+  [buildKitUrl(firstKit)]: answerBytes(firstBytes),
+  [buildKitUrl(secondKit)]: answerBytes(secondBytes),
+};
+
+describe('publishProofKits', () =>
+{
+  it('uploads a kit as a draft, reads it back, publishes it, and deletes the downloaded file', async () =>
+  {
+    const github = createStandInGithub({});
+
+    const run = await runPublisher(
+      { [LIST_URL]: answerList([firstKit]), [buildKitUrl(firstKit)]: answerBytes(firstBytes) },
+      github,
+    );
+
+    expect(run).toEqual({ end: 'complete', lines: [`Published ${firstTag}.`] });
+    expect(github.calls).toEqual([
+      RELEASES_CALL,
+      `release create ${firstTag}`,
+      RELEASES_CALL,
+      `release edit ${firstTag}`,
+    ]);
+    expect(github.releases).toEqual([{
+      ...buildStandInRelease({ kit: firstKit, bytes: firstBytes, isDraft: false }),
+      title: buildReleaseTitle(firstKit),
+      body: buildReleaseBody(firstKit),
+    }]);
+    await expect(stat(dirname(github.uploadedFilePaths[0] ?? ''))).rejects.toThrow('ENOENT');
+  });
+
+  it('changes nothing when every listed kit has its release', async () =>
+  {
+    const github = createStandInGithub({
+      releases: [buildStandInRelease({ kit: firstKit, bytes: firstBytes, isDraft: false })],
+    });
+
+    expect(await runPublisher({ [LIST_URL]: answerList([firstKit]) }, github)).toEqual({ end: 'complete', lines: [] });
+    expect(github.calls).toEqual([RELEASES_CALL]);
+  });
+
+  it('warns of a kit the registry does not serve at the moment, publishes the next, and ends complete', async () =>
+  {
+    const github = createStandInGithub({});
+
+    const run = await runPublisher(
+      { ...bothKitAnswers, [buildKitUrl(firstKit)]: () => new Response(null, { status: 403 }) },
+      github,
+    );
+
+    expect(run.end).toBe('complete');
+    expect(run.lines).toEqual([
+      expect.stringMatching(new RegExp(`^::warning::${firstTag} is not published: .* the status 403\\.$`, 'u')),
+      `Published ${secondTag}.`,
+    ]);
+    expect(listReleaseStates(github)).toEqual([`published ${secondTag}`]);
+  });
+
+  it('uploads nothing of a kit the registry answers as not found or with other bytes, and ends faulty', async () =>
+  {
+    const github = createStandInGithub({});
+    const notFound = { code: 'proof-kit-not-found', message: 'No such kit.\n::notice::x', fix: 'None.' };
+
+    const run = await runPublisher({
+      [LIST_URL]: answerList([firstKit, secondKit]),
+      [buildKitUrl(firstKit)]: () => Response.json(notFound, { status: 404 }),
+      [buildKitUrl(secondKit)]: answerBytes(Buffer.alloc(secondBytes.length)),
+    }, github);
+
+    expect(run.end).toBe('faulty');
+    expect(run.lines).toHaveLength(2);
+    expect(run.lines[0]).toBe(`::error::${firstTag} is not published: No such kit.%0A::notice::x`);
+    expect(run.lines[1]?.startsWith(`::error::${secondTag} is not published: `)).toBe(true);
+    expect(github.calls).toEqual([RELEASES_CALL]);
+  });
+
+  it('leaves an asset that arrived with another digest as a draft, which the next run makes anew', async () =>
+  {
+    const github = createStandInGithub({ corruptedTag: firstTag });
+
+    const run = await runPublisher(bothKitAnswers, github);
+
+    expect(run.end).toBe('faulty');
+    expect(run.lines[0]?.startsWith(`::error::GitHub holds no single draft ${firstTag} `)).toBe(true);
+    expect(listReleaseStates(github)).toEqual([`draft ${firstTag}`, `published ${secondTag}`]);
+
+    const nextGithub = createStandInGithub({ releases: github.releases });
+
+    expect(await runPublisher(bothKitAnswers, nextGithub)).toEqual({
+      end: 'complete',
+      lines: [`Discarded the draft ${firstTag}, which an earlier run left.`, `Published ${firstTag}.`],
+    });
+    expect(listReleaseStates(nextGithub)).toEqual([`published ${secondTag}`, `published ${firstTag}`]);
+  });
+
+  it('publishes no kit whose earlier draft it could not discard, since gh names both by one tag', async () =>
+  {
+    const github = createStandInGithub({
+      releases: [buildStandInRelease({ kit: firstKit, bytes: Buffer.from('broken'), isDraft: true })],
+      failingCall: `release delete ${firstTag}`,
+    });
+
+    const run = await runPublisher(bothKitAnswers, github);
+
+    expect(run.end).toBe('faulty');
+    expect(listReleaseStates(github)).toEqual([`draft ${firstTag}`, `draft ${firstTag}`, `published ${secondTag}`]);
+  });
+
+  it('goes on with the next kit after a call of gh failed, and ends faulty', async () =>
+  {
+    const github = createStandInGithub({ failingCall: `release create ${firstTag}` });
+
+    expect(await runPublisher(bothKitAnswers, github)).toEqual({
+      end: 'faulty',
+      lines: [
+        `::error::gh release create ${firstTag} exited with the code 1.%0AHTTP 502`,
+        `Published ${secondTag}.`,
+      ],
+    });
+  });
+
+  it('withdraws the release of a kit the registry no longer lists, with its tag, and no release of another kind', async () =>
+  {
+    const cliRelease: StandInRelease = { tag_name: 'cli-v0.7.0', draft: false, assets: [], title: '', body: '' };
+    const github = createStandInGithub({
+      releases: [
+        cliRelease,
+        buildStandInRelease({ kit: firstKit, bytes: firstBytes, isDraft: false }),
+        buildStandInRelease({ kit: secondKit, bytes: secondBytes, isDraft: false }),
+      ],
+    });
+
+    expect(await runPublisher({ [LIST_URL]: answerList([secondKit]) }, github)).toEqual({
+      end: 'complete',
+      lines: [`Withdrew the release ${firstTag}, whose kit the registry no longer lists.`],
+    });
+    expect(listReleaseStates(github)).toEqual(['published cli-v0.7.0', `published ${secondTag}`]);
+  });
+
+  it('discards the drafts first, then withdraws, and publishes last, so a slow copy delays no withdrawal', async () =>
+  {
+    const thirdBytes = Buffer.from('the archive of the third kit');
+    const thirdKit = buildSpecKit('c', thirdBytes);
+    const github = createStandInGithub({
+      releases: [
+        buildStandInRelease({ kit: secondKit, bytes: secondBytes, isDraft: false }),
+        buildStandInRelease({ kit: thirdKit, bytes: thirdBytes, isDraft: true }),
+      ],
+    });
+
+    await runPublisher(
+      { [LIST_URL]: answerList([firstKit]), [buildKitUrl(firstKit)]: answerBytes(firstBytes) },
+      github,
+    );
+
+    expect(github.calls.filter((call) => call !== RELEASES_CALL)).toEqual([
+      `release delete ${buildProofKitReleaseTag(thirdKit)}`,
+      `release delete ${secondTag}`,
+      `release create ${firstTag}`,
+      `release edit ${firstTag}`,
+    ]);
+  });
+
+  it('ends a download that stalls in its body at the deadline as an error, and publishes the next kit', async () =>
+  {
+    const stallingUrl = await startStallingServer();
+    const deadlineFetch = createDeadlineFetch(300);
+    const answerOthers = answerRequest(bothKitAnswers);
+    const github = createStandInGithub({});
+
+    const run = await runPublisherWithFetch(
+      (input, init) => input === buildKitUrl(firstKit) ? deadlineFetch(stallingUrl, init) : answerOthers(input, init),
+      github,
+    );
+
+    expect(run.end).toBe('faulty');
+    expect(run.lines).toHaveLength(2);
+    expect(run.lines[0]).toMatch(`::error::${firstTag} is not published: Reading the archive stream failed`);
+    expect(run.lines[1]).toBe(`Published ${secondTag}.`);
+    expect(listReleaseStates(github)).toEqual([`published ${secondTag}`]);
+  });
+
+  it.each<{ case: string; answers: RegistryAnswers; }>([
+    { case: 'names no toolchain', answers: { [LIST_URL]: answerList([]) } },
+    { case: 'does not load', answers: {} },
+    { case: 'does not parse', answers: { [LIST_URL]: () => Response.json({ toolchains: 'none' }) } },
+  ])('calls no gh and ends faulty when the list $case', async (testCase) =>
+  {
+    const github = createStandInGithub({
+      releases: [
+        buildStandInRelease({ kit: firstKit, bytes: firstBytes, isDraft: false }),
+        buildStandInRelease({ kit: secondKit, bytes: secondBytes, isDraft: true }),
+      ],
+    });
+
+    const run = await runPublisher(testCase.answers, github);
+
+    expect(run.end).toBe('faulty');
+    expect(run.lines).toHaveLength(1);
+    expect(run.lines[0]?.startsWith('::error::')).toBe(true);
+    expect(github.calls).toEqual([]);
+  });
+
+  it('changes nothing and ends faulty when the releases do not load', async () =>
+  {
+    const github = createStandInGithub({ failingCall: RELEASES_CALL });
+
+    expect((await runPublisher(bothKitAnswers, github)).end).toBe('faulty');
+    expect(github.calls).toEqual([RELEASES_CALL]);
+  });
+
+  it('warns of a kit too large for an asset, and ends faulty for a published release with other bytes', async () =>
+  {
+    const tooLargeKit = { ...firstKit, sizeBytes: 2 ** 31 };
+    const github = createStandInGithub({
+      releases: [buildStandInRelease({ kit: secondKit, bytes: Buffer.from('changed'), isDraft: false })],
+    });
+
+    const run = await runPublisher({ [LIST_URL]: answerList([tooLargeKit, secondKit]) }, github);
+
+    expect(run.end).toBe('faulty');
+    expect(run.lines).toHaveLength(2);
+    expect(run.lines[0]?.startsWith(`::warning::${firstTag} is not published: `)).toBe(true);
+    expect(run.lines[1]?.startsWith(`::error::The published release ${secondTag} `)).toBe(true);
+    expect(github.calls).toEqual([RELEASES_CALL]);
+  });
+});
