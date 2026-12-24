@@ -52,6 +52,7 @@ const findSpecTree = (params: {
     lockfile: params.lockfile ?? lockedLockfile,
     proofKits: params.proofKits,
     route: { kind: 'native' },
+    commandText: 'bell check',
     loadCpuInfoText: () =>
     {
       return Promise.resolve(params.cpuInfoText ?? SPEC_AVX2_CPU_INFO_TEXT);
@@ -258,9 +259,13 @@ describe('loadTreeDownloads', () =>
   ): Promise<{ downloads: TreeDownloads | null; events: CommandEvent[]; }> =>
   {
     const events: CommandEvent[] = [];
-    const downloads = await loadTreeDownloads(treePath, (event) =>
-    {
-      events.push(event);
+    const downloads = await loadTreeDownloads({
+      treeFolderPath: treePath,
+      commandText: 'bell check',
+      report: (event) =>
+      {
+        events.push(event);
+      },
     });
 
     return { downloads: downloads, events: events };

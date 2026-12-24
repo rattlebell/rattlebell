@@ -624,7 +624,7 @@ Options:
   RATTLEBELL_HOME           The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.
   RATTLEBELL_ANIMATION      Set to off for plain lines on a terminal, in place of the animated line.
   RATTLEBELL_UPDATE_NOTICE  Set to off to stop the check for a newer bell and its notice.
-  RATTLE_HOME               The folder of the Rattle tree that bell build and bell check use, before any pinned toolchain.
+  RATTLE_HOME               The folder of the Rattle tree that bell build, bell check, and bell prove use, before any pinned toolchain.
 `);
   });
 

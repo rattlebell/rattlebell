@@ -3,7 +3,7 @@ import type { CheckCommandPackage } from '@rattlebell/contract/command-json';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { OpenAssumption, PlatformCheckRefusal, PlatformCheckStep } from '@rattlebell/contract/platform-checks';
 import type { BuildEventStderr, BuildEventSummary } from './build-events.ts';
-import type { CheckCrate, CheckTarget } from './check-plan.ts';
+import type { WorkspaceCrate, WorkspaceTarget } from './workspace-plan.ts';
 
 import { archivePathSchema } from '@rattlebell/contract/archive-paths';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
@@ -14,15 +14,13 @@ import {
 } from '@rattlebell/contract/limits';
 import { assumptionNameRefusedCharacters, platformCheckStepSchema } from '@rattlebell/contract/platform-checks';
 
+import { isSignalDeathExitCode } from './bazel-end.ts';
 import { getCrateDeclarations } from './bodies-file.ts';
-import { isCrateSourcePath } from './check-plan.ts';
 import { findVerdictAssumptions } from './open-assumptions.ts';
+import { isCrateSourcePath } from './workspace-plan.ts';
 
 // The most characters of a diagnostic a result carries; the shell reads at most this many of each stderr file.
 export const DIAGNOSTIC_MAX_LENGTH = 16_000;
-
-// The code Bazel exits with after an interrupt.
-export const BAZEL_INTERRUPTED_EXIT_CODE = 8;
 
 // An end of the run of Bazel other than its timeout.
 type BazelRunEnd = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
@@ -67,7 +65,7 @@ export type TargetRunOutcome = TargetRunOutcomeBuilt | TargetRunOutcomeStepFaile
 
 // What the run of Bazel did with one crate.
 export type CrateRunOutcome = {
-  crate: CheckCrate;
+  crate: WorkspaceCrate;
   ownOutcome: TargetRunOutcome;
   // Decides the crate once its own target built; the crates above wait for the own target alone.
   verdictOutcome: TargetRunOutcome;
@@ -164,7 +162,7 @@ const findActionDiagnostic = (params: {
 };
 
 const toTargetRunOutcome = (params: {
-  target: CheckTarget;
+  target: WorkspaceTarget;
   // The crates the target waits for whose own target was not built.
   unbuiltDependencyNames: PackageName[];
   events: BuildEventSummary;
@@ -209,7 +207,7 @@ const toTargetRunOutcome = (params: {
 };
 
 const toCrateRunOutcome = (params: {
-  crate: CheckCrate;
+  crate: WorkspaceCrate;
   events: BuildEventSummary;
   runEnd: ChildProcessEnd;
   diagnostics: Record<string, string>;
@@ -229,7 +227,7 @@ const toCrateRunOutcome = (params: {
     return outcome.ownOutcome.kind !== 'built';
   });
 
-  const toOutcome = (target: CheckTarget): TargetRunOutcome =>
+  const toOutcome = (target: WorkspaceTarget): TargetRunOutcome =>
   {
     return toTargetRunOutcome({
       target: target,
@@ -250,7 +248,7 @@ const toCrateRunOutcome = (params: {
 
 // One outcome per crate, in the order of the crates, each after the crates it depends on.
 export const toCrateRunOutcomes = (params: {
-  crates: CheckCrate[];
+  crates: WorkspaceCrate[];
   events: BuildEventSummary;
   runEnd: ChildProcessEnd;
   // The text of each stderr file of a failed action by its URI; a file the shell could not read has no entry.
@@ -424,12 +422,6 @@ const findProvingStep = (mnemonic: string): PlatformCheckStep | null =>
   return step ?? null;
 };
 
-// A shell, a container, and Bazel answer 128 plus the number of the signal that ended a program.
-const isSignalDeathExitCode = (exitCode: number): boolean =>
-{
-  return exitCode >= 128;
-};
-
 // Rattle ends a refusal by exiting itself with a code other than 0, as the runs with a failed verdict showed. Another
 // spawn code is a crash or a kill of the prover.
 const isProofRefusalExit = (outcome: TargetRunOutcomeStepFailed): boolean =>
@@ -545,13 +537,6 @@ export const hasCrateLeftOpen = (outcomes: CrateRunOutcome[]): boolean =>
 
     return decidingOutcome.kind === 'not-built' && decidingOutcome.cause.kind !== 'dependency';
   });
-};
-
-// A timeout, an interrupt, and a death by a signal come from outside the build, which another one would meet again.
-export const hasBazelEndedByItself = (end: ChildProcessEnd): boolean =>
-{
-  return end.kind === 'exited' && end.exitCode !== BAZEL_INTERRUPTED_EXIT_CODE
-    && !isSignalDeathExitCode(end.exitCode);
 };
 
 const decideCrate = (params: {

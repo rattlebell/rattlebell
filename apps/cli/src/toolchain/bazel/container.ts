@@ -2,7 +2,7 @@ import type { ChildProcessTimeout } from '@rattlebell/child-process/child-proces
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { ReportCommandEvent } from '../../command.ts';
-import type { HostUser } from '../host.ts';
+import type { HostUser, VerifiedBuildCommandText } from '../host.ts';
 import type { RattleTreeFolderFound } from '../rattle-home.ts';
 import type { Bazel } from './bazel.ts';
 
@@ -17,8 +17,8 @@ import {
   buildCheckContainerName,
   buildFileReadDockerRun,
   buildVersionMismatchFix,
+  buildVersionTimedOutFix,
   findContainerHostFault,
-  VERSION_TIMED_OUT_FIX,
 } from './container-plan.ts';
 
 // Bazel in the image of the checker. The folders it reads and writes stand in the container at their paths of this
@@ -32,11 +32,12 @@ export const createContainerBazel = async (params: {
   env: Record<string, string>;
   // Bounds the probe of docker and each read of a file; a run of Bazel brings its own.
   timeout: ChildProcessTimeout | null;
+  commandText: VerifiedBuildCommandText;
   report: ReportCommandEvent;
 }): Promise<BellResult<Bazel>> =>
 {
   const dockerFault = await findDockerFault({
-    commandText: 'bell check',
+    commandText: params.commandText,
     folderPath: params.workspaceFolderPath,
     env: params.env,
     timeout: params.timeout,
@@ -54,14 +55,14 @@ export const createContainerBazel = async (params: {
     return treeFolders;
   }
 
-  // The folder of the workspace also holds the build events.
-  const checkFolderPath = dirname(params.workspaceFolderPath);
+  // The folder of the workspace also holds the other files Bazel writes for the command, such as the build events.
+  const outputFolderPath = dirname(params.workspaceFolderPath);
   const bindMounts = await loadBindMounts([
     ...treeFolders.value.map((folder) =>
     {
       return { hostPath: folder.sourcePath, containerPath: folder.path, isReadOnly: true };
     }),
-    { hostPath: checkFolderPath, containerPath: checkFolderPath, isReadOnly: false },
+    { hostPath: outputFolderPath, containerPath: outputFolderPath, isReadOnly: false },
   ]);
 
   if (!bindMounts.success)
@@ -78,9 +79,9 @@ export const createContainerBazel = async (params: {
   const workspacePathSha256Hex = createHash('sha256').update(params.workspaceFolderPath).digest('hex');
   const containerName = buildCheckContainerName(params.user.userId, workspacePathSha256Hex);
 
-  // What every container of the check has in common.
-  const checkContainerSettings = {
-    commandText: 'bell check',
+  // What every container of the command has in common.
+  const containerSettings = {
+    commandText: params.commandText,
     platform: params.platform,
     runFailedCode: 'docker-run-failed',
     env: params.env,
@@ -100,7 +101,7 @@ export const createContainerBazel = async (params: {
         });
 
         return runDockerContainer({
-          ...checkContainerSettings,
+          ...containerSettings,
           run: run,
           programText: 'Bazel',
           timeout: bazelRun.timeout,
@@ -115,7 +116,7 @@ export const createContainerBazel = async (params: {
         try
         {
           const end = await runDockerContainer({
-            ...checkContainerSettings,
+            ...containerSettings,
             run: run,
             programText: 'the reader of a file of Bazel',
             timeout: params.timeout,
@@ -150,11 +151,12 @@ export const createContainerBazel = async (params: {
           end: run.end,
           failedActionExitCodes: run.failedActionExitCodes,
           platform: params.platform,
+          commandText: params.commandText,
         });
       },
       versionProbe: {
-        mismatchFix: buildVersionMismatchFix(params.user.userId),
-        timedOutFix: VERSION_TIMED_OUT_FIX,
+        mismatchFix: buildVersionMismatchFix(params.user.userId, params.commandText),
+        timedOutFix: buildVersionTimedOutFix(params.commandText),
         reportStderrLine: (line) =>
         {
           params.report({ kind: 'compiler-output', stream: 'stderr', line: line });

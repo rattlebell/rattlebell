@@ -4,7 +4,7 @@ import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { OpenAssumption } from '@rattlebell/contract/platform-checks';
 import type { BuildEventFailedAction, BuildEventSummary } from './build-events.ts';
 import type { CrateRunOutcome, PackageCheckResult, TargetRunOutcome } from './check-outcome.ts';
-import type { CheckCrate, CheckCrateKind } from './check-plan.ts';
+import type { WorkspaceCrate, WorkspaceCrateKind } from './workspace-plan.ts';
 
 import {
   PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
@@ -21,12 +21,11 @@ import {
   DIAGNOSTIC_MAX_LENGTH,
   findRefusedGoal,
   getCheckExitStatus,
-  hasBazelEndedByItself,
   hasCrateLeftOpen,
   toCrateRunOutcomes,
   toPackageCheckResults,
 } from './check-outcome.ts';
-import { buildSpecCheckCrate } from './check-plan.fixtures.ts';
+import { buildSpecWorkspaceCrate } from './workspace-plan.fixtures.ts';
 
 const SPEC_STDERR_URI = 'file:///cache/execroot/_main/bazel-out/_tmp/actions/stderr-1';
 
@@ -53,7 +52,7 @@ const buildSpecEvents = (events: Partial<BuildEventSummary>): BuildEventSummary 
 
 // What the bodies files of a run declare: global as Rattle writes it, and nothing in every library but those named.
 const buildSpecDeclarations = (
-  crates: CheckCrate[],
+  crates: WorkspaceCrate[],
   declarationsByCrateName: Record<string, OpenAssumption[]> = {},
 ): Record<string, OpenAssumption[]> =>
 {
@@ -69,7 +68,7 @@ const buildSpecDeclarations = (
 };
 
 const runSpecOutcomes = (params: {
-  crates: CheckCrate[];
+  crates: WorkspaceCrate[];
   events: Partial<BuildEventSummary>;
   runEnd?: ChildProcessEnd;
   // The text of the stderr file every failed action of buildSpecFailedAction names.
@@ -92,7 +91,7 @@ const runSpecResults = (params: Parameters<typeof runSpecOutcomes>[0]): PackageC
 };
 
 const buildSpecRunOutcome = (params: {
-  crate: CheckCrate;
+  crate: WorkspaceCrate;
   ownOutcome: TargetRunOutcome;
   verdictOutcome?: TargetRunOutcome;
   declarations?: OpenAssumption[] | null;
@@ -183,7 +182,7 @@ found 1 error
 
 describe('toCrateRunOutcomes', () =>
 {
-  const lib = buildSpecCheckCrate({ name: 'lib' });
+  const lib = buildSpecWorkspaceCrate({ name: 'lib' });
 
   it('answers built for each target whose label Bazel built while no action of its own failed', () =>
   {
@@ -218,7 +217,7 @@ describe('toCrateRunOutcomes', () =>
 
   it('matches a failed action by the Bazel package of the target, not by the name of the crate', () =>
   {
-    const crate: CheckCrate = { ...lib, ownTarget: { bazelPackage: 'lib_folder', label: '//lib_folder:lib' } };
+    const crate: WorkspaceCrate = { ...lib, ownTarget: { bazelPackage: 'lib_folder', label: '//lib_folder:lib' } };
 
     const [outcome] = runSpecOutcomes({
       crates: [crate],
@@ -236,7 +235,10 @@ describe('toCrateRunOutcomes', () =>
   it('answers the first failed action of the target with its diagnostic, before its dependencies', () =>
   {
     const outcomes = runSpecOutcomes({
-      crates: [buildSpecCheckCrate({ name: 'base' }), buildSpecCheckCrate({ name: 'lib', dependencyNames: ['base'] })],
+      crates: [
+        buildSpecWorkspaceCrate({ name: 'base' }),
+        buildSpecWorkspaceCrate({ name: 'lib', dependencyNames: ['base'] }),
+      ],
       events: {
         failedActions: [
           buildSpecFailedAction({ packageName: 'other' }),
@@ -298,10 +300,10 @@ describe('toCrateRunOutcomes', () =>
   {
     const outcomes = runSpecOutcomes({
       crates: [
-        buildSpecCheckCrate({ name: 'base' }),
-        buildSpecCheckCrate({ name: 'util' }),
-        buildSpecCheckCrate({ name: 'lib', dependencyNames: ['base'] }),
-        buildSpecCheckCrate({ name: 'app', kind: 'program', dependencyNames: ['lib', 'util'] }),
+        buildSpecWorkspaceCrate({ name: 'base' }),
+        buildSpecWorkspaceCrate({ name: 'util' }),
+        buildSpecWorkspaceCrate({ name: 'lib', dependencyNames: ['base'] }),
+        buildSpecWorkspaceCrate({ name: 'app', kind: 'program', dependencyNames: ['lib', 'util'] }),
       ],
       events: {
         builtLabels: ['//util:util'],
@@ -320,10 +322,10 @@ describe('toCrateRunOutcomes', () =>
 
   it('waits for the own target of a crate below, never for its verdict', () =>
   {
-    const app = buildSpecCheckCrate({ name: 'app', kind: 'program', dependencyNames: ['base'] });
+    const app = buildSpecWorkspaceCrate({ name: 'app', kind: 'program', dependencyNames: ['base'] });
 
     const outcomes = runSpecOutcomes({
-      crates: [buildSpecCheckCrate({ name: 'base' }), app],
+      crates: [buildSpecWorkspaceCrate({ name: 'base' }), app],
       events: {
         builtLabels: ['//base:base', '//app:app'],
         failedActions: [buildSpecFailedAction({ packageName: 'verdict/base', mnemonic: 'RattleVerdict' })],
@@ -451,7 +453,7 @@ describe('findRefusedGoal', () =>
 
 describe('toPackageCheckResults', () =>
 {
-  const lib = buildSpecCheckCrate({ name: 'lib', version: '2.1.0' });
+  const lib = buildSpecWorkspaceCrate({ name: 'lib', version: '2.1.0' });
   const refusalDiagnostic = formatSpecRefusalDiagnostic({ goal: 'sum_positive', path: 'lib/src/lib.rt' });
 
   it('answers accepted for a crate whose verdict passed and that declares nothing', () =>
@@ -547,29 +549,29 @@ describe('toPackageCheckResults', () =>
   {
     const outcomes = [
       buildSpecRunOutcome({
-        crate: buildSpecCheckCrate({ name: 'zeta', version: '3.0.0' }),
+        crate: buildSpecWorkspaceCrate({ name: 'zeta', version: '3.0.0' }),
         ownOutcome: buildSpecStepFailedOutcome({ mnemonic: 'RattleTheorem', diagnostic: 'Theorem failed\n' }),
       }),
       buildSpecRunOutcome({
-        crate: buildSpecCheckCrate({ name: 'beta', version: '1.2.0' }),
+        crate: buildSpecWorkspaceCrate({ name: 'beta', version: '1.2.0' }),
         ownOutcome: buildSpecStepFailedOutcome({
           mnemonic: 'RattleTheorem',
           diagnostic: formatSpecRefusalDiagnostic({ goal: 'len', path: 'beta/src/lib.rt' }),
         }),
       }),
       buildSpecRunOutcome({
-        crate: buildSpecCheckCrate({ name: 'gamma' }),
+        crate: buildSpecWorkspaceCrate({ name: 'gamma' }),
         ownOutcome: buildSpecStepFailedOutcome({
           mnemonic: 'RattleContracts',
           diagnostic: formatSpecRefusalDiagnostic({ goal: 'pre', path: 'gamma/specs/pre.antt' }),
         }),
       }),
       buildSpecRunOutcome({
-        crate: buildSpecCheckCrate({ name: 'delta', dependencyNames: ['beta'] }),
+        crate: buildSpecWorkspaceCrate({ name: 'delta', dependencyNames: ['beta'] }),
         ownOutcome: buildSpecBelowNotBuiltOutcome(['beta']),
       }),
       buildSpecRunOutcome({
-        crate: buildSpecCheckCrate({ name: 'app', dependencyNames: ['zeta', 'gamma', 'delta'] }),
+        crate: buildSpecWorkspaceCrate({ name: 'app', dependencyNames: ['zeta', 'gamma', 'delta'] }),
         ownOutcome: buildSpecBelowNotBuiltOutcome(['zeta', 'gamma', 'delta']),
       }),
     ];
@@ -595,11 +597,11 @@ describe('toPackageCheckResults', () =>
   {
     const outcomes = [
       buildSpecRunOutcome({
-        crate: buildSpecCheckCrate({ name: 'base' }),
+        crate: buildSpecWorkspaceCrate({ name: 'base' }),
         ownOutcome: buildSpecStepFailedOutcome({ mnemonic: 'RattleBodies', diagnostic: null }),
       }),
       buildSpecRunOutcome({
-        crate: buildSpecCheckCrate({ name: 'lib', dependencyNames: ['base'] }),
+        crate: buildSpecWorkspaceCrate({ name: 'lib', dependencyNames: ['base'] }),
         ownOutcome: buildSpecBelowNotBuiltOutcome(['base']),
       }),
     ];
@@ -802,9 +804,9 @@ describe('toPackageCheckResults', () =>
       { id: { targetCompleted: { label: '//app:app' } }, aborted: { reason: 'SKIPPED' } },
     ];
     const crates = [
-      buildSpecCheckCrate({ name: 'base' }),
-      buildSpecCheckCrate({ name: 'lib', dependencyNames: ['base'] }),
-      buildSpecCheckCrate({ name: 'app', kind: 'program', dependencyNames: ['lib'] }),
+      buildSpecWorkspaceCrate({ name: 'base' }),
+      buildSpecWorkspaceCrate({ name: 'lib', dependencyNames: ['base'] }),
+      buildSpecWorkspaceCrate({ name: 'app', kind: 'program', dependencyNames: ['lib'] }),
     ];
 
     const results = runSpecResults({
@@ -838,7 +840,10 @@ describe('toPackageCheckResults', () =>
   it('refuses a crate whose label Bazel built above a dependency refused under a target of its own', () =>
   {
     const results = runSpecResults({
-      crates: [buildSpecCheckCrate({ name: 'base' }), buildSpecCheckCrate({ name: 'app', dependencyNames: ['base'] })],
+      crates: [
+        buildSpecWorkspaceCrate({ name: 'base' }),
+        buildSpecWorkspaceCrate({ name: 'app', dependencyNames: ['base'] }),
+      ],
       events: {
         builtLabels: ['//base:base', '//app:app'],
         failedActions: [buildSpecFailedAction({ packageName: 'base' })],
@@ -856,7 +861,7 @@ describe('toPackageCheckResults', () =>
 
   describe('above a library that declares an item no crate of its own defines', () =>
   {
-    const hole = buildSpecCheckCrate({ name: 'hole' });
+    const hole = buildSpecWorkspaceCrate({ name: 'hole' });
     const holeRefusal = {
       kind: 'assumption-open',
       assumptions: [{ kind: 'extern-item', name: 'hole::claimed' }],
@@ -865,12 +870,12 @@ describe('toPackageCheckResults', () =>
       hole: [{ kind: 'extern-item', name: 'hole::claimed' }],
     };
 
-    it.each<{ title: string; kind: CheckCrateKind; builtLabels: string[]; }>([
+    it.each<{ title: string; kind: WorkspaceCrateKind; builtLabels: string[]; }>([
       { title: 'a program', kind: 'program', builtLabels: ['//hole:hole', '//top:top'] },
       { title: 'a library', kind: 'library', builtLabels: ['//hole:hole', '//top:top', '//verdict/top:verdict'] },
     ])('accepts $title that defines it, while the library alone is refused', (testCase) =>
     {
-      const crates = [hole, buildSpecCheckCrate({ name: 'top', kind: testCase.kind, dependencyNames: ['hole'] })];
+      const crates = [hole, buildSpecWorkspaceCrate({ name: 'top', kind: testCase.kind, dependencyNames: ['hole'] })];
 
       const results = runSpecResults({
         crates: crates,
@@ -888,12 +893,12 @@ describe('toPackageCheckResults', () =>
       ]);
     });
 
-    it.each<{ title: string; kind: CheckCrateKind; verdictPackage: string; }>([
+    it.each<{ title: string; kind: WorkspaceCrateKind; verdictPackage: string; }>([
       { title: 'a program', kind: 'program', verdictPackage: 'top' },
       { title: 'a library', kind: 'library', verdictPackage: 'verdict/top' },
     ])('refuses $title that does not define it, by its own verdict', (testCase) =>
     {
-      const crates = [hole, buildSpecCheckCrate({ name: 'top', kind: testCase.kind, dependencyNames: ['hole'] })];
+      const crates = [hole, buildSpecWorkspaceCrate({ name: 'top', kind: testCase.kind, dependencyNames: ['hole'] })];
 
       const results = runSpecResults({
         crates: crates,
@@ -916,7 +921,7 @@ describe('toPackageCheckResults', () =>
 
     it('accepts a crate above a library whose declaration nothing uses', () =>
     {
-      const crates = [hole, buildSpecCheckCrate({ name: 'top', kind: 'program', dependencyNames: ['hole'] })];
+      const crates = [hole, buildSpecWorkspaceCrate({ name: 'top', kind: 'program', dependencyNames: ['hole'] })];
 
       const results = runSpecResults({
         crates: crates,
@@ -935,7 +940,7 @@ describe('toPackageCheckResults', () =>
 
 describe('hasCrateLeftOpen', () =>
 {
-  const lib = buildSpecCheckCrate({ name: 'lib' });
+  const lib = buildSpecWorkspaceCrate({ name: 'lib' });
 
   const leftOpen: TargetRunOutcome = {
     kind: 'not-built',
@@ -959,7 +964,7 @@ describe('hasCrateLeftOpen', () =>
   ])('answers $leftOpen for $title', (testCase) =>
   {
     const outcomes = [
-      buildSpecRunOutcome({ crate: buildSpecCheckCrate({ name: 'base' }), ownOutcome: specBuilt }),
+      buildSpecRunOutcome({ crate: buildSpecWorkspaceCrate({ name: 'base' }), ownOutcome: specBuilt }),
       buildSpecRunOutcome({
         crate: lib,
         ownOutcome: testCase.ownOutcome,
@@ -971,34 +976,17 @@ describe('hasCrateLeftOpen', () =>
   });
 });
 
-describe('hasBazelEndedByItself', () =>
-{
-  it.each<{ end: ChildProcessEnd; endedByItself: boolean; }>([
-    { end: { kind: 'exited', exitCode: 0 }, endedByItself: true },
-    { end: { kind: 'exited', exitCode: 8 }, endedByItself: false },
-    { end: { kind: 'exited', exitCode: 48 }, endedByItself: true },
-    { end: { kind: 'exited', exitCode: 127 }, endedByItself: true },
-    { end: { kind: 'exited', exitCode: 128 }, endedByItself: false },
-    { end: { kind: 'exited', exitCode: 137 }, endedByItself: false },
-    { end: { kind: 'killed', signal: 'SIGKILL' }, endedByItself: false },
-    { end: { kind: 'timed-out', exitCode: 1 }, endedByItself: false },
-  ])('answers $endedByItself for the end $end', (testCase) =>
-  {
-    expect(hasBazelEndedByItself(testCase.end)).toBe(testCase.endedByItself);
-  });
-});
-
 describe('countDecidedCrates', () =>
 {
   it('counts the accepted and the refused crates, and no undecided one', () =>
   {
     const outcomes = runSpecOutcomes({
       crates: [
-        buildSpecCheckCrate({ name: 'base' }),
-        buildSpecCheckCrate({ name: 'lib' }),
-        buildSpecCheckCrate({ name: 'above_lib', dependencyNames: ['lib'] }),
-        buildSpecCheckCrate({ name: 'open' }),
-        buildSpecCheckCrate({ name: 'above_open', dependencyNames: ['open'] }),
+        buildSpecWorkspaceCrate({ name: 'base' }),
+        buildSpecWorkspaceCrate({ name: 'lib' }),
+        buildSpecWorkspaceCrate({ name: 'above_lib', dependencyNames: ['lib'] }),
+        buildSpecWorkspaceCrate({ name: 'open' }),
+        buildSpecWorkspaceCrate({ name: 'above_open', dependencyNames: ['open'] }),
       ],
       events: {
         builtLabels: ['//base:base', '//verdict/base:verdict'],
@@ -1012,7 +1000,7 @@ describe('countDecidedCrates', () =>
 
   it('answers 0 for a build that decided nothing', () =>
   {
-    const outcomes = runSpecOutcomes({ crates: [buildSpecCheckCrate({ name: 'lib' })], events: {} });
+    const outcomes = runSpecOutcomes({ crates: [buildSpecWorkspaceCrate({ name: 'lib' })], events: {} });
 
     expect(countDecidedCrates(outcomes)).toBe(0);
   });

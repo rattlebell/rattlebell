@@ -1,5 +1,6 @@
 import type { BellError } from '@rattlebell/contract/errors';
 
+import type { VerifiedBuildCommandText } from '../host.ts';
 import type { Bazel } from './bazel.ts';
 
 import { open } from 'node:fs/promises';
@@ -8,15 +9,17 @@ import { runChildProcess } from '@rattlebell/child-process/child-process';
 
 import { attemptFileSystemCall } from '../../lib/file-system.ts';
 
-const BAZELISK_FIX =
-  'Install Bazelisk as `bazel` on the PATH, which runs the version that the .bazelversion of the Rattle tree names, then run `bell check` again.';
+const buildBazeliskFix = (commandText: VerifiedBuildCommandText): string =>
+{
+  return `Install Bazelisk as \`bazel\` on the PATH, which runs the version that the .bazelversion of the Rattle tree names, then run \`${commandText}\` again.`;
+};
 
-const buildBazelNotFoundError = (errorCode: string): BellError =>
+const buildBazelNotFoundError = (errorCode: string, commandText: VerifiedBuildCommandText): BellError =>
 {
   return {
     code: 'bazel-not-found',
-    message: `bell check could not start \`bazel\` from the PATH: the system answered ${errorCode}.`,
-    fix: BAZELISK_FIX,
+    message: `${commandText} could not start \`bazel\` from the PATH: the system answered ${errorCode}.`,
+    fix: buildBazeliskFix(commandText),
   };
 };
 
@@ -49,6 +52,7 @@ const loadFileStart = async (path: string, byteCount: number): Promise<Uint8Arra
 export const createNativeBazel = (params: {
   workspaceFolderPath: string;
   env: Record<string, string>;
+  commandText: VerifiedBuildCommandText;
 }): Bazel =>
 {
   return {
@@ -64,7 +68,7 @@ export const createNativeBazel = (params: {
 
       if (outcome.kind === 'not-started')
       {
-        return { success: false, error: buildBazelNotFoundError(outcome.errorCode) };
+        return { success: false, error: buildBazelNotFoundError(outcome.errorCode, params.commandText) };
       }
 
       return { success: true, value: outcome };
@@ -75,10 +79,10 @@ export const createNativeBazel = (params: {
       return null;
     },
     versionProbe: {
-      mismatchFix: BAZELISK_FIX,
+      mismatchFix: buildBazeliskFix(params.commandText),
       // Bazelisk downloads the Bazel of the .bazelversion on its first run, which may outlast the timeout.
       timedOutFix:
-        `Run \`bazel --version\` once in ${params.workspaceFolderPath}, so that Bazelisk downloads the Bazel the Rattle tree needs, or give --timeout more seconds, then run \`bell check\` again.`,
+        `Run \`bazel --version\` once in ${params.workspaceFolderPath}, so that Bazelisk downloads the Bazel the Rattle tree needs, or give --timeout more seconds, then run \`${params.commandText}\` again.`,
       reportStderrLine: () =>
       {
         // The fix of a wrong version on the PATH stands without what Bazelisk printed.

@@ -51,7 +51,7 @@ describe('copyCrateSources', () =>
       workspaceCrateFolderPath: workspaceCrateFolderPath,
     });
 
-    expect(copied).toEqual({ success: true, value: null });
+    expect(copied).toEqual({ success: true, value: admittedPaths });
     expect(await listRelativeFilePaths(workspaceCrateFolderPath)).toEqual(admittedPaths);
     expect(await readFile(join(workspaceCrateFolderPath, 'src/shapes/circle.rt'), 'utf8')).toBe(
       'the text of src/shapes/circle.rt',
@@ -74,7 +74,7 @@ describe('copyCrateSources', () =>
       workspaceCrateFolderPath: workspaceCrateFolderPath,
     });
 
-    expect(copied).toEqual({ success: true, value: null });
+    expect(copied).toEqual({ success: true, value: ['src/lib.rt'] });
     expect(await listRelativeFilePaths(workspaceCrateFolderPath)).toEqual(['src/lib.rt']);
   });
 

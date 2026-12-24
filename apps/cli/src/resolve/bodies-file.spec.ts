@@ -20,7 +20,7 @@ import {
   getCrateDeclarations,
   listCheckBodiesFiles,
 } from './bodies-file.ts';
-import { buildSpecCheckCrate } from './check-plan.fixtures.ts';
+import { buildSpecWorkspaceCrate } from './workspace-plan.fixtures.ts';
 
 const SPEC_GLOBAL_BODIES_FILE_NAME = 'external/rattle+/library/global/global.rtb';
 
@@ -29,8 +29,8 @@ describe('listCheckBodiesFiles', () =>
   it('lists the file of global first, then that of each library, and none of a program', () =>
   {
     const crates = [
-      buildSpecCheckCrate({ name: 'acme__base' }),
-      buildSpecCheckCrate({ name: 'app', kind: 'program', dependencyNames: ['acme__base'] }),
+      buildSpecWorkspaceCrate({ name: 'acme__base' }),
+      buildSpecWorkspaceCrate({ name: 'app', kind: 'program', dependencyNames: ['acme__base'] }),
     ];
 
     expect(listCheckBodiesFiles(crates)).toEqual([
@@ -42,7 +42,7 @@ describe('listCheckBodiesFiles', () =>
 
 describe('getCrateDeclarations', () =>
 {
-  const lib = buildSpecCheckCrate({ name: 'lib' });
+  const lib = buildSpecWorkspaceCrate({ name: 'lib' });
   const globalDeclarations: OpenAssumption[] = [{ kind: 'extern-item', name: 'global::allocate' }];
 
   it('answers what the file of the library declares', () =>
@@ -55,7 +55,7 @@ describe('getCrateDeclarations', () =>
 
   it('answers none for a program, whose file is not read', () =>
   {
-    const app = buildSpecCheckCrate({ name: 'app', kind: 'program' });
+    const app = buildSpecWorkspaceCrate({ name: 'app', kind: 'program' });
 
     expect(getCrateDeclarations({ crate: app, declarations: {} })).toEqual([]);
   });

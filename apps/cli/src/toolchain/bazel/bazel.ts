@@ -12,9 +12,9 @@ type BazelRun = {
   onLine: ChildProcessLineReporter;
 };
 
-// The Bazel bell check builds with: the one of the PATH, or the one of a container.
+// The Bazel of a verified build: the one of the PATH, or the one of a container.
 export type Bazel = {
-  // Runs one Bazel command in the workspace of the check and reports each line; the error says why Bazel never ran.
+  // Runs one command in the workspace and reports each line; the error says why it never ran.
   run: (bazelRun: BazelRun) => Promise<BellResult<ChildProcessEnd>>;
   // The first bytes of a file Bazel names in its events; null for a file that cannot be read.
   loadFileStart: (path: string, byteCount: number) => Promise<Uint8Array | null>;

@@ -51,6 +51,7 @@ describe('createContainerBazel', () =>
       platform: 'darwin',
       env: env,
       timeout: null,
+      commandText: 'bell check',
       report: (event) =>
       {
         events.push(event);

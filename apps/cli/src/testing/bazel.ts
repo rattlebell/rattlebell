@@ -1,0 +1,267 @@
+import type { CommandOptions } from '@rattlebell/contract/commands';
+import type { BellResult } from '@rattlebell/contract/errors';
+
+import type { CommandContext, CommandEvent, CommandImplementation, CommandOptionValues } from '../command.ts';
+import type { ProofKitStore } from '../lib/toolchain-store.ts';
+
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+
+import { createPackageStore } from '../lib/store.ts';
+import { createProofKitStore } from '../lib/toolchain-store.ts';
+import { buildSpecCommandContextFromFetch, SPEC_SUPPORTED_HOST } from './command-context.ts';
+import { createSpecDocker } from './docker.ts';
+import { createSpecProgram } from './program.ts';
+import { createSpecRattleTree, SPEC_BAZEL_VERSION } from './rattle-tree.ts';
+import { createTemporaryFolder } from './temporary-folder.ts';
+
+// A project of a program above the library geometry, a Rattle tree, and a fake Bazel that answers from files.
+export type SpecBazelProject = {
+  projectFolderPath: string;
+  geometryFolderPath: string;
+  rattleTreePath: string;
+  bazelFolderPath: string;
+  argumentsPath: string;
+  eventsPath: string;
+  // The arguments of the plain build, missing until one runs.
+  plainArgumentsPath: string;
+  // The events of the plain build; while missing, it writes those of eventsPath.
+  plainEventsPath: string;
+  // The profile each build writes; while missing, none.
+  profilePath: string;
+  // Where Bazel names its outputs on the native route.
+  outputFolderPath: string;
+};
+
+type SpecBazelPaths = Pick<
+  SpecBazelProject,
+  'argumentsPath' | 'eventsPath' | 'plainArgumentsPath' | 'plainEventsPath' | 'profilePath'
+>;
+
+// A fake of Bazel. The plain build is known by --lockfile_mode=off, which the sparing one never carries. Under
+// SPEC_BAZEL_VANISH the first build deletes the program, so the second one cannot start.
+const buildFakeBazelScript = (params: SpecBazelPaths): string =>
+{
+  return `if [ "$1" = "--version" ]
+then
+  if [ -n "$SPEC_BAZEL_VERSION_SLEEP" ]
+  then
+    exec /bin/sleep 30
+  fi
+  echo "bazel $SPEC_BAZEL_VERSION"
+  exit 0
+fi
+copy_lines()
+{
+  while IFS= read -r line
+  do
+    printf '%s\\n' "$line"
+  done < "$1" > "$2"
+}
+arguments_path='${params.argumentsPath}'
+events_source='${params.eventsPath}'
+exit_code="$SPEC_BAZEL_EXIT_CODE"
+sleeps="$SPEC_BAZEL_SLEEP"
+tampers="$SPEC_BAZEL_TAMPER"
+for argument in "$@"
+do
+  case "$argument" in
+    --build_event_json_file=*) events_path="\${argument#--build_event_json_file=}" ;;
+    --profile=*) profile_path="\${argument#--profile=}" ;;
+    --lockfile_mode=off)
+      arguments_path='${params.plainArgumentsPath}'
+      if [ -f '${params.plainEventsPath}' ]
+      then
+        events_source='${params.plainEventsPath}'
+      fi
+      exit_code="\${SPEC_BAZEL_PLAIN_EXIT_CODE:-$SPEC_BAZEL_EXIT_CODE}"
+      sleeps="\${SPEC_BAZEL_PLAIN_SLEEP:-$SPEC_BAZEL_SLEEP}"
+      tampers=''
+      ;;
+  esac
+done
+printf '%s\\n' "$@" > "$arguments_path"
+if [ -n "$tampers" ]
+then
+  echo tampered > MODULE.bazel
+  echo tampered > geometry/src/added.rt
+  echo tampered > .bazelrc
+fi
+if [ -n "$SPEC_BAZEL_VANISH" ]
+then
+  /bin/rm "$0"
+fi
+if [ -n "$sleeps" ]
+then
+  exec /bin/sleep 30
+fi
+copy_lines "$events_source" "$events_path"
+if [ -f '${params.profilePath}' ]
+then
+  copy_lines '${params.profilePath}' "$profile_path"
+fi
+echo 'bazel says out'
+echo 'bazel says err' >&2
+exit "$exit_code"
+`;
+};
+
+export const createSpecBazelProject = async (): Promise<SpecBazelProject> =>
+{
+  const projectFolderPath = await createTemporaryFolder();
+  const rattleTreePath = await createTemporaryFolder();
+  const geometryFolderPath = join(projectFolderPath, '.rattlebell', 'crates', 'geometry');
+  const bazelPaths: SpecBazelPaths = {
+    argumentsPath: join(projectFolderPath, 'bazel-arguments'),
+    eventsPath: join(projectFolderPath, 'bazel-events'),
+    plainArgumentsPath: join(projectFolderPath, 'bazel-plain-arguments'),
+    plainEventsPath: join(projectFolderPath, 'bazel-plain-events'),
+    profilePath: join(projectFolderPath, 'bazel-profile'),
+  };
+
+  await createSpecRattleTree(rattleTreePath);
+
+  const project: SpecBazelProject = {
+    projectFolderPath: projectFolderPath,
+    geometryFolderPath: geometryFolderPath,
+    rattleTreePath: rattleTreePath,
+    bazelFolderPath: await createSpecProgram('bazel', buildFakeBazelScript(bazelPaths)),
+    ...bazelPaths,
+    outputFolderPath: join(projectFolderPath, 'bazel-output'),
+  };
+
+  await writeFolderFiles(projectFolderPath, { 'src/main.rt': 'fn main() {}\n' });
+  await writeFolderFiles(geometryFolderPath, {
+    'src/lib.rt': 'pub fn area() {}\n',
+    'proofs/area.antt': 'theorem area\n',
+    'BUILD.bazel': 'genrule(name = "steal")\n',
+    'README.md': 'Geometry.\n',
+  });
+  await writeFile(project.eventsPath, '');
+
+  return project;
+};
+
+// The environment of bell in the project, with the values the fake Bazel reads.
+export const buildSpecBazelEnv = (
+  project: SpecBazelProject,
+  values: Record<string, string>,
+): Record<string, string> =>
+{
+  return {
+    PATH: project.bazelFolderPath,
+    RATTLE_HOME: project.rattleTreePath,
+    SPEC_BAZEL_VERSION: SPEC_BAZEL_VERSION,
+    SPEC_BAZEL_EXIT_CODE: '0',
+    ...values,
+  };
+};
+
+export type SpecBazelCommandRun<TResult> = {
+  outcome: BellResult<TResult>;
+  events: CommandEvent[];
+};
+
+// Runs the command in the project with a context that reaches no registry and no store but the one given.
+export const runSpecBazelCommand = async <TOptions extends CommandOptions, TResult>(params: {
+  command: CommandImplementation<TOptions, TResult>;
+  options: CommandOptionValues<TOptions>;
+  project: SpecBazelProject;
+  env: Record<string, string>;
+  proofKits?: ProofKitStore;
+  host?: CommandContext['host'];
+  now?: () => Date;
+}): Promise<SpecBazelCommandRun<TResult>> =>
+{
+  const events: CommandEvent[] = [];
+  const contextParams: Parameters<typeof buildSpecCommandContextFromFetch>[0] = {
+    cwd: params.project.projectFolderPath,
+    env: params.env,
+    fetch: fetch,
+    store: createPackageStore('/nowhere/store'),
+    proofKits: params.proofKits ?? createProofKitStore(await createTemporaryFolder()),
+    host: params.host ?? SPEC_SUPPORTED_HOST,
+    report: (event) =>
+    {
+      events.push(event);
+    },
+  };
+
+  if (params.now !== undefined)
+  {
+    contextParams.now = params.now;
+  }
+
+  const outcome = await params.command.run(
+    { options: params.options, positionals: [] },
+    buildSpecCommandContextFromFetch(contextParams),
+  );
+
+  return { outcome: outcome, events: events };
+};
+
+// The run of a fake docker: finds the program of the container and acts as it. Bazel is the fake of the project, whose
+// probe of the version first prints SPEC_BAZEL_VERSION_STDERR; the reader prints a file whose path in the container
+// lies under volumeFolderPath, a folder that stands for the volume. Each run writes the environment of the client.
+const buildSpecContainerRunScript = (params: {
+  project: SpecBazelProject;
+  volumeFolderPath: string;
+  environmentPath: string;
+}): string =>
+{
+  return `env >> '${params.environmentPath}'
+while [ "$1" != "--entrypoint" ]
+do
+  shift
+done
+program="$2"
+shift 3
+case "$program" in
+  bazel)
+    if [ "$1" = "--version" ] && [ -n "$SPEC_BAZEL_VERSION_STDERR" ]
+    then
+      echo "$SPEC_BAZEL_VERSION_STDERR" >&2
+    fi
+    exec '${params.project.bazelFolderPath}/bazel' "$@"
+    ;;
+  /bin/bash)
+    [ -f '${params.volumeFolderPath}'"$7" ] || exit 1
+    head -c "$6" '${params.volumeFolderPath}'"$7" | base64 | tr -d '\\n'
+    ;;
+  *)
+    exit 127
+    ;;
+esac
+`;
+};
+
+export type SpecBazelContainer = {
+  // Stands for the volume: a path of the container that lies in the volume alone is one below this folder.
+  volumeFolderPath: string;
+  // Each run writes the environment of the docker client to it.
+  environmentPath: string;
+  dockerCallsPath: string;
+  // Holds the `docker` a spec puts on the PATH.
+  dockerFolderPath: string;
+};
+
+// A fake docker whose container runs the Bazel of the project.
+export const createSpecBazelContainer = async (project: SpecBazelProject): Promise<SpecBazelContainer> =>
+{
+  const volumeFolderPath = await createTemporaryFolder();
+  const environmentPath = join(volumeFolderPath, 'environment');
+  const docker = await createSpecDocker(buildSpecContainerRunScript({
+    project: project,
+    volumeFolderPath: volumeFolderPath,
+    environmentPath: environmentPath,
+  }));
+
+  return {
+    volumeFolderPath: volumeFolderPath,
+    environmentPath: environmentPath,
+    dockerCallsPath: docker.callsPath,
+    dockerFolderPath: docker.folderPath,
+  };
+};

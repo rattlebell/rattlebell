@@ -2,9 +2,9 @@ import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { BellError } from '@rattlebell/contract/errors';
 
 import type { DockerMount, DockerRun } from '../docker/run.ts';
-import type { HostUser } from '../host.ts';
+import type { HostUser, VerifiedBuildCommandText } from '../host.ts';
 
-import { BAZEL_INTERRUPTED_EXIT_CODE } from '../../resolve/check-outcome.ts';
+import { BAZEL_INTERRUPTED_EXIT_CODE } from '../../resolve/bazel-end.ts';
 import { findIllegalInstructionError } from '../docker/faults.ts';
 
 // The digest of the linux/amd64 manifest of 0.1.4, not of the index; a step of apps/cli/RELEASING.md renews it.
@@ -88,28 +88,30 @@ export const buildFileReadDockerRun = (params: {
   };
 };
 
-export const buildVersionMismatchFix = (userId: number): string =>
+export const buildVersionMismatchFix = (userId: number, commandText: VerifiedBuildCommandText): string =>
 {
   return `Read the output above. Bazelisk downloads Bazel on the first run, so make sure that a container of Docker reaches the network; if it does, remove the volume with \`docker volume rm ${
     buildCheckVolumeName(userId)
-  }\`. Then run \`bell check\` again.`;
+  }\`. Then run \`${commandText}\` again.`;
 };
 
-export const VERSION_TIMED_OUT_FIX =
-  `Run \`docker pull --platform linux/amd64 ${CHECK_CONTAINER_IMAGE}\` once, so that the image is on this machine, or give --timeout more seconds, then run \`bell check\` again.`;
+export const buildVersionTimedOutFix = (commandText: VerifiedBuildCommandText): string =>
+{
+  return `Run \`docker pull --platform linux/amd64 ${CHECK_CONTAINER_IMAGE}\` once, so that the image is on this machine, or give --timeout more seconds, then run \`${commandText}\` again.`;
+};
 
 const BAZEL_OUT_OF_MEMORY_EXIT_CODE = 33;
 const BAZEL_ENDED_ABNORMALLY_EXIT_CODE = 37;
 // 128 plus SIGKILL.
 const KILLED_EXIT_CODE = 137;
 
-const buildBuildAbortedError = (observedText: string): BellError =>
+const buildBuildAbortedError = (observedText: string, commandText: VerifiedBuildCommandText): BellError =>
 {
   return {
     code: 'docker-build-aborted',
     message: `In the container, ${observedText}.`,
     fix:
-      'Most likely Docker has too little memory; the README of Rattle asks for 16 GiB. Raise it in Docker Desktop under Settings, Resources; Docker Engine on Linux has the memory of the machine. The other cause is a second `bell check` of the same project, which ends the container of the first, so run one at a time. Then run `bell check` again.',
+      `Most likely Docker has too little memory; the README of Rattle asks for 16 GiB. Raise it in Docker Desktop under Settings, Resources; Docker Engine on Linux has the memory of the machine. The other cause is a second \`${commandText}\` of the same project, which ends the container of the first, so run one at a time. Then run \`${commandText}\` again.`,
   };
 };
 
@@ -118,6 +120,7 @@ export const findContainerHostFault = (params: {
   end: ChildProcessEnd;
   failedActionExitCodes: number[];
   platform: string;
+  commandText: VerifiedBuildCommandText;
 }): BellError | null =>
 {
   // Bazel kills its own steps when a timeout or an interrupt ends it, so their exit codes show no fault then.
@@ -129,7 +132,7 @@ export const findContainerHostFault = (params: {
   const exitCodes = [params.end.exitCode, ...params.failedActionExitCodes];
   const illegalInstructionError = findIllegalInstructionError({
     exitCodes: exitCodes,
-    commandText: 'bell check',
+    commandText: params.commandText,
     programText: 'a program of the build',
     platform: params.platform,
   });
@@ -141,18 +144,18 @@ export const findContainerHostFault = (params: {
 
   if (exitCodes.includes(KILLED_EXIT_CODE))
   {
-    return buildBuildAbortedError('a program of the build was killed');
+    return buildBuildAbortedError('a program of the build was killed', params.commandText);
   }
 
   // These two are codes of Bazel itself; a program of the build may end with either for a reason of its own.
   if (params.end.exitCode === BAZEL_OUT_OF_MEMORY_EXIT_CODE)
   {
-    return buildBuildAbortedError('Bazel ran out of memory');
+    return buildBuildAbortedError('Bazel ran out of memory', params.commandText);
   }
 
   if (params.end.exitCode === BAZEL_ENDED_ABNORMALLY_EXIT_CODE)
   {
-    return buildBuildAbortedError('Bazel ended abnormally');
+    return buildBuildAbortedError('Bazel ended abnormally', params.commandText);
   }
 
   return null;

@@ -11,7 +11,7 @@ import { buildCrateLinkFolderPath } from '../resolve/build-plan.ts';
 import { loadInstalledProjectFiles } from './project-files.ts';
 import { loadManifest } from './project.ts';
 
-type InstalledCrates = InstalledProjectFiles & {
+export type InstalledCrates = InstalledProjectFiles & {
   crateManifests: Record<PackageName, Manifest>;
 };
 

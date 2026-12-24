@@ -4,7 +4,7 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 
 import type { ReportCommandEvent } from '../command.ts';
 import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
-import type { CompilerRoute } from './host.ts';
+import type { CompilerRoute, VerifiedBuildCommandText } from './host.ts';
 import type { RattleTreeFolderFound } from './rattle-home.ts';
 
 import { stat } from 'node:fs/promises';
@@ -18,7 +18,8 @@ import {
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
 
 import { isExecutableFile, loadFileTextIfPresent, loadRealPath } from '../lib/file-system.ts';
-import { findRattleTreeFolder, rattleHomeCheckoutAdvice, validateRattleTreeFolder } from './rattle-home.ts';
+import { compilerCommands } from './host.ts';
+import { findRattleTreeFolder, validateRattleTreeFolder } from './rattle-home.ts';
 
 type RattleTreePathKind = 'file' | 'executable-file' | 'folder';
 
@@ -98,13 +99,20 @@ export type TreeDownloads = {
 };
 
 // Null for a lockfile that is missing or cannot be read, because a build does without it.
-const loadModuleLockfileText = async (path: string, report: ReportCommandEvent): Promise<string | null> =>
+const loadModuleLockfileText = async (params: {
+  path: string;
+  commandText: VerifiedBuildCommandText;
+  report: ReportCommandEvent;
+}): Promise<string | null> =>
 {
-  const text = await loadFileTextIfPresent(path);
+  const text = await loadFileTextIfPresent(params.path);
 
   if (!text.success)
   {
-    report({ kind: 'notice', text: `${text.error.message} bell check goes on without that file.` });
+    params.report({
+      kind: 'notice',
+      text: `${text.error.message} ${params.commandText} goes on without that file.`,
+    });
 
     return null;
   }
@@ -112,21 +120,29 @@ const loadModuleLockfileText = async (path: string, report: ReportCommandEvent):
   return text.value;
 };
 
-export const loadTreeDownloads = async (
-  treeFolderPath: string,
-  report: ReportCommandEvent,
-): Promise<TreeDownloads | null> =>
+export const loadTreeDownloads = async (params: {
+  treeFolderPath: string;
+  commandText: VerifiedBuildCommandText;
+  report: ReportCommandEvent;
+}): Promise<TreeDownloads | null> =>
 {
-  const repositoryCachePath = join(treeFolderPath, PROOF_KIT_REPOSITORY_CACHE_PATH);
-  const offlineLockfilePath = join(treeFolderPath, PROOF_KIT_MODULE_LOCKFILE_PATH);
-  const offlineLockfileText = await loadModuleLockfileText(offlineLockfilePath, report);
+  const repositoryCachePath = join(params.treeFolderPath, PROOF_KIT_REPOSITORY_CACHE_PATH);
+  const offlineLockfileText = await loadModuleLockfileText({
+    path: join(params.treeFolderPath, PROOF_KIT_MODULE_LOCKFILE_PATH),
+    commandText: params.commandText,
+    report: params.report,
+  });
 
   if (offlineLockfileText !== null && await isRattleTreePathPresent(repositoryCachePath, 'folder'))
   {
     return { moduleLockfileText: offlineLockfileText, repositoryCachePath: repositoryCachePath };
   }
 
-  const lockfileText = await loadModuleLockfileText(join(treeFolderPath, 'MODULE.bazel.lock'), report);
+  const lockfileText = await loadModuleLockfileText({
+    path: join(params.treeFolderPath, 'MODULE.bazel.lock'),
+    commandText: params.commandText,
+    report: params.report,
+  });
 
   if (lockfileText === null)
   {
@@ -180,16 +196,16 @@ export const loadRattleTreeFolders = async (
   return { success: true, value: folders };
 };
 
-const buildRattleTreeIncompleteFix = (tree: RattleTreeFolderFound): string =>
+const buildRattleTreeIncompleteFix = (tree: RattleTreeFolderFound, commandText: VerifiedBuildCommandText): string =>
 {
   switch (tree.kind)
   {
     case 'rattle-home':
-      return `Build Rattle in the checkout ${tree.folderPath} and record its results with \`bazel build --define checked=record\` there, then run \`bell check\` again.`;
+      return `Build Rattle in the checkout ${tree.folderPath} and record its results with \`bazel build --define checked=record\` there, then run \`${commandText}\` again.`;
     case 'in-store':
       return `The proof kit ${tree.folderPath} is damaged. Run \`bell toolchain install --proof-kit\`, which installs it again, or set RATTLE_HOME to ${
-        rattleHomeCheckoutAdvice['bell check']
-      }, then run \`bell check\` again.`;
+        compilerCommands[commandText].checkoutAdvice
+      }, then run \`${commandText}\` again.`;
   }
 };
 
@@ -212,7 +228,10 @@ export const buildRattleTreeIncompleteError = (params: {
   };
 };
 
-const findRattleTreeIncompleteError = async (tree: RattleTreeFolderFound): Promise<BellError | null> =>
+const findRattleTreeIncompleteError = async (
+  tree: RattleTreeFolderFound,
+  commandText: VerifiedBuildCommandText,
+): Promise<BellError | null> =>
 {
   const missingPaths = await findMissingRattleTreePaths(tree.folderPath);
 
@@ -224,13 +243,14 @@ const findRattleTreeIncompleteError = async (tree: RattleTreeFolderFound): Promi
   return buildRattleTreeIncompleteError({
     folderPath: tree.folderPath,
     missingPaths: missingPaths,
-    fix: buildRattleTreeIncompleteFix(tree),
+    fix: buildRattleTreeIncompleteFix(tree, commandText),
   });
 };
 
 const buildProofKitNotInstalledError = (params: {
   rattle: string;
   folderPath: string;
+  commandText: VerifiedBuildCommandText;
 }): BellError =>
 {
   return {
@@ -239,12 +259,12 @@ const buildProofKitNotInstalledError = (params: {
       `rattlebell.json pins the Rattle toolchain ${params.rattle}, but the store holds no proof kit for it at ${params.folderPath}.`,
     fix:
       `Run \`bell toolchain install --proof-kit\`, which installs the proof kit of the pinned toolchain, or set RATTLE_HOME to ${
-        rattleHomeCheckoutAdvice['bell check']
-      }, then run \`bell check\` again.`,
+        compilerCommands[params.commandText].checkoutAdvice
+      }, then run \`${params.commandText}\` again.`,
   };
 };
 
-// The Rattle tree bell check builds in: RATTLE_HOME when set, else the proof kit of the pinned toolchain on a machine
+// The Rattle tree a verified build runs in: RATTLE_HOME when set, else the proof kit of the pinned toolchain on a machine
 // that runs the Rattle compiler; either holds every path of RATTLE_TREE_VERIFIED_BUILD_PATHS.
 export const findVerifiedBuildTree = async (params: {
   env: Record<string, string>;
@@ -253,6 +273,7 @@ export const findVerifiedBuildTree = async (params: {
   lockfile: Lockfile;
   proofKits: StoreFolders<LockedToolchain>;
   route: CompilerRoute;
+  commandText: VerifiedBuildCommandText;
   loadCpuInfoText: () => Promise<string | null>;
 }): Promise<BellResult<RattleTreeFolderFound>> =>
 {
@@ -266,11 +287,15 @@ export const findVerifiedBuildTree = async (params: {
   const tree = await validateRattleTreeFolder({
     treeFolder: treeFolder,
     route: params.route,
-    commandText: 'bell check',
+    commandText: params.commandText,
     loadCpuInfoText: params.loadCpuInfoText,
     buildNotInStoreError: (notInStore) =>
     {
-      return buildProofKitNotInstalledError({ rattle: notInStore.rattle, folderPath: notInStore.folderPath });
+      return buildProofKitNotInstalledError({
+        rattle: notInStore.rattle,
+        folderPath: notInStore.folderPath,
+        commandText: params.commandText,
+      });
     },
   });
 
@@ -279,7 +304,7 @@ export const findVerifiedBuildTree = async (params: {
     return tree;
   }
 
-  const incompleteError = await findRattleTreeIncompleteError(tree.value);
+  const incompleteError = await findRattleTreeIncompleteError(tree.value, params.commandText);
 
   if (incompleteError !== null)
   {

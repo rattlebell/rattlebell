@@ -18,6 +18,7 @@ describe('createNativeBazel', () =>
     return createNativeBazel({
       workspaceFolderPath: workspaceFolderPath,
       env: { PATH: pathVariable },
+      commandText: 'bell check',
     });
   };
 

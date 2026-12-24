@@ -10,9 +10,9 @@ import {
   buildCheckVolumeName,
   buildFileReadDockerRun,
   buildVersionMismatchFix,
+  buildVersionTimedOutFix,
   CHECK_CONTAINER_IMAGE,
   findContainerHostFault,
-  VERSION_TIMED_OUT_FIX,
 } from './container-plan.ts';
 
 const SPEC_USER = { userId: 501, groupId: 20 };
@@ -93,13 +93,19 @@ describe('the fixes of the version probe', () =>
 {
   it('names the volume to remove for a wrong version', () =>
   {
-    expect(buildVersionMismatchFix(501)).toContain('`docker volume rm rattlebell-check-501`');
+    const fix = buildVersionMismatchFix(501, 'bell prove');
+
+    expect(fix).toContain('`docker volume rm rattlebell-check-501`');
+    expect(fix).toContain('run `bell prove` again');
   });
 
   it('names the image to pull for a timeout', () =>
   {
-    expect(VERSION_TIMED_OUT_FIX).toContain(`\`docker pull --platform linux/amd64 ${CHECK_CONTAINER_IMAGE}\``);
-    expect(VERSION_TIMED_OUT_FIX).toContain('--timeout');
+    const fix = buildVersionTimedOutFix('bell check');
+
+    expect(fix).toContain(`\`docker pull --platform linux/amd64 ${CHECK_CONTAINER_IMAGE}\``);
+    expect(fix).toContain('--timeout');
+    expect(fix).toContain('run `bell check` again');
   });
 });
 
@@ -121,6 +127,7 @@ describe('findContainerHostFault', () =>
       end: testCase.end,
       failedActionExitCodes: testCase.failedActionExitCodes,
       platform: 'darwin',
+      commandText: 'bell check',
     })).toBeNull();
   });
 
@@ -135,6 +142,7 @@ describe('findContainerHostFault', () =>
       end: { kind: 'exited', exitCode: testCase.exitCode },
       failedActionExitCodes: testCase.failedActionExitCodes,
       platform: 'darwin',
+      commandText: 'bell check',
     });
 
     expect(fault?.code).toBe('host-unsupported');
@@ -148,6 +156,7 @@ describe('findContainerHostFault', () =>
       end: { kind: 'exited', exitCode: 1 },
       failedActionExitCodes: [132],
       platform: 'linux',
+      commandText: 'bell check',
     });
 
     expect(fault?.fix).toContain('QEMU');
@@ -180,6 +189,7 @@ describe('findContainerHostFault', () =>
       end: { kind: 'exited', exitCode: testCase.exitCode },
       failedActionExitCodes: testCase.failedActionExitCodes,
       platform: 'darwin',
+      commandText: 'bell check',
     });
 
     expect(fault?.code).toBe('docker-build-aborted');

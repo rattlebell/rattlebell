@@ -1,18 +1,18 @@
-import type { CheckCrate, CheckCrateKind, CheckTarget } from './check-plan.ts';
+import type { WorkspaceCrate, WorkspaceCrateKind, WorkspaceTarget } from './workspace-plan.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 // A crate as the plan places it, a library unless the spec says otherwise.
-export const buildSpecCheckCrate = (params: {
+export const buildSpecWorkspaceCrate = (params: {
   name: string;
   version?: string;
-  kind?: CheckCrateKind;
+  kind?: WorkspaceCrateKind;
   dependencyNames?: string[];
-}): CheckCrate =>
+}): WorkspaceCrate =>
 {
   const kind = params.kind ?? 'library';
-  const ownTarget: CheckTarget = { bazelPackage: params.name, label: `//${params.name}:${params.name}` };
+  const ownTarget: WorkspaceTarget = { bazelPackage: params.name, label: `//${params.name}:${params.name}` };
 
   return {
     name: packageNameSchema.parse(params.name),

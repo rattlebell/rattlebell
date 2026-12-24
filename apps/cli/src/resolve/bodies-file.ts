@@ -1,5 +1,5 @@
 import type { OpenAssumption } from '@rattlebell/contract/platform-checks';
-import type { CheckCrate } from './check-plan.ts';
+import type { WorkspaceCrate } from './workspace-plan.ts';
 
 import { EXTERN_ITEM_MARKER, formatExternItemName, PATH_SEPARATOR } from './open-assumptions.ts';
 
@@ -23,7 +23,7 @@ const globalBodiesFile: BodiesFile = {
   crateName: 'global',
 };
 
-const buildCrateBodiesFile = (crate: CheckCrate): BodiesFile =>
+const buildCrateBodiesFile = (crate: WorkspaceCrate): BodiesFile =>
 {
   return {
     name: `${crate.ownTarget.bazelPackage}/${crate.name}${BODIES_FILE_EXTENSION}`,
@@ -38,7 +38,7 @@ export const isBodiesFileName = (name: string): boolean =>
 };
 
 // The bodies files whose declarations the outcomes of the crates need.
-export const listCheckBodiesFiles = (crates: CheckCrate[]): BodiesFile[] =>
+export const listCheckBodiesFiles = (crates: WorkspaceCrate[]): BodiesFile[] =>
 {
   return [globalBodiesFile, ...crates.filter((crate) => crate.kind === 'library').map(buildCrateBodiesFile)];
 };
@@ -46,7 +46,7 @@ export const listCheckBodiesFiles = (crates: CheckCrate[]): BodiesFile[] =>
 // What the crate declares and nothing proves, or null where that is unread. None for a program, which no other crate
 // links, so its verdict decides alone.
 export const getCrateDeclarations = (params: {
-  crate: CheckCrate;
+  crate: WorkspaceCrate;
   // What each of the listed bodies files declares, by its name; a file the shell could not read has no entry.
   declarations: Record<string, OpenAssumption[] | null>;
 }): OpenAssumption[] | null =>

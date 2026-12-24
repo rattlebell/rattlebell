@@ -3,7 +3,9 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import { copyFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { isCrateSourceFolderPath, isCrateSourcePath } from '../resolve/check-plan.ts';
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+
+import { isCrateSourceFolderPath, isCrateSourcePath } from '../resolve/workspace-plan.ts';
 import { attemptFileSystemCall, createFolder } from './file-system.ts';
 
 const copyCrateSourceFile = async (params: {
@@ -35,7 +37,7 @@ const copyCrateSourceFolder = async (params: {
   packageFolderPath: string;
   workspaceCrateFolderPath: string;
   relativeFolderPath: string | null;
-}): Promise<BellResult<null>> =>
+}): Promise<BellResult<string[]>> =>
 {
   const folderPath = params.relativeFolderPath === null
     ? params.packageFolderPath
@@ -50,6 +52,8 @@ const copyCrateSourceFolder = async (params: {
   {
     return entries;
   }
+
+  const copiedPaths: string[] = [];
 
   for (const entry of entries.value)
   {
@@ -67,6 +71,8 @@ const copyCrateSourceFolder = async (params: {
       {
         return copied;
       }
+
+      copiedPaths.push(...copied.value);
     }
 
     // A dirent reads the entry itself, so a symbolic link is neither a file nor a folder here and is never followed.
@@ -81,22 +87,32 @@ const copyCrateSourceFolder = async (params: {
       {
         return copied;
       }
+
+      copiedPaths.push(relativePath);
     }
   }
 
-  return { success: true, value: null };
+  return { success: true, value: copiedPaths };
 };
 
 // Copies each regular file of the package that the rules of Rattle read into the folder of its crate in the workspace;
-// a link, a build file, and every other file stay out.
+// a link, a build file, and every other file stay out. Answers the copied paths, relative to the package and in the
+// order of their code units.
 export const copyCrateSources = async (params: {
   packageFolderPath: string;
   workspaceCrateFolderPath: string;
-}): Promise<BellResult<null>> =>
+}): Promise<BellResult<string[]>> =>
 {
-  return copyCrateSourceFolder({
+  const copiedPaths = await copyCrateSourceFolder({
     packageFolderPath: params.packageFolderPath,
     workspaceCrateFolderPath: params.workspaceCrateFolderPath,
     relativeFolderPath: null,
   });
+
+  if (!copiedPaths.success)
+  {
+    return copiedPaths;
+  }
+
+  return { success: true, value: copiedPaths.value.toSorted(compareCodeUnits) };
 };
