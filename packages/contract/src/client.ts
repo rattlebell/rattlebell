@@ -110,13 +110,34 @@ const buildQueryString = (fields: Record<string, unknown>): string =>
   return text === '' ? '' : `?${text}`;
 };
 
+// Null for a text that is no JSON, which no schema of a response takes.
+const parseJsonText = (text: string): unknown =>
+{
+  try
+  {
+    return JSON.parse(text);
+  }
+  catch
+  {
+    return null;
+  }
+};
+
 const readAnswer = async (params: {
   url: string;
   answer: Response;
   schema: z.ZodType;
 }): Promise<BellResult<unknown>> =>
 {
-  const body: unknown = await params.answer.json().catch(() => null);
+  // The connection can still break after the headers, while the body arrives.
+  const text = await params.answer.text().catch(() => null);
+
+  if (text === null)
+  {
+    return { success: false, error: buildUnreachableError(params.url) };
+  }
+
+  const body = parseJsonText(text);
 
   if (!params.answer.ok)
   {

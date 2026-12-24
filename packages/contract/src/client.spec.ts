@@ -32,6 +32,23 @@ const createRecordingFetch = (answers: (Response | null)[]): { fetch: typeof fet
   return { fetch: recordingFetch, seen: seen };
 };
 
+// The connection breaks after the headers and the first bytes of the body.
+const buildBrokenAnswer = (status: number): Response =>
+{
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) =>
+    {
+      controller.enqueue(new TextEncoder().encode('{"ok":'));
+    },
+    pull: (controller) =>
+    {
+      controller.error(new TypeError('terminated'));
+    },
+  });
+
+  return new Response(body, { status: status });
+};
+
 const parseNameOrThrow = (text: string): PackageName =>
 {
   const parsed = parsePackageName(text);
@@ -82,16 +99,33 @@ describe('createRegistryClient', () =>
 
   it('answers registry-unreachable when the request fails, and internal for a body it does not read', async () =>
   {
-    const recording = createRecordingFetch([null, Response.json({ ok: 'yes' }), new Response('oops', { status: 502 })]);
+    const recording = createRecordingFetch([
+      null,
+      Response.json({ ok: 'yes' }),
+      new Response('oops'),
+      new Response('oops', { status: 502 }),
+    ]);
     const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
 
     const unreachable = await client.system.getHealth({});
     const unreadable = await client.system.getHealth({});
+    const notJson = await client.system.getHealth({});
     const gateway = await client.system.getHealth({});
 
     expect(unreachable.success ? '' : unreachable.error.code).toBe('registry-unreachable');
     expect(unreadable.success ? '' : unreadable.error.code).toBe('internal');
+    expect(notJson.success ? '' : notJson.error.code).toBe('internal');
     expect(gateway.success ? '' : gateway.error.code).toBe('internal');
+  });
+
+  it.each([200, 502])('answers registry-unreachable when the body of a %i breaks off', async (status) =>
+  {
+    const recording = createRecordingFetch([buildBrokenAnswer(status)]);
+    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+
+    const answer = await client.system.getHealth({});
+
+    expect(answer.success ? '' : answer.error.code).toBe('registry-unreachable');
   });
 
   it('holds a client for every route group of the table, the downloads among them', async () =>
