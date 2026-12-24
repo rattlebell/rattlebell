@@ -241,7 +241,8 @@ export const runSpecBazelCommand = async <TOptions extends CommandOptions, TResu
 
 // The run of a fake docker: finds the program of the container and acts as it. Bazel is the fake of the project, whose
 // probe of the version first prints SPEC_BAZEL_VERSION_STDERR; the reader prints a file whose path in the container
-// lies under volumeFolderPath, a folder that stands for the volume; any other program runs at its path. Each run writes the environment of the client.
+// lies under volumeFolderPath, a folder that stands for the volume; any other program runs at its path. Each run writes
+// the environment of the client.
 const buildSpecContainerRunScript = (params: {
   project: SpecBazelProject;
   volumeFolderPath: string;

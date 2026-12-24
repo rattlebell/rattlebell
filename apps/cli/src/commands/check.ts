@@ -12,7 +12,6 @@ import type { CrateRunOutcome, PackageCheckResult, PackageCheckUndecidedCause } 
 import type { CheckBuildPlan } from '../resolve/check-plan.ts';
 import type { Bazel } from '../toolchain/bazel/bazel.ts';
 
-import { rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -28,7 +27,7 @@ import { CHECK_RULE } from '@rattlebell/contract/platform-checks';
 import { buildInvalidArgumentsError } from '../command.ts';
 import { findBazelFault, openBazelWorkspace, runWithDownloadFallback } from '../lib/bazel-workspace.ts';
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
-import { attemptFileSystemCall, loadFileTextIfPresent } from '../lib/file-system.ts';
+import { deleteFiles, loadFileTextIfPresent } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatErrorText } from '../lib/format-error.ts';
 import { formatBazelPhaseTimes, parseBazelProfile } from '../resolve/bazel-profile.ts';
@@ -81,26 +80,6 @@ const parseBazelTimeout = (timeoutText: string | null): BellResult<ChildProcessT
   }
 
   return { success: true, value: { afterMs: seconds * 1000, graceMs: CHECK_BAZEL_STOP_GRACE_SECONDS * 1000 } };
-};
-
-// So neither the events nor the profile of an earlier build pass for those of the next one.
-const deleteBuildRecords = async (buildPlan: CheckBuildPlan): Promise<BellResult<null>> =>
-{
-  for (const path of [buildPlan.buildEventsPath, buildPlan.profilePath])
-  {
-    const deleted = await attemptFileSystemCall({
-      action: 'delete',
-      path: path,
-      call: () => rm(path, { force: true }),
-    });
-
-    if (!deleted.success)
-    {
-      return deleted;
-    }
-  }
-
-  return { success: true, value: null };
 };
 
 // Null for another URI and for a file:// URI that names no local path, such as one with a host.
@@ -236,7 +215,8 @@ const runCheckBuild = async (params: {
 }): Promise<BellResult<CheckBuild>> =>
 {
   const { bazel, plan } = params.workspace;
-  const deleted = await deleteBuildRecords(params.buildPlan);
+  // So neither the events nor the profile of an earlier build pass for those of this one.
+  const deleted = await deleteFiles([params.buildPlan.buildEventsPath, params.buildPlan.profilePath]);
 
   if (!deleted.success)
   {

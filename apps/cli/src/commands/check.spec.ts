@@ -17,7 +17,7 @@ import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { checkCommandResultSchema } from '@rattlebell/contract/command-json';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
-import { createProofKitStore, PROOF_KIT_INTEGRITY_RECORD_PATH } from '../lib/toolchain-store.ts';
+import { createProofKitStore } from '../lib/toolchain-store.ts';
 import { buildSpecBodiesFile, buildSpecItemParts, globalBodies } from '../resolve/bodies-file.fixtures.ts';
 import { FAILED_STEP_TEXT_MAX_BYTES } from '../resolve/check-outcome.ts';
 import { planCheckBuild } from '../resolve/check-plan.ts';
@@ -45,7 +45,7 @@ import {
   specGeometryManifest,
   specPinnedAppManifest,
 } from '../testing/project-crates.ts';
-import { createSpecRattleTree, SPEC_BAZEL_VERSION } from '../testing/rattle-tree.ts';
+import { createSpecProofKit, SPEC_BAZEL_VERSION } from '../testing/rattle-tree.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { checkCommand } from './check.ts';
 
@@ -523,17 +523,13 @@ app 1.0.0: accepted
 
   it('names the archives of the toolchain and of the proof kit when the tree stands in the store', async () =>
   {
-    const proofKits = createProofKitStore(await createTemporaryFolder());
-    const treeFolderPath = proofKits.getFolderPath(SPEC_LOCKED_TOOLCHAIN);
     const proofKitIntegrity = `sha256-${'B'.repeat(42)}A=`;
+    const { proofKits } = await createSpecProofKit(SPEC_LOCKED_TOOLCHAIN, proofKitIntegrity);
 
     arrangeSpecInstalledProject({
       projectFolderPath: project.projectFolderPath,
       projectManifest: specPinnedAppManifest,
     });
-    await createSpecRattleTree(treeFolderPath);
-    await mkdir(dirname(join(treeFolderPath, PROOF_KIT_INTEGRITY_RECORD_PATH)), { recursive: true });
-    await writeFile(join(treeFolderPath, PROOF_KIT_INTEGRITY_RECORD_PATH), `${proofKitIntegrity}\n`);
 
     const run = await runSpecCheck({
       project: project,
@@ -1042,7 +1038,7 @@ describe('checkCommand on a host that runs the compiler in a container', () =>
     });
     expect(JSON.stringify(run.outcome)).not.toContain('hostFault');
     expect(run.events).toEqual([
-      { kind: 'activity', label: 'Starting Bazel in Docker; the first run downloads its image', progress: null },
+      { kind: 'activity', label: 'Starting a container of Docker; the first run downloads its image', progress: null },
       { kind: 'activity', label: 'Checking 2 crates with Bazel', progress: null },
       { kind: 'compiler-output', stream: 'stdout', line: 'bazel says out' },
       { kind: 'compiler-output', stream: 'stderr', line: 'bazel says err' },

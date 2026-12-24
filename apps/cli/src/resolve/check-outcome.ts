@@ -275,8 +275,8 @@ export const toCrateRunOutcomes = (params: {
   return [...outcomes.values()];
 };
 
-// The contract bounds a goal, a message, and a name by UTF-16 code units; a text past the bound is cut, one unit earlier where the
-// cut would split a surrogate pair, so a long one still refuses.
+// The contract bounds a goal, a message, and a name by UTF-16 code units; a text past the bound is cut, one unit earlier
+// where the cut would split a surrogate pair, so a long one still refuses.
 const cutToContract = (text: string, maxLength: number): string =>
 {
   if (text.length <= maxLength)
@@ -422,10 +422,15 @@ const findOutcomeAssumptions = (params: {
   return findVerdictAssumptions({ errors: params.errors, crateNames: params.crateNames });
 };
 
-const decideStepFailed = (outcome: TargetRunOutcomeStepFailed, errors: RattleError[]): PackageCheckDecision =>
+const decideStepFailed = (params: {
+  outcome: TargetRunOutcomeStepFailed;
+  errors: RattleError[];
+  isOwnTargetBuilt: boolean;
+}): PackageCheckDecision =>
 {
+  const { outcome } = params;
   const step = findRefusingStep(outcome);
-  const goals = listFailedGoals(errors);
+  const goals = listFailedGoals(params.errors);
   const firstGoal = goals[0];
 
   if (step !== null && firstGoal !== undefined)
@@ -437,7 +442,8 @@ const decideStepFailed = (outcome: TargetRunOutcomeStepFailed, errors: RattleErr
     };
   }
 
-  const sourceRejection = findSourceRejection(errors);
+  // Rattle took the source of a crate whose own target built, so a mistake in the program of its verdict is none of it.
+  const sourceRejection = params.isOwnTargetBuilt ? null : findSourceRejection(params.errors);
 
   if (sourceRejection !== null)
   {
@@ -561,7 +567,11 @@ const decideCrate = (params: {
     }
     case 'step-failed':
     {
-      return decideStepFailed(decidingOutcome, errors);
+      return decideStepFailed({
+        outcome: decidingOutcome,
+        errors: errors,
+        isOwnTargetBuilt: isOwnTargetBuilt,
+      });
     }
     case 'not-built':
     {

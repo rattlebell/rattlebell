@@ -1,5 +1,5 @@
 import type { Lockfile } from '@rattlebell/contract/lockfile';
-import type { PlatformCheckProvenance } from '@rattlebell/contract/platform-checks';
+import type { ArchiveIntegrities } from '@rattlebell/contract/platform-checks';
 
 import type { BazelCommands, WorkspacePlan } from './workspace-plan.ts';
 
@@ -73,7 +73,7 @@ export const formatPreparationKey = (params: {
   workspace: WorkspacePlan;
   trial: TrialPlan;
   lockfile: Lockfile;
-  integrities: Pick<PlatformCheckProvenance, 'toolchainIntegrity' | 'proofKitIntegrity'>;
+  integrities: ArchiveIntegrities;
   ownSourcePaths: string[];
 }): string | null =>
 {

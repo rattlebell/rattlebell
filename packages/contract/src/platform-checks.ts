@@ -122,6 +122,8 @@ export const platformCheckProvenanceSchema = z.object({
 
 export type PlatformCheckProvenance = z.infer<typeof platformCheckProvenanceSchema>;
 
+export type ArchiveIntegrities = Pick<PlatformCheckProvenance, 'toolchainIntegrity' | 'proofKitIntegrity'>;
+
 const platformCheckRunSchema = platformCheckIdentitySchema.extend({
   // The versions whose contracts the build used, fixed when the check starts.
   dependencies: dependencyCombinationSchema,

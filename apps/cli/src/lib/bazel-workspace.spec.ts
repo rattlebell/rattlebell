@@ -8,7 +8,7 @@ import type { SpecBazelProject } from '../testing/bazel.ts';
 import type { VerifiedBuildCommandText } from '../toolchain/host.ts';
 import type { BazelWorkspace } from './bazel-workspace.ts';
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
@@ -74,6 +74,22 @@ describe('openBazelWorkspace', () =>
     expect(await readFile(join(workspaceFolderPath, 'app', 'specs', 'App.antt'), 'utf8')).toBe('spec\n');
     expect(await readFile(join(workspaceFolderPath, 'geometry', 'src', 'lib.rt'), 'utf8')).toBe('pub fn area() {}\n');
     expect(await isPathPresent(join(project.projectFolderPath, '.rattlebell', 'check'))).toBe(false);
+  });
+
+  it('writes the workspace anew in the folder that stands, on which the server of Bazel rests', async () =>
+  {
+    const workspaceFolderPath = join(project.projectFolderPath, '.rattlebell', 'prove', 'workspace');
+    const staleFilePath = join(workspaceFolderPath, 'app', 'src', 'stale.rt');
+
+    await openSpecWorkspace({ project: project, commandText: 'bell prove' });
+    await writeFile(staleFilePath, 'fn stale() {}\n');
+
+    const { ino: inodeBefore } = await stat(workspaceFolderPath);
+
+    await openSpecWorkspace({ project: project, commandText: 'bell prove' });
+
+    expect((await stat(workspaceFolderPath)).ino).toBe(inodeBefore);
+    expect(await isPathPresent(staleFilePath)).toBe(false);
   });
 
   it('starts no Bazel', async () =>

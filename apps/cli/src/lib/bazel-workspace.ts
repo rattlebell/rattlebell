@@ -1,6 +1,6 @@
 import type { ChildProcessEnd, ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { PlatformCheckProvenance } from '@rattlebell/contract/platform-checks';
+import type { ArchiveIntegrities } from '@rattlebell/contract/platform-checks';
 
 import type { CommandContext } from '../command.ts';
 import type { BazelCommands, CrateSourceCopy, WorkspacePlan } from '../resolve/workspace-plan.ts';
@@ -23,10 +23,8 @@ import { createNativeBazel } from '../toolchain/bazel/native.ts';
 import { hostToCompilerRoute } from '../toolchain/host.ts';
 import { findTreeX86ModelPath, findVerifiedBuildTree, loadTreeDownloads } from '../toolchain/rattle-tree.ts';
 import { copyCrateSources } from './crate-sources.ts';
-import { attemptFileSystemCall, deleteFolderTree } from './file-system.ts';
+import { attemptFileSystemCall, emptyFolder } from './file-system.ts';
 import { formatCount } from './format-count.ts';
-
-type ArchiveIntegrities = Pick<PlatformCheckProvenance, 'toolchainIntegrity' | 'proofKitIntegrity'>;
 
 // The written workspace of a verified build, and a Bazel that runs in it.
 export type BazelWorkspace = {
@@ -94,18 +92,19 @@ const copyWorkspaceSources = async (sourceCopies: CrateSourceCopy[]): Promise<Be
   return { success: true, value: lastCopiedPaths };
 };
 
-// Deletes what an earlier run left, so no file of it stays in the workspace. Answers the ownSourcePaths.
+// Deletes what an earlier run left, so no file of it stays in the workspace. The folder itself stays, because the server
+// of Bazel ends once its workspace folder is another one, and a new server costs about 10 s. Answers the ownSourcePaths.
 const writeWorkspace = async (plan: WorkspacePlan): Promise<BellResult<string[]>> =>
 {
-  const cleared = await attemptFileSystemCall({
-    action: 'delete',
+  const emptied = await attemptFileSystemCall({
+    action: 'empty',
     path: plan.workspaceFolderPath,
-    call: () => deleteFolderTree(plan.workspaceFolderPath),
+    call: () => emptyFolder(plan.workspaceFolderPath),
   });
 
-  if (!cleared.success)
+  if (!emptied.success)
   {
-    return cleared;
+    return emptied;
   }
 
   for (const file of plan.files)

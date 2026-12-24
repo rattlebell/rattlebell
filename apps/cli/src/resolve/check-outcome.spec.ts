@@ -943,6 +943,23 @@ describe('toPackageCheckResults', () =>
     expect(toPackageCheckResults([outcome])[0]).toMatchObject(testCase.result);
   });
 
+  it('leaves a library undecided for a mistake in the program of its verdict, and rejects no source', () =>
+  {
+    const outcome = buildSpecRunOutcome({
+      crate: lib,
+      ownOutcome: specBuilt,
+      verdictOutcome: buildSpecStepFailedOutcome({
+        mnemonic: 'RattleTheorem',
+        text: 'error: no\n --> verdict/lib/src/main.rt:1:1\n',
+      }),
+    });
+
+    expect(toPackageCheckResults([outcome])[0]).toMatchObject({
+      state: 'undecided',
+      cause: { kind: 'refusal-unread', step: 'theorem' },
+    });
+  });
+
   it('cuts the open items to the count and the names to the form and the length the contract takes', () =>
   {
     const pair = String.fromCodePoint(0x1d4c1);

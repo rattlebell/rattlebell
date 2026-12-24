@@ -3,9 +3,9 @@ import type { Lockfile } from '@rattlebell/contract/lockfile';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
-import type { ProofKitStore } from '../lib/toolchain-store.ts';
 import type { ProveResult } from '../resolve/trial-outcome.ts';
 import type { SpecBazelCommandRun, SpecBazelContainer, SpecBazelProject } from '../testing/bazel.ts';
+import type { SpecProofKit } from '../testing/rattle-tree.ts';
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -14,7 +14,6 @@ import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
-import { createProofKitStore, PROOF_KIT_INTEGRITY_RECORD_PATH } from '../lib/toolchain-store.ts';
 import {
   buildSpecBazelEnv,
   createSpecBazelContainer,
@@ -30,8 +29,7 @@ import {
   SPEC_LOCKED_TOOLCHAIN,
   specPinnedAppManifest,
 } from '../testing/project-crates.ts';
-import { createSpecRattleTree } from '../testing/rattle-tree.ts';
-import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { createSpecProofKit } from '../testing/rattle-tree.ts';
 import { proveCommand } from './prove.ts';
 
 vi.mock('../lib/project.ts', () =>
@@ -99,8 +97,7 @@ const FIRST_ROUND_CALLS = ['--version', 'run'];
 describe('proveCommand', () =>
 {
   let project: SpecBazelProject;
-  let proofKits: ProofKitStore;
-  let proofKitRecordPath: string;
+  let proofKit: SpecProofKit;
 
   beforeEach(async () =>
   {
@@ -109,14 +106,7 @@ describe('proveCommand', () =>
       projectFolderPath: project.projectFolderPath,
       projectManifest: specPinnedAppManifest,
     });
-    proofKits = createProofKitStore(await createTemporaryFolder());
-
-    const treeFolderPath = proofKits.getFolderPath(SPEC_LOCKED_TOOLCHAIN);
-
-    proofKitRecordPath = join(treeFolderPath, PROOF_KIT_INTEGRITY_RECORD_PATH);
-    await createSpecRattleTree(treeFolderPath);
-    await mkdir(dirname(proofKitRecordPath), { recursive: true });
-    await writeFile(proofKitRecordPath, `${SPEC_LOCKED_TOOLCHAIN.integrity}\n`);
+    proofKit = await createSpecProofKit(SPEC_LOCKED_TOOLCHAIN, SPEC_LOCKED_TOOLCHAIN.integrity);
   });
 
   afterEach(() =>
@@ -142,7 +132,7 @@ describe('proveCommand', () =>
       options: { only: only ?? null, 'default-tactic': isDefaultTacticWritten ?? false },
       project: project,
       env: { ...storeEnv, ...env },
-      proofKits: proofKits,
+      proofKits: proofKit.proofKits,
     });
   };
 
@@ -214,7 +204,7 @@ describe('proveCommand', () =>
     },
     {
       title: 'a changed proof kit',
-      change: () => writeFile(proofKitRecordPath, `${SPEC_OTHER_INTEGRITY}\n`),
+      change: () => writeFile(proofKit.integrityRecordPath, `${SPEC_OTHER_INTEGRITY}\n`),
     },
   ])('prepares anew after $title, and keeps that preparation', async (testCase) =>
   {
@@ -362,7 +352,7 @@ fi
     expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, 'run']);
   });
 
-  it('answers build-failed with the lines of Bazel when both preparations fail, and keeps none', async () =>
+  it('answers build-failed with the lines of the last Bazel when both preparations fail, and keeps none', async () =>
   {
     await runSpecProve();
     await writeFolderFiles(project.projectFolderPath, { 'src/extra.rt': 'fn extra() {}\n' });
@@ -378,8 +368,6 @@ fi
     });
     expect(listSpecOutputLines(run.events).toSorted()).toEqual([
       'bazel says err',
-      'bazel says err',
-      'bazel says out',
       'bazel says out',
     ]);
     expect(await isPathPresent(join(project.projectFolderPath, '.rattlebell/prove/trial.sh'))).toBe(false);

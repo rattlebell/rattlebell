@@ -7,7 +7,6 @@ import type { ProveResult } from '../resolve/trial-outcome.ts';
 import type { TrialPlan } from '../resolve/trial-plan.ts';
 import type { Bazel } from '../toolchain/bazel/bazel.ts';
 
-import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
@@ -15,9 +14,9 @@ import { formatChildProcessOutcome } from '@rattlebell/child-process/child-proce
 import { findBazelFault, openBazelWorkspace, runWithDownloadFallback } from '../lib/bazel-workspace.ts';
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import {
-  attemptFileSystemCall,
   createFileWhole,
   createFolder,
+  deleteFiles,
   loadFileTextIfPresent,
   replaceFileWhole,
 } from '../lib/file-system.ts';
@@ -79,10 +78,12 @@ const runHoldingLines = (params: {
   bazel: Bazel;
   command: string[];
   timeout: ChildProcessTimeout | null;
-  // Gains each line of the run.
+  // Holds the lines of this run alone afterwards, none of a run before it.
   heldLines: HeldLine[];
 }): Promise<BellResult<ChildProcessEnd>> =>
 {
+  params.heldLines.splice(0);
+
   return params.bazel.run({
     command: params.command,
     timeout: params.timeout,
@@ -111,26 +112,6 @@ const isPreparationKept = async (trial: TrialPlan, key: string | null): Promise<
   const keptKey = await loadFileTextIfPresent(trial.keyPath);
 
   return keptKey.success ? { success: true, value: keptKey.value === key } : keptKey;
-};
-
-// The key goes first, so none outlives its script.
-const deletePreparation = async (trial: TrialPlan): Promise<BellError | null> =>
-{
-  for (const path of [trial.keyPath, trial.scriptPath])
-  {
-    const deleted = await attemptFileSystemCall({
-      action: 'delete',
-      path: path,
-      call: () => rm(path, { force: true }),
-    });
-
-    if (!deleted.success)
-    {
-      return deleted.error;
-    }
-  }
-
-  return null;
 };
 
 type TrialRound = {
@@ -199,11 +180,12 @@ const findPreparationRunFault = async (round: TrialRound, heldLines: HeldLine[])
 // Builds what the trial needs and writes its script, then the key that says so.
 const prepareTrial = async (round: TrialRound): Promise<BellError | null> =>
 {
-  const deleteFault = await deletePreparation(round.trial);
+  // The key goes first, so none outlives its script.
+  const deleted = await deleteFiles([round.trial.keyPath, round.trial.scriptPath]);
 
-  if (deleteFault !== null)
+  if (!deleted.success)
   {
-    return deleteFault;
+    return deleted.error;
   }
 
   const bazelFault = await findBazelFault(round.workspace, null);

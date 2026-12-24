@@ -72,7 +72,7 @@ export const createContainerBazel = async (params: {
 
   params.report({
     kind: 'activity',
-    label: 'Starting Bazel in Docker; the first run downloads its image',
+    label: 'Starting a container of Docker; the first run downloads its image',
     progress: null,
   });
 

@@ -89,7 +89,7 @@ describe('createContainerBazel', () =>
 
     expect(spec.created.success).toBe(true);
     expect(spec.events).toEqual([
-      { kind: 'activity', label: 'Starting Bazel in Docker; the first run downloads its image', progress: null },
+      { kind: 'activity', label: 'Starting a container of Docker; the first run downloads its image', progress: null },
     ]);
     expect(await readFile(docker.callsPath, 'utf8')).toBe('version --format {{.Server.Version}}\n');
   });

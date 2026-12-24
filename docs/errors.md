@@ -51,7 +51,7 @@ These codes come from an install into the store under `RATTLEBELL_HOME`, of a pa
 
 ## Toolchain errors
 
-These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/docs/building#how-bell-build-finds-the-compiler) and [bell check](/docs/checking#the-machine) find the compiler and the place to run it:
+These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/docs/building#how-bell-build-finds-the-compiler), [bell check](/docs/checking#the-machine), and [bell prove](/docs/proving) find the compiler and the place to run it:
 
 - `toolchain-not-found`: the registry holds no verified toolchain of the commit named, or none at all yet.
 - `proof-kit-not-found`: `bell toolchain install --proof-kit` names a toolchain the registry has built no proof kit for yet, or the registry holds no archive of the kit it lists. The fix is to run the command again once `bell toolchain ls` shows a kit for the toolchain, or to set `RATTLE_HOME` to a checkout of your own.
@@ -63,7 +63,7 @@ These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/
 
 ## Check errors
 
-These codes come from how [bell check](/docs/checking) finds the Rattle tree and Bazel, and from a [check in Docker](/docs/checking#check-in-docker). A refusal or an undecided package is a result of the check, not an error; see [Checking](/docs/checking#the-three-states).
+These codes come from how [bell check](/docs/checking) finds the Rattle tree and Bazel, and from a [check in Docker](/docs/checking#check-in-docker). [bell prove](/docs/proving) finds and runs both the same way, so it ends with these codes too. A refusal or an undecided package is a result of the check, not an error, and so is a goal or a mistake of `bell prove`; see [Checking](/docs/checking#the-three-states) and [Proving](/docs/proving#exit-status).
 
 - `proof-kit-not-installed`: `RATTLE_HOME` is not set, and the store holds no proof kit of the toolchain the project pins. The fix is `bell toolchain install --proof-kit`, or `RATTLE_HOME` set to a checkout of your own.
 - `rattle-tree-incomplete`: the Rattle tree lacks a path a verified build needs; the message names each one. For a checkout of `RATTLE_HOME` the fix is to build Rattle there and record its results; for a damaged proof kit of the store it is `bell toolchain install --proof-kit`, which installs the kit again. `bell toolchain install --proof-kit` raises it too, for a kit the registry served without such a path, and asks to report the kit to the maintainers of rattlebell.

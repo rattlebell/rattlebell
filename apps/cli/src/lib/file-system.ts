@@ -248,6 +248,65 @@ export const deleteFolderTree = async (folderPath: string): Promise<void> =>
   await rm(folderPath, { recursive: true, force: true });
 };
 
+// False for a link to a folder.
+const isFolder = async (path: string): Promise<boolean> =>
+{
+  try
+  {
+    const stats = await lstat(path);
+
+    return stats.isDirectory();
+  }
+  catch (e)
+  {
+    if (getSystemErrorCode(e) === 'ENOENT')
+    {
+      return false;
+    }
+
+    throw e;
+  }
+};
+
+// Deletes what the folder holds and keeps the folder itself. A link or a file in its place goes instead, and what the
+// link leads to stays.
+export const emptyFolder = async (folderPath: string): Promise<void> =>
+{
+  if (!(await isFolder(folderPath)))
+  {
+    await deleteFolderTree(folderPath);
+
+    return;
+  }
+
+  await restoreFolderWriteRights(folderPath);
+
+  for (const entryName of await readdir(folderPath))
+  {
+    await rm(join(folderPath, entryName), { recursive: true, force: true });
+  }
+};
+
+// Deletes the files in their order; one that is missing counts as deleted.
+export const deleteFiles = async (filePaths: string[]): Promise<BellResult<null>> =>
+{
+  for (const filePath of filePaths)
+  {
+    const deleted = await attemptFileSystemCall({
+      action: 'delete',
+      path: filePath,
+      call: () => rm(filePath, { force: true }),
+    });
+
+    if (!deleted.success)
+    {
+      return deleted;
+    }
+  }
+
+  return { success: true, value: null };
+};
+
 // False for a path that is missing, unreadable, no regular file, or not executable by this process.
 export const isExecutableFile = async (path: string): Promise<boolean> =>
 {
