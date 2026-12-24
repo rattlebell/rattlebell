@@ -22,7 +22,7 @@ type SchemaParseResult<TValue> =
   | { success: false; error: { issues: SchemaIssue[]; }; };
 
 // A schema of the contract, by the one method this module calls.
-type JsonFileSchema<TValue> = {
+export type JsonFileSchema<TValue> = {
   safeParse: (value: unknown) => SchemaParseResult<TValue>;
 };
 

@@ -7,6 +7,7 @@ import {
   findDependencyList,
   getDirectDependencies,
   getEffectiveRange,
+  installedManifestSchema,
   manifestSchema,
   overridesSchema,
   publishedManifestSchema,
@@ -237,5 +238,16 @@ describe('publishedManifestSchema', () =>
   it.each(['unsafeDependencies', 'failedProofDependencies'])('refuses %s, which only a project knows', (listName) =>
   {
     expect(publishedManifestSchema.safeParse({ ...MANIFEST, [listName]: {} }).success).toBe(false);
+  });
+});
+
+describe('installedManifestSchema', () =>
+{
+  it('drops each key it does not know, inside proof too, and answers the form of a project', () =>
+  {
+    const manifest = { ...MANIFEST, dependencies: { text_utf8: '^1.0.0' }, proof: { proved: true } };
+    const laterManifest = { ...manifest, proof: { ...manifest.proof, later_key: true }, later_key: true };
+
+    expect(installedManifestSchema.parse(laterManifest)).toEqual(manifestSchema.parse(manifest));
   });
 });
