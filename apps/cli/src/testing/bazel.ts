@@ -33,18 +33,33 @@ export type SpecBazelProject = {
   profilePath: string;
   // Where Bazel names its outputs on the native route.
   outputFolderPath: string;
+  // The first argument of each call of Bazel, one per line, missing until the first.
+  callsPath: string;
+  // What Bazel writes as the script of --script_path: it notes its call and acts as trialPath says at that time.
+  trialScriptPath: string;
+  trialPath: string;
+  // The arguments of each trial, one trial per line, missing until the first.
+  trialCallsPath: string;
 };
 
 type SpecBazelPaths = Pick<
   SpecBazelProject,
-  'argumentsPath' | 'eventsPath' | 'plainArgumentsPath' | 'plainEventsPath' | 'profilePath'
+  | 'argumentsPath'
+  | 'eventsPath'
+  | 'plainArgumentsPath'
+  | 'plainEventsPath'
+  | 'profilePath'
+  | 'callsPath'
+  | 'trialScriptPath'
 >;
 
 // A fake of Bazel. The plain build is known by --lockfile_mode=off, which the sparing one never carries. Under
-// SPEC_BAZEL_VANISH the first build deletes the program, so the second one cannot start.
+// SPEC_BAZEL_VANISH the first build deletes the program, so the second one cannot start. A run that succeeds writes the
+// script of --script_path.
 const buildFakeBazelScript = (params: SpecBazelPaths): string =>
 {
-  return `if [ "$1" = "--version" ]
+  return `printf '%s\\n' "$1" >> '${params.callsPath}'
+if [ "$1" = "--version" ]
 then
   if [ -n "$SPEC_BAZEL_VERSION_SLEEP" ]
   then
@@ -70,6 +85,7 @@ do
   case "$argument" in
     --build_event_json_file=*) events_path="\${argument#--build_event_json_file=}" ;;
     --profile=*) profile_path="\${argument#--profile=}" ;;
+    --script_path=*) script_path="\${argument#--script_path=}" ;;
     --lockfile_mode=off)
       arguments_path='${params.plainArgumentsPath}'
       if [ -f '${params.plainEventsPath}' ]
@@ -97,7 +113,16 @@ if [ -n "$sleeps" ]
 then
   exec /bin/sleep 30
 fi
-copy_lines "$events_source" "$events_path"
+if [ "$1" = "run" ]
+then
+  if [ "$exit_code" = "0" ]
+  then
+    copy_lines '${params.trialScriptPath}' "$script_path"
+    /bin/chmod 755 "$script_path"
+  fi
+else
+  copy_lines "$events_source" "$events_path"
+fi
 if [ -f '${params.profilePath}' ]
 then
   copy_lines '${params.profilePath}' "$profile_path"
@@ -119,6 +144,8 @@ export const createSpecBazelProject = async (): Promise<SpecBazelProject> =>
     plainArgumentsPath: join(projectFolderPath, 'bazel-plain-arguments'),
     plainEventsPath: join(projectFolderPath, 'bazel-plain-events'),
     profilePath: join(projectFolderPath, 'bazel-profile'),
+    callsPath: join(projectFolderPath, 'bazel-calls'),
+    trialScriptPath: join(projectFolderPath, 'trial-script'),
   };
 
   await createSpecRattleTree(rattleTreePath);
@@ -130,6 +157,8 @@ export const createSpecBazelProject = async (): Promise<SpecBazelProject> =>
     bazelFolderPath: await createSpecProgram('bazel', buildFakeBazelScript(bazelPaths)),
     ...bazelPaths,
     outputFolderPath: join(projectFolderPath, 'bazel-output'),
+    trialPath: join(projectFolderPath, 'trial'),
+    trialCallsPath: join(projectFolderPath, 'trial-calls'),
   };
 
   await writeFolderFiles(projectFolderPath, { 'src/main.rt': 'fn main() {}\n' });
@@ -140,6 +169,14 @@ export const createSpecBazelProject = async (): Promise<SpecBazelProject> =>
     'README.md': 'Geometry.\n',
   });
   await writeFile(project.eventsPath, '');
+  await writeFile(
+    project.trialScriptPath,
+    `#!/bin/sh
+printf '%s\\n' "$*" >> '${project.trialCallsPath}'
+. '${project.trialPath}'
+`,
+  );
+  await writeFile(project.trialPath, `echo 'app passes its trial.'\n`);
 
   return project;
 };
@@ -204,7 +241,7 @@ export const runSpecBazelCommand = async <TOptions extends CommandOptions, TResu
 
 // The run of a fake docker: finds the program of the container and acts as it. Bazel is the fake of the project, whose
 // probe of the version first prints SPEC_BAZEL_VERSION_STDERR; the reader prints a file whose path in the container
-// lies under volumeFolderPath, a folder that stands for the volume. Each run writes the environment of the client.
+// lies under volumeFolderPath, a folder that stands for the volume; any other program runs at its path. Each run writes the environment of the client.
 const buildSpecContainerRunScript = (params: {
   project: SpecBazelProject;
   volumeFolderPath: string;
@@ -231,7 +268,8 @@ case "$program" in
     head -c "$6" '${params.volumeFolderPath}'"$7" | base64 | tr -d '\\n'
     ;;
   *)
-    exit 127
+    [ -f "$program" ] || exit 127
+    exec "$program" "$@"
     ;;
 esac
 `;
