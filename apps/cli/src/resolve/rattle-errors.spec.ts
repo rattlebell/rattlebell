@@ -17,6 +17,7 @@ import {
   specUnknownNameText,
   specUnknownPrefixText,
   specWideHoleText,
+  specWideHoleWithNoteText,
   specWrongProofText,
 } from './rattle-errors.fixtures.ts';
 import { parseRattleErrors } from './rattle-errors.ts';
@@ -162,6 +163,39 @@ describe('parseRattleErrors', () =>
         place: { path: 'proofs/Lib.antt', line: 13, column: 35 },
       },
     ]);
+  });
+
+  it('reads the needed type of a hole without the notes on it', () =>
+  {
+    expect(parseSpecErrors(specWideHoleWithNoteText)).toMatchObject([
+      {
+        kind: 'hole',
+        neededType: `(second-number : ℕ) →
+    Holds second-number →
+    (third-number : ℕ) →
+    Holds third-number →
+    (fourth-number : ℕ) →
+    Holds fourth-number →
+    (fifth-number : ℕ) →
+    Holds fifth-number →
+      Holds first-number`,
+      },
+    ]);
+  });
+
+  it('reads a needed type on one line without the notes below it', () =>
+  {
+    const text = `error: this hole needs \`Holds a → Holds b
+ --> spikes/proofs/Lib.antt:3:5
+  |
+3 | f = ?
+  |     ^
+        (\`a\` and \`b\` are not in scope at this hole)
+        (\`_\` is a proof that an \`unfold … in\` gives)\`
+    this_target : ThisTarget
+`;
+
+    expect(parseSpecErrors(text)).toMatchObject([{ kind: 'hole', neededType: 'Holds a → Holds b' }]);
   });
 
   it.each([

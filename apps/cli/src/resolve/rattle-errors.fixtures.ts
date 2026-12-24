@@ -156,6 +156,28 @@ error: this hole needs \`(second-number : ℕ) → Holds second-number → (thir
 found 2 errors
 `;
 
+// A hole whose type Rattle lays out over several lines, with a note on it.
+export const specWideHoleWithNoteText = `error: this hole needs \`(second-number : ℕ) →
+  --> spikes/proofs/Lib.antt:10:21
+   |
+10 | helper held-first = ?
+   |                     ^
+        Holds second-number →
+        (third-number : ℕ) →
+        Holds third-number →
+        (fourth-number : ℕ) →
+        Holds fourth-number →
+        (fifth-number : ℕ) →
+        Holds fifth-number →
+          Holds first-number
+        (\`first-number\` is not in scope at this hole, so this text does not paste back. An implicit argument can be bound in the clause first)\`
+    this_target : ThisTarget
+    first-number : ℕ  (not in scope)
+    held-first : Holds first-number
+
+found 1 error
+`;
+
 // A misspelled name in specs/.
 export const specUnknownNameText = `error: \`lbt\` is not in scope
  --> spikes/specs/Lib.antt:7:20

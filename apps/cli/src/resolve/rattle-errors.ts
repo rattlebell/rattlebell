@@ -34,6 +34,7 @@ type RattleErrorGoals = RattleErrorBase & {
 
 type RattleErrorHole = RattleErrorBase & {
   kind: 'hole';
+  // Without the notes Rattle prints on it, such as that a name in it is not in scope.
   neededType: string;
 };
 
@@ -58,8 +59,10 @@ const GOALS_MESSAGE_PATTERN = /^`([^`]+)` has goals that /u;
 const HOLE_MESSAGE_PATTERN = /^this hole needs `(.+?)(`?)$/u;
 // The marks below the source line, after which the further lines of a wide type stand.
 const EXCERPT_END_PATTERN = /^ *\| *\^+$/u;
-// A type holds no backtick, so a line that quotes something does not close it.
-const HOLE_TYPE_REST_PATTERN = /^([^`]*)`(?:\n|$)/u;
+// The notes on a type stand below it, and only they hold backticks, in pairs on one line. So the first backtick without a
+// partner closes the type, and only at the end of a line.
+const HOLE_TYPE_REST_PATTERN = /^([^`]*(?:`[^`\n]*`[^`]*)*)`(?:\n|$)/u;
+const HOLE_TYPE_NOTE_PATTERN = /\n *\(.*`.*/gu;
 const COMPILER_FAULT_MESSAGE_PATTERN = /^(?:(?:a )?compiler bug\b|internal error\b|internal:)/u;
 // Every line below the message and the excerpt of the source stands this deep.
 const DETAIL_INDENTATION_PATTERN = /^ {4}/u;
@@ -204,8 +207,9 @@ const parseNeededType = (message: string, detailLines: string[]): string | null 
   }
 
   const textBelowExcerpt = joinFurtherLines(detailLines.slice(excerptEndIndex + 1));
+  const typeRest = HOLE_TYPE_REST_PATTERN.exec(textBelowExcerpt)?.[1] ?? '';
 
-  return `${firstLine}${HOLE_TYPE_REST_PATTERN.exec(textBelowExcerpt)?.[1] ?? ''}`;
+  return `${firstLine}${typeRest.replaceAll(HOLE_TYPE_NOTE_PATTERN, '')}`;
 };
 
 type ErrorBlock = {
