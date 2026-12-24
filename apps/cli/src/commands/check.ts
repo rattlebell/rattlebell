@@ -36,14 +36,14 @@ import { BODIES_FILE_MAX_BYTES, findDeclaredAssumptions, listCheckBodiesFiles } 
 import { parseBuildEvents } from '../resolve/build-events.ts';
 import {
   countDecidedCrates,
-  DIAGNOSTIC_MAX_LENGTH,
+  FAILED_STEP_TEXT_MAX_BYTES,
   getCheckExitStatus,
   hasCrateLeftOpen,
   toCrateRunOutcomes,
   toPackageCheckResults,
 } from '../resolve/check-outcome.ts';
 import { planCheckBuild } from '../resolve/check-plan.ts';
-import { formatPlatformCheckRefusal } from '../resolve/refusal-text.ts';
+import { formatCheckRefusal, formatFailedGoal } from '../resolve/refusal-text.ts';
 import { HOST_TOOLCHAIN_TARGET } from '../toolchain/host.ts';
 
 export type CheckResult = {
@@ -58,8 +58,7 @@ export type CheckResult = {
 
 const COMMAND_TEXT = 'bell check';
 
-// A character of UTF-8 takes at most four bytes, so this many bytes hold the first DIAGNOSTIC_MAX_LENGTH characters.
-const DIAGNOSTIC_MAX_BYTES = DIAGNOSTIC_MAX_LENGTH * 4;
+const LINE_FEED_BYTE = 0x0a;
 
 const parseBazelTimeout = (timeoutText: string | null): BellResult<ChildProcessTimeout | null> =>
 {
@@ -129,6 +128,15 @@ const loadBuildEventFileStart = async (params: {
   return path === null ? null : params.bazel.loadFileStart(path, params.byteCount);
 };
 
+// A text that reaches the bound ends after its last whole line, so no goal is read in half.
+const decodeFailedStepText = (bytes: Uint8Array): string =>
+{
+  const lastLineEndIndex = bytes.lastIndexOf(LINE_FEED_BYTE);
+  const isCut = bytes.length >= FAILED_STEP_TEXT_MAX_BYTES && lastLineEndIndex !== -1;
+
+  return new TextDecoder().decode(isCut ? bytes.subarray(0, lastLineEndIndex + 1) : bytes);
+};
+
 // Reads no file of an action of another repository, whose diagnostic no package carries.
 const loadDiagnostics = async (bazel: Bazel, events: BuildEventSummary): Promise<Record<string, string>> =>
 {
@@ -149,12 +157,12 @@ const loadDiagnostics = async (bazel: Bazel, events: BuildEventSummary): Promise
     const bytes = await loadBuildEventFileStart({
       bazel: bazel,
       uri: action.stderr.uri,
-      byteCount: DIAGNOSTIC_MAX_BYTES,
+      byteCount: FAILED_STEP_TEXT_MAX_BYTES,
     });
 
     if (bytes !== null)
     {
-      diagnostics[action.stderr.uri] = new TextDecoder().decode(bytes);
+      diagnostics[action.stderr.uri] = decodeFailedStepText(bytes);
     }
   }
 
@@ -384,7 +392,7 @@ const formatUndecidedCause = (cause: PackageCheckUndecidedCause): string =>
     case 'step-failed':
       return `the step ${cause.mnemonic} failed`;
     case 'dependency-undecided':
-      return `its dependencies ${formatPackageDisplayNames(cause.names)} are undecided`;
+      return `its dependencies ${formatPackageDisplayNames(cause.names)} did not build`;
     case 'declarations-unread':
       return 'bell check cannot read which declarations of it nothing proves';
     case 'timed-out':
@@ -394,18 +402,26 @@ const formatUndecidedCause = (cause: PackageCheckUndecidedCause): string =>
   }
 };
 
-const formatPackageCheckLine = (result: PackageCheckResult): string =>
+// One line per package, and one more for each goal beyond that of its refusal.
+const formatPackageCheckLines = (result: PackageCheckResult): string[] =>
 {
   const label = formatPackageVersionDisplayName(result.name, result.version);
 
   switch (result.state)
   {
     case 'accepted':
-      return `${label}: accepted`;
+      return [`${label}: accepted`];
     case 'refused':
-      return `${label}: ${formatPlatformCheckRefusal(result.refusal)}`;
+    {
+      const furtherGoals = result.goals?.slice(1) ?? [];
+
+      return [
+        `${label}: ${formatCheckRefusal(result.refusal)}`,
+        ...furtherGoals.map((goal) => `  ${formatFailedGoal(goal)}`),
+      ];
+    }
     case 'undecided':
-      return `${label}: undecided, ${formatUndecidedCause(result.cause)}`;
+      return [`${label}: undecided, ${formatUndecidedCause(result.cause)}`];
   }
 };
 
@@ -494,7 +510,7 @@ export const checkCommand: Command<'check', CheckResult> = {
   },
   text: (result) =>
   {
-    const lines = [...result.packages.map(formatPackageCheckLine), formatCountLine(result.packages)];
+    const lines = [...result.packages.flatMap(formatPackageCheckLines), formatCountLine(result.packages)];
 
     if (result.hostFault !== undefined)
     {

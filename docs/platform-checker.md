@@ -20,7 +20,7 @@ Every package of the build stands in `failedProofDependencies`, because only an 
 
 - `accepted` when `bell check` accepts it.
 - `refused` when `bell check` refuses it, by a failed goal, by a dependency refused in the same build, or by an [open assumption](/docs/checking#open-assumptions).
-- `undecided` for everything else: `bell check` reports it undecided, or names another target than the check or none, the toolchain, its proof kit, or a dependency version cannot be installed, the build holds other packages than the check names, `bell check` fails or prints what the checker cannot read, or the time runs out.
+- `undecided` for everything else: `bell check` reports it undecided, or refuses it for a [rejected source](/docs/checking#a-rejected-source), which the registry does not know as a refusal, or names another target than the check or none, the toolchain, its proof kit, or a dependency version cannot be installed, the build holds other packages than the check names, `bell check` fails or prints what the checker cannot read, or the time runs out.
 
 The registry counts `undecided` and a check with no answer alike: neither is an answer, so an older answer stands; see [The states](/docs/platform-checks#the-states).
 

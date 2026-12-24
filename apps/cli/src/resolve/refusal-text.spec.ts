@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import type { PlatformCheckRefusal } from '@rattlebell/contract/platform-checks';
+import type { CheckCommandRefusal } from '@rattlebell/contract/command-json';
 
-import { platformCheckRefusalSchema } from '@rattlebell/contract/platform-checks';
+import { checkCommandRefusalSchema } from '@rattlebell/contract/command-json';
 
-import { formatPlatformCheckRefusal } from './refusal-text.ts';
+import { formatCheckRefusal } from './refusal-text.ts';
 
-describe('formatPlatformCheckRefusal', () =>
+describe('formatCheckRefusal', () =>
 {
-  it.each<{ title: string; refusal: PlatformCheckRefusal; text: string; }>([
+  it.each<{ title: string; refusal: CheckCommandRefusal; text: string; }>([
     {
       title: 'the step, the goal, and the place of a goal that failed',
-      refusal: platformCheckRefusalSchema.parse({
+      refusal: checkCommandRefusalSchema.parse({
         kind: 'goal-failed',
         step: 'theorem',
         goal: 'sum_positive',
@@ -21,7 +21,7 @@ describe('formatPlatformCheckRefusal', () =>
     },
     {
       title: 'the refused dependency by its display name',
-      refusal: platformCheckRefusalSchema.parse({
+      refusal: checkCommandRefusalSchema.parse({
         kind: 'dependency-refused',
         name: 'acme__geometry',
         version: '1.2.0',
@@ -30,7 +30,7 @@ describe('formatPlatformCheckRefusal', () =>
     },
     {
       title: 'each open item with the kind of thing it is',
-      refusal: platformCheckRefusalSchema.parse({
+      refusal: checkCommandRefusalSchema.parse({
         kind: 'assumption-open',
         assumptions: [
           { kind: 'extern-item', name: 'geometry::claimed_area' },
@@ -41,8 +41,17 @@ describe('formatPlatformCheckRefusal', () =>
       text:
         'refused, since nothing proves geometry::claimed_area (an extern "Rattle" declaration), clock::now (a foreign function), std::process::exit (left out of the theorem of its crate)',
     },
+    {
+      title: 'the message of Rattle and the place of a rejected source',
+      refusal: checkCommandRefusalSchema.parse({
+        kind: 'source-rejected',
+        message: '`lbt` is not in scope',
+        place: { path: 'specs/Lib.antt', line: 7, column: 20 },
+      }),
+      text: 'refused, since Rattle rejects its source: `lbt` is not in scope at specs/Lib.antt:7:20',
+    },
   ])('names $title', (testCase) =>
   {
-    expect(formatPlatformCheckRefusal(testCase.refusal)).toBe(testCase.text);
+    expect(formatCheckRefusal(testCase.refusal)).toBe(testCase.text);
   });
 });

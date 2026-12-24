@@ -164,6 +164,23 @@ describe('toPlatformCheckAnswer', () =>
       reason: 'bell check answered undecided for the version under check',
     },
     {
+      title: 'a version whose source Rattle rejects',
+      packages: [
+        dependencyEntry,
+        {
+          name: 'acme__parser',
+          version: '1.4.0',
+          state: 'refused',
+          refusal: {
+            kind: 'source-rejected',
+            message: '`lbt` is not in scope',
+            place: { path: 'specs/Lib.antt', line: 7, column: 20 },
+          },
+        },
+      ],
+      reason: 'Rattle rejects the source of the version under check',
+    },
+    {
       title: 'a refusal for a dependency outside the check',
       packages: [
         dependencyEntry,
