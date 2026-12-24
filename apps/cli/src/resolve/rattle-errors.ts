@@ -55,7 +55,11 @@ type RattleErrors = {
 const ERROR_START = 'error: ';
 const ERROR_COUNT_PATTERN = /^found (\d+) errors?$/u;
 const GOALS_MESSAGE_PATTERN = /^`([^`]+)` has goals that /u;
-const HOLE_MESSAGE_PATTERN = /^this hole needs `(.+?)`?$/u;
+const HOLE_MESSAGE_PATTERN = /^this hole needs `(.+?)(`?)$/u;
+// The marks below the source line, after which the further lines of a wide type stand.
+const EXCERPT_END_PATTERN = /^ *\| *\^+$/u;
+// A type holds no backtick, so a line that quotes something does not close it.
+const HOLE_TYPE_REST_PATTERN = /^([^`]*)`(?:\n|$)/u;
 const COMPILER_FAULT_MESSAGE_PATTERN = /^(?:(?:a )?compiler bug\b|internal error\b|internal:)/u;
 // Every line below the message and the excerpt of the source stands this deep.
 const DETAIL_INDENTATION_PATTERN = /^ {4}/u;
@@ -122,6 +126,12 @@ const toPackageRelativeMessage = (message: string, bazelPackage: string): string
   return message.replaceAll(MESSAGE_WORD_PATTERN, (word) => findPackageRelativePath(word, bazelPackage) ?? word);
 };
 
+// The lines as they follow a first one, each after a line break and without the indentation of a detail.
+const joinFurtherLines = (detailLines: string[]): string =>
+{
+  return detailLines.map((line) => `\n${line.replace(DETAIL_INDENTATION_PATTERN, '')}`).join('');
+};
+
 // How many more clauses the line opens than it closes; the brackets of a comment are none.
 const countOpenedClauses = (line: string): number =>
 {
@@ -164,10 +174,9 @@ const parseGoal = (detailLines: string[], startIndex: number): RattleGoal | null
     return null;
   }
 
-  const furtherText = detailLines
-    .slice(startIndex + 1, findGoalEndIndex(detailLines, startIndex) + 1)
-    .map((line) => `\n${line.replace(DETAIL_INDENTATION_PATTERN, '')}`)
-    .join('');
+  const furtherText = joinFurtherLines(
+    detailLines.slice(startIndex + 1, findGoalEndIndex(detailLines, startIndex) + 1),
+  );
 
   return {
     text: `${text}${furtherText}`,
@@ -175,6 +184,28 @@ const parseGoal = (detailLines: string[], startIndex: number): RattleGoal | null
     statement: `${statement}${furtherText}`,
     line: lineText === undefined ? null : Number(lineText),
   };
+};
+
+// Null for a message of no hole. A type that nothing closes keeps its first line alone.
+const parseNeededType = (message: string, detailLines: string[]): string | null =>
+{
+  const [, firstLine, closingBacktick] = HOLE_MESSAGE_PATTERN.exec(message) ?? [];
+
+  if (firstLine === undefined)
+  {
+    return null;
+  }
+
+  const excerptEndIndex = detailLines.findIndex((line) => EXCERPT_END_PATTERN.test(line));
+
+  if (closingBacktick !== '' || excerptEndIndex === -1)
+  {
+    return firstLine;
+  }
+
+  const textBelowExcerpt = joinFurtherLines(detailLines.slice(excerptEndIndex + 1));
+
+  return `${firstLine}${HOLE_TYPE_REST_PATTERN.exec(textBelowExcerpt)?.[1] ?? ''}`;
 };
 
 type ErrorBlock = {
@@ -228,9 +259,9 @@ const parseErrorBlock = (block: ErrorBlock, bazelPackage: string): RattleError =
     return { ...base, kind: 'compiler-fault' };
   }
 
-  const neededType = HOLE_MESSAGE_PATTERN.exec(message)?.[1];
+  const neededType = parseNeededType(message, block.detailLines);
 
-  if (neededType !== undefined)
+  if (neededType !== null)
   {
     return { ...base, kind: 'hole', neededType: neededType };
   }

@@ -128,6 +128,34 @@ error: this hole needs \`known.args.a / 2 + 1 < 256\`
 found 2 errors
 `;
 
+// A hole whose type Rattle lays out over several lines, and one whose type it prints on one.
+export const specWideHoleText = `error: this hole needs \`(first-number : ℕ) →
+  --> spikes/proofs/Lib.antt:10:10
+   |
+10 | helper = ?
+   |          ^
+        Holds first-number →
+        (second-number : ℕ) →
+        Holds second-number →
+        (third-number : ℕ) →
+        Holds third-number →
+        (fourth-number : ℕ) →
+        Holds fourth-number →
+          Holds first-number\`
+    this_target : ThisTarget
+
+error: this hole needs \`(second-number : ℕ) → Holds second-number → (third-number : ℕ) → Holds third-number → (fourth-number : ℕ) → Holds fourth-number → ℕ → Holds first-number\`
+  --> spikes/proofs/Lib.antt:13:35
+   |
+13 | partial first-number held-first = ?
+   |                                   ^
+    this_target : ThisTarget
+    first-number : ℕ
+    held-first : Holds first-number
+
+found 2 errors
+`;
+
 // A misspelled name in specs/.
 export const specUnknownNameText = `error: \`lbt\` is not in scope
  --> spikes/specs/Lib.antt:7:20

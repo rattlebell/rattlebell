@@ -16,6 +16,7 @@ import {
   specUnknownClauseNameText,
   specUnknownNameText,
   specUnknownPrefixText,
+  specWideHoleText,
   specWrongProofText,
 } from './rattle-errors.fixtures.ts';
 import { parseRattleErrors } from './rattle-errors.ts';
@@ -136,6 +137,48 @@ describe('parseRattleErrors', () =>
         place: { path: 'proofs/Lib.antt', line: 11, column: 37 },
       },
     ]);
+  });
+
+  it('reads the needed type of a hole whole, over several lines and on one', () =>
+  {
+    expect(parseSpecErrors(specWideHoleText)).toMatchObject([
+      {
+        kind: 'hole',
+        neededType: `(first-number : ℕ) →
+    Holds first-number →
+    (second-number : ℕ) →
+    Holds second-number →
+    (third-number : ℕ) →
+    Holds third-number →
+    (fourth-number : ℕ) →
+    Holds fourth-number →
+      Holds first-number`,
+        place: { path: 'proofs/Lib.antt', line: 10, column: 10 },
+      },
+      {
+        kind: 'hole',
+        neededType:
+          '(second-number : ℕ) → Holds second-number → (third-number : ℕ) → Holds third-number → (fourth-number : ℕ) → Holds fourth-number → ℕ → Holds first-number',
+        place: { path: 'proofs/Lib.antt', line: 13, column: 35 },
+      },
+    ]);
+  });
+
+  it.each([
+    { title: 'no line closes it', contextLine: 'this_target : ThisTarget' },
+    { title: 'only a line that quotes a term ends with a backtick', contextLine: '`omega h` also reads a term `h`' },
+  ])('keeps the first line of a needed type alone where $title', (testCase) =>
+  {
+    const text = `error: this hole needs \`(a : ℕ) →
+ --> spikes/proofs/Lib.antt:3:5
+  |
+3 | f = ?
+  |     ^
+        Holds a
+    ${testCase.contextLine}
+`;
+
+    expect(parseSpecErrors(text)).toMatchObject([{ kind: 'hole', neededType: '(a : ℕ) →' }]);
   });
 
   it('reads a hole in an invariant', () =>
