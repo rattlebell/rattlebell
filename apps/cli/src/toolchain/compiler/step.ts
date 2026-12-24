@@ -2,14 +2,14 @@ import type { ChildProcessOutcome } from '@rattlebell/child-process/child-proces
 import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 
 export const compilerStepOutcomeToError = (params: {
   outcome: ChildProcessOutcome;
   crateName: PackageName;
 }): BellError | null =>
 {
-  if (params.outcome.kind === 'exited' && params.outcome.exitCode === 0)
+  if (hasSucceeded(params.outcome))
   {
     return null;
   }
