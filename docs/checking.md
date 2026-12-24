@@ -6,10 +6,9 @@ This page explains how `bell check` proves the project and its dependencies in a
 
 ## What no run has proven yet
 
-The platform checker runs `bell check` on each published version, with real Bazel and the proof kit of the registry: it has accepted packages, and it has met a goal that no proof answers. Two parts no run has seen work:
+The platform checker runs `bell check` on each published version, with real Bazel and the proof kit of the registry: it has accepted packages, and it has met a goal that no proof answers. One part no run has seen work:
 
 - No run has shown `bell check` on an Arm machine other than a Mac with Apple silicon, such as one with Arm Linux. The [check in Docker](#check-in-docker) has run on a Mac with Apple silicon, on an Intel Mac, whose times stand in [Memory and time](#memory-and-time), and on one x86-64 Linux machine, made to take the Docker route: there it accepted an example of the repository of rattlebell, and refused a changed copy of it with its goal and place. No check in Docker has used a `RATTLE_HOME` checkout that was built from source. The one run with `RATTLE_HOME` took a tree made from the proof kit.
-- No run has shown how Rattle prints a goal whose proof fails. `bell check` reads a refusal as Rattle `3237c14` prints a goal that no proof answers: a line `--> <path>:<line>:<column>` that places the function, and below it a line `goal <name>, line <n> : <statement>`. It takes the first goal of the text, with the place above it. A refusal in any other form reads as `undecided` with the text Rattle printed, never as `accepted`.
 
 ## bell check
 
@@ -33,19 +32,45 @@ On macOS and on Linux on a processor other than x86-64, the steps 4 and 5 run in
 Each package of the graph gets one result, the root project last, each after the packages it depends on. The library crates of Rattle are proved by the recorded results of the tree and get none.
 
 - `accepted`: Bazel built the crate with every proof, its verdict passed, and nothing it rests on stands open.
-- `refused`: Rattle said no. A refusal carries one of three things:
-  - the step, `contracts`, `theorem`, `typing`, or `verdict`, with the failed goal and its place in the package;
-  - the dependency whose own proofs are refused, since the crate builds on them;
+- `refused`: Rattle said no. A refusal carries one of four things:
+  - the step, `contracts`, `theorem`, `typing`, or `verdict`, with every failed goal and the place of its function in the package;
+  - the message of Rattle and its place, where Rattle rejects a file of the package; see [A rejected source](#a-rejected-source);
+  - the dependency that is refused itself, since the crate builds on it;
   - the open assumptions, each by its name: what the crate rests on and nobody proved; see [Open assumptions](#open-assumptions).
-- `undecided`: the build did not decide. Its cause says why: a proving step failed in a text `bell check` cannot read, another step failed (a compiling step, a crash or a kill of the prover), a dependency did not build and is undecided, `bell check` cannot read the declarations of the library, the timeout stopped the build, or Bazel ended on its own.
+- `undecided`: the build did not decide. Its cause says why: a proving step failed in a text `bell check` cannot read, another step failed without an error in a file of the package (a compiling step, a crash or a kill of the prover), a dependency did not build and is undecided, `bell check` cannot read the declarations of the library, the timeout stopped the build, or Bazel ended on its own.
 
-For a person, `bell check` prints one line per package and a count:
+`bell check` reads the errors of Rattle in the form Rattle `3237c14` prints them, which nobody documents: a line `error: <message>`, below it a line `--> <path>:<line>:<column>` that places the error, and for a function with open goals one line `goal <name>, line <n> : <statement>` per goal. A text in any other form reads as `undecided` with the text Rattle printed, never as `accepted`.
+
+For a person, `bell check` prints one line per package, below a refused one a line for each further goal, and a count:
 
 ```text
 geometry 1.0.0: accepted
 app 1.0.0: refused in the theorem step, goal overflow_add-result, line 4 : (count.result + 1) < (2 ^ 8) at src/main.rt:3:1
+  goal overflow_mul-result, line 9 : (args.a * 2) < (2 ^ 8) at src/main.rt:8:1
 2 packages: 1 accepted, 1 refused, 0 undecided.
 ```
+
+It names the goals of the step that failed, up to the limit of [The JSON result](#the-json-result) per package.
+
+## A rejected source
+
+A misspelled name in `specs/`, a syntax error in `proofs/`, a type error in `src/`, or a hole left in a proof is a mistake Rattle finds at a place in the package, and finds again on each run. `bell check` refuses the package for it, whichever step found it, and names the first one:
+
+```text
+app 1.0.0: refused, since Rattle rejects its source: `lbt` is not in scope at specs/Lib.antt:7:20
+```
+
+Where the same step also names goals, the refusal names the goals. An error Rattle calls a compiler bug or an internal error, and one without a place in the package, leaves the package `undecided`.
+
+A rejected source refuses its own package and each package above it, which builds on it:
+
+```text
+geometry 1.0.0: refused, since Rattle rejects its source: expected `u8`, found `bool` at src/lib.rt:9:13
+app 1.0.0: refused, since its dependency geometry 1.0.0 is refused
+2 packages: 0 accepted, 2 refused, 0 undecided.
+```
+
+The [platform checker](/docs/platform-checker#what-the-checker-does) answers `undecided` for a version that is refused only this way, since the registry does not know a rejected source as a refusal.
 
 ## The verdict of a library
 
@@ -71,12 +96,12 @@ What Rattle writes of a library has no documented form. When `bell check` cannot
 
 ## Exit status
 
-| Status | Outcome                                                               |
-| ------ | --------------------------------------------------------------------- |
-| `0`    | Every package is accepted.                                            |
-| `1`    | An error, such as `bazel-not-found`, and no result about any package. |
-| `2`    | A package is refused.                                                 |
-| `3`    | No package is refused, and a package is undecided.                    |
+| Status | Outcome                                                                       |
+| ------ | ----------------------------------------------------------------------------- |
+| `0`    | Every package is accepted.                                                    |
+| `1`    | An error, such as `bazel-not-found`, and no result about any package.         |
+| `2`    | A package is refused, also for a [rejected source](#a-rejected-source) alone. |
+| `3`    | No package is refused, and a package is undecided.                            |
 
 ## --timeout
 
@@ -114,7 +139,17 @@ With `--json`, the outcome says what the check was made with, and holds one entr
           "step": "theorem",
           "goal": "overflow_add-result, line 4 : (count.result + 1) < (2 ^ 8)",
           "place": { "path": "src/main.rt", "line": 3, "column": 1 }
-        }
+        },
+        "goals": [
+          {
+            "goal": "overflow_add-result, line 4 : (count.result + 1) < (2 ^ 8)",
+            "place": { "path": "src/main.rt", "line": 3, "column": 1 }
+          },
+          {
+            "goal": "overflow_mul-result, line 9 : (args.a * 2) < (2 ^ 8)",
+            "place": { "path": "src/main.rt", "line": 8, "column": 1 }
+          }
+        ]
       }
     ]
   }
@@ -124,7 +159,9 @@ With `--json`, the outcome says what the check was made with, and holds one entr
 - `target` is the target every crate was built for.
 - `provenance` names the rule of the check, the integrities of the archives the toolchain and its proof kit were installed from, and the version of `bell`. The rule is a number that rises whenever `accepted` comes to mean more; see [What the platform checks](/docs/platform-checks#what-the-platform-checks). Both integrities are `null` for the tree of `RATTLE_HOME`, which no archive gave, and that of the proof kit also where the store holds no record of it.
 
-A refusal by a dependency is `{ "kind": "dependency-refused", "name": ..., "version": ... }`, one for open assumptions `{ "kind": "assumption-open", "assumptions": [{ "kind": "extern-item", "name": "geometry::claimed_area" }] }`. An undecided entry carries a `cause` with a `kind` of `refusal-unread`, `step-failed`, `dependency-undecided`, `declarations-unread`, `timed-out`, or `bazel-ended`; a failed step keeps the text the action printed, at most 16,000 characters, as `diagnostic`. The lines of Bazel come as events of the kind `compiler-output`, and how long Bazel took as one of the kind `notice`; see [JSON output](/docs/json-output).
+`goals` stands beside a refusal of the kind `goal-failed` and holds every goal of the failed step, at most 100, the one of the `refusal` first.
+
+A [rejected source](#a-rejected-source) is `{ "kind": "source-rejected", "message": ..., "place": { "path": ..., "line": ..., "column": ... } }`. A refusal by a dependency is `{ "kind": "dependency-refused", "name": ..., "version": ... }`, one for open assumptions `{ "kind": "assumption-open", "assumptions": [{ "kind": "extern-item", "name": "geometry::claimed_area" }] }`. An undecided entry carries a `cause` with a `kind` of `refusal-unread`, `step-failed`, `dependency-undecided`, `declarations-unread`, `timed-out`, or `bazel-ended`; a failed step keeps the text the action printed, at most 16,000 characters, as `diagnostic`. The lines of Bazel come as events of the kind `compiler-output`, and how long Bazel took as one of the kind `notice`; see [JSON output](/docs/json-output).
 
 `result` also holds `hostFault` when a fault of the machine ended a step of a check in Docker; see [A fault of the machine](#a-fault-of-the-machine).
 

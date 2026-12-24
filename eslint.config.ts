@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 
 type ImportPattern =
   | { group: string[]; message: string; }
-  | { regex: string; message: string; };
+  | { regex: string; message: string; allowTypeImports?: boolean; };
 
 type ImportPath = {
   name: string;
@@ -164,8 +164,21 @@ const dockerUserPattern: ImportPattern = {
   message: 'The folder toolchain/docker knows of Docker alone; toolchain/bazel and toolchain/compiler build on it.',
 };
 
+const LIB_FOLDER_PATH = 'apps/cli/src/lib/';
+
+const toolchainUserPattern: ImportPattern = {
+  regex: '^(\\.\\./)+toolchain/',
+  message: 'The folder toolchain builds on the folder lib, so lib imports of toolchain only types.',
+  allowTypeImports: true,
+};
+
 const getFilePatterns = (file: string): ImportPattern[] =>
 {
+  if (file.startsWith(LIB_FOLDER_PATH))
+  {
+    return [...getPartPatterns(file), terminalFolderPattern, toolchainUserPattern];
+  }
+
   if (file.startsWith(DOCKER_FOLDER_PATH))
   {
     return [...getPartPatterns(file), terminalFolderPattern, dockerUserPattern];
@@ -263,6 +276,7 @@ export default defineConfig(
   restrictImports(['apps/cli/src/**'], getFilePatterns('apps/cli/src/**'), {
     ignores: [...terminalCallerFiles, 'apps/cli/src/testing/**'],
   }),
+  restrictImports([`${LIB_FOLDER_PATH}**`], getFilePatterns(`${LIB_FOLDER_PATH}**`)),
   restrictImports([`${DOCKER_FOLDER_PATH}**`], getFilePatterns(`${DOCKER_FOLDER_PATH}**`)),
   restrictImports(terminalCallerFiles, [...getPartPatterns('apps/cli/src/**'), terminalEntryPattern]),
   restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),

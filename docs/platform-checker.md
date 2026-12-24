@@ -19,8 +19,8 @@ The checker starts as root and runs every `bell` command as the user `checker`. 
 Every package of the build stands in `failedProofDependencies`, because only an entry there lets a version into a build in every state, a refused one too; see [A version whose proof failed](/docs/platform-checks#a-version-whose-proof-failed). Exact versions leave the resolver one candidate per name, and with no override a graph that contradicts a declared range fails instead of being forced. The answer is the state `bell check` reports for the version under check:
 
 - `accepted` when `bell check` accepts it.
-- `refused` when `bell check` refuses it, by a failed goal, by a dependency refused in the same build, or by an [open assumption](/docs/checking#open-assumptions).
-- `undecided` for everything else: `bell check` reports it undecided, or names another target than the check or none, the toolchain, its proof kit, or a dependency version cannot be installed, the build holds other packages than the check names, `bell check` fails or prints what the checker cannot read, or the time runs out.
+- `refused` when `bell check` refuses it, by a failed goal, by a dependency refused in the same build, or by an [open assumption](/docs/checking#open-assumptions), and not through a rejected source alone, as below.
+- `undecided` for everything else: `bell check` reports it undecided, or refuses it only through a [rejected source](/docs/checking#a-rejected-source), its own or that of a dependency it builds on, directly or through other refused dependencies, since the registry does not know a rejected source as a refusal; or names another target than the check or none, the toolchain, its proof kit, or a dependency version cannot be installed, the build holds other packages than the check names, `bell check` fails or prints what the checker cannot read, or the time runs out.
 
 The registry counts `undecided` and a check with no answer alike: neither is an answer, so an older answer stands; see [The states](/docs/platform-checks#the-states).
 

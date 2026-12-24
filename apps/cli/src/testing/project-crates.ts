@@ -15,6 +15,8 @@ import { buildCrateLinkFolderPath } from '../resolve/build-plan.ts';
 
 export const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
 
+export const SPEC_OTHER_INTEGRITY = `sha256-${'B'.repeat(42)}A=`;
+
 export const SPEC_RATTLE: RattleRevision = rattleRevisionSchema.parse('a'.repeat(40));
 
 export const SPEC_LOCKED_TOOLCHAIN: LockedToolchain = {
@@ -79,6 +81,8 @@ export const specAppLockfile: Lockfile = lockfileSchema.parse({
 export const arrangeSpecInstalledProject = (params: {
   projectFolderPath: string;
   projectManifest: Manifest;
+  // Left out, specAppLockfile.
+  lockfile?: Lockfile;
 }): void =>
 {
   const geometryFolderPath = buildCrateLinkFolderPath(params.projectFolderPath, specGeometryManifest.name);
@@ -87,7 +91,7 @@ export const arrangeSpecInstalledProject = (params: {
     success: true,
     value: {
       project: { folderPath: params.projectFolderPath, manifest: params.projectManifest },
-      lockfile: specAppLockfile,
+      lockfile: params.lockfile ?? specAppLockfile,
     },
   });
   vi.mocked(loadManifest).mockImplementation((folderPath) =>

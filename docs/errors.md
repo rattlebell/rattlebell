@@ -51,7 +51,7 @@ These codes come from an install into the store under `RATTLEBELL_HOME`, of a pa
 
 ## Toolchain errors
 
-These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/docs/building#how-bell-build-finds-the-compiler) and [bell check](/docs/checking#the-machine) find the compiler and the place to run it:
+These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/docs/building#how-bell-build-finds-the-compiler), [bell check](/docs/checking#the-machine), and [bell prove](/docs/proving) find the compiler and the place to run it:
 
 - `toolchain-not-found`: the registry holds no verified toolchain of the commit named, or none at all yet.
 - `proof-kit-not-found`: `bell toolchain install --proof-kit` names a toolchain the registry has built no proof kit for yet, or the registry holds no archive of the kit it lists. The fix is to run the command again once `bell toolchain ls` shows a kit for the toolchain, or to set `RATTLE_HOME` to a checkout of your own.
@@ -63,15 +63,16 @@ These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/
 
 ## Check errors
 
-These codes come from how [bell check](/docs/checking) finds the Rattle tree and Bazel, and from a [check in Docker](/docs/checking#check-in-docker). A refusal or an undecided package is a result of the check, not an error; see [Checking](/docs/checking#the-three-states).
+These codes come from how [bell check](/docs/checking) finds the Rattle tree and Bazel, and from a [check in Docker](/docs/checking#check-in-docker). [bell prove](/docs/proving) finds and runs both the same way, so it ends with these codes too. A refusal or an undecided package is a result of the check, not an error, and so is a goal or a mistake of `bell prove`; see [Checking](/docs/checking#the-three-states) and [Proving](/docs/proving#exit-status).
 
 - `proof-kit-not-installed`: `RATTLE_HOME` is not set, and the store holds no proof kit of the toolchain the project pins. The fix is `bell toolchain install --proof-kit`, or `RATTLE_HOME` set to a checkout of your own.
 - `rattle-tree-incomplete`: the Rattle tree lacks a path a verified build needs; the message names each one. For a checkout of `RATTLE_HOME` the fix is to build Rattle there and record its results; for a damaged proof kit of the store it is `bell toolchain install --proof-kit`, which installs the kit again. `bell toolchain install --proof-kit` raises it too, for a kit the registry served without such a path, and asks to report the kit to the maintainers of rattlebell.
 - `bazel-not-found`: no `bazel` starts from the `PATH`. The fix is Bazelisk installed as `bazel`.
 - `bazel-version-mismatch`: `bazel --version` prints another version than the `.bazelversion` of the Rattle tree names. The fix is Bazelisk installed as `bazel`. In a [check in Docker](/docs/checking#check-in-docker), check that a container of Docker reaches the network, since Bazelisk downloads Bazel on the first run. If it does, remove the [volume](/docs/checking#the-volume) of the check.
 - `bazel-probe-timed-out`: `bazel --version` prints no version within `--timeout`, such as a Bazelisk still downloading its Bazel. The fix is one run of `bazel --version` in the workspace folder, or more seconds. In a [check in Docker](/docs/checking#check-in-docker), the fix is one `docker pull` of the checker image, or more seconds.
+- `build-failed`: something stopped `bazel --version` before it answered, such as Ctrl-C, and the fix is to run the command again. `bell prove` also ends with it when its [preparation or its trial](/docs/proving#what-a-round-costs) gives no answer, where the output before the error names the cause, and when the script of the trial cannot start, where the message names the script and what the system or Docker answered. Such a script lies in the project, so a file system mounted `noexec` stops it.
 - `check-path-unsupported`: the path of the Rattle tree holds a control character, or the root file of a crate lies outside `src/` or holds a character a Bazel label refuses.
-- `docker-run-failed`: in a check in Docker, `docker run` started no container, such as for an image it cannot download. What Docker printed stands before the error. The fix is to mend what it names.
+- `docker-run-failed`: in a check in Docker, `docker run` started no container for Bazel, such as for an image it cannot download. What Docker printed stands before the error. The fix is to mend what it names.
 - `docker-build-aborted`: in a check in Docker, a program was killed, or Bazel ran out of memory or ended abnormally. Most likely Docker has too little memory; a second `bell check` of the same project, which ends the container of the first, is the other cause.
 
 Once the build runs, `docker-build-aborted` and the `host-unsupported` of an instruction the processor lacks are no error of the command: `bell check` reports what it knows of each package, and the fault beside it as [hostFault](/docs/checking#a-fault-of-the-machine).

@@ -35,7 +35,7 @@ export type CommandEventActivity = {
   progress: { done: number; total: number; } | null;
 };
 
-type CommandEventCompilerOutput = {
+export type CommandEventCompilerOutput = {
   kind: 'compiler-output';
   stream: 'stdout' | 'stderr';
   line: string;

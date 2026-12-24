@@ -1,8 +1,16 @@
 import { z } from 'zod';
 
+import type { PlatformCheckRefusal } from './platform-checks.ts';
+
 import { bellErrorSchema } from './errors.ts';
+import { CHECK_GOAL_MAX_COUNT, CHECK_SOURCE_MESSAGE_MAX_LENGTH } from './limits.ts';
 import { packageNameSchema } from './names.ts';
-import { platformCheckProvenanceSchema, platformCheckRefusalSchema } from './platform-checks.ts';
+import {
+  failedGoalSchema,
+  platformCheckProvenanceSchema,
+  platformCheckRefusalSchema,
+  sourcePlaceSchema,
+} from './platform-checks.ts';
 import { versionSchema } from './versions.ts';
 
 // The one JSON object a command of bell writes to stdout under --json: its result, or the error it ended with.
@@ -22,12 +30,36 @@ export const commandJsonDocumentSchema = buildCommandJsonDocumentSchema(z.unknow
 
 const checkPackageIdentitySchema = z.object({ name: packageNameSchema, version: versionSchema });
 
+// The refusals of the platform, and one the platform checker answers as undecided, since the registry does not know it.
+export const checkCommandRefusalSchema = z.discriminatedUnion('kind', [
+  ...platformCheckRefusalSchema.options,
+  // A mistake or a hole in a file of the package, which Rattle rejects again on each run.
+  z.object({
+    kind: z.literal('source-rejected'),
+    message: z.string().max(CHECK_SOURCE_MESSAGE_MAX_LENGTH),
+    place: sourcePlaceSchema,
+  }),
+]);
+
+export type CheckCommandRefusal = z.infer<typeof checkCommandRefusalSchema>;
+
+// Whether the refusal is of a kind the platform knows, and not of bell check alone.
+export const isPlatformCheckRefusal = (refusal: CheckCommandRefusal): refusal is PlatformCheckRefusal =>
+{
+  return platformCheckRefusalSchema.options.some((option) => option.shape.kind.value === refusal.kind);
+};
+
 // The cause of an undecided package and the fault of the machine are for the reader of the output; a program reads only
 // the state.
 export const checkCommandResultSchema = z.object({
   packages: z.array(z.discriminatedUnion('state', [
     checkPackageIdentitySchema.extend({ state: z.literal('accepted') }),
-    checkPackageIdentitySchema.extend({ state: z.literal('refused'), refusal: platformCheckRefusalSchema }),
+    checkPackageIdentitySchema.extend({
+      state: z.literal('refused'),
+      refusal: checkCommandRefusalSchema,
+      // Every goal of the failed step, the one of the refusal first; only beside a refusal of the kind goal-failed.
+      goals: z.array(failedGoalSchema).min(1).max(CHECK_GOAL_MAX_COUNT).optional(),
+    }),
     checkPackageIdentitySchema.extend({ state: z.literal('undecided'), cause: z.unknown() }),
   ])),
   // The target the check ran for, as text, because a reader older than the CLI knows no target added since; it and the
@@ -41,6 +73,31 @@ export const checkCommandResultSchema = z.object({
 export type CheckCommandResult = z.infer<typeof checkCommandResultSchema>;
 
 export type CheckCommandPackage = CheckCommandResult['packages'][number];
+
+// The refusal at the end of the chain of refused dependencies, the given one where it names no dependency. Null where
+// the chain leads to no refused entry or in a circle.
+export const findRootRefusal = (
+  refusal: CheckCommandRefusal,
+  packages: CheckCommandPackage[],
+): CheckCommandRefusal | null =>
+{
+  if (refusal.kind !== 'dependency-refused')
+  {
+    return refusal;
+  }
+
+  const dependency = packages.find((candidate) =>
+    candidate.name === refusal.name && candidate.version === refusal.version
+  );
+
+  if (dependency?.state !== 'refused')
+  {
+    return null;
+  }
+
+  // Each entry leads on once, so a circle ends at a missing one.
+  return findRootRefusal(dependency.refusal, packages.filter((candidate) => candidate !== dependency));
+};
 
 export const checkCommandJsonDocumentSchema = buildCommandJsonDocumentSchema(checkCommandResultSchema);
 

@@ -1,10 +1,10 @@
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { copyCrateSources } from './crate-sources.ts';
+import { copyCrateSources, findLinkedSourcePath } from './crate-sources.ts';
 
 const writeSpecFile = async (folderPath: string, relativePath: string): Promise<void> =>
 {
@@ -51,7 +51,7 @@ describe('copyCrateSources', () =>
       workspaceCrateFolderPath: workspaceCrateFolderPath,
     });
 
-    expect(copied).toEqual({ success: true, value: null });
+    expect(copied).toEqual({ success: true, value: admittedPaths });
     expect(await listRelativeFilePaths(workspaceCrateFolderPath)).toEqual(admittedPaths);
     expect(await readFile(join(workspaceCrateFolderPath, 'src/shapes/circle.rt'), 'utf8')).toBe(
       'the text of src/shapes/circle.rt',
@@ -74,7 +74,7 @@ describe('copyCrateSources', () =>
       workspaceCrateFolderPath: workspaceCrateFolderPath,
     });
 
-    expect(copied).toEqual({ success: true, value: null });
+    expect(copied).toEqual({ success: true, value: ['src/lib.rt'] });
     expect(await listRelativeFilePaths(workspaceCrateFolderPath)).toEqual(['src/lib.rt']);
   });
 
@@ -86,5 +86,39 @@ describe('copyCrateSources', () =>
     });
 
     expect(copied).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
+  });
+});
+
+describe('findLinkedSourcePath', () =>
+{
+  let packageFolderPath: string;
+
+  beforeEach(async () =>
+  {
+    packageFolderPath = await createTemporaryFolder();
+  });
+
+  it('answers null for a regular file and for a missing one', async () =>
+  {
+    await writeSpecFile(packageFolderPath, 'proofs/Lib.antt');
+
+    expect(await findLinkedSourcePath(packageFolderPath, 'proofs/Lib.antt')).toEqual({ success: true, value: null });
+    expect(await findLinkedSourcePath(packageFolderPath, 'specs/Lib.antt')).toEqual({ success: true, value: null });
+  });
+
+  it.each([
+    { title: 'a linked file', linkPath: 'proofs/Lib.antt' },
+    { title: 'a linked folder above it', linkPath: 'proofs' },
+  ])('answers $title, also one that leads nowhere', async (testCase) =>
+  {
+    const linkPath = join(packageFolderPath, testCase.linkPath);
+
+    await mkdir(dirname(linkPath), { recursive: true });
+    await symlink('/nowhere/proofs', linkPath);
+
+    expect(await findLinkedSourcePath(packageFolderPath, 'proofs/Lib.antt')).toEqual({
+      success: true,
+      value: testCase.linkPath,
+    });
   });
 });

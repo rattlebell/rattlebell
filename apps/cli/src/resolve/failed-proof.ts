@@ -10,7 +10,7 @@ import type { PackageVersionArgument } from '../lib/package-arguments.ts';
 import type { VersionRefusalNotAccepted } from './version-refusals.ts';
 
 import { formatAddCommand } from '../lib/dependency-lists.ts';
-import { formatPlatformCheckRefusal } from './refusal-text.ts';
+import { formatCheckRefusal } from './refusal-text.ts';
 import {
   findIndexVersion,
   findPlatformRefusal,
@@ -144,7 +144,7 @@ export const formatFailedProof = (params: {
 }): string =>
 {
   const failureText = `${formatPackageVersionDisplayName(params.argument.name, params.argument.version)} is ${
-    formatPlatformCheckRefusal(params.refusal)
+    formatCheckRefusal(params.refusal)
   }.`;
 
   if (params.check.rattle === params.toolchain?.rattle)

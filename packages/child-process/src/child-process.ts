@@ -30,6 +30,11 @@ type ChildProcessOutcomeNotStarted = {
 
 export type ChildProcessOutcome = ChildProcessEnd | ChildProcessOutcomeNotStarted;
 
+export const hasSucceeded = (outcome: ChildProcessOutcome): boolean =>
+{
+  return outcome.kind === 'exited' && outcome.exitCode === 0;
+};
+
 // Completes a sentence that names the child, such as "The rattle build of the crate core exited with the code 1".
 export const formatChildProcessOutcome = (outcome: ChildProcessOutcome): string =>
 {

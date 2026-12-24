@@ -46,6 +46,10 @@ export const PLATFORM_CHECK_GOAL_MAX_LENGTH = 4096;
 // cuts a longer list and a longer name.
 export const PLATFORM_CHECK_ASSUMPTION_MAX_COUNT = 50;
 export const PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH = 256;
+// The goals `bell check` names of one refused package; it cuts a longer list.
+export const CHECK_GOAL_MAX_COUNT = 100;
+// The message of a rejected source as Rattle prints it, in UTF-16 code units; `bell check` cuts a longer one.
+export const CHECK_SOURCE_MESSAGE_MAX_LENGTH = 4096;
 // The result document of a platform check in UTF-8 bytes: the checker writes no larger one, and the registry reads no
 // more.
 export const PLATFORM_CHECK_RESULT_MAX_BYTES = 65_536;

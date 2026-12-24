@@ -57,7 +57,7 @@ What the command does from now until its next activity or its outcome, such as t
 
 ### compiler-output
 
-One line the Rattle compiler printed during `bell build`, or Bazel during `bell check`, with the stream it printed it to. See [Building](/docs/building) and [Checking](/docs/checking).
+One line the Rattle compiler printed during `bell build`, or Bazel during `bell check`, with the stream it printed it to. `bell prove` sends the lines of Bazel or of the trial only when a run of either gives no answer. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
 
 ```json
 { "kind": "compiler-output", "stream": "stdout", "line": "a line rattle printed" }
@@ -177,6 +177,12 @@ The result of `bell toolchain install` lists what a [change of the pin](/docs/to
 - `unproved`: each locked package that is not proved with the new Rattle, with its `name`, its `version`, and a `reason` of a kind above, or of the kind `not-listed` or `unpublished` for a version its registry does not offer any more.
 - `unchecked`: each locked package whose index document did not load, with its `name` and the `error` of that load.
 
+## What a check refused
+
+Each refused entry of `packages` in the result of `bell check` carries a `refusal`, whose fields stand in [The JSON result](/docs/checking#the-json-result).
+
+An older `bell` prints no `goals` beside a `goal-failed` refusal, so read it as optional. `bell check` alone gives `source-rejected`: no answer of the registry holds this kind.
+
 ## What a check was made with
 
 The result of `bell check` names beside `packages` the `target` every crate was built for, and in `provenance` what the answers were made with: `checkRule`, `toolchainIntegrity`, `proofKitIntegrity`, and `bellVersion`. An older `bell` prints neither, so read both as optional. See [The JSON result](/docs/checking#the-json-result).
@@ -202,3 +208,14 @@ A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a 
 See [Checking](/docs/checking#exit-status).
 
 A fault of the machine in a check in Docker keeps `ok: true` once the build runs, with `result.hostFault` beside `packages`; see [Checking](/docs/checking#a-fault-of-the-machine).
+
+### The exit status of bell prove
+
+`bell prove` prints `ok: true` and the result of the trial for these statuses too:
+
+| Status | Outcome                                                           |
+| ------ | ----------------------------------------------------------------- |
+| `1`    | `ok: true`, and Rattle names a mistake.                           |
+| `2`    | `ok: true`, goals or holes are open, and Rattle names no mistake. |
+
+So read `ok` to tell a mistake in the project from an error of the command. See [Proving](/docs/proving#exit-status).

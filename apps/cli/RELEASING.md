@@ -35,7 +35,7 @@ docker buildx imagetools inspect <image>:<tag>
 | Serves                                                    | Constant                                                            | Image and tag                                                        | Run on a Mac before the release, when the digest changed |
 | --------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------- |
 | [Build in Docker](../../docs/building.md#build-in-docker) | `COMPILER_CONTAINER_IMAGE` in `src/toolchain/compiler/container.ts` | `gcr.io/distroless/static-debian13:latest`                           | `bell build` of an example                               |
-| [Check in Docker](../../docs/checking.md#check-in-docker) | `CHECK_CONTAINER_IMAGE` in `src/toolchain/bazel/container-plan.ts`  | `ghcr.io/rattlebell/checker:<version>`, the newest published version | `bell check` of an example                               |
+| [Check in Docker](../../docs/checking.md#check-in-docker) | `BAZEL_CONTAINER_IMAGE` in `src/toolchain/bazel/container-plan.ts`  | `ghcr.io/rattlebell/checker:<version>`, the newest published version | `bell check` of an example                               |
 
 When a digest differs from the pinned one, replace the constant of its row, then run the command of its row on a Mac before the release. Never delete a version of the checker image a released CLI pins: every `bell check` in Docker of that CLI would fail.
 

@@ -8,7 +8,7 @@ import type { CompilerCommandText, CompilerRoute } from './host.ts';
 
 import { resolve } from 'node:path';
 
-import { findAvx2Fault } from './host.ts';
+import { compilerCommands, findAvx2Fault } from './host.ts';
 
 type RattleTreeFolderRattleHome = {
   kind: 'rattle-home';
@@ -127,13 +127,6 @@ export const findRattleTreeFolder = async (params: {
   return { kind: 'in-store', folderPath: folderPath, toolchain: match.toolchain };
 };
 
-// The checkout RATTLE_HOME names for each command, completing "set RATTLE_HOME to".
-export const rattleHomeCheckoutAdvice = {
-  'bell build': 'the folder rattle of a checkout of the Rattle repository in which the compiler was built',
-  'bell check':
-    'the folder rattle of a checkout of the Rattle repository in which Rattle was built and its results recorded with `bazel build --define checked=record`',
-} as const satisfies Record<CompilerCommandText, string>;
-
 export const buildToolchainNotPinnedError = (commandText: CompilerCommandText): BellError =>
 {
   return {
@@ -141,7 +134,7 @@ export const buildToolchainNotPinnedError = (commandText: CompilerCommandText): 
     message: 'RATTLE_HOME is not set, and rattlebell.json pins no Rattle toolchain.',
     fix:
       `Run \`bell toolchain install\`, which installs the newest verified toolchain and pins it, or set RATTLE_HOME to ${
-        rattleHomeCheckoutAdvice[commandText]
+        compilerCommands[commandText].checkoutAdvice
       }.`,
   };
 };

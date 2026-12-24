@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
+import type { OpenAssumption } from '@rattlebell/contract/platform-checks';
+
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import { findVerdictAssumptions } from './open-assumptions.ts';
+import { parseRattleErrors } from './rattle-errors.ts';
 
 const specCrateNames = ['hole_lib', 'ccall_lib', 'probe_app'].map((name) => packageNameSchema.parse(name));
+
+const findSpecAssumptions = (text: string): OpenAssumption[] =>
+{
+  return findVerdictAssumptions({ errors: parseRattleErrors(text, 'probe_app').errors, crateNames: specCrateNames });
+};
 
 describe('findVerdictAssumptions', () =>
 {
@@ -19,7 +27,7 @@ error: the program uses \`hole_lib::deep::extern-r#match\`, which is declared in
 found 2 errors
 `;
 
-    expect(findVerdictAssumptions({ text: text, crateNames: specCrateNames })).toEqual([
+    expect(findSpecAssumptions(text)).toEqual([
       { kind: 'extern-item', name: 'hole_lib::claimed_two' },
       { kind: 'extern-item', name: 'hole_lib::deep::r#match' },
     ]);
@@ -40,7 +48,7 @@ error: the program needs \`std::process::exit\`, which is foreign or which its c
 found 2 errors
 `;
 
-    expect(findVerdictAssumptions({ text: text, crateNames: specCrateNames })).toEqual([
+    expect(findSpecAssumptions(text)).toEqual([
       { kind: 'foreign', name: 'ccall_lib::getpid' },
       { kind: 'unproved-module', name: 'std::process::exit' },
     ]);
@@ -53,6 +61,6 @@ found 2 errors
     "note: error: the program needs `ccall_lib::getpid`, which is foreign or which its crate's theorem leaves out\n",
   ])('names nothing for the text %j', (text) =>
   {
-    expect(findVerdictAssumptions({ text: text, crateNames: specCrateNames })).toEqual([]);
+    expect(findSpecAssumptions(text)).toEqual([]);
   });
 });

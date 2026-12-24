@@ -18,11 +18,10 @@ import { buildCompilerDockerRun } from '../toolchain/compiler/container.ts';
 import { compilerStepOutcomeToError } from '../toolchain/compiler/step.ts';
 import { findDockerFault, loadBindMounts, runDockerContainer } from '../toolchain/docker/client.ts';
 import { findIllegalInstructionError } from '../toolchain/docker/faults.ts';
-import { hostToCompilerRoute } from '../toolchain/host.ts';
+import { compilerCommands, hostToCompilerRoute } from '../toolchain/host.ts';
 import {
   buildToolchainNotInstalledError,
   findRattleTreeFolder,
-  rattleHomeCheckoutAdvice,
   validateRattleTreeFolder,
 } from '../toolchain/rattle-home.ts';
 
@@ -40,13 +39,11 @@ type BuildResultBuilt = {
 
 export type BuildResult = BuildResultPrinted | BuildResultBuilt;
 
-// Relative to the folder of the project.
-const BUILD_OUTPUT_FOLDER_PATH = '.rattlebell/build';
 // Stands for the compiler in a printed command when RATTLE_HOME is not set, so the shell of the reader fills it in.
 const RATTLE_HOME_PLACEHOLDER = '$RATTLE_HOME';
 
 const COMPILER_NOT_FOUND_FIX = `Set RATTLE_HOME to ${
-  rattleHomeCheckoutAdvice['bell build']
+  compilerCommands['bell build'].checkoutAdvice
 }, so that $RATTLE_HOME/build/rattle exists, then run \`bell build\` again.`;
 
 const findCompilerError = async (rattleHome: string): Promise<BellError | null> =>
@@ -312,7 +309,7 @@ export const buildCommand: Command<'build', BuildResult> = {
       lockfile: lockfile,
       folders: context.toolchains,
     });
-    const outputFolderPath = `${project.folderPath}/${BUILD_OUTPUT_FOLDER_PATH}`;
+    const outputFolderPath = `${project.folderPath}/${compilerCommands['bell build'].outputFolderPath}`;
     const outputPath = `${outputFolderPath}/${project.manifest.name}`;
 
     const plan = planBuild({

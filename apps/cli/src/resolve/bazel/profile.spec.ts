@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatBazelPhaseTimes, parseBazelProfile } from './bazel-profile.ts';
+import { formatBazelPhaseTimes, parseBazelProfile } from './profile.ts';
 
 const buildSpecEvent = (params: {
   category: string;

@@ -12,7 +12,7 @@ import type { RegistryOriginFailure } from './registry-origin.ts';
 import { chown, mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { commandJsonDocumentSchema } from '@rattlebell/contract/command-json';
 import { isSameToolchain } from '@rattlebell/contract/toolchains';
@@ -242,7 +242,7 @@ const runInstalls = async (params: {
         return installed.reason;
       }
 
-      if (installed.run.end.kind !== 'exited' || installed.run.end.exitCode !== 0)
+      if (!hasSucceeded(installed.run.end))
       {
         return formatInstallFault(install, installed.run);
       }
@@ -345,7 +345,7 @@ const decidePlatformCheckAnswer = async (params: PlatformCheckRunParams): Promis
   // Every command of the checker user has ended, but a process it started may live on, such as the Bazel server.
   const processesEnd = await params.endCheckerProcesses();
 
-  if (processesEnd.kind !== 'exited' || processesEnd.exitCode !== 0)
+  if (!hasSucceeded(processesEnd))
   {
     return buildUndecidedAnswer(
       params.environment,

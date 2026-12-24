@@ -39,6 +39,7 @@ import {
 } from './lib/toolchain-store.ts';
 import { createAskPerson, createTerminalRenderer, isPersonReadingStderr } from './terminal/index.ts';
 import { findProcessScreen, findProcessTerminalInput, processTerminalOutput } from './terminal/process-terminal.ts';
+import { compilerCommands } from './toolchain/host.ts';
 import { createUpdateNoticeSources, NPM_DIST_TAGS_URL, startUpdateNotice } from './update-notice/notice.ts';
 import {
   askedVersionPace,
@@ -101,6 +102,11 @@ const buildOptionHelpRows = (options: CommandOptions): HelpRow[] =>
   });
 };
 
+// Such as "bell build, bell check, and bell prove".
+const compilerCommandChoices = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(
+  Object.keys(compilerCommands),
+);
+
 const environmentHelpRows: HelpRow[] = [
   { label: 'RATTLEBELL_TOKEN', text: 'A token that stands before the stored login, for a run in CI.' },
   { label: 'RATTLEBELL_REGISTRY', text: 'The registry, when --registry is left out.' },
@@ -112,7 +118,7 @@ const environmentHelpRows: HelpRow[] = [
   { label: 'RATTLEBELL_UPDATE_NOTICE', text: 'Set to off to stop the check for a newer bell and its notice.' },
   {
     label: 'RATTLE_HOME',
-    text: 'The folder of the Rattle tree that bell build and bell check use, before any pinned toolchain.',
+    text: `The folder of the Rattle tree that ${compilerCommandChoices} use, before any pinned toolchain.`,
   },
 ];
 

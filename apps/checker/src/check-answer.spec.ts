@@ -28,6 +28,16 @@ const assumptionOpenRefusal = {
   ],
 };
 
+const sourceRejectedRefusal = {
+  kind: 'source-rejected',
+  message: '`lbt` is not in scope',
+  place: { path: 'specs/Lib.antt', line: 7, column: 20 },
+};
+
+const coreTextRefusedRefusal = { kind: 'dependency-refused', name: 'core_text', version: '2.0.1' };
+
+const versionUnderCheck = { name: pendingCheck.name, version: pendingCheck.version };
+
 describe('toPlatformCheckAnswer', () =>
 {
   it.each<{ title: string; packages: unknown[]; document: unknown; }>([
@@ -53,18 +63,13 @@ describe('toPlatformCheckAnswer', () =>
       title: 'refused for a refused dependency version of the check',
       packages: [
         { name: 'core_text', version: '2.0.1', state: 'refused', refusal: goalFailedRefusal },
-        {
-          name: 'acme__parser',
-          version: '1.4.0',
-          state: 'refused',
-          refusal: { kind: 'dependency-refused', name: 'core_text', version: '2.0.1' },
-        },
+        { ...versionUnderCheck, state: 'refused', refusal: coreTextRefusedRefusal },
       ],
       document: {
         ...resultIdentity,
         provenance: checkProvenance,
         state: 'refused',
-        refusal: { kind: 'dependency-refused', name: 'core_text', version: '2.0.1' },
+        refusal: coreTextRefusedRefusal,
       },
     },
   ])('answers $title', (testCase) =>
@@ -164,18 +169,25 @@ describe('toPlatformCheckAnswer', () =>
       reason: 'bell check answered undecided for the version under check',
     },
     {
-      title: 'a refusal for a dependency outside the check',
+      title: 'a version whose source Rattle rejects',
       packages: [
         dependencyEntry,
-        {
-          name: 'acme__parser',
-          version: '1.4.0',
-          state: 'refused',
-          refusal: { kind: 'dependency-refused', name: 'core_text', version: '2.0.0' },
-        },
+        { ...versionUnderCheck, state: 'refused', refusal: sourceRejectedRefusal },
       ],
-      reason:
-        'bell check refused the version under check for the dependency core_text 2.0.0, which is not a dependency version of the check',
+      reason: 'Rattle rejects the source of the version under check',
+    },
+    {
+      title: 'a refusal for a dependency the output accepts',
+      packages: [dependencyEntry, { ...versionUnderCheck, state: 'refused', refusal: coreTextRefusedRefusal }],
+      reason: 'the output of bell check does not say why a dependency of the version under check is refused',
+    },
+    {
+      title: 'a refusal for a dependency whose source Rattle rejects',
+      packages: [
+        { name: 'core_text', version: '2.0.1', state: 'refused', refusal: sourceRejectedRefusal },
+        { ...versionUnderCheck, state: 'refused', refusal: coreTextRefusedRefusal },
+      ],
+      reason: 'bell check refused the version under check for a dependency whose source Rattle rejects',
     },
     {
       title: 'no entry for the version under check',

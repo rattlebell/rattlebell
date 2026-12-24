@@ -16,7 +16,7 @@ import { createFolder, linkFileOrCopy } from '../lib/file-system.ts';
 import { toArchiveStream } from '../lib/registry.ts';
 import { toListedToolchain } from '../lib/toolchain-store.ts';
 import { findProofKitState } from '../resolve/proof-kit-state.ts';
-import { rattleHomeCheckoutAdvice } from './rattle-home.ts';
+import { compilerCommands } from './host.ts';
 import { buildRattleTreeIncompleteError, findMissingRattleTreePaths } from './rattle-tree.ts';
 
 type ProofKitInstallPlanFound = {
@@ -45,7 +45,7 @@ const buildProofKitNotListedError = (toolchain: LockedToolchain): BellError =>
     message:
       `The registry has built no proof kit for the toolchain of Rattle ${toolchain.rattle} for ${toolchain.target} yet.`,
     fix: `Run the command again once \`bell toolchain ls\` shows a kit for it, or set RATTLE_HOME to ${
-      rattleHomeCheckoutAdvice['bell check']
+      compilerCommands['bell check'].checkoutAdvice
     }.`,
   };
 };

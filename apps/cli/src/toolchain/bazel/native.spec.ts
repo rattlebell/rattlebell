@@ -18,6 +18,7 @@ describe('createNativeBazel', () =>
     return createNativeBazel({
       workspaceFolderPath: workspaceFolderPath,
       env: { PATH: pathVariable },
+      commandText: 'bell check',
     });
   };
 
@@ -83,6 +84,51 @@ exit 7
     expect(bazel.versionProbe.mismatchFix).toBe(end.success ? null : end.error.fix);
   });
 
+  const writeSpecTrialScript = async (mode: number): Promise<string> =>
+  {
+    const scriptPath = join(workspaceFolderPath, 'trial.sh');
+
+    await writeFile(scriptPath, '#!/bin/sh\necho "$*"\nexit 1\n', { mode: mode });
+
+    return scriptPath;
+  };
+
+  it('runs the script of a trial with its arguments, without a bazel on the PATH', async () =>
+  {
+    const lines: string[] = [];
+    const end = await createSpecBazel('/nowhere').runTrial({
+      scriptPath: await writeSpecTrialScript(0o755),
+      scriptArguments: ['--only', 'max'],
+      onLine: (stream, line) =>
+      {
+        lines.push(`${stream} ${line}`);
+      },
+    });
+
+    expect(end).toEqual({ success: true, value: { kind: 'exited', exitCode: 1 } });
+    expect(lines).toEqual(['stdout --only max']);
+  });
+
+  it('names the script of a trial without the right to run, and not Bazel', async () =>
+  {
+    const scriptPath = await writeSpecTrialScript(0o644);
+    const end = await createSpecBazel('/nowhere').runTrial({
+      scriptPath: scriptPath,
+      scriptArguments: [],
+      onLine: () => undefined,
+    });
+
+    expect(end).toEqual({
+      success: false,
+      error: {
+        code: 'build-failed',
+        message: `bell check could not start the trial script ${scriptPath}: the system answered EACCES.`,
+        fix:
+          'The script lies in the folder of the project, and a file system mounted noexec starts no program. If that is the cause, mount it without noexec or move the project to another file system, then run `bell check` again.',
+      },
+    });
+  });
+
   it('reads the first bytes of a file that are no UTF-8 unchanged', async () =>
   {
     const path = join(workspaceFolderPath, 'stderr');
@@ -107,5 +153,6 @@ exit 7
     });
 
     expect(fault).toBeNull();
+    expect(createSpecBazel('/nowhere').findTrialHostFault({ kind: 'exited', exitCode: 137 })).toBeNull();
   });
 });

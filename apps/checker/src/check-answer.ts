@@ -13,8 +13,12 @@ import type { Version } from '@rattlebell/contract/versions';
 
 import type { CommandOutput } from './command-output.ts';
 
-import { checkCommandJsonDocumentSchema } from '@rattlebell/contract/command-json';
-import { findPackageEntry, formatPackageVersionDisplayName, listPackageEntries } from '@rattlebell/contract/names';
+import {
+  checkCommandJsonDocumentSchema,
+  findRootRefusal,
+  isPlatformCheckRefusal,
+} from '@rattlebell/contract/command-json';
+import { listPackageEntries } from '@rattlebell/contract/names';
 import { platformCheckIdentitySchema } from '@rattlebell/contract/platform-checks';
 
 import { checkProjectRootVersion } from './check-project.ts';
@@ -126,16 +130,27 @@ const resultToAnswer = (params: {
     {
       const refusal = entry.refusal;
 
-      if (
-        refusal.kind === 'dependency-refused'
-        && findPackageEntry(params.check.dependencies, refusal.name) !== refusal.version
-      )
+      if (!isPlatformCheckRefusal(refusal))
+      {
+        return buildUndecidedAnswer(params.check, 'Rattle rejects the source of the version under check');
+      }
+
+      const rootRefusal = findRootRefusal(refusal, packages);
+
+      if (rootRefusal === null)
       {
         return buildUndecidedAnswer(
           params.check,
-          `bell check refused the version under check for the dependency ${
-            formatPackageVersionDisplayName(refusal.name, refusal.version)
-          }, which is not a dependency version of the check`,
+          'the output of bell check does not say why a dependency of the version under check is refused',
+        );
+      }
+
+      // The registry would store a refusal whose cause it does not know.
+      if (!isPlatformCheckRefusal(rootRefusal))
+      {
+        return buildUndecidedAnswer(
+          params.check,
+          'bell check refused the version under check for a dependency whose source Rattle rejects',
         );
       }
 

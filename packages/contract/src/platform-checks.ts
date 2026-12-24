@@ -51,18 +51,29 @@ export const openAssumptionSchema = z.object({
 
 export type OpenAssumption = z.infer<typeof openAssumptionSchema>;
 
+// Where an error of Rattle stands in the sources of a package.
+export const sourcePlaceSchema = z.object({
+  path: archivePathSchema,
+  line: z.number().int().positive(),
+  column: z.number().int().positive(),
+});
+
+export type SourcePlace = z.infer<typeof sourcePlaceSchema>;
+
+export const failedGoalSchema = z.object({
+  // The goal Rattle names as failed, as it prints it.
+  goal: z.string().min(1).max(PLATFORM_CHECK_GOAL_MAX_LENGTH),
+  place: sourcePlaceSchema,
+});
+
+export type FailedGoal = z.infer<typeof failedGoalSchema>;
+
 // A reader of a run takes a kind it does not know as a refusal without a detail, so a new kind may join, at the end.
 export const platformCheckRefusalSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('goal-failed'),
     step: platformCheckStepSchema,
-    // The goal Rattle names as failed, as it prints it.
-    goal: z.string().min(1).max(PLATFORM_CHECK_GOAL_MAX_LENGTH),
-    place: z.object({
-      path: archivePathSchema,
-      line: z.number().int().positive(),
-      column: z.number().int().positive(),
-    }),
+    ...failedGoalSchema.shape,
   }),
   // A package below whose own target the same build refused. An assumption open below refuses the crate above only where
   // the verdict of that crate names it.
@@ -110,6 +121,8 @@ export const platformCheckProvenanceSchema = z.object({
 });
 
 export type PlatformCheckProvenance = z.infer<typeof platformCheckProvenanceSchema>;
+
+export type ArchiveIntegrities = Pick<PlatformCheckProvenance, 'toolchainIntegrity' | 'proofKitIntegrity'>;
 
 const platformCheckRunSchema = platformCheckIdentitySchema.extend({
   // The versions whose contracts the build used, fixed when the check starts.
