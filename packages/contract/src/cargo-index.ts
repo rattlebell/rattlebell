@@ -14,8 +14,8 @@ export type CargoOwner = z.infer<typeof ownersSchema>[number];
 export type CargoArchive = { sha256: string; size: number; rattle?: string; };
 type Release = Pick<IndexVersion, 'state' | 'version' | 'dependencies' | 'publishedAt' | 'license' | 'yank'>;
 
-const triple = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/u;
-const supported = (name: string): boolean =>
+export const cargoVersionPattern = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/u;
+export const isCargoName = (name: string): boolean =>
   name.length >= 3 && name.length <= 32 && !/^(?:rattle|cargo|antt|con|aux|nul|prn|com\d|lpt\d)$/u.test(name);
 export const cargoRequires = (dependencies: Release['dependencies']): Record<string, string> =>
 {
@@ -27,7 +27,7 @@ export const cargoRequires = (dependencies: Release['dependencies']): Record<str
   return Object.fromEntries(entries.map(([name, range]) =>
   {
     const minimum = minVersion(range);
-    if (!minimum || !triple.test(minimum.version) || !supported(name))
+    if (!minimum || !cargoVersionPattern.test(minimum.version) || !isCargoName(name))
     {
       throw new Error(`Cannot index ${name} ${range}`);
     }
@@ -53,7 +53,7 @@ export const buildCargoIndex = (params: {
 {
   const { name, versions } = params.document;
   const omitted: string[] = [];
-  if (!supported(name))
+  if (!isCargoName(name))
   {
     return { text: '', omitted: [name] };
   }
@@ -116,7 +116,7 @@ export const buildCargoIndex = (params: {
             throw new Error(`Missing ${dependency}@${minimum}`);
           }
         }
-        if (!triple.test(vers) || license.length > 128)
+        if (!cargoVersionPattern.test(vers) || license.length > 128)
         {
           throw new Error('Unsupported version or license');
         }

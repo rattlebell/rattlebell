@@ -77,7 +77,8 @@ export type ArchiveLedger = {
 const PACKABLE_FILE_EXTENSIONS = ['.rt', '.rs', '.antt', '.md'];
 const PACKABLE_FILE_NAMES = [MANIFEST_FILE_NAME, 'antt-project.json', 'BUILD.bazel'];
 // LICENSE, LICENSE-MIT, LICENCE.txt, NOTICE-APACHE.txt: a suffix names a license, never an executable extension.
-const LEGAL_FILE_NAME_PATTERN = /^(?:LICENSE|LICENCE|COPYING|NOTICE|UNLICENSE)(?:-[A-Z0-9][A-Za-z0-9-]*)?(?:\.txt)?$/u;
+export const LEGAL_FILE_NAME_PATTERN =
+  /^(?:LICENSE|LICENCE|COPYING|NOTICE|UNLICENSE)(?:-[A-Z0-9][A-Za-z0-9-]*)?(?:\.txt)?$/u;
 
 // The allowlist of a file by its name alone, in exact case: sources, docs, the build files of the package, and its
 // license and notice files, so no binary and no script enters a package.

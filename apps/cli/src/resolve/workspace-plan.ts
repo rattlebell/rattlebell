@@ -8,6 +8,7 @@ import type { TreeDownloads } from '../toolchain/rattle-tree.ts';
 import type { ProjectCrate } from './build-plan.ts';
 
 import { findFreeCrateName } from '@rattlebell/contract/names';
+import { RATTLE_STD_CRATE } from '@rattlebell/contract/rattle-library';
 
 import { compilerCommands } from '../toolchain/host.ts';
 import { orderProjectCrates } from './build-plan.ts';
@@ -15,7 +16,7 @@ import { orderProjectCrates } from './build-plan.ts';
 // The module name the Rattle tree declares in its MODULE.bazel.
 const RATTLE_MODULE_NAME = 'rattle';
 const RATTLE_RULES_LABEL = '@rattle//bazel:rules.bzl';
-const RATTLE_STD_LABEL = '@rattle//library/std';
+const RATTLE_STD_LABEL = `@rattle//library/${RATTLE_STD_CRATE}`;
 
 const formatGeneratedFileHeader = (commandText: VerifiedBuildCommandText): string =>
 {
