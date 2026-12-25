@@ -14,9 +14,9 @@ export const SPEC_COMPILER_INTEGRITY = buildSpecIntegrity('c');
 export const SPEC_BUILD_ARCHIVE: ListedArchive = { integrity: buildSpecIntegrity('b'), sizeBytes: 90_000_000 };
 export const SPEC_PROOF_KIT_ARCHIVE: ListedArchive = { integrity: buildSpecIntegrity('p'), sizeBytes: 200_000_000 };
 
-export const buildSpecToolchainBuild = (id: string): ToolchainBuild =>
+export const buildSpecToolchainBuild = (id: string, finishedAt = '2026-12-21T10:00:00.000Z'): ToolchainBuild =>
 {
-  return { id: id, availabilityZone: 'zone-a', cpuModel: 'Test CPU', finishedAt: '2026-12-21T10:00:00.000Z' };
+  return { id: id, availabilityZone: 'zone-a', cpuModel: 'Test CPU', finishedAt: finishedAt };
 };
 
 // A toolchain imported from a release, whose rebuild has not finished.

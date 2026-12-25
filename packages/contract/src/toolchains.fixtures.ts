@@ -1,23 +1,15 @@
-import type { IndexToolchain, RattleRevision, ToolchainBuild } from './toolchains.ts';
-import type { Integrity } from './versions.ts';
+import type { ListedArchive } from './listed-toolchains.ts';
+import type { IndexToolchain, RattleRevision } from './toolchains.ts';
 
-type SpecArchive = {
-  integrity: Integrity;
-  sizeBytes: number;
-};
-
-const buildSpecBuild = (id: string, finishedAt: string): ToolchainBuild =>
-{
-  return { id: id, availabilityZone: 'zone-a', cpuModel: 'Test CPU', finishedAt: finishedAt };
-};
+import { buildSpecToolchainBuild } from './listed-toolchains.fixtures.ts';
 
 // An entry of the toolchain index, every build of it finished when the toolchain was verified.
 export const buildSpecIndexToolchain = (params: {
   rattle: RattleRevision;
   verifiedAt: string;
-  archive: SpecArchive;
+  archive: ListedArchive;
   // null lists the toolchain without a kit.
-  proofKit: SpecArchive | null;
+  proofKit: ListedArchive | null;
 }): IndexToolchain =>
 {
   const indexToolchain: IndexToolchain = {
@@ -26,12 +18,18 @@ export const buildSpecIndexToolchain = (params: {
     integrity: params.archive.integrity,
     sizeBytes: params.archive.sizeBytes,
     verifiedAt: params.verifiedAt,
-    builds: [buildSpecBuild('build-1', params.verifiedAt), buildSpecBuild('build-2', params.verifiedAt)],
+    builds: [
+      buildSpecToolchainBuild('build-1', params.verifiedAt),
+      buildSpecToolchainBuild('build-2', params.verifiedAt),
+    ],
   };
 
   if (params.proofKit !== null)
   {
-    indexToolchain.proofKit = { ...params.proofKit, build: buildSpecBuild('kit-build-1', params.verifiedAt) };
+    indexToolchain.proofKit = {
+      ...params.proofKit,
+      build: buildSpecToolchainBuild('kit-build-1', params.verifiedAt),
+    };
   }
 
   return indexToolchain;

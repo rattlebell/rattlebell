@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { BellResult } from './errors.ts';
+import type { BellResult, Result } from './errors.ts';
 import type { Version } from './versions.ts';
 
 import { compareVersions, versionSchema } from './versions.ts';
@@ -183,6 +183,12 @@ type UnjudgedRelease = {
   name: string;
 };
 
+// Its name has the form its distribution asks for.
+type NamedRelease = {
+  distribution: CompilerDistributionName;
+  name: Version | CompilerCommit;
+};
+
 type PinFault = 'commit-alone' | 'form' | 'distribution-unknown' | 'version' | 'commit' | 'distribution-read-only';
 
 const pinFaultMessages: Record<PinFault, string> = {
@@ -198,50 +204,70 @@ const pinFaultMessages: Record<PinFault, string> = {
 export const COMPILER_PIN_FIX =
   'Name a release, such as rattle-foundation@0.1.0-preview.3; `bell toolchain ls` lists them. For the pin of a project, write it as `rattle` in rattlebell.json, then run `bell install --no-frozen-lockfile`.';
 
-const splitPinText = (text: string): UnjudgedRelease | PinFault =>
+const splitPinText = (text: string): Result<UnjudgedRelease, PinFault> =>
 {
   if (compilerCommitSchema.safeParse(text).success)
   {
-    return 'commit-alone';
+    return { success: false, error: 'commit-alone' };
   }
 
   const [distributionText, name, ...rest] = text.split(PART_SEPARATOR);
 
   if (name === undefined || rest.length > 0)
   {
-    return 'form';
+    return { success: false, error: 'form' };
   }
 
   const distribution = compilerDistributionNameSchema.safeParse(distributionText);
 
-  return distribution.success ? { distribution: distribution.data, name: name } : 'distribution-unknown';
-};
-
-const findReleaseNameFault = (release: UnjudgedRelease): PinFault | null =>
-{
-  if (compilerDistributions[release.distribution].hasVersions)
+  if (!distribution.success)
   {
-    return versionSchema.safeParse(release.name).success ? null : 'version';
+    return { success: false, error: 'distribution-unknown' };
   }
 
-  return compilerCommitSchema.safeParse(release.name).success ? null : 'commit';
+  return { success: true, value: { distribution: distribution.data, name: name } };
 };
 
-const isSupportedRelease = (release: UnjudgedRelease): release is CompilerRelease =>
+const parseReleaseName = (release: UnjudgedRelease): Result<NamedRelease, PinFault> =>
 {
-  return compilerDistributions[release.distribution].use === 'supported' && findReleaseNameFault(release) === null;
+  const hasVersions = compilerDistributions[release.distribution].hasVersions;
+  const name = (hasVersions ? versionSchema : compilerCommitSchema).safeParse(release.name);
+
+  if (!name.success)
+  {
+    return { success: false, error: hasVersions ? 'version' : 'commit' };
+  }
+
+  return { success: true, value: { distribution: release.distribution, name: name.data } };
 };
 
-const parsePinText = (text: string): CompilerRelease | PinFault =>
+const isSupportedRelease = (release: NamedRelease): release is CompilerRelease =>
 {
-  const release = splitPinText(text);
+  return compilerDistributions[release.distribution].use === 'supported';
+};
 
-  if (typeof release === 'string')
+const parsePinText = (text: string): Result<CompilerRelease, PinFault> =>
+{
+  const unjudgedRelease = splitPinText(text);
+
+  if (!unjudgedRelease.success)
+  {
+    return unjudgedRelease;
+  }
+
+  const release = parseReleaseName(unjudgedRelease.value);
+
+  if (!release.success)
   {
     return release;
   }
 
-  return isSupportedRelease(release) ? release : findReleaseNameFault(release) ?? 'distribution-read-only';
+  if (!isSupportedRelease(release.value))
+  {
+    return { success: false, error: 'distribution-read-only' };
+  }
+
+  return { success: true, value: release.value };
 };
 
 // The `rattle` of rattlebell.json, such as `rattle-foundation@0.1.0-preview.3`. Its commit and its hashes stand in the
@@ -250,9 +276,9 @@ export const compilerPinSchema = z.string().superRefine((text, context) =>
 {
   const release = parsePinText(text);
 
-  if (typeof release === 'string')
+  if (!release.success)
   {
-    context.addIssue({ code: 'custom', message: pinFaultMessages[release] });
+    context.addIssue({ code: 'custom', message: pinFaultMessages[release.error] });
   }
 }).brand<'CompilerPin'>();
 
@@ -279,12 +305,12 @@ export const compilerPinToRelease = (pin: CompilerPin): CompilerRelease =>
 {
   const release = parsePinText(pin);
 
-  if (typeof release === 'string')
+  if (!release.success)
   {
     throw new Error(`The compiler pin ${pin} never passed compilerPinSchema.`);
   }
 
-  return release;
+  return release.value;
 };
 
 export const formatCompilerPin = (release: CompilerRelease): CompilerPin =>

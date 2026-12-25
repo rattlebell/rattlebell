@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { BellError } from './errors.ts';
 
 import { compilerCommitSchema, compilerIdentitySchema, compilerTargetSchema } from './compilers.ts';
+import { buildClosedSchema } from './known-values.ts';
 import { toolchainIntegritiesSchema } from './listed-toolchains.ts';
 import { overridesSchema } from './manifest.ts';
 import { packageNameSchema } from './names.ts';
@@ -39,7 +40,7 @@ export type LockedPackage = LockedPackages[keyof LockedPackages];
 const LOCKFILE_FORMAT_VERSION = 2;
 
 const lockedCompilerToolchainSchema = z.strictObject({
-  compiler: compilerIdentitySchema,
+  compiler: buildClosedSchema(compilerIdentitySchema),
   // A frozen install reads no list of the registry, so each hash it checks stands here.
   ...toolchainIntegritiesSchema.shape,
 });
@@ -103,12 +104,11 @@ const lockedToolchainSchema = z.strictObject({
 
 /** @deprecated Replaced by lockfileFormat2Schema, whose toolchain names a distribution. */
 export const lockfileSchema = z.strictObject({
+  ...lockfileFormat2Schema.shape,
   formatVersion: z.literal(1),
   // Present only while the project pins a toolchain, so the lockfile of a project without a pin keeps its bytes and
   // still parses in an older bell, which refuses a key it does not know.
   toolchain: lockedToolchainSchema.optional(),
-  overrides: overridesSchema.optional(),
-  packages: lockedPackagesSchema,
 });
 
 /** @deprecated Replaced by LockfileFormat2. */

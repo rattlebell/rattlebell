@@ -90,27 +90,16 @@ describe('findManifestPinError', () =>
   });
 });
 
-describe('projectManifestSchema', () =>
-{
-  it('holds the keys of manifestSchema in the same order, in which bell saves them', () =>
-  {
-    expect(Object.keys(projectManifestSchema.shape)).toEqual(Object.keys(manifestSchema.shape));
-  });
-});
-
-describe.each([
-  { name: 'projectManifestSchema', schema: projectManifestSchema },
-  { name: 'manifestSchema', schema: manifestSchema },
-])('the fields of $name beside the pin', ({ schema }) =>
+describe('the fields of projectManifestSchema beside the pin', () =>
 {
   it('accepts minimumReleaseAgeHours at its bound and refuses one hour above it', () =>
   {
     expect(
-      schema.parse({ ...MANIFEST, minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_MAX_HOURS })
+      projectManifestSchema.parse({ ...MANIFEST, minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_MAX_HOURS })
         .minimumReleaseAgeHours,
     ).toBe(MINIMUM_RELEASE_AGE_MAX_HOURS);
 
-    const parsed = schema.safeParse({
+    const parsed = projectManifestSchema.safeParse({
       ...MANIFEST,
       minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_MAX_HOURS + 1,
     });
@@ -121,45 +110,49 @@ describe.each([
 
   it('reads a manifest without overrides as one with none', () =>
   {
-    expect(schema.parse(MANIFEST).overrides).toEqual({});
+    expect(projectManifestSchema.parse(MANIFEST).overrides).toEqual({});
   });
 
   it('reads overrides as ranges by package name and refuses a path', () =>
   {
-    expect(schema.parse({ ...MANIFEST, overrides: { text_utf8: '^2.0.0' } }).overrides).toEqual({
+    expect(projectManifestSchema.parse({ ...MANIFEST, overrides: { text_utf8: '^2.0.0' } }).overrides).toEqual({
       text_utf8: '^2.0.0',
     });
-    expect(schema.safeParse({ ...MANIFEST, overrides: { text_utf8: { path: '../text' } } }).success).toBe(false);
+    expect(projectManifestSchema.safeParse({ ...MANIFEST, overrides: { text_utf8: { path: '../text' } } }).success)
+      .toBe(false);
   });
 
   it('reads a manifest without unsafeDependencies as one with none', () =>
   {
-    expect(schema.parse(MANIFEST).unsafeDependencies).toEqual({});
+    expect(projectManifestSchema.parse(MANIFEST).unsafeDependencies).toEqual({});
   });
 
   it('reads unsafeDependencies as ranges by package name and refuses a path', () =>
   {
-    expect(schema.parse({ ...MANIFEST, unsafeDependencies: { text_utf8: '^2.0.0' } }).unsafeDependencies)
-      .toEqual({ text_utf8: '^2.0.0' });
-    expect(schema.safeParse({ ...MANIFEST, unsafeDependencies: { text_utf8: { path: '../text' } } }).success)
-      .toBe(false);
+    expect(
+      projectManifestSchema.parse({ ...MANIFEST, unsafeDependencies: { text_utf8: '^2.0.0' } }).unsafeDependencies,
+    ).toEqual({ text_utf8: '^2.0.0' });
+    expect(
+      projectManifestSchema.safeParse({ ...MANIFEST, unsafeDependencies: { text_utf8: { path: '../text' } } }).success,
+    ).toBe(false);
   });
 
   it('reads a manifest without failedProofDependencies as one with none', () =>
   {
-    expect(schema.parse(MANIFEST).failedProofDependencies).toEqual({});
+    expect(projectManifestSchema.parse(MANIFEST).failedProofDependencies).toEqual({});
   });
 
   it('reads failedProofDependencies as exact versions by package name', () =>
   {
-    const manifest = schema.parse({ ...MANIFEST, failedProofDependencies: { text_utf8: '2.0.0' } });
+    const manifest = projectManifestSchema.parse({ ...MANIFEST, failedProofDependencies: { text_utf8: '2.0.0' } });
 
     expect(manifest.failedProofDependencies).toEqual({ text_utf8: '2.0.0' });
   });
 
   it.each(['^2.0.0', '*', '=2.0.0', { path: '../text' }])('refuses %j in failedProofDependencies', (entry) =>
   {
-    expect(schema.safeParse({ ...MANIFEST, failedProofDependencies: { text_utf8: entry } }).success).toBe(false);
+    expect(projectManifestSchema.safeParse({ ...MANIFEST, failedProofDependencies: { text_utf8: entry } }).success)
+      .toBe(false);
   });
 
   it.each([
@@ -168,7 +161,7 @@ describe.each([
     ['unsafeDependencies', 'failedProofDependencies'],
   ])('refuses a name in both %s and %s, and names the field of the second', (firstListName, secondListName) =>
   {
-    const parsed = schema.safeParse({
+    const parsed = projectManifestSchema.safeParse({
       ...MANIFEST,
       [firstListName]: { text_utf8: '1.0.0', json: '1.0.0' },
       [secondListName]: { text_utf8: '1.0.0' },
@@ -178,6 +171,25 @@ describe.each([
       expect.objectContaining({
         path: [secondListName, 'text_utf8'],
         message: `stands in ${firstListName} too, but a name stands in one list only`,
+      }),
+    ]);
+  });
+});
+
+describe('manifestSchema', () =>
+{
+  it('refuses a name in two lists, as projectManifestSchema does', () =>
+  {
+    const parsed = manifestSchema.safeParse({
+      ...MANIFEST,
+      dependencies: { text_utf8: '1.0.0' },
+      unsafeDependencies: { text_utf8: '1.0.0' },
+    });
+
+    expect(parsed.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ['unsafeDependencies', 'text_utf8'],
+        message: 'stands in dependencies too, but a name stands in one list only',
       }),
     ]);
   });

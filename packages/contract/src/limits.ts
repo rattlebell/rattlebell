@@ -38,15 +38,20 @@ export const MINIMUM_RELEASE_AGE_DEFAULT_HOURS = 72;
 // The latest publishedAt z.iso.datetime() accepts is 9999-12-31T23:59:59.999Z, and adding this many hours is the last
 // valid millisecond a Date holds; adding one more hour overflows new Date(...).toISOString().
 export const MINIMUM_RELEASE_AGE_MAX_HOURS = 2_329_610_472;
-// The goal of a refused platform check as Rattle prints it, in UTF-16 code units; the registry cuts a longer one.
+// The text of one unproved goal in checks.ts and platform-checks.ts, in UTF-16 code units. The proof system cuts a
+// longer one, and `bell check` up to 0.8.0 does for the old contract.
 export const PLATFORM_CHECK_GOAL_MAX_LENGTH = 4096;
-// The open assumptions a refused platform check names, and the length of one name in UTF-16 code units; `bell check`
-// cuts a longer list and a longer name.
+// Each list of reported names in checks.ts (assumed and foreign functions, unsupported settings), and the open
+// assumptions of a refused platform check. The proof system cuts to it, `bell check` up to 0.8.0 for the old contract.
 export const PLATFORM_CHECK_ASSUMPTION_MAX_COUNT = 50;
+// One name of those lists or the function name of a goal, in UTF-16 code units. The proof system cuts to it, and
+// `bell check` up to 0.8.0 does for the old contract.
 export const PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH = 256;
-// The goals `bell check` names of one refused package; it cuts a longer list.
+// The goals listed of one refused package, in checks.ts and in the output of `bell check`. The proof system cuts a
+// longer list, and `bell check` up to 0.8.0 does for the old contract.
 export const CHECK_GOAL_MAX_COUNT = 100;
-// The message of a rejected source as Rattle prints it, in UTF-16 code units; `bell check` cuts a longer one.
+// The message of a rejected source and of a run without a verdict, in UTF-16 code units. The proof system cuts a longer
+// one, and `bell check` up to 0.8.0 does for the old contract.
 export const CHECK_SOURCE_MESSAGE_MAX_LENGTH = 4096;
 // The result document of a platform check in UTF-8 bytes: the checker writes no larger one, and the registry reads no
 // more.
@@ -57,6 +62,7 @@ export const PLATFORM_CHECK_RESULT_MAX_BYTES = 65_536;
 export const ACCEPTED_COMBINATION_MAX_COUNT = 16;
 // How long `bell check` waits after its timeout for Bazel to cancel its actions and close its files on SIGINT before it
 // kills Bazel; the platform checker counts it into the time a check takes.
+/** @deprecated It ends without a successor: no proof runs through Bazel. */
 export const CHECK_BAZEL_STOP_GRACE_SECONDS = 10;
 
 export const SESSION_TOKEN_LIFETIME_DAYS = 30;
@@ -77,8 +83,9 @@ export const DOWNLOADS_HISTORY_DAYS = 364;
 // The logs of the CDN, from which the downloads are counted, are deleted after this many days.
 export const CDN_LOG_RETENTION_DAYS = 30;
 
-// The packages in each list of getTrendingPackages. No schema enforces the bound, since a released client would refuse
-// the whole answer once it rises.
+// The packages in each list of getTrendingPackageList and of the old getTrendingPackages. No schema enforces the bound,
+// since a released client would refuse the whole answer once it rises.
 export const TRENDING_PACKAGE_MAX_COUNT = 50;
-// The entries in each list of getLatestPlatformChecks, bound by no schema either, for the same reason.
+// The entries in each list of getLatestChecks and of the old getLatestPlatformChecks, bound by no schema either, for
+// the same reason.
 export const LATEST_PLATFORM_CHECK_MAX_COUNT = 20;

@@ -1,8 +1,10 @@
 import type { ListedProofKit } from '@rattlebell/contract/toolchains';
 
+import { compilerDistributions } from '@rattlebell/contract/compilers';
+import { buildGithubRepositoryUrl } from '@rattlebell/contract/site';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
-const RATTLE_REPOSITORY_URL = 'https://github.com/anthropics/rattle';
+const RATTLE_REPOSITORY_URL = buildGithubRepositoryUrl(compilerDistributions.anthropic.repository);
 
 export const buildReleaseTitle = (kit: ListedProofKit): string =>
 {

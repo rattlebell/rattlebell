@@ -8,7 +8,7 @@ import type { Integrity, Version } from './versions.ts';
 import { compilerCommitSchema, compilerKeySchema, compilerTargetSchema, formatCompilerKey } from './compilers.ts';
 import { compilerArchiveKinds } from './listed-toolchains.ts';
 import { packageNameSchema } from './names.ts';
-import { PUBLIC_REPOSITORY } from './site.ts';
+import { buildGithubRepositoryUrl, PUBLIC_REPOSITORY } from './site.ts';
 import { integrityToHexDigest, versionSchema } from './versions.ts';
 
 export const REGISTRY_BASE_PATH = '/registry';
@@ -143,7 +143,7 @@ export const buildProofKitArchivePath = (proofKit: ProofKitIdentity): string =>
 
 const buildReleaseAssetUrl = (tag: string, assetName: string): string =>
 {
-  const releasesUrl = `https://github.com/${PUBLIC_REPOSITORY.owner}/${PUBLIC_REPOSITORY.name}/releases`;
+  const releasesUrl = `${buildGithubRepositoryUrl(PUBLIC_REPOSITORY)}/releases`;
 
   return `${releasesUrl}/download/${tag}/${assetName}`;
 };

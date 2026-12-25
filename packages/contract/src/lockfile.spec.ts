@@ -64,6 +64,16 @@ describe('lockfileFormat2Schema', () =>
       case: 'a toolchain with a key it does not know',
       lockfile: { ...LOCKFILE_OF_FORMAT_2, toolchain: { ...LOCKED_COMPILER_TOOLCHAIN, sizeBytes: 1 } },
     },
+    {
+      case: 'a compiler with a key it does not know',
+      lockfile: {
+        ...LOCKFILE_OF_FORMAT_2,
+        toolchain: {
+          ...LOCKED_COMPILER_TOOLCHAIN,
+          compiler: { ...LOCKED_COMPILER_TOOLCHAIN.compiler, channel: 'preview' },
+        },
+      },
+    },
   ])('refuses $case', (testCase) =>
   {
     expect(lockfileFormat2Schema.safeParse(testCase.lockfile).success).toBe(false);
