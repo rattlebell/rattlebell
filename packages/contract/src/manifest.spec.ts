@@ -303,6 +303,6 @@ describe('installedManifestSchema', () =>
     const manifest = { ...MANIFEST, dependencies: { text_utf8: '^1.0.0' }, proof: { proved: true } };
     const laterManifest = { ...manifest, proof: { ...manifest.proof, later_key: true }, later_key: true };
 
-    expect(installedManifestSchema.parse(laterManifest)).toEqual(manifestSchema.parse(manifest));
+    expect(installedManifestSchema.parse(laterManifest)).toEqual(projectManifestSchema.parse(manifest));
   });
 });

@@ -257,7 +257,7 @@ export const installedManifestSchema = z.object({
   ...manifestFields,
   proof: z.object(proofDeclarationSchema.shape).nullable().default(null),
   dependencies: publishedDependenciesSchema,
-}).transform((manifest): Manifest =>
+}).transform((manifest): ProjectManifest & { rattle: null; } =>
 {
   return {
     ...manifest,
