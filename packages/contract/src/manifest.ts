@@ -1,9 +1,11 @@
 import parseSpdxExpression from 'spdx-expression-parse';
 import { z } from 'zod';
 
+import type { BellError } from './errors.ts';
 import type { PackageName } from './names.ts';
 import type { Range } from './versions.ts';
 
+import { compilerCommitSchema, compilerPinSchema, parseCompilerPin } from './compilers.ts';
 import {
   MANIFEST_DEPENDENCY_MAX_COUNT,
   MANIFEST_DESCRIPTION_MAX_LENGTH,
@@ -11,7 +13,6 @@ import {
   MINIMUM_RELEASE_AGE_MAX_HOURS,
 } from './limits.ts';
 import { findPackageEntry, listPackageEntries, packageNameSchema, scopeSchema } from './names.ts';
-import { rattleRevisionSchema } from './toolchains.ts';
 import { buildExactRange, rangeSchema, versionSchema } from './versions.ts';
 
 export const MANIFEST_FILE_NAME = 'rattlebell.json';
@@ -94,14 +95,8 @@ export type DependencyListName = (typeof dependencyListNames)[number];
 // The lists whose entries in the root manifest waive the platform check.
 export type WaivingListName = Exclude<DependencyListName, 'dependencies'>;
 
-// rattlebell.json as it stands in a project: a dependency is a range of the registry, or a path for local work.
-export const manifestSchema = z.strictObject({
-  ...manifestFields,
-  // Only the project form knows the key: older bell versions read a published rattlebell.json and refuse an unknown key.
-  private: z.boolean().default(false),
-  // The pin of the Rattle toolchain the project builds with; only the pin of the root project counts, and like private
-  // it never leaves the machine.
-  rattle: rattleRevisionSchema.nullable().default(null),
+const dependencyListsSchema = z.strictObject({
+  // A range of the registry, or a path for local work.
   dependencies: z.record(packageNameSchema, z.union([rangeSchema, pathDependencySchema])).default({}),
   // The dependencies the project builds with although the platform accepted no version of their range. Only the
   // entries of the root manifest waive the platform check; in any other manifest they are plain dependencies. A pack
@@ -110,14 +105,17 @@ export const manifestSchema = z.strictObject({
   // The exact versions the project builds with although their proof failed at the platform. The entries of the root
   // manifest count alone here too, and a project that holds one is not packed.
   failedProofDependencies: z.record(packageNameSchema, versionSchema).default({}),
-  overrides: overridesSchema.default({}),
-}).superRefine((manifest, context) =>
+});
+
+export type ManifestDependencyLists = z.infer<typeof dependencyListsSchema>;
+
+const refuseNameInTwoLists = (lists: ManifestDependencyLists, context: z.RefinementCtx): void =>
 {
   const listByName = new Map<string, DependencyListName>();
 
   for (const listName of dependencyListNames)
   {
-    for (const name of Object.keys(manifest[listName]))
+    for (const name of Object.keys(lists[listName]))
     {
       const otherListName = listByName.get(name);
 
@@ -133,14 +131,69 @@ export const manifestSchema = z.strictObject({
       listByName.set(name, listName);
     }
   }
-});
+};
 
+// Only the project form knows the key: older bell versions read a published rattlebell.json and refuse an unknown key.
+const privateSchema = z.boolean().default(false);
+
+// rattlebell.json as it stands in a project of bell from 0.9.0 on. bell saves its keys in the order they stand here.
+export const projectManifestSchema = z.strictObject({
+  ...manifestFields,
+  private: privateSchema,
+  // The compiler the project builds with, such as `rattle-foundation@0.1.0-preview.3`; only the pin of the root project
+  // counts, and like private it never leaves the machine.
+  rattle: compilerPinSchema.nullable().default(null),
+  ...dependencyListsSchema.shape,
+  overrides: overridesSchema.default({}),
+}).superRefine(refuseNameInTwoLists);
+
+export type ProjectManifest = z.infer<typeof projectManifestSchema>;
+
+/** @deprecated Replaced by projectManifestSchema, whose pin names a distribution. */
+export const manifestSchema = z.strictObject({
+  ...manifestFields,
+  private: privateSchema,
+  rattle: compilerCommitSchema.nullable().default(null),
+  ...dependencyListsSchema.shape,
+  overrides: overridesSchema.default({}),
+}).superRefine(refuseNameInTwoLists);
+
+/** @deprecated Replaced by ProjectManifest. */
 export type Manifest = z.infer<typeof manifestSchema>;
 
-export type ManifestDependencyLists = Pick<Manifest, DependencyListName>;
+const manifestPinSchema = z.object({ rattle: z.string() });
+
+// The error for a rattlebell.json whose pin does not parse, such as the bare commit bell read before version 0.9.0. It
+// says what to run, which the plain fault of projectManifestSchema does not; null leaves the judgment to that schema.
+export const findManifestPinError = (params: {
+  // The content of the file, before any schema parsed it.
+  json: unknown;
+  filePath: string;
+}): BellError | null =>
+{
+  const manifest = manifestPinSchema.safeParse(params.json);
+
+  if (!manifest.success)
+  {
+    return null;
+  }
+
+  const pin = parseCompilerPin(manifest.data.rattle);
+
+  if (pin.success)
+  {
+    return null;
+  }
+
+  return {
+    code: 'invalid-manifest',
+    message: `${params.filePath} is not a valid manifest: ${pin.error.message}`,
+    fix: pin.error.fix,
+  };
+};
 
 // Every dependency of a manifest, the waived ones among them: the crates its crate builds against.
-export const getDirectDependencies = (manifest: ManifestDependencyLists): Manifest['dependencies'] =>
+export const getDirectDependencies = (manifest: ManifestDependencyLists): ManifestDependencyLists['dependencies'] =>
 {
   const failedProofEntries = listPackageEntries(manifest.failedProofDependencies).map(([name, version]) =>
   {
@@ -160,7 +213,10 @@ export const findDependencyList = (manifest: ManifestDependencyLists, name: Pack
 };
 
 // Takes each name out of whichever list holds it.
-export const removeManifestDependencies = (manifest: Manifest, names: PackageName[]): Manifest =>
+export const removeManifestDependencies = <TManifest extends ManifestDependencyLists>(
+  manifest: TManifest,
+  names: PackageName[],
+): TManifest =>
 {
   const removedNames = new Set(names);
   const removeNames = <TEntry>(list: Record<PackageName, TEntry>): Record<PackageName, TEntry> =>
