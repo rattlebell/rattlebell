@@ -1,5 +1,5 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { LockedToolchain } from '@rattlebell/contract/lockfile';
+import type { LockedTestedToolchain, LockedToolchain } from '@rattlebell/contract/lockfile';
 import type { IndexToolchain, RattleRevision, ToolchainIdentity } from '@rattlebell/contract/toolchains';
 import type { Integrity } from '@rattlebell/contract/versions';
 
@@ -17,6 +17,7 @@ import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { UnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import type { ProofKitState } from '../resolve/proof-kit-state.ts';
 import type { ProofKitInstallPlan, ProofKitInstallResult } from '../toolchain/proof-kit.ts';
+import type { TestedToolchainGrounds, TestedToolchainInstallResult } from '../toolchain/tested-toolchain.ts';
 
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { loadNearestProjectFiles, loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
@@ -26,8 +27,18 @@ import { formatUnprovedVersion } from '../resolve/version-refusals.ts';
 import { HOST_TOOLCHAIN_TARGET } from '../toolchain/host.ts';
 import { installProofKit, loadProofKitState, planProofKitInstall } from '../toolchain/proof-kit.ts';
 import { matchLockedToolchain } from '../toolchain/rattle-home.ts';
+import {
+  formatTestedToolchainGrounds,
+  formatToolchainPort,
+  installTestedToolchain,
+  parseToolchainChoice,
+  toLockedTestedToolchain,
+  toTestedToolchainGrounds,
+} from '../toolchain/tested-toolchain.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
 import { buildChangedProjectError, buildUnconfirmedStepError } from './unconfirmed-step.ts';
+
+const TESTED_NOT_PROVED_TEXT = 'What it builds is tested, not proved, and never counts as accepted by the platform.';
 
 const INSTALL_USAGE = 'bell toolchain install [<rattle>]';
 
@@ -71,8 +82,15 @@ const formatInstallState = (installed: boolean): string =>
   return installed ? 'Installed' : 'Found in the store';
 };
 
+type TestedToolchainLsEntry = LockedTestedToolchain & TestedToolchainGrounds & {
+  installed: boolean;
+  // null outside a project.
+  locked: boolean | null;
+};
+
 export type ToolchainLsResult = {
   toolchains: ToolchainLsEntry[];
+  testedToolchains: TestedToolchainLsEntry[];
 };
 
 // null outside a project, where bell installs into the store and writes no file.
@@ -486,9 +504,48 @@ const planProjectToolchain = (params: {
   };
 };
 
-export const toolchainInstallCommand: Command<'toolchain install', ToolchainInstallResult> = {
+const formatTestedInstall = (result: TestedToolchainInstallResult): string =>
+{
+  const toolchain = result.testedToolchain;
+
+  return [
+    `${
+      formatInstallState(result.installed)
+    }: the tested toolchain of Rattle ${toolchain.rattle} for ${toolchain.target}, from the port ${
+      formatToolchainPort(toolchain.port)
+    }.`,
+    TESTED_NOT_PROVED_TEXT,
+    ...(result.grounds === null ? [] : formatTestedToolchainGrounds(result.grounds)),
+  ].join('\n');
+};
+
+export const toolchainInstallCommand: Command<
+  'toolchain install',
+  ToolchainInstallResult | TestedToolchainInstallResult
+> = {
   run: async (input, context) =>
   {
+    const choice = parseToolchainChoice(input.options.target);
+
+    if (!choice.success)
+    {
+      return choice;
+    }
+
+    if (choice.value.kind === 'tested' && input.options['proof-kit'])
+    {
+      return {
+        success: false,
+        error: {
+          code: 'invalid-request',
+          message:
+            `A tested toolchain for ${choice.value.target} has no proof kit: bell check runs on x86-64 Linux alone.`,
+          fix:
+            'Leave out --proof-kit to install the tested toolchain, or leave out --target to install the verified one with its kit.',
+        },
+      };
+    }
+
     const rattle = parseRattleArgument(input.positionals);
 
     if (!rattle.success)
@@ -503,7 +560,26 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       return files;
     }
 
-    if (files.value !== null && isLockfileFrozen(input.options['frozen-lockfile'], context.env))
+    const isFrozen = isLockfileFrozen(input.options['frozen-lockfile'], context.env);
+
+    if (choice.value.kind === 'tested')
+    {
+      return installTestedToolchain({
+        context: context,
+        target: choice.value.target,
+        rattle: rattle.value,
+        project: files.value === null
+          ? null
+          : {
+            folderPath: files.value.project.folderPath,
+            pin: files.value.project.manifest.rattle,
+            lockfile: files.value.lockfile,
+          },
+        isFrozen: isFrozen,
+      });
+    }
+
+    if (files.value !== null && isFrozen)
     {
       const frozen = findFrozenToolchain(files.value, rattle.value);
 
@@ -634,6 +710,11 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
   },
   text: (result) =>
   {
+    if ('testedToolchain' in result)
+    {
+      return formatTestedInstall(result);
+    }
+
     const toolchainState = formatInstallState(result.installed);
     const toolchainText = `the toolchain of Rattle ${result.toolchain.rattle} for ${result.toolchain.target}`;
 
@@ -649,6 +730,51 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
 
     return `${toolchainState}: ${toolchainText}.\n${formatInstallState(result.proofKit.installed)}: its proof kit.`;
   },
+};
+
+const formatVerifiedToolchains = (toolchains: ToolchainLsEntry[]): string =>
+{
+  if (toolchains.length === 0)
+  {
+    return 'The registry has not verified a toolchain of Rattle yet.';
+  }
+
+  return toolchains.map((toolchain) =>
+  {
+    const columns = [
+      toolchain.rattle,
+      toolchain.verifiedAt.slice(0, 'YYYY-MM-DD'.length),
+      toolchain.installed ? 'installed' : 'not installed',
+      proofKitStateLabels[toolchain.proofKit],
+    ];
+
+    if (toolchain.pinned !== null)
+    {
+      columns.push(toolchain.pinned ? 'pinned' : '');
+    }
+
+    return columns.join('  ').trimEnd();
+  }).join('\n');
+};
+
+const TESTED_LIST_HEADING =
+  'Tested toolchains, each from a port of Rattle. What they build is tested, not proved, and never counts as accepted:';
+
+const formatTestedLsEntry = (toolchain: TestedToolchainLsEntry): string =>
+{
+  const columns = [
+    toolchain.rattle,
+    toolchain.publishedAt.slice(0, 'YYYY-MM-DD'.length),
+    toolchain.target,
+    toolchain.installed ? 'installed' : 'not installed',
+    ...(toolchain.locked === true ? ['locked'] : []),
+  ];
+
+  return [
+    columns.join('  '),
+    `  Port: ${formatToolchainPort(toolchain.port)}.`,
+    ...formatTestedToolchainGrounds(toolchain).map((line) => `  ${line}`),
+  ].join('\n');
 };
 
 export const toolchainLsCommand: Command<'toolchain ls', ToolchainLsResult> = {
@@ -701,30 +827,34 @@ export const toolchainLsCommand: Command<'toolchain ls', ToolchainLsResult> = {
       return toolchains;
     }
 
-    return { success: true, value: { toolchains: toolchains.value } };
+    const locked = files.value?.lockfile?.testedToolchain;
+    const testedToolchains = await Promise.all(
+      index.value.testedToolchains.map(async (toolchain): Promise<TestedToolchainLsEntry> =>
+      {
+        const key = toLockedTestedToolchain(toolchain);
+
+        return {
+          ...key,
+          ...toTestedToolchainGrounds(toolchain),
+          installed: await context.testedToolchains.has(key),
+          locked: files.value === null
+            ? null
+            : locked?.target === key.target && locked.rattle === key.rattle && locked.integrity === key.integrity,
+        };
+      }),
+    );
+
+    return { success: true, value: { toolchains: toolchains.value, testedToolchains: testedToolchains } };
   },
   text: (result) =>
   {
-    if (result.toolchains.length === 0)
+    const verifiedText = formatVerifiedToolchains(result.toolchains);
+
+    if (result.testedToolchains.length === 0)
     {
-      return 'The registry has not verified a toolchain of Rattle yet.';
+      return verifiedText;
     }
 
-    return result.toolchains.map((toolchain) =>
-    {
-      const columns = [
-        toolchain.rattle,
-        toolchain.verifiedAt.slice(0, 'YYYY-MM-DD'.length),
-        toolchain.installed ? 'installed' : 'not installed',
-        proofKitStateLabels[toolchain.proofKit],
-      ];
-
-      if (toolchain.pinned !== null)
-      {
-        columns.push(toolchain.pinned ? 'pinned' : '');
-      }
-
-      return columns.join('  ').trimEnd();
-    }).join('\n');
+    return [verifiedText, '', TESTED_LIST_HEADING, ...result.testedToolchains.map(formatTestedLsEntry)].join('\n');
   },
 };

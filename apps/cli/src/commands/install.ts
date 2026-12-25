@@ -127,12 +127,17 @@ export const planResolvedInstall = async (params: {
     return resolution;
   }
 
-  // The resolution knows only the packages; the toolchain bell toolchain install locked stays as it is.
+  // The resolution knows only the packages; the toolchains bell toolchain install locked stay as they are.
   const lockfile: Lockfile = { ...resolution.value.lockfile };
 
   if (params.inputs.lockfile?.toolchain !== undefined)
   {
     lockfile.toolchain = params.inputs.lockfile.toolchain;
+  }
+
+  if (params.inputs.lockfile?.testedToolchain !== undefined)
+  {
+    lockfile.testedToolchain = params.inputs.lockfile.testedToolchain;
   }
 
   const previousPackages = params.inputs.lockfile?.packages ?? {};

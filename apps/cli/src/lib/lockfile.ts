@@ -103,6 +103,23 @@ export const saveLockfile = (params: {
     };
   }
 
+  if (params.lockfile.testedToolchain !== undefined)
+  {
+    const { rattle, target, integrity, port } = params.lockfile.testedToolchain;
+
+    canonicalLockfile['testedToolchain'] = {
+      rattle: rattle,
+      target: target,
+      integrity: integrity,
+      port: {
+        repository: port.repository,
+        commit: port.commit,
+        license: port.license,
+        programLicense: port.programLicense,
+      },
+    };
+  }
+
   return saveJsonFile({
     filePath: join(params.projectFolderPath, LOCKFILE_FILE_NAME),
     value: canonicalLockfile,

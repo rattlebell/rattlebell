@@ -33,8 +33,10 @@ import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
 import { formatTextColumns } from './lib/text-columns.ts';
 import {
   createProofKitStore,
+  createTestedToolchainStore,
   createToolchainStore,
   PROOF_KITS_FOLDER_NAME,
+  TESTED_TOOLCHAINS_FOLDER_NAME,
   TOOLCHAINS_FOLDER_NAME,
 } from './lib/toolchain-store.ts';
 import { createAskPerson, createTerminalRenderer, isPersonReadingStderr } from './terminal/index.ts';
@@ -495,6 +497,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       credentials: credentials,
       store: createPackageStore(join(rattlebellHomePath, STORE_FOLDER_NAME)),
       toolchains: createToolchainStore(join(rattlebellHomePath, TOOLCHAINS_FOLDER_NAME)),
+      testedToolchains: createTestedToolchainStore(join(rattlebellHomePath, TESTED_TOOLCHAINS_FOLDER_NAME)),
       proofKits: createProofKitStore(join(rattlebellHomePath, PROOF_KITS_FOLDER_NAME)),
       host: {
         platform: process.platform,

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { SPEC_AVX2_CPU_INFO_TEXT, SPEC_NO_AVX2_CPU_INFO_TEXT, specCommandTexts } from '../testing/compiler-host.ts';
 import { SPEC_RATTLE_REVISION } from '../testing/index-versions.ts';
-import { findAvx2Fault, getProjectToolchain, hostToCompilerRoute } from './host.ts';
+import { findAvx2Fault, findTestedToolchainHostFault, getProjectToolchain, hostToCompilerRoute } from './host.ts';
 
 const USER = { userId: 1000, groupId: 1000 };
 
@@ -56,6 +56,28 @@ describe('hostToCompilerRoute', () =>
         },
       });
     }
+  });
+});
+
+describe('findTestedToolchainHostFault', () =>
+{
+  it('finds no fault on an Apple silicon Mac', () =>
+  {
+    expect(findTestedToolchainHostFault({ platform: 'darwin', arch: 'arm64', target: 'aarch64-darwin' })).toBeNull();
+  });
+
+  it.each([
+    { platform: 'darwin', arch: 'x64' },
+    { platform: 'linux', arch: 'arm64' },
+    { platform: 'linux', arch: 'x64' },
+    { platform: 'win32', arch: 'arm64' },
+  ])('answers host-unsupported on $platform/$arch, and names the build without --target', (testCase) =>
+  {
+    const fault = findTestedToolchainHostFault({ ...testCase, target: 'aarch64-darwin' });
+
+    expect(fault?.code).toBe('host-unsupported');
+    expect(fault?.message).toContain(`${testCase.platform}/${testCase.arch}`);
+    expect(fault?.fix).toContain('without --target');
   });
 });
 

@@ -4,7 +4,6 @@ import { Readable } from 'node:stream';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
 import type { IndexToolchain, RattleRevision, ToolchainIndexDocument } from '@rattlebell/contract/toolchains';
 import type { Integrity } from '@rattlebell/contract/versions';
@@ -12,7 +11,6 @@ import type { Integrity } from '@rattlebell/contract/versions';
 import type { AskPerson, CommandContext, CommandEvent } from '../command.ts';
 import type { ProofKitStore, ToolchainStore } from '../lib/toolchain-store.ts';
 import type { ProofKitState } from '../resolve/proof-kit-state.ts';
-import type { ToolchainInstallResult } from './toolchain.ts';
 
 import {
   buildProofKitArchive,
@@ -191,13 +189,17 @@ const runInstall = (params: {
   env?: Record<string, string>;
   isProofKitRequested?: boolean;
   askPerson?: AskPerson;
-}): Promise<BellResult<ToolchainInstallResult>> =>
+}): ReturnType<typeof toolchainInstallCommand.run> =>
 {
   const context = buildSpecContext(params.world, params.env ?? {});
 
   return toolchainInstallCommand.run(
     {
-      options: { 'proof-kit': params.isProofKitRequested ?? false, 'frozen-lockfile': params.frozen ?? null },
+      options: {
+        'target': null,
+        'proof-kit': params.isProofKitRequested ?? false,
+        'frozen-lockfile': params.frozen ?? null,
+      },
       positionals: params.positionals ?? [],
     },
     { ...context, askPerson: params.askPerson ?? null },
@@ -1064,6 +1066,7 @@ describe('toolchainLsCommand', () =>
           { rattle: NEWEST_RATTLE, verifiedAt: NEWEST_VERIFIED_AT, installed: true, proofKit: 'none', pinned: false },
           { rattle: PINNED_RATTLE, verifiedAt: PINNED_VERIFIED_AT, installed: false, proofKit: 'none', pinned: true },
         ],
+        testedToolchains: [],
       },
     });
     expect(listed.success && toolchainLsCommand.text(listed.value)).toBe(
@@ -1087,6 +1090,7 @@ describe('toolchainLsCommand', () =>
           { rattle: NEWEST_RATTLE, verifiedAt: NEWEST_VERIFIED_AT, installed: false, proofKit: 'none', pinned: null },
           { rattle: PINNED_RATTLE, verifiedAt: PINNED_VERIFIED_AT, installed: false, proofKit: 'none', pinned: null },
         ],
+        testedToolchains: [],
       },
     });
     expect(listed.success && toolchainLsCommand.text(listed.value)).toBe(
@@ -1127,6 +1131,7 @@ describe('toolchainLsCommand', () =>
             pinned: null,
           },
         ],
+        testedToolchains: [],
       },
     });
   });
@@ -1143,6 +1148,7 @@ describe('toolchainLsCommand', () =>
           pinned: null,
         },
       ],
+      testedToolchains: [],
     });
 
     expect(text).toBe(`${NEWEST_RATTLE}  2026-03-02  not installed  ${testCase.label}`);
@@ -1158,7 +1164,7 @@ describe('toolchainLsCommand', () =>
       buildSpecContext(world, {}),
     );
 
-    expect(listed).toEqual({ success: true, value: { toolchains: [] } });
+    expect(listed).toEqual({ success: true, value: { toolchains: [], testedToolchains: [] } });
     expect(listed.success && toolchainLsCommand.text(listed.value)).toBe(
       'The registry has not verified a toolchain of Rattle yet.',
     );
