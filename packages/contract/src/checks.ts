@@ -1,0 +1,283 @@
+import { z } from 'zod';
+
+import { archivePathSchema } from './archive-paths.ts';
+import { compilerIdentitySchema, knownCompilerMarkerSchema } from './compilers.ts';
+import { buildKnownKindSchema, buildKnownListSchema } from './known-values.ts';
+import {
+  CHECK_GOAL_MAX_COUNT,
+  CHECK_SOURCE_MESSAGE_MAX_LENGTH,
+  PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
+  PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH,
+  PLATFORM_CHECK_GOAL_MAX_LENGTH,
+} from './limits.ts';
+import { toolchainIntegritiesSchema } from './listed-toolchains.ts';
+import { packageNameSchema } from './names.ts';
+import { integritySchema, versionSchema } from './versions.ts';
+
+// The platform checks each published version itself, in a fresh task per check, by a proof with one compiler. It reads
+// apart from the proof a publisher declares, which nobody verifies. A version has at most one check per compiler: a
+// retry after a timeout and a run with newer versions below are the same check.
+
+// pending is a check that is queued or runs. Closed: a released bell drops an entry whose state it does not know, so a
+// new fact adds a cause, never a state.
+export const checkStates = ['pending', 'accepted', 'refused', 'undecided', 'uncheckable'] as const;
+
+export const checkStateSchema = z.enum(checkStates);
+
+export type CheckState = z.infer<typeof checkStateSchema>;
+
+// What a version can be for a reader without a pin. not-checked: the registry lists no check of it with a compiler of
+// the default distribution, and none is to come unless somebody asks. Closed, since a released bell refuses a value it
+// does not know.
+export const versionCheckStateSchema = z.enum([...checkStates, 'not-checked']);
+
+export type VersionCheckState = z.infer<typeof versionCheckStateSchema>;
+
+// Where a goal or an error stands in the sources of a package.
+export const sourcePlaceSchema = z.object({
+  path: archivePathSchema,
+  line: z.number().int().positive(),
+  column: z.number().int().positive(),
+});
+
+export type SourcePlace = z.infer<typeof sourcePlaceSchema>;
+
+// Every package below a version, not only its direct dependencies, each with its exact version.
+export const dependencyCombinationSchema = z.record(packageNameSchema, versionSchema);
+
+export type DependencyCombination = z.infer<typeof dependencyCombinationSchema>;
+
+// JSON escapes a control character or a lone surrogate in six bytes, so without both a full list of names keeps within
+// PLATFORM_CHECK_RESULT_MAX_BYTES.
+export const assumptionNameRefusedCharacters = /[\p{Cc}\p{Cs}]/gu;
+
+// A function or a setting as the proof system names it.
+const reportedNameSchema = z.string()
+  .min(1)
+  .max(PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH)
+  .refine((name) => name.search(assumptionNameRefusedCharacters) === -1, 'holds a character a name refuses');
+
+const reportedNamesSchema = z.array(reportedNameSchema).max(PLATFORM_CHECK_ASSUMPTION_MAX_COUNT);
+
+const packageBelowSchema = z.object({ name: packageNameSchema, version: versionSchema });
+
+export const unprovedGoalSchema = z.object({
+  place: sourcePlaceSchema,
+  functionName: reportedNameSchema,
+  // What the goal says, as the proof system prints it.
+  message: z.string().min(1).max(PLATFORM_CHECK_GOAL_MAX_LENGTH),
+});
+
+export type UnprovedGoal = z.infer<typeof unprovedGoalSchema>;
+
+// Each cause is a union on kind, so a new kind joins at the end: a released bell reads it as null.
+
+const acceptedCauseSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('proved'),
+    // What the proof takes on trust: the contracts of functions of another language.
+    assumed: z.object({
+      functionNames: reportedNamesSchema,
+      // False where there may be more than the names: the proof system could not read every place, or a bound cut them.
+      isComplete: z.boolean(),
+    }),
+  }),
+]);
+
+const refusedCauseSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('goals-unproved'),
+    // The first ones, in the order of the proof system. A checker lists fewer where the result document would grow past
+    // its bound.
+    goals: z.array(unprovedGoalSchema).min(1).max(CHECK_GOAL_MAX_COUNT),
+    // All of them, so never below the length of goals.
+    goalCount: z.number().int().positive(),
+  }),
+  // The compiler rejects a file of the package, and will on each run.
+  z.object({
+    kind: z.literal('source-rejected'),
+    message: z.string().min(1).max(CHECK_SOURCE_MESSAGE_MAX_LENGTH),
+    // null for an error of the whole package.
+    place: sourcePlaceSchema.nullable(),
+  }),
+  // A package below was refused itself.
+  z.object({ kind: z.literal('dependency-refused'), ...packageBelowSchema.shape }),
+]);
+
+const undecidedCauseSchema = z.discriminatedUnion('kind', [
+  // The timeout of the last attempt.
+  z.object({ kind: z.literal('timed-out'), timeoutSeconds: z.number().int().positive() }),
+  // The proof system ended without a verdict, which says nothing about the package.
+  z.object({ kind: z.literal('no-verdict'), message: z.string().min(1).max(CHECK_SOURCE_MESSAGE_MAX_LENGTH) }),
+]);
+
+const uncheckableCauseSchema = z.discriminatedUnion('kind', [
+  // The package asks for something no proof system checks, such as an axiom or an unproved module.
+  z.object({ kind: z.literal('setting-unsupported'), settings: reportedNamesSchema.min(1) }),
+  // A program calls functions of another language; empty where the proof system does not name them.
+  z.object({ kind: z.literal('foreign-call'), functionNames: reportedNamesSchema }),
+  // A package below is uncheckable itself.
+  z.object({ kind: z.literal('dependency-uncheckable'), ...packageBelowSchema.shape }),
+]);
+
+// The answer to one check with its whole cause, as a proof system gives it and a checker writes it.
+export const checkAnswerSchema = z.discriminatedUnion('state', [
+  z.strictObject({ state: z.literal('accepted'), cause: acceptedCauseSchema }),
+  z.strictObject({ state: z.literal('refused'), cause: refusedCauseSchema }),
+  z.strictObject({ state: z.literal('undecided'), cause: undecidedCauseSchema }),
+  // The proof system cannot judge the package, which is no fault found in it. It installs only as an unsafe dependency.
+  z.strictObject({ state: z.literal('uncheckable'), cause: uncheckableCauseSchema }),
+]);
+
+export type CheckAnswer = z.infer<typeof checkAnswerSchema>;
+
+// The answer as a run names it. Its cause is null for a kind this reader does not know, and where the registry writes
+// null itself: on a check from before proof systems, whose causes have no form here.
+const listedCheckAnswerSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('accepted'), cause: buildKnownKindSchema(acceptedCauseSchema) }),
+  z.object({ state: z.literal('refused'), cause: buildKnownKindSchema(refusedCauseSchema) }),
+  z.object({ state: z.literal('undecided'), cause: buildKnownKindSchema(undecidedCauseSchema) }),
+  z.object({ state: z.literal('uncheckable'), cause: buildKnownKindSchema(uncheckableCauseSchema) }),
+]);
+
+export type ListedCheckAnswer = z.infer<typeof listedCheckAnswerSchema>;
+
+export const proofSystemIdentitySchema = z.object({
+  // As the adapter of the proof system names it; no reader branches on it.
+  name: z.string().min(1),
+  // It rises only when what accepted means changes.
+  methodVersion: z.number().int().positive(),
+});
+
+export type ProofSystemIdentity = z.infer<typeof proofSystemIdentitySchema>;
+
+// What an answer was made with beside its compiler. A proof needs the proof kit, so its hash is never missing here.
+export const checkProvenanceSchema = toolchainIntegritiesSchema.extend({
+  proofKitIntegrity: integritySchema,
+  proofSystem: proofSystemIdentitySchema,
+  bellVersion: versionSchema,
+});
+
+export type CheckProvenance = z.infer<typeof checkProvenanceSchema>;
+
+export const checkIdentitySchema = z.object({
+  name: packageNameSchema,
+  version: versionSchema,
+  compiler: compilerIdentitySchema,
+});
+
+export type CheckIdentity = z.infer<typeof checkIdentitySchema>;
+
+const checkRunFieldsSchema = checkIdentitySchema.extend({ queuedAt: z.iso.datetime() });
+
+const queuedCheckRunSchema = checkRunFieldsSchema.extend({ progress: z.literal('queued') });
+
+const runningCheckRunSchema = checkRunFieldsSchema.extend({
+  progress: z.literal('running'),
+  startedAt: z.iso.datetime(),
+  // The versions the proof uses, fixed when the check starts.
+  dependencies: dependencyCombinationSchema,
+});
+
+const finishedCheckRunSchema = checkRunFieldsSchema.extend({
+  progress: z.literal('finished'),
+  finishedAt: z.iso.datetime(),
+  dependencies: dependencyCombinationSchema,
+  answer: listedCheckAnswerSchema,
+  // null on a check from before proof systems.
+  provenance: checkProvenanceSchema.nullable(),
+  // The digest of the image the check ran in, which the registry alone knows; null where it recorded none.
+  checkerImage: z.string().regex(/^sha256:[0-9a-f]{64}$/u).nullable(),
+});
+
+// The latest run of one check, which the route getCheckRun answers. A check runs again once a newer version below is
+// accepted, so the run can be queued or refused while the package document says accepted.
+export const checkRunSchema = z.discriminatedUnion('progress', [
+  queuedCheckRunSchema,
+  runningCheckRunSchema,
+  finishedCheckRunSchema,
+]);
+
+export type CheckRun = z.infer<typeof checkRunSchema>;
+
+const knownAnswerMarkerSchema = z.object({ state: checkStateSchema.exclude(['pending']) });
+
+export const latestChecksSchema = z.object({
+  // The first check of each published version, the latest finishedAt of firstRun first. An unpublished version is
+  // absent; a yanked one stays.
+  finished: buildKnownListSchema({
+    entry: z.object({
+      // The run that finished first over all compilers of the version. No later run replaces it, so a wave of renewals
+      // moves no entry.
+      firstRun: finishedCheckRunSchema,
+      // What getVersionCheckState of package-document.ts gives now for the version, which can differ from firstRun.
+      versionCheckState: versionCheckStateSchema,
+    }),
+    marker: z.object({
+      firstRun: z.object({ compiler: knownCompilerMarkerSchema, answer: knownAnswerMarkerSchema }),
+    }),
+  }),
+  // The latest startedAt first, one entry per version and compiler, a renewal included. A version can stand in finished
+  // too.
+  running: buildKnownListSchema({
+    entry: runningCheckRunSchema,
+    marker: z.object({ compiler: knownCompilerMarkerSchema }),
+  }),
+});
+
+export type LatestChecks = z.infer<typeof latestChecksSchema>;
+
+// The answer of a checker to one check, which it writes once to the results bucket and the registry reads; at most
+// PLATFORM_CHECK_RESULT_MAX_BYTES. Closed, since the registry stores what stands here: it learns a new field before a
+// checker writes one.
+export const checkResultDocumentSchema = checkIdentitySchema.extend({
+  formatVersion: z.literal(2),
+  provenance: checkProvenanceSchema.strict(),
+  answer: checkAnswerSchema,
+}).strict();
+
+export type CheckResultDocument = z.infer<typeof checkResultDocumentSchema>;
+
+// The UserId STS answers for the role session of a checker task, such as `AROA…:<task id>`. It names the folder of the
+// result, so the policy of the task role grants the write of that one key through the variable aws:userid.
+export const platformCheckCallerIdSchema = z.string()
+  .regex(/^[\w+=,.@:-]+$/u)
+  .brand<'PlatformCheckCallerId'>();
+
+export type PlatformCheckCallerId = z.infer<typeof platformCheckCallerIdSchema>;
+
+// The folder of the results bucket that the registry gives a checker task, one or more segments with no slash at either
+// end.
+export const platformCheckResultFolderSchema = z.string()
+  .regex(/^[\w.=-]+(?:\/[\w.=-]+)*$/u)
+  .brand<'PlatformCheckResultFolder'>();
+
+export type PlatformCheckResultFolder = z.infer<typeof platformCheckResultFolderSchema>;
+
+// The key of the result document of one checker task in the results bucket.
+export const buildPlatformCheckResultKey = (params: {
+  resultFolder: PlatformCheckResultFolder;
+  callerId: PlatformCheckCallerId;
+}): string =>
+{
+  return `${params.resultFolder}/${params.callerId}/result.json`;
+};
+
+// A check as the package document lists it beside its version; the detail stays on its route.
+export const packageCheckSchema = z.discriminatedUnion('state', [
+  z.object({
+    compiler: compilerIdentitySchema,
+    state: z.literal('accepted'),
+    // The version counts as accepted with each of these, listed in no order; the registry alone knows why one counts.
+    // [{}] says accepted without a dependency, and [] that the registry holds no combination of an old check.
+    acceptedCombinations: z.array(dependencyCombinationSchema),
+  }),
+  z.object({ compiler: compilerIdentitySchema, state: checkStateSchema.exclude(['accepted']) }),
+]);
+
+export type PackageCheck = z.infer<typeof packageCheckSchema>;
+
+export const knownPackageCheckMarkerSchema = z.object({
+  compiler: knownCompilerMarkerSchema,
+  state: checkStateSchema,
+});

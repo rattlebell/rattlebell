@@ -1,0 +1,241 @@
+import { z } from 'zod';
+
+import type { DependencyCombination, PackageCheck, VersionCheckState } from './checks.ts';
+import type { CompilerDistributionName, CompilerIdentity } from './compilers.ts';
+import type { Version } from './versions.ts';
+
+import { knownPackageCheckMarkerSchema, packageCheckSchema } from './checks.ts';
+import { DEFAULT_COMPILER_DISTRIBUTION, isSameCompiler, sortCompilersNewestFirst } from './compilers.ts';
+import { buildKnownListSchema } from './known-values.ts';
+import { listPackageNames, packageNameSchema, scopeSchema } from './names.ts';
+import { findNewestVersion, integritySchema, rangeSchema, versionSchema } from './versions.ts';
+
+export const versionYankSchema = z.object({
+  message: z.string(),
+  yankedAt: z.iso.datetime(),
+});
+
+export type VersionYank = z.infer<typeof versionYankSchema>;
+
+// One yanked version of a package, in every output that names one: the answer of a yank, and each locked yanked
+// version an install reports.
+export const yankedVersionSchema = z.object({
+  name: packageNameSchema,
+  version: versionSchema,
+  yank: versionYankSchema,
+});
+
+export type YankedVersion = z.infer<typeof yankedVersionSchema>;
+
+// A new way to publish adds a field of the document, never a value of this list: an older bell refuses a value
+// it does not know.
+export const publisherTokenKinds = ['cli', 'ci'] as const;
+
+export type PublisherTokenKind = (typeof publisherTokenKinds)[number];
+
+// Everything the registry says of a version but its checks, whose form differs between the two documents of a package.
+export const publishedVersionSchema = z.object({
+  version: versionSchema,
+  // An unpublished version keeps its entry, so its number is never used again; a client installs none.
+  state: z.enum(['published', 'unpublished']),
+  integrity: integritySchema,
+  sizeBytes: z.number().int().positive(),
+  publishedAt: z.iso.datetime(),
+  dependencies: z.record(packageNameSchema, rangeSchema),
+  description: z.string(),
+  license: z.string(),
+  targets: z.array(z.string()),
+  // As the publisher declared it; the registry verifies none of it. null when the manifest declares nothing.
+  proof: z.object({
+    proved: z.boolean(),
+    unprovedModules: z.array(z.string()),
+    axioms: z.array(z.string()),
+  }).nullable(),
+  // The URL the publisher wrote, of any scheme; a reader decides whether to link it. null when the manifest names none.
+  repository: z.string().nullable(),
+  keywords: z.array(z.string()),
+  // null for a version that is not yanked. A yanked version stays published and downloadable and keeps its number;
+  // a new resolution does not take it.
+  yank: versionYankSchema.nullable(),
+  // null for a version a trusted publisher published, or published before the registry recorded publishers.
+  publisher: z.object({ githubLogin: z.string(), tokenKind: z.enum(publisherTokenKinds) }).nullable(),
+  // The workflow of GitHub Actions that published the version through trusted publishing: repository is owner/name
+  // as GitHub spells it, workflow the file name of the workflow, environment the GitHub environment of the job. null
+  // for a version published with a token of an account, or published before the registry recorded publishers.
+  trustedPublisher: z.object({
+    repository: z.string(),
+    workflow: z.string(),
+    environment: z.string().nullable(),
+  }).nullable(),
+});
+
+export const packageVersionSchema = publishedVersionSchema.extend({
+  // What the platform checked, unlike proof: at most one entry per compiler, in the order of toolchainListSchema,
+  // without the entries of a distribution, a target, or a state this reader does not know. A check that is queued is
+  // listed as pending, so a compiler without an entry has no check to come.
+  checks: buildKnownListSchema({ entry: packageCheckSchema, marker: knownPackageCheckMarkerSchema }),
+});
+
+export type PackageVersion = z.infer<typeof packageVersionSchema>;
+
+export const publishedPackageSchema = z.object({
+  name: packageNameSchema,
+  // The scope that owns the package; for a flat name, the personal scope of the account that published it first.
+  owner: scopeSchema,
+});
+
+// What the registry says about one package: computed from its rows at each read. It changes only by adding fields,
+// so its schemas drop what they do not know.
+export const packageDocumentSchema = publishedPackageSchema.extend({ versions: z.array(packageVersionSchema) });
+
+export type PackageDocument = z.infer<typeof packageDocumentSchema>;
+
+type AnsweredCheck = PackageCheck & { state: 'accepted' | 'refused' | 'uncheckable'; };
+
+// Undecided is no answer: it says nothing about the version, so the answer of another compiler stands before it.
+const isAnsweredCheck = (check: PackageCheck): check is AnsweredCheck =>
+{
+  switch (check.state)
+  {
+    case 'accepted':
+    case 'refused':
+    case 'uncheckable':
+      return true;
+    case 'pending':
+    case 'undecided':
+      return false;
+  }
+};
+
+const getCountingDistribution = (compiler: CompilerIdentity | null): CompilerDistributionName =>
+{
+  return compiler?.distribution ?? DEFAULT_COMPILER_DISTRIBUTION;
+};
+
+// The one rule of which check decides a version. Only one with a compiler of the distribution of the project counts, or
+// of the default one for a reader without a pin, such as the website, which passes null: the answer of another
+// distribution says nothing, accepted or refused. Of those the check with the compiler of the project comes first, then
+// the one with the newest compiler. null when none of them has an answer.
+export const findCountingCheck = (
+  version: Pick<PackageVersion, 'checks'>,
+  compiler: CompilerIdentity | null,
+): AnsweredCheck | null =>
+{
+  const distribution = getCountingDistribution(compiler);
+  const answeredChecks = version.checks
+    .filter(isAnsweredCheck)
+    .filter((check) => check.compiler.distribution === distribution);
+  const ownCheck = answeredChecks.find((check) => compiler !== null && isSameCompiler(check.compiler, compiler));
+
+  return ownCheck ?? sortCompilersNewestFirst(answeredChecks)[0] ?? null;
+};
+
+// Why no check decides the version.
+const getUnansweredState = (
+  version: Pick<PackageVersion, 'checks'>,
+  compiler: CompilerIdentity | null,
+): 'pending' | 'undecided' | 'not-checked' =>
+{
+  const distribution = getCountingDistribution(compiler);
+  const checks = version.checks.filter((check) => check.compiler.distribution === distribution);
+
+  if (checks.length === 0)
+  {
+    return 'not-checked';
+  }
+
+  return checks.some((check) => check.state === 'pending') ? 'pending' : 'undecided';
+};
+
+// The state of a version for a reader without a pin, which the lists of packages show. A project with a pin asks
+// getVersionCheckJudgment.
+export const getVersionCheckState = (version: Pick<PackageVersion, 'checks'>): VersionCheckState =>
+{
+  return findCountingCheck(version, null)?.state ?? getUnansweredState(version, null);
+};
+
+type VersionCheckJudgmentAnswered = {
+  state: AnsweredCheck['state'];
+  check: AnsweredCheck;
+};
+
+// Accepted with another compiler of the distribution than the one of the project.
+type VersionCheckJudgmentAcceptedElsewhere = {
+  state: 'accepted-elsewhere';
+  check: AnsweredCheck;
+  judgedCompiler: CompilerIdentity;
+};
+
+type VersionCheckJudgmentUnanswered = {
+  state: 'pending' | 'undecided' | 'not-checked';
+};
+
+// The state of a version with the check that decides it, where one does. Every state but accepted holds the version
+// back unless the root waives its package.
+export type VersionCheckJudgment =
+  | VersionCheckJudgmentAnswered
+  | VersionCheckJudgmentAcceptedElsewhere
+  | VersionCheckJudgmentUnanswered;
+
+export const getVersionCheckJudgment = (
+  version: Pick<PackageVersion, 'checks'>,
+  compiler: CompilerIdentity | null,
+): VersionCheckJudgment =>
+{
+  const check = findCountingCheck(version, compiler);
+
+  if (check === null)
+  {
+    return { state: getUnansweredState(version, compiler) };
+  }
+
+  if (check.state === 'accepted' && compiler !== null && !isSameCompiler(check.compiler, compiler))
+  {
+    return { state: 'accepted-elsewhere', check: check, judgedCompiler: compiler };
+  }
+
+  return { state: check.state, check: check };
+};
+
+// Those of the check that counts alone, since a combination proved with one compiler says nothing about another. Empty
+// when nothing tells what the version was accepted with. It does not judge the state of the version: ask
+// getVersionCheckJudgment first.
+export const listCountingCombinations = (
+  version: Pick<PackageVersion, 'dependencies' | 'checks'>,
+  compiler: CompilerIdentity | null,
+): DependencyCombination[] =>
+{
+  if (listPackageNames(version.dependencies).length === 0)
+  {
+    return [{}];
+  }
+
+  const check = findCountingCheck(version, compiler);
+
+  return check?.state === 'accepted' ? check.acceptedCombinations : [];
+};
+
+// What the rule of resolvable versions reads of a version, so a row of the registry and an entry of this document
+// both answer it.
+export type ResolvableVersionCandidate = {
+  version: Version;
+  state: PackageVersion['state'];
+  yank: { message: string; } | null;
+};
+
+// The one rule of which versions a new resolution may take: the package list, the package page, bell info, and the
+// witness of a publish ask here.
+export const isVersionResolvable = (version: ResolvableVersionCandidate): boolean =>
+{
+  return version.state === 'published' && version.yank === null;
+};
+
+// The version a reader sees as the current one of a package, null when no version is published and not yanked. It is
+// the rule of latestVersion in the package list of the API, so the list, the package page, and bell info name the
+// same version.
+export const findNewestResolvableVersion = <TVersion extends ResolvableVersionCandidate>(
+  versions: TVersion[],
+): TVersion | null =>
+{
+  return findNewestVersion(versions.filter(isVersionResolvable));
+};

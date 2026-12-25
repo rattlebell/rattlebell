@@ -10,13 +10,10 @@ import {
   PLATFORM_CHECK_RESULT_MAX_BYTES,
 } from './limits.ts';
 import {
-  buildPlatformCheckResultKey,
   getVersionPlatformCheckState,
   indexPlatformCheckSchema,
   latestPlatformChecksSchema,
-  platformCheckCallerIdSchema,
   platformCheckResultDocumentSchema,
-  platformCheckResultFolderSchema,
   platformCheckSchema,
 } from './platform-checks.ts';
 
@@ -336,32 +333,6 @@ describe('platformCheckResultDocumentSchema', () =>
 
     expect(documentBytes.length).toBeLessThanOrEqual(PLATFORM_CHECK_RESULT_MAX_BYTES);
   });
-});
-
-describe('buildPlatformCheckResultKey', () =>
-{
-  it('keys the result by the folder of the registry and the caller id of the task', () =>
-  {
-    const key = buildPlatformCheckResultKey({
-      resultFolder: platformCheckResultFolderSchema.parse('platform-checks/results'),
-      callerId: platformCheckCallerIdSchema.parse('AROAEXAMPLEROLEID:4f6b2c1d9e8a4b7c'),
-    });
-
-    expect(key).toBe('platform-checks/results/AROAEXAMPLEROLEID:4f6b2c1d9e8a4b7c/result.json');
-  });
-
-  it.each(['', 'AROA/../other', 'AROA:task id', 'AROA:task\n'])('refuses the caller id %j', (callerId) =>
-  {
-    expect(platformCheckCallerIdSchema.safeParse(callerId).success).toBe(false);
-  });
-
-  it.each(['', '/results', 'results/', 'platform-checks//results', 'results folder'])(
-    'refuses the result folder %j',
-    (resultFolder) =>
-    {
-      expect(platformCheckResultFolderSchema.safeParse(resultFolder).success).toBe(false);
-    },
-  );
 });
 
 describe('indexPlatformCheckSchema', () =>

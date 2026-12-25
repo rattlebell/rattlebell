@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { buildKnownListSchema, buildKnownValueSchema } from './known-values.ts';
+import { buildKnownKindSchema, buildKnownListSchema, buildKnownValueSchema } from './known-values.ts';
 
 const shapeSchema = z.object({ kind: z.enum(['circle', 'square']), sizeMm: z.number() });
 const markerSchema = shapeSchema.pick({ kind: true });
@@ -32,6 +32,33 @@ describe('buildKnownValueSchema', () =>
     const parsed = documentSchema.safeParse({ shape: { kind: 'circle', sizeMm: 'four' } });
 
     expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([['shape', 'sizeMm']]);
+  });
+});
+
+describe('buildKnownKindSchema', () =>
+{
+  const outlineSchema = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('circle'), radiusMm: z.number() }),
+    z.object({ kind: z.literal('square'), edgeMm: z.number() }),
+  ]);
+  const documentSchema = z.object({ outline: buildKnownKindSchema(outlineSchema) });
+
+  it.each([
+    { kind: 'circle', radiusMm: 4 },
+    { kind: 'square', edgeMm: 9 },
+  ])('keeps a value of the kind $kind, which an option names', (outline) =>
+  {
+    expect(documentSchema.parse({ outline: outline })).toEqual({ outline: outline });
+  });
+
+  it.each([{ kind: 'triangle', edges: 3 }, null])('reads %j, which no option names, as null', (outline) =>
+  {
+    expect(documentSchema.parse({ outline: outline })).toEqual({ outline: null });
+  });
+
+  it('refuses a malformed value of a kind an option names', () =>
+  {
+    expect(documentSchema.safeParse({ outline: { kind: 'circle', edgeMm: 9 } }).success).toBe(false);
   });
 });
 
