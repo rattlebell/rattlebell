@@ -177,11 +177,13 @@ export const removeManifestDependencies = (manifest: Manifest, names: PackageNam
   return { ...manifest, ...keptLists };
 };
 
+const publishedDependenciesSchema = z.record(packageNameSchema, rangeSchema).default({});
+
 // rattlebell.json as it leaves the machine: every dependency is a range of the registry, so each resolves to an
 // immutable version with a hash.
 export const publishedManifestSchema = z.strictObject({
   ...manifestFields,
-  dependencies: z.record(packageNameSchema, rangeSchema).default({}),
+  dependencies: publishedDependenciesSchema,
 }).refine(
   (manifest) => Object.keys(manifest.dependencies).length <= MANIFEST_DEPENDENCY_MAX_COUNT,
   `more than ${MANIFEST_DEPENDENCY_MAX_COUNT} dependencies`,
@@ -191,6 +193,25 @@ export const publishedManifestSchema = z.strictObject({
 );
 
 export type PublishedManifest = z.infer<typeof publishedManifestSchema>;
+
+// The published form as a project reads it from an installed crate. A later release may add a key to it, and nobody can
+// edit the file of a published version, so a key this release does not know is dropped, inside proof too. The keys only
+// the project form knows take their defaults.
+export const installedManifestSchema = z.object({
+  ...manifestFields,
+  proof: z.object(proofDeclarationSchema.shape).nullable().default(null),
+  dependencies: publishedDependenciesSchema,
+}).transform((manifest): Manifest =>
+{
+  return {
+    ...manifest,
+    private: false,
+    rattle: null,
+    unsafeDependencies: {},
+    failedProofDependencies: {},
+    overrides: {},
+  };
+});
 
 // The range the graph takes for a dependency, and the declared range an override replaces in it.
 export type EffectiveRange = {

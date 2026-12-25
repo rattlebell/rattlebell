@@ -9,6 +9,7 @@ import { dependencyListNames, MANIFEST_FILE_NAME, manifestSchema } from '@rattle
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { LocalPackage } from '../resolve/resolve.ts';
+import type { JsonFileSchema } from './json-file.ts';
 
 import { loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
 
@@ -34,10 +35,14 @@ const buildInvalidManifestError = (params: {
 };
 
 // The manifest of exactly this folder: manifest-not-found when it holds none, invalid-manifest when it does not parse.
-export const loadManifest = async (folderPath: string): Promise<BellResult<Manifest>> =>
+// Without another schema it reads the form of a project, which refuses a key it does not know.
+export const loadManifest = async (
+  folderPath: string,
+  schema: JsonFileSchema<Manifest> = manifestSchema,
+): Promise<BellResult<Manifest>> =>
 {
   const manifestPath = join(folderPath, MANIFEST_FILE_NAME);
-  const outcome = await loadJsonFile({ filePath: manifestPath, schema: manifestSchema });
+  const outcome = await loadJsonFile({ filePath: manifestPath, schema: schema });
 
   switch (outcome.kind)
   {

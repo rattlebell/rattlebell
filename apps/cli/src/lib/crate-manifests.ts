@@ -2,7 +2,8 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import { listSortedPackageNames } from '@rattlebell/contract/names';
+import { installedManifestSchema, manifestSchema } from '@rattlebell/contract/manifest';
+import { listSortedPackageEntries } from '@rattlebell/contract/names';
 
 import type { CompilerCommandText } from '../toolchain/host.ts';
 import type { InstalledProjectFiles } from './project-files.ts';
@@ -32,10 +33,12 @@ export const loadInstalledCrates = async (
   const { project, lockfile } = files.value;
   const crateManifests: Record<PackageName, Manifest> = {};
 
-  for (const name of listSortedPackageNames(lockfile.packages))
+  for (const [name, lockedPackage] of listSortedPackageEntries(lockfile.packages))
   {
     const linkFolderPath = buildCrateLinkFolderPath(project.folderPath, name);
-    const manifest = await loadManifest(linkFolderPath);
+    // The user can edit the manifest of a path package, so it refuses an unknown key, as that of the project does.
+    const schema = lockedPackage.source === 'registry' ? installedManifestSchema : manifestSchema;
+    const manifest = await loadManifest(linkFolderPath, schema);
 
     if (!manifest.success && manifest.error.code === 'manifest-not-found')
     {
