@@ -29,7 +29,7 @@ import {
   createSpecBazelProject,
   runSpecBazelCommand,
 } from '../testing/bazel.ts';
-import { getSpecValue } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   listSpecNoticeTexts,
   SPEC_BELL_VERSION,
@@ -39,6 +39,7 @@ import {
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   arrangeSpecInstalledProject,
+  buildSpecAppLockfile,
   SPEC_INTEGRITY,
   SPEC_LOCKED_TOOLCHAIN,
   SPEC_OTHER_INTEGRITY,
@@ -159,18 +160,10 @@ const specOpenGeometryBodies = buildSpecBodiesFile('geometry', buildSpecItemPart
 // Writes the bodies files Bazel names below outputFolderPath.
 const writeSpecBodiesFiles = async (outputFolderPath: string, geometryBodies: Uint8Array): Promise<void> =>
 {
-  const bodiesFiles = [
-    { name: GLOBAL_BODIES_FILE_NAME, bodies: globalBodies },
-    { name: GEOMETRY_BODIES_FILE_NAME, bodies: geometryBodies },
-  ];
-
-  for (const bodiesFile of bodiesFiles)
-  {
-    const path = join(outputFolderPath, bodiesFile.name);
-
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, bodiesFile.bodies);
-  }
+  await writeFolderFiles(outputFolderPath, {
+    [GLOBAL_BODIES_FILE_NAME]: globalBodies,
+    [GEOMETRY_BODIES_FILE_NAME]: geometryBodies,
+  });
 };
 
 const buildBodiesFilesEvent = (outputFolderPath: string): unknown =>
@@ -297,6 +290,26 @@ app 1.0.0: accepted
     expect(geometryBuildFile?.text).not.toContain('steal');
     expect(await isPathPresent(join(plan.workspaceFolderPath, 'geometry', 'README.md'))).toBe(false);
     expect(await isPathPresent(staleFilePath)).toBe(false);
+  });
+
+  it.each([
+    { title: 'the project', crateFolderPath: '.' },
+    { title: 'a path dependency', crateFolderPath: '.rattlebell/crates/geometry' },
+  ])('refuses a source of $title whose path holds an equals sign, and starts no Bazel', async (testCase) =>
+  {
+    arrangeSpecInstalledProject({
+      projectFolderPath: project.projectFolderPath,
+      projectManifest: specAppManifest,
+      lockfile: buildSpecAppLockfile({ source: 'path', path: '../geometry', dependencies: [] }),
+    });
+    await writeFolderFiles(join(project.projectFolderPath, testCase.crateFolderPath), {
+      'specs/a=b.antt': 'theorem area\n',
+    });
+
+    const run = await runSpecCheck({ project: project, env: buildSpecBazelEnv(project, {}) });
+
+    expect(getSpecError(run.outcome).code).toBe('check-path-unsupported');
+    expect(await isPathPresent(project.callsPath)).toBe(false);
   });
 
   // The result of a check whose step of app failed with the text.

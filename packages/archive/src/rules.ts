@@ -76,8 +76,15 @@ export type ArchiveLedger = {
 
 const PACKABLE_FILE_EXTENSIONS = ['.rt', '.rs', '.antt', '.md'];
 const PACKABLE_FILE_NAMES = [MANIFEST_FILE_NAME, 'antt-project.json', 'BUILD.bazel'];
+const LEGAL_FILE_NAMES = ['LICENSE', 'LICENCE', 'COPYING', 'NOTICE', 'UNLICENSE'];
 // LICENSE, LICENSE-MIT, LICENCE.txt, NOTICE-APACHE.txt: a suffix names a license, never an executable extension.
-const LEGAL_FILE_NAME_PATTERN = /^(?:LICENSE|LICENCE|COPYING|NOTICE|UNLICENSE)(?:-[A-Z0-9][A-Za-z0-9-]*)?(?:\.txt)?$/u;
+const LEGAL_FILE_NAME_PATTERN = new RegExp(
+  `^(?:${LEGAL_FILE_NAMES.join('|')})(?:-[A-Z0-9][A-Za-z0-9-]*)?(?:\\.txt)?$`,
+  'u',
+);
+const legalFileNamesText = new Intl.ListFormat('en', { style: 'long', type: 'disjunction' }).format(LEGAL_FILE_NAMES);
+const packableNamesText = [...PACKABLE_FILE_EXTENSIONS, ...PACKABLE_FILE_NAMES].join(', ');
+const packableFileNamesText = `${packableNamesText}, or a ${legalFileNamesText} file`;
 
 // The allowlist of a file by its name alone, in exact case: sources, docs, the build files of the package, and its
 // license and notice files, so no binary and no script enters a package.
@@ -244,6 +251,15 @@ export const findPathFault = (entryPath: string): string | null =>
   return null;
 };
 
+// Apart from findPathFault, which every kind of archive shares: nobody who installs a toolchain or a proof kit can
+// rename its files.
+export const findCompilerPathFault = (path: string): string | null =>
+{
+  return path.includes('=')
+    ? 'the path holds an equals sign, and the compiler, which takes a file as NAME=PATH and names it by its path, cannot tell which one ends the name'
+    : null;
+};
+
 const stripDirectorySlash = (entryPath: string): string =>
 {
   return entryPath.endsWith('/') ? entryPath.slice(0, -1) : entryPath;
@@ -300,10 +316,12 @@ export const checkArchiveEntry = (entry: ArchiveEntry, totals: ArchiveTotals, ru
   return refusal === null ? null : buildArchiveRefusalError(refusal, rules);
 };
 
-// One file on a file system that ignores case or normalizes Unicode, as macOS and Windows do, takes one key.
+// One file on a file system that ignores case or normalizes Unicode, as macOS and Windows do, takes one key. The lower
+// case alone keeps a final sigma apart from the other sigmas; the upper case after it joins them. The form is NFD,
+// because some composed small letters have no composed capital.
 const toPathCollisionKey = (entryPath: string): string =>
 {
-  return stripDirectorySlash(entryPath).normalize('NFC').toLowerCase();
+  return stripDirectorySlash(entryPath).normalize('NFD').toLowerCase().toUpperCase();
 };
 
 // Records the path of an entry checkArchiveEntry passed, or answers its refusal and records nothing: a file at a path
@@ -348,6 +366,13 @@ export const packageArchiveRules: ArchiveRules = {
   compression: 'gzip',
   findEntryFault: (entry: ArchiveEntry): string | null =>
   {
+    const compilerPathFault = findCompilerPathFault(entry.path);
+
+    if (compilerPathFault !== null)
+    {
+      return compilerPathFault;
+    }
+
     const fileName = entry.path.split('/').at(-1) ?? entry.path;
 
     return entry.kind === 'directory' || isPackableFileName(fileName)
@@ -364,7 +389,7 @@ export const packageArchiveRules: ArchiveRules = {
     switch (refusal.kind)
     {
       case 'entry-refused':
-        return `Remove "${refusal.entryPath}" from the package folder, or replace it by a regular file at a plain relative path whose name the archive allows (.rt, .rs, .antt, .md, rattlebell.json, antt-project.json, BUILD.bazel, or a LICENSE, LICENCE, COPYING, NOTICE, or UNLICENSE file), then pack and publish the package again.`;
+        return `Rename the file or the folder of "${refusal.entryPath}" to a plain relative path whose file name the archive allows (${packableFileNamesText}), replace a link by a regular file, or remove it from the package folder, then pack and publish the package again.`;
       case 'too-many-entries':
         return `Reduce the package to at most ${ARCHIVE_FILE_MAX_COUNT} files and folders together, such as by splitting it into several packages, then pack and publish it again.`;
       case 'unpacked-too-large':

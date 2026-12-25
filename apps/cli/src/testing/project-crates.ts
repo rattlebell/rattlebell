@@ -70,11 +70,17 @@ export const specPinnedAppManifest: Manifest = { ...specAppManifest, rattle: SPE
 
 export const specGeometryManifest = buildSpecCrateManifest({ name: 'geometry', root: 'src/lib.rt' });
 
-export const specAppLockfile: Lockfile = lockfileSchema.parse({
-  formatVersion: 1,
-  toolchain: SPEC_LOCKED_TOOLCHAIN,
-  packages: { geometry: buildSpecRegistryEntry([]) },
-});
+// The lockfile of the spec project app, locked with SPEC_LOCKED_TOOLCHAIN; geometryEntry is in the schema's input form.
+export const buildSpecAppLockfile = (geometryEntry: Record<string, unknown>): Lockfile =>
+{
+  return lockfileSchema.parse({
+    formatVersion: 1,
+    toolchain: SPEC_LOCKED_TOOLCHAIN,
+    packages: { geometry: geometryEntry },
+  });
+};
+
+export const specAppLockfile: Lockfile = buildSpecAppLockfile(buildSpecRegistryEntry([]));
 
 // Answers as the spec project installed in projectFolderPath; the spec mocks ../lib/project.ts and
 // ../lib/project-files.ts, whose mocks this module imports.

@@ -23,12 +23,7 @@ import { toolchainArchiveRules } from './toolchain-rules.ts';
 
 const emptyTotals = { entryCount: 0, unpackedBytes: 0 };
 
-const buildEntry = (entryPath: string, kind: ArchiveEntryKind): ArchiveEntry =>
-{
-  return { path: entryPath, kind: kind, sizeBytes: 1, isExecutable: false };
-};
-
-const buildToolchainEntry = (entryPath: string, kind: ArchiveEntryKind, isExecutable: boolean): ArchiveEntry =>
+const buildEntry = (entryPath: string, kind: ArchiveEntryKind, isExecutable = false): ArchiveEntry =>
 {
   return { path: entryPath, kind: kind, sizeBytes: 1, isExecutable: isExecutable };
 };
@@ -89,6 +84,28 @@ describe('checkArchiveEntry', () =>
     );
   });
 
+  it.each<[string, ArchiveEntryKind]>([
+    ['specs/a=b.antt', 'file'],
+    ['specs/a=b/lib.antt', 'file'],
+    ['specs/a=b/', 'directory'],
+  ])('refuses "%s" of kind %s in a package for its equals sign, and tells to rename it', (entryPath, kind) =>
+  {
+    const error = checkArchiveEntry(buildEntry(entryPath, kind), emptyTotals, packageArchiveRules);
+
+    expect(error?.code).toBe('archive-entry-refused');
+    expect(error?.message).toContain(`"${entryPath}" is refused: the path holds an equals sign`);
+    expect(error?.fix).toContain(`Rename the file or the folder of "${entryPath}"`);
+  });
+
+  // Nobody who installs one of these can rename its files.
+  it.each<[string, string, ArchiveRules]>([
+    ['toolchain', 'library/std/src/a=b.rt', toolchainArchiveRules],
+    ['proof kit', 'offline/repository-cache/a=b', proofKitArchiveRules],
+  ])('passes a path with an equals sign in a %s', (_, entryPath, rules) =>
+  {
+    expect(checkArchiveEntry(buildEntry(entryPath, 'file'), emptyTotals, rules)).toBeNull();
+  });
+
   it('passes a path of the longest length and refuses one character more', () =>
   {
     const longestPath = 'a'.repeat(ARCHIVE_PATH_MAX_LENGTH - 3) + '.md';
@@ -141,11 +158,23 @@ describe('claimArchivePath', () =>
 {
   const nfcName = `${String.fromCodePoint(0xe9)}.md`;
   const nfdName = `e${String.fromCodePoint(0x301)}.md`;
+  // One Greek word in capitals and in small letters.
+  const capitalName = `${String.fromCodePoint(0x39f, 0x394, 0x39f, 0x3a3)}.md`;
+  const finalSigmaName = `${String.fromCodePoint(0x3bf, 0x3b4, 0x3bf, 0x3c2)}.md`;
+  // An iota with a dialytika and a tonos, which Unicode composes as a small letter alone.
+  const composedSmallName = `${String.fromCodePoint(0x390)}.md`;
+  const partlyComposedCapitalName = `${String.fromCodePoint(0x3aa, 0x301)}.md`;
 
   it.each<[string, ArchiveEntry, ArchiveEntry]>([
     ['a path twice', buildEntry('a.rt', 'file'), buildEntry('a.rt', 'file')],
     ['a path in another case', buildEntry('a.rt', 'file'), buildEntry('A.rt', 'file')],
+    ['a path in another case with a final sigma', buildEntry(capitalName, 'file'), buildEntry(finalSigmaName, 'file')],
     ['a path in another Unicode form', buildEntry(nfcName, 'file'), buildEntry(nfdName, 'file')],
+    [
+      'a path in another case without a composed capital',
+      buildEntry(composedSmallName, 'file'),
+      buildEntry(partlyComposedCapitalName, 'file'),
+    ],
     ['a file below a file', buildEntry('a.md', 'file'), buildEntry('a.md/b.md', 'file')],
     ['a file where a directory was implied', buildEntry('a/b.md', 'file'), buildEntry('a', 'file')],
   ])('refuses %s', (_, first, second) =>
@@ -237,7 +266,7 @@ describe('toolchainArchiveRules', () =>
     ['library/core/', 'directory', false],
   ])('passes "%s" of kind %s', (entryPath, kind, isExecutable) =>
   {
-    const entry = buildToolchainEntry(entryPath, kind, isExecutable);
+    const entry = buildEntry(entryPath, kind, isExecutable);
 
     expect(checkArchiveEntry(entry, emptyTotals, toolchainArchiveRules)).toBeNull();
   });
@@ -253,7 +282,7 @@ describe('toolchainArchiveRules', () =>
     ['library/../x', 'file', false],
   ])('refuses "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
   {
-    const entry = buildToolchainEntry(entryPath, kind, isExecutable);
+    const entry = buildEntry(entryPath, kind, isExecutable);
     const error = checkArchiveEntry(entry, emptyTotals, toolchainArchiveRules);
 
     expect(error?.code).toBe('archive-entry-refused');
@@ -264,7 +293,7 @@ describe('toolchainArchiveRules', () =>
 
   it('refuses by the entry count, the unpacked size, and the compressed size of its limits', () =>
   {
-    const entry = buildToolchainEntry('LICENSE', 'file', false);
+    const entry = buildEntry('LICENSE', 'file', false);
 
     expect(checkArchiveEntry(entry, { entryCount: 1, unpackedBytes: 0 }, smallRules)?.message).toBe(
       'The archive holds more than 1 entries, its files and folders together.',
@@ -286,7 +315,7 @@ describe('proofKitArchiveRules', () =>
     ['MODULE.bazel', 'file', false],
   ])('passes "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
   {
-    const entry = buildToolchainEntry(entryPath, kind, isExecutable);
+    const entry = buildEntry(entryPath, kind, isExecutable);
 
     expect(checkArchiveEntry(entry, emptyTotals, proofKitArchiveRules)).toBeNull();
   });
@@ -298,7 +327,7 @@ describe('proofKitArchiveRules', () =>
     ['build/cache/', 'directory', false],
   ])('refuses "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
   {
-    const entry = buildToolchainEntry(entryPath, kind, isExecutable);
+    const entry = buildEntry(entryPath, kind, isExecutable);
     const error = checkArchiveEntry(entry, emptyTotals, proofKitArchiveRules);
 
     expect(error?.code).toBe('archive-entry-refused');

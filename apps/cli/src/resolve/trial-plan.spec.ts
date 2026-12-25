@@ -1,11 +1,14 @@
-import type { Lockfile } from '@rattlebell/contract/lockfile';
-
 import { describe, expect, it } from 'vitest';
 
-import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { integritySchema } from '@rattlebell/contract/versions';
 
-import { SPEC_INTEGRITY, SPEC_OTHER_INTEGRITY } from '../testing/project-crates.ts';
+import {
+  buildSpecAppLockfile,
+  buildSpecRegistryEntry,
+  SPEC_INTEGRITY,
+  SPEC_OTHER_INTEGRITY,
+  specAppLockfile,
+} from '../testing/project-crates.ts';
 import { buildTrialArguments, formatPreparationKey, planTrial } from './trial-plan.ts';
 import { buildSpecWorkspacePlan } from './workspace-plan.fixtures.ts';
 
@@ -14,17 +17,10 @@ const specWorkspace = buildSpecWorkspacePlan('prove');
 const specIntegrity = integritySchema.parse(SPEC_INTEGRITY);
 const specOtherIntegrity = integritySchema.parse(SPEC_OTHER_INTEGRITY);
 
-const buildSpecLockfile = (geometryEntry: Record<string, unknown>): Lockfile =>
-{
-  return lockfileSchema.parse({ formatVersion: 1, packages: { geometry: { ...geometryEntry, dependencies: [] } } });
-};
-
-const specLockfile = buildSpecLockfile({ source: 'registry', version: '1.0.0', integrity: SPEC_INTEGRITY });
-
 const specKeyParams: Parameters<typeof formatPreparationKey>[0] = {
   workspace: specWorkspace,
   trial: planTrial(specWorkspace),
-  lockfile: specLockfile,
+  lockfile: specAppLockfile,
   integrities: { toolchainIntegrity: specIntegrity, proofKitIntegrity: specIntegrity },
   ownSourcePaths: ['src/main.rt'],
 };
@@ -81,7 +77,7 @@ describe('formatPreparationKey', () =>
     {
       title: 'the integrity of a locked package',
       change: {
-        lockfile: buildSpecLockfile({ source: 'registry', version: '1.0.0', integrity: SPEC_OTHER_INTEGRITY }),
+        lockfile: buildSpecAppLockfile({ ...buildSpecRegistryEntry([]), integrity: SPEC_OTHER_INTEGRITY }),
       },
     },
     {
@@ -112,7 +108,7 @@ describe('formatPreparationKey', () =>
     },
     {
       title: 'a path package',
-      change: { lockfile: buildSpecLockfile({ source: 'path', path: '../geometry' }) },
+      change: { lockfile: buildSpecAppLockfile({ source: 'path', path: '../geometry', dependencies: [] }) },
     },
   ])('answers null for $title', (testCase) =>
   {

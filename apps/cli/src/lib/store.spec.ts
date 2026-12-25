@@ -8,9 +8,12 @@ import { text } from 'node:stream/consumers';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as UnpackModule from '@rattlebell/archive/unpack';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
+import { buildFileEntryBlocks, buildRawGzipTarball, writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { unpackArchive } from '@rattlebell/archive/unpack';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
@@ -30,6 +33,7 @@ vi.mock('node:fs/promises', async (importOriginal) =>
 });
 
 const actualFileSystem = await vi.importActual<typeof FileSystem>('node:fs/promises');
+const actualUnpackModule = await vi.importActual<typeof UnpackModule>('@rattlebell/archive/unpack');
 
 type TestArchive = {
   integrity: string;
@@ -65,13 +69,7 @@ const fakeUnpackArchive = async (params: {
   // The fake reads only archives this spec wrote with buildTestArchive.
   const archive = JSON.parse(archiveText) as TestArchive;
 
-  for (const [relativePath, content] of Object.entries(archive.files))
-  {
-    const filePath = join(params.targetFolderPath, relativePath);
-
-    await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, content);
-  }
+  await writeFolderFiles(params.targetFolderPath, archive.files);
 
   if (archive.refusedEntryPath !== null)
   {
@@ -350,6 +348,29 @@ describe('createPackageStore', () =>
 
     expect(getSpecError(outcome).code).toBe(example.code);
     expect(await store.has({ name: filePathName, version: firstVersion, integrity: goodIntegrity })).toBe(false);
+    expect(await readdir(join(testFolderPath, 'file_path'))).toEqual([]);
+  });
+
+  it('refuses a package with an equals sign in a path through the real unpack, and leaves no folder', async () =>
+  {
+    vi.mocked(unpackArchive).mockImplementation(actualUnpackModule.unpackArchive);
+    const store = createPackageStore(testFolderPath);
+    const bytes = buildRawGzipTarball({
+      blocks: buildFileEntryBlocks({ path: 'specs/a=b.antt', body: Buffer.from('theorem') }),
+    });
+    const integrity = computeIntegrity(bytes);
+
+    const outcome = await store.add({
+      name: filePathName,
+      version: firstVersion,
+      archive: Readable.from([bytes]),
+      expectedIntegrity: integrity,
+    });
+    const error = getSpecError(outcome);
+
+    expect(error.code).toBe('archive-entry-refused');
+    expect(error.message).toContain('"specs/a=b.antt" is refused: the path holds an equals sign');
+    expect(await store.has({ name: filePathName, version: firstVersion, integrity: integrity })).toBe(false);
     expect(await readdir(join(testFolderPath, 'file_path'))).toEqual([]);
   });
 

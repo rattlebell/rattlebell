@@ -5,6 +5,8 @@ import type { ProofKitStore } from '../lib/toolchain-store.ts';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+
 import { createProofKitStore, PROOF_KIT_INTEGRITY_RECORD_PATH } from '../lib/toolchain-store.ts';
 import { RATTLE_TREE_VERIFIED_BUILD_PATHS } from '../toolchain/rattle-tree.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
@@ -50,8 +52,7 @@ export const createSpecProofKit = async (toolchain: LockedToolchain, integrity: 
   const integrityRecordPath = join(treeFolderPath, PROOF_KIT_INTEGRITY_RECORD_PATH);
 
   await createSpecRattleTree(treeFolderPath);
-  await mkdir(dirname(integrityRecordPath), { recursive: true });
-  await writeFile(integrityRecordPath, `${integrity}\n`);
+  await writeFolderFiles(treeFolderPath, { [PROOF_KIT_INTEGRITY_RECORD_PATH]: `${integrity}\n` });
 
   return { proofKits: proofKits, integrityRecordPath: integrityRecordPath };
 };

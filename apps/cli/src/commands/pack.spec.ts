@@ -3,10 +3,11 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { packPackageFolder } from '@rattlebell/archive/pack';
 
 import type { CommandEvent } from '../command.ts';
-import { getSpecValue } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext } from '../testing/command-context.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { packCommand } from './pack.ts';
@@ -24,9 +25,10 @@ const createProjectFolder = async (manifest: Record<string, unknown>): Promise<s
 {
   const folderPath = await createTemporaryFolder();
 
-  await mkdir(join(folderPath, 'src'));
-  await writeFile(join(folderPath, 'rattlebell.json'), JSON.stringify(manifest));
-  await writeFile(join(folderPath, 'src', 'lib.rt'), 'lib');
+  await writeFolderFiles(folderPath, {
+    'rattlebell.json': JSON.stringify(manifest),
+    'src/lib.rt': 'lib',
+  });
 
   return folderPath;
 };
@@ -104,6 +106,19 @@ describe('bell pack', () =>
     expect((await readFile(filePath)).length).toBe(firstPack.sizeBytes);
     expect(await readdir(folderPath)).toEqual(expect.not.arrayContaining([expect.stringMatching(/\.tmp$/u)]));
     expect(second.requestedUrls).toEqual([]);
+  });
+
+  it('refuses a file whose path holds an equals sign and writes no file', async () =>
+  {
+    const folderPath = await createProjectFolder(manifestFields);
+    await writeFile(join(folderPath, 'src', 'a=b.rt'), 'lib');
+
+    const run = await runPack({ cwd: folderPath, overwrite: false });
+    const error = getSpecError(run.outcome);
+
+    expect(error.code).toBe('archive-entry-refused');
+    expect(error.message).toContain('"src/a=b.rt" is refused: the path holds an equals sign');
+    expect((await readdir(folderPath)).toSorted()).toEqual(['rattlebell.json', 'src']);
   });
 
   it('refuses path-dependency-refused for a path dependency without a range and writes no file', async () =>

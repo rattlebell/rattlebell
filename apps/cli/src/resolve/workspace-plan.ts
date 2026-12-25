@@ -281,7 +281,7 @@ const findCrateRootError = (params: {
   }
 
   const rootFileRule =
-    `a .rt or .rs file under ${ROOT_SOURCE_FOLDER_NAME}/ whose path holds no control character, : or \\`;
+    `a .rt or .rs file under ${ROOT_SOURCE_FOLDER_NAME}/ whose path holds no control character, :, \\ or =`;
   const fix = params.crate.name === params.rootName
     ? `Set root in the rattlebell.json of the project to ${rootFileRule}, renaming the file to match, then run \`${params.commandText}\` again.`
     : `Ask the owner of ${params.crate.name} for a version whose root is ${rootFileRule}, or remove the dependency on ${params.crate.name}; then run \`bell install\` and \`${params.commandText}\` again.`;
