@@ -1,9 +1,22 @@
 import { describe, expect, it } from 'vitest';
 
+import type { CompilerArchive, ListedProofKitArchive } from './listed-toolchains.ts';
 import type { ListedProofKit } from './toolchains.ts';
 
+import {
+  buildSpecAnthropicCompiler,
+  buildSpecFoundationCompiler,
+  SPEC_ANTHROPIC_COMMIT,
+  SPEC_FOUNDATION_COMMIT,
+  SPEC_FOUNDATION_VERSION,
+} from './compilers.fixtures.ts';
 import { packageNameSchema } from './names.ts';
 import {
+  buildCompilerArchiveKey,
+  buildCompilerArchivePath,
+  buildCompilerProofKitReleaseAssetName,
+  buildCompilerProofKitReleaseAssetUrl,
+  buildCompilerProofKitReleaseTag,
   buildProofKitArchiveKey,
   buildProofKitArchivePath,
   buildProofKitReleaseAssetName,
@@ -13,6 +26,8 @@ import {
   buildTarballPath,
   buildToolchainArchiveKey,
   buildToolchainArchivePath,
+  isCompilerProofKitReleaseAsset,
+  isCompilerProofKitReleaseTag,
   isProofKitReleaseAsset,
   isProofKitReleaseTag,
   parseRegistryArchivePath,
@@ -25,6 +40,8 @@ const RATTLE_REVISION = rattleRevisionSchema.parse('0123456789abcdef0123456789ab
 
 const PROOF_KIT_INTEGRITY = integritySchema.parse('sha256-QjmWZPf5/iM6T/dqIXiEgIzJ3a9LYGdq67Nswew/3Ho=');
 const PROOF_KIT_HEX_DIGEST = '42399664f7f9fe233a4ff76a217884808cc9ddaf4b60676aebb36cc1ec3fdc7a';
+
+const FOUNDATION_KEY = `rattle-foundation@${SPEC_FOUNDATION_VERSION}@${SPEC_FOUNDATION_COMMIT}@x86_64-linux`;
 
 describe('parseTarballPath', () =>
 {
@@ -170,8 +187,93 @@ describe('the release of a proof kit', () =>
   });
 });
 
+describe('buildCompilerArchiveKey', () =>
+{
+  it.each(['build', 'proof-kit'] as const)('keys the archive %s by its compiler and its own SHA-256 in hex', (kind) =>
+  {
+    const archive = { compiler: buildSpecFoundationCompiler(), kind: kind, integrity: PROOF_KIT_INTEGRITY };
+
+    expect(buildCompilerArchiveKey(archive))
+      .toBe(`compilers/${FOUNDATION_KEY}/${kind}/${PROOF_KIT_HEX_DIGEST}.tar.zst`);
+  });
+});
+
+describe('the release of the proof kit of a compiler', () =>
+{
+  const kit: ListedProofKitArchive = {
+    compiler: buildSpecFoundationCompiler(),
+    kind: 'proof-kit',
+    integrity: PROOF_KIT_INTEGRITY,
+    sizeBytes: 401_792_428,
+  };
+  const tag = `proof-kit@${FOUNDATION_KEY}@${PROOF_KIT_HEX_DIGEST}`;
+  const assetName = `proof-kit-${PROOF_KIT_HEX_DIGEST}.tar.zst`;
+  const asset = { name: assetName, sizeBytes: 401_792_428, digest: `sha256:${PROOF_KIT_HEX_DIGEST}` };
+
+  it.each([
+    { compiler: buildSpecFoundationCompiler(), tag: tag },
+    {
+      compiler: buildSpecAnthropicCompiler(),
+      tag: `proof-kit@anthropic@${SPEC_ANTHROPIC_COMMIT}@x86_64-linux@${PROOF_KIT_HEX_DIGEST}`,
+    },
+  ])('is tagged $tag', (testCase) =>
+  {
+    expect(buildCompilerProofKitReleaseTag({ ...kit, compiler: testCase.compiler })).toBe(testCase.tag);
+    expect(isCompilerProofKitReleaseTag(testCase.tag)).toBe(true);
+  });
+
+  it.each([
+    'cli-v0.7.0',
+    `v1-${tag}`,
+    `${tag}\n`,
+    `${tag}@1`,
+    'proof-kit@',
+    `proof-kit-x86_64-linux-${RATTLE_REVISION}-${PROOF_KIT_HEX_DIGEST}`,
+    `proof-kit@${PROOF_KIT_HEX_DIGEST}`,
+    `proof-kit@${FOUNDATION_KEY}`,
+    `proof-kit@${FOUNDATION_KEY}@${PROOF_KIT_HEX_DIGEST.toUpperCase()}`,
+    `proof-kit@${FOUNDATION_KEY}@${PROOF_KIT_HEX_DIGEST.slice(1)}`,
+    tag.replace('rattle-foundation', 'somebody'),
+    tag.replace('x86_64', 'aarch64'),
+  ])('has no tag of the form %j', (otherTag) =>
+  {
+    expect(isCompilerProofKitReleaseTag(otherTag)).toBe(false);
+  });
+
+  it('holds one asset whose name GitHub keeps as it is, at the download address of the public repository', () =>
+  {
+    expect(buildCompilerProofKitReleaseAssetName(kit)).toBe(assetName);
+    expect(assetName).toMatch(/^[\w.-]+$/u);
+    expect(buildCompilerProofKitReleaseAssetUrl(kit)).toBe(
+      `https://github.com/rattlebell/rattlebell/releases/download/${tag}/${assetName}`,
+    );
+  });
+
+  it.each([
+    { case: 'the asset of the kit', asset: asset, isTaken: true },
+    { case: 'another name', asset: { ...asset, name: 'proof-kit.tar.zst' }, isTaken: false },
+    { case: 'another size', asset: { ...asset, sizeBytes: 401_792_427 }, isTaken: false },
+    { case: 'another digest', asset: { ...asset, digest: `sha256:${'0'.repeat(64)}` }, isTaken: false },
+    { case: 'no digest', asset: { ...asset, digest: null }, isTaken: false },
+  ])('judges an asset, $case: $isTaken', (testCase) =>
+  {
+    expect(isCompilerProofKitReleaseAsset(kit, testCase.asset)).toBe(testCase.isTaken);
+  });
+});
+
 describe('parseRegistryArchivePath', () =>
 {
+  it.each<Pick<CompilerArchive, 'compiler' | 'kind'>>([
+    { compiler: buildSpecFoundationCompiler(), kind: 'build' },
+    { compiler: buildSpecFoundationCompiler('1.0.0-rc.1-x86-64-linux.2'), kind: 'proof-kit' },
+    { compiler: buildSpecAnthropicCompiler(), kind: 'build' },
+  ])('takes back the key of the archive $kind of a compiler', (testCase) =>
+  {
+    const archive = { ...testCase, integrity: PROOF_KIT_INTEGRITY };
+
+    expect(parseRegistryArchivePath(buildCompilerArchivePath(archive))).toBe(buildCompilerArchiveKey(archive));
+  });
+
   it('takes back the key of a tarball', () =>
   {
     const name = packageNameSchema.parse('acme__file_path');
@@ -208,6 +310,12 @@ describe('parseRegistryArchivePath', () =>
     `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tgz`,
     `/registry/proof-kits/x86_64-linux/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
     `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}/extra.tar.zst`,
+    `/registry/compilers/${FOUNDATION_KEY}/sources/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
+    `/registry/compilers/${FOUNDATION_KEY}/build/${PROOF_KIT_HEX_DIGEST}.tgz`,
+    `/registry/compilers/${FOUNDATION_KEY}/build/${PROOF_KIT_HEX_DIGEST.toUpperCase()}.tar.zst`,
+    `/registry/compilers/${FOUNDATION_KEY}/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
+    `/registry/compilers/${FOUNDATION_KEY}/../build/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
+    `/registry/compilers/${SPEC_ANTHROPIC_COMMIT}/build/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
     '/registry/toolchains.json',
     '/api/v1/packages/file_path/index',
     '/registry/',

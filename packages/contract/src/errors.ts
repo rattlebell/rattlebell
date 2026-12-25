@@ -34,6 +34,7 @@ export const bellErrorStatus = {
   'not-implemented': 501,
   'github-unreachable': 502,
   'proof-kit-unavailable': 503,
+  'toolchain-unavailable': 503,
   'manifest-not-found': null,
   'lockfile-frozen': null,
   'resolution-conflict': null,

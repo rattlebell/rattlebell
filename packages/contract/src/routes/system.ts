@@ -21,11 +21,12 @@ export const systemRoutes = {
     accepts: [],
     request: z.object({}),
     response: z.object({
-      // The packages whose latestVersionPlatformCheckState of listPackages is accepted: the newest toolchain that
+      // The packages whose latestVersionPlatformCheckState in the package lists is accepted: the newest compiler that
       // answered for their newest version accepted it. A package with no version never counts.
       acceptedPackageCount: z.number().int().min(0),
-      // The packages whose latestVersionPlatformCheckState of listPackages is pending. A newest version with no check at
-      // all counts; one whose answered check only runs again does not.
+      // The packages whose latestVersionPlatformCheckState in the package lists is pending; one whose answered check
+      // only runs again does not count. A newest version with no check at all counts in the states of listPackages
+      // alone: searchPackages calls it not-checked.
       pendingPackageCount: z.number().int().min(0),
       // The packages with at least one version whose state is published, whatever its platform checks answered: refused,
       // pending, and not checked ones count too. Never below acceptedPackageCount and pendingPackageCount together.
