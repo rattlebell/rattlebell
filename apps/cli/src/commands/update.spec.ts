@@ -6,6 +6,12 @@ import type { VersionYank } from '@rattlebell/contract/index-document';
 import type { UpdateResult } from './update.ts';
 
 import {
+  buildContradictingDependencies,
+  buildContradictingRootRanges,
+} from '@rattlebell/resolver/contradicting-packages.fixtures';
+
+import { getSpecValue } from '../testing/bell-result.ts';
+import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
   buildSpecHttpDocument,
@@ -47,16 +53,6 @@ const runUpdate = (positionals: string[], env: Record<string, string> = {}): Pro
   return updateCommand.run({ options: {}, positionals: positionals }, buildSpecCommandContext(env));
 };
 
-const expectUpdated = (result: BellResult<UpdateResult>): UpdateResult =>
-{
-  if (!result.success)
-  {
-    throw new Error(`Expected an update, got ${result.error.code}: ${result.error.message}`);
-  }
-
-  return result.value;
-};
-
 const setUpTwoOutdatedDependencies = (): void =>
 {
   publishSpecPackage('json', ['1.0.0', '1.2.0', '2.0.0']);
@@ -95,7 +91,7 @@ describe('updateCommand', () =>
   {
     setUpTwoOutdatedDependencies();
 
-    const updated = expectUpdated(await runUpdate(['json']));
+    const updated = getSpecValue(await runUpdate(['json']));
 
     expect(updated).toEqual({
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' }],
@@ -120,7 +116,7 @@ Wrote rattlebell.lock.`);
   {
     setUpTwoOutdatedDependencies();
 
-    const updated = expectUpdated(await runUpdate([]));
+    const updated = getSpecValue(await runUpdate([]));
 
     expect(updated.changes).toEqual([
       { kind: 'moved', name: 'acme__file_path', leftVersion: '2.0.0', tookVersion: '2.1.0' },
@@ -143,7 +139,7 @@ Wrote rattlebell.lock.`);
       json: buildLockedRegistryPackage('json', '1.0.0'),
     });
 
-    const updated = expectUpdated(await runUpdate(['http']));
+    const updated = getSpecValue(await runUpdate(['http']));
 
     expect(updated.changes).toEqual([
       { kind: 'moved', name: 'http', leftVersion: '1.0.0', tookVersion: '1.1.0' },
@@ -164,7 +160,7 @@ Wrote rattlebell.lock.`);
       yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
     });
 
-    const updated = expectUpdated(await runUpdate(['http']));
+    const updated = getSpecValue(await runUpdate(['http']));
 
     expect(updated.changes).toEqual([
       { kind: 'moved', name: 'http', leftVersion: '1.0.0', tookVersion: '1.1.0' },
@@ -187,7 +183,7 @@ Wrote rattlebell.lock.`);
     specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
 
-    const updated = expectUpdated(await runUpdate([]));
+    const updated = getSpecValue(await runUpdate([]));
 
     expect(updated).toEqual({
       changes: [],
@@ -206,7 +202,7 @@ rattlebell.lock is unchanged.`);
     publishSpecPackage('json', ['1.0.0', '1.2.0']);
     specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
 
-    const updated = expectUpdated(await runUpdate([]));
+    const updated = getSpecValue(await runUpdate([]));
 
     expect(updated).toEqual({
       changes: [{ kind: 'added', name: 'json', tookVersion: '1.2.0' }],
@@ -221,7 +217,7 @@ rattlebell.lock is unchanged.`);
   {
     setUpLockedYankedVersion();
 
-    const updated = expectUpdated(await runUpdate(['json']));
+    const updated = getSpecValue(await runUpdate(['json']));
 
     expect(updated).toEqual({
       changes: [{ kind: 'moved', name: 'json', leftVersion: '1.2.0', tookVersion: '1.1.0' }],
@@ -240,7 +236,7 @@ rattlebell.lock is unchanged.`);
     specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
 
-    const updated = expectUpdated(await runUpdate(['json']));
+    const updated = getSpecValue(await runUpdate(['json']));
 
     expect(updated.changes).toEqual([{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.1.0' }]);
     expect(updated.platform).toEqual(emptyLockedPlatformReport);
@@ -249,13 +245,26 @@ Wrote rattlebell.lock.
 Took json 1.1.0; passed over 1.2.0 (pending at the platform).`);
   });
 
+  it('leaves a named package of failedProofDependencies at the version of its entry, though a newer one is accepted', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0', '1.1.0'], { platforms: { '1.0.0': 'refused', '1.1.0': 'accepted' } });
+    specWorld.manifest = buildSpecManifest({}, { failedProofDependencies: { json: '1.0.0' } });
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
+
+    const updated = getSpecValue(await runUpdate(['json']));
+
+    expect(updated.changes).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([]);
+    expect(specWorld.savedManifests).toEqual([]);
+  });
+
   it('names the newer version of a named package that the package above it holds back, and changes nothing', async () =>
   {
     specWorld.documents.push(buildSpecHttpDocument([{ json: '1.0.0' }]), specJsonDocument);
     specWorld.manifest = buildSpecManifest({ http: '^1.0.0' });
     specWorld.lockfile = buildSpecLockedHttpWithJson('1.0.0');
 
-    const updated = expectUpdated(await runUpdate(['json']));
+    const updated = getSpecValue(await runUpdate(['json']));
 
     expect(updated).toEqual({
       changes: [],
@@ -287,7 +296,7 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
     specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
 
-    const updated = expectUpdated(await runUpdate(['json']));
+    const updated = getSpecValue(await runUpdate(['json']));
 
     expect(updated).toMatchObject({ changes: [], lockfileChanged: false, passedOver: [] });
   });
@@ -296,7 +305,7 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
   {
     setUpLockedYankedVersion();
 
-    const updated = expectUpdated(await runUpdate(['acme__file_path']));
+    const updated = getSpecValue(await runUpdate(['acme__file_path']));
 
     expect(updated.changes).toEqual([
       { kind: 'moved', name: 'acme__file_path', leftVersion: '2.0.0', tookVersion: '2.1.0' },
@@ -316,7 +325,7 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
     setUpLockedYankedVersion();
     specWorld.manifest = buildSpecManifest({ json: '^1.2.0', acme__file_path: '^2.0.0' });
 
-    const updated = expectUpdated(await runUpdate(['json']));
+    const updated = getSpecValue(await runUpdate(['json']));
 
     expect(updated).toEqual({
       changes: [],
@@ -333,7 +342,7 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
     setUpLockedYankedVersion();
     specWorld.manifest = buildSpecManifest({ json: '^1.2.0', acme__file_path: '^2.0.0' });
 
-    const updated = expectUpdated(await runUpdate([]));
+    const updated = getSpecValue(await runUpdate([]));
 
     expect(updated.changes).toEqual([
       { kind: 'moved', name: 'acme__file_path', leftVersion: '2.0.0', tookVersion: '2.1.0' },
@@ -354,7 +363,7 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
     specWorld.locals = { [toSpecName('x')]: { manifest: buildSpecManifest({}), path: '../x' } };
     specWorld.lockfile = buildSpecLockfile({ x: buildLockedRegistryPackage('x', '1.0.0') });
 
-    const updated = expectUpdated(await runUpdate([]));
+    const updated = getSpecValue(await runUpdate([]));
 
     expect(updated.changes).toEqual([]);
     expect(updateCommand.text(updated)).toBe('No package moved.\nWrote rattlebell.lock.');
@@ -366,7 +375,7 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
     specWorld.manifest = buildSpecManifest({ x: '^1.0.0' });
     specWorld.lockfile = buildSpecLockfile({ x: { source: 'path', path: '../x', dependencies: [] } });
 
-    const updated = expectUpdated(await runUpdate([]));
+    const updated = getSpecValue(await runUpdate([]));
 
     expect(updated.changes).toEqual([]);
     expect(updateCommand.text(updated)).toBe('No package moved.\nWrote rattlebell.lock.');
@@ -424,7 +433,7 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
   {
     setUpTwoOutdatedDependencies();
 
-    const updated = expectUpdated(await runUpdate(['json'], { CI: 'true' }));
+    const updated = getSpecValue(await runUpdate(['json'], { CI: 'true' }));
 
     expect(updated.lockfileChanged).toBe(true);
     expect(specWorld.savedLockfiles).toHaveLength(1);
@@ -441,18 +450,39 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
     expect(specWorld.writes).toEqual([]);
   });
 
-  it('answers the failure of the record of the project and writes no lockfile', async () =>
+  it('passes on a search that gave up and writes nothing', async () =>
   {
-    setUpTwoOutdatedDependencies();
-    specWorld.linkedProjectFailure = {
-      code: 'file-system-failed',
-      message: 'rattlebell could not create the folder /store/.projects: the file system answered EACCES.',
-      fix: 'Fix the rights of /store.',
+    Object.entries(buildContradictingDependencies(20)).forEach(([name, dependencies]) =>
+    {
+      publishSpecPackage(name, Object.keys(dependencies), { dependencies: dependencies });
+    });
+    specWorld.manifest = buildSpecManifest(buildContradictingRootRanges(20));
+
+    const updated = await runUpdate([]);
+
+    expect(updated).toMatchObject({ success: false, error: { code: 'resolution-gave-up' } });
+    expect(updated.success ? null : updated.error.message).toMatch(/contradicted each other: p\d+, /u);
+    expect(specWorld.writes).toEqual([]);
+  }, 30_000);
+
+  it('resolves for an edit of the manifest of a path dependency made while it resolves', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0']);
+    publishSpecPackage('yaml', ['0.3.0']);
+    specWorld.manifest = buildSpecManifest({ x: { path: '../x' } });
+    specWorld.locals = { [toSpecName('x')]: { manifest: buildSpecManifest({ json: '^1.0.0' }), path: '../x' } };
+    specWorld.editDuringIndexRead = () =>
+    {
+      specWorld.locals = { [toSpecName('x')]: { manifest: buildSpecManifest({ yaml: '^0.3.0' }), path: '../x' } };
     };
 
-    const updated = await runUpdate(['json']);
+    getSpecValue(await runUpdate([]));
 
-    expect(updated).toEqual({ success: false, error: specWorld.linkedProjectFailure });
-    expect(specWorld.writes).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([
+      buildSpecLockfile({
+        x: { source: 'path', path: '../x', dependencies: [toSpecName('yaml')] },
+        yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
+      }),
+    ]);
   });
 });

@@ -1,26 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { BellResult } from '@rattlebell/contract/errors';
 import type { Lockfile } from '@rattlebell/contract/lockfile';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 import { manifestSchema } from '@rattlebell/contract/manifest';
 
+import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
 
-import { loadInstalledLockfile } from '../lib/lockfile.ts';
-import { loadProject } from '../lib/project.ts';
+import { loadInstalledProjectFiles } from '../lib/project-files.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
 import { whyCommand } from './why.ts';
 
-vi.mock('../lib/project.ts', () =>
+vi.mock('../lib/project-files.ts', () =>
 {
-  return { loadProject: vi.fn() };
-});
-
-vi.mock('../lib/lockfile.ts', () =>
-{
-  return { loadInstalledLockfile: vi.fn() };
+  return { loadInstalledProjectFiles: vi.fn() };
 });
 
 const INTEGRITY = `sha256-${'A'.repeat(43)}=`;
@@ -65,18 +60,14 @@ const lockfile: Lockfile = lockfileSchema.parse({
   },
 });
 
-const arrangeProject = (params: {
-  project: BellResult<Project>;
-  lockfile: BellResult<Lockfile>;
-}): void =>
+const arrangeProjectFiles = (files: InstalledProjectFiles): void =>
 {
-  vi.mocked(loadProject).mockResolvedValue(params.project);
-  vi.mocked(loadInstalledLockfile).mockResolvedValue(params.lockfile);
+  vi.mocked(loadInstalledProjectFiles).mockResolvedValue({ success: true, value: files });
 };
 
 const arrangeInstalledProject = (): void =>
 {
-  arrangeProject({ project: { success: true, value: project }, lockfile: { success: true, value: lockfile } });
+  arrangeProjectFiles({ project: project, lockfile: lockfile });
 };
 
 const runWhy = (positionals: string[]): ReturnType<typeof whyCommand.run> =>
@@ -88,14 +79,9 @@ const runWhy = (positionals: string[]): ReturnType<typeof whyCommand.run> =>
 
 const runWhyChainNames = async (positionals: string[]): Promise<string[][]> =>
 {
-  const outcome = await runWhy(positionals);
+  const result = getSpecValue(await runWhy(positionals));
 
-  if (!outcome.success)
-  {
-    throw new Error(`bell why failed with ${outcome.error.code}.`);
-  }
-
-  return outcome.value.chains.map((chain) => chain.map((link) => link.name));
+  return result.chains.map((chain) => chain.map((link) => link.name));
 };
 
 describe('bell why', () =>
@@ -118,6 +104,7 @@ describe('bell why', () =>
         projectName: 'app',
         name: 'serde',
         locked: lockedSerde,
+        list: 'dependencies',
         isUnsafe: false,
         chains: [
           [{ name: 'serde', locked: lockedSerde }],
@@ -125,8 +112,7 @@ describe('bell why', () =>
         ],
       },
     });
-    expect(loadProject).toHaveBeenCalledWith('/project/src');
-    expect(loadInstalledLockfile).toHaveBeenCalledWith('/project', 'bell why serde');
+    expect(loadInstalledProjectFiles).toHaveBeenCalledWith('/project/src', 'bell why serde');
     expect(spec.requestedUrls).toEqual([]);
   });
 
@@ -153,10 +139,7 @@ describe('bell why', () =>
         leaf: buildLockedRegistryPackage('1.0.0', []),
       },
     });
-    arrangeProject({
-      project: { success: true, value: buildProject({ left: '^1.0.0' }) },
-      lockfile: { success: true, value: cyclicLockfile },
-    });
+    arrangeProjectFiles({ project: buildProject({ left: '^1.0.0' }), lockfile: cyclicLockfile });
 
     expect(await runWhyChainNames(['leaf'])).toEqual([['left', 'right', 'leaf']]);
     expect(await runWhyChainNames(['left'])).toEqual([['left']]);
@@ -164,10 +147,7 @@ describe('bell why', () =>
 
   it('skips a direct dependency the lockfile holds no entry for', async () =>
   {
-    arrangeProject({
-      project: { success: true, value: buildProject({ serde: '^1.2.0', unlocked: '^1.0.0' }) },
-      lockfile: { success: true, value: lockfile },
-    });
+    arrangeProjectFiles({ project: buildProject({ serde: '^1.2.0', unlocked: '^1.0.0' }), lockfile: lockfile });
 
     expect(await runWhyChainNames(['itoa'])).toEqual([['serde', 'itoa']]);
   });
@@ -180,32 +160,30 @@ describe('bell why', () =>
 
     expect(outcome).toEqual({
       success: true,
-      value: { projectName: 'app', name: 'stale', locked: lockedStale, isUnsafe: false, chains: [] },
+      value: { projectName: 'app', name: 'stale', locked: lockedStale, list: null, isUnsafe: false, chains: [] },
     });
   });
 
-  it('starts chains at unsafeDependencies of the root too, and says in the head line that the package stands there', async () =>
+  it.each([
+    { list: 'unsafeDependencies', range: '^2.0.0', isUnsafe: true },
+    { list: 'failedProofDependencies', range: '2.0.3', isUnsafe: false },
+  ])('starts chains at $list of the root too, and names the list in the head line', async (example) =>
   {
-    const unsafeProject: Project = {
+    const waivingProject: Project = {
       folderPath: '/project',
       manifest: manifestSchema.parse({
         ...project.manifest,
         dependencies: { serde: '^1.2.0' },
-        unsafeDependencies: { text: '^2.0.0' },
+        [example.list]: { text: example.range },
       }),
     };
-    arrangeProject({ project: { success: true, value: unsafeProject }, lockfile: { success: true, value: lockfile } });
+    arrangeProjectFiles({ project: waivingProject, lockfile: lockfile });
 
-    const outcome = await runWhy(['text']);
+    const result = getSpecValue(await runWhy(['text']));
 
-    if (!outcome.success)
-    {
-      throw new Error(`bell why failed with ${outcome.error.code}.`);
-    }
-
-    expect(outcome.value.isUnsafe).toBe(true);
-    expect(whyCommand.text(outcome.value)).toBe(
-      `text 2.0.3 (in unsafeDependencies) is in the graph of app through 1 chain:
+    expect(result).toMatchObject({ list: example.list, isUnsafe: example.isUnsafe });
+    expect(whyCommand.text(result)).toBe(
+      `text 2.0.3 (in ${example.list}) is in the graph of app through 1 chain:
   app → text 2.0.3`,
     );
   });
@@ -220,22 +198,41 @@ describe('bell why', () =>
     },
   );
 
-  it('answers not-in-graph for a name the lockfile does not hold', async () =>
+  it.each([
+    ['@acme/missing'],
+    // Object.prototype holds a member of this name.
+    ['constructor'],
+  ])('answers not-in-graph for the name %s, which the lockfile does not hold', async (name) =>
   {
     arrangeInstalledProject();
 
-    const outcome = await runWhy(['@acme/missing']);
+    const error = getSpecError(await runWhy([name]));
 
-    if (outcome.success)
-    {
-      throw new Error('bell why succeeded.');
-    }
+    expect(error.code).toBe('not-in-graph');
+    expect(error.message).toContain(`holds no package ${name}`);
+    expect(error.message).toContain('/project');
+    expect(error.fix).toContain('bell install');
+    expect(error.fix).toContain(`bell why ${name}`);
+  });
 
-    expect(outcome.error.code).toBe('not-in-graph');
-    expect(outcome.error.message).toContain('@acme/missing');
-    expect(outcome.error.message).toContain('/project');
-    expect(outcome.error.fix).toContain('bell install');
-    expect(outcome.error.fix).toContain('bell why @acme/missing');
+  it('answers the chain to a package named constructor that the lockfile holds', async () =>
+  {
+    const lockedDependent = buildLockedRegistryPackage('1.0.0', ['constructor']);
+    const lockedConstructor = buildLockedRegistryPackage('2.1.0', []);
+    arrangeProjectFiles({
+      project: buildProject({ json: '^1.0.0' }),
+      lockfile: lockfileSchema.parse({
+        formatVersion: 1,
+        packages: { json: lockedDependent, constructor: lockedConstructor },
+      }),
+    });
+
+    const result = getSpecValue(await runWhy(['constructor']));
+
+    expect(result.locked).toEqual(lockedConstructor);
+    expect(result.chains).toEqual([
+      [{ name: 'json', locked: lockedDependent }, { name: 'constructor', locked: lockedConstructor }],
+    ]);
   });
 
   it.each([
@@ -251,7 +248,7 @@ describe('bell why', () =>
     expect(error?.code).toBe('invalid-request');
     expect(error?.message).toContain(named);
     expect(error?.fix).toContain('bell why <name>');
-    expect(loadProject).not.toHaveBeenCalled();
+    expect(loadInstalledProjectFiles).not.toHaveBeenCalled();
   });
 
   it('refuses a name that is no package name as invalid-package-name', async () =>
@@ -261,30 +258,17 @@ describe('bell why', () =>
     const outcome = await runWhy(['file-path']);
 
     expect(outcome.success ? null : outcome.error.code).toBe('invalid-package-name');
-    expect(loadProject).not.toHaveBeenCalled();
+    expect(loadInstalledProjectFiles).not.toHaveBeenCalled();
   });
 
-  it('passes on manifest-not-found outside a project', async () =>
-  {
-    const error = {
-      code: 'manifest-not-found',
-      message: 'No rattlebell.json in /elsewhere or above.',
-      fix: 'Run bell init.',
-    } as const;
-    arrangeProject({ project: { success: false, error: error }, lockfile: { success: true, value: lockfile } });
-
-    expect(await runWhy(['serde'])).toEqual({ success: false, error: error });
-    expect(loadInstalledLockfile).not.toHaveBeenCalled();
-  });
-
-  it('passes on not-installed for a project without a lockfile', async () =>
+  it('passes on a failure of the project files', async () =>
   {
     const error = {
       code: 'not-installed',
       message: 'The project folder /project holds no rattlebell.lock.',
       fix: 'Run `bell install` in /project, then run `bell why serde` again.',
     } as const;
-    arrangeProject({ project: { success: true, value: project }, lockfile: { success: false, error: error } });
+    vi.mocked(loadInstalledProjectFiles).mockResolvedValue({ success: false, error: error });
 
     expect(await runWhy(['serde'])).toEqual({ success: false, error: error });
   });
@@ -301,14 +285,8 @@ describe('bell why', () =>
     const runWhyText = async (name: string): Promise<string> =>
     {
       arrangeInstalledProject();
-      const outcome = await runWhy([name]);
 
-      if (!outcome.success)
-      {
-        throw new Error(`bell why failed with ${outcome.error.code}.`);
-      }
-
-      return whyCommand.text(outcome.value);
+      return whyCommand.text(getSpecValue(await runWhy([name])));
     };
 
     it('prints each chain from the project, with the locked version or path of each package', async () =>

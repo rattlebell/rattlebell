@@ -1,7 +1,6 @@
 import { parseTimeoutSeconds } from '@rattlebell/child-process/child-process';
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { platformCheckResultFolderSchema } from '@rattlebell/contract/platform-checks';
-import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
+import { checkedToolchainSchema, platformCheckResultFolderSchema } from '@rattlebell/contract/platform-checks';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
@@ -39,7 +38,9 @@ const checkerEnvironmentSchema = z.object({
   PLATFORM_CHECK_RUN_ID: z.string().min(1).max(RUN_ID_MAX_LENGTH),
   PLATFORM_CHECK_NAME: packageNameSchema,
   PLATFORM_CHECK_VERSION: versionSchema,
-  PLATFORM_CHECK_RATTLE: rattleRevisionSchema,
+  PLATFORM_CHECK_RATTLE: checkedToolchainSchema.shape.rattle,
+  // A registry that names no target asks for the one its checks without a target ran on.
+  PLATFORM_CHECK_TARGET: checkedToolchainSchema.shape.target,
   PLATFORM_CHECK_TIMEOUT_SECONDS: timeoutSecondsSchema,
   PLATFORM_CHECK_REGISTRY_URL: httpsOriginSchema,
   PLATFORM_CHECK_REGISTRY_BUCKET_NAME: bucketNameSchema,
@@ -53,6 +54,7 @@ const checkerEnvironmentSchema = z.object({
     name: env.PLATFORM_CHECK_NAME,
     version: env.PLATFORM_CHECK_VERSION,
     rattle: env.PLATFORM_CHECK_RATTLE,
+    target: env.PLATFORM_CHECK_TARGET,
     timeoutSeconds: env.PLATFORM_CHECK_TIMEOUT_SECONDS,
     registryUrl: env.PLATFORM_CHECK_REGISTRY_URL,
     registryBucketName: env.PLATFORM_CHECK_REGISTRY_BUCKET_NAME,

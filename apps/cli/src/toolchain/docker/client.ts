@@ -9,7 +9,7 @@ import type { CompilerCommandText } from '../host.ts';
 import type { DockerRunFailedCode } from './faults.ts';
 import type { DockerMount, DockerRun } from './run.ts';
 
-import { runChildProcess } from '@rattlebell/child-process/child-process';
+import { hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
 
 import { loadRealPath } from '../../lib/file-system.ts';
 import {
@@ -110,7 +110,7 @@ const removeDockerContainer = async (params: {
       timeout: containerRemovalTimeout,
     });
 
-    if (outcome.kind !== 'exited' || outcome.exitCode !== 0)
+    if (!hasSucceeded(outcome))
     {
       for (const line of errorLines)
       {

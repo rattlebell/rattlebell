@@ -6,7 +6,9 @@ import {
   copyFile,
   link,
   lstat,
+  mkdir,
   readdir,
+  readFile,
   realpath,
   rename,
   rm,
@@ -62,6 +64,24 @@ export const loadRealPath = async (path: string): Promise<BellResult<string>> =>
     action: 'resolve the path',
     path: path,
     call: () => realpath(path),
+  });
+};
+
+// Creates the missing parents too, each with the mode; a folder that stands counts as created and keeps its mode.
+export const createFolder = async (params: {
+  folderPath: string;
+  mode?: number;
+}): Promise<BellResult<null>> =>
+{
+  return attemptFileSystemCall({
+    action: 'create the folder',
+    path: params.folderPath,
+    call: async () =>
+    {
+      await mkdir(params.folderPath, { recursive: true, mode: params.mode });
+
+      return null;
+    },
   });
 };
 
@@ -175,46 +195,96 @@ export const attemptFileSystemCallTolerating = async <T>(params: {
   });
 };
 
-const restoreFolderWriteRights = async (folderPath: string): Promise<void> =>
+// Null for a file that is missing.
+export const loadFileTextIfPresent = async (path: string): Promise<BellResult<string | null>> =>
 {
-  const stats = await lstat(folderPath);
+  return attemptFileSystemCallTolerating({
+    action: 'read',
+    path: path,
+    toleratedSystemCodes: ['ENOENT'],
+    call: () => readFile(path, 'utf8'),
+  });
+};
 
-  if (!stats.isDirectory())
+// Gives the folder and each folder in it the write right. A missing entry, one that another process deletes meanwhile, a
+// file, and a link are no folder and stay as they are.
+const restoreFolderWriteRights = async (folderPath: string): Promise<'restored' | 'no-folder'> =>
+{
+  try
   {
-    return;
-  }
+    const stats = await lstat(folderPath);
 
-  await chmod(folderPath, stats.mode | 0o700);
-
-  const entries = await readdir(folderPath, { withFileTypes: true });
-
-  for (const entry of entries)
-  {
-    if (entry.isDirectory())
+    if (!stats.isDirectory())
     {
-      await restoreFolderWriteRights(join(folderPath, entry.name));
+      return 'no-folder';
     }
+
+    await chmod(folderPath, stats.mode | 0o700);
+
+    for (const entry of await readdir(folderPath, { withFileTypes: true }))
+    {
+      if (entry.isDirectory())
+      {
+        await restoreFolderWriteRights(join(folderPath, entry.name));
+      }
+    }
+
+    return 'restored';
+  }
+  catch (e)
+  {
+    if (getSystemErrorCode(e) === 'ENOENT')
+    {
+      return 'no-folder';
+    }
+
+    throw e;
   }
 };
 
 // Removing an entry needs the write right of its folder, which the store takes from every folder it fills.
 export const deleteFolderTree = async (folderPath: string): Promise<void> =>
 {
-  try
-  {
-    await restoreFolderWriteRights(folderPath);
-  }
-  catch (e)
-  {
-    if (getSystemErrorCode(e) === 'ENOENT')
-    {
-      return;
-    }
-
-    throw e;
-  }
+  await restoreFolderWriteRights(folderPath);
 
   await rm(folderPath, { recursive: true, force: true });
+};
+
+// Deletes what the folder holds and keeps the folder itself. A link or a file in its place goes instead, and what the
+// link leads to stays.
+export const emptyFolder = async (folderPath: string): Promise<void> =>
+{
+  if (await restoreFolderWriteRights(folderPath) === 'no-folder')
+  {
+    await rm(folderPath, { recursive: true, force: true });
+
+    return;
+  }
+
+  for (const entryName of await readdir(folderPath))
+  {
+    await rm(join(folderPath, entryName), { recursive: true, force: true });
+  }
+};
+
+// Deletes the files in their order; one that is missing counts as deleted.
+export const deleteFiles = async (filePaths: string[]): Promise<BellResult<null>> =>
+{
+  for (const filePath of filePaths)
+  {
+    const deleted = await attemptFileSystemCall({
+      action: 'delete',
+      path: filePath,
+      call: () => rm(filePath, { force: true }),
+    });
+
+    if (!deleted.success)
+    {
+      return deleted;
+    }
+  }
+
+  return { success: true, value: null };
 };
 
 // False for a path that is missing, unreadable, no regular file, or not executable by this process.

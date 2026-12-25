@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  findFreeCrateName,
   findPackageEntry,
   formatPackageDisplayName,
   formatPackageDisplayNames,
@@ -197,6 +198,18 @@ describe('findPackageEntry', () =>
   {
     expect(findPackageEntry(record, packageNameSchema.parse('glob'))).toBeNull();
     expect(findPackageEntry(record, packageNameSchema.parse('constructor'))).toBeNull();
+  });
+});
+
+describe('findFreeCrateName', () =>
+{
+  it.each([
+    ['the base while it is free', ['verdict_1'], 'verdict'],
+    ['the first suffix once the base is taken', ['verdict'], 'verdict_1'],
+    ['the first gap', ['verdict', 'verdict_1', 'verdict_3'], 'verdict_2'],
+  ])('answers %s', (_title, takenNames, name) =>
+  {
+    expect(findFreeCrateName('verdict', new Set(takenNames))).toBe(name);
   });
 });
 

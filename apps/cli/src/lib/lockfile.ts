@@ -57,34 +57,6 @@ export const loadLockfile = async (projectFolderPath: string): Promise<BellResul
   }
 };
 
-// For a command that cannot run without a lockfile; rerunCommandLine is the command the fix runs after the install.
-export const loadInstalledLockfile = async (
-  projectFolderPath: string,
-  rerunCommandLine: string,
-): Promise<BellResult<Lockfile>> =>
-{
-  const lockfile = await loadLockfile(projectFolderPath);
-
-  if (!lockfile.success)
-  {
-    return lockfile;
-  }
-
-  if (lockfile.value === null)
-  {
-    return {
-      success: false,
-      error: {
-        code: 'not-installed',
-        message: `The project folder ${projectFolderPath} holds no ${LOCKFILE_FILE_NAME}.`,
-        fix: `Run \`bell install\` in ${projectFolderPath}, then run \`${rerunCommandLine}\` again.`,
-      },
-    };
-  }
-
-  return { success: true, value: lockfile.value };
-};
-
 // Built field by field in the order of the schema, whatever the order of the fields it was given.
 const toCanonicalLockedPackage = (lockedPackage: LockedPackage): LockedPackage =>
 {

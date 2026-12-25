@@ -121,6 +121,7 @@ const dependenciesGuide = { title: 'Dependencies', slug: 'dependencies' } as con
 const installingGuide = { title: 'Installing', slug: 'installing' } as const satisfies CommandGuide;
 const buildingGuide = { title: 'Building', slug: 'building' } as const satisfies CommandGuide;
 const checkingGuide = { title: 'Checking', slug: 'checking' } as const satisfies CommandGuide;
+const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
@@ -146,13 +147,19 @@ export const commandCatalogue = {
   add: {
     alias: null,
     summary: 'Add dependencies to rattlebell.json and install them.',
-    usage: 'bell add [--unsafe] <name>[@<range>]...',
+    usage: 'bell add [--unsafe | --allow-failed-proof] <name>[@<range>]...',
     options: {
-      unsafe: {
+      'unsafe': {
         type: 'boolean',
         default: false,
         description:
-          'Add each package to unsafeDependencies, so the build takes it although the platform accepted no version of its range.',
+          'Add each package to unsafeDependencies, so the build takes it although the platform accepted no version of its range. It never takes a version the platform refused.',
+      },
+      'allow-failed-proof': {
+        type: 'boolean',
+        default: false,
+        description:
+          'Add one exact version the platform refused, written as <name>@<version>, to failedProofDependencies. It shows what failed and asks a person at a terminal to type the name of the package.',
       },
     },
     allowPositionals: true,
@@ -252,6 +259,29 @@ export const commandCatalogue = {
     guide: checkingGuide,
     note:
       'It exits with 0 when every package is accepted, 2 when any is refused, and 3 when none is refused and any is undecided.',
+  },
+  prove: {
+    alias: null,
+    summary: 'Show every open goal of the project in seconds, by a trial of Rattle that gives no verdict.',
+    usage: 'bell prove [--only <prefix>] [--default-tactic]',
+    options: {
+      only: {
+        type: 'string',
+        default: null,
+        valueName: 'prefix',
+        description: 'Try only the functions whose name starts with this prefix.',
+      },
+      'default-tactic': {
+        type: 'boolean',
+        default: false,
+        description:
+          'Write proofs/Lib.antt with a tactic that tries every goal, when the project has no such file, then prove.',
+      },
+    },
+    allowPositionals: false,
+    guide: provingGuide,
+    note:
+      'It exits with 0 when no goal is open, 2 when a goal or a hole is, and 1 when Rattle names a mistake in the project. The verdict comes from bell check alone.',
   },
   'toolchain install': {
     alias: null,

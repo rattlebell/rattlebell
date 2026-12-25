@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { manifestSchema } from '@rattlebell/contract/manifest';
 
+import { getSpecValue } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadLocalPackages, loadManifest, loadProject, saveManifest } from './project.ts';
 
@@ -29,14 +30,7 @@ const writeSpecManifest = async (params: {
 
 const loadSpecProject = async (folderPath: string): Promise<Awaited<ReturnType<typeof loadLocalPackages>>> =>
 {
-  const project = await loadProject(folderPath);
-
-  if (!project.success)
-  {
-    throw new Error(project.error.message);
-  }
-
-  return await loadLocalPackages(project.value);
+  return await loadLocalPackages(getSpecValue(await loadProject(folderPath)));
 };
 
 describe('loadManifest', () =>
@@ -83,6 +77,27 @@ describe('loadManifest', () =>
 
     expect(outcome.success === false && outcome.error.code).toBe('invalid-manifest');
     expect(outcome.success === false && outcome.error.message).toContain(join(folderPath, 'rattlebell.json'));
+  });
+
+  it('answers invalid-manifest for a minimumReleaseAgeHours beyond the bound of a Date', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeFile(
+      join(folderPath, 'rattlebell.json'),
+      JSON.stringify({
+        name: 'demo',
+        version: '0.1.0',
+        description: 'Demo.',
+        license: 'MIT',
+        minimumReleaseAgeHours: 3_000_000_000,
+      }),
+    );
+
+    const outcome = await loadManifest(folderPath);
+
+    expect(outcome.success).toBe(false);
+    expect(outcome.success === false && outcome.error.code).toBe('invalid-manifest');
   });
 
   it('answers invalid-manifest naming an unknown key', async () =>
@@ -384,7 +399,7 @@ describe('saveManifest', () =>
     expect(dependencies).toEqual(['alpha', 'beta', 'zeta']);
   });
 
-  it('writes unsafeDependencies right after dependencies, sorted by name', async () =>
+  it('writes the lists that waive the platform rule right after dependencies, each sorted by name', async () =>
   {
     const folderPath = await createTemporaryFolder();
     const manifest = manifestSchema.parse({
@@ -394,6 +409,7 @@ describe('saveManifest', () =>
       license: 'MIT',
       dependencies: { json: '^1.0.0' },
       unsafeDependencies: { zeta: '^1.0.0', alpha: '^2.0.0' },
+      failedProofDependencies: { yaml: '0.3.0', csv: '1.0.0' },
       overrides: { json: '^1.2.0' },
     });
 
@@ -410,6 +426,10 @@ describe('saveManifest', () =>
   "unsafeDependencies": {
     "alpha": "^2.0.0",
     "zeta": "^1.0.0"
+  },
+  "failedProofDependencies": {
+    "csv": "1.0.0",
+    "yaml": "0.3.0"
   },
   "overrides": {
     "json": "^1.2.0"

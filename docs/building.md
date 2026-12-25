@@ -33,10 +33,10 @@ While the compiler works, `bell build` says which crate it compiles and passes o
 
 ## Build in Docker
 
-On macOS and on Linux on a processor other than x86-64, `bell build` runs the same compiler with the same arguments in a Docker container, so it leaves the same output as on x86-64 Linux. [bell check](/docs/checking#check-in-docker) runs its verified build in Docker on the same machines. For both commands:
+On macOS and on Linux on a processor other than x86-64, `bell build` runs the same compiler with the same arguments in a Docker container, so it leaves the same output as on x86-64 Linux. [bell check](/docs/checking#check-in-docker) and [bell prove](/docs/proving) run Bazel in Docker on the same machines. For all three commands:
 
 - They need Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` they end with `docker-not-found`, and when the engine does not answer, with `docker-not-running`.
-- The container runs as `linux/amd64`, so on Apple silicon and on Arm Linux its programs run under the x86-64 emulation of Docker.
+- The container runs as `linux/amd64`, so on Apple silicon and on Arm Linux its programs run under the x86-64 emulation of Docker. `bell build` and `bell check` have run on a Mac with Apple silicon; no run has shown `bell prove` on a Mac, or any of the three on Arm Linux.
 - Each folder of your machine is mounted at the path it has there, so every message names the paths you know.
 - The container runs as your user and group, so the files it writes into the project belong to you.
 - No variable of your shell reaches the container, so no variable of `bell` does, such as `RATTLEBELL_TOKEN`.
@@ -47,7 +47,7 @@ The program it builds is a program for x86-64 Linux, which the machine that buil
 
 ### Faults of the emulation
 
-Two faults of the emulation carry the code `host-unsupported`, in either command:
+Two faults of the emulation carry the code `host-unsupported`, in each of the three commands:
 
 - Docker runs no x86-64 program at all, and nothing starts: the container reports `exec format error`. On Linux, register the amd64 emulation with `docker run --privileged --rm tonistiigi/binfmt --install amd64`. On macOS, turn on Rosetta for x86-64/amd64 emulation in the settings of Docker Desktop.
 - A program stops on an instruction the emulated processor lacks, most likely AVX2. On macOS, use Rosetta in Docker Desktop on macOS 15 or later. On Linux, renew the amd64 emulation with the command above, since QEMU emulates AVX2 from version 7.2 on. Otherwise use an x86-64 Linux machine with AVX2.

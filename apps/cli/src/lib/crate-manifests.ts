@@ -1,28 +1,40 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { listSortedPackageNames } from '@rattlebell/contract/names';
 
 import type { CompilerCommandText } from '../toolchain/host.ts';
+import type { InstalledProjectFiles } from './project-files.ts';
 
 import { buildCrateLinkFolderPath } from '../resolve/build-plan.ts';
+import { loadInstalledProjectFiles } from './project-files.ts';
 import { loadManifest } from './project.ts';
 
-// The manifest of each crate the lockfile locks, read through its link in the project; commandText is the command its
-// fix runs again.
-export const loadCrateManifests = async (params: {
-  projectFolderPath: string;
-  lockfile: Lockfile;
-  commandText: CompilerCommandText;
-}): Promise<BellResult<Record<PackageName, Manifest>>> =>
+export type InstalledCrates = InstalledProjectFiles & {
+  crateManifests: Record<PackageName, Manifest>;
+};
+
+// The files of the nearest project upward and the manifest of each crate its lockfile locks, read through its link in
+// the project; commandText is the command a fix runs again.
+export const loadInstalledCrates = async (
+  startFolderPath: string,
+  commandText: CompilerCommandText,
+): Promise<BellResult<InstalledCrates>> =>
 {
+  const files = await loadInstalledProjectFiles(startFolderPath, commandText);
+
+  if (!files.success)
+  {
+    return files;
+  }
+
+  const { project, lockfile } = files.value;
   const crateManifests: Record<PackageName, Manifest> = {};
 
-  for (const name of listSortedPackageNames(params.lockfile.packages))
+  for (const name of listSortedPackageNames(lockfile.packages))
   {
-    const linkFolderPath = buildCrateLinkFolderPath(params.projectFolderPath, name);
+    const linkFolderPath = buildCrateLinkFolderPath(project.folderPath, name);
     const manifest = await loadManifest(linkFolderPath);
 
     if (!manifest.success && manifest.error.code === 'manifest-not-found')
@@ -32,7 +44,7 @@ export const loadCrateManifests = async (params: {
         error: {
           code: 'not-installed',
           message: `The crate ${name} is not installed: its link ${linkFolderPath} holds no rattlebell.json.`,
-          fix: `Run \`bell install\` in ${params.projectFolderPath}, then run \`${params.commandText}\` again.`,
+          fix: `Run \`bell install\` in ${project.folderPath}, then run \`${commandText}\` again.`,
         },
       };
     }
@@ -45,5 +57,5 @@ export const loadCrateManifests = async (params: {
     crateManifests[name] = manifest.value;
   }
 
-  return { success: true, value: crateManifests };
+  return { success: true, value: { project: project, lockfile: lockfile, crateManifests: crateManifests } };
 };

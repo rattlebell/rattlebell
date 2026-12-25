@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+import type { Integrity } from './versions.ts';
+
+import { buildKnownListSchema } from './known-values.ts';
 import { libraryCrateNameSchema } from './names.ts';
 import { isSpdxExpression } from './spdx.ts';
 import { integritySchema } from './versions.ts';
@@ -16,6 +19,18 @@ export const toolchainTargetSchema = z.enum(['x86_64-linux']);
 
 export type ToolchainTarget = z.infer<typeof toolchainTargetSchema>;
 
+export const toolchainIdentitySchema = z.object({
+  rattle: rattleRevisionSchema,
+  target: toolchainTargetSchema,
+});
+
+export type ToolchainIdentity = z.infer<typeof toolchainIdentitySchema>;
+
+export const isSameToolchain = (left: ToolchainIdentity, right: ToolchainIdentity): boolean =>
+{
+  return left.rattle === right.rattle && left.target === right.target;
+};
+
 // The registry publishes an archive once this many independent builds of it have the same SHA-256.
 export const TOOLCHAIN_VERIFYING_BUILD_COUNT = 2;
 
@@ -27,6 +42,8 @@ export const toolchainBuildSchema = z.object({
   cpuModel: z.string(),
   finishedAt: z.iso.datetime(),
 });
+
+export type ToolchainBuild = z.infer<typeof toolchainBuildSchema>;
 
 // The proof kit the registry built for a toolchain: the Bazel module of Rattle with the recorded results of its proofs.
 // Its evidence is the one build whose archive the registry serves; no second build of it is compared.
@@ -42,9 +59,7 @@ export const indexProofKitSchema = z.object({
 
 export type IndexProofKit = z.infer<typeof indexProofKitSchema>;
 
-export const indexToolchainSchema = z.object({
-  rattle: rattleRevisionSchema,
-  target: toolchainTargetSchema,
+export const indexToolchainSchema = toolchainIdentitySchema.extend({
   integrity: integritySchema,
   sizeBytes: z.number().int().positive(),
   // When the registry recorded the build that made the equal builds TOOLCHAIN_VERIFYING_BUILD_COUNT.
@@ -164,16 +179,45 @@ const readableTestedToolchainsSchema = z.array(z.unknown()).transform((entries):
   });
 });
 
-// The toolchains of the registry. It changes only by adding fields, so its schemas drop what they do not know.
+// The toolchains of the registry. It changes only by adding fields and entries, so its schemas drop what they do not
+// know.
 export const toolchainIndexDocumentSchema = z.object({
   // The newest verifiedAt first, so the first entry is the newest verified toolchain. Its entries hold x86_64-linux
-  // alone: a bell from before the tested toolchains refuses the whole document for a target it does not know.
-  toolchains: z.array(indexToolchainSchema),
+  // alone: a bell from before the tested toolchains drops an entry of a target it does not know, and an older one
+  // refuses the whole document for it.
+  toolchains: buildKnownListSchema({ entry: indexToolchainSchema, marker: toolchainIdentitySchema }),
   // The newest publishedAt first. Empty from a registry that serves none.
   testedToolchains: readableTestedToolchainsSchema.default([]),
 });
 
 export type ToolchainIndexDocument = z.infer<typeof toolchainIndexDocumentSchema>;
+
+// What names one proof kit archive: its toolchain and its own SHA-256.
+export type ProofKitIdentity = ToolchainIdentity & {
+  proofKitIntegrity: Integrity;
+};
+
+export type ListedProofKit = ProofKitIdentity & {
+  sizeBytes: number;
+};
+
+export const listProofKits = (toolchains: IndexToolchain[]): ListedProofKit[] =>
+{
+  return toolchains.flatMap((toolchain) =>
+  {
+    if (toolchain.proofKit === undefined)
+    {
+      return [];
+    }
+
+    return [{
+      target: toolchain.target,
+      rattle: toolchain.rattle,
+      proofKitIntegrity: toolchain.proofKit.integrity,
+      sizeBytes: toolchain.proofKit.sizeBytes,
+    }];
+  });
+};
 
 // The figure of the library crates proved with the newest verified toolchain; null while that toolchain has no kit that
 // names its crates, never the figure of an older kit.

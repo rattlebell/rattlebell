@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { getDirectDependencies, manifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
+import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import {
   findNewestSatisfyingVersion,
   integritySchema,
@@ -32,7 +33,12 @@ import type { SpecIndexDocumentParams, SpecIndexVersionParams, SpecPlatform } fr
 
 import { createPackageStore } from '../lib/store.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
-import { buildSpecAcceptedCheck, buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from './index-versions.ts';
+import {
+  buildSpecAcceptedCheck,
+  buildSpecIndexDocumentFromVersions,
+  buildSpecIndexVersion,
+  SPEC_RATTLE_REVISION,
+} from './index-versions.ts';
 
 type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links';
 
@@ -48,6 +54,8 @@ type SpecStoreAdd = {
 // The disk, the registry, and the store of one spec, behind the fakes of the modules the commands call.
 type SpecWorld = {
   manifest: Manifest;
+  // The answer of loadManifest instead of the manifest.
+  manifestFailure: BellError | null;
   lockfile: Lockfile | null;
   locals: Record<PackageName, LocalPackage>;
   resolutionError: BellError | null;
@@ -58,6 +66,8 @@ type SpecWorld = {
   storedPackages: Set<string>;
   integrityMismatches: Set<string>;
   storeAdds: SpecStoreAdd[];
+  // What a person does to the project while the next index request waits for its answer; it runs once.
+  editDuringIndexRead: (() => void) | null;
   indexReads: string[];
   tarballFetches: string[];
   savedManifests: Manifest[];
@@ -88,9 +98,14 @@ export const emptyLockfileYankReport: LockfileYankReport = { yanked: [], uncheck
 
 export const emptyLockedPlatformReport: LockedPlatformReport = { unsafe: [] };
 
+export type SpecWaivingLists = {
+  unsafeDependencies?: Record<string, string>;
+  failedProofDependencies?: Record<string, string>;
+};
+
 export const buildSpecManifest = (
   dependencies: Record<string, string | { path: string; }>,
-  unsafeDependencies: Record<string, string> = {},
+  waivingLists: SpecWaivingLists = {},
 ): Manifest =>
 {
   return manifestSchema.parse({
@@ -99,14 +114,27 @@ export const buildSpecManifest = (
     description: 'The application of the spec.',
     license: 'MIT',
     dependencies: dependencies,
-    unsafeDependencies: unsafeDependencies,
+    ...waivingLists,
   });
+};
+
+// The manifest of buildSpecManifest with the pin of SPEC_RATTLE_REVISION.
+export const buildSpecPinnedManifest = (
+  dependencies: Record<string, string>,
+  waivingLists: SpecWaivingLists = {},
+): Manifest =>
+{
+  return {
+    ...buildSpecManifest(dependencies, waivingLists),
+    rattle: rattleRevisionSchema.parse(SPEC_RATTLE_REVISION),
+  };
 };
 
 const buildEmptySpecWorld = (): SpecWorld =>
 {
   return {
     manifest: buildSpecManifest({}),
+    manifestFailure: null,
     lockfile: null,
     locals: {},
     resolutionError: null,
@@ -116,6 +144,7 @@ const buildEmptySpecWorld = (): SpecWorld =>
     storedPackages: new Set(),
     integrityMismatches: new Set(),
     storeAdds: [],
+    editDuringIndexRead: null,
     indexReads: [],
     tarballFetches: [],
     savedManifests: [],
@@ -393,7 +422,11 @@ export const fakeResolveModule: typeof ResolveModule = {
 export const fakeProjectModule: typeof ProjectModule = {
   loadManifest: () =>
   {
-    return Promise.resolve({ success: true, value: specWorld.manifest });
+    return Promise.resolve(
+      specWorld.manifestFailure === null
+        ? { success: true, value: specWorld.manifest }
+        : { success: false, error: specWorld.manifestFailure },
+    );
   },
   loadProject: () =>
   {
@@ -419,22 +452,6 @@ export const fakeProjectModule: typeof ProjectModule = {
 export const fakeLockfileModule: typeof LockfileModule = {
   loadLockfile: () =>
   {
-    return Promise.resolve({ success: true, value: specWorld.lockfile });
-  },
-  loadInstalledLockfile: (projectFolderPath, rerunCommandLine) =>
-  {
-    if (specWorld.lockfile === null)
-    {
-      return Promise.resolve({
-        success: false,
-        error: {
-          code: 'not-installed',
-          message: `The project folder ${projectFolderPath} holds no rattlebell.lock.`,
-          fix: `Run \`bell install\`, then run \`${rerunCommandLine}\` again.`,
-        },
-      });
-    }
-
     return Promise.resolve({ success: true, value: specWorld.lockfile });
   },
   saveLockfile: (params) =>
@@ -574,7 +591,11 @@ const answerSpecRequest = (url: string): Response =>
   {
     if (url === `${SPEC_REGISTRY_URL}/api/v1/packages/${document.name}/index`)
     {
+      const edit = specWorld.editDuringIndexRead;
+
       specWorld.indexReads.push(document.name);
+      specWorld.editDuringIndexRead = null;
+      edit?.();
 
       return Response.json(document);
     }

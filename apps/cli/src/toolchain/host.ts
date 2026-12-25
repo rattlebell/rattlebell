@@ -1,5 +1,15 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { TestedToolchainTarget } from '@rattlebell/contract/toolchains';
+import type { Manifest } from '@rattlebell/contract/manifest';
+import type { TestedToolchainTarget, ToolchainIdentity, ToolchainTarget } from '@rattlebell/contract/toolchains';
+
+// The one target Rattle itself builds for, so the target of every verified toolchain bell installs.
+export const HOST_TOOLCHAIN_TARGET: ToolchainTarget = 'x86_64-linux';
+
+// What the answers of the platform count for in the project; null when it pins no Rattle.
+export const getProjectToolchain = (root: Pick<Manifest, 'rattle'>): ToolchainIdentity | null =>
+{
+  return root.rattle === null ? null : { rattle: root.rattle, target: HOST_TOOLCHAIN_TARGET };
+};
 
 export type HostUser = {
   userId: number;
@@ -17,8 +27,30 @@ export type CompilerRouteContainer = {
 
 export type CompilerRoute = CompilerRouteNative | CompilerRouteContainer;
 
+type CompilerCommand = {
+  // Relative to the folder of the project.
+  outputFolderPath: string;
+  // The checkout RATTLE_HOME names for the command, completing "set RATTLE_HOME to".
+  checkoutAdvice: string;
+};
+
+const RECORDED_CHECKOUT_ADVICE =
+  'the folder rattle of a checkout of the Rattle repository in which Rattle was built and its results recorded with `bazel build --define checked=record`';
+
 // The commands that run the Rattle compiler on this machine.
-export type CompilerCommandText = 'bell build' | 'bell check';
+export const compilerCommands = {
+  'bell build': {
+    outputFolderPath: '.rattlebell/build',
+    checkoutAdvice: 'the folder rattle of a checkout of the Rattle repository in which the compiler was built',
+  },
+  'bell check': { outputFolderPath: '.rattlebell/check', checkoutAdvice: RECORDED_CHECKOUT_ADVICE },
+  'bell prove': { outputFolderPath: '.rattlebell/prove', checkoutAdvice: RECORDED_CHECKOUT_ADVICE },
+} as const satisfies Record<string, CompilerCommand>;
+
+export type CompilerCommandText = keyof typeof compilerCommands;
+
+// The commands that run a verified build of Rattle through Bazel.
+export type VerifiedBuildCommandText = Exclude<CompilerCommandText, 'bell build'>;
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 

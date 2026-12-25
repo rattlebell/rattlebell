@@ -9,6 +9,7 @@ import {
   buildChildProcessEnv,
   CHILD_PROCESS_TIMEOUT_MAX_SECONDS,
   formatChildProcessOutcome,
+  hasSucceeded,
   parseTimeoutSeconds,
   runChildProcess,
 } from './child-process.ts';
@@ -87,6 +88,20 @@ describe('buildChildProcessEnv', () =>
     });
 
     expect(env).toEqual({ PATH: '/usr/bin', SPEC_EXIT_CODE: '0' });
+  });
+});
+
+describe('hasSucceeded', () =>
+{
+  it.each<{ outcome: ChildProcessOutcome; succeeded: boolean; }>([
+    { outcome: { kind: 'exited', exitCode: 0 }, succeeded: true },
+    { outcome: { kind: 'exited', exitCode: 1 }, succeeded: false },
+    { outcome: { kind: 'killed', signal: 'SIGTERM' }, succeeded: false },
+    { outcome: { kind: 'timed-out', exitCode: 0 }, succeeded: false },
+    { outcome: { kind: 'not-started', errorCode: 'ENOENT' }, succeeded: false },
+  ])('answers $succeeded for the outcome $outcome', (testCase) =>
+  {
+    expect(hasSucceeded(testCase.outcome)).toBe(testCase.succeeded);
   });
 });
 

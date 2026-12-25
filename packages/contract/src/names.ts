@@ -130,6 +130,19 @@ export const findPackageEntry = <TValue>(record: Record<PackageName, TValue>, na
   return Object.hasOwn(record, name) ? (record[name] ?? null) : null;
 };
 
+// The base itself, else the first of base_1, base_2, … that no taken name bears.
+export const findFreeCrateName = (base: string, takenNames: ReadonlySet<string>): string =>
+{
+  let candidate = base;
+
+  for (let suffix = 1; takenNames.has(candidate); suffix += 1)
+  {
+    candidate = `${base}_${suffix}`;
+  }
+
+  return candidate;
+};
+
 export const parsePackageName = (text: string): BellResult<PackageName> =>
 {
   const fault = findPackageNameFault(text);

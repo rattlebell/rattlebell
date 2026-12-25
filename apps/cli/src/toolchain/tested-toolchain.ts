@@ -12,6 +12,7 @@ import type { CommandContext } from '../command.ts';
 
 import { resolve } from 'node:path';
 
+import { toArchiveStream } from '@rattlebell/archive/archive-stream';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
@@ -22,7 +23,6 @@ import {
 } from '@rattlebell/contract/toolchains';
 
 import { saveLockfile } from '../lib/lockfile.ts';
-import { toArchiveStream } from '../lib/registry.ts';
 
 // The toolchain a command works with: the verified one of x86_64-linux, or a tested one of a target only a port has.
 export type ToolchainChoice =

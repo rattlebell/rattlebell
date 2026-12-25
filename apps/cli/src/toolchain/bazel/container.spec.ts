@@ -9,7 +9,9 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { getSpecValue } from '../../testing/bell-result.ts';
 import { createSpecDocker } from '../../testing/docker.ts';
+import { SPEC_LOCKED_TOOLCHAIN } from '../../testing/project-crates.ts';
 import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import { planDockerRun } from '../docker/run.ts';
 import { buildBazelDockerRun, buildFileReadDockerRun } from './container-plan.ts';
@@ -44,11 +46,12 @@ describe('createContainerBazel', () =>
     const env = { PATH: pathVariable };
     const created = await createContainerBazel({
       workspaceFolderPath: workspaceFolderPath,
-      tree: { kind: 'in-store', folderPath: treePath },
+      tree: { kind: 'in-store', folderPath: treePath, toolchain: SPEC_LOCKED_TOOLCHAIN },
       user: SPEC_USER,
       platform: 'darwin',
       env: env,
       timeout: null,
+      commandText: 'bell check',
       report: (event) =>
       {
         events.push(event);
@@ -68,12 +71,7 @@ describe('createContainerBazel', () =>
     const docker = await createSpecDocker(runScript);
     const spec = await createSpecContainerBazel(`${docker.folderPath}:/usr/bin:/bin`);
 
-    if (!spec.created.success)
-    {
-      throw new Error(spec.created.error.message);
-    }
-
-    return { env: spec.env, bazel: spec.created.value, callsPath: docker.callsPath };
+    return { env: spec.env, bazel: getSpecValue(spec.created), callsPath: docker.callsPath };
   };
 
   it('answers docker-not-found without an activity when the PATH holds no docker', async () =>
@@ -91,7 +89,7 @@ describe('createContainerBazel', () =>
 
     expect(spec.created.success).toBe(true);
     expect(spec.events).toEqual([
-      { kind: 'activity', label: 'Starting Bazel in Docker; the first run downloads its image', progress: null },
+      { kind: 'activity', label: 'Starting a container of Docker; the first run downloads its image', progress: null },
     ]);
     expect(await readFile(docker.callsPath, 'utf8')).toBe('version --format {{.Server.Version}}\n');
   });
@@ -100,9 +98,13 @@ describe('createContainerBazel', () =>
   {
     const spec = await createSpecBazel('echo out; exit 3');
     const lines: string[] = [];
-    const end = await spec.bazel.run(['bazel', 'build'], (stream, line) =>
-    {
-      lines.push(`${stream} ${line}`);
+    const end = await spec.bazel.run({
+      command: ['bazel', 'build'],
+      timeout: null,
+      onLine: (stream, line) =>
+      {
+        lines.push(`${stream} ${line}`);
+      },
     });
     const digest = createHash('sha256').update(workspaceFolderPath).digest('hex').slice(0, 12);
     const [, ...dockerArguments] = planDockerRun(buildBazelDockerRun({
@@ -122,13 +124,59 @@ describe('createContainerBazel', () =>
     expect(calls.at(-1)).toBe(dockerArguments.join(' '));
   });
 
+  it('stops a run at the timeout of that run', async () =>
+  {
+    const spec = await createSpecBazel('exec sleep 30');
+    const end = await spec.bazel.run({
+      command: ['bazel', 'build'],
+      timeout: { afterMs: 50, graceMs: 1000 },
+      onLine: () => undefined,
+    });
+
+    expect(end).toMatchObject({ success: true, value: { kind: 'timed-out' } });
+  });
+
   it('answers docker-run-failed when Docker refuses the container', async () =>
   {
     const spec = await createSpecBazel('exit 125');
+    const end = await spec.bazel.run({ command: ['bazel', '--version'], timeout: null, onLine: () => undefined });
 
-    expect(await spec.bazel.run(['bazel', '--version'], () => undefined)).toMatchObject({
+    expect(end).toMatchObject({ success: false, error: { code: 'docker-run-failed' } });
+  });
+
+  it('runs the script of a trial with its arguments in the container of the workspace', async () =>
+  {
+    const spec = await createSpecBazel('exit 1');
+    const end = await spec.bazel.runTrial({
+      scriptPath: '/project/trial.sh',
+      scriptArguments: ['--only', 'max'],
+      onLine: () => undefined,
+    });
+    const calls = (await readFile(spec.callsPath, 'utf8')).trimEnd().split('\n');
+
+    expect(end).toEqual({ success: true, value: { kind: 'exited', exitCode: 1 } });
+    expect(calls.at(-1)).toContain('/project/trial.sh');
+    expect(calls.at(-1)).toMatch(/--only max$/u);
+  });
+
+  it.each([126, 127])('names the script of a trial Docker ends with %d, and not Bazel', async (exitCode) =>
+  {
+    const spec = await createSpecBazel(`exit ${exitCode}`);
+    const end = await spec.bazel.runTrial({
+      scriptPath: '/project/trial.sh',
+      scriptArguments: [],
+      onLine: () => undefined,
+    });
+
+    expect(end).toEqual({
       success: false,
-      error: { code: 'docker-run-failed' },
+      error: {
+        code: 'build-failed',
+        message:
+          `Docker could not run the trial script /project/trial.sh in the container: docker run exited with the code ${exitCode}.`,
+        fix:
+          'Read the Docker output bell check reported before this error. The script lies in the folder of the project, and a file system mounted noexec starts no program. If that is the cause, mount it without noexec or move the project to another file system, then run `bell check` again.',
+      },
     });
   });
 

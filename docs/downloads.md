@@ -15,6 +15,7 @@ Days are UTC days. The weekly number counts the current UTC day and the six days
 - The page of a package shows the weekly number with a line of the last 52 weeks. Each point is a week of 7 days, the last ending today.
 - The version list on the page of a package shows the downloads of each version over the same 7 days.
 - The package list shows the weekly number of each package.
+- The home page shows the total over all packages since the count began. The downloads of a version that was unpublished later stay in it.
 
 ## How fresh they are
 
