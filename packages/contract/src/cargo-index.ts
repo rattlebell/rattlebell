@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import type { PackageCheck } from './checks.ts';
+import type { ProofSystemIdentity } from './checks.ts';
+import type { CompilerIdentity } from './compilers.ts';
 import type { PackageName } from './names.ts';
 import type { PackageDocument, PackageVersion } from './package-document.ts';
 import type { Version } from './versions.ts';
@@ -8,7 +9,7 @@ import type { Version } from './versions.ts';
 import { listedArchiveSchema } from './listed-toolchains.ts';
 import { listSortedPackageEntries, packageNameSchema } from './names.ts';
 import { findCountingCheck } from './package-document.ts';
-import { buildCargoArchivePath } from './registry-layout.ts';
+import { buildArchivePath } from './registry-layout.ts';
 import { compareVersions, integrityToHexDigest, versionSchema } from './versions.ts';
 
 // The package index that cargo-rattle of the Rattle Foundation reads, by rfcs/0000-package-index.md of its repository at
@@ -72,28 +73,30 @@ const formatYankReason = (message: string): string =>
   return yankReasonExpression.test(message) ? message : 'Yanked by the publisher';
 };
 
-type CheckField = {
-  state: 'accepted';
-  compiler: { distribution: string; version: string | null; commit: string; };
-  // null where the package document names none.
-  proof_system: { name: string; method_version: number; } | null;
-};
-
-// The field that rattlebell adds to the format, which docs/cargo-index.md explains.
-const buildCheckField = (check: Extract<PackageCheck, { state: 'accepted'; }>): CheckField =>
-{
-  return {
-    state: check.state,
-    compiler: {
-      distribution: check.compiler.distribution,
-      version: check.compiler.version,
-      commit: check.compiler.commit,
-    },
-    proof_system: check.proofSystem === undefined
-      ? null
-      : { name: check.proofSystem.name, method_version: check.proofSystem.methodVersion },
+type CargoIndexRecordVersion = {
+  t: 'version';
+  vers: Version;
+  url: string;
+  sha256: string;
+  size: CargoArchive['sizeBytes'];
+  crates: PackageName[];
+  requires: CargoArchive['requires'];
+  license: PackageVersion['license'];
+  rattlebell_check: {
+    state: 'accepted';
+    compiler: Pick<CompilerIdentity, 'distribution' | 'version' | 'commit'>;
+    // null where the package document names none.
+    proof_system: { name: ProofSystemIdentity['name']; method_version: ProofSystemIdentity['methodVersion']; } | null;
   };
 };
+
+type CargoIndexRecordYank = {
+  t: 'yank';
+  vers: Version;
+  reason: string;
+};
+
+type CargoIndexRecord = CargoIndexRecordVersion | CargoIndexRecordYank;
 
 // Empty for a version that does not stand in the index.
 const buildVersionRecords = (params: {
@@ -101,7 +104,7 @@ const buildVersionRecords = (params: {
   entry: PackageVersion;
   archive: CargoArchive | null;
   origin: CargoIndexOrigin;
-}): object[] =>
+}): CargoIndexRecord[] =>
 {
   const check = findCountingCheck(params.entry, null);
 
@@ -115,16 +118,27 @@ const buildVersionRecords = (params: {
     return [];
   }
 
-  const versionRecord = {
+  const versionRecord: CargoIndexRecordVersion = {
     t: 'version',
     vers: params.entry.version,
-    url: `${params.origin}${buildCargoArchivePath(params.name, params.entry.version)}`,
+    url: `${params.origin}${buildArchivePath('cargoArchive', [params.name, params.entry.version])}`,
     sha256: integrityToHexDigest(params.archive.integrity),
     size: params.archive.sizeBytes,
     crates: [params.name],
     requires: Object.fromEntries(listSortedPackageEntries(params.archive.requires)),
     license: params.entry.license,
-    rattlebell_check: buildCheckField(check),
+    // The field that rattlebell adds to the format, which docs/cargo-index.md explains.
+    rattlebell_check: {
+      state: check.state,
+      compiler: {
+        distribution: check.compiler.distribution,
+        version: check.compiler.version,
+        commit: check.compiler.commit,
+      },
+      proof_system: check.proofSystem === undefined
+        ? null
+        : { name: check.proofSystem.name, method_version: check.proofSystem.methodVersion },
+    },
   };
 
   if (params.entry.yank === null)
@@ -132,11 +146,13 @@ const buildVersionRecords = (params: {
     return [versionRecord];
   }
 
-  return [versionRecord, {
+  const yankRecord: CargoIndexRecordYank = {
     t: 'yank',
     vers: params.entry.version,
     reason: formatYankReason(params.entry.yank.message),
-  }];
+  };
+
+  return [versionRecord, yankRecord];
 };
 
 // The file at buildCargoIndexPath, one record per line. null when no version stands in the index: the server answers

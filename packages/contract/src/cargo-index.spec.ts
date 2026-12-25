@@ -13,6 +13,7 @@ import {
 } from './cargo-index.ts';
 import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from './compilers.fixtures.ts';
 import { packageNameSchema } from './names.ts';
+import { buildSpecVersionEntry } from './package-document.fixtures.ts';
 import { packageDocumentSchema } from './package-document.ts';
 
 const archive = cargoArchiveSchema.parse({
@@ -33,27 +34,10 @@ describe('buildCargoIndexText', () =>
     proofSystem: { name: 'cargo-rattle', methodVersion: 1 },
   };
 
+  // Accepted, unless the fields give other checks.
   const buildSpecEntry = (version: string, fields: object = {}): object =>
   {
-    return {
-      version: version,
-      state: 'published',
-      integrity: `sha256-${'A'.repeat(43)}=`,
-      sizeBytes: 100,
-      publishedAt: '2026-01-01T00:00:00.000Z',
-      dependencies: {},
-      description: 'An HTTP parser.',
-      license: 'Apache-2.0 OR MIT',
-      targets: [],
-      proof: null,
-      repository: null,
-      keywords: [],
-      yank: null,
-      publisher: null,
-      trustedPublisher: null,
-      checks: [acceptedCheck],
-      ...fields,
-    };
+    return buildSpecVersionEntry(version, { checks: [acceptedCheck], ...fields });
   };
 
   // With an archive for each version, unless the archives are given.
