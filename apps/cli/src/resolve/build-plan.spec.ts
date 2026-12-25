@@ -6,6 +6,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecCrateManifest,
   buildSpecCrateManifestRecord,
@@ -54,12 +55,7 @@ const planSpecBuild = (params: {
 
 const getPlannedCommand = (outcome: ReturnType<typeof planBuild>): string[] =>
 {
-  if (!outcome.success)
-  {
-    throw new Error(`The plan failed: ${outcome.error.message}`);
-  }
-
-  const [step, ...rest] = outcome.value.steps;
+  const [step, ...rest] = getSpecValue(outcome).steps;
 
   if (step === undefined || rest.length > 0)
   {
@@ -257,16 +253,13 @@ describe('planBuild', () =>
       projectFolderPath: testCase.projectFolderPath,
     });
 
-    if (outcome.success)
-    {
-      throw new Error('The plan succeeded.');
-    }
+    const error = getSpecError(outcome);
 
-    expect(outcome.error.code).toBe(testCase.code);
+    expect(error.code).toBe(testCase.code);
 
     for (const messagePart of testCase.messageParts)
     {
-      expect(outcome.error.message).toContain(messagePart);
+      expect(error.message).toContain(messagePart);
     }
   });
 
@@ -334,13 +327,10 @@ describe('orderProjectCrates', () =>
       commandText: 'bell check',
     });
 
-    if (outcome.success)
-    {
-      throw new Error('The walk succeeded.');
-    }
+    const error = getSpecError(outcome);
 
-    expect(outcome.error.fix).toContain('`bell check`');
-    expect(outcome.error.fix).not.toContain('bell build');
+    expect(error.fix).toContain('`bell check`');
+    expect(error.fix).not.toContain('bell build');
   });
 
   it('answers not-installed for a dependency named constructor, which no lock entry holds', () =>
@@ -353,11 +343,6 @@ describe('orderProjectCrates', () =>
       commandText: 'bell build',
     });
 
-    if (outcome.success)
-    {
-      throw new Error('The walk succeeded.');
-    }
-
-    expect(outcome.error.code).toBe('not-installed');
+    expect(getSpecError(outcome).code).toBe('not-installed');
   });
 });

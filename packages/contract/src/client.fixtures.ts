@@ -1,6 +1,7 @@
 // Unreachable stands for a fetch that rejects, as one without a network does.
 export type FakeRegistryAnswer =
   | { kind: 'json'; status: number; body: unknown; }
+  | { kind: 'bytes'; status: number; body: Uint8Array | null; }
   | { kind: 'unreachable'; };
 
 export type FakeRegistryRequest = {
@@ -42,12 +43,15 @@ export const createFakeRegistry = (): FakeRegistry =>
       throw new Error(`The spec gave no answer for ${method} ${path}.`);
     }
 
-    if (answer.kind === 'unreachable')
+    switch (answer.kind)
     {
-      return Promise.reject(new TypeError('fetch failed'));
+      case 'json':
+        return Promise.resolve(Response.json(answer.body, { status: answer.status }));
+      case 'bytes':
+        return Promise.resolve(new Response(answer.body, { status: answer.status }));
+      case 'unreachable':
+        return Promise.reject(new TypeError('fetch failed'));
     }
-
-    return Promise.resolve(Response.json(answer.body, { status: answer.status }));
   };
 
   return {
@@ -71,6 +75,11 @@ export const fakeRegistry = createFakeRegistry();
 export const buildJsonAnswer = (status: number, body: unknown): FakeRegistryAnswer =>
 {
   return { kind: 'json', status: status, body: body };
+};
+
+export const buildBytesAnswer = (status: number, body: Uint8Array | null): FakeRegistryAnswer =>
+{
+  return { kind: 'bytes', status: status, body: body };
 };
 
 export const UNREACHABLE_ANSWER: FakeRegistryAnswer = { kind: 'unreachable' };

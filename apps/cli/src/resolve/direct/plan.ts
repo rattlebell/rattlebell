@@ -1,5 +1,5 @@
 import type { PackageName } from '@rattlebell/contract/names';
-import type { CheckCrate } from '../check-plan.ts';
+import type { WorkspaceCrate } from '../workspace-plan.ts';
 import type { DirectRecipe, LibraryCrate, LogicLibrary } from './recipe.ts';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
@@ -26,7 +26,7 @@ export type DirectStep = {
 
 // A crate of the project with the files of its copy in the workspace.
 export type DirectCrate = {
-  crate: CheckCrate;
+  crate: WorkspaceCrate;
   // Relative to the folder of the crate, with forward slashes.
   filePaths: string[];
 };
@@ -227,7 +227,7 @@ const buildSpecName = (filePath: string): string =>
 
 const buildCrateAntt = (directCrate: DirectCrate, specOption: '--antt' | '--spec'): CrateAntt =>
 {
-  const folderPath = directCrate.crate.bazelPackage;
+  const folderPath = directCrate.crate.ownTarget.bazelPackage;
   const sortedPaths = directCrate.filePaths.toSorted(compareCodeUnits);
   const specPaths = sortedPaths.filter((path) => path.startsWith('specs/') || path.startsWith('lemmas/'));
   const proofPaths = sortedPaths.filter((path) => path.startsWith('proofs/'));
@@ -339,11 +339,11 @@ const getStem = (context: PlanContext, name: string): string =>
 };
 
 // The crates of the project below the crate, each after its dependencies.
-const listProjectNamesBelow = (context: PlanContext, crate: CheckCrate): string[] =>
+const listProjectNamesBelow = (context: PlanContext, crate: WorkspaceCrate): string[] =>
 {
   const names = new Set<string>();
 
-  const addBelow = (above: CheckCrate): void =>
+  const addBelow = (above: WorkspaceCrate): void =>
   {
     for (const name of above.dependencyNames)
     {
@@ -365,7 +365,7 @@ const planCrate = (context: PlanContext, directCrate: DirectCrate): DirectStep[]
   const { crate } = directCrate;
   const name = crate.name;
   const stem = getStem(context, name);
-  const rootPath = `${crate.bazelPackage}/${crate.rootPath}`;
+  const rootPath = `${crate.ownTarget.bazelPackage}/${crate.rootPath}`;
   const isProgram = crate.kind === 'program';
   const namesBelow = listProjectNamesBelow(context, crate);
 
@@ -595,7 +595,7 @@ const REFUSED_CRATE_NAMES = ['external'];
 export const findDirectDoubt = (
   directCrate: DirectCrate,
   // Every crate of the check.
-  crates: CheckCrate[],
+  crates: WorkspaceCrate[],
   recipe: DirectRecipe,
 ): string | null =>
 {

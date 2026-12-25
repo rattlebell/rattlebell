@@ -1,15 +1,16 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import type { CheckCommandRefusal } from '@rattlebell/contract/command-json';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PlatformCheckRefusal } from '@rattlebell/contract/platform-checks';
+import type { FailedGoal } from '@rattlebell/contract/platform-checks';
 import type { Version } from '@rattlebell/contract/versions';
 
-import type { CrateRunOutcomeStepFailed, PackageCheckUndecidedCause } from '../check-outcome.ts';
-import type { CheckCrate } from '../check-plan.ts';
+import type { PackageCheckUndecidedCause, TargetRunOutcomeStepFailed } from '../check-outcome.ts';
+import type { WorkspaceCrate } from '../workspace-plan.ts';
 import type { DirectStep } from './plan.ts';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
-import { DIAGNOSTIC_MAX_LENGTH, toStepFailedCheckResult } from '../check-outcome.ts';
+import { decideOwnStepFailed } from '../check-outcome.ts';
 
 type DirectStepEndSucceeded = {
   kind: 'succeeded';
@@ -45,8 +46,9 @@ type LocalCheckCauseInterrupted = {
   kind: 'interrupted';
 };
 
+// A direct check runs no Bazel and reads no declarations.
 export type LocalCheckUndecidedCause =
-  | Exclude<PackageCheckUndecidedCause, { kind: 'bazel-ended'; }>
+  | Exclude<PackageCheckUndecidedCause, { kind: 'bazel-ended' | 'declarations-unread'; }>
   | LocalCheckCauseNotComparable
   | LocalCheckCauseInterrupted;
 
@@ -59,51 +61,67 @@ type LocalCheckIdentity = {
 // other: a package the direct route proves is no accepted one.
 export type LocalCheckPackage =
   | LocalCheckIdentity & { state: 'passed-locally'; }
-  | LocalCheckIdentity & { state: 'refused-locally'; refusal: PlatformCheckRefusal; }
+  | LocalCheckIdentity & {
+    state: 'refused-locally';
+    refusal: CheckCommandRefusal;
+    // Every goal of the failed step, the one of the refusal first; only beside a refusal of the kind goal-failed.
+    goals?: FailedGoal[];
+  }
   | LocalCheckIdentity & { state: 'undecided'; cause: LocalCheckUndecidedCause; };
 
-const toFailedOutcome = (step: DirectStep, end: DirectStepEndFailed, name: PackageName): CrateRunOutcomeStepFailed =>
+const toFailedOutcome = (step: DirectStep, end: DirectStepEndFailed): TargetRunOutcomeStepFailed =>
 {
   const hasExited = end.outcome.kind === 'exited' && end.missingOutputPath === null;
-  const diagnostic = end.missingOutputPath === null
+  const text = end.missingOutputPath === null
     ? end.stderrText
     : `${end.stderrText}The step exited with 0 and left no ${end.missingOutputPath}.`;
 
   return {
-    name: name,
     kind: 'step-failed',
     mnemonic: step.mnemonic,
     // Only a program that exited by itself refused; as Bazel names it.
     spawnCode: hasExited ? 'NON_ZERO_EXIT' : null,
     exitCode: end.outcome.kind === 'exited' ? end.outcome.exitCode : 0,
-    diagnostic: diagnostic.slice(0, DIAGNOSTIC_MAX_LENGTH),
+    text: text === '' ? null : text,
   };
 };
 
-const toUndecided = (crate: CheckCrate, cause: LocalCheckUndecidedCause): LocalCheckPackage =>
+const toUndecided = (crate: WorkspaceCrate, cause: LocalCheckUndecidedCause): LocalCheckPackage =>
 {
   return { name: crate.name, version: crate.version, state: 'undecided', cause: cause };
 };
 
-const toFailedPackage = (crate: CheckCrate, outcome: CrateRunOutcomeStepFailed): LocalCheckPackage =>
+const toFailedPackage = (params: {
+  crate: WorkspaceCrate;
+  outcome: TargetRunOutcomeStepFailed;
+  crateNames: PackageName[];
+}): LocalCheckPackage =>
 {
-  const result = toStepFailedCheckResult({ crate: crate, outcome: outcome });
+  const { crate } = params;
+  const decision = decideOwnStepFailed(params);
 
-  if (result.state === 'refused')
+  if (decision.state === 'undecided')
   {
-    return { name: crate.name, version: crate.version, state: 'refused-locally', refusal: result.refusal };
+    return toUndecided(crate, decision.cause);
   }
 
-  if (result.cause.kind === 'bazel-ended')
+  const refused: LocalCheckPackage = {
+    name: crate.name,
+    version: crate.version,
+    state: 'refused-locally',
+    refusal: decision.refusal,
+  };
+
+  if (decision.goals !== undefined)
   {
-    throw new Error('A failed step of the direct check names an end of Bazel.');
+    refused.goals = decision.goals;
   }
 
-  return toUndecided(crate, result.cause);
+  return refused;
 };
 
 const findDependencyResult = (
-  crate: CheckCrate,
+  crate: WorkspaceCrate,
   resultsBelow: Map<PackageName, LocalCheckPackage>,
 ): LocalCheckPackage | null =>
 {
@@ -143,7 +161,9 @@ const findDependencyResult = (
 };
 
 const toLocalCheckPackage = (params: {
-  crate: CheckCrate;
+  crate: WorkspaceCrate;
+  // Every crate of the check.
+  crateNames: PackageName[];
   steps: DirectStep[];
   ends: Map<string, DirectStepEnd>;
   doubt: string | null;
@@ -163,7 +183,11 @@ const toLocalCheckPackage = (params: {
   {
     if (end?.kind === 'failed')
     {
-      return toFailedPackage(crate, toFailedOutcome(step, end, crate.name));
+      return toFailedPackage({
+        crate: crate,
+        outcome: toFailedOutcome(step, end),
+        crateNames: params.crateNames,
+      });
     }
   }
 
@@ -186,14 +210,14 @@ const toLocalCheckPackage = (params: {
 };
 
 // The results of a check that something stopped before its first step.
-export const toStoppedPackages = (crates: CheckCrate[], end: DirectStepEndStopped): LocalCheckPackage[] =>
+export const toStoppedPackages = (crates: WorkspaceCrate[], end: DirectStepEndStopped): LocalCheckPackage[] =>
 {
   return crates.map((crate) => toUndecided(crate, { kind: end.by === 'timeout' ? 'timed-out' : 'interrupted' }));
 };
 
 // One result per crate, in the order of the crates, each after its dependencies.
 export const toLocalCheckPackages = (params: {
-  crates: CheckCrate[];
+  crates: WorkspaceCrate[];
   steps: DirectStep[];
   // The end of each step by its id.
   ends: Map<string, DirectStepEnd>;
@@ -201,6 +225,7 @@ export const toLocalCheckPackages = (params: {
   doubts: Map<PackageName, string>;
 }): LocalCheckPackage[] =>
 {
+  const crateNames = params.crates.map((crate) => crate.name);
   const results = new Map<PackageName, LocalCheckPackage>();
 
   for (const crate of params.crates)
@@ -209,6 +234,7 @@ export const toLocalCheckPackages = (params: {
       crate.name,
       toLocalCheckPackage({
         crate: crate,
+        crateNames: crateNames,
         steps: params.steps.filter((step) => step.crateName === crate.name),
         ends: params.ends,
         doubt: params.doubts.get(crate.name) ?? null,

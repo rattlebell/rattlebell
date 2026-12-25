@@ -1,7 +1,9 @@
+import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import { describe, expect, it } from 'vitest';
 
 import { SPEC_AVX2_CPU_INFO_TEXT, SPEC_NO_AVX2_CPU_INFO_TEXT, specCommandTexts } from '../testing/compiler-host.ts';
-import { findAvx2Fault, hostToCompilerRoute } from './host.ts';
+import { SPEC_RATTLE_REVISION } from '../testing/index-versions.ts';
+import { findAvx2Fault, getProjectToolchain, hostToCompilerRoute } from './host.ts';
 
 const USER = { userId: 1000, groupId: 1000 };
 
@@ -54,6 +56,21 @@ describe('hostToCompilerRoute', () =>
         },
       });
     }
+  });
+});
+
+describe('getProjectToolchain', () =>
+{
+  it('names the pinned Rattle on the target every host compiles for', () =>
+  {
+    const rattle = rattleRevisionSchema.parse(SPEC_RATTLE_REVISION);
+
+    expect(getProjectToolchain({ rattle: rattle })).toEqual({ rattle: rattle, target: 'x86_64-linux' });
+  });
+
+  it('names no toolchain for a project without a pin', () =>
+  {
+    expect(getProjectToolchain({ rattle: null })).toBeNull();
   });
 });
 

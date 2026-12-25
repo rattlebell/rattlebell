@@ -8,32 +8,33 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectResults } from '@rattlebell/contract/errors';
-import { findNewestResolvableVersion, getVersionPlatformState } from '@rattlebell/contract/index-document';
+import { findNewestResolvableVersion } from '@rattlebell/contract/index-document';
 import { getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { findPackageEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { Command } from '../command.ts';
 import type { LoadDocument, PassedOverPackage } from '../resolve/resolve.ts';
-import type { CandidateRefusal, CombinationRefusal } from '../resolve/version-refusals.ts';
+import type { CandidateRefusal, CombinationRefusal, VersionRefusalNotAccepted } from '../resolve/version-refusals.ts';
 
 import { findRegistryVersion } from '../lib/locked-packages.ts';
-import { loadInstalledLockfile } from '../lib/lockfile.ts';
-import { loadProject } from '../lib/project.ts';
+import { loadInstalledProjectFiles } from '../lib/project-files.ts';
+import { loadLocalPackages } from '../lib/project.ts';
 import { formatTextColumns } from '../lib/text-columns.ts';
 import {
   findBindingAcceptanceRefusal,
+  findPlatformRefusal,
   findReleaseAgeRefusal,
   formatVersionRefusal,
   isCombinationRefusal,
-  toPlatformRefusal,
 } from '../resolve/version-refusals.ts';
-import { buildRunDocumentLoader, planReleasedLocks } from './install.ts';
+import { getProjectToolchain } from '../toolchain/host.ts';
+import { buildRunDocumentLoader, planResolvedInstall } from './install.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';
 
 type OutdatedPackage = {
   name: PackageName;
-  // The root rattlebell.json declares it, in either list of dependencies.
+  // The root rattlebell.json declares it, in any of its lists of dependencies.
   isDirect: boolean;
   lockedVersion: Version;
   // null when bell update would drop the package from rattlebell.lock.
@@ -43,7 +44,10 @@ type OutdatedPackage = {
   newestComesOfAgeAt: string | null;
   // The override of rattlebell.json the newest version falls outside; null when no override keeps it out.
   newestOutsideOverride: Range | null;
+  // Follows from newestPlatformRefusal, and stays because scripts read it from the --json result.
   newestPlatformCheckState: VersionPlatformState;
+  // Why that state holds the newest version back, null when it is accepted.
+  newestPlatformRefusal: VersionRefusalNotAccepted | null;
   // Why the platform rule holds back a newest version whose state is accepted, null when it does not.
   newestCombinationRefusal: CombinationRefusal | null;
 };
@@ -130,6 +134,11 @@ const findOutdatedPackage = async (params: {
   });
   const override = findPackageEntry(params.manifest.overrides, params.name);
   const outsideOverride = override !== null && !isVersionSatisfying(newest.version, override) ? override : null;
+  const platformRefusal = findPlatformRefusal({
+    document: document.value,
+    version: newest,
+    toolchain: getProjectToolchain(params.manifest),
+  });
 
   return {
     success: true,
@@ -141,7 +150,8 @@ const findOutdatedPackage = async (params: {
       newestVersion: newest.version,
       newestComesOfAgeAt: releaseAgeRefusal?.comesOfAgeAt ?? null,
       newestOutsideOverride: outsideOverride,
-      newestPlatformCheckState: getVersionPlatformState(document.value, newest),
+      newestPlatformCheckState: platformRefusal?.state ?? 'accepted',
+      newestPlatformRefusal: platformRefusal,
       newestCombinationRefusal: findNewestCombinationRefusal({
         name: params.name,
         manifest: params.manifest,
@@ -168,11 +178,10 @@ const compareOutdatedPackages = (left: OutdatedPackage, right: OutdatedPackage):
 const formatNewestCell = (outdated: OutdatedPackage): string =>
 {
   const refusals: (CandidateRefusal | CombinationRefusal)[] = [];
-  const platformRefusal = toPlatformRefusal(outdated.newestPlatformCheckState);
 
-  if (platformRefusal !== null)
+  if (outdated.newestPlatformRefusal !== null)
   {
-    refusals.push(platformRefusal);
+    refusals.push(outdated.newestPlatformRefusal);
   }
 
   if (outdated.newestCombinationRefusal !== null)
@@ -207,38 +216,38 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       return names;
     }
 
-    const project = await loadProject(context.cwd);
-
-    if (!project.success)
-    {
-      return project;
-    }
-
-    const lockfile = await loadInstalledLockfile(
-      project.value.folderPath,
+    const files = await loadInstalledProjectFiles(
+      context.cwd,
       ['bell outdated', ...input.positionals].join(' '),
     );
 
-    if (!lockfile.success)
+    if (!files.success)
     {
-      return lockfile;
+      return files;
     }
 
-    const released = findReleasedNames({ names: names.value, lockfile: lockfile.value, usage: usage });
+    const { project, lockfile } = files.value;
+    const released = findReleasedNames({ names: names.value, lockfile: lockfile, usage: usage });
 
     if (!released.success)
     {
       return released;
     }
 
+    const locals = await loadLocalPackages(project);
+
+    if (!locals.success)
+    {
+      return locals;
+    }
+
     // One loader for the resolution and the newest versions, so each index document is fetched once.
     const loadDocument = buildRunDocumentLoader(context);
     const now = context.now();
-    const plan = await planReleasedLocks({
+    const plan = await planResolvedInstall({
       context: context,
       loadDocument: loadDocument,
-      project: project.value,
-      lockfile: lockfile.value,
+      inputs: { project: project, lockfile: lockfile, draft: project.manifest, locals: locals.value },
       released: released.value,
     });
 
@@ -251,8 +260,8 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
     {
       return findOutdatedPackage({
         name: name,
-        manifest: project.value.manifest,
-        locked: lockfile.value,
+        manifest: project.manifest,
+        locked: lockfile,
         planned: plan.value.lockfile,
         passedOver: plan.value.passedOver,
         loadDocument: loadDocument,

@@ -4,10 +4,10 @@ import type { Lockfile } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import type { CommandContext } from '../../command.ts';
-import type { CheckCrate, CheckPlan } from '../../resolve/check-plan.ts';
 import type { DirectStepEndStopped, LocalCheckPackage } from '../../resolve/direct/outcome.ts';
 import type { DirectCrate } from '../../resolve/direct/plan.ts';
 import type { DirectRecipe } from '../../resolve/direct/recipe.ts';
+import type { WorkspaceCrate, WorkspacePlan } from '../../resolve/workspace-plan.ts';
 import type { CompilerRoute } from '../host.ts';
 import type { RattleTreeFolderFound } from '../rattle-home.ts';
 
@@ -140,9 +140,30 @@ const loadKitSource = async (params: {
     : { success: true, value: { kind: 'ready', recipe: recipe, kitFolderPath: kit.value.folderPath } };
 };
 
-const loadDirectCrate = async (workspaceFolderPath: string, crate: CheckCrate): Promise<BellResult<DirectCrate>> =>
+// The folder the plan copies the sources of the crate from, which it names beside the folder of the crate in the
+// workspace of Bazel.
+const getPackageFolderPath = (plan: WorkspacePlan, crate: WorkspaceCrate): string =>
 {
-  const folderPath = join(workspaceFolderPath, crate.bazelPackage);
+  const plannedFolderPath = `${plan.workspaceFolderPath}/${crate.ownTarget.bazelPackage}`;
+  const sourceCopy = [...plan.dependencySourceCopies, plan.rootSourceCopy].find((candidate) =>
+  {
+    return candidate.workspaceCrateFolderPath === plannedFolderPath;
+  });
+
+  if (sourceCopy === undefined)
+  {
+    throw new Error(`The plan of the check copies no sources of the crate ${crate.name}.`);
+  }
+
+  return sourceCopy.packageFolderPath;
+};
+
+const loadDirectCrate = async (
+  workspaceFolderPath: string,
+  crate: WorkspaceCrate,
+): Promise<BellResult<DirectCrate>> =>
+{
+  const folderPath = join(workspaceFolderPath, crate.ownTarget.bazelPackage);
 
   return attemptFileSystemCall({
     action: 'list the folder',
@@ -161,7 +182,7 @@ const loadDirectCrate = async (workspaceFolderPath: string, crate: CheckCrate): 
 };
 
 const checkInFolder = async (params: {
-  plan: CheckPlan;
+  plan: WorkspacePlan;
   source: DirectKitSource;
   treeFolderPath: string;
   runFolderPath: string;
@@ -172,19 +193,12 @@ const checkInFolder = async (params: {
 }): Promise<BellResult<LocalCheckResult>> =>
 {
   const workspaceFolderPath = join(params.runFolderPath, 'workspace');
-  const { crates, sourceCopies } = params.plan;
+  const { crates } = params.plan;
   const directCrates: DirectCrate[] = [];
 
-  for (const [index, crate] of crates.entries())
+  for (const crate of crates)
   {
-    const sourceCopy = sourceCopies[index];
-
-    if (sourceCopy === undefined)
-    {
-      throw new Error(`The plan of the check copies no sources of the crate ${crate.name}.`);
-    }
-
-    const crateFolderPath = join(workspaceFolderPath, crate.bazelPackage);
+    const crateFolderPath = join(workspaceFolderPath, crate.ownTarget.bazelPackage);
     const created = await attemptFileSystemCall({
       action: 'create the folder',
       path: crateFolderPath,
@@ -192,7 +206,7 @@ const checkInFolder = async (params: {
     });
     const copied = created.success
       ? await copyCrateSources({
-        packageFolderPath: sourceCopy.packageFolderPath,
+        packageFolderPath: getPackageFolderPath(params.plan, crate),
         workspaceCrateFolderPath: crateFolderPath,
       })
       : created;
@@ -269,7 +283,7 @@ const checkInFolder = async (params: {
 // Checks the crates of the plan by running the steps of the rules of Rattle itself. Every run proves every crate in a
 // new folder of its own and takes nothing from an earlier one but the direct kit.
 export const runDirectCheck = async (params: {
-  plan: CheckPlan;
+  plan: WorkspacePlan;
   tree: RattleTreeFolderFound;
   route: CompilerRoute;
   lockfile: Lockfile;

@@ -28,7 +28,7 @@ import { proofKitArchiveRules } from './proof-kit-rules.ts';
 import type { ArchiveRules } from './rules.ts';
 import { packageArchiveRules } from './rules.ts';
 import { toolchainArchiveRules } from './toolchain-rules.ts';
-import { unpackArchive } from './unpack.ts';
+import { spoolVerifiedArchive, unpackArchive } from './unpack.ts';
 
 const PACKAGE_FILES: Record<string, string> = {
   'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST),
@@ -114,6 +114,46 @@ const unpackIntoWorkFolder = async (params: {
 
   return { result: result, archiveFilePath: archiveFilePath, targetFolderPath: targetFolderPath };
 };
+
+describe('spoolVerifiedArchive', () =>
+{
+  const kitBytes = buildProofKitArchive(PROOF_KIT_FIXTURE_ENTRIES);
+
+  it('writes the bytes of the archive into its file and nothing beside it', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const archiveFilePath = path.join(folderPath, 'kit.tar.zst');
+
+    const spooled = await spoolVerifiedArchive({
+      stream: Readable.from([kitBytes]),
+      archiveFilePath: archiveFilePath,
+      expectedIntegrity: computeIntegrity(kitBytes),
+      expectedSizeBytes: kitBytes.length,
+      rules: proofKitArchiveRules,
+    });
+
+    expect(spooled).toEqual({ success: true, value: null });
+    expect(await listFolderFiles(folderPath)).toEqual([archiveFilePath]);
+    expect(await fs.readFile(archiveFilePath)).toEqual(kitBytes);
+  });
+
+  it.each([
+    { case: 'other bytes', bytes: Buffer.alloc(kitBytes.length) },
+    { case: 'a short archive', bytes: kitBytes.subarray(0, -1) },
+    { case: 'a long archive', bytes: Buffer.concat([kitBytes, Buffer.alloc(1)]) },
+  ])('answers integrity-mismatch for $case', async (testCase) =>
+  {
+    const spooled = await spoolVerifiedArchive({
+      stream: Readable.from([testCase.bytes]),
+      archiveFilePath: path.join(await createTemporaryFolder(), 'kit.tar.zst'),
+      expectedIntegrity: computeIntegrity(kitBytes),
+      expectedSizeBytes: kitBytes.length,
+      rules: proofKitArchiveRules,
+    });
+
+    expect(spooled.success ? null : spooled.error.code).toBe('integrity-mismatch');
+  });
+});
 
 describe('unpackArchive', () =>
 {

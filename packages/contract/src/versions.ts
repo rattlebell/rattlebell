@@ -14,6 +14,12 @@ export const rangeSchema = z.string().min(1)
 
 export type Range = z.infer<typeof rangeSchema>;
 
+// A version spelled as a range is satisfied by that one version alone.
+export const buildExactRange = (version: Version): Range =>
+{
+  return rangeSchema.parse(version);
+};
+
 // The one rule of which version a range picks: the resolver of the CLI and the witness of a publish both ask here,
 // so a version the registry counts as satisfying is one the CLI resolves. The witness passes only the versions
 // isVersionResolvable of index-document.ts admits.

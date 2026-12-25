@@ -3,10 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { DirectCrate, DirectStep } from './plan.ts';
 import type { DirectRecipe } from './recipe.ts';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
 import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
-import { versionSchema } from '@rattlebell/contract/versions';
 
+import { buildSpecWorkspaceCrate } from '../workspace-plan.fixtures.ts';
 import { findDirectDoubt, planDirectSteps } from './plan.ts';
 import { findDirectRecipe } from './recipe.ts';
 
@@ -29,13 +28,12 @@ const buildSpecDirectCrate = (params: {
 
   return {
     crate: {
-      name: packageNameSchema.parse(params.name),
-      version: versionSchema.parse('1.0.0'),
-      kind: params.kind ?? 'library',
+      ...buildSpecWorkspaceCrate({
+        name: params.name,
+        kind: params.kind ?? 'library',
+        dependencyNames: params.dependencyNames ?? [],
+      }),
       rootPath: rootPath,
-      dependencyNames: (params.dependencyNames ?? []).map((it) => packageNameSchema.parse(it)),
-      bazelPackage: params.name,
-      label: `//${params.name}:${params.name}`,
     },
     filePaths: params.filePaths ?? [rootPath],
   };

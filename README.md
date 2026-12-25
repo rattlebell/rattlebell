@@ -10,7 +10,7 @@ rattlebell is a security-first package manager and registry for the language Rat
 curl -fsSL https://rattlebell.com/install | sh
 ```
 
-Or with Homebrew, or with npm and Node.js 24.15 or newer:
+Or with Homebrew, or with npm and Node.js 22.15 or newer:
 
 ```sh
 brew install rattlebell/rattlebell/rattlebell
@@ -37,10 +37,11 @@ Watch the repository to see each one arrive.
 | ------------------------ | ----------------------------------------------------------------- |
 | `apps/cli`               | the command `bell`, published to npm as `rattlebell`              |
 | `apps/checker`           | the platform checker: runs `bell check` on one published version  |
+| `apps/kit-publisher`     | the hourly job that publishes the proof kits as GitHub releases   |
 | `packages/contract`      | the formats that cross a boundary, and the client of the registry |
 | `packages/resolver`      | the search for dependency versions, for `bell` and the registry   |
 | `packages/archive`       | the tarballs of packages: pack, inspect, unpack                   |
-| `packages/child-process` | the runner of a child process, for the CLI and the checker        |
+| `packages/child-process` | the runner of a child process, for every app                      |
 | `packages/release`       | the release of an app: its bundle, its notices, its release tag   |
 | `examples`               | three small packages of Rattle source                             |
 | `docs`                   | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
@@ -49,7 +50,7 @@ The repository is a pnpm workspace, and `.tool-versions` pins its Node.js and it
 
 ## An honest note
 
-rattlebell is in alpha. Feature releases can break things, bugs happen, and security, the reason this project exists, is not yet proven in the wild. Try it, break it, tell us.
+rattlebell is in beta. Feature releases can break things, bugs happen, and security, the reason this project exists, is not yet proven in the wild. Try it, break it, tell us.
 
 ## Tell us
 
@@ -67,7 +68,7 @@ Contributions come as issues and pull requests; [CONTRIBUTING.md](CONTRIBUTING.m
 
 - [Website](https://rattlebell.com)
 - [Docs](https://rattlebell.com/docs), from the first project to the first publish
-- [Security](https://rattlebell.com/security), the defaults and what they protect against
+- [Security](https://rattlebell.com/docs/security), the defaults and what they protect against
 - [Roadmap](https://rattlebell.com/roadmap)
 - [llms.txt](https://rattlebell.com/llms.txt), the docs for an AI agent
 

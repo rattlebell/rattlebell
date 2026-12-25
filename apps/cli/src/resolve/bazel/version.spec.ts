@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { findBazelVersionFault } from './bazel-version.ts';
+import { findBazelVersionFault } from './version.ts';
 
 const REQUIRED_VERSION_TEXT = '9.3.1\n';
 const SPEC_MISMATCH_FIX = 'Get Bazel 9.3.1, then run `bell check` again.';

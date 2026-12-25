@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CheckCrate } from '../check-plan.ts';
+import type { WorkspaceCrate } from '../workspace-plan.ts';
 import type { DirectStepEnd, LocalCheckPackage } from './outcome.ts';
 import type { DirectStep } from './plan.ts';
 
 import { checkCommandResultSchema } from '@rattlebell/contract/command-json';
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
 
+import { buildSpecWorkspaceCrate } from '../workspace-plan.fixtures.ts';
 import { getLocalCheckExitStatus, toLocalCheckPackages } from './outcome.ts';
 
 const refusalText = `error: \`area\` has goals that its tactic doesn't prove
@@ -22,17 +22,9 @@ found 1 error
 
 const succeeded: DirectStepEnd = { kind: 'succeeded' };
 
-const buildSpecCrate = (name: string, dependencyNames: string[]): CheckCrate =>
+const buildSpecCrate = (name: string, dependencyNames: string[]): WorkspaceCrate =>
 {
-  return {
-    name: packageNameSchema.parse(name),
-    version: versionSchema.parse('1.0.0'),
-    kind: 'library',
-    rootPath: 'src/lib.rt',
-    dependencyNames: dependencyNames.map((it) => packageNameSchema.parse(it)),
-    bazelPackage: name,
-    label: `//${name}:${name}`,
-  };
+  return buildSpecWorkspaceCrate({ name: name, dependencyNames: dependencyNames });
 };
 
 const buildSpecStep = (crateName: string, mnemonic: string): DirectStep =>
@@ -110,6 +102,12 @@ describe('toLocalCheckPackages', () =>
           goal: 'returns, line 4 : ⟦result ≡ 2⟧ where result = 1',
           place: { path: 'src/lib.rt', line: 3, column: 1 },
         },
+        goals: [
+          {
+            goal: 'returns, line 4 : ⟦result ≡ 2⟧ where result = 1',
+            place: { path: 'src/lib.rt', line: 3, column: 1 },
+          },
+        ],
       },
       {
         name: 'app',
