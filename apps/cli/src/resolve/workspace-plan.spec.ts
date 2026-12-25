@@ -479,6 +479,7 @@ rattle_binary(
     expect(error.code).toBe('check-path-unsupported');
     expect(error.message).toContain('geometry');
     expect(error.fix).toContain('Ask the owner of geometry');
+    expect(error.fix).toContain('holds no control character, :, \\ or =,');
   });
 
   it('answers the errors of the walk with a fix that names bell check', () =>
