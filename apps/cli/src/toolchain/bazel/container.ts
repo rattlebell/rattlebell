@@ -1,25 +1,37 @@
-import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
+import type {
+  ChildProcessEnd,
+  ChildProcessLineReporter,
+  ChildProcessTimeout,
+} from '@rattlebell/child-process/child-process';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { ReportCommandEvent } from '../../command.ts';
-import type { HostUser } from '../host.ts';
+import type { DockerRunFailedCode } from '../docker/faults.ts';
+import type { HostUser, VerifiedBuildCommandText } from '../host.ts';
 import type { RattleTreeFolderFound } from '../rattle-home.ts';
 import type { Bazel } from './bazel.ts';
 
 import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
 
+import { hasSucceeded } from '@rattlebell/child-process/child-process';
+
 import { getSystemErrorCode } from '../../lib/file-system.ts';
 import { findDockerFault, loadBindMounts, runDockerContainer } from '../docker/client.ts';
 import { loadRattleTreeFolders } from '../rattle-tree.ts';
 import {
+  buildBazelContainerName,
   buildBazelDockerRun,
-  buildCheckContainerName,
   buildFileReadDockerRun,
   buildVersionMismatchFix,
+  buildVersionTimedOutFix,
   findContainerHostFault,
-  VERSION_TIMED_OUT_FIX,
+  findContainerTrialHostFault,
 } from './container-plan.ts';
+import { buildTrialScriptFix } from './trial-script-fix.ts';
+
+// The code of runDockerContainer for a script Docker could not run, and for no other fault of a trial.
+const TRIAL_RUN_FAILED_CODE = 'build-failed';
 
 // Bazel in the image of the checker. The folders it reads and writes stand in the container at their paths of this
 // machine, so a command of a plan holds as it is.
@@ -30,12 +42,14 @@ export const createContainerBazel = async (params: {
   platform: string;
   // The environment of the docker client, without the variables of bell.
   env: Record<string, string>;
+  // Bounds the probe of docker and each read of a file; a run of Bazel brings its own.
   timeout: ChildProcessTimeout | null;
+  commandText: VerifiedBuildCommandText;
   report: ReportCommandEvent;
 }): Promise<BellResult<Bazel>> =>
 {
   const dockerFault = await findDockerFault({
-    commandText: 'bell check',
+    commandText: params.commandText,
     folderPath: params.workspaceFolderPath,
     env: params.env,
     timeout: params.timeout,
@@ -53,14 +67,14 @@ export const createContainerBazel = async (params: {
     return treeFolders;
   }
 
-  // The folder of the workspace also holds the build events.
-  const checkFolderPath = dirname(params.workspaceFolderPath);
+  // The folder of the workspace also holds the other files Bazel writes for the command, such as the build events.
+  const outputFolderPath = dirname(params.workspaceFolderPath);
   const bindMounts = await loadBindMounts([
     ...treeFolders.value.map((folder) =>
     {
       return { hostPath: folder.sourcePath, containerPath: folder.path, isReadOnly: true };
     }),
-    { hostPath: checkFolderPath, containerPath: checkFolderPath, isReadOnly: false },
+    { hostPath: outputFolderPath, containerPath: outputFolderPath, isReadOnly: false },
   ]);
 
   if (!bindMounts.success)
@@ -70,36 +84,81 @@ export const createContainerBazel = async (params: {
 
   params.report({
     kind: 'activity',
-    label: 'Starting Bazel in Docker; the first run downloads its image',
+    label: 'Starting a container of Docker; the first run downloads its image',
     progress: null,
   });
 
   const workspacePathSha256Hex = createHash('sha256').update(params.workspaceFolderPath).digest('hex');
-  const containerName = buildCheckContainerName(params.user.userId, workspacePathSha256Hex);
+  const containerName = buildBazelContainerName(params.user.userId, workspacePathSha256Hex);
 
-  // What every container of the check has in common.
-  const checkContainerSettings = {
-    commandText: 'bell check',
+  // What every container of the command has in common.
+  const containerSettings = {
+    commandText: params.commandText,
     platform: params.platform,
-    runFailedCode: 'docker-run-failed',
     env: params.env,
-    timeout: params.timeout,
-  } as const;
+  };
+
+  const runInWorkspace = (workspaceRun: {
+    command: string[];
+    // The program of the command, in the middle of a sentence of an error.
+    programText: string;
+    runFailedCode: DockerRunFailedCode;
+    timeout: ChildProcessTimeout | null;
+    onLine: ChildProcessLineReporter;
+  }): Promise<BellResult<ChildProcessEnd>> =>
+  {
+    const run = buildBazelDockerRun({
+      command: workspaceRun.command,
+      containerName: containerName,
+      workspaceFolderPath: params.workspaceFolderPath,
+      bindMounts: bindMounts.value,
+      user: params.user,
+    });
+
+    return runDockerContainer({
+      ...containerSettings,
+      run: run,
+      programText: workspaceRun.programText,
+      runFailedCode: workspaceRun.runFailedCode,
+      timeout: workspaceRun.timeout,
+      onLine: workspaceRun.onLine,
+    });
+  };
 
   return {
     success: true,
     value: {
-      run: (command, onLine) =>
+      run: (bazelRun) =>
       {
-        const run = buildBazelDockerRun({
-          command: command,
-          containerName: containerName,
-          workspaceFolderPath: params.workspaceFolderPath,
-          bindMounts: bindMounts.value,
-          user: params.user,
+        return runInWorkspace({
+          command: bazelRun.command,
+          programText: 'Bazel',
+          runFailedCode: 'docker-run-failed',
+          timeout: bazelRun.timeout,
+          onLine: bazelRun.onLine,
+        });
+      },
+      runTrial: async (trialRun) =>
+      {
+        const end = await runInWorkspace({
+          command: [trialRun.scriptPath, ...trialRun.scriptArguments],
+          programText: `the trial script ${trialRun.scriptPath}`,
+          runFailedCode: TRIAL_RUN_FAILED_CODE,
+          timeout: null,
+          onLine: trialRun.onLine,
         });
 
-        return runDockerContainer({ ...checkContainerSettings, run: run, programText: 'Bazel', onLine: onLine });
+        // Docker prints what the system answered, so the fix leads to its output first.
+        if (!end.success && end.error.code === TRIAL_RUN_FAILED_CODE)
+        {
+          const fix = `Read the Docker output ${params.commandText} reported before this error. ${
+            buildTrialScriptFix(params.commandText)
+          }`;
+
+          return { success: false, error: { ...end.error, fix: fix } };
+        }
+
+        return end;
       },
       loadFileStart: async (path, byteCount) =>
       {
@@ -109,9 +168,11 @@ export const createContainerBazel = async (params: {
         try
         {
           const end = await runDockerContainer({
-            ...checkContainerSettings,
+            ...containerSettings,
             run: run,
             programText: 'the reader of a file of Bazel',
+            runFailedCode: 'docker-run-failed',
+            timeout: params.timeout,
             onLine: (stream, line) =>
             {
               if (stream === 'stdout')
@@ -121,7 +182,7 @@ export const createContainerBazel = async (params: {
             },
           });
 
-          if (!end.success || end.value.kind !== 'exited' || end.value.exitCode !== 0)
+          if (!end.success || !hasSucceeded(end.value))
           {
             return null;
           }
@@ -143,11 +204,20 @@ export const createContainerBazel = async (params: {
           end: run.end,
           failedActionExitCodes: run.failedActionExitCodes,
           platform: params.platform,
+          commandText: params.commandText,
+        });
+      },
+      findTrialHostFault: (end) =>
+      {
+        return findContainerTrialHostFault({
+          end: end,
+          platform: params.platform,
+          commandText: params.commandText,
         });
       },
       versionProbe: {
-        mismatchFix: buildVersionMismatchFix(params.user.userId),
-        timedOutFix: VERSION_TIMED_OUT_FIX,
+        mismatchFix: buildVersionMismatchFix(params.user.userId, params.commandText),
+        timedOutFix: buildVersionTimedOutFix(params.commandText),
         reportStderrLine: (line) =>
         {
           params.report({ kind: 'compiler-output', stream: 'stderr', line: line });

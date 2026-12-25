@@ -23,12 +23,14 @@ export type NodeAppBundle = NodeAppBundleWritten | NodeAppBundleNoticesFailed;
 const REQUIRE_SHIM = `import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);`;
 
-// Bundles the entry with every dependency into one ESM file for node 24, and writes the notices of the packages the
-// bundle holds to noticesPath. On a notices failure the bundle stays written and the notices file is absent.
+// Bundles the entry with every dependency into one ESM file, and writes the notices of the packages the bundle holds to
+// noticesPath. On a notices failure the bundle stays written and the notices file is absent.
 export const bundleNodeApp = async (params: {
   // The entry point and the out file are relative to the working directory.
   entryPoint: string;
   outFile: string;
+  // The lowest Node.js the bundle runs on.
+  target: `node${number}`;
   workingDirectory: string;
   noticesPath: string;
 }): Promise<NodeAppBundle> =>
@@ -44,7 +46,7 @@ export const bundleNodeApp = async (params: {
     bundle: true,
     platform: 'node',
     format: 'esm',
-    target: 'node24',
+    target: params.target,
     banner: {
       js: `#!/usr/bin/env node
 ${REQUIRE_SHIM}`,

@@ -1,5 +1,7 @@
 import type { PackageName } from '@rattlebell/contract/names';
 
+import { getOrBuildValue } from './get-or-build-value.ts';
+
 // Each name loads once; a later call takes the answer of the first, a failure too.
 export const memoizeLoad = <TLoaded>(
   load: (name: PackageName) => Promise<TLoaded>,
@@ -9,17 +11,6 @@ export const memoizeLoad = <TLoaded>(
 
   return (name) =>
   {
-    const started = loads.get(name);
-
-    if (started !== undefined)
-    {
-      return started;
-    }
-
-    const loading = load(name);
-
-    loads.set(name, loading);
-
-    return loading;
+    return getOrBuildValue(loads, name, () => load(name));
   };
 };

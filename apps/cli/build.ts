@@ -13,8 +13,9 @@ for (const fileName of ['LICENSE', 'NOTICE'])
 }
 
 const bundle = await bundleNodeApp({
-  entryPoint: 'src/main.ts',
+  entryPoint: 'src/bell.ts',
   outFile: 'dist/bell.mjs',
+  target: 'node22.15',
   workingDirectory: import.meta.dirname,
   noticesPath: join(import.meta.dirname, 'THIRD-PARTY-NOTICES'),
 });

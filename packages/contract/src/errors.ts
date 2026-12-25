@@ -15,6 +15,7 @@ export const bellErrorStatus = {
   'github-account-mismatch': 403,
   'no-trusted-publisher': 403,
   'not-found': 404,
+  'proof-kit-not-found': 404,
   'name-taken': 409,
   'version-exists': 409,
   'unpublish-window-closed': 409,
@@ -32,9 +33,11 @@ export const bellErrorStatus = {
   'internal': 500,
   'not-implemented': 501,
   'github-unreachable': 502,
+  'proof-kit-unavailable': 503,
   'manifest-not-found': null,
   'lockfile-frozen': null,
   'resolution-conflict': null,
+  'resolution-gave-up': null,
   'version-unsatisfied': null,
   'release-age-unmet': null,
   'version-yanked': null,
@@ -49,7 +52,6 @@ export const bellErrorStatus = {
   'docker-run-failed': null,
   'docker-build-aborted': null,
   'proof-kit-not-installed': null,
-  'proof-kit-not-found': null,
   'disk-space-insufficient': null,
   'rattle-tree-incomplete': null,
   'bazel-not-found': null,
@@ -69,6 +71,7 @@ export const bellErrorStatus = {
   'crate-links-blocked': null,
   'tarball-exists': null,
   'not-in-graph': null,
+  'confirmation-required': null,
 } as const satisfies Record<string, number | null>;
 
 export type BellErrorCode = keyof typeof bellErrorStatus;

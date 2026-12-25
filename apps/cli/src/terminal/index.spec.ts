@@ -1,8 +1,14 @@
+import { PassThrough } from 'node:stream';
+
 import { describe, expect, it } from 'vitest';
 
-import type { TerminalScreen } from './index.ts';
+import type { AskPerson } from '../command.ts';
+import type { RecordedTerminalOutput } from '../testing/terminal-output.ts';
+import type { TerminalInput, TerminalScreen } from './index.ts';
+import type { TerminalRenderer } from './render.ts';
 
-import { pickRenderMode } from './index.ts';
+import { buildRecordedTerminalOutput } from '../testing/terminal-output.ts';
+import { createAskPerson, createTerminalRenderer, pickRenderMode } from './index.ts';
 
 const screen: TerminalScreen = { getColumns: () => 80, hasColors: true };
 const screenWithoutWidth: TerminalScreen = { getColumns: () => 0, hasColors: true };
@@ -53,5 +59,91 @@ describe('pickRenderMode', () =>
   it('hands the screen to the live mode', () =>
   {
     expect(pickRenderMode({ isJson: false, screen: screen, env: {} })).toEqual({ kind: 'live', screen: screen });
+  });
+});
+
+type SpecQuestion = {
+  askPerson: AskPerson | null;
+  renderer: TerminalRenderer;
+  recorded: RecordedTerminalOutput;
+};
+
+const setUpSpecQuestion = (params: {
+  isJson: boolean;
+  screen: TerminalScreen | null;
+  input: TerminalInput | null;
+  env: Record<string, string>;
+}): SpecQuestion =>
+{
+  const recorded = buildRecordedTerminalOutput();
+  const renderer = createTerminalRenderer({
+    isJson: params.isJson,
+    screen: params.screen,
+    env: params.env,
+    output: recorded.output,
+    seed: 0,
+  });
+
+  return {
+    askPerson: createAskPerson({ ...params, renderer: renderer }),
+    renderer: renderer,
+    recorded: recorded,
+  };
+};
+
+const buildSpecInput = (text: string): TerminalInput =>
+{
+  const stream = new PassThrough();
+  stream.write(text);
+
+  return { openStream: () => stream };
+};
+
+describe('createAskPerson', () =>
+{
+  it.each<
+    {
+      title: string;
+      isJson: boolean;
+      screen: TerminalScreen | null;
+      input: TerminalInput | null;
+      env: Record<string, string>;
+    }
+  >([
+    { title: 'under --json', isJson: true, screen: screen, input: buildSpecInput(''), env: {} },
+    { title: 'in CI', isJson: false, screen: screen, input: buildSpecInput(''), env: { CI: 'true' } },
+    { title: 'with stderr in a file', isJson: false, screen: null, input: buildSpecInput(''), env: {} },
+    { title: 'with a pipe on stdin', isJson: false, screen: screen, input: null, env: {} },
+  ])('is null $title', (testCase) =>
+  {
+    expect(setUpSpecQuestion(testCase).askPerson).toBeNull();
+  });
+
+  it('asks on a dumb terminal, which shows plain lines', () =>
+  {
+    const question = setUpSpecQuestion({
+      isJson: false,
+      screen: screen,
+      input: buildSpecInput(''),
+      env: { TERM: 'dumb' },
+    });
+
+    expect(question.askPerson).not.toBeNull();
+  });
+
+  it('closes the live line, writes the question without its control characters, and answers each line', async () =>
+  {
+    const question = setUpSpecQuestion({
+      isJson: false,
+      screen: screen,
+      input: buildSpecInput('yes\nno\n'),
+      env: {},
+    });
+    question.renderer.renderEvent({ kind: 'activity', label: 'Working', progress: null });
+
+    expect(await question.askPerson?.('Go \x1b[2Jon?')).toBe('yes');
+    expect(question.recorded.stderr.slice(-2)).toEqual(['\r\x1b[K', 'Go on?\n']);
+    expect(await question.askPerson?.('And on?')).toBe('no');
+    expect(question.recorded.stderr.at(-1)).toBe('And on?\n');
   });
 });

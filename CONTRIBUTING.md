@@ -1,7 +1,5 @@
 # Contributing
 
-rattlebell is in alpha, and its source moves into this repository part by part.
-
 ## Issues
 
 [Open an issue](https://github.com/rattlebell/rattlebell/issues/new) for a bug, a question, or an idea. For a bug, three things help most:

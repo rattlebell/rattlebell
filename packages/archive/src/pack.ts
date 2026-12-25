@@ -37,6 +37,36 @@ const GZIP_OS_BYTE_OFFSET = 9;
 // zlib writes the OS it was built on into the header; 255 (unknown) makes the bytes equal on every platform.
 const GZIP_OS_UNKNOWN = 255;
 
+// Runs one read of the package folder. The error itself names the path that failed, since tar reads many files in one
+// call; only the read of a file that is already open names none. An error without a system code is a bug and stays
+// thrown.
+const attemptPackageRead = async <T>(folderPath: string, read: () => Promise<T>): Promise<BellResult<T>> =>
+{
+  try
+  {
+    return { success: true, value: await read() };
+  }
+  catch (e)
+  {
+    if (!(e instanceof Error && 'code' in e && typeof e.code === 'string'))
+    {
+      throw e;
+    }
+
+    const failedPath = 'path' in e && typeof e.path === 'string' ? e.path : folderPath;
+
+    return {
+      success: false,
+      error: {
+        code: 'file-system-failed',
+        message: `rattlebell could not read "${failedPath}" for the pack: the file system answered ${e.code}.`,
+        fix:
+          `Find why the file system answered ${e.code} for "${failedPath}", such as a folder of another user or a file a running build deleted. Fix that cause, or move "${failedPath}" out of the package folder, then run the same bell command again.`,
+      },
+    };
+  }
+};
+
 const loadPackedManifest = async (folderPath: string): Promise<BellResult<PackedManifest>> =>
 {
   const manifestPath = path.join(folderPath, MANIFEST_FILE_NAME);
@@ -63,7 +93,7 @@ const loadPackedManifest = async (folderPath: string): Promise<BellResult<Packed
 };
 
 // Walks below the folder without following a link, children in code-unit order, and answers the packable files in
-// that order or the first refusal.
+// that order, or the first refusal or failed read.
 const findPackableFiles = async (params: {
   folderPath: string;
   relativeFolderPath: string;
@@ -72,12 +102,30 @@ const findPackableFiles = async (params: {
   manifestSizeBytes: number;
 }): Promise<BellError | null> =>
 {
-  const names = (await readdir(path.join(params.folderPath, params.relativeFolderPath))).toSorted(compareCodeUnits);
+  const names = await attemptPackageRead(params.folderPath, () =>
+  {
+    return readdir(path.join(params.folderPath, params.relativeFolderPath));
+  });
 
-  for (const name of names)
+  if (!names.success)
+  {
+    return names.error;
+  }
+
+  for (const name of names.value.toSorted(compareCodeUnits))
   {
     const entryPath = params.relativeFolderPath === '' ? name : `${params.relativeFolderPath}/${name}`;
-    const stats = await lstat(path.join(params.folderPath, entryPath));
+    const entryStats = await attemptPackageRead(
+      params.folderPath,
+      () => lstat(path.join(params.folderPath, entryPath)),
+    );
+
+    if (!entryStats.success)
+    {
+      return entryStats.error;
+    }
+
+    const stats = entryStats.value;
 
     if (stats.isSymbolicLink())
     {
@@ -150,7 +198,7 @@ const buildDeterministicTarball = async (params: {
   folderPath: string;
   entryPaths: string[];
   manifestBytes: Buffer;
-}): Promise<Uint8Array> =>
+}): Promise<BellResult<Uint8Array>> =>
 {
   const pack = new Pack({
     cwd: params.folderPath,
@@ -182,11 +230,17 @@ const buildDeterministicTarball = async (params: {
   }
 
   pack.end();
-  const tarBytes = await pack.concat();
-  const gzipBytes = gzipSync(tarBytes, { level: GZIP_LEVEL });
+  const tarBytes = await attemptPackageRead(params.folderPath, () => pack.concat());
+
+  if (!tarBytes.success)
+  {
+    return tarBytes;
+  }
+
+  const gzipBytes = gzipSync(tarBytes.value, { level: GZIP_LEVEL });
   gzipBytes[GZIP_OS_BYTE_OFFSET] = GZIP_OS_UNKNOWN;
 
-  return new Uint8Array(gzipBytes);
+  return { success: true, value: new Uint8Array(gzipBytes) };
 };
 
 // A crate name holds only [a-z0-9_], so the name needs no escaping.
@@ -220,12 +274,18 @@ export const packPackageFolder = async (folderPath: string): Promise<BellResult<
   }
 
   const entryPaths = filePaths.toSorted(compareCodeUnits);
-  const bytes = await buildDeterministicTarball({
+  const tarball = await buildDeterministicTarball({
     folderPath: folderPath,
     entryPaths: entryPaths,
     manifestBytes: manifestBytes,
   });
 
+  if (!tarball.success)
+  {
+    return tarball;
+  }
+
+  const bytes = tarball.value;
   const sizeRefusal = checkCompressedArchiveSize(bytes.byteLength, packageArchiveRules);
 
   if (sizeRefusal !== null)

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readlink, realpath, unlink } from 'node:fs/promises';
+import { readdir, readlink, realpath, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -8,7 +8,12 @@ import type { PackageName } from '@rattlebell/contract/names';
 import { listPackageEntries, packageNameSchema } from '@rattlebell/contract/names';
 
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/build-plan.ts';
-import { attemptFileSystemCall, attemptFileSystemCallTolerating, saveLinkAtomically } from './file-system.ts';
+import {
+  attemptFileSystemCall,
+  attemptFileSystemCallTolerating,
+  createFolder,
+  saveLinkAtomically,
+} from './file-system.ts';
 
 // What a call of saveCrateLinks did to the links; a crate it names in neither list kept its link.
 export type CrateLinkChanges = {
@@ -98,11 +103,7 @@ export const saveCrateLinks = async (params: {
 }): Promise<BellResult<CrateLinkChanges>> =>
 {
   const cratesFolderPath = join(params.projectFolderPath, CRATE_LINKS_FOLDER_PATH);
-  const created = await attemptFileSystemCall({
-    action: 'create the folder',
-    path: cratesFolderPath,
-    call: () => mkdir(cratesFolderPath, { recursive: true }),
-  });
+  const created = await createFolder({ folderPath: cratesFolderPath });
 
   if (!created.success)
   {

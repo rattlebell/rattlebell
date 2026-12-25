@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest';
 
+import type { ListedProofKit } from './toolchains.ts';
+
 import { packageNameSchema } from './names.ts';
 import {
   buildProofKitArchiveKey,
   buildProofKitArchivePath,
+  buildProofKitReleaseAssetName,
+  buildProofKitReleaseAssetUrl,
+  buildProofKitReleaseTag,
   buildTarballKey,
   buildTarballPath,
   buildTestedToolchainArchiveKey,
   buildTestedToolchainArchivePath,
   buildToolchainArchiveKey,
   buildToolchainArchivePath,
+  isProofKitReleaseAsset,
+  isProofKitReleaseTag,
   parseRegistryArchivePath,
   parseTarballPath,
 } from './registry-layout.ts';
@@ -119,6 +126,65 @@ describe('buildProofKitArchivePath', () =>
 
     expect(path).toBe(`/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tar.zst`);
     expect(parseTarballPath(path)).toBeNull();
+  });
+});
+
+describe('the release of a proof kit', () =>
+{
+  const kit: ListedProofKit = {
+    target: 'x86_64-linux',
+    rattle: RATTLE_REVISION,
+    proofKitIntegrity: PROOF_KIT_INTEGRITY,
+    sizeBytes: 401_792_428,
+  };
+  const tag = `proof-kit-x86_64-linux-${RATTLE_REVISION}-${PROOF_KIT_HEX_DIGEST}`;
+  const asset = { name: `${tag}.tar.zst`, sizeBytes: 401_792_428, digest: `sha256:${PROOF_KIT_HEX_DIGEST}` };
+
+  it('is tagged by the target and the commit of the toolchain and by the SHA-256 of the kit', () =>
+  {
+    expect(buildProofKitReleaseTag(kit)).toBe(tag);
+    expect(isProofKitReleaseTag(tag)).toBe(true);
+  });
+
+  it.each([
+    'cli-v0.7.0',
+    `v1-${tag}`,
+    `${tag}\n`,
+    `${tag}-1`,
+    'proof-kit-',
+    `proof-kit-${RATTLE_REVISION}-${PROOF_KIT_HEX_DIGEST}`,
+    `proof-kit-aarch64-linux-${RATTLE_REVISION}-${PROOF_KIT_HEX_DIGEST}`,
+    `proof-kit-x86_64-linux-1.0.0-${PROOF_KIT_HEX_DIGEST}`,
+    `proof-kit-x86_64-linux-${RATTLE_REVISION.slice(1)}-${PROOF_KIT_HEX_DIGEST}`,
+    `proof-kit-x86_64-linux-${RATTLE_REVISION}-${PROOF_KIT_HEX_DIGEST.toUpperCase()}`,
+    `proof-kit-x86_64-linux-${RATTLE_REVISION}-${PROOF_KIT_HEX_DIGEST.slice(1)}`,
+  ])('has no tag of the form %j', (otherTag) =>
+  {
+    expect(isProofKitReleaseTag(otherTag)).toBe(false);
+  });
+
+  it('holds one asset named as the tag, at the download address of the public repository', () =>
+  {
+    expect(buildProofKitReleaseAssetName(kit)).toBe(`${tag}.tar.zst`);
+    expect(buildProofKitReleaseAssetUrl(kit)).toBe(
+      `https://github.com/rattlebell/rattlebell/releases/download/${tag}/${tag}.tar.zst`,
+    );
+  });
+
+  it('accepts the asset with the name, the size, and the SHA-256 of the kit', () =>
+  {
+    expect(isProofKitReleaseAsset(kit, asset)).toBe(true);
+  });
+
+  it.each([
+    { case: 'another name', asset: { ...asset, name: 'proof-kit.tar.zst' } },
+    { case: 'another size', asset: { ...asset, sizeBytes: 401_792_427 } },
+    { case: 'another digest', asset: { ...asset, digest: `sha256:${'0'.repeat(64)}` } },
+    { case: 'a digest without its algorithm', asset: { ...asset, digest: PROOF_KIT_HEX_DIGEST } },
+    { case: 'no digest', asset: { ...asset, digest: null } },
+  ])('refuses an asset with $case', (testCase) =>
+  {
+    expect(isProofKitReleaseAsset(kit, testCase.asset)).toBe(false);
   });
 });
 

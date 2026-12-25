@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { VersionYank } from '@rattlebell/contract/index-document';
 import type { LockedPackage } from '@rattlebell/contract/lockfile';
-
-import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
+import type { Manifest } from '@rattlebell/contract/manifest';
 
 import type { PassedOverPackage } from '../resolve/resolve.ts';
 import type { CombinationRefusal } from '../resolve/version-refusals.ts';
+import type { AddResult } from './add.ts';
 import type { InstallResult } from './install.ts';
+
+import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 
 import { countTerminalWrites } from '../testing/command-context.ts';
 import {
@@ -34,9 +36,11 @@ import {
   toSpecName,
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
+import { SPEC_LOCKED_TOOLCHAIN } from '../testing/project-crates.ts';
 import { addCommand } from './add.ts';
 import { formatInstallSummary, installCommand } from './install.ts';
 import { removeCommand } from './remove.ts';
+import { updateCommand } from './update.ts';
 
 vi.mock('../lib/project.ts', async () =>
 {
@@ -115,6 +119,86 @@ const setUpHttpWithJson = (acceptedCombinations: Record<string, string>[]): void
   specWorld.manifest = buildSpecManifest({ http: '^1.0.0', json: '^1.0.0' });
 };
 
+const runAdd = (argument: string, isUnsafe: boolean): Promise<BellResult<AddResult>> =>
+{
+  return addCommand.run(
+    { options: { 'unsafe': isUnsafe, 'allow-failed-proof': false }, positionals: [argument] },
+    buildSpecCommandContext(),
+  );
+};
+
+// Each command that installs, on the project of setUpTwoRegistryDependencies, and the manifest it leaves there.
+const installingCommands: { title: string; run: () => Promise<BellResult<unknown>>; manifest: Manifest; }[] = [
+  {
+    title: 'bell add',
+    run: () => runAdd('json@^1.2.0', false),
+    manifest: buildSpecManifest({ json: '^1.2.0', acme__file_path: '^2.0.0' }),
+  },
+  {
+    title: 'bell add --unsafe',
+    run: () => runAdd('json@^1.2.0', true),
+    manifest: buildSpecManifest({ acme__file_path: '^2.0.0' }, { unsafeDependencies: { json: '^1.2.0' } }),
+  },
+  {
+    title: 'bell remove',
+    run: () => removeCommand.run({ options: {}, positionals: ['acme__file_path'] }, buildSpecCommandContext()),
+    manifest: buildSpecManifest({ json: '^1.0.0' }),
+  },
+  {
+    title: 'bell install',
+    run: () => runInstall(null),
+    manifest: buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' }),
+  },
+  {
+    title: 'bell update',
+    run: () => updateCommand.run({ options: {}, positionals: [] }, buildSpecCommandContext()),
+    manifest: buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' }),
+  },
+];
+
+describe('each command that installs', () =>
+{
+  beforeEach(() =>
+  {
+    resetSpecWorld();
+    setUpTwoRegistryDependencies();
+  });
+
+  it.each(installingCommands)('$title keeps an edit of both project files made while it resolves', async (command) =>
+  {
+    const description = 'Edited while the command resolved.';
+
+    specWorld.editDuringIndexRead = () =>
+    {
+      specWorld.manifest = { ...specWorld.manifest, description: description };
+      specWorld.lockfile = { ...buildSpecLockfile({}), toolchain: SPEC_LOCKED_TOOLCHAIN };
+    };
+
+    expect(await command.run()).toMatchObject({ success: true });
+    expect(specWorld.manifest).toEqual({ ...command.manifest, description: description });
+    expect(specWorld.savedLockfiles).toMatchObject([{ toolchain: SPEC_LOCKED_TOOLCHAIN }]);
+  });
+
+  it.each(installingCommands)('$title answers a failed record of the project and writes nothing', async (command) =>
+  {
+    specWorld.linkedProjectFailure = {
+      code: 'file-system-failed',
+      message: 'rattlebell could not create the folder /store/.projects: the file system answered EACCES.',
+      fix: 'Fix the rights of /store.',
+    };
+
+    expect(await command.run()).toEqual({ success: false, error: specWorld.linkedProjectFailure });
+    expect(specWorld.writes).toEqual([]);
+    expect(specWorld.tarballFetches).toEqual([]);
+  });
+
+  it.each(installingCommands)('$title writes nothing to the terminal', async (command) =>
+  {
+    expect(await countTerminalWrites(command.run)).toBe(0);
+    expect(specWorld.savedLinks).toHaveLength(1);
+  });
+});
+
 describe('installCommand', () =>
 {
   beforeEach(() =>
@@ -163,23 +247,6 @@ describe('installCommand', () =>
     expect(specWorld.linkedProjectFolderPaths).toEqual([SPEC_PROJECT_FOLDER_PATH]);
   });
 
-  it('answers the failure of the record of the project and fetches and links nothing', async () =>
-  {
-    setUpTwoRegistryDependencies();
-    specWorld.linkedProjectFailure = {
-      code: 'file-system-failed',
-      message: 'rattlebell could not create the folder /store/.projects: the file system answered EACCES.',
-      fix: 'Fix the rights of /store.',
-    };
-
-    const installed = await runInstall(null);
-
-    expect(installed).toEqual({ success: false, error: specWorld.linkedProjectFailure });
-    expect(specWorld.writes).toEqual([]);
-    expect(specWorld.tarballFetches).toEqual([]);
-    expect(specWorld.savedLinks).toEqual([]);
-  });
-
   it('keeps the tested toolchain of the lockfile when it writes the lockfile', async () =>
   {
     setUpTwoRegistryDependencies();
@@ -204,16 +271,11 @@ describe('installCommand', () =>
   it('keeps the toolchain entry of the lockfile when it writes the lockfile', async () =>
   {
     setUpTwoRegistryDependencies();
-    const toolchain = {
-      rattle: rattleRevisionSchema.parse('a'.repeat(40)),
-      target: 'x86_64-linux' as const,
-      integrity: buildSpecIntegrity('rattle', '1.0.0'),
-    };
-    specWorld.lockfile = { ...buildSpecLockfile({}), toolchain: toolchain };
+    specWorld.lockfile = { ...buildSpecLockfile({}), toolchain: SPEC_LOCKED_TOOLCHAIN };
 
     await runInstall(null);
 
-    expect(specWorld.savedLockfiles).toEqual([{ ...lockedTwoRegistryDependencies, toolchain: toolchain }]);
+    expect(specWorld.savedLockfiles).toEqual([{ ...lockedTwoRegistryDependencies, toolchain: SPEC_LOCKED_TOOLCHAIN }]);
   });
 
   it('answers the packages it fetched as downloaded, and the link changes of saveCrateLinks as they are', async () =>
@@ -322,7 +384,7 @@ describe('installCommand', () =>
 
   it('installs a waived package from a frozen lockfile whose index document does not load, and reports it as unchecked', async () =>
   {
-    specWorld.manifest = buildSpecManifest({}, { json: '^1.0.0' });
+    specWorld.manifest = buildSpecManifest({}, { unsafeDependencies: { json: '^1.0.0' } });
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
     addSpecStoredPackage('json', '1.2.0');
 
@@ -360,7 +422,7 @@ rattlebell.lock is unchanged.
 Could not check 2 packages for a yank or the platform checks, because their index documents did not load: json, yaml. Nothing at json.`);
   });
 
-  it('appends a line per unsafe package, with the state of its version, and one per package with passed-over versions', () =>
+  it('appends a line per waived package, with its list and the state of its version, and one per package with passed-over versions', () =>
   {
     const text = installCommand.text({
       packages: lockedTwoRegistryDependencies.packages,
@@ -373,32 +435,58 @@ Could not check 2 packages for a yank or the platform checks, because their inde
           {
             name: toSpecName('json'),
             version: toSpecVersion('1.2.3'),
+            list: 'unsafeDependencies',
             state: 'pending',
+            platformRefusal: { kind: 'not-accepted', state: 'pending' },
             combinationRefusal: null,
           },
           {
             name: toSpecName('yaml'),
             version: toSpecVersion('1.3.0'),
+            list: 'unsafeDependencies',
             state: 'accepted',
+            platformRefusal: null,
             combinationRefusal: null,
           },
           {
             name: toSpecName('hello_anthropic'),
             version: toSpecVersion('1.0.0'),
+            list: 'unsafeDependencies',
             state: 'not-checked',
+            platformRefusal: { kind: 'not-accepted', state: 'not-checked' },
             combinationRefusal: null,
           },
           {
             name: toSpecName('http'),
             version: toSpecVersion('1.0.0'),
+            list: 'unsafeDependencies',
             state: 'accepted',
+            platformRefusal: null,
             combinationRefusal: httpCombinationMissing,
           },
           {
             name: toSpecName('toml'),
             version: toSpecVersion('1.0.0'),
+            list: 'unsafeDependencies',
             state: 'accepted',
+            platformRefusal: null,
             combinationRefusal: { kind: 'combinations-unlisted' },
+          },
+          {
+            name: toSpecName('ratgrep'),
+            version: toSpecVersion('0.1.0'),
+            list: 'failedProofDependencies',
+            state: 'refused',
+            platformRefusal: { kind: 'not-accepted', state: 'refused' },
+            combinationRefusal: null,
+          },
+          {
+            name: toSpecName('zip'),
+            version: toSpecVersion('0.2.0'),
+            list: 'failedProofDependencies',
+            state: 'accepted',
+            platformRefusal: null,
+            combinationRefusal: null,
           },
         ],
       },
@@ -423,6 +511,8 @@ The platform accepts yaml 1.3.0 now, so it no longer needs its entry in unsafeDe
 hello_anthropic 1.0.0 stands in unsafeDependencies, not checked by its registry.
 http 1.0.0 stands in unsafeDependencies: the platform accepted http 1.0.0 only with json 1.0.0.
 toml 1.0.0 stands in unsafeDependencies: accepted at the platform, but its registry does not list with which dependencies.
+ratgrep 0.1.0 stands in failedProofDependencies, refused at the platform.
+The platform accepts zip 0.2.0 now, so it no longer needs its entry in failedProofDependencies.
 Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (yanked), 1.2.4 (younger than the minimum release age until 2026-12-24T00:00:00.000Z), 1.2.3 (the platform accepted http 1.0.0 only with json 1.0.0), 1.2.2 (accepted at the platform, but its registry does not list with which dependencies).`);
   });
 
@@ -457,14 +547,14 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
     expect(specWorld.savedLockfiles).toEqual([]);
   });
 
-  it('installs a locked version the root waives, whatever the platform says, and reports its state', async () =>
+  it('installs a locked version the root waives by either list, and reports its list and its state', async () =>
   {
     publishSpecPackage('json', ['1.2.0'], { platforms: { '1.2.0': 'refused' } });
     publishSpecPackage('acme__file_path', ['2.1.0']);
     publishSpecPackage('hello_anthropic', ['1.0.0'], { isCheckedByPlatform: false });
     specWorld.manifest = buildSpecManifest({ acme__file_path: '^2.0.0' }, {
-      json: '^1.0.0',
-      hello_anthropic: '^1.0.0',
+      unsafeDependencies: { hello_anthropic: '^1.0.0' },
+      failedProofDependencies: { json: '1.2.0' },
     });
     specWorld.lockfile = lockedThreeRegistryDependencies;
 
@@ -475,8 +565,8 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
       value: {
         platform: {
           unsafe: [
-            { name: 'json', version: '1.2.0', state: 'refused' },
-            { name: 'hello_anthropic', version: '1.0.0', state: 'not-checked' },
+            { name: 'json', version: '1.2.0', list: 'failedProofDependencies', state: 'refused' },
+            { name: 'hello_anthropic', version: '1.0.0', list: 'unsafeDependencies', state: 'not-checked' },
           ],
         },
       },
@@ -734,24 +824,6 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
       }]);
     },
   );
-
-  it('writes nothing to the terminal in a run of install, add, or remove', async () =>
-  {
-    setUpTwoRegistryDependencies();
-    publishSpecPackage('yaml', ['0.3.0']);
-
-    const context = buildSpecCommandContext();
-
-    const writeCount = await countTerminalWrites(async () =>
-    {
-      await runInstall(null);
-      await addCommand.run({ options: { unsafe: false }, positionals: ['yaml'] }, context);
-      await removeCommand.run({ options: {}, positionals: ['yaml'] }, context);
-    });
-
-    expect(writeCount).toBe(0);
-    expect(specWorld.writes).toContain('manifest');
-  });
 });
 
 const lockedPathPackage: LockedPackage = { source: 'path', path: '../lib', dependencies: [] };

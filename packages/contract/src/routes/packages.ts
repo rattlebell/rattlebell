@@ -5,7 +5,12 @@ import { indexDocumentSchema } from '../index-document.ts';
 import { keywordQuerySchema } from '../keywords.ts';
 import { ARCHIVE_FILE_MAX_COUNT } from '../limits.ts';
 import { packageNameSchema, scopeSchema } from '../names.ts';
-import { platformCheckIdentitySchema, platformCheckSchema, platformCheckStateSchema } from '../platform-checks.ts';
+import {
+  latestPlatformChecksSchema,
+  platformCheckIdentitySchema,
+  platformCheckSchema,
+  platformCheckStateSchema,
+} from '../platform-checks.ts';
 import { versionSchema } from '../versions.ts';
 import { downloadCountSchema } from './downloads.ts';
 
@@ -26,6 +31,22 @@ const packageSummarySchema = z.object({
 });
 
 export type PackageSummary = z.infer<typeof packageSummarySchema>;
+
+const trendingPackagesSchema = z.object({
+  // The most weeklyDownloads first. A package whose weeklyDownloads is 0 or whose latestVersion is null is absent.
+  mostDownloaded: z.array(packageSummarySchema.extend({
+    latestVersion: versionSchema,
+    latestVersionPlatformCheckState: platformCheckStateSchema,
+  })),
+  // The latest firstPublishedAt first. A package whose latestVersion is null is listed too.
+  newest: z.array(packageSummarySchema.extend({
+    // The earliest publishedAt over all versions of the package, the yanked and the unpublished ones included, so no
+    // later change of a version moves the package.
+    firstPublishedAt: z.iso.datetime(),
+  })),
+});
+
+export type TrendingPackages = z.infer<typeof trendingPackagesSchema>;
 
 const versionFileSchema = z.object({
   // As the archive of the version names it, relative to the root of the package.
@@ -81,6 +102,17 @@ export const packagesRoutes = {
     }),
     response: z.object({ packages: z.array(packageSummarySchema), nextCursor: z.string().nullable() }),
   },
+  // At most TRENDING_PACKAGE_MAX_COUNT packages in each list, equal ones by name. Packages of every owner and of every
+  // platform check state appear, the examples too; a reader that shows fewer picks them itself. A new ranking is a new
+  // field.
+  getTrendingPackages: {
+    kind: 'json',
+    method: 'GET',
+    path: '/trending',
+    accepts: [],
+    request: z.object({}),
+    response: trendingPackagesSchema,
+  },
   // The files of a published version, in the order of its archive, one page at a time; folders follow from the paths.
   listVersionFiles: {
     kind: 'json',
@@ -108,7 +140,8 @@ export const packagesRoutes = {
     response: versionFileSchema.extend({ content: versionFileContentSchema }),
   },
   // The latest run of the platform check of a version under one toolchain, whose state can differ from the one its entry
-  // in the index document names; not-found when the version has no check under that toolchain.
+  // in the index document names; not-found when the version has no check under that toolchain. The target goes into
+  // the query, since a released checker calls the path without one.
   getPlatformCheck: {
     kind: 'json',
     method: 'GET',
@@ -116,5 +149,15 @@ export const packagesRoutes = {
     accepts: [],
     request: platformCheckIdentitySchema,
     response: platformCheckSchema,
+  },
+  // The first checks that finished last over all packages, accepted, refused, and undecided alike, and the checks that
+  // run now, at most LATEST_PLATFORM_CHECK_MAX_COUNT in each list. Packages of every owner appear, the examples too.
+  getLatestPlatformChecks: {
+    kind: 'json',
+    method: 'GET',
+    path: '/platform-checks/latest',
+    accepts: [],
+    request: z.object({}),
+    response: latestPlatformChecksSchema,
   },
 } satisfies RouteGroup;

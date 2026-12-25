@@ -60,13 +60,59 @@ describe('parseBuildEvents', () =>
   it('lists the label of a target built with success', () =>
   {
     expect(parseBuildEvents(formatBuildEventLines([builtTargetEvent])))
-      .toEqual({ builtLabels: ['//app:app'], failedActions: [] });
+      .toEqual({ builtLabels: ['//app:app'], failedActions: [], bodiesFileUris: {} });
+  });
+
+  it('lists the bodies file of each built library by its name, and no other file', () =>
+  {
+    const outputFolderUri = 'file:///cache/execroot/_main/bazel-out/k8-fastbuild/bin';
+    // The form of a recorded run; the path of its cache is shortened, and the last two files are written by hand.
+    const events = [
+      {
+        id: { namedSet: { id: '71' } },
+        namedSetOfFiles: {
+          files: [
+            {
+              name: 'hole_lib/hole_lib.rtb',
+              uri: `${outputFolderUri}/hole_lib/hole_lib.rtb`,
+              pathPrefix: ['bazel-out', 'k8-fastbuild', 'bin'],
+              digest: 'e2e77b35bb82958f0a26ae6264a15ba1a4b5702edf11124a0c5da11663118445',
+              length: '406',
+            },
+          ],
+          fileSets: [{ id: '72' }],
+        },
+      },
+      {
+        id: { namedSet: { id: '72' } },
+        namedSetOfFiles: {
+          files: [
+            {
+              name: 'external/rattle+/library/global/global.rtb',
+              uri: `${outputFolderUri}/external/rattle+/library/global/global.rtb`,
+            },
+            { name: 'hole_lib/hole_lib.rtc', uri: `${outputFolderUri}/hole_lib/hole_lib.rtc` },
+            { name: 'idle_lib/idle_lib.rtb' },
+          ],
+        },
+      },
+      { id: { namedSet: { id: '73' } }, namedSetOfFiles: { fileSets: [{ id: '72' }] } },
+    ];
+
+    expect(parseBuildEvents(formatBuildEventLines(events))).toEqual({
+      builtLabels: [],
+      failedActions: [],
+      bodiesFileUris: {
+        'hole_lib/hole_lib.rtb': `${outputFolderUri}/hole_lib/hole_lib.rtb`,
+        'external/rattle+/library/global/global.rtb': `${outputFolderUri}/external/rattle+/library/global/global.rtb`,
+      },
+    });
   });
 
   it('lists no label of a target that failed or that Bazel aborted', () =>
   {
     expect(parseBuildEvents(formatBuildEventLines([failedTargetEvent, abortedTargetEvent])))
-      .toEqual({ builtLabels: [], failedActions: [] });
+      .toEqual({ builtLabels: [], failedActions: [], bodiesFileUris: {} });
   });
 
   it('reads a failed action with its stderr file and the detail of its spawn', () =>
@@ -125,7 +171,7 @@ describe('parseBuildEvents', () =>
     const event = buildSpecFailedActionEvent({ label: '//lib:lib', action: { success: true, type: 'RattleTheorem' } });
 
     expect(parseBuildEvents(formatBuildEventLines([event])))
-      .toEqual({ builtLabels: [], failedActions: [] });
+      .toEqual({ builtLabels: [], failedActions: [], bodiesFileUris: {} });
   });
 
   it('reads a label of the main repository in its canonical form and skips a built target of another', () =>
@@ -144,6 +190,7 @@ describe('parseBuildEvents', () =>
         { packageName: 'lib', mnemonic: 'RattleContracts', spawnCode: null, exitCode: 1, stderr: null },
         { packageName: null, mnemonic: 'RattleTake', spawnCode: null, exitCode: 1, stderr: null },
       ],
+      bodiesFileUris: {},
     });
   });
 
@@ -180,11 +227,11 @@ describe('parseBuildEvents', () =>
     const cutOffLine = JSON.stringify(failedTheoremActionEvent).slice(0, 80);
 
     expect(parseBuildEvents(`not json\n\n${fullLines}${cutOffLine}`))
-      .toEqual({ builtLabels: ['//app:app'], failedActions: [] });
+      .toEqual({ builtLabels: ['//app:app'], failedActions: [], bodiesFileUris: {} });
   });
 
   it('answers an empty summary for an empty file', () =>
   {
-    expect(parseBuildEvents('')).toEqual({ builtLabels: [], failedActions: [] });
+    expect(parseBuildEvents('')).toEqual({ builtLabels: [], failedActions: [], bodiesFileUris: {} });
   });
 });

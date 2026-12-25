@@ -110,9 +110,13 @@ Cache the folder `store` alone, not all of `RATTLEBELL_HOME`: the folder also ho
 
 `bell build` needs the Rattle compiler at `$RATTLE_HOME/build/rattle`, the folder `rattle` of a checkout of the Rattle repository in which the compiler was built. `bell` does not install the compiler: the CI system needs a step of its own that puts it there. Without it, `bell build` fails with `compiler-not-found`. See [Building](/docs/building).
 
+## Checking the proofs
+
+To prove the package in CI, run `bell check`, not `bell prove`. `bell prove` is for the person who writes the proofs: it shows the open goals in seconds and gives no verdict, so a job that passes on it has proved nothing. `bell check` runs the whole verified build and needs the proof kit of the pinned toolchain, from `bell toolchain install --proof-kit`. See [Checking](/docs/checking) and [Proving](/docs/proving).
+
 ## Exit status
 
-Every command of `bell` exits with status 0 when it succeeds and 1 when it fails, so a failed step fails the job. With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
+Every command of `bell` exits with status 0 when it succeeds and 1 when it fails, so a failed step fails the job. `bell check` adds two: 2 when a package is refused, and 3 when none is refused and one is undecided. `bell prove` adds 2 when goals or holes are open, and its 1 comes with a result when Rattle names a mistake. Each of these fails the job; see [Checking](/docs/checking#exit-status) and [Proving](/docs/proving#exit-status). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
 
 ## A workflow of GitHub Actions
 

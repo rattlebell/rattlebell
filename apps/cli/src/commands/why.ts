@@ -1,19 +1,25 @@
 import type { BellError } from '@rattlebell/contract/errors';
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
+import type { DependencyListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-import { getDirectDependencies, isUnsafeDependency } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayName, listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
+import { findDependencyList, getDirectDependencies } from '@rattlebell/contract/manifest';
+import {
+  findPackageEntry,
+  formatPackageDisplayName,
+  listPackageEntries,
+  listPackageNames,
+} from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
+import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
 import { collectReachableNames, formatLockedPackage } from '../lib/locked-packages.ts';
-import { loadInstalledLockfile } from '../lib/lockfile.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
-import { loadProject } from '../lib/project.ts';
+import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 
 type WhyChainLink = {
   name: PackageName;
@@ -24,7 +30,9 @@ export type WhyResult = {
   projectName: PackageName;
   name: PackageName;
   locked: LockedPackage;
-  // The root rattlebell.json lists it in unsafeDependencies.
+  // The list of the root rattlebell.json that holds it, null when none does.
+  list: DependencyListName | null;
+  // Whether that list is unsafeDependencies.
   isUnsafe: boolean;
   // Each chain runs from a direct dependency of the project to the package; empty when no chain reaches it.
   chains: WhyChainLink[][];
@@ -97,9 +105,9 @@ const findDependencyChains = (params: {
 
   const findChainsFrom = (name: PackageName, chainBefore: WhyChainLink[]): WhyChainLink[][] =>
   {
-    const locked = params.packages[name];
+    const locked = findPackageEntry(params.packages, name);
 
-    if (locked === undefined)
+    if (locked === null)
     {
       return [];
     }
@@ -132,7 +140,7 @@ const formatLink = (link: WhyChainLink): string =>
 
 const formatHeadLine = (result: WhyResult): string =>
 {
-  const target = result.isUnsafe ? `${formatLink(result)} (in unsafeDependencies)` : formatLink(result);
+  const target = `${formatLink(result)}${formatWaivingListNote(result.list)}`;
   const projectName = formatPackageDisplayName(result.projectName);
 
   switch (result.chains.length)
@@ -156,47 +164,44 @@ export const whyCommand: Command<'why', WhyResult> = {
       return name;
     }
 
-    const project = await loadProject(context.cwd);
-
-    if (!project.success)
-    {
-      return project;
-    }
-
-    const lockfile = await loadInstalledLockfile(
-      project.value.folderPath,
+    const files = await loadInstalledProjectFiles(
+      context.cwd,
       `bell why ${formatPackageDisplayName(name.value)}`,
     );
 
-    if (!lockfile.success)
+    if (!files.success)
     {
-      return lockfile;
+      return files;
     }
 
-    const locked = lockfile.value.packages[name.value];
+    const { project, lockfile } = files.value;
+    const locked = findPackageEntry(lockfile.packages, name.value);
 
-    if (locked === undefined)
+    if (locked === null)
     {
       return {
         success: false,
-        error: buildNotInGraphError({ projectFolderPath: project.value.folderPath, name: name.value }),
+        error: buildNotInGraphError({ projectFolderPath: project.folderPath, name: name.value }),
       };
     }
 
-    const rootDependencyNames = listPackageNames(getDirectDependencies(project.value.manifest));
+    const rootDependencyNames = listPackageNames(getDirectDependencies(project.manifest));
     const chains = findDependencyChains({
       rootDependencyNames: rootDependencyNames,
-      packages: lockfile.value.packages,
+      packages: lockfile.packages,
       targetName: name.value,
     });
+
+    const list = findDependencyList(project.manifest, name.value);
 
     return {
       success: true,
       value: {
-        projectName: project.value.manifest.name,
+        projectName: project.manifest.name,
         name: name.value,
         locked: locked,
-        isUnsafe: isUnsafeDependency(project.value.manifest, name.value),
+        list: list,
+        isUnsafe: isUnsafeList(list),
         chains: chains,
       },
     };

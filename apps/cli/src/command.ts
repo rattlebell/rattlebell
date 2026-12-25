@@ -9,6 +9,7 @@ import type {
   CommandOptions,
 } from '@rattlebell/contract/commands';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { Version } from '@rattlebell/contract/versions';
 
 import type { CredentialsStore } from './lib/credentials.ts';
 import type { PackageStore } from './lib/store.ts';
@@ -34,7 +35,7 @@ export type CommandEventActivity = {
   progress: { done: number; total: number; } | null;
 };
 
-type CommandEventCompilerOutput = {
+export type CommandEventCompilerOutput = {
   kind: 'compiler-output';
   stream: 'stdout' | 'stderr';
   line: string;
@@ -50,9 +51,13 @@ export type CommandEvent =
 
 export type ReportCommandEvent = (event: CommandEvent) => void;
 
+// Shows the question and answers the line the person typed, the empty text when they ended the input without one.
+export type AskPerson = (question: string) => Promise<string>;
+
 export type CommandContext = {
   cwd: string;
   env: Record<string, string>;
+  bellVersion: Version;
   registryUrl: string;
   // Carries the token of RATTLEBELL_TOKEN, else the stored token of registryUrl, when there is one.
   registry: RegistryClient;
@@ -76,6 +81,8 @@ export type CommandContext = {
   };
   now: () => Date;
   report: ReportCommandEvent;
+  // null when no person reads and answers at a terminal, as under --json and in CI.
+  askPerson: AskPerson | null;
 };
 
 // An option whose description has no default is null when the arguments leave it out.
