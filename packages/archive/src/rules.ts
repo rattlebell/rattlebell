@@ -317,10 +317,11 @@ export const checkArchiveEntry = (entry: ArchiveEntry, totals: ArchiveTotals, ru
 };
 
 // One file on a file system that ignores case or normalizes Unicode, as macOS and Windows do, takes one key. The lower
-// case alone keeps a final sigma apart from the other sigmas; the upper case after it joins them.
+// case alone keeps a final sigma apart from the other sigmas; the upper case after it joins them. The form is NFD,
+// because some composed small letters have no composed capital.
 const toPathCollisionKey = (entryPath: string): string =>
 {
-  return stripDirectorySlash(entryPath).normalize('NFC').toLowerCase().toUpperCase();
+  return stripDirectorySlash(entryPath).normalize('NFD').toLowerCase().toUpperCase();
 };
 
 // Records the path of an entry checkArchiveEntry passed, or answers its refusal and records nothing: a file at a path
