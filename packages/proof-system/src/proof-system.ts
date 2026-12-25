@@ -2,6 +2,7 @@ import type { CheckAnswer, CheckProvenance, ProofSystemIdentity, SourcePlace } f
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
+import type { ProofDeclaration } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
@@ -21,6 +22,10 @@ export type ProofCrate = {
   // The packages it names itself, each a crate of the same project. The crates of the library of the compiler are no
   // packages, so none stands here.
   dependencyNames: PackageName[];
+  // What the package declares as unproved, each list empty where it declares none. A crate that declares one the proof
+  // system does not check is answered uncheckable with the cause setting-unsupported, never refused for it.
+  unprovedModules: ProofDeclaration['unprovedModules'];
+  axioms: ProofDeclaration['axioms'];
 };
 
 export type ProofProject = {
@@ -44,8 +49,9 @@ export type InstalledProofToolchain = InstalledToolchain & {
   proofKitFolderPath: string;
 };
 
-type ProjectRun = {
+export type ProjectRun = {
   project: ProofProject;
+  toolchain: InstalledToolchain;
   // Absolute. The proof system alone writes there, and a later run with the same folder may be faster by what it finds.
   // Whoever can write there can change an answer, so a program others rely on passes a new folder.
   workFolderPath: string;
@@ -56,10 +62,6 @@ type ProjectRun = {
 };
 
 export type ProofRun = ProjectRun & { toolchain: InstalledProofToolchain; };
-
-export type BuildRun = ProjectRun & { toolchain: InstalledToolchain; };
-
-export type ContractsRun = ProjectRun & { toolchain: InstalledToolchain; };
 
 export type CrateAnswer = {
   name: PackageName;
@@ -85,8 +87,13 @@ export type SourceError = {
 // The compiler rejects the sources of the project, and will on each run.
 type SourcesRejected = {
   kind: 'sources-rejected';
-  // Never empty.
-  errors: SourceError[];
+  errors: [SourceError, ...SourceError[]];
+};
+
+// The run ended at its timeout, which says nothing about the sources. A proof answers its timeout per crate instead.
+type ProjectRunTimedOut = {
+  kind: 'timed-out';
+  timeoutSeconds: number;
 };
 
 type BuildOutcomeBuilt = {
@@ -95,7 +102,7 @@ type BuildOutcomeBuilt = {
   programFilePath: string | null;
 };
 
-export type BuildOutcome = BuildOutcomeBuilt | SourcesRejected;
+export type BuildOutcome = BuildOutcomeBuilt | SourcesRejected | ProjectRunTimedOut;
 
 export type ContractType = {
   // As the source writes it; null where nothing is written, as for `&self`.
@@ -138,6 +145,13 @@ export type FunctionContract = {
   clauses: ContractClause[];
   // False where a clause it inherits could not be read, so clauses is not its whole contract.
   isComplete: boolean;
+  // Whether its source marks it as always ending, with the default of its crate applied. A clause can still limit the
+  // promise to a condition.
+  isTotal: boolean;
+  // Whether its source marks it as never panicking, with the same default and the same limit.
+  isPanicFree: boolean;
+  // Whether a proof takes its contract on trust, since its body is of another language.
+  isAssumed: boolean;
   // Whether another crate can call it.
   isExported: boolean;
 };
@@ -148,7 +162,7 @@ type ContractsOutcomeLoaded = {
   functions: FunctionContract[];
 };
 
-export type ContractsOutcome = ContractsOutcomeLoaded | SourcesRejected;
+export type ContractsOutcome = ContractsOutcomeLoaded | SourcesRejected | ProjectRunTimedOut;
 
 // An error is a fault of the machine or of the toolchain, and says nothing about the project.
 export type ProofSystem = {
@@ -157,6 +171,6 @@ export type ProofSystem = {
   // root is a library, the proof system puts a program above it itself.
   proveProject: (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
   // Builds without a proof.
-  buildProject: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
-  loadContracts: (run: ContractsRun) => Promise<BellResult<ContractsOutcome>>;
+  buildProject: (run: ProjectRun) => Promise<BellResult<BuildOutcome>>;
+  loadContracts: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
 };
