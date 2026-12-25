@@ -12,6 +12,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import type { CrateLinkChanges } from './links.ts';
 
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/build-plan.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadCrateLinkTargets, saveCrateLinks } from './links.ts';
 
@@ -65,12 +66,7 @@ const saveTargets = async (targetFolderPaths: Record<PackageName, string>): Prom
 {
   const outcome = await saveCrateLinks({ projectFolderPath: projectFolderPath, targetFolderPaths: targetFolderPaths });
 
-  if (!outcome.success)
-  {
-    throw new Error(outcome.error.message);
-  }
-
-  return outcome.value;
+  return getSpecValue(outcome);
 };
 
 describe('saveCrateLinks', () =>
@@ -169,15 +165,10 @@ describe('saveCrateLinks', () =>
       targetFolderPaths: { [filePathName]: buildStoreFolderPath('file_path') },
     });
 
-    expect(outcome.success).toBe(false);
+    const error = getSpecError(outcome);
 
-    if (outcome.success)
-    {
-      return;
-    }
-
-    expect(outcome.error.code).toBe('crate-links-blocked');
-    expect(outcome.error.message).toContain(blockingFolderPath);
+    expect(error.code).toBe('crate-links-blocked');
+    expect(error.message).toContain(blockingFolderPath);
     expect((await readdir(cratesFolderPath)).toSorted()).toEqual(['json', 'stale']);
   });
 

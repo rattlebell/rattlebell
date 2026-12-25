@@ -8,7 +8,7 @@ export const docNavigation: DocNavigationGroup[] = [
   { title: 'Start', slugs: ['getting-started', 'install-the-cli', 'security', 'platform-checks', 'platform-checker'] },
   {
     title: 'Projects',
-    slugs: ['manifest', 'dependencies', 'lockfile', 'installing', 'building', 'checking', 'toolchains'],
+    slugs: ['manifest', 'dependencies', 'lockfile', 'installing', 'building', 'checking', 'proving', 'toolchains'],
   },
   {
     title: 'Registry',

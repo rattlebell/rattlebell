@@ -1,30 +1,32 @@
-import { buffer } from 'node:stream/consumers';
-
+import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.fixtures';
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { toArchiveStream } from './registry.ts';
+import { buildRegistryClient } from './registry.ts';
 
-describe('toArchiveStream', () =>
+describe('buildRegistryClient', () =>
 {
-  it('answers a stream of the bytes of the body', async () =>
+  it('ends the transfer of a refused tarball, so a body that never ends holds no command', async () =>
   {
-    const stream = toArchiveStream({ response: new Response('archive bytes'), archiveText: 'the spec archive' });
-
-    expect(stream.success ? (await buffer(stream.value)).toString('utf8') : null).toBe('archive bytes');
-  });
-
-  it('answers internal for a response without a body, naming the archive', () =>
-  {
-    const stream = toArchiveStream({ response: new Response(null), archiveText: 'the spec archive' });
-
-    expect(stream).toEqual({
-      success: false,
-      error: {
-        code: 'internal',
-        message: 'The registry answered the spec archive without a body.',
-        fix:
-          'Run the command again. When the registry keeps answering the spec archive without a body, report it to the maintainers of the registry.',
-      },
+    const transferEnd = Promise.withResolvers<null>();
+    const url = await startLoopbackServer((_, response) =>
+    {
+      response.on('close', () =>
+      {
+        transferEnd.resolve(null);
+      });
+      response.writeHead(404);
+      response.write('the start of a body');
     });
+    const client = buildRegistryClient({ registryUrl: new URL(url).origin, fetch: fetch }, null);
+
+    const refused = await client.fetchTarball({
+      name: packageNameSchema.parse('json'),
+      version: versionSchema.parse('1.2.3'),
+    });
+
+    expect(refused.success ? null : refused.error.code).toBe('not-found');
+    await expect(transferEnd.promise).resolves.toBeNull();
   });
 });

@@ -4,7 +4,10 @@ import type { ToolchainIndexDocument } from './toolchains.ts';
 
 import {
   getNewestToolchainProvedLibraryCrateCount,
+  isSameToolchain,
+  listProofKits,
   rattleRevisionSchema,
+  toolchainIdentitySchema,
   toolchainIndexDocumentSchema,
   toolchainTargetSchema,
 } from './toolchains.ts';
@@ -74,6 +77,19 @@ describe('toolchainTargetSchema', () =>
   });
 });
 
+describe('isSameToolchain', () =>
+{
+  it('compares the commit and the target, whatever else the two values hold', () =>
+  {
+    const toolchain = toolchainIdentitySchema.parse({ rattle: RATTLE_REVISION, target: 'x86_64-linux' });
+    const checkOfToolchain = { ...toolchain, state: 'accepted' };
+    const otherCommit = { ...toolchain, rattle: rattleRevisionSchema.parse('f'.repeat(40)) };
+
+    expect(isSameToolchain(toolchain, checkOfToolchain)).toBe(true);
+    expect(isSameToolchain(toolchain, otherCommit)).toBe(false);
+  });
+});
+
 describe('toolchainIndexDocumentSchema', () =>
 {
   const threeBuildToolchain = { ...INDEX_TOOLCHAIN, builds: [...INDEX_TOOLCHAIN.builds, TOOLCHAIN_BUILD] };
@@ -105,6 +121,27 @@ describe('toolchainIndexDocumentSchema', () =>
     expect(toolchainIndexDocumentSchema.parse(document)).toEqual({ toolchains: [INDEX_TOOLCHAIN] });
   });
 
+  it('drops a toolchain of a target it does not know and one named by no commit, whatever else each holds', () =>
+  {
+    const document = {
+      toolchains: [
+        { ...INDEX_TOOLCHAIN, target: 'aarch64-linux', builds: 'proved-once' },
+        INDEX_TOOLCHAIN,
+        { ...INDEX_TOOLCHAIN, rattle: '1.0.0' },
+        { ...INDEX_TOOLCHAIN, rattle: RATTLE_REVISION.slice(0, 7) },
+      ],
+    };
+
+    expect(toolchainIndexDocumentSchema.parse(document)).toEqual({ toolchains: [INDEX_TOOLCHAIN] });
+  });
+
+  it('drops a toolchain without a target, since the list always named one and only an old check stands for x86-64', () =>
+  {
+    const document = { toolchains: [{ ...INDEX_TOOLCHAIN, target: undefined }, INDEX_TOOLCHAIN] };
+
+    expect(toolchainIndexDocumentSchema.parse(document)).toEqual({ toolchains: [INDEX_TOOLCHAIN] });
+  });
+
   const emptyIdBuilds = [{ ...TOOLCHAIN_BUILD, id: '' }, SECOND_TOOLCHAIN_BUILD];
   const unfinishedBuilds = [{ ...TOOLCHAIN_BUILD, finishedAt: 'today' }, SECOND_TOOLCHAIN_BUILD];
 
@@ -113,8 +150,6 @@ describe('toolchainIndexDocumentSchema', () =>
     { case: 'no build', toolchain: { ...INDEX_TOOLCHAIN, builds: [] } },
     { case: 'a build with an empty id', toolchain: { ...INDEX_TOOLCHAIN, builds: emptyIdBuilds } },
     { case: 'a build that finished at no datetime', toolchain: { ...INDEX_TOOLCHAIN, builds: unfinishedBuilds } },
-    { case: 'an abbreviated commit', toolchain: { ...INDEX_TOOLCHAIN, rattle: RATTLE_REVISION.slice(0, 7) } },
-    { case: 'another target', toolchain: { ...INDEX_TOOLCHAIN, target: 'aarch64-linux' } },
     { case: 'an integrity of another digest', toolchain: { ...INDEX_TOOLCHAIN, integrity: 'sha512-AAAA' } },
     { case: 'a size of zero', toolchain: { ...INDEX_TOOLCHAIN, sizeBytes: 0 } },
     { case: 'a verifiedAt that is no datetime', toolchain: { ...INDEX_TOOLCHAIN, verifiedAt: '19.12.2026' } },
@@ -135,6 +170,32 @@ describe('toolchainIndexDocumentSchema', () =>
   ])('refuses a toolchain with $case', (testCase) =>
   {
     expect(toolchainIndexDocumentSchema.safeParse({ toolchains: [testCase.toolchain] }).success).toBe(false);
+  });
+});
+
+describe('listProofKits', () =>
+{
+  it('lists the kit of each toolchain in the order of the list, and passes over a toolchain without one', () =>
+  {
+    const otherRattle = 'f'.repeat(40);
+    const otherKit = { ...PROOF_KIT, integrity: INDEX_TOOLCHAIN.integrity, sizeBytes: 7 };
+    const document = toolchainIndexDocumentSchema.parse({
+      toolchains: [
+        { ...INDEX_TOOLCHAIN, rattle: otherRattle, proofKit: otherKit },
+        { ...INDEX_TOOLCHAIN, rattle: 'e'.repeat(40) },
+        { ...INDEX_TOOLCHAIN, proofKit: PROOF_KIT },
+      ],
+    });
+
+    expect(listProofKits(document.toolchains)).toEqual([
+      { target: 'x86_64-linux', rattle: otherRattle, proofKitIntegrity: otherKit.integrity, sizeBytes: 7 },
+      {
+        target: 'x86_64-linux',
+        rattle: RATTLE_REVISION,
+        proofKitIntegrity: PROOF_KIT.integrity,
+        sizeBytes: PROOF_KIT.sizeBytes,
+      },
+    ]);
   });
 });
 

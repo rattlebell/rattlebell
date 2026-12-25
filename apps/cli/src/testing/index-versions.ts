@@ -3,8 +3,14 @@ import type { indexPlatformCheckSchema, PlatformCheckState } from '@rattlebell/c
 import type { z } from 'zod';
 
 import { indexDocumentSchema, indexVersionSchema } from '@rattlebell/contract/index-document';
+import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
+
+import type { VersionRefusalNotAccepted } from '../resolve/version-refusals.ts';
 
 export const SPEC_RATTLE_REVISION = '0123456789abcdef0123456789abcdef01234567';
+
+// A second Rattle, for a version the platform accepted with another one than the project pins.
+export const SPEC_OTHER_RATTLE_REVISION = 'fedcba9876543210fedcba9876543210fedcba98';
 
 export type SpecPlatformCheck = z.input<typeof indexPlatformCheckSchema>;
 
@@ -34,9 +40,23 @@ export type SpecIndexDocumentParams = {
 };
 
 // The check of a version the platform accepted with each of the given combinations of the versions below it.
-export const buildSpecAcceptedCheck = (acceptedCombinations: Record<string, string>[]): SpecPlatformCheck =>
+export const buildSpecAcceptedCheck = (
+  acceptedCombinations: Record<string, string>[],
+  rattle: string = SPEC_RATTLE_REVISION,
+): SpecPlatformCheck =>
 {
-  return { rattle: SPEC_RATTLE_REVISION, state: 'accepted', acceptedCombinations: acceptedCombinations };
+  return { rattle: rattle, state: 'accepted', acceptedCombinations: acceptedCombinations };
+};
+
+// The checks of a version the platform accepted with the other Rattle alone, whatever stands below it.
+export const specAcceptedElsewhere: SpecPlatformCheck[] = [buildSpecAcceptedCheck([{}], SPEC_OTHER_RATTLE_REVISION)];
+
+// Why a project that pins SPEC_RATTLE_REVISION does not take such a version.
+export const specAcceptedElsewhereRefusal: VersionRefusalNotAccepted = {
+  kind: 'not-accepted',
+  state: 'accepted-elsewhere',
+  acceptedRattle: rattleRevisionSchema.parse(SPEC_OTHER_RATTLE_REVISION),
+  judgedRattle: rattleRevisionSchema.parse(SPEC_RATTLE_REVISION),
 };
 
 // A state stands for one check of a single toolchain, so the version reads as it. The empty combination contradicts no

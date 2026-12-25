@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildExactRange,
   compareVersions,
+  findNewestSatisfyingVersion,
   findNewestVersion,
   integritySchema,
   integrityToHexDigest,
@@ -127,6 +129,18 @@ describe('isVersionSatisfying', () =>
   ])('answers whether %s satisfies %s', (version, range, satisfying) =>
   {
     expect(isVersionSatisfying(versionSchema.parse(version), rangeSchema.parse(range))).toBe(satisfying);
+  });
+});
+
+describe('buildExactRange', () =>
+{
+  it.each(['1.2.3', '1.2.3-rc.1'])('admits %s alone, neither the patch after it nor a prerelease beside it', (text) =>
+  {
+    const version = versionSchema.parse(text);
+    const otherVersions = ['1.2.2', '1.2.3-rc.2', '1.2.4', '2.0.0'].map((other) => versionSchema.parse(other));
+
+    expect(isVersionSatisfying(version, buildExactRange(version))).toBe(true);
+    expect(findNewestSatisfyingVersion(otherVersions, buildExactRange(version))).toBeNull();
   });
 });
 

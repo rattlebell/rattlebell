@@ -1,3 +1,5 @@
+import { formatWorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
+
 import { findPublishedVersion } from './published-version.ts';
 
 const [image, version] = process.argv.slice(2);
@@ -23,19 +25,20 @@ const lookup = await findPublishedVersion({
   fetch: fetch,
 });
 
-// GitHub Actions shows a line of the form ::error:: as an annotation of the step.
 switch (lookup.kind)
 {
   case 'published':
-    console.log(
-      `::error::${image}:${version} is already published; a checker version is published once. Cut a new tag.`,
-    );
+    console.log(formatWorkflowAnnotation(
+      'error',
+      `${image}:${version} is already published; a checker version is published once. Cut a new tag.`,
+    ));
     process.exitCode = 1;
     break;
   case 'unclear':
-    console.log(
-      `::error::The registry did not say whether ${image}:${version} is published, so the publish stops: ${lookup.answer}`,
-    );
+    console.log(formatWorkflowAnnotation(
+      'error',
+      `The registry did not say whether ${image}:${version} is published, so the publish stops: ${lookup.answer}`,
+    ));
     process.exitCode = 1;
     break;
   case 'unpublished':

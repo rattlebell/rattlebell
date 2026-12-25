@@ -1,6 +1,6 @@
 import type { BellError } from '@rattlebell/contract/errors';
 import type { IndexDocument, IndexVersion } from '@rattlebell/contract/index-document';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { Manifest, WaivingListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
 import type { Range, Version } from '@rattlebell/contract/versions';
@@ -18,7 +18,7 @@ import type {
 
 import { listAcceptedCombinations } from '@rattlebell/contract/index-document';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-import { isUnsafeDependency, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
   findPackageEntry,
   formatPackageDisplayName,
@@ -36,6 +36,7 @@ import {
   buildUnresolvableReason,
   listContradictedVersions,
   listVersionsSatisfyingAll,
+  VERSION_TRY_MAX_COUNT,
 } from '@rattlebell/resolver/search';
 
 import type { LockedRegistryPackage } from '../lib/locked-packages.ts';
@@ -48,14 +49,18 @@ import type {
   VersionRefusalTooYoung,
 } from './version-refusals.ts';
 
-import { quoteShellArgument } from '../lib/shell-arguments.ts';
+import { formatAddCommand } from '../lib/dependency-lists.ts';
+import { getProjectToolchain } from '../toolchain/host.ts';
 import {
   findCandidateRefusal,
+  findIndexVersion,
   findUnavailableVersionRefusal,
+  findWaivingList,
   formatLimitedList,
   formatMissingCombination,
   formatRefusedVersion,
   formatRefusedVersions,
+  getHelpingList,
   listCandidateVersions,
   listPublishedVersions,
   listReleaseAgeExclusions,
@@ -72,6 +77,11 @@ export type ConflictContext = CandidateContext & {
 // How much of a conflict of combinations a text names, so it stays readable whatever the registry lists.
 const BLOCKED_PACKAGE_MAX_COUNT = 3;
 const LISTED_VERSION_MAX_COUNT = 5;
+
+// How many packages the error of a search that gave up names; those of the most conflicts stand first.
+const CONFLICTING_PACKAGE_MAX_COUNT = 10;
+
+const versionTryMaxCountText = new Intl.NumberFormat('en-US').format(VERSION_TRY_MAX_COUNT);
 
 // Why a version the platform accepted a package with stands in no new graph.
 type DisputedVersionRefusal = CandidateRefusal | UnavailableVersionRefusal;
@@ -140,6 +150,27 @@ export type RangeChangeRegistry = {
 export type ProjectRangeChange = RangeChangeOverride | RangeChangeDeclared;
 
 export type RangeChange = ProjectRangeChange | RangeChangeRegistry;
+
+type HeldBackPackage = {
+  name: PackageName;
+  // Published versions of the range, never empty.
+  unaccepted: RefusedVersion<AcceptanceRefusal>[];
+  commandRange: Range | null;
+};
+
+// How a user takes a version that is held back, and the sentence that keeps an agent from taking it.
+type HeldBackWaiver = {
+  commandText: string;
+  warningText: string;
+};
+
+// What differs between the lists in the two texts of a waiver.
+type WaiverText = {
+  // What the user decides to build with.
+  waivedPackage: string;
+  // Follows the command with a leading space, empty where nothing does.
+  commandNote: string;
+};
 
 type RangePlaceOverride = {
   kind: 'override';
@@ -337,15 +368,14 @@ export const findIntegrityMismatchError = (params: {
     return null;
   }
 
-  const lockedPackage = params.lockedPackage;
-  const indexed = params.document.versions.find((version) => version.version === lockedPackage.version);
+  const indexed = findIndexVersion(params.document, params.lockedPackage.version);
 
-  if (indexed === undefined || indexed.integrity === lockedPackage.integrity)
+  if (indexed === null || indexed.integrity === params.lockedPackage.integrity)
   {
     return null;
   }
 
-  return buildIntegrityMismatchError({ name: params.name, lockedPackage: lockedPackage, indexed: indexed });
+  return buildIntegrityMismatchError({ name: params.name, lockedPackage: params.lockedPackage, indexed: indexed });
 };
 
 // Each acceptance refusal among the versions, judged by the rule of the candidates.
@@ -439,24 +469,76 @@ const buildYankedError = (params: {
   };
 };
 
-// Only the user decides to build with a package the platform has not accepted, so the command that waives it is a hint
-// for the user, and formatWaiverWarning tells an agent to ask. commandRange is the range the waiver entry declares,
-// null for the caret range bell add settles.
-const formatWaiverCommand = (name: PackageName, commandRange: Range | null): string =>
-{
-  const packageText = formatPackageDisplayName(name);
-  const waiverArgument = commandRange === null ? packageText : `${packageText}@${commandRange}`;
-
-  return `To build with ${packageText} anyway, add it to unsafeDependencies: bell add ${
-    quoteShellArgument(waiverArgument)
-  } --unsafe.`;
+const waiverTexts: Record<WaivingListName, WaiverText> = {
+  unsafeDependencies: {
+    // "for this project" holds for every refusal: another Rattle or other dependencies can have the platform's
+    // acceptance.
+    waivedPackage: 'a package the platform has not accepted for this project',
+    commandNote: '',
+  },
+  failedProofDependencies: {
+    waivedPackage: 'a package whose proof failed',
+    commandNote: ' --unsafe never takes a version the platform refused.',
+  },
 };
 
-const formatWaiverWarning = (name: PackageName): string =>
+// Only the user decides to build with a package the platform has not accepted for the project, so a command that waives
+// it is a hint for the user, and the warning beside it tells an agent to ask.
+const formatWaiverCommand = (params: {
+  name: PackageName;
+  // What the waiver entry declares, null for the caret range bell add settles.
+  range: Range | Version | null;
+  list: WaivingListName;
+}): string =>
 {
-  return `Do not add ${
+  return `To build with ${formatPackageDisplayName(params.name)} anyway, add it to ${params.list}: ${
+    formatAddCommand(params)
+  }.${waiverTexts[params.list].commandNote}`;
+};
+
+const formatWaiverWarning = (name: PackageName, list: WaivingListName): string =>
+{
+  return `Do not add ${formatPackageDisplayName(name)} to ${list} yourself: only your user decides to build with ${
+    waiverTexts[list].waivedPackage
+  }.`;
+};
+
+// Stands in place of the command: a waiver nobody knows to help is no hint for the user.
+const formatWaiverSearchGivenUp = (name: PackageName): string =>
+{
+  return `The search for a graph without the accepted combinations gave up after ${versionTryMaxCountText} versions, so nobody knows whether an entry of ${
     formatPackageDisplayName(name)
-  } to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted.`;
+  } in unsafeDependencies helps.`;
+};
+
+const getWaiverRange = (heldBack: HeldBackPackage, list: WaivingListName): Range | Version | null =>
+{
+  switch (list)
+  {
+    case 'unsafeDependencies':
+      return heldBack.commandRange;
+    case 'failedProofDependencies':
+    {
+      const newestRefused = findNewestVersion(heldBack.unaccepted);
+
+      if (newestRefused === null)
+      {
+        throw new Error(`No version of ${heldBack.name} is held back, so no waiver helps.`);
+      }
+
+      return newestRefused.version;
+    }
+  }
+};
+
+const buildHeldBackWaiver = (heldBack: HeldBackPackage): HeldBackWaiver =>
+{
+  const list = getHelpingList(heldBack.unaccepted);
+
+  return {
+    commandText: formatWaiverCommand({ name: heldBack.name, range: getWaiverRange(heldBack, list), list: list }),
+    warningText: formatWaiverWarning(heldBack.name, list),
+  };
 };
 
 const buildNotAcceptedError = (params: {
@@ -466,14 +548,14 @@ const buildNotAcceptedError = (params: {
   commandRange: Range | null;
 }): BellError =>
 {
+  const waiver = buildHeldBackWaiver(params);
+
   return {
     code: 'version-not-accepted',
     message: `Every published version of ${formatPackageDisplayName(params.name)} that satisfies ${
       formatRequirementsClause(params.requirements)
-    } and is not yanked is held back: ${formatUnacceptedVersions(params.unaccepted)}. ${
-      formatWaiverCommand(params.name, params.commandRange)
-    }`,
-    fix: `Stop and ask your user how to go on. ${formatWaiverWarning(params.name)}`,
+    } and is not yanked is held back: ${formatUnacceptedVersions(params.unaccepted)}. ${waiver.commandText}`,
+    fix: `Stop and ask your user how to go on. ${waiver.warningText}`,
   };
 };
 
@@ -677,7 +759,7 @@ const findDisputedVersionRefusal = (params: {
   version: Version;
 }): DisputedVersionRefusal | null =>
 {
-  const indexed = params.document.versions.find((candidate) => candidate.version === params.version) ?? null;
+  const indexed = findIndexVersion(params.document, params.version);
   const unavailableRefusal = findUnavailableVersionRefusal(indexed);
 
   if (indexed === null || unavailableRefusal !== null)
@@ -691,13 +773,6 @@ const findDisputedVersionRefusal = (params: {
     document: params.document,
     version: indexed,
   });
-};
-
-// By the text of each value, since equal ones are different objects: the search builds a requirement anew in each branch,
-// and each cut builds its combination.
-const listDistinctValues = <TValue extends object>(values: TValue[]): TValue[] =>
-{
-  return [...new Map(values.map((value) => [JSON.stringify(value), value])).values()];
 };
 
 const listCauseRequirements = (cause: SearchConflictCause): RangeRequirement[] =>
@@ -848,7 +923,7 @@ const listDistinctCombinations = (cuts: CombinationCut[]): DependencyCombination
   });
 
   // Every cut stands in the order of its names, so equal cuts have equal texts.
-  return listDistinctValues(combinations);
+  return [...new Map(combinations.map((combination) => [JSON.stringify(combination), combination])).values()];
 };
 
 // Two combinations can hold one version beside different requesters, so the ranges that exclude it add up.
@@ -864,7 +939,7 @@ const listDisputedDependencies = (cuts: CombinationCut[]): DisputedDependency[] 
     versions.set(version, {
       version: version,
       refusal: refusal,
-      excludingRequirements: listDistinctValues([...knownRequirements, ...excludingRequirements]),
+      excludingRequirements: [...new Set([...knownRequirements, ...excludingRequirements])],
     });
     versionsByName.set(name, versions);
   }
@@ -877,15 +952,14 @@ export const listHolderCombinations = (
   holder: MissingCombination['holder'],
 ): DependencyCombination[] =>
 {
-  const document = getSearchedDocument(context, holder.name);
-  const indexed = document.versions.find((version) => version.version === holder.version);
+  const indexed = findIndexVersion(getSearchedDocument(context, holder.name), holder.version);
 
-  if (indexed === undefined)
+  if (indexed === null)
   {
     throw new Error(`The search decided ${holder.name} ${holder.version}, which its index document does not list.`);
   }
 
-  return listAcceptedCombinations(indexed);
+  return listAcceptedCombinations(indexed, getProjectToolchain(context.root));
 };
 
 const buildBlockedHolder = (context: ConflictContext, cause: SearchConflictCauseCombinationMissing): BlockedHolder =>
@@ -939,7 +1013,7 @@ const listDisputeClauses = (dependency: DisputedDependency): string[] =>
   {
     return disputed.refusal === null ? [] : [{ version: disputed.version, reason: disputed.refusal }];
   });
-  const requirements = listDistinctValues(excluded.flatMap((disputed) => disputed.excludingRequirements));
+  const requirements = [...new Set(excluded.flatMap((disputed) => disputed.excludingRequirements))];
   const clauses: string[] = [];
 
   if (excluded.length > 0)
@@ -1003,7 +1077,9 @@ const listWaivedDependencyTexts = (root: Manifest, blocked: BlockedPackage): str
 
   return blocked.disputed.flatMap((dependency) =>
   {
-    if (!isUnsafeDependency(root, dependency.name))
+    const waivingList = findWaivingList(root, dependency.name);
+
+    if (waivingList === null)
     {
       return [];
     }
@@ -1011,7 +1087,7 @@ const listWaivedDependencyTexts = (root: Manifest, blocked: BlockedPackage): str
     const dependencyText = formatPackageDisplayName(dependency.name);
 
     return [
-      `The entry of ${dependencyText} in unsafeDependencies covers ${dependencyText} alone, so ${packageText} needs an entry of its own.`,
+      `The entry of ${dependencyText} in ${waivingList} covers ${dependencyText} alone, so ${packageText} needs an entry of its own.`,
     ];
   });
 };
@@ -1096,13 +1172,16 @@ const findStandaloneRangeCause = (
 
 // The code is version-not-accepted and not resolution-conflict: nothing accepted what the graph would hold, so the user
 // decides, while the text of resolution-conflict promises an override, which lets in no version here.
-const buildCombinationConflictError = (params: {
+export const buildCombinationConflictError = (params: {
   context: ConflictContext;
   // One per package, in the order the search met them.
   combinationCauses: [SearchConflictCauseCombinationMissing, ...SearchConflictCauseCombinationMissing[]];
   // Every cause of the conflict.
   causes: SearchConflictCauses;
+  // The changes that together let an accepted graph stand; empty when the search found none.
   rangeChanges: RangeChange[];
+  // Whether the search without the combinations reached its bound, so a waiver of the package may not help.
+  hasWaiverSearchGivenUp: boolean;
 }): BellError =>
 {
   const [firstCause, ...furtherCauses] = params.combinationCauses;
@@ -1141,6 +1220,9 @@ const buildCombinationConflictError = (params: {
   const commandRange = findWaiverCommandRange(
     firstCause.standingRequirements.filter((requirement) => requirement.name === holder.name),
   );
+  const waiverText = params.hasWaiverSearchGivenUp
+    ? formatWaiverSearchGivenUp(holder.name)
+    : formatWaiverCommand({ name: holder.name, range: commandRange, list: 'unsafeDependencies' });
   const fixTexts = ['Stop and ask your user which of these ways to take.'];
 
   if (params.rangeChanges.length > 0)
@@ -1152,19 +1234,19 @@ const buildCombinationConflictError = (params: {
 
   return {
     code: 'version-not-accepted',
-    message: [...messageTexts, formatWaiverCommand(holder.name, commandRange)].join(' '),
+    message: [...messageTexts, waiverText].join(' '),
     fix: [
       ...fixTexts,
       `Depend on another version of ${
         formatPackageDisplayName(holder.name)
       }, or wait until the platform has accepted ${holderText} with the versions this project needs.`,
-      formatWaiverWarning(holder.name),
+      formatWaiverWarning(holder.name, 'unsafeDependencies'),
     ].join(' '),
   };
 };
 
 // The first version the search met of each package that no accepted graph took in.
-const listCombinationCauses = (causes: SearchConflictCauses): SearchConflictCauseCombinationMissing[] =>
+export const listCombinationCauses = (causes: SearchConflictCauses): SearchConflictCauseCombinationMissing[] =>
 {
   const firstCauses = new Map<PackageName, SearchConflictCauseCombinationMissing>();
 
@@ -1179,32 +1261,43 @@ const listCombinationCauses = (causes: SearchConflictCauses): SearchConflictCaus
   return [...firstCauses.values()];
 };
 
-export const buildConflictError = (params: {
-  context: ConflictContext;
-  causes: SearchConflictCauses;
-  // The changes that together let an accepted graph stand; empty when none does, or when ranges alone conflict.
-  rangeChanges: RangeChange[];
-}): BellError =>
+// The error of a conflict no accepted combination takes part in.
+export const buildRangeOnlyConflictError = (context: ConflictContext, causes: SearchConflictCauses): BellError =>
 {
-  const [firstCombinationCause, ...furtherCombinationCauses] = listCombinationCauses(params.causes);
-
-  if (firstCombinationCause !== undefined)
-  {
-    return buildCombinationConflictError({
-      context: params.context,
-      combinationCauses: [firstCombinationCause, ...furtherCombinationCauses],
-      causes: params.causes,
-      rangeChanges: params.rangeChanges,
-    });
-  }
-
-  const rangeCause = findStandaloneRangeCause(params.context, params.causes)
-    ?? params.causes.find((cause) => cause.kind !== 'combination-missing');
+  const rangeCause = findStandaloneRangeCause(context, causes)
+    ?? causes.find((cause) => cause.kind !== 'combination-missing');
 
   if (rangeCause === undefined)
   {
-    throw new Error('The search named a conflict without a cause.');
+    throw new Error('The search named a conflict without a cause of ranges.');
   }
 
-  return buildRangeCauseError(params.context, rangeCause);
+  return buildRangeCauseError(context, rangeCause);
+};
+
+export const buildResolutionGaveUpError = (conflictingNames: PackageName[]): BellError =>
+{
+  const messageTexts = [
+    `The search for versions that fit together gave up after ${versionTryMaxCountText} versions. It found no set of them, and it did not prove that there is none.`,
+  ];
+
+  if (conflictingNames.length > 0)
+  {
+    const packagesText = formatLimitedList({
+      texts: conflictingNames.map(formatPackageDisplayName),
+      limit: CONFLICTING_PACKAGE_MAX_COUNT,
+      separator: ', ',
+    });
+
+    messageTexts.push(
+      `The ranges and accepted combinations of these packages contradicted each other: ${packagesText}.`,
+    );
+  }
+
+  return {
+    code: 'resolution-gave-up',
+    message: messageTexts.join(' '),
+    fix:
+      `Narrow the range on one of the packages in ${MANIFEST_FILE_NAME}, so that fewer versions fit, or force one range for the whole graph with an entry of overrides in ${MANIFEST_FILE_NAME}; bell info <name> lists the versions of a package.`,
+  };
 };

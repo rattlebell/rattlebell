@@ -2,7 +2,7 @@ import type { Stats } from 'node:fs';
 import type { Readable } from 'node:stream';
 
 import { createHash } from 'node:crypto';
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, stat } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, readdir, readFile, readlink, rename, rm, stat } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -18,6 +18,7 @@ import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
   createFileWhole,
+  createFolder,
   deleteFolderTree,
   getSystemErrorCode,
 } from './file-system.ts';
@@ -462,11 +463,7 @@ const unpackIntoWorkFolderAndPlace = async <TKey>(
   }
 
   const parentFolderPath = dirname(params.folderPath);
-  const created = await attemptFileSystemCall({
-    action: 'create the folder',
-    path: parentFolderPath,
-    call: () => mkdir(parentFolderPath, { recursive: true }),
-  });
+  const created = await createFolder({ folderPath: parentFolderPath });
 
   if (!created.success)
   {
@@ -858,12 +855,7 @@ export const createReplacingArchiveStore = <TKey>(
   }): Promise<BellResult<null>> =>
   {
     const recordFilePath = join(params.treeFolderPath, settings.integrityRecordRelativePath);
-    const recordFolderPath = dirname(recordFilePath);
-    const created = await attemptFileSystemCall({
-      action: 'create the folder',
-      path: recordFolderPath,
-      call: () => mkdir(recordFolderPath, { recursive: true }),
-    });
+    const created = await createFolder({ folderPath: dirname(recordFilePath) });
 
     if (!created.success)
     {

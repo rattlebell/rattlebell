@@ -4,8 +4,8 @@ import type { BellError, BellResult } from './errors.ts';
 import type { PackageName } from './names.ts';
 import type { JsonRouteEntry, NavigationRouteEntry, RouteEntry, RouteGroup } from './routes/entry.ts';
 import type { RouteGroups } from './routes/groups.ts';
-import type { RattleRevision, ToolchainTarget } from './toolchains.ts';
-import type { Integrity, Version } from './versions.ts';
+import type { ProofKitIdentity, ToolchainIdentity } from './toolchains.ts';
+import type { Version } from './versions.ts';
 
 import { bellErrorSchema } from './errors.ts';
 import { buildProofKitArchivePath, buildTarballPath, buildToolchainArchivePath } from './registry-layout.ts';
@@ -30,12 +30,8 @@ type RouteGroupClients = {
 export type RegistryClient = RouteGroupClients & {
   // The answer whose body is the tarball, read from the bucket of the registry.
   fetchTarball: (params: { name: PackageName; version: Version; }) => Promise<BellResult<Response>>;
-  fetchToolchainArchive: (
-    params: { target: ToolchainTarget; rattle: RattleRevision; },
-  ) => Promise<BellResult<Response>>;
-  fetchProofKitArchive: (
-    params: { target: ToolchainTarget; rattle: RattleRevision; proofKitIntegrity: Integrity; },
-  ) => Promise<BellResult<Response>>;
+  fetchToolchainArchive: (toolchain: ToolchainIdentity) => Promise<BellResult<Response>>;
+  fetchProofKitArchive: (proofKit: ProofKitIdentity) => Promise<BellResult<Response>>;
 };
 
 type RegistryClientParams = {
@@ -48,6 +44,11 @@ type RegistryClientParams = {
 
 const UPDATE_FIX =
   `Update the CLI as ${PRODUCTION_ORIGIN}/docs/install-the-cli#update shows, and run the command again.`;
+
+// A BellError takes a few hundred bytes; whoever refuses a download may answer a body of any size.
+const REFUSAL_BODY_MAX_BYTES = 64 * 1024;
+// For the whole body, so neither one that stalls nor one that drips holds the client.
+const REFUSAL_BODY_TIMEOUT_MS = 5000;
 
 const buildUnreachableError = (url: string): BellError =>
 {
@@ -110,13 +111,34 @@ const buildQueryString = (fields: Record<string, unknown>): string =>
   return text === '' ? '' : `?${text}`;
 };
 
+// Null for a text that is no JSON, which no schema of a response takes.
+const parseJsonText = (text: string): unknown =>
+{
+  try
+  {
+    return JSON.parse(text);
+  }
+  catch
+  {
+    return null;
+  }
+};
+
 const readAnswer = async (params: {
   url: string;
   answer: Response;
   schema: z.ZodType;
 }): Promise<BellResult<unknown>> =>
 {
-  const body: unknown = await params.answer.json().catch(() => null);
+  // The connection can still break after the headers, while the body arrives.
+  const text = await params.answer.text().catch(() => null);
+
+  if (text === null)
+  {
+    return { success: false, error: buildUnreachableError(params.url) };
+  }
+
+  const body = parseJsonText(text);
 
   if (!params.answer.ok)
   {
@@ -216,11 +238,127 @@ const buildRouteGroupClients = (client: RegistryClientParams): RouteGroupClients
   return Object.fromEntries(groupClients) as RouteGroupClients;
 };
 
-// The answer of a file of the registry; a status other than ok answers the not-found error of the caller.
+// Ends the transfer of a body, since an open one nobody reads holds the process until its connection ends. Nobody waits
+// for it, and a body that already failed refuses it.
+const cancelBody = (body: { cancel: () => Promise<void>; }): void =>
+{
+  body.cancel().catch(() => null);
+};
+
+// The body of a refused download as text; null for one longer than REFUSAL_BODY_MAX_BYTES, and for one that has not
+// ended within REFUSAL_BODY_TIMEOUT_MS.
+const readRefusalText = async (body: ReadableStream<Uint8Array>): Promise<string | null> =>
+{
+  const reader = body.getReader();
+  const deadline = new AbortController();
+  // The cancel ends the read that waits, as if the body had ended.
+  const deadlineTimer = setTimeout(() =>
+  {
+    deadline.abort();
+    cancelBody(reader);
+  }, REFUSAL_BODY_TIMEOUT_MS);
+
+  try
+  {
+    const decoder = new TextDecoder();
+    let text = '';
+    let sizeBytes = 0;
+    let read = await reader.read();
+
+    while (!read.done)
+    {
+      sizeBytes += read.value.byteLength;
+
+      if (sizeBytes > REFUSAL_BODY_MAX_BYTES)
+      {
+        cancelBody(reader);
+
+        return null;
+      }
+
+      text += decoder.decode(read.value, { stream: true });
+      read = await reader.read();
+    }
+
+    return deadline.signal.aborted ? null : text + decoder.decode();
+  }
+  finally
+  {
+    clearTimeout(deadlineTimer);
+  }
+};
+
+// null for a body of another host than the registry, one that is no JSON by its content type or its text, one past a
+// bound of readRefusalText, and one that breaks off.
+const readRefusalJson = async (answer: Response): Promise<unknown> =>
+{
+  if (answer.body === null)
+  {
+    return null;
+  }
+
+  const mediaType = (answer.headers.get('content-type') ?? '').replace(/;.*$/su, '').trim().toLowerCase();
+
+  // The user, or an agent of the user, follows the fix of the registry, so no other host may word one.
+  if (answer.redirected || mediaType !== 'application/json')
+  {
+    cancelBody(answer.body);
+
+    return null;
+  }
+
+  try
+  {
+    const text = await readRefusalText(answer.body);
+
+    return text === null ? null : JSON.parse(text);
+  }
+  catch
+  {
+    return null;
+  }
+};
+
+// The registry may send the download of a kit on to another host, so an answer that holds no BellError is named by the
+// address that gave it, without its query, which carries a signature there.
+const buildProofKitUnavailableError = (url: string, answer: Response): BellError =>
+{
+  // The URL of an answer is empty where no network gave it.
+  const address = (answer.url === '' ? url : answer.url).replace(/[?#].*$/su, '');
+
+  return {
+    code: 'proof-kit-unavailable',
+    message:
+      `The proof kit archive is not available at the moment: ${address} answered with the status ${answer.status}.`,
+    fix: 'Run the command again later; if it keeps failing, report this message to the maintainers of rattlebell.',
+  };
+};
+
+const readProofKitRefusedError = async (url: string, answer: Response): Promise<BellError> =>
+{
+  const error = bellErrorSchema.safeParse(await readRefusalJson(answer));
+
+  return error.success ? error.data : buildProofKitUnavailableError(url, answer);
+};
+
+// A failed fetch does not say whether the registry or the host behind its redirect gave no answer.
+const buildProofKitUnreachableError = (url: string): BellError =>
+{
+  return {
+    code: 'registry-unreachable',
+    message:
+      `The download of the proof kit archive at ${url} got no answer, from the registry or from GitHub, where the registry sends the download on to.`,
+    fix:
+      'Check the registry URL and that the network connection reaches both the registry and GitHub, then run the command again.',
+  };
+};
+
+// The answer of a file of the registry; the caller words the error for no answer and for a status other than ok.
 const fetchRegistryFile = async (params: {
   client: RegistryClientParams;
   path: string;
-  buildNotFoundError: (url: string, status: number) => BellError;
+  buildUnansweredError: (url: string) => BellError;
+  readRefusedError: (url: string, answer: Response) => BellError | Promise<BellError>;
 }): Promise<BellResult<Response>> =>
 {
   const url = `${params.client.baseUrl}${params.path}`;
@@ -228,12 +366,19 @@ const fetchRegistryFile = async (params: {
 
   if (answer === null)
   {
-    return { success: false, error: buildUnreachableError(url) };
+    return { success: false, error: params.buildUnansweredError(url) };
   }
 
   if (!answer.ok)
   {
-    return { success: false, error: params.buildNotFoundError(url, answer.status) };
+    const error = await params.readRefusedError(url, answer);
+
+    if (answer.body !== null)
+    {
+      cancelBody(answer.body);
+    }
+
+    return { success: false, error: error };
   }
 
   return { success: true, value: answer };
@@ -248,11 +393,12 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
       return fetchRegistryFile({
         client: params,
         path: buildTarballPath(tarball.name, tarball.version),
-        buildNotFoundError: (url, status) =>
+        buildUnansweredError: buildUnreachableError,
+        readRefusedError: (url, answer) =>
         {
           return {
             code: 'not-found',
-            message: `The registry holds no tarball at ${url} (status ${status}).`,
+            message: `The registry holds no tarball at ${url} (status ${answer.status}).`,
             fix:
               'The version may have been unpublished. Run `bell install` without the frozen lockfile to resolve again, or pick another version.',
           };
@@ -264,11 +410,12 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
       return fetchRegistryFile({
         client: params,
         path: buildToolchainArchivePath(toolchain.target, toolchain.rattle),
-        buildNotFoundError: (url, status) =>
+        buildUnansweredError: buildUnreachableError,
+        readRefusedError: (url, answer) =>
         {
           return {
             code: 'toolchain-not-found',
-            message: `The registry holds no toolchain archive at ${url} (status ${status}).`,
+            message: `The registry holds no toolchain archive at ${url} (status ${answer.status}).`,
             fix: 'Run `bell toolchain ls` to see the verified toolchains, then install one of them.',
           };
         },
@@ -279,15 +426,8 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
       return fetchRegistryFile({
         client: params,
         path: buildProofKitArchivePath(proofKit),
-        buildNotFoundError: (url, status) =>
-        {
-          return {
-            code: 'proof-kit-not-found',
-            message: `The registry holds no proof kit archive at ${url} (status ${status}).`,
-            fix:
-              'Run `bell toolchain ls` to see which toolchains have a proof kit, then run `bell toolchain install --proof-kit` again; if the kit is listed and still missing, report this message to the maintainers of rattlebell.',
-          };
-        },
+        buildUnansweredError: buildProofKitUnreachableError,
+        readRefusedError: readProofKitRefusedError,
       });
     },
   };

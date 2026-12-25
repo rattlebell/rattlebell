@@ -1,0 +1,44 @@
+name: Publish proof kits
+
+# Deletes the release of each proof kit the registry no longer lists, then copies each kit it lists into a release of
+# this repository. The registry may close the kits for part of the day and then serves them only in the hours 0, 6, 12,
+# and 18 UTC, from a few minutes past the hour on. So the run starts at minute 17: the kits are open by then, and a late
+# start still falls into the hour.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time, so no two runs write the same release; a running one finishes its upload.
+concurrency:
+  group: publish-proof-kits
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'rattlebell/rattlebell'
+    runs-on: ubuntu-latest
+    # Longer than the 30 minutes a download and a call of gh may each take, with room for more than one kit.
+    timeout-minutes: 120
+    # The token may write the releases and their tags in this job alone.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: ./.github/actions/setup-node
+      # Only what the publisher runs with, since this job may write: no package of the build, the lint, or the tests, and
+      # no install script of any package.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --prod --filter '@rattlebell/kit-publisher...'
+      # The token of the run is the only credential, and no other command of the job gets it. A delete is safe: it takes
+      # only a release whose tag has the exact form of a proof kit this code knows, only after the list of the registry
+      # answered and named a toolchain, and the registry holds the archive of every kit it lists, so a later run
+      # publishes a lost release again.
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm --filter @rattlebell/kit-publisher run publish
