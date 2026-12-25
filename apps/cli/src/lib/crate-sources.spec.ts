@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { getSpecError } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { copyCrateSources, findLinkedSourcePath } from './crate-sources.ts';
 
@@ -76,6 +77,44 @@ describe('copyCrateSources', () =>
 
     expect(copied).toEqual({ success: true, value: ['src/lib.rt'] });
     expect(await listRelativeFilePaths(workspaceCrateFolderPath)).toEqual(['src/lib.rt']);
+  });
+
+  it.each([
+    { title: 'a source', relativePath: 'src/a=b.rt' },
+    { title: 'a folder of a source', relativePath: 'specs/a=b/area.antt' },
+  ])('refuses $title whose name holds an equals sign, and does not copy it', async (testCase) =>
+  {
+    const packageFolderPath = await createTemporaryFolder();
+    const workspaceCrateFolderPath = await createTemporaryFolder();
+    await writeSpecFile(packageFolderPath, testCase.relativePath);
+
+    const copied = await copyCrateSources({
+      packageFolderPath: packageFolderPath,
+      workspaceCrateFolderPath: workspaceCrateFolderPath,
+    });
+    const error = getSpecError(copied);
+
+    expect(error.code).toBe('check-path-unsupported');
+    expect(error.message).toContain(
+      `"${testCase.relativePath}" of the crate in ${packageFolderPath} is refused: the path holds an equals sign`,
+    );
+    expect(error.fix).toContain('Rename the file or the folder');
+    expect(await listRelativeFilePaths(workspaceCrateFolderPath)).toEqual([]);
+  });
+
+  it('copies the sources of a package below a folder with an equals sign, and passes over a file it does not copy', async () =>
+  {
+    const packageFolderPath = join(await createTemporaryFolder(), 'a=b');
+    const workspaceCrateFolderPath = join(await createTemporaryFolder(), 'geometry');
+    await writeSpecFile(packageFolderPath, 'src/lib.rt');
+    await writeSpecFile(packageFolderPath, 'src/a=b.md');
+
+    const copied = await copyCrateSources({
+      packageFolderPath: packageFolderPath,
+      workspaceCrateFolderPath: workspaceCrateFolderPath,
+    });
+
+    expect(copied).toEqual({ success: true, value: ['src/lib.rt'] });
   });
 
   it('answers file-system-failed when the package folder cannot be listed', async () =>

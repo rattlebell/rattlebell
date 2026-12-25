@@ -17,7 +17,7 @@ import {
   createSpecBazelProject,
   runSpecBazelCommand,
 } from '../testing/bazel.ts';
-import { getSpecValue } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts, SPEC_CONTAINER_HOST } from '../testing/command-context.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
@@ -222,6 +222,16 @@ describe('proveCommand', () =>
     await runSpecProve();
 
     expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
+  });
+
+  it('refuses a source whose path holds an equals sign, and starts no Bazel', async () =>
+  {
+    await writeFolderFiles(project.projectFolderPath, { 'proofs/a=b.antt': 'theorem area\n' });
+
+    const run = await runSpecProve();
+
+    expect(getSpecError(run.outcome).code).toBe('check-path-unsupported');
+    expect(await loadSpecCalls(project.callsPath)).toEqual([]);
   });
 
   it('prepares anew once when the kept script is gone', async () =>

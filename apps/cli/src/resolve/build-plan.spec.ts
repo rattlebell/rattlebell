@@ -165,6 +165,22 @@ describe('planBuild', () =>
     ]);
   });
 
+  it('ends the name of each crate argument at its first equals sign, with more of them in the folder and the root', () =>
+  {
+    const command = getPlannedCommand(planSpecBuild({
+      packages: { geometry: buildSpecRegistryEntry([]) },
+      rootManifest: buildSpecCrateManifest({
+        name: 'app',
+        root: 'src/c=d.rt',
+        dependencies: { geometry: '^1.0.0' },
+      }),
+      projectFolderPath: '/work/a=b',
+    }));
+
+    expect(getProjectCrateNames(command)).toEqual(['geometry', 'app']);
+    expect(getProjectCrateArguments(command).at(-1)).toBe('app=/work/a=b/src/c=d.rt,core,std,geometry');
+  });
+
   it('plans the same command for the same entries in any order', () =>
   {
     const rootManifest = buildSpecCrateManifest({

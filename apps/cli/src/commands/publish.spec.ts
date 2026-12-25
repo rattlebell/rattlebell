@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PackedArchive } from '@rattlebell/archive/pack';
+import type * as PackModule from '@rattlebell/archive/pack';
 import type { BellError, BellErrorCode, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { MockInstance } from 'vitest';
 
+import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { packPackageFolder } from '@rattlebell/archive/pack';
 import { bellErrorStatus } from '@rattlebell/contract/errors';
 import { manifestSchema, publishedManifestSchema } from '@rattlebell/contract/manifest';
@@ -18,7 +20,9 @@ import type { PublishResult } from './publish.ts';
 
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
+import { getSpecError } from '../testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { publishCommand } from './publish.ts';
 
 vi.mock('../lib/project.ts', () =>
@@ -33,6 +37,8 @@ vi.mock('@rattlebell/archive/pack', () =>
 {
   return { packPackageFolder: vi.fn<(folderPath: string) => Promise<BellResult<PackedArchive>>>() };
 });
+
+const actualPackModule = await vi.importActual<typeof PackModule>('@rattlebell/archive/pack');
 
 const TOKEN = 'bell_cli_secret';
 const GITHUB_OIDC_URL = 'https://pipelines.actions.test/oidc/token?api-version=2.0';
@@ -342,6 +348,28 @@ describe('publishCommand', () =>
         request: { method: 'POST', url: FINALIZE_URL, headers: registryHeaders, body: { uploadId: UPLOAD_ID } },
       },
     ]);
+  });
+
+  it('refuses a file whose path holds an equals sign through the real pack, and sends no request', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const run = buildSpecRun({ token: TOKEN });
+
+    await writeFolderFiles(folderPath, {
+      'rattlebell.json': JSON.stringify(manifestFields),
+      'specs/a=b.antt': 'theorem',
+    });
+    vi.mocked(loadProject).mockResolvedValue({
+      success: true,
+      value: { folderPath: folderPath, manifest: manifestSchema.parse(manifestFields) },
+    });
+    vi.mocked(packPackageFolder).mockImplementation(actualPackModule.packPackageFolder);
+
+    const error = getSpecError(await runPublish(run, false));
+
+    expect(error.code).toBe('archive-entry-refused');
+    expect(error.message).toContain('"specs/a=b.antt" is refused: the path holds an equals sign');
+    expect(run.requests()).toEqual([]);
   });
 
   it('tells after the pack that the package is packed without the overrides of rattlebell.json', async () =>

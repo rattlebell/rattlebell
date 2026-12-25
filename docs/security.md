@@ -40,7 +40,7 @@ It protects against an install script that runs the code of a package on your ma
 
 It protects against a binary or a script hidden in a package, and against an archive that writes outside its folder.
 
-A package carries only the files an allowlist of names takes: `.rt`, `.rs`, `.antt`, and `.md` files, license and notice files, `rattlebell.json`, `antt-project.json`, and `BUILD.bazel`. It holds regular files and folders only: a symlink or a hard link is refused. A path that is absolute, holds `..`, a backslash, or a colon, or collides with another path in a different case, is refused too. A package is at most 50 MB compressed, at most 250 MB unpacked, and holds at most 20,000 files.
+A package carries only the files an allowlist of names takes: `.rt`, `.rs`, `.antt`, and `.md` files, license and notice files, `rattlebell.json`, `antt-project.json`, and `BUILD.bazel`. It holds regular files and folders only: a symlink or a hard link is refused. A path that is absolute, holds `..`, a backslash, or a colon, or collides with another path in a different case, is refused too. So is a path with an equals sign: the compiler takes a file as `NAME=PATH` and cannot tell which `=` ends the name. A package is at most 50 MB compressed, at most 250 MB unpacked, and holds at most 20,000 files.
 
 `bell pack` and `bell publish` pack only the files the allowlist takes, the registry checks every rule again at the publish, and `bell` checks them once more before it unpacks a tarball. A package that breaks them fails with `archive-entry-refused` or `archive-too-large`.
 
@@ -96,6 +96,6 @@ The platform builds each published version itself, by a verified build with a to
 - **Look-alike names.** A new name is not compared with the names it could be mistaken for: `file_path` and `filepath` are two packages of maybe two owners. See the [roadmap](/roadmap) and [Package names](/docs/package-names#collisions).
 - **The code of a package.** Nobody and no program reviews it, and no scan looks for malware. A publish checks the files against the rules above, the manifest, the dependencies, and the owner of the name.
 - **The origin of a package.** A version carries no signature and is not tied to a commit of its repository; `repository` is the URL its publisher wrote.
-- **Path dependencies.** A path dependency comes from its folder as it is, with no registry, no file rules, and no integrity.
+- **Path dependencies.** A path dependency comes from its folder as it is, with no registry, no file rules, and no integrity. Only `bell check` and `bell prove` refuse a source in it whose path holds an equals sign, as they do for the project itself.
 
 The minimum release age gives others time to find a malicious version; it finds none itself.

@@ -89,6 +89,28 @@ describe('checkArchiveEntry', () =>
     );
   });
 
+  it.each<[string, ArchiveEntryKind]>([
+    ['specs/a=b.antt', 'file'],
+    ['specs/a=b/lib.antt', 'file'],
+    ['specs/a=b/', 'directory'],
+  ])('refuses "%s" of kind %s in a package for its equals sign, and tells to rename it', (entryPath, kind) =>
+  {
+    const error = checkArchiveEntry(buildEntry(entryPath, kind), emptyTotals, packageArchiveRules);
+
+    expect(error?.code).toBe('archive-entry-refused');
+    expect(error?.message).toContain(`"${entryPath}" is refused: the path holds an equals sign`);
+    expect(error?.fix).toContain(`Rename the file or the folder of "${entryPath}"`);
+  });
+
+  // Nobody who installs one of these can rename its files.
+  it.each<[string, string, ArchiveRules]>([
+    ['toolchain', 'library/std/src/a=b.rt', toolchainArchiveRules],
+    ['proof kit', 'offline/repository-cache/a=b', proofKitArchiveRules],
+  ])('passes a path with an equals sign in a %s', (_, entryPath, rules) =>
+  {
+    expect(checkArchiveEntry(buildEntry(entryPath, 'file'), emptyTotals, rules)).toBeNull();
+  });
+
   it('passes a path of the longest length and refuses one character more', () =>
   {
     const longestPath = 'a'.repeat(ARCHIVE_PATH_MAX_LENGTH - 3) + '.md';

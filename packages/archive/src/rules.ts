@@ -244,6 +244,15 @@ export const findPathFault = (entryPath: string): string | null =>
   return null;
 };
 
+// Apart from findPathFault, which every kind of archive shares: nobody who installs a toolchain or a proof kit can
+// rename its files.
+export const findCompilerPathFault = (path: string): string | null =>
+{
+  return path.includes('=')
+    ? 'the path holds an equals sign, and the compiler, which takes a file as NAME=PATH, cannot tell which one ends the name'
+    : null;
+};
+
 const stripDirectorySlash = (entryPath: string): string =>
 {
   return entryPath.endsWith('/') ? entryPath.slice(0, -1) : entryPath;
@@ -348,6 +357,13 @@ export const packageArchiveRules: ArchiveRules = {
   compression: 'gzip',
   findEntryFault: (entry: ArchiveEntry): string | null =>
   {
+    const compilerPathFault = findCompilerPathFault(entry.path);
+
+    if (compilerPathFault !== null)
+    {
+      return compilerPathFault;
+    }
+
     const fileName = entry.path.split('/').at(-1) ?? entry.path;
 
     return entry.kind === 'directory' || isPackableFileName(fileName)
@@ -364,7 +380,7 @@ export const packageArchiveRules: ArchiveRules = {
     switch (refusal.kind)
     {
       case 'entry-refused':
-        return `Remove "${refusal.entryPath}" from the package folder, or replace it by a regular file at a plain relative path whose name the archive allows (.rt, .rs, .antt, .md, rattlebell.json, antt-project.json, BUILD.bazel, or a LICENSE, LICENCE, COPYING, NOTICE, or UNLICENSE file), then pack and publish the package again.`;
+        return `Rename the file or the folder of "${refusal.entryPath}" to a plain relative path whose file name the archive allows (.rt, .rs, .antt, .md, rattlebell.json, antt-project.json, BUILD.bazel, or a LICENSE, LICENCE, COPYING, NOTICE, or UNLICENSE file), replace a link by a regular file, or remove it from the package folder, then pack and publish the package again.`;
       case 'too-many-entries':
         return `Reduce the package to at most ${ARCHIVE_FILE_MAX_COUNT} files and folders together, such as by splitting it into several packages, then pack and publish it again.`;
       case 'unpacked-too-large':

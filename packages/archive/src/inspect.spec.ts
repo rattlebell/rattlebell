@@ -110,6 +110,12 @@ describe('inspectArchive', () =>
       extra: ['build.sh'],
       code: 'archive-entry-refused',
     },
+    {
+      name: 'an equals sign in a path',
+      files: buildManifestFiles({ 'specs/a=b.antt': 'theorem' }),
+      extra: ['specs/a=b.antt'],
+      code: 'archive-entry-refused',
+    },
     { name: 'a ../ path', files: buildManifestFiles({}), extra: ['../escape.md'], code: 'archive-entry-refused' },
     { name: 'a path twice', files: buildManifestFiles({}), extra: ['src/lib.rt'], code: 'archive-entry-refused' },
     {

@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { checkCommandResultSchema } from '@rattlebell/contract/command-json';
+import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { createProofKitStore } from '../lib/toolchain-store.ts';
@@ -29,7 +30,7 @@ import {
   createSpecBazelProject,
   runSpecBazelCommand,
 } from '../testing/bazel.ts';
-import { getSpecValue } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   listSpecNoticeTexts,
   SPEC_BELL_VERSION,
@@ -297,6 +298,29 @@ app 1.0.0: accepted
     expect(geometryBuildFile?.text).not.toContain('steal');
     expect(await isPathPresent(join(plan.workspaceFolderPath, 'geometry', 'README.md'))).toBe(false);
     expect(await isPathPresent(staleFilePath)).toBe(false);
+  });
+
+  it.each([
+    { title: 'the project', crateFolderPath: '.' },
+    { title: 'a path dependency', crateFolderPath: '.rattlebell/crates/geometry' },
+  ])('refuses a source of $title whose path holds an equals sign, and starts no Bazel', async (testCase) =>
+  {
+    arrangeSpecInstalledProject({
+      projectFolderPath: project.projectFolderPath,
+      projectManifest: specAppManifest,
+      lockfile: lockfileSchema.parse({
+        formatVersion: 1,
+        packages: { geometry: { source: 'path', path: '../geometry', dependencies: [] } },
+      }),
+    });
+    await writeFolderFiles(join(project.projectFolderPath, testCase.crateFolderPath), {
+      'specs/a=b.antt': 'theorem area\n',
+    });
+
+    const run = await runSpecCheck({ project: project, env: buildSpecBazelEnv(project, {}) });
+
+    expect(getSpecError(run.outcome).code).toBe('check-path-unsupported');
+    expect(await isPathPresent(project.callsPath)).toBe(false);
   });
 
   // The result of a check whose step of app failed with the text.

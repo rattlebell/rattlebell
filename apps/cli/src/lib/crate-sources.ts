@@ -1,10 +1,11 @@
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CrateSourceCopy } from '../resolve/workspace-plan.ts';
 
 import { copyFile, lstat, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { findCompilerPathFault } from '@rattlebell/archive/rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
 import { isCrateSourceFolderPath, isCrateSourcePath } from '../resolve/workspace-plan.ts';
@@ -32,6 +33,22 @@ const copyCrateSourceFile = async (params: {
       return null;
     },
   });
+};
+
+const buildSourcePathError = (params: {
+  packageFolderPath: string;
+  relativePath: string;
+  fault: string;
+}): BellError =>
+{
+  const quotedPath = JSON.stringify(params.relativePath);
+
+  return {
+    code: 'check-path-unsupported',
+    message: `The source ${quotedPath} of the crate in ${params.packageFolderPath} is refused: ${params.fault}.`,
+    fix:
+      'Rename the file or the folder; for a package installed from a registry, ask its owner for a version without that name. Then run the command again.',
+  };
 };
 
 // relativeFolderPath is null for the folder of the package itself.
@@ -80,6 +97,20 @@ const copyCrateSourceFolder = async (params: {
     // A dirent reads the entry itself, so a symbolic link is neither a file nor a folder here and is never followed.
     if (entry.isFile() && isCrateSourcePath(relativePath))
     {
+      const pathFault = findCompilerPathFault(relativePath);
+
+      if (pathFault !== null)
+      {
+        return {
+          success: false,
+          error: buildSourcePathError({
+            packageFolderPath: params.packageFolderPath,
+            relativePath: relativePath,
+            fault: pathFault,
+          }),
+        };
+      }
+
       const copied = await copyCrateSourceFile({
         sourcePath: join(params.packageFolderPath, relativePath),
         targetPath: join(params.workspaceCrateFolderPath, relativePath),
@@ -98,8 +129,8 @@ const copyCrateSourceFolder = async (params: {
 };
 
 // Copies each regular file of the package that the rules of Rattle read into the folder of its crate in the workspace;
-// a link, a build file, and every other file stay out. Answers the copied paths, relative to the package and in the
-// order of their code units.
+// a link, a build file, and every other file stay out. Fails at the first such file whose path the compiler cannot
+// take. Answers the copied paths, relative to the package and in the order of their code units.
 export const copyCrateSources = async (params: CrateSourceCopy): Promise<BellResult<string[]>> =>
 {
   const copiedPaths = await copyCrateSourceFolder({
