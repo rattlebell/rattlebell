@@ -1,22 +1,22 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, open } from 'node:fs/promises';
+import { mkdir, open, symlink } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import type { Readable } from 'node:stream';
 
 import { extract } from 'tar';
+import type { ReadEntry } from 'tar';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { StreamIntegrity } from './integrity.ts';
-import type { ArchiveRefusal, ArchiveRules } from './rules.ts';
+import type { ArchiveEntrySiblingLink, ArchiveRefusal, ArchiveRules } from './rules.ts';
 
 import { createArchiveDecompressor } from './decompress.ts';
 import { toErrorMessage } from './error-message.ts';
 import { drainArchiveStream, readArchiveEntries } from './inspect.ts';
 import { buildArchiveRefusalError } from './rules.ts';
-
-const EXTRACTED_ENTRY_TYPES = ['File', 'OldFile', 'ContiguousFile', 'Directory'];
-const EXTRACTED_ENTRY_TYPES_WITH_LINKS = [...EXTRACTED_ENTRY_TYPES, 'SymbolicLink'];
+import { toArchiveEntry } from './walk.ts';
 
 const buildWriteFailure = (cause: string): BellError =>
 {
@@ -86,16 +86,21 @@ const spoolArchiveStream = async (params: {
   return drained;
 };
 
+const isFileOrDirectory = (readEntry: ReadEntry): boolean =>
+{
+  const kind = toArchiveEntry(readEntry).kind;
+
+  return kind === 'file' || kind === 'directory';
+};
+
+// Writes the files and the folders alone: tar reserves the target of a link as a path of its own and waits for ever
+// when that name is the first folder of the path of the link, ignoring case.
 const extractArchiveFile = (params: {
   archiveFilePath: string;
   targetFolderPath: string;
   rules: ArchiveRules;
 }): Promise<void> =>
 {
-  const extractedEntryTypes = params.rules.canHoldSiblingLinks
-    ? EXTRACTED_ENTRY_TYPES_WITH_LINKS
-    : EXTRACTED_ENTRY_TYPES;
-
   return new Promise((resolve, reject) =>
   {
     const source = createReadStream(params.archiveFilePath);
@@ -115,7 +120,7 @@ const extractArchiveFile = (params: {
       // files written are the files validated.
       zstd: false,
       brotli: false,
-      filter: (_, entry) => 'type' in entry && extractedEntryTypes.includes(entry.type),
+      filter: (_, entry) => 'type' in entry && isFileOrDirectory(entry),
     });
     // As in walkArchive: the parser keeps every byte after the end-of-archive marker in one growing buffer, so the
     // read stops there; the source goes first, so nothing writes into the destroyed decompressor.
@@ -136,6 +141,15 @@ const extractArchiveFile = (params: {
     });
     source.pipe(decompressor).pipe(extraction);
   });
+};
+
+// The folder of each link exists, because its target stands in it.
+const createSiblingLinks = async (links: ArchiveEntrySiblingLink[], targetFolderPath: string): Promise<void> =>
+{
+  for (const link of links)
+  {
+    await symlink(basename(link.targetPath), join(targetFolderPath, link.path));
+  }
 };
 
 type ArchiveSpool = {
@@ -228,6 +242,15 @@ export const unpackArchive = async (
   if (!extracted.success)
   {
     return extracted;
+  }
+
+  const linked = await attemptArchiveWrite(() =>
+    createSiblingLinks(contents.value.siblingLinks, params.targetFolderPath)
+  );
+
+  if (!linked.success)
+  {
+    return linked;
   }
 
   return { success: true, value: null };

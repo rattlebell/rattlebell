@@ -15,8 +15,8 @@ import type { ProofKitState } from '../resolve/proof-kit-state.ts';
 import type { ToolchainInstallResult } from './toolchain.ts';
 
 import {
-  buildProofKitArchive,
   buildToolchainTarball,
+  buildZstdArchive,
   PROOF_KIT_FIXTURE_ENTRIES,
   TOOLCHAIN_FIXTURE_ENTRIES,
 } from '@rattlebell/archive/archive.fixtures';
@@ -76,7 +76,7 @@ const FROZEN_MODES: {
   { label: 'CI=true', frozen: null, env: { CI: 'true' } },
 ];
 
-const KIT_ARCHIVE_BYTES = buildProofKitArchive(PROOF_KIT_FIXTURE_ENTRIES);
+const KIT_ARCHIVE_BYTES = buildZstdArchive(PROOF_KIT_FIXTURE_ENTRIES);
 const KIT_INTEGRITY: Integrity = computeIntegrity(KIT_ARCHIVE_BYTES);
 
 const newestListing = {

@@ -1,12 +1,7 @@
-import {
-  TOOLCHAIN_ARCHIVE_COMPRESSED_MAX_BYTES,
-  TOOLCHAIN_ARCHIVE_FILE_MAX_COUNT,
-  TOOLCHAIN_ARCHIVE_UNPACKED_MAX_BYTES,
-} from '@rattlebell/contract/limits';
-
 import type { ArchiveEntry, ArchiveRules } from './rules.ts';
 
-import { buildServedArchiveFixFormatter } from './compiler-archive-rules.ts';
+import { buildServedArchiveFixFormatter, compilerArchiveRules } from './compiler-archive-rules.ts';
+import { stripDirectorySlash } from './rules.ts';
 
 export const TOOLCHAIN_COMPILER_PATH = 'build/rattle';
 
@@ -16,7 +11,7 @@ const TOOLCHAIN_LIBRARY_PREFIX = 'library/';
 
 const findToolchainEntryFault = (entry: ArchiveEntry): string | null =>
 {
-  const path = entry.path.endsWith('/') ? entry.path.slice(0, -1) : entry.path;
+  const path = stripDirectorySlash(entry.path);
   const inLibrary = path.startsWith(TOOLCHAIN_LIBRARY_PREFIX);
 
   if (entry.kind === 'directory')
@@ -43,11 +38,7 @@ export const toolchainArchiveRules: ArchiveRules = {
   compression: 'gzip',
   canHoldSiblingLinks: false,
   findEntryFault: findToolchainEntryFault,
-  limits: {
-    compressedMaxBytes: TOOLCHAIN_ARCHIVE_COMPRESSED_MAX_BYTES,
-    unpackedMaxBytes: TOOLCHAIN_ARCHIVE_UNPACKED_MAX_BYTES,
-    entryMaxCount: TOOLCHAIN_ARCHIVE_FILE_MAX_COUNT,
-  },
+  limits: compilerArchiveRules.build.limits,
   formatFix: buildServedArchiveFixFormatter({
     archiveKind: 'toolchain',
     fallback: 'meanwhile, RATTLE_HOME still points bell at a Rattle toolchain you installed yourself.',

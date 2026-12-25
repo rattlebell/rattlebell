@@ -1,12 +1,7 @@
-import {
-  PROOF_KIT_ARCHIVE_COMPRESSED_MAX_BYTES,
-  PROOF_KIT_ARCHIVE_FILE_MAX_COUNT,
-  PROOF_KIT_ARCHIVE_UNPACKED_MAX_BYTES,
-} from '@rattlebell/contract/limits';
-
 import type { ArchiveEntry, ArchiveRules } from './rules.ts';
 
-import { buildServedArchiveFixFormatter } from './compiler-archive-rules.ts';
+import { buildServedArchiveFixFormatter, compilerArchiveRules } from './compiler-archive-rules.ts';
+import { stripDirectorySlash } from './rules.ts';
 import { TOOLCHAIN_COMPILER_PATH } from './toolchain-rules.ts';
 
 const PROOF_KIT_BUILD_DIRECTORY_PATH = 'build';
@@ -24,7 +19,7 @@ export const PROOF_KIT_REPOSITORY_CACHE_PATH = 'offline/repository-cache';
 // with the execute bit.
 const findProofKitEntryFault = (entry: ArchiveEntry): string | null =>
 {
-  const path = entry.path.endsWith('/') ? entry.path.slice(0, -1) : entry.path;
+  const path = stripDirectorySlash(entry.path);
 
   if (path === TOOLCHAIN_COMPILER_PATH)
   {
@@ -53,11 +48,7 @@ export const proofKitArchiveRules: ArchiveRules = {
   compression: 'zstd',
   canHoldSiblingLinks: false,
   findEntryFault: findProofKitEntryFault,
-  limits: {
-    compressedMaxBytes: PROOF_KIT_ARCHIVE_COMPRESSED_MAX_BYTES,
-    unpackedMaxBytes: PROOF_KIT_ARCHIVE_UNPACKED_MAX_BYTES,
-    entryMaxCount: PROOF_KIT_ARCHIVE_FILE_MAX_COUNT,
-  },
+  limits: compilerArchiveRules['proof-kit'].limits,
   formatFix: buildServedArchiveFixFormatter({
     archiveKind: 'proof kit',
     fallback:

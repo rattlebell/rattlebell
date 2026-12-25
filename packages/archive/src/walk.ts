@@ -40,11 +40,11 @@ export type ArchiveVisitor<TValue, TRefusal> = {
 
 const GZIP_MAGIC_BYTES = Buffer.from([0x1f, 0x8b]);
 
-const toArchiveEntry = (readEntry: ReadEntry, sizeBytes: number): ArchiveEntry =>
+export const toArchiveEntry = (readEntry: ReadEntry): ArchiveEntry =>
 {
   const header = {
     path: readEntry.path,
-    sizeBytes: sizeBytes,
+    sizeBytes: readEntry.size,
     isExecutable: ((readEntry.header.mode ?? 0) & 0o111) !== 0,
   };
 
@@ -195,7 +195,7 @@ export const walkArchive = <TValue, TRefusal>(params: {
         return;
       }
 
-      const entry = toArchiveEntry(readEntry, bodySizeBytes);
+      const entry = toArchiveEntry(readEntry);
       const decision = params.visitor.decideEntry(entry);
 
       switch (decision.kind)

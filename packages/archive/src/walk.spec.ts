@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   buildCountingSource,
-  buildFileEntryBlocks,
+  buildFixtureEntryBlocks,
   buildGzipTarball,
   buildPaxSizeBlock,
   buildRawGzipTarball,
@@ -362,7 +362,7 @@ describe('walkArchive', () =>
       blocks: [
         buildPaxSizeBlock({ sizeBytes: 1, isGlobal: true }),
         buildPaxSizeBlock({ sizeBytes: 64 * 1024, isGlobal: false }),
-        ...buildFileEntryBlocks({ path: 'big.md', body: Buffer.alloc(64 * 1024, 'a') }),
+        ...buildFixtureEntryBlocks({ path: 'big.md', type: 'File', mode: 0o644, body: 'a'.repeat(64 * 1024) }),
       ],
     });
 
@@ -387,7 +387,7 @@ describe('walkArchive', () =>
     const tarball = buildRawGzipTarball({
       blocks: [
         buildPaxSizeBlock({ sizeBytes: 1.5, isGlobal: false }),
-        ...buildFileEntryBlocks({ path: 'a.md', body: Buffer.from('a') }),
+        ...buildFixtureEntryBlocks({ path: 'a.md', type: 'File', mode: 0o644, body: 'a' }),
       ],
     });
 
