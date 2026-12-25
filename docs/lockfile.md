@@ -31,6 +31,10 @@ A project that pins a toolchain with the key [rattle](/docs/manifest#rattle) has
 
 The entry is written only for a project that pins a toolchain; without a pin the lockfile holds none. `bell toolchain install` writes it, and with a frozen lockfile installs the archive it names. See [Toolchains](/docs/toolchains).
 
+### Tested toolchain
+
+A project that installed a [tested toolchain](/docs/toolchains#tested-toolchains) has the entry `testedToolchain`, beside `toolchain` when the project pins a toolchain too. It holds the same three fields, with the target `aarch64-darwin`, and `port`: the `repository`, the `commit`, and the `license` of the port that built it, and `programLicense`, the license of the code the port puts into each program. Read them in a review as you would a new dependency. Only `bell toolchain install --target aarch64-darwin` writes the entry, and a `bell` from before the tested toolchains refuses the lockfile that holds it.
+
 ## Frozen lockfile
 
 A frozen lockfile is used as it stands: the install fails instead of changing it. In CI, that is when the environment sets `CI`, the lockfile is frozen unless an explicit flag lifts that:

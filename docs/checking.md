@@ -6,9 +6,10 @@ This page explains how `bell check` proves the project and its dependencies in a
 
 ## What no run has proven yet
 
-The platform checker runs `bell check` on each published version, with real Bazel and the proof kit of the registry: it has accepted packages, and it has met a goal that no proof answers. One part no run has seen work:
+The platform checker runs `bell check` on each published version, with real Bazel and the proof kit of the registry: it has accepted packages, and it has met a goal that no proof answers. Two parts no run has seen work:
 
 - No run has shown `bell check` on an Arm machine other than a Mac with Apple silicon, such as one with Arm Linux. The [check in Docker](#check-in-docker) has run on a Mac with Apple silicon, on an Intel Mac, whose times stand in [Memory and time](#memory-and-time), and on one x86-64 Linux machine, made to take the Docker route: there it accepted an example of the repository of rattlebell, and refused a changed copy of it with its goal and place. No check in Docker has used a `RATTLE_HOME` checkout that was built from source. The one run with `RATTLE_HOME` took a tree made from the proof kit.
+- No run has shown a [native build on an Apple silicon Mac](/docs/building#build-natively-on-an-apple-silicon-mac), and such a build would prove nothing: `bell build --target aarch64-darwin` leaves a program that is tested, not proved. `bell check` has no such option. It checks for x86-64 Linux on every machine, and the platform accepts nothing else.
 
 ## bell check
 
