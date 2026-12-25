@@ -1,15 +1,18 @@
 import type { PackedArchive } from '@rattlebell/archive/pack';
 import type { RegistryClient } from '@rattlebell/contract/client';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import { packPackageFolder } from '@rattlebell/archive/pack';
 import { findPrivatePackageRefusal } from '@rattlebell/archive/rules';
+import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
   formatPackageDisplayName,
   formatPackageDisplayNames,
   formatPackageVersionDisplayName,
+  listPackageEntries,
   listPackageNames,
 } from '@rattlebell/contract/names';
 
@@ -58,6 +61,29 @@ const formatUnsafeDependenciesPackedNotice = (unsafeNames: PackageName[]): strin
   const displayNames = formatPackageDisplayNames(unsafeNames);
 
   return `rattlebell.json lists ${displayNames} in unsafeDependencies; the package carries them as dependencies, so a project that installs it needs a version the platform accepted or its own entry in unsafeDependencies.`;
+};
+
+const findFailedProofRefusal = (manifest: Manifest): BellError | null =>
+{
+  const failedProofEntries = listPackageEntries(manifest.failedProofDependencies);
+
+  if (failedProofEntries.length === 0)
+  {
+    return null;
+  }
+
+  const versionsText = failedProofEntries
+    .map(([name, version]) => formatPackageVersionDisplayName(name, version))
+    .join(', ');
+  const namesText = formatPackageDisplayNames(failedProofEntries.map(([name]) => name));
+
+  return {
+    code: 'version-not-accepted',
+    message:
+      `${MANIFEST_FILE_NAME} lists ${versionsText} in failedProofDependencies. A project that builds with a package whose proof failed is not packed or published.`,
+    fix:
+      `Replace ${namesText} with a version the platform accepted, added by \`bell add\` without a flag, or with another package, so that failedProofDependencies in ${MANIFEST_FILE_NAME} is empty, then run the command again.`,
+  };
 };
 
 const buildNotLoggedInError = (registryUrl: string): BellError =>
@@ -212,6 +238,13 @@ export const packPublishableProject = async (params: {
   if (privateRefusal !== null)
   {
     return { success: false, error: privateRefusal };
+  }
+
+  const failedProofRefusal = findFailedProofRefusal(project.value.manifest);
+
+  if (failedProofRefusal !== null)
+  {
+    return { success: false, error: failedProofRefusal };
   }
 
   const localPackages = await loadLocalPackages(project.value);

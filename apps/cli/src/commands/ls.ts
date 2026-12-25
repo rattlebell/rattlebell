@@ -1,21 +1,23 @@
 import type { LockedPackage } from '@rattlebell/contract/lockfile';
-import type { PathDependency } from '@rattlebell/contract/manifest';
+import type { DependencyListName, PathDependency } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range } from '@rattlebell/contract/versions';
 
-import { getDirectDependencies, isUnsafeDependency } from '@rattlebell/contract/manifest';
+import { findDependencyList, getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findPackageEntry, formatPackageDisplayName, listSortedPackageEntries } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
+import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
 import { formatLockedPackage } from '../lib/locked-packages.ts';
-import { loadLockfile } from '../lib/lockfile.ts';
-import { loadProject } from '../lib/project.ts';
+import { loadNearestProjectFiles } from '../lib/project-files.ts';
 
 type LsDependency = {
   name: PackageName;
   requested: Range | PathDependency;
-  // It stands in unsafeDependencies, else in dependencies.
+  // The list of rattlebell.json that holds it.
+  list: DependencyListName;
+  // Whether that list is unsafeDependencies.
   isUnsafe: boolean;
   // null when the lockfile holds no entry for the dependency.
   locked: LockedPackage | null;
@@ -48,29 +50,31 @@ const formatLocked = (locked: LockedPackage | null): string =>
 export const lsCommand: Command<'ls', LsResult> = {
   run: async (_, context) =>
   {
-    const project = await loadProject(context.cwd);
+    const files = await loadNearestProjectFiles(context.cwd);
 
-    if (!project.success)
+    if (!files.success)
     {
-      return project;
+      return files;
     }
 
-    const lockfile = await loadLockfile(project.value.folderPath);
-
-    if (!lockfile.success)
-    {
-      return lockfile;
-    }
-
-    const requestedByName = listSortedPackageEntries(getDirectDependencies(project.value.manifest));
+    const { project, lockfile } = files.value;
+    const requestedByName = listSortedPackageEntries(getDirectDependencies(project.manifest));
 
     const dependencies = requestedByName.map(([name, requested]): LsDependency =>
     {
+      const list = findDependencyList(project.manifest, name);
+
+      if (list === null)
+      {
+        throw new Error(`${name} is a direct dependency that stands in no list of the manifest.`);
+      }
+
       return {
         name: name,
         requested: requested,
-        isUnsafe: isUnsafeDependency(project.value.manifest, name),
-        locked: lockfile.value === null ? null : findPackageEntry(lockfile.value.packages, name),
+        list: list,
+        isUnsafe: isUnsafeList(list),
+        locked: lockfile === null ? null : findPackageEntry(lockfile.packages, name),
       };
     });
 
@@ -85,11 +89,9 @@ export const lsCommand: Command<'ls', LsResult> = {
 
     return result.dependencies.map((dependency) =>
     {
-      const unsafeText = dependency.isUnsafe ? ' (in unsafeDependencies)' : '';
+      const requestedText = `${formatRequested(dependency.requested)}${formatWaivingListNote(dependency.list)}`;
 
-      return `${formatPackageDisplayName(dependency.name)} ${formatRequested(dependency.requested)}${unsafeText}: ${
-        formatLocked(dependency.locked)
-      }`;
+      return `${formatPackageDisplayName(dependency.name)} ${requestedText}: ${formatLocked(dependency.locked)}`;
     }).join('\n');
   },
 };

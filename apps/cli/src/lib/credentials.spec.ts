@@ -1,10 +1,11 @@
-import { chmod, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import type { CredentialsStore } from './credentials.ts';
 
+import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './credentials.ts';
 
@@ -25,11 +26,6 @@ const createCredentialsFixture = async (): Promise<CredentialsFixture> =>
   const filePath = join(folderPath, 'home', CREDENTIALS_FILE_NAME);
 
   return { folderPath: folderPath, filePath: filePath, store: createCredentialsStore(filePath) };
-};
-
-const loadFileMode = async (path: string): Promise<number> =>
-{
-  return (await stat(path)).mode & 0o777;
 };
 
 describe('createCredentialsStore', () =>
@@ -70,8 +66,8 @@ describe('createCredentialsStore', () =>
 
     await fixture.store.saveToken({ registryUrl: REGISTRY_URL, token: 'bell_cli_one' });
 
-    expect(await loadFileMode(fixture.filePath)).toBe(0o600);
-    expect(await loadFileMode(join(fixture.folderPath, 'home'))).toBe(0o700);
+    expect(await loadPermissionBits(fixture.filePath)).toBe(0o600);
+    expect(await loadPermissionBits(join(fixture.folderPath, 'home'))).toBe(0o700);
   });
 
   it.skipIf(process.platform === 'win32')('leaves mode 0600 when it replaces a file of mode 0644', async () =>
@@ -83,7 +79,7 @@ describe('createCredentialsStore', () =>
 
     await fixture.store.saveToken({ registryUrl: REGISTRY_URL, token: 'bell_cli_two' });
 
-    expect(await loadFileMode(fixture.filePath)).toBe(0o600);
+    expect(await loadPermissionBits(fixture.filePath)).toBe(0o600);
   });
 
   it('answers null with no file and for a registry without an entry', async () =>

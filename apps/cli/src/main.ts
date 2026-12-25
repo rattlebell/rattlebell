@@ -11,9 +11,16 @@ import { buildCommandOptionRows, DEFAULT_REGISTRY_URL, globalCommandOptions } fr
 import { versionSchema } from '@rattlebell/contract/versions';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
-import type { CommandContext, CommandEntry, CommandInput, CommandOutput, ReportCommandEvent } from './command.ts';
+import type {
+  AskPerson,
+  CommandContext,
+  CommandEntry,
+  CommandInput,
+  CommandOutput,
+  ReportCommandEvent,
+} from './command.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
-import type { TerminalOutput, TerminalScreen } from './terminal/index.ts';
+import type { TerminalInput, TerminalOutput, TerminalScreen } from './terminal/index.ts';
 import type { HostUser } from './toolchain/host.ts';
 import type { UpdateNoticeSources } from './update-notice/notice.ts';
 
@@ -30,8 +37,9 @@ import {
   PROOF_KITS_FOLDER_NAME,
   TOOLCHAINS_FOLDER_NAME,
 } from './lib/toolchain-store.ts';
-import { createTerminalRenderer, isPersonReadingStderr } from './terminal/index.ts';
-import { findProcessScreen, processTerminalOutput } from './terminal/process-terminal.ts';
+import { createAskPerson, createTerminalRenderer, isPersonReadingStderr } from './terminal/index.ts';
+import { findProcessScreen, findProcessTerminalInput, processTerminalOutput } from './terminal/process-terminal.ts';
+import { compilerCommands } from './toolchain/host.ts';
 import { createUpdateNoticeSources, NPM_DIST_TAGS_URL, startUpdateNotice } from './update-notice/notice.ts';
 import {
   askedVersionPace,
@@ -49,6 +57,7 @@ type BuildCommandContext = (params: {
   env: Record<string, string>;
   registryUrl: string;
   report: ReportCommandEvent;
+  askPerson: AskPerson | null;
 }) => Promise<BellResult<CommandContext>>;
 
 type GlobalOptions = {
@@ -93,6 +102,11 @@ const buildOptionHelpRows = (options: CommandOptions): HelpRow[] =>
   });
 };
 
+// Such as "bell build, bell check, and bell prove".
+const compilerCommandChoices = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(
+  Object.keys(compilerCommands),
+);
+
 const environmentHelpRows: HelpRow[] = [
   { label: 'RATTLEBELL_TOKEN', text: 'A token that stands before the stored login, for a run in CI.' },
   { label: 'RATTLEBELL_REGISTRY', text: 'The registry, when --registry is left out.' },
@@ -104,7 +118,7 @@ const environmentHelpRows: HelpRow[] = [
   { label: 'RATTLEBELL_UPDATE_NOTICE', text: 'Set to off to stop the check for a newer bell and its notice.' },
   {
     label: 'RATTLE_HOME',
-    text: 'The folder of the Rattle tree that bell build and bell check use, before any pinned toolchain.',
+    text: `The folder of the Rattle tree that ${compilerCommandChoices} use, before any pinned toolchain.`,
   },
 ];
 
@@ -272,19 +286,16 @@ const parseCommandArguments = (entry: CommandEntry, argv: string[]): BellResult<
   };
 };
 
-const loadCliVersion = (): Promise<string> =>
+const loadCliVersion = async (): Promise<Version> =>
 {
   // The bundle in dist/ and the source in src/ both sit one folder below package.json.
-  return loadManifestVersion(join(import.meta.dirname, '..', 'package.json'));
+  return versionSchema.parse(await loadManifestVersion(join(import.meta.dirname, '..', 'package.json')));
 };
 
 // The notice of a newer bell is no part of the command, so a version that cannot be read or parsed means no notice.
-const loadRunningVersion = async (): Promise<Version | null> =>
+const loadRunningVersion = (): Promise<Version | null> =>
 {
-  const text = await loadCliVersion().catch(() => null);
-  const parsed = versionSchema.safeParse(text);
-
-  return parsed.success ? parsed.data : null;
+  return loadCliVersion().catch(() => null);
 };
 
 const dispatchCommand = async (params: {
@@ -294,6 +305,7 @@ const dispatchCommand = async (params: {
   globals: GlobalOptions;
   buildContext: BuildCommandContext;
   report: ReportCommandEvent;
+  askPerson: AskPerson | null;
 }): Promise<BellResult<CommandOutput>> =>
 {
   if (params.globals.version)
@@ -338,7 +350,12 @@ const dispatchCommand = async (params: {
     return registryUrl;
   }
 
-  const context = await params.buildContext({ env: params.env, registryUrl: registryUrl.value, report: params.report });
+  const context = await params.buildContext({
+    env: params.env,
+    registryUrl: registryUrl.value,
+    report: params.report,
+    askPerson: params.askPerson,
+  });
 
   if (!context.success)
   {
@@ -355,6 +372,8 @@ export const runBell = async (params: {
   output: TerminalOutput;
   // The terminal that shows stderr; null when stderr is a file or a pipe.
   screen: TerminalScreen | null;
+  // The terminal behind stdin; null when stdin is a file or a pipe.
+  terminalInput: TerminalInput | null;
   // A value from 0 up to 1 that picks the animation of the run.
   animationSeed: number;
   buildContext: BuildCommandContext;
@@ -379,6 +398,13 @@ export const runBell = async (params: {
     output: params.output,
     seed: params.animationSeed,
   });
+  const askPerson = createAskPerson({
+    isJson: globals.json,
+    screen: params.screen,
+    input: params.terminalInput,
+    env: params.env,
+    renderer: renderer,
+  });
 
   // An outcome closes the renderer itself. A command that throws has none, so the renderer closes here, and nothing
   // of it stands where the stack trace starts.
@@ -389,6 +415,7 @@ export const runBell = async (params: {
     globals: globals,
     buildContext: params.buildContext,
     report: renderer.renderEvent,
+    askPerson: askPerson,
   }).catch((error: unknown) =>
   {
     renderer.close();
@@ -460,6 +487,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
     value: {
       cwd: process.cwd(),
       env: params.env,
+      bellVersion: await loadCliVersion(),
       registryUrl: params.registryUrl,
       registry: buildRegistryClient({ registryUrl: params.registryUrl, fetch: fetch }, token.value),
       token: token.value,
@@ -476,6 +504,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       },
       now: () => new Date(),
       report: params.report,
+      askPerson: params.askPerson,
     },
   };
 };
@@ -491,7 +520,7 @@ const findProcessUser = (): HostUser | null =>
   return { userId: process.getuid(), groupId: process.getgid() };
 };
 
-if (import.meta.main)
+export const runBellProcess = async (): Promise<void> =>
 {
   const env = readProcessEnvironment();
   const updateNotice = createUpdateNoticeSources({
@@ -507,8 +536,9 @@ if (import.meta.main)
     commandEntries: commands,
     output: processTerminalOutput,
     screen: findProcessScreen(),
+    terminalInput: findProcessTerminalInput(),
     animationSeed: Math.random(),
     buildContext: buildProcessContext,
     updateNotice: updateNotice,
   });
-}
+};

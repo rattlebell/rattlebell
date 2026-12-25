@@ -1,22 +1,21 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { copyFile, mkdir, readdir } from 'node:fs/promises';
+import type { CrateSourceCopy } from '../resolve/workspace-plan.ts';
+
+import { copyFile, lstat, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { isCrateSourceFolderPath, isCrateSourcePath } from '../resolve/check-plan.ts';
-import { attemptFileSystemCall } from './file-system.ts';
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
+
+import { isCrateSourceFolderPath, isCrateSourcePath } from '../resolve/workspace-plan.ts';
+import { attemptFileSystemCall, attemptFileSystemCallTolerating, createFolder } from './file-system.ts';
 
 const copyCrateSourceFile = async (params: {
   sourcePath: string;
   targetPath: string;
 }): Promise<BellResult<null>> =>
 {
-  const targetFolderPath = dirname(params.targetPath);
-  const created = await attemptFileSystemCall({
-    action: 'create the folder',
-    path: targetFolderPath,
-    call: () => mkdir(targetFolderPath, { recursive: true }),
-  });
+  const created = await createFolder({ folderPath: dirname(params.targetPath) });
 
   if (!created.success)
   {
@@ -40,7 +39,7 @@ const copyCrateSourceFolder = async (params: {
   packageFolderPath: string;
   workspaceCrateFolderPath: string;
   relativeFolderPath: string | null;
-}): Promise<BellResult<null>> =>
+}): Promise<BellResult<string[]>> =>
 {
   const folderPath = params.relativeFolderPath === null
     ? params.packageFolderPath
@@ -55,6 +54,8 @@ const copyCrateSourceFolder = async (params: {
   {
     return entries;
   }
+
+  const copiedPaths: string[] = [];
 
   for (const entry of entries.value)
   {
@@ -72,6 +73,8 @@ const copyCrateSourceFolder = async (params: {
       {
         return copied;
       }
+
+      copiedPaths.push(...copied.value);
     }
 
     // A dirent reads the entry itself, so a symbolic link is neither a file nor a folder here and is never followed.
@@ -86,22 +89,63 @@ const copyCrateSourceFolder = async (params: {
       {
         return copied;
       }
+
+      copiedPaths.push(relativePath);
     }
   }
 
-  return { success: true, value: null };
+  return { success: true, value: copiedPaths };
 };
 
 // Copies each regular file of the package that the rules of Rattle read into the folder of its crate in the workspace;
-// a link, a build file, and every other file stay out.
-export const copyCrateSources = async (params: {
-  packageFolderPath: string;
-  workspaceCrateFolderPath: string;
-}): Promise<BellResult<null>> =>
+// a link, a build file, and every other file stay out. Answers the copied paths, relative to the package and in the
+// order of their code units.
+export const copyCrateSources = async (params: CrateSourceCopy): Promise<BellResult<string[]>> =>
 {
-  return copyCrateSourceFolder({
+  const copiedPaths = await copyCrateSourceFolder({
     packageFolderPath: params.packageFolderPath,
     workspaceCrateFolderPath: params.workspaceCrateFolderPath,
     relativeFolderPath: null,
   });
+
+  if (!copiedPaths.success)
+  {
+    return copiedPaths;
+  }
+
+  return { success: true, value: copiedPaths.value.toSorted(compareCodeUnits) };
+};
+
+// The first entry on the way to a source of a package that is a link, relative to the package; null when none is. No
+// workspace takes a link or what it leads to.
+export const findLinkedSourcePath = async (
+  packageFolderPath: string,
+  sourcePath: string,
+): Promise<BellResult<string | null>> =>
+{
+  const segments = sourcePath.split('/');
+  const entryPaths = segments.map((_, i) => segments.slice(0, i + 1).join('/'));
+
+  for (const entryPath of entryPaths)
+  {
+    const path = join(packageFolderPath, entryPath);
+    const stats = await attemptFileSystemCallTolerating({
+      action: 'read',
+      path: path,
+      toleratedSystemCodes: ['ENOENT', 'ENOTDIR'],
+      call: () => lstat(path),
+    });
+
+    if (!stats.success)
+    {
+      return stats;
+    }
+
+    if (stats.value?.isSymbolicLink() === true)
+    {
+      return { success: true, value: entryPath };
+    }
+  }
+
+  return { success: true, value: null };
 };

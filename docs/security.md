@@ -2,6 +2,12 @@
 
 This page gathers what rattlebell does to keep a package and its install safe, what each part protects against, and what rattlebell does not check.
 
+The safe choice is the default. Many package managers leave it to you to know the options that make an install safe; `bell` asks you to name what you want less safe, such as with `--no-frozen-lockfile` or an entry in `unsafeDependencies`. Where a part has such an opt-out, its section names it.
+
+An agent that installs unattended takes the defaults as they are, so they must be the safe ones. It can read these docs as `/llms.txt` or as an agent skill, and each error of `bell` carries a `fix`, a ready prompt for it. See [For AI agents](/docs/getting-started#for-ai-agents).
+
+rattlebell is in beta and may be broken: nothing on this page is audited or proven in the field yet. What the page describes is the design.
+
 ## The integrity of a tarball
 
 It protects against a tarball that was changed after its publish, in storage or on the way to you.
@@ -9,6 +15,12 @@ It protects against a tarball that was changed after its publish, in storage or 
 At a publish, the registry computes the SHA-256 of the uploaded tarball and stores it as the integrity of the version, written as `sha256-` followed by the hash in base64. `bell install` pins it in `rattlebell.lock` for each package of the registry. Before it unpacks a tarball, `bell` reads it whole and compares its SHA-256 with the integrity of the lockfile; a tarball that does not match fails with `integrity-mismatch`, and not a byte of it is unpacked. An install that resolves against the registry also fails with `integrity-mismatch` when the lockfile pins another integrity than the registry holds.
 
 A package that passed the check stays in the store, read-only, in a folder that its version and that integrity name, and `bell` takes it from there without hashing it again. A lockfile that pins another integrity for the version reaches no such folder, so `bell` fetches the tarball and checks it against the integrity of that lockfile. See [Lockfile](/docs/lockfile#integrity) and [the store](/docs/installing#the-store).
+
+## The lockfile
+
+It protects against a run in CI that installs something other than what the lockfile you committed pins.
+
+`bell install` always writes `rattlebell.lock`, which pins every package of the graph. When the environment sets `CI`, the lockfile is frozen: the install takes it as it stands and fails with `lockfile-frozen` instead of changing it. `bell install --no-frozen-lockfile` opts out. See [Frozen lockfile](/docs/lockfile#frozen-lockfile).
 
 ## The minimum release age
 
@@ -76,7 +88,7 @@ See [Logging in](/docs/logging-in) and [CI](/docs/ci).
 
 They protect against building with a package whose proofs do not hold.
 
-The platform builds each published version itself, by a verified build with a toolchain, and accepts or refuses it. `bell install` takes only versions the platform accepted, and fails with `version-not-accepted` when a range holds none, as for every package the registry does not check yet. It puts together only versions the platform accepted with each other, since a proof holds for the versions of the dependencies it was proved with. Only your project decides to build with a package the platform has not accepted, by naming it in `unsafeDependencies`, and each install names those packages with their state. See [Platform checks](/docs/platform-checks).
+The platform builds each published version itself, by a verified build with a toolchain, and accepts or refuses it. `bell install` takes only versions the platform accepted, with the pinned Rattle where the project [pins one](/docs/installing#the-rattle-that-counts), and fails with `version-not-accepted` when a range holds none, as for every package the registry does not check yet. It puts together only versions the platform accepted with each other, since a proof holds for the versions of the dependencies it was proved with. Only your project decides to build with a package the platform has not accepted, by naming it in `unsafeDependencies`, which never takes a version the platform refused. A refused version needs an entry of its own in `failedProofDependencies`, which `bell add` writes only after it showed what failed and a person typed the name of the package. Each install names the packages of both lists with their state. See [Platform checks](/docs/platform-checks).
 
 ## What rattlebell does not check
 

@@ -4,12 +4,14 @@ import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest, Overrides } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
-import type { Range, Version } from '@rattlebell/contract/versions';
+import type { ToolchainIdentity } from '@rattlebell/contract/toolchains';
+import type { Version } from '@rattlebell/contract/versions';
 import type {
   DeclaredRequirement,
   MissingCombination,
   RangeRequirement,
   Requester,
+  SearchBudget,
   SearchCandidate,
   SearchConflictCauses,
   SearchOutcome,
@@ -19,7 +21,7 @@ import type {
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getVersionPlatformState, listAcceptedCombinations } from '@rattlebell/contract/index-document';
-import { getDirectDependencies, isUnsafeDependency } from '@rattlebell/contract/manifest';
+import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import {
   findPackageEntry,
   listPackageEntries,
@@ -27,26 +29,31 @@ import {
   listSortedPackageNames,
 } from '@rattlebell/contract/names';
 import {
+  buildExactRange,
   compareVersions,
   isVersionSatisfying,
-  rangeSchema,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
-import { listVersionsSatisfyingAll, searchDependencies } from '@rattlebell/resolver/search';
+import { listVersionsSatisfyingAll, searchDependencies, VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
 
 import type { ConflictContext, ProjectRangeChange, RangeChange, RangeChangeRegistry } from './resolution-errors.ts';
 import type { CandidateRefusal, RefusedVersion } from './version-refusals.ts';
 
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
+import { getProjectToolchain } from '../toolchain/host.ts';
 import {
-  buildConflictError,
+  buildCombinationConflictError,
+  buildRangeOnlyConflictError,
+  buildResolutionGaveUpError,
   buildRootNameConflictError,
   findIntegrityMismatchError,
+  listCombinationCauses,
   listHolderCombinations,
 } from './resolution-errors.ts';
 import {
   findCandidateRefusal,
   findPlatformRefusal,
+  isIndexVersionWaived,
   listCandidateVersions,
   listPublishedVersions,
 } from './version-refusals.ts';
@@ -93,7 +100,7 @@ type FixedGraph = {
 type Decision = {
   document: IndexDocument;
   version: IndexVersion;
-  // null for a name the root waives, which its ranges alone bind.
+  // null for a version its entry in the root lifts, which the ranges alone bind.
   loadCombinations: SearchCandidate['loadCombinations'];
 };
 
@@ -101,16 +108,20 @@ type SearchContext = ConflictContext & {
   released: Set<PackageName>;
   requirements: DeclaredRequirement[];
   loadDocument: LoadDocument;
+  // Counted down by every search made from this context, beside the bound each search has of its own.
+  budget: SearchBudget;
 };
 
-// Accepted first, then no answer yet, then refused. not-checked shares the rank of no answer: every version of one
-// document has it or none does, so it never orders two versions of different states.
+// Accepted first, then accepted with another toolchain, then no answer yet, then refused, which only an entry of
+// failedProofDependencies lets in. not-checked shares the rank of no answer: every version of one document has it or
+// none does, so it never orders two versions of different states.
 const platformTierRanks = {
   'accepted': 0,
-  'pending': 1,
-  'undecided': 1,
-  'not-checked': 1,
-  'refused': 2,
+  'accepted-elsewhere': 1,
+  'pending': 2,
+  'undecided': 2,
+  'not-checked': 2,
+  'refused': 3,
 } as const satisfies Record<VersionPlatformState, number>;
 
 const buildFixedGraph = (params: {
@@ -145,9 +156,9 @@ const buildFixedGraph = (params: {
         continue;
       }
 
-      const local = params.locals[name];
+      const local = findPackageEntry(params.locals, name);
 
-      if (local === undefined)
+      if (local === null)
       {
         throw new Error(`The locals of resolveDependencies lack the path dependency ${name}.`);
       }
@@ -162,11 +173,12 @@ const buildFixedGraph = (params: {
 
 // The locked version a command keeps first, then newest first, a yanked candidate last: only its lock makes it one, and
 // a released lock yields to every version that is not yanked. Between them the platform tier: only a waived name holds
-// a candidate the platform has not accepted.
+// a candidate the platform has not accepted for the toolchain.
 const orderCandidates = (params: {
   document: IndexDocument;
   candidates: IndexVersion[];
   keptLockedVersion: Version | null;
+  toolchain: ToolchainIdentity | null;
 }): IndexVersion[] =>
 {
   return params.candidates.toSorted((left, right) =>
@@ -189,8 +201,8 @@ const orderCandidates = (params: {
       return leftYanked ? 1 : -1;
     }
 
-    const tierOrder = platformTierRanks[getVersionPlatformState(params.document, left)]
-      - platformTierRanks[getVersionPlatformState(params.document, right)];
+    const tierOrder = platformTierRanks[getVersionPlatformState(params.document, left, params.toolchain)]
+      - platformTierRanks[getVersionPlatformState(params.document, right, params.toolchain)];
 
     if (tierOrder !== 0)
     {
@@ -224,21 +236,29 @@ const loadCandidates = async (context: SearchContext, name: PackageName): Promis
   }
 
   const lockedVersion = lockedPackage?.version ?? null;
+  const toolchain = getProjectToolchain(context.root);
   const candidates = orderCandidates({
     document: document,
     candidates: listCandidateVersions({ context: context, name: name, document: document }),
     keptLockedVersion: context.released.has(name) ? null : lockedVersion,
+    toolchain: toolchain,
   });
-  const waived = isUnsafeDependency(context.root, name);
 
   return {
     success: true,
     value: candidates.map((version): Decision =>
     {
+      const waived = isIndexVersionWaived({
+        root: context.root,
+        name: name,
+        document: document,
+        version: version,
+      });
+
       return {
         document: document,
         version: version,
-        loadCombinations: waived ? null : () => Promise.resolve(listAcceptedCombinations(version)),
+        loadCombinations: waived ? null : () => Promise.resolve(listAcceptedCombinations(version, toolchain)),
       };
     }),
   };
@@ -276,22 +296,19 @@ const searchGraph = async (
     // The newest version of a released name is decided before the locks of other names can bound it.
     decidedFirst: context.released,
     loadCandidates: (name) => loadGraphCandidates(context, name),
+    budget: context.budget,
   });
 };
 
-// The narrowest range that admits the version, so what stands with it stands with every other range that admits it.
-const buildExactRange = (version: Version): Range =>
-{
-  return rangeSchema.parse(`=${version}`);
-};
-
+// An exact range is the narrowest that admits its version, so what stands with it stands with every other range that
+// admits it.
 const buildExactOverrides = (versions: [PackageName, Version][]): Overrides =>
 {
   return Object.fromEntries(versions.map(([name, version]) => [name, buildExactRange(version)]));
 };
 
-// The graph of the project with other overrides and ranges, null when none stands. It reads documents of its own, so no
-// text about the first search changes.
+// The graph of the project with other overrides and ranges, null when the search found none, also because it gave up
+// or was aborted. It reads documents of its own, so no text about the first search changes.
 const loadChangedGraph = async (params: {
   context: SearchContext;
   overrides: Overrides;
@@ -440,8 +457,9 @@ const listRegistryChanges = (params: {
   });
 };
 
-// The fewest changes that let a graph stand around an accepted combination of the holder, each proven by a search;
-// empty when none does. Another version of a registry package counts only when changes of the project are not enough.
+// The fewest changes among the choices searched before the budget of the context ran out that let a graph stand around
+// an accepted combination of the holder, each proven by a search; empty when none did. Another version of a registry
+// package counts only when changes of the project are not enough.
 const loadRangeChanges = async (
   context: SearchContext,
   holder: MissingCombination['holder'],
@@ -504,27 +522,41 @@ const loadRangeChanges = async (
 // are the conflict to name.
 const loadConflictError = async (context: SearchContext, causes: SearchConflictCauses): Promise<BellError> =>
 {
-  const combinationCause = causes.find((cause) => cause.kind === 'combination-missing');
+  const [firstCombinationCause, ...furtherCombinationCauses] = listCombinationCauses(causes);
 
-  if (combinationCause === undefined)
+  if (firstCombinationCause === undefined)
   {
-    return buildConflictError({ context: context, causes: causes, rangeChanges: [] });
+    return buildRangeOnlyConflictError(context, causes);
   }
 
   // Documents of its own, so what this search reads beyond the first one changes no text about the first one.
-  const unboundContext: SearchContext = { ...context, searchedDocuments: new Map() };
+  const unboundContext: SearchContext = {
+    ...context,
+    searchedDocuments: new Map(),
+    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
+  };
   const unboundOutcome = await searchGraph(unboundContext, loadUnboundCandidates);
 
-  if (unboundOutcome.kind === 'conflict')
+  switch (unboundOutcome.kind)
   {
-    return buildConflictError({ context: unboundContext, causes: unboundOutcome.causes, rangeChanges: [] });
-  }
+    case 'conflict':
+      return buildRangeOnlyConflictError(unboundContext, unboundOutcome.causes);
+    case 'resolved':
+    case 'aborted':
+    case 'gave-up':
+    {
+      // One budget for all of them, because the registry sets how many combinations there are to search around.
+      const changesContext: SearchContext = { ...context, budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT } };
 
-  return buildConflictError({
-    context: context,
-    causes: causes,
-    rangeChanges: await loadRangeChanges(context, combinationCause.missing.holder),
-  });
+      return buildCombinationConflictError({
+        context: context,
+        combinationCauses: [firstCombinationCause, ...furtherCombinationCauses],
+        causes: causes,
+        rangeChanges: await loadRangeChanges(changesContext, firstCombinationCause.missing.holder),
+        hasWaiverSearchGivenUp: unboundOutcome.kind === 'gave-up',
+      });
+    }
+  }
 };
 
 // By version, why the search gave a version up for the graphs the platform accepted; one that fell by ranges alone
@@ -557,8 +589,8 @@ const listCombinationRefusals = (params: {
 };
 
 // The locked version of the final ranges that a refusal moved the decision off, judged with its lock as the search
-// judged it, so a waived name, whose platform state is no candidate refusal, lists none for it. A locked version above
-// the decision stands among the newer versions already.
+// judged it, so a state the entry of a waived name lifts lists none for it. A locked version above the decision stands
+// among the newer versions already.
 const findPassedOverLockedVersion = (params: {
   context: SearchContext;
   name: PackageName;
@@ -595,7 +627,8 @@ const listPassedOverVersions = (params: {
 }): PassedOverVersion[] =>
 {
   const document = params.decision.document;
-  const takenTier = platformTierRanks[getVersionPlatformState(document, params.decision.version)];
+  const toolchain = getProjectToolchain(params.context.root);
+  const takenTier = platformTierRanks[getVersionPlatformState(document, params.decision.version, toolchain)];
   const satisfying = listVersionsSatisfyingAll(listPublishedVersions(document), params.requirements);
   const newerVersions = sortVersionsNewestFirst(satisfying.filter((version) =>
   {
@@ -622,7 +655,7 @@ const listPassedOverVersions = (params: {
       return [{ version: version.version, reason: refusal }];
     }
 
-    const platformRefusal = findPlatformRefusal(document, version);
+    const platformRefusal = findPlatformRefusal({ document: document, version: version, toolchain: toolchain });
 
     if (platformRefusal !== null && platformTierRanks[platformRefusal.state] > takenTier)
     {
@@ -697,8 +730,9 @@ const buildResolvedLockfile = (params: {
   return lockfile;
 };
 
-// Takes no version the platform has not accepted, none of a package its registry does not check among them, and none
-// outside the graphs it was accepted with, unless the root waives the name in unsafeDependencies.
+// Takes no version the platform has not accepted for the Rattle the root pins, none of a package its registry does not
+// check among them, and none outside the graphs it was accepted with, unless the entry of the name in
+// unsafeDependencies or failedProofDependencies of the root lifts the rule for it.
 export const resolveDependencies = async (params: {
   root: Manifest;
   // The path dependencies of the root and of each other, by crate name.
@@ -727,6 +761,7 @@ export const resolveDependencies = async (params: {
     requirements: fixed.value.requirements,
     loadDocument: params.loadDocument,
     searchedDocuments: new Map(),
+    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
   };
   const outcome = await searchGraph(context, loadCandidates);
 
@@ -749,5 +784,7 @@ export const resolveDependencies = async (params: {
       return { success: false, error: outcome.error };
     case 'conflict':
       return { success: false, error: await loadConflictError(context, outcome.causes) };
+    case 'gave-up':
+      return { success: false, error: buildResolutionGaveUpError(outcome.conflictingNames) };
   }
 };

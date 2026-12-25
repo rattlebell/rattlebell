@@ -5,6 +5,7 @@ import type { VersionYank } from '@rattlebell/contract/index-document';
 
 import type { RemoveResult } from './remove.ts';
 
+import { getSpecValue } from '../testing/bell-result.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -118,9 +119,12 @@ describe('removeCommand', () =>
     );
   });
 
-  it('removes a package of unsafeDependencies from that list', async () =>
+  it.each([
+    { list: 'unsafeDependencies', range: '^2.0.0' },
+    { list: 'failedProofDependencies', range: '2.1.0' },
+  ])('removes a package of $list from that list', async (example) =>
   {
-    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { acme__file_path: '^2.0.0' });
+    specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, { [example.list]: { acme__file_path: example.range } });
 
     const removed = await runRemove(['acme__file_path']);
 
@@ -131,31 +135,28 @@ describe('removeCommand', () =>
     ]);
   });
 
-  it('answers the failure of the record of the project and writes no manifest', async () =>
+  it('leaves rattlebell.json as it is when the name is taken out by hand while it resolves', async () =>
   {
-    specWorld.linkedProjectFailure = {
-      code: 'file-system-failed',
-      message: 'rattlebell could not create the folder /store/.projects: the file system answered EACCES.',
-      fix: 'Fix the rights of /store.',
+    specWorld.editDuringIndexRead = () =>
+    {
+      specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
     };
 
-    const removed = await runRemove(['json']);
+    const removed = await runRemove(['acme__file_path']);
 
-    expect(removed).toEqual({ success: false, error: specWorld.linkedProjectFailure });
-    expect(specWorld.writes).toEqual([]);
+    expect(removed).toMatchObject({ success: true, value: { removed: ['acme__file_path'] } });
+    expect(specWorld.savedManifests).toEqual([]);
+    expect(specWorld.savedLockfiles).toEqual([
+      buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') }),
+    ]);
   });
 
   it('ends its text with the summary of its install', async () =>
   {
-    const removed = await runRemove(['json']);
+    const removed = getSpecValue(await runRemove(['json']));
 
-    if (!removed.success)
-    {
-      throw new Error(removed.error.message);
-    }
-
-    expect(removeCommand.text(removed.value)).toBe(`Removed json.
-${formatInstallSummary(removed.value.install)}`);
+    expect(removeCommand.text(removed)).toBe(`Removed json.
+${formatInstallSummary(removed.install)}`);
   });
 
   it('answers invalid-request without a name', async () =>

@@ -1,11 +1,12 @@
 import { checkCommandJsonDocumentSchema } from '@rattlebell/contract/command-json';
-import { platformCheckSchema } from '@rattlebell/contract/platform-checks';
+import { platformCheckResultDocumentSchema, platformCheckSchema } from '@rattlebell/contract/platform-checks';
 import { describe, expect, it } from 'vitest';
 
 import {
   acceptedVersionEntry,
   buildCheckOutput,
   CHECK_RATTLE,
+  checkProvenance,
   dependencyEntry,
   goalFailedRefusal,
   goalFailedVersionEntry,
@@ -13,44 +14,29 @@ import {
   resultIdentity,
   undecidedDocument,
 } from './check-answer.fixtures.ts';
-import { parseCheckCommandOutput, toPlatformCheckAnswer } from './check-answer.ts';
+import { toPlatformCheckAnswer } from './check-answer.ts';
 import { findCheckProjectRootName } from './check-project.ts';
 
 const rootName = findCheckProjectRootName(pendingCheck);
 const rootEntry = { name: rootName, version: '0.0.0', state: 'undecided', cause: { kind: 'timed-out' } };
 
-describe('parseCheckCommandOutput', () =>
-{
-  it('parses the one line of bell check --json', () =>
-  {
-    const document = buildCheckOutput([dependencyEntry]);
+const assumptionOpenRefusal = {
+  kind: 'assumption-open',
+  assumptions: [
+    { kind: 'extern-item', name: 'acme__parser::claimed_total' },
+    { kind: 'foreign', name: 'acme__parser::now' },
+  ],
+};
 
-    expect(parseCheckCommandOutput([JSON.stringify(document)])).toEqual({ kind: 'parsed', document: document });
-  });
+const sourceRejectedRefusal = {
+  kind: 'source-rejected',
+  message: '`lbt` is not in scope',
+  place: { path: 'specs/Lib.antt', line: 7, column: 20 },
+};
 
-  it.each<{ title: string; stdoutLines: string[] | null; reason: string; }>([
-    {
-      title: 'a stdout past the bound',
-      stdoutLines: null,
-      reason: 'bell check wrote more to stdout than the runner reads',
-    },
-    { title: 'no line', stdoutLines: [], reason: 'bell check wrote 0 lines to stdout, not one' },
-    {
-      title: 'two lines',
-      stdoutLines: ['{"ok":true}', '{"ok":true}'],
-      reason: 'bell check wrote 2 lines to stdout, not one',
-    },
-    { title: 'a line that is not JSON', stdoutLines: ['{"ok":'], reason: 'the stdout line of bell check is not JSON' },
-    {
-      title: 'JSON of another shape',
-      stdoutLines: ['{"ok":true,"result":{}}'],
-      reason: 'the stdout line of bell check is not the JSON of bell check',
-    },
-  ])('answers unreadable for $title', (testCase) =>
-  {
-    expect(parseCheckCommandOutput(testCase.stdoutLines)).toEqual({ kind: 'unreadable', reason: testCase.reason });
-  });
-});
+const coreTextRefusedRefusal = { kind: 'dependency-refused', name: 'core_text', version: '2.0.1' };
+
+const versionUnderCheck = { name: pendingCheck.name, version: pendingCheck.version };
 
 describe('toPlatformCheckAnswer', () =>
 {
@@ -58,28 +44,32 @@ describe('toPlatformCheckAnswer', () =>
     {
       title: 'accepted for an accepted version',
       packages: [dependencyEntry, acceptedVersionEntry, rootEntry],
-      document: { ...resultIdentity, state: 'accepted' },
+      document: { ...resultIdentity, provenance: checkProvenance, state: 'accepted' },
     },
     {
       title: 'refused with the failed goal',
       packages: [dependencyEntry, goalFailedVersionEntry],
-      document: { ...resultIdentity, state: 'refused', refusal: goalFailedRefusal },
+      document: { ...resultIdentity, provenance: checkProvenance, state: 'refused', refusal: goalFailedRefusal },
+    },
+    {
+      title: 'refused with each open assumption',
+      packages: [
+        dependencyEntry,
+        { name: 'acme__parser', version: '1.4.0', state: 'refused', refusal: assumptionOpenRefusal },
+      ],
+      document: { ...resultIdentity, provenance: checkProvenance, state: 'refused', refusal: assumptionOpenRefusal },
     },
     {
       title: 'refused for a refused dependency version of the check',
       packages: [
         { name: 'core_text', version: '2.0.1', state: 'refused', refusal: goalFailedRefusal },
-        {
-          name: 'acme__parser',
-          version: '1.4.0',
-          state: 'refused',
-          refusal: { kind: 'dependency-refused', name: 'core_text', version: '2.0.1' },
-        },
+        { ...versionUnderCheck, state: 'refused', refusal: coreTextRefusedRefusal },
       ],
       document: {
         ...resultIdentity,
+        provenance: checkProvenance,
         state: 'refused',
-        refusal: { kind: 'dependency-refused', name: 'core_text', version: '2.0.1' },
+        refusal: coreTextRefusedRefusal,
       },
     },
   ])('answers $title', (testCase) =>
@@ -91,6 +81,49 @@ describe('toPlatformCheckAnswer', () =>
     });
 
     expect(answer).toEqual({ kind: 'decided', document: testCase.document });
+    // The registry reads the document as strictly as this.
+    expect(platformCheckResultDocumentSchema.parse(answer.document)).toEqual(answer.document);
+  });
+
+  it.each<{ title: string; madeWith: { target?: string; provenance: unknown; }; reason: string; }>([
+    {
+      title: 'another target than the check',
+      madeWith: { target: 'aarch64-linux', provenance: checkProvenance },
+      reason: 'bell check ran for another target than the check',
+    },
+    {
+      title: 'no target',
+      madeWith: { provenance: checkProvenance },
+      reason: 'the output of bell check names no target',
+    },
+  ])('answers undecided for an accepted version of an output with $title', (testCase) =>
+  {
+    const document = buildCheckOutput([dependencyEntry, acceptedVersionEntry], testCase.madeWith);
+
+    const answer = toPlatformCheckAnswer({
+      check: pendingCheck,
+      rootName: rootName,
+      output: { kind: 'parsed', document: document },
+    });
+
+    expect(answer).toEqual({
+      kind: 'undecided',
+      document: { ...undecidedDocument, provenance: checkProvenance },
+      reason: testCase.reason,
+    });
+  });
+
+  it('answers without a provenance for an output that names none', () =>
+  {
+    const document = buildCheckOutput([dependencyEntry, acceptedVersionEntry], { target: resultIdentity.target });
+
+    const answer = toPlatformCheckAnswer({
+      check: pendingCheck,
+      rootName: rootName,
+      output: { kind: 'parsed', document: document },
+    });
+
+    expect(answer).toStrictEqual({ kind: 'decided', document: { ...resultIdentity, state: 'accepted' } });
   });
 
   it('answers accepted for a check of the name platform_check_root beside its root project', () =>
@@ -120,10 +153,10 @@ describe('toPlatformCheckAnswer', () =>
     expect(answer).toEqual({
       kind: 'decided',
       document: {
-        formatVersion: 1,
+        ...resultIdentity,
         name: 'platform_check_root',
         version: '1.0.0',
-        rattle: CHECK_RATTLE,
+        provenance: checkProvenance,
         state: 'accepted',
       },
     });
@@ -136,18 +169,25 @@ describe('toPlatformCheckAnswer', () =>
       reason: 'bell check answered undecided for the version under check',
     },
     {
-      title: 'a refusal for a dependency outside the check',
+      title: 'a version whose source Rattle rejects',
       packages: [
         dependencyEntry,
-        {
-          name: 'acme__parser',
-          version: '1.4.0',
-          state: 'refused',
-          refusal: { kind: 'dependency-refused', name: 'core_text', version: '2.0.0' },
-        },
+        { ...versionUnderCheck, state: 'refused', refusal: sourceRejectedRefusal },
       ],
-      reason:
-        'bell check refused the version under check for the dependency core_text 2.0.0, which is not a dependency version of the check',
+      reason: 'Rattle rejects the source of the version under check',
+    },
+    {
+      title: 'a refusal for a dependency the output accepts',
+      packages: [dependencyEntry, { ...versionUnderCheck, state: 'refused', refusal: coreTextRefusedRefusal }],
+      reason: 'the output of bell check does not say why a dependency of the version under check is refused',
+    },
+    {
+      title: 'a refusal for a dependency whose source Rattle rejects',
+      packages: [
+        { name: 'core_text', version: '2.0.1', state: 'refused', refusal: sourceRejectedRefusal },
+        { ...versionUnderCheck, state: 'refused', refusal: coreTextRefusedRefusal },
+      ],
+      reason: 'bell check refused the version under check for a dependency whose source Rattle rejects',
     },
     {
       title: 'no entry for the version under check',
@@ -193,7 +233,11 @@ describe('toPlatformCheckAnswer', () =>
       output: { kind: 'parsed', document: buildCheckOutput(testCase.packages) },
     });
 
-    expect(answer).toEqual({ kind: 'undecided', document: undecidedDocument, reason: testCase.reason });
+    expect(answer).toEqual({
+      kind: 'undecided',
+      document: { ...undecidedDocument, provenance: checkProvenance },
+      reason: testCase.reason,
+    });
   });
 
   it('answers undecided for an output that ended with an error', () =>

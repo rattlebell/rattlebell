@@ -15,6 +15,10 @@ const PROOF_KIT_CHECKED_DIRECTORY_PATH = 'build/checked';
 // checkout. A build in a kit names this folder to Bazel as X86_MODEL.
 export const PROOF_KIT_X86_MODEL_PATH = 'x86-model';
 
+// Where a kit carries the downloads of Bazel; a build without the network needs both.
+export const PROOF_KIT_MODULE_LOCKFILE_PATH = 'offline/MODULE.bazel.lock';
+export const PROOF_KIT_REPOSITORY_CACHE_PATH = 'offline/repository-cache';
+
 // The mode of every file stays as the archive holds it: sources keep their git mode, and Bazel writes its records
 // with the execute bit.
 const findProofKitEntryFault = (entry: ArchiveEntry): string | null =>

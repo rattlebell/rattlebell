@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import { createSpecProgram } from './program.ts';
+import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 
 export type SpecDocker = {
   // Holds the `docker` a spec puts on the PATH.

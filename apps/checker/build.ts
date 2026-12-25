@@ -9,6 +9,7 @@ await rm(join(import.meta.dirname, 'dist'), { recursive: true, force: true });
 const bundle = await bundleNodeApp({
   entryPoint: 'src/main.ts',
   outFile: 'dist/checker.mjs',
+  target: 'node24',
   workingDirectory: import.meta.dirname,
   noticesPath: join(import.meta.dirname, 'dist', 'THIRD-PARTY-NOTICES'),
 });

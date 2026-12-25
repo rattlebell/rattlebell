@@ -1,5 +1,7 @@
 import { appendFile } from 'node:fs/promises';
 
+import { formatWorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
+
 export const readReleaseTagArgument = (scriptPath: string): string =>
 {
   const tag = process.argv[2];
@@ -31,8 +33,7 @@ export const reportReleaseTagCheck = async (report: ReleaseTagCheckReport): Prom
   {
     for (const failureLine of report.failureLines)
     {
-      // GitHub Actions shows a line of the form ::error:: as an annotation of the step.
-      console.log(`::error::${failureLine}`);
+      console.log(formatWorkflowAnnotation('error', failureLine));
     }
 
     process.exitCode = 1;

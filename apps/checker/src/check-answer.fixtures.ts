@@ -30,10 +30,30 @@ export const goalFailedVersionEntry = {
   refusal: goalFailedRefusal,
 };
 
-export const resultIdentity = { formatVersion: 1, name: 'acme__parser', version: '1.4.0', rattle: CHECK_RATTLE };
+export const resultIdentity = {
+  formatVersion: 1,
+  name: 'acme__parser',
+  version: '1.4.0',
+  rattle: CHECK_RATTLE,
+  target: 'x86_64-linux',
+};
 export const undecidedDocument = { ...resultIdentity, state: 'undecided' };
 
-export const buildCheckOutput = (packages: unknown[]): CheckCommandJsonDocument =>
+export const checkProvenance = {
+  checkRule: 2,
+  toolchainIntegrity: `sha256-${'A'.repeat(43)}=`,
+  proofKitIntegrity: null,
+  bellVersion: '0.4.0',
+};
+
+// What bell check prints, by default one that ran for the target of the check.
+export const buildCheckOutput = (
+  packages: unknown[],
+  madeWith: { target?: string; provenance?: unknown; } = {
+    target: resultIdentity.target,
+    provenance: checkProvenance,
+  },
+): CheckCommandJsonDocument =>
 {
-  return checkCommandJsonDocumentSchema.parse({ ok: true, result: { packages: packages } });
+  return checkCommandJsonDocumentSchema.parse({ ok: true, result: { ...madeWith, packages: packages } });
 };

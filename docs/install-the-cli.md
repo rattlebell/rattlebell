@@ -45,7 +45,7 @@ pnpm add --global rattlebell
 bun add --global rattlebell
 ```
 
-The package needs Node.js 24.15 or newer.
+The package needs Node.js 22.15 or newer, but does not run on Node.js 23.
 
 ## Homebrew
 

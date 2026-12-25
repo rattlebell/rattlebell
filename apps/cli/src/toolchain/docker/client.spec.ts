@@ -7,8 +7,9 @@ import type { ChildProcessTimeout } from '@rattlebell/child-process/child-proces
 
 import type { DockerRun } from './run.ts';
 
+import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
+
 import { createSpecDocker } from '../../testing/docker.ts';
-import { createSpecProgram } from '../../testing/program.ts';
 import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import { findDockerFault, loadBindMounts, runDockerContainer } from './client.ts';
 

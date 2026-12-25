@@ -2,7 +2,7 @@ import type { Stats } from 'node:fs';
 import type { Readable } from 'node:stream';
 
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, readdir, readlink, realpath, rmdir, unlink } from 'node:fs/promises';
+import { lstat, readdir, readlink, realpath, rmdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -17,6 +17,7 @@ import { integrityToHexDigest, versionSchema } from '@rattlebell/contract/versio
 import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
+  createFolder,
   deleteFolderTree,
   loadFreeDiskBytes,
   saveLinkAtomically,
@@ -354,11 +355,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
       return realProjectFolderPath;
     }
 
-    const created = await attemptFileSystemCall({
-      action: 'create the folder',
-      path: linkedProjectsFolderPath,
-      call: () => mkdir(linkedProjectsFolderPath, { recursive: true }),
-    });
+    const created = await createFolder({ folderPath: linkedProjectsFolderPath });
 
     if (!created.success)
     {

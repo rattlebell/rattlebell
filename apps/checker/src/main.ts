@@ -107,6 +107,7 @@ const runChecker = async (): Promise<number> =>
     name: environment.value.name,
     version: environment.value.version,
     rattle: environment.value.rattle,
+    target: environment.value.target,
     timeoutSeconds: environment.value.timeoutSeconds,
   });
 

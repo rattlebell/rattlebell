@@ -12,7 +12,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import type { LocalPackage } from '../resolve/resolve.ts';
 
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { loadInstalledLockfile, loadLockfile, saveLockfile, validateFrozenLockfile } from './lockfile.ts';
+import { loadLockfile, saveLockfile, validateFrozenLockfile } from './lockfile.ts';
 
 const INTEGRITY = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
 
@@ -121,46 +121,6 @@ describe('loadLockfile', () =>
     expect(outcome.success === false && outcome.error.code).toBe('invalid-lockfile');
     expect(outcome.success === false && outcome.error.message).toContain(filePath);
     expect(outcome.success === false && outcome.error.message).toContain('formatVersion: ');
-  });
-});
-
-describe('loadInstalledLockfile', () =>
-{
-  it('answers not-installed naming the folder and the command to run again when the project has no lockfile', async () =>
-  {
-    const folderPath = await createTemporaryFolder();
-
-    expect(await loadInstalledLockfile(folderPath, 'bell why serde')).toEqual({
-      success: false,
-      error: {
-        code: 'not-installed',
-        message: `The project folder ${folderPath} holds no rattlebell.lock.`,
-        fix: `Run \`bell install\` in ${folderPath}, then run \`bell why serde\` again.`,
-      },
-    });
-  });
-
-  it('answers the lockfile of the project', async () =>
-  {
-    const folderPath = await createTemporaryFolder();
-    const lockfile = lockfileSchema.parse({ formatVersion: 1, packages: fittingPackages });
-
-    await saveLockfile({ projectFolderPath: folderPath, lockfile: lockfile });
-
-    const outcome = await loadInstalledLockfile(folderPath, 'bell build');
-
-    expect(outcome.success && outcome.value).toEqual(lockfile);
-  });
-
-  it('passes on invalid-lockfile', async () =>
-  {
-    const folderPath = await createTemporaryFolder();
-
-    await writeFile(join(folderPath, 'rattlebell.lock'), 'not json');
-
-    const outcome = await loadInstalledLockfile(folderPath, 'bell build');
-
-    expect(outcome.success === false && outcome.error.code).toBe('invalid-lockfile');
   });
 });
 

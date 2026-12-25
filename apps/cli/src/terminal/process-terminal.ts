@@ -1,5 +1,10 @@
+import { isatty } from 'node:tty';
+
+import type { TerminalInput } from './index.ts';
 import type { TerminalScreen } from './live-line.ts';
 import type { TerminalOutput } from './render.ts';
+
+const STDIN_FILE_DESCRIPTOR = 0;
 
 export const processTerminalOutput: TerminalOutput = {
   writeStdout: (text) =>
@@ -24,4 +29,16 @@ export const findProcessScreen = (): TerminalScreen | null =>
     // Reads NO_COLOR, FORCE_COLOR, and TERM as Node does.
     hasColors: process.stderr.hasColors(),
   };
+};
+
+// Asks the descriptor, since the first read of process.stdin opens the stream, which a run without a question leaves
+// closed.
+export const findProcessTerminalInput = (): TerminalInput | null =>
+{
+  if (!isatty(STDIN_FILE_DESCRIPTOR))
+  {
+    return null;
+  }
+
+  return { openStream: () => process.stdin };
 };

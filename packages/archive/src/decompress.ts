@@ -1,5 +1,7 @@
 import type { Transform } from 'node:stream';
-import { createGunzip, createZstdDecompress } from 'node:zlib';
+// By the default export, since a Node.js without zstd refuses to load a file that imports createZstdDecompress by name,
+// and bell could not say there which Node.js it needs.
+import zlib from 'node:zlib';
 
 export type ArchiveCompression = 'gzip' | 'zstd';
 
@@ -8,8 +10,8 @@ export const createArchiveDecompressor = (compression: ArchiveCompression): Tran
   switch (compression)
   {
     case 'gzip':
-      return createGunzip();
+      return zlib.createGunzip();
     case 'zstd':
-      return createZstdDecompress();
+      return zlib.createZstdDecompress();
   }
 };

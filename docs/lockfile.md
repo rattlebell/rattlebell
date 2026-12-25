@@ -15,7 +15,7 @@ When `rattlebell.json` holds [overrides](/docs/dependencies), the lockfile also 
 
 A version the lockfile holds stays when it is [yanked](/docs/unpublishing#yanking): the install takes it and reports it with the message of its yank.
 
-The locked versions are ones the platform accepted together, apart from the packages of `unsafeDependencies`. A locked version stays while that holds, also when a newer accepted graph exists; `bell update` moves it. See [Versions accepted together](/docs/platform-checks#versions-accepted-together).
+The locked versions are ones the platform accepted together, apart from the packages of `unsafeDependencies` and `failedProofDependencies`. A locked version stays while that holds, also when a newer accepted graph exists; `bell update` moves it. See [Versions accepted together](/docs/platform-checks#versions-accepted-together).
 
 ## Integrity
 

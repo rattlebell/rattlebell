@@ -37,8 +37,19 @@ export const UNPUBLISH_WINDOW_HOURS = 72;
 // In UTF-16 code units, as the length of a string counts, so an emoji of the astral planes counts twice.
 export const YANK_MESSAGE_MAX_LENGTH = 300;
 export const MINIMUM_RELEASE_AGE_DEFAULT_HOURS = 72;
+// The latest publishedAt z.iso.datetime() accepts is 9999-12-31T23:59:59.999Z, and adding this many hours is the last
+// valid millisecond a Date holds; adding one more hour overflows new Date(...).toISOString().
+export const MINIMUM_RELEASE_AGE_MAX_HOURS = 2_329_610_472;
 // The goal of a refused platform check as Rattle prints it, in UTF-16 code units; the registry cuts a longer one.
 export const PLATFORM_CHECK_GOAL_MAX_LENGTH = 4096;
+// The open assumptions a refused platform check names, and the length of one name in UTF-16 code units; `bell check`
+// cuts a longer list and a longer name.
+export const PLATFORM_CHECK_ASSUMPTION_MAX_COUNT = 50;
+export const PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH = 256;
+// The goals `bell check` names of one refused package; it cuts a longer list.
+export const CHECK_GOAL_MAX_COUNT = 100;
+// The message of a rejected source as Rattle prints it, in UTF-16 code units; `bell check` cuts a longer one.
+export const CHECK_SOURCE_MESSAGE_MAX_LENGTH = 4096;
 // The result document of a platform check in UTF-8 bytes: the checker writes no larger one, and the registry reads no
 // more.
 export const PLATFORM_CHECK_RESULT_MAX_BYTES = 65_536;
@@ -67,3 +78,9 @@ export const DOWNLOADS_WEEKLY_WINDOW_DAYS = 7;
 export const DOWNLOADS_HISTORY_DAYS = 364;
 // The logs of the CDN, from which the downloads are counted, are deleted after this many days.
 export const CDN_LOG_RETENTION_DAYS = 30;
+
+// The packages in each list of getTrendingPackages. No schema enforces the bound, since a released client would refuse
+// the whole answer once it rises.
+export const TRENDING_PACKAGE_MAX_COUNT = 50;
+// The entries in each list of getLatestPlatformChecks, bound by no schema either, for the same reason.
+export const LATEST_PLATFORM_CHECK_MAX_COUNT = 20;
