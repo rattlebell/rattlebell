@@ -25,20 +25,30 @@ export const formatFailedGoal = (goal: FailedGoal): string =>
   return `goal ${goal.goal.replaceAll('\n', '\n    ')} at ${formatSourcePlace(goal.place)}`;
 };
 
-// What failed, as the clause that follows the name of the package.
-export const formatCheckRefusal = (refusal: CheckCommandRefusal): string =>
+// What failed, as the words that follow the one that says the package is refused.
+const formatRefusalReason = (refusal: CheckCommandRefusal): string =>
 {
   switch (refusal.kind)
   {
     case 'goal-failed':
-      return `refused in the ${refusal.step} step, ${formatFailedGoal(refusal)}`;
+      return ` in the ${refusal.step} step, ${formatFailedGoal(refusal)}`;
     case 'dependency-refused':
-      return `refused, since its dependency ${
-        formatPackageVersionDisplayName(refusal.name, refusal.version)
-      } is refused`;
+      return `, since its dependency ${formatPackageVersionDisplayName(refusal.name, refusal.version)} is refused`;
     case 'assumption-open':
-      return `refused, since nothing proves ${refusal.assumptions.map(formatOpenAssumption).join(', ')}`;
+      return `, since nothing proves ${refusal.assumptions.map(formatOpenAssumption).join(', ')}`;
     case 'source-rejected':
-      return `refused, since Rattle rejects its source: ${refusal.message} at ${formatSourcePlace(refusal.place)}`;
+      return `, since Rattle rejects its source: ${refusal.message} at ${formatSourcePlace(refusal.place)}`;
   }
+};
+
+// What failed, as the clause that follows the name of the package.
+export const formatCheckRefusal = (refusal: CheckCommandRefusal): string =>
+{
+  return `refused${formatRefusalReason(refusal)}`;
+};
+
+// The same of a direct check, which refuses for this machine alone.
+export const formatLocalCheckRefusal = (refusal: CheckCommandRefusal): string =>
+{
+  return `refused by the local check${formatRefusalReason(refusal)}`;
 };

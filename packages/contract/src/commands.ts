@@ -237,8 +237,14 @@ export const commandCatalogue = {
   check: {
     alias: null,
     summary: 'Prove the project and its dependencies in a verified build of Rattle through Bazel.',
-    usage: 'bell check [--timeout <seconds>]',
+    usage: 'bell check [--timeout <seconds>] [--experimental-direct]',
     options: {
+      'experimental-direct': {
+        type: 'boolean',
+        default: false,
+        description:
+          'Experimental: run the steps of the check without Bazel, for a fast answer on this machine; its results are local and no package is accepted by them.',
+      },
       timeout: {
         type: 'string',
         default: null,

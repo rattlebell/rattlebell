@@ -166,15 +166,23 @@ const createBazel = async (params: {
   }
 };
 
-// Finds what a verified build of the installed crates needs on this machine, writes its workspace anew, and starts no
-// Bazel yet.
-export const openBazelWorkspace = async (params: {
+// What a verified build of the installed crates needs on this machine, before anything of it is written.
+export type PlannedBazelWorkspace = {
+  route: CompilerRoute;
+  tree: RattleTreeFolderFound;
+  integrities: ArchiveIntegrities;
+  plan: WorkspacePlan;
+  // The text of the .bazelversion of the Rattle tree.
+  bazelVersionText: string;
+};
+
+// Finds what a verified build of the installed crates needs on this machine and plans its workspace; writes nothing and
+// looks for neither Bazel nor docker.
+export const planBazelWorkspace = async (params: {
   installed: InstalledCrates;
   commandText: VerifiedBuildCommandText;
-  // Bounds the probe of docker and each read of a file in a container.
-  timeout: ChildProcessTimeout | null;
   context: CommandContext;
-}): Promise<BellResult<BazelWorkspace>> =>
+}): Promise<BellResult<PlannedBazelWorkspace>> =>
 {
   const route = hostToCompilerRoute({
     platform: params.context.host.platform,
@@ -240,7 +248,41 @@ export const openBazelWorkspace = async (params: {
     return plan;
   }
 
-  const ownSourcePaths = await writeWorkspace(plan.value);
+  return {
+    success: true,
+    value: {
+      route: route.value,
+      tree: tree.value,
+      integrities: integrities.value,
+      plan: plan.value,
+      bazelVersionText: bazelVersionText.value,
+    },
+  };
+};
+
+// Finds what a verified build of the installed crates needs on this machine, writes its workspace anew, and starts no
+// Bazel yet.
+export const openBazelWorkspace = async (params: {
+  installed: InstalledCrates;
+  commandText: VerifiedBuildCommandText;
+  // Bounds the probe of docker and each read of a file in a container.
+  timeout: ChildProcessTimeout | null;
+  context: CommandContext;
+}): Promise<BellResult<BazelWorkspace>> =>
+{
+  const planned = await planBazelWorkspace({
+    installed: params.installed,
+    commandText: params.commandText,
+    context: params.context,
+  });
+
+  if (!planned.success)
+  {
+    return planned;
+  }
+
+  const { route, tree, integrities, plan, bazelVersionText } = planned.value;
+  const ownSourcePaths = await writeWorkspace(plan);
 
   if (!ownSourcePaths.success)
   {
@@ -248,9 +290,9 @@ export const openBazelWorkspace = async (params: {
   }
 
   const bazel = await createBazel({
-    route: route.value,
-    tree: tree.value,
-    workspaceFolderPath: plan.value.workspaceFolderPath,
+    route: route,
+    tree: tree,
+    workspaceFolderPath: plan.workspaceFolderPath,
     commandText: params.commandText,
     timeout: params.timeout,
     context: params.context,
@@ -265,11 +307,11 @@ export const openBazelWorkspace = async (params: {
     success: true,
     value: {
       commandText: params.commandText,
-      integrities: integrities.value,
-      plan: plan.value,
+      integrities: integrities,
+      plan: plan,
       ownSourcePaths: ownSourcePaths.value,
       bazel: bazel.value,
-      bazelVersionText: bazelVersionText.value,
+      bazelVersionText: bazelVersionText,
     },
   };
 };

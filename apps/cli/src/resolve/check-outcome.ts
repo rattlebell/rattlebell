@@ -52,7 +52,7 @@ type TargetRunOutcomeBuilt = {
   kind: 'built';
 };
 
-type TargetRunOutcomeStepFailed = {
+export type TargetRunOutcomeStepFailed = {
   kind: 'step-failed';
   mnemonic: string;
   spawnCode: string | null;
@@ -121,6 +121,14 @@ type PackageCheckResultUndecided =
   & { cause: PackageCheckUndecidedCause; };
 
 export type PackageCheckResult = PackageCheckResultAccepted | PackageCheckResultRefused | PackageCheckResultUndecided;
+
+// What the check says of a package one of whose steps failed.
+export type FailedStepDecision =
+  | Omit<PackageCheckResultRefused, 'name' | 'version'>
+  | {
+    state: 'undecided';
+    cause: PackageCheckUndecidedCauseRefusalUnread | PackageCheckUndecidedCauseStepFailed;
+  };
 
 // What the check says of a package, without which package that is.
 type PackageCheckDecision =
@@ -427,7 +435,7 @@ const decideStepFailed = (params: {
   outcome: TargetRunOutcomeStepFailed;
   errors: RattleError[];
   isOwnTargetBuilt: boolean;
-}): PackageCheckDecision =>
+}): FailedStepDecision =>
 {
   const step = findRefusingStep(params.outcome);
   const goals = listFailedGoals(params.errors);
@@ -461,6 +469,28 @@ const decideStepFailed = (params: {
   }
 
   return { state: 'undecided', cause: { kind: 'refusal-unread', step: step, diagnostic: diagnostic } };
+};
+
+// What a failed step of the crate itself says of it in a direct run, read as decideCrate reads the failed action of an
+// own target that Bazel did not build.
+export const decideOwnStepFailed = (params: {
+  crate: WorkspaceCrate;
+  outcome: TargetRunOutcomeStepFailed;
+  // Every crate of the check.
+  crateNames: PackageName[];
+}): FailedStepDecision =>
+{
+  const errors = listRefusalErrors(params.outcome, params.crate.ownTarget.bazelPackage);
+  const assumptions = cutAssumptionsToContract(
+    findOutcomeAssumptions({ outcome: params.outcome, errors: errors, crateNames: params.crateNames }),
+  );
+
+  if (assumptions.length > 0)
+  {
+    return { state: 'refused', refusal: { kind: 'assumption-open', assumptions: assumptions } };
+  }
+
+  return decideStepFailed({ outcome: params.outcome, errors: errors, isOwnTargetBuilt: false });
 };
 
 const getResultBelow = (params: {

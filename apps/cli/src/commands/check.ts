@@ -9,8 +9,10 @@ import type { BodiesFile } from '../resolve/bodies-file.ts';
 import type { BuildEventSummary } from '../resolve/build-events.ts';
 import type { CrateRunOutcome, PackageCheckResult, PackageCheckUndecidedCause } from '../resolve/check-outcome.ts';
 import type { CheckBuildPlan } from '../resolve/check-plan.ts';
+import type { LocalCheckPackage, LocalCheckUndecidedCause } from '../resolve/direct/outcome.ts';
 import type { Bazel } from '../toolchain/bazel/bazel.ts';
 import type { BazelWorkspace } from '../toolchain/bazel/workspace.ts';
+import type { LocalCheckResult } from '../toolchain/direct/direct-check.ts';
 
 import { fileURLToPath } from 'node:url';
 
@@ -41,8 +43,15 @@ import {
   toPackageCheckResults,
 } from '../resolve/check-outcome.ts';
 import { planCheckBuild } from '../resolve/check-plan.ts';
-import { formatCheckRefusal, formatFailedGoal } from '../resolve/refusal-text.ts';
-import { findBazelFault, openBazelWorkspace, runWithDownloadFallback } from '../toolchain/bazel/workspace.ts';
+import { getLocalCheckExitStatus } from '../resolve/direct/outcome.ts';
+import { formatCheckRefusal, formatFailedGoal, formatLocalCheckRefusal } from '../resolve/refusal-text.ts';
+import {
+  findBazelFault,
+  openBazelWorkspace,
+  planBazelWorkspace,
+  runWithDownloadFallback,
+} from '../toolchain/bazel/workspace.ts';
+import { runDirectCheck } from '../toolchain/direct/direct-check.ts';
 import { HOST_TOOLCHAIN_TARGET } from '../toolchain/host.ts';
 
 export type CheckResult = {
@@ -408,7 +417,63 @@ const formatCountLine = (results: PackageCheckResult[]): string =>
   } refused, ${countOf('undecided')} undecided.`;
 };
 
-export const checkCommand: Command<'check', CheckResult> = {
+const formatLocalUndecidedCause = (cause: LocalCheckUndecidedCause): string =>
+{
+  switch (cause.kind)
+  {
+    case 'dependency-undecided':
+      return `its dependencies ${formatPackageDisplayNames(cause.names)} are undecided`;
+    case 'not-comparable':
+      return `${cause.reason}, so only a check through Bazel decides`;
+    case 'interrupted':
+      return 'an interrupt stopped the check';
+    case 'refusal-unread':
+    case 'step-failed':
+    case 'timed-out':
+      return formatUndecidedCause(cause);
+  }
+};
+
+// One line per package, and one more for each goal beyond that of its refusal.
+const formatLocalCheckLines = (result: LocalCheckPackage): string[] =>
+{
+  const label = formatPackageVersionDisplayName(result.name, result.version);
+
+  switch (result.state)
+  {
+    case 'passed-locally':
+      return [`${label}: passed the local check`];
+    case 'refused-locally':
+    {
+      const furtherGoals = result.goals?.slice(1) ?? [];
+
+      return [
+        `${label}: ${formatLocalCheckRefusal(result.refusal)}`,
+        ...furtherGoals.map((goal) => `  ${formatFailedGoal(goal)}`),
+      ];
+    }
+    case 'undecided':
+      return [`${label}: undecided, ${formatLocalUndecidedCause(result.cause)}`];
+  }
+};
+
+const formatLocalCheckText = (packages: LocalCheckPackage[]): string =>
+{
+  const countOf = (state: LocalCheckPackage['state']): number =>
+  {
+    return packages.filter((result) => result.state === state).length;
+  };
+
+  return [
+    ...packages.flatMap(formatLocalCheckLines),
+    `${formatCount(packages.length, 'package', 'packages')}: ${countOf('passed-locally')} passed, ${
+      countOf('refused-locally')
+    } refused, ${countOf('undecided')} undecided.`,
+    'This was an experimental check without Bazel. It accepts no package: run `bell check` without --experimental-direct for that.',
+  ].join('\n');
+};
+
+export const checkCommand: Command<'check', CheckResult | LocalCheckResult> = {
   run: async (input, context) =>
   {
     const timeout = parseBazelTimeout(input.options.timeout);
@@ -423,6 +488,30 @@ export const checkCommand: Command<'check', CheckResult> = {
     if (!installed.success)
     {
       return installed;
+    }
+
+    if (input.options['experimental-direct'])
+    {
+      const planned = await planBazelWorkspace({
+        installed: installed.value,
+        commandText: COMMAND_TEXT,
+        context: context,
+      });
+
+      if (!planned.success)
+      {
+        return planned;
+      }
+
+      return runDirectCheck({
+        plan: planned.value.plan,
+        tree: planned.value.tree,
+        route: planned.value.route,
+        lockfile: installed.value.lockfile,
+        projectFolderPath: installed.value.project.folderPath,
+        timeout: timeout.value,
+        context: context,
+      });
     }
 
     const workspace = await openBazelWorkspace({
@@ -482,6 +571,11 @@ export const checkCommand: Command<'check', CheckResult> = {
   },
   text: (result) =>
   {
+    if ('localCheck' in result)
+    {
+      return formatLocalCheckText(result.localCheck.packages);
+    }
+
     const lines = [...result.packages.flatMap(formatPackageCheckLines), formatCountLine(result.packages)];
 
     if (result.hostFault !== undefined)
@@ -493,6 +587,8 @@ export const checkCommand: Command<'check', CheckResult> = {
   },
   exitStatus: (result) =>
   {
-    return getCheckExitStatus(result.packages);
+    return 'localCheck' in result
+      ? getLocalCheckExitStatus(result.localCheck.packages)
+      : getCheckExitStatus(result.packages);
   },
 };

@@ -34,8 +34,10 @@ import {
   listSpecNoticeTexts,
   SPEC_BELL_VERSION,
   SPEC_CONTAINER_HOST,
+  SPEC_SUPPORTED_HOST,
   SPEC_UNSUPPORTED_HOST,
 } from '../testing/command-context.ts';
+import { createSpecDocker } from '../testing/docker.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   arrangeSpecInstalledProject,
@@ -63,24 +65,39 @@ vi.mock('../lib/project-files.ts', () =>
 
 type SpecCheckRun = SpecBazelCommandRun<CheckResult>;
 
-const runSpecCheck = (params: {
+const runSpecCheck = async (params: {
   project: SpecBazelProject;
   env: Record<string, string>;
   timeout?: string;
+  isDirect?: boolean;
   proofKits?: ProofKitStore;
   host?: CommandContext['host'];
   now?: () => Date;
 }): Promise<SpecCheckRun> =>
 {
-  return runSpecBazelCommand({
+  const run = await runSpecBazelCommand({
     command: checkCommand,
-    options: { timeout: params.timeout ?? null },
+    options: { 'experimental-direct': params.isDirect ?? false, timeout: params.timeout ?? null },
     project: params.project,
     env: params.env,
     proofKits: params.proofKits,
     host: params.host,
     now: params.now,
   });
+
+  if (!run.outcome.success)
+  {
+    return { outcome: run.outcome, events: run.events };
+  }
+
+  const result = run.outcome.value;
+
+  if ('localCheck' in result)
+  {
+    throw new Error('A check through Bazel gave the result of a direct one.');
+  }
+
+  return { outcome: { success: true, value: result }, events: run.events };
 };
 
 // The clock of a check whose first build takes all but one second of a timeout of 600 seconds.
@@ -408,6 +425,24 @@ app 1.0.0: refused, since Rattle rejects its source: \`lbt\` is not in scope at 
 app 1.0.0: refused in the theorem step, goal main_terminates, line 4 : true at src/main.rt:3:5
 2 packages: 1 accepted, 1 refused, 0 undecided.`);
     expect(parseSpecCheckResultJson(result)).toEqual(result);
+  });
+
+  it.each([
+    { title: 'a Rattle tree that is not the proof kit of the store', host: SPEC_SUPPORTED_HOST },
+    { title: 'a machine the compiler does not run on', host: SPEC_CONTAINER_HOST },
+  ])('checks nothing directly with $title, and does not fall back to Bazel', async ({ host }) =>
+  {
+    const docker = await createSpecDocker('exit 1');
+    const run = await runSpecCheck({
+      project: project,
+      env: buildSpecBazelEnv(project, { PATH: `${project.bazelFolderPath}:${docker.folderPath}:/usr/bin:/bin` }),
+      host: host,
+      isDirect: true,
+    });
+
+    expect(run.outcome).toMatchObject({ success: false, error: { code: 'direct-check-unsupported' } });
+    expect(await isPathPresent(project.argumentsPath)).toBe(false);
+    expect(await isPathPresent(project.callsPath)).toBe(false);
   });
 
   it('leaves a package undecided whose compiling step failed, with the diagnostic, and exits with 3', async () =>

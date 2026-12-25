@@ -41,6 +41,8 @@ export type WorkspaceCrate = {
   name: PackageName;
   version: Version;
   kind: WorkspaceCrateKind;
+  // The file of its root module, relative to its folder.
+  rootPath: string;
   // The crates of the project it depends on directly; the library crates of Rattle stand in no plan.
   dependencyNames: PackageName[];
   // What the crates above it build on.
@@ -481,6 +483,7 @@ export const planWorkspace = (params: {
       name: crate.name,
       version: crate.manifest.version,
       kind: kind,
+      rootPath: crate.manifest.root,
       dependencyNames: crate.dependencyNames,
       ownTarget: buildOwnTarget(crate.name),
       verdictTarget: buildVerdictTarget({ verdictToken: verdictToken, crateName: crate.name, kind: kind }),
