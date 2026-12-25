@@ -13,6 +13,8 @@ import {
   buildProofKitArchive,
   buildToolchainTarball,
   buildZstdPolyglotTarball,
+  COMPILER_BUILD_FIXTURE_ENTRIES,
+  COMPILER_PROOF_KIT_FIXTURE_ENTRIES,
   createTemporaryFolder,
   PACKAGE_MANIFEST,
   PROOF_KIT_FIXTURE_ENTRIES,
@@ -22,6 +24,7 @@ import {
   writeFolderFiles,
 } from './archive.fixtures.ts';
 import type { ArchiveFixtureEntry } from './archive.fixtures.ts';
+import { compilerArchiveRules } from './compiler-archive-rules.ts';
 import { computeIntegrity } from './integrity.ts';
 import { packPackageFolder } from './pack.ts';
 import { proofKitArchiveRules } from './proof-kit-rules.ts';
@@ -89,10 +92,17 @@ type UnpackRun = {
   targetFolderPath: string;
 };
 
-// Unpacks into a fresh work folder, as a store does: the archive file and the target side by side in it.
+const compilerFixtures: ['build' | 'proof-kit', ArchiveFixtureEntry[]][] = [
+  ['build', COMPILER_BUILD_FIXTURE_ENTRIES],
+  ['proof-kit', COMPILER_PROOF_KIT_FIXTURE_ENTRIES],
+];
+
+// Unpacks into a fresh work folder, as a store does: the archive file and, unless the call names one, the target side by
+// side in it.
 const unpackIntoWorkFolder = async (params: {
   bytes: Buffer;
   rules: ArchiveRules;
+  targetFolderPath?: string;
   expectedIntegrity?: Integrity;
   expectedSizeBytes?: number;
   validateUnpackedSize?: (unpackedBytes: number) => Promise<BellError | null>;
@@ -100,7 +110,7 @@ const unpackIntoWorkFolder = async (params: {
 {
   const workFolderPath = await createTemporaryFolder();
   const archiveFilePath = path.join(workFolderPath, 'archive');
-  const targetFolderPath = path.join(workFolderPath, 'deep', 'target');
+  const targetFolderPath = params.targetFolderPath ?? path.join(workFolderPath, 'deep', 'target');
 
   const result = await unpackArchive({
     stream: Readable.from([params.bytes]),
@@ -326,6 +336,45 @@ describe('unpackArchive', () =>
       'recorded results',
     );
     expect((await fs.stat(path.join(run.targetFolderPath, 'build/checked/logic.tar'))).mode & 0o777).toBe(0o755);
+  });
+
+  it('unpacks both archives of a compiler release into one folder, links and modes as they hold them', async () =>
+  {
+    const targetFolderPath = path.join(await createTemporaryFolder(), 'release');
+
+    for (const [archiveKind, entries] of compilerFixtures)
+    {
+      const run = await unpackIntoWorkFolder({
+        bytes: buildProofKitArchive(entries),
+        rules: compilerArchiveRules[archiveKind],
+        targetFolderPath: targetFolderPath,
+      });
+
+      expect(run.result).toEqual({ success: true, value: null });
+    }
+
+    expect((await fs.stat(path.join(targetFolderPath, 'rattle'))).mode & 0o777).toBe(0o755);
+    expect((await fs.stat(path.join(targetFolderPath, 'VERSION'))).mode & 0o777).toBe(0o644);
+    expect(await fs.readlink(path.join(targetFolderPath, 'std/core.rts'))).toBe('core.rto');
+    expect(await fs.readFile(path.join(targetFolderPath, 'std/core.rts'), 'utf8')).toBe('the object of core');
+    expect(await fs.readFile(path.join(targetFolderPath, 'prove/linux_logic.hashes'), 'utf8')).toBe('hashes');
+  });
+
+  it.each([
+    ['to a file the archive lacks', 'core.rti'],
+    ['out of its folder', '../rattle'],
+  ])('refuses a build archive with a link %s and writes nothing', async (_, target) =>
+  {
+    const run = await unpackIntoWorkFolder({
+      bytes: buildProofKitArchive([
+        ...COMPILER_BUILD_FIXTURE_ENTRIES,
+        { path: 'std/link', type: 'SymbolicLink', mode: 0o777, body: target },
+      ]),
+      rules: compilerArchiveRules.build,
+    });
+
+    expect(run.result.success ? null : run.result.error.code).toBe('archive-entry-refused');
+    expect(await isPathPresent(run.targetFolderPath)).toBe(false);
   });
 
   it('writes the entries the walk reads, not an inner archive behind a second layer of compression', async () =>
