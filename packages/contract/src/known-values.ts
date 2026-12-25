@@ -15,6 +15,19 @@ export const buildKnownValueSchema = <TValue extends z.ZodType>(params: {
   );
 };
 
+type KindOption = z.ZodObject<{ kind: z.ZodLiteral<string>; }>;
+
+// A union on kind that reads a value of a kind none of its options names as null.
+export const buildKnownKindSchema = <TOptions extends [KindOption, ...KindOption[]]>(
+  union: z.ZodDiscriminatedUnion<TOptions, 'kind'>,
+): z.ZodType<z.output<TOptions[number]> | null, z.input<TOptions[number]>> =>
+{
+  return buildKnownValueSchema({
+    value: union,
+    marker: z.object({ kind: z.enum(union.options.map((option) => option.shape.kind.value)) }),
+  });
+};
+
 export const buildKnownListSchema = <TEntry extends z.ZodType>(params: {
   entry: TEntry;
   marker: z.ZodType;

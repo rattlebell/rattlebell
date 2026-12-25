@@ -22,7 +22,7 @@ export const buildExactRange = (version: Version): Range =>
 
 // The one rule of which version a range picks: the resolver of the CLI and the witness of a publish both ask here,
 // so a version the registry counts as satisfying is one the CLI resolves. The witness passes only the versions
-// isVersionResolvable of index-document.ts admits.
+// isVersionResolvable of package-document.ts admits.
 export const findNewestSatisfyingVersion = (versions: Version[], range: Range): Version | null =>
 {
   return maxSatisfying(versions, range);
