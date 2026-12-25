@@ -1,62 +1,246 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { buildCargoIndex } from './cargo-index.ts';
+import type { CargoArchive } from './cargo-index.ts';
+import type { Version } from './versions.ts';
+
+import {
+  buildCargoIndexPath,
+  buildCargoIndexText,
+  cargoArchiveSchema,
+  cargoIndexConfig,
+  cargoIndexOriginSchema,
+  parseCargoIndexPath,
+} from './cargo-index.ts';
+import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from './compilers.fixtures.ts';
 import { packageNameSchema } from './names.ts';
-import { rangeSchema, versionSchema } from './versions.ts';
+import { packageDocumentSchema } from './package-document.ts';
 
-const release = {
-  version: versionSchema.parse('1.0.0'),
-  state: 'published' as const,
-  publishedAt: new Date(0).toISOString(),
-  dependencies: { other: rangeSchema.parse('^2.1.0') },
-  license: 'MIT',
-  yank: null,
-};
-const name = packageNameSchema.parse('abc__def');
-const sha256 = 'a'.repeat(64);
-const input = {
-  document: { name, versions: [release] },
-  owners: [{ login: 'alice', id: 1 }],
-  now: 72 * 3600000,
-  origin: 'https://example.org',
-  available: () => true,
-  archive: () => ({ sha256, size: 123 }),
-};
-
-it('writes the first eligible version in schema order', () =>
-{
-  expect(buildCargoIndex({ ...input, now: input.now - 1 }).text).toBe('');
-  expect(buildCargoIndex({ ...input, document: { name, versions: [{ ...release, state: 'unpublished' }] } }).text).toBe(
-    '',
-  );
-  expect(buildCargoIndex(input).text).toBe(`{"t":"owners","github":[{"id":1,"login":"alice"}]}
-{"t":"version","vers":"1.0.0","url":"https://example.org/index/archives/abc__def/abc__def-1.0.0.zip","sha256":"${sha256}","size":123,"crates":["abc__def"],"requires":{"other":"2.1.0"},"license":"MIT"}
-`);
+const archive = cargoArchiveSchema.parse({
+  integrity: 'sha256-QjmWZPf5/iM6T/dqIXiEgIzJ3a9LYGdq67Nswew/3Ho=',
+  sizeBytes: 48_211,
+  requires: { json: '1.4.0', acme__ascii: '0.2.0' },
 });
-it('appends changes without rebuilding old archives', () =>
+
+describe('buildCargoIndexText', () =>
 {
-  const previous = buildCargoIndex(input).text;
-  const changed = {
-    ...input,
-    previous,
-    archive: (): never =>
-    {
-      throw new Error('rebuilt');
-    },
-    document: { name, versions: [{ ...release, yank: { message: 'broken', yankedAt: release.publishedAt } }] },
+  const compiler = buildSpecFoundationCompiler();
+  const olderCompiler = buildSpecFoundationCompiler('0.1.0-preview.2');
+
+  const acceptedCheck = {
+    compiler: compiler,
+    state: 'accepted',
+    acceptedCombinations: [{}],
+    proofSystem: { name: 'cargo-rattle', methodVersion: 1 },
   };
-  const yanked = buildCargoIndex(changed).text;
-  expect(yanked).toBe(previous + '{"t":"yank","vers":"1.0.0","reason":"broken"}\n');
-  expect(buildCargoIndex({ ...changed, previous: yanked }).text).toBe(yanked);
-  expect(buildCargoIndex({ ...input, previous: yanked }).text).toBe(yanked + '{"t":"unyank","vers":"1.0.0"}\n');
+
+  const buildSpecEntry = (version: string, fields: object = {}): object =>
+  {
+    return {
+      version: version,
+      state: 'published',
+      integrity: `sha256-${'A'.repeat(43)}=`,
+      sizeBytes: 100,
+      publishedAt: '2026-01-01T00:00:00.000Z',
+      dependencies: {},
+      description: 'An HTTP parser.',
+      license: 'Apache-2.0 OR MIT',
+      targets: [],
+      proof: null,
+      repository: null,
+      keywords: [],
+      yank: null,
+      publisher: null,
+      trustedPublisher: null,
+      checks: [acceptedCheck],
+      ...fields,
+    };
+  };
+
+  // With an archive for each version, unless the archives are given.
+  const buildSpecText = (params: {
+    entries: object[];
+    name?: string;
+    archives?: ReadonlyMap<Version, CargoArchive>;
+  }): string | null =>
+  {
+    const document = packageDocumentSchema.parse({
+      name: params.name ?? 'acme__http',
+      owner: 'acme',
+      versions: params.entries,
+    });
+
+    return buildCargoIndexText({
+      document: document,
+      archives: params.archives ?? new Map(document.versions.map((entry) => [entry.version, archive])),
+      origin: cargoIndexOriginSchema.parse('https://rattlebell.com'),
+    });
+  };
+
+  const listSpecRecords = (entries: object[]): unknown[] =>
+  {
+    const lines = (buildSpecText({ entries: entries }) ?? '').split('\n').filter((line) => line !== '');
+
+    return lines.map((line): unknown => JSON.parse(line));
+  };
+
+  const versionLine =
+    '{"t":"version","vers":"1.2.0","url":"https://rattlebell.com/registry/cargo-archives/acme__http/1.2.0.zip","sha256":"42399664f7f9fe233a4ff76a217884808cc9ddaf4b60676aebb36cc1ec3fdc7a","size":48211,"crates":["acme__http"],"requires":{"acme__ascii":"0.2.0","json":"1.4.0"},"license":"Apache-2.0 OR MIT","rattlebell_check":{"state":"accepted","compiler":{"distribution":"rattle-foundation","version":"0.1.0-preview.3","commit":"5e4eded2ac5599c3f13a62d70219694c4853e85e"},"proof_system":{"name":"cargo-rattle","method_version":1}}}\n';
+
+  it('writes the record of an accepted version', () =>
+  {
+    expect(buildSpecText({ entries: [buildSpecEntry('1.2.0')] })).toBe(versionLine);
+  });
+
+  it('writes the yank of a version right after it', () =>
+  {
+    const yank = { message: 'unsound contract of parse', yankedAt: '2026-02-01T00:00:00.000Z' };
+
+    expect(buildSpecText({ entries: [buildSpecEntry('1.2.0', { yank: yank })] })).toBe(
+      `${versionLine}{"t":"yank","vers":"1.2.0","reason":"unsound contract of parse"}\n`,
+    );
+  });
+
+  it('lists the oldest version first, by precedence', () =>
+  {
+    const entries = ['1.10.0', '0.3.0', '1.9.0'].map((version) => buildSpecEntry(version));
+
+    expect(listSpecRecords(entries)).toMatchObject([{ vers: '0.3.0' }, { vers: '1.9.0' }, { vers: '1.10.0' }]);
+  });
+
+  it.each([
+    { case: 'refused', fields: { checks: [{ compiler: compiler, state: 'refused' }] } },
+    { case: 'uncheckable', fields: { checks: [{ compiler: compiler, state: 'uncheckable' }] } },
+    { case: 'undecided', fields: { checks: [{ compiler: compiler, state: 'undecided' }] } },
+    { case: 'pending', fields: { checks: [{ compiler: compiler, state: 'pending' }] } },
+    { case: 'without a check', fields: { checks: [] } },
+    { case: 'unpublished', fields: { state: 'unpublished' } },
+    {
+      case: 'accepted with a compiler of another distribution alone',
+      fields: { checks: [{ ...acceptedCheck, compiler: buildSpecAnthropicCompiler() }] },
+    },
+    {
+      case: 'refused with a newer compiler',
+      fields: { checks: [{ compiler: compiler, state: 'refused' }, { ...acceptedCheck, compiler: olderCompiler }] },
+    },
+    { case: 'a prerelease', fields: { version: '1.2.0-rc.1' } },
+    { case: 'of a number with ten digits', fields: { version: '1.2.1234567890' } },
+  ])('leaves out a version that is $case', (testCase) =>
+  {
+    const entries = [buildSpecEntry('1.2.0', testCase.fields), buildSpecEntry('1.3.0')];
+
+    expect(listSpecRecords(entries)).toMatchObject([{ vers: '1.3.0' }]);
+  });
+
+  it('names the older compiler that accepted a version while the check with a newer one is pending', () =>
+  {
+    const checks = [{ compiler: compiler, state: 'pending' }, { ...acceptedCheck, compiler: olderCompiler }];
+
+    expect(listSpecRecords([buildSpecEntry('1.2.0', { checks: checks })])).toMatchObject([
+      { rattlebell_check: { compiler: { version: '0.1.0-preview.2' } } },
+    ]);
+  });
+
+  it('lists a version whose check names no proof system', () =>
+  {
+    const checks = [{ ...acceptedCheck, proofSystem: undefined }];
+
+    expect(listSpecRecords([buildSpecEntry('1.2.0', { checks: checks })])).toMatchObject([
+      { rattlebell_check: { state: 'accepted', proof_system: null } },
+    ]);
+  });
+
+  it('answers null when the registry holds no archive of an accepted version', () =>
+  {
+    expect(buildSpecText({ entries: [buildSpecEntry('1.2.0')], archives: new Map() })).toBeNull();
+  });
+
+  it.each(['ab', 'rattle', 'cargo', 'antt', 'con', 'com1', `acme__${'a'.repeat(59)}`])(
+    'answers null for the package %s, which the format cannot name',
+    (name) =>
+    {
+      expect(buildSpecText({ entries: [buildSpecEntry('1.2.0')], name: name })).toBeNull();
+    },
+  );
+
+  it.each(['abc', 'conn', `acme__${'a'.repeat(58)}`])('names the package %s', (name) =>
+  {
+    expect(buildSpecText({ entries: [buildSpecEntry('1.2.0')], name: name })).toContain(`"crates":["${name}"]`);
+  });
+
+  it.each([
+    { case: 'keeps letters of any script, signs, and emoji', message: 'größe ≠ 0, 壊れた 🧨', isKept: true },
+    { case: 'keeps 280 characters', message: '🧨'.repeat(280), isKept: true },
+    { case: 'replaces 281 characters', message: 'a'.repeat(281), isKept: false },
+    { case: 'replaces one with a joiner', message: `a${String.fromCodePoint(0x200D)}b`, isKept: false },
+    { case: 'replaces one with a no-break space', message: `a${String.fromCodePoint(0xA0)}b`, isKept: false },
+    { case: 'replaces one with a blank Braille cell', message: `a${String.fromCodePoint(0x2800)}b`, isKept: false },
+  ])('$case as the reason of a yank', (testCase) =>
+  {
+    const yank = { message: testCase.message, yankedAt: '2026-02-01T00:00:00.000Z' };
+
+    expect(listSpecRecords([buildSpecEntry('1.2.0', { yank: yank })])[1]).toEqual({
+      t: 'yank',
+      vers: '1.2.0',
+      reason: testCase.isKept ? testCase.message : 'Yanked by the publisher',
+    });
+  });
 });
-it('reports incompatible releases without losing the others', () =>
+
+describe('cargoArchiveSchema', () =>
 {
-  const prerelease = { ...release, version: versionSchema.parse('2.0.0-rc.1') };
-  const result = buildCargoIndex({ ...input, document: { name, versions: [prerelease, release] } });
-  expect(result.text).toBe(buildCargoIndex(input).text);
-  expect(result.omitted).toHaveLength(1);
-  expect(buildCargoIndex({ ...input, available: () => false }).text).toBe('');
-  const long = packageNameSchema.parse('verylongscope__verylongpackagename');
-  expect(buildCargoIndex({ ...input, document: { name: long, versions: [release] } }).omitted).toEqual([long]);
+  it.each([
+    { case: 'over 32 MiB', fields: { sizeBytes: 32 * 1024 * 1024 + 1 } },
+    { case: 'that requires a prerelease', fields: { requires: { json: '1.0.0-rc.1' } } },
+    { case: 'that requires a package the format cannot name', fields: { requires: { con: '1.0.0' } } },
+  ])('refuses an archive $case', (testCase) =>
+  {
+    expect(cargoArchiveSchema.safeParse({ ...archive, ...testCase.fields }).success).toBe(false);
+  });
+});
+
+describe('cargoIndexOriginSchema', () =>
+{
+  it.each([
+    'http://rattlebell.com',
+    'https://localhost',
+    'https://127.0.0.1',
+    'https://Rattlebell.com',
+    'https://rattlebell.com:8443',
+    'https://user@rattlebell.com',
+    'https://rattlebell.com/',
+    'https://rattlebell.com?a=b',
+  ])('refuses %s', (text) =>
+  {
+    expect(cargoIndexOriginSchema.safeParse(text).success).toBe(false);
+  });
+});
+
+describe('parseCargoIndexPath', () =>
+{
+  it.each([
+    { name: 'acme__http', path: '/index/packages/ac/acme__http.json' },
+    { name: 'a', path: '/index/packages/a/a.json' },
+  ])('takes back the name $name from its path', (testCase) =>
+  {
+    const name = packageNameSchema.parse(testCase.name);
+
+    expect(buildCargoIndexPath(name)).toBe(testCase.path);
+    expect(parseCargoIndexPath(testCase.path)).toBe(name);
+  });
+
+  it.each([
+    cargoIndexConfig.path,
+    '/index/packages/ht/acme__http.json',
+    '/index/packages/ac/acme__http',
+    '/index/packages/ac/acme__http.json.json',
+    '/index/packages/ac/acme__http.json/',
+    '/index/packages/acme__http.json',
+    '/index/packages/AC/ACME__http.json',
+    '/packages/ac/acme__http.json',
+    '/index/',
+    '',
+  ])('answers null for %j, which no name builds', (path) =>
+  {
+    expect(parseCargoIndexPath(path)).toBeNull();
+  });
 });
