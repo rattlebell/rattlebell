@@ -1,17 +1,24 @@
 import type { z } from 'zod';
 
 import type { BellError, BellResult } from './errors.ts';
+import type { CompilerArchive, CompilerArchiveKind } from './listed-toolchains.ts';
 import type { PackageName } from './names.ts';
 import type { JsonRouteEntry, NavigationRouteEntry, RouteEntry, RouteGroup } from './routes/entry.ts';
 import type { RouteGroups } from './routes/groups.ts';
 import type { ProofKitIdentity, ToolchainIdentity } from './toolchains.ts';
 import type { Version } from './versions.ts';
 
+import { formatCompilerText } from './compilers.ts';
 import { bellErrorSchema } from './errors.ts';
-import { buildProofKitArchivePath, buildTarballPath, buildToolchainArchivePath } from './registry-layout.ts';
+import {
+  buildCompilerArchivePath,
+  buildProofKitArchivePath,
+  buildTarballPath,
+  buildToolchainArchivePath,
+} from './registry-layout.ts';
 import { API_BASE_PATH } from './routes/entry.ts';
 import { routeGroups } from './routes/groups.ts';
-import { PRODUCTION_ORIGIN } from './site.ts';
+import { UPDATE_FIX } from './site.ts';
 
 // A json route is a call that answers with its response or a BellError; a navigation route is the URL to navigate to.
 type RouteCall<TEntry extends RouteEntry> = TEntry extends JsonRouteEntry
@@ -30,8 +37,12 @@ type RouteGroupClients = {
 export type RegistryClient = RouteGroupClients & {
   // The answer whose body is the tarball, read from the bucket of the registry.
   fetchTarball: (params: { name: PackageName; version: Version; }) => Promise<BellResult<Response>>;
+  /** @deprecated Replaced by fetchCompilerArchive. */
   fetchToolchainArchive: (toolchain: ToolchainIdentity) => Promise<BellResult<Response>>;
+  /** @deprecated Replaced by fetchCompilerArchive. */
   fetchProofKitArchive: (proofKit: ProofKitIdentity) => Promise<BellResult<Response>>;
+  // The answer whose body is the build archive or the proof kit of a compiler, as getToolchainList names it.
+  fetchCompilerArchive: (archive: CompilerArchive) => Promise<BellResult<Response>>;
 };
 
 type RegistryClientParams = {
@@ -41,9 +52,6 @@ type RegistryClientParams = {
   // The secret of a cli or ci token; null in a browser, whose cookie carries the session.
   token: string | null;
 };
-
-const UPDATE_FIX =
-  `Update the CLI as ${PRODUCTION_ORIGIN}/docs/install-the-cli#update shows, and run the command again.`;
 
 // A BellError takes a few hundred bytes; whoever refuses a download may answer a body of any size.
 const REFUSAL_BODY_MAX_BYTES = 64 * 1024;
@@ -319,35 +327,40 @@ const readRefusalJson = async (answer: Response): Promise<unknown> =>
   }
 };
 
-// The registry may send the download of a kit on to another host, so an answer that holds no BellError is named by the
-// address that gave it, without its query, which carries a signature there.
-const buildProofKitUnavailableError = (url: string, answer: Response): BellError =>
+// An archive whose download the registry may send on to another host.
+type RedirectedArchive = {
+  path: string;
+  // What an error calls it, such as `proof kit archive`.
+  text: string;
+  unavailableCode: 'proof-kit-unavailable' | 'toolchain-unavailable';
+};
+
+// An answer that holds no BellError is named by the address that gave it, without its query, which carries a signature
+// where the registry sent the download on.
+const buildArchiveUnavailableError = (params: {
+  archive: RedirectedArchive;
+  url: string;
+  answer: Response;
+}): BellError =>
 {
   // The URL of an answer is empty where no network gave it.
-  const address = (answer.url === '' ? url : answer.url).replace(/[?#].*$/su, '');
+  const address = (params.answer.url === '' ? params.url : params.answer.url).replace(/[?#].*$/su, '');
 
   return {
-    code: 'proof-kit-unavailable',
+    code: params.archive.unavailableCode,
     message:
-      `The proof kit archive is not available at the moment: ${address} answered with the status ${answer.status}.`,
+      `The ${params.archive.text} is not available at the moment: ${address} answered with the status ${params.answer.status}.`,
     fix: 'Run the command again later; if it keeps failing, report this message to the maintainers of rattlebell.',
   };
 };
 
-const readProofKitRefusedError = async (url: string, answer: Response): Promise<BellError> =>
-{
-  const error = bellErrorSchema.safeParse(await readRefusalJson(answer));
-
-  return error.success ? error.data : buildProofKitUnavailableError(url, answer);
-};
-
 // A failed fetch does not say whether the registry or the host behind its redirect gave no answer.
-const buildProofKitUnreachableError = (url: string): BellError =>
+const buildArchiveUnreachableError = (archive: RedirectedArchive, url: string): BellError =>
 {
   return {
     code: 'registry-unreachable',
     message:
-      `The download of the proof kit archive at ${url} got no answer, from the registry or from GitHub, where the registry sends the download on to.`,
+      `The download of the ${archive.text} at ${url} got no answer, from the registry or from GitHub, where the registry may send the download on to.`,
     fix:
       'Check the registry URL and that the network connection reaches both the registry and GitHub, then run the command again.',
   };
@@ -382,6 +395,32 @@ const fetchRegistryFile = async (params: {
   }
 
   return { success: true, value: answer };
+};
+
+const fetchRedirectedArchive = (
+  client: RegistryClientParams,
+  archive: RedirectedArchive,
+): Promise<BellResult<Response>> =>
+{
+  return fetchRegistryFile({
+    client: client,
+    path: archive.path,
+    buildUnansweredError: (url) =>
+    {
+      return buildArchiveUnreachableError(archive, url);
+    },
+    readRefusedError: async (url, answer) =>
+    {
+      const error = bellErrorSchema.safeParse(await readRefusalJson(answer));
+
+      return error.success ? error.data : buildArchiveUnavailableError({ archive: archive, url: url, answer: answer });
+    },
+  });
+};
+
+const compilerArchiveKindTexts: Record<CompilerArchiveKind, string> = {
+  'build': 'build archive',
+  'proof-kit': 'proof kit archive',
 };
 
 export const createRegistryClient = (params: RegistryClientParams): RegistryClient =>
@@ -423,11 +462,18 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
     },
     fetchProofKitArchive: async (proofKit): Promise<BellResult<Response>> =>
     {
-      return fetchRegistryFile({
-        client: params,
+      return fetchRedirectedArchive(params, {
         path: buildProofKitArchivePath(proofKit),
-        buildUnansweredError: buildProofKitUnreachableError,
-        readRefusedError: readProofKitRefusedError,
+        text: 'proof kit archive',
+        unavailableCode: 'proof-kit-unavailable',
+      });
+    },
+    fetchCompilerArchive: async (archive): Promise<BellResult<Response>> =>
+    {
+      return fetchRedirectedArchive(params, {
+        path: buildCompilerArchivePath(archive),
+        text: `${compilerArchiveKindTexts[archive.kind]} of ${formatCompilerText(archive.compiler)}`,
+        unavailableCode: 'toolchain-unavailable',
       });
     },
   };
