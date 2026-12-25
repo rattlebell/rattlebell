@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import type { BellResult } from './errors.ts';
 
-import { collectResults } from './errors.ts';
+import { bellErrorStatus, collectResults } from './errors.ts';
+
+describe('bellErrorStatus', () =>
+{
+  it('holds a status for both refusals of an archive of a compiler, which the registry answers', () =>
+  {
+    expect(bellErrorStatus['toolchain-not-found']).toBe(404);
+    expect(bellErrorStatus['toolchain-unavailable']).toBe(503);
+  });
+});
 
 const succeed = (value: number): BellResult<number> =>
 {
