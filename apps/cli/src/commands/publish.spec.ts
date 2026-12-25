@@ -235,6 +235,14 @@ const buildSpecRun = (params: {
   };
 };
 
+const arrangeSpecProject = (folderPath: string, ownFields: Record<string, unknown>): void =>
+{
+  vi.mocked(loadProject).mockResolvedValue({
+    success: true,
+    value: { folderPath: folderPath, manifest: manifestSchema.parse({ ...manifestFields, ...ownFields }) },
+  });
+};
+
 const runPublish = (run: SpecRun, isDryRun: boolean): Promise<BellResult<PublishResult>> =>
 {
   return publishCommand.run({ options: { 'dry-run': isDryRun }, positionals: [] }, run.context);
@@ -359,10 +367,7 @@ describe('publishCommand', () =>
       'rattlebell.json': JSON.stringify(manifestFields),
       'specs/a=b.antt': 'theorem',
     });
-    vi.mocked(loadProject).mockResolvedValue({
-      success: true,
-      value: { folderPath: folderPath, manifest: manifestSchema.parse(manifestFields) },
-    });
+    arrangeSpecProject(folderPath, {});
     vi.mocked(packPackageFolder).mockImplementation(actualPackModule.packPackageFolder);
 
     const error = getSpecError(await runPublish(run, false));
@@ -376,16 +381,9 @@ describe('publishCommand', () =>
   {
     const run = buildSpecRun({ token: null });
 
-    vi.mocked(loadProject).mockResolvedValue({
-      success: true,
-      value: {
-        folderPath: '/project',
-        manifest: manifestSchema.parse({
-          ...manifestFields,
-          dependencies: { text_case: '^1.0.0' },
-          overrides: { acme__glob: '^2.0.0', text_case: '1.4.0' },
-        }),
-      },
+    arrangeSpecProject('/project', {
+      dependencies: { text_case: '^1.0.0' },
+      overrides: { acme__glob: '^2.0.0', text_case: '1.4.0' },
     });
 
     expect(await runPublish(run, true)).toMatchObject({
@@ -408,16 +406,9 @@ describe('publishCommand', () =>
   {
     const run = buildSpecRun({ token: null });
 
-    vi.mocked(loadProject).mockResolvedValue({
-      success: true,
-      value: {
-        folderPath: '/project',
-        manifest: manifestSchema.parse({
-          ...manifestFields,
-          dependencies: { text_case: '^1.0.0' },
-          unsafeDependencies: { acme__glob: '^2.0.0', left_pad: '1.4.0' },
-        }),
-      },
+    arrangeSpecProject('/project', {
+      dependencies: { text_case: '^1.0.0' },
+      unsafeDependencies: { acme__glob: '^2.0.0', left_pad: '1.4.0' },
     });
 
     expect(await runPublish(run, true)).toMatchObject({
@@ -455,16 +446,9 @@ describe('publishCommand', () =>
     {
       const run = buildSpecRun({ token: TOKEN });
 
-      vi.mocked(loadProject).mockResolvedValue({
-        success: true,
-        value: {
-          folderPath: '/project',
-          manifest: manifestSchema.parse({
-            ...manifestFields,
-            private: true,
-            dependencies: { acme__glob: { path: '../glob' } },
-          }),
-        },
+      arrangeSpecProject('/project', {
+        private: true,
+        dependencies: { acme__glob: { path: '../glob' } },
       });
 
       const outcome = await runPublish(run, isDryRun);
@@ -480,13 +464,7 @@ describe('publishCommand', () =>
   {
     const run = buildSpecRun({ token: TOKEN });
 
-    vi.mocked(loadProject).mockResolvedValue({
-      success: true,
-      value: {
-        folderPath: '/project',
-        manifest: manifestSchema.parse({ ...manifestFields, failedProofDependencies: { ratgrep: '0.1.0' } }),
-      },
-    });
+    arrangeSpecProject('/project', { failedProofDependencies: { ratgrep: '0.1.0' } });
 
     expect(await runPublish(run, false)).toMatchObject({ success: false, error: { code: 'version-not-accepted' } });
     expect(loadLocalPackages).not.toHaveBeenCalled();

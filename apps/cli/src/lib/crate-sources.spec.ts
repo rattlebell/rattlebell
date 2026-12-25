@@ -1,19 +1,13 @@
-import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, symlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+
 import { getSpecError } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { copyCrateSources, findLinkedSourcePath } from './crate-sources.ts';
-
-const writeSpecFile = async (folderPath: string, relativePath: string): Promise<void> =>
-{
-  const path = join(folderPath, relativePath);
-
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, `the text of ${relativePath}`);
-};
 
 const listRelativeFilePaths = async (folderPath: string): Promise<string[]> =>
 {
@@ -42,10 +36,14 @@ describe('copyCrateSources', () =>
 
     const refusedPaths = ['BUILD.bazel', 'rattlebell.json', 'README.md', 'src/BUILD.bazel', 'specs/notes.md'];
 
+    const files: Record<string, string> = {};
+
     for (const relativePath of [...admittedPaths, ...refusedPaths])
     {
-      await writeSpecFile(packageFolderPath, relativePath);
+      files[relativePath] = `the text of ${relativePath}`;
     }
+
+    await writeFolderFiles(packageFolderPath, files);
 
     const copied = await copyCrateSources({
       packageFolderPath: packageFolderPath,
@@ -64,9 +62,11 @@ describe('copyCrateSources', () =>
     const packageFolderPath = await createTemporaryFolder();
     const outsideFolderPath = await createTemporaryFolder();
     const workspaceCrateFolderPath = join(await createTemporaryFolder(), 'geometry');
-    await writeSpecFile(packageFolderPath, 'src/lib.rt');
-    await writeSpecFile(outsideFolderPath, 'secret.rt');
-    await writeSpecFile(outsideFolderPath, 'shapes/circle.rt');
+    await writeFolderFiles(packageFolderPath, { 'src/lib.rt': 'the text of src/lib.rt' });
+    await writeFolderFiles(outsideFolderPath, {
+      'secret.rt': 'the text of secret.rt',
+      'shapes/circle.rt': 'the text of shapes/circle.rt',
+    });
     await symlink(join(outsideFolderPath, 'secret.rt'), join(packageFolderPath, 'src', 'linked.rt'));
     await symlink(join(outsideFolderPath, 'shapes'), join(packageFolderPath, 'src', 'shapes'));
 
@@ -86,7 +86,7 @@ describe('copyCrateSources', () =>
   {
     const packageFolderPath = await createTemporaryFolder();
     const workspaceCrateFolderPath = await createTemporaryFolder();
-    await writeSpecFile(packageFolderPath, testCase.relativePath);
+    await writeFolderFiles(packageFolderPath, { [testCase.relativePath]: `the text of ${testCase.relativePath}` });
 
     const copied = await copyCrateSources({
       packageFolderPath: packageFolderPath,
@@ -106,8 +106,10 @@ describe('copyCrateSources', () =>
   {
     const packageFolderPath = join(await createTemporaryFolder(), 'a=b');
     const workspaceCrateFolderPath = join(await createTemporaryFolder(), 'geometry');
-    await writeSpecFile(packageFolderPath, 'src/lib.rt');
-    await writeSpecFile(packageFolderPath, 'src/a=b.md');
+    await writeFolderFiles(packageFolderPath, {
+      'src/lib.rt': 'the text of src/lib.rt',
+      'src/a=b.md': 'the text of src/a=b.md',
+    });
 
     const copied = await copyCrateSources({
       packageFolderPath: packageFolderPath,
@@ -139,7 +141,7 @@ describe('findLinkedSourcePath', () =>
 
   it('answers null for a regular file and for a missing one', async () =>
   {
-    await writeSpecFile(packageFolderPath, 'proofs/Lib.antt');
+    await writeFolderFiles(packageFolderPath, { 'proofs/Lib.antt': 'the text of proofs/Lib.antt' });
 
     expect(await findLinkedSourcePath(packageFolderPath, 'proofs/Lib.antt')).toEqual({ success: true, value: null });
     expect(await findLinkedSourcePath(packageFolderPath, 'specs/Lib.antt')).toEqual({ success: true, value: null });

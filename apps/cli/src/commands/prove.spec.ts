@@ -9,7 +9,6 @@ import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
-import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
 import {
   buildSpecBazelStoreEnv,
@@ -22,6 +21,7 @@ import { listSpecNoticeTexts, SPEC_CONTAINER_HOST } from '../testing/command-con
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   arrangeSpecInstalledProject,
+  buildSpecAppLockfile,
   buildSpecRegistryEntry,
   SPEC_LOCKED_TOOLCHAIN,
   SPEC_OTHER_INTEGRITY,
@@ -133,11 +133,7 @@ describe('proveCommand', () =>
     arrangeSpecInstalledProject({
       projectFolderPath: project.projectFolderPath,
       projectManifest: specPinnedAppManifest,
-      lockfile: lockfileSchema.parse({
-        formatVersion: 1,
-        toolchain: SPEC_LOCKED_TOOLCHAIN,
-        packages: { geometry: geometryEntry },
-      }),
+      lockfile: buildSpecAppLockfile(geometryEntry),
     });
   };
 

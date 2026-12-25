@@ -15,7 +15,6 @@ import { pathToFileURL } from 'node:url';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { checkCommandResultSchema } from '@rattlebell/contract/command-json';
-import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { createProofKitStore } from '../lib/toolchain-store.ts';
@@ -40,6 +39,7 @@ import {
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   arrangeSpecInstalledProject,
+  buildSpecAppLockfile,
   SPEC_INTEGRITY,
   SPEC_LOCKED_TOOLCHAIN,
   SPEC_OTHER_INTEGRITY,
@@ -160,18 +160,10 @@ const specOpenGeometryBodies = buildSpecBodiesFile('geometry', buildSpecItemPart
 // Writes the bodies files Bazel names below outputFolderPath.
 const writeSpecBodiesFiles = async (outputFolderPath: string, geometryBodies: Uint8Array): Promise<void> =>
 {
-  const bodiesFiles = [
-    { name: GLOBAL_BODIES_FILE_NAME, bodies: globalBodies },
-    { name: GEOMETRY_BODIES_FILE_NAME, bodies: geometryBodies },
-  ];
-
-  for (const bodiesFile of bodiesFiles)
-  {
-    const path = join(outputFolderPath, bodiesFile.name);
-
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, bodiesFile.bodies);
-  }
+  await writeFolderFiles(outputFolderPath, {
+    [GLOBAL_BODIES_FILE_NAME]: globalBodies,
+    [GEOMETRY_BODIES_FILE_NAME]: geometryBodies,
+  });
 };
 
 const buildBodiesFilesEvent = (outputFolderPath: string): unknown =>
@@ -308,10 +300,7 @@ app 1.0.0: accepted
     arrangeSpecInstalledProject({
       projectFolderPath: project.projectFolderPath,
       projectManifest: specAppManifest,
-      lockfile: lockfileSchema.parse({
-        formatVersion: 1,
-        packages: { geometry: { source: 'path', path: '../geometry', dependencies: [] } },
-      }),
+      lockfile: buildSpecAppLockfile({ source: 'path', path: '../geometry', dependencies: [] }),
     });
     await writeFolderFiles(join(project.projectFolderPath, testCase.crateFolderPath), {
       'specs/a=b.antt': 'theorem area\n',

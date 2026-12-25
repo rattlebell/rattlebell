@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { packPackageFolder } from '@rattlebell/archive/pack';
 
 import type { CommandEvent } from '../command.ts';
@@ -24,9 +25,10 @@ const createProjectFolder = async (manifest: Record<string, unknown>): Promise<s
 {
   const folderPath = await createTemporaryFolder();
 
-  await mkdir(join(folderPath, 'src'));
-  await writeFile(join(folderPath, 'rattlebell.json'), JSON.stringify(manifest));
-  await writeFile(join(folderPath, 'src', 'lib.rt'), 'lib');
+  await writeFolderFiles(folderPath, {
+    'rattlebell.json': JSON.stringify(manifest),
+    'src/lib.rt': 'lib',
+  });
 
   return folderPath;
 };

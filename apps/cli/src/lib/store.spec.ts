@@ -12,7 +12,7 @@ import type * as UnpackModule from '@rattlebell/archive/unpack';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import { buildFileEntryBlocks, buildRawGzipTarball } from '@rattlebell/archive/archive.fixtures';
+import { buildFileEntryBlocks, buildRawGzipTarball, writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { unpackArchive } from '@rattlebell/archive/unpack';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -69,13 +69,7 @@ const fakeUnpackArchive = async (params: {
   // The fake reads only archives this spec wrote with buildTestArchive.
   const archive = JSON.parse(archiveText) as TestArchive;
 
-  for (const [relativePath, content] of Object.entries(archive.files))
-  {
-    const filePath = join(params.targetFolderPath, relativePath);
-
-    await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, content);
-  }
+  await writeFolderFiles(params.targetFolderPath, archive.files);
 
   if (archive.refusedEntryPath !== null)
   {

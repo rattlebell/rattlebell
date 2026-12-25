@@ -32,7 +32,7 @@ export const removeTemporaryFolders = async (): Promise<void> =>
   }
 };
 
-export const writeFolderFiles = async (folderPath: string, files: Record<string, string>): Promise<void> =>
+export const writeFolderFiles = async (folderPath: string, files: Record<string, string | Uint8Array>): Promise<void> =>
 {
   for (const [filePath, content] of Object.entries(files))
   {
