@@ -448,6 +448,24 @@ describe('publishCommand', () =>
     },
   );
 
+  it('refuses a project with an entry in failedProofDependencies before it reads path dependencies or sends anything', async () =>
+  {
+    const run = buildSpecRun({ token: TOKEN });
+
+    vi.mocked(loadProject).mockResolvedValue({
+      success: true,
+      value: {
+        folderPath: '/project',
+        manifest: manifestSchema.parse({ ...manifestFields, failedProofDependencies: { ratgrep: '0.1.0' } }),
+      },
+    });
+
+    expect(await runPublish(run, false)).toMatchObject({ success: false, error: { code: 'version-not-accepted' } });
+    expect(loadLocalPackages).not.toHaveBeenCalled();
+    expect(packPackageFolder).not.toHaveBeenCalled();
+    expect(run.log).toEqual([]);
+  });
+
   it('passes on manifest-not-found outside a project and sends no request', async () =>
   {
     const run = buildSpecRun({ token: TOKEN });

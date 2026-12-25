@@ -12,14 +12,16 @@ import type { RegistryOriginFailure } from './registry-origin.ts';
 import { chown, mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { commandJsonDocumentSchema } from '@rattlebell/contract/command-json';
+import { isSameToolchain } from '@rattlebell/contract/toolchains';
 
 import { buildUndecidedAnswer, parseCheckCommandOutput, toPlatformCheckAnswer } from './check-answer.ts';
 import { getCheckBudgetSeconds, getCheckerCommandTimeout, getPlatformCheckDeadlineMs } from './check-deadline.ts';
 import { buildCheckProjectFiles, findCheckProjectRootName } from './check-project.ts';
 import { buildCheckerHomePaths, runAsCheckerUser } from './checker-user.ts';
+import { parseCommandOutput } from './command-output.ts';
 import { formatErrorCause } from './error-cause.ts';
 import { startRegistryOrigin } from './registry-origin.ts';
 
@@ -67,7 +69,11 @@ const formatBellCommand = (command: BellCommand): string =>
 
 const findCheckMismatch = (check: PlatformCheck, environment: CheckerEnvironment): string | null =>
 {
-  if (check.name !== environment.name || check.version !== environment.version || check.rattle !== environment.rattle)
+  if (
+    check.name !== environment.name
+    || check.version !== environment.version
+    || !isSameToolchain(check, environment)
+  )
   {
     return 'the registry answered a check of another version or toolchain';
   }
@@ -141,7 +147,8 @@ const runBellCommand = async (params: {
 }): Promise<BellCommandRun> =>
 {
   const commandText = formatBellCommand(params.command);
-  const timeout = getCheckerCommandTimeout({ deadlineMs: params.deadlineMs, nowMs: params.run.now() });
+  const commandStartedAtMs = params.run.now();
+  const timeout = getCheckerCommandTimeout({ deadlineMs: params.deadlineMs, nowMs: commandStartedAtMs });
 
   if (timeout === null)
   {
@@ -161,7 +168,11 @@ const runBellCommand = async (params: {
     },
   });
 
-  params.run.log('command-ended', { command: commandText, outcome: formatChildProcessOutcome(run.end) });
+  params.run.log('command-ended', {
+    command: commandText,
+    outcome: formatChildProcessOutcome(run.end),
+    durationMs: params.run.now() - commandStartedAtMs,
+  });
 
   return { kind: 'ran', run: run };
 };
@@ -177,45 +188,23 @@ const registryOriginFailureToLogFacts = (failure: RegistryOriginFailure): Record
   }
 };
 
-// The code of the error a command wrote to its --json stdout, so a failed install names why, not only its exit code;
-// null for a stdout the runner could not read, held no one JSON line, or whose line was no failed --json document.
-const findCommandErrorCode = (stdoutLines: string[] | null): string | null =>
-{
-  if (stdoutLines === null || stdoutLines.length !== 1)
-  {
-    return null;
-  }
-
-  const [line] = stdoutLines;
-
-  let json: unknown;
-
-  try
-  {
-    json = JSON.parse(line ?? '');
-  }
-  catch
-  {
-    return null;
-  }
-
-  const document = commandJsonDocumentSchema.safeParse(json);
-
-  if (!document.success || document.data.ok)
-  {
-    return null;
-  }
-
-  return document.data.error.code;
-};
-
 // Names a failed install by its outcome and, where its --json stdout carries one, the error code it ended with.
 const formatInstallFault = (install: BellCommand, run: CheckerCommandRun): string =>
 {
-  const outcome = `${formatBellCommand(install)} ${formatChildProcessOutcome(run.end)}`;
-  const errorCode = findCommandErrorCode(run.stdoutLines);
+  const commandText = formatBellCommand(install);
+  const outcome = `${commandText} ${formatChildProcessOutcome(run.end)}`;
+  const output = parseCommandOutput({
+    stdoutLines: run.stdoutLines,
+    commandText: commandText,
+    schema: commandJsonDocumentSchema,
+  });
 
-  return errorCode === null ? outcome : `${outcome} with the error ${errorCode}`;
+  if (output.kind === 'unreadable' || output.document.ok)
+  {
+    return outcome;
+  }
+
+  return `${outcome} with the error ${output.document.error.code}`;
 };
 
 // The two installs against the registry origin, which closes before the build starts.
@@ -253,7 +242,7 @@ const runInstalls = async (params: {
         return installed.reason;
       }
 
-      if (installed.run.end.kind !== 'exited' || installed.run.end.exitCode !== 0)
+      if (!hasSucceeded(installed.run.end))
       {
         return formatInstallFault(install, installed.run);
       }
@@ -297,7 +286,7 @@ const runBellCommands = async (params: {
     return { kind: 'failed', reason: checked.reason };
   }
 
-  // bell check exits 1 for a refused package too, so any exit code leaves its output to read.
+  // bell check exits 2 for a refused package and 3 for an undecided one, so any exit code leaves its output to read.
   if (checked.run.end.kind !== 'exited')
   {
     return { kind: 'failed', reason: `${formatBellCommand(check)} ${formatChildProcessOutcome(checked.run.end)}` };
@@ -322,6 +311,7 @@ const decidePlatformCheckAnswer = async (params: PlatformCheckRunParams): Promis
     name: params.environment.name,
     version: params.environment.version,
     rattle: params.environment.rattle,
+    target: params.environment.target,
   });
 
   if (!check.success)
@@ -355,7 +345,7 @@ const decidePlatformCheckAnswer = async (params: PlatformCheckRunParams): Promis
   // Every command of the checker user has ended, but a process it started may live on, such as the Bazel server.
   const processesEnd = await params.endCheckerProcesses();
 
-  if (processesEnd.kind !== 'exited' || processesEnd.exitCode !== 0)
+  if (!hasSucceeded(processesEnd))
   {
     return buildUndecidedAnswer(
       params.environment,

@@ -1,10 +1,18 @@
 import { z } from 'zod';
 
+import { buildKnownListSchema } from './known-values.ts';
 import { listPackageNames, packageNameSchema, scopeSchema } from './names.ts';
-import { getVersionPlatformCheckState, indexPlatformCheckSchema } from './platform-checks.ts';
+import {
+  checkedToolchainSchema,
+  findNewestPlatformCheckAnswer,
+  getVersionPlatformCheckState,
+  indexPlatformCheckSchema,
+} from './platform-checks.ts';
+import { isSameToolchain } from './toolchains.ts';
 import { findNewestVersion, integritySchema, rangeSchema, versionSchema } from './versions.ts';
 
-import type { DependencyCombination, PlatformCheckState } from './platform-checks.ts';
+import type { DependencyCombination, IndexPlatformCheck, PlatformCheckState } from './platform-checks.ts';
+import type { ToolchainIdentity } from './toolchains.ts';
 import type { Version } from './versions.ts';
 
 export const versionYankSchema = z.object({
@@ -48,8 +56,10 @@ export const indexVersionSchema = z.object({
     axioms: z.array(z.string()),
   }).nullable(),
   // What the platform checked, unlike proof: one entry per toolchain, the newest toolchain first, as
-  // getVersionPlatformCheckState reads it. Empty from a registry that lists no checks yet.
-  platformChecks: z.array(indexPlatformCheckSchema).default([]),
+  // findCountingPlatformCheck reads it, without the entries of a target this reader does not know. Empty from a registry
+  // that lists no checks yet.
+  platformChecks: buildKnownListSchema({ entry: indexPlatformCheckSchema, marker: checkedToolchainSchema })
+    .default([]),
   // The URL the publisher wrote, of any scheme; a reader decides whether to link it. null when the manifest names none.
   repository: z.string().nullable(),
   keywords: z.array(z.string()),
@@ -85,31 +95,99 @@ export const indexDocumentSchema = z.object({
 
 export type IndexDocument = z.infer<typeof indexDocumentSchema>;
 
-// The state of a version as the platform rule reads it: the state of its checks, or not-checked while the registry does
-// not check its package. No value of the wire: a check never has it, so platformCheckStates stays closed.
-export type VersionPlatformState = PlatformCheckState | 'not-checked';
+// accepted-elsewhere: the check that counts accepted the version under another toolchain than the one of the reader.
+// not-checked: the registry does not check the package. Both are no values of the wire: a check never has them, so
+// platformCheckStates stays closed.
+export type VersionPlatformState = PlatformCheckState | 'accepted-elsewhere' | 'not-checked';
 
 // The states that hold a version back unless the root waives its package.
 export type UnacceptedVersionPlatformState = Exclude<VersionPlatformState, 'accepted'>;
 
-// The state of a version by the one rule of the contract.
-export const getVersionPlatformState = (
+// The one rule of which answer of a version counts: the one of the toolchain of the project, else the newest of the
+// others. A reader without a toolchain, such as the website, passes null and takes the newest. null when no check has
+// an answer.
+export const findCountingPlatformCheck = (
+  version: Pick<IndexVersion, 'platformChecks'>,
+  toolchain: ToolchainIdentity | null,
+): IndexPlatformCheck | null =>
+{
+  const ownChecks = version.platformChecks.filter((check) => toolchain !== null && isSameToolchain(check, toolchain));
+
+  return findNewestPlatformCheckAnswer(ownChecks) ?? findNewestPlatformCheckAnswer(version.platformChecks);
+};
+
+type VersionPlatformJudgmentAccepted = {
+  state: 'accepted';
+  check: IndexPlatformCheck;
+};
+
+type VersionPlatformJudgmentAcceptedElsewhere = {
+  state: 'accepted-elsewhere';
+  check: IndexPlatformCheck;
+  // The toolchain of the reader, which is not the one of the check.
+  judgedToolchain: ToolchainIdentity;
+};
+
+type VersionPlatformJudgmentRefused = {
+  state: 'refused';
+  check: IndexPlatformCheck;
+};
+
+type VersionPlatformJudgmentUnanswered = {
+  state: Exclude<VersionPlatformState, 'accepted' | 'accepted-elsewhere' | 'refused'>;
+};
+
+// The state of a version with the check that decides it, where one does.
+export type VersionPlatformJudgment =
+  | VersionPlatformJudgmentAccepted
+  | VersionPlatformJudgmentAcceptedElsewhere
+  | VersionPlatformJudgmentRefused
+  | VersionPlatformJudgmentUnanswered;
+
+export const getVersionPlatformJudgment = (
   document: Pick<IndexDocument, 'isCheckedByPlatform'>,
   version: Pick<IndexVersion, 'platformChecks'>,
-): VersionPlatformState =>
+  toolchain: ToolchainIdentity | null,
+): VersionPlatformJudgment =>
 {
   if (!document.isCheckedByPlatform)
   {
-    return 'not-checked';
+    return { state: 'not-checked' };
   }
 
-  return getVersionPlatformCheckState(version.platformChecks);
+  const check = findCountingPlatformCheck(version, toolchain);
+
+  switch (check?.state)
+  {
+    case 'accepted':
+      return toolchain === null || isSameToolchain(check, toolchain)
+        ? { state: 'accepted', check: check }
+        : { state: 'accepted-elsewhere', check: check, judgedToolchain: toolchain };
+    case 'refused':
+      return { state: 'refused', check: check };
+    // The check that counts is always an answer, so without one every check of the version is pending or undecided.
+    case 'pending':
+    case 'undecided':
+    case undefined:
+      return { state: getVersionPlatformCheckState(version.platformChecks) === 'undecided' ? 'undecided' : 'pending' };
+  }
 };
 
-// Those of every toolchain, so a new toolchain never breaks a graph that stood before. Empty when nothing tells what
-// the version was accepted with. It does not judge the state of the version: ask getVersionPlatformState first.
+export const getVersionPlatformState = (
+  document: Pick<IndexDocument, 'isCheckedByPlatform'>,
+  version: Pick<IndexVersion, 'platformChecks'>,
+  toolchain: ToolchainIdentity | null,
+): VersionPlatformState =>
+{
+  return getVersionPlatformJudgment(document, version, toolchain).state;
+};
+
+// Those of the check that counts alone, since a combination proved with one toolchain says nothing about another. Empty
+// when nothing tells what the version was accepted with. It does not judge the state of the version: ask
+// getVersionPlatformState first.
 export const listAcceptedCombinations = (
   version: Pick<IndexVersion, 'dependencies' | 'platformChecks'>,
+  toolchain: ToolchainIdentity | null,
 ): DependencyCombination[] =>
 {
   if (listPackageNames(version.dependencies).length === 0)
@@ -117,10 +195,9 @@ export const listAcceptedCombinations = (
     return [{}];
   }
 
-  return version.platformChecks.flatMap((check) =>
-  {
-    return check.state === 'accepted' ? check.acceptedCombinations ?? [] : [];
-  });
+  const countingCheck = findCountingPlatformCheck(version, toolchain);
+
+  return countingCheck?.state === 'accepted' ? countingCheck.acceptedCombinations ?? [] : [];
 };
 
 // What the rule of resolvable versions reads of a version, so a row of the registry and an entry of this document

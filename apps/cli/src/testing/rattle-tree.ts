@@ -1,7 +1,13 @@
+import type { LockedToolchain } from '@rattlebell/contract/lockfile';
+
+import type { ProofKitStore } from '../lib/toolchain-store.ts';
+
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { createProofKitStore, PROOF_KIT_INTEGRITY_RECORD_PATH } from '../lib/toolchain-store.ts';
 import { RATTLE_TREE_VERIFIED_BUILD_PATHS } from '../toolchain/rattle-tree.ts';
+import { createTemporaryFolder } from './temporary-folder.ts';
 
 // The version the .bazelversion of a spec Rattle tree names.
 export const SPEC_BAZEL_VERSION = '9.3.1';
@@ -28,4 +34,24 @@ export const createSpecRattleTree = async (folderPath: string): Promise<void> =>
       await chmod(absolutePath, 0o755);
     }
   }
+};
+
+export type SpecProofKit = {
+  proofKits: ProofKitStore;
+  // Names the archive the proof kit was installed from.
+  integrityRecordPath: string;
+};
+
+// A store of its own that holds the proof kit of the toolchain, installed from an archive of the integrity.
+export const createSpecProofKit = async (toolchain: LockedToolchain, integrity: string): Promise<SpecProofKit> =>
+{
+  const proofKits = createProofKitStore(await createTemporaryFolder());
+  const treeFolderPath = proofKits.getFolderPath(toolchain);
+  const integrityRecordPath = join(treeFolderPath, PROOF_KIT_INTEGRITY_RECORD_PATH);
+
+  await createSpecRattleTree(treeFolderPath);
+  await mkdir(dirname(integrityRecordPath), { recursive: true });
+  await writeFile(integrityRecordPath, `${integrity}\n`);
+
+  return { proofKits: proofKits, integrityRecordPath: integrityRecordPath };
 };

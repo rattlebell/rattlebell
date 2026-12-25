@@ -1,15 +1,21 @@
-import { chmod, mkdir, readdir, readFile, readlink, realpath, rmdir, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, readlink, realpath, rmdir, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { getSpecError } from '../testing/bell-result.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
+import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
   createFileWhole,
+  createFolder,
+  deleteFiles,
   deleteFolderTree,
+  emptyFolder,
+  loadFileTextIfPresent,
   loadRealPath,
   replaceFileWhole,
   saveLinkAtomically,
@@ -49,17 +55,12 @@ describe('attemptFileSystemCall', () =>
       call: () => readFile(filePath, 'utf8'),
     });
 
-    expect(outcome.success).toBe(false);
+    const error = getSpecError(outcome);
 
-    if (outcome.success)
-    {
-      return;
-    }
-
-    expect(outcome.error.code).toBe('file-system-failed');
-    expect(outcome.error.message).toContain(filePath);
-    expect(outcome.error.message).toContain('ENOENT');
-    expect(outcome.error.fix).toContain(filePath);
+    expect(error.code).toBe('file-system-failed');
+    expect(error.message).toContain(filePath);
+    expect(error.message).toContain('ENOENT');
+    expect(error.fix).toContain(filePath);
   });
 
   it('rethrows an error without an errno code', async () =>
@@ -95,6 +96,41 @@ describe('loadRealPath', () =>
 
     expect(realPath).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
     expect(realPath.success ? '' : realPath.error.message).toContain(`could not resolve the path ${missingPath}`);
+  });
+});
+
+describe('createFolder', () =>
+{
+  it('creates a folder with its missing parents and accepts one that stands', async () =>
+  {
+    const folderPath = join(testFolderPath, 'parent', 'folder');
+
+    expect(await createFolder({ folderPath: folderPath })).toEqual({ success: true, value: null });
+    expect(await readdir(folderPath)).toEqual([]);
+    expect(await createFolder({ folderPath: folderPath })).toEqual({ success: true, value: null });
+  });
+
+  it.skipIf(process.platform === 'win32')('gives each folder it creates the mode', async () =>
+  {
+    const parentFolderPath = join(testFolderPath, 'parent');
+    const folderPath = join(parentFolderPath, 'folder');
+
+    await createFolder({ folderPath: folderPath, mode: 0o700 });
+
+    expect(await loadPermissionBits(parentFolderPath)).toBe(0o700);
+    expect(await loadPermissionBits(folderPath)).toBe(0o700);
+  });
+
+  it('answers file-system-failed naming a path where a file stands', async () =>
+  {
+    const filePath = join(testFolderPath, 'file.txt');
+
+    await writeFile(filePath, 'content');
+
+    const error = getSpecError(await createFolder({ folderPath: filePath }));
+
+    expect(error.code).toBe('file-system-failed');
+    expect(error.message).toBe(`rattlebell could not create the folder ${filePath}: the file system answered EEXIST.`);
   });
 });
 
@@ -169,6 +205,23 @@ describe('attemptFileSystemCallTolerating', () =>
   });
 });
 
+describe('loadFileTextIfPresent', () =>
+{
+  it('answers the text of a file, null for a missing one, and file-system-failed for any other failure', async () =>
+  {
+    const filePath = join(testFolderPath, 'present.txt');
+
+    await writeFile(filePath, 'content');
+
+    expect(await loadFileTextIfPresent(filePath)).toEqual({ success: true, value: 'content' });
+    expect(await loadFileTextIfPresent(join(testFolderPath, 'missing.txt'))).toEqual({ success: true, value: null });
+    expect(await loadFileTextIfPresent(testFolderPath)).toMatchObject({
+      success: false,
+      error: { code: 'file-system-failed' },
+    });
+  });
+});
+
 describe('saveLinkAtomically', () =>
 {
   it('creates a link, then replaces it with one to another target and leaves no temporary link', async () =>
@@ -219,5 +272,65 @@ describe('deleteFolderTree', () =>
   it('accepts a missing folder', async () =>
   {
     await expect(deleteFolderTree(join(testFolderPath, 'missing'))).resolves.toBeUndefined();
+  });
+});
+
+describe('emptyFolder', () =>
+{
+  it('deletes read-only folders, files, and links of the folder and keeps the folder itself', async () =>
+  {
+    const folderPath = join(testFolderPath, 'folder');
+    const innerFolderPath = join(folderPath, 'inner');
+    const linkedFolderPath = join(testFolderPath, 'linked');
+
+    await mkdir(innerFolderPath, { recursive: true });
+    await mkdir(linkedFolderPath);
+    await writeFile(join(linkedFolderPath, 'kept.txt'), 'kept');
+    await writeFile(join(innerFolderPath, 'file.txt'), 'content');
+    await writeFile(join(folderPath, 'file.txt'), 'content');
+    await symlink(linkedFolderPath, join(folderPath, 'link'));
+    await chmod(innerFolderPath, 0o555);
+
+    const { ino: inodeBefore } = await stat(folderPath);
+
+    await emptyFolder(folderPath);
+
+    expect(await readdir(folderPath)).toEqual([]);
+    expect((await stat(folderPath)).ino).toBe(inodeBefore);
+    expect(await readdir(linkedFolderPath)).toEqual(['kept.txt']);
+  });
+
+  it('deletes a link in place of the folder and keeps what it leads to', async () =>
+  {
+    const linkedFolderPath = join(testFolderPath, 'linked');
+    const linkPath = join(testFolderPath, 'folder');
+
+    await mkdir(linkedFolderPath);
+    await writeFile(join(linkedFolderPath, 'kept.txt'), 'kept');
+    await symlink(linkedFolderPath, linkPath);
+
+    await emptyFolder(linkPath);
+
+    expect(await isPathPresent(linkPath)).toBe(false);
+    expect(await readdir(linkedFolderPath)).toEqual(['kept.txt']);
+  });
+
+  it('accepts a missing folder', async () =>
+  {
+    await expect(emptyFolder(join(testFolderPath, 'missing'))).resolves.toBeUndefined();
+  });
+});
+
+describe('deleteFiles', () =>
+{
+  it('deletes each file past a missing one, and answers file-system-failed for a folder', async () =>
+  {
+    const filePath = join(testFolderPath, 'present.txt');
+
+    await writeFile(filePath, 'content');
+
+    expect(await deleteFiles([join(testFolderPath, 'missing.txt'), filePath])).toEqual({ success: true, value: null });
+    expect(await isPathPresent(filePath)).toBe(false);
+    expect(getSpecError(await deleteFiles([testFolderPath])).code).toBe('file-system-failed');
   });
 });

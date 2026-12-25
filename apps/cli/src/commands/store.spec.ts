@@ -16,6 +16,7 @@ import type { StorePruneResult } from './store.ts';
 
 import { saveCrateLinks } from '../lib/links.ts';
 import { createPackageStore, isRecordName, isRemainsFolderName } from '../lib/store.ts';
+import { getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -91,14 +92,7 @@ const runStorePrune = async (params: {
   isDryRun: boolean;
 }): Promise<StorePruneResult> =>
 {
-  const outcome = await runStorePruneOutcome(params);
-
-  if (!outcome.success)
-  {
-    throw new Error(`the prune failed: ${outcome.error.message}`);
-  }
-
-  return outcome.value;
+  return getSpecValue(await runStorePruneOutcome(params));
 };
 
 // A version as an add leaves it, with one file of the given content.

@@ -27,6 +27,7 @@ describe('parseCheckerEnvironment', () =>
           name: 'acme__parser',
           version: '1.4.0',
           rattle: 'c'.repeat(40),
+          target: 'x86_64-linux',
           timeoutSeconds: 3600,
           registryUrl: 'https://registry.example.com',
           registryBucketName: 'registry-objects',
@@ -50,6 +51,8 @@ describe('parseCheckerEnvironment', () =>
     { variableName: 'PLATFORM_CHECK_NAME', value: 'Acme Parser' },
     { variableName: 'PLATFORM_CHECK_VERSION', value: 'v1.4.0' },
     { variableName: 'PLATFORM_CHECK_RATTLE', value: 'main' },
+    { variableName: 'PLATFORM_CHECK_TARGET', value: 'aarch64-linux' },
+    { variableName: 'PLATFORM_CHECK_TARGET', value: '' },
     { variableName: 'PLATFORM_CHECK_TIMEOUT_SECONDS', value: '0' },
     { variableName: 'PLATFORM_CHECK_TIMEOUT_SECONDS', value: '-5' },
     { variableName: 'PLATFORM_CHECK_TIMEOUT_SECONDS', value: '12.5' },
@@ -70,6 +73,12 @@ describe('parseCheckerEnvironment', () =>
       success: false,
       variableNames: [testCase.variableName],
     });
+  });
+
+  it('reads the target the registry names', () =>
+  {
+    expect(parseCheckerEnvironment({ ...validEnv, PLATFORM_CHECK_TARGET: 'x86_64-linux' }))
+      .toEqual(parseCheckerEnvironment(validEnv));
   });
 
   it('takes the longest timeout a timer of node holds', () =>

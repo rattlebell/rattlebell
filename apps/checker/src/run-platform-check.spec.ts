@@ -19,6 +19,7 @@ import {
   acceptedVersionEntry,
   buildCheckOutput,
   CHECK_RATTLE,
+  checkProvenance,
   dependencyEntry,
   goalFailedRefusal,
   goalFailedVersionEntry,
@@ -124,6 +125,7 @@ const runSpecCheck = async (params: {
   timeoutSeconds?: number;
   save?: PlatformCheckResultSave;
   processesEnd?: ChildProcessOutcome;
+  now?: () => number;
 }): Promise<SpecRun> =>
 {
   if (process.getuid === undefined || process.getgid === undefined)
@@ -179,7 +181,7 @@ const runSpecCheck = async (params: {
 
       return params.processesEnd ?? { kind: 'exited', exitCode: 0 };
     },
-    now: () => STARTED_AT_MS,
+    now: params.now ?? (() => STARTED_AT_MS),
     log: (event, facts) =>
     {
       logEntries.push({ event: event, facts: facts });
@@ -226,7 +228,7 @@ describe('runPlatformCheck', () =>
     });
 
     expect(run.end).toBe('result-saved');
-    expect(run.savedDocuments).toEqual([{ ...resultIdentity, state: 'accepted' }]);
+    expect(run.savedDocuments).toEqual([{ ...resultIdentity, provenance: checkProvenance, state: 'accepted' }]);
     const projectFolderPath = join(run.homeFolderPath, 'project');
 
     expect(formatCallsWithOrigin(run.calls)).toEqual([
@@ -240,6 +242,39 @@ describe('runPlatformCheck', () =>
       facts: { command: 'bell check --json --timeout 3550', line: 'stderr of check' },
     });
     expect(run.logEntries.at(-1)).toEqual({ event: 'result-saved', facts: { state: 'accepted' } });
+  });
+
+  it('logs how long each command of bell took', async () =>
+  {
+    let nowMs = STARTED_AT_MS;
+
+    const run = await runSpecCheck({
+      bellAnswers: {
+        check: { stdout: buildCheckOutputLine([dependencyEntry, acceptedVersionEntry]), exitCode: 0 },
+      },
+      // Each read of the clock finds it two seconds later than the read before.
+      now: () =>
+      {
+        nowMs += 2000;
+
+        return nowMs;
+      },
+    });
+
+    const endedCommands = run.logEntries.filter((entry) => entry.event === 'command-ended').map((entry) =>
+    {
+      return entry.facts;
+    });
+
+    expect(endedCommands).toEqual([
+      {
+        command: `bell toolchain install ${CHECK_RATTLE} --proof-kit --json`,
+        outcome: 'exited with the code 0',
+        durationMs: 2000,
+      },
+      { command: 'bell install --json', outcome: 'exited with the code 0', durationMs: 2000 },
+      { command: 'bell check --json --timeout 3540', outcome: 'exited with the code 0', durationMs: 2000 },
+    ]);
   });
 
   it('writes the project of the check and runs bell with the allowlisted env alone', async () =>
@@ -257,7 +292,7 @@ describe('runPlatformCheck', () =>
       JSON.parse(await readFile(join(run.homeFolderPath, 'project', 'rattlebell.json'), 'utf8')),
     );
 
-    expect(manifest.unsafeDependencies).toEqual({ acme__parser: '1.4.0', core_text: '2.0.1' });
+    expect(manifest.failedProofDependencies).toEqual({ acme__parser: '1.4.0', core_text: '2.0.1' });
     expect(await readFile(join(run.homeFolderPath, 'project', 'src', 'lib.rt'), 'utf8')).toBe('');
     expect(await loadEnvNames(run.binFolderPath, 'install')).toEqual([
       'HOME',
@@ -278,16 +313,18 @@ describe('runPlatformCheck', () =>
     ]);
   });
 
-  it('saves refused for a check that exits 1 with a refusal', async () =>
+  it('saves refused for a check that exits 2 with a refusal', async () =>
   {
     const run = await runSpecCheck({
       bellAnswers: {
-        check: { stdout: buildCheckOutputLine([dependencyEntry, goalFailedVersionEntry]), exitCode: 1 },
+        check: { stdout: buildCheckOutputLine([dependencyEntry, goalFailedVersionEntry]), exitCode: 2 },
       },
     });
 
     expect(run.end).toBe('result-saved');
-    expect(run.savedDocuments).toEqual([{ ...resultIdentity, state: 'refused', refusal: goalFailedRefusal }]);
+    expect(run.savedDocuments).toEqual([
+      { ...resultIdentity, provenance: checkProvenance, state: 'refused', refusal: goalFailedRefusal },
+    ]);
     expect(findUndecidedReason(run)).toBeNull();
   });
 
@@ -300,13 +337,13 @@ describe('runPlatformCheck', () =>
             dependencyEntry,
             { name: 'acme__parser', version: '1.4.0', state: 'undecided', cause: { kind: 'timed-out' } },
           ]),
-          exitCode: 1,
+          exitCode: 3,
         },
       },
     });
 
     expect(run.end).toBe('result-saved');
-    expect(run.savedDocuments).toEqual([undecidedDocument]);
+    expect(run.savedDocuments).toEqual([{ ...undecidedDocument, provenance: checkProvenance }]);
     expect(findUndecidedReason(run)).toBe('bell check answered undecided for the version under check');
     expect(run.callsAtProcessesEnd).toHaveLength(3);
   });

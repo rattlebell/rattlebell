@@ -1,10 +1,11 @@
 import { z } from 'zod';
 
 import type { PackageName } from './names.ts';
-import type { RattleRevision, ToolchainTarget } from './toolchains.ts';
-import type { Integrity, Version } from './versions.ts';
+import type { ListedProofKit, ProofKitIdentity, RattleRevision, ToolchainTarget } from './toolchains.ts';
+import type { Version } from './versions.ts';
 
 import { packageNameSchema } from './names.ts';
+import { PUBLIC_REPOSITORY } from './site.ts';
 import { rattleRevisionSchema, toolchainTargetSchema } from './toolchains.ts';
 import { integrityToHexDigest, versionSchema } from './versions.ts';
 
@@ -95,40 +96,85 @@ export const buildToolchainArchivePath = (target: ToolchainTarget, rattle: Rattl
 
 // The key of a proof kit archive in the registry bucket. A kit build may not be reproducible, so the SHA-256 of the kit
 // archive, not of its toolchain, names it: a rebuilt kit takes a new key, and the bytes behind a key never change.
-export const buildProofKitArchiveKey = (params: {
-  target: ToolchainTarget;
-  rattle: RattleRevision;
-  proofKitIntegrity: Integrity;
-}): string =>
+export const buildProofKitArchiveKey = (proofKit: ProofKitIdentity): string =>
 {
-  const digest = integrityToHexDigest(params.proofKitIntegrity);
+  const digest = integrityToHexDigest(proofKit.proofKitIntegrity);
 
-  return `${archivePathForms.proofKit.folder}/${params.target}/${params.rattle}/${digest}${archivePathForms.proofKit.extension}`;
+  return `${archivePathForms.proofKit.folder}/${proofKit.target}/${proofKit.rattle}/${digest}${archivePathForms.proofKit.extension}`;
 };
 
 // The path below the origin of the registry at which every client reads a proof kit archive.
-export const buildProofKitArchivePath = (params: {
-  target: ToolchainTarget;
-  rattle: RattleRevision;
-  proofKitIntegrity: Integrity;
-}): string =>
+export const buildProofKitArchivePath = (proofKit: ProofKitIdentity): string =>
 {
-  return `${REGISTRY_BASE_PATH}/${buildProofKitArchiveKey(params)}`;
+  return `${REGISTRY_BASE_PATH}/${buildProofKitArchiveKey(proofKit)}`;
+};
+
+const PROOF_KIT_RELEASE_TAG_PREFIX = 'proof-kit-';
+
+// The tag of the release that holds the archive of the kit as its one asset. The SHA-256 of the kit stands in it, so a
+// rebuilt kit takes a new release, and the bytes behind a tag never change.
+export const buildProofKitReleaseTag = (proofKit: ProofKitIdentity): string =>
+{
+  const digest = integrityToHexDigest(proofKit.proofKitIntegrity);
+
+  return `${PROOF_KIT_RELEASE_TAG_PREFIX}${proofKit.target}-${proofKit.rattle}-${digest}`;
+};
+
+const hasSegmentsOfForm = (form: ArchivePathForm, segments: string[]): boolean =>
+{
+  return segments.length === form.segmentSchemas.length && form.segmentSchemas.every((schema, i) =>
+  {
+    return schema.safeParse(segments[i]).success;
+  });
+};
+
+// Whether buildProofKitReleaseTag builds the tag for some kit. The publisher of the kits deletes a release of such a tag
+// once the registry lists no kit of it, and touches no other release. A tag of a target or a commit form this code does
+// not know is no such tag, since the list of the toolchains drops the entries this code does not know too.
+export const isProofKitReleaseTag = (tag: string): boolean =>
+{
+  if (!tag.startsWith(PROOF_KIT_RELEASE_TAG_PREFIX))
+  {
+    return false;
+  }
+
+  // A target may hold a hyphen itself, the commit and the SHA-256 never do.
+  const match = /^(.+)-([^-]+)-([^-]+)$/u.exec(tag.slice(PROOF_KIT_RELEASE_TAG_PREFIX.length));
+
+  return match !== null && hasSegmentsOfForm(archivePathForms.proofKit, match.slice(1));
+};
+
+export const buildProofKitReleaseAssetName = (proofKit: ProofKitIdentity): string =>
+{
+  return `${buildProofKitReleaseTag(proofKit)}${archivePathForms.proofKit.extension}`;
+};
+
+export const buildProofKitReleaseAssetUrl = (proofKit: ProofKitIdentity): string =>
+{
+  const releasesUrl = `https://github.com/${PUBLIC_REPOSITORY.owner}/${PUBLIC_REPOSITORY.name}/releases`;
+  const assetName = buildProofKitReleaseAssetName(proofKit);
+
+  return `${releasesUrl}/download/${buildProofKitReleaseTag(proofKit)}/${assetName}`;
+};
+
+// Whether an asset, as the REST API of GitHub answers it, holds the bytes of the kit. The publisher asks before it
+// publishes a release and the registry before it sends a download there, so what one accepts the other accepts.
+export const isProofKitReleaseAsset = (
+  kit: ListedProofKit,
+  // The digest is `sha256:<hex>`, or null where GitHub holds none.
+  asset: { name: string; sizeBytes: number; digest: string | null; },
+): boolean =>
+{
+  return asset.name === buildProofKitReleaseAssetName(kit)
+    && asset.sizeBytes === kit.sizeBytes
+    && asset.digest === `sha256:${integrityToHexDigest(kit.proofKitIntegrity)}`;
 };
 
 const isArchivePathOfForm = (path: string, form: ArchivePathForm): boolean =>
 {
   const segments = splitArchivePath(path, form);
 
-  if (segments === null || segments.length !== form.segmentSchemas.length)
-  {
-    return false;
-  }
-
-  return form.segmentSchemas.every((schema, i) =>
-  {
-    return schema.safeParse(segments[i]).success;
-  });
+  return segments !== null && hasSegmentsOfForm(form, segments);
 };
 
 // The inverse of every archive path above on a decoded path: the key of its archive in the registry bucket, or null for

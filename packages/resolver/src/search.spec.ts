@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Result } from '@rattlebell/contract/errors';
+import type { Overrides } from '@rattlebell/contract/manifest';
+import type { PackageName } from '@rattlebell/contract/names';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
 
 import type {
   DeclaredRequirement,
   RangeRequirement,
+  SearchBudget,
   SearchCandidate,
   SearchOutcome,
   SearchOutcomeResolved,
@@ -15,8 +18,9 @@ import type {
 import { overridesSchema } from '@rattlebell/contract/manifest';
 import { listPackageEntries, packageNameSchema } from '@rattlebell/contract/names';
 import { dependencyCombinationSchema } from '@rattlebell/contract/platform-checks';
-import { rangeSchema, versionSchema } from '@rattlebell/contract/versions';
+import { isVersionSatisfying, rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 
+import { buildContradictingDependencies, buildContradictingRootRanges } from './contradicting-packages.fixtures.ts';
 import { buildUnresolvableReason, findContradictedCombinations, searchDependencies } from './search.ts';
 
 const root = { kind: 'root', name: packageNameSchema.parse('project') } as const;
@@ -52,17 +56,35 @@ const listRequirements = (ranges: Record<string, string>): DeclaredRequirement[]
 const search = async (
   ranges: Record<string, string>,
   packages: Record<string, SearchCandidate[]>,
+  options: { overrides?: Overrides; budget?: SearchBudget; } = {},
 ): Promise<SearchOutcome<SearchCandidate, never>> =>
 {
   const candidatesByName = new Map(Object.entries(packages));
 
   return await searchDependencies<SearchCandidate, never>({
     fixedNames: new Set([root.name]),
-    overrides: {},
+    overrides: options.overrides ?? {},
     requirements: listRequirements(ranges),
     decidedFirst: new Set(),
     loadCandidates: (name) => Promise.resolve({ success: true, value: candidatesByName.get(name) ?? [] }),
+    // Without a limit, only the bound of the search itself ends it.
+    budget: options.budget ?? { versionTriesLeft: Number.POSITIVE_INFINITY },
   });
+};
+
+const searchContradictingPackages = async (
+  packageCount: number,
+  budget: SearchBudget,
+): Promise<SearchOutcome<SearchCandidate, never>> =>
+{
+  const packages = Object.entries(buildContradictingDependencies(packageCount)).map(([name, versions]) =>
+  {
+    const candidates = Object.entries(versions).map(([version, ranges]) => buildCandidate(version, ranges));
+
+    return [name, candidates] as const;
+  });
+
+  return await search(buildContradictingRootRanges(packageCount), Object.fromEntries(packages), { budget: budget });
 };
 
 const getResolvedOutcome = (outcome: SearchOutcome<SearchCandidate, never>): SearchOutcomeResolved<SearchCandidate> =>
@@ -386,6 +408,195 @@ describe('searchDependencies', () =>
     });
     expect(loadCandidates).not.toHaveBeenCalled();
   });
+
+  it('holds a version to no range it puts on its own name', async () =>
+  {
+    const outcome = await search({ map: '^1.0.0', text: '^1.0.0' }, {
+      map: [buildCandidate('1.1.0', { map: '^2.0.0' }), buildCandidate('1.0.0')],
+      text: [buildCandidate('1.0.0', { map: '^1.0.0' })],
+    });
+
+    expect(getDecidedVersions(outcome)).toEqual({ map: '1.1.0', text: '1.0.0' });
+  });
+});
+
+describe('searchDependencies on packages that contradict each other', () =>
+{
+  it('gives up at its bound and names the packages', async () =>
+  {
+    const outcome = await searchContradictingPackages(20, { versionTriesLeft: Number.POSITIVE_INFINITY });
+
+    expect(outcome.kind).toBe('gave-up');
+    expect(outcome.kind === 'gave-up' ? new Set(outcome.conflictingNames) : null)
+      .toEqual(new Set(Object.keys(buildContradictingDependencies(20))));
+  }, 30_000);
+
+  it('uses up a shared budget to its last try, which ends the next search too', async () =>
+  {
+    const budget: SearchBudget = { versionTriesLeft: 50 };
+
+    expect(await searchContradictingPackages(9, budget)).toMatchObject({ kind: 'gave-up' });
+    expect(budget.versionTriesLeft).toBe(0);
+    expect(await searchContradictingPackages(2, budget)).toEqual({ kind: 'gave-up', conflictingNames: [] });
+    expect(budget.versionTriesLeft).toBe(0);
+  });
+
+  it('proves a conflict in few tries, because it learns from the ones it met', async () =>
+  {
+    expect(await searchContradictingPackages(9, { versionTriesLeft: 2_000 })).toMatchObject({ kind: 'conflict' });
+  });
+});
+
+type GeneratedVersion = SearchCandidate['version'] & {
+  combinations: DependencyCombination[] | null;
+};
+
+type GeneratedProject = {
+  ranges: Overrides;
+  overrides: Overrides;
+  packages: Map<PackageName, GeneratedVersion[]>;
+};
+
+type GeneratedGraph = Map<PackageName, GeneratedVersion>;
+
+const generatedNames = ['array', 'map', 'queue', 'text'].map((name) => packageNameSchema.parse(name));
+const generatedVersions = ['2.0.0', '1.1.0', '1.0.0'].map((version) => versionSchema.parse(version));
+const generatedRanges = ['>=1.0.0', '^1.0.0', '>=1.1.0', '<1.1.0', '=1.1.0', '^2.0.0']
+  .map((range) => rangeSchema.parse(range));
+
+// A linear congruential generator, so each seed builds the same project on every machine.
+const buildPickNumber = (seed: number): (limit: number) => number =>
+{
+  let state = seed;
+
+  return (limit) =>
+  {
+    state = (state * 1_664_525 + 1_013_904_223) % 2 ** 32;
+
+    return Math.floor(state / 2 ** 32 * limit);
+  };
+};
+
+const generateProject = (seed: number): GeneratedProject =>
+{
+  const pickNumber = buildPickNumber(seed);
+  const pickValues = <TValue>(names: PackageName[], values: TValue[]): Record<PackageName, TValue> =>
+  {
+    return Object.fromEntries(names.flatMap((name) =>
+    {
+      return values.slice(pickNumber(values.length)).slice(0, 1).map((value) => [name, value]);
+    }));
+  };
+  const pickNames = (names: PackageName[]): PackageName[] => names.filter(() => pickNumber(2) === 0);
+  const packages = generatedNames.map((name): [PackageName, GeneratedVersion[]] =>
+  {
+    const otherNames = generatedNames.filter((otherName) => otherName !== name);
+
+    return [
+      name,
+      generatedVersions.map((version): GeneratedVersion =>
+      {
+        const combinations = Array.from({ length: 2 }, () => pickValues(pickNames(otherNames), generatedVersions));
+
+        return {
+          version: version,
+          dependencies: pickValues(pickNames(otherNames), generatedRanges),
+          combinations: pickNumber(3) === 0 ? combinations : null,
+        };
+      }),
+    ];
+  });
+
+  return {
+    ranges: pickValues(generatedNames.slice(0, 3), generatedRanges),
+    overrides: pickNumber(4) === 0 ? pickValues(generatedNames.slice(0, 1), generatedRanges) : {},
+    packages: new Map(packages),
+  };
+};
+
+// Every choice of a version, or of none, for each name.
+const listChoices = (project: GeneratedProject): GeneratedGraph[] =>
+{
+  return [...project.packages].reduce<GeneratedGraph[]>((graphs, [name, versions]) =>
+  {
+    return graphs.flatMap((graph) => [graph, ...versions.map((version) => new Map(graph).set(name, version))]);
+  }, [new Map<PackageName, GeneratedVersion>()]);
+};
+
+const isGraphOfProject = (project: GeneratedProject, graph: GeneratedGraph): boolean =>
+{
+  const requirements = [project.ranges, ...[...graph.values()].map((version) => version.dependencies)]
+    .flatMap(listPackageEntries);
+  const requiredNames = new Set(requirements.map(([name]) => name));
+  const isEachRequirementMet = requirements.every(([name, range]) =>
+  {
+    const decided = graph.get(name);
+
+    return decided !== undefined && isVersionSatisfying(decided.version, project.overrides[name] ?? range);
+  });
+
+  return isEachRequirementMet && [...graph].every(([name, decided]) =>
+  {
+    const isAccepted = decided.combinations?.some((combination) =>
+    {
+      return listPackageEntries(combination).every(([combinedName, version]) =>
+      {
+        return (graph.get(combinedName)?.version ?? version) === version;
+      });
+    }) ?? true;
+
+    return requiredNames.has(name) && isAccepted;
+  });
+};
+
+const searchProject = async (project: GeneratedProject): Promise<SearchOutcome<SearchCandidate, never>> =>
+{
+  const packages = [...project.packages].map(([name, versions]) =>
+  {
+    const candidates = versions.map((version) =>
+    {
+      return buildCandidate(version.version, version.dependencies, version.combinations);
+    });
+
+    return [name, candidates] as const;
+  });
+
+  return await search(project.ranges, Object.fromEntries(packages), { overrides: project.overrides });
+};
+
+describe('searchDependencies on generated projects', () =>
+{
+  it('resolves exactly the projects that have a graph, each to one of its graphs', async () =>
+  {
+    const endCounts = { resolved: 0, conflict: 0 };
+
+    for (let seed = 1; seed <= 1_000; seed++)
+    {
+      const project = generateProject(seed);
+      const graphs = listChoices(project).filter((graph) => isGraphOfProject(project, graph));
+      const outcome = await searchProject(project);
+
+      if (graphs.length === 0)
+      {
+        expect(outcome.kind, `seed ${seed}`).toBe('conflict');
+        endCounts.conflict += 1;
+      }
+      else
+      {
+        const graphVersions = graphs.map((graph) =>
+        {
+          return Object.fromEntries([...graph].map(([name, decided]) => [name, decided.version]));
+        });
+
+        expect(outcome.kind, `seed ${seed}`).toBe('resolved');
+        expect(graphVersions, `seed ${seed}`).toContainEqual(getDecidedVersions(outcome));
+        endCounts.resolved += 1;
+      }
+    }
+
+    // Too few of either would prove little.
+    expect(Math.min(endCounts.resolved, endCounts.conflict)).toBeGreaterThan(100);
+  }, 15_000);
 });
 
 describe('findContradictedCombinations', () =>

@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 
 type ImportPattern =
   | { group: string[]; message: string; }
-  | { regex: string; message: string; };
+  | { regex: string; message: string; allowTypeImports?: boolean; };
 
 type ImportPath = {
   name: string;
@@ -113,7 +113,7 @@ const installFreeTitleCheckPattern: ImportPattern = {
 const terminalFolderPattern: ImportPattern = {
   regex: '^\\.\\.?/(\\.\\./)*terminal/',
   message:
-    'A command reports events and returns data; the folder terminal alone renders them, and main.ts alone calls it.',
+    'A command reports events and returns data; the folder terminal alone renders them, and bell.ts and main.ts alone call it.',
 };
 
 // A file that stands beside a folder imports of it only its surface files.
@@ -134,8 +134,11 @@ const forbidPastSurface = (params: {
 const terminalEntryPattern = forbidPastSurface({
   folderExpression: 'terminal',
   surfaceFiles: ['index.ts', 'process-terminal.ts'],
-  message: 'main.ts imports of the folder terminal only index.ts and process-terminal.ts.',
+  message: 'bell.ts and main.ts import of the folder terminal only index.ts and process-terminal.ts.',
 });
+
+// The entry of the bundle, which says on the terminal that it does not run on this Node.js, and the program it loads.
+const terminalCallerFiles = ['apps/cli/src/bell.ts', 'apps/cli/src/main.ts'];
 
 const partPatterns = (part: WorkspacePart): ImportPattern[] =>
 {
@@ -161,8 +164,21 @@ const dockerUserPattern: ImportPattern = {
   message: 'The folder toolchain/docker knows of Docker alone; toolchain/bazel and toolchain/compiler build on it.',
 };
 
+const LIB_FOLDER_PATH = 'apps/cli/src/lib/';
+
+const toolchainUserPattern: ImportPattern = {
+  regex: '^(\\.\\./)+toolchain/',
+  message: 'The folder toolchain builds on the folder lib, so lib imports of toolchain only types.',
+  allowTypeImports: true,
+};
+
 const getFilePatterns = (file: string): ImportPattern[] =>
 {
+  if (file.startsWith(LIB_FOLDER_PATH))
+  {
+    return [...getPartPatterns(file), terminalFolderPattern, toolchainUserPattern];
+  }
+
   if (file.startsWith(DOCKER_FOLDER_PATH))
   {
     return [...getPartPatterns(file), terminalFolderPattern, dockerUserPattern];
@@ -212,7 +228,11 @@ const pureFiles: PureFile[] = [
   { file: 'apps/checker/src/check-project.ts' },
   { file: 'apps/checker/src/check-answer.ts' },
   { file: 'apps/checker/src/check-deadline.ts' },
+  { file: 'apps/checker/src/command-output.ts' },
   { file: 'apps/checker/src/passwd-entry.ts' },
+  { file: 'apps/kit-publisher/src/release-plan.ts' },
+  { file: 'apps/kit-publisher/src/release-text.ts' },
+  { file: 'apps/kit-publisher/src/run-report.ts' },
   { file: 'apps/cli/src/terminal/animations.ts' },
   { file: 'apps/cli/src/toolchain/host.ts' },
   { file: 'apps/cli/src/toolchain/compiler/container.ts' },
@@ -255,12 +275,13 @@ export default defineConfig(
   restrictImports(['**/*.{ts,tsx,mts}'], [escapePackagePattern]),
   ...workspaceParts.map((part) => restrictImports([`${part.folder}/**`], partPatterns(part))),
   restrictImports(['packages/contract/**'], [...getPartPatterns('packages/contract/**'), nodePattern]),
-  // main.ts calls the folder terminal through its entry, and the fakes of the specs stand in for its parts.
+  // bell.ts and main.ts call the folder terminal through its entry, and the fakes of the specs stand in for its parts.
   restrictImports(['apps/cli/src/**'], getFilePatterns('apps/cli/src/**'), {
-    ignores: ['apps/cli/src/main.ts', 'apps/cli/src/testing/**'],
+    ignores: [...terminalCallerFiles, 'apps/cli/src/testing/**'],
   }),
+  restrictImports([`${LIB_FOLDER_PATH}**`], getFilePatterns(`${LIB_FOLDER_PATH}**`)),
   restrictImports([`${DOCKER_FOLDER_PATH}**`], getFilePatterns(`${DOCKER_FOLDER_PATH}**`)),
-  restrictImports(['apps/cli/src/main.ts'], [...getPartPatterns('apps/cli/src/main.ts'), terminalEntryPattern]),
+  restrictImports(terminalCallerFiles, [...getPartPatterns('apps/cli/src/**'), terminalEntryPattern]),
   restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
   {
     files: ['apps/cli/src/**'],

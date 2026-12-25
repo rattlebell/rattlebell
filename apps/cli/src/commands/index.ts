@@ -17,6 +17,7 @@ import { logoutCommand } from './logout.ts';
 import { lsCommand } from './ls.ts';
 import { outdatedCommand } from './outdated.ts';
 import { packCommand } from './pack.ts';
+import { proveCommand } from './prove.ts';
 import { publishCommand } from './publish.ts';
 import { removeCommand } from './remove.ts';
 import { searchCommand } from './search.ts';
@@ -49,6 +50,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   why: bindCatalogueCommand('why', whyCommand),
   build: bindCatalogueCommand('build', buildCommand),
   check: bindCatalogueCommand('check', checkCommand),
+  prove: bindCatalogueCommand('prove', proveCommand),
   'toolchain install': bindCatalogueCommand('toolchain install', toolchainInstallCommand),
   'toolchain ls': bindCatalogueCommand('toolchain ls', toolchainLsCommand),
   store: bindCatalogueCommand('store', storeCommand),

@@ -3,7 +3,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CompilerCommandText } from '../host.ts';
 
-import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 
 const AMD64_EMULATION_COMMAND = 'docker run --privileged --rm tonistiigi/binfmt --install amd64';
 
@@ -40,7 +40,7 @@ export const dockerProbeOutcomeToError = (
   commandText: CompilerCommandText,
 ): BellError | null =>
 {
-  if (outcome.kind === 'exited' && outcome.exitCode === 0)
+  if (hasSucceeded(outcome))
   {
     return null;
   }

@@ -98,7 +98,7 @@ const parseJsonBody = (body: string): unknown =>
   }
 };
 
-// One line, so a body of the registry can neither break the ::error:: line it is shown in nor start a command of its own.
+// Runs of whitespace shrink to one space before the cut, so the indentation of a body takes no length from the excerpt.
 const formatAnswerExcerpt = (text: string): string =>
 {
   return text.replace(/\s+/gu, ' ').trim().slice(0, ANSWER_EXCERPT_MAX_LENGTH);

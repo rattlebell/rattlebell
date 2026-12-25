@@ -9,7 +9,12 @@ import type { LoginResult } from './login.ts';
 
 import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 
-import { buildFakeRegistrySpecContext, countTerminalWrites, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import {
+  buildFakeRegistrySpecContext,
+  countTerminalWrites,
+  listSpecNoticeTexts,
+  SPEC_REGISTRY_URL,
+} from '../testing/command-context.ts';
 import { buildFakeCredentials } from '../testing/credentials.ts';
 import { loginCommand } from './login.ts';
 
@@ -81,14 +86,6 @@ const countPolls = (): number =>
   {
     return request.path === '/api/v1/device/token';
   }).length;
-};
-
-const listNoticeTexts = (run: SpecRun): string[] =>
-{
-  return run.reportedEvents.flatMap((event) =>
-  {
-    return event.kind === 'notice' ? [event.text] : [];
-  });
 };
 
 const expectSecretsHidden = (run: SpecRun, outcome: BellResult<LoginResult>): void =>
@@ -225,7 +222,7 @@ describe('loginCommand', () =>
 
     expect(outcome.success).toBe(true);
     expect(run.reportedEvents[0]?.kind).toBe('notice');
-    expect(listNoticeTexts(run).join('\n')).toContain('RATTLEBELL_TOKEN');
+    expect(listSpecNoticeTexts(run.reportedEvents).join('\n')).toContain('RATTLEBELL_TOKEN');
     expect(run.credentials.tokens.get(SPEC_REGISTRY_URL)).toBe(SECRET);
     expectSecretsHidden(run, outcome);
   });
@@ -244,7 +241,7 @@ describe('loginCommand', () =>
     expect(outcome).toEqual({ success: false, error: internalError });
     expect(run.credentials.tokens.get(SPEC_REGISTRY_URL)).toBe(SECRET);
     expect(run.reportedEvents.at(-1)?.kind).toBe('notice');
-    expect(listNoticeTexts(run).join('\n')).toContain(SPEC_REGISTRY_URL);
+    expect(listSpecNoticeTexts(run.reportedEvents).join('\n')).toContain(SPEC_REGISTRY_URL);
     expectSecretsHidden(run, outcome);
   });
 
@@ -264,6 +261,6 @@ describe('loginCommand', () =>
     });
 
     expect(writes).toBe(0);
-    expect(listNoticeTexts(run)).toHaveLength(2);
+    expect(listSpecNoticeTexts(run.reportedEvents)).toHaveLength(2);
   });
 });

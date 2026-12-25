@@ -7,26 +7,21 @@ import type { DockerMount } from '../toolchain/docker/run.ts';
 import type { CompilerRoute, HostUser } from '../toolchain/host.ts';
 import type { RattleTreeFolder } from '../toolchain/rattle-home.ts';
 
-import { mkdir } from 'node:fs/promises';
-
 import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
 
-import { loadCrateManifests } from '../lib/crate-manifests.ts';
-import { attemptFileSystemCall, isExecutableFile } from '../lib/file-system.ts';
+import { loadInstalledCrates } from '../lib/crate-manifests.ts';
+import { createFolder, isExecutableFile } from '../lib/file-system.ts';
 import { loadCrateLinkTargets } from '../lib/links.ts';
-import { loadInstalledLockfile } from '../lib/lockfile.ts';
-import { loadProject } from '../lib/project.ts';
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { buildCompilerPath, planBuild } from '../resolve/build-plan.ts';
 import { buildCompilerDockerRun } from '../toolchain/compiler/container.ts';
 import { compilerStepOutcomeToError } from '../toolchain/compiler/step.ts';
 import { findDockerFault, loadBindMounts, runDockerContainer } from '../toolchain/docker/client.ts';
 import { findIllegalInstructionError } from '../toolchain/docker/faults.ts';
-import { hostToCompilerRoute } from '../toolchain/host.ts';
+import { compilerCommands, hostToCompilerRoute } from '../toolchain/host.ts';
 import {
   buildToolchainNotInstalledError,
   findRattleTreeFolder,
-  rattleHomeCheckoutAdvice,
   validateRattleTreeFolder,
 } from '../toolchain/rattle-home.ts';
 
@@ -44,13 +39,11 @@ type BuildResultBuilt = {
 
 export type BuildResult = BuildResultPrinted | BuildResultBuilt;
 
-// Relative to the folder of the project.
-const BUILD_OUTPUT_FOLDER_PATH = '.rattlebell/build';
 // Stands for the compiler in a printed command when RATTLE_HOME is not set, so the shell of the reader fills it in.
 const RATTLE_HOME_PLACEHOLDER = '$RATTLE_HOME';
 
 const COMPILER_NOT_FOUND_FIX = `Set RATTLE_HOME to ${
-  rattleHomeCheckoutAdvice['bell build']
+  compilerCommands['bell build'].checkoutAdvice
 }, so that $RATTLE_HOME/build/rattle exists, then run \`bell build\` again.`;
 
 const findCompilerError = async (rattleHome: string): Promise<BellError | null> =>
@@ -119,15 +112,6 @@ const loadCompilerHome = async (params: {
   return { success: true, value: tree.value.folderPath };
 };
 
-const createOutputFolder = (outputFolderPath: string): Promise<BellResult<string | undefined>> =>
-{
-  return attemptFileSystemCall({
-    action: 'create the folder',
-    path: outputFolderPath,
-    call: () => mkdir(outputFolderPath, { recursive: true }),
-  });
-};
-
 // Stops at the first step that fails; null when every step succeeded.
 const runBuildSteps = async (params: {
   plan: BuildPlan;
@@ -170,7 +154,7 @@ const runNativeBuild = async (params: {
   context: CommandContext;
 }): Promise<BellError | null> =>
 {
-  const outputFolder = await createOutputFolder(params.outputFolderPath);
+  const outputFolder = await createFolder({ folderPath: params.outputFolderPath });
 
   if (!outputFolder.success)
   {
@@ -244,7 +228,7 @@ const runContainerBuild = async (params: {
     return dockerFault;
   }
 
-  const outputFolder = await createOutputFolder(params.outputFolderPath);
+  const outputFolder = await createFolder({ folderPath: params.outputFolderPath });
 
   if (!outputFolder.success)
   {
@@ -310,47 +294,30 @@ const runContainerBuild = async (params: {
 export const buildCommand: Command<'build', BuildResult> = {
   run: async (input, context) =>
   {
-    const project = await loadProject(context.cwd);
+    const installed = await loadInstalledCrates(context.cwd, 'bell build');
 
-    if (!project.success)
+    if (!installed.success)
     {
-      return project;
+      return installed;
     }
 
-    const lockfile = await loadInstalledLockfile(project.value.folderPath, 'bell build');
-
-    if (!lockfile.success)
-    {
-      return lockfile;
-    }
-
-    const crateManifests = await loadCrateManifests({
-      projectFolderPath: project.value.folderPath,
-      lockfile: lockfile.value,
-      commandText: 'bell build',
-    });
-
-    if (!crateManifests.success)
-    {
-      return crateManifests;
-    }
-
+    const { project, lockfile, crateManifests } = installed.value;
     const treeFolder = await findRattleTreeFolder({
       env: context.env,
       cwd: context.cwd,
-      manifest: project.value.manifest,
-      lockfile: lockfile.value,
+      manifest: project.manifest,
+      lockfile: lockfile,
       folders: context.toolchains,
     });
-    const outputFolderPath = `${project.value.folderPath}/${BUILD_OUTPUT_FOLDER_PATH}`;
-    const outputPath = `${outputFolderPath}/${project.value.manifest.name}`;
+    const outputFolderPath = `${project.folderPath}/${compilerCommands['bell build'].outputFolderPath}`;
+    const outputPath = `${outputFolderPath}/${project.manifest.name}`;
 
     const plan = planBuild({
-      lockfile: lockfile.value,
-      rootManifest: project.value.manifest,
-      crateManifests: crateManifests.value,
+      lockfile: lockfile,
+      rootManifest: project.manifest,
+      crateManifests: crateManifests,
       rattleHome: getPlannedRattleHome(treeFolder),
-      projectFolderPath: project.value.folderPath,
+      projectFolderPath: project.folderPath,
       outputPath: outputPath,
     });
 
@@ -403,7 +370,7 @@ export const buildCommand: Command<'build', BuildResult> = {
       case 'native':
         buildError = await runNativeBuild({
           plan: plan.value,
-          projectFolderPath: project.value.folderPath,
+          projectFolderPath: project.folderPath,
           outputFolderPath: outputFolderPath,
           context: context,
         });
@@ -411,7 +378,7 @@ export const buildCommand: Command<'build', BuildResult> = {
       case 'container':
         buildError = await runContainerBuild({
           plan: plan.value,
-          projectFolderPath: project.value.folderPath,
+          projectFolderPath: project.folderPath,
           outputFolderPath: outputFolderPath,
           compilerHome: compilerHome.value,
           user: route.value.user,

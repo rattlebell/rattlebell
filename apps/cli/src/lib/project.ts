@@ -5,7 +5,7 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
-import { MANIFEST_FILE_NAME, manifestSchema } from '@rattlebell/contract/manifest';
+import { dependencyListNames, MANIFEST_FILE_NAME, manifestSchema } from '@rattlebell/contract/manifest';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { LocalPackage } from '../resolve/resolve.ts';
@@ -286,9 +286,8 @@ const toManifestDocument = (manifest: Manifest): Record<string, unknown> =>
 
   for (const field of fields)
   {
-    const value = field === 'dependencies' || field === 'unsafeDependencies'
-      ? sortKeysByCodeUnit(manifest[field])
-      : manifest[field];
+    const listName = dependencyListNames.find((candidate) => candidate === field);
+    const value = listName === undefined ? manifest[field] : sortKeysByCodeUnit<unknown>(manifest[listName]);
     const fieldDefault = manifestSchema.shape[field].safeParse(undefined);
 
     if (fieldDefault.success && JSON.stringify(fieldDefault.data) === JSON.stringify(value))

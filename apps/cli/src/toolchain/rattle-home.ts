@@ -1,17 +1,14 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
 import type { Manifest } from '@rattlebell/contract/manifest';
-import type { RattleRevision, ToolchainTarget } from '@rattlebell/contract/toolchains';
+import type { RattleRevision } from '@rattlebell/contract/toolchains';
 
 import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
 import type { CompilerCommandText, CompilerRoute } from './host.ts';
 
 import { resolve } from 'node:path';
 
-import { findAvx2Fault } from './host.ts';
-
-// The one target Rattle builds for, so the target of every toolchain bell installs.
-export const HOST_TOOLCHAIN_TARGET: ToolchainTarget = 'x86_64-linux';
+import { compilerCommands, findAvx2Fault } from './host.ts';
 
 type RattleTreeFolderRattleHome = {
   kind: 'rattle-home';
@@ -23,6 +20,8 @@ type RattleTreeFolderInStore = {
   kind: 'in-store';
   // Absolute.
   folderPath: string;
+  // The one the store installed the tree for.
+  toolchain: LockedToolchain;
 };
 
 type RattleTreeFolderNotPinned = {
@@ -125,15 +124,8 @@ export const findRattleTreeFolder = async (params: {
     return { kind: 'not-in-store', rattle: params.manifest.rattle, folderPath: folderPath };
   }
 
-  return { kind: 'in-store', folderPath: folderPath };
+  return { kind: 'in-store', folderPath: folderPath, toolchain: match.toolchain };
 };
-
-// The checkout RATTLE_HOME names for each command, completing "set RATTLE_HOME to".
-export const rattleHomeCheckoutAdvice = {
-  'bell build': 'the folder rattle of a checkout of the Rattle repository in which the compiler was built',
-  'bell check':
-    'the folder rattle of a checkout of the Rattle repository in which Rattle was built and its results recorded with `bazel build --define checked=record`',
-} as const satisfies Record<CompilerCommandText, string>;
 
 export const buildToolchainNotPinnedError = (commandText: CompilerCommandText): BellError =>
 {
@@ -142,7 +134,7 @@ export const buildToolchainNotPinnedError = (commandText: CompilerCommandText): 
     message: 'RATTLE_HOME is not set, and rattlebell.json pins no Rattle toolchain.',
     fix:
       `Run \`bell toolchain install\`, which installs the newest verified toolchain and pins it, or set RATTLE_HOME to ${
-        rattleHomeCheckoutAdvice[commandText]
+        compilerCommands[commandText].checkoutAdvice
       }.`,
   };
 };

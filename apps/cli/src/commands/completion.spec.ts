@@ -8,6 +8,7 @@ import type { CommandEntry } from '../command.ts';
 import type { CompletionResult } from './completion.ts';
 
 import { formatCompletionScript } from '../lib/completion-scripts.ts';
+import { getSpecError } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext } from '../testing/command-context.ts';
 import { buildCompletionCommand } from './completion.ts';
 import { commands } from './index.ts';
@@ -58,15 +59,10 @@ describe('completionCommand', () =>
     { positionals: ['bash', 'zsh'], given: '"bash zsh"' },
   ])('refuses $given, naming the shells it takes', async (params) =>
   {
-    const outcome = await runCompletion(() => commands, params.positionals);
+    const error = getSpecError(await runCompletion(() => commands, params.positionals));
 
-    if (outcome.success)
-    {
-      throw new Error('bell completion took the shell it should refuse');
-    }
-
-    expect(outcome.error.code).toBe('invalid-request');
-    expect(outcome.error.message).toBe(`bell completion takes one shell, bash, zsh, or fish, and got ${params.given}.`);
-    expect(outcome.error.fix).toContain('bell completion <bash|zsh|fish>');
+    expect(error.code).toBe('invalid-request');
+    expect(error.message).toBe(`bell completion takes one shell, bash, zsh, or fish, and got ${params.given}.`);
+    expect(error.fix).toContain('bell completion <bash|zsh|fish>');
   });
 });
