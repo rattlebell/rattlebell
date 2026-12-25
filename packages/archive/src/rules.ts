@@ -256,7 +256,7 @@ export const findPathFault = (entryPath: string): string | null =>
 export const findCompilerPathFault = (path: string): string | null =>
 {
   return path.includes('=')
-    ? 'the path holds an equals sign, and the compiler, which takes a file as NAME=PATH, cannot tell which one ends the name'
+    ? 'the path holds an equals sign, and the compiler, which takes a file as NAME=PATH and names it by its path, cannot tell which one ends the name'
     : null;
 };
 

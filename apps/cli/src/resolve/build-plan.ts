@@ -232,6 +232,7 @@ export const orderProjectCrates = (params: {
   return { success: true, value: ordered };
 };
 
+// The compiler ends the name at the first equals sign. A crate name holds none, so one in the path stays in the path.
 const formatCrateArgument = (crateArgument: CrateArgument): string =>
 {
   return `${crateArgument.crateName}=${[crateArgument.rootFilePath, ...crateArgument.dependencyNames].join(',')}`;
