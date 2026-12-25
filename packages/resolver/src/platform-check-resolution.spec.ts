@@ -1,59 +1,64 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { RattleRevision } from '@rattlebell/contract/toolchains';
+import type { CompilerCommit } from '@rattlebell/contract/compilers';
 
-import type { PendingCheck, PlatformCheckResolution, VersionFacts } from './platform-check-resolution.ts';
+import type {
+  CheckedVersionFacts,
+  PendingCheck,
+  PlatformCheckResolution,
+  VersionFacts,
+} from './platform-check-resolution.ts';
 
+import { dependencyCombinationSchema } from '@rattlebell/contract/checks';
+import { compilerCommitSchema } from '@rattlebell/contract/compilers';
 import { overridesSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { dependencyCombinationSchema } from '@rattlebell/contract/platform-checks';
-import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { buildContradictingDependencies, buildContradictingRootRanges } from './contradicting-packages.fixtures.ts';
-import { resolvePlatformCheck } from './platform-check-resolution.ts';
-
-const rattle = rattleRevisionSchema.parse('a'.repeat(40));
-const otherRattle = rattleRevisionSchema.parse('b'.repeat(40));
+import { resolveCheckDependencies, resolvePlatformCheck } from './platform-check-resolution.ts';
 
 const buildVersion = (version: string, params: {
   dependencies?: Record<string, string>;
   acceptedWith?: Record<string, string>[];
   pendingCheck?: PendingCheck;
-  checkedUnder?: RattleRevision;
-}): VersionFacts =>
+}): CheckedVersionFacts =>
 {
   return {
     version: versionSchema.parse(version),
     state: 'published',
     yank: null,
     dependencies: overridesSchema.parse(params.dependencies ?? {}),
-    platformChecks: {
-      [params.checkedUnder ?? rattle]: {
-        acceptedCombinations: (params.acceptedWith ?? []).map((combination) =>
-        {
-          return dependencyCombinationSchema.parse(combination);
-        }),
-        pendingCheck: params.pendingCheck ?? null,
-      },
+    checkFacts: {
+      acceptedCombinations: (params.acceptedWith ?? []).map((combination) =>
+      {
+        return dependencyCombinationSchema.parse(combination);
+      }),
+      pendingCheck: params.pendingCheck ?? null,
     },
   };
 };
 
-const buildAccepted = (version: string): VersionFacts =>
+const buildAccepted = (version: string): CheckedVersionFacts =>
 {
   return buildVersion(version, { acceptedWith: [{}] });
 };
 
-const buildQueued = (version: string): VersionFacts =>
+const buildQueued = (version: string): CheckedVersionFacts =>
 {
   return buildVersion(version, { pendingCheck: { kind: 'queued' } });
 };
 
 // Refused and undecided are one case here: never accepted, and no check to come.
-const buildUnaccepted = (version: string): VersionFacts =>
+const buildUnaccepted = (version: string): CheckedVersionFacts =>
 {
   return buildVersion(version, {});
+};
+
+// What another compiler answered reaches no caller, so the version stands without facts.
+const buildUnchecked = (version: string): CheckedVersionFacts =>
+{
+  return { ...buildVersion(version, {}), checkFacts: null };
 };
 
 const buildRunningCheck = (dependencies: Record<string, string>): PendingCheck =>
@@ -61,23 +66,22 @@ const buildRunningCheck = (dependencies: Record<string, string>): PendingCheck =
   return { kind: 'running', dependencies: dependencyCombinationSchema.parse(dependencies) };
 };
 
-const buildLoadVersions = (packages: Record<string, VersionFacts[]>) =>
+const buildLoadVersions = (packages: Record<string, CheckedVersionFacts[]>) =>
 {
   const versionsByName = new Map(Object.entries(packages));
 
-  return vi.fn((name: string): Promise<VersionFacts[]> => Promise.resolve(versionsByName.get(name) ?? []));
+  return vi.fn((name: string): Promise<CheckedVersionFacts[]> => Promise.resolve(versionsByName.get(name) ?? []));
 };
 
 const resolve = async (
   dependencies: Record<string, string>,
-  loadVersions: (name: string) => Promise<VersionFacts[]>,
+  loadVersions: (name: string) => Promise<CheckedVersionFacts[]>,
 ): Promise<PlatformCheckResolution> =>
 {
-  return await resolvePlatformCheck({
+  return await resolveCheckDependencies({
     name: packageNameSchema.parse('text'),
     version: versionSchema.parse('1.0.0'),
     dependencies: overridesSchema.parse(dependencies),
-    rattle: rattle,
     loadVersions: loadVersions,
   });
 };
@@ -85,7 +89,7 @@ const resolve = async (
 type ResolutionCase = {
   behaviour: string;
   dependencies: Record<string, string>;
-  packages: Record<string, VersionFacts[]>;
+  packages: Record<string, CheckedVersionFacts[]>;
 };
 
 const bothArrays = [buildAccepted('1.0.0'), buildAccepted('1.1.0')];
@@ -106,7 +110,7 @@ const circlePackages = {
 };
 
 // No older map or queue stands in for the first ones, so in this circle each check awaits another one.
-const buildStuckCirclePackages = (queueCheck: PendingCheck): Record<string, VersionFacts[]> =>
+const buildStuckCirclePackages = (queueCheck: PendingCheck): Record<string, CheckedVersionFacts[]> =>
 {
   return {
     map: [buildVersion('1.0.0', { dependencies: { array: '^1.0.0' }, pendingCheck: { kind: 'queued' } })],
@@ -123,7 +127,7 @@ const buildStuckCirclePackages = (queueCheck: PendingCheck): Record<string, Vers
 };
 
 // The circle leads through map 1.1.0 alone, so text above it could build with the accepted map 1.0.0 at once.
-const buildPackagesAboveStuckCircle = (): Record<string, VersionFacts[]> =>
+const buildPackagesAboveStuckCircle = (): Record<string, CheckedVersionFacts[]> =>
 {
   return {
     ...buildStuckCirclePackages({ kind: 'queued' }),
@@ -143,7 +147,7 @@ const buildPackagesAboveStuckCircle = (): Record<string, VersionFacts[]> =>
 const buildQueuedChain = (
   packageCount: number,
   lastDependencies: Record<string, string> = {},
-): Record<string, VersionFacts[]> =>
+): Record<string, CheckedVersionFacts[]> =>
 {
   const names = Array.from({ length: packageCount }, (_, i) => `p${String(i).padStart(3, '0')}`);
 
@@ -160,7 +164,7 @@ const buildQueuedChain = (
 const resolveCheckOf = async (params: {
   name: string;
   version: string;
-  packages: Record<string, VersionFacts[]>;
+  packages: Record<string, CheckedVersionFacts[]>;
 }): Promise<PlatformCheckResolution> =>
 {
   const checked = params.packages[params.name]?.find((candidate) => candidate.version === params.version);
@@ -170,24 +174,23 @@ const resolveCheckOf = async (params: {
     throw new Error(`The packages hold no ${params.name}@${params.version}.`);
   }
 
-  return await resolvePlatformCheck({
+  return await resolveCheckDependencies({
     name: packageNameSchema.parse(params.name),
     version: checked.version,
     dependencies: checked.dependencies,
-    rattle: rattle,
     loadVersions: buildLoadVersions(params.packages),
   });
 };
 
 // Asks every queued check on the same state, then accepts each resolved one with its versions, which it returns.
 const playCheckRound = async (
-  packages: Record<string, VersionFacts[]>,
+  packages: Record<string, CheckedVersionFacts[]>,
 ): Promise<Record<string, Record<string, string>>> =>
 {
   const pending = Object.entries(packages).flatMap(([name, versions]) =>
   {
     return versions
-      .filter((version) => version.platformChecks[rattle]?.pendingCheck?.kind === 'queued')
+      .filter((version) => version.checkFacts?.pendingCheck?.kind === 'queued')
       .map((version) => ({ name: name, version: version }));
   });
   const answers = await Promise.all(pending.map(async ({ name, version }) =>
@@ -202,7 +205,7 @@ const playCheckRound = async (
   {
     if (resolution.kind === 'resolved')
     {
-      version.platformChecks[rattle] = { acceptedCombinations: [resolution.dependencies], pendingCheck: null };
+      version.checkFacts = { acceptedCombinations: [resolution.dependencies], pendingCheck: null };
       accepted[`${name}@${version.version}`] = resolution.dependencies;
     }
   }
@@ -210,7 +213,7 @@ const playCheckRound = async (
   return accepted;
 };
 
-describe('resolvePlatformCheck, answered with the versions to build with', () =>
+describe('resolveCheckDependencies, answered with the versions to build with', () =>
 {
   const cases: (ResolutionCase & { resolved: Record<string, string>; })[] = [
     {
@@ -257,11 +260,9 @@ describe('resolvePlatformCheck, answered with the versions to build with', () =>
       resolved: { array: '1.0.0' },
     },
     {
-      behaviour: 'an older version beside a newest one accepted under another toolchain only',
+      behaviour: 'an older version beside a newest one without a check of the compiler',
       dependencies: { array: '^1.0.0' },
-      packages: {
-        array: [buildAccepted('1.0.0'), buildVersion('1.1.0', { acceptedWith: [{}], checkedUnder: otherRattle })],
-      },
+      packages: { array: [buildAccepted('1.0.0'), buildUnchecked('1.1.0')] },
       resolved: { array: '1.0.0' },
     },
     {
@@ -333,7 +334,7 @@ describe('resolvePlatformCheck, answered with the versions to build with', () =>
   });
 });
 
-describe('resolvePlatformCheck, answered with a wait', () =>
+describe('resolveCheckDependencies, answered with a wait', () =>
 {
   const cases: (ResolutionCase & { waitsFor: { name: string; version: string; }[]; })[] = [
     {
@@ -449,9 +450,9 @@ describe('resolvePlatformCheck, answered with a wait', () =>
       waitsFor: [],
     },
     {
-      behaviour: 'nothing it could name while the only version is accepted under another toolchain',
+      behaviour: 'nothing it could name while the only version has no check of the compiler',
       dependencies: { array: '^1.0.0' },
-      packages: { array: [buildVersion('1.0.0', { acceptedWith: [{}], checkedUnder: otherRattle })] },
+      packages: { array: [buildUnchecked('1.0.0')] },
       waitsFor: [],
     },
     {
@@ -472,7 +473,7 @@ describe('resolvePlatformCheck, answered with a wait', () =>
   });
 });
 
-describe('resolvePlatformCheck, answered with the code of the resolver', () =>
+describe('resolveCheckDependencies, answered with the code of the resolver', () =>
 {
   const cases: (ResolutionCase & { code: string; })[] = [
     {
@@ -524,7 +525,7 @@ describe('resolvePlatformCheck, answered with the code of the resolver', () =>
   });
 });
 
-describe('resolvePlatformCheck', () =>
+describe('resolveCheckDependencies', () =>
 {
   it('moves a new version at the bottom of a chain up level by level', async () =>
   {
@@ -694,5 +695,32 @@ describe('resolvePlatformCheck', () =>
   {
     await expect(resolve({ array: '^1.0.0' }, () => Promise.reject(new Error('The rows cannot be read.'))))
       .rejects.toThrow('The rows cannot be read.');
+  });
+});
+
+describe('resolvePlatformCheck', () =>
+{
+  it('answers by the checks of the commit it is given, and by those of no other', async () =>
+  {
+    const rattle = compilerCommitSchema.parse('a'.repeat(40));
+    const otherRattle = compilerCommitSchema.parse('b'.repeat(40));
+    const array: VersionFacts = {
+      ...buildUnchecked('1.0.0'),
+      platformChecks: { [rattle]: { acceptedCombinations: [{}], pendingCheck: null } },
+    };
+
+    const resolveWith = (checkedRattle: CompilerCommit): Promise<PlatformCheckResolution> =>
+    {
+      return resolvePlatformCheck({
+        name: packageNameSchema.parse('text'),
+        version: versionSchema.parse('1.0.0'),
+        dependencies: overridesSchema.parse({ array: '^1.0.0' }),
+        rattle: checkedRattle,
+        loadVersions: () => Promise.resolve([array]),
+      });
+    };
+
+    expect(await resolveWith(rattle)).toEqual({ kind: 'resolved', dependencies: { array: '1.0.0' } });
+    expect(await resolveWith(otherRattle)).toEqual({ kind: 'waiting', waitsFor: [] });
   });
 });
