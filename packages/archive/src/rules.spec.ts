@@ -23,12 +23,7 @@ import { toolchainArchiveRules } from './toolchain-rules.ts';
 
 const emptyTotals = { entryCount: 0, unpackedBytes: 0 };
 
-const buildEntry = (entryPath: string, kind: ArchiveEntryKind): ArchiveEntry =>
-{
-  return { path: entryPath, kind: kind, sizeBytes: 1, isExecutable: false };
-};
-
-const buildToolchainEntry = (entryPath: string, kind: ArchiveEntryKind, isExecutable: boolean): ArchiveEntry =>
+const buildEntry = (entryPath: string, kind: ArchiveEntryKind, isExecutable = false): ArchiveEntry =>
 {
   return { path: entryPath, kind: kind, sizeBytes: 1, isExecutable: isExecutable };
 };
@@ -263,7 +258,7 @@ describe('toolchainArchiveRules', () =>
     ['library/core/', 'directory', false],
   ])('passes "%s" of kind %s', (entryPath, kind, isExecutable) =>
   {
-    const entry = buildToolchainEntry(entryPath, kind, isExecutable);
+    const entry = buildEntry(entryPath, kind, isExecutable);
 
     expect(checkArchiveEntry(entry, emptyTotals, toolchainArchiveRules)).toBeNull();
   });
@@ -279,7 +274,7 @@ describe('toolchainArchiveRules', () =>
     ['library/../x', 'file', false],
   ])('refuses "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
   {
-    const entry = buildToolchainEntry(entryPath, kind, isExecutable);
+    const entry = buildEntry(entryPath, kind, isExecutable);
     const error = checkArchiveEntry(entry, emptyTotals, toolchainArchiveRules);
 
     expect(error?.code).toBe('archive-entry-refused');
@@ -290,7 +285,7 @@ describe('toolchainArchiveRules', () =>
 
   it('refuses by the entry count, the unpacked size, and the compressed size of its limits', () =>
   {
-    const entry = buildToolchainEntry('LICENSE', 'file', false);
+    const entry = buildEntry('LICENSE', 'file', false);
 
     expect(checkArchiveEntry(entry, { entryCount: 1, unpackedBytes: 0 }, smallRules)?.message).toBe(
       'The archive holds more than 1 entries, its files and folders together.',
@@ -312,7 +307,7 @@ describe('proofKitArchiveRules', () =>
     ['MODULE.bazel', 'file', false],
   ])('passes "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
   {
-    const entry = buildToolchainEntry(entryPath, kind, isExecutable);
+    const entry = buildEntry(entryPath, kind, isExecutable);
 
     expect(checkArchiveEntry(entry, emptyTotals, proofKitArchiveRules)).toBeNull();
   });
@@ -324,7 +319,7 @@ describe('proofKitArchiveRules', () =>
     ['build/cache/', 'directory', false],
   ])('refuses "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
   {
-    const entry = buildToolchainEntry(entryPath, kind, isExecutable);
+    const entry = buildEntry(entryPath, kind, isExecutable);
     const error = checkArchiveEntry(entry, emptyTotals, proofKitArchiveRules);
 
     expect(error?.code).toBe('archive-entry-refused');
