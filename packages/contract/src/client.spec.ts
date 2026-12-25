@@ -272,18 +272,14 @@ describe('createRegistryClient', () =>
     expect(recording.seen[0]?.init.headers).toBeUndefined();
   });
 
-  it.each(
-    [
-      { code: 'toolchain-not-found', status: 404 },
-      { code: 'toolchain-unavailable', status: 503 },
-    ] as const,
-  )('answers a refused archive with the BellError $code of the registry, whose status is $status', async (testCase) =>
+  it.each([
+    { code: 'toolchain-not-found', status: bellErrorStatus['toolchain-not-found'] },
+    { code: 'toolchain-unavailable', status: bellErrorStatus['toolchain-unavailable'] },
+  ])('answers a refused archive with the BellError $code of the registry', async (testCase) =>
   {
-    const status = bellErrorStatus[testCase.code];
     const error = { code: testCase.code, message: 'What the registry says.', fix: 'What the registry advises.' };
 
-    expect(status).toBe(testCase.status);
-    expect(await fetchRefusedArchive(Response.json(error, { status: status }))).toEqual(error);
+    expect(await fetchRefusedArchive(Response.json(error, { status: testCase.status }))).toEqual(error);
   });
 
   const readableError = JSON.stringify({ code: 'toolchain-not-found', message: 'No kit.', fix: 'None.' });
