@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { archivePathSchema } from './archive-paths.ts';
 import { compilerIdentitySchema, knownCompilerMarkerSchema } from './compilers.ts';
-import { buildKnownKindSchema, buildKnownListSchema } from './known-values.ts';
+import { buildClosedSchema, buildKnownKindSchema, buildKnownListSchema } from './known-values.ts';
 import {
   CHECK_GOAL_MAX_COUNT,
   CHECK_SOURCE_MESSAGE_MAX_LENGTH,
@@ -49,13 +49,13 @@ export type DependencyCombination = z.infer<typeof dependencyCombinationSchema>;
 
 // JSON escapes a control character or a lone surrogate in six bytes, so without both a full list of names keeps within
 // PLATFORM_CHECK_RESULT_MAX_BYTES.
-export const assumptionNameRefusedCharacters = /[\p{Cc}\p{Cs}]/gu;
+export const reportedNameRefusedCharacters = /[\p{Cc}\p{Cs}]/gu;
 
 // A function or a setting as the proof system names it.
 const reportedNameSchema = z.string()
   .min(1)
   .max(PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH)
-  .refine((name) => name.search(assumptionNameRefusedCharacters) === -1, 'holds a character a name refuses');
+  .refine((name) => name.search(reportedNameRefusedCharacters) === -1, 'holds a character a name refuses');
 
 const reportedNamesSchema = z.array(reportedNameSchema).max(PLATFORM_CHECK_ASSUMPTION_MAX_COUNT);
 
@@ -90,7 +90,8 @@ const refusedCauseSchema = z.discriminatedUnion('kind', [
     // The first ones, in the order of the proof system. A checker lists fewer where the result document would grow past
     // its bound.
     goals: z.array(unprovedGoalSchema).min(1).max(CHECK_GOAL_MAX_COUNT),
-    // All of them, so never below the length of goals.
+    // All of them, so never below the length of goals. Only checkAnswerSchema refuses a lower one, since a released bell
+    // would refuse the whole run for it.
     goalCount: z.number().int().positive(),
   }),
   // The compiler rejects a file of the package, and will on each run.
@@ -120,13 +121,18 @@ const uncheckableCauseSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('dependency-uncheckable'), ...packageBelowSchema.shape }),
 ]);
 
+const countedRefusedCauseSchema = refusedCauseSchema.refine(
+  (cause) => cause.kind !== 'goals-unproved' || cause.goalCount >= cause.goals.length,
+  { path: ['goalCount'], message: 'is below the number of goals listed' },
+);
+
 // The answer to one check with its whole cause, as a proof system gives it and a checker writes it.
 export const checkAnswerSchema = z.discriminatedUnion('state', [
-  z.strictObject({ state: z.literal('accepted'), cause: acceptedCauseSchema }),
-  z.strictObject({ state: z.literal('refused'), cause: refusedCauseSchema }),
-  z.strictObject({ state: z.literal('undecided'), cause: undecidedCauseSchema }),
+  z.object({ state: z.literal('accepted'), cause: acceptedCauseSchema }),
+  z.object({ state: z.literal('refused'), cause: countedRefusedCauseSchema }),
+  z.object({ state: z.literal('undecided'), cause: undecidedCauseSchema }),
   // The proof system cannot judge the package, which is no fault found in it. It installs only as an unsafe dependency.
-  z.strictObject({ state: z.literal('uncheckable'), cause: uncheckableCauseSchema }),
+  z.object({ state: z.literal('uncheckable'), cause: uncheckableCauseSchema }),
 ]);
 
 export type CheckAnswer = z.infer<typeof checkAnswerSchema>;
@@ -179,6 +185,9 @@ const runningCheckRunSchema = checkRunFieldsSchema.extend({
   dependencies: dependencyCombinationSchema,
 });
 
+// The digest of the image a check ran in, which the registry alone knows.
+export const checkerImageSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/u);
+
 const finishedCheckRunSchema = checkRunFieldsSchema.extend({
   progress: z.literal('finished'),
   finishedAt: z.iso.datetime(),
@@ -186,8 +195,8 @@ const finishedCheckRunSchema = checkRunFieldsSchema.extend({
   answer: listedCheckAnswerSchema,
   // null on a check from before proof systems.
   provenance: checkProvenanceSchema.nullable(),
-  // The digest of the image the check ran in, which the registry alone knows; null where it recorded none.
-  checkerImage: z.string().regex(/^sha256:[0-9a-f]{64}$/u).nullable(),
+  // null where the registry recorded none.
+  checkerImage: checkerImageSchema.nullable(),
 });
 
 // The latest run of one check, which the route getCheckRun answers. A check runs again once a newer version below is
@@ -230,11 +239,11 @@ export type LatestChecks = z.infer<typeof latestChecksSchema>;
 // The answer of a checker to one check, which it writes once to the results bucket and the registry reads; at most
 // PLATFORM_CHECK_RESULT_MAX_BYTES. Closed, since the registry stores what stands here: it learns a new field before a
 // checker writes one.
-export const checkResultDocumentSchema = checkIdentitySchema.extend({
+export const checkResultDocumentSchema = buildClosedSchema(checkIdentitySchema.extend({
   formatVersion: z.literal(2),
-  provenance: checkProvenanceSchema.strict(),
+  provenance: checkProvenanceSchema,
   answer: checkAnswerSchema,
-}).strict();
+}));
 
 export type CheckResultDocument = z.infer<typeof checkResultDocumentSchema>;
 

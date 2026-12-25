@@ -1,6 +1,6 @@
 import type { BellError } from '../errors.ts';
 
-import { PRODUCTION_ORIGIN, UPDATE_FIX } from '../site.ts';
+import { UPDATE_FIX, UPDATE_GUIDE_URL } from '../site.ts';
 
 // Below API_BASE_PATH, each a GET: what bell up to 0.8.0 reads and the registry no longer answers. They stand here as
 // texts, so the registry can answer them once their entries are gone from the route groups.
@@ -19,6 +19,6 @@ export const closedRoutePaths = [
 export const closedRouteError: BellError = {
   code: 'invalid-request',
   message:
-    `This version of bell is too old for the registry, which answers bell from version 0.9.0 on. Update bell as ${PRODUCTION_ORIGIN}/docs/install-the-cli#update shows.`,
+    `This version of bell is too old for the registry, which answers bell from version 0.9.0 on. Update bell as ${UPDATE_GUIDE_URL} shows.`,
   fix: UPDATE_FIX,
 };

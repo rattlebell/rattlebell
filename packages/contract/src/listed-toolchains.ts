@@ -9,7 +9,7 @@ import {
   knownCompilerMarkerSchema,
   sortCompilersNewestFirst,
 } from './compilers.ts';
-import { buildKnownListSchema } from './known-values.ts';
+import { buildKindMarkerSchema, buildKnownListSchema } from './known-values.ts';
 import { integritySchema } from './versions.ts';
 
 // The registry publishes an archive it built itself once this many independent builds of it have the same SHA-256.
@@ -72,10 +72,8 @@ export const listedToolchainSchema = z.discriminatedUnion('kind', [importedToolc
 
 export type ListedToolchain = z.infer<typeof listedToolchainSchema>;
 
-const knownToolchainMarkerSchema = z.object({
-  kind: z.enum(listedToolchainSchema.options.map((option) => option.shape.kind.value)),
-  compiler: knownCompilerMarkerSchema,
-});
+const knownToolchainMarkerSchema = buildKindMarkerSchema(listedToolchainSchema)
+  .extend({ compiler: knownCompilerMarkerSchema });
 
 // The toolchains of the registry. It changes only by adding fields and entries, so its schemas drop what they do not
 // know.

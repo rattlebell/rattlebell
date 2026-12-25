@@ -8,6 +8,7 @@ import type { PackageName } from './names.ts';
 import { createRegistryClient, loadEveryCursorPage } from './client.ts';
 import { buildSpecFoundationCompiler } from './compilers.fixtures.ts';
 import { formatCompilerKey } from './compilers.ts';
+import { bellErrorStatus } from './errors.ts';
 import { parsePackageName } from './names.ts';
 import { routeGroups } from './routes/groups.ts';
 import { rattleRevisionSchema, toolchainTargetSchema } from './toolchains.ts';
@@ -271,14 +272,18 @@ describe('createRegistryClient', () =>
     expect(recording.seen[0]?.init.headers).toBeUndefined();
   });
 
-  it.each([
-    { code: 'toolchain-not-found', status: 404 },
-    { code: 'toolchain-unavailable', status: 503 },
-  ])('answers a refused archive with the BellError $code of the registry', async (testCase) =>
+  it.each(
+    [
+      { code: 'toolchain-not-found', status: 404 },
+      { code: 'toolchain-unavailable', status: 503 },
+    ] as const,
+  )('answers a refused archive with the BellError $code of the registry, whose status is $status', async (testCase) =>
   {
+    const status = bellErrorStatus[testCase.code];
     const error = { code: testCase.code, message: 'What the registry says.', fix: 'What the registry advises.' };
 
-    expect(await fetchRefusedArchive(Response.json(error, { status: testCase.status }))).toEqual(error);
+    expect(status).toBe(testCase.status);
+    expect(await fetchRefusedArchive(Response.json(error, { status: status }))).toEqual(error);
   });
 
   const readableError = JSON.stringify({ code: 'toolchain-not-found', message: 'No kit.', fix: 'None.' });

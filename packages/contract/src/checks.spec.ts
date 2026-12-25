@@ -90,7 +90,6 @@ describe('checkAnswerSchema', () =>
     { case: 'an answer without its cause', answer: { state: 'accepted' } },
     { case: 'the cause of another state', answer: { state: 'uncheckable', cause: refusedAnswer.cause } },
     { case: 'a kind of cause it does not know', answer: { state: 'refused', cause: { kind: 'budget-exceeded' } } },
-    { case: 'a field it does not know', answer: { ...acceptedAnswer, checkedAt: '2026-12-20T09:12:00.000Z' } },
     {
       case: 'an unsupported setting it does not name',
       answer: { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: [] } },
@@ -116,6 +115,16 @@ describe('checkAnswerSchema', () =>
   ])('judges the goals of a refusal, $case: $isTaken', (testCase) =>
   {
     const cause = { kind: 'goals-unproved', goals: testCase.goals, goalCount: 200 };
+
+    expect(checkAnswerSchema.safeParse({ state: 'refused', cause: cause }).success).toBe(testCase.isTaken);
+  });
+
+  it.each([
+    { case: 'below its goals', goalCount: 1, isTaken: false },
+    { case: 'equal to its goals', goalCount: 2, isTaken: true },
+  ])('judges a count of goals $case: $isTaken', (testCase) =>
+  {
+    const cause = { kind: 'goals-unproved', goals: [goal, goal], goalCount: testCase.goalCount };
 
     expect(checkAnswerSchema.safeParse({ state: 'refused', cause: cause }).success).toBe(testCase.isTaken);
   });
@@ -192,6 +201,22 @@ describe('checkRunSchema', () =>
 
     expect(checkRunSchema.parse(run)).toEqual(finishedRun);
   });
+
+  it('drops from the answer, its cause, and a goal what it does not know', () =>
+  {
+    const cause = { ...refusedAnswer.cause, goals: [{ ...goal, hint: 'split it' }], solver: 'spec-solver' };
+    const run = { ...finishedRun, answer: { ...refusedAnswer, cause: cause, checkedAt: '2026-12-20T09:12:00.000Z' } };
+
+    expect(checkRunSchema.parse(run)).toEqual(finishedRun);
+  });
+
+  it('keeps a count of goals below the goals, so one faulty entry never refuses the whole run', () =>
+  {
+    const cause = { kind: 'goals-unproved', goals: [goal, goal], goalCount: 1 };
+    const run = { ...finishedRun, answer: { state: 'refused', cause: cause } };
+
+    expect(checkRunSchema.parse(run)).toEqual(run);
+  });
 });
 
 describe('latestChecksSchema', () =>
@@ -247,6 +272,32 @@ describe('checkResultDocumentSchema', () =>
     {
       case: 'a fact of its making it does not know',
       document: { ...document, provenance: { ...provenance, kernel: '6.18' } },
+    },
+    {
+      case: 'a fact of the proof system it does not know',
+      document: {
+        ...document,
+        provenance: { ...provenance, proofSystem: { ...provenance.proofSystem, solver: 'spec-solver' } },
+      },
+    },
+    {
+      case: 'a fact of the compiler it does not know',
+      document: { ...document, compiler: { ...checkIdentity.compiler, channel: 'preview' } },
+    },
+    {
+      case: 'a field beside the state and the cause it does not know',
+      document: { ...document, answer: { ...acceptedAnswer, checkedAt: '2026-12-20T09:12:00.000Z' } },
+    },
+    {
+      case: 'a field of the cause it does not know',
+      document: { ...document, answer: { ...undecidedAnswer, cause: { ...undecidedAnswer.cause, attempts: 2 } } },
+    },
+    {
+      case: 'a field of a goal it does not know',
+      document: {
+        ...document,
+        answer: { ...refusedAnswer, cause: { ...refusedAnswer.cause, goals: [{ ...goal, hint: 'split it' }] } },
+      },
     },
     {
       case: 'the image of the checker, which the registry alone knows',

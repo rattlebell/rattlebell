@@ -24,9 +24,9 @@ export const systemRoutes = {
       // The packages whose latestVersionPlatformCheckState in the package lists is accepted: the newest compiler that
       // answered for their newest version accepted it. A package with no version never counts.
       acceptedPackageCount: z.number().int().min(0),
-      // The packages whose latestVersionPlatformCheckState in the package lists is pending; one whose answered check
-      // only runs again does not count. A newest version with no check at all counts in the states of listPackages
-      // alone: searchPackages calls it not-checked.
+      // The packages whose newest version is pending by getVersionPlatformCheckState, so a version with no check
+      // counts until the registry closes the old routes. From then on getVersionCheckState of package-document.ts
+      // calls such a version not-checked, so it no longer counts.
       pendingPackageCount: z.number().int().min(0),
       // The packages with at least one version whose state is published, whatever its platform checks answered: refused,
       // pending, and not checked ones count too. Never below acceptedPackageCount and pendingPackageCount together.

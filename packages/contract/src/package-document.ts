@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { DependencyCombination, PackageCheck, VersionCheckState } from './checks.ts';
-import type { CompilerDistributionName, CompilerIdentity } from './compilers.ts';
+import type { CompilerIdentity } from './compilers.ts';
 import type { Version } from './versions.ts';
 
 import { knownPackageCheckMarkerSchema, packageCheckSchema } from './checks.ts';
@@ -90,7 +90,11 @@ export const packageDocumentSchema = publishedPackageSchema.extend({ versions: z
 
 export type PackageDocument = z.infer<typeof packageDocumentSchema>;
 
-type AnsweredCheck = PackageCheck & { state: 'accepted' | 'refused' | 'uncheckable'; };
+type AcceptedCheck = PackageCheck & { state: 'accepted'; };
+type RefusedCheck = PackageCheck & { state: 'refused'; };
+type UncheckableCheck = PackageCheck & { state: 'uncheckable'; };
+
+type AnsweredCheck = AcceptedCheck | RefusedCheck | UncheckableCheck;
 
 // Undecided is no answer: it says nothing about the version, so the answer of another compiler stands before it.
 const isAnsweredCheck = (check: PackageCheck): check is AnsweredCheck =>
@@ -107,24 +111,26 @@ const isAnsweredCheck = (check: PackageCheck): check is AnsweredCheck =>
   }
 };
 
-const getCountingDistribution = (compiler: CompilerIdentity | null): CompilerDistributionName =>
+// Only the checks with a compiler of the distribution of the project count, or of the default one for a reader without
+// a pin, who passes null: the answer of another distribution says nothing.
+const listCountingChecks = (
+  version: Pick<PackageVersion, 'checks'>,
+  compiler: CompilerIdentity | null,
+): PackageCheck[] =>
 {
-  return compiler?.distribution ?? DEFAULT_COMPILER_DISTRIBUTION;
+  const distribution = compiler?.distribution ?? DEFAULT_COMPILER_DISTRIBUTION;
+
+  return version.checks.filter((check) => check.compiler.distribution === distribution);
 };
 
-// The one rule of which check decides a version. Only one with a compiler of the distribution of the project counts, or
-// of the default one for a reader without a pin, such as the website, which passes null: the answer of another
-// distribution says nothing, accepted or refused. Of those the check with the compiler of the project comes first, then
-// the one with the newest compiler. null when none of them has an answer.
+// The check with the compiler of the project comes first, then the one with the newest compiler; null when none has an
+// answer.
 export const findCountingCheck = (
   version: Pick<PackageVersion, 'checks'>,
   compiler: CompilerIdentity | null,
 ): AnsweredCheck | null =>
 {
-  const distribution = getCountingDistribution(compiler);
-  const answeredChecks = version.checks
-    .filter(isAnsweredCheck)
-    .filter((check) => check.compiler.distribution === distribution);
+  const answeredChecks = listCountingChecks(version, compiler).filter(isAnsweredCheck);
   const ownCheck = answeredChecks.find((check) => compiler !== null && isSameCompiler(check.compiler, compiler));
 
   return ownCheck ?? sortCompilersNewestFirst(answeredChecks)[0] ?? null;
@@ -136,8 +142,7 @@ const getUnansweredState = (
   compiler: CompilerIdentity | null,
 ): 'pending' | 'undecided' | 'not-checked' =>
 {
-  const distribution = getCountingDistribution(compiler);
-  const checks = version.checks.filter((check) => check.compiler.distribution === distribution);
+  const checks = listCountingChecks(version, compiler);
 
   if (checks.length === 0)
   {
@@ -154,15 +159,25 @@ export const getVersionCheckState = (version: Pick<PackageVersion, 'checks'>): V
   return findCountingCheck(version, null)?.state ?? getUnansweredState(version, null);
 };
 
-type VersionCheckJudgmentAnswered = {
-  state: AnsweredCheck['state'];
-  check: AnsweredCheck;
+type VersionCheckJudgmentAccepted = {
+  state: 'accepted';
+  check: AcceptedCheck;
+};
+
+type VersionCheckJudgmentRefused = {
+  state: 'refused';
+  check: RefusedCheck;
+};
+
+type VersionCheckJudgmentUncheckable = {
+  state: 'uncheckable';
+  check: UncheckableCheck;
 };
 
 // Accepted with another compiler of the distribution than the one of the project.
 type VersionCheckJudgmentAcceptedElsewhere = {
   state: 'accepted-elsewhere';
-  check: AnsweredCheck;
+  check: AcceptedCheck;
   judgedCompiler: CompilerIdentity;
 };
 
@@ -173,7 +188,9 @@ type VersionCheckJudgmentUnanswered = {
 // The state of a version with the check that decides it, where one does. Every state but accepted holds the version
 // back unless the root waives its package.
 export type VersionCheckJudgment =
-  | VersionCheckJudgmentAnswered
+  | VersionCheckJudgmentAccepted
+  | VersionCheckJudgmentRefused
+  | VersionCheckJudgmentUncheckable
   | VersionCheckJudgmentAcceptedElsewhere
   | VersionCheckJudgmentUnanswered;
 
@@ -189,12 +206,20 @@ export const getVersionCheckJudgment = (
     return { state: getUnansweredState(version, compiler) };
   }
 
-  if (check.state === 'accepted' && compiler !== null && !isSameCompiler(check.compiler, compiler))
+  switch (check.state)
   {
-    return { state: 'accepted-elsewhere', check: check, judgedCompiler: compiler };
-  }
+    case 'accepted':
+      if (compiler !== null && !isSameCompiler(check.compiler, compiler))
+      {
+        return { state: 'accepted-elsewhere', check: check, judgedCompiler: compiler };
+      }
 
-  return { state: check.state, check: check };
+      return { state: 'accepted', check: check };
+    case 'refused':
+      return { state: 'refused', check: check };
+    case 'uncheckable':
+      return { state: 'uncheckable', check: check };
+  }
 };
 
 // Those of the check that counts alone, since a combination proved with one compiler says nothing about another. Empty

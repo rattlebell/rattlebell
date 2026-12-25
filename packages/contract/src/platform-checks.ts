@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
-import { assumptionNameRefusedCharacters, dependencyCombinationSchema, sourcePlaceSchema } from './checks.ts';
+import {
+  checkerImageSchema,
+  dependencyCombinationSchema,
+  reportedNameRefusedCharacters,
+  sourcePlaceSchema,
+} from './checks.ts';
 import { buildKnownKindSchema, buildKnownListSchema } from './known-values.ts';
 import {
   PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
@@ -15,7 +20,6 @@ import { integritySchema, versionSchema } from './versions.ts';
 // replace this module: it goes whole once no caller imports it.
 
 export {
-  assumptionNameRefusedCharacters,
   buildPlatformCheckResultKey,
   dependencyCombinationSchema,
   platformCheckCallerIdSchema,
@@ -23,6 +27,9 @@ export {
   sourcePlaceSchema,
 } from './checks.ts';
 export type { DependencyCombination, PlatformCheckCallerId, PlatformCheckResultFolder, SourcePlace } from './checks.ts';
+
+/** @deprecated Replaced by reportedNameRefusedCharacters of checks.ts. */
+export const assumptionNameRefusedCharacters = reportedNameRefusedCharacters;
 
 // The platform checks each published version itself, by a verified build with a toolchain; it reads apart from the
 // proof a publisher declares, which nobody verifies. A version has at most one check per toolchain: a retry after a
@@ -62,7 +69,7 @@ export const openAssumptionSchema = z.object({
   name: z.string()
     .min(1)
     .max(PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH)
-    .refine((name) => name.search(assumptionNameRefusedCharacters) === -1, 'holds a character an assumption refuses'),
+    .refine((name) => name.search(reportedNameRefusedCharacters) === -1, 'holds a character an assumption refuses'),
 });
 
 /** @deprecated Replaced by the assumed function names of an accepted CheckAnswer in checks.ts. */
@@ -143,8 +150,7 @@ const platformCheckFinishedRunSchema = platformCheckRunSchema.extend({
   finishedAt: z.iso.datetime(),
   // Absent on a run from before checks recorded it.
   provenance: platformCheckProvenanceSchema.optional(),
-  // The digest of the image the check ran in, which the registry alone knows.
-  checkerImage: z.string().regex(/^sha256:[0-9a-f]{64}$/u).optional(),
+  checkerImage: checkerImageSchema.optional(),
 });
 
 const pendingPlatformCheckSchema = platformCheckRunSchema.extend({

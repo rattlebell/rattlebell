@@ -133,13 +133,12 @@ const refuseNameInTwoLists = (lists: ManifestDependencyLists, context: z.Refinem
   }
 };
 
-// Only the project form knows the key: older bell versions read a published rattlebell.json and refuse an unknown key.
-const privateSchema = z.boolean().default(false);
-
 // rattlebell.json as it stands in a project of bell from 0.9.0 on. bell saves its keys in the order they stand here.
 export const projectManifestSchema = z.strictObject({
   ...manifestFields,
-  private: privateSchema,
+  // Only the project form knows the key: older bell versions read a published rattlebell.json and refuse an
+  // unknown key.
+  private: z.boolean().default(false),
   // The compiler the project builds with, such as `rattle-foundation@0.1.0-preview.3`; only the pin of the root project
   // counts, and like private it never leaves the machine.
   rattle: compilerPinSchema.nullable().default(null),
@@ -151,11 +150,8 @@ export type ProjectManifest = z.infer<typeof projectManifestSchema>;
 
 /** @deprecated Replaced by projectManifestSchema, whose pin names a distribution. */
 export const manifestSchema = z.strictObject({
-  ...manifestFields,
-  private: privateSchema,
+  ...projectManifestSchema.shape,
   rattle: compilerCommitSchema.nullable().default(null),
-  ...dependencyListsSchema.shape,
-  overrides: overridesSchema.default({}),
 }).superRefine(refuseNameInTwoLists);
 
 /** @deprecated Replaced by ProjectManifest. */
