@@ -289,6 +289,12 @@ importers:
         specifier: 4.0.0
         version: 4.0.0
 
+  packages/proof-system:
+    dependencies:
+      '@rattlebell/contract':
+        specifier: workspace:*
+        version: link:../contract
+
   packages/release:
     dependencies:
       '@rattlebell/contract':

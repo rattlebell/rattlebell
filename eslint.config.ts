@@ -102,6 +102,13 @@ const buildNodeModulePath = (nodeImports: NodeImports): ImportPath =>
   };
 };
 
+// The interface to a proof system knows none, so it imports neither the adapter that stands beside it in its package nor
+// what the package depends on for the adapter.
+const proofSystemPortPatterns: ImportPattern[] = [
+  { regex: '^\\.', message: 'The interface to a proof system imports no file of its package: an adapter imports it.' },
+  forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-system.ts'),
+];
+
 // The workflow Pull request title runs its script on a checkout without an install, so the script loads
 // ./pull-request-title.ts alone, and that module imports nothing.
 const installFreeTitleCheckPattern: ImportPattern = {
@@ -207,7 +214,7 @@ const restrictImports = (
 
 type PureFile = {
   file: string;
-  // Stands in the place of the patterns the path decides, because that file runs without an install.
+  // Stands in the place of the patterns the path decides, for a file that may import less than its package.
   patterns?: ImportPattern[];
   nodeImports?: NodeImports;
 };
@@ -217,6 +224,7 @@ const pureFiles: PureFile[] = [
   { file: 'packages/release/src/release-tag.ts' },
   { file: 'packages/release/src/third-party-notices.ts' },
   { file: 'packages/resolver/src/**' },
+  { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
   { file: 'apps/cli/src/resolve/**' },
   { file: 'apps/cli/src/update-notice/rules.ts' },
   { file: 'apps/cli/src/update-notice/update-command.ts' },
