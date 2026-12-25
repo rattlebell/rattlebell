@@ -2,6 +2,18 @@
 
 What changed for a user of `bell` in each release of the npm package `rattlebell`, the newest first. The releases up to 0.2.0 came without a changelog.
 
+## 0.8.0
+
+### Breaking changes
+
+- add `bell prove` and name every goal in `bell check`, which now refuses a package whose source Rattle rejects, such as for a misspelled name, a type error, or a hole: it exits with `2` where it exited with `3`, and its `--json` carries the new refusal kind `source-rejected` and the new field `goals`, so a script that reads the exit status or the JSON has to know them (#71)
+
+### Fixes
+
+- report an unreadable file or folder of a pack as an error (#74)
+- name the network as the cause when an answer of the registry breaks off (#73)
+- tell a proof kit the registry does not serve from one it does not hold (#75)
+
 ## 0.7.0
 
 ### Features
