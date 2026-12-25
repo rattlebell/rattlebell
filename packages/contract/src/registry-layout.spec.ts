@@ -12,6 +12,8 @@ import {
 } from './compilers.fixtures.ts';
 import { packageNameSchema } from './names.ts';
 import {
+  buildCargoArchiveKey,
+  buildCargoArchivePath,
   buildCompilerArchiveKey,
   buildCompilerArchivePath,
   buildCompilerProofKitReleaseAssetName,
@@ -280,6 +282,15 @@ describe('parseRegistryArchivePath', () =>
     const version = versionSchema.parse('2.0.0-rc.1');
 
     expect(parseRegistryArchivePath(buildTarballPath(name, version))).toBe(buildTarballKey(name, version));
+  });
+
+  it('takes back the key of an archive for cargo-rattle', () =>
+  {
+    const name = packageNameSchema.parse('acme__file_path');
+    const version = versionSchema.parse('1.2.0');
+
+    expect(buildCargoArchivePath(name, version)).toBe('/registry/cargo-archives/acme__file_path/1.2.0.zip');
+    expect(parseRegistryArchivePath(buildCargoArchivePath(name, version))).toBe(buildCargoArchiveKey(name, version));
   });
 
   it('takes back the key of a toolchain archive', () =>

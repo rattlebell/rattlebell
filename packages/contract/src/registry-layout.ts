@@ -23,10 +23,13 @@ type ArchivePathForm = {
 // The SHA-256 of an archive, as integrityToHexDigest gives it.
 const archiveDigestSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
+type ArchiveKind = 'tarball' | 'cargoArchive' | 'toolchain' | 'proofKit' | 'compilerArchive';
+
 // toolchain and proofKit name a compiler by its commit alone, as bell up to 0.8.0 reads them; compilerArchive replaces
 // both.
-const archivePathForms: Record<'tarball' | 'toolchain' | 'proofKit' | 'compilerArchive', ArchivePathForm> = {
+const archivePathForms: Record<ArchiveKind, ArchivePathForm> = {
   tarball: { folder: 'tarballs', extension: '.tgz', segmentSchemas: [packageNameSchema, versionSchema] },
+  cargoArchive: { folder: 'cargo-archives', extension: '.zip', segmentSchemas: [packageNameSchema, versionSchema] },
   toolchain: { folder: 'toolchains', extension: '.tgz', segmentSchemas: [compilerTargetSchema, compilerCommitSchema] },
   proofKit: {
     folder: 'proof-kits',
@@ -50,6 +53,18 @@ export const buildTarballKey = (name: PackageName, version: Version): string =>
 export const buildTarballPath = (name: PackageName, version: Version): string =>
 {
   return `${REGISTRY_BASE_PATH}/${buildTarballKey(name, version)}`;
+};
+
+// The key in the registry bucket of the ZIP that cargo-rattle downloads of a version.
+export const buildCargoArchiveKey = (name: PackageName, version: Version): string =>
+{
+  return `${archivePathForms.cargoArchive.folder}/${name}/${version}${archivePathForms.cargoArchive.extension}`;
+};
+
+// The path below the origin of the registry at which cargo-rattle reads that ZIP; the package index names it.
+export const buildCargoArchivePath = (name: PackageName, version: Version): string =>
+{
+  return `${REGISTRY_BASE_PATH}/${buildCargoArchiveKey(name, version)}`;
 };
 
 // The segments of a decoded path below the folder of the form that ends in its extension, the extension cut from the
