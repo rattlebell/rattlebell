@@ -309,10 +309,11 @@ export const checkArchiveEntry = (entry: ArchiveEntry, totals: ArchiveTotals, ru
   return refusal === null ? null : buildArchiveRefusalError(refusal, rules);
 };
 
-// One file on a file system that ignores case or normalizes Unicode, as macOS and Windows do, takes one key.
+// One file on a file system that ignores case or normalizes Unicode, as macOS and Windows do, takes one key. The lower
+// case alone keeps a final sigma apart from the other sigmas; the upper case after it joins them.
 const toPathCollisionKey = (entryPath: string): string =>
 {
-  return stripDirectorySlash(entryPath).normalize('NFC').toLowerCase();
+  return stripDirectorySlash(entryPath).normalize('NFC').toLowerCase().toUpperCase();
 };
 
 // Records the path of an entry checkArchiveEntry passed, or answers its refusal and records nothing: a file at a path

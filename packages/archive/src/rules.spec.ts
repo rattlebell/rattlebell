@@ -163,10 +163,14 @@ describe('claimArchivePath', () =>
 {
   const nfcName = `${String.fromCodePoint(0xe9)}.md`;
   const nfdName = `e${String.fromCodePoint(0x301)}.md`;
+  // One Greek word in capitals and in small letters.
+  const capitalName = `${String.fromCodePoint(0x39f, 0x394, 0x39f, 0x3a3)}.md`;
+  const finalSigmaName = `${String.fromCodePoint(0x3bf, 0x3b4, 0x3bf, 0x3c2)}.md`;
 
   it.each<[string, ArchiveEntry, ArchiveEntry]>([
     ['a path twice', buildEntry('a.rt', 'file'), buildEntry('a.rt', 'file')],
     ['a path in another case', buildEntry('a.rt', 'file'), buildEntry('A.rt', 'file')],
+    ['a path in another case with a final sigma', buildEntry(capitalName, 'file'), buildEntry(finalSigmaName, 'file')],
     ['a path in another Unicode form', buildEntry(nfcName, 'file'), buildEntry(nfdName, 'file')],
     ['a file below a file', buildEntry('a.md', 'file'), buildEntry('a.md/b.md', 'file')],
     ['a file where a directory was implied', buildEntry('a/b.md', 'file'), buildEntry('a', 'file')],
