@@ -106,7 +106,7 @@ const PROOF_KIT_STATE_CASES: {
 
 const buildIndexDocument = (toolchains: IndexToolchain[]): ToolchainIndexDocument =>
 {
-  return { toolchains: toolchains };
+  return { toolchains: toolchains, testedToolchains: [] };
 };
 
 const archivePathOf = (rattle: RattleRevision): string =>

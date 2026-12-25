@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { lockfileSchema } from './lockfile.ts';
+import { TESTED_TOOLCHAIN_FIXTURE } from './toolchains.fixtures.ts';
 
 const LOCKFILE = {
   formatVersion: 1,
@@ -20,8 +21,34 @@ const LOCKED_TOOLCHAIN = {
   integrity: 'sha256-LCa0a2j/xo/5m0U8HTBBNBNCLXBkg7+g+YpeiGJm564=',
 };
 
+const LOCKED_TESTED_TOOLCHAIN = {
+  rattle: TESTED_TOOLCHAIN_FIXTURE.rattle,
+  target: TESTED_TOOLCHAIN_FIXTURE.target,
+  integrity: TESTED_TOOLCHAIN_FIXTURE.integrity,
+  port: TESTED_TOOLCHAIN_FIXTURE.port,
+};
+
 describe('lockfileSchema', () =>
 {
+  it('reads a tested toolchain beside the verified one', () =>
+  {
+    const lockfile = { ...LOCKFILE, toolchain: LOCKED_TOOLCHAIN, testedToolchain: LOCKED_TESTED_TOOLCHAIN };
+
+    expect(lockfileSchema.parse(lockfile)).toEqual(lockfile);
+  });
+
+  it.each([
+    { case: 'without its port', toolchain: LOCKED_TOOLCHAIN },
+    { case: 'of the verified target', toolchain: { ...LOCKED_TESTED_TOOLCHAIN, target: 'x86_64-linux' } },
+    {
+      case: 'with a key of its port it does not know',
+      toolchain: { ...LOCKED_TESTED_TOOLCHAIN, port: { ...LOCKED_TESTED_TOOLCHAIN.port, name: 'port' } },
+    },
+  ])('refuses a tested toolchain $case', (testCase) =>
+  {
+    expect(lockfileSchema.safeParse({ ...LOCKFILE, testedToolchain: testCase.toolchain }).success).toBe(false);
+  });
+
   it('reads a lockfile without a toolchain and adds no key, so writing it back keeps its bytes', () =>
   {
     const lockfile = lockfileSchema.parse(LOCKFILE);
@@ -48,6 +75,7 @@ describe('lockfileSchema', () =>
     { case: 'without its integrity', toolchain: { rattle: LOCKED_TOOLCHAIN.rattle, target: LOCKED_TOOLCHAIN.target } },
     { case: 'with an abbreviated commit', toolchain: { ...LOCKED_TOOLCHAIN, rattle: '0123456' } },
     { case: 'with another target', toolchain: { ...LOCKED_TOOLCHAIN, target: 'aarch64-linux' } },
+    { case: 'with the target of a port', toolchain: { ...LOCKED_TOOLCHAIN, target: 'aarch64-darwin' } },
     { case: 'with an integrity of another digest', toolchain: { ...LOCKED_TOOLCHAIN, integrity: 'sha512-AAAA' } },
     { case: 'with a key it does not know', toolchain: { ...LOCKED_TOOLCHAIN, sizeBytes: 1 } },
   ])('refuses a toolchain $case', (testCase) =>

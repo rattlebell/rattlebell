@@ -11,6 +11,8 @@ export const TOOLCHAIN_COMPILER_PATH = 'build/rattle';
 const TOOLCHAIN_ROOT_FILE_PATHS = [TOOLCHAIN_COMPILER_PATH, 'LICENSE', 'NOTICE'];
 const TOOLCHAIN_DIRECTORY_PATHS = ['build', 'library'];
 const TOOLCHAIN_LIBRARY_PREFIX = 'library/';
+// Where the archive of a tested toolchain holds everything of its port but the entry point.
+const TESTED_TOOLCHAIN_PORT_PATH = 'port';
 
 // The fix of an archive the registry served, which only the maintainers of rattlebell can mend.
 export const buildServedArchiveFixFormatter = (params: {
@@ -77,5 +79,32 @@ export const toolchainArchiveRules: ArchiveRules = {
   formatFix: buildServedArchiveFixFormatter({
     archiveKind: 'toolchain',
     fallback: 'meanwhile, RATTLE_HOME still points bell at a Rattle toolchain you installed yourself.',
+  }),
+};
+
+const findTestedToolchainEntryFault = (entry: ArchiveEntry): string | null =>
+{
+  const path = entry.path.endsWith('/') ? entry.path.slice(0, -1) : entry.path;
+  const isPortFolder = entry.kind === 'directory' && path === TESTED_TOOLCHAIN_PORT_PATH;
+
+  if (isPortFolder || path.startsWith(`${TESTED_TOOLCHAIN_PORT_PATH}/`))
+  {
+    return null;
+  }
+
+  return findToolchainEntryFault(entry);
+};
+
+// The archive of a tested toolchain is a RATTLE_HOME like that of a verified one: build/rattle takes the same arguments
+// of `rattle build` and leaves the executable of the target at --output. How a port gets there, such as through C and
+// clang, is its own matter: build/rattle is its entry point and may start the programs under port/, whose files keep
+// their modes.
+export const testedToolchainArchiveRules: ArchiveRules = {
+  compression: 'gzip',
+  findEntryFault: findTestedToolchainEntryFault,
+  limits: toolchainArchiveRules.limits,
+  formatFix: buildServedArchiveFixFormatter({
+    archiveKind: 'tested toolchain',
+    fallback: 'meanwhile, `bell build` without --target builds with the verified toolchain.',
   }),
 };

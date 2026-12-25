@@ -1,4 +1,3 @@
-import parseSpdxExpression from 'spdx-expression-parse';
 import { z } from 'zod';
 
 import type { PackageName } from './names.ts';
@@ -11,26 +10,13 @@ import {
   MINIMUM_RELEASE_AGE_MAX_HOURS,
 } from './limits.ts';
 import { findPackageEntry, listPackageEntries, packageNameSchema, scopeSchema } from './names.ts';
+import { isSpdxExpression } from './spdx.ts';
 import { rattleRevisionSchema } from './toolchains.ts';
 import { buildExactRange, rangeSchema, versionSchema } from './versions.ts';
 
 export const MANIFEST_FILE_NAME = 'rattlebell.json';
 
 export const MANIFEST_ROOT_DEFAULT = 'src/lib.rt';
-
-const isSpdxExpression = (text: string): boolean =>
-{
-  try
-  {
-    parseSpdxExpression(text);
-
-    return true;
-  }
-  catch
-  {
-    return false;
-  }
-};
 
 // A path inside the package, with forward slashes: it never starts at the root of the disk and never climbs.
 const packagePathSchema = z.string().min(1).refine(

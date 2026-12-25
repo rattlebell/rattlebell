@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { ToolchainIndexDocument } from './toolchains.ts';
 
+import { TESTED_TOOLCHAIN_FIXTURE } from './toolchains.fixtures.ts';
+
 import {
   getNewestToolchainProvedLibraryCrateCount,
+  getTestedToolchainBuildEvidence,
+  indexTestedToolchainSchema,
   isSameToolchain,
   listProofKits,
   rattleRevisionSchema,
@@ -71,7 +75,7 @@ describe('toolchainTargetSchema', () =>
     expect(toolchainTargetSchema.safeParse('x86_64-linux').success).toBe(true);
   });
 
-  it.each(['aarch64-linux', 'x86_64-darwin', 'x86_64-unknown-linux-gnu', ''])('refuses %j', (text) =>
+  it.each(['aarch64-darwin', 'aarch64-linux', 'x86_64-darwin', 'x86_64-unknown-linux-gnu', ''])('refuses %j', (text) =>
   {
     expect(toolchainTargetSchema.safeParse(text).success).toBe(false);
   });
@@ -107,7 +111,10 @@ describe('toolchainIndexDocumentSchema', () =>
     },
   ])('accepts a document of $case', (testCase) =>
   {
-    expect(toolchainIndexDocumentSchema.parse(testCase.document)).toEqual(testCase.document);
+    expect(toolchainIndexDocumentSchema.parse(testCase.document)).toEqual({
+      ...testCase.document,
+      testedToolchains: [],
+    });
   });
 
   it('drops the fields it does not know, at every level', () =>
@@ -118,7 +125,10 @@ describe('toolchainIndexDocumentSchema', () =>
       generatedAt: '2026-12-19T10:00:00Z',
     };
 
-    expect(toolchainIndexDocumentSchema.parse(document)).toEqual({ toolchains: [INDEX_TOOLCHAIN] });
+    expect(toolchainIndexDocumentSchema.parse(document)).toEqual({
+      toolchains: [INDEX_TOOLCHAIN],
+      testedToolchains: [],
+    });
   });
 
   it('drops a toolchain of a target it does not know and one named by no commit, whatever else each holds', () =>
@@ -132,14 +142,30 @@ describe('toolchainIndexDocumentSchema', () =>
       ],
     };
 
-    expect(toolchainIndexDocumentSchema.parse(document)).toEqual({ toolchains: [INDEX_TOOLCHAIN] });
+    expect(toolchainIndexDocumentSchema.parse(document)).toEqual({
+      toolchains: [INDEX_TOOLCHAIN],
+      testedToolchains: [],
+    });
+  });
+
+  it('drops a toolchain of the target of a port from the verified ones', () =>
+  {
+    const document = { toolchains: [{ ...INDEX_TOOLCHAIN, target: 'aarch64-darwin' }, INDEX_TOOLCHAIN] };
+
+    expect(toolchainIndexDocumentSchema.parse(document)).toEqual({
+      toolchains: [INDEX_TOOLCHAIN],
+      testedToolchains: [],
+    });
   });
 
   it('drops a toolchain without a target, since the list always named one and only an old check stands for x86-64', () =>
   {
     const document = { toolchains: [{ ...INDEX_TOOLCHAIN, target: undefined }, INDEX_TOOLCHAIN] };
 
-    expect(toolchainIndexDocumentSchema.parse(document)).toEqual({ toolchains: [INDEX_TOOLCHAIN] });
+    expect(toolchainIndexDocumentSchema.parse(document)).toEqual({
+      toolchains: [INDEX_TOOLCHAIN],
+      testedToolchains: [],
+    });
   });
 
   const emptyIdBuilds = [{ ...TOOLCHAIN_BUILD, id: '' }, SECOND_TOOLCHAIN_BUILD];
@@ -170,6 +196,100 @@ describe('toolchainIndexDocumentSchema', () =>
   ])('refuses a toolchain with $case', (testCase) =>
   {
     expect(toolchainIndexDocumentSchema.safeParse({ toolchains: [testCase.toolchain] }).success).toBe(false);
+  });
+});
+
+describe('the tested toolchains of toolchainIndexDocumentSchema', () =>
+{
+  const parseTested = (testedToolchains: unknown): ToolchainIndexDocument =>
+  {
+    return toolchainIndexDocumentSchema.parse({ toolchains: [INDEX_TOOLCHAIN], testedToolchains: testedToolchains });
+  };
+
+  it('stand in a list of their own, beside the verified ones', () =>
+  {
+    expect(parseTested([TESTED_TOOLCHAIN_FIXTURE])).toEqual({
+      toolchains: [INDEX_TOOLCHAIN],
+      testedToolchains: [TESTED_TOOLCHAIN_FIXTURE],
+    });
+  });
+
+  it.each([
+    { case: 'a target added later', change: { target: 'aarch64-linux' } },
+    { case: 'a proof reach added later', change: { proofReach: 'everything' } },
+    { case: 'no port', change: { port: undefined } },
+  ])('drop an entry with $case and keep every other toolchain', (testCase) =>
+  {
+    const document = parseTested([{ ...TESTED_TOOLCHAIN_FIXTURE, ...testCase.change }, TESTED_TOOLCHAIN_FIXTURE]);
+
+    expect(document).toEqual({ toolchains: [INDEX_TOOLCHAIN], testedToolchains: [TESTED_TOOLCHAIN_FIXTURE] });
+  });
+});
+
+describe('indexTestedToolchainSchema', () =>
+{
+  const port = TESTED_TOOLCHAIN_FIXTURE.port;
+  const testRun = TESTED_TOOLCHAIN_FIXTURE.testRun;
+
+  it.each(['none', 'mir', 'machine-code', 'executable'])('accepts the proof reach %s', (proofReach) =>
+  {
+    expect(indexTestedToolchainSchema.safeParse({ ...TESTED_TOOLCHAIN_FIXTURE, proofReach: proofReach }).success)
+      .toBe(true);
+  });
+
+  it('accepts a port that puts no code of its own into a program', () =>
+  {
+    const toolchain = { ...TESTED_TOOLCHAIN_FIXTURE, port: { ...port, programLicense: null } };
+
+    expect(indexTestedToolchainSchema.safeParse(toolchain).success).toBe(true);
+  });
+
+  it.each([
+    { case: 'the verified target', change: { target: 'x86_64-linux' } },
+    { case: 'no proof reach', change: { proofReach: undefined } },
+    { case: 'no test run', change: { testRun: undefined } },
+    {
+      case: 'a test run that passed nothing',
+      change: { testRun: { ...testRun, passedCount: 0 } },
+    },
+    { case: 'no build', change: { builds: [] } },
+    { case: 'a control character in the id of the test run', change: { testRun: { ...testRun, id: 'run\u001b[2J' } } },
+    { case: 'a control character in the id of a build', change: { builds: [{ ...TOOLCHAIN_BUILD, id: '\u001b[2J' }] } },
+    {
+      case: 'a control character in the availability zone of a build',
+      change: { builds: [{ ...TOOLCHAIN_BUILD, availabilityZone: 'zone\n' }] },
+    },
+    {
+      case: 'a character that reorders text in the CPU model of a build',
+      change: { builds: [{ ...TOOLCHAIN_BUILD, cpuModel: 'Apple \u202eM4' }] },
+    },
+    { case: 'an abbreviated commit of the port', change: { port: { ...port, commit: '89abcde' } } },
+    { case: 'a port without https', change: { port: { ...port, repository: 'http://github.com/example/port' } } },
+    {
+      case: 'a control character in the repository',
+      change: { port: { ...port, repository: `https://github.com/example/${String.fromCodePoint(0x1b)}port` } },
+    },
+    { case: 'a license that is no SPDX expression', change: { port: { ...port, license: 'GPL' } } },
+    {
+      case: 'a port that leaves out the license of its programs',
+      change: { port: { ...port, programLicense: undefined } },
+    },
+  ])('refuses $case', (testCase) =>
+  {
+    expect(indexTestedToolchainSchema.safeParse({ ...TESTED_TOOLCHAIN_FIXTURE, ...testCase.change }).success)
+      .toBe(false);
+  });
+});
+
+describe('getTestedToolchainBuildEvidence', () =>
+{
+  it.each([
+    { case: 'one build', builds: [TOOLCHAIN_BUILD], evidence: 'single-build' },
+    { case: 'one build listed twice', builds: [TOOLCHAIN_BUILD, TOOLCHAIN_BUILD], evidence: 'single-build' },
+    { case: 'two builds', builds: [TOOLCHAIN_BUILD, SECOND_TOOLCHAIN_BUILD], evidence: 'reproduced' },
+  ])('reads $case as $evidence', (testCase) =>
+  {
+    expect(getTestedToolchainBuildEvidence({ builds: testCase.builds })).toBe(testCase.evidence);
   });
 });
 
