@@ -23,15 +23,10 @@ describe('toPackageSearchWords', () =>
 
 describe('toPackageSearchText', () =>
 {
-  it('gives every spelling of one search the same text, which is its own form', () =>
-  {
-    const texts = ['my-json fast', ' My_Json   FAST ', 'ｍｙ-ｊｓｏｎ fast'].map((text) => toPackageSearchText(text));
-
-    expect(texts).toEqual(['my_json fast', 'my_json fast', 'my_json fast']);
-    expect(toPackageSearchText('my_json fast')).toBe('my_json fast');
-  });
-
   it.each([
+    ['my-json fast', 'my_json fast'],
+    [' My_Json   FAST ', 'my_json fast'],
+    ['ｍｙ-ｊｓｏｎ fast', 'my_json fast'],
     ['@@', ''],
     ['@@json', 'json'],
     ['json @@', 'json'],
