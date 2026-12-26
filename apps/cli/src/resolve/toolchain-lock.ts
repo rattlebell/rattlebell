@@ -1,4 +1,4 @@
-import type { CompilerPin, CompilerTarget } from '@rattlebell/contract/compilers';
+import type { CompilerIdentity, CompilerPin, CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
@@ -35,14 +35,20 @@ export const findLockedToolchain = (
   return locked !== null && isWantedToolchain(locked, wanted) ? locked : null;
 };
 
+// null for a compiler of a distribution no project can pin.
+export const findCompilerPin = (compiler: CompilerIdentity): CompilerPin | null =>
+{
+  return compiler.distribution === DEFAULT_COMPILER_DISTRIBUTION
+    ? formatCompilerPin({ distribution: compiler.distribution, name: compiler.version })
+    : null;
+};
+
 // null when the list holds none bell can install.
 export const findNewestToolchainPin = (toolchains: ListedToolchain[], target: CompilerTarget): CompilerPin | null =>
 {
-  const compiler = findNewestInstallableToolchain(toolchains, target)?.compiler;
+  const toolchain = findNewestInstallableToolchain(toolchains, target);
 
-  return compiler?.distribution === DEFAULT_COMPILER_DISTRIBUTION
-    ? formatCompilerPin({ distribution: compiler.distribution, name: compiler.version })
-    : null;
+  return toolchain === null ? null : findCompilerPin(toolchain.compiler);
 };
 
 // The fix of an error for a toolchain the registry does not list.

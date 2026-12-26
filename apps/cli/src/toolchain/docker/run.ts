@@ -74,8 +74,6 @@ export const planDockerRun = (run: DockerRun): string[] =>
     '--network',
     run.network,
     '--read-only',
-    '--tmpfs',
-    '/tmp',
     '--cap-drop',
     'ALL',
     '--security-opt',
