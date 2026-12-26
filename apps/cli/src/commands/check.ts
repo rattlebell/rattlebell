@@ -16,7 +16,6 @@ import { buildInvalidArgumentsError } from '../command.ts';
 import { attemptFileSystemCall, createProjectFolder, deleteFolderTree } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatCheckAnswer } from '../resolve/answer-text.ts';
-import { compilerCommands } from '../toolchain/host.ts';
 import { openProofRun } from '../toolchain/project-run.ts';
 
 export type CheckResult = {
@@ -27,6 +26,8 @@ export type CheckResult = {
 };
 
 const COMMAND_TEXT = 'bell check';
+
+const WORK_FOLDER_PREFIX = '.rattlebell/check-';
 
 const parseTimeoutOption = (timeoutText: string | null): BellResult<number | null> =>
 {
@@ -74,7 +75,7 @@ const runInNewWorkFolder = async <T>(params: {
   run: (workFolderPath: string) => Promise<BellResult<T>>;
 }): Promise<BellResult<T>> =>
 {
-  const workFolderPrefix = `${join(params.projectFolderPath, compilerCommands[COMMAND_TEXT].outputFolderPath)}-`;
+  const workFolderPrefix = join(params.projectFolderPath, WORK_FOLDER_PREFIX);
   const parentFolderPath = dirname(workFolderPrefix);
   const parentFolder = await createProjectFolder({
     projectFolderPath: params.projectFolderPath,

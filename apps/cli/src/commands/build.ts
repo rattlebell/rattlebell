@@ -9,7 +9,6 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import { attemptFileSystemCall, createProjectFolder, replaceFileWhole } from '../lib/file-system.ts';
 import { formatSourcePlace, indentFurtherLines } from '../resolve/answer-text.ts';
-import { compilerCommands } from '../toolchain/host.ts';
 import { openBuildRun } from '../toolchain/project-run.ts';
 
 type BuildResultProgram = {
@@ -26,6 +25,8 @@ type BuildResultLibrary = {
 export type BuildResult = BuildResultProgram | BuildResultLibrary;
 
 const COMMAND_TEXT = 'bell build';
+
+const OUTPUT_FOLDER_PATH = '.rattlebell/build';
 
 const PROGRAM_FILE_MODE = 0o755;
 
@@ -94,7 +95,7 @@ export const buildCommand: Command<'build', BuildResult> = {
     }
 
     const { project, proofSystem, run, isProgramRunnable } = opened.value;
-    const outputFolderPath = `${project.folderPath}/${compilerCommands[COMMAND_TEXT].outputFolderPath}`;
+    const outputFolderPath = `${project.folderPath}/${OUTPUT_FOLDER_PATH}`;
     const outputFolder = await createProjectFolder({
       projectFolderPath: project.folderPath,
       folderPath: outputFolderPath,
