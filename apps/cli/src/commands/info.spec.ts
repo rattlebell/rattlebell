@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { IndexDocument, IndexVersion } from '@rattlebell/contract/index-document';
+import type { VersionCheckState } from '@rattlebell/contract/checks';
+import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
+
+import type { SpecPlatform } from '../testing/index-versions.ts';
 
 import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
 import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from '../testing/index-versions.ts';
@@ -10,12 +13,13 @@ const INTEGRITY = `sha256-${'A'.repeat(43)}=`;
 
 const buildInfoVersion = (params: {
   version: string;
-  state?: IndexVersion['state'];
+  state?: PackageVersion['state'];
   repository?: string | null;
   keywords?: string[];
-  yank?: IndexVersion['yank'];
-  publisher?: IndexVersion['publisher'];
-}): IndexVersion =>
+  yank?: PackageVersion['yank'];
+  publisher?: PackageVersion['publisher'];
+  platform?: SpecPlatform;
+}): PackageVersion =>
 {
   return buildSpecIndexVersion({
     name: 'acme__file_path',
@@ -25,7 +29,7 @@ const buildInfoVersion = (params: {
   });
 };
 
-const buildInfoDocument = (versions: IndexVersion[]): IndexDocument =>
+const buildInfoDocument = (versions: PackageVersion[]): PackageDocument =>
 {
   return buildSpecIndexDocumentFromVersions({ name: 'acme__file_path', versions: versions });
 };
@@ -40,7 +44,7 @@ const downloads = {
   dailyDownloads: [{ day: '2026-01-01', downloads: 1234 }],
 };
 
-const DOCUMENT_URL = 'https://r.test/api/v1/packages/acme__file_path/index';
+const DOCUMENT_URL = 'https://r.test/api/v1/packages/acme__file_path/document';
 const DOWNLOADS_URL = 'https://r.test/api/v1/packages/acme__file_path/downloads';
 
 const runInfo = async (positionals: string[], answers: Response[]): Promise<{
@@ -144,9 +148,9 @@ describe('the text of bell info', () =>
         'Repository: https://github.com/acme/file_path',
         'Keywords: path, file',
         'Versions:',
-        '  1.0.0 published 2026-01-01T00:00:00.000Z',
-        '  1.2.0 published 2026-01-01T00:00:00.000Z',
-        '  1.3.0 unpublished 2026-01-01T00:00:00.000Z',
+        '  1.0.0 published 2026-01-01T00:00:00.000Z, platform check: accepted',
+        '  1.2.0 published 2026-01-01T00:00:00.000Z, platform check: accepted',
+        '  1.3.0 unpublished 2026-01-01T00:00:00.000Z, platform check: accepted',
       ].join('\n'),
     );
   });
@@ -179,10 +183,26 @@ describe('the text of bell info', () =>
     expect(text).toContain(
       [
         'Versions:',
-        '  1.2.0 published 2026-01-01T00:00:00.000Z',
-        '  1.3.0 published 2026-01-01T00:00:00.000Z yanked 2026-02-01T00:00:00.000Z: Corrupts paths on Windows.',
+        '  1.2.0 published 2026-01-01T00:00:00.000Z, platform check: accepted',
+        '  1.3.0 published 2026-01-01T00:00:00.000Z, platform check: accepted, yanked 2026-02-01T00:00:00.000Z: Corrupts paths on Windows.',
       ].join('\n'),
     );
+  });
+
+  it.each<{ state: VersionCheckState; }>([
+    { state: 'pending' },
+    { state: 'refused' },
+    { state: 'undecided' },
+    { state: 'uncheckable' },
+    { state: 'not-checked' },
+  ])('names the state of a version whose check is $state', ({ state }) =>
+  {
+    const text = infoCommand.text({
+      document: buildInfoDocument([buildInfoVersion({ version: '1.0.0', platform: state })]),
+      weeklyDownloads: null,
+    });
+
+    expect(text.split('\n').at(-1)).toBe(`  1.0.0 published 2026-01-01T00:00:00.000Z, platform check: ${state}`);
   });
 
   it('names none for a version without a repository and without keywords', () =>
@@ -214,8 +234,8 @@ describe('the text of bell info', () =>
     const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null });
 
     expect(text.split('\n').slice(-2)).toEqual([
-      '  1.2.3 published 2026-01-01T00:00:00.000Z',
-      '  1.3.0 published 2026-01-01T00:00:00.000Z by octo-cat with a ci token',
+      '  1.2.3 published 2026-01-01T00:00:00.000Z, platform check: accepted',
+      '  1.3.0 published 2026-01-01T00:00:00.000Z by octo-cat with a ci token, platform check: accepted',
     ]);
   });
 
@@ -229,7 +249,7 @@ describe('the text of bell info', () =>
     const text = infoCommand.text({ document: buildInfoDocument([yanked]), weeklyDownloads: null });
 
     expect(text.split('\n').at(-1)).toBe(
-      '  1.3.0 published 2026-01-01T00:00:00.000Z by octo-cat with a cli token yanked 2026-02-01T00:00:00.000Z: Corrupts paths on Windows.',
+      '  1.3.0 published 2026-01-01T00:00:00.000Z by octo-cat with a cli token, platform check: accepted, yanked 2026-02-01T00:00:00.000Z: Corrupts paths on Windows.',
     );
   });
 
@@ -239,7 +259,11 @@ describe('the text of bell info', () =>
     const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null });
 
     expect(text).toBe(
-      ['@acme/file_path, owned by acme', 'Versions:', '  1.0.0 unpublished 2026-01-01T00:00:00.000Z'].join('\n'),
+      [
+        '@acme/file_path, owned by acme',
+        'Versions:',
+        '  1.0.0 unpublished 2026-01-01T00:00:00.000Z, platform check: accepted',
+      ].join('\n'),
     );
   });
 });

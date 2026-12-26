@@ -1,5 +1,5 @@
 import type { Keyword } from '@rattlebell/contract/keywords';
-import type { PackageSummary } from '@rattlebell/contract/routes/packages';
+import type { PackageListing } from '@rattlebell/contract/routes/packages';
 
 import { loadEveryCursorPage } from '@rattlebell/contract/client';
 import { commandCatalogue } from '@rattlebell/contract/commands';
@@ -13,7 +13,7 @@ export type SearchResult = {
   query: string;
   // The keyword the registry matched, in its normal form; null when the search took none.
   keyword: Keyword | null;
-  packages: PackageSummary[];
+  packages: PackageListing[];
 };
 
 const formatNoMatchText = (result: SearchResult): string =>
@@ -65,7 +65,10 @@ export const searchCommand: Command<'search', SearchResult> = {
     // Every page of the route, so the answer holds each package whose name starts with the query and, with a
     // keyword, whose listing indexes it.
     const packages = await loadEveryCursorPage({
-      loadPage: (cursor) => context.registry.packages.listPackages({ query: query, keyword: keyword, cursor: cursor }),
+      loadPage: (cursor) =>
+      {
+        return context.registry.packages.searchPackages({ query: query, keyword: keyword, cursor: cursor });
+      },
       pickItems: (page) => page.packages,
     });
 
