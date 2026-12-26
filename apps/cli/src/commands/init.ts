@@ -1,19 +1,45 @@
 import { basename, join } from 'node:path';
 
+import type { CompilerPin } from '@rattlebell/contract/compilers';
+import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
-import { MANIFEST_FILE_NAME, manifestSchema } from '@rattlebell/contract/manifest';
+import { MANIFEST_FILE_NAME, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, parsePackageName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
 import { loadManifest, saveManifest } from '../lib/project.ts';
+import { buildRunToolchainLoader, loadNewestPin } from './toolchain-entry.ts';
 
 export type InitResult = {
   manifestPath: string;
   name: PackageName;
   version: Version;
+  // null when the registry named no release, for the reason of pinError.
+  rattle: CompilerPin | null;
+  pinError: BellError | null;
+};
+
+// Any file at the path counts, also one that does not parse, so bell init never overwrites one.
+const findManifestExistsError = async (folderPath: string): Promise<BellError | null> =>
+{
+  const existing = await loadManifest(folderPath);
+
+  if (!existing.success && existing.error.code === 'manifest-not-found')
+  {
+    return null;
+  }
+
+  const manifestPath = join(folderPath, MANIFEST_FILE_NAME);
+
+  return {
+    code: 'manifest-exists',
+    message: `${manifestPath} already exists.`,
+    fix:
+      `Edit the existing ${manifestPath} instead of running bell init, or delete it first if a fresh manifest is wanted.`,
+  };
 };
 
 export const initCommand: Command<'init', InitResult> = {
@@ -21,21 +47,11 @@ export const initCommand: Command<'init', InitResult> = {
   {
     void input;
 
-    const manifestPath = join(context.cwd, MANIFEST_FILE_NAME);
-    // Any file at the path counts, also one that does not parse, so bell init never overwrites one.
-    const existing = await loadManifest(context.cwd);
+    const existsError = await findManifestExistsError(context.cwd);
 
-    if (existing.success || existing.error.code !== 'manifest-not-found')
+    if (existsError !== null)
     {
-      return {
-        success: false,
-        error: {
-          code: 'manifest-exists',
-          message: `${manifestPath} already exists.`,
-          fix:
-            `Edit the existing ${manifestPath} instead of running bell init, or delete it first if a fresh manifest is wanted.`,
-        },
-      };
+      return { success: false, error: existsError };
     }
 
     const name = parsePackageName(basename(context.cwd));
@@ -53,11 +69,21 @@ export const initCommand: Command<'init', InitResult> = {
       };
     }
 
-    const manifest = manifestSchema.parse({
+    const pin = await loadNewestPin(buildRunToolchainLoader(context));
+    // A person may have written the file while the registry answered.
+    const existsErrorNow = await findManifestExistsError(context.cwd);
+
+    if (existsErrorNow !== null)
+    {
+      return { success: false, error: existsErrorNow };
+    }
+
+    const manifest = projectManifestSchema.parse({
       name: name.value,
       version: '0.1.0',
       description: `The package ${formatPackageDisplayName(name.value)}.`,
       license: 'MIT',
+      rattle: pin.success ? pin.value : null,
     });
     const saved = await saveManifest({ folderPath: context.cwd, manifest: manifest });
 
@@ -66,10 +92,27 @@ export const initCommand: Command<'init', InitResult> = {
       return saved;
     }
 
-    return { success: true, value: { manifestPath: manifestPath, name: manifest.name, version: manifest.version } };
+    return {
+      success: true,
+      value: {
+        manifestPath: join(context.cwd, MANIFEST_FILE_NAME),
+        name: manifest.name,
+        version: manifest.version,
+        rattle: manifest.rattle,
+        pinError: pin.success ? null : pin.error,
+      },
+    };
   },
   text: (result) =>
   {
-    return `Created ${result.manifestPath} for ${formatPackageDisplayName(result.name)} ${result.version}.`;
+    const createdText = `Created ${result.manifestPath} for ${formatPackageDisplayName(result.name)} ${result.version}`;
+
+    if (result.pinError !== null)
+    {
+      return `${createdText}.
+It pins no Rattle compiler yet: ${result.pinError.message} Run \`bell toolchain install\` later to set the pin.`;
+    }
+
+    return `${createdText}, which pins ${result.rattle}.`;
   },
 };

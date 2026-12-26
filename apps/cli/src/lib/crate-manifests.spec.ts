@@ -1,25 +1,27 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { Lockfile } from '@rattlebell/contract/lockfile';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
+import { SPEC_ANTHROPIC_COMMIT } from '@rattlebell/contract/compilers.fixtures';
+import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { describe, expect, it } from 'vitest';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
-  buildLockedRegistryPackage,
-  buildSpecLockfile,
-  buildSpecManifest,
-  toSpecName,
-} from '../testing/dependency-commands.ts';
+  specAppLockfile as lockfile,
+  specAppManifest as manifest,
+  specGeometryManifest as geometryManifest,
+} from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadInstalledCrates } from './crate-manifests.ts';
 
-const manifest = buildSpecManifest({ geometry: '^1.0.0' });
-const lockfile = buildSpecLockfile({ geometry: buildLockedRegistryPackage('geometry', '1.0.0') });
-const geometryManifest = { ...buildSpecManifest({}), name: toSpecName('geometry') };
+const pathLockfile = lockfileFormat2Schema.parse({
+  ...lockfile,
+  packages: { geometry: { source: 'path', path: '../geometry', dependencies: [] } },
+});
 
-const createSpecProjectFolder = async (projectLockfile: Lockfile = lockfile): Promise<string> =>
+const createSpecProjectFolder = async (projectLockfile: LockfileFormat2 = lockfile): Promise<string> =>
 {
   const folderPath = await createTemporaryFolder();
 
@@ -81,15 +83,29 @@ describe('loadInstalledCrates', () =>
 
   it('refuses a key of a path crate that this release does not know', async () =>
   {
-    const projectFolderPath = await createSpecProjectFolder(
-      buildSpecLockfile({ geometry: { source: 'path', path: '../geometry', dependencies: [] } }),
-    );
+    const projectFolderPath = await createSpecProjectFolder(pathLockfile);
     await writeSpecCrateManifest(projectFolderPath, JSON.stringify({ ...geometryManifest, later_key: true }));
 
     const error = getSpecError(await loadInstalledCrates(projectFolderPath, 'bell build'));
 
     expect(error.code).toBe('invalid-manifest');
     expect(error.message).toContain('later_key: unknown key');
+  });
+
+  it.each([
+    { source: 'the registry', projectLockfile: lockfile },
+    { source: 'a path', projectLockfile: pathLockfile },
+  ])('reads a crate of $source with a pin of bell before 0.9.0 as if it had none', async ({ projectLockfile }) =>
+  {
+    const projectFolderPath = await createSpecProjectFolder(projectLockfile);
+    await writeSpecCrateManifest(
+      projectFolderPath,
+      JSON.stringify({ ...geometryManifest, rattle: SPEC_ANTHROPIC_COMMIT }),
+    );
+
+    const installed = getSpecValue(await loadInstalledCrates(projectFolderPath, 'bell build'));
+
+    expect(installed.crateManifests).toEqual({ geometry: geometryManifest });
   });
 
   it('passes on any other failure of a manifest', async () =>

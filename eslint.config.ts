@@ -185,12 +185,14 @@ const toolchainUserPattern: ImportPattern = {
   allowTypeImports: true,
 };
 
-// With its spec.
+// Each with its spec.
 const RATTLE_MANIFEST_DECISION_FILES = 'apps/cli/src/resolve/rattle-manifest-write{,.spec}.ts';
+const RATTLE_MANIFEST_DISK_FILES = 'apps/cli/src/lib/rattle-manifest-file{,.spec}.ts';
 
 const rattleManifestPattern: ImportPattern = {
-  group: ['@rattlebell/contract/rattle-manifest'],
-  message: 'In apps/cli, resolve/rattle-manifest-write.ts alone knows the format of Rattle.json.',
+  group: ['@rattlebell/contract/rattle-manifest', '@rattlebell/proof-system/rattle-project'],
+  message:
+    'In apps/cli, resolve/rattle-manifest-write.ts and lib/rattle-manifest-file.ts alone know the format of Rattle.json.',
 };
 
 const getCliFolderPatterns = (file: string): ImportPattern[] =>
@@ -217,7 +219,7 @@ const getFilePatterns = (file: string): ImportPattern[] =>
 
   const patterns = [...getPartPatterns(file), terminalFolderPattern, ...getCliFolderPatterns(file)];
 
-  if (file === RATTLE_MANIFEST_DECISION_FILES)
+  if (file === RATTLE_MANIFEST_DECISION_FILES || file === RATTLE_MANIFEST_DISK_FILES)
   {
     return patterns;
   }
@@ -320,6 +322,7 @@ export default defineConfig(
     ignores: [...terminalCallerFiles, 'apps/cli/src/testing/**'],
   }),
   restrictImports([`${LIB_FOLDER_PATH}**`], getFilePatterns(`${LIB_FOLDER_PATH}**`)),
+  restrictImports([RATTLE_MANIFEST_DISK_FILES], getFilePatterns(RATTLE_MANIFEST_DISK_FILES)),
   restrictImports([`${DOCKER_FOLDER_PATH}**`], getFilePatterns(`${DOCKER_FOLDER_PATH}**`)),
   restrictImports(terminalCallerFiles, [
     ...getPartPatterns('apps/cli/src/**'),

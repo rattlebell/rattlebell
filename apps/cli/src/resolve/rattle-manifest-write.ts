@@ -1,3 +1,4 @@
+import type { PackageName } from '@rattlebell/contract/names';
 import type { RattleManifest } from '@rattlebell/contract/rattle-manifest';
 
 import { findPackageEntry, listPackageEntries } from '@rattlebell/contract/names';
@@ -17,6 +18,8 @@ type RattleManifestWriteNeeded = {
 
 type RattleManifestWriteUnchanged = {
   kind: 'unchanged';
+  // The one the file holds.
+  manifest: RattleManifest;
 };
 
 type RattleManifestWriteKept = {
@@ -25,12 +28,18 @@ type RattleManifestWriteKept = {
 
 export type RattleManifestWrite = RattleManifestWriteNeeded | RattleManifestWriteUnchanged | RattleManifestWriteKept;
 
+// The path of a crate in the manifest bell writes, relative to the folder of the project.
+export const getRattleCratePath = (crateName: PackageName, rootName: PackageName): string =>
+{
+  return crateName === rootName ? '.' : `${RATTLE_CRATES_FOLDER_PATH}/${crateName}`;
+};
+
 const hasCrateFoldersOfBell = (manifest: RattleManifest): boolean =>
 {
   return findPackageEntry(manifest.crates, manifest.name) !== null
     && listPackageEntries(manifest.crates).every(([name, crate]) =>
     {
-      return crate.path === (name === manifest.name ? '.' : `${RATTLE_CRATES_FOLDER_PATH}/${name}`);
+      return crate.path === getRattleCratePath(name, manifest.name);
     });
 };
 
@@ -94,7 +103,7 @@ export const decideRattleManifestWrite = (
 
   if (existingText === formatJsonFileText(manifest))
   {
-    return { kind: 'unchanged' };
+    return { kind: 'unchanged', manifest: manifest };
   }
 
   return { kind: 'write', manifest: manifest };
