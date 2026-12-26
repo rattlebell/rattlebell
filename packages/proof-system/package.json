@@ -5,6 +5,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./cargo-rattle": "./src/cargo-rattle.ts",
+    "./proof-project": "./src/proof-project.ts",
     "./proof-system": "./src/proof-system.ts"
   },
   "scripts": {
@@ -12,6 +14,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@rattlebell/contract": "workspace:*"
+    "@rattlebell/child-process": "workspace:*",
+    "@rattlebell/contract": "workspace:*",
+    "zod": "4.5.4"
   }
 }

@@ -85,7 +85,7 @@ export type SourceError = {
 };
 
 // The compiler rejects the sources of the project, and will on each run.
-type SourcesRejected = {
+export type SourcesRejected = {
   kind: 'sources-rejected';
   errors: [SourceError, ...SourceError[]];
 };
