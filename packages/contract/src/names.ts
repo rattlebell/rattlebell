@@ -37,6 +37,15 @@ const packageNameFaultMessages: Record<PackageNameFault, string> = {
 const PACKAGE_NAME_FIX =
   'Use lower-case letters and digits in segments joined by single underscores, such as file_path. Write a scoped name as @scope/name, which is the crate scope__name.';
 
+// The name of a package within its scope: file_path for acme__file_path. A flat name stays as it is, and so does any
+// other text without the scope separator, such as a word of a search.
+export const removePackageScope = (text: string): string =>
+{
+  const separatorIndex = text.indexOf(SCOPE_SEPARATOR);
+
+  return separatorIndex === -1 ? text : text.slice(separatorIndex + SCOPE_SEPARATOR.length);
+};
+
 const findPackageNameFault = (text: string): PackageNameFault | null =>
 {
   if (text !== text.toLowerCase())
@@ -51,7 +60,7 @@ const findPackageNameFault = (text: string): PackageNameFault | null =>
 
   const separatorIndex = text.indexOf(SCOPE_SEPARATOR);
   const scope = separatorIndex === -1 ? null : text.slice(0, separatorIndex);
-  const local = separatorIndex === -1 ? text : text.slice(separatorIndex + SCOPE_SEPARATOR.length);
+  const local = removePackageScope(text);
 
   if (local.length > PACKAGE_LOCAL_NAME_MAX_LENGTH)
   {
@@ -192,7 +201,7 @@ export const formatPackageDisplayName = (name: PackageName): string =>
     return name;
   }
 
-  return `@${name.slice(0, separatorIndex)}/${name.slice(separatorIndex + SCOPE_SEPARATOR.length)}`;
+  return `@${name.slice(0, separatorIndex)}/${removePackageScope(name)}`;
 };
 
 export const formatPackageDisplayNames = (names: PackageName[]): string =>
