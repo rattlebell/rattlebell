@@ -2,6 +2,29 @@
 
 What changed for a user of `bell` in each release of the npm package `rattlebell`, the newest first. The releases up to 0.2.0 came without a changelog.
 
+## 0.11.0
+
+### Breaking changes
+
+- give every command one calm output (#99)
+
+  On a terminal, each command shows short blocks with a sign and a color for each state, and names the command that follows. `bell build` shows how many functions have a proof, a contract without one, or no contract, and `bell check` and `bell prove` show the packages as one bar, with those that need you below it. In a pipe, in CI, and for an AI agent, the same facts are plain lines; see the [docs](https://rattlebell.com/docs/commands#output).
+
+  New beside it:
+
+  - `--verbose` shows every line of the compiler and the name of each package a command else counts. Without it, the lines the compiler prints on every run stay away, unless something other than your sources stops the run.
+  - `bell install` asks on a terminal whether to move a project of `bell` before 0.9.0 over, in place of ending with an error.
+  - On macOS, `bell` offers to open Docker when it is not running, and goes on by itself.
+  - `bell help <command>` prints the help of a command, and an unknown command names the closest one.
+  - The notice of a newer `bell` no longer names an old version for hours after a quick command.
+
+  What a script has to know:
+
+  - The text of every command changed, on stdout and on stderr, but for that of `bell --version` and the script of `bell completion`. A script that reads the text takes `--json` instead, whose form is stable.
+  - Without `--json`, an error in a pipe or in CI is a block of `error` with its code, `cause`, and `fix`, in place of the message and a `Fix prompt for an agent`; see the [docs](https://rattlebell.com/docs/errors#the-shape-of-an-error).
+
+  The exit statuses, the error codes, and the events under `--json` stay. The `--json` results gain fields and lose none: `name`, `durationMs`, and `functions` for `bell build`, and `writtenFileNames` for `bell toolchain install`; see the [docs](https://rattlebell.com/docs/json-output#what-a-build-leaves). The `message` and the `fix` of some errors read otherwise, such as those of Docker, of a full disk, and of an unknown command, so a script goes by the `code`.
+
 ## 0.10.0
 
 ### Features
