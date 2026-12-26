@@ -64,7 +64,6 @@ export const loadBindMounts = async (
     }
 
     mounts.push({
-      kind: 'bind',
       source: source.value,
       containerPath: folder.containerPath,
       isReadOnly: folder.isReadOnly,
@@ -143,11 +142,6 @@ export const runDockerContainer = async (params: {
 {
   const removeNamedContainer = async (): Promise<boolean> =>
   {
-    if (params.run.containerName === null)
-    {
-      return false;
-    }
-
     return removeDockerContainer({
       containerName: params.run.containerName,
       folderPath: params.run.folderPath,

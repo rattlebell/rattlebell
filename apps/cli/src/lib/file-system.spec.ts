@@ -1,4 +1,4 @@
-import { chmod, mkdir, readdir, readFile, readlink, realpath, rmdir, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, readlink, realpath, rmdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -13,10 +13,7 @@ import {
   createFileWhole,
   createFolder,
   createProjectFolder,
-  deleteFiles,
   deleteFolderTree,
-  emptyFolder,
-  loadFileTextIfPresent,
   loadRealPath,
   replaceFileWhole,
   saveLinkAtomically,
@@ -259,23 +256,6 @@ describe('attemptFileSystemCallTolerating', () =>
   });
 });
 
-describe('loadFileTextIfPresent', () =>
-{
-  it('answers the text of a file, null for a missing one, and file-system-failed for any other failure', async () =>
-  {
-    const filePath = join(testFolderPath, 'present.txt');
-
-    await writeFile(filePath, 'content');
-
-    expect(await loadFileTextIfPresent(filePath)).toEqual({ success: true, value: 'content' });
-    expect(await loadFileTextIfPresent(join(testFolderPath, 'missing.txt'))).toEqual({ success: true, value: null });
-    expect(await loadFileTextIfPresent(testFolderPath)).toMatchObject({
-      success: false,
-      error: { code: 'file-system-failed' },
-    });
-  });
-});
-
 describe('visitFolderEntries', () =>
 {
   it('visits each entry of the folder alone, a link as itself', async () =>
@@ -340,7 +320,7 @@ describe('visitFolderEntries', () =>
     );
     const emptied = await visitFolderEntries(folderPath, async () =>
     {
-      await emptyFolder(folderPath);
+      await deleteFolderTree(folderPath);
 
       return { success: true, value: null };
     });
@@ -397,37 +377,6 @@ describe('deleteFolderTree', () =>
     expect(await isPathPresent(treeFolderPath)).toBe(false);
   });
 
-  it('accepts a missing folder', async () =>
-  {
-    await expect(deleteFolderTree(join(testFolderPath, 'missing'))).resolves.toBeUndefined();
-  });
-});
-
-describe('emptyFolder', () =>
-{
-  it('deletes read-only folders, files, and links of the folder and keeps the folder itself', async () =>
-  {
-    const folderPath = join(testFolderPath, 'folder');
-    const innerFolderPath = join(folderPath, 'inner');
-    const linkedFolderPath = join(testFolderPath, 'linked');
-
-    await mkdir(innerFolderPath, { recursive: true });
-    await mkdir(linkedFolderPath);
-    await writeFile(join(linkedFolderPath, 'kept.txt'), 'kept');
-    await writeFile(join(innerFolderPath, 'file.txt'), 'content');
-    await writeFile(join(folderPath, 'file.txt'), 'content');
-    await symlink(linkedFolderPath, join(folderPath, 'link'));
-    await chmod(innerFolderPath, 0o555);
-
-    const { ino: inodeBefore } = await stat(folderPath);
-
-    await emptyFolder(folderPath);
-
-    expect(await readdir(folderPath)).toEqual([]);
-    expect((await stat(folderPath)).ino).toBe(inodeBefore);
-    expect(await readdir(linkedFolderPath)).toEqual(['kept.txt']);
-  });
-
   it('deletes a link in place of the folder and keeps what it leads to', async () =>
   {
     const linkedFolderPath = join(testFolderPath, 'linked');
@@ -437,7 +386,7 @@ describe('emptyFolder', () =>
     await writeFile(join(linkedFolderPath, 'kept.txt'), 'kept');
     await symlink(linkedFolderPath, linkPath);
 
-    await emptyFolder(linkPath);
+    await deleteFolderTree(linkPath);
 
     expect(await isPathPresent(linkPath)).toBe(false);
     expect(await readdir(linkedFolderPath)).toEqual(['kept.txt']);
@@ -445,20 +394,6 @@ describe('emptyFolder', () =>
 
   it('accepts a missing folder', async () =>
   {
-    await expect(emptyFolder(join(testFolderPath, 'missing'))).resolves.toBeUndefined();
-  });
-});
-
-describe('deleteFiles', () =>
-{
-  it('deletes each file past a missing one, and answers file-system-failed for a folder', async () =>
-  {
-    const filePath = join(testFolderPath, 'present.txt');
-
-    await writeFile(filePath, 'content');
-
-    expect(await deleteFiles([join(testFolderPath, 'missing.txt'), filePath])).toEqual({ success: true, value: null });
-    expect(await isPathPresent(filePath)).toBe(false);
-    expect(getSpecError(await deleteFiles([testFolderPath])).code).toBe('file-system-failed');
+    await expect(deleteFolderTree(join(testFolderPath, 'missing'))).resolves.toBeUndefined();
   });
 });

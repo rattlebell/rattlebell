@@ -21,7 +21,6 @@ import {
   parsePackedManifestText,
   parsePublishedManifestText,
 } from './rules.ts';
-import { toolchainArchiveRules } from './toolchain-rules.ts';
 
 const emptyTotals = { entryCount: 0, unpackedBytes: 0 };
 
@@ -108,7 +107,7 @@ describe('checkArchiveEntry', () =>
 
   // Nobody who installs one of these can rename its files.
   it.each<[string, string, ArchiveRules]>([
-    ['toolchain', 'library/std/src/a=b.rt', toolchainArchiveRules],
+    ['toolchain', 'std/a=b.rt', compilerArchiveRules.build],
     ['proof kit', 'offline/repository-cache/a=b', proofKitArchiveRules],
   ])('passes a path with an equals sign in a %s', (_, entryPath, rules) =>
   {
@@ -141,8 +140,8 @@ describe('checkArchiveEntry', () =>
   it.each<[string, ArchiveEntryKind, ArchiveRules]>([
     ['file', 'file', packageArchiveRules],
     ['link', 'link', packageArchiveRules],
-    ['file', 'file', toolchainArchiveRules],
-    ['link', 'link', toolchainArchiveRules],
+    ['file', 'file', compilerArchiveRules.build],
+    ['link', 'link', compilerArchiveRules.build],
   ])('refuses a %s whose path holds a control character, and writes none to the error', (_, kind, rules) =>
   {
     const entryPath = `src/${String.fromCodePoint(0x1b)}[2J${String.fromCodePoint(0x7)}lib.rt`;
@@ -305,30 +304,6 @@ type ServedArchive = {
 
 const servedArchives: ServedArchive[] = [
   {
-    name: 'toolchainArchiveRules',
-    rules: toolchainArchiveRules,
-    held: [
-      ['build/rattle', 'file', true],
-      ['LICENSE', 'file', false],
-      ['NOTICE', 'file', false],
-      ['library/core/lib.rt', 'file', false],
-      ['build/', 'directory', false],
-      ['library/', 'directory', false],
-      ['library/core/', 'directory', false],
-    ],
-    refused: [
-      ['build/rattle', 'link', true],
-      ['build/rattle', 'file', false],
-      ['library/run.sh', 'file', true],
-      ['LICENSE', 'file', true],
-      ['README.md', 'file', false],
-      ['build/other', 'file', true],
-      ['bin/', 'directory', false],
-      ['library/../x', 'file', false],
-    ],
-    fixTexts: ['report the toolchain', 'RATTLE_HOME'],
-  },
-  {
     name: 'proofKitArchiveRules',
     rules: proofKitArchiveRules,
     held: [
@@ -366,6 +341,7 @@ const servedArchives: ServedArchive[] = [
       ['prove/', 'directory', false],
       ['prove/linux_logic.hashes', 'file', false],
       ['std/core.rts', 'link', true],
+      ['std/../x', 'file', false],
     ],
     fixTexts: ['report the toolchain', 'meanwhile, pin another release that `bell toolchain ls` lists.'],
   },
@@ -412,10 +388,10 @@ describe.each(servedArchives)('$name', (archive) =>
   });
 });
 
-describe('toolchainArchiveRules', () =>
+describe('compilerArchiveRules', () =>
 {
   const smallRules: ArchiveRules = {
-    ...toolchainArchiveRules,
+    ...compilerArchiveRules.build,
     limits: { compressedMaxBytes: 10, unpackedMaxBytes: 4, entryMaxCount: 1 },
   };
 
