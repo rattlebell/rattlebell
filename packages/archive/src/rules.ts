@@ -1,5 +1,6 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { formatInvalidFields } from '@rattlebell/contract/errors';
+import { parseJsonText } from '@rattlebell/contract/json-text';
 import {
   ARCHIVE_COMPRESSED_MAX_BYTES,
   ARCHIVE_FILE_MAX_COUNT,
@@ -491,18 +492,6 @@ export const checkCompressedArchiveSize = (byteCount: number, rules: ArchiveRule
   }
 
   return buildArchiveRefusalError({ kind: 'compressed-too-large' }, rules);
-};
-
-const parseJsonText = (text: string): unknown =>
-{
-  try
-  {
-    return JSON.parse(text);
-  }
-  catch
-  {
-    return undefined;
-  }
 };
 
 const buildInvalidManifest = (cause: string): BellError =>
