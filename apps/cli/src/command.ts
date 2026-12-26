@@ -38,7 +38,7 @@ export type CommandEventActivity = {
 
 export type CommandEventCompilerOutput = {
   kind: 'compiler-output';
-  stream: 'stdout' | 'stderr';
+  stream: 'stderr';
   line: string;
 };
 

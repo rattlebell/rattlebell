@@ -44,9 +44,7 @@ const runSpecContainer = async (params: {
   const end = await runDockerContainer({
     run: run,
     commandText: 'bell check',
-    programText: 'the tool',
     platform: 'linux',
-    runFailedCode: 'docker-run-failed',
     // No folder of the system, which may hold a real docker.
     env: { PATH: params.dockerFolderPath },
     timeout: params.timeout ?? null,
@@ -117,15 +115,15 @@ describe('loadBindMounts', () =>
     await symlink(targetPath, linkPath);
 
     const mounts = await loadBindMounts([
-      { hostPath: linkPath, containerPath: linkPath, isReadOnly: true },
-      { hostPath: folderPath, containerPath: '/work', isReadOnly: false },
+      { path: linkPath, isReadOnly: true },
+      { path: folderPath, isReadOnly: false },
     ]);
 
     expect(mounts).toEqual({
       success: true,
       value: [
         { kind: 'bind', source: targetPath, containerPath: linkPath, isReadOnly: true },
-        { kind: 'bind', source: folderPath, containerPath: '/work', isReadOnly: false },
+        { kind: 'bind', source: folderPath, containerPath: folderPath, isReadOnly: false },
       ],
     });
   });
@@ -134,7 +132,7 @@ describe('loadBindMounts', () =>
   {
     const missingPath = join(await createTemporaryFolder(), 'missing');
 
-    const mounts = await loadBindMounts([{ hostPath: missingPath, containerPath: '/work', isReadOnly: true }]);
+    const mounts = await loadBindMounts([{ path: missingPath, isReadOnly: true }]);
 
     expect(mounts).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
     expect(mounts.success ? '' : mounts.error.message).toContain(missingPath);

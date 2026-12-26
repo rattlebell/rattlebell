@@ -5,17 +5,21 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellError } from '@rattlebell/contract/errors';
-import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { CheckResult } from './check.ts';
-
-import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_BELL_VERSION } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
-import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import {
+  buildSpecCrateAnswer,
+  createSpecProofSystem,
+  setUpSpecCompilerProject,
+  specAcceptedAnswer,
+  specDependencyRefusedAnswer,
+  specOpenGoal,
+  specProofSystemIdentity,
+} from '../testing/proof-system.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { checkCommand } from './check.ts';
 
@@ -24,29 +28,12 @@ vi.mock('../lib/project-files.ts', { spy: true });
 
 const INPUT = { options: { timeout: null }, positionals: [] };
 
-const PLACE = { path: 'src/lib.rt', line: 3, column: 7 };
-const GEOMETRY = packageNameSchema.parse('geometry');
-const VERSION = versionSchema.parse('1.0.0');
-
-const ACCEPTED: CheckAnswer = {
-  state: 'accepted',
-  cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
-};
 const REFUSED: CheckAnswer = {
   state: 'refused',
-  cause: {
-    kind: 'goals-unproved',
-    goals: [{ place: PLACE, functionName: 'scale', message: 'x < 10' }],
-    goalCount: 1,
-  },
+  cause: { kind: 'goals-unproved', goals: [specOpenGoal], goalCount: 1 },
 };
 const UNDECIDED: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 5 } };
 const UNCHECKABLE: CheckAnswer = { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['choice'] } };
-
-const buildCrateAnswer = (name: string, answer: CheckAnswer): CrateAnswer =>
-{
-  return { name: packageNameSchema.parse(name), version: VERSION, answer: answer };
-};
 
 const buildCheckResult = (answers: CheckAnswer[]): CheckResult =>
 {
@@ -56,10 +43,10 @@ const buildCheckResult = (answers: CheckAnswer[]): CheckResult =>
       compilerIntegrity: specLockedRelease.compilerIntegrity,
       buildIntegrity: specLockedRelease.buildIntegrity,
       proofKitIntegrity: specLockedRelease.proofKitIntegrity,
-      proofSystem: { name: 'spec-prover', methodVersion: 7 },
+      proofSystem: specProofSystemIdentity,
       bellVersion: SPEC_BELL_VERSION,
     },
-    packages: answers.map((answer, i) => buildCrateAnswer(`crate${i}`, answer)),
+    packages: answers.map((answer, i) => buildSpecCrateAnswer(`crate${i}`, answer)),
   };
 };
 
@@ -67,7 +54,7 @@ describe('checkCommand', () =>
 {
   it('answers per package, with what proved it, from a run in a new folder it removes', async () =>
   {
-    const crates = [buildCrateAnswer('geometry', ACCEPTED), buildCrateAnswer('app', REFUSED)];
+    const crates = [buildSpecCrateAnswer('geometry', specAcceptedAnswer), buildSpecCrateAnswer('app', REFUSED)];
     const contentsAtStart: string[][] = [];
     const proofSystem = createSpecProofSystem({
       proveProject: async (run) =>
@@ -160,18 +147,15 @@ describe('checkCommand', () =>
     const result: CheckResult = {
       ...buildCheckResult([]),
       packages: [
-        buildCrateAnswer('geometry', REFUSED),
-        buildCrateAnswer('shapes', {
-          state: 'refused',
-          cause: { kind: 'dependency-refused', name: GEOMETRY, version: VERSION },
-        }),
-        buildCrateAnswer('app', UNDECIDED),
+        buildSpecCrateAnswer('geometry', REFUSED),
+        buildSpecCrateAnswer('shapes', specDependencyRefusedAnswer),
+        buildSpecCrateAnswer('app', UNDECIDED),
       ],
     };
 
     expect(checkCommand.text(result)).toBe(
       `geometry 1.0.0: refused, with 1 unproved goal:
-  src/lib.rt:3:7 in scale: x < 10
+  src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
 shapes 1.0.0: refused, since its dependency geometry 1.0.0 is refused
 app 1.0.0: undecided, since the timeout of 5 seconds stopped the proof
 3 packages: 0 accepted, 2 refused, 1 undecided, 0 uncheckable.`,
@@ -179,11 +163,11 @@ app 1.0.0: undecided, since the timeout of 5 seconds stopped the proof
   });
 
   it.each([
-    { title: 'every package is accepted', answers: [ACCEPTED, ACCEPTED], status: 0 },
-    { title: 'a package is refused', answers: [ACCEPTED, REFUSED], status: 2 },
+    { title: 'every package is accepted', answers: [specAcceptedAnswer, specAcceptedAnswer], status: 0 },
+    { title: 'a package is refused', answers: [specAcceptedAnswer, REFUSED], status: 2 },
     { title: 'a package is refused beside an undecided one', answers: [UNDECIDED, REFUSED], status: 2 },
-    { title: 'a package is undecided', answers: [ACCEPTED, UNDECIDED], status: 3 },
-    { title: 'a package is uncheckable', answers: [UNCHECKABLE, ACCEPTED], status: 3 },
+    { title: 'a package is undecided', answers: [specAcceptedAnswer, UNDECIDED], status: 3 },
+    { title: 'a package is uncheckable', answers: [UNCHECKABLE, specAcceptedAnswer], status: 3 },
   ])('exits with $status when $title', (testCase) =>
   {
     expect(checkCommand.exitStatus?.(buildCheckResult(testCase.answers))).toBe(testCase.status);

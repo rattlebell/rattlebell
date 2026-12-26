@@ -627,8 +627,7 @@ const listPassedOverVersions = (params: {
   combinationRefusals: Map<Version, MissingCombination>;
 }): PassedOverVersion[] =>
 {
-  const compiler = params.context.compiler;
-  const takenTier = getPlatformTierRank(params.decision.version, compiler);
+  const takenTier = getPlatformTierRank(params.decision.version, params.context.compiler);
   const satisfying = listVersionsSatisfyingAll(
     listPublishedVersions(params.decision.document),
     params.requirements,
@@ -657,7 +656,7 @@ const listPassedOverVersions = (params: {
       return [{ version: version.version, reason: refusal }];
     }
 
-    const platformRefusal = findPlatformRefusal(version, compiler);
+    const platformRefusal = findPlatformRefusal(version, params.context.compiler);
 
     if (platformRefusal !== null && platformTierRanks[platformRefusal.state] > takenTier)
     {

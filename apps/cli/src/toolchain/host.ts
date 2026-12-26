@@ -1,5 +1,7 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
+import { toolPythonText } from '@rattlebell/proof-system/tool-python';
+
 export type HostUser = {
   userId: number;
   groupId: number;
@@ -21,8 +23,10 @@ type PythonProbeMissing = {
   kind: 'missing';
 };
 
-// What `python3` on the PATH is to the tool of the toolchain, which needs Python 3.11 or later.
-export type PythonProbe = PythonProbeFound | PythonProbeTooOld | PythonProbeMissing;
+export type PythonUnusable = PythonProbeTooOld | PythonProbeMissing;
+
+// What `python3` on the PATH is to the tool of the toolchain.
+export type PythonProbe = PythonProbeFound | PythonUnusable;
 
 export type CompilerRouteNative = {
   kind: 'native';
@@ -32,8 +36,8 @@ export type CompilerRouteNative = {
 export type CompilerRouteContainer = {
   kind: 'container';
   user: HostUser;
-  // Why this machine does not run the compiler itself.
-  cause: 'other-platform' | 'python-missing';
+  // Why a machine of x86-64 Linux does not run the compiler itself; null on any other machine, which never does.
+  pythonFault: PythonUnusable | null;
 };
 
 export type CompilerRoute = CompilerRouteNative | CompilerRouteContainer;
@@ -99,32 +103,26 @@ export const hostToCompilerRoute = (params: {
   commandText: CompilerCommandText;
 }): BellResult<CompilerRoute> =>
 {
-  const { platform, arch, user } = params.host;
-
   if (params.python?.kind === 'found')
   {
     return { success: true, value: { kind: 'native', pythonPath: params.python.executablePath } };
   }
 
-  if ((platform === 'darwin' || platform === 'linux') && user !== null)
+  if ((params.host.platform === 'darwin' || params.host.platform === 'linux') && params.host.user !== null)
   {
-    return {
-      success: true,
-      value: { kind: 'container', user: user, cause: params.python === null ? 'other-platform' : 'python-missing' },
-    };
+    return { success: true, value: { kind: 'container', user: params.host.user, pythonFault: params.python } };
   }
 
   return {
     success: false,
     error: {
       code: 'host-unsupported',
-      message: `${params.commandText} cannot run the Rattle compiler on this machine, which is ${platform}/${arch}.`,
+      message:
+        `${params.commandText} cannot run the Rattle compiler on this machine, which is ${params.host.platform}/${params.host.arch}.`,
       fix: `Run \`${params.commandText}\` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.`,
     },
   };
 };
-
-export type PythonUnusable = PythonProbeTooOld | PythonProbeMissing;
 
 const formatPythonFault = (python: PythonUnusable): string =>
 {
@@ -140,9 +138,9 @@ const formatPythonFault = (python: PythonUnusable): string =>
 // For a machine that runs the compiler itself once it has a Python, and until then in Docker.
 export const formatPythonNotice = (python: PythonUnusable, commandText: CompilerCommandText): string =>
 {
-  return `The Rattle compiler needs Python 3.11 or later, and ${
+  return `The Rattle compiler needs ${toolPythonText}, and ${
     formatPythonFault(python)
-  }, so ${commandText} runs it in Docker. Install Python 3.11 or later as \`python3\` to run it without Docker.`;
+  }, so ${commandText} runs it in Docker. Install ${toolPythonText} as \`python3\` to run it without Docker.`;
 };
 
 // For the same machine where Docker does not answer either.
@@ -150,10 +148,10 @@ export const buildPythonUnusableError = (python: PythonUnusable, commandText: Co
 {
   return {
     code: 'host-unsupported',
-    message: `${commandText} runs the Rattle compiler with Python 3.11 or later, or in Docker; ${
+    message: `${commandText} runs the Rattle compiler with ${toolPythonText}, or in Docker; ${
       formatPythonFault(python)
     }, and Docker does not answer.`,
-    fix: `Install Python 3.11 or later as \`python3\`, or install and start Docker, then run \`${commandText}\` again.`,
+    fix: `Install ${toolPythonText} as \`python3\`, or install and start Docker, then run \`${commandText}\` again.`,
   };
 };
 

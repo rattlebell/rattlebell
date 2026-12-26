@@ -110,6 +110,8 @@ const undecidedCauseSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('timed-out'), timeoutSeconds: z.number().int().positive() }),
   // The proof system ended without a verdict, which says nothing about the package.
   z.object({ kind: z.literal('no-verdict'), message: z.string().min(1).max(CHECK_SOURCE_MESSAGE_MAX_LENGTH) }),
+  // The run ended at another package of the project, before it decided this one.
+  z.object({ kind: z.literal('not-reached') }),
 ]);
 
 const uncheckableCauseSchema = z.discriminatedUnion('kind', [
