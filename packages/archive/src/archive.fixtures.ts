@@ -73,10 +73,13 @@ const getTarPaddingByteCount = (byteCount: number): number =>
   return (TAR_BLOCK_BYTE_COUNT - (byteCount % TAR_BLOCK_BYTE_COUNT)) % TAR_BLOCK_BYTE_COUNT;
 };
 
-// A pax header that sets the size of the entry after it (local), or of every entry after it (global).
-export const buildPaxSizeBlock = (params: { sizeBytes: number; isGlobal: boolean; }): Buffer =>
+// A pax header that sets the fields of the entry after it (local), or of every entry after it (global).
+export const buildPaxBlock = (params: {
+  fields: { size: number; } | { linkpath: string; };
+  isGlobal: boolean;
+}): Buffer =>
 {
-  return new Pax({ size: params.sizeBytes }, params.isGlobal).encode();
+  return new Pax(params.fields, params.isGlobal).encode();
 };
 
 export type ArchiveFixtureEntry = {

@@ -9,7 +9,7 @@ import {
   buildCountingSource,
   buildFixtureEntryBlocks,
   buildGzipTarball,
-  buildPaxSizeBlock,
+  buildPaxBlock,
   buildRawGzipTarball,
   buildToolchainTarball,
   removeTemporaryFolders,
@@ -360,8 +360,8 @@ describe('walkArchive', () =>
   {
     const tarball = buildRawGzipTarball({
       blocks: [
-        buildPaxSizeBlock({ sizeBytes: 1, isGlobal: true }),
-        buildPaxSizeBlock({ sizeBytes: 64 * 1024, isGlobal: false }),
+        buildPaxBlock({ fields: { size: 1 }, isGlobal: true }),
+        buildPaxBlock({ fields: { size: 64 * 1024 }, isGlobal: false }),
         ...buildFixtureEntryBlocks({ path: 'big.md', type: 'File', mode: 0o644, body: 'a'.repeat(64 * 1024) }),
       ],
     });
@@ -386,7 +386,7 @@ describe('walkArchive', () =>
   {
     const tarball = buildRawGzipTarball({
       blocks: [
-        buildPaxSizeBlock({ sizeBytes: 1.5, isGlobal: false }),
+        buildPaxBlock({ fields: { size: 1.5 }, isGlobal: false }),
         ...buildFixtureEntryBlocks({ path: 'a.md', type: 'File', mode: 0o644, body: 'a' }),
       ],
     });
