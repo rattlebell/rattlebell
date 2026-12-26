@@ -19,6 +19,7 @@ import {
   loadRealPath,
   replaceFileWhole,
   saveLinkAtomically,
+  visitFolderEntries,
 } from './file-system.ts';
 
 let testFolderPath = '';
@@ -219,6 +220,80 @@ describe('loadFileTextIfPresent', () =>
       success: false,
       error: { code: 'file-system-failed' },
     });
+  });
+});
+
+describe('visitFolderEntries', () =>
+{
+  it('visits each entry of the folder alone, a link as itself', async () =>
+  {
+    const innerFolderPath = join(testFolderPath, 'inner');
+    const visits: string[] = [];
+
+    await mkdir(innerFolderPath);
+    await writeFile(join(innerFolderPath, 'deeper.txt'), 'content');
+    await writeFile(join(testFolderPath, 'file.txt'), 'content');
+    await symlink(innerFolderPath, join(testFolderPath, 'link'));
+
+    const outcome = await visitFolderEntries(testFolderPath, (entry) =>
+    {
+      expect(entry.path).toBe(join(testFolderPath, entry.name));
+      visits.push(
+        `${entry.name} file=${entry.stats.isFile()} folder=${entry.stats.isDirectory()} link=${entry.stats.isSymbolicLink()}`,
+      );
+
+      return Promise.resolve({ success: true, value: null });
+    });
+
+    expect(outcome).toEqual({ success: true, value: null });
+    expect(visits.toSorted()).toEqual([
+      'file.txt file=true folder=false link=false',
+      'inner file=false folder=true link=false',
+      'link file=false folder=false link=true',
+    ]);
+  });
+
+  it('answers the first failure of a visit and visits no entry after it', async () =>
+  {
+    const error = { code: 'build-failed', message: 'The visit failed.', fix: 'Mend the visit.' } as const;
+    const visitedNames: string[] = [];
+
+    await writeFile(join(testFolderPath, 'a.txt'), 'content');
+    await writeFile(join(testFolderPath, 'b.txt'), 'content');
+
+    const outcome = await visitFolderEntries(testFolderPath, (entry) =>
+    {
+      visitedNames.push(entry.name);
+
+      return Promise.resolve({ success: false, error: error });
+    });
+
+    expect(outcome).toEqual({ success: false, error: error });
+    expect(visitedNames).toHaveLength(1);
+  });
+
+  it('answers file-system-failed for a missing folder and for an entry that goes before its visit', async () =>
+  {
+    const missingFolderPath = join(testFolderPath, 'missing');
+    const folderPath = join(testFolderPath, 'folder');
+
+    await mkdir(folderPath);
+    await writeFile(join(folderPath, 'a.txt'), 'content');
+    await writeFile(join(folderPath, 'b.txt'), 'content');
+
+    const missing = await visitFolderEntries(
+      missingFolderPath,
+      () => Promise.resolve({ success: true, value: null }),
+    );
+    const emptied = await visitFolderEntries(folderPath, async () =>
+    {
+      await emptyFolder(folderPath);
+
+      return { success: true, value: null };
+    });
+
+    expect(getSpecError(missing).message).toContain(`could not list the folder ${missingFolderPath}`);
+    expect(getSpecError(emptied).message).toContain(`could not read the type of ${folderPath}`);
   });
 });
 

@@ -1,7 +1,7 @@
 import type { Stats } from 'node:fs';
 import type { Readable } from 'node:stream';
 
-import { chmod, lstat, mkdir, readdir, readlink, symlink } from 'node:fs/promises';
+import { chmod, mkdir, readlink, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -12,9 +12,10 @@ import { compilerArchiveRules } from '@rattlebell/archive/compiler-archive-rules
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
+import type { FolderEntry } from './file-system.ts';
 import type { StoreFolders } from './unpacked-archive-store.ts';
 
-import { attemptFileSystemCall, linkFileOrCopy, loadFreeDiskBytes } from './file-system.ts';
+import { attemptFileSystemCall, linkFileOrCopy, loadFreeDiskBytes, visitFolderEntries } from './file-system.ts';
 import { createUnpackedArchiveStore } from './unpacked-archive-store.ts';
 
 // The build part of a release alone, enough to build a project.
@@ -90,57 +91,25 @@ const createSameFolder = async (params: {
   return created.success ? linkFolderContent(params.sourcePath, params.targetPath) : created;
 };
 
-const linkEntry = async (sourcePath: string, targetPath: string): Promise<BellResult<null>> =>
+const linkEntry = async (entry: FolderEntry, targetPath: string): Promise<BellResult<null>> =>
 {
-  const stats = await attemptFileSystemCall({
-    action: 'read the type of',
-    path: sourcePath,
-    call: () => lstat(sourcePath),
-  });
-
-  if (!stats.success)
+  if (entry.stats.isSymbolicLink())
   {
-    return stats;
+    return createSameLink(entry.path, targetPath);
   }
 
-  if (stats.value.isSymbolicLink())
+  if (entry.stats.isDirectory())
   {
-    return createSameLink(sourcePath, targetPath);
+    return createSameFolder({ sourcePath: entry.path, sourceStats: entry.stats, targetPath: targetPath });
   }
 
-  if (stats.value.isDirectory())
-  {
-    return createSameFolder({ sourcePath: sourcePath, sourceStats: stats.value, targetPath: targetPath });
-  }
-
-  return linkFileOrCopy({ sourcePath: sourcePath, targetPath: targetPath });
+  return linkFileOrCopy({ sourcePath: entry.path, targetPath: targetPath });
 };
 
 // Puts what the source folder holds into the target folder, which stands and holds no entry of the same name.
 const linkFolderContent = async (sourceFolderPath: string, targetFolderPath: string): Promise<BellResult<null>> =>
 {
-  const names = await attemptFileSystemCall({
-    action: 'list the folder',
-    path: sourceFolderPath,
-    call: () => readdir(sourceFolderPath),
-  });
-
-  if (!names.success)
-  {
-    return names;
-  }
-
-  for (const name of names.value)
-  {
-    const linked = await linkEntry(join(sourceFolderPath, name), join(targetFolderPath, name));
-
-    if (!linked.success)
-    {
-      return linked;
-    }
-  }
-
-  return { success: true, value: null };
+  return visitFolderEntries(sourceFolderPath, (entry) => linkEntry(entry, join(targetFolderPath, entry.name)));
 };
 
 export const createCompilerStore = (rootFolderPath: string): CompilerStore =>
