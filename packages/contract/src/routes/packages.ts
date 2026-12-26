@@ -83,6 +83,8 @@ export const packageListingSchema = packageListSchemas.summary;
 
 export type PackageListing = z.infer<typeof packageListingSchema>;
 
+export const packageListingPageSchema = packageListSchemas.page;
+
 export type TrendingPackageList = z.infer<typeof packageListSchemas.trending>;
 
 const packageSearchSchema = z.object({
@@ -135,7 +137,7 @@ export const packagesRoutes = {
     path: '/search',
     accepts: [],
     request: packageSearchSchema,
-    response: packageListSchemas.page,
+    response: packageListingPageSchema,
   },
   /** @deprecated Replaced by searchPackages. */
   listPackages: {
