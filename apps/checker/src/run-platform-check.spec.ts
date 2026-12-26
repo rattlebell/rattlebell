@@ -1,59 +1,71 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import type { CheckAnswer, CheckResultDocument } from '@rattlebell/contract/checks';
 import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
-import type { PlatformCheckResultDocument } from '@rattlebell/contract/platform-checks';
 
+import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { CheckerEnvironment } from './checker-environment.ts';
 import type { CheckerLogEvent, CheckerLogFacts } from './checker-log.ts';
-import type { PlatformCheckResultSave } from './platform-check-storage.ts';
+import type { CheckResultSave, RegistryObjectLoad } from './platform-check-storage.ts';
+import type { ProverJob, ProverOutput } from './prover-job.ts';
 import type { PlatformCheckRunEnd } from './run-platform-check.ts';
 
-import { chmod, readFile, realpath, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 
+import { removeTemporaryFolders } from '@rattlebell/archive/archive.fixtures';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { buildJsonAnswer, createFakeRegistry } from '@rattlebell/contract/client.fixtures';
-import { manifestSchema } from '@rattlebell/contract/manifest';
-import { describe, expect, it } from 'vitest';
+import { formatCompilerKey } from '@rattlebell/contract/compilers';
+import { buildCompilerArchiveKey, buildTarballKey } from '@rattlebell/contract/registry-layout';
+import { versionSchema } from '@rattlebell/contract/versions';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  acceptedVersionEntry,
-  buildCheckOutput,
-  CHECK_RATTLE,
-  checkProvenance,
-  dependencyEntry,
-  goalFailedRefusal,
-  goalFailedVersionEntry,
-  pendingCheck,
-  resultIdentity,
-  undecidedDocument,
-} from './check-answer.fixtures.ts';
+  buildParserPackages,
+  buildSpecPackageDocument,
+  checkIdentity,
+  parserName,
+  textName,
+} from './checked-packages.fixtures.ts';
 import { parseCheckerEnvironment } from './checker-environment.ts';
+import { proverJobSchema } from './prover-job.ts';
 import { runPlatformCheck } from './run-platform-check.ts';
+import { listedToolchain, toolchainArchives } from './spec-toolchain.fixtures.ts';
 
-const REGISTRY_URL = 'https://registry.example.com';
 const STARTED_AT_MS = Date.UTC(2026, 11, 21, 9, 0);
-const CHECK_ROUTE = `GET /api/v1/packages/acme__parser/versions/1.4.0/platform-checks/${CHECK_RATTLE}`;
+const COMPILER_KEY = formatCompilerKey(checkIdentity.compiler);
 
-// The fake bell records each call with its folder and its registry, keeps the env of each subcommand, writes the
-// answer the spec left for the subcommand to stdout, and exits with the code the spec left.
-const FAKE_BELL_SCRIPT = `#!/bin/sh
-spec_folder="$(dirname "$0")"
-subcommand="$1"
-printf '%s | cwd=%s | registry=%s\\n' "$*" "$(pwd)" "\${RATTLEBELL_REGISTRY:-none}" >> "$spec_folder/calls.log"
-env > "$spec_folder/$subcommand.env"
-echo "stderr of $subcommand" >&2
-if [ -f "$spec_folder/$subcommand.out" ]; then cat "$spec_folder/$subcommand.out"; fi
-if [ -f "$spec_folder/$subcommand.exit" ]; then exit "$(cat "$spec_folder/$subcommand.exit")"; fi
-exit 0
+// Stands for this program under its command prove: it keeps its arguments and its env, writes a line to stderr, and
+// prints the output the spec left for it.
+const FAKE_PROGRAM_SCRIPT = `spec_folder="$1"
+shift
+printf '%s\\n' "$@" > "$spec_folder/arguments"
+env > "$spec_folder/env"
+echo 'a line of the tool' >&2
+cat "$spec_folder/output"
+exit "$(cat "$spec_folder/exit")"
 `;
 
-const rootEntry = { name: 'platform_check_root', version: '0.0.0', state: 'accepted' };
+const acceptedAnswer: CheckAnswer = {
+  state: 'accepted',
+  cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
+};
 
-type BellSubcommand = 'toolchain' | 'install' | 'check';
+const runningCheck = {
+  ...checkIdentity,
+  progress: 'running',
+  queuedAt: '2026-12-20T10:00:00.000Z',
+  startedAt: '2026-12-21T09:00:00.000Z',
+  dependencies: { [textName]: '2.0.1' },
+};
 
-type BellAnswer = {
-  stdout: string;
-  exitCode: number;
+const provenance = {
+  compilerIntegrity: listedToolchain.compilerIntegrity,
+  buildIntegrity: listedToolchain.archives.build.integrity,
+  proofKitIntegrity: listedToolchain.archives.proofKit?.integrity,
+  proofSystem: { name: 'cargo-rattle', methodVersion: 1 },
+  bellVersion: '0.9.0',
 };
 
 type SpecLogEntry = {
@@ -63,29 +75,25 @@ type SpecLogEntry = {
 
 type SpecRun = {
   end: PlatformCheckRunEnd;
-  savedDocuments: PlatformCheckResultDocument[];
-  calls: string[];
-  // The calls of bell the process ender found when it was called, null when it was not called.
-  callsAtProcessesEnd: string[] | null;
+  savedDocuments: CheckResultDocument[];
   logEntries: SpecLogEntry[];
-  binFolderPath: string;
+  // null where the prover process was not started.
+  job: ProverJob | null;
+  // Whether the prover process had run when the processes of the user were ended; null when they were not.
+  wasProverRunAtProcessesEnd: boolean | null;
+  proverEnvNames: string[];
   homeFolderPath: string;
-};
-
-const buildCheckOutputLine = (packages: unknown[]): string =>
-{
-  return JSON.stringify(buildCheckOutput(packages));
 };
 
 const buildSpecEnvironment = (timeoutSeconds: number): CheckerEnvironment =>
 {
   const environment = parseCheckerEnvironment({
     PLATFORM_CHECK_RUN_ID: 'run-spec',
-    PLATFORM_CHECK_NAME: 'acme__parser',
-    PLATFORM_CHECK_VERSION: '1.4.0',
-    PLATFORM_CHECK_RATTLE: CHECK_RATTLE,
+    PLATFORM_CHECK_NAME: checkIdentity.name,
+    PLATFORM_CHECK_VERSION: checkIdentity.version,
+    PLATFORM_CHECK_COMPILER: COMPILER_KEY,
     PLATFORM_CHECK_TIMEOUT_SECONDS: String(timeoutSeconds),
-    PLATFORM_CHECK_REGISTRY_URL: REGISTRY_URL,
+    PLATFORM_CHECK_REGISTRY_URL: 'https://registry.example.com',
     PLATFORM_CHECK_REGISTRY_BUCKET_NAME: 'registry-objects',
     PLATFORM_CHECK_RESULTS_BUCKET_NAME: 'platform-check-results',
     PLATFORM_CHECK_RESULT_FOLDER: 'runs',
@@ -100,16 +108,34 @@ const buildSpecEnvironment = (timeoutSeconds: number): CheckerEnvironment =>
   return environment.value;
 };
 
-const loadCalls = async (binFolderPath: string): Promise<string[]> =>
+const buildRegistryObjects = (checkedPackages: CheckedPackage[]): Map<string, Buffer> =>
 {
-  const text = await readFile(join(binFolderPath, 'calls.log'), 'utf8').catch(() => '');
+  const compiler = checkIdentity.compiler;
 
-  return text.split('\n').filter((line) => line !== '');
+  return new Map([
+    ...checkedPackages.map((entry) => [buildTarballKey(entry.name, entry.version), entry.tarball] as const),
+    [
+      buildCompilerArchiveKey({
+        compiler: compiler,
+        kind: 'build',
+        integrity: listedToolchain.archives.build.integrity,
+      }),
+      toolchainArchives.build,
+    ],
+    [
+      buildCompilerArchiveKey({
+        compiler: compiler,
+        kind: 'proof-kit',
+        integrity: listedToolchain.archives.proofKit?.integrity ?? listedToolchain.archives.build.integrity,
+      }),
+      toolchainArchives['proof-kit'],
+    ],
+  ]);
 };
 
-const loadEnvNames = async (binFolderPath: string, subcommand: BellSubcommand): Promise<string[]> =>
+const loadEnvNames = async (folderPath: string): Promise<string[]> =>
 {
-  const text = await readFile(join(binFolderPath, `${subcommand}.env`), 'utf8');
+  const text = await readFile(join(folderPath, 'env'), 'utf8').catch(() => '');
   // The shell sets these itself.
   const shellNames = new Set(['PWD', 'OLDPWD', 'SHLVL', '_']);
 
@@ -119,13 +145,33 @@ const loadEnvNames = async (binFolderPath: string, subcommand: BellSubcommand): 
     .toSorted();
 };
 
+const loadJob = async (folderPath: string): Promise<ProverJob | null> =>
+{
+  const argumentsText = await readFile(join(folderPath, 'arguments'), 'utf8').catch(() => null);
+
+  if (argumentsText === null)
+  {
+    return null;
+  }
+
+  const [commandName, jobFilePath] = argumentsText.split('\n');
+
+  expect(commandName).toBe('prove');
+
+  return proverJobSchema.parse(JSON.parse(await readFile(jobFilePath ?? '', 'utf8')));
+};
+
 const runSpecCheck = async (params: {
-  checkAnswers?: FakeRegistryAnswer[];
-  bellAnswers?: Partial<Record<BellSubcommand, BellAnswer>>;
+  output?: ProverOutput;
+  exitCode?: number;
+  toolchainAnswer?: FakeRegistryAnswer;
+  checkAnswer?: FakeRegistryAnswer;
+  documentAnswer?: FakeRegistryAnswer;
+  // Stands before the bucket of the registry.
+  loadRegistryObject?: (key: string, signal: AbortSignal) => Promise<RegistryObjectLoad> | null;
   timeoutSeconds?: number;
-  save?: PlatformCheckResultSave;
+  save?: CheckResultSave;
   processesEnd?: ChildProcessOutcome;
-  now?: () => number;
 }): Promise<SpecRun> =>
 {
   if (process.getuid === undefined || process.getgid === undefined)
@@ -133,37 +179,52 @@ const runSpecCheck = async (params: {
     throw new Error('The spec runs on a POSIX system, which has user ids.');
   }
 
-  const binFolderPath = await createTemporaryFolder();
-  // bell prints its folder through pwd, which names the real path.
-  const homeFolderPath = await realpath(await createTemporaryFolder());
-  const bellPath = join(binFolderPath, 'bell');
+  const programFolderPath = await createTemporaryFolder();
+  const homeFolderPath = await createTemporaryFolder();
+  const programPath = join(programFolderPath, 'program.sh');
 
-  await writeFile(bellPath, FAKE_BELL_SCRIPT);
-  await chmod(bellPath, 0o755);
+  await writeFile(programPath, FAKE_PROGRAM_SCRIPT);
+  await writeFile(
+    join(programFolderPath, 'output'),
+    `${JSON.stringify(params.output ?? { kind: 'answered', answer: acceptedAnswer })}\n`,
+  );
+  await writeFile(join(programFolderPath, 'exit'), String(params.exitCode ?? 0));
 
-  for (const [subcommand, answer] of Object.entries(params.bellAnswers ?? {}))
-  {
-    await writeFile(join(binFolderPath, `${subcommand}.out`), `${answer.stdout}\n`);
-    await writeFile(join(binFolderPath, `${subcommand}.exit`), String(answer.exitCode));
-  }
-
+  const { parser, text } = await buildParserPackages();
+  const registryObjects = buildRegistryObjects([parser, text]);
   const registry = createFakeRegistry();
 
-  registry.answerRoute(CHECK_ROUTE, params.checkAnswers ?? [buildJsonAnswer(200, pendingCheck)]);
+  registry.answerRoute('GET /api/v1/toolchain-list', [
+    params.toolchainAnswer ?? buildJsonAnswer(200, { toolchains: [listedToolchain] }),
+  ]);
+  registry.answerRoute(
+    `GET /api/v1/packages/acme__parser/versions/1.4.0/checks/${encodeURIComponent(COMPILER_KEY)}`,
+    [params.checkAnswer ?? buildJsonAnswer(200, runningCheck)],
+  );
+  registry.answerRoute(`GET /api/v1/packages/${parserName}/document`, [
+    buildJsonAnswer(200, buildSpecPackageDocument({ ...parser, sizeBytes: parser.tarball.length })),
+  ]);
+  registry.answerRoute(`GET /api/v1/packages/${textName}/document`, [
+    params.documentAnswer
+      ?? buildJsonAnswer(200, buildSpecPackageDocument({ ...text, sizeBytes: text.tarball.length })),
+  ]);
 
-  const savedDocuments: PlatformCheckResultDocument[] = [];
+  const savedDocuments: CheckResultDocument[] = [];
   const logEntries: SpecLogEntry[] = [];
-  let callsAtProcessesEnd: string[] | null = null;
-  // Setting the ids of the own user needs no root, so the spec runs bell as the user that runs the spec.
-  const checkerUser = { name: 'checker', uid: process.getuid(), gid: process.getgid(), home: homeFolderPath };
+  let wasProverRunAtProcessesEnd: boolean | null = null;
 
   const end = await runPlatformCheck({
     environment: buildSpecEnvironment(params.timeoutSeconds ?? 3600),
     startedAtMs: STARTED_AT_MS,
     storage: {
-      loadRegistryObject: () =>
+      loadRegistryObject: (key, signal) =>
       {
-        return Promise.resolve({ kind: 'not-found' });
+        const bytes = registryObjects.get(key);
+        const load: RegistryObjectLoad = bytes === undefined
+          ? { kind: 'failed', reason: 'NoSuchKey' }
+          : { kind: 'found', body: Readable.from([bytes]) };
+
+        return params.loadRegistryObject?.(key, signal) ?? Promise.resolve(load);
       },
       saveResultDocument: (document) =>
       {
@@ -173,15 +234,19 @@ const runSpecCheck = async (params: {
       },
     },
     fetch: registry.fetch,
-    checkerUser: checkerUser,
-    pathVariable: `${binFolderPath}:${process.env['PATH'] ?? '/usr/bin:/bin'}`,
+    // Setting the ids of the own user needs no root, so the spec runs the program as the user that runs the spec.
+    checkerUser: { name: 'checker', uid: process.getuid(), gid: process.getgid(), home: homeFolderPath },
+    pathVariable: process.env['PATH'] ?? '/usr/bin:/bin',
+    programCommand: ['/bin/sh', programPath, programFolderPath],
+    toolchainsFolderPath: await createTemporaryFolder(),
+    bellVersion: versionSchema.parse('0.9.0'),
     endCheckerProcesses: async () =>
     {
-      callsAtProcessesEnd = await loadCalls(binFolderPath);
+      wasProverRunAtProcessesEnd = (await readdir(programFolderPath)).includes('arguments');
 
       return params.processesEnd ?? { kind: 'exited', exitCode: 0 };
     },
-    now: params.now ?? (() => STARTED_AT_MS),
+    now: () => STARTED_AT_MS,
     log: (event, facts) =>
     {
       logEntries.push({ event: event, facts: facts });
@@ -191,261 +256,229 @@ const runSpecCheck = async (params: {
   return {
     end: end,
     savedDocuments: savedDocuments,
-    calls: await loadCalls(binFolderPath),
-    callsAtProcessesEnd: callsAtProcessesEnd,
     logEntries: logEntries,
-    binFolderPath: binFolderPath,
+    job: await loadJob(programFolderPath),
+    wasProverRunAtProcessesEnd: wasProverRunAtProcessesEnd,
+    proverEnvNames: await loadEnvNames(programFolderPath),
     homeFolderPath: homeFolderPath,
   };
 };
 
-const findUndecidedReason = (run: SpecRun): CheckerLogFacts[string] | null =>
+const buildSavedDocument = (answer: CheckAnswer): unknown =>
 {
-  return run.logEntries.find((entry) => entry.event === 'check-undecided')?.facts['reason'] ?? null;
+  return { formatVersion: 2, ...checkIdentity, provenance: provenance, answer: answer };
 };
 
-// The port of the registry origin differs per run, so the call names it as origin.
-const formatCallsWithOrigin = (calls: string[]): string[] =>
+const buildNoVerdictDocument = (reason: unknown): unknown =>
 {
-  return calls.map((call) => call.replace(/registry=http:\/\/127\.0\.0\.1:\d+$/u, 'registry=origin'));
+  return {
+    formatVersion: 2,
+    ...checkIdentity,
+    provenance: provenance,
+    answer: { state: 'undecided', cause: { kind: 'no-verdict', message: reason } },
+  };
 };
+
+afterEach(async () =>
+{
+  await removeTemporaryFolders();
+});
 
 describe('runPlatformCheck', () =>
 {
-  it('installs against the registry origin, checks without it, ends the processes, and saves accepted', async () =>
+  it('hands the listed versions and the toolchain to the prover process, and saves its answer', async () =>
   {
-    const run = await runSpecCheck({
-      bellAnswers: {
-        check: {
-          stdout: buildCheckOutputLine([
-            dependencyEntry,
-            acceptedVersionEntry,
-            rootEntry,
-          ]),
-          exitCode: 0,
-        },
-      },
-    });
+    const run = await runSpecCheck({});
+    const job = run.job;
 
     expect(run.end).toBe('result-saved');
-    expect(run.savedDocuments).toEqual([{ ...resultIdentity, provenance: checkProvenance, state: 'accepted' }]);
-    const projectFolderPath = join(run.homeFolderPath, 'project');
-
-    expect(formatCallsWithOrigin(run.calls)).toEqual([
-      `toolchain install ${CHECK_RATTLE} --proof-kit --json | cwd=${projectFolderPath} | registry=origin`,
-      `install --json | cwd=${projectFolderPath} | registry=origin`,
-      `check --json --timeout 3550 | cwd=${projectFolderPath} | registry=none`,
+    expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
+    expect(job?.rootName).toBe(parserName);
+    expect(job?.packages.map((entry) => `${entry.name} ${entry.version}`)).toEqual([
+      'acme__parser 1.4.0',
+      'core_text 2.0.1',
     ]);
-    expect(run.callsAtProcessesEnd).toEqual(run.calls);
-    expect(run.logEntries).toContainEqual({
-      event: 'command-stderr',
-      facts: { command: 'bell check --json --timeout 3550', line: 'stderr of check' },
+    expect(job?.toolchain.integrities).toEqual({
+      compilerIntegrity: provenance.compilerIntegrity,
+      buildIntegrity: provenance.buildIntegrity,
+      proofKitIntegrity: provenance.proofKitIntegrity,
     });
-    expect(run.logEntries.at(-1)).toEqual({ event: 'result-saved', facts: { state: 'accepted' } });
+    expect(await readFile(join(job?.toolchain.folderPath ?? '', 'VERSION'), 'utf8')).toBe('version 0.1.0-preview.3\n');
+    expect(job?.proofDeadlineMs).toBe(STARTED_AT_MS + 3_560_000);
+    expect(await readdir(run.homeFolderPath)).toEqual(['job.json', 'tarballs', 'tmp', 'work']);
   });
 
-  it('logs how long each command of bell took', async () =>
+  it('ends the processes of the user once the prover process ended, and logs its steps', async () =>
   {
-    let nowMs = STARTED_AT_MS;
+    const run = await runSpecCheck({});
 
-    const run = await runSpecCheck({
-      bellAnswers: {
-        check: { stdout: buildCheckOutputLine([dependencyEntry, acceptedVersionEntry]), exitCode: 0 },
-      },
-      // Each read of the clock finds it two seconds later than the read before.
-      now: () =>
-      {
-        nowMs += 2000;
-
-        return nowMs;
-      },
-    });
-
-    const endedCommands = run.logEntries.filter((entry) => entry.event === 'command-ended').map((entry) =>
-    {
-      return entry.facts;
-    });
-
-    expect(endedCommands).toEqual([
-      {
-        command: `bell toolchain install ${CHECK_RATTLE} --proof-kit --json`,
-        outcome: 'exited with the code 0',
-        durationMs: 2000,
-      },
-      { command: 'bell install --json', outcome: 'exited with the code 0', durationMs: 2000 },
-      { command: 'bell check --json --timeout 3540', outcome: 'exited with the code 0', durationMs: 2000 },
+    expect(run.wasProverRunAtProcessesEnd).toBe(true);
+    expect(run.logEntries).toEqual([
+      { event: 'step-ended', facts: { step: 'toolchain', durationMs: 0 } },
+      { event: 'step-ended', facts: { step: 'tarballs', durationMs: 0 } },
+      { event: 'prover-stderr', facts: { line: 'a line of the tool' } },
+      { event: 'step-ended', facts: { step: 'proof', durationMs: 0 } },
+      { event: 'check-answered', facts: { state: 'accepted', cause: 'proved' } },
+      { event: 'result-saved', facts: { state: 'accepted' } },
     ]);
   });
 
-  it('writes the project of the check and runs bell with the allowlisted env alone', async () =>
+  it('starts the prover process with the allowlisted env alone', async () =>
   {
-    const run = await runSpecCheck({
-      bellAnswers: {
-        check: {
-          stdout: buildCheckOutputLine([dependencyEntry, acceptedVersionEntry]),
-          exitCode: 0,
-        },
-      },
-    });
+    const run = await runSpecCheck({});
 
-    const manifest = manifestSchema.parse(
-      JSON.parse(await readFile(join(run.homeFolderPath, 'project', 'rattlebell.json'), 'utf8')),
-    );
-
-    expect(manifest.failedProofDependencies).toEqual({ acme__parser: '1.4.0', core_text: '2.0.1' });
-    expect(await readFile(join(run.homeFolderPath, 'project', 'src', 'lib.rt'), 'utf8')).toBe('');
-    expect(await loadEnvNames(run.binFolderPath, 'install')).toEqual([
-      'HOME',
-      'LANG',
-      'PATH',
-      'RATTLEBELL_HOME',
-      'RATTLEBELL_REGISTRY',
-      'TMPDIR',
-      'USER',
-    ]);
-    expect(await loadEnvNames(run.binFolderPath, 'check')).toEqual([
-      'HOME',
-      'LANG',
-      'PATH',
-      'RATTLEBELL_HOME',
-      'TMPDIR',
-      'USER',
-    ]);
+    expect(run.proverEnvNames).toEqual(['HOME', 'LANG', 'PATH', 'TMPDIR', 'USER']);
   });
 
-  it('saves refused for a check that exits 2 with a refusal', async () =>
+  it('names the timeout of the check where the prover process ran out of time', async () =>
   {
-    const run = await runSpecCheck({
-      bellAnswers: {
-        check: { stdout: buildCheckOutputLine([dependencyEntry, goalFailedVersionEntry]), exitCode: 2 },
-      },
-    });
+    const run = await runSpecCheck({ output: { kind: 'timed-out' } });
 
-    expect(run.end).toBe('result-saved');
     expect(run.savedDocuments).toEqual([
-      { ...resultIdentity, provenance: checkProvenance, state: 'refused', refusal: goalFailedRefusal },
+      buildSavedDocument({ state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 3600 } }),
     ]);
-    expect(findUndecidedReason(run)).toBeNull();
   });
 
-  it('saves undecided with the reason the output of bell check gives, once the processes ended', async () =>
+  it.each<{ title: string; run: Parameters<typeof runSpecCheck>[0]; reason: string; }>([
+    {
+      title: 'the prover process names a fault',
+      run: { output: { kind: 'failed', reason: 'the disk is full' } },
+      reason: 'the disk is full',
+    },
+    {
+      title: 'the prover process fails, whatever it printed',
+      run: { exitCode: 1 },
+      reason: 'the prover process exited with the code 1',
+    },
+    {
+      title: 'the processes of the user did not end',
+      run: { processesEnd: { kind: 'timed-out', exitCode: null } },
+      reason: 'the end of the processes of the checker user was stopped by its timeout',
+    },
+  ])('saves undecided with its reason where $title', async (testCase) =>
   {
-    const run = await runSpecCheck({
-      bellAnswers: {
-        check: {
-          stdout: buildCheckOutputLine([
-            dependencyEntry,
-            { name: 'acme__parser', version: '1.4.0', state: 'undecided', cause: { kind: 'timed-out' } },
-          ]),
-          exitCode: 3,
-        },
-      },
-    });
+    const run = await runSpecCheck(testCase.run);
 
     expect(run.end).toBe('result-saved');
-    expect(run.savedDocuments).toEqual([{ ...undecidedDocument, provenance: checkProvenance }]);
-    expect(findUndecidedReason(run)).toBe('bell check answered undecided for the version under check');
-    expect(run.callsAtProcessesEnd).toHaveLength(3);
+    expect(run.savedDocuments).toEqual([buildNoVerdictDocument(testCase.reason)]);
+    expect(run.logEntries).toContainEqual({ event: 'check-undecided', facts: { reason: testCase.reason } });
   });
 
-  it('saves undecided for a failed install, runs no build, and still ends the processes', async () =>
-  {
-    const run = await runSpecCheck({
-      bellAnswers: { install: { stdout: '{"ok":false}', exitCode: 1 } },
-    });
-
-    expect(run.savedDocuments).toEqual([undecidedDocument]);
-    expect(findUndecidedReason(run)).toBe('bell install --json exited with the code 1');
-    expect(run.calls).toHaveLength(2);
-    expect(run.callsAtProcessesEnd).toEqual(run.calls);
-  });
-
-  it('names the error code the --json output of a failed install gives in the undecided reason', async () =>
-  {
-    const run = await runSpecCheck({
-      bellAnswers: {
-        install: {
-          stdout: JSON.stringify({
-            ok: false,
-            error: { code: 'registry-unreachable', message: 'the registry did not answer', fix: 'try again' },
-          }),
-          exitCode: 1,
+  it.each<{ title: string; run: Parameters<typeof runSpecCheck>[0]; reason: RegExp; }>([
+    {
+      title: 'the registry does not know the check',
+      run: { checkAnswer: buildJsonAnswer(404, { code: 'not-found', message: 'No such check.', fix: 'Queue it.' }) },
+      reason: /^the registry answered the check with the error not-found$/u,
+    },
+    {
+      title: 'the check is of another version',
+      run: { checkAnswer: buildJsonAnswer(200, { ...runningCheck, version: '1.5.0' }) },
+      reason: /^the registry answered a check of another version or compiler$/u,
+    },
+    {
+      title: 'the check does not run',
+      run: { checkAnswer: buildJsonAnswer(200, { ...runningCheck, progress: 'queued' }) },
+      reason: /^the check is queued, not running$/u,
+    },
+    {
+      title: 'the registry does not know a package',
+      run: { documentAnswer: buildJsonAnswer(404, { code: 'not-found', message: 'No such package.', fix: 'Look.' }) },
+      reason: /^the registry answered a package of the check with the error not-found$/u,
+    },
+    {
+      title: 'the registry lists no such version',
+      run: { documentAnswer: buildJsonAnswer(200, { name: textName, owner: 'acme', versions: [] }) },
+      reason: /^the registry lists no published version 2\.0\.1 of core_text$/u,
+    },
+    {
+      title: 'an archive of the toolchain does not load',
+      run: {
+        loadRegistryObject: (key) =>
+        {
+          return key.startsWith('compilers/') ? Promise.resolve({ kind: 'failed', reason: 'AccessDenied' }) : null;
         },
+      },
+      reason: /archive of the toolchain could not be loaded: AccessDenied$/u,
+    },
+    {
+      title: 'a tarball does not load',
+      run: {
+        loadRegistryObject: (key) =>
+        {
+          return key.startsWith('tarballs/') ? Promise.resolve({ kind: 'failed', reason: 'NoSuchKey' }) : null;
+        },
+      },
+      reason: /^the tarball of acme__parser 1\.4\.0 could not be loaded: NoSuchKey$/u,
+    },
+    {
+      title: 'a tarball is not the listed one',
+      run: {
+        loadRegistryObject: (key) =>
+        {
+          return key.startsWith('tarballs/')
+            ? Promise.resolve({ kind: 'found', body: Readable.from([Buffer.from('another tarball')]) })
+            : null;
+        },
+      },
+      reason: /^the tarball of acme__parser 1\.4\.0 is not the listed one: .+/u,
+    },
+  ])('saves undecided, and starts no prover process, where $title', async (testCase) =>
+  {
+    const run = await runSpecCheck(testCase.run);
+
+    expect(run.savedDocuments).toEqual([buildNoVerdictDocument(expect.stringMatching(testCase.reason))]);
+    expect(run.job).toBeNull();
+    expect(run.wasProverRunAtProcessesEnd).toBeNull();
+  });
+
+  it('saves timed-out for a load the hard stop aborts', async () =>
+  {
+    const run = await runSpecCheck({
+      // The hard stop stands 30 s before the timeout.
+      timeoutSeconds: 31,
+      loadRegistryObject: (key, signal) =>
+      {
+        if (!key.startsWith('tarballs/'))
+        {
+          return null;
+        }
+
+        return new Promise((resolve) =>
+        {
+          signal.addEventListener('abort', () =>
+          {
+            resolve({ kind: 'failed', reason: 'AbortError' });
+          });
+        });
       },
     });
 
-    expect(run.savedDocuments).toEqual([undecidedDocument]);
-    expect(findUndecidedReason(run)).toBe(
-      'bell install --json exited with the code 1 with the error registry-unreachable',
-    );
-    expect(run.calls).toHaveLength(2);
+    expect(run.savedDocuments).toEqual([
+      buildSavedDocument({ state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 31 } }),
+    ]);
   });
 
-  it('saves undecided for a check that is not pending, and runs no command', async () =>
+  it.each([
+    { title: 'does not answer the list', answer: { kind: 'unreachable' as const }, reason: 'registry-unreachable' },
+    {
+      title: 'lists the compiler without a proof kit',
+      answer: buildJsonAnswer(200, {
+        toolchains: [{ ...listedToolchain, archives: { ...listedToolchain.archives, proofKit: null } }],
+      }),
+      reason: 'the registry lists no toolchain with a proof kit for the compiler',
+    },
+  ])('saves nothing where the registry $title, since no answer has a provenance', async (testCase) =>
   {
-    const run = await runSpecCheck({
-      checkAnswers: [
-        buildJsonAnswer(200, { ...pendingCheck, state: 'accepted', finishedAt: '2026-12-20T11:00:00.000Z' }),
-      ],
-    });
+    const run = await runSpecCheck({ toolchainAnswer: testCase.answer });
 
-    expect(run.savedDocuments).toEqual([undecidedDocument]);
-    expect(findUndecidedReason(run)).toBe('the check is accepted, not pending');
-    expect(run.calls).toEqual([]);
-    expect(run.callsAtProcessesEnd).toBeNull();
-  });
-
-  it('saves undecided for a check the registry does not answer', async () =>
-  {
-    const run = await runSpecCheck({
-      checkAnswers: [
-        buildJsonAnswer(404, { code: 'not-found', message: 'No such check.', fix: 'Queue the check.' }),
-      ],
-    });
-
-    expect(run.savedDocuments).toEqual([undecidedDocument]);
-    expect(findUndecidedReason(run)).toBe('the registry answered the check with the error not-found');
-    expect(run.calls).toEqual([]);
-  });
-
-  it('saves undecided once the deadline leaves bell check no budget, and runs no build', async () =>
-  {
-    const run = await runSpecCheck({ timeoutSeconds: 50 });
-
-    expect(run.savedDocuments).toEqual([undecidedDocument]);
-    expect(findUndecidedReason(run)).toBe('the deadline leaves bell check less than one second');
-    expect(run.calls.map((call) => call.split(' ')[0])).toEqual(['toolchain', 'install']);
-  });
-
-  it('saves undecided when the processes of the checker user did not end', async () =>
-  {
-    const run = await runSpecCheck({
-      bellAnswers: {
-        check: {
-          stdout: buildCheckOutputLine([dependencyEntry, acceptedVersionEntry]),
-          exitCode: 0,
-        },
-      },
-      processesEnd: { kind: 'timed-out', exitCode: null },
-    });
-
-    expect(run.savedDocuments).toEqual([undecidedDocument]);
-    expect(findUndecidedReason(run)).toBe(
-      'the end of the processes of the checker user was stopped by its timeout',
-    );
+    expect(run.end).toBe('toolchain-not-listed');
+    expect(run.savedDocuments).toEqual([]);
+    expect(run.logEntries).toEqual([{ event: 'toolchain-not-listed', facts: { reason: testCase.reason } }]);
   });
 
   it('ends with result-not-saved for a failed save, and logs it', async () =>
   {
-    const run = await runSpecCheck({
-      bellAnswers: {
-        check: {
-          stdout: buildCheckOutputLine([dependencyEntry, acceptedVersionEntry]),
-          exitCode: 0,
-        },
-      },
-      save: { kind: 'failed', reason: 'AccessDenied' },
-    });
+    const run = await runSpecCheck({ save: { kind: 'failed', reason: 'AccessDenied' } });
 
     expect(run.end).toBe('result-not-saved');
     expect(run.logEntries.at(-1)).toEqual({ event: 'result-not-saved', facts: { reason: 'AccessDenied' } });

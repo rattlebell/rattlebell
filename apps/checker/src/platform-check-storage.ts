@@ -1,15 +1,9 @@
-import type { PlatformCheckResultDocument } from '@rattlebell/contract/platform-checks';
+import type { CheckResultDocument } from '@rattlebell/contract/checks';
 import type { Readable } from 'node:stream';
 
 type RegistryObjectLoadFound = {
   kind: 'found';
   body: Readable;
-  // null when the store named no length.
-  contentLength: number | null;
-};
-
-type RegistryObjectLoadNotFound = {
-  kind: 'not-found';
 };
 
 type RegistryObjectLoadFailed = {
@@ -17,22 +11,23 @@ type RegistryObjectLoadFailed = {
   reason: string;
 };
 
-export type RegistryObjectLoad = RegistryObjectLoadFound | RegistryObjectLoadNotFound | RegistryObjectLoadFailed;
+export type RegistryObjectLoad = RegistryObjectLoadFound | RegistryObjectLoadFailed;
 
-type PlatformCheckResultSaveSaved = {
+type CheckResultSaveSaved = {
   kind: 'saved';
 };
 
-type PlatformCheckResultSaveFailed = {
+type CheckResultSaveFailed = {
   kind: 'failed';
   reason: string;
 };
 
-export type PlatformCheckResultSave = PlatformCheckResultSaveSaved | PlatformCheckResultSaveFailed;
+export type CheckResultSave = CheckResultSaveSaved | CheckResultSaveFailed;
 
 // The port of the run onto the objects it reads from the registry bucket, by the keys of registry-layout.ts, and the
 // one it writes.
 export type PlatformCheckStorage = {
-  loadRegistryObject: (key: string) => Promise<RegistryObjectLoad>;
-  saveResultDocument: (document: PlatformCheckResultDocument) => Promise<PlatformCheckResultSave>;
+  // An abort of the signal ends the load and the body.
+  loadRegistryObject: (key: string, signal: AbortSignal) => Promise<RegistryObjectLoad>;
+  saveResultDocument: (document: CheckResultDocument) => Promise<CheckResultSave>;
 };
