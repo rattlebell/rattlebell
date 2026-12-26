@@ -28,12 +28,15 @@ vi.mock('../lib/project-files.ts', { spy: true });
 
 const INPUT = { options: { timeout: null }, positionals: [] };
 
-const REFUSED: CheckAnswer = {
+const refusedAnswer: CheckAnswer = {
   state: 'refused',
   cause: { kind: 'goals-unproved', goals: [specOpenGoal], goalCount: 1 },
 };
-const UNDECIDED: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 5 } };
-const UNCHECKABLE: CheckAnswer = { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['choice'] } };
+const undecidedAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 5 } };
+const uncheckableAnswer: CheckAnswer = {
+  state: 'uncheckable',
+  cause: { kind: 'setting-unsupported', settings: ['choice'] },
+};
 
 const buildCheckResult = (answers: CheckAnswer[]): CheckResult =>
 {
@@ -54,7 +57,7 @@ describe('checkCommand', () =>
 {
   it('answers per package, with what proved it, from a run in a new folder it removes', async () =>
   {
-    const crates = [buildSpecCrateAnswer('geometry', specAcceptedAnswer), buildSpecCrateAnswer('app', REFUSED)];
+    const crates = [buildSpecCrateAnswer('geometry', specAcceptedAnswer), buildSpecCrateAnswer('app', refusedAnswer)];
     const contentsAtStart: string[][] = [];
     const proofSystem = createSpecProofSystem({
       proveProject: async (run) =>
@@ -147,9 +150,9 @@ describe('checkCommand', () =>
     const result: CheckResult = {
       ...buildCheckResult([]),
       packages: [
-        buildSpecCrateAnswer('geometry', REFUSED),
+        buildSpecCrateAnswer('geometry', refusedAnswer),
         buildSpecCrateAnswer('shapes', specDependencyRefusedAnswer),
-        buildSpecCrateAnswer('app', UNDECIDED),
+        buildSpecCrateAnswer('app', undecidedAnswer),
       ],
     };
 
@@ -164,10 +167,10 @@ app 1.0.0: undecided, since the timeout of 5 seconds stopped the proof
 
   it.each([
     { title: 'every package is accepted', answers: [specAcceptedAnswer, specAcceptedAnswer], status: 0 },
-    { title: 'a package is refused', answers: [specAcceptedAnswer, REFUSED], status: 2 },
-    { title: 'a package is refused beside an undecided one', answers: [UNDECIDED, REFUSED], status: 2 },
-    { title: 'a package is undecided', answers: [specAcceptedAnswer, UNDECIDED], status: 3 },
-    { title: 'a package is uncheckable', answers: [UNCHECKABLE, specAcceptedAnswer], status: 3 },
+    { title: 'a package is refused', answers: [specAcceptedAnswer, refusedAnswer], status: 2 },
+    { title: 'a package is refused beside an undecided one', answers: [undecidedAnswer, refusedAnswer], status: 2 },
+    { title: 'a package is undecided', answers: [specAcceptedAnswer, undecidedAnswer], status: 3 },
+    { title: 'a package is uncheckable', answers: [uncheckableAnswer, specAcceptedAnswer], status: 3 },
   ])('exits with $status when $title', (testCase) =>
   {
     expect(checkCommand.exitStatus?.(buildCheckResult(testCase.answers))).toBe(testCase.status);

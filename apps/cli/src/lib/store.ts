@@ -101,10 +101,9 @@ export type PackageStore = {
   loadLinkedProjects: () => Promise<BellResult<LinkedProject[]>>;
   // Deletes the record and the work folders of the project with the claims of their runs. A record already gone counts as deleted.
   deleteLinkedProject: (project: LinkedProjectGone) => Promise<BellResult<null>>;
-  // Lends the folder a command keeps for the project between its runs to one run, until it answers or throws; a second
-  // one meanwhile ends with project-busy and never starts. The folder is created for the user alone, and the project
-  // recorded, so a prune deletes the folder with the record. It stands in the store because a clone or a pull can bring
-  // files into a project, and a run trusts what it finds in its work folder.
+  // Lends the kept folder of a command to one run; a second one meanwhile ends with project-busy and never starts.
+  // Records the project, so a prune deletes the folder with it. The folder stands in the store, for the user alone,
+  // because a clone can bring files into a project, and a run trusts what it finds in its work folder.
   runInProjectWorkFolder: <T>(params: {
     projectFolderPath: string;
     name: ProjectWorkFolderName;

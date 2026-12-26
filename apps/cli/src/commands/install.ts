@@ -21,7 +21,7 @@ import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 import type { Command, CommandContext } from '../command.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
 import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
-import type { MovedProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
+import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { PackageStore } from '../lib/store.ts';
 import type {
   AnsweredLockedVersion,
@@ -77,8 +77,15 @@ export type InstallCommandResult = InstallResult & {
   move: InstallMove;
 };
 
+type InstallFiles = ProjectFiles & {
+  // Left out by a load that moves no project of bell before 0.9.0 over.
+  move?: ProjectMove;
+};
+
+type LoadInstallFiles = (projectFolderPath: string) => Promise<BellResult<InstallFiles>>;
+
 // Everything an install reads of the disk.
-type InstallInputs = MovedProjectFiles & {
+type InstallInputs = InstallFiles & {
   // The manifest the command asks for, built from the one of the project.
   draft: ProjectManifest;
   // The path dependencies of the draft, so one the command removes is not read.
@@ -127,7 +134,7 @@ const loadMovedDraft = async (
   loadToolchains: LoadToolchains,
 ): Promise<BellResult<ProjectManifest>> =>
 {
-  if (inputs.move.oldPin === null)
+  if (inputs.move === undefined || inputs.move.oldPin === null)
   {
     return { success: true, value: inputs.draft };
   }
@@ -150,12 +157,11 @@ export const planResolvedInstall = async (params: {
   released: Set<PackageName>;
 }): Promise<BellResult<InstallPlan>> =>
 {
-  const pin = params.manifest.rattle;
   // Settled before the resolution, because its compiler judges the versions.
-  const toolchain: BellResult<LockedCompilerToolchain | null> = pin === null
+  const toolchain: BellResult<LockedCompilerToolchain | null> = params.manifest.rattle === null
     ? { success: true, value: null }
     : await loadToolchainEntry({
-      pin: pin,
+      pin: params.manifest.rattle,
       locked: params.lockfile?.toolchain ?? null,
       loadToolchains: params.loadToolchains,
     });
@@ -403,17 +409,6 @@ const loadLockedVersionReport = async (params: {
   });
 };
 
-type LoadInstallFiles = (projectFolderPath: string) => Promise<BellResult<MovedProjectFiles>>;
-
-const loadUnmovedProjectFiles: LoadInstallFiles = async (projectFolderPath) =>
-{
-  const files = await loadProjectFiles(projectFolderPath);
-
-  return files.success
-    ? { success: true, value: { ...files.value, move: { oldPin: null, hasOldLockfile: false } } }
-    : files;
-};
-
 const loadInstallInputs = async (params: {
   projectFolderPath: string;
   loadFiles: LoadInstallFiles;
@@ -444,7 +439,7 @@ type CheckedInstallPlan = InstallPlan & {
 
 type ProjectInstall = {
   // The files of the project as the install found them.
-  previous: MovedProjectFiles;
+  previous: InstallFiles;
   // The one the project holds now.
   pin: CompilerPin | null;
   result: InstallResult;
@@ -474,7 +469,7 @@ export const installProject = async (params: {
     {
       return loadInstallInputs({
         projectFolderPath: params.projectFolderPath,
-        loadFiles: params.loadFiles ?? loadUnmovedProjectFiles,
+        loadFiles: params.loadFiles ?? loadProjectFiles,
         buildDraft: params.buildDraft,
       });
     },
@@ -713,8 +708,13 @@ export const formatInstallSummary = (result: InstallResult): string =>
   return lines.join('\n');
 };
 
-const buildInstallMove = (move: ProjectMove, pin: CompilerPin | null): InstallMove =>
+const buildInstallMove = (move: ProjectMove | undefined, pin: CompilerPin | null): InstallMove =>
 {
+  if (move === undefined)
+  {
+    return { pin: null, hasReplacedLockfile: false };
+  }
+
   return {
     pin: move.oldPin === null || pin === null ? null : { oldPin: move.oldPin, newPin: pin },
     hasReplacedLockfile: move.hasOldLockfile,
@@ -759,7 +759,7 @@ export const installCommand: Command<'install', InstallCommandResult> = {
       context: context,
       projectFolderPath: projectFolderPath.value,
       // Only the flag itself replaces a file from before bell 0.9.0, never an environment without CI.
-      loadFiles: lockfileOption === false ? loadProjectFilesToMove : loadUnmovedProjectFiles,
+      loadFiles: lockfileOption === false ? loadProjectFilesToMove : loadProjectFiles,
       buildDraft: (manifest) => manifest,
       planInstall: async (inputs, resolveInstall) =>
       {

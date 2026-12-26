@@ -226,9 +226,8 @@ const proveInWorkFolder = async (params: {
   report: ReportCommandEvent;
 }): Promise<BellResult<ProveResult>> =>
 {
-  const projectFolderPath = params.opened.project.folderPath;
   const proofsRoot = await prepareProofsRoot({
-    projectFolderPath: projectFolderPath,
+    projectFolderPath: params.opened.project.folderPath,
     isDefaultTacticWanted: params.isDefaultTacticWanted,
     report: params.report,
   });
@@ -255,7 +254,9 @@ const proveInWorkFolder = async (params: {
   const rootCrate = packages.at(-1);
   const hasOpenRootGoal = rootCrate !== undefined && getOpenGoalCount(rootCrate) > 0;
 
-  if (hasOpenRootGoal && !proofsRoot.value.isLinked && await isProofsRootMissing(projectFolderPath))
+  if (
+    hasOpenRootGoal && !proofsRoot.value.isLinked && await isProofsRootMissing(params.opened.project.folderPath)
+  )
   {
     params.report({
       kind: 'notice',
