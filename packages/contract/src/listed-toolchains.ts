@@ -48,7 +48,7 @@ const importedToolchainSchema = z.object({
   }),
   // The archive of the release, which the registry checked against the SHA-256 it pins before it unpacked it.
   upstreamArchive: listedArchiveSchema.extend({ url: z.url({ protocol: /^https$/u }) }),
-  // For a reader alone: a release imported late is not newer for it.
+  // A release imported late is not newer for it: this orders only what sortCompilersNewestFirst does not tell apart.
   importedAt: z.iso.datetime(),
   // The compiler the registry built from the source of the same commit; null until that build has finished.
   rebuild: z.object({ build: toolchainBuildSchema, compilerIntegrity: integritySchema }).nullable(),
@@ -78,8 +78,8 @@ const knownToolchainMarkerSchema = buildKindMarkerSchema(listedToolchainSchema)
 // The toolchains of the registry. It changes only by adding fields and entries, so its schemas drop what they do not
 // know.
 export const toolchainListSchema = z.object({
-  // As sortCompilersNewestFirst orders them. Of compilers it does not tell apart, such as two commits of one version, the
-  // one with the latest importedAt or verifiedAt stands first.
+  // As sortCompilersNewestFirst orders them. Of compilers it does not tell apart, such as two commits of one version,
+  // the one with the latest importedAt or verifiedAt stands first.
   toolchains: buildKnownListSchema({ entry: listedToolchainSchema, marker: knownToolchainMarkerSchema }),
 });
 
