@@ -30,6 +30,9 @@ export type StoreFolders<TKey> = {
   getFolderPath: (key: TKey) => string;
 };
 
+// Completes the unpacked tree while it is still writable and outside the store; a failure places nothing.
+type PrepareTree = (treeFolderPath: string) => Promise<BellResult<null>>;
+
 // A global store of unpacked archives.
 export type UnpackedArchiveStore<TKey> = StoreFolders<TKey> & {
   // Unpacks the archive into the store after its integrity holds; the folder of the key appears whole or not at all.
@@ -40,6 +43,7 @@ export type UnpackedArchiveStore<TKey> = StoreFolders<TKey> & {
     expectedIntegrity: Integrity;
     // The size of the archive the registry lists; null where the caller knows none, such as from a lockfile.
     expectedSizeBytes: number | null;
+    prepareTree?: PrepareTree;
   }) => Promise<BellResult<{ folderPath: string; }>>;
 };
 
@@ -61,7 +65,7 @@ export type ReplacingArchiveStore<TKey> = ReplacingArchiveStoreReader<TKey> & {
     archive: Readable;
     expectedIntegrity: Integrity;
     expectedSizeBytes: number;
-    prepareTree: (treeFolderPath: string) => Promise<BellResult<null>>;
+    prepareTree: PrepareTree;
   }) => Promise<BellResult<{ folderPath: string; }>>;
 };
 
@@ -236,7 +240,7 @@ const removeTreeWriteRights = async (entryPath: string): Promise<BellResult<null
     return stats;
   }
 
-  // chmod would follow a link out of the store; the rules of an archive refuse links anyway.
+  // chmod would follow the link, and what it leads to loses its write rights as an entry of its own.
   if (stats.value.isSymbolicLink())
   {
     return { success: true, value: null };
@@ -597,9 +601,21 @@ export const createUnpackedArchiveStore = <TKey>(
   const placeTreeKeepingStanding = async (params: {
     key: TKey;
     folderPath: string;
+    // null for a tree that is whole as its archive unpacks.
+    prepareTree: PrepareTree | null;
     workFolder: WorkFolder;
   }): Promise<BellResult<{ folderPath: string; }>> =>
   {
+    if (params.prepareTree !== null)
+    {
+      const prepared = await params.prepareTree(params.workFolder.treeFolderPath);
+
+      if (!prepared.success)
+      {
+        return prepared;
+      }
+    }
+
     // The top folder keeps its write right until it stands in place, as moveStoreFolderAside notes.
     const contentRemoved = await removeFolderContentWriteRights(params.workFolder.treeFolderPath);
 
@@ -652,7 +668,12 @@ export const createUnpackedArchiveStore = <TKey>(
         expectedSizeBytes: addition.expectedSizeBytes,
         placeUnpackedTree: (workFolder) =>
         {
-          return placeTreeKeepingStanding({ key: addition.key, folderPath: folderPath, workFolder: workFolder });
+          return placeTreeKeepingStanding({
+            key: addition.key,
+            folderPath: folderPath,
+            prepareTree: addition.prepareTree ?? null,
+            workFolder: workFolder,
+          });
         },
       });
     },
@@ -881,7 +902,7 @@ export const createReplacingArchiveStore = <TKey>(
   const placeTreeReplacing = async (params: {
     folderPath: string;
     expectedIntegrity: Integrity;
-    prepareTree: (treeFolderPath: string) => Promise<BellResult<null>>;
+    prepareTree: PrepareTree;
     workFolder: WorkFolder;
   }): Promise<BellResult<{ folderPath: string; }>> =>
   {
