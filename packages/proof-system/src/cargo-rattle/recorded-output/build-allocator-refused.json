@@ -1,0 +1,32 @@
+{
+  "commands": [
+    {
+      "name": "build",
+      "end": {
+        "kind": "exited",
+        "exitCode": 101
+      },
+      "stdout": [],
+      "stderr": [
+        "   Compiling acme__greeting v1.2.0 (/tmp/rattlebell-spec-exkM04/work/project)",
+        "error: two items have the id 0a7575dce5020cf0",
+        "error: could not compile `proof_root`"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "check",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [
+        "{\"reason\":\"check-finished\",\"version\":1,\"verdict\":\"checks\",\"proved\":false,\"exit_status\":0,\"errors\":0,\"warnings\":0,\"seconds\":0.127,\"message\":null}"
+      ],
+      "stderr": [
+        "note: nothing was proved: this read the code and checked its types, not its contracts; `cargo rattle prove` proves them."
+      ],
+      "proofRecord": null
+    }
+  ]
+}

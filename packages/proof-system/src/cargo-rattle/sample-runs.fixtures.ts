@@ -32,6 +32,7 @@ import {
   buildGreetingPackage,
   buildShoutPackage,
   buildShoutPackageWith,
+  greetingAllocatorPackage,
   greetingBazelFilePackage,
   greetingLenderPackage,
   greetingName,
@@ -221,6 +222,19 @@ pub fn shout_volume() -> u8 {
         },
       },
     ],
+  }),
+  buildProofSample({
+    title: 'refuses a library with an allocator of its own, which no program can link',
+    recordingName: 'allocator-refused',
+    packages: [greetingAllocatorPackage],
+    answers: [{
+      state: 'refused',
+      cause: {
+        kind: 'source-rejected',
+        message: '`acme__greeting` and `proof_root` both define `global::extern-Held`',
+        place: null,
+      },
+    }],
   }),
   buildProofSample({
     title: 'answers that it cannot check a crate that includes a file beside its code',
@@ -413,6 +427,17 @@ pub fn shout_volume() -> u8 {
     expected: buildSourcesRejected({
       crateName: appName,
       message: 'no object defines `acme__shout::extern-chosen_volume`',
+      place: null,
+    }),
+  }),
+  buildProjectSample({
+    title: 'rejects the build of a library with an allocator of its own, which no program can link',
+    recordingName: 'build-allocator-refused',
+    packages: [greetingAllocatorPackage],
+    method: 'buildProject',
+    expected: buildSourcesRejected({
+      crateName: greetingName,
+      message: 'two items have the id 0a7575dce5020cf0',
       place: null,
     }),
   }),
