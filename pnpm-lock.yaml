@@ -226,6 +226,9 @@ importers:
       '@rattlebell/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@rattlebell/proof-system':
+        specifier: workspace:*
+        version: link:../../packages/proof-system
       '@rattlebell/release':
         specifier: workspace:*
         version: link:../../packages/release
