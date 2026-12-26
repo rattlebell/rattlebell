@@ -9,7 +9,10 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import {
+  buildFixtureEntryBlocks,
   buildGzipTarball,
+  buildPaxBlock,
+  buildRawGzipTarball,
   buildToolchainTarball,
   buildZstdArchive,
   buildZstdPolyglotTarball,
@@ -385,6 +388,23 @@ describe('unpackArchive', () =>
 
     expect(run.result).toEqual({ success: true, value: null });
     expect(await fs.readlink(path.join(run.targetFolderPath, 'antt/bin/antt-4'))).toBe('antt');
+  }, 2000);
+
+  // The extraction of tar waits for ever on such a file too, so the walk before it has to refuse the archive.
+  it('refuses a package whose global pax header puts the top folder as a link target on a file', async () =>
+  {
+    const run = await unpackIntoWorkFolder({
+      bytes: buildRawGzipTarball({
+        blocks: [
+          buildPaxBlock({ fields: { linkpath: 'src' }, isGlobal: true }),
+          ...buildFixtureEntryBlocks({ path: 'src/lib.rt', type: 'File', mode: 0o644, body: 'fn main() {}' }),
+        ],
+      }),
+      rules: packageArchiveRules,
+    });
+
+    expect(run.result.success ? null : run.result.error.code).toBe('archive-entry-refused');
+    expect(await isPathPresent(run.targetFolderPath)).toBe(false);
   }, 2000);
 
   it.each([

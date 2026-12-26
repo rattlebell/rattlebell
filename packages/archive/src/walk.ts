@@ -196,6 +196,16 @@ export const walkArchive = <TValue, TRefusal>(params: {
       }
 
       const entry = toArchiveEntry(readEntry);
+
+      // A global pax header puts a link target on each entry after it, past the check of the parser. The extraction of
+      // tar reserves that path for a file too, and waits for ever when it is a folder above the file.
+      if (readEntry.linkpath !== undefined && (entry.kind === 'file' || entry.kind === 'directory'))
+      {
+        failWalk({ reason: 'unreadable', cause: 'an entry that is no link declares a link target' });
+
+        return;
+      }
+
       const decision = params.visitor.decideEntry(entry);
 
       switch (decision.kind)
