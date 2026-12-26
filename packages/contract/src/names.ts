@@ -37,13 +37,23 @@ const packageNameFaultMessages: Record<PackageNameFault, string> = {
 const PACKAGE_NAME_FIX =
   'Use lower-case letters and digits in segments joined by single underscores, such as file_path. Write a scoped name as @scope/name, which is the crate scope__name.';
 
+const splitPackageScope = (text: string): { scope: string | null; local: string; } =>
+{
+  const separatorIndex = text.indexOf(SCOPE_SEPARATOR);
+
+  if (separatorIndex === -1)
+  {
+    return { scope: null, local: text };
+  }
+
+  return { scope: text.slice(0, separatorIndex), local: text.slice(separatorIndex + SCOPE_SEPARATOR.length) };
+};
+
 // The name of a package within its scope: file_path for acme__file_path. A flat name stays as it is, and so does any
 // other text without the scope separator, such as a word of a search.
 export const removePackageScope = (text: string): string =>
 {
-  const separatorIndex = text.indexOf(SCOPE_SEPARATOR);
-
-  return separatorIndex === -1 ? text : text.slice(separatorIndex + SCOPE_SEPARATOR.length);
+  return splitPackageScope(text).local;
 };
 
 const findPackageNameFault = (text: string): PackageNameFault | null =>
@@ -58,9 +68,7 @@ const findPackageNameFault = (text: string): PackageNameFault | null =>
     return 'grammar';
   }
 
-  const separatorIndex = text.indexOf(SCOPE_SEPARATOR);
-  const scope = separatorIndex === -1 ? null : text.slice(0, separatorIndex);
-  const local = removePackageScope(text);
+  const { scope, local } = splitPackageScope(text);
 
   if (local.length > PACKAGE_LOCAL_NAME_MAX_LENGTH)
   {
@@ -194,14 +202,9 @@ export const toPackageNamePrefix = (query: string): string =>
 
 export const formatPackageDisplayName = (name: PackageName): string =>
 {
-  const separatorIndex = name.indexOf(SCOPE_SEPARATOR);
+  const { scope, local } = splitPackageScope(name);
 
-  if (separatorIndex === -1)
-  {
-    return name;
-  }
-
-  return `@${name.slice(0, separatorIndex)}/${removePackageScope(name)}`;
+  return scope === null ? name : `@${scope}/${local}`;
 };
 
 export const formatPackageDisplayNames = (names: PackageName[]): string =>
@@ -216,14 +219,9 @@ export const formatPackageVersionDisplayName = (name: PackageName, version: Vers
 
 export const getPackageScope = (name: PackageName): Scope | null =>
 {
-  const separatorIndex = name.indexOf(SCOPE_SEPARATOR);
+  const { scope } = splitPackageScope(name);
 
-  if (separatorIndex === -1)
-  {
-    return null;
-  }
-
-  return scopeSchema.parse(name.slice(0, separatorIndex));
+  return scope === null ? null : scopeSchema.parse(scope);
 };
 
 // null for a login that cannot start a crate name, such as one that starts with a digit.

@@ -49,7 +49,7 @@ describe('packageSearchTextSchema', () =>
 {
   it('parses a typed text into the text of the search', () =>
   {
-    expect(packageSearchTextSchema.parse(' @Rattlebell/JSON  fast ')).toBe('rattlebell__json fast');
+    expect(packageSearchTextSchema.parse(' @Acme/JSON  fast ')).toBe('acme__json fast');
   });
 
   it('takes the longest text and the most words', () =>

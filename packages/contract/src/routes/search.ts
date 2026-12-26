@@ -4,17 +4,15 @@ import { keywordQuerySchema } from '../keywords.ts';
 import { PACKAGE_SEARCH_OFFSET_MAX } from '../limits.ts';
 import { packageSearchTextSchema } from '../package-search.ts';
 import { buildOffsetCursorSchema } from './offset-cursor.ts';
-import { packageListingSchema } from './packages.ts';
+import { packageListingPageSchema, packageListingSchema } from './packages.ts';
 
 import type { RouteGroup } from './entry.ts';
 
-const packageSearchResultSchema = z.object({
-  // The best match first, at most PACKAGE_SEARCH_PAGE_SIZE.
-  packages: z.array(packageListingSchema),
+// The packages stand with the best match first, at most PACKAGE_SEARCH_PAGE_SIZE.
+const packageSearchResultSchema = packageListingPageSchema.extend({
   // Packages whose names resemble the text, at most SIMILAR_PACKAGE_MAX_COUNT and none of them in packages. Empty unless
   // hardly any package matched.
   similarPackages: z.array(packageListingSchema),
-  nextCursor: z.string().nullable(),
 });
 
 export type PackageSearchResult = z.infer<typeof packageSearchResultSchema>;
