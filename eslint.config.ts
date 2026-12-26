@@ -179,24 +179,46 @@ const toolchainUserPattern: ImportPattern = {
   allowTypeImports: true,
 };
 
-const getFilePatterns = (file: string): ImportPattern[] =>
+// Each with its spec.
+const RATTLE_MANIFEST_DECISION_FILES = 'apps/cli/src/resolve/rattle-manifest-write{,.spec}.ts';
+const RATTLE_MANIFEST_DISK_FILES = 'apps/cli/src/lib/rattle-manifest-file{,.spec}.ts';
+
+const rattleManifestPattern: ImportPattern = {
+  group: ['@rattlebell/contract/rattle-manifest'],
+  message:
+    'In apps/cli, resolve/rattle-manifest-write.ts and lib/rattle-manifest-file.ts alone know the format of Rattle.json.',
+};
+
+const getCliFolderPatterns = (file: string): ImportPattern[] =>
 {
   if (file.startsWith(LIB_FOLDER_PATH))
   {
-    return [...getPartPatterns(file), terminalFolderPattern, toolchainUserPattern];
+    return [toolchainUserPattern];
   }
 
   if (file.startsWith(DOCKER_FOLDER_PATH))
   {
-    return [...getPartPatterns(file), terminalFolderPattern, dockerUserPattern];
+    return [dockerUserPattern];
   }
 
-  if (file.startsWith('apps/cli/src/'))
+  return [];
+};
+
+const getFilePatterns = (file: string): ImportPattern[] =>
+{
+  if (!file.startsWith('apps/cli/src/'))
   {
-    return [...getPartPatterns(file), terminalFolderPattern];
+    return getPartPatterns(file);
   }
 
-  return getPartPatterns(file);
+  const patterns = [...getPartPatterns(file), terminalFolderPattern, ...getCliFolderPatterns(file)];
+
+  if (file === RATTLE_MANIFEST_DECISION_FILES || file === RATTLE_MANIFEST_DISK_FILES)
+  {
+    return patterns;
+  }
+
+  return [...patterns, rattleManifestPattern];
 };
 
 const restrictImports = (
@@ -226,6 +248,8 @@ const pureFiles: PureFile[] = [
   { file: 'packages/resolver/src/**' },
   { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
   { file: 'apps/cli/src/resolve/**' },
+  // After the folder that holds it, whose patterns would else stand.
+  { file: RATTLE_MANIFEST_DECISION_FILES },
   { file: 'apps/cli/src/update-notice/rules.ts' },
   { file: 'apps/cli/src/update-notice/update-command.ts' },
   { file: 'apps/cli/release/npm-release-tag.ts' },
@@ -286,8 +310,13 @@ export default defineConfig(
     ignores: [...terminalCallerFiles, 'apps/cli/src/testing/**'],
   }),
   restrictImports([`${LIB_FOLDER_PATH}**`], getFilePatterns(`${LIB_FOLDER_PATH}**`)),
+  restrictImports([RATTLE_MANIFEST_DISK_FILES], getFilePatterns(RATTLE_MANIFEST_DISK_FILES)),
   restrictImports([`${DOCKER_FOLDER_PATH}**`], getFilePatterns(`${DOCKER_FOLDER_PATH}**`)),
-  restrictImports(terminalCallerFiles, [...getPartPatterns('apps/cli/src/**'), terminalEntryPattern]),
+  restrictImports(terminalCallerFiles, [
+    ...getPartPatterns('apps/cli/src/**'),
+    terminalEntryPattern,
+    rattleManifestPattern,
+  ]),
   restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
   {
     files: ['apps/cli/src/**'],

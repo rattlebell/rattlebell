@@ -39,7 +39,7 @@ import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-p
 import { validateFrozenLockfile } from '../lib/lockfile.ts';
 import { loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
-import { CRATE_LINKS_FOLDER_PATH } from '../resolve/build-plan.ts';
+import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
 import { resolveDependencies } from '../resolve/resolve.ts';
 import { formatRefusedVersions, formatVersionRefusal, isCombinationRefusal } from '../resolve/version-refusals.ts';
