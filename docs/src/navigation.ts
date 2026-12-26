@@ -15,6 +15,7 @@ export const docNavigation: DocNavigationGroup[] = [
     slugs: [
       'package-names',
       'finding-packages',
+      'package-scores',
       'downloads',
       'logging-in',
       'publishing',

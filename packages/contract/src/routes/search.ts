@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
 import { keywordQuerySchema } from '../keywords.ts';
-import { PACKAGE_SEARCH_OFFSET_MAX } from '../limits.ts';
+import { PACKAGE_RANKING_OFFSET_MAX, PACKAGE_SEARCH_OFFSET_MAX } from '../limits.ts';
 import { packageSearchTextSchema } from '../package-search.ts';
 import { buildOffsetCursorSchema } from './offset-cursor.ts';
-import { packageListingPageSchema, packageListingSchema } from './packages.ts';
+import { datedPackageListingSchema, packageListingPageSchema, packageListingSchema } from './packages.ts';
 
 import type { RouteGroup } from './entry.ts';
 
@@ -16,6 +16,20 @@ const packageSearchResultSchema = packageListingPageSchema.extend({
 });
 
 export type PackageSearchResult = z.infer<typeof packageSearchResultSchema>;
+
+export const packageRankings = ['score', 'weekly-downloads', 'newest'] as const;
+
+const packageRankingSchema = z.enum(packageRankings);
+
+export type PackageRanking = z.infer<typeof packageRankingSchema>;
+
+const packageRankingPageSchema = z.object({
+  // At most PACKAGE_RANKING_PAGE_SIZE.
+  packages: z.array(datedPackageListingSchema),
+  nextCursor: z.string().nullable(),
+});
+
+export type PackageRankingPage = z.infer<typeof packageRankingPageSchema>;
 
 export const searchRoutes = {
   // The packages in which every word of the query starts a word of the name, a keyword, the owner, or a word of the
@@ -34,5 +48,20 @@ export const searchRoutes = {
       cursor: buildOffsetCursorSchema(PACKAGE_SEARCH_OFFSET_MAX).nullable().default(null),
     }),
     response: packageSearchResultSchema,
+  },
+  // Every package in one order, equal ones by name: the highest score first and those without one last, the most
+  // weeklyDownloads first, or the latest firstPublishedAt first. With a keyword, only the packages whose listing indexes
+  // it. Packages of every owner and of every check state appear, the examples too.
+  rankPackages: {
+    kind: 'json',
+    method: 'GET',
+    path: '/package-rankings',
+    accepts: [],
+    request: z.object({
+      ranking: packageRankingSchema,
+      keyword: keywordQuerySchema.nullable().default(null),
+      cursor: buildOffsetCursorSchema(PACKAGE_RANKING_OFFSET_MAX).nullable().default(null),
+    }),
+    response: packageRankingPageSchema,
   },
 } satisfies RouteGroup;

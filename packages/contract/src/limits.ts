@@ -94,3 +94,7 @@ export const PACKAGE_SEARCH_PAGE_SIZE = 20;
 export const SIMILAR_PACKAGE_MAX_COUNT = 5;
 // Where the last page of a search starts, so no request makes the registry rank and skip more.
 export const PACKAGE_SEARCH_OFFSET_MAX = 200;
+// The packages in one answer of rankPackages, bound by no schema either.
+export const PACKAGE_RANKING_PAGE_SIZE = 50;
+// Where the last page of a ranking starts, so no request makes the registry skip more.
+export const PACKAGE_RANKING_OFFSET_MAX = 10_000;

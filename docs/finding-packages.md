@@ -38,7 +38,7 @@ file_path 1.2.0: Paths of files, parsed and joined without surprises.
 
 A package whose every version was unpublished or [yanked](/docs/unpublishing#yanking) shows `(no version to add)` in place of its version. One whose proof the platform check refused shows `(the platform refused its proof)` behind its version. When no package matches, `bell search` says so.
 
-With `--json`, the result holds the words as the registry read them in `query`, the keyword in its normal form or `null`, and each package with its name, owner, description, newest published version that is not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, the time of its last change, and its weekly downloads. `hasMorePackages` says whether more packages match than `packages` holds, and `similarPackages` holds the packages with similar names; see [JSON output](/docs/json-output).
+With `--json`, the result holds the words as the registry read them in `query`, the keyword in its normal form or `null`, and each package with its name, owner, description, newest published version that is not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, the [score](/docs/package-scores) of the package or `null`, the time of its last change, and its weekly downloads. `hasMorePackages` says whether more packages match than `packages` holds, and `similarPackages` holds the packages with similar names; see [JSON output](/docs/json-output).
 
 ## bell info
 
@@ -79,6 +79,7 @@ Without a text, [/packages](/packages) lists every package in the order of their
 The page of a package is `/packages/<name>`, by its crate name, such as `/packages/acme__file_path`. It shows:
 
 - the owning scope;
+- the [score](/docs/package-scores), with a badge for each metric and the level of each dimension;
 - the weekly downloads, with a line of the last 52 weeks;
 - the line that adds the package to a project, such as `bell add @acme/file_path`;
 - the newest published version that is not yanked, in detail: its description, license, publisher, repository, keywords, targets, integrity, dependencies, and the proof status its publisher declared, which the registry has not verified;
@@ -88,3 +89,15 @@ The page of a package is `/packages/<name>`, by its crate name, such as `/packag
 Below the detail of the newest published version that is not yanked, the link "Browse the files of <version>" opens the files of that version, so you can read its source before you depend on it. The files of a version are at `/packages/<name>/versions/<version>/files`, one folder at a time: folders first, each with the count and size of its files, then the files with their sizes, and the path of the folder above with a link to each folder of it. A file is at `/packages/<name>/versions/<version>/file/<path>` and shows as plain text, never rendered as HTML or Markdown. Each line number links to that line, such as `#L12`. A file larger than the registry shows, or one that is no UTF-8 text, shows its size instead; the tarball of the version holds it. Bidirectional control characters, which can make source read differently from what it compiles to, show as markers naming their code point, and a line above the text says the file holds them.
 
 Each keyword the registry indexes links to the list of the packages of that keyword. A package without a published version that is not yanked shows no install line and no detail. The repository is a link only when it is an `https` or `http` URL; the link shows the address it opens. How the downloads are counted is explained in [Downloads](/docs/downloads).
+
+### The score of a package
+
+The score says how much the contracts of a package tell you, from 0 to 100; [Package scores](/docs/package-scores) explains it. The website shows it:
+
+- on the home page, whose card "Highest score" names the packages with the highest ones;
+- on [/trending](/trending), beside the packages with the most weekly downloads and the newest ones;
+- on [/packages](/packages), which also sorts by score, the highest first and the packages without one last;
+- on the page of a package;
+- in the suggestions of the search.
+
+`bell` shows no score in its text yet; `bell search --json` holds it.

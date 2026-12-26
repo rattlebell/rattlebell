@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { packagesRoutes } from './packages.ts';
+import { packageListingSchema, packagesRoutes } from './packages.ts';
 
 const uncheckedFields = {
   name: 'acme__file_path',
@@ -18,8 +18,8 @@ describe.each([
     generation: 'new',
     page: packagesRoutes.searchPackages.response,
     trending: packagesRoutes.getTrendingPackageList.response,
-    state: { latestVersionCheckState: 'not-checked' },
-    nullState: { latestVersionCheckState: null },
+    state: { latestVersionCheckState: 'not-checked', score: 87 },
+    nullState: { latestVersionCheckState: null, score: null },
     otherState: { latestVersionPlatformCheckState: 'accepted' },
   },
   {
@@ -28,7 +28,7 @@ describe.each([
     trending: packagesRoutes.getTrendingPackages.response,
     state: { latestVersionPlatformCheckState: 'accepted' },
     nullState: { latestVersionPlatformCheckState: null },
-    otherState: { latestVersionCheckState: 'not-checked' },
+    otherState: { latestVersionCheckState: 'not-checked', score: 87 },
   },
 ])('the $generation package lists', (lists) =>
 {
@@ -36,7 +36,7 @@ describe.each([
   const entryOfBoth = { ...entry, ...lists.otherState };
   const versionlessEntry = { ...uncheckedFields, latestVersion: null, ...lists.nullState };
 
-  it('answer the check state under the name of their generation alone', () =>
+  it('answer the fields of their generation alone', () =>
   {
     expect(lists.page.parse({ packages: [entryOfBoth], nextCursor: null })).toEqual({
       packages: [entry],
@@ -59,5 +59,20 @@ describe.each([
     expect(lists.page.safeParse({ packages: [versionlessEntry], nextCursor: null }).success).toBe(true);
     expect(lists.trending.safeParse({ mostDownloaded: [], newest: newest }).success).toBe(true);
     expect(lists.trending.safeParse({ mostDownloaded: mostDownloaded, newest: [] }).success).toBe(false);
+  });
+});
+
+describe('packageListingSchema', () =>
+{
+  const scorelessListing = { ...uncheckedFields, latestVersionCheckState: 'accepted' };
+
+  it('reads the listing of a registry that sends no score as one without a score', () =>
+  {
+    expect(packageListingSchema.parse(scorelessListing)).toEqual({ ...scorelessListing, score: null });
+  });
+
+  it('refuses a score out of range', () =>
+  {
+    expect(packageListingSchema.safeParse({ ...scorelessListing, score: 101 }).success).toBe(false);
   });
 });
