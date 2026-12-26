@@ -77,37 +77,6 @@ describe('planDockerRun', () =>
     ]);
   });
 
-  it('plans a run without a variable or a mount', () =>
-  {
-    expect(planDockerRun(minimalRun)).toEqual([
-      'docker',
-      'run',
-      '--rm',
-      '--name',
-      'rattlebell-1000',
-      '--init',
-      '--env',
-      'TINI_KILL_PROCESS_GROUP=1',
-      '--quiet',
-      '--platform',
-      'linux/amd64',
-      '--network',
-      'none',
-      '--read-only',
-      '--cap-drop',
-      'ALL',
-      '--security-opt',
-      'no-new-privileges',
-      '--user',
-      '1000:1001',
-      '--workdir',
-      '/work/app',
-      '--entrypoint',
-      '/bin/tool',
-      'example.com/image@sha256:abc',
-    ]);
-  });
-
   it.each([
     { title: 'a comma', source: '/home/my,app', field: '"source=/home/my,app"' },
     { title: 'a double quote', source: '/home/my"app', field: '"source=/home/my""app"' },

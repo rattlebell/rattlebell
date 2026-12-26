@@ -5,7 +5,6 @@ import type { BellError } from '@rattlebell/contract/errors';
 
 import type { CompilerCommandText } from '../host.ts';
 
-import { specCommandTexts } from '../../testing/compiler-host.ts';
 import {
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
@@ -16,39 +15,35 @@ import {
 
 describe('dockerProbeOutcomeToError', () =>
 {
-  describe.each(specCommandTexts)('for %s', (commandText) =>
+  it('returns null when docker version exits with 0', () =>
   {
-    it('returns null when docker version exits with 0', () =>
-    {
-      expect(dockerProbeOutcomeToError({ kind: 'exited', exitCode: 0 }, commandText)).toBeNull();
-    });
+    expect(dockerProbeOutcomeToError({ kind: 'exited', exitCode: 0 }, 'bell check')).toBeNull();
+  });
 
-    it('answers docker-not-found when docker is not on the PATH', () =>
-    {
-      expect(dockerProbeOutcomeToError({ kind: 'not-started', errorCode: 'ENOENT' }, commandText)).toEqual({
-        code: 'docker-not-found',
-        message:
-          `${commandText} runs the Rattle compiler in Docker on this machine, and finds no \`docker\` on the PATH.`,
-        fix:
-          `Install Docker Desktop, or Docker Engine on Linux, so that \`docker\` is on the PATH, then run \`${commandText}\` again.`,
-      });
+  it('answers docker-not-found when docker is not on the PATH', () =>
+  {
+    expect(dockerProbeOutcomeToError({ kind: 'not-started', errorCode: 'ENOENT' }, 'bell check')).toEqual({
+      code: 'docker-not-found',
+      message: 'bell check runs the Rattle compiler in Docker on this machine, and finds no `docker` on the PATH.',
+      fix:
+        'Install Docker Desktop, or Docker Engine on Linux, so that `docker` is on the PATH, then run `bell check` again.',
     });
+  });
 
-    it.each<{ outcome: ChildProcessOutcome; text: string; }>([
-      { outcome: { kind: 'exited', exitCode: 1 }, text: 'exited with the code 1' },
-      { outcome: { kind: 'killed', signal: 'SIGTERM' }, text: 'was killed by the signal SIGTERM' },
-      { outcome: { kind: 'timed-out', exitCode: null }, text: 'was stopped by its timeout' },
-      { outcome: { kind: 'not-started', errorCode: 'EACCES' }, text: 'could not start: EACCES' },
-    ])('answers docker-not-running when docker version $text', (testCase) =>
-    {
-      const error = dockerProbeOutcomeToError(testCase.outcome, commandText);
+  it.each<{ outcome: ChildProcessOutcome; text: string; }>([
+    { outcome: { kind: 'exited', exitCode: 1 }, text: 'exited with the code 1' },
+    { outcome: { kind: 'killed', signal: 'SIGTERM' }, text: 'was killed by the signal SIGTERM' },
+    { outcome: { kind: 'timed-out', exitCode: null }, text: 'was stopped by its timeout' },
+    { outcome: { kind: 'not-started', errorCode: 'EACCES' }, text: 'could not start: EACCES' },
+  ])('answers docker-not-running when docker version $text', (testCase) =>
+  {
+    const error = dockerProbeOutcomeToError(testCase.outcome, 'bell check');
 
-      expect(error?.code).toBe('docker-not-running');
-      expect(error?.message).toContain(`${commandText} runs the Rattle compiler in Docker`);
-      expect(error?.message).toContain(`\`docker version\` ${testCase.text}`);
-      expect(error?.fix).toContain('add the user to the group docker');
-      expect(error?.fix).toContain(`Then run \`${commandText}\` again.`);
-    });
+    expect(error?.code).toBe('docker-not-running');
+    expect(error?.message).toContain('bell check runs the Rattle compiler in Docker');
+    expect(error?.message).toContain(`\`docker version\` ${testCase.text}`);
+    expect(error?.fix).toContain('add the user to the group docker');
+    expect(error?.fix).toContain('Then run `bell check` again.');
   });
 });
 

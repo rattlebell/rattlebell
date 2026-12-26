@@ -13,7 +13,7 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { buildInvalidArgumentsError } from '../command.ts';
-import { attemptFileSystemCall, createProjectFolder, deleteFolderTree } from '../lib/file-system.ts';
+import { attemptFileSystemCall, createProjectFolder, deleteFolder } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatCheckAnswer } from '../resolve/answer-text.ts';
 import { openProofRun } from '../toolchain/project-run.ts';
@@ -55,11 +55,7 @@ const parseTimeoutOption = (timeoutText: string | null): BellResult<number | nul
 // The answers stand whether the folder goes or not, so a removal that fails is a notice.
 const deleteWorkFolder = async (workFolderPath: string, report: ReportCommandEvent): Promise<void> =>
 {
-  const deleted = await attemptFileSystemCall({
-    action: 'remove the work folder',
-    path: workFolderPath,
-    call: () => deleteFolderTree(workFolderPath),
-  });
+  const deleted = await deleteFolder(workFolderPath);
 
   if (!deleted.success)
   {

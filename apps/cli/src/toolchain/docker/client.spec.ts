@@ -78,7 +78,6 @@ describe('findDockerFault', () =>
       commandText: 'bell check',
       folderPath: docker.folderPath,
       env: { PATH: docker.folderPath },
-      timeout: null,
     });
 
     expect(fault).toBeNull();
@@ -93,7 +92,6 @@ describe('findDockerFault', () =>
       commandText: 'bell check',
       folderPath: emptyFolderPath,
       env: { PATH: emptyFolderPath },
-      timeout: null,
     });
 
     expect(fault?.code).toBe('docker-not-found');
