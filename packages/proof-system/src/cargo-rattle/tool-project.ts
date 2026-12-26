@@ -155,11 +155,25 @@ const isKnownRootFilePath = (crate: ProofCrate): boolean =>
   return toolRootFilePaths.includes(crate.rootFilePath);
 };
 
-// What a package declares that the tool stops on, by the names of its settings, and `root` for a root file it does not
-// know.
-export const listUnsupportedSettings = (crate: ProofCrate): string[] =>
+// What a package uses that no proof of the tool takes, by the name an answer gives it.
+export type UnsupportedSettingName =
+  // The two settings of the package that take something on trust.
+  | 'unproved'
+  | 'axioms'
+  // A root file the tool does not know.
+  | 'root'
+  // A file that include_str! or include_bytes! takes into the code.
+  | 'include'
+  // Valid code the proofs of the compiler do not support yet.
+  | 'language-feature'
+  // An allocator of a library, since the tool proves a library fully only below a program, and each program sets an
+  // allocator too.
+  | 'global-allocator';
+
+// The settings the package declares that the tool stops on; empty where it declares none.
+export const listUnsupportedSettings = (crate: ProofCrate): UnsupportedSettingName[] =>
 {
-  const settings: [string, boolean][] = [
+  const settings: [UnsupportedSettingName, boolean][] = [
     ['unproved', crate.unprovedModules.length > 0],
     ['axioms', crate.axioms.length > 0],
     ['root', !isKnownRootFilePath(crate)],

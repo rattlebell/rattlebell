@@ -3,7 +3,7 @@ import type { Result } from '@rattlebell/contract/errors';
 
 import type { CrateAnswer, ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
-import type { ProveRun } from './crate-answers.ts';
+import type { FinishedProof } from './crate-answers.ts';
 import type { ToolRunEnd } from './diagnostic-lines.ts';
 import type { CrateFindings, ProveEnd } from './prove-report.ts';
 import type { SpecLine } from './spec-project.fixtures.ts';
@@ -42,7 +42,7 @@ const provedEnd: ProveEnd = {
   alone: [],
 };
 
-const buildSpecRecord = (crateNames: string[], programName = 'proof_root'): ProveRun['record'] =>
+const buildSpecRecord = (crateNames: string[], programName = 'proof_root'): FinishedProof['record'] =>
 {
   return {
     success: true,
@@ -66,9 +66,9 @@ const buildSpecRun = (params: {
   end?: Partial<ProveEnd> | null;
   findings?: Record<string, Partial<CrateFindings>>;
   check?: CheckRun;
-  record?: ProveRun['record'];
+  record?: FinishedProof['record'];
   unreadableCause?: string;
-}): ProveRun =>
+}): FinishedProof =>
 {
   const end = params.end === null ? null : { ...provedEnd, ...params.end };
   const foundCrates = Object.entries(params.findings ?? {}).map(([name, findings]) =>
@@ -104,9 +104,9 @@ const getAnswers = (result: Result<CrateAnswer[], string>): CheckAnswer[] =>
   return result.value.map((crate) => crate.answer);
 };
 
-const readSpecAnswers = (run: ProveRun): CheckAnswer[] =>
+const readSpecAnswers = (proof: FinishedProof): CheckAnswer[] =>
 {
-  return getAnswers(readCrateAnswers(run, recordedCompilerIntegrity));
+  return getAnswers(readCrateAnswers(proof, recordedCompilerIntegrity));
 };
 
 const refusedEnd: Partial<ProveEnd> = { verdict: 'refused', exit_status: 101 };
@@ -474,12 +474,12 @@ describe('readCrateAnswers', () =>
 
   it('fails where the record names another compiler, whatever the verdict', () =>
   {
-    const run = buildSpecRun({
+    const proof = buildSpecRun({
       end: refusedEnd,
       record: { success: true, value: { format: 1, compiler_sha256: 'f'.repeat(64), programs: {} } },
     });
 
-    expect(readCrateAnswers(run, recordedCompilerIntegrity)).toMatchObject({ success: false });
+    expect(readCrateAnswers(proof, recordedCompilerIntegrity)).toMatchObject({ success: false });
   });
 });
 

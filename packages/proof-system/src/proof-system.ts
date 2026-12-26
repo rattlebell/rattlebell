@@ -125,7 +125,7 @@ export type ContractClause = {
   text: string;
   // True for a clause on the raw memory a function takes and gives back, whose text is no fact about its arguments.
   isAboutRawMemory: boolean;
-  // null for one inherited from a trait outside the project.
+  // null for one inherited from a trait of another crate, in the project or outside it.
   place: SourcePlace | null;
 };
 

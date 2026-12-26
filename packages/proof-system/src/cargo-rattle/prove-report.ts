@@ -9,7 +9,7 @@ import type {
   ToolReportRun,
   ToolSourceError,
 } from './diagnostic-lines.ts';
-import type { ToolProject } from './tool-project.ts';
+import type { ToolProject, UnsupportedSettingName } from './tool-project.ts';
 
 import { CHECK_GOAL_MAX_COUNT } from '@rattlebell/contract/limits';
 import { cutGoalMessage, cutMessage, toReportedName } from '@rattlebell/contract/reported-text';
@@ -59,13 +59,6 @@ export type ProveEnd = z.output<typeof proveFinishedLineSchema>;
 
 const proveLineSchema = z.discriminatedUnion('reason', [goalLineSchema, toolErrorLineSchema, proveFinishedLineSchema]);
 
-// The name in an answer for valid code the proofs of the compiler do not support yet.
-const LANGUAGE_FEATURE_SETTING_NAME = 'language-feature';
-
-// The name in an answer for an allocator of a library, since the tool proves a library fully only below a program, and
-// each program sets an allocator too.
-const GLOBAL_ALLOCATOR_SETTING_NAME = 'global-allocator';
-
 // What the tool holds against one crate.
 export type CrateFindings = {
   // The first error that no field below holds.
@@ -73,7 +66,7 @@ export type CrateFindings = {
   // Whether it cannot read a file the code includes. A proof sees the sources alone, so the file may still be there.
   lacksIncludedFile: boolean;
   // What of its valid code the proof does not take, each name once.
-  unsupportedSettings: string[];
+  unsupportedSettings: UnsupportedSettingName[];
   // The first error that leaves the crate undecided, since it rests on a bug or a limit of the compiler, or on a fault of
   // the machine.
   undecidedCause: string | null;
@@ -258,7 +251,7 @@ const takeGoalLine = (params: {
   };
 };
 
-const addUnsupportedSetting = (findings: CrateFindings, settingName: string): CrateFindings =>
+const addUnsupportedSetting = (findings: CrateFindings, settingName: UnsupportedSettingName): CrateFindings =>
 {
   return { ...findings, unsupportedSettings: [...new Set([...findings.unsupportedSettings, settingName])] };
 };
@@ -279,7 +272,7 @@ const addSourceError = (findings: CrateFindings, sourceError: ToolSourceError): 
 
   if (saysUnsupportedCode(error.message))
   {
-    return addUnsupportedSetting(findings, LANGUAGE_FEATURE_SETTING_NAME);
+    return addUnsupportedSetting(findings, 'language-feature');
   }
 
   return {
@@ -328,7 +321,7 @@ const takeErrorLine = (params: {
     const crates = buildChangedCrates({
       crates: counted.crates,
       crateName: allocatorCrateName,
-      change: (findings) => addUnsupportedSetting(findings, GLOBAL_ALLOCATOR_SETTING_NAME),
+      change: (findings) => addUnsupportedSetting(findings, 'global-allocator'),
     });
 
     return { kind: 'found', findings: { ...counted, crates: crates } };
