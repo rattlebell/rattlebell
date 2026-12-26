@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { VersionYank } from '@rattlebell/contract/index-document';
+import type { VersionYank } from '@rattlebell/contract/package-document';
 
 import type { RemoveResult } from './remove.ts';
 

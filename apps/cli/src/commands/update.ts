@@ -1,5 +1,5 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { Lockfile } from '@rattlebell/contract/lockfile';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
@@ -33,7 +33,7 @@ export const parseReleasedNames = (positionals: string[], usage: string): BellRe
 // With no names, every package the lockfile locks from the registry; a project without a lockfile resolves afresh.
 export const findReleasedNames = (params: {
   names: PackageName[] | null;
-  lockfile: Lockfile | null;
+  lockfile: LockfileFormat2 | null;
   usage: string;
 }): BellResult<Set<PackageName>> =>
 {

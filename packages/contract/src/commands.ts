@@ -179,7 +179,8 @@ export const commandCatalogue = {
         type: 'boolean',
         default: null,
         description: 'Use rattlebell.lock as it stands and fail instead of changing it.',
-        negatedDescription: 'Let the install change rattlebell.lock, also in CI.',
+        negatedDescription:
+          'Let the install change rattlebell.lock, also in CI. It also moves a project of bell before 0.9.0 over: it pins the newest toolchain and writes the lockfile anew.',
       },
     },
     allowPositionals: false,

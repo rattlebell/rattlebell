@@ -1,91 +1,95 @@
-import type { IndexDocument, IndexVersion, VersionYank } from '@rattlebell/contract/index-document';
-import type { indexPlatformCheckSchema, PlatformCheckState } from '@rattlebell/contract/platform-checks';
+import type { packageCheckSchema, VersionCheckState } from '@rattlebell/contract/checks';
+import type { CompilerIdentity } from '@rattlebell/contract/compilers';
+import type { PackageDocument, PackageVersion, VersionYank } from '@rattlebell/contract/package-document';
 import type { z } from 'zod';
 
-import { indexDocumentSchema, indexVersionSchema } from '@rattlebell/contract/index-document';
-import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
+import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import { packageDocumentSchema, packageVersionSchema } from '@rattlebell/contract/package-document';
 
 import type { VersionRefusalNotAccepted } from '../resolve/version-refusals.ts';
 
-export const SPEC_RATTLE_REVISION = '0123456789abcdef0123456789abcdef01234567';
+// The compiler of specLockedRelease in compiler-release.ts.
+export const specCompiler: CompilerIdentity = buildSpecFoundationCompiler();
 
-// A second Rattle, for a version the platform accepted with another one than the project pins.
-export const SPEC_OTHER_RATTLE_REVISION = 'fedcba9876543210fedcba9876543210fedcba98';
+// An older release, for a version the platform accepted with another compiler than the one of the project.
+export const specOtherCompiler: CompilerIdentity = buildSpecFoundationCompiler(
+  '0.1.0-preview.2',
+  'fedcba9876543210fedcba9876543210fedcba98',
+);
 
-export type SpecPlatformCheck = z.input<typeof indexPlatformCheckSchema>;
+export type SpecPackageCheck = z.input<typeof packageCheckSchema>;
 
-// What the platform says of a version: a state for the one check that reads as it, the checks themselves, or null for
-// a version without a check, which a checked document reads as pending.
-export type SpecPlatform = PlatformCheckState | SpecPlatformCheck[] | null;
+// What the platform says of a version: a state for the one check that reads as it, or the checks themselves.
+export type SpecPlatform = VersionCheckState | SpecPackageCheck[];
 
 export type SpecIndexVersionParams = {
   name: string;
   version: string;
   integrity: string;
   publishedAt: string;
-  state?: IndexVersion['state'];
+  state?: PackageVersion['state'];
   dependencies?: Record<string, string>;
   repository?: string | null;
   keywords?: string[];
   yank?: VersionYank | null;
-  publisher?: IndexVersion['publisher'];
+  publisher?: PackageVersion['publisher'];
   // Accepted when left out.
   platform?: SpecPlatform;
 };
 
 export type SpecIndexDocumentParams = {
   name: string;
-  versions: IndexVersion[];
-  isCheckedByPlatform?: boolean;
+  versions: PackageVersion[];
 };
 
 // The check of a version the platform accepted with each of the given combinations of the versions below it.
 export const buildSpecAcceptedCheck = (
   acceptedCombinations: Record<string, string>[],
-  rattle: string = SPEC_RATTLE_REVISION,
-): SpecPlatformCheck =>
+  compiler: CompilerIdentity = specCompiler,
+): SpecPackageCheck =>
 {
-  return { rattle: rattle, state: 'accepted', acceptedCombinations: acceptedCombinations };
+  return { compiler: compiler, state: 'accepted', acceptedCombinations: acceptedCombinations };
 };
 
-// The checks of a version the platform accepted with the other Rattle alone, whatever stands below it.
-export const specAcceptedElsewhere: SpecPlatformCheck[] = [buildSpecAcceptedCheck([{}], SPEC_OTHER_RATTLE_REVISION)];
+// The checks of a version the platform accepted with the other compiler alone, whatever stands below it.
+export const specAcceptedElsewhere: SpecPackageCheck[] = [buildSpecAcceptedCheck([{}], specOtherCompiler)];
 
-// Why a project that pins SPEC_RATTLE_REVISION does not take such a version.
+// Why a project of specCompiler does not take such a version.
 export const specAcceptedElsewhereRefusal: VersionRefusalNotAccepted = {
   kind: 'not-accepted',
   state: 'accepted-elsewhere',
-  acceptedRattle: rattleRevisionSchema.parse(SPEC_OTHER_RATTLE_REVISION),
-  judgedRattle: rattleRevisionSchema.parse(SPEC_RATTLE_REVISION),
+  acceptedCompiler: specOtherCompiler,
+  judgedCompiler: specCompiler,
 };
 
-// A state stands for one check of a single toolchain, so the version reads as it. The empty combination contradicts no
+// A state stands for one check of a single compiler, so the version reads as it. The empty combination contradicts no
 // version below, so a case about anything else needs to list none.
-const buildPlatformChecks = (platform: SpecPlatform): SpecPlatformCheck[] =>
+const buildPackageChecks = (platform: SpecPlatform): SpecPackageCheck[] =>
 {
-  if (platform === null)
-  {
-    return [];
-  }
-
   if (Array.isArray(platform))
   {
     return platform;
   }
 
-  if (platform === 'accepted')
+  switch (platform)
   {
-    return [buildSpecAcceptedCheck([{}])];
+    case 'not-checked':
+      return [];
+    case 'accepted':
+      return [buildSpecAcceptedCheck([{}])];
+    case 'pending':
+    case 'refused':
+    case 'undecided':
+    case 'uncheckable':
+      return [{ compiler: specCompiler, state: platform }];
   }
-
-  return [{ rattle: SPEC_RATTLE_REVISION, state: platform }];
 };
 
-// One version of an index document of a spec: each field a case leaves out takes a fixed value, and the schema
+// One version of a package document of a spec: each field a case leaves out takes a fixed value, and the schema
 // brands the rest.
-export const buildSpecIndexVersion = (params: SpecIndexVersionParams): IndexVersion =>
+export const buildSpecIndexVersion = (params: SpecIndexVersionParams): PackageVersion =>
 {
-  return indexVersionSchema.parse({
+  return packageVersionSchema.parse({
     version: params.version,
     state: params.state ?? 'published',
     integrity: params.integrity,
@@ -96,7 +100,7 @@ export const buildSpecIndexVersion = (params: SpecIndexVersionParams): IndexVers
     license: 'MIT',
     targets: [],
     proof: null,
-    platformChecks: buildPlatformChecks(params.platform === undefined ? 'accepted' : params.platform),
+    checks: buildPackageChecks(params.platform ?? 'accepted'),
     repository: params.repository ?? null,
     keywords: params.keywords ?? [],
     yank: params.yank ?? null,
@@ -105,14 +109,8 @@ export const buildSpecIndexVersion = (params: SpecIndexVersionParams): IndexVers
   });
 };
 
-// The index document of a spec, owned by acme. The registry checks the package unless the case sets
-// isCheckedByPlatform to false.
-export const buildSpecIndexDocumentFromVersions = (params: SpecIndexDocumentParams): IndexDocument =>
+// The package document of a spec, owned by acme.
+export const buildSpecIndexDocumentFromVersions = (params: SpecIndexDocumentParams): PackageDocument =>
 {
-  return indexDocumentSchema.parse({
-    name: params.name,
-    owner: 'acme',
-    versions: params.versions,
-    isCheckedByPlatform: params.isCheckedByPlatform ?? true,
-  });
+  return packageDocumentSchema.parse({ name: params.name, owner: 'acme', versions: params.versions });
 };

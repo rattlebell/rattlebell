@@ -10,7 +10,7 @@ const fileSummary = {
   owner: 'acme',
   description: 'Paths of files.',
   latestVersion: '1.2.3',
-  latestVersionPlatformCheckState: 'accepted',
+  latestVersionCheckState: 'accepted',
   updatedAt: '2026-01-01T00:00:00.000Z',
   weeklyDownloads: 42,
 };
@@ -20,7 +20,7 @@ const fileWatchSummary = {
   owner: 'acme',
   description: 'Watches files.',
   latestVersion: null,
-  latestVersionPlatformCheckState: null,
+  latestVersionCheckState: null,
   updatedAt: '2026-01-02T00:00:00.000Z',
   weeklyDownloads: 0,
 };
@@ -63,7 +63,7 @@ describe('bell search', () =>
     });
 
     expect(run.outcome).toEqual({ success: true, value: { query: 'file_', keyword: null, packages: [fileSummary] } });
-    expect(run.requestedUrls).toEqual(['https://r.test/api/v1/packages?query=file_']);
+    expect(run.requestedUrls).toEqual(['https://r.test/api/v1/search?query=file_']);
   });
 
   it('answers an empty list', async () =>
@@ -88,8 +88,8 @@ describe('bell search', () =>
       value: { query: 'acme__file', keyword: null, packages: [fileSummary, fileWatchSummary] },
     });
     expect(run.requestedUrls).toEqual([
-      'https://r.test/api/v1/packages?query=acme__file',
-      'https://r.test/api/v1/packages?query=acme__file&cursor=page-2',
+      'https://r.test/api/v1/search?query=acme__file',
+      'https://r.test/api/v1/search?query=acme__file&cursor=page-2',
     ]);
   });
 
@@ -103,7 +103,7 @@ describe('bell search', () =>
     const run = await runSearch({ positionals: [query], answers: [emptyPage()] });
 
     expect(run.outcome).toEqual({ success: true, value: { query: prefix, keyword: null, packages: [] } });
-    expect(run.requestedUrls).toEqual([`https://r.test/api/v1/packages?query=${prefix}`]);
+    expect(run.requestedUrls).toEqual([`https://r.test/api/v1/search?query=${prefix}`]);
   });
 
   it('lists every package without a query', async () =>
@@ -114,7 +114,7 @@ describe('bell search', () =>
     });
 
     expect(run.outcome).toEqual({ success: true, value: { query: '', keyword: null, packages: [fileSummary] } });
-    expect(run.requestedUrls).toEqual(['https://r.test/api/v1/packages?query=']);
+    expect(run.requestedUrls).toEqual(['https://r.test/api/v1/search?query=']);
   });
 
   it('labels a package whose versions are all yanked or unpublished as having no version to add', async () =>
@@ -145,8 +145,8 @@ describe('bell search', () =>
       value: { query: 'acme__file', keyword: 'machine-learning', packages: [fileSummary, fileWatchSummary] },
     });
     expect(run.requestedUrls).toEqual([
-      'https://r.test/api/v1/packages?query=acme__file&keyword=machine-learning',
-      'https://r.test/api/v1/packages?query=acme__file&keyword=machine-learning&cursor=page-2',
+      'https://r.test/api/v1/search?query=acme__file&keyword=machine-learning',
+      'https://r.test/api/v1/search?query=acme__file&keyword=machine-learning&cursor=page-2',
     ]);
   });
 
@@ -155,7 +155,7 @@ describe('bell search', () =>
     const run = await runSearch({ positionals: [], keyword: 'C++', answers: [emptyPage()] });
 
     expect(run.outcome).toEqual({ success: true, value: { query: '', keyword: 'c++', packages: [] } });
-    expect(run.requestedUrls).toEqual(['https://r.test/api/v1/packages?query=&keyword=c%2B%2B']);
+    expect(run.requestedUrls).toEqual(['https://r.test/api/v1/search?query=&keyword=c%2B%2B']);
   });
 
   it.each([

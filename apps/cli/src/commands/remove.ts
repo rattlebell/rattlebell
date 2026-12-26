@@ -1,4 +1,4 @@
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
@@ -17,7 +17,7 @@ export type RemoveResult = {
   install: InstallResult;
 };
 
-const listDependencyNames = (manifest: Manifest): PackageName[] =>
+const listDependencyNames = (manifest: ProjectManifest): PackageName[] =>
 {
   return listPackageNames(getDirectDependencies(manifest));
 };
