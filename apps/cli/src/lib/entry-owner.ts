@@ -16,7 +16,7 @@ export type EntryOwner = {
 };
 
 // What follows the prefix of the kind of the entry. Six random characters close the name.
-const OWNER_NAME_PATTERN = /^(?<ownerHash>[0-9a-f]{12})-(?<pid>\d+)-(?<startMs>\d+)-[0-9A-Za-z]{6}$/u;
+const ownerNamePattern = /^(?<ownerHash>[0-9a-f]{12})-(?<pid>\d+)-(?<startMs>\d+)-[0-9A-Za-z]{6}$/u;
 
 // A pid of another host or pid namespace says nothing here, so only age tells its entry abandoned.
 const FOREIGN_ENTRY_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -92,7 +92,7 @@ export const parseEntryOwner = (kindPrefix: string, entryName: string): EntryOwn
     return null;
   }
 
-  const groups = OWNER_NAME_PATTERN.exec(entryName.slice(kindPrefix.length))?.groups;
+  const groups = ownerNamePattern.exec(entryName.slice(kindPrefix.length))?.groups;
 
   if (groups?.['ownerHash'] === undefined || groups['pid'] === undefined || groups['startMs'] === undefined)
   {

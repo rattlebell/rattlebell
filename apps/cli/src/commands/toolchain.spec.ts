@@ -92,7 +92,7 @@ const removeProofKit = (toolchain: ImportedToolchain): ImportedToolchain =>
 };
 
 // The same release as the registry lists it once it packed the build anew.
-const NEWEST_PACKED_ANEW: ImportedToolchain = {
+const newestPackedAnew: ImportedToolchain = {
   ...NEWEST,
   archives: { ...NEWEST.archives, build: { ...NEWEST.archives.build, integrity: buildSpecIntegrity('x') } },
 };
@@ -442,12 +442,12 @@ Installed: its proof kit.`,
       answerList([removeProofKit(NEWEST)]);
       getSpecValue(await runInstall(world));
       const before = await readProjectTexts(world);
-      answerList([NEWEST_PACKED_ANEW]);
+      answerList([newestPackedAnew]);
 
       const error = getSpecError(await runInstall(world, { isProofKitWanted: isProofKitWanted }));
 
       expect(error.code).toBe('integrity-mismatch');
-      expect(error.message).toContain(NEWEST_PACKED_ANEW.archives.build.integrity);
+      expect(error.message).toContain(newestPackedAnew.archives.build.integrity);
       expect(await readProjectTexts(world)).toEqual(before);
     },
   );
@@ -456,7 +456,7 @@ Installed: its proof kit.`,
   {
     const world = await setUpProject({ pin: SPEC_PIN });
     getSpecValue(await runInstall(world, { isProofKitWanted: true }));
-    answerList([NEWEST_PACKED_ANEW]);
+    answerList([newestPackedAnew]);
     fakeRegistry.requests.splice(0);
 
     expect(getSpecValue(await runInstall(world, { isProofKitWanted: true }))).toMatchObject({
