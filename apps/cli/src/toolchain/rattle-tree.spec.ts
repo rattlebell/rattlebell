@@ -9,7 +9,7 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 
 import type { CommandEvent } from '../command.ts';
 import type { ProofKitStore } from '../lib/toolchain-store.ts';
-import type { TreeDownloads } from './rattle-tree.ts';
+import type { TreeDownloads } from '../resolve/workspace-plan.ts';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { proofKitArchiveRules } from '@rattlebell/archive/proof-kit-rules';
