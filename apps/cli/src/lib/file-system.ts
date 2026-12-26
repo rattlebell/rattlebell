@@ -19,7 +19,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import { attemptSystemCall, isSystemError } from '@rattlebell/contract/system-call';
@@ -86,6 +86,65 @@ export const createFolder = async (params: {
       return null;
     },
   });
+};
+
+// Creates the folder bell keeps in a project, such as .rattlebell/crates, one step below the project at a time, and
+// refuses a link or a file in the place of a step. A project comes from a clone as often as from its owner, and a link
+// there would lead every write and every deletion of bell out of the project.
+export const createProjectFolder = async (params: {
+  projectFolderPath: string;
+  // Below the project.
+  folderPath: string;
+}): Promise<BellResult<null>> =>
+{
+  let stepPath = params.projectFolderPath;
+
+  for (const stepName of relative(params.projectFolderPath, params.folderPath).split(sep))
+  {
+    stepPath = join(stepPath, stepName);
+
+    const currentStepPath = stepPath;
+    const stats = await attemptFileSystemCall({
+      action: 'create the folder',
+      path: currentStepPath,
+      call: async () =>
+      {
+        // A folder that stands counts as created; lstat then says what stands there.
+        await mkdir(currentStepPath).catch((e: unknown) =>
+        {
+          if (getSystemErrorCode(e) !== 'EEXIST')
+          {
+            throw e;
+          }
+        });
+
+        return lstat(currentStepPath);
+      },
+    });
+
+    if (!stats.success)
+    {
+      return stats;
+    }
+
+    if (!stats.value.isDirectory())
+    {
+      const entryText = stats.value.isSymbolicLink() ? 'link' : 'file';
+
+      return {
+        success: false,
+        error: {
+          code: 'project-folder-linked',
+          message:
+            `A ${entryText} stands at ${currentStepPath}, where rattlebell keeps a folder of its own, and rattlebell writes and deletes through no ${entryText} of a project.`,
+          fix:
+            `Delete the ${entryText} ${currentStepPath} itself, not what it leads to, then run the same bell command again. If the project is a clone you did not write, look first at what else it holds under .rattlebell/.`,
+        },
+      };
+    }
+  }
+
+  return { success: true, value: null };
 };
 
 // The mode node gives a new file; the umask of the process narrows it.

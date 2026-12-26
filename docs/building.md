@@ -69,6 +69,6 @@ The compiler still reads the source of every package. What that means for a pack
 
 ## Where it keeps its files
 
-`bell build` works in `.rattlebell/build/.work/` of the project and keeps that folder, so a later build only compiles what changed. You can remove `.rattlebell/build/` at any time; the next build then starts anew.
+The project holds the program alone, in `.rattlebell/build/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build only compiles what changed. A clone or a pull can therefore not bring files into it. You can remove `.work/` at any time; the next build then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
 
 On an x86-64 Linux machine with 4 CPUs, the first build of a small program with two dependencies took about 0.4 s, and one with nothing changed about 0.1 s.

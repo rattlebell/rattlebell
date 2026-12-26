@@ -11,7 +11,6 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { attemptFileSystemCallTolerating, createFileWhole, createFolder } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatCheckAnswer, formatUnprovedGoals } from '../resolve/answer-text.ts';
-import { compilerCommands } from '../toolchain/host.ts';
 import { openProofRun } from '../toolchain/project-run.ts';
 
 export type ProveResult = {
@@ -236,17 +235,23 @@ export const proveCommand: Command<'prove', ProveResult> = {
       return proofsRoot;
     }
 
-    const workFolderPath = join(project.folderPath, compilerCommands[COMMAND_TEXT].outputFolderPath);
-    const workFolder = await createFolder({ folderPath: workFolderPath });
+    const workFolderPath = await context.store.createProjectWorkFolder({
+      projectFolderPath: project.folderPath,
+      name: 'prove',
+    });
 
-    if (!workFolder.success)
+    if (!workFolderPath.success)
     {
-      return workFolder;
+      return workFolderPath;
     }
 
     context.report({ kind: 'activity', label: 'Trying the goals of the project', progress: null });
 
-    const outcome = await proofSystem.proveProject({ ...run, workFolderPath: workFolderPath, timeoutSeconds: null });
+    const outcome = await proofSystem.proveProject({
+      ...run,
+      workFolderPath: workFolderPath.value,
+      timeoutSeconds: null,
+    });
 
     if (!outcome.success)
     {

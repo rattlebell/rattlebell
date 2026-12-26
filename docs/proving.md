@@ -106,7 +106,7 @@ It names no `provenance`, since it is no verdict. `ok` is `true` also when a sou
 
 ## Where it keeps its files
 
-`bell prove` works in `.rattlebell/prove/` of the project and keeps that folder for the next run. `bell check` never reads it, so you can edit and prove while a check runs. You can remove `.rattlebell/prove/` at any time; the next run then starts anew.
+`bell prove` works outside the project and keeps its folder for the next run, beside [that of bell build](/docs/building#where-it-keeps-its-files), at `<RATTLEBELL_HOME>/store/.work/<sha256>/prove/`. `bell check` never reads it, so you can edit and prove while a check runs. You can remove the folder at any time; the next run then starts anew.
 
 On an x86-64 Linux machine with 4 CPUs, the first run on a small program with two dependencies took about 20 s, and a second one in the same folder about 12 s.
 

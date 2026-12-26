@@ -11,7 +11,7 @@ import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
-  createFolder,
+  createProjectFolder,
   saveLinkAtomically,
 } from './file-system.ts';
 
@@ -103,7 +103,10 @@ export const saveCrateLinks = async (params: {
 }): Promise<BellResult<CrateLinkChanges>> =>
 {
   const cratesFolderPath = join(params.projectFolderPath, CRATE_LINKS_FOLDER_PATH);
-  const created = await createFolder({ folderPath: cratesFolderPath });
+  const created = await createProjectFolder({
+    projectFolderPath: params.projectFolderPath,
+    folderPath: cratesFolderPath,
+  });
 
   if (!created.success)
   {

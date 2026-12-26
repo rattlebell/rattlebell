@@ -15,6 +15,7 @@ import type { CommandContext, CommandEvent } from '../command.ts';
 import type { CompilerStore } from '../lib/compiler-store.ts';
 
 import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
+import { createPackageStore } from '../lib/store.ts';
 import { getSpecValue } from './bell-result.ts';
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
 import { specBuildBytes, specLockedRelease, specProofKitBytes } from './compiler-release.ts';
@@ -141,6 +142,7 @@ export const setUpSpecCompilerProject = async (params: {
     cwd: projectFolderPath,
     env: params.env ?? {},
     fetch: params.fetch ?? refuseSpecRequest,
+    store: createPackageStore(await createTemporaryFolder()),
     compilers: compilers,
     buildProofSystem: params.proofSystem.buildProofSystem,
     host: params.host,

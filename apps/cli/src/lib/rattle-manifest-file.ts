@@ -1,5 +1,5 @@
 import { lstat, mkdir, readFile, rename, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { RattleManifest } from '@rattlebell/contract/rattle-manifest';
@@ -20,7 +20,7 @@ import { loadLockedCrates } from './crate-manifests.ts';
 import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
-  createFolder,
+  createProjectFolder,
   deleteFolderTree,
 } from './file-system.ts';
 import { saveJsonFile } from './json-file.ts';
@@ -31,8 +31,6 @@ export type RattleManifestSave = {
 
 const RATTLE_MANIFEST_KEPT_NOTICE =
   `${RATTLE_MANIFEST_FILE_NAME} is not one bell wrote, so it stays as it is, and an editor may not see the installed packages. To let bell write it, delete ${RATTLE_MANIFEST_FILE_NAME} and run \`bell install\`.`;
-
-const BELL_FOLDER_PATH = '.rattlebell';
 
 // One fixed name, so the next call clears what an interrupted one left.
 const STAGED_CRATES_FOLDER_PATH = `${RATTLE_CRATES_FOLDER_PATH}.next`;
@@ -53,40 +51,6 @@ const loadExistingManifest = (manifestPath: string): Promise<BellResult<Existing
       return stats.isFile() ? { kind: 'file', text: await readFile(manifestPath, 'utf8') } : { kind: 'no-file' };
     },
   });
-};
-
-// A link in the place of the folder could lead every write out of the project.
-const createBellFolder = async (projectFolderPath: string): Promise<BellResult<null>> =>
-{
-  const folderPath = join(projectFolderPath, BELL_FOLDER_PATH);
-  const created = await createFolder({ folderPath: folderPath });
-
-  if (!created.success)
-  {
-    return created;
-  }
-
-  const stats = await attemptFileSystemCall({ action: 'read', path: folderPath, call: () => lstat(folderPath) });
-
-  if (!stats.success)
-  {
-    return stats;
-  }
-
-  if (stats.value.isSymbolicLink())
-  {
-    return {
-      success: false,
-      error: {
-        code: 'file-system-failed',
-        message:
-          `${folderPath} is a link, and rattlebell writes the sources for ${RATTLE_MANIFEST_FILE_NAME} into no folder behind a link.`,
-        fix: `Delete the link ${folderPath}, then run the same bell command again, which creates the folder.`,
-      },
-    };
-  }
-
-  return { success: true, value: null };
 };
 
 const deleteFolder = (folderPath: string): Promise<BellResult<null>> =>
@@ -210,14 +174,17 @@ export const saveRattleManifestFile = async (params: {
     return { success: true, value: { kind: 'kept-of-author' } };
   }
 
-  const bellFolder = await createBellFolder(params.projectFolderPath);
+  const stagedFolderPath = join(params.projectFolderPath, STAGED_CRATES_FOLDER_PATH);
+  const parentFolder = await createProjectFolder({
+    projectFolderPath: params.projectFolderPath,
+    folderPath: dirname(stagedFolderPath),
+  });
 
-  if (!bellFolder.success)
+  if (!parentFolder.success)
   {
-    return bellFolder;
+    return parentFolder;
   }
 
-  const stagedFolderPath = join(params.projectFolderPath, STAGED_CRATES_FOLDER_PATH);
   const staged = await stageCrateSources(params.project.crates.slice(0, -1), stagedFolderPath);
 
   if (!staged.success)

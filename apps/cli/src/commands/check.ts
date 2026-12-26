@@ -13,7 +13,7 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { buildInvalidArgumentsError } from '../command.ts';
-import { attemptFileSystemCall, createFolder, deleteFolderTree } from '../lib/file-system.ts';
+import { attemptFileSystemCall, createProjectFolder, deleteFolderTree } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { formatCheckAnswer } from '../resolve/answer-text.ts';
 import { compilerCommands } from '../toolchain/host.ts';
@@ -76,7 +76,10 @@ const runInNewWorkFolder = async <T>(params: {
 {
   const workFolderPrefix = `${join(params.projectFolderPath, compilerCommands[COMMAND_TEXT].outputFolderPath)}-`;
   const parentFolderPath = dirname(workFolderPrefix);
-  const parentFolder = await createFolder({ folderPath: parentFolderPath });
+  const parentFolder = await createProjectFolder({
+    projectFolderPath: params.projectFolderPath,
+    folderPath: parentFolderPath,
+  });
 
   if (!parentFolder.success)
   {

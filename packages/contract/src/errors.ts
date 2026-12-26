@@ -70,6 +70,7 @@ export const bellErrorStatus = {
   'not-installed': null,
   'file-system-failed': null,
   'crate-links-blocked': null,
+  'project-folder-linked': null,
   'tarball-exists': null,
   'not-in-graph': null,
   'confirmation-required': null,

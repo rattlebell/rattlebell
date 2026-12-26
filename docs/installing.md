@@ -62,13 +62,13 @@ Names narrow the list as they narrow `bell update`: without a name every package
 
 Fetched packages live in a global store under `RATTLEBELL_HOME`, by default `~/.rattlebell`. The store holds one read-only folder per package name, version, and tarball integrity, `<RATTLEBELL_HOME>/store/<name>/<version>+<sha256>/`, with `<sha256>` the SHA-256 of the tarball in hex, so a package is fetched once for every project on the machine. A lockfile reaches only the folder of the integrity it pins: a version the store holds from a tarball with another integrity, such as one of another registry, is never taken for it. Each package is linked from the store into `.rattlebell/crates/` of the project.
 
-`bell install`, `bell add`, `bell remove`, and `bell update` also record the project in the store, so the store knows which projects link to it.
+`bell install`, `bell add`, `bell remove`, and `bell update` also record the project in the store, so the store knows which projects link to it. So do `bell build` and `bell prove`, whose [work folders](/docs/building#where-it-keeps-its-files) stand in the store as well.
 
 ```sh
 bell store prune [--dry-run]
 ```
 
-`bell store prune` reads the links of each recorded project and removes every package of the store that no recorded project links to. It forgets the record of a project whose folder is gone. With `--dry-run` it lists what it would remove and forget, with the bytes it would free, and changes nothing. A removed package comes back with the next `bell install` of a project that needs it. While it works, it says what it does now: reading the store, then removing with a count such as `Removing packages 3/12`, or with `--dry-run` measuring, as `Measuring packages 3/12`.
+`bell store prune` reads the links of each recorded project and removes every package of the store that no recorded project links to. It forgets a project whose folder is gone: it removes its record and its work folders, which the bytes it names as freed do not count. With `--dry-run` it lists what it would remove and forget, with the bytes it would free, and changes nothing. A removed package comes back with the next `bell install` of a project that needs it. While it works, it says what it does now: reading the store, then removing with a count such as `Removing packages 3/12`, or with `--dry-run` measuring, as `Measuring packages 3/12`.
 
 Mind these limits before you prune:
 
