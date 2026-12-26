@@ -281,6 +281,7 @@ const pureFiles: PureFile[] = [
   { file: 'packages/resolver/src/**' },
   { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
   { file: 'packages/proof-system/src/proof-project.ts', patterns: proofProjectPatterns },
+  { file: 'packages/proof-system/src/tool-python.ts' },
   // Every file of the folder but the two that touch the file system or start the tool, and those of the specs.
   { file: 'packages/proof-system/src/cargo-rattle/!(project-folder|tool-run|*.spec|*.fixtures).ts' },
   { file: 'apps/cli/src/resolve/**' },

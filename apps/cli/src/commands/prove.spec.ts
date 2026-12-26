@@ -93,7 +93,7 @@ describe('proveCommand', () =>
 
   it('refuses a second run of the project while the first one proves, and leaves its folder and the project alone', async () =>
   {
-    const crates = buildCrateAnswers(ACCEPTED, ACCEPTED);
+    const crates = buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer);
     const outcomesMeanwhile: BellResult<ProveResult>[] = [];
     const recordTexts: string[] = [];
     const proofSystem: SpecProofSystem = createSpecProofSystem({
@@ -198,7 +198,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
   ])('names the link alone where proofs links to $title and goals stay open', async (testCase) =>
   {
     const project = await setUpSpecCompilerProject({
-      proofSystem: createAnsweringProofSystem(buildCrateAnswers(ACCEPTED, GOALS_OPEN)),
+      proofSystem: createAnsweringProofSystem(buildCrateAnswers(specAcceptedAnswer, GOALS_OPEN)),
     });
 
     if (testCase.isTargetPresent)
