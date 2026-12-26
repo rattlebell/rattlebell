@@ -26,7 +26,6 @@ const runAdd = (context: CommandContext, isUnsafe: boolean): Promise<BellResult<
   );
 };
 
-// Each command that installs.
 export const installingCommands: InstallingCommand[] = [
   {
     title: 'bell add',

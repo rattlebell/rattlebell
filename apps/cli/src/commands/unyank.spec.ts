@@ -9,7 +9,6 @@ import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { UnyankResult } from './unyank.ts';
 
-import { createCredentialsStore } from '../lib/credentials.ts';
 import { buildFakeRegistrySpecContext, countTerminalWrites, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { unyankCommand } from './unyank.ts';
@@ -21,11 +20,7 @@ const unyankedAnswer = { name: 'acme__file_path', version: '1.0.0', yank: null }
 
 const runSpecUnyank = (params: { positionals: string[]; token: string | null; }): Promise<BellResult<UnyankResult>> =>
 {
-  const spec = buildFakeRegistrySpecContext({
-    env: {},
-    token: params.token,
-    credentials: createCredentialsStore('/nowhere/credentials.json'),
-  });
+  const spec = buildFakeRegistrySpecContext({ token: params.token });
 
   return unyankCommand.run({ options: {}, positionals: params.positionals }, spec.context);
 };

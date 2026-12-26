@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import type { CommandContext, CommandEvent } from '../command.ts';
+import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
 
 import { buildGzipArchive } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
@@ -13,7 +13,7 @@ import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { saveManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
-import { buildSpecCommandContextFromFetch, listSpecNoticeTexts } from '../testing/command-context.ts';
+import { buildFakeRegistrySpecContext, listSpecNoticeTexts } from '../testing/command-context.ts';
 import { toSpecName, toSpecVersion } from '../testing/dependency-commands.ts';
 import { installingCommands, specTwoDependenciesManifest } from '../testing/installing-commands.ts';
 import { buildSpecPackageDocumentFromVersions, buildSpecPackageVersion } from '../testing/package-documents.ts';
@@ -45,34 +45,23 @@ const answerPackage = (name: string, version: string): void =>
   ]);
 };
 
-type SpecProject = {
+type SpecProject = FakeRegistrySpecContext & {
   folderPath: string;
-  context: CommandContext;
-  events: CommandEvent[];
 };
 
 // On the real disk with the real store, which the other specs of an install replace.
 const createSpecProject = async (): Promise<SpecProject> =>
 {
   const folderPath = await createTemporaryFolder();
-  const events: CommandEvent[] = [];
 
   getSpecValue(await saveManifest({ folderPath: folderPath, manifest: specTwoDependenciesManifest }));
 
-  return {
-    folderPath: folderPath,
-    context: buildSpecCommandContextFromFetch({
-      cwd: folderPath,
-      env: {},
-      fetch: fakeRegistry.fetch,
-      store: createPackageStore(await createTemporaryFolder()),
-      report: (event) =>
-      {
-        events.push(event);
-      },
-    }),
-    events: events,
-  };
+  const run = buildFakeRegistrySpecContext({
+    cwd: folderPath,
+    store: createPackageStore(await createTemporaryFolder()),
+  });
+
+  return { folderPath: folderPath, context: run.context, reportedEvents: run.reportedEvents };
 };
 
 const loadEntryNames = async (folderPath: string): Promise<string[]> =>
@@ -131,6 +120,6 @@ describe('the folder of a project after a command that installs', () =>
 
     expect(await readFile(rattleManifestPath, 'utf8')).toBe(oldRattleManifestText);
     expect(await loadEntryNames(join(project.folderPath, '.rattlebell'))).toEqual(['crates']);
-    expect(listSpecNoticeTexts(project.events)).toEqual([]);
+    expect(listSpecNoticeTexts(project.reportedEvents)).toEqual([]);
   });
 });

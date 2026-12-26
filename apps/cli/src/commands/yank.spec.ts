@@ -8,7 +8,6 @@ import { yankedVersionSchema } from '@rattlebell/contract/package-document';
 
 import type { YankResult } from './yank.ts';
 
-import { createCredentialsStore } from '../lib/credentials.ts';
 import { buildFakeRegistrySpecContext, countTerminalWrites, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { yankCommand } from './yank.ts';
@@ -29,11 +28,7 @@ const runSpecYank = (params: {
   token: string | null;
 }): Promise<BellResult<YankResult>> =>
 {
-  const spec = buildFakeRegistrySpecContext({
-    env: {},
-    token: params.token,
-    credentials: createCredentialsStore('/nowhere/credentials.json'),
-  });
+  const spec = buildFakeRegistrySpecContext({ token: params.token });
 
   return yankCommand.run({ options: { message: params.message }, positionals: params.positionals }, spec.context);
 };

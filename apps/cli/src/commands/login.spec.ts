@@ -71,6 +71,11 @@ const buildSpecRun = (env: Record<string, string>): SpecRun =>
     env: env,
     token: env['RATTLEBELL_TOKEN'] ?? null,
     credentials: credentials.store,
+    // bell login measures the lifetime of its device code on this clock, so fake timers have to move it.
+    now: () =>
+    {
+      return new Date();
+    },
   });
 
   return { context: run.context, reportedEvents: run.reportedEvents, credentials: credentials };

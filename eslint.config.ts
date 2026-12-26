@@ -182,7 +182,7 @@ const dockerUserPattern: ImportPattern = {
 const PROOF_SYSTEM_ROUTE_FILES = 'apps/cli/src/toolchain/proof-system{,.spec}.ts';
 
 const proofSystemAdapterPattern: ImportPattern = {
-  group: ['@rattlebell/proof-system/cargo-rattle'],
+  group: ['@rattlebell/proof-system/cargo-rattle', '@rattlebell/proof-system/rattle-project'],
   message:
     'In apps/cli, toolchain/proof-system.ts alone knows which proof system stands behind the interface; every other file takes a ProofSystem.',
 };

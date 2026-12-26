@@ -32,13 +32,17 @@ const GENERATED_PROGRAM_SOURCE = 'fn main() {}\n';
 
 const standardLibraryName = libraryCrateNameSchema.parse('std');
 
-const buildManifestCrate = (path: string, dependencyNames: PackageName[]): RattleManifest['crates'][PackageName] =>
+const buildManifestFile = (
+  rootCrate: ProofCrate,
+  crates: Pick<ProofCrate, 'name' | 'dependencyNames'>[],
+): ToolProjectFile =>
 {
-  return { path: path, deps: [standardLibraryName, ...dependencyNames] };
-};
+  const manifestCrates: RattleManifest['crates'] = Object.fromEntries(crates.map((crate) =>
+  {
+    return [crate.name, { path: crate.name, deps: [standardLibraryName, ...crate.dependencyNames] }];
+  }));
+  const manifest: RattleManifest = { name: rootCrate.name, version: rootCrate.version, crates: manifestCrates };
 
-const buildManifestFile = (manifest: RattleManifest): ToolProjectFile =>
-{
   return { relativePath: RATTLE_MANIFEST_FILE_NAME, text: `${JSON.stringify(manifest, null, 2)}\n` };
 };
 
@@ -54,25 +58,16 @@ const getRootCrate = (project: ProofProject): ProofCrate =>
   return rootCrate;
 };
 
-const buildRunManifest = (project: ProofProject): RattleManifest =>
-{
-  const rootCrate = getRootCrate(project);
-  const crates: RattleManifest['crates'] = Object.fromEntries(project.crates.map((crate) =>
-  {
-    return [crate.name, buildManifestCrate(crate.name, crate.dependencyNames)];
-  }));
-
-  return { name: rootCrate.name, version: rootCrate.version, crates: crates };
-};
-
 // The project of every command but a proof: its crates alone.
 export const buildToolProject = (project: ProofProject): ToolProject =>
 {
+  const rootCrate = getRootCrate(project);
+
   return {
     crates: project.crates,
-    rootCrate: getRootCrate(project),
+    rootCrate: rootCrate,
     generatedProgramName: null,
-    generatedFiles: [buildManifestFile(buildRunManifest(project))],
+    generatedFiles: [buildManifestFile(rootCrate, project.crates)],
     isSourcePath: isCrateSourcePath,
   };
 };
@@ -91,16 +86,12 @@ export const buildProofToolProject = (project: ProofProject): ToolProject =>
 
   const takenNames = new Set<string>(project.crates.map((crate) => crate.name));
   const programName = packageNameSchema.parse(findFreeCrateName(GENERATED_PROGRAM_NAME_BASE, takenNames));
-  const manifest = buildRunManifest(project);
 
   return {
     ...toolProject,
     generatedProgramName: programName,
     generatedFiles: [
-      buildManifestFile({
-        ...manifest,
-        crates: { ...manifest.crates, [programName]: buildManifestCrate(programName, [rootCrate.name]) },
-      }),
+      buildManifestFile(rootCrate, [...project.crates, { name: programName, dependencyNames: [rootCrate.name] }]),
       { relativePath: `${programName}/${GENERATED_PROGRAM_ROOT_FILE_PATH}`, text: GENERATED_PROGRAM_SOURCE },
     ],
   };

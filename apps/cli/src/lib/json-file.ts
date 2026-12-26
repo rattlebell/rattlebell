@@ -81,7 +81,7 @@ export const sortKeysByCodeUnit = <TValue>(record: Record<string, TValue>): Reco
   return Object.fromEntries(entries);
 };
 
-// Two spaces of indent and a final newline; the file is replaced whole, so a crash never leaves half of it.
+// The file is replaced whole, so a crash never leaves half of it.
 export const saveJsonFile = async (params: {
   filePath: string;
   value: unknown;
