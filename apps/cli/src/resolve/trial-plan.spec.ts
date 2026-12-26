@@ -8,7 +8,7 @@ import {
   SPEC_INTEGRITY,
   SPEC_OTHER_INTEGRITY,
   specAppLockfile,
-} from '../testing/project-crates.ts';
+} from '../testing/bazel-plan-crates.ts';
 import { buildTrialArguments, formatPreparationKey, planTrial } from './trial-plan.ts';
 import { buildSpecWorkspacePlan } from './workspace-plan.fixtures.ts';
 

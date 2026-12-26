@@ -225,18 +225,16 @@ export const commandCatalogue = {
   },
   build: {
     alias: null,
-    summary: 'Build the project and its dependencies with rattle.',
-    usage: 'bell build [--print]',
-    options: {
-      print: { type: 'boolean', default: false, description: 'Print the rattle build commands and run none.' },
-    },
+    summary: 'Build the project and its dependencies with the pinned toolchain.',
+    usage: 'bell build',
+    options: {},
     allowPositionals: false,
     guide: buildingGuide,
     note: null,
   },
   check: {
     alias: null,
-    summary: 'Prove the project and its dependencies in a verified build of Rattle through Bazel.',
+    summary: 'Prove the project and its dependencies with the pinned toolchain and give a verdict on each package.',
     usage: 'bell check [--timeout <seconds>]',
     options: {
       timeout: {
@@ -244,25 +242,19 @@ export const commandCatalogue = {
         default: null,
         valueName: 'seconds',
         description:
-          'Stop the build after this many seconds, a whole number from 1; the packages it did not decide are undecided.',
+          'Stop the proof after this many seconds, a whole number from 1; the packages it did not decide are undecided.',
       },
     },
     allowPositionals: false,
     guide: checkingGuide,
     note:
-      'It exits with 0 when every package is accepted, 2 when any is refused, and 3 when none is refused and any is undecided.',
+      'It exits with 0 when every package is accepted, 2 when any is refused, and 3 when none is refused and any is undecided or uncheckable.',
   },
   prove: {
     alias: null,
-    summary: 'Show every open goal of the project in seconds, by a trial of Rattle that gives no verdict.',
-    usage: 'bell prove [--only <prefix>] [--default-tactic]',
+    summary: 'Show every open goal of the project, faster after the first run, without a verdict.',
+    usage: 'bell prove [--default-tactic]',
     options: {
-      only: {
-        type: 'string',
-        default: null,
-        valueName: 'prefix',
-        description: 'Try only the functions whose name starts with this prefix.',
-      },
       'default-tactic': {
         type: 'boolean',
         default: false,
@@ -273,18 +265,18 @@ export const commandCatalogue = {
     allowPositionals: false,
     guide: provingGuide,
     note:
-      'It exits with 0 when no goal is open, 2 when a goal or a hole is, and 1 when Rattle names a mistake in the project. The verdict comes from bell check alone.',
+      'It exits with 0 when no goal is open, 2 when one is, and 1 for anything else, such as a mistake in the sources. The verdict comes from bell check alone.',
   },
   'toolchain install': {
     alias: null,
-    summary: 'Install a prebuilt Rattle toolchain into the store and pin it in rattlebell.json and rattlebell.lock.',
-    usage: 'bell toolchain install [<rattle>] [--proof-kit] [--frozen-lockfile | --no-frozen-lockfile]',
+    summary: 'Install a Rattle toolchain into the store and pin it in rattlebell.json and rattlebell.lock.',
+    usage: 'bell toolchain install [<pin>] [--proof-kit] [--frozen-lockfile | --no-frozen-lockfile]',
     options: {
       'proof-kit': {
         type: 'boolean',
         default: false,
         description:
-          'Install the proof kit of the toolchain too, the Rattle tree with recorded results that bell check needs; it takes several gigabytes.',
+          'Install the proof kit of the toolchain too, which bell check and bell prove need; it takes several gigabytes.',
       },
       'frozen-lockfile': {
         type: 'boolean',
@@ -296,12 +288,12 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: buildingGuide,
     note:
-      'Without a commit, bell installs the toolchain rattlebell.json pins, else the newest the registry verified. --frozen-lockfile has no default: left out, the lockfile is frozen when the environment sets CI. With --proof-kit, a frozen install still writes no file and installs the kit the registry lists for the locked toolchain.',
+      'A pin names a release, such as rattle-foundation@0.1.0-preview.3. Without one, bell installs the toolchain rattlebell.json pins, else the newest the registry lists. --frozen-lockfile has no default: left out, the lockfile is frozen when the environment sets CI.',
   },
   'toolchain ls': {
     alias: null,
     summary:
-      'List the Rattle toolchains the registry verified, newest first, which are installed, and the state of their proof kits.',
+      'List the Rattle toolchains of the registry, newest first, which are installed, and the state of their proof kits.',
     usage: 'bell toolchain ls',
     options: {},
     allowPositionals: false,

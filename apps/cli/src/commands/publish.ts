@@ -1,7 +1,7 @@
 import type { PackedArchive } from '@rattlebell/archive/pack';
 import type { RegistryClient } from '@rattlebell/contract/client';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
@@ -63,7 +63,7 @@ const formatUnsafeDependenciesPackedNotice = (unsafeNames: PackageName[]): strin
   return `rattlebell.json lists ${displayNames} in unsafeDependencies; the package carries them as dependencies, so a project that installs it needs a version the platform accepted or its own entry in unsafeDependencies.`;
 };
 
-const findFailedProofRefusal = (manifest: Manifest): BellError | null =>
+const findFailedProofRefusal = (manifest: ProjectManifest): BellError | null =>
 {
   const failedProofEntries = listPackageEntries(manifest.failedProofDependencies);
 
