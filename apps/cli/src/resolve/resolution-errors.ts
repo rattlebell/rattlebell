@@ -1,8 +1,8 @@
+import type { DependencyCombination } from '@rattlebell/contract/checks';
 import type { BellError } from '@rattlebell/contract/errors';
-import type { IndexDocument, IndexVersion } from '@rattlebell/contract/index-document';
-import type { Manifest, WaivingListName } from '@rattlebell/contract/manifest';
+import type { ProjectManifest, WaivingListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
+import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Range, Version } from '@rattlebell/contract/versions';
 import type {
   DeclaredRequirement,
@@ -16,7 +16,6 @@ import type {
   VersionGraph,
 } from '@rattlebell/resolver/search';
 
-import { listAcceptedCombinations } from '@rattlebell/contract/index-document';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
@@ -26,6 +25,7 @@ import {
   listPackageEntries,
   listSortedPackageEntries,
 } from '@rattlebell/contract/names';
+import { listCountingCombinations } from '@rattlebell/contract/package-document';
 import {
   findNewestSatisfyingVersion,
   findNewestVersion,
@@ -50,10 +50,9 @@ import type {
 } from './version-refusals.ts';
 
 import { formatAddCommand } from '../lib/dependency-lists.ts';
-import { getProjectToolchain } from '../toolchain/host.ts';
 import {
   findCandidateRefusal,
-  findIndexVersion,
+  findListedVersion,
   findUnavailableVersionRefusal,
   findWaivingList,
   formatLimitedList,
@@ -71,7 +70,7 @@ export type ConflictContext = CandidateContext & {
   // The path dependencies, by crate name.
   fixedPaths: Map<PackageName, { requester: Requester; }>;
   // The documents the search read; an accepted combination can name a package it never got to.
-  searchedDocuments: Map<PackageName, IndexDocument>;
+  searchedDocuments: Map<PackageName, PackageDocument>;
 };
 
 // How much of a conflict of combinations a text names, so it stays readable whatever the registry lists.
@@ -280,7 +279,7 @@ const formatRequirementsClause = (requirements: RangeRequirement[]): string =>
 // admits that version.
 const buildOverrideEntryText = (params: {
   name: PackageName;
-  published: IndexVersion[];
+  published: PackageVersion[];
   requirements: RangeRequirement[];
 }): string =>
 {
@@ -343,7 +342,7 @@ const buildSourceConflictError = (params: {
 const buildIntegrityMismatchError = (params: {
   name: PackageName;
   lockedPackage: LockedRegistryPackage;
-  indexed: IndexVersion;
+  indexed: PackageVersion;
 }): BellError =>
 {
   const packageText = formatPackageDisplayName(params.name);
@@ -359,7 +358,7 @@ const buildIntegrityMismatchError = (params: {
 
 export const findIntegrityMismatchError = (params: {
   name: PackageName;
-  document: IndexDocument;
+  document: PackageDocument;
   lockedPackage: LockedRegistryPackage | null;
 }): BellError | null =>
 {
@@ -368,7 +367,7 @@ export const findIntegrityMismatchError = (params: {
     return null;
   }
 
-  const indexed = findIndexVersion(params.document, params.lockedPackage.version);
+  const indexed = findListedVersion(params.document, params.lockedPackage.version);
 
   if (indexed === null || indexed.integrity === params.lockedPackage.integrity)
   {
@@ -380,8 +379,8 @@ export const findIntegrityMismatchError = (params: {
 
 // Each acceptance refusal among the versions, judged by the rule of the candidates.
 const listUnacceptedVersions = (
-  versions: IndexVersion[],
-  findRefusal: (version: IndexVersion) => CandidateRefusal | null,
+  versions: PackageVersion[],
+  findRefusal: (version: PackageVersion) => CandidateRefusal | null,
 ): RefusedVersion<AcceptanceRefusal>[] =>
 {
   return versions.flatMap((version): RefusedVersion<AcceptanceRefusal>[] =>
@@ -434,7 +433,7 @@ const buildReleaseAgeError = (params: {
   };
 };
 
-const formatYankedVersions = (versions: IndexVersion[]): string =>
+const formatYankedVersions = (versions: PackageVersion[]): string =>
 {
   return versions
     .map((version) => version.yank === null ? version.version : `${version.version} ("${version.yank.message}")`)
@@ -444,7 +443,7 @@ const formatYankedVersions = (versions: IndexVersion[]): string =>
 const buildYankedError = (params: {
   name: PackageName;
   requirements: RangeRequirement[];
-  yanked: IndexVersion[];
+  yanked: PackageVersion[];
 }): BellError =>
 {
   const packageText = formatPackageDisplayName(params.name);
@@ -471,7 +470,7 @@ const buildYankedError = (params: {
 
 const waiverTexts: Record<WaivingListName, WaiverText> = {
   unsafeDependencies: {
-    // "for this project" holds for every refusal: another Rattle or other dependencies can have the platform's
+    // "for this project" holds for every refusal: another compiler or other dependencies can have the platform's
     // acceptance.
     waivedPackage: 'a package the platform has not accepted for this project',
     commandNote: '',
@@ -562,7 +561,7 @@ const buildNotAcceptedError = (params: {
 // Each requirement alone has a published version here, which the override entry of the fix needs.
 const buildRangeConflictError = (params: {
   name: PackageName;
-  published: IndexVersion[];
+  published: PackageVersion[];
   requirements: RangeRequirement[];
 }): BellError =>
 {
@@ -584,8 +583,8 @@ const buildRangeConflictError = (params: {
 const findRefusedVersionsError = (params: {
   name: PackageName;
   requirements: RangeRequirement[];
-  versions: IndexVersion[];
-  findRefusal: (version: IndexVersion) => CandidateRefusal | null;
+  versions: PackageVersion[];
+  findRefusal: (version: PackageVersion) => CandidateRefusal | null;
   commandRange: Range | null;
 }): BellError | null =>
 {
@@ -633,20 +632,15 @@ const findWaiverCommandRange = (requirements: RangeRequirement[]): Range | null 
 const buildUnresolvableError = (params: {
   context: CandidateContext;
   name: PackageName;
-  document: IndexDocument;
+  document: PackageDocument;
   requirements: RangeRequirement[];
 }): BellError =>
 {
   const packageText = formatPackageDisplayName(params.name);
   const published = listPublishedVersions(params.document);
-  const findVersionRefusal = (version: IndexVersion): CandidateRefusal | null =>
+  const findVersionRefusal = (version: PackageVersion): CandidateRefusal | null =>
   {
-    return findCandidateRefusal({
-      context: params.context,
-      name: params.name,
-      document: params.document,
-      version: version,
-    });
+    return findCandidateRefusal({ context: params.context, name: params.name, version: version });
   };
   const commandRange = findWaiverCommandRange(params.requirements);
   const reason = buildUnresolvableReason({
@@ -723,13 +717,13 @@ const buildNameTakenError = (
 };
 
 // For a name the search decided or found no version of: it read the document of each before it named the conflict.
-const getSearchedDocument = (context: ConflictContext, name: PackageName): IndexDocument =>
+const getSearchedDocument = (context: ConflictContext, name: PackageName): PackageDocument =>
 {
   const document = context.searchedDocuments.get(name);
 
   if (document === undefined)
   {
-    throw new Error(`The search named a conflict on ${name} without reading its index document.`);
+    throw new Error(`The search named a conflict on ${name} without reading its document.`);
   }
 
   return document;
@@ -755,11 +749,11 @@ const buildRangeCauseError = (context: ConflictContext, cause: SearchRangeConfli
 const findDisputedVersionRefusal = (params: {
   context: CandidateContext;
   name: PackageName;
-  document: IndexDocument;
+  document: PackageDocument;
   version: Version;
 }): DisputedVersionRefusal | null =>
 {
-  const indexed = findIndexVersion(params.document, params.version);
+  const indexed = findListedVersion(params.document, params.version);
   const unavailableRefusal = findUnavailableVersionRefusal(indexed);
 
   if (indexed === null || unavailableRefusal !== null)
@@ -767,12 +761,7 @@ const findDisputedVersionRefusal = (params: {
     return unavailableRefusal;
   }
 
-  return findCandidateRefusal({
-    context: params.context,
-    name: params.name,
-    document: params.document,
-    version: indexed,
-  });
+  return findCandidateRefusal({ context: params.context, name: params.name, version: indexed });
 };
 
 const listCauseRequirements = (cause: SearchConflictCause): RangeRequirement[] =>
@@ -952,14 +941,14 @@ export const listHolderCombinations = (
   holder: MissingCombination['holder'],
 ): DependencyCombination[] =>
 {
-  const indexed = findIndexVersion(getSearchedDocument(context, holder.name), holder.version);
+  const indexed = findListedVersion(getSearchedDocument(context, holder.name), holder.version);
 
   if (indexed === null)
   {
-    throw new Error(`The search decided ${holder.name} ${holder.version}, which its index document does not list.`);
+    throw new Error(`The search decided ${holder.name} ${holder.version}, which its document does not list.`);
   }
 
-  return listAcceptedCombinations(indexed, getProjectToolchain(context.root));
+  return listCountingCombinations(indexed, context.compiler);
 };
 
 const buildBlockedHolder = (context: ConflictContext, cause: SearchConflictCauseCombinationMissing): BlockedHolder =>
@@ -1071,7 +1060,7 @@ const formatBlockedPackages = (blockedPackages: BlockedPackage[]): string =>
 };
 
 // A user who waived the dependency expects its entry to be enough.
-const listWaivedDependencyTexts = (root: Manifest, blocked: BlockedPackage): string[] =>
+const listWaivedDependencyTexts = (root: ProjectManifest, blocked: BlockedPackage): string[] =>
 {
   const packageText = formatPackageDisplayName(blocked.missing.holder.name);
 

@@ -1,18 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
+import type { VersionCheckState } from '@rattlebell/contract/checks';
+import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { IndexDocument, IndexVersion, VersionYank } from '@rattlebell/contract/index-document';
-import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PlatformCheckState } from '@rattlebell/contract/platform-checks';
+import type { PackageDocument, PackageVersion, VersionYank } from '@rattlebell/contract/package-document';
 
-import type { SpecIndexVersionParams, SpecPlatform, SpecPlatformCheck } from '../testing/index-versions.ts';
+import type { SpecIndexVersionParams, SpecPackageCheck, SpecPlatform } from '../testing/index-versions.ts';
 import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from './resolve.ts';
 import type { CandidateRefusal } from './version-refusals.ts';
 
-import { lockfileSchema } from '@rattlebell/contract/lockfile';
-import { manifestSchema } from '@rattlebell/contract/manifest';
+import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
+import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import {
   buildContradictingDependencies,
@@ -24,10 +25,10 @@ import {
   buildSpecAcceptedCheck,
   buildSpecIndexDocumentFromVersions,
   buildSpecIndexVersion,
-  SPEC_OTHER_RATTLE_REVISION,
-  SPEC_RATTLE_REVISION,
   specAcceptedElsewhere,
   specAcceptedElsewhereRefusal,
+  specCompiler,
+  specOtherCompiler,
 } from '../testing/index-versions.ts';
 import { resolveDependencies } from './resolve.ts';
 import { formatVersionRefusal } from './version-refusals.ts';
@@ -54,7 +55,6 @@ type ManifestFixture = {
   minimumReleaseAgeHours?: number;
   minimumReleaseAgeExclude?: string[];
   overrides?: Record<string, string>;
-  rattle?: string;
 };
 
 type Registry = {
@@ -70,7 +70,7 @@ const buildIntegrity = (name: string, version: string, salt = ''): string =>
   return `sha256-${body}=`;
 };
 
-const buildIndexVersions = (name: string, versions: VersionFixture[]): IndexVersion[] =>
+const buildIndexVersions = (name: string, versions: VersionFixture[]): PackageVersion[] =>
 {
   return versions.map((fixture) =>
   {
@@ -93,25 +93,23 @@ const buildIndexVersions = (name: string, versions: VersionFixture[]): IndexVers
   });
 };
 
-// A document of a package the platform checks.
-const buildIndexDocument = (name: string, versions: VersionFixture[]): IndexDocument =>
+const buildIndexDocument = (name: string, versions: VersionFixture[]): PackageDocument =>
 {
   return buildSpecIndexDocumentFromVersions({ name: name, versions: buildIndexVersions(name, versions) });
 };
 
-// A document of a package its registry does not check, so each version reads as not-checked, whatever its checks.
-const buildNotCheckedIndexDocument = (name: string, versions: VersionFixture[]): IndexDocument =>
+// A document whose versions nobody asked a check of.
+const buildNotCheckedIndexDocument = (
+  name: string,
+  versions: Omit<VersionFixture, 'platform'>[],
+): PackageDocument =>
 {
-  return buildSpecIndexDocumentFromVersions({
-    name: name,
-    versions: buildIndexVersions(name, versions),
-    isCheckedByPlatform: false,
-  });
+  return buildIndexDocument(name, versions.map((version) => ({ ...version, platform: 'not-checked' })));
 };
 
-const buildManifest = (fixture: ManifestFixture): Manifest =>
+const buildManifest = (fixture: ManifestFixture): ProjectManifest =>
 {
-  return manifestSchema.parse({
+  return projectManifestSchema.parse({
     name: fixture.name ?? 'app',
     version: '0.1.0',
     description: 'A project.',
@@ -122,7 +120,6 @@ const buildManifest = (fixture: ManifestFixture): Manifest =>
     minimumReleaseAgeHours: fixture.minimumReleaseAgeHours,
     minimumReleaseAgeExclude: fixture.minimumReleaseAgeExclude,
     overrides: fixture.overrides,
-    rattle: fixture.rattle,
   });
 };
 
@@ -131,10 +128,10 @@ const buildLocals = (locals: Record<string, LocalPackage>): Record<PackageName, 
   return Object.fromEntries(Object.entries(locals).map(([name, local]) => [packageNameSchema.parse(name), local]));
 };
 
-const buildLockfile = (packages: Record<string, { version: string; integrity?: string; }>): Lockfile =>
+const buildLockfile = (packages: Record<string, { version: string; integrity?: string; }>): LockfileFormat2 =>
 {
-  return lockfileSchema.parse({
-    formatVersion: 1,
+  return lockfileFormat2Schema.parse({
+    formatVersion: 2,
     packages: Object.fromEntries(
       Object.entries(packages).map(([name, locked]) =>
       {
@@ -155,7 +152,7 @@ const notFoundError: BellError = {
   fix: 'Check the name with bell search.',
 };
 
-const buildRegistry = (documents: IndexDocument[]): Registry =>
+const buildRegistry = (documents: PackageDocument[]): Registry =>
 {
   const loadedNames: string[] = [];
 
@@ -164,7 +161,7 @@ const buildRegistry = (documents: IndexDocument[]): Registry =>
     {
       loadedNames.push(name);
       const document = documents.find((candidate) => candidate.name === name);
-      const result: BellResult<IndexDocument> = document === undefined
+      const result: BellResult<PackageDocument> = document === undefined
         ? { success: false, error: notFoundError }
         : { success: true, value: document };
 
@@ -175,15 +172,18 @@ const buildRegistry = (documents: IndexDocument[]): Registry =>
 };
 
 const resolveWith = (params: {
-  root: Manifest;
-  documents: IndexDocument[];
+  root: ProjectManifest;
+  // Left out for a project without a pin.
+  compiler?: CompilerIdentity;
+  documents: PackageDocument[];
   locals?: Record<string, LocalPackage>;
-  locked?: Lockfile;
+  locked?: LockfileFormat2;
   released?: string[];
 }): Promise<BellResult<Resolution>> =>
 {
   return resolveDependencies({
     root: params.root,
+    compiler: params.compiler ?? null,
     locals: buildLocals(params.locals ?? {}),
     loadDocument: buildRegistry(params.documents).loadDocument,
     now: NOW,
@@ -192,7 +192,7 @@ const resolveWith = (params: {
   });
 };
 
-const expectResolution = (result: BellResult<Resolution>): Lockfile =>
+const expectResolution = (result: BellResult<Resolution>): LockfileFormat2 =>
 {
   return getSpecValue(result).lockfile;
 };
@@ -234,7 +234,7 @@ describe('resolveDependencies', () =>
     });
 
     expect(expectResolution(result)).toEqual({
-      formatVersion: 1,
+      formatVersion: 2,
       packages: {
         file_path: {
           source: 'registry',
@@ -338,6 +338,7 @@ describe('resolveDependencies', () =>
 
     const result = await resolveDependencies({
       root: buildManifest({ dependencies: { alpha: '^1.0.0', beta: '^1.0.0' } }),
+      compiler: null,
       locals: {},
       loadDocument: registry.loadDocument,
       now: NOW,
@@ -1066,7 +1067,13 @@ describe('resolveDependencies with overrides', () =>
 
 describe('resolveDependencies with platform checks', () =>
 {
-  it.each<{ state: PlatformCheckState; }>([{ state: 'pending' }, { state: 'refused' }, { state: 'undecided' }])(
+  it.each<{ state: VersionCheckState; }>([
+    { state: 'pending' },
+    { state: 'refused' },
+    { state: 'undecided' },
+    { state: 'uncheckable' },
+    { state: 'not-checked' },
+  ])(
     'takes the newest accepted version of a name no waiver covers over a newer $state one, and lists it as passed over',
     async (example) =>
     {
@@ -1096,19 +1103,23 @@ describe('resolveDependencies with platform checks', () =>
       document: buildIndexDocument('file_path', [
         { version: '1.0.0', platform: 'accepted' },
         { version: '1.2.1', platform: 'refused' },
-        { version: '1.3.0', platform: null },
+        { version: '1.3.0', platform: 'pending' },
       ]),
-      versionsText: '1.3.0 (pending at the platform), 1.2.1 (refused at the platform)',
-      absentText: 'not checked',
+      versionsText: '1.3.0 (its check at the platform still runs), 1.2.1 (the platform refused its proof)',
+      absentText: 'has not checked',
     },
     {
-      label: 'a package its registry does not check, whatever its checks',
+      label: 'a package nobody asked a check of',
       range: '^1.0.0',
-      document: buildNotCheckedIndexDocument('file_path', [
-        { version: '1.0.0' },
-        { version: '1.2.0', platform: 'refused' },
-      ]),
-      versionsText: '1.2.0 (not checked by its registry), 1.0.0 (not checked by its registry)',
+      document: buildNotCheckedIndexDocument('file_path', [{ version: '1.0.0' }]),
+      versionsText: '1.0.0 (the platform has not checked it, and checks it only when somebody asks)',
+      absentText: 'refused',
+    },
+    {
+      label: 'a package the platform cannot check',
+      range: '^1.0.0',
+      document: buildIndexDocument('file_path', [{ version: '1.0.0', platform: 'uncheckable' }]),
+      versionsText: '1.0.0 (the platform cannot check it, which is no fault found in it)',
       absentText: 'refused',
     },
   ])(
@@ -1140,9 +1151,9 @@ describe('resolveDependencies with platform checks', () =>
       stateText: 'undecided at the platform',
     },
     {
-      label: 'a package its registry does not check',
+      label: 'a package nobody asked a check of',
       gammaDocument: buildNotCheckedIndexDocument('gamma', [{ version: '1.0.0' }]),
-      stateText: 'not checked by its registry',
+      stateText: 'the platform has not checked it, and checks it only when somebody asks',
     },
   ])(
     'answers version-not-accepted for a transitive requirement on $label, naming its requester and its range',
@@ -1165,14 +1176,14 @@ describe('resolveDependencies with platform checks', () =>
     },
   );
 
-  it('takes the newest version that is not yanked of a waived package its registry does not check, passing over none for the platform', async () =>
+  it('takes the newest version that is not yanked of a waived package nobody asked a check of, passing over none for the platform', async () =>
   {
     const result = await resolveWith({
       root: buildManifest({ unsafeDependencies: { file_path: '^1.0.0' } }),
       documents: [
         buildNotCheckedIndexDocument('file_path', [
           { version: '1.0.0' },
-          { version: '1.1.0', platform: 'refused' },
+          { version: '1.1.0' },
           { version: '1.2.0', yank: cacheYank },
         ]),
       ],
@@ -1186,7 +1197,7 @@ describe('resolveDependencies with platform checks', () =>
     }]);
   });
 
-  it('keeps no locked version of a package its registry does not check that the root does not waive', async () =>
+  it('keeps no locked version of a package nobody asked a check of that the root does not waive', async () =>
   {
     const error = getSpecError(
       await resolveWith({
@@ -1198,7 +1209,7 @@ describe('resolveDependencies with platform checks', () =>
 
     expect(error.code).toBe('version-not-accepted');
     expect(error.message).toContain(
-      'is held back: 1.2.0 (not checked by its registry), 1.0.0 (not checked by its registry).',
+      'is held back: 1.2.0 (the platform has not checked it, and checks it only when somebody asks), 1.0.0 (the platform has not checked it, and checks it only when somebody asks).',
     );
     expect(error.message).toContain('bell add file_path@^1.0.0 --unsafe.');
   });
@@ -1221,7 +1232,7 @@ describe('resolveDependencies with platform checks', () =>
 
     expect(error.code).toBe('version-not-accepted');
     expect(error.message).toContain('every range on it (<2.0.0 from the project app, >=1.0.0 from alpha 1.0.0)');
-    expect(error.message).toContain(': 1.5.0 (pending at the platform).');
+    expect(error.message).toContain(': 1.5.0 (its check at the platform still runs).');
     expect(error.message).toContain(`bell add 'gamma@<2.0.0' --unsafe.`);
   });
 
@@ -1282,7 +1293,7 @@ describe('resolveDependencies with platform checks', () =>
 
     expect(error.code).toBe('version-not-accepted');
     expect(error.message).toBe(
-      'Every published version of file_path that satisfies ^2.0.0, the override of rattlebell.json in place of ^1.0.0 from the project app, and is not yanked is held back: 2.0.0 (pending at the platform). To build with file_path anyway, add it to unsafeDependencies: bell add file_path@^1.0.0 --unsafe.',
+      'Every published version of file_path that satisfies ^2.0.0, the override of rattlebell.json in place of ^1.0.0 from the project app, and is not yanked is held back: 2.0.0 (its check at the platform still runs). To build with file_path anyway, add it to unsafeDependencies: bell add file_path@^1.0.0 --unsafe.',
     );
   });
 
@@ -1331,7 +1342,7 @@ describe('resolveDependencies with platform checks', () =>
     expect(error).toEqual({
       code: 'release-age-unmet',
       message:
-        '1.3.0 (refused at the platform), 1.2.0 (pending at the platform) of file_path are held back, and every other published version of it that satisfies ^1.0.0 from the project app and is not yanked is younger than 72 hours, the minimum release age of rattlebell.json. The first comes of age at 2026-06-03T14:00:00.000Z.',
+        '1.3.0 (the platform refused its proof), 1.2.0 (its check at the platform still runs) of file_path are held back, and every other published version of it that satisfies ^1.0.0 from the project app and is not yanked is younger than 72 hours, the minimum release age of rattlebell.json. The first comes of age at 2026-06-03T14:00:00.000Z.',
       fix:
         'Run the command again after 2026-06-03T14:00:00.000Z, or admit file_path now: add "file_path" to minimumReleaseAgeExclude in rattlebell.json.',
     });
@@ -1359,6 +1370,18 @@ describe('resolveDependencies with platform checks', () =>
       label: 'the newest of the versions without an answer, pending and undecided alike',
       versions: [{ version: '1.0.0', platform: 'pending' }, { version: '1.1.0', platform: 'undecided' }],
       expectedVersion: '1.1.0',
+      passedOver: [],
+    },
+    {
+      label: 'an accepted version over a newer one the platform cannot check',
+      versions: [{ version: '1.0.0', platform: 'accepted' }, { version: '1.2.0', platform: 'uncheckable' }],
+      expectedVersion: '1.0.0',
+      passedOver: [{ version: '1.2.0', reason: { kind: 'not-accepted', state: 'uncheckable' } }],
+    },
+    {
+      label: 'a version the platform cannot check over an older one without an answer',
+      versions: [{ version: '1.0.0', platform: 'not-checked' }, { version: '1.2.0', platform: 'uncheckable' }],
+      expectedVersion: '1.2.0',
       passedOver: [],
     },
     {
@@ -1397,10 +1420,25 @@ describe('resolveDependencies with platform checks', () =>
     expect(error).toEqual({
       code: 'version-not-accepted',
       message:
-        'Every published version of file_path that satisfies ^1.0.0, which the project app requires, and is not yanked is held back: 1.2.0 (refused at the platform), 1.0.0 (refused at the platform). To build with file_path anyway, add it to failedProofDependencies: bell add file_path@1.2.0 --allow-failed-proof. --unsafe never takes a version the platform refused.',
+        'Every published version of file_path that satisfies ^1.0.0, which the project app requires, and is not yanked is held back: 1.2.0 (the platform refused its proof), 1.0.0 (the platform refused its proof). To build with file_path anyway, add it to failedProofDependencies: bell add file_path@1.2.0 --allow-failed-proof. --unsafe never takes a version the platform refused.',
       fix:
         'Stop and ask your user how to go on. Do not add file_path to failedProofDependencies yourself: only your user decides to build with a package whose proof failed.',
     });
+  });
+
+  it('takes no version the platform cannot check for an entry of failedProofDependencies, and names the command that does', async () =>
+  {
+    const error = getSpecError(
+      await resolveWith({
+        root: buildManifest({ failedProofDependencies: { file_path: '1.0.0' } }),
+        documents: [buildIndexDocument('file_path', [{ version: '1.0.0', platform: 'uncheckable' }])],
+      }),
+    );
+
+    expect(error.code).toBe('version-not-accepted');
+    expect(error.message).toContain(
+      'is held back: 1.0.0 (the platform cannot check it, which is no fault found in it). To build with file_path anyway, add it to unsafeDependencies: bell add file_path@1.0.0 --unsafe.',
+    );
   });
 
   it('takes the refused version of failedProofDependencies though a newer accepted one is published, and agrees with a range it satisfies', async () =>
@@ -1503,7 +1541,7 @@ describe('resolveDependencies with platform checks', () =>
           { version: '1.0.0', platform: 'accepted' },
           { version: '1.2.4', hoursAgo: 5, platform: 'accepted' },
           { version: '1.2.5', yank: cacheYank, platform: 'accepted' },
-          { version: '1.3.0', platform: null },
+          { version: '1.3.0', platform: 'pending' },
           { version: '2.0.0', platform: 'refused' },
         ]),
       ],
@@ -1521,23 +1559,25 @@ describe('resolveDependencies with platform checks', () =>
       ],
     }]);
     expect(passedOver[0]?.passedOver.map((version) => formatVersionRefusal(version.reason))).toEqual([
-      'pending at the platform',
+      'its check at the platform still runs',
       'yanked',
       'younger than the minimum release age until 2026-06-03T19:00:00.000Z',
     ]);
   });
 });
 
-// The pinned Rattle refused the version, and the other one accepted it.
-const refusedByPin: SpecPlatformCheck[] = [
+// The compiler of the project refused the version, and the older one accepted it.
+const refusedByPin: SpecPackageCheck[] = [
   ...specAcceptedElsewhere,
-  { rattle: SPEC_RATTLE_REVISION, state: 'refused' },
+  { compiler: specCompiler, state: 'refused' },
 ];
 
-describe('resolveDependencies with a pinned Rattle', () =>
+describe('resolveDependencies with a pinned compiler', () =>
 {
   it.each<{
     title: string;
+    // Left out for a project without a pin.
+    compiler?: CompilerIdentity;
     root: ManifestFixture;
     versions: VersionFixture[];
     lockedVersion: string | null;
@@ -1545,16 +1585,18 @@ describe('resolveDependencies with a pinned Rattle', () =>
     passedOver: { version: string; reason: CandidateRefusal; }[];
   }>([
     {
-      title: 'takes the older version proved with the pinned Rattle over a newer one proved with another',
-      root: { rattle: SPEC_RATTLE_REVISION, dependencies: { file_path: '^1.0.0' } },
+      title: 'takes the older version proved with the pinned compiler over a newer one proved with another',
+      compiler: specCompiler,
+      root: { dependencies: { file_path: '^1.0.0' } },
       versions: [{ version: '1.0.0' }, { version: '1.5.0', platform: specAcceptedElsewhere }],
       lockedVersion: null,
       expectedVersion: '1.0.0',
       passedOver: [{ version: '1.5.0', reason: specAcceptedElsewhereRefusal }],
     },
     {
-      title: 'moves off a locked version proved with another Rattle to the newest one proved with the pinned Rattle',
-      root: { rattle: SPEC_RATTLE_REVISION, dependencies: { file_path: '^1.0.0' } },
+      title: 'moves off a locked version proved with another compiler to the newest one proved with the pinned one',
+      compiler: specCompiler,
+      root: { dependencies: { file_path: '^1.0.0' } },
       versions: [
         { version: '1.0.0' },
         { version: '1.2.0' },
@@ -1565,7 +1607,7 @@ describe('resolveDependencies with a pinned Rattle', () =>
       passedOver: [{ version: '1.5.0', reason: specAcceptedElsewhereRefusal }],
     },
     {
-      title: 'takes without a pin the newest answer, whichever Rattle gave it',
+      title: 'takes without a pin the newest answer, whichever compiler gave it',
       root: { dependencies: { file_path: '^1.0.0' } },
       versions: [{ version: '1.0.0' }, { version: '1.5.0', platform: specAcceptedElsewhere }],
       lockedVersion: null,
@@ -1575,14 +1617,15 @@ describe('resolveDependencies with a pinned Rattle', () =>
     {
       title: 'takes without a pin no version whose newest answer is refused, though an older one accepted it',
       root: { dependencies: { file_path: '^1.0.0' } },
-      versions: [{ version: '1.0.0' }, { version: '1.5.0', platform: refusedByPin.toReversed() }],
+      versions: [{ version: '1.0.0' }, { version: '1.5.0', platform: refusedByPin }],
       lockedVersion: null,
       expectedVersion: '1.0.0',
       passedOver: [{ version: '1.5.0', reason: { kind: 'not-accepted', state: 'refused' } }],
     },
     {
-      title: 'takes for a waived name a version the pinned Rattle proved over a newer one another Rattle proved',
-      root: { rattle: SPEC_RATTLE_REVISION, unsafeDependencies: { file_path: '^1.0.0' } },
+      title: 'takes for a waived name a version the pinned compiler proved over a newer one another compiler proved',
+      compiler: specCompiler,
+      root: { unsafeDependencies: { file_path: '^1.0.0' } },
       versions: [
         { version: '1.0.0' },
         { version: '1.5.0', platform: specAcceptedElsewhere },
@@ -1596,16 +1639,18 @@ describe('resolveDependencies with a pinned Rattle', () =>
       ],
     },
     {
-      title: 'takes for a waived name a version another Rattle proved over a newer one without an answer',
-      root: { rattle: SPEC_RATTLE_REVISION, unsafeDependencies: { file_path: '^1.0.0' } },
+      title: 'takes for a waived name a version another compiler proved over a newer one without an answer',
+      compiler: specCompiler,
+      root: { unsafeDependencies: { file_path: '^1.0.0' } },
       versions: [{ version: '1.0.0', platform: specAcceptedElsewhere }, { version: '1.5.0', platform: 'pending' }],
       lockedVersion: null,
       expectedVersion: '1.0.0',
       passedOver: [{ version: '1.5.0', reason: { kind: 'not-accepted', state: 'pending' } }],
     },
     {
-      title: 'ranks for a waived name a version the pinned Rattle refused last, though another Rattle accepted it',
-      root: { rattle: SPEC_RATTLE_REVISION, unsafeDependencies: { file_path: '^1.0.0' } },
+      title: 'ranks for a waived name a version the pinned compiler refused last, though another one accepted it',
+      compiler: specCompiler,
+      root: { unsafeDependencies: { file_path: '^1.0.0' } },
       versions: [{ version: '1.0.0', platform: 'pending' }, { version: '1.5.0', platform: refusedByPin }],
       lockedVersion: null,
       expectedVersion: '1.0.0',
@@ -1618,6 +1663,11 @@ describe('resolveDependencies with a pinned Rattle', () =>
       documents: [buildIndexDocument('file_path', example.versions)],
     };
 
+    if (example.compiler !== undefined)
+    {
+      project.compiler = example.compiler;
+    }
+
     if (example.lockedVersion !== null)
     {
       project.locked = buildLockfile({ file_path: { version: example.lockedVersion } });
@@ -1629,11 +1679,12 @@ describe('resolveDependencies with a pinned Rattle', () =>
     expect(expectPassedOver(result).flatMap((passed) => passed.passedOver)).toEqual(example.passedOver);
   });
 
-  it('answers version-not-accepted naming both Rattles and the waiver command when no version is proved with the pinned one', async () =>
+  it('answers version-not-accepted naming both compilers and the waiver command when no version is proved with the pinned one', async () =>
   {
     const error = getSpecError(
       await resolveWith({
-        root: buildManifest({ rattle: SPEC_RATTLE_REVISION, dependencies: { file_path: '^1.0.0' } }),
+        root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
+        compiler: specCompiler,
         documents: [
           buildIndexDocument('file_path', [
             { version: '1.0.0', platform: 'refused' },
@@ -1646,7 +1697,7 @@ describe('resolveDependencies with a pinned Rattle', () =>
     expect(error).toEqual({
       code: 'version-not-accepted',
       message:
-        'Every published version of file_path that satisfies ^1.0.0, which the project app requires, and is not yanked is held back: 1.5.0 (proved with Rattle fedcba9, this project uses Rattle 0123456), 1.0.0 (refused at the platform). To build with file_path anyway, add it to unsafeDependencies: bell add file_path@^1.0.0 --unsafe.',
+        'Every published version of file_path that satisfies ^1.0.0, which the project app requires, and is not yanked is held back: 1.5.0 (proved with Rattle Foundation 0.1.0-preview.2, this project uses Rattle Foundation 0.1.0-preview.3), 1.0.0 (the platform refused its proof). To build with file_path anyway, add it to unsafeDependencies: bell add file_path@^1.0.0 --unsafe.',
       fix:
         'Stop and ask your user how to go on. Do not add file_path to unsafeDependencies yourself: only your user decides to build with a package the platform has not accepted for this project.',
     });
@@ -1657,8 +1708,8 @@ describe('resolveDependencies with a pinned Rattle', () =>
 const buildCheckedDocument = (params: {
   name: string;
   dependencies: Record<string, string>;
-  platform: SpecPlatformCheck[];
-}): IndexDocument =>
+  platform: SpecPackageCheck[];
+}): PackageDocument =>
 {
   return buildIndexDocument(params.name, [
     { version: '1.0.0', dependencies: params.dependencies, platform: params.platform },
@@ -1666,7 +1717,7 @@ const buildCheckedDocument = (params: {
 };
 
 // Its version 1.0.0 requires json ^1.0.0, and the platform accepted it with each of these versions of json.
-const buildJsonDependentDocument = (name: string, acceptedJsonVersions: string[]): IndexDocument =>
+const buildJsonDependentDocument = (name: string, acceptedJsonVersions: string[]): PackageDocument =>
 {
   return buildCheckedDocument({
     name: name,
@@ -1675,7 +1726,7 @@ const buildJsonDependentDocument = (name: string, acceptedJsonVersions: string[]
   });
 };
 
-const buildHttpDocument = (acceptedJsonVersions: string[]): IndexDocument =>
+const buildHttpDocument = (acceptedJsonVersions: string[]): PackageDocument =>
 {
   return buildJsonDependentDocument('http', acceptedJsonVersions);
 };
@@ -1684,7 +1735,7 @@ const buildHttpDocument = (acceptedJsonVersions: string[]): IndexDocument =>
 const buildHttpAcceptedWith = (
   dependencies: Record<string, string>,
   acceptedCombinations: Record<string, string>[],
-): IndexDocument =>
+): PackageDocument =>
 {
   return buildCheckedDocument({
     name: 'http',
@@ -1699,12 +1750,12 @@ const textDocument = buildIndexDocument('text', [{ version: '1.0.0' }, { version
 
 const textWithYankDocument = buildIndexDocument('text', [{ version: '1.0.0', yank: cacheYank }, { version: '1.1.0' }]);
 
-const httpAcceptedByTwoToolchains = buildCheckedDocument({
+const httpAcceptedByTwoCompilers = buildCheckedDocument({
   name: 'http',
   dependencies: { json: '^1.0.0' },
   platform: [
     buildSpecAcceptedCheck([{ json: '1.0.0' }]),
-    buildSpecAcceptedCheck([{ json: '1.1.0' }], SPEC_OTHER_RATTLE_REVISION),
+    buildSpecAcceptedCheck([{ json: '1.1.0' }], specOtherCompiler),
   ],
 });
 
@@ -1889,7 +1940,7 @@ describe('resolveDependencies with accepted combinations', () =>
           buildCheckedDocument({
             name: 'json',
             dependencies: {},
-            platform: [{ rattle: SPEC_RATTLE_REVISION, state: 'accepted' }],
+            platform: [buildSpecAcceptedCheck([])],
           }),
         ],
       },
@@ -1897,20 +1948,21 @@ describe('resolveDependencies with accepted combinations', () =>
       passedOver: [],
     },
     {
-      title: 'counts without a pin the combinations of the newest toolchain alone, not those of an older one',
+      title: 'counts without a pin the combinations of the newest compiler alone, not those of an older one',
       project: {
         root: buildManifest({ dependencies: { http: '^1.0.0' } }),
-        documents: [httpAcceptedByTwoToolchains, jsonDocument],
+        documents: [httpAcceptedByTwoCompilers, jsonDocument],
       },
       versions: { http: '1.0.0', json: '1.0.0' },
       passedOver: newerJsonPassedOverForHttp,
     },
     {
-      title: 'counts the combinations of the pinned Rattle alone, not those of a newer one',
+      title: 'counts the combinations of the pinned compiler alone, not those of a newer one',
       project: {
-        root: buildManifest({ rattle: SPEC_OTHER_RATTLE_REVISION, dependencies: { http: '^1.0.0', json: '^1.0.0' } }),
+        root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.0.0' } }),
+        compiler: specOtherCompiler,
         documents: [
-          httpAcceptedByTwoToolchains,
+          httpAcceptedByTwoCompilers,
           buildIndexDocument('json', [
             { version: '1.0.0', platform: specAcceptedElsewhere },
             { version: '1.1.0', platform: specAcceptedElsewhere },
@@ -2212,7 +2264,7 @@ describe('resolveDependencies with accepted combinations', () =>
           buildCheckedDocument({
             name: 'http',
             dependencies: { json: '^1.0.0' },
-            platform: [{ rattle: SPEC_RATTLE_REVISION, state: 'accepted' }],
+            platform: [buildSpecAcceptedCheck([])],
           }),
           jsonDocument,
         ],

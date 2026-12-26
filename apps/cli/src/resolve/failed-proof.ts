@@ -1,23 +1,25 @@
+import type { CheckRun, ListedCheckAnswer, PackageCheck } from '@rattlebell/contract/checks';
+import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { IndexDocument } from '@rattlebell/contract/index-document';
-import type { IndexPlatformCheck, PlatformCheck, PlatformCheckRefusal } from '@rattlebell/contract/platform-checks';
-import type { ToolchainIdentity } from '@rattlebell/contract/toolchains';
+import type { PackageDocument } from '@rattlebell/contract/package-document';
 
-import { getVersionPlatformJudgment } from '@rattlebell/contract/index-document';
+import { formatCompilerText, isSameCompiler } from '@rattlebell/contract/compilers';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { getVersionCheckJudgment } from '@rattlebell/contract/package-document';
 
 import type { PackageVersionArgument } from '../lib/package-arguments.ts';
 import type { VersionRefusalNotAccepted } from './version-refusals.ts';
 
 import { formatAddCommand } from '../lib/dependency-lists.ts';
-import { formatCheckRefusal } from './refusal-text.ts';
+import { formatCheckAnswer } from './answer-text.ts';
 import {
-  findIndexVersion,
+  findListedVersion,
   findPlatformRefusal,
   findUnavailableVersionRefusal,
-  formatRattle,
   formatVersionRefusal,
 } from './version-refusals.ts';
+
+type RefusedAnswer = Extract<ListedCheckAnswer, { state: 'refused'; }>;
 
 export const formatAllowFailedProofCommand = (argument: PackageVersionArgument): string =>
 {
@@ -47,7 +49,7 @@ const buildNotRefusedError = (
 
   return {
     code: 'invalid-request',
-    message: `The platform did not refuse ${versionText}, so there is no failed proof to allow. Its state is: ${
+    message: `The platform did not refuse ${versionText}, so there is no failed proof to allow: ${
       formatVersionRefusal(platformRefusal)
     }.`,
     fix:
@@ -56,18 +58,18 @@ const buildNotRefusedError = (
 };
 
 // The check that refused the version for the project; the error names the command for a version in another state.
-export const findRefusedPlatformCheck = (params: {
+export const findRefusedCheck = (params: {
   argument: PackageVersionArgument;
-  document: IndexDocument;
-  // null when the project pins no Rattle.
-  toolchain: ToolchainIdentity | null;
-}): BellResult<IndexPlatformCheck> =>
+  document: PackageDocument;
+  // null when the project pins no compiler.
+  compiler: CompilerIdentity | null;
+}): BellResult<PackageCheck> =>
 {
   const versionText = formatPackageVersionDisplayName(params.argument.name, params.argument.version);
-  const indexed = findIndexVersion(params.document, params.argument.version);
-  const unavailableRefusal = findUnavailableVersionRefusal(indexed);
+  const listed = findListedVersion(params.document, params.argument.version);
+  const unavailableRefusal = findUnavailableVersionRefusal(listed);
 
-  if (indexed === null || unavailableRefusal !== null)
+  if (listed === null || unavailableRefusal !== null)
   {
     const reasonText = formatVersionRefusal(unavailableRefusal ?? { kind: 'not-listed' });
 
@@ -81,45 +83,41 @@ export const findRefusedPlatformCheck = (params: {
     };
   }
 
-  const judgment = getVersionPlatformJudgment(params.document, indexed, params.toolchain);
+  const judgment = getVersionCheckJudgment(listed, params.compiler);
 
   if (judgment.state !== 'refused')
   {
-    const platformRefusal = findPlatformRefusal({
-      document: params.document,
-      version: indexed,
-      toolchain: params.toolchain,
-    });
-
-    return { success: false, error: buildNotRefusedError(params.argument, platformRefusal) };
+    return {
+      success: false,
+      error: buildNotRefusedError(params.argument, findPlatformRefusal(listed, params.compiler)),
+    };
   }
 
   return { success: true, value: judgment.check };
 };
 
 // What the run of the check refused. Nobody allows a failure they cannot see, so each run that shows none is an error.
-export const findShownRefusal = (
-  argument: PackageVersionArgument,
-  run: PlatformCheck,
-): BellResult<PlatformCheckRefusal> =>
+export const findShownRefusal = (argument: PackageVersionArgument, run: CheckRun): BellResult<RefusedAnswer> =>
 {
   const versionText = formatPackageVersionDisplayName(argument.name, argument.version);
   const command = formatAllowFailedProofCommand(argument);
 
-  if (run.state !== 'refused')
+  if (run.progress !== 'finished' || run.answer.state !== 'refused')
   {
+    const stateText = run.progress === 'finished' ? run.answer.state : run.progress;
+
     return {
       success: false,
       error: {
         code: 'version-not-accepted',
         message:
-          `The registry lists ${versionText} as refused, but its latest check is ${run.state} and shows no failure, so there is nothing to allow yet.`,
+          `The registry lists ${versionText} as refused, but its latest check is ${stateText} and shows no failure, so there is nothing to allow yet.`,
         fix: `Run \`${command}\` again later, once the registry lists the answer of that check.`,
       },
     };
   }
 
-  if (run.refusal === null)
+  if (run.answer.cause === null)
   {
     return {
       success: false,
@@ -132,25 +130,27 @@ export const findShownRefusal = (
     };
   }
 
-  return { success: true, value: run.refusal };
+  return { success: true, value: run.answer };
 };
 
+// The compiler stands before the answer, which can end in a list of goals.
 export const formatFailedProof = (params: {
   argument: PackageVersionArgument;
-  refusal: PlatformCheckRefusal;
-  check: ToolchainIdentity;
-  // null when the project pins no Rattle.
-  toolchain: ToolchainIdentity | null;
+  answer: RefusedAnswer;
+  checkedCompiler: CompilerIdentity;
+  // null when the project pins no compiler.
+  compiler: CompilerIdentity | null;
 }): string =>
 {
-  const failureText = `${formatPackageVersionDisplayName(params.argument.name, params.argument.version)} is ${
-    formatCheckRefusal(params.refusal)
-  }.`;
+  const versionText = formatPackageVersionDisplayName(params.argument.name, params.argument.version);
+  const answerText = formatCheckAnswer(params.answer);
 
-  if (params.check.rattle === params.toolchain?.rattle)
+  if (params.compiler !== null && isSameCompiler(params.checkedCompiler, params.compiler))
   {
-    return failureText;
+    return `${versionText} is ${answerText}`;
   }
 
-  return `${failureText} It was checked with ${formatRattle(params.check.rattle)}, which this project does not pin.`;
+  return `${versionText}, checked with ${
+    formatCompilerText(params.checkedCompiler)
+  }, which this project does not pin, is ${answerText}`;
 };
