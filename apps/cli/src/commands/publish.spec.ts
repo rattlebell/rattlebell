@@ -18,10 +18,12 @@ import type { Project } from '../lib/project.ts';
 import type { LocalPackage } from '../resolve/resolve.ts';
 import type { PublishResult } from './publish.ts';
 
+import { formatByteSize } from '../lib/format-byte-size.ts';
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { getSpecError } from '../testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { publishCommand } from './publish.ts';
 
@@ -309,6 +311,41 @@ describe('publishCommand', () =>
     expect(run.log).toEqual([]);
   });
 
+  it('names what it published in both forms, and with --dry-run each file it would publish', () =>
+  {
+    const archive = { name: packageName, version: version, integrity: integrity, sizeBytes: 34_120 };
+
+    expect(drawSpecResult(publishCommand, { ...archive, isDryRun: false, publishedAt: PUBLISHED_AT })).toEqual({
+      person: `
+  ✓ Published @acme/file_path 1.2.0
+    34 kB
+    ${integrity}
+`,
+      plain: `Published @acme/file_path 1.2.0
+  34 kB
+  ${integrity}
+`,
+    });
+    expect(drawSpecResult(publishCommand, { ...archive, isDryRun: true, entryPaths: entryPaths })).toEqual({
+      person: `
+  ✓ Packed @acme/file_path 1.2.0 and published nothing
+    34 kB · 2 files
+    ${integrity}
+
+    rattlebell.json
+    src/lib.rt
+
+  Next   b publish
+`,
+      plain: `Packed @acme/file_path 1.2.0 and published nothing
+  34 kB · 2 files
+  ${integrity}
+  rattlebell.json
+  src/lib.rt
+`,
+    });
+  });
+
   it('starts, uploads the packed bytes with exactly the headers of the start, and finalizes', async () =>
   {
     const run = buildSpecRun({ token: TOKEN });
@@ -345,7 +382,7 @@ describe('publishCommand', () =>
         kind: 'event',
         event: {
           kind: 'activity',
-          label: `Uploading @acme/file_path 1.2.0, ${packedBytes.length} bytes`,
+          label: `Uploading @acme/file_path 1.2.0, ${formatByteSize(packedBytes.length)}`,
           progress: null,
         },
       },
@@ -592,7 +629,7 @@ describe('publishCommand', () =>
         kind: 'event',
         event: {
           kind: 'activity',
-          label: `Uploading @acme/file_path 1.2.0, ${packedBytes.length} bytes`,
+          label: `Uploading @acme/file_path 1.2.0, ${formatByteSize(packedBytes.length)}`,
           progress: null,
         },
       },

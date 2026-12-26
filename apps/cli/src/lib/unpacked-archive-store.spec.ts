@@ -23,6 +23,7 @@ import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildOwnerHash, loadCurrentPidNamespace } from './entry-owner.ts';
 import { loadFreeDiskBytes } from './file-system.ts';
+import { formatByteSize } from './format-byte-size.ts';
 import { createUnpackedArchiveStore } from './unpacked-archive-store.ts';
 
 const PID_NAMESPACE = getSpecValue(await loadCurrentPidNamespace());
@@ -168,10 +169,13 @@ describe('add of createUnpackedArchiveStore', () =>
 
     expect(error.code).toBe('disk-space-insufficient');
     expect(error.message).toBe(
-      `rattlebell needs ${specProofKitBytes.length} bytes free in ${rootFolderPath} for the archive, but its file system has ${
-        specProofKitBytes.length - 1
-      } bytes free.`,
+      `rattlebell needs ${
+        formatByteSize(specProofKitBytes.length)
+      } free in ${rootFolderPath} for the archive, but its file system has ${
+        formatByteSize(specProofKitBytes.length - 1)
+      } free.`,
     );
+    expect(error.fix).toContain('Free at least 1 byte more on the file system of');
     expect(error.fix).toContain('RATTLEBELL_HOME');
     expect(archive.destroyed).toBe(true);
     expect(await readdir(rootFolderPath)).toEqual([]);
@@ -187,8 +191,8 @@ describe('add of createUnpackedArchiveStore', () =>
     expect(error.code).toBe('disk-space-insufficient');
     expect(error.message).toBe(
       `rattlebell needs ${
-        sumFixtureFileBodyBytes(compilerProofKitFixtureEntries)
-      } bytes free in ${rootFolderPath} for the unpacked archive, but its file system has 0 bytes free.`,
+        formatByteSize(sumFixtureFileBodyBytes(compilerProofKitFixtureEntries))
+      } free in ${rootFolderPath} for the unpacked archive, but its file system has 0 bytes free.`,
     );
     expect(await readdir(rootFolderPath)).toEqual([]);
   });

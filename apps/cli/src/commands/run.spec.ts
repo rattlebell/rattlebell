@@ -9,6 +9,7 @@ import type { SpecCompilerProject } from '../testing/proof-system.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_CONTAINER_HOST } from '../testing/command-context.ts';
 import { createSpecDocker } from '../testing/docker.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { buildSpecCrateManifest, specAppManifest } from '../testing/project-crates.ts';
 import { buildSpecProgram, createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
@@ -56,7 +57,7 @@ exit 3`);
 
     expect(result).toEqual({ outputPath: outputPath, exitStatus: 3 });
     expect(runCommand.exitStatus?.(result)).toBe(3);
-    expect(runCommand.text(result)).toBe('');
+    expect(drawSpecResult(runCommand, result)).toEqual({ person: '', plain: '' });
     expect(project.reportedEvents[0]).toEqual({ kind: 'activity', label: 'Compiling app', progress: null });
     expect(project.reportedEvents.slice(1)).toHaveLength(2);
     expect(project.reportedEvents).toContainEqual({

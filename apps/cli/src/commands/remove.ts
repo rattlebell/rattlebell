@@ -10,7 +10,9 @@ import type { InstallResult } from './install.ts';
 
 import { parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { formatInstallSummary, installProject } from './install.ts';
+import { buildStatusRow } from '../output/blocks.ts';
+import { formatLockfileState, listInstallBlocks } from '../output/install-report.ts';
+import { installProject } from './install.ts';
 
 export type RemoveResult = {
   removed: PackageName[];
@@ -75,13 +77,21 @@ export const removeCommand: Command<'remove', RemoveResult> = {
 
     return { success: true, value: { removed: names.value, install: installed.value.result } };
   },
-  text: (result) =>
+  blocks: (result, reader) =>
   {
-    const removedLines = result.removed.map((name) =>
+    const removedRows = result.removed.map((name) =>
     {
-      return `Removed ${formatPackageDisplayName(name)}.`;
+      return buildStatusRow({ state: 'done', title: `Removed ${formatPackageDisplayName(name)}` });
     });
 
-    return [...removedLines, formatInstallSummary(result.install)].join('\n');
+    return [
+      { kind: 'status', rows: removedRows, body: [] },
+      ...listInstallBlocks({
+        result: result.install,
+        reader: reader,
+        firstRows: [],
+        lockfileState: formatLockfileState(result.install.lockfileChanged),
+      }),
+    ];
   },
 };

@@ -16,6 +16,7 @@ import {
   SPEC_REGISTRY_URL,
 } from '../testing/command-context.ts';
 import { buildFakeCredentials } from '../testing/credentials.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { loginCommand } from './login.ts';
 
 const SECRET = 'bell_cli_secret_new';
@@ -243,6 +244,19 @@ describe('loginCommand', () =>
     expect(run.reportedEvents.at(-1)?.kind).toBe('notice');
     expect(listSpecNoticeTexts(run.reportedEvents).join('\n')).toContain(SPEC_REGISTRY_URL);
     expectSecretsHidden(run, outcome);
+  });
+
+  it('names the login and the registry in both forms', () =>
+  {
+    expect(drawSpecResult(loginCommand, { registryUrl: SPEC_REGISTRY_URL, githubLogin: 'ada' })).toEqual({
+      person: `
+  ✓ Logged in as ada
+    ${SPEC_REGISTRY_URL}
+`,
+      plain: `Logged in as ada
+  ${SPEC_REGISTRY_URL}
+`,
+    });
   });
 
   it('writes nothing to the terminal, also when it reports notices', async () =>

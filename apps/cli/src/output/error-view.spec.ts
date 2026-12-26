@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+
+import type { BellError } from '@rattlebell/contract/errors';
+
+import { drawSpecPerson } from '../testing/drawn-output.ts';
+import { buildErrorBlocks } from './error-view.ts';
+
+const drawSpecError = (
+  error: BellError,
+  options: { command?: string; platform?: string; isVerbose?: boolean; } = {},
+): string =>
+{
+  return drawSpecPerson(
+    (reader) => buildErrorBlocks({ error: error, view: null, command: options.command ?? 'build', reader: reader }),
+    { isVerbose: options.isVerbose ?? false, platform: options.platform ?? 'darwin' },
+  );
+};
+
+const dockerError: BellError = {
+  code: 'docker-not-running',
+  message: '`docker version` exited with the code 1',
+  fix: 'Start Docker, then run `bell build` again.',
+};
+
+describe('buildErrorBlocks', () =>
+{
+  it('gives a known code a headline, one sentence, and the command to run again', () =>
+  {
+    expect(drawSpecError(dockerError)).toBe(`
+  ✗ Docker is not running
+    Start Docker Desktop, then run it again
+
+  Next   b build
+`);
+  });
+
+  it('gives no advice for Linux on a Mac, and none for a Mac on Linux', () =>
+  {
+    expect(drawSpecError(dockerError)).not.toContain('group docker');
+    expect(drawSpecError(dockerError, { platform: 'linux' })).toContain('group docker');
+    expect(drawSpecError(dockerError, { platform: 'linux' })).not.toContain('Docker Desktop');
+  });
+
+  it('shows the message and the fix too with --verbose', () =>
+  {
+    expect(drawSpecError(dockerError, { isVerbose: true })).toBe(`
+  ✗ Docker is not running
+    Start Docker Desktop, then run it again
+
+  docker version exited with the code 1
+  Start Docker, then run b build again.
+
+  Next   b build
+`);
+  });
+
+  it('gives a code without an entry its message, and its fix below', () =>
+  {
+    expect(drawSpecError({
+      code: 'build-failed',
+      message: `The compiler rejects the sources of the project:
+  hello src/main.rt:3:5: mismatched types
+    expected u32`,
+      fix: 'Fix each error at the place it names, then run `bell build` again.',
+    })).toBe(`
+  ✗ The compiler rejects the sources of the project
+      hello src/main.rt:3:5: mismatched types
+        expected u32
+
+  Fix each error at the place it names, then run b build again.
+`);
+  });
+
+  it.each([
+    { command: 'install', next: 'b install --no-frozen-lockfile' },
+    { command: 'toolchain install --proof-kit', next: 'b toolchain install --no-frozen-lockfile' },
+  ])('names after $command the command that may write the lockfile', (example) =>
+  {
+    const error: BellError = { code: 'lockfile-frozen', message: 'It no longer fits.', fix: 'Run it.' };
+
+    expect(drawSpecError(error, { command: example.command })).toContain(`Next   ${example.next}\n`);
+  });
+});

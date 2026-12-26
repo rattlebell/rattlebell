@@ -69,9 +69,9 @@ export const buildCompletionCommand = (
 
       return Promise.resolve({ success: true, value: { shell: shell.value, script: script } });
     },
-    text: (result) =>
+    blocks: (result) =>
     {
-      return result.script;
+      return [{ kind: 'verbatim', text: result.script }];
     },
   };
 };

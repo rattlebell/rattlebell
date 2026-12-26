@@ -302,7 +302,15 @@ const pureFiles: PureFile[] = [
   { file: 'apps/kit-publisher/src/release-plan.ts' },
   { file: 'apps/kit-publisher/src/release-text.ts' },
   { file: 'apps/kit-publisher/src/run-report.ts' },
+  { file: 'apps/cli/src/output/**' },
   { file: 'apps/cli/src/terminal/animations.ts' },
+  { file: 'apps/cli/src/terminal/bar-legend.ts' },
+  { file: 'apps/cli/src/terminal/draw-plain.ts' },
+  {
+    file: 'apps/cli/src/terminal/draw-person.ts',
+    // As for frame.ts below.
+    nodeImports: { moduleName: 'node:util', importNames: ['styleText'] },
+  },
   { file: 'apps/cli/src/toolchain/host.ts' },
   { file: 'apps/cli/src/toolchain/docker/run.ts' },
   { file: 'apps/cli/src/toolchain/docker/faults.ts' },

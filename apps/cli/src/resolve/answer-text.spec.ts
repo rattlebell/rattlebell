@@ -86,7 +86,7 @@ describe('formatCheckAnswer', () =>
     {
       title: 'the timeout',
       answer: { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 7200 } },
-      text: 'undecided, since the timeout of 7200 seconds stopped the proof',
+      text: 'undecided, since the timeout of 7,200 seconds stopped the proof',
     },
     {
       title: 'why there is no verdict',

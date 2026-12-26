@@ -10,21 +10,28 @@ export const UPDATE_CHECK_FILE_NAME = 'update-check.json';
 
 export const UPDATE_NOTICE_SWITCH = 'RATTLEBELL_UPDATE_NOTICE';
 
-const UPDATE_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 
 export type UpdateCheckPace = {
-  // The least time between two requests, and between two lines of the notice.
-  intervalMs: number;
+  // The least time between two requests.
+  requestIntervalMs: number;
+  // The least time between two lines of the notice.
+  noticeIntervalMs: number;
   // How long the end of the run waits for an answer still under way.
   answerWaitMs: number;
 };
 
-export const besideCommandPace: UpdateCheckPace = { intervalMs: UPDATE_CHECK_INTERVAL_MS, answerWaitMs: 0 };
+export const besideCommandPace: UpdateCheckPace = {
+  requestIntervalMs: HOUR_MS,
+  noticeIntervalMs: 12 * HOUR_MS,
+  answerWaitMs: 0,
+};
 
 // The pace of a run that asks for the version.
-export const askedVersionPace: UpdateCheckPace = { intervalMs: 0, answerWaitMs: 2000 };
+export const askedVersionPace: UpdateCheckPace = { requestIntervalMs: 0, noticeIntervalMs: 0, answerWaitMs: 2000 };
 
 export const updateCheckSchema = z.strictObject({
+  // The start of the last request that settled by itself.
   checkedAt: z.iso.datetime(),
   latestVersion: versionSchema.nullable(),
   noticeShownAt: z.iso.datetime().nullable(),
@@ -78,30 +85,31 @@ export const formatUpdateNotice = (params: {
 
 const buildCheckedUpdateCheck = (params: {
   kept: UpdateCheck | null;
-  startedAt: Date | null;
+  checkedAt: Date | null;
   answer: Version | null;
 }): UpdateCheck | null =>
 {
-  if (params.startedAt === null)
+  if (params.checkedAt === null)
   {
     return params.kept;
   }
 
   return {
-    checkedAt: params.startedAt.toISOString(),
+    checkedAt: params.checkedAt.toISOString(),
     latestVersion: params.answer ?? params.kept?.latestVersion ?? null,
     noticeShownAt: params.kept?.noticeShownAt ?? null,
   };
 };
 
-// A request counts as a check from its start, answered or not, so commands ask an unreachable registry once per
-// interval at most.
+// A request that settles by itself counts as a check from its start, answered or not, so commands ask an unreachable
+// registry once per interval at most.
 export const buildNextUpdateCheck = (params: {
   kept: UpdateCheck | null;
-  startedAt: Date | null;
+  // null where no request ran, or bell aborted the one that did: the next command then asks again.
+  checkedAt: Date | null;
   answer: Version | null;
   now: Date;
-  intervalMs: number;
+  noticeIntervalMs: number;
   runningVersion: Version;
   updateCommand: string;
 }): { check: UpdateCheck | null; notice: string | null; } =>
@@ -117,7 +125,7 @@ export const buildNextUpdateCheck = (params: {
   const noticeDue = isIntervalPassedSince({
     moment: check.noticeShownAt,
     now: params.now,
-    intervalMs: params.intervalMs,
+    intervalMs: params.noticeIntervalMs,
   });
 
   if (!newer || !noticeDue)

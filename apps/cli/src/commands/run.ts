@@ -74,6 +74,6 @@ export const runCommand: Command<'run', RunResult> = {
     };
   },
   // Stdout is the one of the program.
-  text: () => '',
+  blocks: () => [],
   exitStatus: (result) => result.exitStatus,
 };

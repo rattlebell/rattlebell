@@ -34,25 +34,42 @@ Each package gets one answer, each after the packages it depends on, the project
 - `undecided`: the proof did not come to an answer, which says nothing about the package. The timeout of `--timeout` stopped it, the run ended at what it found in another package before it decided this one, or the proof system ended without a verdict, such as for lack of memory. So a refused project can leave its dependencies `undecided`.
 - `uncheckable`: the proof system cannot judge the package, which is no fault found in it. The package uses something the proof system does not check, such as an axiom or an included file, which the answer [names](#the-json-result); or it calls functions of another language where no proof reaches them; or a package it depends on is uncheckable.
 
-For a person, `bell check` prints one line per package, below a refused one a line for each goal, and a count:
+When every package is accepted, `bell check` says so, and on a terminal rings its bell once:
 
 ```text
-geometry 1.0.0: undecided, since the run ended at another package of the project before it decided this one
-app 1.0.0: refused, with 1 unproved goal:
-  src/main.rt:4:5 in add_one: overflow_add-result : (args.count + 1) < (2 ^ 8)
-2 packages: 0 accepted, 1 refused, 1 undecided, 0 uncheckable.
+  ◆ Every contract holds
+
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    36 of 36 packages proved
 ```
 
-A goal starts with its name, here `overflow_add-result`; see [Read the output](/docs/proving#read-the-output).
+Otherwise it counts the packages by their answer and names each one that is not accepted, with its cause and a line for each goal:
+
+```text
+  ✗ 2 of 2 packages are not proved
+
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    ■ refused      1    50 %
+    ■ undecided    1    50 %
+
+  ✗ app 1.0.0   refused, with 1 unproved goal
+    src/main.rt:4:5 in add_one: overflow_add-result : (args.count + 1) < (2 ^ 8)
+
+  The proof ended there, before it decided 1 package
+
+  Next   bell prove   work on the open goals
+```
+
+What an accepted package takes on trust stands below, in both cases. `--verbose` names the accepted packages too, and the [plain form](/docs/commands#output) has a line for every package. A goal starts with its name, here `overflow_add-result`; see [Read the output](/docs/proving#read-the-output).
 
 ## A rejected source
 
 A misspelled name in `specs/`, a syntax error in `proofs/`, or a type error in `src/` is a mistake the compiler finds at a place in the package, and finds again on each run. `bell check` refuses the package for it, and each package above it, which builds on it:
 
 ```text
-geometry 1.0.0: refused, since the compiler rejects its source at src/lib.rt:4:5: expected `u8`, found `bool`
-app 1.0.0: refused, since its dependency geometry 1.0.0 is refused
-2 packages: 0 accepted, 2 refused, 0 undecided, 0 uncheckable.
+✗ geometry 1.0.0   refused, since the compiler rejects its source at src/lib.rt:4:5: expected `u8`, found `bool`
+✗ app 1.0.0        refused, since its dependency geometry 1.0.0 is refused
 ```
 
 ## The verdict of a library

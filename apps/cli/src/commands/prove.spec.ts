@@ -12,6 +12,7 @@ import type { ProveResult } from './prove.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import {
   buildSpecCrateAnswer,
@@ -242,57 +243,145 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
   it('lists the open goals and what depends on them, and says which command gives the verdict', () =>
   {
-    expect(proveCommand.text({ packages: buildCrateAnswers(goalsOpenAnswer, specDependencyRefusedAnswer) })).toBe(
-      `geometry 1.0.0: 2 open goals:
+    const result: ProveResult = { packages: buildCrateAnswers(goalsOpenAnswer, specDependencyRefusedAnswer) };
+
+    expect(drawSpecResult(proveCommand, result)).toEqual({
+      person: `
+  ✗ 2 of 2 packages are not proved
+    2 open goals
+
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    ■ refused    2    100 %
+
+  ✗ geometry 1.0.0   2 open goals
+    src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
+    src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
+        where a = args.a
+  ✗ app 1.0.0        refused, since its dependency geometry 1.0.0 is refused
+
+  Only b check gives the verdict
+`,
+      plain: `2 of 2 packages are not proved
+  2 open goals
+  refused  2  100 %
+geometry 1.0.0: 2 open goals:
   src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
   src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
     where a = args.a
-
 app 1.0.0: refused, since its dependency geometry 1.0.0 is refused
-
-2 open goals.
-Only \`bell check\` gives the verdict.`,
-    );
+Only \`bell check\` gives the verdict
+`,
+    });
   });
 
-  it('says that no goal is open, and nothing of an accepted package', () =>
+  it('says without a ring that no goal is open, and nothing of an accepted package', () =>
   {
-    expect(proveCommand.text({ packages: buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer) })).toBe(
-      `No goal open.
-Only \`bell check\` gives the verdict.`,
+    const result: ProveResult = { packages: buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer) };
+
+    expect(drawSpecResult(proveCommand, result)).toEqual({
+      person: `
+  ✓ No goal open
+
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    2 of 2 packages proved
+
+  Only b check gives the verdict
+
+  Next   b check   get the verdict
+`,
+      plain: `No goal open
+  2 of 2 packages proved
+Only \`bell check\` gives the verdict
+`,
+    });
+    expect(drawSpecResult(proveCommand, result, { isVerbose: true }).plain).toContain('geometry 1.0.0: accepted\n');
+  });
+
+  it('keeps what an accepted package takes on trust in both forms', () =>
+  {
+    const trustingAnswer: CheckAnswer = {
+      state: 'accepted',
+      cause: { kind: 'proved', assumed: { functionNames: ['clock::now'], isComplete: true } },
+    };
+    const drawn = drawSpecResult(proveCommand, { packages: buildCrateAnswers(trustingAnswer, specAcceptedAnswer) });
+
+    expect(drawn.person).toContain(`
+  Not proved, but taken on trust
+    geometry 1.0.0   on trust in the contracts of functions of another language: clock::now
+`);
+    expect(drawn.plain).toContain(
+      'geometry 1.0.0: accepted, on trust in the contracts of functions of another language: clock::now\n',
     );
   });
 
   it('counts a package that stopped for another cause apart from the goals', () =>
   {
-    expect(proveCommand.text({ packages: buildCrateAnswers(goalsOpenAnswer, sourceRejectedAnswer) })).toContain(
-      '2 open goals, and 1 package without a proof for another cause.',
-    );
+    const drawn = drawSpecResult(proveCommand, { packages: buildCrateAnswers(goalsOpenAnswer, sourceRejectedAnswer) });
+
+    expect(drawn.person).toContain('    2 open goals, and 1 package without a proof for another cause\n');
+    expect(drawn.plain).toContain('  2 open goals, and 1 package without a proof for another cause\n');
   });
 
-  it('names the packages the proof did not reach in one line, below the goals it ended at', () =>
+  it('tells of the packages the proof did not reach in one line, below the goals it ended at', () =>
   {
-    expect(proveCommand.text({ packages: buildCrateAnswers(notReachedAnswer, goalsOpenAnswer) })).toBe(
-      `app 1.0.0: 2 open goals:
+    const result: ProveResult = { packages: buildCrateAnswers(notReachedAnswer, goalsOpenAnswer) };
+
+    expect(drawSpecResult(proveCommand, result)).toEqual({
+      person: `
+  ✗ 2 of 2 packages are not proved
+    2 open goals
+
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    ■ refused      1    50 %
+    ■ undecided    1    50 %
+
+  ✗ app 1.0.0   2 open goals
+    src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
+    src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
+        where a = args.a
+
+  The proof ended there, before it decided 1 package
+
+  Only b check gives the verdict
+`,
+      plain: `2 of 2 packages are not proved
+  2 open goals
+  refused    1  50 %
+  undecided  1  50 %
+app 1.0.0: 2 open goals:
   src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
   src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
     where a = args.a
-
-2 open goals.
-The proof ended there, before it decided 1 package: geometry 1.0.0.
-Only \`bell check\` gives the verdict.`,
+The proof ended there, before it decided 1 package: geometry 1.0.0
+Only \`bell check\` gives the verdict
+`,
+    });
+    expect(drawSpecResult(proveCommand, result, { isVerbose: true }).person).toContain(
+      'before it decided 1 package: geometry 1.0.0\n',
     );
   });
 
-  it('says why a package has no verdict of its own beside an open goal', () =>
+  it.each([
+    {
+      title: 'has no verdict of its own',
+      answer: noVerdictAnswer,
+      clause: 'undecided, since the proof system ended without a verdict: out of memory',
+    },
+    {
+      title: 'is uncheckable',
+      answer: uncheckableAnswer,
+      clause: 'uncheckable, since it uses what the proof system does not check: root',
+    },
+  ])('says why a package $title beside an open goal', (testCase) =>
   {
-    const text = proveCommand.text({ packages: buildCrateAnswers(noVerdictAnswer, goalsOpenAnswer) });
+    const drawn = drawSpecResult(proveCommand, { packages: buildCrateAnswers(testCase.answer, goalsOpenAnswer) });
 
-    expect(text).toContain(
-      'geometry 1.0.0: undecided, since the proof system ended without a verdict: out of memory',
-    );
-    expect(text).toContain('2 open goals, and 1 package without a proof for another cause.');
-    expect(text).not.toContain('The proof ended there');
+    expect(drawn.person).toContain(`▲ geometry 1.0.0   ${testCase.clause}\n`);
+    expect(drawn.plain).toContain(`geometry 1.0.0: ${testCase.clause}\n`);
+    expect(drawn.plain).toContain('2 open goals, and 1 package without a proof for another cause\n');
+    expect(drawn.plain).not.toContain('The proof ended there');
   });
 
   it.each([

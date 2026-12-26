@@ -19,20 +19,24 @@ export const indentFurtherLines = (message: string): string =>
   return message.replaceAll('\n', '\n    ');
 };
 
-const formatAcceptedCause = (cause: CauseOf<'accepted'>): string =>
+// What the proof of an accepted package takes on trust; null where it takes nothing, or for another answer.
+export const formatTrust = (answer: ListedCheckAnswer): string | null =>
 {
-  const { functionNames, isComplete } = cause.assumed;
+  if (answer.state !== 'accepted' || answer.cause === null)
+  {
+    return null;
+  }
+
+  const { functionNames, isComplete } = answer.cause.assumed;
 
   if (functionNames.length === 0)
   {
     return isComplete
-      ? 'accepted'
-      : 'accepted, perhaps on trust in contracts of functions of another language, which the proof system does not name';
+      ? null
+      : 'perhaps on trust in contracts of functions of another language, which the proof system does not name';
   }
 
-  const nameText = functionNames.join(', ');
-
-  return `accepted, on trust in the contracts of functions of another language: ${nameText}${
+  return `on trust in the contracts of functions of another language: ${functionNames.join(', ')}${
     isComplete ? '' : ', and perhaps more'
   }`;
 };
@@ -42,37 +46,37 @@ const formatUnprovedGoal = (goal: UnprovedGoal): string =>
   return `${formatSourcePlace(goal.place)} in ${goal.functionName}: ${indentFurtherLines(goal.message)}`;
 };
 
-// The count of the goals, then each on a line of its own; the nouns are those the reader of the text knows them by.
-export const formatUnprovedGoals = (params: {
-  cause: Extract<CauseOf<'refused'>, { kind: 'goals-unproved'; }>;
-  singular: string;
-  plural: string;
-}): string =>
+// The goals of the answer without a proof; 0 for an answer of another cause.
+export const countUnprovedGoals = (answer: ListedCheckAnswer): number =>
 {
   // The registry may answer a count below the goals it lists, which only the schema of a checker refuses.
-  const goalCount = Math.max(params.cause.goalCount, params.cause.goals.length);
-  const unlistedCount = goalCount - params.cause.goals.length;
-  const lines = [
-    `${formatCount(goalCount, params.singular, params.plural)}:`,
-    ...params.cause.goals.map((goal) => `  ${formatUnprovedGoal(goal)}`),
-  ];
-
-  if (unlistedCount > 0)
-  {
-    lines.push(`  and ${formatCount(unlistedCount, 'more goal', 'more goals')} not listed`);
-  }
-
-  return lines.join('\n');
+  return answer.state === 'refused' && answer.cause?.kind === 'goals-unproved'
+    ? Math.max(answer.cause.goalCount, answer.cause.goals.length)
+    : 0;
 };
 
-const formatRefusedCause = (cause: CauseOf<'refused'>): string =>
+// Each goal of the answer without a proof, and at the end how many it does not list.
+const listGoalTexts = (answer: ListedCheckAnswer): string[] =>
+{
+  if (answer.state !== 'refused' || answer.cause?.kind !== 'goals-unproved')
+  {
+    return [];
+  }
+
+  const goalTexts = answer.cause.goals.map(formatUnprovedGoal);
+  const unlistedCount = countUnprovedGoals(answer) - goalTexts.length;
+
+  return unlistedCount > 0
+    ? [...goalTexts, `and ${formatCount(unlistedCount, 'more goal', 'more goals')} not listed`]
+    : goalTexts;
+};
+
+const formatRefusedCause = (cause: CauseOf<'refused'>, goalCount: number): string =>
 {
   switch (cause.kind)
   {
     case 'goals-unproved':
-      return `refused, with ${
-        formatUnprovedGoals({ cause: cause, singular: 'unproved goal', plural: 'unproved goals' })
-      }`;
+      return `refused, with ${formatCount(goalCount, 'unproved goal', 'unproved goals')}`;
     case 'source-rejected':
     {
       const placeText = cause.place === null ? '' : ` at ${formatSourcePlace(cause.place)}`;
@@ -118,9 +122,7 @@ const formatUncheckableCause = (cause: CauseOf<'uncheckable'>): string =>
   }
 };
 
-// The answer as the clause that follows the name of the package, for a check on this machine and one of the platform.
-// Unproved goals follow it, each on a line of its own.
-export const formatCheckAnswer = (answer: ListedCheckAnswer): string =>
+const formatAnswerClause = (answer: ListedCheckAnswer): string =>
 {
   if (answer.cause === null)
   {
@@ -130,12 +132,52 @@ export const formatCheckAnswer = (answer: ListedCheckAnswer): string =>
   switch (answer.state)
   {
     case 'accepted':
-      return formatAcceptedCause(answer.cause);
+    {
+      const trust = formatTrust(answer);
+
+      return trust === null ? 'accepted' : `accepted, ${trust}`;
+    }
     case 'refused':
-      return formatRefusedCause(answer.cause);
+      return formatRefusedCause(answer.cause, countUnprovedGoals(answer));
     case 'undecided':
       return formatUndecidedCause(answer.cause);
     case 'uncheckable':
       return formatUncheckableCause(answer.cause);
   }
+};
+
+export type AnswerDescription = {
+  // Follows the name of the package.
+  clause: string;
+  // The unproved goals, each to stand on a line of its own below the clause.
+  goalTexts: string[];
+};
+
+export const describeCheckAnswer = (answer: ListedCheckAnswer): AnswerDescription =>
+{
+  return { clause: formatAnswerClause(answer), goalTexts: listGoalTexts(answer) };
+};
+
+// The same for the author of the proofs, to whom an unproved goal is work that is open.
+export const describeProofAnswer = (answer: ListedCheckAnswer): AnswerDescription =>
+{
+  const goalCount = countUnprovedGoals(answer);
+
+  return goalCount === 0
+    ? describeCheckAnswer(answer)
+    : { clause: formatCount(goalCount, 'open goal', 'open goals'), goalTexts: listGoalTexts(answer) };
+};
+
+export const formatAnswerDescription = (description: AnswerDescription): string =>
+{
+  return description.goalTexts.length === 0
+    ? description.clause
+    : [`${description.clause}:`, ...description.goalTexts.map((text) => `  ${text}`)].join('\n');
+};
+
+// The answer as the clause that follows the name of the package, for a check on this machine and one of the platform.
+// Unproved goals follow it, each on a line of its own.
+export const formatCheckAnswer = (answer: ListedCheckAnswer): string =>
+{
+  return formatAnswerDescription(describeCheckAnswer(answer));
 };

@@ -1,6 +1,7 @@
 import type { Command } from '../command.ts';
 
 import { buildRegistryClient } from '../lib/registry.ts';
+import { buildAside, buildStatus } from '../output/blocks.ts';
 
 export type LogoutResult = {
   registryUrl: string;
@@ -45,10 +46,14 @@ export const logoutCommand: Command<'logout', LogoutResult> = {
 
     return { success: true, value: { registryUrl: context.registryUrl, hadToken: true } };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
-    return result.hadToken
-      ? `Logged out of ${result.registryUrl}.`
-      : `No token was stored for ${result.registryUrl}.`;
+    return [
+      buildStatus({
+        state: 'done',
+        title: result.hadToken ? 'Logged out' : 'No token was stored',
+        lines: [buildAside(result.registryUrl)],
+      }),
+    ];
   },
 };

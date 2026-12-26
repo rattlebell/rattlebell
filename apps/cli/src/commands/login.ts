@@ -3,6 +3,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Command, CommandContext } from '../command.ts';
 
 import { buildRegistryClient } from '../lib/registry.ts';
+import { buildAside, buildStatus } from '../output/blocks.ts';
 
 export type LoginResult = {
   registryUrl: string;
@@ -147,8 +148,14 @@ export const loginCommand: Command<'login', LoginResult> = {
 
     return { success: true, value: { registryUrl: context.registryUrl, githubLogin: account.value.githubLogin } };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
-    return `Logged in to ${result.registryUrl} as ${result.githubLogin}.`;
+    return [
+      buildStatus({
+        state: 'done',
+        title: `Logged in as ${result.githubLogin}`,
+        lines: [buildAside(result.registryUrl)],
+      }),
+    ];
   },
 };

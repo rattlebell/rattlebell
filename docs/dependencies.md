@@ -66,14 +66,19 @@ A version younger than `minimumReleaseAgeHours` (72 hours by default) is not ins
 }
 ```
 
-When a newer version is proved and only its age holds it back, `bell` says so, with the time an install takes it from. An install that takes an older version ends with a line that says how to take the newer one now:
+When a newer version is proved and only its age holds it back, `bell` says so, with the time an install takes it from. An install that takes an older version ends with how to take the newer one now:
 
 ```text
-Took foo 1.2.0; passed over 1.3.0 (proved, but younger than the minimum release age until 2026-12-28T09:57:00.922Z, in 42 hours).
-To take foo 1.3.0 now, add "foo" to minimumReleaseAgeExclude in rattlebell.json, then run bell update foo.
+  ▲ Passed over versions of 1 package
+    took foo 1.2.0, passed over 1.3.0 (proved, but younger than the minimum release age until
+    2026-12-28T09:57:00.922Z, in 42 hours)
+
+  ▲ 1 version is younger than the minimum release age
+    To take foo 1.3.0 now, add "foo" to minimumReleaseAgeExclude in rattlebell.json, then run
+    bell update foo.
 ```
 
-The line stands once, whatever the number of packages, and its entries cover each dependency that is too young as well: for two or more packages of one scope it names the scope, as `"acme__*"`. When no version of a range is old enough, the install fails with `release-age-unmet`, which names the newest proved version, the time an install takes it from, and the entries that take it now. `bell` never adds an entry by itself.
+The advice stands once, whatever the number of packages, and its entries cover each dependency that is too young as well: for two or more packages of one scope it names the scope, as `"acme__*"`. When no version of a range is old enough, the install fails with `release-age-unmet`, which names the newest proved version, the time an install takes it from, and the entries that take it now. `bell` never adds an entry by itself.
 
 A young version the platform has not accepted is named with its state instead, such as `(its check at the platform still runs)`: neither its age nor an entry in `minimumReleaseAgeExclude` lets it in.
 

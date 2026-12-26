@@ -2,8 +2,9 @@ import type { CompilerIdentity, CompilerPin } from '@rattlebell/contract/compile
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 
-import type { Command, CommandContext } from '../command.ts';
+import type { Command, CommandContext, PersonQuestion } from '../command.ts';
 import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
+import type { RichText, StatusRow } from '../output/blocks.ts';
 import type { UnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import type { PinnableToolchain } from '../resolve/toolchain-lock.ts';
 
@@ -15,10 +16,12 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
+import { formatCount } from '../lib/format-count.ts';
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { loadLockfile } from '../lib/lockfile.ts';
 import { loadNearestProjectFiles, loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadManifest } from '../lib/project.ts';
+import { buildNote, buildStatus, buildStatusRow, parseAsideProse } from '../output/blocks.ts';
 import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import {
   addListedProofKit,
@@ -31,7 +34,12 @@ import { formatUnprovedVersion } from '../resolve/version-refusals.ts';
 import { installBuildToolchain, installProofToolchain } from '../toolchain/project-toolchain.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
 import { buildRunToolchainLoader, loadNewestPin, loadToolchainEntry } from './toolchain-entry.ts';
-import { buildChangedProjectError, buildUnconfirmedStepError } from './unconfirmed-step.ts';
+import {
+  buildChangedProjectError,
+  buildUnconfirmedStepError,
+  formatUnconfirmingAnswer,
+  isYesAnswer,
+} from './unconfirmed-step.ts';
 
 const INSTALL_USAGE = 'bell toolchain install [<pin>]';
 
@@ -48,7 +56,10 @@ type StoreInstallResult = {
 };
 
 // The lists hold the locked packages a change of the pin leaves without a known proof.
-export type ToolchainInstallResult = StoreInstallResult & UnprovedLockedVersions;
+export type ToolchainInstallResult = StoreInstallResult & UnprovedLockedVersions & {
+  // Of the files of the project, the ones the install wrote; none outside a project.
+  writtenFileNames: string[];
+};
 
 type ProofKitState = 'none' | 'not-installed' | 'installed';
 
@@ -64,9 +75,9 @@ type ToolchainLsEntry = {
 };
 
 const proofKitStateLabels = {
-  'none': 'no kit',
-  'not-installed': 'kit not installed',
-  'installed': 'kit installed',
+  'none': 'none',
+  'not-installed': 'not installed',
+  'installed': 'installed',
 } as const satisfies Record<ProofKitState, string>;
 
 export type ToolchainLsResult = {
@@ -246,32 +257,52 @@ const loadPinChangeReport = async (params: {
   return listUnprovedLockedVersions({ locked: locked, compiler: params.wanted.toolchain.compiler });
 };
 
-const formatPinChangeReport = (report: UnprovedLockedVersions, compilerText: string): string =>
+const PIN_CHANGE_EFFECT =
+  'The next `bell install` moves them to versions proved with it and fails where there is none. It leaves those of failedProofDependencies and unsafeDependencies as they are, but fails on one of unsafeDependencies that was refused with it, unless its range holds another version, and on one of failedProofDependencies that the platform cannot check with it.';
+
+const listPinChangeLines = (report: UnprovedLockedVersions): string[] =>
 {
   const unprovedLines = report.unproved.map((unproved) =>
   {
-    return `  ${formatPackageDisplayName(unproved.name)} ${formatUnprovedVersion(unproved)}`;
+    return `${formatPackageDisplayName(unproved.name)} ${formatUnprovedVersion(unproved)}`;
   });
   const uncheckedLines = report.unchecked.map((unchecked) =>
   {
-    return `  ${formatPackageDisplayName(unchecked.name)} (unknown, because its document did not load)`;
+    return `${formatPackageDisplayName(unchecked.name)} (unknown, because its document did not load)`;
   });
 
-  return `${LOCKFILE_FILE_NAME} locks packages that are not known to be proved with ${compilerText}:
-${[...unprovedLines, ...uncheckedLines].join('\n')}
-The next \`bell install\` moves them to versions proved with it and fails where there is none. It leaves those of failedProofDependencies and unsafeDependencies as they are, but fails on one of unsafeDependencies that was refused with it, unless its range holds another version, and on one of failedProofDependencies that the platform cannot check with it.`;
+  return [...unprovedLines, ...uncheckedLines];
 };
 
-const isYes = (answer: string): boolean =>
+const formatPinChangeReport = (report: UnprovedLockedVersions, compilerText: string): string =>
 {
-  return ['y', 'yes'].includes(answer.trim().toLowerCase());
+  return `${LOCKFILE_FILE_NAME} locks packages that are not known to be proved with ${compilerText}:
+${listPinChangeLines(report).map((line) => `  ${line}`).join('\n')}
+${PIN_CHANGE_EFFECT}`;
 };
 
-const buildPinChangeDeclinedError = (pin: CompilerPin): BellError =>
+const buildPinChangeQuestion = (report: UnprovedLockedVersions, wanted: WantedToolchain): PersonQuestion =>
+{
+  const lines = listPinChangeLines(report);
+  const packages = formatCount(lines.length, 'locked package is', 'locked packages are');
+
+  return {
+    blocks: [
+      buildStatus({
+        state: 'attention',
+        title: `${packages} not known to be proved with ${formatCompilerText(wanted.toolchain.compiler)}`,
+        body: [buildNote(...lines), buildNote(parseAsideProse(PIN_CHANGE_EFFECT))],
+      }),
+    ],
+    question: `Change the pin of the project to ${wanted.pin}? [y/N]`,
+  };
+};
+
+const buildPinChangeDeclinedError = (pin: CompilerPin, answer: string | null): BellError =>
 {
   return buildUnconfirmedStepError({
     step: `the change of the pin to ${pin}`,
-    cause: 'the answer was not yes',
+    cause: formatUnconfirmingAnswer(answer, 'yes'),
     confirmation: `Run \`bell toolchain install ${pin}\` again at a terminal and answer the question with y.`,
   });
 };
@@ -290,21 +321,21 @@ const reviewPinChange = async (params: {
     return { success: true, value: report };
   }
 
-  params.context.report({
-    kind: 'notice',
-    text: formatPinChangeReport(report, formatCompilerText(params.wanted.toolchain.compiler)),
-  });
-
   if (params.context.askPerson === null)
   {
+    params.context.report({
+      kind: 'notice',
+      text: formatPinChangeReport(report, formatCompilerText(params.wanted.toolchain.compiler)),
+    });
+
     return { success: true, value: report };
   }
 
-  const answer = await params.context.askPerson(`Change the pin of the project to ${params.wanted.pin}? [y/N]`);
+  const answer = await params.context.askPerson(buildPinChangeQuestion(report, params.wanted));
 
-  if (!isYes(answer))
+  if (answer === null || !isYesAnswer(answer))
   {
-    return { success: false, error: buildPinChangeDeclinedError(params.wanted.pin) };
+    return { success: false, error: buildPinChangeDeclinedError(params.wanted.pin, answer) };
   }
 
   return { success: true, value: report };
@@ -455,13 +486,49 @@ const installFrozenToolchain = async (params: {
   });
 
   return installed.success
-    ? { success: true, value: { ...installed.value, ...emptyPinChangeReport } }
+    ? { success: true, value: { ...installed.value, ...emptyPinChangeReport, writtenFileNames: [] } }
     : installed;
+};
+
+const saveProjectToolchain = async (
+  reviewed: ProjectFiles,
+  wanted: WantedToolchain,
+): Promise<BellResult<string[]>> =>
+{
+  const saved = await updateProjectFiles({
+    loadInputs: () => loadProjectFiles(reviewed.project.folderPath),
+    prepareUpdate: (current) =>
+    {
+      return Promise.resolve(planProjectToolchain({ reviewed: reviewed, current: current, wanted: wanted }));
+    },
+  });
+
+  if (!saved.success)
+  {
+    return saved;
+  }
+
+  const hasNewPin = isPinChanged(saved.value.previous, wanted.pin);
+
+  return {
+    success: true,
+    value: [
+      ...(hasNewPin ? [MANIFEST_FILE_NAME] : []),
+      ...(saved.value.lockfileChanged ? [LOCKFILE_FILE_NAME] : []),
+    ],
+  };
 };
 
 const formatInstallState = (installed: boolean): string =>
 {
-  return installed ? 'Installed' : 'Found in the store';
+  return installed ? 'downloaded' : 'in the store already';
+};
+
+const listWrittenFileRows = (fileNames: string[]): StatusRow[] =>
+{
+  return fileNames.length === 0
+    ? []
+    : [buildStatusRow({ state: 'done', title: fileNames.join(' and '), detail: 'written' })];
 };
 
 export const toolchainInstallCommand: Command<'toolchain install', ToolchainInstallResult> = {
@@ -530,45 +597,38 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       return installed;
     }
 
-    if (reviewed !== null)
-    {
-      const saved = await updateProjectFiles({
-        loadInputs: () => loadProjectFiles(reviewed.project.folderPath),
-        prepareUpdate: (current) =>
-        {
-          return Promise.resolve(planProjectToolchain({
-            reviewed: reviewed,
-            current: current,
-            wanted: wanted.value,
-          }));
-        },
-      });
+    const written: BellResult<string[]> = reviewed === null
+      ? { success: true, value: [] }
+      : await saveProjectToolchain(reviewed, wanted.value);
 
-      if (!saved.success)
-      {
-        return saved;
-      }
+    if (!written.success)
+    {
+      return written;
     }
 
-    return { success: true, value: { ...installed.value, ...pinChange.value } };
+    return { success: true, value: { ...installed.value, ...pinChange.value, writtenFileNames: written.value } };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
-    const toolchainState = formatInstallState(result.installed);
-    const toolchainText = `the toolchain of ${formatCompilerText(result.toolchain.compiler)}`;
+    const proofKitRows = result.proofKit === null
+      ? []
+      : [buildStatusRow({ state: 'done', title: 'Proof kit', detail: formatInstallState(result.proofKit.installed) })];
 
-    if (result.proofKit === null)
-    {
-      return `${toolchainState}: ${toolchainText}.`;
-    }
-
-    if (result.installed === result.proofKit.installed)
-    {
-      return `${toolchainState}: ${toolchainText}, and its proof kit.`;
-    }
-
-    return `${toolchainState}: ${toolchainText}.
-${formatInstallState(result.proofKit.installed)}: its proof kit.`;
+    return [
+      {
+        kind: 'status',
+        rows: [
+          buildStatusRow({
+            state: 'done',
+            title: formatCompilerText(result.toolchain.compiler),
+            detail: formatInstallState(result.installed),
+          }),
+          ...proofKitRows,
+          ...listWrittenFileRows(result.writtenFileNames),
+        ],
+        body: [],
+      },
+    ];
   },
 };
 
@@ -647,27 +707,30 @@ export const toolchainLsCommand: Command<'toolchain ls', ToolchainLsResult> = {
 
     return { success: true, value: { toolchains: entries } };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
     if (result.toolchains.length === 0)
     {
-      return NO_TOOLCHAIN_LISTED_TEXT;
+      return [buildNote(NO_TOOLCHAIN_LISTED_TEXT)];
     }
 
-    return result.toolchains.map((toolchain) =>
-    {
-      const columns = [
-        toolchain.pin,
-        toolchain.installed ? 'installed' : 'not installed',
-        proofKitStateLabels[toolchain.proofKit],
-      ];
-
-      if (toolchain.pinned === true)
+    return [
       {
-        columns.push('pinned');
-      }
+        kind: 'table',
+        header: ['Toolchain', 'State', 'Proof kit'],
+        rows: result.toolchains.map((toolchain): RichText[] =>
+        {
+          const cells: RichText[] = [
+            toolchain.pin,
+            toolchain.installed ? 'installed' : 'not installed',
+            proofKitStateLabels[toolchain.proofKit],
+          ];
 
-      return columns.join('  ');
-    }).join('\n');
+          return toolchain.pinned === true
+            ? [...cells, [{ role: 'done', text: 'pinned by this project' }]]
+            : cells;
+        }),
+      },
+    ];
   },
 };

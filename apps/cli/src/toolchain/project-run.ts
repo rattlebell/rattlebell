@@ -1,4 +1,4 @@
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type {
   InstalledProofToolchain,
@@ -14,6 +14,8 @@ import type { Project } from '../lib/project.ts';
 import type { CompilerCommandText, CompilerRoute, ProgramRoute } from './host.ts';
 import type { ToolchainInstallParams } from './project-toolchain.ts';
 
+import { setTimeout as waitFor } from 'node:timers/promises';
+
 import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
@@ -21,7 +23,8 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import { buildInstalledProofProject } from '../resolve/proof-project.ts';
 import { findLockedToolchain } from '../resolve/toolchain-lock.ts';
-import { findDockerFault } from './docker/client.ts';
+import { DOCKER_PROBE_TIMEOUT_MS, findDockerFault, openDockerDesktop } from './docker/client.ts';
+import { offerDockerStart } from './docker/start.ts';
 import {
   buildPythonUnusableError,
   compilerRouteToProgramRoute,
@@ -89,6 +92,43 @@ const findPinnedToolchain = (
   return { success: true, value: locked };
 };
 
+// Null once Docker answers, also where a person had bell open it.
+const prepareDocker = async (params: RunParams, folderPath: string): Promise<BellError | null> =>
+{
+  const { context, commandText } = params;
+  const env = buildChildProcessEnv(context.env);
+  const findFault = (timeoutMs: number): Promise<BellError | null> =>
+  {
+    return findDockerFault({
+      commandText: commandText,
+      platform: context.host.platform,
+      folderPath: folderPath,
+      env: env,
+      timeoutMs: timeoutMs,
+    });
+  };
+  const fault = await findFault(DOCKER_PROBE_TIMEOUT_MS);
+
+  if (fault === null)
+  {
+    return null;
+  }
+
+  return offerDockerStart({
+    fault: fault,
+    commandText: commandText,
+    platform: context.host.platform,
+    askPerson: context.askPerson,
+    report: context.report,
+    machine: {
+      openDocker: () => openDockerDesktop({ folderPath: folderPath, env: env }),
+      findFault: findFault,
+      now: context.now,
+      wait: waitFor,
+    },
+  });
+};
+
 // The route of this machine, once everything it needs of the machine answers.
 const loadCompilerRoute = async (params: RunParams, folderPath: string): Promise<BellResult<CompilerRoute>> =>
 {
@@ -119,11 +159,7 @@ const loadCompilerRoute = async (params: RunParams, folderPath: string): Promise
     return route;
   }
 
-  const dockerFault = await findDockerFault({
-    commandText: params.commandText,
-    folderPath: folderPath,
-    env: buildChildProcessEnv(params.context.env),
-  });
+  const dockerFault = await prepareDocker(params, folderPath);
   const pythonFault = route.value.pythonFault;
 
   if (pythonFault === null)
@@ -139,6 +175,63 @@ const loadCompilerRoute = async (params: RunParams, folderPath: string): Promise
   params.context.report({ kind: 'notice', text: formatPythonNotice(pythonFault, params.commandText) });
 
   return route;
+};
+
+type CompilerOutput = {
+  reportLine: ProjectRun['reportLine'];
+  // Reports the lines held back until now.
+  reportHeldLines: () => void;
+};
+
+const createCompilerOutput = (context: CommandContext): CompilerOutput =>
+{
+  const heldLines: string[] = [];
+  const reportOutputLine = (line: string): void =>
+  {
+    context.report({ kind: 'compiler-output', stream: 'stderr', line: line });
+  };
+
+  return {
+    reportLine: (line, isRoutine) =>
+    {
+      if (isRoutine && !context.reportsRoutineLines)
+      {
+        heldLines.push(line);
+      }
+      else
+      {
+        reportOutputLine(line);
+      }
+    },
+    reportHeldLines: () =>
+    {
+      heldLines.splice(0).forEach(reportOutputLine);
+    },
+  };
+};
+
+// The proof system, which reports what was held back of a run before it answers that the run failed. An error in the
+// sources is no such failure: it is an outcome, and names its places itself.
+const reportHeldLinesOnFailure = (proofSystem: ProofSystem, reportHeldLines: () => void): ProofSystem =>
+{
+  const awaitRun = async <T>(run: Promise<BellResult<T>>): Promise<BellResult<T>> =>
+  {
+    const outcome = await run;
+
+    if (!outcome.success)
+    {
+      reportHeldLines();
+    }
+
+    return outcome;
+  };
+
+  return {
+    identity: proofSystem.identity,
+    proveProject: (run) => awaitRun(proofSystem.proveProject(run)),
+    buildProject: (run) => awaitRun(proofSystem.buildProject(run)),
+    loadContracts: (run) => awaitRun(proofSystem.loadContracts(run)),
+  };
 };
 
 // One order for every command that runs the compiler, so the same fault comes first in each, and nothing is downloaded
@@ -190,18 +283,18 @@ const openRun = async <TToolchain extends InstalledToolchain>(
     return install;
   }
 
+  const output = createCompilerOutput(params.context);
+  const proofSystem = params.context.buildProofSystem({ route: route.value, commandText: params.commandText });
+
   return {
     success: true,
     value: {
       project: project,
-      proofSystem: params.context.buildProofSystem({ route: route.value, commandText: params.commandText }),
+      proofSystem: reportHeldLinesOnFailure(proofSystem, output.reportHeldLines),
       run: {
         project: proofProject.value,
         toolchain: install.value.toolchain,
-        reportLine: (line) =>
-        {
-          params.context.report({ kind: 'compiler-output', stream: 'stderr', line: line });
-        },
+        reportLine: output.reportLine,
       },
       programRoute: compilerRouteToProgramRoute(route.value, params.context.host),
     },

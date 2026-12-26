@@ -138,7 +138,7 @@ A version the platform did not refuse needs no such entry: the command then writ
 
 ## What an install reports
 
-Each install ends its summary with the platform lines: the state of each package of `unsafeDependencies` and `failedProofDependencies`, or that the platform accepts it now and it no longer needs its entry, or that the platform accepted it only with other versions than the locked ones; and the newer versions passed over for each package the install added or moved. See [What an install reports](/docs/installing#what-an-install-reports), and [bell update](/docs/installing#bell-update) for the packages an update could not move.
+Below its summary, each install says what the platform checks mean for the project: the state of each package of `unsafeDependencies` and `failedProofDependencies`, or that the platform accepts it now and it no longer needs its entry, or that the platform accepted it only with other versions than the locked ones; and the newer versions passed over for each package the install added or moved. See [What an install reports](/docs/installing#what-an-install-reports), and [bell update](/docs/installing#bell-update) for the packages an update could not move.
 
 ## Publishing with unsafe dependencies
 

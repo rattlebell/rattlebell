@@ -18,6 +18,7 @@ import {
   buildSpecCommandContextFromFetch,
   countTerminalWrites,
 } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { initCommand } from './init.ts';
 
@@ -63,8 +64,20 @@ const expectUnpinnedProject = async (folderPath: string, result: InitResult, rea
 {
   expect(result.rattle).toBeNull();
   expect(result.pinError?.message).toContain(reason);
-  expect(initCommand.text(result)).toContain(reason);
-  expect(initCommand.text(result)).toContain('`bell toolchain install`');
+  expect(drawSpecResult(initCommand, result)).toEqual({
+    person: `
+  ✓ Created rattlebell.json for my_thing 0.1.0
+
+  ▲ It pins no Rattle compiler yet
+    ${result.pinError?.message}
+    Run b toolchain install later to set the pin
+`,
+    plain: `Created rattlebell.json for my_thing 0.1.0
+warning  It pins no Rattle compiler yet
+  ${result.pinError?.message}
+  Run \`bell toolchain install\` later to set the pin
+`,
+  });
   expect(getSpecValue(await loadManifest(folderPath)).rattle).toBeNull();
 };
 
@@ -83,7 +96,18 @@ describe('bell init', () =>
       rattle: NEWEST_PIN,
       pinError: null,
     });
-    expect(initCommand.text(result)).toBe(`Created ${manifestPath} for my_thing 0.1.0, which pins ${NEWEST_PIN}.`);
+    expect(drawSpecResult(initCommand, result)).toEqual({
+      person: `
+  ✓ Created rattlebell.json for my_thing 0.1.0
+    Compiler ${NEWEST_PIN}
+
+  Next   b add <name>   add a dependency
+         b install      write the lockfile, also without a dependency
+`,
+      plain: `Created rattlebell.json for my_thing 0.1.0
+  Compiler ${NEWEST_PIN}
+`,
+    });
     expect(getSpecValue(await loadManifest(folderPath))).toMatchObject({
       name: 'my_thing',
       description: 'The package my_thing.',

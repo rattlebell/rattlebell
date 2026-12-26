@@ -4,12 +4,15 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { MockInstance } from 'vitest';
 
 import { bellErrorStatus } from '@rattlebell/contract/errors';
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandEvent } from '../command.ts';
 import type { UnpublishResult } from './unpublish.ts';
 
 import { createPackageStore } from '../lib/store.ts';
 import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { unpublishCommand } from './unpublish.ts';
 
 const REGISTRY_URL = 'https://rattlebell.test';
@@ -137,6 +140,21 @@ describe('unpublishCommand', () =>
       ]);
     },
   );
+
+  it('names the version and that its number stays taken in both forms', () =>
+  {
+    const result = { name: packageNameSchema.parse('acme__file_path'), version: versionSchema.parse('1.0.0') };
+
+    expect(drawSpecResult(unpublishCommand, result)).toEqual({
+      person: `
+  ✓ Unpublished @acme/file_path 1.0.0
+    Its number stays taken, so a fix needs a higher version
+`,
+      plain: `Unpublished @acme/file_path 1.0.0
+  Its number stays taken, so a fix needs a higher version
+`,
+    });
+  });
 
   it('refuses no argument as invalid-request with no request', async () =>
   {

@@ -91,7 +91,9 @@ export const formatReleaseAgeExclusion = (exclusion: ReleaseAgeExclusion): strin
     separator: ', ',
   });
 
+  const commandsText = listCommands(exclusion.versions).map((command) => `\`${command}\``).join(' and ');
+
   return `To take ${versionsText} now, add ${
     formatReleaseAgeExclusions(exclusion.entries)
-  } to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME}, then run ${listCommands(exclusion.versions).join(' and ')}.`;
+  } to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME}, then run ${commandsText}.`;
 };

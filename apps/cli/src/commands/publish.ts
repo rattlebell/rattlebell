@@ -18,9 +18,12 @@ import {
 
 import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
 
+import { formatByteSize } from '../lib/format-byte-size.ts';
 import { fetchActionsOidcToken, findActionsEnvironment } from '../lib/github-actions.ts';
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
 import { buildRegistryClient } from '../lib/registry.ts';
+import { buildNext, buildNote, buildStatus } from '../output/blocks.ts';
+import { listArchiveLines } from '../output/packed-archive.ts';
 
 type PublishResultDryRun = {
   isDryRun: true;
@@ -328,7 +331,7 @@ export const publishCommand: Command<'publish', PublishResult> = {
 
     const label = formatPackageVersionDisplayName(name, version);
 
-    context.report({ kind: 'activity', label: `Uploading ${label}, ${sizeBytes} bytes`, progress: null });
+    context.report({ kind: 'activity', label: `Uploading ${label}, ${formatByteSize(sizeBytes)}`, progress: null });
 
     const uploaded = await uploadPackedArchive({
       fetch: context.fetch,
@@ -366,16 +369,24 @@ export const publishCommand: Command<'publish', PublishResult> = {
       },
     };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
     const label = formatPackageVersionDisplayName(result.name, result.version);
 
     if (!result.isDryRun)
     {
-      return `Published ${label}, ${result.sizeBytes} bytes, ${result.integrity}.`;
+      return [buildStatus({ state: 'done', title: `Published ${label}`, lines: listArchiveLines(result) })];
     }
 
-    return `Packed ${label}, ${result.sizeBytes} bytes, ${result.integrity}, and published nothing:
-${result.entryPaths.join('\n')}`;
+    return [
+      buildStatus({
+        state: 'done',
+        title: `Packed ${label} and published nothing`,
+        lines: listArchiveLines(result),
+        // A dry run is there to show them.
+        body: [buildNote(...result.entryPaths)],
+      }),
+      buildNext({ command: 'publish', text: null }),
+    ];
   },
 };

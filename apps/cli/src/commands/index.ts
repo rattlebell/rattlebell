@@ -22,7 +22,7 @@ import { publishCommand } from './publish.ts';
 import { removeCommand } from './remove.ts';
 import { runCommand } from './run.ts';
 import { searchCommand } from './search.ts';
-import { storeCommand } from './store.ts';
+import { storePruneCommand } from './store.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
 import { unpublishCommand } from './unpublish.ts';
 import { unyankCommand } from './unyank.ts';
@@ -55,7 +55,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   prove: bindCatalogueCommand('prove', proveCommand),
   'toolchain install': bindCatalogueCommand('toolchain install', toolchainInstallCommand),
   'toolchain ls': bindCatalogueCommand('toolchain ls', toolchainLsCommand),
-  store: bindCatalogueCommand('store', storeCommand),
+  'store prune': bindCatalogueCommand('store prune', storePruneCommand),
   login: bindCatalogueCommand('login', loginCommand),
   logout: bindCatalogueCommand('logout', logoutCommand),
   whoami: bindCatalogueCommand('whoami', whoamiCommand),

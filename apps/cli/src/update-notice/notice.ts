@@ -110,7 +110,13 @@ const startUpdateRequest = (sources: UpdateNoticeSources): UpdateRequest =>
   };
 };
 
-const waitForAnswer = async (request: UpdateRequest, waitMs: number): Promise<Version | null> =>
+type SettledRequest = {
+  // The start of the request; null where bell aborted it before an answer came.
+  checkedAt: Date | null;
+  answer: Version | null;
+};
+
+const waitForAnswer = async (request: UpdateRequest, waitMs: number): Promise<SettledRequest> =>
 {
   const timer = setTimeout(() =>
   {
@@ -120,7 +126,9 @@ const waitForAnswer = async (request: UpdateRequest, waitMs: number): Promise<Ve
 
   clearTimeout(timer);
 
-  return answer;
+  const isAborted = answer === null && request.controller.signal.aborted;
+
+  return { checkedAt: isAborted ? null : request.startedAt, answer: answer };
 };
 
 // The request runs beside the command; finish waits for its answer as long as the pace says, then aborts it.
@@ -134,20 +142,20 @@ export const startUpdateNotice = async (params: {
   const requestDue = isIntervalPassedSince({
     moment: kept?.checkedAt ?? null,
     now: params.sources.now(),
-    intervalMs: params.pace.intervalMs,
+    intervalMs: params.pace.requestIntervalMs,
   });
   const request = requestDue ? startUpdateRequest(params.sources) : null;
 
   return {
     finish: async () =>
     {
-      const answer = request === null ? null : await waitForAnswer(request, params.pace.answerWaitMs);
+      const settled = request === null ? null : await waitForAnswer(request, params.pace.answerWaitMs);
       const next = buildNextUpdateCheck({
         kept: kept,
-        startedAt: request?.startedAt ?? null,
-        answer: answer,
+        checkedAt: settled?.checkedAt ?? null,
+        answer: settled?.answer ?? null,
         now: params.sources.now(),
-        intervalMs: params.pace.intervalMs,
+        noticeIntervalMs: params.pace.noticeIntervalMs,
         runningVersion: params.runningVersion,
         updateCommand: params.sources.updateCommand,
       });

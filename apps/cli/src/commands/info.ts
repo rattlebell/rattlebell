@@ -11,10 +11,13 @@ import {
 } from '@rattlebell/contract/package-document';
 
 import type { Command, CommandContext } from '../command.ts';
+import type { Block, OutputReader, RichText } from '../output/blocks.ts';
 import type { ReleaseAgeSettings, ReleaseAgeWait } from '../resolve/version-refusals.ts';
 
+import { formatNumber } from '../lib/format-number.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
+import { buildNote } from '../output/blocks.ts';
 import { findReleaseAgeWait, formatReleaseAgeWait } from '../resolve/version-refusals.ts';
 
 export type InfoResult = {
@@ -30,21 +33,11 @@ type YoungInfoVersion = ReleaseAgeWait & {
   version: Version;
 };
 
-const downloadCountFormat = new Intl.NumberFormat('en-US');
-
-const formatWeeklyDownloadsLines = (weeklyDownloads: number | null): string[] =>
-{
-  if (weeklyDownloads === null)
-  {
-    return [];
-  }
-
-  return [`Weekly downloads: ${downloadCountFormat.format(weeklyDownloads)}`];
-};
+const NO_VALUE_TEXT = 'none';
 
 // The repository and the keywords of the version the package page details; none without a version that is
 // published and not yanked.
-const formatCurrentVersionLines = (versions: PackageVersion[]): string[] =>
+const listCurrentVersionRows = (versions: PackageVersion[]): string[][] =>
 {
   const current = findNewestResolvableVersion(versions);
 
@@ -54,33 +47,91 @@ const formatCurrentVersionLines = (versions: PackageVersion[]): string[] =>
   }
 
   return [
-    `Repository: ${current.repository ?? 'none'}`,
-    `Keywords: ${current.keywords.length === 0 ? 'none' : current.keywords.join(', ')}`,
+    ['Newest', current.version],
+    ['Repository', current.repository ?? NO_VALUE_TEXT],
+    ['Keywords', current.keywords.length === 0 ? NO_VALUE_TEXT : current.keywords.join(', ')],
   ];
 };
 
-const formatVersionPublishLine = (version: PackageVersion): string =>
+const buildFactTable = (result: InfoResult): Block =>
 {
-  const line = `  ${version.version} ${version.state} ${version.publishedAt}`;
+  const downloadRows = result.weeklyDownloads === null
+    ? []
+    : [['Weekly downloads', formatNumber(result.weeklyDownloads)]];
 
-  if (version.publisher === null)
-  {
-    return line;
-  }
-
-  return `${line} by ${version.publisher.githubLogin} with a ${version.publisher.tokenKind} token`;
+  return {
+    kind: 'table',
+    header: null,
+    rows: [
+      ['Owner', result.document.owner],
+      ...listCurrentVersionRows(result.document.versions),
+      ...downloadRows,
+    ],
+  };
 };
 
-const formatVersionLine = (version: PackageVersion, wait: ReleaseAgeWait | null): string =>
-{
-  const line = `${formatVersionPublishLine(version)}, platform check: ${getVersionCheckState(version)}`;
+const ISO_DAY_LENGTH = '2026-01-01'.length;
 
-  if (version.yank !== null)
+// The day alone for a person, the exact time for everyone else.
+const formatTime = (isoTime: string, reader: OutputReader): string =>
+{
+  return reader.form === 'person' ? isoTime.slice(0, ISO_DAY_LENGTH) : isoTime;
+};
+
+const formatPublisher = (version: PackageVersion): string =>
+{
+  return version.publisher === null
+    ? '-'
+    : `${version.publisher.githubLogin} (${version.publisher.tokenKind} token)`;
+};
+
+const formatPlatformCheck = (version: PackageVersion): RichText =>
+{
+  const state = getVersionCheckState(version);
+
+  return state === 'refused' ? [{ role: 'broken', text: state }] : state;
+};
+
+// What holds an install off the version beside its platform check.
+const formatVersionNote = (params: {
+  version: PackageVersion;
+  wait: ReleaseAgeWait | null;
+  reader: OutputReader;
+}): string | null =>
+{
+  const { yank } = params.version;
+
+  if (yank !== null)
   {
-    return `${line}, yanked ${version.yank.yankedAt}: ${version.yank.message}`;
+    return `yanked ${formatTime(yank.yankedAt, params.reader)}: ${yank.message}`;
   }
 
-  return wait === null ? line : `${line}, ${formatReleaseAgeWait(wait)}`;
+  return params.wait === null ? null : formatReleaseAgeWait(params.wait);
+};
+
+const VERSION_COLUMNS = ['Version', 'State', 'Published', 'Publisher', 'Platform check'];
+
+const buildVersionTable = (result: InfoResult, reader: OutputReader): Block =>
+{
+  const rows = result.document.versions.map((version): RichText[] =>
+  {
+    const note = formatVersionNote({
+      version: version,
+      wait: result.tooYoung.find((young) => young.version === version.version) ?? null,
+      reader: reader,
+    });
+    const cells: RichText[] = [
+      version.version,
+      version.state,
+      formatTime(version.publishedAt, reader),
+      formatPublisher(version),
+      formatPlatformCheck(version),
+    ];
+
+    return note === null ? cells : [...cells, [{ role: 'attention', text: note }]];
+  });
+
+  return { kind: 'table', header: VERSION_COLUMNS, rows: rows };
 };
 
 const defaultReleaseAgeSettings: ReleaseAgeSettings = {
@@ -162,17 +213,12 @@ export const infoCommand: Command<'info', InfoResult> = {
       },
     };
   },
-  text: (result) =>
+  blocks: (result, reader) =>
   {
     return [
-      `${formatPackageDisplayName(result.document.name)}, owned by ${result.document.owner}`,
-      ...formatWeeklyDownloadsLines(result.weeklyDownloads),
-      ...formatCurrentVersionLines(result.document.versions),
-      'Versions:',
-      ...result.document.versions.map((version) =>
-      {
-        return formatVersionLine(version, result.tooYoung.find((young) => young.version === version.version) ?? null);
-      }),
-    ].join('\n');
+      buildNote(formatPackageDisplayName(result.document.name)),
+      buildFactTable(result),
+      buildVersionTable(result, reader),
+    ];
   },
 };

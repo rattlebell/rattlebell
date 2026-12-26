@@ -20,8 +20,9 @@ import {
   publishSpecPackage,
   resetSpecWorld,
   specWorld,
+  toSpecName,
 } from '../testing/dependency-commands.ts';
-import { formatInstallSummary } from './install.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { removeCommand } from './remove.ts';
 
 vi.mock('../resolve/resolve.ts', async () =>
@@ -77,7 +78,7 @@ describe('removeCommand', () =>
     expect(specWorld.savedLinks).toEqual([{ json: getSpecStoreFolderPath('json', '1.2.0') }]);
   });
 
-  it('reports a locked yanked version that stays in its result and its text', async () =>
+  it('reports a locked yanked version that stays in its result and to its reader', async () =>
   {
     const jsonYank: VersionYank = { message: 'Corrupts the cache on Windows.', yankedAt: '2026-12-01T00:00:00.000Z' };
 
@@ -99,9 +100,10 @@ describe('removeCommand', () =>
         install: { yanks: { yanked: [{ name: 'json', version: '1.2.0', yank: jsonYank }], unchecked: [] } },
       },
     });
-    expect(removed.success ? removeCommand.text(removed.value).split('\n') : null).toContain(
-      'json 1.2.0 is yanked. It stays installed from rattlebell.lock, but a new resolution does not take it. Message of the yank: Corrupts the cache on Windows.',
-    );
+    expect(drawSpecResult(removeCommand, getSpecValue(removed)).person).toContain(`
+  ▲ Yanked, but still locked: 1 package
+    json 1.2.0: Corrupts the cache on Windows.
+`);
   });
 
   it.each([
@@ -136,12 +138,33 @@ describe('removeCommand', () =>
     ]);
   });
 
-  it('ends its text with the summary of its install', async () =>
+  it('shows each package it removed, then its install', async () =>
   {
-    const removed = getSpecValue(await runRemove(['json']));
+    const removed = getSpecValue(await runRemove(['json', '@acme/file_path']));
 
-    expect(removeCommand.text(removed)).toBe(`Removed json.
-${formatInstallSummary(removed.install)}`);
+    expect(drawSpecResult(removeCommand, removed)).toEqual({
+      person: `
+  ✓ Removed json
+  ✓ Removed @acme/file_path
+
+  ✓ 0 packages
+  ✓ Lockfile   written
+`,
+      plain: `Removed json
+Removed @acme/file_path
+0 packages
+Lockfile    written
+`,
+    });
+  });
+
+  it('shows the links it removed in the plain form, also of a project whose last dependency went', async () =>
+  {
+    specWorld.linkChanges = { added: [], replaced: [], removed: [toSpecName('json'), toSpecName('acme__file_path')] };
+
+    const removed = getSpecValue(await runRemove(['json', '@acme/file_path']));
+
+    expect(drawSpecResult(removeCommand, removed).plain).toContain('Links       2 removed in .rattlebell/crates\n');
   });
 
   it('answers invalid-request without a name', async () =>

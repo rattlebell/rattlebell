@@ -1,71 +1,113 @@
 import { describe, expect, it } from 'vitest';
 
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { CommandEvent, CommandOutcome } from '../command.ts';
+import type { RecordedTerminalOutput } from '../testing/terminal-output.ts';
+import type { PersonScreens, TerminalRenderer } from './render.ts';
 
-import type { CommandEvent, CommandOutput } from '../command.ts';
-
+import { buildNote, buildStatus } from '../output/blocks.ts';
 import { buildRecordedTerminalOutput } from '../testing/terminal-output.ts';
-import { createJsonRenderer, createPlainRenderer, formatEventText } from './render.ts';
+import { createJsonRenderer, createTextRenderer, formatEventText } from './render.ts';
 
-const success: BellResult<CommandOutput> = {
+const success: CommandOutcome = {
   success: true,
-  value: { result: { name: 'file_path', version: '1.2.0' }, text: 'Added file_path 1.2.0.', exitStatus: 0 },
+  value: {
+    result: { name: 'file_path', version: '1.2.0' },
+    blocks: () => [buildStatus({ state: 'done', title: 'Added file_path 1.2.0' })],
+    exitStatus: 0,
+  },
 };
 
-const failure: BellResult<CommandOutput> = {
+const failure: CommandOutcome = {
   success: false,
   error: {
     code: 'not-found',
     message: 'The package file_path does not exist.',
-    fix: 'Check the name with bell search.',
+    fix: 'Check the name with `bell search`.',
   },
+  view: null,
 };
 
-describe('createPlainRenderer', () =>
+const screen = { getColumns: () => 80, hasColors: false };
+
+const plainScreens: PersonScreens = { stdout: null, stderr: null };
+const personScreens: PersonScreens = { stdout: screen, stderr: screen };
+
+const setUpRenderer = (
+  screens: PersonScreens,
+): { renderer: TerminalRenderer; recorded: RecordedTerminalOutput; } =>
 {
-  it('writes the text of a result on stdout', () =>
-  {
-    const recorded = buildRecordedTerminalOutput();
-
-    createPlainRenderer(recorded.output).renderOutcome(success);
-
-    expect(recorded.stdout).toEqual(['Added file_path 1.2.0.\n']);
-    expect(recorded.stderr).toEqual([]);
+  const recorded = buildRecordedTerminalOutput();
+  const renderer = createTextRenderer({
+    output: recorded.output,
+    screens: screens,
+    call: { programName: 'b', command: 'add file_path', isVerbose: false, platform: 'linux' },
   });
 
-  it('writes nothing for a result whose text is empty', () =>
+  return { renderer: renderer, recorded: recorded };
+};
+
+const deviceCode: CommandEvent = {
+  kind: 'device-code',
+  userCode: 'ABCD-1234',
+  verificationUrl: 'https://rattlebell.com/device',
+};
+
+describe('createTextRenderer', () =>
+{
+  it('writes the text of a result on stdout, in the form of that stream', () =>
   {
-    const recorded = buildRecordedTerminalOutput();
+    const plain = setUpRenderer(plainScreens);
+    const person = setUpRenderer({ stdout: screen, stderr: null });
 
-    createPlainRenderer(recorded.output).renderOutcome({
-      success: true,
-      value: { result: null, text: '', exitStatus: 0 },
-    });
+    plain.renderer.renderOutcome(success);
+    person.renderer.renderOutcome(success);
 
-    expect(recorded.stdout).toEqual([]);
-    expect(recorded.stderr).toEqual([]);
+    expect(plain.recorded).toMatchObject({ stdout: ['Added file_path 1.2.0\n'], stderr: [] });
+    expect(person.recorded).toMatchObject({ stdout: ['\n  ✓ Added file_path 1.2.0\n'], stderr: [] });
   });
 
-  it('writes an error with its fix block on stderr', () =>
+  it('writes nothing for a result without a block', () =>
   {
-    const recorded = buildRecordedTerminalOutput();
+    for (const screens of [plainScreens, personScreens])
+    {
+      const { renderer, recorded } = setUpRenderer(screens);
 
-    createPlainRenderer(recorded.output).renderOutcome(failure);
+      renderer.renderOutcome({ success: true, value: { result: null, blocks: () => [], exitStatus: 0 } });
+
+      expect(recorded).toMatchObject({ stdout: [], stderr: [] });
+    }
+  });
+
+  it('writes an error on stderr with its code, its cause, and its fix for an agent', () =>
+  {
+    const { renderer, recorded } = setUpRenderer(plainScreens);
+
+    renderer.renderOutcome(failure);
 
     expect(recorded.stdout).toEqual([]);
-    expect(recorded.stderr.join('')).toBe(`The package file_path does not exist.
+    expect(recorded.stderr.join('')).toBe(`error  not-found
+cause  The package file_path does not exist.
+fix    Check the name with \`bell search\`.
+`);
+  });
 
-Fix prompt for an agent:
-Check the name with bell search.
+  it('writes an error calmly for a person, also where stdout goes to a file', () =>
+  {
+    const { renderer, recorded } = setUpRenderer({ stdout: null, stderr: screen });
+
+    renderer.renderOutcome(failure);
+
+    expect(recorded.stdout).toEqual([]);
+    expect(recorded.stderr.join('')).toBe(`
+  ✗ The package file_path does not exist
+
+  Check the name with b search.
 `);
   });
 
   it.each<{ event: CommandEvent; line: string; }>([
     { event: { kind: 'notice', text: 'The token is stored.' }, line: 'The token is stored.\n' },
-    {
-      event: { kind: 'device-code', userCode: 'ABCD-1234', verificationUrl: 'https://rattlebell.com/device' },
-      line: 'Open https://rattlebell.com/device and enter the code ABCD-1234.\n',
-    },
+    { event: deviceCode, line: 'Open https://rattlebell.com/device and enter the code ABCD-1234.\n' },
     {
       event: { kind: 'activity', label: 'Downloading', progress: { done: 2, total: 5 } },
       line: 'Downloading 2/5\n',
@@ -73,18 +115,42 @@ Check the name with bell search.
     { event: { kind: 'compiler-output', stream: 'stderr', line: 'compiled core' }, line: 'compiled core\n' },
   ])('writes the $event.kind event as a line on stderr', (example) =>
   {
-    const recorded = buildRecordedTerminalOutput();
+    const { renderer, recorded } = setUpRenderer(plainScreens);
 
-    createPlainRenderer(recorded.output).renderEvent(example.event);
+    renderer.renderEvent(example.event);
 
     expect(recorded.stderr).toEqual([example.line]);
     expect(recorded.stdout).toEqual([]);
   });
 
+  it('writes the events for a person as blocks, and lines of one kind together', () =>
+  {
+    const { renderer, recorded } = setUpRenderer(personScreens);
+    const compilerLines = ['warning: unused', '  --> src/main.rt'];
+
+    renderer.renderEvent({ kind: 'notice', text: 'A pin is old.\nRun `bell install`.' });
+    compilerLines.forEach((line) =>
+    {
+      renderer.renderEvent({ kind: 'compiler-output', stream: 'stderr', line: line });
+    });
+    renderer.renderEvent(deviceCode);
+
+    expect(recorded.stderr.join('')).toBe(`
+  ▲ A pin is old.
+    Run b install.
+
+  warning: unused
+    --> src/main.rt
+
+  ▲ Approve this login in the browser
+    https://rattlebell.com/device
+    Code   ABCD-1234
+`);
+  });
+
   it('writes a text from outside with no escape sequence and no control character but its tabs and line breaks', () =>
   {
-    const recorded = buildRecordedTerminalOutput();
-    const renderer = createPlainRenderer(recorded.output);
+    const { renderer, recorded } = setUpRenderer(plainScreens);
 
     renderer.renderEvent({
       kind: 'compiler-output',
@@ -94,18 +160,18 @@ Check the name with bell search.
     renderer.renderOutcome({
       success: false,
       error: { code: 'not-found', message: 'No\x1b[1A package.', fix: 'Check\x08 the name.' },
+      view: null,
     });
     renderer.renderOutcome({
       success: true,
-      value: { result: null, text: 'one\x1b[2J\ntwo\x9b1A', exitStatus: 0 },
+      value: { result: null, blocks: () => [buildNote('one\x1b[2J\ntwo\x9b1A')], exitStatus: 0 },
     });
 
     expect(recorded.stderr).toEqual([
       'abcd\tered\n',
-      `No package.
-
-Fix prompt for an agent:
-Check the name.
+      `error  not-found
+cause  No package.
+fix    Check the name.
 `,
     ]);
     expect(recorded.stdout).toEqual(['one\ntwo\n']);
@@ -113,9 +179,9 @@ Check the name.
 
   it('writes nothing when it closes', () =>
   {
-    const recorded = buildRecordedTerminalOutput();
+    const { renderer, recorded } = setUpRenderer(personScreens);
 
-    createPlainRenderer(recorded.output).close();
+    renderer.close();
 
     expect(recorded).toMatchObject({ stdout: [], stderr: [] });
   });
@@ -145,7 +211,7 @@ describe('createJsonRenderer', () =>
       error: {
         code: 'not-found',
         message: 'The package file_path does not exist.',
-        fix: 'Check the name with bell search.',
+        fix: 'Check the name with `bell search`.',
       },
     });
     expect(recorded.stderr).toEqual([]);

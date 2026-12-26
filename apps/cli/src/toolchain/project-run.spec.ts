@@ -1,13 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { BellResult } from '@rattlebell/contract/errors';
+import type { ProofOutcome } from '@rattlebell/proof-system/proof-system';
+
 import type { CommandContext } from '../command.ts';
 import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 import type { PythonProbe } from './host.ts';
 
+import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
+  buildSpecPerson,
   listSpecNoticeTexts,
   SPEC_CONTAINER_HOST,
   SPEC_SUPPORTED_HOST,
@@ -52,6 +57,15 @@ const createDockerEnv = async (): Promise<Record<string, string>> =>
   return { PATH: `${(await createSpecDocker('exit 1')).folderPath}:/usr/bin:/bin` };
 };
 
+// A docker whose engine answers once the program `open` beside it ran.
+const createStoppedDocker = async (): Promise<{ env: Record<string, string>; }> =>
+{
+  const openFolderPath = await createSpecProgram('open', ': > "${0%/*}/opened"');
+  const dockerFolderPath = await createSpecProgram('docker', `[ -e '${openFolderPath}/opened' ]`);
+
+  return { env: { PATH: `${dockerFolderPath}:${openFolderPath}:/usr/bin:/bin` } };
+};
+
 describe('openProofRun', () =>
 {
   it('opens the run on the native route with the release of the store and every crate of the project', async () =>
@@ -69,16 +83,58 @@ describe('openProofRun', () =>
     expect(opened.run.project.crates.map((crate) => crate.name)).toEqual(['geometry', 'app']);
   });
 
-  it('reports each line of the run as output of the compiler', async () =>
+  it('reports each line of the run as output of the compiler where routine lines count', async () =>
   {
     const project = await setUp();
 
-    const opened = getSpecValue(await openProofRun({ context: project.context, commandText: 'bell check' }));
-    opened.run.reportLine('proving geometry');
+    const opened = getSpecValue(
+      await openProofRun({ context: { ...project.context, reportsRoutineLines: true }, commandText: 'bell check' }),
+    );
+    opened.run.reportLine('proving geometry', true);
+    opened.run.reportLine('warning: unused', false);
 
     expect(project.reportedEvents).toEqual([
       { kind: 'compiler-output', stream: 'stderr', line: 'proving geometry' },
+      { kind: 'compiler-output', stream: 'stderr', line: 'warning: unused' },
     ]);
+  });
+
+  it.each<{ title: string; answer: BellResult<ProofOutcome>; lines: string[]; }>([
+    {
+      title: 'holds a routine line back when the run answers',
+      answer: { success: true, value: { crates: [] } },
+      lines: ['warning: unused'],
+    },
+    {
+      title: 'reports the routine lines before the error when the run fails',
+      answer: { success: false, error: { code: 'build-failed', message: 'The disk is full.', fix: 'Free some.' } },
+      lines: ['warning: unused', 'proving geometry'],
+    },
+  ])('$title', async (testCase) =>
+  {
+    const proofSystem = createSpecProofSystem({
+      proveProject: (run) =>
+      {
+        run.reportLine('proving geometry', true);
+        run.reportLine('warning: unused', false);
+
+        return Promise.resolve(testCase.answer);
+      },
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const opened = getSpecValue(await openProofRun({ context: project.context, commandText: 'bell check' }));
+
+    const outcome = await opened.proofSystem.proveProject({
+      ...opened.run,
+      workFolderPath: '/work',
+      timeoutSeconds: null,
+    });
+
+    expect(outcome).toEqual(testCase.answer);
+    expect(project.reportedEvents).toEqual(testCase.lines.map((line) =>
+    {
+      return { kind: 'compiler-output', stream: 'stderr', line: line };
+    }));
   });
 });
 
@@ -176,6 +232,34 @@ describe('openBuildRun', () =>
     const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
 
     expect(error.code).toBe('docker-not-found');
+  });
+
+  it('opens Docker for a person on a Mac, and goes on once its engine answers', async () =>
+  {
+    const docker = await createStoppedDocker();
+    const project = await setUp({ host: SPEC_CONTAINER_HOST, env: docker.env });
+    const person = buildSpecPerson('');
+
+    const opened = getSpecValue(
+      await openBuildRun({ context: { ...project.context, askPerson: person.askPerson }, commandText: 'bell build' }),
+    );
+
+    expect(person.questions).toHaveLength(1);
+    expect(opened.programRoute.kind).toBe('container');
+    expect(project.reportedEvents).toEqual([{ kind: 'activity', label: 'Waiting for Docker', progress: null }]);
+  });
+
+  it('answers docker-not-running without a person', async () =>
+  {
+    const project = await setUp({ host: SPEC_CONTAINER_HOST, env: (await createStoppedDocker()).env });
+
+    const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
+
+    expect(error).toEqual({
+      code: 'docker-not-running',
+      message: '`docker version` exited with the code 1',
+      fix: 'Start Docker Desktop and wait until `docker version` shows a Server. Then run `bell build` again.',
+    });
   });
 
   it('runs in a container on x86-64 Linux with too old a Python, and says why', async () =>

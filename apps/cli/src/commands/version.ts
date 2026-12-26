@@ -17,6 +17,7 @@ import {
 import type { Command } from '../command.ts';
 
 import { loadProject, saveManifest } from '../lib/project.ts';
+import { buildNext, buildStatus } from '../output/blocks.ts';
 
 export type VersionResult = {
   manifestPath: string;
@@ -217,8 +218,15 @@ export const versionCommand: Command<'version', VersionResult> = {
       },
     };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
-    return `Raised ${formatPackageDisplayName(result.name)} from ${result.previousVersion} to ${result.version}.`;
+    return [
+      buildStatus({
+        state: 'done',
+        title: `Raised ${formatPackageDisplayName(result.name)}`,
+        detail: `${result.previousVersion} → ${result.version}`,
+      }),
+      buildNext({ command: 'publish', text: null }),
+    ];
   },
 };

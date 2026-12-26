@@ -1,0 +1,18 @@
+import { basename } from 'node:path';
+
+export const PROGRAM_NAME = 'bell';
+
+const SHORT_PROGRAM_NAME = 'b';
+
+// The name a person called bell by, which the texts for that person repeat.
+export const findProgramName = (params: {
+  env: Record<string, string>;
+  // The script Node.js runs, under the name of the link that led to it.
+  scriptPath: string;
+}): string =>
+{
+  // Set by the launcher of install.sh, which runs the script by its own path.
+  const calledAs = params.env['RATTLEBELL_CALLED_AS'] ?? basename(params.scriptPath);
+
+  return calledAs === SHORT_PROGRAM_NAME ? SHORT_PROGRAM_NAME : PROGRAM_NAME;
+};

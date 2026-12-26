@@ -29,6 +29,7 @@ import {
   specWorld,
   toSpecName,
 } from '../testing/dependency-commands.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { updateCommand } from './update.ts';
 
 const runUpdate = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<UpdateResult>> =>
@@ -92,8 +93,10 @@ describe('updateCommand', () =>
     ]);
     expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links', 'rattle-manifest']);
     expect(specWorld.linkedProjectFolderPaths).toEqual([SPEC_PROJECT_FOLDER_PATH]);
-    expect(updateCommand.text(updated)).toBe(`Moved json from 1.0.0 to 1.2.0.
-Wrote rattlebell.lock.`);
+    expect(drawSpecResult(updateCommand, updated).plain).toBe(`Packages  1 changed
+Lockfile  written
+json  1.0.0 → 1.2.0
+`);
   });
 
   it('moves every package when no name is given, each listed by its display name', async () =>
@@ -106,9 +109,20 @@ Wrote rattlebell.lock.`);
       { kind: 'moved', name: 'acme__file_path', leftVersion: '2.0.0', tookVersion: '2.1.0' },
       { kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.2.0' },
     ]);
-    expect(updateCommand.text(updated)).toBe(`Moved @acme/file_path from 2.0.0 to 2.1.0.
-Moved json from 1.0.0 to 1.2.0.
-Wrote rattlebell.lock.`);
+    expect(drawSpecResult(updateCommand, updated)).toEqual({
+      person: `
+  ✓ Packages   2 changed
+  ✓ Lockfile   written
+
+  @acme/file_path   2.0.0 → 2.1.0
+  json              1.0.0 → 1.2.0
+`,
+      plain: `Packages  2 changed
+Lockfile  written
+@acme/file_path  2.0.0 → 2.1.0
+json             1.0.0 → 1.2.0
+`,
+    });
   });
 
   it('moves a dependency of the named package with the newer version that needs it', async () =>
@@ -151,14 +165,14 @@ Wrote rattlebell.lock.`);
       { kind: 'added', name: 'json', tookVersion: '1.2.0' },
       { kind: 'removed', name: 'yaml', leftVersion: '0.3.0' },
     ]);
-    expect(updateCommand.text(updated)).toBe(
-      [
-        'Moved http from 1.0.0 to 1.1.0.',
-        'Added json 1.2.0, a new dependency.',
-        'Removed yaml 0.3.0, which no package needs any more.',
-        'Wrote rattlebell.lock.',
-      ].join('\n'),
-    );
+    expect(drawSpecResult(updateCommand, updated).person).toBe(`
+  ✓ Packages   3 changed
+  ✓ Lockfile   written
+
+  http   1.0.0 → 1.1.0
+  json   added 1.2.0, a new dependency
+  yaml   removed 0.3.0, which no package needs any more
+`);
   });
 
   it('reports that no package moved and writes no lockfile when every lock is the newest already', async () =>
@@ -178,8 +192,15 @@ Wrote rattlebell.lock.`);
       releaseAgeExclusion: null,
     });
     expect(specWorld.savedLockfiles).toEqual([]);
-    expect(updateCommand.text(updated)).toBe(`No package moved.
-rattlebell.lock is unchanged.`);
+    expect(drawSpecResult(updateCommand, updated)).toEqual({
+      person: `
+  ✓ Packages   none moved
+  ✓ Lockfile   unchanged
+`,
+      plain: `Packages  none moved
+Lockfile  unchanged
+`,
+    });
   });
 
   it('resolves like a first install when no name is given and the project has no lockfile', async () =>
@@ -227,9 +248,15 @@ rattlebell.lock is unchanged.`);
 
     expect(updated.changes).toEqual([{ kind: 'moved', name: 'json', leftVersion: '1.0.0', tookVersion: '1.1.0' }]);
     expect(updated.platform).toEqual(emptyLockedPlatformReport);
-    expect(updateCommand.text(updated)).toBe(`Moved json from 1.0.0 to 1.1.0.
-Wrote rattlebell.lock.
-Took json 1.1.0; passed over 1.2.0 (its check at the platform still runs).`);
+    expect(drawSpecResult(updateCommand, updated).person).toBe(`
+  ✓ Packages   1 changed
+  ✓ Lockfile   written
+
+  json   1.0.0 → 1.1.0
+
+  ▲ Passed over versions of 1 package
+    took json 1.1.0, passed over 1.2.0 (its check at the platform still runs)
+`);
   });
 
   it('leaves a named package of failedProofDependencies at the version of its entry, though a newer one is accepted', async () =>
@@ -273,9 +300,11 @@ Took json 1.1.0; passed over 1.2.0 (its check at the platform still runs).`);
       releaseAgeExclusion: null,
     });
     expect(specWorld.savedLockfiles).toEqual([]);
-    expect(updateCommand.text(updated)).toBe(`No package moved.
-rattlebell.lock is unchanged.
-Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with json 1.0.0).`);
+    expect(drawSpecResult(updateCommand, updated).plain).toBe(`Packages  none moved
+Lockfile  unchanged
+warning  Passed over versions of 1 package
+  took json 1.0.0, passed over 1.1.0 (the platform accepted http 1.0.0 only with json 1.0.0)
+`);
   });
 
   it('names no newer version the platform has not checked yet of a named package that did not move', async () =>
@@ -289,7 +318,7 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
     expect(updated).toMatchObject({ changes: [], lockfileChanged: false, passedOver: [] });
   });
 
-  it('reports a package it leaves locked at a yanked version, in the result and the text', async () =>
+  it('reports a package it leaves locked at a yanked version, in the result and to its reader', async () =>
   {
     setUpLockedYankedVersion();
 
@@ -299,13 +328,13 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
       { kind: 'moved', name: 'acme__file_path', leftVersion: '2.0.0', tookVersion: '2.1.0' },
     ]);
     expect(updated.yanks).toEqual({ yanked: [{ name: 'json', version: '1.2.0', yank: jsonYank }], unchecked: [] });
-    expect(updateCommand.text(updated)).toBe(
-      [
-        'Moved @acme/file_path from 2.0.0 to 2.1.0.',
-        'Wrote rattlebell.lock.',
-        'json 1.2.0 is yanked. It stays installed from rattlebell.lock, but a new resolution does not take it. Message of the yank: Corrupts the cache on Windows; use 1.1.0.',
-      ].join('\n'),
-    );
+    expect(drawSpecResult(updateCommand, updated).plain).toBe(`Packages  1 changed
+Lockfile  written
+@acme/file_path  2.0.0 → 2.1.0
+warning  Yanked, but still locked: 1 package
+  json 1.2.0: Corrupts the cache on Windows; use 1.1.0.
+  A locked version stays installed, but a new resolution does not take it
+`);
   });
 
   it('keeps a named package at its yanked lock when its range admits no other version, and reports it', async () =>
@@ -355,7 +384,7 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
     const updated = getSpecValue(await runUpdate([]));
 
     expect(updated.changes).toEqual([]);
-    expect(updateCommand.text(updated)).toBe('No package moved.\nWrote rattlebell.lock.');
+    expect(drawSpecResult(updateCommand, updated).plain).toBe('Packages  none moved\nLockfile  written\n');
   });
 
   it('lists no change for a name the lock held as a path and the project now asks for from the registry', async () =>
@@ -367,7 +396,7 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
     const updated = getSpecValue(await runUpdate([]));
 
     expect(updated.changes).toEqual([]);
-    expect(updateCommand.text(updated)).toBe('No package moved.\nWrote rattlebell.lock.');
+    expect(drawSpecResult(updateCommand, updated).plain).toBe('Packages  none moved\nLockfile  written\n');
   });
 
   it.each([

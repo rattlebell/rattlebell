@@ -11,7 +11,13 @@ import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 
 import { createSpecDocker } from '../../testing/docker.ts';
 import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
-import { findDockerFault, loadBindMounts, runDockerContainer } from './client.ts';
+import {
+  DOCKER_PROBE_TIMEOUT_MS,
+  findDockerFault,
+  loadBindMounts,
+  openDockerDesktop,
+  runDockerContainer,
+} from './client.ts';
 import { isolatedDockerReach } from './run.ts';
 
 const CONTAINER_NAME = 'rattlebell-spec';
@@ -78,8 +84,10 @@ describe('findDockerFault', () =>
 
     const fault = await findDockerFault({
       commandText: 'bell check',
+      platform: 'linux',
       folderPath: docker.folderPath,
       env: { PATH: docker.folderPath },
+      timeoutMs: DOCKER_PROBE_TIMEOUT_MS,
     });
 
     expect(fault).toBeNull();
@@ -92,12 +100,27 @@ describe('findDockerFault', () =>
 
     const fault = await findDockerFault({
       commandText: 'bell check',
+      platform: 'linux',
       folderPath: emptyFolderPath,
       env: { PATH: emptyFolderPath },
+      timeoutMs: DOCKER_PROBE_TIMEOUT_MS,
     });
 
     expect(fault?.code).toBe('docker-not-found');
-    expect(fault?.message).toContain('bell check');
+    expect(fault?.fix).toContain('bell check');
+  });
+});
+
+describe('openDockerDesktop', () =>
+{
+  it.each([
+    { script: '[ "$*" = "-a Docker" ]', isOpening: true },
+    { script: 'exit 1', isOpening: false },
+  ])('answers $isOpening for the script $script in the place of open', async (testCase) =>
+  {
+    const folderPath = await createSpecProgram('open', testCase.script);
+
+    expect(await openDockerDesktop({ folderPath: folderPath, env: { PATH: folderPath } })).toBe(testCase.isOpening);
   });
 });
 

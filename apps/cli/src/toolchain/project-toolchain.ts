@@ -20,6 +20,7 @@ import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
+import { formatByteSize } from '../lib/format-byte-size.ts';
 import {
   findListedToolchain,
   findToolchainIntegrityError,
@@ -181,8 +182,9 @@ const downloadProofKit = async (
   const proofKitText = formatArchiveText('proof-kit', params.release.compiler);
   params.report({
     kind: 'notice',
-    text:
-      `A proof needs ${proofKitText}, which is not in the store yet: bell downloads ${params.listedProofKit.sizeBytes} bytes.`,
+    text: `A proof needs ${proofKitText}, which is not in the store yet: bell downloads ${
+      formatByteSize(params.listedProofKit.sizeBytes)
+    }.`,
   });
 
   return downloadArchive({

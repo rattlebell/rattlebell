@@ -99,6 +99,26 @@ describe('startUpdateNotice', () =>
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('counts a request that failed by itself as a check, so the next command asks nothing', async () =>
+  {
+    const fake = await startSpecNotice({ kept: null, answer: Promise.resolve(null), pace: besideCommandPace });
+
+    expect(await fake.finish()).toBeNull();
+    expect(fake.saved).toEqual([unknownCheck]);
+  });
+
+  it('keeps nothing of an aborted request, so the next command asks again', async () =>
+  {
+    const fake = await startSpecNotice({ kept: null, answer: answerNever(), pace: besideCommandPace });
+    const finishing = fake.finish();
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await finishing).toBeNull();
+    expect(fake.requests).toEqual([expect.objectContaining({ aborted: true })]);
+    expect(fake.saved).toEqual([]);
+  });
+
   it('aborts a request pending at finish without a wait and shows the line of the kept check', async () =>
   {
     const fake = await startSpecNotice({ kept: dueCheck, answer: answerAfter(50), pace: besideCommandPace });
@@ -108,7 +128,7 @@ describe('startUpdateNotice', () =>
 
     expect(await finishing).toBe(NOTICE);
     expect(fake.requests).toEqual([expect.objectContaining({ aborted: true })]);
-    expect(fake.saved).toEqual([shownCheck]);
+    expect(fake.saved).toEqual([{ ...dueCheck, noticeShownAt: NOW.toISOString() }]);
   });
 
   it('starts no request and saves nothing when the check is fresh and the notice shown', async () =>

@@ -12,7 +12,7 @@ import type { AddResult } from './add.ts';
 import '../testing/dependency-command-mocks.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
-import { buildSpecPerson, listSpecNoticeTexts } from '../testing/command-context.ts';
+import { buildSpecPerson } from '../testing/command-context.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -26,6 +26,7 @@ import {
   resetSpecWorld,
   specWorld,
 } from '../testing/dependency-commands.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
@@ -34,7 +35,6 @@ import {
   specOtherCompiler,
 } from '../testing/package-documents.ts';
 import { addCommand } from './add.ts';
-import { formatInstallSummary } from './install.ts';
 
 vi.mock('../resolve/resolve.ts', async () =>
 {
@@ -58,8 +58,10 @@ const runAdd = (
 type FailedProofRun = {
   positionals?: string[];
   isUnsafe?: boolean;
-  // null for a run without a person.
+  // null for a person who ends the input.
   answer?: string | null;
+  // Whether nobody can answer, as in CI.
+  isUnattended?: boolean;
   // The progress and what belongs to it of the run the registry answers, or the error of the load.
   detail?: Record<string, unknown> | BellError;
   // What happens to the project while the question waits.
@@ -112,7 +114,7 @@ const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<FailedPro
   const detailRequests: unknown[] = [];
   const detail = params.detail ?? goalsUnprovedDetail;
   const answer = params.answer === undefined ? '@acme/file_path' : params.answer;
-  const person = answer === null ? null : buildSpecPerson(answer, params.editProject);
+  const person = params.isUnattended === true ? null : buildSpecPerson(answer, params.editProject);
 
   const added = await addCommand.run(
     {
@@ -197,7 +199,7 @@ describe('addCommand', () =>
     });
   });
 
-  it('reports a locked yanked version of another dependency in its result and its text', async () =>
+  it('reports a locked yanked version of another dependency in its result and to its reader', async () =>
   {
     publishSpecPackage('yaml', ['0.3.0'], { yanks: { '0.3.0': yamlYank } });
     specWorld.manifest = buildSpecManifest({ yaml: '^0.3.0' });
@@ -212,9 +214,10 @@ describe('addCommand', () =>
         install: { yanks: { yanked: [{ name: 'yaml', version: '0.3.0', yank: yamlYank }], unchecked: [] } },
       },
     });
-    expect(added.success ? addCommand.text(added.value).split('\n') : null).toContain(
-      'yaml 0.3.0 is yanked. It stays installed from rattlebell.lock, but a new resolution does not take it. Message of the yank: Loses keys with a dot.',
-    );
+    expect(drawSpecResult(addCommand, getSpecValue(added)).person).toContain(`
+  ▲ Yanked, but still locked: 1 package
+    yaml 0.3.0: Loses keys with a dot.
+`);
   });
 
   it('writes each package named with --unsafe into unsafeDependencies, takes it out of dependencies, and names the list', async () =>
@@ -232,9 +235,9 @@ describe('addCommand', () =>
     });
     expect(specWorld.savedManifests[0]?.dependencies).toEqual({});
     expect(specWorld.savedManifests[0]?.unsafeDependencies).toEqual({ json: '^1.3.0', acme__file_path: '^1.4.0' });
-    expect(added.success ? addCommand.text(added.value).split('\n').slice(0, 2) : null).toEqual([
-      'Added json ^1.3.0 to unsafeDependencies.',
-      'Added @acme/file_path ^1.4.0 to unsafeDependencies.',
+    expect(drawSpecResult(addCommand, getSpecValue(added)).plain.split('\n').slice(0, 2)).toEqual([
+      'Added json             ^1.3.0, locked at 1.3.2 (in unsafeDependencies)',
+      'Added @acme/file_path  ^1.4.0, locked at 1.4.0 (in unsafeDependencies)',
     ]);
   });
 
@@ -252,13 +255,24 @@ describe('addCommand', () =>
     expect(specWorld.savedManifests[0]?.unsafeDependencies).toEqual({});
   });
 
-  it('ends its text with the summary of its install', async () =>
+  it('shows what it added with its range and its locked version, then its install', async () =>
   {
     const added = getSpecValue(await runAdd(['acme__file_path']));
 
     expect(added.install.downloaded).toEqual(['json', 'acme__file_path']);
-    expect(addCommand.text(added)).toBe(`Added @acme/file_path ^1.4.0.
-${formatInstallSummary(added.install)}`);
+    expect(drawSpecResult(addCommand, added)).toEqual({
+      person: `
+  ✓ Added @acme/file_path   ^1.4.0, locked at 1.4.0
+
+  ✓ 2 packages   2 downloaded
+  ✓ Lockfile     written
+`,
+      plain: `Added @acme/file_path  ^1.4.0, locked at 1.4.0
+2 packages  2 downloaded
+Lockfile    written
+Links       2 already in place in .rattlebell/crates
+`,
+    });
   });
 
   it('replaces an existing entry of the same name, also a path dependency', async () =>
@@ -379,9 +393,8 @@ ${formatInstallSummary(added.install)}`);
   });
 });
 
-const GOALS_TEXT = `is refused, with 1 unproved goal:
+const FAILURE_TEXT = `@acme/file_path 1.4.0 is refused, with 1 unproved goal:
   src/lib.rt:12:5 in sum_positive: postcondition might not hold`;
-const FAILURE_TEXT = `@acme/file_path 1.4.0 ${GOALS_TEXT}`;
 const RETRY_COMMAND = 'bell add @acme/file_path@1.4.0 --allow-failed-proof';
 
 const publishFilePath = (platform: SpecPlatform): void =>
@@ -428,16 +441,16 @@ describe('addCommand with --allow-failed-proof', () =>
     expect(detailRequests).toEqual([
       { name: 'acme__file_path', version: '1.4.0', compiler: formatCompilerKey(specCompiler) },
     ]);
-    expect(listSpecNoticeTexts(specWorld.events)[0]).toBe(FAILURE_TEXT);
-    expect(questions).toEqual([
-      'To build with @acme/file_path 1.4.0 although its proof failed, type the name of the package, @acme/file_path:',
-    ]);
+    expect(questions).toEqual([`
+  ▲ @acme/file_path 1.4.0 is refused, with 1 unproved goal:
+      src/lib.rt:12:5 in sum_positive: postcondition might not hold
+To build with @acme/file_path 1.4.0 although its proof failed, type its name, \`@acme/file_path\`:`]);
     expect(specWorld.savedManifests[0]?.failedProofDependencies).toEqual({ acme__file_path: '1.4.0' });
     expect(result.added).toEqual([
       { name: 'acme__file_path', range: '1.4.0', list: 'failedProofDependencies', isUnsafe: false },
     ]);
-    expect(addCommand.text(result).split('\n')[0]).toBe(
-      'Added @acme/file_path 1.4.0 to failedProofDependencies.',
+    expect(drawSpecResult(addCommand, result).plain.split('\n')[0]).toBe(
+      'Added @acme/file_path  1.4.0, locked at 1.4.0 (in failedProofDependencies)',
     );
   });
 
@@ -537,7 +550,7 @@ describe('addCommand with --allow-failed-proof', () =>
     {
       title: 'a refused dependency',
       cause: { kind: 'dependency-refused', name: 'acme__geometry', version: '1.2.0' },
-      text: '@acme/file_path 1.4.0 is refused, since its dependency @acme/geometry 1.2.0 is refused',
+      shown: '  ▲ @acme/file_path 1.4.0 is refused, since its dependency @acme/geometry 1.2.0 is refused\n',
     },
     {
       title: 'a source the compiler rejects',
@@ -546,16 +559,19 @@ describe('addCommand with --allow-failed-proof', () =>
         message: 'mismatched types',
         place: { path: 'src/lib.rt', line: 3, column: 1 },
       },
-      text:
-        '@acme/file_path 1.4.0 is refused, since the compiler rejects its source at src/lib.rt:3:1: mismatched types',
+      shown: `  ▲ @acme/file_path 1.4.0 is refused, since the compiler rejects its source at src/lib.rt:3:1:
+    mismatched types
+`,
     },
-  ])('shows $title that failed', async ({ cause, text }) =>
+  ])('shows $title that failed', async ({ cause, shown }) =>
   {
     publishFilePath('refused');
 
-    await runFailedProofAdd({ detail: buildFinishedDetail({ state: 'refused', cause: cause }) });
+    const { questions } = await runFailedProofAdd({
+      detail: buildFinishedDetail({ state: 'refused', cause: cause }),
+    });
 
-    expect(listSpecNoticeTexts(specWorld.events)[0]).toBe(text);
+    expect(questions[0]).toContain(shown);
   });
 
   it.each([
@@ -566,12 +582,14 @@ describe('addCommand with --allow-failed-proof', () =>
     publishFilePath([{ compiler: specOtherCompiler, state: 'refused' }]);
     specWorld.manifest = manifest;
 
-    const { detailRequests } = await runFailedProofAdd();
+    const { detailRequests, questions } = await runFailedProofAdd();
 
     expect(detailRequests).toMatchObject([{ compiler: formatCompilerKey(specOtherCompiler) }]);
-    expect(listSpecNoticeTexts(specWorld.events)[0]).toBe(
-      `@acme/file_path 1.4.0, checked with Rattle Foundation 0.1.0-preview.2, which this project does not pin, ${GOALS_TEXT}`,
-    );
+    expect(questions[0]).toContain(`
+  ▲ @acme/file_path 1.4.0, checked with Rattle Foundation 0.1.0-preview.2, which this project does
+    not pin, is refused, with 1 unproved goal:
+      src/lib.rt:12:5 in sum_positive: postcondition might not hold
+`);
   });
 
   it.each([
@@ -721,7 +739,7 @@ describe('addCommand with --allow-failed-proof', () =>
   {
     publishFilePath('refused');
 
-    const { added } = await runFailedProofAdd({ answer: null });
+    const { added } = await runFailedProofAdd({ isUnattended: true });
 
     expect(added).toEqual({
       success: false,
@@ -737,11 +755,12 @@ describe('addCommand with --allow-failed-proof', () =>
   });
 
   it.each([
-    { title: 'another name', answer: '@acme/file_paths' },
-    { title: 'an empty line', answer: '' },
-    { title: 'the crate name', answer: 'acme__file_path' },
-    { title: 'a yes', answer: 'y' },
-  ])('changes nothing after $title', async ({ answer }) =>
+    { title: 'another name', answer: '@acme/file_paths', cause: 'the answer was not @acme/file_path' },
+    { title: 'an empty line', answer: '', cause: 'the answer was not @acme/file_path' },
+    { title: 'the crate name', answer: 'acme__file_path', cause: 'the answer was not @acme/file_path' },
+    { title: 'a yes', answer: 'y', cause: 'the answer was not @acme/file_path' },
+    { title: 'the end of the input', answer: null, cause: 'the input ended without an answer' },
+  ])('changes nothing after $title', async ({ answer, cause }) =>
   {
     publishFilePath('refused');
 
@@ -752,7 +771,7 @@ describe('addCommand with --allow-failed-proof', () =>
       error: {
         code: 'confirmation-required',
         message:
-          'Nobody confirmed the entry of @acme/file_path 1.4.0 in failedProofDependencies, because the answer was not @acme/file_path. Nothing was changed.',
+          `Nobody confirmed the entry of @acme/file_path 1.4.0 in failedProofDependencies, because ${cause}. Nothing was changed.`,
       },
     });
     expect(specWorld.writes).toEqual([]);

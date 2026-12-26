@@ -33,6 +33,7 @@ import {
   readCrateAnswers,
 } from './cargo-rattle/crate-answers.ts';
 import { NO_MORE_TEXT } from './cargo-rattle/diagnostic-lines.ts';
+import { findFunctionCounts, isRoutineLine } from './cargo-rattle/printed-lines.ts';
 import {
   buildReadError,
   getToolFolders,
@@ -163,6 +164,11 @@ const openProject = async (run: ProjectRun): Promise<OpenedProject> =>
     : { kind: 'ended', result: { success: true, value: rejected } };
 };
 
+const reportToolLine = (run: ProjectRun, line: string): void =>
+{
+  run.reportLine(line, isRoutineLine(line));
+};
+
 // Runs check over a project another command of the tool refused, for what that command does not say.
 const checkSources = async (params: {
   host: ToolHost;
@@ -249,7 +255,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     bound: bound,
     reportLine: (line) =>
     {
-      run.reportLine(correctProvingLine(toolProject, line));
+      reportToolLine(run, correctProvingLine(toolProject, line));
     },
     reader: buildProveReportReader(toolProject),
   });
@@ -309,8 +315,8 @@ const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult
     folders: folders,
     toolArguments: ['build'],
     bound: bound,
-    reportLine: run.reportLine,
-    takeOutputLine: run.reportLine,
+    reportLine: (line) => reportToolLine(run, line),
+    takeOutputLine: (line) => reportToolLine(run, line),
   });
 
   if (!build.success)
@@ -326,7 +332,14 @@ const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult
       ? join(folders.targetFolderPath, 'debug', toolProject.rootCrate.name)
       : null;
 
-    return { success: true, value: { kind: 'built', programFilePath: programFilePath } };
+    return {
+      success: true,
+      value: {
+        kind: 'built',
+        programFilePath: programFilePath,
+        functionCounts: findFunctionCounts(build.value.errorLines),
+      },
+    };
   }
 
   if (end.kind === 'timed-out')
@@ -381,7 +394,7 @@ const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResul
     folders: opened.prepared.folders,
     toolArguments: ['contracts', '--all'],
     bound: bound,
-    reportLine: run.reportLine,
+    reportLine: (line) => reportToolLine(run, line),
     reader: buildContractsReportReader(opened.prepared.toolProject),
   });
 

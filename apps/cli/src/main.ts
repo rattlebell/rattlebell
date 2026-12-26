@@ -4,10 +4,10 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import type { CommandOptions } from '@rattlebell/contract/commands';
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
 
-import { buildCommandOptionRows, DEFAULT_REGISTRY_URL, globalCommandOptions } from '@rattlebell/contract/commands';
+import { DEFAULT_REGISTRY_URL, globalCommandOptions } from '@rattlebell/contract/commands';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
@@ -16,13 +16,15 @@ import type {
   CommandContext,
   CommandEntry,
   CommandInput,
+  CommandOutcome,
   CommandOutput,
   ProgramStreams,
   ProgramTerminal,
   ReportCommandEvent,
 } from './command.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
-import type { TerminalInput, TerminalOutput, TerminalScreen } from './terminal/index.ts';
+import type { Block, OutputReader } from './output/blocks.ts';
+import type { TerminalInput, TerminalOutput, TerminalScreens } from './terminal/index.ts';
 import type { HostUser } from './toolchain/host.ts';
 import type { UpdateNoticeSources } from './update-notice/notice.ts';
 
@@ -31,17 +33,22 @@ import { commands } from './commands/index.ts';
 import { COMPILERS_FOLDER_NAME, createCompilerStore } from './lib/compiler-store.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials.ts';
 import { readProcessEnvironment } from './lib/process-environment.ts';
+import { findProgramName, PROGRAM_NAME } from './lib/program-name.ts';
 import { buildRegistryClient, parseRegistryUrl } from './lib/registry.ts';
+import { quoteShellArgument } from './lib/shell-arguments.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
-import { formatTextColumns } from './lib/text-columns.ts';
+import { buildNote } from './output/blocks.ts';
+import { buildCommandHelpBlocks, buildGeneralHelpBlocks } from './output/help.ts';
+import { buildUnknownCommand } from './output/unknown-command.ts';
 import {
   createAskPerson,
   createProgramTerminal,
   createTerminalRenderer,
-  isPersonReadingStderr,
+  drawPlainBlocks,
+  findPersonScreens,
 } from './terminal/index.ts';
 import {
-  findProcessScreen,
+  findProcessScreens,
   findProcessTerminalInput,
   getProcessProgramStreams,
   processTerminalOutput,
@@ -57,7 +64,8 @@ import {
 } from './update-notice/rules.ts';
 import { findUpdateCommand } from './update-notice/update-command.ts';
 
-const GENERAL_USAGE = 'bell <command> [options]';
+// bell help <command> answers as bell <command> --help does.
+const HELP_WORD = 'help';
 
 const globalParseArgsOptions = buildParseArgsOptions(globalCommandOptions);
 
@@ -65,14 +73,17 @@ type BuildCommandContext = (params: {
   env: Record<string, string>;
   registryUrl: string;
   report: ReportCommandEvent;
+  reportsRoutineLines: boolean;
   askPerson: AskPerson | null;
   programTerminal: ProgramTerminal | null;
 }) => Promise<BellResult<CommandContext>>;
 
 type GlobalOptions = {
-  // The first two positionals, which hold the name of the command, of one word or two.
+  // The first two positionals, which hold the name of the command, of one word or two, without a leading help.
   commandWords: string[];
   json: boolean;
+  verbose: boolean;
+  // By --help or by the word help before the command.
   help: boolean;
   version: boolean;
 };
@@ -105,110 +116,32 @@ const readGlobalOptions = (ownArguments: string[]): GlobalOptions =>
     strict: false,
   });
 
+  const isHelpCommand = parsed.positionals[0] === HELP_WORD;
+  const commandWords = isHelpCommand ? parsed.positionals.slice(1) : parsed.positionals;
+
   return {
-    commandWords: parsed.positionals.slice(0, 2),
+    commandWords: commandWords.slice(0, 2),
     json: parsed.values['json'] === true,
-    help: parsed.values['help'] === true,
+    verbose: parsed.values['verbose'] === true,
+    help: parsed.values['help'] === true || isHelpCommand,
     version: parsed.values['version'] === true,
   };
 };
 
-// One line of a help block: a label, such as a command or an option, and the text for it.
-type HelpRow = {
-  label: string;
-  text: string;
-};
-
-const formatHelpRows = (rows: HelpRow[]): string =>
+// An answer of bell itself, whose JSON result is its plain text.
+const buildTextOutcome = (buildBlocks: (reader: OutputReader) => Block[]): CommandOutcome =>
 {
-  const lines = formatTextColumns(rows.map((row) => [row.label, row.text]));
-
-  return lines.map((line) => `  ${line}`).join('\n');
-};
-
-const buildOptionHelpRows = (options: CommandOptions): HelpRow[] =>
-{
-  return buildCommandOptionRows(options).map((row) =>
-  {
-    return { label: row.flag, text: row.description };
-  });
-};
-
-const environmentHelpRows: HelpRow[] = [
-  { label: 'RATTLEBELL_TOKEN', text: 'A token that stands before the stored login, for a run in CI.' },
-  { label: 'RATTLEBELL_REGISTRY', text: 'The registry, when --registry is left out.' },
-  {
-    label: 'RATTLEBELL_HOME',
-    text: 'The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.',
-  },
-  { label: 'RATTLEBELL_ANIMATION', text: 'Set to off for plain lines on a terminal, in place of the animated line.' },
-  { label: 'RATTLEBELL_UPDATE_NOTICE', text: 'Set to off to stop the check for a newer bell and its notice.' },
-];
-
-const formatGeneralHelp = (commandEntries: CommandEntry[]): string =>
-{
-  const commandRows = commandEntries.map((entry) =>
-  {
-    return { label: listCommandNames(entry).join(', '), text: entry.description.summary };
-  });
-
-  return `Usage: ${GENERAL_USAGE}
-
-Commands:
-${formatHelpRows(commandRows)}
-
-Global options:
-${formatHelpRows(buildOptionHelpRows(globalCommandOptions))}
-
-Environment:
-${formatHelpRows(environmentHelpRows)}`;
-};
-
-const formatUsageLines = (entry: CommandEntry): string =>
-{
-  const usageLine = `Usage: ${entry.description.usage}`;
-
-  if (entry.description.alias === null)
-  {
-    return usageLine;
-  }
-
-  return `${usageLine}
-Alias: bell ${entry.description.alias}`;
-};
-
-const formatCommandHelp = (entry: CommandEntry): string =>
-{
-  const usageBlock = `${formatUsageLines(entry)}
-
-${entry.description.summary}`;
-  const optionRows = buildOptionHelpRows(entry.description.options);
-
-  if (optionRows.length === 0)
-  {
-    return usageBlock;
-  }
-
-  return `${usageBlock}
-
-Options:
-${formatHelpRows(optionRows)}`;
-};
-
-const buildTextOutcome = (text: string): BellResult<CommandOutput> =>
-{
-  return { success: true, value: { result: text, text: text, exitStatus: 0 } };
-};
-
-const buildUnknownCommandError = (commandName: string, commandEntries: CommandEntry[]): BellError =>
-{
-  const names = commandEntries.map((entry) => entry.name).join(', ');
+  const plainBlocks = buildBlocks({ form: 'plain', isVerbose: false, platform: process.platform });
 
   return {
-    code: 'invalid-request',
-    message: `"${commandName}" is not a command of bell.`,
-    fix: `Call bell as ${GENERAL_USAGE}, with one of these commands: ${names}. Run bell --help for what each does.`,
+    success: true,
+    value: { result: drawPlainBlocks(plainBlocks).trimEnd(), blocks: buildBlocks, exitStatus: 0 },
   };
+};
+
+const toCommandOutcome = (result: BellResult<CommandOutput>): CommandOutcome =>
+{
+  return result.success ? result : { ...result, view: null };
 };
 
 // The command whose name or alias matches the most leading words, so bell toolchain install x runs toolchain install
@@ -348,16 +281,28 @@ const dispatchCommand = async (params: {
   report: ReportCommandEvent;
   askPerson: AskPerson | null;
   programTerminal: ProgramTerminal | null;
-}): Promise<BellResult<CommandOutput>> =>
+}): Promise<CommandOutcome> =>
 {
   if (params.globals.version)
   {
-    return buildTextOutcome(await loadCliVersion());
+    const version = await loadCliVersion();
+
+    return buildTextOutcome((reader) => [buildNote(reader.form === 'person' ? `${PROGRAM_NAME} ${version}` : version)]);
   }
 
   if (params.globals.commandWords.length === 0)
   {
-    return buildTextOutcome(formatGeneralHelp(params.commandEntries));
+    const version = await loadCliVersion();
+
+    return buildTextOutcome((reader) =>
+    {
+      return buildGeneralHelpBlocks({
+        commandEntries: params.commandEntries,
+        bellVersion: version,
+        isWhole: params.globals.help,
+        reader: reader,
+      });
+    });
   }
 
   const entry = findCommandEntry(params.commandEntries, params.globals.commandWords);
@@ -368,19 +313,19 @@ const dispatchCommand = async (params: {
     const startsCommandName = params.commandEntries.some((candidate) => candidate.name.startsWith(`${firstWord} `));
     const unknownName = startsCommandName ? params.globals.commandWords.join(' ') : firstWord;
 
-    return { success: false, error: buildUnknownCommandError(unknownName, params.commandEntries) };
+    return { success: false, ...buildUnknownCommand(unknownName, params.commandEntries.map((known) => known.name)) };
   }
 
   if (params.globals.help)
   {
-    return buildTextOutcome(formatCommandHelp(entry));
+    return buildTextOutcome((reader) => buildCommandHelpBlocks(entry, reader));
   }
 
   const commandArguments = parseCommandArguments(entry, params.commandLine);
 
   if (!commandArguments.success)
   {
-    return commandArguments;
+    return toCommandOutcome(commandArguments);
   }
 
   const registryUrl = parseRegistryUrl(
@@ -389,23 +334,24 @@ const dispatchCommand = async (params: {
 
   if (!registryUrl.success)
   {
-    return registryUrl;
+    return toCommandOutcome(registryUrl);
   }
 
   const context = await params.buildContext({
     env: params.env,
     registryUrl: registryUrl.value,
     report: params.report,
+    reportsRoutineLines: params.globals.json || params.globals.verbose,
     askPerson: params.askPerson,
     programTerminal: params.programTerminal,
   });
 
   if (!context.success)
   {
-    return context;
+    return toCommandOutcome(context);
   }
 
-  return entry.execute(commandArguments.value.input, context.value);
+  return toCommandOutcome(await entry.execute(commandArguments.value.input, context.value));
 };
 
 export const runBell = async (params: {
@@ -413,11 +359,12 @@ export const runBell = async (params: {
   env: Record<string, string>;
   commandEntries: CommandEntry[];
   output: TerminalOutput;
-  // The terminal that shows stderr; null when stderr is a file or a pipe.
-  screen: TerminalScreen | null;
+  screens: TerminalScreens;
   // The terminal behind stdin; null when stdin is a file or a pipe.
   terminalInput: TerminalInput | null;
   programStreams: ProgramStreams;
+  // The name the person called bell by.
+  programName: string;
   // A value from 0 up to 1 that picks the animation of the run.
   animationSeed: number;
   buildContext: BuildCommandContext;
@@ -426,7 +373,8 @@ export const runBell = async (params: {
 {
   const commandLine = splitCommandLine(params.argv);
   const globals = readGlobalOptions(commandLine.ownArguments);
-  const noticeWanted = isPersonReadingStderr({ isJson: globals.json, screen: params.screen, env: params.env })
+  const personScreens = findPersonScreens({ isJson: globals.json, screens: params.screens, env: params.env });
+  const noticeWanted = personScreens.stderr !== null
     && isUpdateNoticeWanted({ env: params.env, commandWords: globals.commandWords });
   const runningVersion = noticeWanted ? await loadRunningVersion() : null;
   const startedNotice = runningVersion === null
@@ -438,16 +386,22 @@ export const runBell = async (params: {
     });
   const renderer = createTerminalRenderer({
     isJson: globals.json,
-    screen: params.screen,
+    screens: personScreens,
     env: params.env,
     output: params.output,
+    call: {
+      programName: params.programName,
+      command: params.argv.map(quoteShellArgument).join(' '),
+      isVerbose: globals.verbose,
+      platform: process.platform,
+    },
     seed: params.animationSeed,
   });
   const askPerson = createAskPerson({
-    isJson: globals.json,
-    screen: params.screen,
+    screen: personScreens.stderr,
     input: params.terminalInput,
-    env: params.env,
+    output: params.output,
+    programName: params.programName,
     renderer: renderer,
   });
 
@@ -465,7 +419,8 @@ export const runBell = async (params: {
       ? null
       : createProgramTerminal({
         streams: params.programStreams,
-        screen: params.screen,
+        personScreen: personScreens.stderr,
+        screen: params.screens.stderr,
         output: params.output,
         renderer: renderer,
       }),
@@ -567,6 +522,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       },
       now: () => new Date(),
       report: params.report,
+      reportsRoutineLines: params.reportsRoutineLines,
       askPerson: params.askPerson,
       programTerminal: params.programTerminal,
     },
@@ -599,9 +555,10 @@ export const runBellProcess = async (): Promise<void> =>
     env: env,
     commandEntries: commands,
     output: processTerminalOutput,
-    screen: findProcessScreen(),
+    screens: findProcessScreens(),
     terminalInput: findProcessTerminalInput(),
     programStreams: getProcessProgramStreams(),
+    programName: findProgramName({ env: env, scriptPath: process.argv[1] ?? '' }),
     animationSeed: Math.random(),
     buildContext: buildProcessContext,
     updateNotice: updateNotice,

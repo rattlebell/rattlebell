@@ -10,6 +10,7 @@ import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/c
 
 import { buildFakeRegistrySpecContext, countTerminalWrites, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { buildFakeCredentials } from '../testing/credentials.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { logoutCommand } from './logout.ts';
 
 const STORED_TOKEN = 'bell_cli_stored';
@@ -120,6 +121,22 @@ describe('logoutCommand', () =>
     expect(run.credentials.tokens.has(SPEC_REGISTRY_URL)).toBe(false);
     expect(run.reportedEvents).toEqual([]);
     expectSecretsHidden(run, outcome);
+  });
+
+  it.each([
+    { hadToken: true, title: 'Logged out' },
+    { hadToken: false, title: 'No token was stored' },
+  ])('says "$title" in both forms', ({ hadToken, title }) =>
+  {
+    expect(drawSpecResult(logoutCommand, { registryUrl: SPEC_REGISTRY_URL, hadToken: hadToken })).toEqual({
+      person: `
+  ✓ ${title}
+    ${SPEC_REGISTRY_URL}
+`,
+      plain: `${title}
+  ${SPEC_REGISTRY_URL}
+`,
+    });
   });
 
   it('writes nothing to the terminal, also when it reports a notice', async () =>
