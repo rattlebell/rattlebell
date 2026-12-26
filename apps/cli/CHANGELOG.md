@@ -21,11 +21,15 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
   What changed in the `--json` results, whose present form the [docs](https://rattlebell.com/docs/json-output) show:
 
-  - `bell check` and `bell prove` give each package an `answer` of one form.
+  - `bell check` names the `compiler` in place of `target`, and gives each package an `answer` with its `state` and its `cause`, in place of `state`, `refusal`, `goals`, and `cause` beside each other. Its `provenance` has a new form, and `hostFault` is gone.
+  - `bell prove` gives `packages`, each with an `answer` of the same form, in place of `goals`, `mistakes`, `reports`, and `unprintedErrorCount`.
   - `bell build` names no `isPrintOnly`, and its `outputPath` is `null` for a library.
-  - `bell toolchain ls` names each toolchain by its `pin` and its `compiler`, in place of `rattle` and `verifiedAt`, and `bell toolchain install` names its `compiler` with the integrity of each archive.
+  - `bell toolchain ls` names each toolchain by its `pin` and its `compiler`, in place of `rattle` and `verifiedAt`, and its `proofKit` is never `outdated`, `incomplete`, or `unlisted` any more.
+  - `bell toolchain install` names in `toolchain` the `compiler` with the integrity of each archive, in place of `rattle`, `target`, and `integrity`, and its `proofKit` holds `installed` alone.
   - `bell info` lists the `checks` of each version, in place of `platformChecks`, and `bell search` the `latestVersionCheckState`, in place of `latestVersionPlatformCheckState`.
-  - A version held back names `acceptedCompiler` and `judgedCompiler`, in place of `acceptedRattle` and `judgedRattle`.
+  - A version held back names `acceptedCompiler` and `judgedCompiler`, in place of `acceptedRattle` and `judgedRattle`, and its `state` can be `uncheckable`.
+  - The event `compiler-output` always names `stderr` as its `stream`.
+  - An error names no code of Bazel or of a checkout any more, such as `bazel-not-found` or `rattle-tree-incomplete`, and a proof kit that cannot be downloaded ends with `toolchain-unavailable` in place of `proof-kit-unavailable`.
 
   On x86-64 Linux the compiler needs Python 3.11 or later on the `PATH`. Without it, on macOS, and on Arm Linux it runs in Docker, in a small public image.
 
