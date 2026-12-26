@@ -15,9 +15,11 @@ import { parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { formatInstallReportLines, formatLockfileLine, installProject } from './install.ts';
 
-export type UpdateResult = Pick<InstallResult, 'lockfileChanged' | 'yanks' | 'platform' | 'passedOver'> & {
-  changes: PackageChange[];
-};
+export type UpdateResult =
+  & Pick<InstallResult, 'lockfileChanged' | 'yanks' | 'platform' | 'passedOver' | 'releaseAgeExclusion'>
+  & {
+    changes: PackageChange[];
+  };
 
 // null when no name is given, which releases every package.
 export const parseReleasedNames = (positionals: string[], usage: string): BellResult<PackageName[] | null> =>
@@ -152,6 +154,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
         yanks: result.yanks,
         platform: result.platform,
         passedOver: result.passedOver,
+        releaseAgeExclusion: result.releaseAgeExclusion,
       },
     };
   },

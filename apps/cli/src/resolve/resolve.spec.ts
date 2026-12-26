@@ -427,8 +427,7 @@ describe('resolveDependencies', () =>
     expect(error.message).toContain('^1.0.0');
     expect(error.message).toContain('72 hours');
     expect(error.message).toContain('2026-06-03T14:00:00.000Z');
-    expect(error.fix).toContain('"acme__file_path" or "acme__*"');
-    expect(error.fix).toContain('minimumReleaseAgeExclude');
+    expect(error.fix).toContain('add "acme__file_path" to minimumReleaseAgeExclude');
   });
 
   it('answers resolution-conflict for two ranges on one name without a common version, naming both requesters', async () =>
@@ -1326,7 +1325,7 @@ describe('resolveDependencies with platform checks', () =>
     expect(error.message).not.toContain('1.0.0 (');
   });
 
-  it('answers release-age-unmet when an accepted version is only too young, naming the versions the platform has not accepted', async () =>
+  it('answers release-age-unmet leading with the proved version that is only too young, before the versions the platform has not accepted', async () =>
   {
     const error = getSpecError(
       await resolveWith({
@@ -1344,9 +1343,9 @@ describe('resolveDependencies with platform checks', () =>
     expect(error).toEqual({
       code: 'release-age-unmet',
       message:
-        '1.3.0 (the platform refused its proof), 1.2.0 (its check at the platform still runs) of file_path are held back, and every other published version of it that satisfies ^1.0.0 from the project app and is not yanked is younger than 72 hours, the minimum release age of rattlebell.json. The first comes of age at 2026-06-03T14:00:00.000Z.',
+        'file_path 1.0.0 is proved and satisfies ^1.0.0 from the project app, but it was published less than 72 hours ago, the minimum release age of rattlebell.json. An install takes it from 2026-06-03T14:00:00.000Z, in 3 days. Also held back: 1.3.0 (the platform refused its proof), 1.2.0 (its check at the platform still runs).',
       fix:
-        'Run the command again after 2026-06-03T14:00:00.000Z, or admit file_path now: add "file_path" to minimumReleaseAgeExclude in rattlebell.json.',
+        'Run the command again after 2026-06-03T14:00:00.000Z, in 3 days, or do not wait: add "file_path" to minimumReleaseAgeExclude in rattlebell.json and run it again.',
     });
   });
 
@@ -1390,7 +1389,15 @@ describe('resolveDependencies with platform checks', () =>
       label: 'an older version over a newer one younger than the minimum release age',
       versions: [{ version: '1.0.0', platform: 'pending' }, { version: '1.2.0', hoursAgo: 5, platform: 'pending' }],
       expectedVersion: '1.0.0',
-      passedOver: [{ version: '1.2.0', reason: { kind: 'too-young', comesOfAgeAt: '2026-06-03T19:00:00.000Z' } }],
+      passedOver: [{
+        version: '1.2.0',
+        reason: {
+          kind: 'too-young',
+          comesOfAgeAt: '2026-06-03T19:00:00.000Z',
+          remainingMs: 241_200_000,
+          acceptanceRefusal: { kind: 'not-accepted', state: 'pending' },
+        },
+      }],
     },
   ])('takes for a name the root waives $label', async (example) =>
   {
@@ -1557,14 +1564,159 @@ describe('resolveDependencies with platform checks', () =>
       passedOver: [
         { version: '1.3.0', reason: { kind: 'not-accepted', state: 'pending' } },
         { version: '1.2.5', reason: { kind: 'yanked' } },
-        { version: '1.2.4', reason: { kind: 'too-young', comesOfAgeAt: '2026-06-03T19:00:00.000Z' } },
+        {
+          version: '1.2.4',
+          reason: {
+            kind: 'too-young',
+            comesOfAgeAt: '2026-06-03T19:00:00.000Z',
+            remainingMs: 241_200_000,
+            acceptanceRefusal: null,
+          },
+        },
       ],
     }]);
     expect(passedOver[0]?.passedOver.map((version) => formatVersionRefusal(version.reason))).toEqual([
       'its check at the platform still runs',
       'yanked',
-      'younger than the minimum release age until 2026-06-03T19:00:00.000Z',
+      'proved, but younger than the minimum release age until 2026-06-03T19:00:00.000Z, in 3 days',
     ]);
+  });
+});
+
+describe('resolveDependencies with proved versions the minimum release age holds back', () =>
+{
+  const provedAndNotCheckedDocument = buildPackageDocument('file_path', [
+    { version: '1.0.0', platform: 'not-checked' },
+    { version: '1.0.1', hoursAgo: 15, platform: 'accepted' },
+  ]);
+
+  it('leads with the proved young version, before an old enough one nobody asked a check of', async () =>
+  {
+    const error = getSpecError(
+      await resolveWith({
+        root: buildManifest({ dependencies: { file_path: '*' } }),
+        documents: [provedAndNotCheckedDocument],
+      }),
+    );
+
+    expect(error).toEqual({
+      code: 'release-age-unmet',
+      message:
+        'file_path 1.0.1 is proved and satisfies * from the project app, but it was published less than 72 hours ago, the minimum release age of rattlebell.json. An install takes it from 2026-06-03T09:00:00.000Z, in 2 days. Also held back: 1.0.0 (the platform has not checked it, and checks it only when somebody asks).',
+      fix:
+        'Run the command again after 2026-06-03T09:00:00.000Z, in 2 days, or do not wait: add "file_path" to minimumReleaseAgeExclude in rattlebell.json and run it again.',
+    });
+  });
+
+  it.each([
+    { platform: 'pending' as const, stateText: 'its check at the platform still runs' },
+    { platform: 'refused' as const, stateText: 'the platform refused its proof' },
+  ])('answers version-not-accepted for a young version that is $platform, not its age', async (example) =>
+  {
+    const document = buildPackageDocument('file_path', [
+      { version: '1.0.0', hoursAgo: 5, platform: example.platform },
+    ]);
+    const error = getSpecError(
+      await resolveWith({
+        root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
+        documents: [document],
+      }),
+    );
+
+    expect(error.code).toBe('version-not-accepted');
+    expect(error.message).toContain(`1.0.0 (${example.stateText})`);
+    expect(error.message).not.toContain('is proved');
+    expect(error.fix).not.toContain('minimumReleaseAgeExclude');
+  });
+
+  it('names the young dependencies of a proved version too, by their scope, and the time the last of them is old enough', async () =>
+  {
+    const documents = [
+      buildPackageDocument('acme__tls', [
+        { version: '1.0.0', platform: 'not-checked' },
+        {
+          version: '1.0.1',
+          hoursAgo: 10,
+          dependencies: { acme__bytes: '^1.0.0' },
+          platform: [buildSpecAcceptedCheck([{ acme__bytes: '1.0.1' }])],
+        },
+      ]),
+      buildPackageDocument('acme__bytes', [{ version: '1.0.0' }, { version: '1.0.1', hoursAgo: 5 }]),
+    ];
+    const error = getSpecError(
+      await resolveWith({ root: buildManifest({ dependencies: { acme__tls: '^1.0.0' } }), documents: documents }),
+    );
+
+    expect(error.code).toBe('release-age-unmet');
+    expect(error.message).toContain(
+      'An install takes it together with @acme/bytes 1.0.1, which is too young as well, from 2026-06-03T19:00:00.000Z, in 3 days.',
+    );
+    expect(error.fix).toContain('add "acme__*" to minimumReleaseAgeExclude');
+
+    const admitted = await resolveWith({
+      root: buildManifest({ dependencies: { acme__tls: '^1.0.0' }, minimumReleaseAgeExclude: ['acme__*'] }),
+      documents: documents,
+    });
+
+    expect(findResolvedPackage(admitted, 'acme__tls')).toMatchObject({ version: '1.0.1' });
+  });
+
+  it('holds the newer proved version beside the older one it takes, with the young dependency it needs', async () =>
+  {
+    const resolution = getSpecValue(
+      await resolveWith({
+        root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
+        documents: [
+          buildPackageDocument('file_path', [
+            { version: '1.0.0' },
+            {
+              version: '1.1.0',
+              dependencies: { text: '^1.0.0' },
+              platform: [buildSpecAcceptedCheck([{ text: '1.1.0' }])],
+            },
+          ]),
+          buildPackageDocument('text', [{ version: '1.0.0' }, { version: '1.1.0', hoursAgo: 5 }]),
+        ],
+      }),
+    );
+
+    expect(resolution.lockfile.packages).toMatchObject({ file_path: { version: '1.0.0' } });
+    expect(resolution.releaseAgeHold).toMatchObject({
+      versions: [{ name: 'file_path', version: '1.1.0' }],
+      youngVersions: [{ name: 'text', version: '1.1.0' }],
+    });
+  });
+
+  it.each<{ label: string; manifest: ManifestFixture; newest: VersionFixture; lockedVersion?: string; }>([
+    {
+      label: 'a young version that is not proved',
+      manifest: {},
+      newest: { version: '1.1.0', hoursAgo: 5, platform: 'pending' },
+    },
+    {
+      label: 'an excluded package',
+      manifest: { minimumReleaseAgeExclude: ['file_path'] },
+      newest: { version: '1.1.0', hoursAgo: 5 },
+    },
+    {
+      label: 'a package that stays at its locked version',
+      manifest: {},
+      newest: { version: '1.1.0', hoursAgo: 5 },
+      lockedVersion: '1.0.0',
+    },
+  ])('holds nothing for $label', async (example) =>
+  {
+    const documents = [buildPackageDocument('file_path', [{ version: '1.0.0' }, example.newest])];
+    const root = buildManifest({ ...example.manifest, dependencies: { file_path: '^1.0.0' } });
+    const result = example.lockedVersion === undefined
+      ? await resolveWith({ root: root, documents: documents })
+      : await resolveWith({
+        root: root,
+        documents: documents,
+        locked: buildLockfile({ file_path: { version: example.lockedVersion } }),
+      });
+
+    expect(getSpecValue(result).releaseAgeHold).toBeNull();
   });
 });
 
@@ -2082,7 +2234,7 @@ describe('resolveDependencies with accepted combinations', () =>
         ],
       },
       message:
-        `The platform accepted http 1.0.0 only with json 1.1.0; json 1.1.0 (younger than the minimum release age until 2026-06-03T19:00:00.000Z) is held back. ${waiveHttpText}`,
+        `The platform accepted http 1.0.0 only with json 1.1.0; json 1.1.0 (proved, but younger than the minimum release age until 2026-06-03T19:00:00.000Z, in 3 days) is held back. ${waiveHttpText}`,
     },
     {
       title: 'two combinations that fall by different names as two alternatives',
