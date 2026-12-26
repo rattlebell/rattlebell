@@ -1,8 +1,7 @@
-import type { Stats } from 'node:fs';
 import type { Readable } from 'node:stream';
 
 import { createHash } from 'node:crypto';
-import { chmod, lstat, mkdtemp, readdir, readFile, readlink, rename, rm, stat } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, readdir, readlink, rename, rm, stat } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -12,12 +11,10 @@ import type { Integrity } from '@rattlebell/contract/versions';
 import type { ArchiveRules } from '@rattlebell/archive/rules';
 
 import { unpackArchive } from '@rattlebell/archive/unpack';
-import { integritySchema } from '@rattlebell/contract/versions';
 
 import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
-  createFileWhole,
   createFolder,
   deleteFolderTree,
   getSystemErrorCode,
@@ -47,28 +44,6 @@ export type UnpackedArchiveStore<TKey> = StoreFolders<TKey> & {
   }) => Promise<BellResult<{ folderPath: string; }>>;
 };
 
-// The read side of a replacing archive store: the folders of the keys and the integrity each folder records.
-export type ReplacingArchiveStoreReader<TKey> = StoreFolders<TKey> & {
-  // The integrity the record in the folder of the key names; null when no folder or no record stands there, or the
-  // record holds no integrity, which a replace mends.
-  loadIntegrity: (key: TKey) => Promise<BellResult<Integrity | null>>;
-};
-
-// A global store of unpacked archives whose add replaces the folder that stands at the key.
-export type ReplacingArchiveStore<TKey> = ReplacingArchiveStoreReader<TKey> & {
-  // Unpacks the archive after its integrity holds, runs prepareTree on the unpacked tree, records the integrity in it,
-  // and puts it at the place of the key, replacing the folder that stands there: the place shows the old folder, for a
-  // moment none, then the new one, never a half one, and a failure before the move leaves the old folder. Consumes the
-  // archive stream whatever it answers.
-  replace: (params: {
-    key: TKey;
-    archive: Readable;
-    expectedIntegrity: Integrity;
-    expectedSizeBytes: number;
-    prepareTree: PrepareTree;
-  }) => Promise<BellResult<{ folderPath: string; }>>;
-};
-
 export type FreeDiskBytesLoader = (folderPath: string) => Promise<BellResult<number>>;
 
 type UnpackedArchiveStoreSettings<TKey> = {
@@ -81,7 +56,7 @@ type UnpackedArchiveStoreSettings<TKey> = {
 };
 
 // The add, the archive it reads, and the tree it unpacks, beside the folder of the key, so every rename stays on one file
-// system; a replace moves the tree it replaces in here too.
+// system.
 type WorkFolder = {
   folderPath: string;
   archiveFilePath: string;
@@ -672,343 +647,6 @@ export const createUnpackedArchiveStore = <TKey>(
             key: addition.key,
             folderPath: folderPath,
             prepareTree: addition.prepareTree ?? null,
-            workFolder: workFolder,
-          });
-        },
-      });
-    },
-  };
-};
-
-// ENOENT answers null: nothing stands at the place.
-const loadStandingEntryStats = async (entryPath: string): Promise<BellResult<Stats | null>> =>
-{
-  return attemptFileSystemCallTolerating({
-    action: 'read the type of',
-    path: entryPath,
-    toleratedSystemCodes: ['ENOENT'],
-    call: () => lstat(entryPath),
-  });
-};
-
-// A rename keeps the device and the inode of a folder, so they tell a tree from the one another replace placed since.
-const isSameEntry = (entry: Stats, other: Stats): boolean =>
-{
-  return entry.dev === other.dev && entry.ino === other.ino;
-};
-
-// Each attempt gives the tree that stands its write right back and moves it aside, as moveStoreFolderAside does. A
-// concurrent replace may take that tree first and place its own in the gap: the next attempt meets the other tree, and
-// each replace places one. The replace that placed the tree removes its write right once it stands, and where that
-// falls between the two steps, the move is refused: the next attempt restores the right again. A second refusal of one
-// tree is the answer, since a cause that stays would otherwise be tried forever. Either way the attempts end.
-const moveStandingTreeAside = async (params: {
-  folderPath: string;
-  asideFolderPath: string;
-  // The tree the attempt before this one restored the write right of and could not move; null where there is none.
-  refusedTree: Stats | null;
-}): Promise<BellResult<null>> =>
-{
-  const stats = await loadStandingEntryStats(params.folderPath);
-
-  if (!stats.success)
-  {
-    return stats;
-  }
-
-  if (stats.value === null)
-  {
-    return { success: true, value: null };
-  }
-
-  if (!stats.value.isDirectory())
-  {
-    return {
-      success: false,
-      error: {
-        code: 'file-system-failed',
-        message: `rattlebell could not replace ${params.folderPath}: it is no folder, so the store did not place it.`,
-        fix:
-          `Remove ${params.folderPath}, which the store never writes as anything but a folder, then run the same bell command again.`,
-      },
-    };
-  }
-
-  const writable = await restoreStoreFolderWriteRight({ folderPath: params.folderPath, mode: stats.value.mode });
-  const moved = writable.success
-    ? await moveWritableStoreFolder({ folderPath: params.folderPath, asideFolderPath: params.asideFolderPath })
-    : writable;
-
-  if (moved.success)
-  {
-    return moved;
-  }
-
-  const remaining = await loadStandingEntryStats(params.folderPath);
-
-  if (!remaining.success)
-  {
-    return moved;
-  }
-
-  // A concurrent replace moved the tree aside first.
-  if (remaining.value === null)
-  {
-    return { success: true, value: null };
-  }
-
-  if (!isSameEntry(remaining.value, stats.value))
-  {
-    return moveStandingTreeAside({ ...params, refusedTree: null });
-  }
-
-  if (!writable.success || (params.refusedTree !== null && isSameEntry(params.refusedTree, stats.value)))
-  {
-    return moved;
-  }
-
-  return moveStandingTreeAside({ ...params, refusedTree: stats.value });
-};
-
-// Removes the write right of the top folder of a tree the replace placed. A concurrent replace may have moved that tree
-// aside since, and may have placed its own: the tree stood whole in place, which is all its replace owes, and the write
-// right of another tree is for the replace that placed it to remove.
-const removePlacedTreeWriteRights = async (params: {
-  folderPath: string;
-  // The top folder of the tree, read before the tree went into place.
-  tree: Stats;
-}): Promise<BellResult<null>> =>
-{
-  const standing = await loadStandingEntryStats(params.folderPath);
-
-  if (!standing.success)
-  {
-    return standing;
-  }
-
-  if (standing.value === null || !isSameEntry(standing.value, params.tree))
-  {
-    return { success: true, value: null };
-  }
-
-  return attemptFileSystemCallTolerating({
-    action: 'remove the write rights of',
-    path: params.folderPath,
-    toleratedSystemCodes: ['ENOENT'],
-    call: async () =>
-    {
-      await chmod(params.folderPath, params.tree.mode & ~0o222);
-
-      return null;
-    },
-  });
-};
-
-// What a rename onto a folder that holds entries answers: ENOTEMPTY on Linux and macOS, EEXIST where POSIX allows it.
-const FOLDER_IN_THE_WAY_SYSTEM_CODES = ['ENOTEMPTY', 'EEXIST'];
-
-// Each attempt moves the tree that stands aside, then renames the new tree into place; a rename refused because a
-// concurrent replace placed its tree in that gap moves that tree aside too, even when a third replace took it since.
-// Every refused attempt follows another replace that placed its tree, so the attempts end.
-const swapTreeIntoPlace = async (params: {
-  treeFolderPath: string;
-  folderPath: string;
-  workFolderPath: string;
-  attempt: number;
-}): Promise<BellResult<null>> =>
-{
-  const movedAside = await moveStandingTreeAside({
-    folderPath: params.folderPath,
-    asideFolderPath: join(params.workFolderPath, `replaced-${params.attempt}`),
-    refusedTree: null,
-  });
-
-  if (!movedAside.success)
-  {
-    return movedAside;
-  }
-
-  const renamed = await attemptFileSystemCallTolerating({
-    action: `move the unpacked archive ${params.treeFolderPath} to`,
-    path: params.folderPath,
-    toleratedSystemCodes: FOLDER_IN_THE_WAY_SYSTEM_CODES,
-    call: async () =>
-    {
-      await rename(params.treeFolderPath, params.folderPath);
-
-      return 'placed' as const;
-    },
-  });
-
-  if (renamed.success && renamed.value === 'placed')
-  {
-    return { success: true, value: null };
-  }
-
-  if (!renamed.success)
-  {
-    const standing = await loadStandingEntryStats(params.folderPath);
-
-    if (!standing.success || standing.value === null)
-    {
-      return renamed;
-    }
-  }
-
-  return swapTreeIntoPlace({ ...params, attempt: params.attempt + 1 });
-};
-
-export const createReplacingArchiveStore = <TKey>(
-  settings: UnpackedArchiveStoreSettings<TKey> & {
-    // The record of the integrity of the archive inside each tree, relative to its top folder.
-    integrityRecordRelativePath: string;
-  },
-): ReplacingArchiveStore<TKey> =>
-{
-  const folders = createStoreFolders({
-    rootFolderPath: settings.rootFolderPath,
-    toRelativeFolderPath: settings.toRelativeFolderPath,
-  });
-
-  const createIntegrityRecord = async (params: {
-    treeFolderPath: string;
-    integrity: Integrity;
-  }): Promise<BellResult<null>> =>
-  {
-    const recordFilePath = join(params.treeFolderPath, settings.integrityRecordRelativePath);
-    const created = await createFolder({ folderPath: dirname(recordFilePath) });
-
-    if (!created.success)
-    {
-      return created;
-    }
-
-    const recorded = await createFileWhole({ filePath: recordFilePath, content: `${params.integrity}\n` });
-
-    if (!recorded.success)
-    {
-      return recorded;
-    }
-
-    // The rules of the archive refuse an entry at the path of the record, so only the prepare could have written one.
-    if (recorded.value === 'exists')
-    {
-      throw new Error(`The prepare of the tree wrote ${settings.integrityRecordRelativePath}, which the store owns.`);
-    }
-
-    return { success: true, value: null };
-  };
-
-  const placeTreeReplacing = async (params: {
-    folderPath: string;
-    expectedIntegrity: Integrity;
-    prepareTree: PrepareTree;
-    workFolder: WorkFolder;
-  }): Promise<BellResult<{ folderPath: string; }>> =>
-  {
-    const prepared = await params.prepareTree(params.workFolder.treeFolderPath);
-
-    if (!prepared.success)
-    {
-      return prepared;
-    }
-
-    const recorded = await createIntegrityRecord({
-      treeFolderPath: params.workFolder.treeFolderPath,
-      integrity: params.expectedIntegrity,
-    });
-
-    if (!recorded.success)
-    {
-      return recorded;
-    }
-
-    // The top folder keeps its write right until it stands in place, as moveStoreFolderAside notes.
-    const contentRemoved = await removeFolderContentWriteRights(params.workFolder.treeFolderPath);
-
-    if (!contentRemoved.success)
-    {
-      return contentRemoved;
-    }
-
-    const tree = await attemptFileSystemCall({
-      action: 'read the rights of',
-      path: params.workFolder.treeFolderPath,
-      call: () => lstat(params.workFolder.treeFolderPath),
-    });
-
-    if (!tree.success)
-    {
-      return tree;
-    }
-
-    const swapped = await swapTreeIntoPlace({
-      treeFolderPath: params.workFolder.treeFolderPath,
-      folderPath: params.folderPath,
-      workFolderPath: params.workFolder.folderPath,
-      attempt: 1,
-    });
-
-    if (!swapped.success)
-    {
-      return swapped;
-    }
-
-    const folderRemoved = await removePlacedTreeWriteRights({ folderPath: params.folderPath, tree: tree.value });
-
-    if (!folderRemoved.success)
-    {
-      return folderRemoved;
-    }
-
-    return { success: true, value: { folderPath: params.folderPath } };
-  };
-
-  const loadIntegrity = async (key: TKey): Promise<BellResult<Integrity | null>> =>
-  {
-    const recordFilePath = join(folders.getFolderPath(key), settings.integrityRecordRelativePath);
-    const recordText = await attemptFileSystemCallTolerating({
-      action: 'read the integrity record',
-      path: recordFilePath,
-      // ENOTDIR: an entry that is no folder stands on the path, such as a file at the place of the key.
-      toleratedSystemCodes: ['ENOENT', 'ENOTDIR'],
-      call: () => readFile(recordFilePath, 'utf8'),
-    });
-
-    if (!recordText.success)
-    {
-      return recordText;
-    }
-
-    if (recordText.value === null)
-    {
-      return { success: true, value: null };
-    }
-
-    const integrity = integritySchema.safeParse(recordText.value.trimEnd());
-
-    return { success: true, value: integrity.success ? integrity.data : null };
-  };
-
-  return {
-    ...folders,
-    loadIntegrity: loadIntegrity,
-    replace: async (replacement) =>
-    {
-      const folderPath = folders.getFolderPath(replacement.key);
-
-      return addThroughWorkFolder({
-        settings: settings,
-        folderPath: folderPath,
-        archive: replacement.archive,
-        expectedIntegrity: replacement.expectedIntegrity,
-        expectedSizeBytes: replacement.expectedSizeBytes,
-        placeUnpackedTree: (workFolder) =>
-        {
-          return placeTreeReplacing({
-            folderPath: folderPath,
-            expectedIntegrity: replacement.expectedIntegrity,
-            prepareTree: replacement.prepareTree,
             workFolder: workFolder,
           });
         },

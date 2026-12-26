@@ -1,640 +1,247 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
-import type { CommandContext, CommandEvent } from '../command.ts';
-import type { ProveResult } from '../resolve/trial-outcome.ts';
-import type { SpecBazelCommandRun, SpecBazelContainer, SpecBazelProject } from '../testing/bazel.ts';
-import type { SpecProofKit } from '../testing/rattle-tree.ts';
+import { describe, expect, it, vi } from 'vitest';
 
-import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
-import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import type { SpecProofSystem } from '../testing/proof-system.ts';
 
-import {
-  buildSpecBazelStoreEnv,
-  createSpecBazelContainer,
-  createSpecBazelProject,
-  runSpecBazelCommand,
-} from '../testing/bazel.ts';
-import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { listSpecNoticeTexts, SPEC_CONTAINER_HOST } from '../testing/command-context.ts';
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { versionSchema } from '@rattlebell/contract/versions';
+
+import { getSpecValue } from '../testing/bell-result.ts';
+import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
-import {
-  arrangeSpecInstalledProject,
-  buildSpecAppLockfile,
-  buildSpecRegistryEntry,
-  SPEC_LOCKED_TOOLCHAIN,
-  SPEC_OTHER_INTEGRITY,
-  specPinnedAppManifest,
-} from '../testing/project-crates.ts';
-import { createSpecProofKit } from '../testing/rattle-tree.ts';
-import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
 import { proveCommand } from './prove.ts';
 
-vi.mock('../lib/project.ts', () =>
+vi.mock('../lib/project.ts', { spy: true });
+vi.mock('../lib/project-files.ts', { spy: true });
+
+const PROVE = { options: { 'default-tactic': false }, positionals: [] };
+const PROVE_WITH_DEFAULT_TACTIC = { options: { 'default-tactic': true }, positionals: [] };
+
+const PROOFS_ROOT_PATH = 'proofs/Lib.antt';
+const NO_PROOFS_NOTICE =
+  'The project has no proofs/Lib.antt. Run `bell prove --default-tactic` to write it, so that a tactic tries every goal.';
+
+const PLACE = { path: 'src/lib.rt', line: 3, column: 7 };
+const VERSION = versionSchema.parse('1.0.0');
+
+const ACCEPTED: CheckAnswer = {
+  state: 'accepted',
+  cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
+};
+const GOALS_OPEN: CheckAnswer = {
+  state: 'refused',
+  cause: {
+    kind: 'goals-unproved',
+    goals: [
+      { place: PLACE, functionName: 'scale', message: 'x < 10' },
+      { place: { ...PLACE, line: 9 }, functionName: 'area', message: 'a : Int\n⊢ 0 ≤ a' },
+    ],
+    goalCount: 2,
+  },
+};
+const SOURCE_REJECTED: CheckAnswer = {
+  state: 'refused',
+  cause: { kind: 'source-rejected', message: 'expected `;`', place: PLACE },
+};
+const DEPENDENCY_REFUSED: CheckAnswer = {
+  state: 'refused',
+  cause: { kind: 'dependency-refused', name: packageNameSchema.parse('geometry'), version: VERSION },
+};
+const UNDECIDED: CheckAnswer = { state: 'undecided', cause: { kind: 'no-verdict', message: 'out of memory' } };
+
+const buildCrateAnswers = (geometry: CheckAnswer, app: CheckAnswer): CrateAnswer[] =>
 {
-  return { loadManifest: vi.fn() };
-});
-
-vi.mock('../lib/project-files.ts', () =>
-{
-  return { loadInstalledProjectFiles: vi.fn() };
-});
-
-const EXAMPLE_PROOFS_PATH = join(
-  import.meta.dirname,
-  '../../../../examples/bell_example_greeting/proofs/Lib.antt',
-);
-
-const UNANSWERED_GOAL_TEXT = `error: \`main\` has goals that proofs/ doesn't answer
- --> app/src/main.rt:1:1
-    goal returns, line 2 : result ≡ 1
-    to have the default tactic try every goal, put this line in proofs/Lib.antt:
-      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-
-found 1 error
-`;
-
-const MISTAKE_AND_HOLE_TEXT = `error: \`lbt\` is not in scope
- --> app/specs/Lib.antt:7:20
-
-error: this hole needs \`1 < 2\`
- --> app/proofs/Lib.antt:8:21
-
-found 2 errors
-`;
-
-// Prints a text on stderr as Rattle does, without a program of the PATH.
-const buildSpecFailingTrial = (text: string, exitCode: number): string =>
-{
-  return `while IFS= read -r line
-do
-  printf '%s\\n' "$line" >&2
-done << 'END_OF_TEXT'
-${text}
-END_OF_TEXT
-exit ${exitCode}
-`;
+  return [
+    { name: packageNameSchema.parse('geometry'), version: VERSION, answer: geometry },
+    { name: packageNameSchema.parse('app'), version: VERSION, answer: app },
+  ];
 };
 
-const DAMAGED_TRIAL = buildSpecFailingTrial('cd: /output: No such file or directory', 1);
-
-const loadSpecCalls = async (path: string): Promise<string[]> =>
+const createAnsweringProofSystem = (crates: CrateAnswer[]): SpecProofSystem =>
 {
-  return await isPathPresent(path) ? (await readFile(path, 'utf8')).split('\n').slice(0, -1) : [];
+  return createSpecProofSystem({ proveProject: () => Promise.resolve({ success: true, value: { crates: crates } }) });
 };
 
-const listSpecOutputLines = (events: CommandEvent[]): string[] =>
+const createProofsRoot = async (projectFolderPath: string): Promise<void> =>
 {
-  return events.flatMap((event) => event.kind === 'compiler-output' ? [event.line] : []);
+  await mkdir(join(projectFolderPath, 'proofs'));
+  await writeFile(join(projectFolderPath, PROOFS_ROOT_PATH), 'own proofs');
 };
-
-const FIRST_ROUND_CALLS = ['--version', 'run'];
 
 describe('proveCommand', () =>
 {
-  let project: SpecBazelProject;
-  let proofKit: SpecProofKit;
-
-  beforeEach(async () =>
+  it('proves in the folder it keeps, without a bound', async () =>
   {
-    project = await createSpecBazelProject();
-    arrangeSpecInstalledProject({
-      projectFolderPath: project.projectFolderPath,
-      projectManifest: specPinnedAppManifest,
-    });
-    proofKit = await createSpecProofKit(SPEC_LOCKED_TOOLCHAIN, SPEC_LOCKED_TOOLCHAIN.integrity);
-  });
+    const crates = buildCrateAnswers(ACCEPTED, ACCEPTED);
+    const proofSystem = createAnsweringProofSystem(crates);
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const workFolderPath = join(project.projectFolderPath, '.rattlebell/prove');
 
-  afterEach(() =>
-  {
-    vi.restoreAllMocks();
-  });
-
-  const runSpecProve = (params: {
-    env?: Record<string, string>;
-    only?: string;
-    isDefaultTacticWritten?: boolean;
-    host?: CommandContext['host'];
-  } = {}): Promise<SpecBazelCommandRun<ProveResult>> =>
-  {
-    return runSpecBazelCommand({
-      command: proveCommand,
-      options: { only: params.only ?? null, 'default-tactic': params.isDefaultTacticWritten ?? false },
-      project: project,
-      env: buildSpecBazelStoreEnv(project, params.env ?? {}),
-      proofKits: proofKit.proofKits,
-      host: params.host,
-    });
-  };
-
-  const arrangeSpecLockfile = (geometryEntry: Record<string, unknown>): void =>
-  {
-    arrangeSpecInstalledProject({
-      projectFolderPath: project.projectFolderPath,
-      projectManifest: specPinnedAppManifest,
-      lockfile: buildSpecAppLockfile(geometryEntry),
-    });
-  };
-
-  it('prepares the first round and proves, and starts no Bazel in the second', async () =>
-  {
-    const first = await runSpecProve();
-
-    expect(first.outcome).toEqual({
-      success: true,
-      value: { goals: [], mistakes: [], unprintedErrorCount: 0, reports: [] },
-    });
-    expect(first.events).toEqual([
-      { kind: 'activity', label: 'Preparing the trial with Bazel', progress: null },
+    expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
+    expect(proofSystem.proofRuns).toMatchObject([{ workFolderPath: workFolderPath, timeoutSeconds: null }]);
+    expect(await isPathPresent(workFolderPath)).toBe(true);
+    expect(await isPathPresent(join(project.projectFolderPath, 'proofs'))).toBe(false);
+    expect(project.reportedEvents).toEqual([
       { kind: 'activity', label: 'Trying the goals of the project', progress: null },
     ]);
-    expect(await loadSpecCalls(project.callsPath)).toEqual(FIRST_ROUND_CALLS);
-    expect((await readFile(project.argumentsPath, 'utf8')).trimEnd().split('\n').at(-1)).toBe('//app:app.dev');
-
-    const second = await runSpecProve();
-
-    expect(second.outcome).toEqual(first.outcome);
-    expect(second.events).toEqual([{ kind: 'activity', label: 'Trying the goals of the project', progress: null }]);
-    expect(await loadSpecCalls(project.callsPath)).toEqual(FIRST_ROUND_CALLS);
-    expect(await loadSpecCalls(project.trialCallsPath)).toHaveLength(2);
   });
 
-  it('reads an edit of a source without a new preparation', async () =>
+  it('writes the root of the proofs with --default-tactic before it proves', async () =>
   {
-    await runSpecProve();
-    await writeFile(join(project.projectFolderPath, 'src/main.rt'), 'fn main() { }\n');
-    await runSpecProve();
-
-    const workspaceSourcePath = join(project.projectFolderPath, '.rattlebell/prove/workspace/app/src/main.rt');
-
-    expect(await readFile(workspaceSourcePath, 'utf8')).toBe('fn main() { }\n');
-    expect(await loadSpecCalls(project.callsPath)).toEqual(FIRST_ROUND_CALLS);
-  });
-
-  it.each<{ title: string; change: () => Promise<void>; }>([
-    {
-      title: 'a new source file',
-      change: () => writeFolderFiles(project.projectFolderPath, { 'src/extra.rt': 'fn extra() {}\n' }),
-    },
-    {
-      title: 'a changed lockfile',
-      change: () =>
+    const writtenTexts: string[] = [];
+    const proofSystem = createSpecProofSystem({
+      proveProject: async (run) =>
       {
-        arrangeSpecLockfile({ ...buildSpecRegistryEntry([]), integrity: SPEC_OTHER_INTEGRITY });
+        const root = run.project.crates.at(-1);
+        writtenTexts.push(await readFile(join(root?.folderPath ?? '', PROOFS_ROOT_PATH), 'utf8'));
 
-        return Promise.resolve();
-      },
-    },
-    {
-      title: 'a changed proof kit',
-      change: () => writeFile(proofKit.integrityRecordPath, `${SPEC_OTHER_INTEGRITY}\n`),
-    },
-  ])('prepares anew after $title, and keeps that preparation', async (testCase) =>
-  {
-    await runSpecProve();
-    await testCase.change();
-    await runSpecProve();
-
-    expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
-
-    await runSpecProve();
-
-    expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
-  });
-
-  it('prepares each round with the tree of RATTLE_HOME', async () =>
-  {
-    await runSpecProve({ env: { RATTLE_HOME: project.rattleTreePath } });
-    await runSpecProve({ env: { RATTLE_HOME: project.rattleTreePath } });
-
-    expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
-  });
-
-  it('prepares each round with a path package', async () =>
-  {
-    arrangeSpecLockfile({ source: 'path', path: '.rattlebell/crates/geometry', dependencies: [] });
-    await runSpecProve();
-    await runSpecProve();
-
-    expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
-  });
-
-  it('refuses a source whose path holds an equals sign, and starts no Bazel', async () =>
-  {
-    await writeFolderFiles(project.projectFolderPath, { 'proofs/a=b.antt': 'theorem area\n' });
-
-    const run = await runSpecProve();
-
-    expect(getSpecError(run.outcome).code).toBe('check-path-unsupported');
-    expect(await loadSpecCalls(project.callsPath)).toEqual([]);
-  });
-
-  it('prepares anew once when the kept script is gone', async () =>
-  {
-    await runSpecProve();
-    await rm(join(project.projectFolderPath, '.rattlebell/prove/trial.sh'));
-
-    const run = await runSpecProve();
-
-    expect(run.outcome.success).toBe(true);
-    expect(listSpecNoticeTexts(run.events)).toEqual([
-      'The kept preparation gave no answer of Rattle, so bell prove prepares the trial anew.',
-    ]);
-    expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
-  });
-
-  it('names the script and what the system answered when the script of a fresh preparation cannot start', async () =>
-  {
-    // The fake Bazel takes the right to run from the script it wrote.
-    const bazelPath = join(project.bazelFolderPath, 'bazel');
-    const bazelScript = await readFile(bazelPath, 'utf8');
-
-    await writeFile(bazelPath, bazelScript.replace('/bin/chmod 755', '/bin/chmod 644'));
-
-    const run = await runSpecProve();
-    const scriptPath = join(project.projectFolderPath, '.rattlebell/prove/trial.sh');
-
-    expect(run.outcome).toMatchObject({
-      success: false,
-      error: {
-        code: 'build-failed',
-        message: `bell prove could not start the trial script ${scriptPath}: the system answered EACCES.`,
+        return { success: true, value: { crates: buildCrateAnswers(ACCEPTED, ACCEPTED) } };
       },
     });
-    expect(await loadSpecCalls(project.callsPath)).toEqual(FIRST_ROUND_CALLS);
-  });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
 
-  it.each([
-    { title: 'crashes', trial: 'exit 139\n' },
-    { title: 'prints a text of no form', trial: DAMAGED_TRIAL },
-  ])('prepares anew once when the trial of a kept preparation $title', async (testCase) =>
-  {
-    const markPath = join(project.projectFolderPath, 'damaged-once');
+    getSpecValue(await proveCommand.run(PROVE_WITH_DEFAULT_TACTIC, project.context));
 
-    await runSpecProve();
-    await writeFile(
-      project.trialPath,
-      `if [ ! -f '${markPath}' ]
-then
-  : > '${markPath}'
-  ${testCase.trial}
-fi
+    expect(writtenTexts).toEqual([
+      `from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 `,
-    );
-
-    const run = await runSpecProve();
-
-    expect(run.outcome.success).toBe(true);
-    expect(listSpecOutputLines(run.events)).toEqual([]);
-    expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
-    expect(await loadSpecCalls(project.trialCallsPath)).toHaveLength(3);
-  });
-
-  it('prepares anew once and no more when the trial stays without an answer', async () =>
-  {
-    await runSpecProve();
-    await writeFile(project.trialPath, DAMAGED_TRIAL);
-
-    const run = await runSpecProve();
-
-    expect(run.outcome).toMatchObject({ success: false, error: { code: 'build-failed' } });
-    expect(listSpecOutputLines(run.events)).toEqual(['cd: /output: No such file or directory']);
-    expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
-    expect(await loadSpecCalls(project.trialCallsPath)).toHaveLength(3);
-  });
-
-  it.each([
-    { title: 'crashes', exitCode: 139 },
-    { title: 'prints a text of no form', exitCode: 1 },
-  ])('fails with the lines of the trial when that of a fresh preparation $title', async (testCase) =>
-  {
-    await writeFile(project.trialPath, buildSpecFailingTrial('the prover gave up', testCase.exitCode));
-
-    const run = await runSpecProve();
-
-    expect(run.outcome).toMatchObject({
-      success: false,
-      error: {
-        code: 'build-failed',
-        message: `The trial exited with the code ${testCase.exitCode} without an answer of Rattle.`,
-      },
-    });
-    expect(listSpecOutputLines(run.events)).toEqual(['the prover gave up']);
-    expect(await loadSpecCalls(project.callsPath)).toEqual(FIRST_ROUND_CALLS);
-  });
-
-  it('runs nothing further after an interrupt of the trial', async () =>
-  {
-    await runSpecProve();
-    await writeFile(project.trialPath, 'kill -INT $$\n');
-
-    const run = await runSpecProve();
-
-    expect(run.outcome).toMatchObject({
-      success: false,
-      error: {
-        code: 'build-failed',
-        message: 'The trial was killed by the signal SIGINT without an answer of Rattle.',
-      },
-    });
-    expect(await loadSpecCalls(project.callsPath)).toEqual(FIRST_ROUND_CALLS);
-    expect(await loadSpecCalls(project.trialCallsPath)).toHaveLength(2);
-  });
-
-  it('runs nothing further after an interrupt of the preparation, and keeps none', async () =>
-  {
-    const run = await runSpecProve({ env: { SPEC_BAZEL_EXIT_CODE: '8' } });
-
-    expect(run.outcome).toMatchObject({ success: false, error: { code: 'build-failed' } });
-    expect(await loadSpecCalls(project.callsPath)).toEqual(FIRST_ROUND_CALLS);
-    expect(await loadSpecCalls(project.trialCallsPath)).toEqual([]);
-
-    await runSpecProve();
-
-    expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
-  });
-
-  it('prepares once more without sparing downloads when the first preparation fails', async () =>
-  {
-    const run = await runSpecProve({ env: { SPEC_BAZEL_EXIT_CODE: '48', SPEC_BAZEL_PLAIN_EXIT_CODE: '0' } });
-
-    expect(run.outcome.success).toBe(true);
-    expect(listSpecNoticeTexts(run.events)).toEqual([
-      'Bazel exited with the code 48 before the trial was prepared, so bell prove prepares once more without sparing downloads.',
     ]);
-    expect(listSpecOutputLines(run.events)).toEqual([]);
-    expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, 'run']);
-  });
-
-  it('answers build-failed with the lines of both Bazels in their order when both fail, and keeps none', async () =>
-  {
-    await runSpecProve();
-    await writeFolderFiles(project.projectFolderPath, { 'src/extra.rt': 'fn extra() {}\n' });
-
-    const run = await runSpecProve({ env: { SPEC_BAZEL_EXIT_CODE: '1' } });
-
-    expect(run.outcome).toMatchObject({
-      success: false,
-      error: {
-        code: 'build-failed',
-        message: 'Bazel exited with the code 1 before the trial was prepared.',
-      },
-    });
-
-    // The two streams of one run arrive in no fixed order.
-    const outputLines = listSpecOutputLines(run.events);
-
-    expect(outputLines.slice(0, 2).toSorted()).toEqual(['bazel says err', 'bazel says out']);
-    expect(outputLines.slice(2).toSorted()).toEqual([
-      'bazel says err in the plain form',
-      'bazel says out in the plain form',
+    expect(listSpecNoticeTexts(project.reportedEvents)).toEqual([
+      'Wrote proofs/Lib.antt, whose default tactic tries every goal.',
     ]);
-    expect(await isPathPresent(join(project.projectFolderPath, '.rattlebell/prove/trial.sh'))).toBe(false);
-    expect(await isPathPresent(join(project.projectFolderPath, '.rattlebell/prove/preparation-key'))).toBe(false);
   });
 
-  it('answers the fault of the probe of the version', async () =>
+  it('leaves the proofs of the project as they are with --default-tactic', async () =>
   {
-    const run = await runSpecProve({ env: { SPEC_BAZEL_VERSION: '8.4.2' } });
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createAnsweringProofSystem(buildCrateAnswers(ACCEPTED, GOALS_OPEN)),
+    });
+    await createProofsRoot(project.projectFolderPath);
 
-    expect(run.outcome).toMatchObject({ success: false, error: { code: 'bazel-version-mismatch' } });
-    expect(await loadSpecCalls(project.callsPath)).toEqual(['--version']);
-  });
+    getSpecValue(await proveCommand.run(PROVE_WITH_DEFAULT_TACTIC, project.context));
 
-  it('hands --only to the trial and keeps the preparation for another prefix', async () =>
-  {
-    await runSpecProve({ only: 'max' });
-    await runSpecProve({ only: 'half' });
-
-    expect(await loadSpecCalls(project.trialCallsPath)).toEqual(['--only max', '--only half']);
-    expect(await loadSpecCalls(project.callsPath)).toEqual(FIRST_ROUND_CALLS);
-  });
-
-  it('writes the proofs of the example under --default-tactic when the project has none', async () =>
-  {
-    const run = await runSpecProve({ isDefaultTacticWritten: true });
-    const proofsText = await readFile(join(project.projectFolderPath, 'proofs/Lib.antt'), 'utf8');
-
-    expect(run.outcome.success).toBe(true);
-    expect(proofsText).toBe(await readFile(EXAMPLE_PROOFS_PATH, 'utf8'));
-    expect(
-      await readFile(join(project.projectFolderPath, '.rattlebell/prove/workspace/app/proofs/Lib.antt'), 'utf8'),
-    ).toBe(proofsText);
-    expect(listSpecNoticeTexts(run.events)).toEqual(['Wrote proofs/Lib.antt, whose default tactic tries every goal.']);
-  });
-
-  it('leaves the proofs of the project under --default-tactic, says so, and proves', async () =>
-  {
-    await writeFolderFiles(project.projectFolderPath, { 'proofs/Lib.antt': 'own proofs\n' });
-    await writeFile(project.trialPath, buildSpecFailingTrial(UNANSWERED_GOAL_TEXT, 1));
-
-    const run = await runSpecProve({ isDefaultTacticWritten: true });
-
-    expect(getSpecValue(run.outcome).goals).toHaveLength(1);
-    expect(await readFile(join(project.projectFolderPath, 'proofs/Lib.antt'), 'utf8')).toBe('own proofs\n');
-    expect(listSpecNoticeTexts(run.events)).toEqual([
+    expect(await readFile(join(project.projectFolderPath, PROOFS_ROOT_PATH), 'utf8')).toBe('own proofs');
+    expect(listSpecNoticeTexts(project.reportedEvents)).toEqual([
       'proofs/Lib.antt exists, so --default-tactic leaves it as it is.',
     ]);
   });
 
-  it('names --default-tactic when Rattle advises its line and the project has no proofs/Lib.antt', async () =>
+  it.each([
+    { linkedPath: 'proofs', targetPath: 'elsewhere' },
+    { linkedPath: PROOFS_ROOT_PATH, targetPath: '../elsewhere/Lib.antt' },
+  ])('names the link $linkedPath, writes nothing through it, and still proves', async (testCase) =>
   {
-    await writeFile(project.trialPath, buildSpecFailingTrial(UNANSWERED_GOAL_TEXT, 1));
+    const proofSystem = createAnsweringProofSystem(buildCrateAnswers(ACCEPTED, ACCEPTED));
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    await mkdir(join(project.projectFolderPath, 'elsewhere'));
 
-    const run = await runSpecProve();
-
-    expect(listSpecNoticeTexts(run.events)).toEqual([expect.stringContaining('`bell prove --default-tactic`')]);
-  });
-
-  it.each<{ title: string; linkPath: string; targetPath: string; isDefaultTacticWritten: boolean; }>([
+    if (testCase.linkedPath !== 'proofs')
     {
-      title: 'a linked proofs/Lib.antt',
-      linkPath: 'proofs/Lib.antt',
-      targetPath: 'Lib.antt',
-      isDefaultTacticWritten: false,
-    },
-    {
-      title: 'a linked proofs/Lib.antt under --default-tactic',
-      linkPath: 'proofs/Lib.antt',
-      targetPath: 'Lib.antt',
-      isDefaultTacticWritten: true,
-    },
-    {
-      title: 'a linked proofs/ under --default-tactic',
-      linkPath: 'proofs',
-      targetPath: '',
-      isDefaultTacticWritten: true,
-    },
-  ])('says of $title that bell reads no link, and nothing else', async (testCase) =>
-  {
-    const linkedFolderPath = await createTemporaryFolder();
-    const linkPath = join(project.projectFolderPath, testCase.linkPath);
+      await mkdir(join(project.projectFolderPath, 'proofs'));
+    }
 
-    await mkdir(dirname(linkPath), { recursive: true });
-    await symlink(join(linkedFolderPath, testCase.targetPath), linkPath);
-    await writeFile(project.trialPath, buildSpecFailingTrial(UNANSWERED_GOAL_TEXT, 1));
+    await symlink(testCase.targetPath, join(project.projectFolderPath, testCase.linkedPath));
 
-    const run = await runSpecProve({ isDefaultTacticWritten: testCase.isDefaultTacticWritten });
+    getSpecValue(await proveCommand.run(PROVE_WITH_DEFAULT_TACTIC, project.context));
 
-    expect(getSpecValue(run.outcome).goals).toHaveLength(1);
-    expect(listSpecNoticeTexts(run.events)).toEqual([
-      `${testCase.linkPath} is a link, and bell reads no link, so no proof it leads to counts. Put the files themselves in its place.`,
+    expect(listSpecNoticeTexts(project.reportedEvents)).toEqual([
+      `${testCase.linkedPath} is a link, and bell reads no link, so no proof it leads to counts. Put the files themselves in its place.`,
     ]);
-    expect(await isPathPresent(join(linkedFolderPath, 'Lib.antt'))).toBe(false);
+    expect(await isPathPresent(join(project.projectFolderPath, 'elsewhere/Lib.antt'))).toBe(false);
+    expect(proofSystem.proofRuns).toHaveLength(1);
   });
 
-  it('says that no goal is open, names bell check, and exits with 0', async () =>
+  it('names --default-tactic when goals of the project stay open and it has no proofs', async () =>
   {
-    const result = getSpecValue((await runSpecProve()).outcome);
-
-    expect(proveCommand.text(result)).toBe('No goal open.\nOnly `bell check` gives the verdict.');
-    expect(proveCommand.exitStatus?.(result)).toBe(0);
-  });
-
-  it('answers an open goal with the report of Rattle, and exits with 2', async () =>
-  {
-    await writeFile(project.trialPath, buildSpecFailingTrial(UNANSWERED_GOAL_TEXT, 1));
-
-    const result = getSpecValue((await runSpecProve()).outcome);
-    const report = `error: \`main\` has goals that proofs/ doesn't answer
- --> src/main.rt:1:1
-    goal returns, line 2 : result ≡ 1
-    to have the default tactic try every goal, put this line in proofs/Lib.antt:
-      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic`;
-
-    expect(JSON.parse(JSON.stringify(result))).toEqual({
-      goals: [
-        {
-          kind: 'goal',
-          function: 'main',
-          name: 'main-returns',
-          statement: 'result ≡ 1',
-          path: 'src/main.rt',
-          line: 2,
-        },
-      ],
-      mistakes: [],
-      unprintedErrorCount: 0,
-      reports: [report],
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createAnsweringProofSystem(buildCrateAnswers(ACCEPTED, GOALS_OPEN)),
     });
-    expect(proveCommand.text(result)).toBe(`${report}
 
-1 open goal.
-Only \`bell check\` gives the verdict.`);
-    expect(proveCommand.exitStatus?.(result)).toBe(2);
+    getSpecValue(await proveCommand.run(PROVE, project.context));
+
+    expect(listSpecNoticeTexts(project.reportedEvents)).toEqual([NO_PROOFS_NOTICE]);
   });
 
-  it('lists a mistake and a hole of one trial, and exits with 1', async () =>
+  it('names no option when only a package below has open goals', async () =>
   {
-    await writeFile(
-      project.trialPath,
-      buildSpecFailingTrial(MISTAKE_AND_HOLE_TEXT.replace('found 2 errors', 'found 5 errors'), 1),
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createAnsweringProofSystem(buildCrateAnswers(GOALS_OPEN, DEPENDENCY_REFUSED)),
+    });
+
+    getSpecValue(await proveCommand.run(PROVE, project.context));
+
+    expect(listSpecNoticeTexts(project.reportedEvents)).toEqual([]);
+  });
+
+  it('lists the open goals and what depends on them, and says which command gives the verdict', () =>
+  {
+    expect(proveCommand.text({ packages: buildCrateAnswers(GOALS_OPEN, DEPENDENCY_REFUSED) })).toBe(
+      `geometry 1.0.0: 2 open goals:
+  src/lib.rt:3:7 in scale: x < 10
+  src/lib.rt:9:7 in area: a : Int
+    ⊢ 0 ≤ a
+
+app 1.0.0: refused, since its dependency geometry 1.0.0 is refused
+
+2 open goals.
+Only \`bell check\` gives the verdict.`,
     );
+  });
 
-    const result = getSpecValue((await runSpecProve()).outcome);
-
-    expect(result).toMatchObject({
-      goals: [{ kind: 'hole', statement: '1 < 2', path: 'proofs/Lib.antt', line: 8, column: 21 }],
-      mistakes: [{ message: '`lbt` is not in scope', place: { path: 'specs/Lib.antt', line: 7, column: 20 } }],
-      unprintedErrorCount: 3,
-    });
-    expect(proveCommand.text(result)).toContain(
-      '\n\n1 hole, 1 mistake, 3 more errors that Rattle did not print.\nOnly `bell check` gives the verdict.',
+  it('says that no goal is open, and nothing of an accepted package', () =>
+  {
+    expect(proveCommand.text({ packages: buildCrateAnswers(ACCEPTED, ACCEPTED) })).toBe(
+      `No goal open.
+Only \`bell check\` gives the verdict.`,
     );
-    expect(proveCommand.exitStatus?.(result)).toBe(1);
   });
 
-  it('leaves the files of a running bell check as they are', async () =>
+  it('counts a package that stopped for another cause apart from the goals', () =>
   {
-    const checkFilePath = join(project.projectFolderPath, '.rattlebell/check/workspace/app/src/main.rt');
-
-    await mkdir(dirname(checkFilePath), { recursive: true });
-    await writeFile(checkFilePath, 'under check\n');
-    await runSpecProve();
-
-    expect(await readFile(checkFilePath, 'utf8')).toBe('under check\n');
+    expect(proveCommand.text({ packages: buildCrateAnswers(GOALS_OPEN, SOURCE_REJECTED) })).toContain(
+      '2 open goals, and 1 package without a proof for another cause.',
+    );
   });
 
-  describe('on a host that runs the compiler in a container', () =>
+  it('names the packages the proof did not reach in one line, below the goals it ended at', () =>
   {
-    let container: SpecBazelContainer;
+    expect(proveCommand.text({ packages: buildCrateAnswers(UNDECIDED, GOALS_OPEN) })).toBe(
+      `app 1.0.0: 2 open goals:
+  src/lib.rt:3:7 in scale: x < 10
+  src/lib.rt:9:7 in area: a : Int
+    ⊢ 0 ≤ a
 
-    beforeEach(async () =>
+2 open goals.
+The proof ended there, before it decided 1 package: geometry 1.0.0.
+Only \`bell check\` gives the verdict.`,
+    );
+  });
+
+  it.each([
+    { title: 'every package is accepted', geometry: ACCEPTED, app: ACCEPTED, status: 0 },
+    { title: 'goals are open', geometry: ACCEPTED, app: GOALS_OPEN, status: 2 },
+    { title: 'goals of a package below are open', geometry: GOALS_OPEN, app: DEPENDENCY_REFUSED, status: 2 },
     {
-      container = await createSpecBazelContainer(project);
-    });
-
-    const runSpecContainerProve = (
-      values: Record<string, string> = {},
-    ): Promise<SpecBazelCommandRun<ProveResult>> =>
-    {
-      return runSpecProve({
-        env: { PATH: `${container.dockerFolderPath}:/usr/bin:/bin`, ...values },
-        host: SPEC_CONTAINER_HOST,
-      });
-    };
-
-    it('prepares and proves in containers, and starts no Bazel in the second round', async () =>
-    {
-      const first = await runSpecContainerProve();
-      const second = await runSpecContainerProve();
-      const dockerCalls = await readFile(container.dockerCallsPath, 'utf8');
-
-      expect(first.outcome.success).toBe(true);
-      expect(second.outcome).toEqual(first.outcome);
-      expect(dockerCalls).toContain('trial.sh');
-      expect(await loadSpecCalls(project.callsPath)).toEqual(FIRST_ROUND_CALLS);
-      expect(await loadSpecCalls(project.trialCallsPath)).toHaveLength(2);
-    });
-
-    it('prepares anew once when Docker finds no kept script', async () =>
-    {
-      await runSpecContainerProve();
-      await rm(join(project.projectFolderPath, '.rattlebell/prove/trial.sh'));
-
-      const run = await runSpecContainerProve();
-
-      expect(run.outcome.success).toBe(true);
-      expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
-    });
-
-    it('names the fault of the machine that killed the trial of a fresh preparation', async () =>
-    {
-      await writeFile(project.trialPath, buildSpecFailingTrial('Killed', 137));
-
-      const run = await runSpecContainerProve();
-
-      expect(run.outcome).toMatchObject({
-        success: false,
-        error: { code: 'docker-build-aborted', message: 'In the container, the trial was killed.' },
-      });
-      expect(listSpecOutputLines(run.events)).toEqual(['Killed']);
-    });
-
-    it.each([8, 33, 37])('reads the code %d of a trial as no word of Bazel', async (exitCode) =>
-    {
-      await runSpecContainerProve();
-      await writeFile(project.trialPath, buildSpecFailingTrial('the prover gave up', exitCode));
-
-      const run = await runSpecContainerProve();
-
-      expect(run.outcome).toMatchObject({
-        success: false,
-        error: {
-          code: 'build-failed',
-          message: `The trial exited with the code ${exitCode} without an answer of Rattle.`,
-        },
-      });
-      expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
-    });
-
-    it('names the fault of the machine that ended both preparations', async () =>
-    {
-      const run = await runSpecContainerProve({ SPEC_BAZEL_EXIT_CODE: '33' });
-
-      expect(run.outcome).toMatchObject({ success: false, error: { code: 'docker-build-aborted' } });
-      expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, 'run']);
-    });
+      title: 'the compiler rejects a source beside an open goal',
+      geometry: GOALS_OPEN,
+      app: SOURCE_REJECTED,
+      status: 1,
+    },
+    { title: 'the proof ended at an open goal', geometry: UNDECIDED, app: GOALS_OPEN, status: 2 },
+    { title: 'the proof ended at a rejected source', geometry: UNDECIDED, app: SOURCE_REJECTED, status: 1 },
+    { title: 'the run ended without a verdict', geometry: ACCEPTED, app: UNDECIDED, status: 1 },
+  ])('exits with $status when $title', (testCase) =>
+  {
+    expect(proveCommand.exitStatus?.({ packages: buildCrateAnswers(testCase.geometry, testCase.app) }))
+      .toBe(testCase.status);
   });
 });

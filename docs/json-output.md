@@ -57,10 +57,10 @@ What the command does from now until its next activity or its outcome, such as t
 
 ### compiler-output
 
-One line the Rattle compiler printed during `bell build`, or Bazel during `bell check`, with the stream it printed it to. `bell prove` sends the lines of Bazel or of the trial only when a run of either gives no answer. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
+One line the tool of the toolchain, its compiler, or its prover printed for a person during `bell build`, `bell check`, or `bell prove`. Its text has no fixed form; what a script needs stands in the result. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
 
 ```json
-{ "kind": "compiler-output", "stream": "stdout", "line": "a line rattle printed" }
+{ "kind": "compiler-output", "stream": "stderr", "line": "a line the compiler printed" }
 ```
 
 ## The outcome
@@ -113,14 +113,24 @@ These examples are spread over several lines to be read; `bell` prints each obje
 
 The result of `bell install` and of `bell update` names in `passedOver` each package with the versions the command passed over, each with its `reason`. The result of `bell add` and of `bell remove` holds the same under `install`.
 
-A `reason` of the kind `not-accepted` says that the platform has not accepted the version for this project. Its `state` is `pending`, `undecided`, `refused`, `not-checked`, or `accepted-elsewhere`, for a version accepted only with another Rattle than [the one that counts](/docs/installing#the-rattle-that-counts). With that last state alone it also names two commits: `acceptedRattle`, the Rattle the version is proved with, and `judgedRattle`, the one the project pins:
+A `reason` of the kind `not-accepted` says that the platform has not accepted the version for this project. Its `state` is `pending`, `undecided`, `refused`, `uncheckable`, `not-checked`, or `accepted-elsewhere`, for a version accepted only with another compiler than [the one that counts](/docs/installing#the-rattle-that-counts); see [The states](/docs/platform-checks#the-states). With that last state alone it also names two compilers: `acceptedCompiler`, the one the version is proved with, and `judgedCompiler`, the one the project pins:
 
 ```json
 {
   "kind": "not-accepted",
   "state": "accepted-elsewhere",
-  "acceptedRattle": "fedcba9876543210fedcba9876543210fedcba98",
-  "judgedRattle": "0123456789abcdef0123456789abcdef01234567"
+  "acceptedCompiler": {
+    "distribution": "rattle-foundation",
+    "version": "0.1.0-preview.2",
+    "commit": "fedcba9876543210fedcba9876543210fedcba98",
+    "target": "x86_64-linux"
+  },
+  "judgedCompiler": {
+    "distribution": "rattle-foundation",
+    "version": "0.1.0-preview.3",
+    "commit": "5e4eded2ac5599c3f13a62d70219694c4853e85e",
+    "target": "x86_64-linux"
+  }
 }
 ```
 
@@ -159,6 +169,27 @@ Two more fields hold `null` or an object of one of these two kinds:
 
 Beside them stand `platformRefusal` in `platform.unsafe` and `newestPlatformRefusal` in `bell outdated`, each `null` for a version accepted for the project, else a `reason` of the kind `not-accepted`. The state alone stands in `state` and in `newestPlatformCheckState`, `accepted-elsewhere` among its values.
 
+## A project moved over
+
+The result of `bell install` names in `move` what the install replaced in a project of `bell` before version 0.9.0, which only `bell install --no-frozen-lockfile` does; see [Moving a project](/docs/installing#moving-a-project-of-bell-before-090):
+
+- `pin` is `null` when the project held no pin of that time, else an object with the `oldPin`, a commit, and the `newPin`.
+- `hasReplacedLockfile` says whether `rattlebell.lock` had the format of that time, so that every dependency resolved anew.
+
+```json
+{
+  "move": {
+    "pin": {
+      "oldPin": "0123456789abcdef0123456789abcdef01234567",
+      "newPin": "rattle-foundation@0.1.0-preview.3"
+    },
+    "hasReplacedLockfile": true
+  }
+}
+```
+
+For every other project `pin` is `null` and `hasReplacedLockfile` is `false`. The `install` in the result of `bell add` and of `bell remove` holds no `move`.
+
 ## The list of a dependency
 
 `list` names the list of [rattlebell.json](/docs/manifest) a package stands in: `dependencies`, `unsafeDependencies`, or `failedProofDependencies`. It stands in:
@@ -172,20 +203,24 @@ Where `isUnsafe` stands beside it, that is `true` for `unsafeDependencies` alone
 
 ## A change of the pin
 
-The result of `bell toolchain install` lists what a [change of the pin](/docs/toolchains#bell-toolchain-install) leaves without a known proof. Both lists are empty when the pin stays:
+The result of `bell toolchain install` lists what a [change of the pin](/docs/toolchains#a-change-of-the-pin) leaves without a known proof. Both lists are empty when the pin stays:
 
-- `unproved`: each locked package that is not proved with the new Rattle, with its `name`, its `version`, and a `reason` of a kind above, or of the kind `not-listed` or `unpublished` for a version its registry does not offer any more.
+- `unproved`: each locked package that is not proved with the new release, with its `name`, its `version`, and a `reason` of a kind above, or of the kind `not-listed` or `unpublished` for a version its registry does not offer any more.
 - `unchecked`: each locked package whose index document did not load, with its `name` and the `error` of that load.
 
-## What a check refused
+Beside them it names the `toolchain` as the lockfile holds it, with its `compiler` and its integrities. `installed` is `false` when the store held it already, and `proofKit` is `null` without `--proof-kit`, else an object with an `installed` of its own.
 
-Each refused entry of `packages` in the result of `bell check` carries a `refusal`, whose fields stand in [The JSON result](/docs/checking#the-json-result).
+Each entry of `toolchains` in the result of `bell toolchain ls` holds the `pin`, the `compiler`, `installed`, the state of the `proofKit` as `none`, `not-installed`, or `installed`, and `pinned`, which is `null` outside a project.
 
-An older `bell` prints no `goals` beside a `goal-failed` refusal, so read it as optional. `bell check` alone gives `source-rejected`: no answer of the registry holds this kind.
+## What a build leaves
 
-## What a check was made with
+The result of `bell build` holds in `outputPath` the path of the program and in `isRunnableOnHost` whether this machine runs it. For a project whose root is a library, `outputPath` is `null` and the other field is absent.
 
-The result of `bell check` names beside `packages` the `target` every crate was built for, and in `provenance` what the answers were made with: `checkRule`, `toolchainIntegrity`, `proofKitIntegrity`, and `bellVersion`. An older `bell` prints neither, so read both as optional. See [The JSON result](/docs/checking#the-json-result).
+## The answer for a package
+
+Each entry of `packages` in the result of `bell check` and of `bell prove` holds the `name`, the `version`, and the `answer`: a `state` of `accepted`, `refused`, `undecided`, or `uncheckable`, and a `cause` with a `kind`. The kinds and their fields stand in [The JSON result](/docs/checking#the-json-result) of a check.
+
+The result of `bell check` also names the `compiler` and, in `provenance`, what the answers were made with. That of `bell prove` names neither, since it gives no verdict.
 
 ## Exit status
 
@@ -200,22 +235,20 @@ A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a 
 
 `bell check` adds two statuses for a check that ran, each with `ok: true` and the result of every package:
 
-| Status | Outcome                                                        |
-| ------ | -------------------------------------------------------------- |
-| `2`    | `ok: true`, and a package is refused.                          |
-| `3`    | `ok: true`, no package is refused, and a package is undecided. |
+| Status | Outcome                                                                       |
+| ------ | ----------------------------------------------------------------------------- |
+| `2`    | `ok: true`, and a package is refused.                                         |
+| `3`    | `ok: true`, no package is refused, and a package is undecided or uncheckable. |
 
 See [Checking](/docs/checking#exit-status).
 
-A fault of the machine in a check in Docker keeps `ok: true` once the build runs, with `result.hostFault` beside `packages`; see [Checking](/docs/checking#a-fault-of-the-machine).
-
 ### The exit status of bell prove
 
-`bell prove` prints `ok: true` and the result of the trial for these statuses too:
+`bell prove` prints `ok: true` and the result of every package for these statuses too:
 
-| Status | Outcome                                                           |
-| ------ | ----------------------------------------------------------------- |
-| `1`    | `ok: true`, and Rattle names a mistake.                           |
-| `2`    | `ok: true`, goals or holes are open, and Rattle names no mistake. |
+| Status | Outcome                                                                             |
+| ------ | ----------------------------------------------------------------------------------- |
+| `1`    | `ok: true`, and a source is rejected, or a package has no answer for another cause. |
+| `2`    | `ok: true`, goals are open, and nothing else is wrong.                              |
 
 So read `ok` to tell a mistake in the project from an error of the command. See [Proving](/docs/proving#exit-status).

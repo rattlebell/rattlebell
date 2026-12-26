@@ -164,15 +164,19 @@ export const dockerRunOutcomeToEnd = (params: {
 // 128 plus SIGILL, the status of a program the CPU refused an instruction.
 const ILLEGAL_INSTRUCTION_EXIT_CODE = 132;
 
-// The exit codes are those of a container and of the steps that ran in it.
 export const findIllegalInstructionError = (params: {
-  exitCodes: number[];
+  // Of the program of the container.
+  end: ChildProcessEnd;
+  // True when that program said so of one it started itself, whose end the container does not show.
+  hasIllegalInstructionBelow: boolean;
   commandText: CompilerCommandText;
   programText: string;
   platform: string;
 }): BellError | null =>
 {
-  if (!params.exitCodes.includes(ILLEGAL_INSTRUCTION_EXIT_CODE))
+  const isProgramStopped = params.end.kind === 'exited' && params.end.exitCode === ILLEGAL_INSTRUCTION_EXIT_CODE;
+
+  if (!isProgramStopped && !params.hasIllegalInstructionBelow)
   {
     return null;
   }

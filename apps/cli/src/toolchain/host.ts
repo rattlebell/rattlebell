@@ -128,6 +128,39 @@ export const hostToCompilerRoute = (params: {
   };
 };
 
+export type PythonUnusable = PythonProbeTooOld | PythonProbeMissing;
+
+const formatPythonFault = (python: PythonUnusable): string =>
+{
+  switch (python.kind)
+  {
+    case 'too-old':
+      return `the \`python3\` on the PATH is Python ${python.versionText}`;
+    case 'missing':
+      return 'the PATH holds no `python3` that answers';
+  }
+};
+
+// For a machine that runs the compiler itself once it has a Python, and until then in Docker.
+export const formatPythonNotice = (python: PythonUnusable, commandText: CompilerCommandText): string =>
+{
+  return `The Rattle compiler needs Python 3.11 or later, and ${
+    formatPythonFault(python)
+  }, so ${commandText} runs it in Docker. Install Python 3.11 or later as \`python3\` to run it without Docker.`;
+};
+
+// For the same machine where Docker does not answer either.
+export const buildPythonUnusableError = (python: PythonUnusable, commandText: CompilerCommandText): BellError =>
+{
+  return {
+    code: 'host-unsupported',
+    message: `${commandText} runs the Rattle compiler with Python 3.11 or later, or in Docker; ${
+      formatPythonFault(python)
+    }, and Docker does not answer.`,
+    fix: `Install Python 3.11 or later as \`python3\`, or install and start Docker, then run \`${commandText}\` again.`,
+  };
+};
+
 // Null when the CPU of an x86-64 Linux machine runs the Rattle compiler natively, else the error that says why not.
 export const findAvx2Fault = (cpuInfoText: string | null, commandText: CompilerCommandText): BellError | null =>
 {

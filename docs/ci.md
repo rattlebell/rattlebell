@@ -75,10 +75,6 @@ jobs:
       - name: Install dependencies
         run: bell install
 
-      # Your step: a built Rattle compiler must stand at $RATTLE_HOME/build/rattle.
-      - name: Set up the Rattle compiler
-        run: echo "RATTLE_HOME=$HOME/rattle" >> "$GITHUB_ENV"
-
       - name: Build
         run: bell build
 
@@ -108,19 +104,23 @@ Cache the folder `store` alone, not all of `RATTLEBELL_HOME`: the folder also ho
 
 ## Building
 
-`bell build` needs the Rattle compiler at `$RATTLE_HOME/build/rattle`, the folder `rattle` of a checkout of the Rattle repository in which the compiler was built. `bell` does not install the compiler: the CI system needs a step of its own that puts it there. Without it, `bell build` fails with `compiler-not-found`. See [Building](/docs/building).
+`bell build` takes the toolchain the lockfile names and downloads it when the store lacks it, so it needs no step before it. The project must pin one: run `bell toolchain install` on your machine and commit `rattlebell.json` and `rattlebell.lock`.
+
+The compiler needs x86-64 Linux with AVX2 and Python 3.11 or later, or Docker. See [Where the compiler runs](/docs/building#where-the-compiler-runs).
 
 ## Checking the proofs
 
-To prove the package in CI, run `bell check`, not `bell prove`. `bell prove` is for the person who writes the proofs: it shows the open goals in seconds and gives no verdict, so a job that passes on it has proved nothing. `bell check` runs the whole verified build and needs the proof kit of the pinned toolchain, from `bell toolchain install --proof-kit`. See [Checking](/docs/checking) and [Proving](/docs/proving).
+To prove the package in CI, run `bell check`, not `bell prove`. `bell prove` is for the person who writes the proofs: it shows the open goals and gives no verdict. `bell check` downloads the proof kit of the pinned toolchain when the store lacks it. The toolchain with its proof kit takes about 3.3 GB on the disk of the runner. See [Checking](/docs/checking) and [Proving](/docs/proving).
+
+Building and proving hand the source of every package to the compiler, with the rights of the job. So give a job that runs on a pull request from a fork no secret and no `id-token: write`; see [Security](/docs/security#building-and-proving-a-package).
 
 ## Exit status
 
-Every command of `bell` exits with status 0 when it succeeds and 1 when it fails, so a failed step fails the job. `bell check` adds two: 2 when a package is refused, and 3 when none is refused and one is undecided. `bell prove` adds 2 when goals or holes are open, and its 1 comes with a result when Rattle names a mistake. Each of these fails the job; see [Checking](/docs/checking#exit-status) and [Proving](/docs/proving#exit-status). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
+Every command of `bell` exits with status 0 when it succeeds and 1 when it fails, so a failed step fails the job. `bell check` adds two: 2 when a package is refused, and 3 when none is refused and one is undecided or uncheckable. `bell prove` adds 2 when goals are open, and its 1 comes with a result when the compiler rejects a source or a package has no answer. Each of these fails the job; see [Checking](/docs/checking#exit-status) and [Proving](/docs/proving#exit-status). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
 
 ## A workflow of GitHub Actions
 
-This workflow installs and builds on every push and pull request, checks the package with `bell publish --dry-run`, and publishes for a tag such as `v1.2.0`. A version number is published once, so raise `version` in `rattlebell.json` with `bell version` before you push the tag; see [Publishing](/docs/publishing).
+This workflow installs, builds, and proves on every push and pull request, checks the package with `bell publish --dry-run`, and publishes for a tag such as `v1.2.0`. A version number is published once, so raise `version` in `rattlebell.json` with `bell version` before you push the tag; see [Publishing](/docs/publishing).
 
 Store the CI token as the secret `RATTLEBELL_TOKEN` of the repository.
 
@@ -155,12 +155,11 @@ jobs:
       - name: Install dependencies
         run: bell install
 
-      # Your step: a built Rattle compiler must stand at $RATTLE_HOME/build/rattle.
-      - name: Set up the Rattle compiler
-        run: echo "RATTLE_HOME=$HOME/rattle" >> "$GITHUB_ENV"
-
       - name: Build
         run: bell build
+
+      - name: Prove
+        run: bell check
 
       - name: Check the package
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
@@ -172,5 +171,3 @@ jobs:
         env:
           RATTLEBELL_TOKEN: ${{ secrets.RATTLEBELL_TOKEN }}
 ```
-
-One step depends on what is not there yet: **Set up the Rattle compiler** only sets `RATTLE_HOME`. Put a built compiler there in your own way.

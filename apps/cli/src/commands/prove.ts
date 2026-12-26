@@ -1,30 +1,23 @@
-import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
+import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
-import type { Command, CommandContext, CommandEventCompilerOutput, ReportCommandEvent } from '../command.ts';
-import type { ProveResult } from '../resolve/trial-outcome.ts';
-import type { TrialPlan } from '../resolve/trial-plan.ts';
-import type { Bazel } from '../toolchain/bazel/bazel.ts';
-import type { BazelWorkspace } from '../toolchain/bazel/workspace.ts';
+import type { Command, ReportCommandEvent } from '../command.ts';
 
+import { lstat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
+import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
-import { loadInstalledCrates } from '../lib/crate-manifests.ts';
-import { findLinkedSourcePath } from '../lib/crate-sources.ts';
-import {
-  createFileWhole,
-  createFolder,
-  deleteFiles,
-  loadFileTextIfPresent,
-  replaceFileWhole,
-} from '../lib/file-system.ts';
+import { attemptFileSystemCallTolerating, createFileWhole, createFolder } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
-import { isInterrupted } from '../resolve/bazel/end.ts';
-import { getProveExitStatus, isDefaultTacticAdvised, readTrial } from '../resolve/trial-outcome.ts';
-import { buildTrialArguments, formatPreparationKey, planTrial } from '../resolve/trial-plan.ts';
-import { findBazelFault, openBazelWorkspace, runWithDownloadFallback } from '../toolchain/bazel/workspace.ts';
+import { formatCheckAnswer, formatUnprovedGoals } from '../resolve/answer-text.ts';
+import { compilerCommands } from '../toolchain/host.ts';
+import { openProofRun } from '../toolchain/project-run.ts';
+
+export type ProveResult = {
+  // One per package of the project, each after the packages it depends on, the project itself last.
+  packages: CrateAnswer[];
+};
 
 const COMMAND_TEXT = 'bell prove';
 
@@ -35,6 +28,40 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 `;
+
+// The first entry on the way to a source of a package that is a link, relative to the package; null when none is. The
+// proof system takes neither a link nor what it leads to.
+const findLinkedSourcePath = async (
+  packageFolderPath: string,
+  sourcePath: string,
+): Promise<BellResult<string | null>> =>
+{
+  const segments = sourcePath.split('/');
+  const entryPaths = segments.map((_, i) => segments.slice(0, i + 1).join('/'));
+
+  for (const entryPath of entryPaths)
+  {
+    const path = join(packageFolderPath, entryPath);
+    const stats = await attemptFileSystemCallTolerating({
+      action: 'read',
+      path: path,
+      toleratedSystemCodes: ['ENOENT', 'ENOTDIR'],
+      call: () => lstat(path),
+    });
+
+    if (!stats.success)
+    {
+      return stats;
+    }
+
+    if (stats.value?.isSymbolicLink() === true)
+    {
+      return { success: true, value: entryPath };
+    }
+  }
+
+  return { success: true, value: null };
+};
 
 const createDefaultTacticProofs = async (
   projectFolderPath: string,
@@ -69,350 +96,199 @@ const createDefaultTacticProofs = async (
   return { success: true, value: null };
 };
 
-const reportLines = (lines: CommandEventCompilerOutput[], report: ReportCommandEvent): void =>
+// Reports a link in the way of the proofs, and writes their root where the option asks for it.
+const prepareProofsRoot = async (params: {
+  projectFolderPath: string;
+  isDefaultTacticWanted: boolean;
+  report: ReportCommandEvent;
+}): Promise<BellResult<null>> =>
 {
-  for (const line of lines)
-  {
-    report(line);
-  }
-};
+  const linkedPath = await findLinkedSourcePath(params.projectFolderPath, PROOFS_ROOT_PATH);
 
-const isPreparationKept = async (trial: TrialPlan, key: string | null): Promise<BellResult<boolean>> =>
-{
-  if (key === null)
+  if (!linkedPath.success)
   {
-    return { success: true, value: false };
+    return linkedPath;
   }
 
-  const keptKey = await loadFileTextIfPresent(trial.keyPath);
-
-  return keptKey.success ? { success: true, value: keptKey.value === key } : keptKey;
-};
-
-type TrialRound = {
-  workspace: BazelWorkspace;
-  trial: TrialPlan;
-  // Null when no preparation is kept.
-  key: string | null;
-  only: string | null;
-  context: CommandContext;
-};
-
-const findBazelEndError = (bazel: Bazel, end: BellResult<ChildProcessEnd>): BellError | null =>
-{
-  if (!end.success)
+  if (linkedPath.value !== null)
   {
-    return end.error;
-  }
-
-  if (hasSucceeded(end.value))
-  {
-    return null;
-  }
-
-  return bazel.findHostFault({ end: end.value, failedActionExitCodes: [] }) ?? {
-    code: 'build-failed',
-    message: `Bazel ${formatChildProcessOutcome(end.value)} before the trial was prepared.`,
-    fix:
-      `If you stopped it, run \`${COMMAND_TEXT}\` again. Otherwise read the output of Bazel that ${COMMAND_TEXT} reported before this error and fix the cause it names, such as a dependency whose proofs fail, then run \`${COMMAND_TEXT}\` again.`,
-  };
-};
-
-// Reports the lines of Bazel only with a fault.
-const findPreparationRunFault = async (round: TrialRound): Promise<BellError | null> =>
-{
-  // Of every run of Bazel, in their order: without a network, the sparing run alone may name the cause.
-  const lines: CommandEventCompilerOutput[] = [];
-  const runs = await runWithDownloadFallback<ChildProcessEnd>({
-    workspace: round.workspace,
-    commands: round.trial.bazelCommands,
-    timeout: null,
-    context: round.context,
-    run: (command, timeout) =>
-    {
-      return round.workspace.bazel.run({
-        command: command,
-        timeout: timeout,
-        onLine: (stream, line) =>
-        {
-          lines.push({ kind: 'compiler-output', stream: stream, line: line });
-        },
-      });
-    },
-    findOpenEnd: (end) =>
-    {
-      return hasSucceeded(end) ? null : end;
-    },
-    fallbackText: `the trial was prepared, so ${COMMAND_TEXT} prepares`,
-  });
-  const lastEnd = runs.success ? runs.value.plain ?? { success: true, value: runs.value.sparing } : runs;
-  const error = findBazelEndError(round.workspace.bazel, lastEnd);
-
-  if (error !== null)
-  {
-    reportLines(lines, round.context.report);
-  }
-
-  return error;
-};
-
-// Builds what the trial needs and writes its script, then the key that says so.
-const prepareTrial = async (round: TrialRound): Promise<BellError | null> =>
-{
-  // The key goes first, so none outlives its script.
-  const deleted = await deleteFiles([round.trial.keyPath, round.trial.scriptPath]);
-
-  if (!deleted.success)
-  {
-    return deleted.error;
-  }
-
-  const bazelFault = await findBazelFault(round.workspace, null);
-
-  if (bazelFault !== null)
-  {
-    return bazelFault;
-  }
-
-  round.context.report({ kind: 'activity', label: 'Preparing the trial with Bazel', progress: null });
-
-  const runFault = await findPreparationRunFault(round);
-
-  if (runFault !== null)
-  {
-    return runFault;
-  }
-
-  if (round.key === null)
-  {
-    return null;
-  }
-
-  const saved = await replaceFileWhole({ filePath: round.trial.keyPath, content: round.key });
-
-  return saved.success ? null : saved.error;
-};
-
-type TrialRunAnswered = {
-  isAnswered: true;
-  result: ProveResult;
-};
-
-type TrialRunUnanswered = {
-  isAnswered: false;
-  hasBeenInterrupted: boolean;
-  lines: CommandEventCompilerOutput[];
-  error: BellError;
-};
-
-type TrialRun = TrialRunAnswered | TrialRunUnanswered;
-
-const runTrial = async (round: TrialRound): Promise<TrialRun> =>
-{
-  round.context.report({ kind: 'activity', label: 'Trying the goals of the project', progress: null });
-
-  const lines: CommandEventCompilerOutput[] = [];
-  const end = await round.workspace.bazel.runTrial({
-    scriptPath: round.trial.scriptPath,
-    scriptArguments: buildTrialArguments(round.only),
-    onLine: (stream, line) =>
-    {
-      lines.push({ kind: 'compiler-output', stream: stream, line: line });
-    },
-  });
-
-  if (!end.success)
-  {
-    return { isAnswered: false, hasBeenInterrupted: false, lines: lines, error: end.error };
-  }
-
-  const errorLines = lines.filter((line) => line.stream === 'stderr').map((line) => line.line);
-  const result = readTrial({
-    text: errorLines.join('\n'),
-    end: end.value,
-    bazelPackage: round.trial.bazelPackage,
-  });
-
-  if (result !== null)
-  {
-    return { isAnswered: true, result: result };
-  }
-
-  return {
-    isAnswered: false,
-    hasBeenInterrupted: isInterrupted(end.value),
-    lines: lines,
-    error: round.workspace.bazel.findTrialHostFault(end.value) ?? {
-      code: 'build-failed',
-      message: `The trial ${formatChildProcessOutcome(end.value)} without an answer of Rattle.`,
-      fix:
-        `If you stopped it, run \`${COMMAND_TEXT}\` again. Otherwise read the output that ${COMMAND_TEXT} reported before this error, fix the cause it names, then run \`${COMMAND_TEXT}\` again.`,
-    },
-  };
-};
-
-const finishTrial = (run: TrialRun, report: ReportCommandEvent): BellResult<ProveResult> =>
-{
-  if (run.isAnswered)
-  {
-    return { success: true, value: run.result };
-  }
-
-  reportLines(run.lines, report);
-
-  return { success: false, error: run.error };
-};
-
-// A kept preparation whose trial gives no answer may be damaged, such as by a removed output of Bazel, so the trial is
-// prepared anew once.
-const proveRound = async (round: TrialRound): Promise<BellResult<ProveResult>> =>
-{
-  const { report } = round.context;
-  const kept = await isPreparationKept(round.trial, round.key);
-
-  if (!kept.success)
-  {
-    return kept;
-  }
-
-  if (kept.value)
-  {
-    const keptRun = await runTrial(round);
-
-    if (keptRun.isAnswered || keptRun.hasBeenInterrupted)
-    {
-      return finishTrial(keptRun, report);
-    }
-
-    report({
+    params.report({
       kind: 'notice',
-      text: `The kept preparation gave no answer of Rattle, so ${COMMAND_TEXT} prepares the trial anew.`,
+      text:
+        `${linkedPath.value} is a link, and bell reads no link, so no proof it leads to counts. Put the files themselves in its place.`,
     });
+
+    return { success: true, value: null };
   }
 
-  const preparationFault = await prepareTrial(round);
-
-  if (preparationFault !== null)
-  {
-    return { success: false, error: preparationFault };
-  }
-
-  return finishTrial(await runTrial(round), report);
+  return params.isDefaultTacticWanted
+    ? createDefaultTacticProofs(params.projectFolderPath, params.report)
+    : { success: true, value: null };
 };
 
-const formatCountLine = (result: ProveResult): string =>
+const isProofsRootMissing = async (projectFolderPath: string): Promise<boolean> =>
 {
-  const holeCount = result.goals.filter((goal) => goal.kind === 'hole').length;
-  const goalCount = result.goals.length - holeCount;
-  const counts: string[] = [];
+  const path = join(projectFolderPath, PROOFS_ROOT_PATH);
+  const stats = await attemptFileSystemCallTolerating({
+    action: 'read',
+    path: path,
+    toleratedSystemCodes: ['ENOENT'],
+    call: () => lstat(path),
+  });
 
-  if (goalCount > 0)
+  return stats.success && stats.value === null;
+};
+
+const getOpenGoalCount = (crate: CrateAnswer): number =>
+{
+  return crate.answer.state === 'refused' && crate.answer.cause.kind === 'goals-unproved'
+    ? crate.answer.cause.goalCount
+    : 0;
+};
+
+// The packages the run did not decide because it ended at what it found in another one. Nothing is wrong with them, and
+// a run without that finding decides them. Empty when no finding explains why a package is undecided.
+const listUnreachedPackages = (packages: CrateAnswer[]): CrateAnswer[] =>
+{
+  const hasFinding = packages.some(({ answer }) =>
   {
-    counts.push(formatCount(goalCount, 'open goal', 'open goals'));
+    return answer.state === 'refused' && answer.cause.kind !== 'dependency-refused';
+  });
+
+  return hasFinding ? packages.filter((crate) => crate.answer.state === 'undecided') : [];
+};
+
+// The packages without a proof for another cause than an open goal, of their own or of another package.
+const listStoppedPackages = (packages: CrateAnswer[]): CrateAnswer[] =>
+{
+  const unreached = listUnreachedPackages(packages);
+
+  return packages.filter((crate) =>
+  {
+    switch (crate.answer.state)
+    {
+      case 'accepted':
+        return false;
+      case 'refused':
+        return crate.answer.cause.kind === 'source-rejected';
+      case 'undecided':
+        return !unreached.includes(crate);
+      case 'uncheckable':
+        return true;
+    }
+  });
+};
+
+const formatPackageText = (crate: CrateAnswer): string =>
+{
+  const { answer } = crate;
+  const text = answer.state === 'refused' && answer.cause.kind === 'goals-unproved'
+    ? formatUnprovedGoals({ cause: answer.cause, singular: 'open goal', plural: 'open goals' })
+    : formatCheckAnswer(answer);
+
+  return `${formatPackageVersionDisplayName(crate.name, crate.version)}: ${text}`;
+};
+
+const formatCountLine = (packages: CrateAnswer[]): string =>
+{
+  const goalCount = packages.reduce((count, crate) => count + getOpenGoalCount(crate), 0);
+  const stoppedCount = listStoppedPackages(packages).length;
+  const goalText = goalCount === 0 ? 'No goal open' : formatCount(goalCount, 'open goal', 'open goals');
+
+  return stoppedCount === 0
+    ? `${goalText}.`
+    : `${goalText}, and ${formatCount(stoppedCount, 'package', 'packages')} without a proof for another cause.`;
+};
+
+const formatUnreachedLines = (unreached: CrateAnswer[]): string[] =>
+{
+  if (unreached.length === 0)
+  {
+    return [];
   }
 
-  if (holeCount > 0)
-  {
-    counts.push(formatCount(holeCount, 'hole', 'holes'));
-  }
+  const names = unreached.map((crate) => formatPackageVersionDisplayName(crate.name, crate.version)).join(', ');
 
-  if (result.mistakes.length > 0)
-  {
-    counts.push(formatCount(result.mistakes.length, 'mistake', 'mistakes'));
-  }
-
-  if (result.unprintedErrorCount > 0)
-  {
-    counts.push(`${formatCount(result.unprintedErrorCount, 'more error', 'more errors')} that Rattle did not print`);
-  }
-
-  return counts.length === 0 ? 'No goal open.' : `${counts.join(', ')}.`;
+  return [
+    `The proof ended there, before it decided ${formatCount(unreached.length, 'package', 'packages')}: ${names}.`,
+  ];
 };
 
 export const proveCommand: Command<'prove', ProveResult> = {
   run: async (input, context) =>
   {
-    const installed = await loadInstalledCrates(context.cwd, COMMAND_TEXT);
+    const opened = await openProofRun({ context: context, commandText: COMMAND_TEXT });
 
-    if (!installed.success)
+    if (!opened.success)
     {
-      return installed;
+      return opened;
     }
 
-    const linkedProofsPath = await findLinkedSourcePath(installed.value.project.folderPath, PROOFS_ROOT_PATH);
+    const { project, proofSystem, run } = opened.value;
+    const proofsRoot = await prepareProofsRoot({
+      projectFolderPath: project.folderPath,
+      isDefaultTacticWanted: input.options['default-tactic'],
+      report: context.report,
+    });
 
-    if (!linkedProofsPath.success)
+    if (!proofsRoot.success)
     {
-      return linkedProofsPath;
+      return proofsRoot;
     }
 
-    if (linkedProofsPath.value !== null)
+    const workFolderPath = join(project.folderPath, compilerCommands[COMMAND_TEXT].outputFolderPath);
+    const workFolder = await createFolder({ folderPath: workFolderPath });
+
+    if (!workFolder.success)
+    {
+      return workFolder;
+    }
+
+    context.report({ kind: 'activity', label: 'Trying the goals of the project', progress: null });
+
+    const outcome = await proofSystem.proveProject({ ...run, workFolderPath: workFolderPath, timeoutSeconds: null });
+
+    if (!outcome.success)
+    {
+      return outcome;
+    }
+
+    const packages = outcome.value.crates;
+    const rootCrate = packages.at(-1);
+    const hasOpenRootGoal = rootCrate !== undefined && getOpenGoalCount(rootCrate) > 0;
+
+    if (hasOpenRootGoal && await isProofsRootMissing(project.folderPath))
     {
       context.report({
         kind: 'notice',
         text:
-          `${linkedProofsPath.value} is a link, and bell reads no link, so no proof it leads to counts. Put the files themselves in its place.`,
+          `The project has no ${PROOFS_ROOT_PATH}. Run \`${COMMAND_TEXT} --default-tactic\` to write it, so that a tactic tries every goal.`,
       });
     }
 
-    if (input.options['default-tactic'] && linkedProofsPath.value === null)
-    {
-      const proofs = await createDefaultTacticProofs(installed.value.project.folderPath, context.report);
-
-      if (!proofs.success)
-      {
-        return proofs;
-      }
-    }
-
-    const workspace = await openBazelWorkspace({
-      installed: installed.value,
-      commandText: COMMAND_TEXT,
-      timeout: null,
-      context: context,
-    });
-
-    if (!workspace.success)
-    {
-      return workspace;
-    }
-
-    const { plan, integrities, ownSourcePaths } = workspace.value;
-    const trial = planTrial(plan);
-    const key = formatPreparationKey({
-      workspace: plan,
-      trial: trial,
-      lockfile: installed.value.lockfile,
-      integrities: integrities,
-      ownSourcePaths: ownSourcePaths,
-    });
-    const proved = await proveRound({
-      workspace: workspace.value,
-      trial: trial,
-      key: key,
-      only: input.options.only,
-      context: context,
-    });
-
-    const isProofsRootMissing = linkedProofsPath.value === null && !ownSourcePaths.includes(PROOFS_ROOT_PATH);
-
-    if (proved.success && isDefaultTacticAdvised(proved.value) && isProofsRootMissing)
-    {
-      context.report({
-        kind: 'notice',
-        text:
-          `The project has no ${PROOFS_ROOT_PATH}. Run \`${COMMAND_TEXT} --default-tactic\` to write it with the line Rattle advises, so that a tactic tries every goal.`,
-      });
-    }
-
-    return proved;
+    return { success: true, value: { packages: packages } };
   },
   text: (result) =>
   {
-    const summary = `${formatCountLine(result)}
-Only \`bell check\` gives the verdict.`;
+    const unreached = listUnreachedPackages(result.packages);
+    const packageTexts = result.packages
+      .filter((crate) => crate.answer.state !== 'accepted' && !unreached.includes(crate))
+      .map(formatPackageText);
+    const summaryLines = [
+      formatCountLine(result.packages),
+      ...formatUnreachedLines(unreached),
+      'Only `bell check` gives the verdict.',
+    ];
 
-    return [...result.reports, summary].join('\n\n');
+    return [...packageTexts, summaryLines.join('\n')].join('\n\n');
   },
-  exitStatus: getProveExitStatus,
+  exitStatus: (result) =>
+  {
+    if (listStoppedPackages(result.packages).length > 0)
+    {
+      return 1;
+    }
+
+    return result.packages.every((crate) => crate.answer.state === 'accepted') ? 0 : 2;
+  },
 };

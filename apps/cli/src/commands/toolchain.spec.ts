@@ -1,1166 +1,672 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { LockedToolchain, Lockfile } from '@rattlebell/contract/lockfile';
-import type { IndexToolchain, RattleRevision, ToolchainIndexDocument } from '@rattlebell/contract/toolchains';
-import type { Integrity } from '@rattlebell/contract/versions';
+import type { ImportedToolchain, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
+import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 
 import type { AskPerson, CommandContext, CommandEvent } from '../command.ts';
-import type { ProofKitStore, ToolchainStore } from '../lib/toolchain-store.ts';
-import type { ProofKitState } from '../resolve/proof-kit-state.ts';
+import type { CompilerStore } from '../lib/compiler-store.ts';
+import type { UnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import type { ToolchainInstallResult } from './toolchain.ts';
 
+import { buildBytesAnswer, buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { compilerPinSchema } from '@rattlebell/contract/compilers';
 import {
-  buildToolchainTarball,
-  buildZstdArchive,
-  PROOF_KIT_FIXTURE_ENTRIES,
-  TOOLCHAIN_FIXTURE_ENTRIES,
-} from '@rattlebell/archive/archive.fixtures';
-import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
+  buildSpecAnthropicCompiler,
+  buildSpecFoundationCompiler,
+  SPEC_FOUNDATION_COMMIT,
+} from '@rattlebell/contract/compilers.fixtures';
 import {
-  buildBytesAnswer,
-  buildJsonAnswer,
-  fakeRegistry,
-  UNREACHABLE_ANSWER,
-} from '@rattlebell/contract/client.fixtures';
-import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
+  buildSpecIntegrity,
+  buildSpecToolchainBuild,
+  SPEC_BUILD_ARCHIVE,
+} from '@rattlebell/contract/listed-toolchains.fixtures';
+import { LOCKFILE_FILE_NAME, lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { buildProofKitArchivePath } from '@rattlebell/contract/registry-layout';
-import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
-import { buildSpecIndexToolchain } from '@rattlebell/contract/toolchains.fixtures';
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { buildCompilerArchivePath } from '@rattlebell/contract/registry-layout';
+import { versionSchema } from '@rattlebell/contract/versions';
 
+import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
 import { saveLockfile } from '../lib/lockfile.ts';
 import { saveManifest } from '../lib/project.ts';
-import { createPackageStore } from '../lib/store.ts';
-import { createProofKitStore, createToolchainStore } from '../lib/toolchain-store.ts';
-import { buildSpecCommandContextFromFetch, buildSpecPerson } from '../testing/command-context.ts';
+import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { buildSpecCommandContextFromFetch, buildSpecPerson, listSpecNoticeTexts } from '../testing/command-context.ts';
 import {
-  buildLockedRegistryPackage,
-  buildSpecIndexDocument,
-  buildSpecLockfile,
-  buildSpecManifest,
-} from '../testing/dependency-commands.ts';
-import { buildSpecAcceptedCheck } from '../testing/index-versions.ts';
-import { loadPermissionBits } from '../testing/permission-bits.ts';
+  specBuildBytes,
+  specListedRelease,
+  specLockedRelease,
+  specProofKitBytes,
+} from '../testing/compiler-release.ts';
+import { buildSpecCrateManifest, buildSpecRegistryEntry, SPEC_PIN } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
 
-const TARGET = 'x86_64-linux';
-const NEWEST_RATTLE = rattleRevisionSchema.parse('a'.repeat(40));
-const PINNED_RATTLE = rattleRevisionSchema.parse('b'.repeat(40));
-const UNKNOWN_RATTLE = rattleRevisionSchema.parse('c'.repeat(40));
-const NEWEST_VERIFIED_AT = '2026-03-02T10:00:00.000Z';
-const PINNED_VERIFIED_AT = '2026-02-01T10:00:00.000Z';
+// The rule for a locked version has its own spec; here only what the command makes of its answer counts.
+vi.mock('../resolve/locked-versions.ts', () =>
+{
+  return { listUnprovedLockedVersions: vi.fn() };
+});
 
-const ARCHIVE_BYTES = buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES);
-const ARCHIVE_INTEGRITY: Integrity = computeIntegrity(ARCHIVE_BYTES);
-const NEWEST_LOCKED: LockedToolchain = { rattle: NEWEST_RATTLE, target: TARGET, integrity: ARCHIVE_INTEGRITY };
-const OTHER_ARCHIVE_BYTES = buildToolchainTarball([
-  ...TOOLCHAIN_FIXTURE_ENTRIES,
-  { path: 'NOTICE.old', type: 'File', mode: 0o644, body: 'Other notice' },
-]);
+vi.mock('./install.ts', () =>
+{
+  return { buildRunDocumentLoader: vi.fn(), loadAnsweredLockedVersions: vi.fn(() => Promise.resolve([])) };
+});
 
-const emptyPinChangeReport = { unproved: [], unchecked: [] };
+const LIST_PATH = '/api/v1/toolchain-list';
 
-const FROZEN_MODES: {
-  label: string;
-  frozen: boolean | null;
-  env: Record<string, string>;
-}[] = [
+const NEWEST_TEXT = 'Rattle Foundation 0.1.0-preview.3';
+const OLDER_PIN = compilerPinSchema.parse('rattle-foundation@0.1.0-preview.2');
+const UNKNOWN_PIN = compilerPinSchema.parse('rattle-foundation@0.0.1');
+
+const NEWEST = specListedRelease;
+const OLDER: ImportedToolchain = {
+  ...specListedRelease,
+  compiler: buildSpecFoundationCompiler('0.1.0-preview.2', 'a'.repeat(40)),
+  importedAt: '2026-11-21T10:00:00.000Z',
+};
+const NEWEST_LOCKED: LockedCompilerToolchain = specLockedRelease;
+const OLDER_LOCKED: LockedCompilerToolchain = { ...specLockedRelease, compiler: OLDER.compiler };
+
+const BUILT: ListedToolchain = {
+  kind: 'built',
+  compiler: buildSpecAnthropicCompiler(),
+  archive: SPEC_BUILD_ARCHIVE,
+  builds: [buildSpecToolchainBuild('first'), buildSpecToolchainBuild('second')],
+  verifiedAt: '2026-12-24T10:00:00.000Z',
+};
+
+const NOTHING_UNPROVED: UnprovedLockedVersions = { unproved: [], unchecked: [] };
+const GEOMETRY = packageNameSchema.parse('geometry');
+const GEOMETRY_UNPROVED: UnprovedLockedVersions = {
+  unproved: [{ name: GEOMETRY, version: versionSchema.parse('1.0.0'), reason: { kind: 'unpublished' } }],
+  unchecked: [{
+    name: packageNameSchema.parse('shapes'),
+    error: { code: 'registry-unreachable', message: 'No answer.', fix: 'Check the network.' },
+  }],
+};
+
+const FROZEN_MODES: { label: string; frozen: boolean | null; env: Record<string, string>; }[] = [
   { label: '--frozen-lockfile', frozen: true, env: {} },
   { label: 'CI=true', frozen: null, env: { CI: 'true' } },
 ];
 
-const KIT_ARCHIVE_BYTES = buildZstdArchive(PROOF_KIT_FIXTURE_ENTRIES);
-const KIT_INTEGRITY: Integrity = computeIntegrity(KIT_ARCHIVE_BYTES);
-
-const newestListing = {
-  rattle: NEWEST_RATTLE,
-  verifiedAt: NEWEST_VERIFIED_AT,
-  archive: { integrity: ARCHIVE_INTEGRITY, sizeBytes: ARCHIVE_BYTES.length },
-};
-const pinnedListing = { ...newestListing, rattle: PINNED_RATTLE, verifiedAt: PINNED_VERIFIED_AT };
-const listedKit = { integrity: KIT_INTEGRITY, sizeBytes: KIT_ARCHIVE_BYTES.length };
-
-const NEWEST_ENTRY = buildSpecIndexToolchain({ ...newestListing, proofKit: null });
-const PINNED_ENTRY = buildSpecIndexToolchain({ ...pinnedListing, proofKit: null });
-const NEWEST_ENTRY_WITH_KIT = buildSpecIndexToolchain({ ...newestListing, proofKit: listedKit });
-const PINNED_ENTRY_WITH_KIT = buildSpecIndexToolchain({ ...pinnedListing, proofKit: listedKit });
-
-const PROOF_KIT_STATE_CASES: {
-  state: ProofKitState;
-  label: string;
-}[] = [
-  { state: 'none', label: 'no kit' },
-  { state: 'not-installed', label: 'kit not installed' },
-  { state: 'installed', label: 'kit installed' },
-  { state: 'outdated', label: 'kit outdated' },
-  { state: 'incomplete', label: 'kit incomplete' },
-  { state: 'unlisted', label: 'kit unlisted' },
-];
-
-const buildIndexDocument = (toolchains: IndexToolchain[]): ToolchainIndexDocument =>
+const withoutProofKit = (toolchain: ImportedToolchain): ImportedToolchain =>
 {
-  return { toolchains: toolchains };
+  return { ...toolchain, archives: { ...toolchain.archives, proofKit: null } };
 };
 
-const archivePathOf = (rattle: RattleRevision): string =>
+const buildPathOf = (toolchain: LockedCompilerToolchain): string =>
 {
-  return `/registry/toolchains/${TARGET}/${rattle}.tgz`;
+  return buildCompilerArchivePath({
+    kind: 'build',
+    compiler: toolchain.compiler,
+    integrity: toolchain.buildIntegrity,
+  });
 };
 
-const kitArchivePathOf = (rattle: RattleRevision): string =>
+const proofKitPathOf = (toolchain: ImportedToolchain): string =>
 {
-  return buildProofKitArchivePath({ target: TARGET, rattle: rattle, proofKitIntegrity: KIT_INTEGRITY });
+  return buildCompilerArchivePath({
+    kind: 'proof-kit',
+    compiler: toolchain.compiler,
+    integrity: specLockedRelease.proofKitIntegrity,
+  });
 };
 
-const reportedEvents: CommandEvent[] = [];
-
-const answerIndex = (toolchains: IndexToolchain[]): void =>
+const answerList = (toolchains: ListedToolchain[]): void =>
 {
-  fakeRegistry.answerRoute('GET /api/v1/toolchains', [buildJsonAnswer(200, buildIndexDocument(toolchains))]);
+  fakeRegistry.answerRoute(`GET ${LIST_PATH}`, [buildJsonAnswer(200, { toolchains: toolchains })]);
 };
 
-const answerArchive = (path: string, bytes: Buffer): void =>
+const listRequestPaths = (): string[] =>
 {
-  fakeRegistry.answerRoute(`GET ${path}`, [buildBytesAnswer(200, bytes)]);
-};
-
-const listArchiveRequestPaths = (): string[] =>
-{
-  return fakeRegistry.requests.map((request) => request.path).filter((path) => path.startsWith('/registry/'));
-};
-
-// Forgets every request, archive, and event, then lists the toolchains and serves the archives of both.
-const resetSpecRegistry = (toolchains: IndexToolchain[]): void =>
-{
-  fakeRegistry.reset();
-  answerArchive(archivePathOf(NEWEST_RATTLE), ARCHIVE_BYTES);
-  answerArchive(archivePathOf(PINNED_RATTLE), ARCHIVE_BYTES);
-  answerArchive(kitArchivePathOf(NEWEST_RATTLE), KIT_ARCHIVE_BYTES);
-  answerArchive(kitArchivePathOf(PINNED_RATTLE), KIT_ARCHIVE_BYTES);
-  reportedEvents.splice(0);
-  answerIndex(toolchains);
+  return fakeRegistry.requests.map((request) => request.path);
 };
 
 type SpecWorld = {
   folderPath: string;
   storeRootPath: string;
-  toolchains: ToolchainStore;
-  proofKits: ProofKitStore;
+  compilers: CompilerStore;
+  events: CommandEvent[];
 };
 
 const setUpSpecWorld = async (): Promise<SpecWorld> =>
 {
-  const folderPath = await createTemporaryFolder();
   const storeRootPath = await createTemporaryFolder();
 
   return {
-    folderPath: folderPath,
+    folderPath: await createTemporaryFolder(),
     storeRootPath: storeRootPath,
-    toolchains: createToolchainStore(storeRootPath),
-    proofKits: createProofKitStore(await createTemporaryFolder()),
+    compilers: createCompilerStore(storeRootPath),
+    events: [],
   };
 };
 
-const buildSpecContext = (world: SpecWorld, env: Record<string, string>): CommandContext =>
+const writeManifest = async (world: SpecWorld, pin: CompilerPin | null, name = 'app'): Promise<void> =>
+{
+  getSpecValue(
+    await saveManifest({
+      folderPath: world.folderPath,
+      manifest: buildSpecCrateManifest({ name: name, rattle: pin }),
+    }),
+  );
+};
+
+const writeLockfile = async (
+  world: SpecWorld,
+  toolchain: LockedCompilerToolchain | null,
+  packageNames: string[] = [GEOMETRY],
+): Promise<void> =>
+{
+  const lockfile = lockfileFormat2Schema.parse({
+    formatVersion: 2,
+    ...(toolchain === null ? {} : { toolchain: toolchain }),
+    packages: Object.fromEntries(packageNames.map((name) => [name, buildSpecRegistryEntry([])])),
+  });
+
+  getSpecValue(await saveLockfile({ projectFolderPath: world.folderPath, lockfile: lockfile }));
+};
+
+const setUpProject = async (params: {
+  pin: CompilerPin | null;
+  // Left out, the project has no lockfile; null for one that locks no toolchain.
+  locked?: LockedCompilerToolchain | null;
+}): Promise<SpecWorld> =>
+{
+  const world = await setUpSpecWorld();
+  await writeManifest(world, params.pin);
+
+  if (params.locked !== undefined)
+  {
+    await writeLockfile(world, params.locked);
+  }
+
+  return world;
+};
+
+const buildSpecContext = (world: SpecWorld, env: Record<string, string> = {}): CommandContext =>
 {
   return buildSpecCommandContextFromFetch({
     cwd: world.folderPath,
     env: env,
     fetch: fakeRegistry.fetch,
-    store: createPackageStore('/nowhere/store'),
-    toolchains: world.toolchains,
-    proofKits: world.proofKits,
+    compilers: world.compilers,
     report: (event) =>
     {
-      reportedEvents.push(event);
+      world.events.push(event);
     },
   });
 };
 
-const runInstall = (params: {
-  world: SpecWorld;
+const runInstall = (world: SpecWorld, params: {
   positionals?: string[];
+  isProofKitWanted?: boolean;
   frozen?: boolean | null;
   env?: Record<string, string>;
-  isProofKitRequested?: boolean;
   askPerson?: AskPerson;
-}): Promise<BellResult<ToolchainInstallResult>> =>
+} = {}): Promise<BellResult<ToolchainInstallResult>> =>
 {
-  const context = buildSpecContext(params.world, params.env ?? {});
-
   return toolchainInstallCommand.run(
     {
-      options: { 'proof-kit': params.isProofKitRequested ?? false, 'frozen-lockfile': params.frozen ?? null },
+      options: { 'proof-kit': params.isProofKitWanted ?? false, 'frozen-lockfile': params.frozen ?? null },
       positionals: params.positionals ?? [],
     },
-    { ...context, askPerson: params.askPerson ?? null },
+    { ...buildSpecContext(world, params.env), askPerson: params.askPerson ?? null },
   );
 };
 
-const writeManifest = async (params: {
-  folderPath: string;
-  rattle: RattleRevision | null;
-  unsafeDependencies?: Record<string, string>;
-}): Promise<void> =>
+const readProjectFile = async (world: SpecWorld, name: string): Promise<unknown> =>
 {
-  const manifest = {
-    ...buildSpecManifest({}, { unsafeDependencies: params.unsafeDependencies ?? {} }),
-    rattle: params.rattle,
-  };
-
-  expect(await saveManifest({ folderPath: params.folderPath, manifest: manifest })).toEqual({
-    success: true,
-    value: null,
-  });
-};
-
-const writeLockfile = async (folderPath: string, lockfile: Lockfile): Promise<void> =>
-{
-  expect(await saveLockfile({ projectFolderPath: folderPath, lockfile: lockfile })).toEqual({
-    success: true,
-    value: null,
-  });
-};
-
-const readTextOrNull = (filePath: string): Promise<string | null> =>
-{
-  return readFile(filePath, 'utf8').catch(() => null);
-};
-
-const readJsonFile = async (filePath: string): Promise<unknown> =>
-{
-  const text = await readFile(filePath, 'utf8');
-  const parsed: unknown = JSON.parse(text);
+  const parsed: unknown = JSON.parse(await readFile(join(world.folderPath, name), 'utf8'));
 
   return parsed;
 };
 
-type ProjectFileTexts = {
-  manifest: string | null;
-  lockfile: string | null;
-};
-
-const readProjectFileTexts = async (folderPath: string): Promise<ProjectFileTexts> =>
+const readProjectTexts = async (world: SpecWorld): Promise<(string | null)[]> =>
 {
-  return {
-    manifest: await readTextOrNull(join(folderPath, MANIFEST_FILE_NAME)),
-    lockfile: await readTextOrNull(join(folderPath, LOCKFILE_FILE_NAME)),
-  };
-};
-
-// The folders of the toolchains in the store, as `<rattle>/<integrity in hex>`.
-const listStoredToolchainFolderPaths = async (storeRootPath: string): Promise<string[]> =>
-{
-  const targetFolderPath = join(storeRootPath, TARGET);
-  const rattleNames = await readdir(targetFolderPath).catch(() => []);
-  const folderPaths = await Promise.all(rattleNames.map(async (rattleName) =>
+  return Promise.all([MANIFEST_FILE_NAME, LOCKFILE_FILE_NAME].map((name) =>
   {
-    const integrityNames = await readdir(join(targetFolderPath, rattleName));
-
-    return integrityNames.map((integrityName) => join(rattleName, integrityName));
+    return readFile(join(world.folderPath, name), 'utf8').catch(() => null);
   }));
-
-  return folderPaths.flat();
 };
 
-const buildManifestPath = (world: SpecWorld): string => join(world.folderPath, MANIFEST_FILE_NAME);
-const buildLockfilePath = (world: SpecWorld): string => join(world.folderPath, LOCKFILE_FILE_NAME);
+beforeEach(() =>
+{
+  fakeRegistry.reset();
+  answerList([BUILT, NEWEST, OLDER]);
+
+  for (const toolchain of [NEWEST_LOCKED, OLDER_LOCKED])
+  {
+    fakeRegistry.answerRoute(`GET ${buildPathOf(toolchain)}`, [buildBytesAnswer(200, specBuildBytes)]);
+  }
+
+  for (const toolchain of [NEWEST, OLDER])
+  {
+    fakeRegistry.answerRoute(`GET ${proofKitPathOf(toolchain)}`, [buildBytesAnswer(200, specProofKitBytes)]);
+  }
+
+  vi.mocked(listUnprovedLockedVersions).mockReset().mockReturnValue(NOTHING_UNPROVED);
+});
 
 describe('toolchainInstallCommand', () =>
 {
-  beforeEach(() =>
+  it('installs the newest release into a project without a pin, and writes the pin and the lock entry', async () =>
   {
-    resetSpecRegistry([NEWEST_ENTRY, PINNED_ENTRY]);
-  });
+    const world = await setUpProject({ pin: null });
 
-  it('installs the newest toolchain without an argument and no pin, and writes the pin and the lockfile', async () =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: null });
+    const result = getSpecValue(await runInstall(world));
 
-    const installed = await runInstall({ world: world });
-
-    expect(installed).toEqual({
-      success: true,
-      value: {
-        toolchain: { rattle: NEWEST_RATTLE, target: TARGET, integrity: ARCHIVE_INTEGRITY },
-        installed: true,
-        proofKit: null,
-        ...emptyPinChangeReport,
-      },
+    expect(result).toEqual({
+      toolchain: NEWEST_LOCKED,
+      installed: true,
+      proofKit: null,
+      ...NOTHING_UNPROVED,
     });
-    expect(installed.success && toolchainInstallCommand.text(installed.value)).toBe(
-      `Installed: the toolchain of Rattle ${NEWEST_RATTLE} for ${TARGET}.`,
-    );
-    expect(await readJsonFile(buildManifestPath(world))).toMatchObject({ rattle: NEWEST_RATTLE });
-    expect(await readJsonFile(buildLockfilePath(world))).toMatchObject({
-      toolchain: { rattle: NEWEST_RATTLE, target: TARGET, integrity: ARCHIVE_INTEGRITY },
-    });
-    expect(await world.toolchains.has(NEWEST_LOCKED)).toBe(true);
-  });
-
-  it('reports the download as an activity before it fetches the archive', async () =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: null });
-
-    await runInstall({ world: world });
-
-    expect(reportedEvents).toEqual([{ kind: 'activity', label: 'Downloading the toolchain', progress: null }]);
-  });
-
-  it('installs the pinned commit without an argument', async () =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: PINNED_RATTLE });
-
-    const installed = await runInstall({ world: world });
-
-    expect(installed).toEqual({
-      success: true,
-      value: {
-        toolchain: { rattle: PINNED_RATTLE, target: TARGET, integrity: ARCHIVE_INTEGRITY },
-        installed: true,
-        proofKit: null,
-        ...emptyPinChangeReport,
-      },
-    });
-    expect(await readJsonFile(buildManifestPath(world))).toMatchObject({ rattle: PINNED_RATTLE });
-    expect(await readJsonFile(buildLockfilePath(world))).toMatchObject({ toolchain: { rattle: PINNED_RATTLE } });
-  });
-
-  it('installs the commit given instead of the pin and rewrites the pin to it', async () =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: PINNED_RATTLE });
-
-    const installed = await runInstall({ world: world, positionals: [NEWEST_RATTLE] });
-
-    expect(installed).toEqual({
-      success: true,
-      value: {
-        toolchain: { rattle: NEWEST_RATTLE, target: TARGET, integrity: ARCHIVE_INTEGRITY },
-        installed: true,
-        proofKit: null,
-        ...emptyPinChangeReport,
-      },
-    });
-    expect(await readJsonFile(buildManifestPath(world))).toMatchObject({ rattle: NEWEST_RATTLE });
-    expect(await readJsonFile(buildLockfilePath(world))).toMatchObject({ toolchain: { rattle: NEWEST_RATTLE } });
-  });
-
-  it('answers installed false for a toolchain the store holds, and fetches no archive', async () =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: null });
-    await world.toolchains.add({
-      key: { target: TARGET, rattle: NEWEST_RATTLE, integrity: ARCHIVE_INTEGRITY },
-      archive: Readable.from([ARCHIVE_BYTES]),
-      expectedIntegrity: ARCHIVE_INTEGRITY,
-      expectedSizeBytes: null,
-    });
-
-    const installed = await runInstall({ world: world });
-
-    expect(installed).toEqual({
-      success: true,
-      value: {
-        toolchain: { rattle: NEWEST_RATTLE, target: TARGET, integrity: ARCHIVE_INTEGRITY },
-        installed: false,
-        proofKit: null,
-        ...emptyPinChangeReport,
-      },
-    });
-    expect(installed.success && toolchainInstallCommand.text(installed.value)).toBe(
-      `Found in the store: the toolchain of Rattle ${NEWEST_RATTLE} for ${TARGET}.`,
-    );
-    expect(listArchiveRequestPaths()).toEqual([]);
-    expect(reportedEvents).toEqual([]);
-  });
-
-  it('answers invalid-request for an argument that is not a commit, without reading the index', async () =>
-  {
-    const world = await setUpSpecWorld();
-
-    const installed = await runInstall({ world: world, positionals: ['not-a-commit'] });
-
-    expect(installed).toMatchObject({ success: false, error: { code: 'invalid-request' } });
-    expect(fakeRegistry.requests).toEqual([]);
-  });
-
-  it('answers toolchain-not-found with an empty index, and names RATTLE_HOME as the fix', async () =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: null });
-    answerIndex([]);
-    const before = await readProjectFileTexts(world.folderPath);
-
-    const installed = await runInstall({ world: world });
-
-    expect(installed).toEqual({
-      success: false,
-      error: {
-        code: 'toolchain-not-found',
-        message: 'The registry has not verified a toolchain of Rattle yet.',
-        fix:
-          'Run the command again once the registry lists a toolchain in bell toolchain ls. RATTLE_HOME still works: set it to the folder rattle of a checkout of the Rattle repository in which the compiler was built.',
-      },
-    });
-    expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
-  });
-
-  it('answers toolchain-not-found for an unlisted commit, and names the newest commit as the fix', async () =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: null });
-
-    const installed = await runInstall({ world: world, positionals: [UNKNOWN_RATTLE] });
-
-    expect(installed).toEqual({
-      success: false,
-      error: {
-        code: 'toolchain-not-found',
-        message: `The registry has verified no toolchain of Rattle ${UNKNOWN_RATTLE} for ${TARGET}.`,
-        fix:
-          `Install the newest verified toolchain with \`bell toolchain install ${NEWEST_RATTLE}\`, or pick another from bell toolchain ls.`,
-      },
-    });
-  });
-
-  it('answers integrity-mismatch for a lockfile that locks another integrity, and changes no file', async () =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: null });
-    await writeLockfile(world.folderPath, {
-      formatVersion: 1,
+    expect(toolchainInstallCommand.text(result)).toBe(`Installed: the toolchain of ${NEWEST_TEXT}.`);
+    expect(await readProjectFile(world, MANIFEST_FILE_NAME)).toMatchObject({ rattle: SPEC_PIN });
+    expect(await readProjectFile(world, LOCKFILE_FILE_NAME)).toEqual({
+      formatVersion: 2,
+      toolchain: NEWEST_LOCKED,
       packages: {},
-      toolchain: { rattle: NEWEST_RATTLE, target: TARGET, integrity: computeIntegrity(Buffer.from('other')) },
     });
-    const before = await readProjectFileTexts(world.folderPath);
-
-    const installed = await runInstall({ world: world });
-
-    expect(installed).toMatchObject({ success: false, error: { code: 'integrity-mismatch' } });
-    expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
-    expect(await world.toolchains.has(NEWEST_LOCKED)).toBe(false);
-    expect(listArchiveRequestPaths()).toEqual([]);
+    expect(await world.compilers.has(toLockedBuild(NEWEST_LOCKED))).toBe(true);
+    expect(await world.compilers.has(NEWEST_LOCKED)).toBe(false);
+    expect(world.events).toEqual([
+      { kind: 'activity', label: `Downloading and unpacking the toolchain of ${NEWEST_TEXT}`, progress: null },
+    ]);
   });
 
-  it('answers integrity-mismatch for an archive that does not match the index, and leaves no folder', async () =>
+  it('keeps the pin of the project and locks its toolchain', async () =>
   {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: null });
-    answerArchive(archivePathOf(NEWEST_RATTLE), OTHER_ARCHIVE_BYTES);
-    const before = await readProjectFileTexts(world.folderPath);
+    const world = await setUpProject({ pin: OLDER_PIN });
 
-    const installed = await runInstall({ world: world });
-
-    expect(installed).toMatchObject({ success: false, error: { code: 'integrity-mismatch' } });
-    expect(await world.toolchains.has(NEWEST_LOCKED)).toBe(false);
-    expect(await listStoredToolchainFolderPaths(world.storeRootPath)).toEqual([]);
-    expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
+    expect(getSpecValue(await runInstall(world)).toolchain).toEqual(OLDER_LOCKED);
+    expect(await readProjectFile(world, MANIFEST_FILE_NAME)).toMatchObject({ rattle: OLDER_PIN });
+    expect(await readProjectFile(world, LOCKFILE_FILE_NAME)).toMatchObject({ toolchain: OLDER_LOCKED });
   });
 
-  it.each(FROZEN_MODES)('installs what the lockfile locks with $label and changes neither file', async (testCase) =>
+  it('rewrites the pin to the one given and keeps the locked packages', async () =>
   {
-    const world = await setUpSpecWorld();
-    const locked: LockedToolchain = { rattle: PINNED_RATTLE, target: TARGET, integrity: ARCHIVE_INTEGRITY };
-    await writeManifest({ folderPath: world.folderPath, rattle: PINNED_RATTLE });
-    await writeLockfile(world.folderPath, { formatVersion: 1, packages: {}, toolchain: locked });
-    const before = await readProjectFileTexts(world.folderPath);
+    const world = await setUpProject({ pin: OLDER_PIN, locked: OLDER_LOCKED });
 
-    const installed = await runInstall({ world: world, frozen: testCase.frozen, env: testCase.env });
+    getSpecValue(await runInstall(world, { positionals: [SPEC_PIN] }));
 
-    expect(installed).toEqual({
-      success: true,
-      value: { toolchain: locked, installed: true, proofKit: null, ...emptyPinChangeReport },
-    });
-    expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
-    expect(fakeRegistry.requests.map((request) => request.path)).toEqual([archivePathOf(PINNED_RATTLE)]);
-  });
-
-  it('installs the locked integrity on a frozen install while the store holds the locked commit under another', async () =>
-  {
-    const world = await setUpSpecWorld();
-    const locked: LockedToolchain = { rattle: PINNED_RATTLE, target: TARGET, integrity: ARCHIVE_INTEGRITY };
-    await writeManifest({ folderPath: world.folderPath, rattle: PINNED_RATTLE });
-    await writeLockfile(world.folderPath, { formatVersion: 1, packages: {}, toolchain: locked });
-    await world.toolchains.add({
-      key: { rattle: PINNED_RATTLE, target: TARGET, integrity: computeIntegrity(OTHER_ARCHIVE_BYTES) },
-      archive: Readable.from([OTHER_ARCHIVE_BYTES]),
-      expectedIntegrity: computeIntegrity(OTHER_ARCHIVE_BYTES),
-      expectedSizeBytes: null,
-    });
-
-    const installed = await runInstall({ world: world, frozen: true });
-
-    expect(installed).toEqual({
-      success: true,
-      value: { toolchain: locked, installed: true, proofKit: null, ...emptyPinChangeReport },
-    });
-    expect(listArchiveRequestPaths()).toEqual([archivePathOf(PINNED_RATTLE)]);
-    expect(await world.toolchains.has(locked)).toBe(true);
-  });
-
-  it.each(FROZEN_MODES)('answers lockfile-frozen with $label when no toolchain is locked', async (testCase) =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: null });
-    await writeLockfile(world.folderPath, { formatVersion: 1, packages: {} });
-    const before = await readProjectFileTexts(world.folderPath);
-
-    const installed = await runInstall({ world: world, frozen: testCase.frozen, env: testCase.env });
-
-    expect(installed).toMatchObject({
-      success: false,
-      error: {
-        code: 'lockfile-frozen',
-        message: `${LOCKFILE_FILE_NAME} locks no toolchain, and a frozen install never writes one.`,
-      },
-    });
-    expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
-    expect(await listStoredToolchainFolderPaths(world.storeRootPath)).toEqual([]);
-  });
-
-  it.each(FROZEN_MODES)('answers lockfile-frozen with $label when the pin is not locked', async (testCase) =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: PINNED_RATTLE });
-    await writeLockfile(world.folderPath, {
-      formatVersion: 1,
-      packages: {},
-      toolchain: { rattle: NEWEST_RATTLE, target: TARGET, integrity: ARCHIVE_INTEGRITY },
-    });
-    const before = await readProjectFileTexts(world.folderPath);
-
-    const installed = await runInstall({ world: world, frozen: testCase.frozen, env: testCase.env });
-
-    expect(installed).toMatchObject({
-      success: false,
-      error: {
-        code: 'lockfile-frozen',
-        message: `rattlebell.json pins Rattle ${PINNED_RATTLE}, but rattlebell.lock locks ${NEWEST_RATTLE}.`,
-      },
-    });
-    expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
-  });
-
-  it('writes the files with --no-frozen-lockfile when CI is set', async () =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: null });
-
-    const installed = await runInstall({ world: world, frozen: false, env: { CI: 'true' } });
-
-    expect(installed).toMatchObject({ success: true, value: { installed: true } });
-    expect(await readJsonFile(buildLockfilePath(world))).toMatchObject({
-      toolchain: { rattle: NEWEST_RATTLE, target: TARGET, integrity: ARCHIVE_INTEGRITY },
+    expect(await readProjectFile(world, MANIFEST_FILE_NAME)).toMatchObject({ rattle: SPEC_PIN });
+    expect(await readProjectFile(world, LOCKFILE_FILE_NAME)).toMatchObject({
+      toolchain: NEWEST_LOCKED,
+      packages: { geometry: { version: '1.0.0' } },
     });
   });
 
-  it('installs outside a project into the store and writes no file', async () =>
+  it('downloads nothing the store holds, and says so', async () =>
+  {
+    const world = await setUpProject({ pin: SPEC_PIN });
+    await runInstall(world);
+    fakeRegistry.requests.splice(0);
+
+    const result = getSpecValue(await runInstall(world));
+
+    expect(result.installed).toBe(false);
+    expect(toolchainInstallCommand.text(result)).toBe(`Found in the store: the toolchain of ${NEWEST_TEXT}.`);
+    expect(listRequestPaths()).toEqual([]);
+  });
+
+  it('installs into the store alone outside a project', async () =>
   {
     const world = await setUpSpecWorld();
 
-    const installed = await runInstall({ world: world });
-
-    expect(installed).toEqual({
-      success: true,
-      value: {
-        toolchain: { rattle: NEWEST_RATTLE, target: TARGET, integrity: ARCHIVE_INTEGRITY },
-        installed: true,
-        proofKit: null,
-        ...emptyPinChangeReport,
-      },
-    });
-    expect(await world.toolchains.has(NEWEST_LOCKED)).toBe(true);
+    expect(getSpecValue(await runInstall(world)).toolchain).toEqual(NEWEST_LOCKED);
+    expect(await world.compilers.has(toLockedBuild(NEWEST_LOCKED))).toBe(true);
     expect(await readdir(world.folderPath)).toEqual([]);
+  });
+
+  it.each([
+    { title: 'a commit', positionals: [SPEC_FOUNDATION_COMMIT] },
+    { title: 'two pins', positionals: [SPEC_PIN, OLDER_PIN] },
+  ])('refuses $title without a request', async (testCase) =>
+  {
+    const world = await setUpSpecWorld();
+
+    const error = getSpecError(await runInstall(world, { positionals: testCase.positionals }));
+
+    expect(error.code).toBe('invalid-request');
+    expect(listRequestPaths()).toEqual([]);
+  });
+
+  it('answers toolchain-not-found when the registry lists only toolchains it built itself', async () =>
+  {
+    const world = await setUpProject({ pin: null });
+    answerList([BUILT]);
+    const before = await readProjectTexts(world);
+
+    expect(getSpecError(await runInstall(world))).toEqual({
+      code: 'toolchain-not-found',
+      message: 'The registry lists no toolchain of Rattle that bell can install yet.',
+      fix: 'Run the command again once `bell toolchain ls` lists a toolchain.',
+    });
+    expect(await readProjectTexts(world)).toEqual(before);
+  });
+
+  it('names the newest release for a pin the registry does not list', async () =>
+  {
+    const world = await setUpProject({ pin: null });
+
+    const error = getSpecError(await runInstall(world, { positionals: [UNKNOWN_PIN] }));
+
+    expect(error.code).toBe('toolchain-not-found');
+    expect(error.fix).toContain(`bell toolchain install ${SPEC_PIN}`);
+  });
+
+  it('answers integrity-mismatch for a lock entry the registry lists otherwise, and changes nothing', async () =>
+  {
+    const world = await setUpProject({
+      pin: SPEC_PIN,
+      locked: { ...NEWEST_LOCKED, buildIntegrity: buildSpecIntegrity('x') },
+    });
+    const before = await readProjectTexts(world);
+
+    expect(getSpecError(await runInstall(world)).code).toBe('integrity-mismatch');
+    expect(await readProjectTexts(world)).toEqual(before);
+    expect(await readdir(world.storeRootPath)).toEqual([]);
+  });
+
+  it('writes no file when the archive holds other bytes than the registry lists', async () =>
+  {
+    const world = await setUpProject({ pin: null });
+    fakeRegistry.answerRoute(`GET ${buildPathOf(NEWEST_LOCKED)}`, [buildBytesAnswer(200, specProofKitBytes)]);
+    const before = await readProjectTexts(world);
+
+    expect(getSpecError(await runInstall(world)).code).toBe('integrity-mismatch');
+    expect(await readProjectTexts(world)).toEqual(before);
+    expect(await world.compilers.has(toLockedBuild(NEWEST_LOCKED))).toBe(false);
   });
 });
 
-const LOCKED_VERSION = '1.5.0';
-
-const answerPackageIndex = (name: string, provedWith: RattleRevision[]): void =>
+describe('toolchainInstallCommand --proof-kit', () =>
 {
-  const document = buildSpecIndexDocument(name, [LOCKED_VERSION], {
-    platforms: { [LOCKED_VERSION]: provedWith.map((rattle) => buildSpecAcceptedCheck([{}], rattle)) },
+  it('installs the whole release', async () =>
+  {
+    const world = await setUpProject({ pin: SPEC_PIN });
+
+    const result = getSpecValue(await runInstall(world, { isProofKitWanted: true }));
+
+    expect(result).toMatchObject({ installed: true, proofKit: { installed: true } });
+    expect(toolchainInstallCommand.text(result)).toBe(
+      `Installed: the toolchain of ${NEWEST_TEXT}, and its proof kit.`,
+    );
+    expect(await world.compilers.has(NEWEST_LOCKED)).toBe(true);
   });
 
-  fakeRegistry.answerRoute(`GET /api/v1/packages/${name}/index`, [buildJsonAnswer(200, document)]);
-};
+  it('says apart what the store held and what it downloaded', async () =>
+  {
+    const world = await setUpProject({ pin: SPEC_PIN });
+    await runInstall(world);
 
-const buildLockfileOf = (names: string[]): Lockfile =>
-{
-  return buildSpecLockfile(
-    Object.fromEntries(names.map((name) => [name, buildLockedRegistryPackage(name, LOCKED_VERSION)])),
-  );
-};
+    const result = getSpecValue(await runInstall(world, { isProofKitWanted: true }));
 
-const setUpLockedWorld = async (params: {
-  pin: RattleRevision | null;
-  lockedNames: string[];
-  unsafeDependencies?: Record<string, string>;
-}): Promise<SpecWorld> =>
-{
-  const world = await setUpSpecWorld();
-  await writeManifest({
-    folderPath: world.folderPath,
-    rattle: params.pin,
-    unsafeDependencies: params.unsafeDependencies ?? {},
+    expect(result).toMatchObject({ installed: false, proofKit: { installed: true } });
+    expect(toolchainInstallCommand.text(result)).toBe(
+      `Found in the store: the toolchain of ${NEWEST_TEXT}.
+Installed: its proof kit.`,
+    );
   });
-  await writeLockfile(world.folderPath, buildLockfileOf(params.lockedNames));
 
-  return world;
-};
+  it('answers proof-kit-not-found before it asks or downloads anything', async () =>
+  {
+    const world = await setUpProject({ pin: OLDER_PIN, locked: OLDER_LOCKED });
+    answerList([withoutProofKit(NEWEST), OLDER]);
+    vi.mocked(listUnprovedLockedVersions).mockReturnValue(GEOMETRY_UNPROVED);
+    const person = buildSpecPerson('y');
 
-const listPackageRequestPaths = (): string[] =>
+    const error = getSpecError(
+      await runInstall(world, { positionals: [SPEC_PIN], isProofKitWanted: true, askPerson: person.askPerson }),
+    );
+
+    expect(error.code).toBe('proof-kit-not-found');
+    expect(error.fix).toContain(`bell toolchain install --proof-kit ${SPEC_PIN}`);
+    expect(person.questions).toEqual([]);
+    expect(listRequestPaths()).toEqual([LIST_PATH]);
+  });
+
+  it('locks a proof kit the registry lists by now for the locked build', async () =>
+  {
+    const world = await setUpProject({ pin: SPEC_PIN, locked: toLockedBuild(NEWEST_LOCKED) });
+
+    getSpecValue(await runInstall(world, { isProofKitWanted: true }));
+
+    expect(await readProjectFile(world, LOCKFILE_FILE_NAME)).toMatchObject({ toolchain: NEWEST_LOCKED });
+  });
+});
+
+describe('toolchainInstallCommand with a frozen lockfile', () =>
 {
-  return fakeRegistry.requests.map((request) => request.path).filter((path) => path.includes('/packages/'));
-};
+  it.each(FROZEN_MODES)('installs what the lockfile locks with $label and changes no file', async (mode) =>
+  {
+    const world = await setUpProject({ pin: OLDER_PIN, locked: OLDER_LOCKED });
+    const before = await readProjectTexts(world);
 
-const buildPinChangeNotice = (packageLine: string): CommandEvent =>
-{
-  return {
-    kind: 'notice',
-    text: `rattlebell.lock locks packages that are not known to be proved with Rattle ${NEWEST_RATTLE}:
-  ${packageLine}
-The next \`bell install\` moves them to versions proved with that Rattle and fails where there is none. It leaves those of failedProofDependencies and unsafeDependencies as they are, but fails on one of unsafeDependencies that Rattle refused, unless its range holds another version.`,
-  };
-};
+    const result = getSpecValue(await runInstall(world, { ...mode, isProofKitWanted: true }));
 
-const fooUnproved = {
-  name: 'foo',
-  version: '1.5.0',
-  reason: {
-    kind: 'not-accepted',
-    state: 'accepted-elsewhere',
-    acceptedRattle: PINNED_RATTLE,
-    judgedRattle: NEWEST_RATTLE,
-  },
-};
-const fooNotice = buildPinChangeNotice('foo 1.5.0 (proved with Rattle bbbbbbb, not with Rattle aaaaaaa)');
-const fooUnknownNotice = buildPinChangeNotice('foo (unknown, because its index document did not load)');
-const downloadEvent: CommandEvent = { kind: 'activity', label: 'Downloading the toolchain', progress: null };
+    expect(result.toolchain).toEqual(OLDER_LOCKED);
+    expect(await world.compilers.has(OLDER_LOCKED)).toBe(true);
+    expect(await readProjectTexts(world)).toEqual(before);
+  });
+
+  it.each([
+    {
+      title: 'no pin',
+      pin: null,
+      locked: NEWEST_LOCKED,
+      positionals: [],
+      message: 'rattlebell.json pins no toolchain, and a frozen install never writes a pin.',
+    },
+    {
+      title: 'no locked toolchain',
+      pin: SPEC_PIN,
+      locked: null,
+      positionals: [],
+      message: 'rattlebell.lock locks no toolchain, and a frozen install never writes one.',
+    },
+    {
+      title: 'another locked toolchain',
+      pin: OLDER_PIN,
+      locked: NEWEST_LOCKED,
+      positionals: [],
+      message: `rattlebell.json pins ${OLDER_PIN}, but rattlebell.lock locks ${NEWEST_TEXT}.`,
+    },
+    {
+      title: 'an argument that names another',
+      pin: SPEC_PIN,
+      locked: NEWEST_LOCKED,
+      positionals: [OLDER_PIN],
+      message:
+        `The argument names ${OLDER_PIN}, but rattlebell.lock locks ${NEWEST_TEXT}, and a frozen install never changes it.`,
+    },
+  ])('answers lockfile-frozen for $title', async (testCase) =>
+  {
+    const world = await setUpProject({ pin: testCase.pin, locked: testCase.locked });
+
+    const error = getSpecError(await runInstall(world, { frozen: true, positionals: testCase.positionals }));
+
+    expect(error).toMatchObject({ code: 'lockfile-frozen', message: testCase.message });
+    expect(listRequestPaths()).toEqual([]);
+  });
+
+  it('writes the files with --no-frozen-lockfile in CI', async () =>
+  {
+    const world = await setUpProject({ pin: null });
+
+    getSpecValue(await runInstall(world, { frozen: false, env: { CI: 'true' } }));
+
+    expect(await readProjectFile(world, MANIFEST_FILE_NAME)).toMatchObject({ rattle: SPEC_PIN });
+  });
+});
 
 describe('toolchainInstallCommand on a change of the pin', () =>
 {
-  beforeEach(() =>
+  const setUpPinChange = async (): Promise<SpecWorld> =>
   {
-    resetSpecRegistry([NEWEST_ENTRY, PINNED_ENTRY]);
-    answerPackageIndex('foo', [PINNED_RATTLE]);
-    answerPackageIndex('bar', [NEWEST_RATTLE, PINNED_RATTLE]);
-  });
+    vi.mocked(listUnprovedLockedVersions).mockReturnValue(GEOMETRY_UNPROVED);
 
-  it.each(['y', 'yes', ' YES '])('lists the unproved packages and goes on with the answer "%s"', async (answer) =>
+    return setUpProject({ pin: OLDER_PIN, locked: OLDER_LOCKED });
+  };
+
+  it.each(['y', 'yes', ' YES '])('names the packages it leaves unproved and goes on with "%s"', async (answer) =>
   {
-    const world = await setUpLockedWorld({ pin: PINNED_RATTLE, lockedNames: ['foo', 'bar'] });
+    const world = await setUpPinChange();
     const person = buildSpecPerson(answer);
 
-    const installed = await runInstall({
-      world: world,
-      positionals: [NEWEST_RATTLE],
-      askPerson: person.askPerson,
-    });
-
-    expect(installed).toEqual({
-      success: true,
-      value: { toolchain: NEWEST_LOCKED, installed: true, proofKit: null, unproved: [fooUnproved], unchecked: [] },
-    });
-    expect(person.questions).toEqual([`Change the pin of the project to Rattle ${NEWEST_RATTLE}? [y/N]`]);
-    expect(reportedEvents).toEqual([fooNotice, downloadEvent]);
-    expect(installed.success && toolchainInstallCommand.text(installed.value)).toBe(
-      `Installed: the toolchain of Rattle ${NEWEST_RATTLE} for ${TARGET}.`,
+    const result = getSpecValue(
+      await runInstall(world, { positionals: [SPEC_PIN], askPerson: person.askPerson }),
     );
-    expect(await readJsonFile(buildManifestPath(world))).toMatchObject({ rattle: NEWEST_RATTLE });
+
+    expect(result).toMatchObject(GEOMETRY_UNPROVED);
+    expect(person.questions).toEqual([`Change the pin of the project to ${SPEC_PIN}? [y/N]`]);
+    expect(vi.mocked(listUnprovedLockedVersions)).toHaveBeenCalledWith({ locked: [], compiler: NEWEST.compiler });
+    expect(listSpecNoticeTexts(world.events)[0]).toContain(
+      `rattlebell.lock locks packages that are not known to be proved with ${NEWEST_TEXT}:
+  geometry 1.0.0 (unpublished)
+  shapes (unknown, because its index document did not load)
+`,
+    );
+    expect(await readProjectFile(world, MANIFEST_FILE_NAME)).toMatchObject({ rattle: SPEC_PIN });
   });
 
-  it.each(['n', '', 'yes please'])('changes and downloads nothing with the answer "%s"', async (answer) =>
+  it.each(['n', '', 'yes please'])('changes and downloads nothing with "%s"', async (answer) =>
   {
-    const world = await setUpLockedWorld({ pin: PINNED_RATTLE, lockedNames: ['foo'] });
-    const before = await readProjectFileTexts(world.folderPath);
+    const world = await setUpPinChange();
+    const before = await readProjectTexts(world);
 
-    const installed = await runInstall({
-      world: world,
-      positionals: [NEWEST_RATTLE],
-      askPerson: buildSpecPerson(answer).askPerson,
-    });
+    const error = getSpecError(
+      await runInstall(world, { positionals: [SPEC_PIN], askPerson: buildSpecPerson(answer).askPerson }),
+    );
 
-    expect(installed).toMatchObject({ success: false, error: { code: 'confirmation-required' } });
-    expect(reportedEvents).toEqual([fooNotice]);
-    expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
-    expect(listArchiveRequestPaths()).toEqual([]);
-    expect(await listStoredToolchainFolderPaths(world.storeRootPath)).toEqual([]);
+    expect(error.code).toBe('confirmation-required');
+    expect(await readProjectTexts(world)).toEqual(before);
+    expect(listRequestPaths()).toEqual([LIST_PATH]);
   });
 
-  it('keeps an edit of the manifest made while the question waits', async () =>
+  it('goes on without a person, and still names the packages', async () =>
   {
-    const world = await setUpLockedWorld({ pin: PINNED_RATTLE, lockedNames: ['foo'] });
-    const person = buildSpecPerson('y', () =>
-    {
-      return writeManifest({
-        folderPath: world.folderPath,
-        rattle: PINNED_RATTLE,
-        unsafeDependencies: { foo: '^1.0.0' },
-      });
-    });
+    const world = await setUpPinChange();
 
-    const installed = await runInstall({
-      world: world,
-      positionals: [NEWEST_RATTLE],
-      askPerson: person.askPerson,
-    });
+    expect(getSpecValue(await runInstall(world, { positionals: [SPEC_PIN] }))).toMatchObject(GEOMETRY_UNPROVED);
+    expect(listSpecNoticeTexts(world.events)).toHaveLength(1);
+    expect(await readProjectFile(world, MANIFEST_FILE_NAME)).toMatchObject({ rattle: SPEC_PIN });
+  });
 
-    expect(installed).toMatchObject({ success: true });
-    expect(await readJsonFile(buildManifestPath(world))).toMatchObject({
-      rattle: NEWEST_RATTLE,
-      unsafeDependencies: { foo: '^1.0.0' },
-    });
+  it('judges and asks nothing while the pin stays', async () =>
+  {
+    const world = await setUpPinChange();
+    const person = buildSpecPerson('n');
+
+    expect(getSpecValue(await runInstall(world, { askPerson: person.askPerson }))).toMatchObject(NOTHING_UNPROVED);
+    expect(person.questions).toEqual([]);
+    expect(vi.mocked(listUnprovedLockedVersions)).not.toHaveBeenCalled();
+  });
+
+  it('keeps an edit of the manifest beside the pin made while the question waits', async () =>
+  {
+    const world = await setUpPinChange();
+    const person = buildSpecPerson('y', () => writeManifest(world, OLDER_PIN, 'renamed'));
+
+    getSpecValue(await runInstall(world, { positionals: [SPEC_PIN], askPerson: person.askPerson }));
+
+    expect(await readProjectFile(world, MANIFEST_FILE_NAME)).toMatchObject({ name: 'renamed', rattle: SPEC_PIN });
   });
 
   it.each([
     {
       title: 'the pin',
-      edit: (world: SpecWorld) => writeManifest({ folderPath: world.folderPath, rattle: UNKNOWN_RATTLE }),
+      edit: (world: SpecWorld) => writeManifest(world, UNKNOWN_PIN),
       change: 'rattlebell.json holds another pin',
     },
     {
+      title: 'the locked toolchain',
+      edit: (world: SpecWorld) => writeLockfile(world, toLockedBuild(OLDER_LOCKED)),
+      change: 'rattlebell.lock locks another toolchain',
+    },
+    {
       title: 'the locked packages',
-      edit: (world: SpecWorld) => writeLockfile(world.folderPath, buildLockfileOf(['foo', 'bar'])),
+      edit: (world: SpecWorld) => writeLockfile(world, OLDER_LOCKED, ['geometry', 'shapes']),
       change: 'rattlebell.lock locks other packages',
     },
   ])('writes neither file when $title changed while the question waited', async (testCase) =>
   {
-    const world = await setUpLockedWorld({ pin: PINNED_RATTLE, lockedNames: ['foo'] });
-    const editedTexts: ProjectFileTexts[] = [];
+    const world = await setUpPinChange();
+    const editedTexts: (string | null)[][] = [];
     const person = buildSpecPerson('y', async () =>
     {
       await testCase.edit(world);
-      editedTexts.push(await readProjectFileTexts(world.folderPath));
+      editedTexts.push(await readProjectTexts(world));
     });
 
-    const installed = await runInstall({
-      world: world,
-      positionals: [NEWEST_RATTLE],
-      askPerson: person.askPerson,
-    });
-
-    expect(installed).toEqual({
-      success: false,
-      error: {
-        code: 'confirmation-required',
-        message:
-          `The project changed while the command ran: ${testCase.change}. The packages the new pin leaves unproved may differ now, so the command wrote neither rattlebell.json nor rattlebell.lock.`,
-        fix:
-          `Run \`bell toolchain install ${NEWEST_RATTLE}\` again; the toolchain is in the store already, so it downloads nothing.`,
-      },
-    });
-    expect([await readProjectFileTexts(world.folderPath)]).toEqual(editedTexts);
-    expect(await world.toolchains.has(NEWEST_LOCKED)).toBe(true);
-  });
-
-  it('keeps the packages locked while it installs, when the pin stays', async () =>
-  {
-    const world = await setUpLockedWorld({ pin: PINNED_RATTLE, lockedNames: ['foo'] });
-    const editedLockfile = buildLockfileOf(['foo', 'bar']);
-    const toolchains: ToolchainStore = {
-      ...world.toolchains,
-      has: async (toolchain) =>
-      {
-        await writeLockfile(world.folderPath, editedLockfile);
-
-        return world.toolchains.has(toolchain);
-      },
-    };
-
-    const installed = await runInstall({ world: { ...world, toolchains: toolchains } });
-
-    expect(installed).toMatchObject({ success: true });
-    expect(await readJsonFile(buildLockfilePath(world))).toMatchObject({
-      packages: editedLockfile.packages,
-      toolchain: { rattle: PINNED_RATTLE },
-    });
-  });
-
-  it('answers integrity-mismatch when the lockfile got another integrity while the question waited', async () =>
-  {
-    const world = await setUpLockedWorld({ pin: PINNED_RATTLE, lockedNames: ['foo'] });
-    const person = buildSpecPerson('y', () =>
-    {
-      return writeLockfile(world.folderPath, {
-        ...buildLockfileOf(['foo']),
-        toolchain: { ...NEWEST_LOCKED, integrity: computeIntegrity(OTHER_ARCHIVE_BYTES) },
-      });
-    });
-
-    const installed = await runInstall({
-      world: world,
-      positionals: [NEWEST_RATTLE],
-      askPerson: person.askPerson,
-    });
-
-    expect(installed).toMatchObject({ success: false, error: { code: 'integrity-mismatch' } });
-    expect(await readJsonFile(buildManifestPath(world))).toMatchObject({ rattle: PINNED_RATTLE });
-  });
-
-  it('lists the unproved packages and goes on without a person', async () =>
-  {
-    const world = await setUpLockedWorld({ pin: PINNED_RATTLE, lockedNames: ['foo'] });
-
-    const installed = await runInstall({ world: world, positionals: [NEWEST_RATTLE] });
-
-    expect(installed).toMatchObject({ success: true, value: { unproved: [fooUnproved], unchecked: [] } });
-    expect(reportedEvents).toEqual([fooNotice, downloadEvent]);
-    expect(await readJsonFile(buildManifestPath(world))).toMatchObject({ rattle: NEWEST_RATTLE });
-  });
-
-  it('lists a package of unsafeDependencies too', async () =>
-  {
-    const world = await setUpLockedWorld({
-      pin: PINNED_RATTLE,
-      lockedNames: ['foo'],
-      unsafeDependencies: { foo: '^1.0.0' },
-    });
-
-    const installed = await runInstall({ world: world, positionals: [NEWEST_RATTLE] });
-
-    expect(installed).toMatchObject({ success: true, value: { unproved: [fooUnproved] } });
-  });
-
-  it('lists and asks for the first pin of a project', async () =>
-  {
-    const world = await setUpLockedWorld({ pin: null, lockedNames: ['foo'] });
-    const person = buildSpecPerson('y');
-
-    const installed = await runInstall({ world: world, askPerson: person.askPerson });
-
-    expect(installed).toMatchObject({ success: true, value: { unproved: [fooUnproved] } });
-    expect(person.questions).toHaveLength(1);
-  });
-
-  it('lists a package whose index document does not load as unknown, and goes on with a yes', async () =>
-  {
-    const world = await setUpLockedWorld({ pin: PINNED_RATTLE, lockedNames: ['foo'] });
-    fakeRegistry.answerRoute('GET /api/v1/packages/foo/index', [UNREACHABLE_ANSWER]);
-    const person = buildSpecPerson('y');
-
-    const installed = await runInstall({
-      world: world,
-      positionals: [NEWEST_RATTLE],
-      askPerson: person.askPerson,
-    });
-
-    expect(installed).toMatchObject({ success: true, value: { unproved: [], unchecked: [{ name: 'foo' }] } });
-    expect(person.questions).toHaveLength(1);
-    expect(reportedEvents).toEqual([fooUnknownNotice, downloadEvent]);
-  });
-
-  it('shows and asks nothing when every locked package is proved with the new Rattle', async () =>
-  {
-    const world = await setUpLockedWorld({ pin: PINNED_RATTLE, lockedNames: ['bar'] });
-    const person = buildSpecPerson('n');
-
-    const installed = await runInstall({
-      world: world,
-      positionals: [NEWEST_RATTLE],
-      askPerson: person.askPerson,
-    });
-
-    expect(installed).toMatchObject({ success: true, value: emptyPinChangeReport });
-    expect(person.questions).toEqual([]);
-    expect(reportedEvents).toEqual([downloadEvent]);
-  });
-
-  it.each([{ positionals: [] }, { positionals: [PINNED_RATTLE] }])(
-    'reads no index document and asks nothing when the pin stays, with the arguments $positionals',
-    async (testCase) =>
-    {
-      const world = await setUpLockedWorld({ pin: PINNED_RATTLE, lockedNames: ['foo'] });
-      answerPackageIndex('foo', []);
-      const person = buildSpecPerson('n');
-
-      const installed = await runInstall({
-        world: world,
-        positionals: testCase.positionals,
-        askPerson: person.askPerson,
-      });
-
-      expect(installed).toMatchObject({ success: true, value: emptyPinChangeReport });
-      expect(person.questions).toEqual([]);
-      expect(listPackageRequestPaths()).toEqual([]);
-    },
-  );
-});
-
-// Through the real stores, so these wait for the spooled unpack and the integrity record of the proof kit store.
-describe('toolchainInstallCommand --proof-kit', () =>
-{
-  beforeEach(() =>
-  {
-    resetSpecRegistry([NEWEST_ENTRY_WITH_KIT, PINNED_ENTRY_WITH_KIT]);
-  });
-
-  it('installs the toolchain and its proof kit with the compiler and the record, then writes the files', async () =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: null });
-
-    const installed = await runInstall({ world: world, isProofKitRequested: true });
-
-    expect(installed).toEqual({
-      success: true,
-      value: {
-        toolchain: NEWEST_LOCKED,
-        installed: true,
-        proofKit: { integrity: KIT_INTEGRITY, installed: true },
-        ...emptyPinChangeReport,
-      },
-    });
-    expect(installed.success && toolchainInstallCommand.text(installed.value)).toBe(
-      `Installed: the toolchain of Rattle ${NEWEST_RATTLE} for ${TARGET}, and its proof kit.`,
+    const error = getSpecError(
+      await runInstall(world, { positionals: [SPEC_PIN], askPerson: person.askPerson }),
     );
-    expect(reportedEvents).toEqual([
-      { kind: 'activity', label: 'Downloading the toolchain', progress: null },
-      {
-        kind: 'activity',
-        label: `Downloading and unpacking the proof kit of Rattle ${NEWEST_RATTLE}, ${KIT_ARCHIVE_BYTES.length} bytes`,
-        progress: null,
-      },
-    ]);
 
-    const kitCompilerPath = join(world.proofKits.getFolderPath(NEWEST_LOCKED), TOOLCHAIN_COMPILER_PATH);
-    const toolchainCompilerPath = join(world.toolchains.getFolderPath(NEWEST_LOCKED), TOOLCHAIN_COMPILER_PATH);
-
-    expect(await loadPermissionBits(kitCompilerPath)).toBe(0o555);
-    expect(await readFile(kitCompilerPath, 'utf8')).toBe(await readFile(toolchainCompilerPath, 'utf8'));
-    expect(await world.proofKits.loadIntegrity(NEWEST_LOCKED)).toEqual({ success: true, value: KIT_INTEGRITY });
-    expect(await readJsonFile(buildLockfilePath(world))).toMatchObject({ toolchain: NEWEST_LOCKED });
-  });
-
-  it('finds the toolchain and its proof kit in the store on a second run, and fetches no archive', async () =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: null });
-    await runInstall({ world: world, isProofKitRequested: true });
-    fakeRegistry.requests.splice(0);
-    answerIndex([NEWEST_ENTRY_WITH_KIT, PINNED_ENTRY_WITH_KIT]);
-
-    const installed = await runInstall({ world: world, isProofKitRequested: true });
-
-    expect(installed).toEqual({
-      success: true,
-      value: {
-        toolchain: NEWEST_LOCKED,
-        installed: false,
-        proofKit: { integrity: KIT_INTEGRITY, installed: false },
-        ...emptyPinChangeReport,
-      },
+    expect(error).toEqual({
+      code: 'confirmation-required',
+      message:
+        `The project changed while the command ran: ${testCase.change}. The packages the new pin leaves unproved may differ now, so the command wrote neither rattlebell.json nor rattlebell.lock.`,
+      fix:
+        `Run \`bell toolchain install ${SPEC_PIN}\` again; the toolchain is in the store already, so it downloads nothing.`,
     });
-    expect(installed.success && toolchainInstallCommand.text(installed.value)).toBe(
-      `Found in the store: the toolchain of Rattle ${NEWEST_RATTLE} for ${TARGET}, and its proof kit.`,
-    );
-    expect(listArchiveRequestPaths()).toEqual([]);
-  });
-
-  it('answers proof-kit-not-found for a toolchain listed without a kit, and changes nothing', async () =>
-  {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: null });
-    answerIndex([NEWEST_ENTRY, PINNED_ENTRY]);
-    const before = await readProjectFileTexts(world.folderPath);
-
-    const installed = await runInstall({ world: world, isProofKitRequested: true });
-
-    expect(installed).toMatchObject({ success: false, error: { code: 'proof-kit-not-found' } });
-    expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
-    expect(await world.toolchains.has(NEWEST_LOCKED)).toBe(false);
-    expect(listArchiveRequestPaths()).toEqual([]);
-  });
-
-  it.each(FROZEN_MODES)('installs the locked toolchain and its kit with $label and writes no file', async (testCase) =>
-  {
-    const world = await setUpSpecWorld();
-    const locked: LockedToolchain = { rattle: PINNED_RATTLE, target: TARGET, integrity: ARCHIVE_INTEGRITY };
-    await writeManifest({ folderPath: world.folderPath, rattle: PINNED_RATTLE });
-    await writeLockfile(world.folderPath, { formatVersion: 1, packages: {}, toolchain: locked });
-    const before = await readProjectFileTexts(world.folderPath);
-
-    const installed = await runInstall({
-      world: world,
-      frozen: testCase.frozen,
-      env: testCase.env,
-      isProofKitRequested: true,
-    });
-
-    expect(installed).toEqual({
-      success: true,
-      value: {
-        toolchain: locked,
-        installed: true,
-        proofKit: { integrity: KIT_INTEGRITY, installed: true },
-        ...emptyPinChangeReport,
-      },
-    });
-    expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
-    expect(listArchiveRequestPaths()).toEqual([archivePathOf(PINNED_RATTLE), kitArchivePathOf(PINNED_RATTLE)]);
-    expect(await world.proofKits.has(locked)).toBe(true);
-  });
-
-  it('answers integrity-mismatch on a frozen install when the index lists another build of the locked toolchain', async () =>
-  {
-    const world = await setUpSpecWorld();
-    const locked: LockedToolchain = {
-      rattle: PINNED_RATTLE,
-      target: TARGET,
-      integrity: computeIntegrity(OTHER_ARCHIVE_BYTES),
-    };
-    await writeManifest({ folderPath: world.folderPath, rattle: PINNED_RATTLE });
-    await writeLockfile(world.folderPath, { formatVersion: 1, packages: {}, toolchain: locked });
-    const before = await readProjectFileTexts(world.folderPath);
-
-    const installed = await runInstall({ world: world, frozen: true, isProofKitRequested: true });
-
-    expect(installed).toMatchObject({ success: false, error: { code: 'integrity-mismatch' } });
-    expect(await readProjectFileTexts(world.folderPath)).toEqual(before);
-    expect(await listStoredToolchainFolderPaths(world.storeRootPath)).toEqual([]);
-    expect(listArchiveRequestPaths()).toEqual([]);
+    expect([await readProjectTexts(world)]).toEqual(editedTexts);
   });
 });
 
 describe('toolchainLsCommand', () =>
 {
-  beforeEach(() =>
+  const runLs = async (world: SpecWorld): ReturnType<typeof toolchainLsCommand.run> =>
   {
-    fakeRegistry.reset();
-    answerIndex([NEWEST_ENTRY, PINNED_ENTRY]);
-  });
+    return toolchainLsCommand.run({ options: {}, positionals: [] }, buildSpecContext(world));
+  };
 
-  it('lists the verified toolchains in a project with the installed and the pinned state', async () =>
+  it('lists each release a project can pin with what the store holds of it', async () =>
   {
-    const world = await setUpSpecWorld();
-    await writeManifest({ folderPath: world.folderPath, rattle: PINNED_RATTLE });
-    await world.toolchains.add({
-      key: { target: TARGET, rattle: NEWEST_RATTLE, integrity: ARCHIVE_INTEGRITY },
-      archive: Readable.from([ARCHIVE_BYTES]),
-      expectedIntegrity: ARCHIVE_INTEGRITY,
-      expectedSizeBytes: null,
-    });
+    const world = await setUpProject({ pin: OLDER_PIN });
+    await runInstall(world, { isProofKitWanted: true });
+    answerList([BUILT, NEWEST, OLDER]);
 
-    const listed = await toolchainLsCommand.run(
-      { options: {}, positionals: [] },
-      buildSpecContext(world, {}),
-    );
+    const result = getSpecValue(await runLs(world));
 
-    expect(listed).toEqual({
-      success: true,
-      value: {
-        toolchains: [
-          { rattle: NEWEST_RATTLE, verifiedAt: NEWEST_VERIFIED_AT, installed: true, proofKit: 'none', pinned: false },
-          { rattle: PINNED_RATTLE, verifiedAt: PINNED_VERIFIED_AT, installed: false, proofKit: 'none', pinned: true },
-        ],
-      },
-    });
-    expect(listed.success && toolchainLsCommand.text(listed.value)).toBe(
-      `${NEWEST_RATTLE}  2026-03-02  installed  no kit\n${PINNED_RATTLE}  2026-02-01  not installed  no kit  pinned`,
-    );
-  });
-
-  it('lists the verified toolchains outside a project without a pinned state', async () =>
-  {
-    const world = await setUpSpecWorld();
-
-    const listed = await toolchainLsCommand.run(
-      { options: {}, positionals: [] },
-      buildSpecContext(world, {}),
-    );
-
-    expect(listed).toEqual({
-      success: true,
-      value: {
-        toolchains: [
-          { rattle: NEWEST_RATTLE, verifiedAt: NEWEST_VERIFIED_AT, installed: false, proofKit: 'none', pinned: null },
-          { rattle: PINNED_RATTLE, verifiedAt: PINNED_VERIFIED_AT, installed: false, proofKit: 'none', pinned: null },
-        ],
-      },
-    });
-    expect(listed.success && toolchainLsCommand.text(listed.value)).toBe(
-      `${NEWEST_RATTLE}  2026-03-02  not installed  no kit\n${PINNED_RATTLE}  2026-02-01  not installed  no kit`,
-    );
-  });
-
-  it('lists a proof kit installed beside a listed kit not installed, through the real stores', async () =>
-  {
-    const world = await setUpSpecWorld();
-    answerArchive(archivePathOf(NEWEST_RATTLE), ARCHIVE_BYTES);
-    answerArchive(kitArchivePathOf(NEWEST_RATTLE), KIT_ARCHIVE_BYTES);
-    answerIndex([NEWEST_ENTRY_WITH_KIT, PINNED_ENTRY_WITH_KIT]);
-    await runInstall({ world: world, isProofKitRequested: true });
-    answerIndex([NEWEST_ENTRY_WITH_KIT, PINNED_ENTRY_WITH_KIT]);
-
-    const listed = await toolchainLsCommand.run(
-      { options: {}, positionals: [] },
-      buildSpecContext(world, {}),
-    );
-
-    expect(listed).toEqual({
-      success: true,
-      value: {
-        toolchains: [
-          {
-            rattle: NEWEST_RATTLE,
-            verifiedAt: NEWEST_VERIFIED_AT,
-            installed: true,
-            proofKit: 'installed',
-            pinned: null,
-          },
-          {
-            rattle: PINNED_RATTLE,
-            verifiedAt: PINNED_VERIFIED_AT,
-            installed: false,
-            proofKit: 'not-installed',
-            pinned: null,
-          },
-        ],
-      },
-    });
-  });
-
-  it.each(PROOF_KIT_STATE_CASES)('shows the proof kit state $state as "$label"', (testCase) =>
-  {
-    const text = toolchainLsCommand.text({
+    expect(result).toEqual({
       toolchains: [
-        {
-          rattle: NEWEST_RATTLE,
-          verifiedAt: NEWEST_VERIFIED_AT,
-          installed: false,
-          proofKit: testCase.state,
-          pinned: null,
-        },
+        { pin: SPEC_PIN, compiler: NEWEST.compiler, installed: false, proofKit: 'not-installed', pinned: false },
+        { pin: OLDER_PIN, compiler: OLDER.compiler, installed: true, proofKit: 'installed', pinned: true },
       ],
     });
-
-    expect(text).toBe(`${NEWEST_RATTLE}  2026-03-02  not installed  ${testCase.label}`);
+    expect(toolchainLsCommand.text(result)).toBe(
+      `${SPEC_PIN}  not installed  kit not installed
+${OLDER_PIN}  installed  kit installed  pinned`,
+    );
   });
 
-  it('answers the one line that the registry has not verified a toolchain yet for an empty index', async () =>
+  it('says that a release has no proof kit, and nothing of a pin outside a project', async () =>
   {
     const world = await setUpSpecWorld();
-    answerIndex([]);
+    answerList([withoutProofKit(NEWEST)]);
 
-    const listed = await toolchainLsCommand.run(
-      { options: {}, positionals: [] },
-      buildSpecContext(world, {}),
-    );
+    const result = getSpecValue(await runLs(world));
 
-    expect(listed).toEqual({ success: true, value: { toolchains: [] } });
-    expect(listed.success && toolchainLsCommand.text(listed.value)).toBe(
-      'The registry has not verified a toolchain of Rattle yet.',
+    expect(result.toolchains).toMatchObject([{ proofKit: 'none', pinned: null }]);
+    expect(toolchainLsCommand.text(result)).toBe(`${SPEC_PIN}  not installed  no kit`);
+  });
+
+  it('says that there is none yet', async () =>
+  {
+    const world = await setUpSpecWorld();
+    answerList([]);
+
+    expect(toolchainLsCommand.text(getSpecValue(await runLs(world)))).toBe(
+      'The registry lists no toolchain of Rattle that bell can install yet.',
     );
   });
 });

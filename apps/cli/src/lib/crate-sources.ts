@@ -2,14 +2,14 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CrateSourceCopy } from '../resolve/workspace-plan.ts';
 
-import { copyFile, lstat, readdir } from 'node:fs/promises';
+import { copyFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { findCompilerPathFault } from '@rattlebell/archive/rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
 import { isCrateSourceFolderPath, isCrateSourcePath } from '../resolve/workspace-plan.ts';
-import { attemptFileSystemCall, attemptFileSystemCallTolerating, createFolder } from './file-system.ts';
+import { attemptFileSystemCall, createFolder } from './file-system.ts';
 
 const copyCrateSourceFile = async (params: {
   sourcePath: string;
@@ -145,38 +145,4 @@ export const copyCrateSources = async (params: CrateSourceCopy): Promise<BellRes
   }
 
   return { success: true, value: copiedPaths.value.toSorted(compareCodeUnits) };
-};
-
-// The first entry on the way to a source of a package that is a link, relative to the package; null when none is. No
-// workspace takes a link or what it leads to.
-export const findLinkedSourcePath = async (
-  packageFolderPath: string,
-  sourcePath: string,
-): Promise<BellResult<string | null>> =>
-{
-  const segments = sourcePath.split('/');
-  const entryPaths = segments.map((_, i) => segments.slice(0, i + 1).join('/'));
-
-  for (const entryPath of entryPaths)
-  {
-    const path = join(packageFolderPath, entryPath);
-    const stats = await attemptFileSystemCallTolerating({
-      action: 'read',
-      path: path,
-      toleratedSystemCodes: ['ENOENT', 'ENOTDIR'],
-      call: () => lstat(path),
-    });
-
-    if (!stats.success)
-    {
-      return stats;
-    }
-
-    if (stats.value?.isSymbolicLink() === true)
-    {
-      return { success: true, value: entryPath };
-    }
-  }
-
-  return { success: true, value: null };
 };

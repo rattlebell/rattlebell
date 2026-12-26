@@ -38,14 +38,20 @@ const formatUnprovedGoal = (goal: UnprovedGoal): string =>
   return `${formatSourcePlace(goal.place)} in ${goal.functionName}: ${indentFurtherLines(goal.message)}`;
 };
 
-const formatUnprovedGoals = (cause: Extract<CauseOf<'refused'>, { kind: 'goals-unproved'; }>): string =>
+// The count of the goals, then each on a line of its own; the nouns are those the reader of the text knows them by.
+export const formatUnprovedGoals = (params: {
+  cause: Extract<CauseOf<'refused'>, { kind: 'goals-unproved'; }>;
+  singular: string;
+  plural: string;
+}): string =>
 {
+  const { goals } = params.cause;
   // The registry may answer a count below the goals it lists, which only the schema of a checker refuses.
-  const goalCount = Math.max(cause.goalCount, cause.goals.length);
-  const unlistedCount = goalCount - cause.goals.length;
+  const goalCount = Math.max(params.cause.goalCount, goals.length);
+  const unlistedCount = goalCount - goals.length;
   const lines = [
-    `refused, with ${formatCount(goalCount, 'unproved goal', 'unproved goals')}:`,
-    ...cause.goals.map((goal) => `  ${formatUnprovedGoal(goal)}`),
+    `${formatCount(goalCount, params.singular, params.plural)}:`,
+    ...goals.map((goal) => `  ${formatUnprovedGoal(goal)}`),
   ];
 
   if (unlistedCount > 0)
@@ -61,7 +67,9 @@ const formatRefusedCause = (cause: CauseOf<'refused'>): string =>
   switch (cause.kind)
   {
     case 'goals-unproved':
-      return formatUnprovedGoals(cause);
+      return `refused, with ${
+        formatUnprovedGoals({ cause: cause, singular: 'unproved goal', plural: 'unproved goals' })
+      }`;
     case 'source-rejected':
     {
       const placeText = cause.place === null ? '' : ` at ${formatSourcePlace(cause.place)}`;
