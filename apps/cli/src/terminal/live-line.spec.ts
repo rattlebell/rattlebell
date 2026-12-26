@@ -16,8 +16,8 @@ const SPEC_SEED = 0.37;
 const resolving: CommandEvent = { kind: 'activity', label: 'Resolving dependencies', progress: null };
 const downloading: CommandEvent = { kind: 'activity', label: 'Downloading', progress: { done: 1, total: 2 } };
 const notice: CommandEvent = { kind: 'notice', text: 'A notice.' };
-const firstCompilerLine: CommandEvent = { kind: 'compiler-output', stream: 'stderr', line: 'compiling one' };
-const secondCompilerLine: CommandEvent = { kind: 'compiler-output', stream: 'stderr', line: 'compiling two' };
+const firstCompilerLine: CommandEvent = { kind: 'compiler-output', line: 'compiling one' };
+const secondCompilerLine: CommandEvent = { kind: 'compiler-output', line: 'compiling two' };
 
 const outcome: BellResult<CommandOutput> = {
   success: true,

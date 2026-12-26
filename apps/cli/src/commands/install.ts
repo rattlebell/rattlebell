@@ -1,6 +1,6 @@
 import type { CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { LockedCompilerToolchain, LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
@@ -48,7 +48,7 @@ import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
 import { resolveDependencies } from '../resolve/resolve.ts';
 import { formatRefusedVersions, formatVersionRefusal, isCombinationRefusal } from '../resolve/version-refusals.ts';
-import { buildRunToolchainLoader, loadNewestPin, loadToolchainEntry } from './toolchain-entry.ts';
+import { buildRunToolchainLoader, loadNewestPin, loadProjectToolchainEntry } from './toolchain-entry.ts';
 
 // What the lockfile cannot say of an install stands beside its packages: a registry package outside downloaded was
 // reused from the store, and a package the links name in neither list was linked already.
@@ -158,13 +158,7 @@ export const planResolvedInstall = async (params: {
 }): Promise<BellResult<InstallPlan>> =>
 {
   // Settled before the resolution, because its compiler judges the versions.
-  const toolchain: BellResult<LockedCompilerToolchain | null> = params.manifest.rattle === null
-    ? { success: true, value: null }
-    : await loadToolchainEntry({
-      pin: params.manifest.rattle,
-      locked: params.lockfile?.toolchain ?? null,
-      loadToolchains: params.loadToolchains,
-    });
+  const toolchain = await loadProjectToolchainEntry(params);
 
   if (!toolchain.success)
   {

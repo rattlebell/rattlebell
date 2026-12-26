@@ -1,7 +1,8 @@
 import type { CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
-import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
+import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import type { CommandContext } from '../command.ts';
 
@@ -56,6 +57,25 @@ export const loadToolchainEntry = async (params: {
   const toolchains = await params.loadToolchains();
 
   return toolchains.success ? lockListedToolchain(toolchains.value, params.pin) : toolchains;
+};
+
+// The toolchain entry of the project as its files stand; null for one that pins no compiler.
+export const loadProjectToolchainEntry = async (params: {
+  manifest: ProjectManifest;
+  lockfile: LockfileFormat2 | null;
+  loadToolchains: LoadToolchains;
+}): Promise<BellResult<LockedCompilerToolchain | null>> =>
+{
+  if (params.manifest.rattle === null)
+  {
+    return { success: true, value: null };
+  }
+
+  return loadToolchainEntry({
+    pin: params.manifest.rattle,
+    locked: params.lockfile?.toolchain ?? null,
+    loadToolchains: params.loadToolchains,
+  });
 };
 
 // The pin of a project that names no release.

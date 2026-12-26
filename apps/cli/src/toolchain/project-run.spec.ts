@@ -76,9 +76,7 @@ describe('openProofRun', () =>
     const opened = getSpecValue(await openProofRun({ context: project.context, commandText: 'bell check' }));
     opened.run.reportLine('proving geometry');
 
-    expect(project.reportedEvents).toEqual([
-      { kind: 'compiler-output', stream: 'stderr', line: 'proving geometry' },
-    ]);
+    expect(project.reportedEvents).toEqual([{ kind: 'compiler-output', line: 'proving geometry' }]);
   });
 });
 

@@ -135,7 +135,7 @@ export const formatArchiveText = (kind: CompilerArchiveKind, compiler: CompilerI
 };
 
 // null when the registry lists the integrity the lockfile locks.
-export const findIntegrityMismatchError = (params: {
+export const findToolchainIntegrityError = (params: {
   // What the integrity is of, as the message names it.
   lockedText: string;
   lockedIntegrity: Integrity;
@@ -171,11 +171,11 @@ export const findListedToolchain = (
     return { success: true, value: null };
   }
 
-  const mismatch = findIntegrityMismatchError({
+  const mismatch = findToolchainIntegrityError({
     lockedText: formatArchiveText('build', locked.compiler),
     lockedIntegrity: locked.buildIntegrity,
     listedIntegrity: listed.archives.build.integrity,
-  }) ?? findIntegrityMismatchError({
+  }) ?? findToolchainIntegrityError({
     lockedText: `the compiler ${formatCompilerText(locked.compiler)}`,
     lockedIntegrity: locked.compilerIntegrity,
     listedIntegrity: listed.compilerIntegrity,

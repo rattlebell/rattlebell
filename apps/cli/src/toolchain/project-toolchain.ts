@@ -21,8 +21,8 @@ import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import {
-  findIntegrityMismatchError,
   findListedToolchain,
+  findToolchainIntegrityError,
   formatArchiveText,
   formatToolchainChoiceFix,
 } from '../resolve/toolchain-lock.ts';
@@ -116,7 +116,7 @@ const getListedProofKit = (listed: ImportedToolchain, locked: LockedRelease): Be
     return { success: false, error: buildProofKitNotListedError(locked.compiler) };
   }
 
-  const mismatch = findIntegrityMismatchError({
+  const mismatch = findToolchainIntegrityError({
     lockedText: formatArchiveText('proof-kit', locked.compiler),
     lockedIntegrity: locked.proofKitIntegrity,
     listedIntegrity: listed.archives.proofKit.integrity,
