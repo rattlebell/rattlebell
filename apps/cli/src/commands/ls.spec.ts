@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Lockfile } from '@rattlebell/contract/lockfile';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
-import { lockfileSchema } from '@rattlebell/contract/lockfile';
-import { manifestSchema } from '@rattlebell/contract/manifest';
+import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
+import { projectManifestSchema } from '@rattlebell/contract/manifest';
 
 import type { ProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
@@ -22,7 +22,7 @@ const INTEGRITY = `sha256-${'A'.repeat(43)}=`;
 
 const project: Project = {
   folderPath: '/project',
-  manifest: manifestSchema.parse({
+  manifest: projectManifestSchema.parse({
     name: 'app',
     version: '1.0.0',
     description: 'An app.',
@@ -37,8 +37,8 @@ const project: Project = {
 const lockedSerde = { source: 'registry', version: '1.2.3', integrity: INTEGRITY, dependencies: [] };
 const lockedFilePath = { source: 'path', path: '../file_path', dependencies: ['serde'] };
 
-const lockfile: Lockfile = lockfileSchema.parse({
-  formatVersion: 1,
+const lockfile: LockfileFormat2 = lockfileFormat2Schema.parse({
+  formatVersion: 2,
   packages: { serde: lockedSerde, acme__file_path: lockedFilePath },
 });
 
@@ -91,7 +91,7 @@ describe('bell ls', () =>
   {
     const rangedProject: Project = {
       folderPath: '/project',
-      manifest: manifestSchema.parse({
+      manifest: projectManifestSchema.parse({
         ...project.manifest,
         dependencies: { acme__file_path: { path: '../file_path', version: '^2.1.0' } },
       }),
@@ -116,7 +116,7 @@ describe('bell ls', () =>
 
   it('lists a dependency the lockfile holds no entry for with locked null', async () =>
   {
-    const partial = lockfileSchema.parse({ formatVersion: 1, packages: { serde: lockedSerde } });
+    const partial = lockfileFormat2Schema.parse({ formatVersion: 2, packages: { serde: lockedSerde } });
     arrangeProjectFiles({ project: project, lockfile: partial });
 
     const outcome = await runLs();
@@ -131,7 +131,7 @@ describe('bell ls', () =>
   {
     const constructorProject: Project = {
       folderPath: '/project',
-      manifest: manifestSchema.parse({ ...project.manifest, dependencies: { constructor: '^1.0.0' } }),
+      manifest: projectManifestSchema.parse({ ...project.manifest, dependencies: { constructor: '^1.0.0' } }),
     };
     arrangeProjectFiles({ project: constructorProject, lockfile: lockfile });
 
@@ -161,7 +161,7 @@ describe('bell ls', () =>
 
   it('prints each dependency with its request and its locked version, path, or not installed', async () =>
   {
-    const partial = lockfileSchema.parse({ formatVersion: 1, packages: { acme__file_path: lockedFilePath } });
+    const partial = lockfileFormat2Schema.parse({ formatVersion: 2, packages: { acme__file_path: lockedFilePath } });
     arrangeProjectFiles({ project: project, lockfile: partial });
 
     const result = getSpecValue(await runLs());
@@ -177,7 +177,7 @@ serde ^1.2.0: not installed`);
   {
     const waivingProject: Project = {
       folderPath: '/project',
-      manifest: manifestSchema.parse({
+      manifest: projectManifestSchema.parse({
         ...project.manifest,
         dependencies: { acme__file_path: { path: '../file_path' } },
         [example.list]: { serde: example.range },
