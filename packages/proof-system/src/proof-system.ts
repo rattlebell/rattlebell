@@ -37,16 +37,14 @@ export type ProofProject = {
 export type InstalledToolchain = {
   compiler: CompilerIdentity;
   integrities: ToolchainIntegrities;
-  // Absolute. What the build archive holds.
-  buildFolderPath: string;
+  // Absolute. Every archive of the toolchain is unpacked into it.
+  folderPath: string;
 };
 
 // A toolchain with its proof kit, which a proof needs. With the identity of the proof system and the version of bell,
 // its integrities are the provenance of an answer.
 export type InstalledProofToolchain = InstalledToolchain & {
   integrities: Pick<CheckProvenance, keyof ToolchainIntegrities>;
-  // Absolute. What the proof kit holds.
-  proofKitFolderPath: string;
 };
 
 export type ProjectRun = {
@@ -85,7 +83,7 @@ export type SourceError = {
 };
 
 // The compiler rejects the sources of the project, and will on each run.
-type SourcesRejected = {
+export type SourcesRejected = {
   kind: 'sources-rejected';
   errors: [SourceError, ...SourceError[]];
 };

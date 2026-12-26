@@ -1,0 +1,20 @@
+{
+  "commands": [
+    {
+      "name": "contracts",
+      "end": {
+        "kind": "exited",
+        "exitCode": 101
+      },
+      "stdout": [
+        "{\"reason\":\"error\",\"version\":1,\"id\":0,\"kind\":\"error\",\"severity\":\"error\",\"code\":null,\"crate\":null,\"message\":\"nothing named `Missing` is in scope\",\"file\":\"acme__greeting/src/lib.rt\",\"line\":1,\"column\":29,\"rendered\":\"error: nothing named `Missing` is in scope\\n --> acme__greeting/src/lib.rt:1:29\\n  |\\n1 | pub fn greeting_volume() -> Missing {\\n  |                             ^^^^^^^\\n\"}",
+        "{\"reason\":\"contracts-finished\",\"version\":1,\"crate\":null,\"crates\":0,\"types\":0,\"functions\":0,\"clauses\":0,\"errors\":1,\"exit_status\":101,\"message\":null}"
+      ],
+      "stderr": [
+        "    Checking acme__shout v1.2.0 (/tmp/rattlebell-spec-ikLs1H/work/project)",
+        "found 1 error"
+      ],
+      "proofRecord": null
+    }
+  ]
+}

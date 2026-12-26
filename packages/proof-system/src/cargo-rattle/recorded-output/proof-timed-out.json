@@ -1,0 +1,20 @@
+{
+  "commands": [
+    {
+      "name": "prove",
+      "end": {
+        "kind": "timed-out",
+        "exitCode": 130
+      },
+      "stdout": [
+        "{\"reason\":\"prove-finished\",\"version\":1,\"verdict\":\"failed\",\"exit_status\":130,\"goals\":0,\"errors\":0,\"message\":\"interrupted\"}"
+      ],
+      "stderr": [
+        "    Checking the proof kit of /tmp/rattle-release",
+        "",
+        "interrupted"
+      ],
+      "proofRecord": null
+    }
+  ]
+}

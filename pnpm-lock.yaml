@@ -294,9 +294,15 @@ importers:
 
   packages/proof-system:
     dependencies:
+      '@rattlebell/child-process':
+        specifier: workspace:*
+        version: link:../child-process
       '@rattlebell/contract':
         specifier: workspace:*
         version: link:../contract
+      zod:
+        specifier: 4.5.4
+        version: 4.5.4
 
   packages/release:
     dependencies:

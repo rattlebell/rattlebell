@@ -109,6 +109,12 @@ const proofSystemPortPatterns: ImportPattern[] = [
   forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-system.ts'),
 ];
 
+// What makes a project out of packages serves every proof system, so it knows the interface and no adapter.
+const proofProjectPatterns: ImportPattern[] = [
+  { regex: '^\\.(?!/proof-system\\.ts$)', message: 'proof-project.ts imports of its package only ./proof-system.ts.' },
+  forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-project.ts'),
+];
+
 // The workflow Pull request title runs its script on a checkout without an install, so the script loads
 // ./pull-request-title.ts alone, and that module imports nothing.
 const installFreeTitleCheckPattern: ImportPattern = {
@@ -245,6 +251,15 @@ const pureFiles: PureFile[] = [
   { file: 'packages/release/src/third-party-notices.ts' },
   { file: 'packages/resolver/src/**' },
   { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
+  { file: 'packages/proof-system/src/proof-project.ts', patterns: proofProjectPatterns },
+  { file: 'packages/proof-system/src/cargo-rattle/build-answer.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/check-report.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/contracts-report.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/crate-answers.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/diagnostic-lines.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/proof-record.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/prove-report.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/tool-project.ts' },
   { file: 'apps/cli/src/resolve/**' },
   // After the folder that holds it, whose patterns would else stand.
   { file: RATTLE_MANIFEST_DECISION_FILES },

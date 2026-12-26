@@ -1,0 +1,22 @@
+{
+  "commands": [
+    {
+      "name": "prove",
+      "end": {
+        "kind": "exited",
+        "exitCode": 101
+      },
+      "stdout": [
+        "{\"reason\":\"goal\",\"version\":1,\"id\":0,\"kind\":\"goal\",\"severity\":\"error\",\"code\":\"rattle.open-goal\",\"status\":\"refused\",\"crate\":\"acme__greeting\",\"declaration\":\"greeting_volume\",\"declaration_at\":{\"line\":1,\"column\":1},\"name\":\"returns\",\"message\":\"\\u27e6result \\u2261 2\\u27e7 where result = 1\",\"file\":\"acme__greeting/src/lib.rt\",\"line\":4,\"column\":5,\"facts\":[{\"name\":\"this-call\",\"text\":\"ThisCall\",\"given\":false}],\"notes\":[\"change the statement, or bring in a hypothesis that makes it hold \\u2014 `grind_qf`: the goal does not follow.\",\"The hypotheses hold, and the goal fails, where it asks for `Rattle.acme__greeting.contracts.greeting_volume-ensures-as-written {\\ud835\\udcc1} record {} known.this-call 1`\"],\"paste\":[{\"purpose\":\"answer\",\"file\":\"proofs/\",\"text\":\"from RattleGenerated.Prelude use ThisTarget\\nmod proofs \\u2983this_target : ThisTarget\\u2984 where\\nfrom Rattle.acme__greeting.crate.needs use greeting_volume-returns-goal\\npub greeting_volume-returns {\\ud835\\udcc1} : greeting_volume-returns-goal {\\ud835\\udcc1}\\n-- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.\\ngreeting_volume-returns known = grind_qf\\n\"}],\"broken_by\":null}",
+        "{\"reason\":\"prove-finished\",\"version\":1,\"verdict\":\"refused\",\"exit_status\":101,\"goals\":1,\"errors\":0,\"message\":null}"
+      ],
+      "stderr": [
+        "    Checking the proof kit of /tmp/rattle-release",
+        "     Proving acme__greeting v1.2.0 (acme__greeting)",
+        "found 1 error",
+        "error: the theorem of `acme__greeting` failed, so nothing is proved"
+      ],
+      "proofRecord": null
+    }
+  ]
+}

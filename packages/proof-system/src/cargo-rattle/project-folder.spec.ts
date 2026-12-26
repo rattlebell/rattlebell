@@ -1,0 +1,115 @@
+import type { ProofProject } from '../proof-system.ts';
+import type { ToolFolders } from './project-folder.ts';
+
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
+import { describe, expect, it } from 'vitest';
+
+import { getToolFolders, loadProofRecordText, writeToolProject } from './project-folder.ts';
+import { greetingPackage, shoutPackage, writeSampleProject } from './sample-packages.fixtures.ts';
+import { buildToolProject } from './tool-project.ts';
+
+const listFilePaths = async (folderPath: string): Promise<string[]> =>
+{
+  const entries = await readdir(folderPath, { recursive: true, withFileTypes: true });
+
+  return entries
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => join(entry.parentPath, entry.name).slice(folderPath.length + 1))
+    .toSorted();
+};
+
+type SpecProject = {
+  project: ProofProject;
+  packagesFolderPath: string;
+  folders: ToolFolders;
+};
+
+const createSpecProject = async (): Promise<SpecProject> =>
+{
+  const folderPath = await createTemporaryFolder();
+  const packagesFolderPath = join(folderPath, 'packages');
+
+  return {
+    project: await writeSampleProject(packagesFolderPath, [greetingPackage, shoutPackage]),
+    packagesFolderPath: packagesFolderPath,
+    folders: getToolFolders(join(folderPath, 'work')),
+  };
+};
+
+describe('writeToolProject', () =>
+{
+  it('writes the manifest, the program above the root, and the sources of each crate alone', async () =>
+  {
+    const { project, packagesFolderPath, folders } = await createSpecProject();
+
+    await writeFile(join(packagesFolderPath, 'acme__shout', 'rattlebell.json'), '{}');
+    await writeFile(join(packagesFolderPath, 'acme__shout', 'src', 'main.rt'), 'fn main() {}\n');
+    await mkdir(join(packagesFolderPath, 'acme__shout', 'target'));
+    await writeFile(join(packagesFolderPath, 'acme__shout', 'target', 'lib.rt'), '');
+
+    const written = await writeToolProject(buildToolProject(project), folders);
+
+    expect(written).toEqual({ success: true, value: { rootlessCrateNames: [] } });
+    expect(await listFilePaths(folders.projectFolderPath)).toEqual([
+      'Rattle.json',
+      'acme__greeting/proofs/Lib.antt',
+      'acme__greeting/src/lib.rt',
+      'acme__shout/proofs/Lib.antt',
+      'acme__shout/src/lib.rt',
+      'proof_root/src/main.rt',
+    ]);
+    expect(await readFile(join(folders.projectFolderPath, 'acme__shout', 'src', 'lib.rt'), 'utf8')).toBe(
+      shoutPackage.files['src/lib.rt'],
+    );
+  });
+
+  it('follows no link of a package, neither to a file nor to a folder', async () =>
+  {
+    const { project, packagesFolderPath, folders } = await createSpecProject();
+    const secretFolderPath = await createTemporaryFolder();
+
+    await writeFile(join(secretFolderPath, 'secret.rt'), 'the secret');
+    await symlink(join(secretFolderPath, 'secret.rt'), join(packagesFolderPath, 'acme__shout', 'src', 'secret.rt'));
+    await symlink(secretFolderPath, join(packagesFolderPath, 'acme__shout', 'src', 'secrets'));
+    await symlink(secretFolderPath, join(packagesFolderPath, 'acme__shout', 'specs'));
+
+    await writeToolProject(buildToolProject(project), folders);
+
+    expect(await listFilePaths(join(folders.projectFolderPath, 'acme__shout'))).toEqual([
+      'proofs/Lib.antt',
+      'src/lib.rt',
+    ]);
+  });
+
+  it('removes what an earlier run wrote but the caches of the tool', async () =>
+  {
+    const { project, folders } = await createSpecProject();
+
+    await mkdir(join(folders.projectFolderPath, 'acme__old', 'src'), { recursive: true });
+    await writeFile(join(folders.projectFolderPath, 'acme__old', 'src', 'lib.rt'), '');
+    await mkdir(join(folders.targetFolderPath, 'prove'), { recursive: true });
+    await writeFile(join(folders.targetFolderPath, 'prove', 'record.json'), '{}');
+    await writeFile(join(folders.targetFolderPath, 'prove', 'cache'), '');
+
+    await writeToolProject(buildToolProject(project), folders);
+
+    expect(await readdir(folders.projectFolderPath)).not.toContain('acme__old');
+    expect(await listFilePaths(folders.targetFolderPath)).toEqual(['prove/cache']);
+    expect(await loadProofRecordText(folders)).toEqual({ success: true, value: null });
+  });
+
+  it('fails where the work folder cannot be written', async () =>
+  {
+    const { project } = await createSpecProject();
+    const folderPath = await createTemporaryFolder();
+
+    await writeFile(join(folderPath, 'work'), 'a file, not a folder');
+
+    const written = await writeToolProject(buildToolProject(project), getToolFolders(join(folderPath, 'work')));
+
+    expect(written).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
+  });
+});
