@@ -10,11 +10,12 @@ import type {
 } from '@rattlebell/contract/commands';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
+import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
+import type { CompilerStore } from './lib/compiler-store.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
 import type { PackageStore } from './lib/store.ts';
-import type { ProofKitStore, ToolchainStore } from './lib/toolchain-store.ts';
-import type { HostUser } from './toolchain/host.ts';
+import type { CompilerCommandText, CompilerRoute, HostUser, PythonProbe } from './toolchain/host.ts';
 
 type CommandEventNotice = {
   kind: 'notice';
@@ -67,14 +68,16 @@ export type CommandContext = {
   fetch: typeof fetch;
   credentials: CredentialsStore;
   store: PackageStore;
-  toolchains: ToolchainStore;
-  proofKits: ProofKitStore;
+  compilers: CompilerStore;
+  // The proof system as it runs on the route; commandText is the command an error of the route runs again.
+  buildProofSystem: (params: { route: CompilerRoute; commandText: CompilerCommandText; }) => ProofSystem;
   // The machine bell runs on, for the check whether it runs the Rattle compiler.
   host: {
     platform: string;
     arch: string;
     // The text of /proc/cpuinfo; null when it cannot be read.
     loadCpuInfoText: () => Promise<string | null>;
+    loadPythonProbe: () => Promise<PythonProbe>;
     // The ids the compiler container runs as, so its output belongs to the user; null where the platform has none.
     user: HostUser | null;
   };

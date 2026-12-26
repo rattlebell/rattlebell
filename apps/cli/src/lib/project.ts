@@ -1,25 +1,33 @@
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
-import { dependencyListNames, MANIFEST_FILE_NAME, manifestSchema } from '@rattlebell/contract/manifest';
+import {
+  dependencyListNames,
+  findManifestPinError,
+  installedManifestSchema,
+  MANIFEST_FILE_NAME,
+  projectManifestSchema,
+} from '@rattlebell/contract/manifest';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { JsonFileSchema } from '../resolve/json-text.ts';
 import type { LocalPackage } from '../resolve/resolve.ts';
+import type { JsonFileOutcome } from './json-file.ts';
 
+import { unpinnedManifestSchema } from '../resolve/project-move.ts';
 import { loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
 
 export type Project = {
   // The folder of rattlebell.json, which holds rattlebell.lock and .rattlebell/ too.
   folderPath: string;
-  manifest: Manifest;
+  manifest: ProjectManifest;
 };
 
-type ManifestField = keyof typeof manifestSchema.shape;
+type ManifestField = keyof typeof projectManifestSchema.shape;
 
 const buildInvalidManifestError = (params: {
   manifestPath: string;
@@ -34,15 +42,20 @@ const buildInvalidManifestError = (params: {
   };
 };
 
-// The manifest of exactly this folder: manifest-not-found when it holds none, invalid-manifest when it does not parse.
-// Without another schema it reads the form of a project, which refuses a key it does not know.
-export const loadManifest = async (
+export const loadManifestOutcome = (
   folderPath: string,
-  schema: JsonFileSchema<Manifest> = manifestSchema,
-): Promise<BellResult<Manifest>> =>
+  schema: JsonFileSchema<ProjectManifest>,
+): Promise<JsonFileOutcome<ProjectManifest>> =>
+{
+  return loadJsonFile({ filePath: join(folderPath, MANIFEST_FILE_NAME), schema: schema });
+};
+
+const manifestOutcomeToResult = (
+  folderPath: string,
+  outcome: JsonFileOutcome<ProjectManifest>,
+): BellResult<ProjectManifest> =>
 {
   const manifestPath = join(folderPath, MANIFEST_FILE_NAME);
-  const outcome = await loadJsonFile({ filePath: manifestPath, schema: schema });
 
   switch (outcome.kind)
   {
@@ -99,24 +112,56 @@ export const loadManifest = async (
   }
 };
 
-// The nearest folder upward from startFolderPath that holds a manifest.
-export const loadProject = async (startFolderPath: string): Promise<BellResult<Project>> =>
+// The manifest of the project itself, whose pin counts: a pin of another form says what to run.
+export const projectOutcomeToResult = (
+  folderPath: string,
+  outcome: JsonFileOutcome<ProjectManifest>,
+): BellResult<ProjectManifest> =>
+{
+  const pinError = outcome.kind === 'invalid'
+    ? findManifestPinError({ json: outcome.json, filePath: join(folderPath, MANIFEST_FILE_NAME) })
+    : null;
+
+  return pinError === null ? manifestOutcomeToResult(folderPath, outcome) : { success: false, error: pinError };
+};
+
+// The manifest of the project in exactly this folder: manifest-not-found when it holds none, invalid-manifest when it
+// does not parse, also for a key it does not know.
+export const loadManifest = async (folderPath: string): Promise<BellResult<ProjectManifest>> =>
+{
+  return projectOutcomeToResult(folderPath, await loadManifestOutcome(folderPath, projectManifestSchema));
+};
+
+// The manifest of a package the project reads by its path. Its pin never counts.
+export const loadPathManifest = async (folderPath: string): Promise<BellResult<ProjectManifest>> =>
+{
+  return manifestOutcomeToResult(folderPath, await loadManifestOutcome(folderPath, unpinnedManifestSchema));
+};
+
+// The manifest of an unpacked version of the registry, which may hold a key of a later release.
+export const loadInstalledManifest = async (folderPath: string): Promise<BellResult<ProjectManifest>> =>
+{
+  return manifestOutcomeToResult(folderPath, await loadManifestOutcome(folderPath, installedManifestSchema));
+};
+
+type FoundManifest = {
+  folderPath: string;
+  outcome: Exclude<JsonFileOutcome<ProjectManifest>, { kind: 'absent'; }>;
+};
+
+// The nearest rattlebell.json upward from startFolderPath, whatever it holds.
+const findNearestManifest = async (startFolderPath: string): Promise<BellResult<FoundManifest>> =>
 {
   const absoluteStartFolderPath = resolve(startFolderPath);
   let folderPath = absoluteStartFolderPath;
 
   for (;;)
   {
-    const manifest = await loadManifest(folderPath);
+    const outcome = await loadManifestOutcome(folderPath, projectManifestSchema);
 
-    if (manifest.success)
+    if (outcome.kind !== 'absent')
     {
-      return { success: true, value: { folderPath: folderPath, manifest: manifest.value } };
-    }
-
-    if (manifest.error.code !== 'manifest-not-found')
-    {
-      return manifest;
+      return { success: true, value: { folderPath: folderPath, outcome: outcome } };
     }
 
     const parentFolderPath = dirname(folderPath);
@@ -136,6 +181,32 @@ export const loadProject = async (startFolderPath: string): Promise<BellResult<P
 
     folderPath = parentFolderPath;
   }
+};
+
+// The folder of the nearest project upward from startFolderPath, whose manifest may be invalid.
+export const findProjectFolderPath = async (startFolderPath: string): Promise<BellResult<string>> =>
+{
+  const found = await findNearestManifest(startFolderPath);
+
+  return found.success ? { success: true, value: found.value.folderPath } : found;
+};
+
+// The nearest project upward from startFolderPath.
+export const loadProject = async (startFolderPath: string): Promise<BellResult<Project>> =>
+{
+  const found = await findNearestManifest(startFolderPath);
+
+  if (!found.success)
+  {
+    return found;
+  }
+
+  const { folderPath, outcome } = found.value;
+  const manifest = projectOutcomeToResult(folderPath, outcome);
+
+  return manifest.success
+    ? { success: true, value: { folderPath: folderPath, manifest: manifest.value } }
+    : manifest;
 };
 
 const buildManifestMismatchError = (params: {
@@ -196,7 +267,7 @@ const toProjectRelativePath = (projectFolderPath: string, folderPath: string): s
 export const loadLocalPackages = async (project: Project): Promise<BellResult<Record<PackageName, LocalPackage>>> =>
 {
   const localPackages: Record<PackageName, LocalPackage> = {};
-  const manifestByFolderPath = new Map<string, Manifest>([[project.folderPath, project.manifest]]);
+  const manifestByFolderPath = new Map<string, ProjectManifest>([[project.folderPath, project.manifest]]);
   const folderPathByName = new Map<PackageName, string>([[project.manifest.name, project.folderPath]]);
   const queue: Project[] = [project];
 
@@ -214,8 +285,8 @@ export const loadLocalPackages = async (project: Project): Promise<BellResult<Re
 
       const folderPath = resolve(depending.folderPath, dependency.path);
       const knownManifest = manifestByFolderPath.get(folderPath);
-      const manifest: BellResult<Manifest> = knownManifest === undefined
-        ? await loadManifest(folderPath)
+      const manifest: BellResult<ProjectManifest> = knownManifest === undefined
+        ? await loadPathManifest(folderPath)
         : { success: true, value: knownManifest };
 
       if (!manifest.success)
@@ -283,17 +354,17 @@ export const loadLocalPackages = async (project: Project): Promise<BellResult<Re
 };
 
 // The fields in the order of the schema, each one that equals its default left out, each list of dependencies by name.
-const toManifestDocument = (manifest: Manifest): Record<string, unknown> =>
+const toManifestDocument = (manifest: ProjectManifest): Record<string, unknown> =>
 {
   const document: Record<string, unknown> = {};
   // Object.keys widens the keys of the shape to string; the shape itself declares them.
-  const fields = Object.keys(manifestSchema.shape) as ManifestField[];
+  const fields = Object.keys(projectManifestSchema.shape) as ManifestField[];
 
   for (const field of fields)
   {
     const listName = dependencyListNames.find((candidate) => candidate === field);
     const value = listName === undefined ? manifest[field] : sortKeysByCodeUnit<unknown>(manifest[listName]);
-    const fieldDefault = manifestSchema.shape[field].safeParse(undefined);
+    const fieldDefault = projectManifestSchema.shape[field].safeParse(undefined);
 
     if (fieldDefault.success && JSON.stringify(fieldDefault.data) === JSON.stringify(value))
     {
@@ -308,7 +379,7 @@ const toManifestDocument = (manifest: Manifest): Record<string, unknown> =>
 
 export const saveManifest = (params: {
   folderPath: string;
-  manifest: Manifest;
+  manifest: ProjectManifest;
 }): Promise<BellResult<null>> =>
 {
   return saveJsonFile({

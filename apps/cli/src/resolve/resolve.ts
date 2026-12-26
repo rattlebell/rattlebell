@@ -1,7 +1,7 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { IndexDocument, IndexVersion, VersionPlatformState } from '@rattlebell/contract/index-document';
 import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest, Overrides } from '@rattlebell/contract/manifest';
+import type { Manifest, Overrides, ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
 import type { ToolchainIdentity } from '@rattlebell/contract/toolchains';
@@ -79,7 +79,7 @@ export type Resolution = {
 
 // A path dependency of the root, or of another path dependency.
 export type LocalPackage = {
-  manifest: Manifest;
+  manifest: ProjectManifest;
   // Its folder relative to the folder of the project, as the lockfile holds it.
   path: string;
 };

@@ -2,6 +2,7 @@ import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import type { JsonFileOutcome } from '../lib/json-file.ts';
+import type { JsonFileSchema } from './json-text.ts';
 
 import { compilerCommitSchema } from '@rattlebell/contract/compilers';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
@@ -27,29 +28,40 @@ type ProjectMovePlan = ProjectFileOutcomes & {
   move: ProjectMove;
 };
 
-// The refused JSON of a file by its keys; null for every other outcome, and for JSON that is no object.
-const getRefusedObject = (outcome: JsonFileOutcome<unknown>): Record<string, unknown> | null =>
+const isJsonObject = (json: unknown): json is Record<string, unknown> =>
 {
-  if (outcome.kind !== 'invalid' || typeof outcome.json !== 'object' || outcome.json === null)
-  {
-    return null;
-  }
+  return typeof json === 'object' && json !== null && !Array.isArray(json);
+};
 
-  return { ...outcome.json };
+const removeManifestPin = (json: unknown): unknown =>
+{
+  return isJsonObject(json) ? { ...json, rattle: null } : json;
+};
+
+// The manifest of a package whose pin does not count, read as if it held none, so a pin of any form is no fault.
+export const unpinnedManifestSchema: JsonFileSchema<ProjectManifest> = {
+  safeParse: (json) =>
+  {
+    return projectManifestSchema.safeParse(removeManifestPin(json));
+  },
+};
+
+const getRefusedField = (outcome: JsonFileOutcome<unknown>, name: string): unknown =>
+{
+  return outcome.kind === 'invalid' && isJsonObject(outcome.json) ? outcome.json[name] : null;
 };
 
 // How the files of a project count when it moves over: a pin that is a commit alone as no pin, and a lockfile of the
 // old format as none. Every other fault stays, so a manifest with one beside its old pin is still invalid.
 export const planProjectMove = (files: ProjectFileOutcomes): ProjectMovePlan =>
 {
-  const refusedManifest = getRefusedObject(files.manifest);
-  const oldPin = compilerCommitSchema.safeParse(refusedManifest?.['rattle']).data ?? null;
-  const hasOldLockfile = getRefusedObject(files.lockfile)?.['formatVersion'] === OLD_LOCKFILE_FORMAT_VERSION;
+  const oldPin = compilerCommitSchema.safeParse(getRefusedField(files.manifest, 'rattle')).data ?? null;
+  const hasOldLockfile = getRefusedField(files.lockfile, 'formatVersion') === OLD_LOCKFILE_FORMAT_VERSION;
 
   return {
-    manifest: oldPin === null
-      ? files.manifest
-      : parseJsonValue({ ...refusedManifest, rattle: null }, projectManifestSchema),
+    manifest: files.manifest.kind === 'invalid' && oldPin !== null
+      ? parseJsonValue(removeManifestPin(files.manifest.json), projectManifestSchema)
+      : files.manifest,
     lockfile: hasOldLockfile ? { kind: 'absent' } : files.lockfile,
     move: { oldPin: oldPin, hasOldLockfile: hasOldLockfile },
   };
