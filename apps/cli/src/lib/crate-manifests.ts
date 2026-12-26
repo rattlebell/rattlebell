@@ -1,8 +1,7 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import { installedManifestSchema, manifestSchema } from '@rattlebell/contract/manifest';
 import { listSortedPackageEntries } from '@rattlebell/contract/names';
 
 import type { CompilerCommandText } from '../toolchain/host.ts';
@@ -10,10 +9,10 @@ import type { InstalledProjectFiles } from './project-files.ts';
 
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { loadInstalledProjectFiles } from './project-files.ts';
-import { loadManifest } from './project.ts';
+import { loadInstalledManifest, loadPathManifest } from './project.ts';
 
 export type InstalledCrates = InstalledProjectFiles & {
-  crateManifests: Record<PackageName, Manifest>;
+  crateManifests: Record<PackageName, ProjectManifest>;
 };
 
 // The files of the nearest project upward and the manifest of each crate its lockfile locks, read through its link in
@@ -31,14 +30,14 @@ export const loadInstalledCrates = async (
   }
 
   const { project, lockfile } = files.value;
-  const crateManifests: Record<PackageName, Manifest> = {};
+  const crateManifests: Record<PackageName, ProjectManifest> = {};
 
   for (const [name, lockedPackage] of listSortedPackageEntries(lockfile.packages))
   {
     const linkFolderPath = buildCrateLinkFolderPath(project.folderPath, name);
-    // The user can edit the manifest of a path package, so it refuses an unknown key, as that of the project does.
-    const schema = lockedPackage.source === 'registry' ? installedManifestSchema : manifestSchema;
-    const manifest = await loadManifest(linkFolderPath, schema);
+    const manifest = lockedPackage.source === 'registry'
+      ? await loadInstalledManifest(linkFolderPath)
+      : await loadPathManifest(linkFolderPath);
 
     if (!manifest.success && manifest.error.code === 'manifest-not-found')
     {
