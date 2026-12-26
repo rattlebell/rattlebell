@@ -10,6 +10,8 @@ bell build
 
 Run it in a project after `bell install`. `bell build` compiles the project and every package it depends on with the toolchain the project pins, and puts the program at `.rattlebell/build/<name>` in the project, with `<name>` the name of the package. A project whose root is a library leaves no program: `bell build` then says that it compiled.
 
+[bell run](/docs/running) builds in the same way and then starts the program, on a machine that does not run it itself in Docker.
+
 It proves nothing. [bell prove](/docs/proving) shows the goals that stay open while you write, and [bell check](/docs/checking) gives the verdict.
 
 When the compiler rejects a source, `bell build` ends with `build-failed` and names every error with its package and its place:
@@ -29,7 +31,7 @@ Without a pin it ends with `toolchain-not-pinned`, whose fix is `bell toolchain 
 
 ## Where the compiler runs
 
-The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for `bell build`, `bell check`, and `bell prove`:
+The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for `bell build`, `bell run`, `bell check`, and `bell prove`:
 
 - On x86-64 Linux with AVX2 and a `python3` of version 3.11 or later on the `PATH`, they run directly, with the rights of your user.
 - On x86-64 Linux with AVX2 and without such a Python, they run in Docker, and a line says so. Where Docker does not answer either, the command ends with `host-unsupported` and names both ways.
@@ -42,16 +44,16 @@ On either route the tool gets a fixed set of variables, never the environment of
 
 ## Build in Docker
 
-For `bell build`, `bell check`, and `bell prove` in Docker:
+For the compiler in Docker, under `bell build`, `bell run`, `bell check`, and `bell prove`:
 
-- They need Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` they end with `docker-not-found`, and when the engine does not answer, with `docker-not-running`. A container that Docker cannot start ends `bell build` with `build-failed` and the other two with `docker-run-failed`; what Docker printed stands before the error.
+- They need Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` they end with `docker-not-found`, and when the engine does not answer, with `docker-not-running`. A container that Docker cannot start ends `bell build` with `build-failed` and the others with `docker-run-failed`; what Docker printed stands before the error.
 - The container is a public image with Python on Debian, pinned by its digest. It holds no shell, and Docker downloads it on the first run.
 - The container has no network and no capability, its own files are read-only, and it runs as your user and group, so the files it writes belong to you.
 - It mounts two folders of your machine, each at the path it has there: the folder of the toolchain, read-only, and the [work folder of the command](#where-it-keeps-its-files), to which `bell` copied the sources. It sees nothing else of the project, of the store, or of your home folder.
 
 The container runs as `linux/amd64`, so on Apple silicon and on Arm Linux the compiler runs under the x86-64 emulation of Docker. The toolchain has built, proved, and refused in this image on x86-64 Linux; no run has shown it under emulation.
 
-The program `bell build` leaves is one for x86-64 Linux on every machine. Where the machine does not run it, `bell build` says so.
+The program `bell build` leaves is one for x86-64 Linux on every machine. Where the machine does not run it, `bell build` says so, and [bell run](/docs/running#where-the-program-runs) runs it in a container of its own, which has a network.
 
 ### Faults of the emulation
 

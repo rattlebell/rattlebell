@@ -20,6 +20,7 @@ import { packCommand } from './pack.ts';
 import { proveCommand } from './prove.ts';
 import { publishCommand } from './publish.ts';
 import { removeCommand } from './remove.ts';
+import { runCommand } from './run.ts';
 import { searchCommand } from './search.ts';
 import { storeCommand } from './store.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
@@ -49,6 +50,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   ls: bindCatalogueCommand('ls', lsCommand),
   why: bindCatalogueCommand('why', whyCommand),
   build: bindCatalogueCommand('build', buildCommand),
+  run: bindCatalogueCommand('run', runCommand),
   check: bindCatalogueCommand('check', checkCommand),
   prove: bindCatalogueCommand('prove', proveCommand),
   'toolchain install': bindCatalogueCommand('toolchain install', toolchainInstallCommand),

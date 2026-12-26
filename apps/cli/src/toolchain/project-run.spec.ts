@@ -64,7 +64,7 @@ describe('openProofRun', () =>
     expect(project.proofSystem.starts).toEqual([
       { route: { kind: 'native', pythonPath: '/usr/bin/python3' }, commandText: 'bell check' },
     ]);
-    expect(opened.isProgramRunnable).toBe(true);
+    expect(opened.programRoute).toEqual({ kind: 'native' });
     expect(opened.run.toolchain.folderPath).toBe(folderPath);
     expect(opened.run.project.crates.map((crate) => crate.name)).toEqual(['geometry', 'app']);
   });
@@ -155,13 +155,13 @@ describe('openBuildRun', () =>
     expect(project.proofSystem.starts).toEqual([]);
   });
 
-  it('runs in a container on another platform, without a notice, and says that the program does not run here', async () =>
+  it('runs in a container on another platform, without a notice, and sends the program there too', async () =>
   {
     const project = await setUp({ host: SPEC_CONTAINER_HOST, env: await createDockerEnv() });
 
     const opened = getSpecValue(await openBuildRun({ context: project.context, commandText: 'bell build' }));
 
-    expect(opened.isProgramRunnable).toBe(false);
+    expect(opened.programRoute).toEqual({ kind: 'container', user: { userId: 501, groupId: 20 } });
     expect(project.proofSystem.starts).toEqual([{
       route: { kind: 'container', user: { userId: 501, groupId: 20 }, pythonFault: null },
       commandText: 'bell build',
@@ -184,7 +184,7 @@ describe('openBuildRun', () =>
 
     const opened = getSpecValue(await openBuildRun({ context: project.context, commandText: 'bell build' }));
 
-    expect(opened.isProgramRunnable).toBe(true);
+    expect(opened.programRoute).toEqual({ kind: 'native' });
     expect(project.proofSystem.starts).toMatchObject([{ route: { kind: 'container', pythonFault: tooOldPython } }]);
     expect(listSpecNoticeTexts(project.reportedEvents)).toEqual([
       expect.stringContaining('is Python 3.10.12, so bell build runs it in Docker'),

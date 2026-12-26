@@ -7,6 +7,32 @@ export type DockerMount = {
   isReadOnly: boolean;
 };
 
+// What a container has beyond the folders it mounts.
+export type DockerReach = {
+  // The default network of Docker, or none at all.
+  network: 'none' | 'bridge';
+  // Ports of the container, each published on a free port of 127.0.0.1 of the host.
+  publishedPorts: number[];
+  // As --add-host takes them, such as host.docker.internal:host-gateway.
+  addedHosts: string[];
+  // Folders of the container kept in memory, writable beside its read-only file system.
+  memoryFolderPaths: string[];
+  // Variables the container takes from the environment of the docker client, so no value stands in the process list.
+  passedVariableNames: string[];
+  // How the container reads the stdin of the docker client.
+  stdin: 'closed' | 'open' | 'terminal';
+};
+
+// The reach of a run that needs nothing but its folders, such as one of the compiler.
+export const isolatedDockerReach: DockerReach = {
+  network: 'none',
+  publishedPorts: [],
+  addedHosts: [],
+  memoryFolderPaths: [],
+  passedVariableNames: [],
+  stdin: 'closed',
+};
+
 export type DockerRun = {
   image: string;
   // One container of a name runs at a time.
@@ -16,6 +42,7 @@ export type DockerRun = {
   // The folder the program runs in; it exists on the host as well, where the docker client runs in it.
   folderPath: string;
   mounts: DockerMount[];
+  reach: DockerReach;
   // The program and its arguments; the program replaces the entrypoint of the image.
   command: string[];
 };
@@ -41,6 +68,25 @@ const formatMountOption = (mount: DockerMount): string =>
   }
 
   return fields.map(quoteCsvField).join(',');
+};
+
+const stdinArguments: Record<DockerReach['stdin'], string[]> = {
+  closed: [],
+  open: ['--interactive'],
+  terminal: ['--interactive', '--tty'],
+};
+
+const planReachArguments = (reach: DockerReach): string[] =>
+{
+  return [
+    '--network',
+    reach.network,
+    ...reach.publishedPorts.flatMap((port) => ['--publish', `127.0.0.1::${port}`]),
+    ...reach.addedHosts.flatMap((host) => ['--add-host', host]),
+    ...reach.memoryFolderPaths.flatMap((folderPath) => ['--tmpfs', folderPath]),
+    ...reach.passedVariableNames.flatMap((name) => ['--env', name]),
+    ...stdinArguments[reach.stdin],
+  ];
 };
 
 export const planDockerRun = (run: DockerRun): string[] =>
@@ -69,8 +115,7 @@ export const planDockerRun = (run: DockerRun): string[] =>
     '--quiet',
     '--platform',
     'linux/amd64',
-    '--network',
-    'none',
+    ...planReachArguments(run.reach),
     '--read-only',
     '--cap-drop',
     'ALL',

@@ -9,7 +9,14 @@ import type { Version } from '@rattlebell/contract/versions';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
-import type { AskPerson, CommandContext, CommandEntry, CommandImplementation, ReportCommandEvent } from './command.ts';
+import type {
+  AskPerson,
+  CommandContext,
+  CommandEntry,
+  CommandImplementation,
+  ProgramTerminal,
+  ReportCommandEvent,
+} from './command.ts';
 import type { RecordedTerminalOutput } from './testing/terminal-output.ts';
 import type { FakeUpdateNoticeSources } from './testing/update-notice-sources.ts';
 import type { UpdateNoticeSources } from './update-notice/notice.ts';
@@ -174,6 +181,29 @@ const askImplementation: CommandImplementation<typeof askDescription.options, { 
   },
 };
 
+const playDescription = {
+  alias: null,
+  summary: 'Play a program.',
+  usage: 'bell play [-- <argument>...]',
+  options: {},
+  allowPositionals: true,
+  takesProgramArguments: true,
+  guide: { title: 'Greeting', slug: 'greeting' },
+  note: null,
+} as const satisfies CommandDescription;
+
+const playImplementation: CommandImplementation<typeof playDescription.options, { programArguments: string[]; }> = {
+  run: (input, context) =>
+  {
+    context.report({ kind: 'activity', label: 'Building', progress: null });
+    context.programTerminal?.release();
+    context.programTerminal?.writeLine('Listening on \x1b[2Ja port.');
+
+    return Promise.resolve({ success: true, value: { programArguments: input.positionals } });
+  },
+  text: () => '',
+};
+
 const specCommandEntries: CommandEntry[] = [
   toCommandEntry({ name: 'greet', description: greetDescription, implementation: greetImplementation }),
   toCommandEntry({ name: 'ping', description: pingDescription, implementation: pingImplementation }),
@@ -181,6 +211,7 @@ const specCommandEntries: CommandEntry[] = [
   toCommandEntry({ name: 'wait', description: waitDescription, implementation: waitImplementation }),
   toCommandEntry({ name: 'grade', description: gradeDescription, implementation: gradeImplementation }),
   toCommandEntry({ name: 'ask', description: askDescription, implementation: askImplementation }),
+  toCommandEntry({ name: 'play', description: playDescription, implementation: playImplementation }),
 ];
 
 const buildSpecContext = (params: {
@@ -188,6 +219,7 @@ const buildSpecContext = (params: {
   registryUrl: string;
   report: ReportCommandEvent;
   askPerson: AskPerson | null;
+  programTerminal: ProgramTerminal | null;
 }): Promise<{ success: true; value: CommandContext; }> =>
 {
   const context = buildSpecCommandContextFromFetch({
@@ -198,7 +230,10 @@ const buildSpecContext = (params: {
     report: params.report,
   });
 
-  return Promise.resolve({ success: true, value: { ...context, askPerson: params.askPerson } });
+  return Promise.resolve({
+    success: true,
+    value: { ...context, askPerson: params.askPerson, programTerminal: params.programTerminal },
+  });
 };
 
 type SpecRun = {
@@ -233,6 +268,7 @@ const startSpecBell = (params: Partial<RunBellParams> & Pick<RunBellParams, 'arg
     commandEntries: specCommandEntries,
     screen: null,
     terminalInput: null,
+    programStreams: { isInteractive: false, isInterruptShared: false },
     animationSeed: 0,
     buildContext: buildSpecContext,
     updateNotice: buildSpecUpdateNoticeSources(null),
@@ -553,6 +589,47 @@ Pass a name to bell greet.
     });
   });
 
+  it('hands the command what follows -- unread, also the options bell knows and a second --', async () =>
+  {
+    const run = await runSpecBell(['play', '--json', '--', '--help', '--version', '--json', 'a b', '--', '-x']);
+
+    expect(run.exitCode).toBe(0);
+    expect(parseJsonOutcome(run)).toEqual({
+      ok: true,
+      result: { programArguments: ['--help', '--version', '--json', 'a b', '--', '-x'] },
+    });
+  });
+
+  it('reads --json behind -- as no option of its own', async () =>
+  {
+    const run = await runSpecBell(['play', '--', '--json']);
+
+    expect(run).toEqual({ exitCode: 0, stdout: '', stderr: 'Building\nListening on a port.\n' });
+  });
+
+  it('refuses an argument of the program that stands before --', async () =>
+  {
+    const run = await runSpecBell(['play', 'loud', '--json', '--', 'quiet']);
+
+    expect(run.exitCode).toBe(1);
+    expect(parseJsonOutcome(run)).toMatchObject({
+      ok: false,
+      error: {
+        code: 'invalid-request',
+        message: 'bell play takes the arguments of the program after --, but got before it: loud.',
+      },
+    });
+  });
+
+  it('takes its live line off the terminal for a program, and starts a line of its own at the first column', async () =>
+  {
+    const recorded = buildRecordedTerminalOutput();
+
+    await startSpecBell({ argv: ['play'], output: recorded.output, screen: specScreen });
+
+    expect(recorded.stderr.slice(-2)).toEqual(['\r\x1b[K', '\rListening on a port.\r\n']);
+  });
+
   it('writes nothing for a result whose text is empty', async () =>
   {
     const run = await runSpecBell(['ping']);
@@ -689,6 +766,7 @@ describe('buildProcessContext', () =>
     const context = getSpecValue(
       await buildProcessContext({
         askPerson: askPerson,
+        programTerminal: null,
         env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: '/nowhere/rattlebell' },
         registryUrl: 'https://r.test',
         report: () => undefined,
@@ -708,6 +786,7 @@ describe('buildProcessContext', () =>
     const context = getSpecValue(
       await buildProcessContext({
         askPerson: null,
+        programTerminal: null,
         env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: './rh' },
         registryUrl: 'https://r.test',
         report: () => undefined,

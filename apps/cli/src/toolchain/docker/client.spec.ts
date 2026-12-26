@@ -12,6 +12,7 @@ import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { createSpecDocker } from '../../testing/docker.ts';
 import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import { findDockerFault, loadBindMounts, runDockerContainer } from './client.ts';
+import { isolatedDockerReach } from './run.ts';
 
 const CONTAINER_NAME = 'rattlebell-spec';
 const REMOVE_CALL = `rm --force ${CONTAINER_NAME}`;
@@ -36,6 +37,7 @@ const runSpecContainer = async (params: {
     env: {},
     folderPath: await createTemporaryFolder(),
     mounts: [],
+    reach: isolatedDockerReach,
     command: ['/bin/tool'],
   };
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DockerMount, DockerRun } from './run.ts';
 
-import { planDockerRun } from './run.ts';
+import { isolatedDockerReach, planDockerRun } from './run.ts';
 
 const minimalRun: DockerRun = {
   image: 'example.com/image@sha256:abc',
@@ -11,6 +11,7 @@ const minimalRun: DockerRun = {
   env: {},
   folderPath: '/work/app',
   mounts: [],
+  reach: isolatedDockerReach,
   command: ['/bin/tool'],
 };
 
@@ -35,6 +36,7 @@ describe('planDockerRun', () =>
         { source: '/home/user/app', containerPath: '/work/app', isReadOnly: false },
         { source: '/home/user/toolchain', containerPath: '/toolchain', isReadOnly: true },
       ],
+      reach: isolatedDockerReach,
       command: ['/usr/bin/python3', '/toolchain/cargo_rattle.py', 'prove'],
     });
 

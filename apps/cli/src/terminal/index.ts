@@ -1,6 +1,6 @@
 import type { Readable } from 'node:stream';
 
-import type { AskPerson } from '../command.ts';
+import type { AskPerson, ProgramStreams, ProgramTerminal } from '../command.ts';
 import type { TerminalScreen } from './live-line.ts';
 import type { TerminalOutput, TerminalRenderer } from './render.ts';
 
@@ -8,7 +8,7 @@ import { isCiEnvironment } from '../lib/ci-environment.ts';
 import { isEnvironmentSwitchOff } from '../lib/environment-switch.ts';
 import { createLiveRenderer } from './live-line.ts';
 import { readPersonLine } from './person-question.ts';
-import { createJsonRenderer, createPlainRenderer } from './render.ts';
+import { createJsonRenderer, createPlainRenderer, formatEventText } from './render.ts';
 
 export type { TerminalScreen } from './live-line.ts';
 export type { TerminalOutput } from './render.ts';
@@ -92,6 +92,28 @@ export const createTerminalRenderer = (params: {
     case 'live':
       return createLiveRenderer({ output: params.output, screen: mode.screen, seed: params.seed });
   }
+};
+
+export const createProgramTerminal = (params: {
+  streams: ProgramStreams;
+  // null when stderr is a file or a pipe.
+  screen: TerminalScreen | null;
+  output: TerminalOutput;
+  renderer: TerminalRenderer;
+}): ProgramTerminal =>
+{
+  return {
+    ...params.streams,
+    release: params.renderer.close,
+    writeLine: (text) =>
+    {
+      const line = formatEventText({ kind: 'notice', text: text });
+
+      // The docker client sets the terminal raw for a program that draws on it, and there a line feed alone keeps the
+      // column.
+      params.output.writeStderr(params.screen === null ? `${line}\n` : `\r${line}\r\n`);
+    },
+  };
 };
 
 // null unless a person both reads the question on stderr and can type the answer at a terminal.

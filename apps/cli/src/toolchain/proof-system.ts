@@ -16,6 +16,7 @@ import {
 import { compilerImage } from './compiler-image.ts';
 import { loadBindMounts, runDockerContainer } from './docker/client.ts';
 import { findIllegalInstructionError } from './docker/faults.ts';
+import { isolatedDockerReach } from './docker/run.ts';
 
 const FOLDER_DIGEST_LENGTH = 12;
 
@@ -60,6 +61,7 @@ const buildContainerToolStart = (params: {
         env: tool.env,
         folderPath: tool.folderPath,
         mounts: mounts.value,
+        reach: isolatedDockerReach,
         command: tool.command,
       },
       commandText: params.commandText,

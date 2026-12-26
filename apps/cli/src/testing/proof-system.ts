@@ -1,3 +1,5 @@
+import { chmod, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import type { CheckAnswer, ProofSystemIdentity, UnprovedGoal } from '@rattlebell/contract/checks';
@@ -108,6 +110,16 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
     proofRuns: proofRuns,
     buildRuns: buildRuns,
   };
+};
+
+// Leaves the program where the proof system does, below its work folder.
+export const buildSpecProgram = async (run: ProjectRun, content: string): Promise<BellResult<BuildOutcome>> =>
+{
+  const programFilePath = join(run.workFolderPath, 'program');
+  await writeFile(programFilePath, content);
+  await chmod(programFilePath, 0o755);
+
+  return { success: true, value: { kind: 'built', programFilePath: programFilePath } };
 };
 
 const addSpecRelease = async (compilers: CompilerStore): Promise<void> =>

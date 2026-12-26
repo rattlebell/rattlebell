@@ -47,6 +47,9 @@ export type CommandDescription<TOptions extends CommandOptions = CommandOptions>
   usage: string;
   options: TOptions;
   allowPositionals: boolean;
+  // Set for a command that starts a program: its positionals are what follows `--`, which goes to the program unread,
+  // and it takes none before that.
+  takesProgramArguments?: true;
   guide: CommandGuide;
   // What the reference says beyond the summary and the options.
   note: string | null;
@@ -120,6 +123,7 @@ const manifestGuide = { title: 'Manifest', slug: 'manifest' } as const satisfies
 const dependenciesGuide = { title: 'Dependencies', slug: 'dependencies' } as const satisfies CommandGuide;
 const installingGuide = { title: 'Installing', slug: 'installing' } as const satisfies CommandGuide;
 const buildingGuide = { title: 'Building', slug: 'building' } as const satisfies CommandGuide;
+const runningGuide = { title: 'Running', slug: 'running' } as const satisfies CommandGuide;
 const checkingGuide = { title: 'Checking', slug: 'checking' } as const satisfies CommandGuide;
 const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
@@ -232,6 +236,17 @@ export const commandCatalogue = {
     allowPositionals: false,
     guide: buildingGuide,
     note: null,
+  },
+  run: {
+    alias: null,
+    summary: 'Build the project and run its program.',
+    usage: 'bell run [-- <argument>...]',
+    options: {},
+    allowPositionals: true,
+    takesProgramArguments: true,
+    guide: runningGuide,
+    note:
+      'Everything after -- reaches the program unread, also --help and --json. It exits with the status of the program, 128 plus the number of the signal where one ended it, and with 1 when the program did not start.',
   },
   check: {
     alias: null,
