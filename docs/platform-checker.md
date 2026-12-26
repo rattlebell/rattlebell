@@ -78,7 +78,7 @@ The registry names the digest it pins. The label `org.opencontainers.image.revis
 
 ## Running the same check
 
-Run the check of a version yourself, with the image or with your own `bell`. Make a folder with a `rattlebell.json` that lists the version at its exact version in `failedProofDependencies`, holds no release age back, and pins the toolchain of the check:
+Run the check of a version yourself, with the image or with your own `bell`. Make a folder with a `rattlebell.json` that lists the version at its exact version in `failedProofDependencies`, holds no release age back, and pins the toolchain of the check, here in the form your own `bell` reads from 0.9.0 on:
 
 ```json
 {
@@ -107,7 +107,7 @@ bell check
 
 Where that `bell check` runs its proof in Docker, it takes a container of another image; see [Where the compiler runs](/docs/building#where-the-compiler-runs).
 
-With the image, run each command as `checker`. Each run starts from the image again, so keep the project and the store of bell in folders of the machine, here `project` and `store`, both given to the user ID 10001, since `checker` writes into them:
+With the image, put the commit of that toolchain into `rattle` in place of the pin, since the `bell` in it reads no other form, and run each command as `checker`. Each run starts from the image again, so keep the project and the store of bell in folders of the machine, here `project` and `store`, both given to the user ID 10001, since `checker` writes into them:
 
 ```sh
 docker run --rm --user checker --env HOME=/home/checker \
