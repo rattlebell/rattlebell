@@ -5,7 +5,7 @@ import type { ProofCrate } from '../proof-system.ts';
 import type { SourcePathPredicate, ToolProject } from './tool-project.ts';
 
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
@@ -33,34 +33,46 @@ export const getToolFolders = (workFolderPath: string): ToolFolders =>
   };
 };
 
-// The paths of the sources of the crate within its package, with forward slashes. An entry is read as it stands, so a
-// link is neither a file nor a folder here and never followed.
-const findCrateSourcePaths = async (crate: ProofCrate, isSourcePath: SourcePathPredicate): Promise<string[]> =>
+// The paths of the files below the folder, each within the package, with forward slashes. An entry is read as it stands,
+// so a link is neither a file nor a folder here and never followed. A folder whose name starts with a dot holds no
+// source and is not even listed, because another command can write to it meanwhile, as to the .rattlebell of a project.
+const findFilePaths = async (packageFolderPath: string, relativeFolderPath: string): Promise<string[]> =>
 {
-  const packageEntries = await readdir(crate.folderPath, { withFileTypes: true });
-  const sourcePaths: string[] = [];
+  const entries = await readdir(join(packageFolderPath, relativeFolderPath), { withFileTypes: true });
+  const filePaths: string[] = [];
 
-  for (const packageEntry of packageEntries)
+  for (const entry of entries)
   {
-    if (!packageEntry.isDirectory() || !sourceFolderNames.includes(packageEntry.name))
+    const relativePath = `${relativeFolderPath}/${entry.name}`;
+
+    if (entry.isFile())
     {
-      continue;
+      filePaths.push(relativePath);
     }
 
-    const sourceFolderPath = join(crate.folderPath, packageEntry.name);
-
-    for (const entry of await readdir(sourceFolderPath, { recursive: true, withFileTypes: true }))
+    if (entry.isDirectory() && !entry.name.startsWith('.'))
     {
-      const relativePath = relative(crate.folderPath, join(entry.parentPath, entry.name)).replaceAll(sep, '/');
-
-      if (entry.isFile() && isSourcePath(crate, relativePath))
-      {
-        sourcePaths.push(relativePath);
-      }
+      filePaths.push(...await findFilePaths(packageFolderPath, relativePath));
     }
   }
 
-  return sourcePaths;
+  return filePaths;
+};
+
+const findCrateSourcePaths = async (crate: ProofCrate, isSourcePath: SourcePathPredicate): Promise<string[]> =>
+{
+  const packageEntries = await readdir(crate.folderPath, { withFileTypes: true });
+  const filePaths: string[] = [];
+
+  for (const packageEntry of packageEntries)
+  {
+    if (packageEntry.isDirectory() && sourceFolderNames.includes(packageEntry.name))
+    {
+      filePaths.push(...await findFilePaths(crate.folderPath, packageEntry.name));
+    }
+  }
+
+  return filePaths.filter((filePath) => isSourcePath(crate, filePath));
 };
 
 // Answers the paths of the copied files within the package. An error of the file system is thrown as it is.
