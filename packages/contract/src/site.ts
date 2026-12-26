@@ -5,7 +5,7 @@ export const UPDATE_GUIDE_URL = `${PRODUCTION_ORIGIN}/docs/install-the-cli#updat
 // The fix of every error whose cause is a bell older than what it reads.
 export const UPDATE_FIX = `Update the CLI as ${UPDATE_GUIDE_URL} shows, and run the command again.`;
 
-// On GitHub: the source of rattlebell, its issues, and the releases of the proof kits.
+// On GitHub: the open source part of rattlebell, its issues, and the releases of the proof kits.
 export const PUBLIC_REPOSITORY = { owner: 'rattlebell', name: 'rattlebell' };
 
 export const buildGithubRepositoryUrl = (repository: { owner: string; name: string; }): string =>
