@@ -11,6 +11,7 @@ import type { Project } from '../lib/project.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { whyCommand } from './why.ts';
 
 vi.mock('../lib/project-files.ts', () =>
@@ -182,9 +183,10 @@ describe('bell why', () =>
     const result = getSpecValue(await runWhy(['text']));
 
     expect(result).toMatchObject({ list: example.list, isUnsafe: example.isUnsafe });
-    expect(whyCommand.text(result)).toBe(
-      `text 2.0.3 (in ${example.list}) is in the graph of app through 1 chain:
-  app → text 2.0.3`,
+    expect(drawSpecResult(whyCommand, result).plain).toBe(
+      `text 2.0.3 (in ${example.list}) is in the graph of app through 1 chain
+app → text 2.0.3
+`,
     );
   });
 
@@ -280,35 +282,55 @@ describe('bell why', () =>
     expect(await countTerminalWrites(() => runWhy(['itoa']))).toBe(0);
   });
 
-  describe('text', () =>
+  describe('blocks', () =>
   {
-    const runWhyText = async (name: string): Promise<string> =>
+    const drawWhy = async (name: string): Promise<ReturnType<typeof drawSpecResult>> =>
     {
       arrangeInstalledProject();
 
-      return whyCommand.text(getSpecValue(await runWhy([name])));
+      return drawSpecResult(whyCommand, getSpecValue(await runWhy([name])));
     };
 
-    it('prints each chain from the project, with the locked version or path of each package', async () =>
+    it('draw the chains as one tree from the project, and as one line each in the plain form', async () =>
     {
-      expect(await runWhyText('serde')).toBe(`serde 1.2.3 is in the graph of app through 2 chains, shortest first:
-  app → serde 1.2.3
-  app → @acme/file_path path ../file_path → serde 1.2.3`);
+      expect(await drawWhy('itoa')).toEqual({
+        person: `
+  itoa 0.4.0 is in the graph of app through 5 chains
+
+  app
+  ├─ json 1.0.0
+  │  ├─ itoa 0.4.0
+  │  └─ text 2.0.3
+  │     └─ itoa 0.4.0
+  ├─ serde 1.2.3
+  │  └─ itoa 0.4.0
+  └─ @acme/file_path path ../file_path
+     ├─ serde 1.2.3
+     │  └─ itoa 0.4.0
+     └─ text 2.0.3
+        └─ itoa 0.4.0
+`,
+        plain: `itoa 0.4.0 is in the graph of app through 5 chains
+app → json 1.0.0 → itoa 0.4.0
+app → json 1.0.0 → text 2.0.3 → itoa 0.4.0
+app → serde 1.2.3 → itoa 0.4.0
+app → @acme/file_path path ../file_path → serde 1.2.3 → itoa 0.4.0
+app → @acme/file_path path ../file_path → text 2.0.3 → itoa 0.4.0
+`,
+      });
     });
 
-    it('names one chain in the singular', async () =>
+    it('say that no dependency leads to a package without a chain', async () =>
     {
-      expect(await runWhyText('acme__file_path')).toBe(
-        `@acme/file_path path ../file_path is in the graph of app through 1 chain:
-  app → @acme/file_path path ../file_path`,
-      );
-    });
-
-    it('says that no dependency leads to a package without a chain', async () =>
-    {
-      expect(await runWhyText('stale')).toBe(
-        'stale 3.0.0 is in rattlebell.lock, but no dependency of app leads to it, so the next `bell install` removes it.',
-      );
+      expect(await drawWhy('stale')).toEqual({
+        person: `
+  stale 3.0.0 is in rattlebell.lock, but no dependency of app leads to it
+  The next b install removes it
+`,
+        plain: `stale 3.0.0 is in rattlebell.lock, but no dependency of app leads to it
+The next \`bell install\` removes it
+`,
+      });
     });
   });
 });

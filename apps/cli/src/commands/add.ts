@@ -17,21 +17,25 @@ import { buildExactRange, rangeSchema } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { DependencyArgument, PackageVersionArgument } from '../lib/package-arguments.ts';
+import type { StatusRow } from '../output/blocks.ts';
 import type { InstallResult } from './install.ts';
 
-import { isUnsafeList } from '../lib/dependency-lists.ts';
+import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
+import { formatLockedPackage } from '../lib/locked-packages.ts';
 import { parseDependencyArguments, parsePackageVersionArgument } from '../lib/package-arguments.ts';
 import { loadNearestProjectFiles } from '../lib/project-files.ts';
 import { loadProject } from '../lib/project.ts';
+import { buildStatus, buildStatusRow } from '../output/blocks.ts';
+import { formatLockfileState, listInstallBlocks } from '../output/install-report.ts';
 import {
   findRefusedCheck,
   findShownRefusal,
   formatAllowFailedProofCommand,
   formatFailedProof,
 } from '../resolve/failed-proof.ts';
-import { formatInstallSummary, installProject } from './install.ts';
+import { installProject } from './install.ts';
 import { buildRunToolchainLoader, loadProjectToolchainEntry } from './toolchain-entry.ts';
-import { buildChangedProjectError, buildUnconfirmedStepError } from './unconfirmed-step.ts';
+import { buildChangedProjectError, buildUnconfirmedStepError, formatUnconfirmingAnswer } from './unconfirmed-step.ts';
 
 const FAILED_PROOF_USAGE = 'bell add <name>@<exact version> --allow-failed-proof';
 
@@ -154,7 +158,7 @@ const buildBothFlagsError = (): BellError =>
   };
 };
 
-// What failed, as the text the question stands under.
+// What failed, as the text the question stands under, each unproved goal on a line of its own.
 const loadFailureText = async (params: {
   context: CommandContext;
   argument: PackageVersionArgument;
@@ -245,19 +249,19 @@ const confirmFailedProof = async (params: {
     };
   }
 
-  params.context.report({ kind: 'notice', text: params.failureText });
+  const [failureTitle = '', ...failureLines] = params.failureText.split('\n');
+  const answer = await params.context.askPerson({
+    blocks: [buildStatus({ state: 'attention', title: failureTitle, lines: failureLines })],
+    question: `To build with ${versionText} although its proof failed, type its name, \`${displayName}\`:`,
+  });
 
-  const answer = await params.context.askPerson(
-    `To build with ${versionText} although its proof failed, type the name of the package, ${displayName}:`,
-  );
-
-  if (answer.trim() !== displayName)
+  if (answer === null || answer.trim() !== displayName)
   {
     return {
       success: false,
       error: buildUnconfirmedStepError({
         step: step,
-        cause: `the answer was not ${displayName}`,
+        cause: formatUnconfirmingAnswer(answer, displayName),
         confirmation: confirmation,
       }),
     };
@@ -354,6 +358,18 @@ const addFailedProofDependency = async (
     : installed;
 };
 
+const buildAddedRow = (dependency: AddedDependency, packages: LockfileFormat2['packages']): StatusRow =>
+{
+  const locked = findPackageEntry(packages, dependency.name);
+  const lockedText = locked === null ? '' : `, locked at ${formatLockedPackage(locked)}`;
+
+  return buildStatusRow({
+    state: 'done',
+    title: `Added ${formatPackageDisplayName(dependency.name)}`,
+    detail: `${dependency.range}${lockedText}${formatWaivingListNote(dependency.list)}`,
+  });
+};
+
 export const addCommand: Command<'add', AddResult> = {
   run: async (input, context) =>
   {
@@ -421,17 +437,18 @@ export const addCommand: Command<'add', AddResult> = {
 
     return { success: true, value: buildAddResult(buildSettledAddition(result.packages), result) };
   },
-  text: (result) =>
+  blocks: (result, reader) =>
   {
-    const addedLines = result.added.map((dependency) =>
-    {
-      const dependencyText = `${formatPackageDisplayName(dependency.name)} ${dependency.range}`;
+    const addedRows = result.added.map((dependency) => buildAddedRow(dependency, result.install.packages));
 
-      return dependency.list === 'dependencies'
-        ? `Added ${dependencyText}.`
-        : `Added ${dependencyText} to ${dependency.list}.`;
-    });
-
-    return [...addedLines, formatInstallSummary(result.install)].join('\n');
+    return [
+      { kind: 'status', rows: addedRows, body: [] },
+      ...listInstallBlocks({
+        result: result.install,
+        reader: reader,
+        firstRows: [],
+        lockfileState: formatLockfileState(result.install.lockfileChanged),
+      }),
+    ];
   },
 };

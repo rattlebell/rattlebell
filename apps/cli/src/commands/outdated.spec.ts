@@ -23,6 +23,7 @@ import {
   specWorld,
   toSpecName,
 } from '../testing/dependency-commands.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   buildSpecAcceptedCheck,
   buildSpecPackageDocumentFromVersions,
@@ -132,13 +133,19 @@ describe('outdatedCommand', () =>
         newestCombinationRefusal: null,
       },
     ]);
-    expect(outdatedCommand.text(outdated)).toBe(
-      [
-        'Package          Dependency  Locked  Update  Newest',
-        'json             direct      1.0.0   1.2.0   2.0.0',
-        '@acme/file_path  indirect    2.0.0   2.1.0   3.0.0',
-      ].join('\n'),
-    );
+    expect(drawSpecResult(outdatedCommand, outdated)).toEqual({
+      person: `
+  Package           Dependency   Locked   Update   Newest
+  json              direct       1.0.0    1.2.0    2.0.0
+  @acme/file_path   indirect     2.0.0    2.1.0    3.0.0
+
+  Next   b update
+`,
+      plain: `Package          Dependency  Locked  Update  Newest
+json             direct      1.0.0   1.2.0   2.0.0
+@acme/file_path  indirect    2.0.0   2.1.0   3.0.0
+`,
+    });
   });
 
   it('writes nothing, also with CI set, and reads each document once', async () =>
@@ -243,7 +250,10 @@ describe('outdatedCommand', () =>
     const outdated = getSpecValue(await runOutdated([]));
 
     expect(outdated.packages).toEqual([]);
-    expect(outdatedCommand.text(outdated)).toBe('Every listed package is on its newest version.');
+    expect(drawSpecResult(outdatedCommand, outdated)).toEqual({
+      person: '\n  ✓ Every listed package is on its newest version\n',
+      plain: 'Every listed package is on its newest version\n',
+    });
   });
 
   it('marks a newest version younger than the minimum release age with the time it comes of age', async () =>
@@ -265,7 +275,13 @@ describe('outdatedCommand', () =>
         newestReleaseAgeWait: { comesOfAgeAt: '2026-01-02T10:00:00.000Z' },
       },
     ]);
-    expect(outdatedCommand.text(outdated)).toBe(
+    // No update moves it, so none follows.
+    expect(drawSpecResult(outdatedCommand, outdated).person).toBe(`
+  Package   Dependency   Locked   Update   Newest
+  json      direct       1.0.0    1.0.0    1.1.0 (proved, but younger than the minimum release age
+                                           until 2026-01-02T10:00:00.000Z, in 34 hours)
+`);
+    expect(drawSpecResult(outdatedCommand, outdated).plain.trimEnd()).toBe(
       [
         'Package  Dependency  Locked  Update  Newest',
         'json     direct      1.0.0   1.0.0   1.1.0 (proved, but younger than the minimum release age until 2026-01-02T10:00:00.000Z, in 34 hours)',
@@ -304,7 +320,7 @@ describe('outdatedCommand', () =>
       },
       { name: 'yaml', isDirect: true, updateVersion: '1.1.0', newestPlatformCheckState: 'accepted' },
     ]);
-    expect(outdatedCommand.text(outdated)).toBe(
+    expect(drawSpecResult(outdatedCommand, outdated).plain.trimEnd()).toBe(
       [
         'Package  Dependency  Locked  Update  Newest',
         'json     direct      1.0.0   1.1.0   1.2.0 (its check at the platform still runs)',
@@ -334,7 +350,7 @@ describe('outdatedCommand', () =>
     };
 
     expect(outdated.packages).toMatchObject([{ name: 'json', ...marked }, { name: 'yaml', ...marked }]);
-    expect(outdatedCommand.text(outdated)).toBe(
+    expect(drawSpecResult(outdatedCommand, outdated).plain.trimEnd()).toBe(
       [
         'Package  Dependency  Locked  Update  Newest',
         'json     direct      1.0.0   1.0.0   1.1.0 (proved with Rattle Foundation 0.1.0-preview.2, this project uses Rattle Foundation 0.1.0-preview.3)',
@@ -378,7 +394,7 @@ describe('outdatedCommand', () =>
         },
       },
     ]);
-    expect(outdatedCommand.text(outdated)).toBe(
+    expect(drawSpecResult(outdatedCommand, outdated).plain.trimEnd()).toBe(
       [
         'Package  Dependency  Locked  Update  Newest',
         'http     direct      1.0.0   1.0.0   1.1.0 (accepted at the platform, but its registry does not list with which dependencies)',
@@ -419,7 +435,7 @@ describe('outdatedCommand', () =>
     expect(outdated.packages).toMatchObject([
       { updateVersion: '1.0.1', newestVersion: '2.0.0', newestOutsideOverride: '~1.0.0' },
     ]);
-    expect(outdatedCommand.text(outdated)).toBe(
+    expect(drawSpecResult(outdatedCommand, outdated).plain.trimEnd()).toBe(
       [
         'Package  Dependency  Locked  Update  Newest',
         'json     direct      1.0.0   1.0.1   2.0.0, outside the override ~1.0.0 of rattlebell.json',
@@ -443,7 +459,7 @@ describe('outdatedCommand', () =>
       { name: 'http', updateVersion: '1.1.0' },
       { name: 'yaml', isDirect: false, updateVersion: null, newestVersion: '0.4.0' },
     ]);
-    expect(outdatedCommand.text(outdated)).toBe(
+    expect(drawSpecResult(outdatedCommand, outdated).plain.trimEnd()).toBe(
       [
         'Package  Dependency  Locked  Update   Newest',
         'http     direct      1.0.0   1.1.0    1.1.0',

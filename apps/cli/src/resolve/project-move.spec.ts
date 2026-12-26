@@ -9,7 +9,7 @@ import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 
 import { parseJsonValue } from './json-text.ts';
-import { planProjectMove } from './project-move.ts';
+import { hasOldProjectFile, planProjectMove } from './project-move.ts';
 
 const OLD_PIN = '0123456789abcdef0123456789abcdef01234567';
 
@@ -100,5 +100,17 @@ describe('planProjectMove', () =>
     const files = { manifest: testCase.manifest, lockfile: testCase.lockfile };
 
     expect(planProjectMove(files)).toEqual({ ...files, move: { oldPin: null, hasOldLockfile: false } });
+  });
+});
+
+describe('hasOldProjectFile', () =>
+{
+  it.each([
+    { oldPin: OLD_PIN, hasOldLockfile: false, expected: true },
+    { oldPin: null, hasOldLockfile: true, expected: true },
+    { oldPin: null, hasOldLockfile: false, expected: false },
+  ])('answers $expected for the pin $oldPin and an old lockfile $hasOldLockfile', ({ expected, ...move }) =>
+  {
+    expect(hasOldProjectFile(move)).toBe(expected);
   });
 });

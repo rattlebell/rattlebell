@@ -7,10 +7,12 @@ import { findDependencyList, getDirectDependencies } from '@rattlebell/contract/
 import { findPackageEntry, formatPackageDisplayName, listSortedPackageEntries } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
+import type { RichText } from '../output/blocks.ts';
 
 import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
 import { formatLockedPackage } from '../lib/locked-packages.ts';
 import { loadNearestProjectFiles } from '../lib/project-files.ts';
+import { buildNext, buildNote } from '../output/blocks.ts';
 
 type LsDependency = {
   name: PackageName;
@@ -42,9 +44,9 @@ const formatRequested = (requested: Range | PathDependency): string =>
   return `path ${requested.path} (${requested.version})`;
 };
 
-const formatLocked = (locked: LockedPackage | null): string =>
+const buildLockedCell = (locked: LockedPackage | null): RichText =>
 {
-  return locked === null ? 'not installed' : formatLockedPackage(locked);
+  return locked === null ? [{ role: 'attention', text: 'not installed' }] : formatLockedPackage(locked);
 };
 
 export const lsCommand: Command<'ls', LsResult> = {
@@ -80,18 +82,26 @@ export const lsCommand: Command<'ls', LsResult> = {
 
     return { success: true, value: { dependencies: dependencies } };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
     if (result.dependencies.length === 0)
     {
-      return 'No dependencies.';
+      return [buildNote('No dependencies')];
     }
 
-    return result.dependencies.map((dependency) =>
+    const rows = result.dependencies.map((dependency): RichText[] =>
     {
-      const requestedText = `${formatRequested(dependency.requested)}${formatWaivingListNote(dependency.list)}`;
+      return [
+        formatPackageDisplayName(dependency.name),
+        `${formatRequested(dependency.requested)}${formatWaivingListNote(dependency.list)}`,
+        buildLockedCell(dependency.locked),
+      ];
+    });
+    const isInstallMissing = result.dependencies.some((dependency) => dependency.locked === null);
 
-      return `${formatPackageDisplayName(dependency.name)} ${requestedText}: ${formatLocked(dependency.locked)}`;
-    }).join('\n');
+    return [
+      { kind: 'table', header: ['Package', 'Requested', 'Locked'], rows: rows },
+      ...(isInstallMissing ? [buildNext({ command: 'install', text: null })] : []),
+    ];
   },
 };

@@ -8,12 +8,16 @@ import { formatPackageDisplayName, formatPackageDisplayNames } from '@rattlebell
 
 import type { Command } from '../command.ts';
 import type { PackageChange } from '../lib/locked-packages.ts';
+import type { Block } from '../output/blocks.ts';
 import type { InstallResult } from './install.ts';
 
+import { formatNumber } from '../lib/format-number.ts';
 import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
 import { parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
-import { formatInstallReportLines, formatLockfileLine, installProject } from './install.ts';
+import { buildStatusRow } from '../output/blocks.ts';
+import { buildLockfileRow, formatLockfileState, listInstallAttentionBlocks } from '../output/install-report.ts';
+import { installProject } from './install.ts';
 
 export type UpdateResult =
   & Pick<InstallResult, 'lockfileChanged' | 'yanks' | 'platform' | 'passedOver' | 'releaseAgeExclusion'>
@@ -88,17 +92,22 @@ export const findReleasedNames = (params: {
 
 const formatPackageChange = (change: PackageChange): string =>
 {
-  const packageText = formatPackageDisplayName(change.name);
-
   switch (change.kind)
   {
     case 'moved':
-      return `Moved ${packageText} from ${change.leftVersion} to ${change.tookVersion}.`;
+      return `${change.leftVersion} → ${change.tookVersion}`;
     case 'added':
-      return `Added ${packageText} ${change.tookVersion}, a new dependency.`;
+      return `added ${change.tookVersion}, a new dependency`;
     case 'removed':
-      return `Removed ${packageText} ${change.leftVersion}, which no package needs any more.`;
+      return `removed ${change.leftVersion}, which no package needs any more`;
   }
+};
+
+const listChangeTables = (changes: PackageChange[]): Block[] =>
+{
+  const rows = changes.map((change) => [formatPackageDisplayName(change.name), formatPackageChange(change)]);
+
+  return rows.length === 0 ? [] : [{ kind: 'table', header: null, rows: rows }];
 };
 
 export const updateCommand: Command<'update', UpdateResult> = {
@@ -158,12 +167,21 @@ export const updateCommand: Command<'update', UpdateResult> = {
       },
     };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
-    const changeLines = result.changes.length === 0
-      ? ['No package moved.']
-      : result.changes.map(formatPackageChange);
+    const changesText = result.changes.length === 0 ? 'none moved' : `${formatNumber(result.changes.length)} changed`;
 
-    return [...changeLines, formatLockfileLine(result.lockfileChanged), ...formatInstallReportLines(result)].join('\n');
+    return [
+      {
+        kind: 'status',
+        rows: [
+          buildStatusRow({ state: 'done', title: 'Packages', detail: changesText }),
+          buildLockfileRow(formatLockfileState(result.lockfileChanged)),
+        ],
+        body: [],
+      },
+      ...listChangeTables(result.changes),
+      ...listInstallAttentionBlocks(result),
+    ];
   },
 };

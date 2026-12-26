@@ -15,6 +15,7 @@ import { findNewestResolvableVersion } from '@rattlebell/contract/package-docume
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { Command } from '../command.ts';
+import type { RichText } from '../output/blocks.ts';
 import type { LoadDocument, PassedOverPackage } from '../resolve/resolve.ts';
 import type {
   CandidateRefusal,
@@ -26,7 +27,7 @@ import type {
 import { findRegistryVersion } from '../lib/locked-packages.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadLocalPackages } from '../lib/project.ts';
-import { formatTextColumns } from '../lib/text-columns.ts';
+import { buildNext, buildStatus } from '../output/blocks.ts';
 import {
   findBindingAcceptanceRefusal,
   findPlatformRefusal,
@@ -202,17 +203,17 @@ const listNewestRefusals = (outdated: OutdatedPackage): (CandidateRefusal | Comb
 };
 
 // The refusals stand in parentheses after the version, an override that keeps it out after them.
-const formatNewestCell = (outdated: OutdatedPackage): string =>
+const buildNewestCell = (outdated: OutdatedPackage): RichText =>
 {
-  const refusalTexts = listNewestRefusals(outdated).map((refusal) => `(${formatVersionRefusal(refusal)})`);
-  const versionText = [outdated.newestVersion, ...refusalTexts].join(' ');
+  const refusalText = listNewestRefusals(outdated).map((refusal) => ` (${formatVersionRefusal(refusal)})`).join('');
+  const overrideText = outdated.newestOutsideOverride === null
+    ? ''
+    : `, outside the override ${outdated.newestOutsideOverride} of ${MANIFEST_FILE_NAME}`;
 
-  if (outdated.newestOutsideOverride === null)
-  {
-    return versionText;
-  }
-
-  return `${versionText}, outside the override ${outdated.newestOutsideOverride} of ${MANIFEST_FILE_NAME}`;
+  return [
+    { role: 'content', text: outdated.newestVersion },
+    { role: 'aside', text: `${refusalText}${overrideText}` },
+  ];
 };
 
 export const outdatedCommand: Command<'outdated', OutdatedResult> = {
@@ -292,24 +293,28 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
 
     return { success: true, value: { packages: packages.toSorted(compareOutdatedPackages) } };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
     if (result.packages.length === 0)
     {
-      return 'Every listed package is on its newest version.';
+      return [buildStatus({ state: 'done', title: 'Every listed package is on its newest version' })];
     }
 
-    const rows = result.packages.map((outdated) =>
+    const rows = result.packages.map((outdated): RichText[] =>
     {
       return [
         formatPackageDisplayName(outdated.name),
         outdated.isDirect ? 'direct' : 'indirect',
         outdated.lockedVersion,
         outdated.updateVersion ?? 'removed',
-        formatNewestCell(outdated),
+        buildNewestCell(outdated),
       ];
     });
+    const isUpdateUseful = result.packages.some((outdated) => outdated.updateVersion !== outdated.lockedVersion);
 
-    return formatTextColumns([['Package', 'Dependency', 'Locked', 'Update', 'Newest'], ...rows]).join('\n');
+    return [
+      { kind: 'table', header: ['Package', 'Dependency', 'Locked', 'Update', 'Newest'], rows: rows },
+      ...(isUpdateUseful ? [buildNext({ command: 'update', text: null })] : []),
+    ];
   },
 };
