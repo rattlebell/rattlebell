@@ -19,9 +19,13 @@ import { downloadCountSchema } from './downloads.ts';
 
 import type { RouteGroup } from './entry.ts';
 
-// The lists of packages in the states of one generation of checks: the routes a bell up to 0.8.0 calls and the ones that
-// replace them differ in nothing else.
-const buildPackageListSchemas = <TState extends z.ZodType>(checkStateSchema: TState) =>
+// The lists of packages in one generation of checks: the routes a bell up to 0.8.0 calls and the ones that replace them
+// differ in the field of the check state alone, its name and its values.
+const buildPackageListSchemas = <TNullableState extends z.ZodRawShape, TState extends z.ZodRawShape>(params: {
+  nullableState: TNullableState;
+  // The same field for a list whose latestVersion is never null.
+  state: TState;
+}) =>
 {
   const summarySchema = z.object({
     name: packageNameSchema,
@@ -30,7 +34,7 @@ const buildPackageListSchemas = <TState extends z.ZodType>(checkStateSchema: TSt
     // The newest version that is published and not yanked; null when there is none.
     latestVersion: versionSchema.nullable(),
     // The state of latestVersion for a reader without a pin; null exactly when latestVersion is null.
-    latestVersionPlatformCheckState: checkStateSchema.nullable(),
+    ...params.nullableState,
     updatedAt: z.iso.datetime(),
     // The weeklyDownloads of getPackageDownloads.
     weeklyDownloads: downloadCountSchema,
@@ -43,7 +47,7 @@ const buildPackageListSchemas = <TState extends z.ZodType>(checkStateSchema: TSt
       // The most weeklyDownloads first. A package whose weeklyDownloads is 0 or whose latestVersion is null is absent.
       mostDownloaded: z.array(summarySchema.extend({
         latestVersion: versionSchema,
-        latestVersionPlatformCheckState: checkStateSchema,
+        ...params.state,
       })),
       // The latest firstPublishedAt first. A package whose latestVersion is null is listed too.
       newest: z.array(summarySchema.extend({
@@ -57,7 +61,10 @@ const buildPackageListSchemas = <TState extends z.ZodType>(checkStateSchema: TSt
 
 // The state is what getVersionPlatformCheckState gives for the platform checks of the version, the newest toolchain
 // first.
-const platformCheckedListSchemas = buildPackageListSchemas(platformCheckStateSchema);
+const platformCheckedListSchemas = buildPackageListSchemas({
+  nullableState: { latestVersionPlatformCheckState: platformCheckStateSchema.nullable() },
+  state: { latestVersionPlatformCheckState: platformCheckStateSchema },
+});
 
 /** @deprecated Replaced by PackageListing. */
 export type PackageSummary = z.infer<typeof platformCheckedListSchemas.summary>;
@@ -66,7 +73,10 @@ export type PackageSummary = z.infer<typeof platformCheckedListSchemas.summary>;
 export type TrendingPackages = z.infer<typeof platformCheckedListSchemas.trending>;
 
 // The state is what getVersionCheckState of package-document.ts gives for the version.
-const packageListSchemas = buildPackageListSchemas(versionCheckStateSchema);
+const packageListSchemas = buildPackageListSchemas({
+  nullableState: { latestVersionCheckState: versionCheckStateSchema.nullable() },
+  state: { latestVersionCheckState: versionCheckStateSchema },
+});
 
 export type PackageListing = z.infer<typeof packageListSchemas.summary>;
 
