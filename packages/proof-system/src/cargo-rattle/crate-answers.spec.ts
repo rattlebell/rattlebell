@@ -6,19 +6,22 @@ import type { CheckRun } from './check-report.ts';
 import type { ProveRun } from './crate-answers.ts';
 import type { ToolRunEnd } from './diagnostic-lines.ts';
 import type { CrateFindings, ProveEnd } from './prove-report.ts';
+import type { SpecLine } from './spec-project.fixtures.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
 import { findUnsupportedCrateAnswers, readCrateAnswers } from './crate-answers.ts';
-import { emptyCrateFindings } from './prove-report.ts';
+import { buildProveReportReader, emptyCrateFindings } from './prove-report.ts';
 import { recordedCompilerIntegrity } from './sample-runs.fixtures.ts';
 import {
   buildSpecCheck,
   buildSpecCrate,
+  buildSpecToolRun,
   checkRefusedLine,
   compilerBugMessages,
+  machineFaultMessages,
   specErrorLine,
   specProject,
 } from './spec-project.fixtures.ts';
@@ -256,7 +259,7 @@ describe('readCrateAnswers', () =>
         acme__middle: {
           hasUnsupportedCode: true,
           foreignFunctionNames: ['acme__middle::getpid'],
-          compilerFault: 'compiler bug: no such block',
+          undecidedCause: 'compiler bug: no such block',
         },
       },
     }));
@@ -293,15 +296,25 @@ describe('readCrateAnswers', () =>
     },
     ...[
       ...compilerBugMessages,
+      ...machineFaultMessages,
       'interpreting this needs a type that is made from more types than `--max-type-depth` allows',
     ].map((message): { title: string; check: CheckRun; answer: CheckAnswer; } =>
     {
       return {
-        title: `leaves a crate undecided where check meets a bug or a limit of the compiler: ${message}`,
+        title:
+          `leaves a crate undecided where check meets a bug or a limit of the compiler, or a fault of the machine: ${message}`,
         check: buildSpecCheck([{ ...middleErrorLine, message: message }, checkRefusedLine]),
         answer: { state: 'undecided', cause: { kind: 'no-verdict', message: message } },
       };
     }),
+    {
+      title: 'leaves a crate undecided where a fault of the machine that names no file ended check',
+      check: buildSpecCheck([
+        { ...specErrorLine, message: "can't start a thread", file: null, line: null, column: null },
+        checkRefusedLine,
+      ]),
+      answer: { state: 'undecided', cause: { kind: 'no-verdict', message: "can't start a thread" } },
+    },
     {
       title: 'leaves a crate undecided where check runs into the bound of the run',
       check: buildSpecCheck([middleErrorLine], { kind: 'timed-out', timeoutSeconds: 60 }),
@@ -355,11 +368,43 @@ describe('readCrateAnswers', () =>
   {
     const answers = readSpecAnswers(buildSpecRun({
       end: refusedEnd,
-      findings: { acme__middle: { compilerFault: 'compiler bug: no such block' } },
+      findings: { acme__middle: { undecidedCause: 'compiler bug: no such block' } },
     }));
 
     expect(answers.map((answer) => answer.state)).toEqual(['undecided', 'undecided', 'undecided']);
     expect(answers[1]).toMatchObject({ cause: { message: 'compiler bug: no such block' } });
+  });
+
+  it('leaves a crate undecided whose proof ended at a fault of the machine, unless its sources are rejected too', () =>
+  {
+    const message = "can't write out/x.rto: No space left on device (os error 28)";
+    const machineErrorLine = {
+      ...specErrorLine,
+      crate: 'acme__base',
+      message: message,
+      file: null,
+      line: null,
+      column: null,
+    };
+    const readAnswer = (lines: SpecLine[]): CheckAnswer | undefined =>
+    {
+      const run = buildSpecToolRun({
+        reader: buildProveReportReader(toolProject),
+        lines: [...lines, { ...provedEnd, ...refusedEnd, errors: lines.length }],
+        end: null,
+      });
+
+      return readSpecAnswers({ ...buildSpecRun({}), ...run })[0];
+    };
+
+    expect(readAnswer([machineErrorLine])).toEqual({
+      state: 'undecided',
+      cause: { kind: 'no-verdict', message: message },
+    });
+    expect(readAnswer([machineErrorLine, { ...specErrorLine, crate: 'acme__base' }])).toMatchObject({
+      state: 'refused',
+      cause: { kind: 'source-rejected', message: 'nothing named `missing` is in scope' },
+    });
   });
 
   it('names the crate that failed itself for each crate above it, however far', () =>

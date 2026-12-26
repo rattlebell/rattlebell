@@ -3,7 +3,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CheckRun } from './cargo-rattle/check-report.ts';
 import type { ToolFolders } from './cargo-rattle/project-folder.ts';
-import type { ToolProject } from './cargo-rattle/tool-project.ts';
+import type { SourcePathPredicate, ToolProject } from './cargo-rattle/tool-project.ts';
 import type { RunBound, ToolHost } from './cargo-rattle/tool-run.ts';
 import type {
   BuildOutcome,
@@ -19,10 +19,11 @@ import type {
   SourcesRejected,
 } from './proof-system.ts';
 
-import { stat } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
 import { readBuildRefusal, toSourcesRejected } from './cargo-rattle/build-answer.ts';
 import { buildCheckReportReader } from './cargo-rattle/check-report.ts';
@@ -33,10 +34,20 @@ import {
   readCrateAnswers,
 } from './cargo-rattle/crate-answers.ts';
 import { NO_MORE_TEXT } from './cargo-rattle/diagnostic-lines.ts';
-import { getToolFolders, loadProofRecordText, writeToolProject } from './cargo-rattle/project-folder.ts';
+import {
+  buildReadError,
+  getToolFolders,
+  loadProofRecordText,
+  writeToolProject,
+} from './cargo-rattle/project-folder.ts';
 import { parseProofRecord } from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
-import { buildToolProject, listProjectErrors } from './cargo-rattle/tool-project.ts';
+import {
+  buildToolProject,
+  isCrateSourcePath,
+  isProofSourcePath,
+  listProjectErrors,
+} from './cargo-rattle/tool-project.ts';
 import { runReportingTool, runTool, startRunBound } from './cargo-rattle/tool-run.ts';
 
 export type { StartTool, ToolHost } from './cargo-rattle/tool-run.ts';
@@ -63,24 +74,20 @@ const buildToolError = (commandName: string, cause: string): BellError =>
   };
 };
 
-const isFolder = async (path: string): Promise<boolean> =>
-{
-  try
-  {
-    return (await stat(path)).isDirectory();
-  }
-  catch
-  {
-    return false;
-  }
-};
+const missingEntryCodes = ['ENOENT', 'ENOTDIR'];
 
 // The tool takes the proof kit from the folder of its compiler alone, and refuses a link to one.
 const findProofKitError = async (toolchain: InstalledProofToolchain): Promise<BellError | null> =>
 {
   const proofKitPath = join(toolchain.folderPath, PROOF_KIT_FOLDER_NAME);
+  const entry = await attemptSystemCall(() => lstat(proofKitPath));
 
-  if (await isFolder(proofKitPath))
+  if (!entry.success && !missingEntryCodes.includes(entry.error.code))
+  {
+    return buildReadError({ subject: 'the proof kit', path: proofKitPath, systemCode: entry.error.code });
+  }
+
+  if (entry.success && entry.value.isDirectory())
   {
     return null;
   }
@@ -100,11 +107,19 @@ type PreparedProject = {
   errors: SourceError[];
 };
 
-const prepareProject = async (project: ProofProject, workFolderPath: string): Promise<BellResult<PreparedProject>> =>
+const prepareProject = async (params: {
+  project: ProofProject;
+  workFolderPath: string;
+  isSourcePath: SourcePathPredicate;
+}): Promise<BellResult<PreparedProject>> =>
 {
-  const toolProject = buildToolProject(project);
-  const folders = getToolFolders(workFolderPath);
-  const written = await writeToolProject(toolProject, folders);
+  const toolProject = buildToolProject(params.project);
+  const folders = getToolFolders(params.workFolderPath);
+  const written = await writeToolProject({
+    toolProject: toolProject,
+    folders: folders,
+    isSourcePath: params.isSourcePath,
+  });
 
   if (!written.success)
   {
@@ -140,7 +155,11 @@ type OpenedProject = OpenedProjectReady | OpenedProjectEnded;
 // Prepares the project of a run that answers the whole project at once, as a proof does not.
 const openProject = async (run: ProjectRun): Promise<OpenedProject> =>
 {
-  const prepared = await prepareProject(run.project, run.workFolderPath);
+  const prepared = await prepareProject({
+    project: run.project,
+    workFolderPath: run.workFolderPath,
+    isSourcePath: isCrateSourcePath,
+  });
 
   if (!prepared.success)
   {
@@ -176,6 +195,33 @@ const checkSources = async (params: {
   });
 };
 
+// Runs check after a proof that could not read a file the code includes, over the project with the files a proof stops on,
+// since the file can be one of them. It removes the record of the proof.
+const checkIncludedFiles = async (params: {
+  host: ToolHost;
+  run: ProofRun;
+  bound: RunBound;
+}): Promise<BellResult<CheckRun>> =>
+{
+  const prepared = await prepareProject({
+    project: params.run.project,
+    workFolderPath: params.run.workFolderPath,
+    isSourcePath: isCrateSourcePath,
+  });
+
+  if (!prepared.success)
+  {
+    return prepared;
+  }
+
+  return checkSources({
+    host: params.host,
+    toolchain: params.run.toolchain,
+    prepared: prepared.value,
+    bound: params.bound,
+  });
+};
+
 const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<ProofOutcome>> =>
 {
   const bound = startRunBound(run.timeoutSeconds);
@@ -194,7 +240,11 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     return { success: false, error: proofKitError };
   }
 
-  const prepared = await prepareProject(run.project, run.workFolderPath);
+  const prepared = await prepareProject({
+    project: run.project,
+    workFolderPath: run.workFolderPath,
+    isSourcePath: isProofSourcePath,
+  });
 
   if (!prepared.success)
   {
@@ -232,7 +282,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
   }
 
   const check = lacksIncludedFile(proof.value.report)
-    ? await checkSources({ host: host, toolchain: run.toolchain, prepared: prepared.value, bound: bound })
+    ? await checkIncludedFiles({ host: host, run: run, bound: bound })
     : null;
 
   if (check !== null && !check.success)

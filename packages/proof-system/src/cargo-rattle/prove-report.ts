@@ -17,6 +17,7 @@ import { z } from 'zod';
 
 import {
   buildReportReader,
+  isProofRejection,
   readCrateName,
   readSourceError,
   removeQuotedText,
@@ -66,8 +67,9 @@ export type CrateFindings = {
   lacksIncludedFile: boolean;
   // Whether some of its code is valid and the proofs of the compiler do not support it yet.
   hasUnsupportedCode: boolean;
-  // The first error that rests on a bug or a limit of the compiler.
-  compilerFault: string | null;
+  // The first error that leaves the crate undecided, since it rests on a bug or a limit of the compiler, or on a fault of
+  // the machine.
+  undecidedCause: string | null;
   // The first ones, within the bound of the contract.
   goals: UnprovedGoal[];
   goalCount: number;
@@ -91,7 +93,7 @@ export const emptyCrateFindings: CrateFindings = {
   rejection: null,
   lacksIncludedFile: false,
   hasUnsupportedCode: false,
-  compilerFault: null,
+  undecidedCause: null,
   goals: [],
   goalCount: 0,
   foreignFunctionNames: [],
@@ -133,6 +135,8 @@ const unsupportedCodePatterns = [
   /\ba ghost field can't yet /u,
   /\ba type with further levels can't state `` yet/u,
   /\ba clause can't name an `` const parameter yet/u,
+  /\ba trait's method with no body can't have a clause yet if /u,
+  /\ba `` can't name the other clauses yet on /u,
   /\ba function of `` is too large for the check of its MIR's types/u,
 ];
 
@@ -234,9 +238,9 @@ const addSourceError = (findings: CrateFindings, sourceError: ToolSourceError): 
 {
   const error = sourceError.error;
 
-  if (sourceError.ground !== 'sources')
+  if (!isProofRejection(sourceError))
   {
-    return { ...findings, compilerFault: findings.compilerFault ?? cutMessage(error.message) };
+    return { ...findings, undecidedCause: findings.undecidedCause ?? cutMessage(error.message) };
   }
 
   if (error.message.startsWith(INCLUDE_REFUSED_PREFIX))

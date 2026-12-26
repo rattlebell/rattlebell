@@ -14,7 +14,7 @@ import { buildNoVerdictAnswer, cutMessage, toReportedNames } from '@rattlebell/c
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { readCheckErrors } from './check-report.ts';
-import { readReportEnd } from './diagnostic-lines.ts';
+import { isProofRejection, readReportEnd } from './diagnostic-lines.ts';
 import { listUnsupportedSettings } from './tool-project.ts';
 
 // The name in an answer for a file that include_str! or include_bytes! takes into the code.
@@ -341,7 +341,8 @@ const buildAcceptedAnswers = (crates: ProofCrate[], end: ProveEnd): CrateAnswer[
 };
 
 // The answer to a crate whose included file the proof could not read. Check reads every file of the crate, so a crate it
-// names no error of has no fault, and one it refuses for its sources has, also where it lacks the included file.
+// names no error of has no fault, and one it refuses for its sources has, also where it lacks the included file. A fault
+// of the machine, which check names no crate for, leaves open whether it read this one.
 const buildIncludeAnswer = (crateName: PackageName, check: CheckRun | null): CheckAnswer =>
 {
   if (check === null)
@@ -367,18 +368,18 @@ const buildIncludeAnswer = (crateName: PackageName, check: CheckRun | null): Che
   }
 
   const crateErrors = errors.value.filter((sourceError) => sourceError.error.crateName === crateName);
-  const rejection = crateErrors.find((sourceError) => sourceError.ground === 'sources');
+  const rejection = crateErrors.find(isProofRejection);
 
   if (rejection !== undefined)
   {
     return buildSourceRejectedAnswer(rejection.error);
   }
 
-  const [compilerFault] = crateErrors;
+  const undecidedError = crateErrors[0] ?? errors.value.find((sourceError) => sourceError.ground === 'machine');
 
-  return compilerFault === undefined
+  return undecidedError === undefined
     ? buildUnsupportedAnswer([INCLUDE_SETTING_NAME])
-    : buildNoVerdictAnswer(compilerFault.error.message);
+    : buildNoVerdictAnswer(undecidedError.error.message);
 };
 
 const buildOwnAnswer = (params: {
@@ -420,7 +421,7 @@ const buildOwnAnswer = (params: {
     };
   }
 
-  return buildNoVerdictAnswer(params.findings.compilerFault ?? 'cargo-rattle names no cause');
+  return buildNoVerdictAnswer(params.findings.undecidedCause ?? 'cargo-rattle names no cause');
 };
 
 // The answer to each crate of the project; fails with a fault of the toolchain, which says nothing about the project.

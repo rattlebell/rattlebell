@@ -56,6 +56,16 @@ export const compilerBugMessages = [
   'internal error: the typed form of this item is ill formed',
   'no proof can be generated yet for internal error: a type lacks some of its parts',
   'the MIR of `acme__base` fails its type check with `--max-type-depth 128`',
+  'internal: an item of the crate mentions something that is missing; please report it',
+  "internal: the interface of `acme__base` doesn't read back as it was written",
+];
+
+// The errors by which the compiler names a call of the operating system that failed.
+export const machineFaultMessages = [
+  "can't write out/x.rto: No space left on device (os error 28)",
+  "can't move out/app: Permission denied (os error 13)",
+  "can't start a thread",
+  "can't read acme__base/src/lib.rt: Too many open files (os error 24)",
 ];
 
 export const readSpecLines = <TFindings, TEnd>(

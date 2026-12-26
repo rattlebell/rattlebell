@@ -148,6 +148,41 @@ describe('proveProject', () =>
     expect(result).toMatchObject({ success: false, error: { code: 'proof-kit-not-installed' } });
   });
 
+  it('fails where the proof kit is a link to a folder, which the tool refuses', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const proofKitPath = join(run.toolchain.folderPath, 'prove');
+
+    await rm(proofKitPath, { recursive: true });
+    await symlink(await createTemporaryFolder(), proofKitPath);
+
+    const result = await createSpecProofSystem(refuseToStart).proveProject(run);
+
+    expect(result).toMatchObject({ success: false, error: { code: 'proof-kit-not-installed' } });
+  });
+
+  it('says that the proof kit cannot be read where the system answers more than its absence', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const toolchainFolderPath = join(run.toolchain.folderPath, 'loop');
+    const proofKitPath = join(toolchainFolderPath, 'prove');
+
+    await symlink(toolchainFolderPath, toolchainFolderPath);
+
+    const result = await createSpecProofSystem(refuseToStart).proveProject({
+      ...run,
+      toolchain: { ...run.toolchain, folderPath: toolchainFolderPath },
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      error: {
+        code: 'file-system-failed',
+        message: `rattlebell could not read the proof kit ${proofKitPath}: the file system answered ELOOP.`,
+      },
+    });
+  });
+
   it('accepts nothing where the record of the proof lacks a crate the verdict should cover', async () =>
   {
     const run = await createSpecRun([greetingPackage, shoutPackage]);

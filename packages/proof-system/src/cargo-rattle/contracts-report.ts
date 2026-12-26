@@ -85,7 +85,8 @@ const contractsLineSchema = z.discriminatedUnion('reason', [
 type ContractsFindings = {
   // The crate the next functions belong to; null before the first one.
   crateLine: CrateLine | null;
-  functions: FunctionContract[];
+  // An entry for each crate of the project, in its order.
+  functionsByCrate: Map<PackageName, FunctionContract[]>;
   // Those the project does not hold among them.
   functionLineCount: number;
   errors: ToolSourceError[];
@@ -200,16 +201,22 @@ const takeFunctionLine = (params: {
     line: params.line,
   });
 
-  return { kind: 'found', findings: { ...counted, functions: [...counted.functions, functionContract] } };
+  const crateFunctions = counted.functionsByCrate.get(crateName.value) ?? [];
+  const functionsByCrate = new Map(counted.functionsByCrate)
+    .set(crateName.value, [...crateFunctions, functionContract]);
+
+  return { kind: 'found', findings: { ...counted, functionsByCrate: functionsByCrate } };
 };
 
 export const buildContractsReportReader = (
   toolProject: ToolProject,
 ): ToolReportReader<ContractsFindings, ContractsEnd> =>
 {
+  const noFunctions = new Map(toolProject.crates.map((crate) => [crate.name, []]));
+
   return buildReportReader({
     schema: contractsLineSchema,
-    noFindings: { crateLine: null, functions: [], functionLineCount: 0, errors: [] },
+    noFindings: { crateLine: null, functionsByCrate: noFunctions, functionLineCount: 0, errors: [] },
     readLine: (findings: ContractsFindings, line): ContractsLineEffect =>
     {
       switch (line.reason)
@@ -228,16 +235,16 @@ export const buildContractsReportReader = (
 };
 
 // The tool lists the functions of a file in an order of its own.
-const sortBySource = (functions: FunctionContract[]): FunctionContract[] =>
+const sortBySource = (crateFunctions: FunctionContract[]): FunctionContract[] =>
 {
-  const filePaths = [...new Set(functions.map((entry) => `${entry.crateName}/${entry.place.path}`))];
+  const filePaths = [...new Set(crateFunctions.map((entry) => entry.place.path))];
   const filePositions = new Map(filePaths.map((filePath, position) => [filePath, position]));
   const getFilePosition = (entry: FunctionContract): number =>
   {
-    return filePositions.get(`${entry.crateName}/${entry.place.path}`) ?? 0;
+    return filePositions.get(entry.place.path) ?? 0;
   };
 
-  return functions.toSorted((left, right) =>
+  return crateFunctions.toSorted((left, right) =>
   {
     return getFilePosition(left) - getFilePosition(right)
       || left.place.line - right.place.line
@@ -295,5 +302,7 @@ export const readContractsOutcome = (run: ContractsRun): Result<ContractsOutcome
     };
   }
 
-  return { success: true, value: { kind: 'loaded', functions: sortBySource(findings.functions) } };
+  const functions = [...findings.functionsByCrate.values()].flatMap(sortBySource);
+
+  return { success: true, value: { kind: 'loaded', functions: functions } };
 };

@@ -43,6 +43,16 @@ describe('toReportedNames', () =>
     expect(reported.names).toHaveLength(50);
     expect(reported.isComplete).toBe(false);
   });
+
+  it('says that names are missing where the cut makes two of them one', () =>
+  {
+    const sharedStart = 'a'.repeat(256);
+
+    expect(toReportedNames([`${sharedStart}b`, `${sharedStart}c`])).toEqual({
+      names: [sharedStart],
+      isComplete: false,
+    });
+  });
 });
 
 describe('buildNoVerdictAnswer', () =>

@@ -179,12 +179,34 @@ export const readReportEnd = <TFindings, TEnd extends { exit_status: number; }>(
   return { success: true, value: report.end };
 };
 
-// What an error of the compiler rests on: the sources, a bug it calls its own, or a limit it was started with.
-type ToolErrorGround = 'sources' | 'compiler-bug' | 'compiler-limit';
+// What an error of the compiler rests on: the sources, a bug it calls its own, a limit it was started with, or a call of
+// the operating system that failed.
+type ToolErrorGround = 'sources' | 'compiler-bug' | 'compiler-limit' | 'machine';
 
 export type ToolSourceError = {
   ground: ToolErrorGround;
   error: SourceError;
+};
+
+// Whether the error rejects the sources for a command that compiles or reads them. A limit of the compiler does too,
+// since the project meets it on each run.
+export const isCompileRejection = (sourceError: ToolSourceError): boolean =>
+{
+  switch (sourceError.ground)
+  {
+    case 'sources':
+    case 'compiler-limit':
+      return true;
+    case 'compiler-bug':
+    case 'machine':
+      return false;
+  }
+};
+
+// Whether the error rejects the sources for a proof, which a limit of the compiler leaves undecided.
+export const isProofRejection = (sourceError: ToolSourceError): boolean =>
+{
+  return sourceError.ground !== 'compiler-limit' && isCompileRejection(sourceError);
 };
 
 // The compiler quotes in backticks what it takes from the sources, so a text of a package never reads as its own words.
@@ -193,7 +215,7 @@ export const removeQuotedText = (message: string): string =>
   return message.replaceAll(/`[^`]*`/gu, '``');
 };
 
-const compilerBugPattern = /compiler bug|internal error: /u;
+const compilerBugPattern = /^internal: |compiler bug|internal error: /u;
 
 // The compiler says on a later line that this is a bug of its own, unless a larger depth helps.
 const mirRefusedPattern = /^the MIR of `[^`]*` fails its type check with `--max-type-depth \d+`/u;
@@ -201,8 +223,30 @@ const mirRefusedPattern = /^the MIR of `[^`]*` fails its type check with `--max-
 // The words by which the compiler itself tells a limit from a refusal, in `is_limit`.
 const compilerLimitPattern = /`--max-[^`]*` allows|for `--search-depth`/u;
 
+// How the compiler words a call of the operating system that failed, but for a file it cannot read.
+const machineFaultPattern = /^can't (?:start a thread|(?!read )[a-z]+ .*: .* \(os error \d+\))$/u;
+
+const readFaultPattern = /^can't read .*: .* \(os error (\d+)\)$/u;
+
+// The codes of Linux by which the path of a module leads to no file: ENOENT, ENOTDIR, EISDIR, ENAMETOOLONG, and ELOOP.
+const missingFileErrorCodes = ['2', '20', '21', '36', '40'];
+
+const isMachineFault = (message: string): boolean =>
+{
+  const readErrorCode = readFaultPattern.exec(message)?.[1];
+
+  return readErrorCode === undefined
+    ? machineFaultPattern.test(message)
+    : !missingFileErrorCodes.includes(readErrorCode);
+};
+
 const readErrorGround = (message: string): ToolErrorGround =>
 {
+  if (isMachineFault(message))
+  {
+    return 'machine';
+  }
+
   if (compilerBugPattern.test(removeQuotedText(message)) || mirRefusedPattern.test(message))
   {
     return 'compiler-bug';

@@ -32,6 +32,7 @@ import {
   buildGreetingPackage,
   buildShoutPackage,
   buildShoutPackageWith,
+  greetingBazelFilePackage,
   greetingLenderPackage,
   greetingName,
   greetingPackage,
@@ -228,6 +229,12 @@ pub fn shout_volume() -> u8 {
     answers: [{ state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['include'] } }],
   }),
   buildProofSample({
+    title: 'answers that it cannot check a crate that includes a file of Bazel, which its package holds',
+    recordingName: 'included-bazel-file-unseen',
+    packages: [greetingBazelFilePackage],
+    answers: [{ state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['include'] } }],
+  }),
+  buildProofSample({
     title: 'refuses a crate that includes a file its package lacks',
     recordingName: 'included-text-missing',
     packages: [greetingWithoutTextPackage],
@@ -350,6 +357,13 @@ const buildRuns: SampleRun[] = [
     expected: { success: true, value: { kind: 'built', programFilePath: null } },
   }),
   buildProjectSample({
+    title: 'builds a crate that includes a file of Bazel',
+    recordingName: 'included-bazel-file-built',
+    packages: [greetingBazelFilePackage],
+    method: 'buildProject',
+    expected: { success: true, value: { kind: 'built', programFilePath: null } },
+  }),
+  buildProjectSample({
     title: 'names the errors of a build the compiler rejects',
     recordingName: 'build-rejected',
     packages: [
@@ -377,6 +391,28 @@ pub fn shout_volume() -> u8 {
     expected: buildSourcesRejected({
       crateName: appName,
       message: "`acme__app::main` must be defined in the crate's root, with no parameters and no `async`",
+      place: null,
+    }),
+  }),
+  buildProjectSample({
+    title: 'rejects the build of a program that calls a function no crate defines, which no check of its sources finds',
+    recordingName: 'build-definition-missing',
+    packages: [
+      greetingPackage,
+      buildShoutPackage(`unsafe extern "Rattle" {
+    safe fn chosen_volume() -> u8;
+}
+
+pub fn shout_volume() -> u8 {
+    chosen_volume()
+}
+`),
+      appPackage,
+    ],
+    method: 'buildProject',
+    expected: buildSourcesRejected({
+      crateName: appName,
+      message: 'no object defines `acme__shout::extern-chosen_volume`',
       place: null,
     }),
   }),

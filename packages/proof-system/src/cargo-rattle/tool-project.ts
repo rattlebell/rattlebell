@@ -102,10 +102,12 @@ const isBazelFilePath = (relativePath: string): boolean =>
   return bazelFileNames.includes(fileName) || fileName.endsWith('.bzl');
 };
 
-// Whether the file of the package, by its path relative to it, belongs in the folder of its crate. Beside the code stands
-// any file, since the code can include it. No second root file belongs there, since a package is one crate, and no file of
-// Bazel, on which the tool stops.
-export const isCrateSourcePath = (crate: Pick<ProofCrate, 'rootFilePath'>, relativePath: string): boolean =>
+// Says whether a file of the package, by its path relative to it, belongs in the folder of its crate.
+export type SourcePathPredicate = (crate: Pick<ProofCrate, 'rootFilePath'>, relativePath: string) => boolean;
+
+// Beside the code stands any file, since the code can include it. No second root file belongs there, since a package is
+// one crate.
+export const isCrateSourcePath: SourcePathPredicate = (crate, relativePath) =>
 {
   if (toolRootFilePaths.includes(relativePath))
   {
@@ -114,11 +116,17 @@ export const isCrateSourcePath = (crate: Pick<ProofCrate, 'rootFilePath'>, relat
 
   if (relativePath.startsWith(`${CODE_FOLDER_NAME}/`))
   {
-    return !isBazelFilePath(relativePath);
+    return true;
   }
 
   return relativePath.endsWith('.antt')
     && logicFolderNames.some((folderName) => relativePath.startsWith(`${folderName}/`));
+};
+
+// A proof stops on a file of Bazel, which every other command of the tool takes.
+export const isProofSourcePath: SourcePathPredicate = (crate, relativePath) =>
+{
+  return isCrateSourcePath(crate, relativePath) && !isBazelFilePath(relativePath);
 };
 
 const isKnownRootFilePath = (crate: ProofCrate): boolean =>

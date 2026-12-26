@@ -7,6 +7,7 @@ import {
   findAnsweringCrateName,
   findSourcePlace,
   isCrateSourcePath,
+  isProofSourcePath,
   listProjectErrors,
   listUnsupportedSettings,
 } from './tool-project.ts';
@@ -110,10 +111,6 @@ describe('isCrateSourcePath', () =>
   it.each([
     'src/main.rt',
     'src/lib.rs',
-    'src/BUILD.bazel',
-    'src/shapes/build',
-    'src/shapes/WORKSPACE',
-    'src/rules.bzl',
     'specs/MODULE.bazel',
     'proofs/lib.rt',
     'proofs/notes.md',
@@ -126,6 +123,32 @@ describe('isCrateSourcePath', () =>
   ])('leaves out %s', (relativePath) =>
   {
     expect(isCrateSourcePath({ rootFilePath: 'src/lib.rt' }, relativePath)).toBe(false);
+  });
+});
+
+describe('isProofSourcePath', () =>
+{
+  it.each([
+    'src/BUILD.bazel',
+    'src/shapes/build',
+    'src/shapes/WORKSPACE',
+    'src/rules.bzl',
+  ])('leaves out %s, which every other command takes', (relativePath) =>
+  {
+    expect(isCrateSourcePath({ rootFilePath: 'src/lib.rt' }, relativePath)).toBe(true);
+    expect(isProofSourcePath({ rootFilePath: 'src/lib.rt' }, relativePath)).toBe(false);
+  });
+
+  it.each([
+    { relativePath: 'src/lib.rt', isTaken: true },
+    { relativePath: 'src/builder.rt', isTaken: true },
+    { relativePath: 'proofs/Square.antt', isTaken: true },
+    { relativePath: 'src/main.rt', isTaken: false },
+    { relativePath: 'proofs/notes.md', isTaken: false },
+  ])('answers $isTaken for $relativePath, as for every other command', (testCase) =>
+  {
+    expect(isCrateSourcePath({ rootFilePath: 'src/lib.rt' }, testCase.relativePath)).toBe(testCase.isTaken);
+    expect(isProofSourcePath({ rootFilePath: 'src/lib.rt' }, testCase.relativePath)).toBe(testCase.isTaken);
   });
 });
 

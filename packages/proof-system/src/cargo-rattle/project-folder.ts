@@ -1,8 +1,8 @@
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import type { ProofCrate } from '../proof-system.ts';
-import type { ToolProject } from './tool-project.ts';
+import type { SourcePathPredicate, ToolProject } from './tool-project.ts';
 
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
@@ -10,7 +10,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
 import { PROOF_RECORD_PATH } from './proof-record.ts';
-import { isCrateSourcePath, sourceFolderNames } from './tool-project.ts';
+import { sourceFolderNames } from './tool-project.ts';
 
 // The folders below the work folder of a run. The tool writes to no other place.
 export type ToolFolders = {
@@ -35,7 +35,7 @@ export const getToolFolders = (workFolderPath: string): ToolFolders =>
 
 // The paths of the sources of the crate within its package, with forward slashes. An entry is read as it stands, so a
 // link is neither a file nor a folder here and never followed.
-const findCrateSourcePaths = async (crate: ProofCrate): Promise<string[]> =>
+const findCrateSourcePaths = async (crate: ProofCrate, isSourcePath: SourcePathPredicate): Promise<string[]> =>
 {
   const packageEntries = await readdir(crate.folderPath, { withFileTypes: true });
   const sourcePaths: string[] = [];
@@ -53,7 +53,7 @@ const findCrateSourcePaths = async (crate: ProofCrate): Promise<string[]> =>
     {
       const relativePath = relative(crate.folderPath, join(entry.parentPath, entry.name)).replaceAll(sep, '/');
 
-      if (entry.isFile() && isCrateSourcePath(crate, relativePath))
+      if (entry.isFile() && isSourcePath(crate, relativePath))
       {
         sourcePaths.push(relativePath);
       }
@@ -64,18 +64,22 @@ const findCrateSourcePaths = async (crate: ProofCrate): Promise<string[]> =>
 };
 
 // Answers the paths of the copied files within the package.
-const copyCrateSources = async (crate: ProofCrate, crateFolderPath: string): Promise<string[]> =>
+const copyCrateSources = async (params: {
+  crate: ProofCrate;
+  crateFolderPath: string;
+  isSourcePath: SourcePathPredicate;
+}): Promise<string[]> =>
 {
-  const sourcePaths = await findCrateSourcePaths(crate);
+  const sourcePaths = await findCrateSourcePaths(params.crate, params.isSourcePath);
 
-  await mkdir(crateFolderPath, { recursive: true });
+  await mkdir(params.crateFolderPath, { recursive: true });
 
   for (const sourcePath of sourcePaths)
   {
-    const targetPath = join(crateFolderPath, sourcePath);
+    const targetPath = join(params.crateFolderPath, sourcePath);
 
     await mkdir(dirname(targetPath), { recursive: true });
-    await copyFile(join(crate.folderPath, sourcePath), targetPath);
+    await copyFile(join(params.crate.folderPath, sourcePath), targetPath);
   }
 
   return sourcePaths;
@@ -88,24 +92,27 @@ export type WrittenProject = {
 
 // Writes the project in place of the one an earlier run left, and removes the record of its proof, so nothing of that
 // run can answer for this one.
-export const writeToolProject = async (
-  toolProject: ToolProject,
-  folders: ToolFolders,
-): Promise<BellResult<WrittenProject>> =>
+export const writeToolProject = async (params: {
+  toolProject: ToolProject;
+  folders: ToolFolders;
+  // The files of each package it copies.
+  isSourcePath: SourcePathPredicate;
+}): Promise<BellResult<WrittenProject>> =>
 {
+  const projectFolderPath = params.folders.projectFolderPath;
   const written = await attemptSystemCall(async () =>
   {
-    await rm(folders.projectFolderPath, { recursive: true, force: true });
-    await rm(join(folders.targetFolderPath, PROOF_RECORD_PATH), { force: true });
+    await rm(projectFolderPath, { recursive: true, force: true });
+    await rm(join(params.folders.targetFolderPath, PROOF_RECORD_PATH), { force: true });
 
-    for (const folderPath of [folders.projectFolderPath, folders.homeFolderPath, folders.temporaryFolderPath])
+    for (const folderPath of [projectFolderPath, params.folders.homeFolderPath, params.folders.temporaryFolderPath])
     {
       await mkdir(folderPath, { recursive: true });
     }
 
-    for (const file of toolProject.generatedFiles)
+    for (const file of params.toolProject.generatedFiles)
     {
-      const filePath = join(folders.projectFolderPath, file.relativePath);
+      const filePath = join(projectFolderPath, file.relativePath);
 
       await mkdir(dirname(filePath), { recursive: true });
       await writeFile(filePath, file.text);
@@ -113,9 +120,13 @@ export const writeToolProject = async (
 
     const rootlessCrateNames: PackageName[] = [];
 
-    for (const crate of toolProject.crates)
+    for (const crate of params.toolProject.crates)
     {
-      const copiedPaths = await copyCrateSources(crate, join(folders.projectFolderPath, crate.name));
+      const copiedPaths = await copyCrateSources({
+        crate: crate,
+        crateFolderPath: join(projectFolderPath, crate.name),
+        isSourcePath: params.isSourcePath,
+      });
 
       if (!copiedPaths.includes(crate.rootFilePath))
       {
@@ -132,16 +143,32 @@ export const writeToolProject = async (
   }
 
   const systemCode = written.error.code;
+  const workFolderPath = params.folders.workFolderPath;
 
   return {
     success: false,
     error: {
       code: 'file-system-failed',
-      message:
-        `rattlebell could not prepare the project in ${folders.workFolderPath}: the file system answered ${systemCode}.`,
+      message: `rattlebell could not prepare the project in ${workFolderPath}: the file system answered ${systemCode}.`,
       fix:
-        `Find why the file system answered ${systemCode}, such as missing permissions or a full disk at ${folders.workFolderPath}, or a source file of a package that cannot be read. Fix that cause, then run the same command again.`,
+        `Find why the file system answered ${systemCode}, such as missing permissions or a full disk at ${workFolderPath}, or a source file of a package that cannot be read. Fix that cause, then run the same command again.`,
     },
+  };
+};
+
+export const buildReadError = (params: {
+  // What the path holds, such as `the proof kit`.
+  subject: string;
+  path: string;
+  systemCode: string;
+}): BellError =>
+{
+  return {
+    code: 'file-system-failed',
+    message:
+      `rattlebell could not read ${params.subject} ${params.path}: the file system answered ${params.systemCode}.`,
+    fix:
+      `Find why the file system answered ${params.systemCode} for ${params.path}, such as missing permissions. Fix that cause, then run the same command again.`,
   };
 };
 
@@ -165,12 +192,6 @@ export const loadProofRecordText = async (folders: ToolFolders): Promise<BellRes
 
   return {
     success: false,
-    error: {
-      code: 'file-system-failed',
-      message:
-        `rattlebell could not read the record of the proof ${recordPath}: the file system answered ${systemCode}.`,
-      fix:
-        `Find why the file system answered ${systemCode} for ${recordPath}, such as missing permissions. Fix that cause, then run the same command again.`,
-    },
+    error: buildReadError({ subject: 'the record of the proof', path: recordPath, systemCode: systemCode }),
   };
 };

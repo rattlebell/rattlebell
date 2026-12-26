@@ -6,7 +6,13 @@ import type { ToolRunEnd } from './diagnostic-lines.ts';
 import { describe, expect, it } from 'vitest';
 
 import { buildContractsReportReader, readContractsOutcome } from './contracts-report.ts';
-import { buildSpecToolRun, compilerBugMessages, specErrorLine, specProject } from './spec-project.fixtures.ts';
+import {
+  buildSpecToolRun,
+  compilerBugMessages,
+  machineFaultMessages,
+  specErrorLine,
+  specProject,
+} from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
 
 const buildCrateLine = (crate: string, marks: string[] = []): Record<string, unknown> =>
@@ -89,6 +95,20 @@ describe('readContractsOutcome', () =>
     ]);
   });
 
+  it('orders the crates as the project does, whatever the order of the tool', () =>
+  {
+    const functions = loadSpecFunctions([
+      buildCrateLine('acme__top'),
+      buildFunctionLine('acme__top::volume', { file: 'acme__top/src/lib.rt' }),
+      buildCrateLine('acme__base'),
+      buildFunctionLine('acme__base::volume'),
+      buildCrateLine('acme__middle'),
+      buildFunctionLine('acme__middle::volume', { file: 'acme__middle/src/lib.rt' }),
+    ]);
+
+    expect(functions.map((entry) => entry.crateName)).toEqual(['acme__base', 'acme__middle', 'acme__top']);
+  });
+
   it('leaves out the program above a library and the allocator the compiler writes', () =>
   {
     const functions = loadSpecFunctions([
@@ -167,7 +187,10 @@ describe('readContractsOutcome', () =>
     });
   });
 
-  it.each(compilerBugMessages)('fails in the words of the compiler where it names nothing but its bug: %s', (message) =>
+  it.each([
+    ...compilerBugMessages,
+    ...machineFaultMessages,
+  ])('fails in the words of the compiler where it names nothing but its bug or a fault of the machine: %s', (message) =>
   {
     const outcome = readSpecOutcome([{ ...specErrorLine, message: message }, refusedLine]);
 

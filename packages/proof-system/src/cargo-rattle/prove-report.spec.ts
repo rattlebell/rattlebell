@@ -5,7 +5,13 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
 import { buildProveReportReader, emptyCrateFindings, lacksIncludedFile } from './prove-report.ts';
-import { compilerBugMessages, readSpecLines, specErrorLine, specProject } from './spec-project.fixtures.ts';
+import {
+  compilerBugMessages,
+  machineFaultMessages,
+  readSpecLines,
+  specErrorLine,
+  specProject,
+} from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
 
 const baseName = packageNameSchema.parse('acme__base');
@@ -97,7 +103,7 @@ describe('buildProveReportReader', () =>
     ]);
 
     expect(report.findings.crates.get(baseName)).toMatchObject({
-      compilerFault: 'compiler bug: no such block',
+      undecidedCause: 'compiler bug: no such block',
       rejection: {
         message: 'nothing named `missing` is in scope',
         place: { path: 'src/lib.rt', line: 2, column: 1 },
@@ -107,13 +113,14 @@ describe('buildProveReportReader', () =>
 
   it.each([
     ...compilerBugMessages,
+    ...machineFaultMessages,
     'interpreting this needs a type that is made from more types than `--max-type-depth` allows',
     "proofs don't support a copy of a type that is too large for `--search-depth`",
-  ])('holds a bug or a limit of the compiler against no source: %s', (message) =>
+  ])('holds a bug or a limit of the compiler, and a fault of the machine, against no source: %s', (message) =>
   {
     const report = readSpecReport([{ ...errorLine, message: message }]);
 
-    expect(report.findings.crates.get(baseName)).toEqual({ ...emptyCrateFindings, compilerFault: message });
+    expect(report.findings.crates.get(baseName)).toEqual({ ...emptyCrateFindings, undecidedCause: message });
   });
 
   it.each([
@@ -129,6 +136,8 @@ describe('buildProveReportReader', () =>
     "a ghost field can't yet cite a bound that has a generic associated type, or an open one under `for<..>`",
     "a type with further levels can't state `facts` yet",
     "a clause can't name an `isize` const parameter yet",
+    "a trait's method with no body can't have a clause yet if it, or an impl of it, is `async`",
+    "a `spec` can't name the other clauses yet on an unconfined `main`, an `async fn`, a trait's method, `drops_nothing`, or a function with no Rattle body",
     "a function of `acme__base` is too large for the check of its MIR's types",
   ])('keeps valid code the proofs do not support apart from a rejection: %s', (message) =>
   {

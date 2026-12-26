@@ -6,14 +6,30 @@ import type { ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
 import { readCheckErrors } from './check-report.ts';
-import { NO_MORE_TEXT } from './diagnostic-lines.ts';
+import { isCompileRejection, NO_MORE_TEXT, removeQuotedText } from './diagnostic-lines.ts';
 
 const ERROR_LINE_PREFIX = 'error: ';
 const HELP_LINE_PREFIX = 'help: ';
 
-// The one error of the sources that build finds and check does not, since only a program that is linked needs its main.
-// The conformance spec holds the text against a real release.
-const MAIN_REFUSED_TEXT = "::main` must be defined in the crate's root";
+// The errors of the sources that build finds and check does not, since check makes no code and links nothing, without
+// what the compiler quotes. Of what it cannot compile, code that is ill typed or lacks a signature is no fault of theirs.
+const buildRejectionPatterns = [
+  /^`` must be defined in the crate's root, /u,
+  /^two crates set the allocator, /u,
+  // How a build words a library with an allocator of its own, which no program can link, since each sets one too.
+  /^two items have the id /u,
+  /^`` is defined twice/u,
+  /^no object defines ``/u,
+  /^`` and `` have the same hash, so rename one/u,
+  /^two functions are exported as ``/u,
+  /^the runtime needs the name ``, so /u,
+  /^a value that `` passes to or from foreign code is too large/u,
+  /^the program, its `` and the padding /u,
+  /^the names of the program's items have to take fewer than /u,
+  /^`` has too much code for a program of /u,
+  /^`` uses a type that is too large, or nests too deeply/u,
+  /^`` can't be compiled: (?!its MIR is ill typed|the signature of a generic function that it calls is missing)/u,
+];
 
 export const toSourcesRejected = (errors: SourceError[]): SourcesRejected | null =>
 {
@@ -22,13 +38,26 @@ export const toSourcesRejected = (errors: SourceError[]): SourcesRejected | null
   return firstError === undefined ? null : { kind: 'sources-rejected', errors: [firstError, ...otherErrors] };
 };
 
-// The rejection by the errors of a command; null where it named none. A limit of the compiler rejects too, since the
-// project meets it on each run. Fails with the first bug of the compiler where it named nothing else.
+// The errors of the root crate that build names on stderr alone.
+const listBuildRejections = (toolProject: ToolProject, buildErrorLines: string[]): SourceError[] =>
+{
+  return buildErrorLines
+    .filter((line) => line.startsWith(ERROR_LINE_PREFIX))
+    .map((line) => line.slice(ERROR_LINE_PREFIX.length))
+    .filter((message) =>
+    {
+      const unquotedText = removeQuotedText(message);
+
+      return buildRejectionPatterns.some((pattern) => pattern.test(unquotedText));
+    })
+    .map((message) => ({ crateName: toolProject.rootCrate.name, message: message, place: null }));
+};
+
+// The rejection by the errors of a command; null where it named none. Where none of them rejects the sources, fails with
+// the first one.
 export const readSourcesRejected = (errors: ToolSourceError[]): Result<SourcesRejected | null, string> =>
 {
-  const rejected = toSourcesRejected(
-    errors.filter((sourceError) => sourceError.ground !== 'compiler-bug').map((sourceError) => sourceError.error),
-  );
+  const rejected = toSourcesRejected(errors.filter(isCompileRejection).map((sourceError) => sourceError.error));
   const [firstError] = errors;
 
   return rejected === null && firstError !== undefined
@@ -70,21 +99,11 @@ export const readBuildRefusal = (params: {
     return { success: true, value: rejected.value };
   }
 
-  const mainErrorLine = params.buildErrorLines.find((line) => line.includes(MAIN_REFUSED_TEXT));
+  const buildRejected = toSourcesRejected(listBuildRejections(params.toolProject, params.buildErrorLines));
 
-  if (mainErrorLine !== undefined)
+  if (buildRejected !== null)
   {
-    return {
-      success: true,
-      value: {
-        kind: 'sources-rejected',
-        errors: [{
-          crateName: params.toolProject.rootCrate.name,
-          message: mainErrorLine.slice(ERROR_LINE_PREFIX.length),
-          place: null,
-        }],
-      },
-    };
+    return { success: true, value: buildRejected };
   }
 
   const toolLines = params.buildErrorLines.filter((line) =>

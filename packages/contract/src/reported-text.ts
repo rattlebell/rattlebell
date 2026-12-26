@@ -45,19 +45,16 @@ export const toReportedName = (name: string): string =>
 
 export type ReportedNames = {
   names: string[];
-  // False where the bound of the contract cut some.
+  // False where the bounds of the contract left some out, or made two of them one.
   isComplete: boolean;
 };
 
 // Each name once, in the order given, at most as many as the contract takes.
 export const toReportedNames = (names: string[]): ReportedNames =>
 {
-  const reportedNames = [...new Set(names.map(toReportedName))];
+  const reportedNames = [...new Set(names.map(toReportedName))].slice(0, PLATFORM_CHECK_ASSUMPTION_MAX_COUNT);
 
-  return {
-    names: reportedNames.slice(0, PLATFORM_CHECK_ASSUMPTION_MAX_COUNT),
-    isComplete: reportedNames.length <= PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
-  };
+  return { names: reportedNames, isComplete: reportedNames.length === new Set(names).size };
 };
 
 // The message says why no verdict came about, and is never empty.

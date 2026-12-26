@@ -83,6 +83,17 @@ export const greetingTextPackage: SamplePackage = {
   files: { ...greetingWithoutTextPackage.files, 'src/greeting.txt': 'Good morning\n' },
 };
 
+const greetingWithoutBazelFilePackage = buildGreetingPackage(`pub fn greeting_text() -> &'static str {
+    include_str!("BUILD")
+}
+`);
+
+// Its code takes in a file with a name of Bazel, on which a proof stops.
+export const greetingBazelFilePackage: SamplePackage = {
+  ...greetingWithoutBazelFilePackage,
+  files: { ...greetingWithoutBazelFilePackage.files, 'src/BUILD': 'Good morning\n' },
+};
+
 export const buildShoutPackage = (rootText: string): SamplePackage =>
 {
   return buildSamplePackage({
