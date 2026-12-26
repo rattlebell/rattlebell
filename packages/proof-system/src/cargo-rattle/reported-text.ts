@@ -1,0 +1,57 @@
+import { reportedNameRefusedCharacters } from '@rattlebell/contract/checks';
+import {
+  CHECK_SOURCE_MESSAGE_MAX_LENGTH,
+  PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
+  PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH,
+  PLATFORM_CHECK_GOAL_MAX_LENGTH,
+} from '@rattlebell/contract/limits';
+
+// Cuts between two characters, never inside one.
+const cutText = (text: string, maxLength: number): string =>
+{
+  if (text.length <= maxLength)
+  {
+    return text;
+  }
+
+  const cut = text.slice(0, maxLength);
+
+  return cut.isWellFormed() ? cut : cut.slice(0, -1);
+};
+
+export const cutMessage = (message: string): string =>
+{
+  return cutText(message, CHECK_SOURCE_MESSAGE_MAX_LENGTH);
+};
+
+export const cutGoalMessage = (message: string): string =>
+{
+  return cutText(message, PLATFORM_CHECK_GOAL_MAX_LENGTH);
+};
+
+// Stands for a name of which the contract takes no character, so what it names is not lost.
+const UNPRINTABLE_NAME = 'a name with no printable character';
+
+export const toReportedName = (name: string): string =>
+{
+  const printableName = name.replaceAll(reportedNameRefusedCharacters, '');
+
+  return printableName === '' ? UNPRINTABLE_NAME : cutText(printableName, PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH);
+};
+
+export type ReportedNames = {
+  names: string[];
+  // False where the bound of the contract cut some.
+  isComplete: boolean;
+};
+
+// Each name once, in the order given, at most as many as the contract takes.
+export const toReportedNames = (names: string[]): ReportedNames =>
+{
+  const reportedNames = [...new Set(names.map(toReportedName))];
+
+  return {
+    names: reportedNames.slice(0, PLATFORM_CHECK_ASSUMPTION_MAX_COUNT),
+    isComplete: reportedNames.length <= PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
+  };
+};

@@ -214,6 +214,16 @@ type PureFile = {
 
 const pureFiles: PureFile[] = [
   { file: 'packages/archive/src/*rules.ts' },
+  { file: 'packages/proof-system/src/proof-project.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/build-answer.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/contracts-report.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/crate-answers.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/diagnostic-lines.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/json-text.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/proof-record.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/prove-report.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/reported-text.ts' },
+  { file: 'packages/proof-system/src/cargo-rattle/tool-project.ts' },
   { file: 'packages/release/src/release-tag.ts' },
   { file: 'packages/release/src/third-party-notices.ts' },
   { file: 'packages/resolver/src/**' },
