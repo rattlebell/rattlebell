@@ -2,6 +2,16 @@
 
 What changed for a user of `bell` in each release of the npm package `rattlebell`, the newest first. The releases up to 0.2.0 came without a changelog.
 
+## 0.9.1
+
+### Features
+
+- say when a proved newer version is held back only by its release age (#94)
+
+  `release-age-unmet` leads with that version, the time an install takes it from, and the entries of `minimumReleaseAgeExclude` that take it now, those of its young dependencies included. An install that passes such a version over ends with one line that says the same, and `bell outdated` and `bell info` name the wait too. Which versions an install takes stays as it was.
+
+  The `--json` results gain fields and lose none: `releaseAgeExclusion` for `bell install`, `bell add`, `bell update`, and `bell remove`, `remainingMs` and `acceptanceRefusal` in a `reason` of the kind `too-young`, `newestReleaseAgeWait` for `bell outdated`, and `tooYoung` for `bell info`; see the [docs](https://rattlebell.com/docs/json-output#versions-held-back).
+
 ## 0.9.0
 
 ### Breaking changes
