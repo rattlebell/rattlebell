@@ -112,6 +112,7 @@ describe('packPackageFolder', () =>
       'README.md': 'readme',
       'LICENSE': 'mit',
       'build.sh': 'echo',
+      'Rattle.json': '{}',
       '.gitignore': 'x',
       '.git/HEAD.md': 'x',
       '.rattlebell/cache.rt': 'x',

@@ -85,6 +85,7 @@ describe('checkArchiveEntry', () =>
     ['readme.MD', 'file'],
     ['build.bazel', 'file'],
     ['RATTLEBELL.json', 'file'],
+    ['Rattle.json', 'file'],
   ])('refuses "%s" of kind %s', (entryPath, kind) =>
   {
     expect(checkArchiveEntry(buildEntry(entryPath, kind), emptyTotals, packageArchiveRules)?.code).toBe(
@@ -620,7 +621,7 @@ describe('parsePackedManifestText', () =>
 
   it('packs the pin "rattle" as a text without the key, which only the project form knows', () =>
   {
-    const manifest = { ...PACKAGE_MANIFEST, rattle: '0123456789abcdef0123456789abcdef01234567' };
+    const manifest = { ...PACKAGE_MANIFEST, rattle: 'rattle-foundation@0.1.0-preview.3' };
     const packed = parsePackedManifestText(JSON.stringify(manifest));
 
     expect(packed.success ? packed.value.text : null).toBe(`${JSON.stringify(PACKAGE_MANIFEST, null, 2)}\n`);

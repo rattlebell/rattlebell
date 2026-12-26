@@ -184,7 +184,7 @@ const RATTLE_MANIFEST_DECISION_FILES = 'apps/cli/src/resolve/rattle-manifest-wri
 const RATTLE_MANIFEST_DISK_FILES = 'apps/cli/src/lib/rattle-manifest-file{,.spec}.ts';
 
 const rattleManifestPattern: ImportPattern = {
-  group: ['@rattlebell/contract/rattle-manifest'],
+  group: ['@rattlebell/contract/rattle-manifest', '@rattlebell/proof-system/rattle-project'],
   message:
     'In apps/cli, resolve/rattle-manifest-write.ts and lib/rattle-manifest-file.ts alone know the format of Rattle.json.',
 };

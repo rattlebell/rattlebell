@@ -9,7 +9,7 @@ import type { MockInstance } from 'vitest';
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { packPackageFolder } from '@rattlebell/archive/pack';
 import { bellErrorStatus } from '@rattlebell/contract/errors';
-import { manifestSchema, publishedManifestSchema } from '@rattlebell/contract/manifest';
+import { projectManifestSchema, publishedManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
@@ -73,7 +73,7 @@ const manifestFields = {
 
 const project: Project = {
   folderPath: '/project',
-  manifest: manifestSchema.parse({ ...manifestFields, dependencies: { text_case: '^1.0.0' } }),
+  manifest: projectManifestSchema.parse({ ...manifestFields, dependencies: { text_case: '^1.0.0' } }),
 };
 
 const packedArchive: PackedArchive = {
@@ -239,7 +239,7 @@ const arrangeSpecProject = (folderPath: string, ownFields: Record<string, unknow
 {
   vi.mocked(loadProject).mockResolvedValue({
     success: true,
-    value: { folderPath: folderPath, manifest: manifestSchema.parse({ ...manifestFields, ...ownFields }) },
+    value: { folderPath: folderPath, manifest: projectManifestSchema.parse({ ...manifestFields, ...ownFields }) },
   });
 };
 

@@ -3,9 +3,11 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { manifestSchema } from '@rattlebell/contract/manifest';
+import { SPEC_ANTHROPIC_COMMIT } from '@rattlebell/contract/compilers.fixtures';
+import { projectManifestSchema } from '@rattlebell/contract/manifest';
 
-import { getSpecValue } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { SPEC_PIN } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadLocalPackages, loadManifest, loadProject, saveManifest } from './project.ts';
 
@@ -13,6 +15,8 @@ const writeSpecManifest = async (params: {
   folderPath: string;
   name: string;
   dependencies: Record<string, unknown>;
+  // Any field of the manifest, valid or not.
+  otherFields?: Record<string, unknown>;
 }): Promise<void> =>
 {
   await mkdir(params.folderPath, { recursive: true });
@@ -23,6 +27,7 @@ const writeSpecManifest = async (params: {
     description: `The package ${params.name}.`,
     license: 'MIT',
     dependencies: params.dependencies,
+    ...params.otherFields,
   };
 
   await writeFile(join(params.folderPath, 'rattlebell.json'), JSON.stringify(fields));
@@ -43,7 +48,7 @@ describe('loadManifest', () =>
 
     expect(await loadManifest(folderPath)).toEqual({
       success: true,
-      value: manifestSchema.parse({
+      value: projectManifestSchema.parse({
         name: 'demo',
         version: '0.1.0',
         description: 'The package demo.',
@@ -114,6 +119,45 @@ describe('loadManifest', () =>
     expect(outcome.success === false && outcome.error.code).toBe('invalid-manifest');
     expect(outcome.success === false && outcome.error.message).toContain('colour: unknown key');
   });
+
+  it.each([
+    { title: 'the pin of bell before 0.9.0', otherFields: { rattle: SPEC_ANTHROPIC_COMMIT } },
+    {
+      title: 'the pin of bell before 0.9.0 beside another fault',
+      otherFields: { rattle: SPEC_ANTHROPIC_COMMIT, colour: 'red' },
+    },
+  ])('answers invalid-manifest with the command that moves the project for $title', async (testCase) =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeSpecManifest({
+      folderPath: folderPath,
+      name: 'demo',
+      dependencies: {},
+      otherFields: testCase.otherFields,
+    });
+
+    const error = getSpecError(await loadManifest(folderPath));
+
+    expect(error.code).toBe('invalid-manifest');
+    expect(error.message).toContain(join(folderPath, 'rattlebell.json'));
+    expect(error.message).toContain(`"${SPEC_ANTHROPIC_COMMIT}" is a commit alone`);
+    expect(error.fix).toContain('bell install --no-frozen-lockfile');
+  });
+
+  it('answers the other fault of a manifest whose pin is valid', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeSpecManifest({
+      folderPath: folderPath,
+      name: 'demo',
+      dependencies: {},
+      otherFields: { rattle: SPEC_PIN, colour: 'red' },
+    });
+
+    expect(getSpecError(await loadManifest(folderPath)).message).toContain('colour: unknown key');
+  });
 });
 
 describe('loadProject', () =>
@@ -177,6 +221,23 @@ describe('loadLocalPackages', () =>
     expect(outcome).toMatchObject({
       success: true,
       value: { alpha: { path: '../alpha', manifest: { name: 'alpha' } } },
+    });
+  });
+
+  it('reads a path dependency with a pin of bell before 0.9.0 as if it had none', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeSpecManifest({ folderPath: folderPath, name: 'app', dependencies: { alpha: { path: 'alpha' } } });
+    await writeSpecManifest({
+      folderPath: join(folderPath, 'alpha'),
+      name: 'alpha',
+      dependencies: {},
+      otherFields: { rattle: SPEC_ANTHROPIC_COMMIT },
+    });
+
+    expect(getSpecValue(await loadSpecProject(folderPath))).toMatchObject({
+      alpha: { path: 'alpha', manifest: { name: 'alpha', rattle: null } },
     });
   });
 
@@ -339,7 +400,7 @@ describe('saveManifest', () =>
   it('writes a manifest that loadManifest reads back the same', async () =>
   {
     const folderPath = await createTemporaryFolder();
-    const manifest = manifestSchema.parse({
+    const manifest = projectManifestSchema.parse({
       name: 'demo',
       version: '1.2.3',
       description: 'A demo.',
@@ -357,7 +418,7 @@ describe('saveManifest', () =>
   it('writes a minimal manifest with only its required fields', async () =>
   {
     const folderPath = await createTemporaryFolder();
-    const manifest = manifestSchema.parse({
+    const manifest = projectManifestSchema.parse({
       name: 'demo',
       version: '0.1.0',
       description: 'The package demo.',
@@ -378,7 +439,7 @@ describe('saveManifest', () =>
   it('writes the keys in the order of the schema and the dependencies sorted by name', async () =>
   {
     const folderPath = await createTemporaryFolder();
-    const manifest = manifestSchema.parse({
+    const manifest = projectManifestSchema.parse({
       dependencies: { zeta: '^1.0.0', beta: '^2.0.0', alpha: { path: '../alpha' } },
       keywords: ['demo'],
       license: 'MIT',
@@ -402,7 +463,7 @@ describe('saveManifest', () =>
   it('writes the lists that waive the platform rule right after dependencies, each sorted by name', async () =>
   {
     const folderPath = await createTemporaryFolder();
-    const manifest = manifestSchema.parse({
+    const manifest = projectManifestSchema.parse({
       name: 'demo',
       version: '0.1.0',
       description: 'The package demo.',

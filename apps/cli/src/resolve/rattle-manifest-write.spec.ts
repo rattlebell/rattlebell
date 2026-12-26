@@ -29,7 +29,7 @@ describe('decideRattleManifestWrite', () =>
 
   it('leaves the file that holds the wanted manifest', () =>
   {
-    expect(decideRattleManifestWrite(wantedText, wanted)).toEqual({ kind: 'unchanged' });
+    expect(decideRattleManifestWrite(wantedText, wanted)).toEqual({ kind: 'unchanged', manifest: wanted });
   });
 
   it('knows its own file again when the keys of the wanted manifest stand in another order', () =>
@@ -39,7 +39,7 @@ describe('decideRattleManifestWrite', () =>
     const writtenText = write.kind === 'write' ? formatJsonFileText(write.manifest) : null;
 
     expect(writtenText).toBe(wantedText);
-    expect(decideRattleManifestWrite(writtenText, reordered)).toEqual({ kind: 'unchanged' });
+    expect(decideRattleManifestWrite(writtenText, reordered)).toEqual({ kind: 'unchanged', manifest: wanted });
   });
 
   it.each([

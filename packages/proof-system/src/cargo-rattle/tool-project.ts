@@ -31,19 +31,17 @@ const GENERATED_PROGRAM_SOURCE = 'fn main() {}\n';
 
 const standardLibraryName = libraryCrateNameSchema.parse('std');
 
-const buildManifestCrate = (name: PackageName, dependencyNames: PackageName[]): RattleManifest['crates'][PackageName] =>
+const buildManifestCrate = (path: string, dependencyNames: PackageName[]): RattleManifest['crates'][PackageName] =>
 {
-  return { path: name, deps: [standardLibraryName, ...dependencyNames] };
+  return { path: path, deps: [standardLibraryName, ...dependencyNames] };
 };
 
-const buildManifestFile = (rootCrate: ProofCrate, crates: RattleManifest['crates']): ToolProjectFile =>
+const buildManifestFile = (manifest: RattleManifest): ToolProjectFile =>
 {
-  const manifest: RattleManifest = { name: rootCrate.name, version: rootCrate.version, crates: crates };
-
   return { relativePath: RATTLE_MANIFEST_FILE_NAME, text: `${JSON.stringify(manifest, null, 2)}\n` };
 };
 
-export const buildToolProject = (project: ProofProject): ToolProject =>
+const getRootCrate = (project: ProofProject): ProofCrate =>
 {
   const rootCrate = project.crates.at(-1);
 
@@ -52,10 +50,28 @@ export const buildToolProject = (project: ProofProject): ToolProject =>
     throw new Error('A project holds no crate.');
   }
 
-  const manifestCrates: RattleManifest['crates'] = Object.fromEntries(project.crates.map((crate) =>
+  return rootCrate;
+};
+
+export const buildRattleManifest = (
+  project: ProofProject,
+  // Relative to the folder of the manifest, with forward slashes; `.` for that folder itself.
+  getCratePath: (crate: ProofCrate) => string,
+): RattleManifest =>
+{
+  const rootCrate = getRootCrate(project);
+  const crates: RattleManifest['crates'] = Object.fromEntries(project.crates.map((crate) =>
   {
-    return [crate.name, buildManifestCrate(crate.name, crate.dependencyNames)];
+    return [crate.name, buildManifestCrate(getCratePath(crate), crate.dependencyNames)];
   }));
+
+  return { name: rootCrate.name, version: rootCrate.version, crates: crates };
+};
+
+export const buildToolProject = (project: ProofProject): ToolProject =>
+{
+  const rootCrate = getRootCrate(project);
+  const manifest = buildRattleManifest(project, (crate) => crate.name);
 
   if (rootCrate.kind === 'program')
   {
@@ -63,7 +79,7 @@ export const buildToolProject = (project: ProofProject): ToolProject =>
       crates: project.crates,
       rootCrate: rootCrate,
       programName: rootCrate.name,
-      generatedFiles: [buildManifestFile(rootCrate, manifestCrates)],
+      generatedFiles: [buildManifestFile(manifest)],
     };
   }
 
@@ -75,9 +91,9 @@ export const buildToolProject = (project: ProofProject): ToolProject =>
     rootCrate: rootCrate,
     programName: programName,
     generatedFiles: [
-      buildManifestFile(rootCrate, {
-        ...manifestCrates,
-        [programName]: buildManifestCrate(programName, [rootCrate.name]),
+      buildManifestFile({
+        ...manifest,
+        crates: { ...manifest.crates, [programName]: buildManifestCrate(programName, [rootCrate.name]) },
       }),
       { relativePath: `${programName}/${GENERATED_PROGRAM_ROOT_FILE_PATH}`, text: GENERATED_PROGRAM_SOURCE },
     ],
