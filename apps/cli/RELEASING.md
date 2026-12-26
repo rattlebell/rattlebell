@@ -24,8 +24,6 @@ npm edits no trusted publisher. When the repository is renamed on GitHub or move
 
 Set `version` in `apps/cli/package.json` to the new version, and merge it into main through a pull request. `bell --version` prints this field.
 
-When a command was added, removed, or its summary changed, the table of `README.md` follows `bell --help` in the same pull request, since npm shows the README and cannot run the CLI.
-
 In the same pull request, renew the digest in `reference` of `compilerImage` in `src/toolchain/compiler-image.ts`, the image in which `bell build`, `bell check`, and `bell prove` run the compiler in Docker; see [Build in Docker](../../docs/building.md#build-in-docker). Ask its registry for the manifests behind the tag:
 
 ```sh
