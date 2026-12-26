@@ -21,15 +21,9 @@ Each gives the commands `bell`, `b`, and `rattlebell`, which are the same. [Inst
 
 ## What this repository is
 
-The public source of rattlebell, and the one public spot for its issues, its questions, and its ideas.
+The source of `bell`, the command line of rattlebell, and of what stands around it: the packages it is built from, the platform checker, the job that publishes the proof kits, the examples, and the docs. All of it is open source under the Apache License 2.0. This is also the one public spot for issues, questions, and ideas.
 
-The source moves in part by part, and each part is open source from the day it lands:
-
-- [x] The issue tracker
-- [x] The CLI, `bell`, with the packages it is built from, the examples, and the docs
-- [ ] More, part by part
-
-Watch the repository to see each one arrive.
+The registry behind [rattlebell.com](https://rattlebell.com), its API and its website, is not open source.
 
 ## What is where
 
@@ -75,7 +69,7 @@ Contributions come as issues and pull requests; [CONTRIBUTING.md](CONTRIBUTING.m
 
 ## License
 
-rattlebell is licensed under the Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Everything in this repository is licensed under the Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 ---
 
