@@ -1,177 +1,185 @@
-import { minVersion } from 'semver';
 import { z } from 'zod';
 
-import type { IndexDocument, IndexVersion } from './index-document.ts';
+import type { ProofSystemIdentity } from './checks.ts';
+import type { CompilerIdentity } from './compilers.ts';
+import type { PackageName } from './names.ts';
+import type { PackageDocument, PackageVersion } from './package-document.ts';
+import type { Version } from './versions.ts';
 
-import { compareCodeUnits } from './code-unit-order.ts';
-import { cargoIndexRoutes } from './routes/cargo-index.ts';
+import { listedArchiveSchema } from './listed-toolchains.ts';
+import { listSortedPackageEntries, packageNameSchema } from './names.ts';
+import { findCountingCheck } from './package-document.ts';
+import { buildArchivePath } from './registry-layout.ts';
+import { compareVersions, integrityToHexDigest, versionSchema } from './versions.ts';
 
-const ownersSchema = z.array(
-  z.object({ id: z.int().positive(), login: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/u) }),
-)
-  .min(1);
-export type CargoOwner = z.infer<typeof ownersSchema>[number];
-export type CargoArchive = { sha256: string; size: number; rattle?: string; };
-type Release = Pick<IndexVersion, 'state' | 'version' | 'dependencies' | 'publishedAt' | 'license' | 'yank'>;
+// The package index that cargo-rattle of the Rattle Foundation reads, by rfcs/0000-package-index.md of its repository at
+// v0.1.0-preview.3. Where the reader in stack/cargo-rattle differs from that text, this module follows the reader.
 
-const triple = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/u;
-const supported = (name: string): boolean =>
-  name.length >= 3 && name.length <= 32 && !/^(?:rattle|cargo|antt|con|aux|nul|prn|com\d|lpt\d)$/u.test(name);
-export const cargoRequires = (dependencies: Release['dependencies']): Record<string, string> =>
+// The Foundation reserves the first three; its build refuses a crate named like a device of Windows.
+const refusedNameExpression = /^(?:rattle|cargo|antt|con|prn|aux|nul|com\d|lpt\d)$/u;
+
+const indexedNameSchema = packageNameSchema.refine(
+  (name) => name.length >= 3 && name.length <= 64 && !refusedNameExpression.test(name),
+  'not a package name the index of cargo-rattle takes',
+);
+
+const indexedVersionSchema = versionSchema.refine(
+  (version) => /^\d{1,9}\.\d{1,9}\.\d{1,9}$/u.test(version),
+  'not a version of three numbers of at most nine digits',
+);
+
+// cargo-rattle downloads an archive from https on a lower-case domain with a dot alone, and from no other port.
+export const cargoIndexOriginSchema = z.string()
+  .regex(/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?$/u)
+  .brand<'CargoIndexOrigin'>();
+
+export type CargoIndexOrigin = z.infer<typeof cargoIndexOriginSchema>;
+
+const CARGO_ARCHIVE_MAX_BYTES = 32 * 1024 * 1024;
+
+// The ZIP that cargo-rattle downloads of a version, not the tarball bell installs.
+export const cargoArchiveSchema = listedArchiveSchema.extend({
+  sizeBytes: listedArchiveSchema.shape.sizeBytes.max(CARGO_ARCHIVE_MAX_BYTES),
+  // The requires of the Rattle.json in the ZIP, since cargo-rattle refuses a record that says anything else.
+  requires: z.record(indexedNameSchema, indexedVersionSchema),
+});
+
+export type CargoArchive = z.infer<typeof cargoArchiveSchema>;
+
+const INDEX_BASE_PATH = '/index';
+
+export const cargoIndexConfig = { path: `${INDEX_BASE_PATH}/config.json`, text: '{"schema":1}\n' };
+
+export const buildCargoIndexPath = (name: PackageName): string =>
 {
-  const entries = Object.entries(dependencies).toSorted(([a], [b]) => compareCodeUnits(a, b));
-  if (entries.length > 32)
-  {
-    throw new Error('Too many dependencies for the index.');
-  }
-  return Object.fromEntries(entries.map(([name, range]) =>
-  {
-    const minimum = minVersion(range);
-    if (!minimum || !triple.test(minimum.version) || !supported(name))
-    {
-      throw new Error(`Cannot index ${name} ${range}`);
-    }
-    return [name, minimum.version];
-  }));
+  return `${INDEX_BASE_PATH}/packages/${name.slice(0, 2)}/${name}.json`;
 };
 
-export const isCargoRelease = (release: Release, now: number): boolean =>
-  release.state === 'published' && now - Date.parse(release.publishedAt) >= 72 * 60 * 60 * 1000;
-
-type PackageFile = { text: string; omitted: string[]; };
-
-export const buildCargoIndex = (params: {
-  document: Pick<IndexDocument, 'name'> & { versions: Release[]; };
-  owners: CargoOwner[];
-  now: number;
-  origin: string;
-  available: (name: string, version: string) => boolean;
-  archive: (release: Release) => CargoArchive;
-  // Only the last file emitted for this package, persisted by the registry.
-  previous?: string;
-}): PackageFile =>
+// The inverse of buildCargoIndexPath on a decoded path; null for every path it does not build.
+export const parseCargoIndexPath = (path: string): PackageName | null =>
 {
-  const { name, versions } = params.document;
-  const omitted: string[] = [];
-  if (!supported(name))
-  {
-    return { text: '', omitted: [name] };
-  }
-  const eligible = versions.filter((v) => isCargoRelease(v, params.now)).toSorted((a, b) =>
-    Date.parse(a.publishedAt) - Date.parse(b.publishedAt) || compareCodeUnits(a.version, b.version)
-  );
-  let text = params.previous ?? '';
-  if (!eligible.length)
-  {
-    return { text, omitted };
-  }
-  const github = ownersSchema.parse(params.owners).toSorted((a, b) => a.id - b.id);
+  const fileName = path.slice(path.lastIndexOf('/') + 1);
+  const name = packageNameSchema.safeParse(fileName.replace(/\.json$/u, ''));
+
+  // Only a path the name gives back is its path, so none in the folder of other letters passes.
+  return name.success && buildCargoIndexPath(name.data) === path ? name.data : null;
+};
+
+// What the format takes as the reason of a yank.
+const yankReasonExpression = /^(?! )(?:[^\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u{2800}]| ){1,280}(?<! )$/u;
+
+const formatYankReason = (message: string): string =>
+{
+  return yankReasonExpression.test(message) ? message : 'Yanked by the publisher';
+};
+
+type CargoIndexRecordVersion = {
+  t: 'version';
+  vers: Version;
+  url: string;
+  sha256: string;
+  size: CargoArchive['sizeBytes'];
+  crates: PackageName[];
+  requires: CargoArchive['requires'];
+  license: PackageVersion['license'];
+  rattlebell_check: {
+    state: 'accepted';
+    compiler: Pick<CompilerIdentity, 'distribution' | 'version' | 'commit'>;
+    // null where the package document names none.
+    proof_system: { name: ProofSystemIdentity['name']; method_version: ProofSystemIdentity['methodVersion']; } | null;
+  };
+};
+
+type CargoIndexRecordYank = {
+  t: 'yank';
+  vers: Version;
+  reason: string;
+};
+
+type CargoIndexRecord = CargoIndexRecordVersion | CargoIndexRecordYank;
+
+// Empty for a version that does not stand in the index.
+const buildVersionRecords = (params: {
+  name: PackageName;
+  entry: PackageVersion;
+  archive: CargoArchive | null;
+  origin: CargoIndexOrigin;
+}): CargoIndexRecord[] =>
+{
+  const check = findCountingCheck(params.entry, null);
+
   if (
-    new Set(github.map((o) => o.id)).size !== github.length
-    || new Set(github.map((o) => o.login.toLowerCase())).size !== github.length
+    params.entry.state !== 'published'
+    || check?.state !== 'accepted'
+    || params.archive === null
+    || !indexedVersionSchema.safeParse(params.entry.version).success
   )
   {
-    throw new Error('Duplicate owner.');
+    return [];
   }
-  const states = new Map<string, string | null>();
-  let owners = '';
-  for (const line of text.trimEnd().split('\n').filter(Boolean))
-  {
-    const record = JSON.parse(line) as { t: string; vers: string; reason: string; };
-    if (record.t === 'owners')
-    {
-      owners = line;
-    }
-    else
-    {
-      states.set(record.vers, record.t === 'yank' ? record.reason : null);
-    }
-  }
-  const append = (record: object): void =>
-  {
-    const line = JSON.stringify(record);
-    if (new TextEncoder().encode(line).length > 4096)
-    {
-      throw new Error('Index record too large.');
-    }
-    text += line + '\n';
+
+  const versionRecord: CargoIndexRecordVersion = {
+    t: 'version',
+    vers: params.entry.version,
+    url: `${params.origin}${buildArchivePath('cargoArchive', [params.name, params.entry.version])}`,
+    sha256: integrityToHexDigest(params.archive.integrity),
+    size: params.archive.sizeBytes,
+    crates: [params.name],
+    requires: Object.fromEntries(listSortedPackageEntries(params.archive.requires)),
+    license: params.entry.license,
+    // The field that rattlebell adds to the format, which docs/cargo-index.md explains.
+    rattlebell_check: {
+      state: check.state,
+      compiler: {
+        distribution: check.compiler.distribution,
+        version: check.compiler.version,
+        commit: check.compiler.commit,
+      },
+      proof_system: check.proofSystem === undefined
+        ? null
+        : { name: check.proofSystem.name, method_version: check.proofSystem.methodVersion },
+    },
   };
-  const current = { t: 'owners', github };
-  if (JSON.stringify(current) !== owners)
+
+  if (params.entry.yank === null)
   {
-    append(current);
+    return [versionRecord];
   }
-  for (const release of eligible)
+
+  const yankRecord: CargoIndexRecordYank = {
+    t: 'yank',
+    vers: params.entry.version,
+    reason: formatYankReason(params.entry.yank.message),
+  };
+
+  return [versionRecord, yankRecord];
+};
+
+// The file at buildCargoIndexPath, one record per line. null when no version stands in the index: the server answers
+// 404 then, since cargo-rattle refuses an empty file.
+export const buildCargoIndexText = (params: {
+  document: PackageDocument;
+  // A version whose ZIP is missing or refused by cargoArchiveSchema has no entry here and stays out of the index.
+  archives: ReadonlyMap<Version, CargoArchive>;
+  origin: CargoIndexOrigin;
+}): string | null =>
+{
+  if (!indexedNameSchema.safeParse(params.document.name).success)
   {
-    const { version: vers, license, yank } = release;
-    if (!states.has(vers))
+    return null;
+  }
+
+  const records = params.document.versions
+    .toSorted((left, right) => compareVersions(left.version, right.version))
+    .flatMap((entry) =>
     {
-      try
-      {
-        const requires = cargoRequires(release.dependencies);
-        for (const [dependency, minimum] of Object.entries(requires))
-        {
-          if (!params.available(dependency, minimum))
-          {
-            throw new Error(`Missing ${dependency}@${minimum}`);
-          }
-        }
-        if (!triple.test(vers) || license.length > 128)
-        {
-          throw new Error('Unsupported version or license');
-        }
-        const { sha256, size, rattle } = params.archive(release);
-        const url = new URL(cargoIndexRoutes.archive.path(name, vers), params.origin);
-        if (
-          url.protocol !== 'https:' || url.username || url.password || url.port
-          || (rattle !== undefined && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(rattle))
-          || !/[a-f0-9]{64}/u.test(sha256) || sha256.length !== 64 || !Number.isSafeInteger(size) || size < 22
-          || size > 32 * 1024 * 1024
-        )
-        {
-          throw new Error(`Invalid index version or archive for ${name}@${vers}`);
-        }
-        append({
-          t: 'version',
-          vers,
-          url: url.href,
-          sha256,
-          size,
-          crates: [name],
-          requires,
-          rattle,
-          license,
-        });
-      }
-      catch (error)
-      {
-        omitted.push(`${name}@${vers}: ${String(error)}`);
-        continue;
-      }
-    }
-    const before = states.get(vers) ?? null;
-    const message = yank?.message.trim();
-    const reason = yank === null
-      ? null
-      : message && Array.from(message).length <= 280 && /^[ -~]+$/u.test(message)
-      ? message
-      : 'Yanked by the publisher';
-    if (before !== reason)
-    {
-      if (before !== null)
-      {
-        append({ t: 'unyank', vers });
-      }
-      if (reason !== null)
-      {
-        append({ t: 'yank', vers, reason });
-      }
-    }
-    states.set(vers, reason);
-  }
-  if (new TextEncoder().encode(text).length > 1048576)
-  {
-    throw new Error('Index file too large.');
-  }
-  return { text: states.size ? text : '', omitted };
+      return buildVersionRecords({
+        name: params.document.name,
+        entry: entry,
+        archive: params.archives.get(entry.version) ?? null,
+        origin: params.origin,
+      });
+    });
+
+  return records.length === 0 ? null : records.map((record) => `${JSON.stringify(record)}\n`).join('');
 };

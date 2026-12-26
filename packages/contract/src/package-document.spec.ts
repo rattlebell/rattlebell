@@ -5,6 +5,7 @@ import type { CompilerIdentity } from './compilers.ts';
 import type { PackageVersion, ResolvableVersionCandidate, VersionCheckJudgment } from './package-document.ts';
 
 import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from './compilers.fixtures.ts';
+import { buildSpecVersionEntry } from './package-document.fixtures.ts';
 import {
   findCountingCheck,
   findNewestResolvableVersion,
@@ -61,28 +62,10 @@ const buildVersionOfStates = (states: {
 describe('packageDocumentSchema', () =>
 {
   const acceptedCheck = { compiler: newerCompiler, state: 'accepted', acceptedCombinations: [{ glob: '1.0.0' }] };
-  const version = {
-    version: '1.0.0',
-    state: 'published',
-    integrity: `sha256-${'A'.repeat(43)}=`,
-    sizeBytes: 100,
-    publishedAt: '2026-01-01T00:00:00.000Z',
-    dependencies: { glob: '^1.0.0' },
-    description: 'Paths of files.',
-    license: 'MIT',
-    targets: [],
-    proof: null,
-    repository: null,
-    keywords: [],
-    yank: yank,
-    publisher: null,
-    trustedPublisher: null,
-    checks: [acceptedCheck],
-  };
 
   const buildDocument = (checks: unknown): object =>
   {
-    return { name: 'file_path', owner: 'acme', versions: [{ ...version, checks: checks }] };
+    return { name: 'file_path', owner: 'acme', versions: [buildSpecVersionEntry('1.0.0', { checks: checks })] };
   };
 
   it('keeps the yank of a version and its null, and the checks of each compiler', () =>
@@ -91,7 +74,10 @@ describe('packageDocumentSchema', () =>
     const document = {
       name: 'file_path',
       owner: 'acme',
-      versions: [{ ...version, checks: checks }, { ...version, version: '1.1.0', yank: null }],
+      versions: [
+        buildSpecVersionEntry('1.0.0', { yank: yank, checks: checks }),
+        buildSpecVersionEntry('1.1.0', { yank: null, checks: [acceptedCheck] }),
+      ],
     };
 
     expect(packageDocumentSchema.parse(document)).toEqual(document);

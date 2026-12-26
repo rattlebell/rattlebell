@@ -280,6 +280,8 @@ export const packageCheckSchema = z.discriminatedUnion('state', [
     // The version counts as accepted with each of these, listed in no order; the registry alone knows why one counts.
     // [{}] says accepted without a dependency, and [] that the registry holds no combination of an old check.
     acceptedCombinations: z.array(dependencyCombinationSchema),
+    // Of the run that accepted the version, never of a later one. Absent where the registry holds none.
+    proofSystem: proofSystemIdentitySchema.optional(),
   }),
   z.object({ compiler: compilerIdentitySchema, state: checkStateSchema.exclude(['accepted']) }),
 ]);

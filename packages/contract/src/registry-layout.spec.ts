@@ -10,8 +10,11 @@ import {
   SPEC_FOUNDATION_COMMIT,
   SPEC_FOUNDATION_VERSION,
 } from './compilers.fixtures.ts';
+import { formatCompilerKey } from './compilers.ts';
 import { packageNameSchema } from './names.ts';
 import {
+  buildArchiveKey,
+  buildArchivePath,
   buildCompilerArchiveKey,
   buildCompilerArchivePath,
   buildCompilerProofKitReleaseAssetName,
@@ -263,37 +266,60 @@ describe('the release of the proof kit of a compiler', () =>
 
 describe('parseRegistryArchivePath', () =>
 {
-  it.each<Pick<CompilerArchive, 'compiler' | 'kind'>>([
-    { compiler: buildSpecFoundationCompiler(), kind: 'build' },
-    { compiler: buildSpecFoundationCompiler('1.0.0-rc.1-x86-64-linux.2'), kind: 'proof-kit' },
-    { compiler: buildSpecAnthropicCompiler(), kind: 'build' },
-  ])('takes back the key of the archive $kind of a compiler', (testCase) =>
+  const name = packageNameSchema.parse('acme__file_path');
+  const prerelease = versionSchema.parse('2.0.0-rc.1');
+  const release = versionSchema.parse('1.2.0');
+  const proofKit = { target: 'x86_64-linux', rattle: RATTLE_REVISION, proofKitIntegrity: PROOF_KIT_INTEGRITY } as const;
+  const compilerArchives: CompilerArchive[] = [
+    { compiler: buildSpecFoundationCompiler(), kind: 'build', integrity: PROOF_KIT_INTEGRITY },
+    {
+      compiler: buildSpecFoundationCompiler('1.0.0-rc.1-x86-64-linux.2'),
+      kind: 'proof-kit',
+      integrity: PROOF_KIT_INTEGRITY,
+    },
+    { compiler: buildSpecAnthropicCompiler(), kind: 'build', integrity: PROOF_KIT_INTEGRITY },
+  ];
+
+  it.each([
+    {
+      archive: 'a tarball',
+      path: buildTarballPath(name, prerelease),
+      key: buildTarballKey(name, prerelease),
+      pathText: '/registry/tarballs/acme__file_path/2.0.0-rc.1.tgz',
+    },
+    {
+      archive: 'an archive for cargo-rattle',
+      path: buildArchivePath('cargoArchive', [name, release]),
+      key: buildArchiveKey('cargoArchive', [name, release]),
+      pathText: '/registry/cargo-archives/acme__file_path/1.2.0.zip',
+    },
+    {
+      archive: 'a toolchain archive',
+      path: buildToolchainArchivePath('x86_64-linux', RATTLE_REVISION),
+      key: buildToolchainArchiveKey('x86_64-linux', RATTLE_REVISION),
+      pathText: `/registry/toolchains/x86_64-linux/${RATTLE_REVISION}.tgz`,
+    },
+    {
+      archive: 'a proof kit archive',
+      path: buildProofKitArchivePath(proofKit),
+      key: buildProofKitArchiveKey(proofKit),
+      pathText: `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
+    },
+    ...compilerArchives.map((archive) =>
+    {
+      const compilerKey = formatCompilerKey(archive.compiler);
+
+      return {
+        archive: `the archive ${archive.kind} of ${compilerKey}`,
+        path: buildCompilerArchivePath(archive),
+        key: buildCompilerArchiveKey(archive),
+        pathText: `/registry/compilers/${compilerKey}/${archive.kind}/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
+      };
+    }),
+  ])('takes back the key of $archive', (testCase) =>
   {
-    const archive = { ...testCase, integrity: PROOF_KIT_INTEGRITY };
-
-    expect(parseRegistryArchivePath(buildCompilerArchivePath(archive))).toBe(buildCompilerArchiveKey(archive));
-  });
-
-  it('takes back the key of a tarball', () =>
-  {
-    const name = packageNameSchema.parse('acme__file_path');
-    const version = versionSchema.parse('2.0.0-rc.1');
-
-    expect(parseRegistryArchivePath(buildTarballPath(name, version))).toBe(buildTarballKey(name, version));
-  });
-
-  it('takes back the key of a toolchain archive', () =>
-  {
-    const path = buildToolchainArchivePath('x86_64-linux', RATTLE_REVISION);
-
-    expect(parseRegistryArchivePath(path)).toBe(buildToolchainArchiveKey('x86_64-linux', RATTLE_REVISION));
-  });
-
-  it('takes back the key of a proof kit archive', () =>
-  {
-    const params = { target: 'x86_64-linux', rattle: RATTLE_REVISION, proofKitIntegrity: PROOF_KIT_INTEGRITY } as const;
-
-    expect(parseRegistryArchivePath(buildProofKitArchivePath(params))).toBe(buildProofKitArchiveKey(params));
+    expect(testCase.path).toBe(testCase.pathText);
+    expect(parseRegistryArchivePath(testCase.path)).toBe(testCase.key);
   });
 
   it.each([
