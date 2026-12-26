@@ -204,7 +204,7 @@ const openRun = async <TToolchain extends InstalledToolchain>(
         toolchain: install.value.toolchain,
         reportLine: (line) =>
         {
-          params.context.report({ kind: 'compiler-output', line: line });
+          params.context.report({ kind: 'compiler-output', stream: 'stderr', line: line });
         },
       },
       isProgramRunnable: isNativeCompilerHost(params.context.host),
