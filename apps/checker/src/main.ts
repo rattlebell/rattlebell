@@ -1,155 +1,45 @@
-import type { AwsPlatformCheckStorageFailure } from './aws-platform-check-storage.ts';
-import type { CheckerLogFacts } from './checker-log.ts';
-import type { CheckerUser } from './checker-user.ts';
+type Command = (argument: string) => Promise<number>;
 
-import { readFile } from 'node:fs/promises';
-
-import { createAwsPlatformCheckStorage } from './aws-platform-check-storage.ts';
-import { parseCheckerEnvironment } from './checker-environment.ts';
-import { createCheckerLog } from './checker-log.ts';
-import { endCheckerUserProcesses } from './checker-user.ts';
-import { findPasswdEntry } from './passwd-entry.ts';
-import { runPlatformCheck } from './run-platform-check.ts';
-
-const CHECKER_USER_NAME = 'checker';
-const PASSWD_PATH = '/etc/passwd';
-// The PATH of the image names bell and bazel; this one stands only for a runner started without a PATH.
-const FALLBACK_PATH = '/usr/local/bin:/usr/bin:/bin';
-
-type CheckerUserLookupFound = {
-  kind: 'found';
-  user: CheckerUser;
-};
-
-type CheckerUserLookupInvalid = {
-  kind: 'invalid';
-  reason: 'passwd-unreadable' | 'not-found' | 'root';
-};
-
-type CheckerUserLookup = CheckerUserLookupFound | CheckerUserLookupInvalid;
-
-const writeLogLine = (line: string): void =>
-{
-  process.stdout.write(line);
-};
-
-const readClock = (): number =>
-{
-  return Date.now();
-};
-
-const loadPasswdText = async (): Promise<string | null> =>
-{
-  try
+// Each command loads its own modules alone, so the prover process never loads what reads a credential.
+const commands = new Map<string, Command>([
+  ['prove', async (jobFilePath) =>
   {
-    return await readFile(PASSWD_PATH, 'utf8');
-  }
-  catch
-  {
-    return null;
-  }
-};
+    const { provePackage } = await import('./prove-package.ts');
 
-// A checker user of uid 0 would run every build as root, beside the credentials of the task.
-const findCheckerUser = async (): Promise<CheckerUserLookup> =>
+    return provePackage(jobFilePath);
+  }],
+  ['prepare-toolchain', async (compilerKeyText) =>
+  {
+    const { prepareToolchain } = await import('./prepare-toolchain.ts');
+
+    return prepareToolchain(compilerKeyText);
+  }],
+]);
+
+// Without a command this program is the runner, which is root and holds the credentials of the task. It starts itself
+// again as the checker user with the command prove.
+const runCommand = async (commandName: string | undefined, argument: string | undefined): Promise<number> =>
 {
-  const passwdText = await loadPasswdText();
-
-  if (passwdText === null)
+  if (commandName === undefined)
   {
-    return { kind: 'invalid', reason: 'passwd-unreadable' };
+    const { runCheckCommand } = await import('./check-command.ts');
+
+    return runCheckCommand([process.execPath, import.meta.filename]);
   }
 
-  const entry = findPasswdEntry(passwdText, CHECKER_USER_NAME);
+  const command = commands.get(commandName);
 
-  if (entry === null)
+  if (command === undefined || argument === undefined)
   {
-    return { kind: 'invalid', reason: 'not-found' };
-  }
-
-  if (entry.uid === 0)
-  {
-    return { kind: 'invalid', reason: 'root' };
-  }
-
-  return { kind: 'found', user: { name: CHECKER_USER_NAME, uid: entry.uid, gid: entry.gid, home: entry.home } };
-};
-
-const storageFailureToLogFacts = (failure: AwsPlatformCheckStorageFailure): CheckerLogFacts =>
-{
-  switch (failure.kind)
-  {
-    case 'caller-unknown':
-      return { failure: failure.kind, reason: failure.reason };
-    case 'caller-id-invalid':
-      return { failure: failure.kind };
-  }
-};
-
-// Steps 1 and 2 place no answer: they log one line and exit 1. Every later failure but the save writes undecided.
-const runChecker = async (): Promise<number> =>
-{
-  const startedAtMs = readClock();
-  const environment = parseCheckerEnvironment(process.env);
-
-  if (!environment.success)
-  {
-    const log = createCheckerLog({ runId: null, now: readClock, writeLine: writeLogLine });
-
-    log('environment-invalid', { variableNames: environment.variableNames });
+    process.stderr.write('Usage: checker.mjs [prove <job file> | prepare-toolchain <compiler key>]\n');
 
     return 1;
   }
 
-  const log = createCheckerLog({ runId: environment.value.runId, now: readClock, writeLine: writeLogLine });
-
-  log('run-started', {
-    name: environment.value.name,
-    version: environment.value.version,
-    rattle: environment.value.rattle,
-    target: environment.value.target,
-    timeoutSeconds: environment.value.timeoutSeconds,
-  });
-
-  const checkerUser = await findCheckerUser();
-
-  if (checkerUser.kind === 'invalid')
-  {
-    log('checker-user-invalid', { userName: CHECKER_USER_NAME, reason: checkerUser.reason });
-
-    return 1;
-  }
-
-  const storage = await createAwsPlatformCheckStorage({
-    region: environment.value.awsRegion,
-    registryBucketName: environment.value.registryBucketName,
-    resultsBucketName: environment.value.resultsBucketName,
-    resultFolder: environment.value.resultFolder,
-  });
-
-  if (storage.kind !== 'created')
-  {
-    log('storage-unavailable', storageFailureToLogFacts(storage));
-
-    return 1;
-  }
-
-  const end = await runPlatformCheck({
-    environment: environment.value,
-    startedAtMs: startedAtMs,
-    storage: storage.storage,
-    fetch: fetch,
-    checkerUser: checkerUser.user,
-    pathVariable: process.env['PATH'] ?? FALLBACK_PATH,
-    endCheckerProcesses: () =>
-    {
-      return endCheckerUserProcesses(checkerUser.user);
-    },
-    now: readClock,
-    log: log,
-  });
-
-  return end === 'result-saved' ? 0 : 1;
+  return command(argument);
 };
 
-process.exitCode = await runChecker();
+// The checker user reads what root writes, such as the toolchain, and changes none of it, whatever umask the container
+// starts with.
+process.umask(0o022);
+process.exitCode = await runCommand(process.argv[2], process.argv[3]);

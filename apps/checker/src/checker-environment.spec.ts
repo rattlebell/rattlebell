@@ -1,3 +1,4 @@
+import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import { parseCheckerEnvironment } from './checker-environment.ts';
@@ -6,7 +7,7 @@ const validEnv: Record<string, string> = {
   PLATFORM_CHECK_RUN_ID: 'run-7f3a',
   PLATFORM_CHECK_NAME: 'acme__parser',
   PLATFORM_CHECK_VERSION: '1.4.0',
-  PLATFORM_CHECK_RATTLE: 'c'.repeat(40),
+  PLATFORM_CHECK_COMPILER: 'rattle-foundation@0.1.0-preview.3@5e4eded2ac5599c3f13a62d70219694c4853e85e@x86_64-linux',
   PLATFORM_CHECK_TIMEOUT_SECONDS: '3600',
   PLATFORM_CHECK_REGISTRY_URL: 'https://registry.example.com',
   PLATFORM_CHECK_REGISTRY_BUCKET_NAME: 'registry-objects',
@@ -26,8 +27,7 @@ describe('parseCheckerEnvironment', () =>
           runId: 'run-7f3a',
           name: 'acme__parser',
           version: '1.4.0',
-          rattle: 'c'.repeat(40),
-          target: 'x86_64-linux',
+          compiler: buildSpecFoundationCompiler(),
           timeoutSeconds: 3600,
           registryUrl: 'https://registry.example.com',
           registryBucketName: 'registry-objects',
@@ -50,9 +50,7 @@ describe('parseCheckerEnvironment', () =>
     { variableName: 'PLATFORM_CHECK_RUN_ID', value: 'r'.repeat(257) },
     { variableName: 'PLATFORM_CHECK_NAME', value: 'Acme Parser' },
     { variableName: 'PLATFORM_CHECK_VERSION', value: 'v1.4.0' },
-    { variableName: 'PLATFORM_CHECK_RATTLE', value: 'main' },
-    { variableName: 'PLATFORM_CHECK_TARGET', value: 'aarch64-linux' },
-    { variableName: 'PLATFORM_CHECK_TARGET', value: '' },
+    { variableName: 'PLATFORM_CHECK_COMPILER', value: 'rattle-foundation@0.1.0-preview.3' },
     { variableName: 'PLATFORM_CHECK_TIMEOUT_SECONDS', value: '0' },
     { variableName: 'PLATFORM_CHECK_TIMEOUT_SECONDS', value: '-5' },
     { variableName: 'PLATFORM_CHECK_TIMEOUT_SECONDS', value: '12.5' },
@@ -73,12 +71,6 @@ describe('parseCheckerEnvironment', () =>
       success: false,
       variableNames: [testCase.variableName],
     });
-  });
-
-  it('reads the target the registry names', () =>
-  {
-    expect(parseCheckerEnvironment({ ...validEnv, PLATFORM_CHECK_TARGET: 'x86_64-linux' }))
-      .toEqual(parseCheckerEnvironment(validEnv));
   });
 
   it('takes the longest timeout a timer of node holds', () =>

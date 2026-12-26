@@ -9,12 +9,12 @@ describe('formatCheckerLogLine', () =>
     const line = formatCheckerLogLine({
       timeMs: Date.UTC(2026, 11, 21, 9, 30),
       runId: 'run-7f3a',
-      event: 'command-stderr',
-      facts: { command: 'bell install --json', line: 'first\nsecond' },
+      event: 'prover-stderr',
+      facts: { line: 'first\nsecond' },
     });
 
     expect(line).toBe(
-      '{"time":"2026-12-21T09:30:00.000Z","runId":"run-7f3a","event":"command-stderr","command":"bell install --json","line":"first\\nsecond"}\n',
+      '{"time":"2026-12-21T09:30:00.000Z","runId":"run-7f3a","event":"prover-stderr","line":"first\\nsecond"}\n',
     );
   });
 });
