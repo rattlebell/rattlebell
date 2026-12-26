@@ -36,7 +36,7 @@ Watch the repository to see each one arrive.
 | Folder                   | What it holds                                                     |
 | ------------------------ | ----------------------------------------------------------------- |
 | `apps/cli`               | the command `bell`, published to npm as `rattlebell`              |
-| `apps/checker`           | the platform checker: runs `bell check` on one published version  |
+| `apps/checker`           | the platform checker: proves one published version                |
 | `apps/kit-publisher`     | the hourly job that publishes the proof kits as GitHub releases   |
 | `packages/contract`      | the formats that cross a boundary, and the client of the registry |
 | `packages/resolver`      | the search for dependency versions, for `bell` and the registry   |

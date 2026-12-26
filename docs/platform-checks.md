@@ -4,27 +4,27 @@ This page explains how the platform checks each published version itself, which 
 
 ## What the platform checks
 
-The platform builds each published version of a package itself, by a verified build with a toolchain. The build runs the steps contracts, theorem, and typing for each crate, and a verdict for a program that links it, which `bell check` generates for a library; see [The verdict of a library](/docs/checking#the-verdict-of-a-library). A version has at most one check per toolchain, which is one commit of Rattle for one target; the retry after a run that gave no answer is the same check, with twice the timeout. How the registry runs that build, and what isolates it, is on [Platform checker](/docs/platform-checker).
+The platform proves each published version of a package itself, with a compiler release of the Rattle Foundation and the tool `cargo-rattle` that release carries. The proof covers the version, every version below it, and a program that depends on it, which the checker generates for a library, since only a program gets the full verdict of the tool. How the registry runs that proof, and what isolates it, is on [Platform checker](/docs/platform-checker).
 
-An answer says what it was made with. The index document names the toolchain and the check rule of each check: the rule is a number that rises whenever `accepted` comes to mean more, and a check that names none is of rule 1.
+A version has at most one check per compiler, which is one release for one target; the retry after a run that gave no answer is the same check. The registry checks a version right after its upload. After a new compiler release, it checks the newest version of each package and every version those depend on, and an older version when somebody asks for it.
 
-- Rule 1: every step of the package itself passed.
-- Rule 2, the rule today: a program that links the library gets its verdict too, and nothing the library rests on stands open, neither an item of an `extern "Rattle"` block nor a function of another language, used or not.
+An answer says what it was made with: the compiler, the integrities of the compiler, of the build archive, and of the [proof kit](/docs/toolchains#proof-kits), the version of `bell` in the source of the checker, the image of the checker, and the proof system with the version of its method. That version rises only when what `accepted` means changes.
 
-The check itself, which the registry answers for one version and one toolchain, adds the integrities of the toolchain and of its [proof kit](/docs/toolchains#proof-kits), the version of `bell`, and the image of the checker.
-
-The check reads apart from the `proof` of [rattlebell.json](/docs/manifest#proof). The publisher declares `proof`, and nobody verifies it; the platform check is a build the platform ran.
+The check reads apart from the `proof` of [rattlebell.json](/docs/manifest#proof). The publisher declares `proof`, and nobody verifies it; the platform check is a proof the platform made.
 
 ## The states
 
-A check has one of four states:
+A check has one of five states:
 
-- `pending`: not checked yet. The check is queued or running, or the version has no check at all.
-- `accepted`: the build passed every step, and the version rests on nothing that nobody proved.
-- `refused`: a goal failed, the proofs of a package below the version were refused in the same build, or an assumption stands open. The refusal of the kind `assumption-open` names each one; what its author does about it is in [Open assumptions](/docs/checking#open-assumptions). An assumption that stands open in a package below refuses the version only where its own verdict names it too, so a version that defines what a package below only declares is accepted.
-- `undecided`: the build gave no answer, and neither did its retry: it outlasted its timeout, or it failed for a reason that says nothing about the proofs, such as a dependency version it could not install or declarations `bell check` could not read.
+- `pending`: the check is queued or running.
+- `accepted`: every goal of the version and of every version below it is proved, in one project with a program above them. The answer names each function of another language these packages declare, since the proof takes its contract on trust.
+- `refused`: a goal stayed open, the compiler rejects a file of the version, or a version below it is refused. The answer lists the first open goals with their places and counts all of them, or names the error or the package.
+- `uncheckable`: the tool cannot judge the version, which is no fault found in it. Its manifest declares axioms or unproved modules, its code calls a function of another language, or a version below it is uncheckable. Such a version installs only as an [unsafe dependency](#unsafe-dependencies).
+- `undecided`: the check gave no answer, and neither did its retry: it outlasted its timeout, or it ended for a reason that says nothing about the version.
 
-A version can have one check per toolchain, so one state counts for it: the answer of the Rattle the project pins, else the newest answer, newest toolchain first; see [The Rattle that counts](/docs/installing#the-rattle-that-counts). Only `accepted` and `refused` are answers, so `pending` and `undecided` let another answer stand. An answer of another Rattle than the pinned one accepts nothing: a version refused there counts as `refused`, and a version accepted there as `accepted-elsewhere`, a state only `bell` gives and the registry never serves. `bell` passes over a check of a target it does not know, so one for another target never counts. A version with no answer at all is `pending` while one of its checks is pending or it has none, and `undecided` otherwise.
+A version without a check is `not-checked`. An older version stays so until somebody asks for its check.
+
+A version can have one check per compiler, so one state counts for it: the answer of the compiler the project pins, else the newest answer, newest compiler first; see [The Rattle that counts](/docs/installing#the-rattle-that-counts). Only `accepted`, `refused`, and `uncheckable` are answers, so `pending` and `undecided` let another answer stand. An answer of another compiler than the pinned one accepts nothing: a version refused or uncheckable there counts as such, and a version accepted there as `accepted-elsewhere`, a state only `bell` gives and the registry never serves. Only the checks with a compiler of the same distribution count, and `bell` passes over a check of a target it does not know. A version with no answer at all is `pending` while one of its checks is pending, and `undecided` otherwise.
 
 ## What an install takes
 
@@ -81,7 +81,7 @@ bell add foo@^1.2.0 --unsafe
 
 `--unsafe` writes the package into `unsafeDependencies` of [rattlebell.json](/docs/manifest#unsafedependencies) and takes it out of `dependencies`; `bell add` without the flag moves it back. A name stands in one list only: `dependencies`, `unsafeDependencies`, or `failedProofDependencies`. `bell remove` removes a name from each of them.
 
-An entry never reaches a version the platform refused; for one, see [A version whose proof failed](#a-version-whose-proof-failed). A project whose entry took a refused version before this rule fails its install with `version-not-accepted`, unless the range holds another version. The fix is the command the error names.
+It is also the only way to a version that is `uncheckable`. An entry never reaches a version the platform refused; for one, see [A version whose proof failed](#a-version-whose-proof-failed). A project whose entry took a refused version before this rule fails its install with `version-not-accepted`, unless the range holds another version. The fix is the command the error names.
 
 An unsafe package orders the versions of its range by their state: the newest accepted version when there is one, else the newest one accepted only with another Rattle than the pinned one, else the newest version with no answer (`pending` or `undecided`). Every version of a package the registry does not check has the same state, so an unsafe one takes its newest version. The lockfile keeps its locked version, and yanked versions come last, as for any package. Each install names the newer versions it passed over, with their states.
 
