@@ -47,6 +47,12 @@ vi.mock('../lib/links.ts', async () =>
 
   return kit.fakeLinksModule;
 });
+vi.mock('../lib/rattle-manifest-file.ts', async () =>
+{
+  const kit = await import('../testing/dependency-commands.ts');
+
+  return kit.fakeRattleManifestFileModule;
+});
 
 const runUpdate = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<UpdateResult>> =>
 {
@@ -106,7 +112,7 @@ describe('updateCommand', () =>
         json: buildLockedRegistryPackage('json', '1.2.0'),
       }),
     ]);
-    expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links']);
+    expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links', 'rattle-manifest']);
     expect(specWorld.linkedProjectFolderPaths).toEqual([SPEC_PROJECT_FOLDER_PATH]);
     expect(updateCommand.text(updated)).toBe(`Moved json from 1.0.0 to 1.2.0.
 Wrote rattlebell.lock.`);

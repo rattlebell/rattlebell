@@ -8,9 +8,12 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
+import type { InstalledProjectFiles } from './project-files.ts';
+
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { specAppLockfile, specAppManifest, specGeometryManifest } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { saveRattleManifestFile } from './rattle-manifest-file.ts';
+import { saveRattleManifestFile, updateRattleManifest } from './rattle-manifest-file.ts';
 
 type SpecProject = {
   // Holds the project and, beside it, the packages.
@@ -229,5 +232,53 @@ describe('saveRattleManifestFile', () =>
     expect(error.message).toContain(`${join(spec.projectFolderPath, '.rattlebell')} is a link`);
     expect(await readdir(outsideFolderPath)).toEqual([]);
     expect(await readdir(spec.projectFolderPath)).toEqual(['.rattlebell', 'src']);
+  });
+});
+
+describe('updateRattleManifest', () =>
+{
+  // The project of specAppManifest, whose link holds the files of geometry.
+  const createInstalledSpecProject = async (linkFiles: Record<string, string>): Promise<InstalledProjectFiles> =>
+  {
+    const projectFolderPath = await createTemporaryFolder();
+
+    await writeFolderFiles(projectFolderPath, { 'src/main.rt': 'app' });
+    await writeFolderFiles(join(projectFolderPath, '.rattlebell/crates/geometry'), linkFiles);
+
+    return { project: { folderPath: projectFolderPath, manifest: specAppManifest }, lockfile: specAppLockfile };
+  };
+
+  const geometryFiles = { 'rattlebell.json': JSON.stringify(specGeometryManifest), 'src/lib.rt': 'geometry' };
+
+  it('writes the file for the crates behind the links and has nothing to say', async () =>
+  {
+    const files = await createInstalledSpecProject(geometryFiles);
+    const { folderPath } = files.project;
+
+    expect(await updateRattleManifest(files)).toBeNull();
+    expect(JSON.parse(await readFile(join(folderPath, 'Rattle.json'), 'utf8'))).toMatchObject({
+      crates: { geometry: { path: '.rattlebell/rattle/geometry' }, app: { path: '.' } },
+    });
+    expect(await readFile(join(folderPath, '.rattlebell/rattle/geometry/src/lib.rt'), 'utf8')).toBe('geometry');
+  });
+
+  it('says that a file of an author stays', async () =>
+  {
+    const files = await createInstalledSpecProject(geometryFiles);
+
+    await writeFile(join(files.project.folderPath, 'Rattle.json'), '{}');
+
+    expect(await updateRattleManifest(files)).toContain('Rattle.json is not one bell wrote');
+    expect(await readFile(join(files.project.folderPath, 'Rattle.json'), 'utf8')).toBe('{}');
+  });
+
+  it('names the fault that kept the file from being written', async () =>
+  {
+    const files = await createInstalledSpecProject({});
+
+    expect(await updateRattleManifest(files)).toMatch(
+      /^Rattle\.json is not up to date, so an editor may not see the installed packages\. The crate geometry is not installed/u,
+    );
+    expect(await readdir(files.project.folderPath)).toEqual(['src']);
   });
 });

@@ -28,7 +28,9 @@ import type { JsonFileOutcome } from '../lib/json-file.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
 import type * as LinksModule from '../lib/links.ts';
 import type * as LockfileModule from '../lib/lockfile.ts';
+import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type * as ProjectModule from '../lib/project.ts';
+import type * as RattleManifestFileModule from '../lib/rattle-manifest-file.ts';
 import type { PackageStore } from '../lib/store.ts';
 import type { LockedPlatformReport, LockfileYankReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
@@ -42,7 +44,7 @@ import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-c
 import { specListedRelease, specLockedRelease } from './compiler-release.ts';
 import { buildSpecAcceptedCheck, buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from './index-versions.ts';
 
-type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links';
+type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links' | 'rattle-manifest';
 
 type SpecTarballFault = 'not-found' | 'no-body';
 
@@ -86,6 +88,10 @@ type SpecWorld = {
   linkedProjectFailure: BellError | null;
   // What the fake of saveCrateLinks answers, since the rule of the changes has its home in lib/links.ts.
   linkChanges: CrateLinkChanges;
+  // What an install wrote the Rattle.json of.
+  rattleManifestFiles: InstalledProjectFiles[];
+  // What the fake of updateRattleManifest answers.
+  rattleManifestNotice: string | null;
   writes: SpecWrite[];
   events: CommandEvent[];
 };
@@ -165,6 +171,8 @@ const buildEmptySpecWorld = (): SpecWorld =>
     linkedProjectFolderPaths: [],
     linkedProjectFailure: null,
     linkChanges: buildEmptyCrateLinkChanges(),
+    rattleManifestFiles: [],
+    rattleManifestNotice: null,
     writes: [],
     events: [],
   };
@@ -559,6 +567,17 @@ export const fakeLinksModule: typeof LinksModule = {
     specWorld.writes.push('links');
 
     return Promise.resolve({ success: true, value: specWorld.linkChanges });
+  },
+};
+
+// The actual module loads lib/project.ts, whose fake waits for this file.
+export const fakeRattleManifestFileModule: Pick<typeof RattleManifestFileModule, 'updateRattleManifest'> = {
+  updateRattleManifest: (files) =>
+  {
+    specWorld.rattleManifestFiles.push(files);
+    specWorld.writes.push('rattle-manifest');
+
+    return Promise.resolve(specWorld.rattleManifestNotice);
   },
 };
 

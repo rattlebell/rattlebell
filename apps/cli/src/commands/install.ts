@@ -43,6 +43,7 @@ import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-p
 import { validateFrozenLockfile } from '../lib/lockfile.ts';
 import { loadProjectFiles, loadProjectFilesToMove, updateProjectFiles } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadLocalPackages } from '../lib/project.ts';
+import { updateRattleManifest } from '../lib/rattle-manifest-file.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
 import { resolveDependencies } from '../resolve/resolve.ts';
@@ -451,8 +452,8 @@ type ProjectInstall = {
 };
 
 // Writes nothing unless the plan succeeds and its locked versions pass their report; then the record of the project,
-// the files of the project, and the packages, in this order. The record comes first, so a project that links into the
-// store is recorded there, also after a failure halfway.
+// the files of the project, the packages, and the manifest for editors, in this order. The record comes first, so a
+// project that links into the store is recorded there, also after a failure halfway.
 export const installProject = async (params: {
   context: CommandContext;
   projectFolderPath: string;
@@ -567,6 +568,16 @@ export const installProject = async (params: {
   if (!linked.success)
   {
     return linked;
+  }
+
+  const rattleManifestNotice = await updateRattleManifest({
+    project: { folderPath: params.projectFolderPath, manifest: plan.manifest },
+    lockfile: plan.lockfile,
+  });
+
+  if (rattleManifestNotice !== null)
+  {
+    params.context.report({ kind: 'notice', text: rattleManifestNotice });
   }
 
   return {
