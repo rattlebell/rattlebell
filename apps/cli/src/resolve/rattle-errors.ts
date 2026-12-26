@@ -2,7 +2,7 @@ import type { SourcePlace } from '@rattlebell/contract/platform-checks';
 
 import { sourcePlaceSchema } from '@rattlebell/contract/platform-checks';
 
-import { formatSourcePlace } from './refusal-text.ts';
+import { formatSourcePlace } from './answer-text.ts';
 import { isCrateSourcePath } from './workspace-plan.ts';
 
 type RattleErrorBase = {

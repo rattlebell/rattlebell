@@ -1,16 +1,20 @@
-import type { ListedCheckAnswer, UnprovedGoal } from '@rattlebell/contract/checks';
+import type { ListedCheckAnswer, SourcePlace, UnprovedGoal } from '@rattlebell/contract/checks';
 
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { formatCount } from '../lib/format-count.ts';
-import { formatSourcePlace } from './refusal-text.ts';
 
 type CauseOf<TState extends ListedCheckAnswer['state']> = NonNullable<
   Extract<ListedCheckAnswer, { state: TState; }>['cause']
 >;
 
+export const formatSourcePlace = (place: SourcePlace): string =>
+{
+  return `${place.path}:${place.line}:${place.column}`;
+};
+
 // Each further line of a message stands deeper than the line that names it, also where that one is indented itself.
-const indentFurtherLines = (message: string): string =>
+export const indentFurtherLines = (message: string): string =>
 {
   return message.replaceAll('\n', '\n    ');
 };
