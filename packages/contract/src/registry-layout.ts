@@ -1,58 +1,54 @@
 import { z } from 'zod';
 
-import type { CompilerArchive, ListedCompilerArchive, ProofKitArchive } from './listed-toolchains.ts';
+import type { CompilerCommit, CompilerKey, CompilerTarget } from './compilers.ts';
+import type {
+  CompilerArchive,
+  CompilerArchiveKind,
+  ListedCompilerArchive,
+  ProofKitArchive,
+} from './listed-toolchains.ts';
 import type { PackageName } from './names.ts';
 import type { ListedProofKit, ProofKitIdentity, RattleRevision, ToolchainTarget } from './toolchains.ts';
 import type { Integrity, Version } from './versions.ts';
 
-import { compilerCommitSchema, compilerKeySchema, compilerTargetSchema, formatCompilerKey } from './compilers.ts';
-import { compilerArchiveKinds } from './listed-toolchains.ts';
+import { compilerKeySchema, formatCompilerKey } from './compilers.ts';
 import { packageNameSchema } from './names.ts';
 import { buildGithubRepositoryUrl, PUBLIC_REPOSITORY } from './site.ts';
 import { integrityToHexDigest, versionSchema } from './versions.ts';
 
 export const REGISTRY_BASE_PATH = '/registry';
 
+// The segments of the path of an archive below its folder, the extension cut from the last. The last one of proofKit and
+// of compilerArchive is the SHA-256 of the archive, as integrityToHexDigest gives it.
+type ArchiveSegments = {
+  tarball: [PackageName, Version];
+  cargoArchive: [PackageName, Version];
+  toolchain: [CompilerTarget, CompilerCommit];
+  proofKit: [CompilerTarget, CompilerCommit, string];
+  compilerArchive: [CompilerKey, CompilerArchiveKind, string];
+};
+
+type ArchiveKind = keyof ArchiveSegments;
+
 type ArchivePathForm = {
   folder: string;
   extension: string;
-  // One schema per segment below the folder, the extension cut from the last.
-  segmentsSchema: z.ZodType<string[]>;
 };
-
-const packageVersionSegmentsSchema = z.tuple([packageNameSchema, versionSchema]);
-
-// The SHA-256 of an archive, as integrityToHexDigest gives it.
-const archiveDigestSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 // toolchain and proofKit name a compiler by its commit alone, as bell up to 0.8.0 reads them; compilerArchive replaces
 // both.
-const archivePathForms = {
-  tarball: { folder: 'tarballs', extension: '.tgz', segmentsSchema: packageVersionSegmentsSchema },
+const archivePathForms: Record<ArchiveKind, ArchivePathForm> = {
+  tarball: { folder: 'tarballs', extension: '.tgz' },
   // The ZIP that cargo-rattle downloads of a version, not the tarball bell installs; the package index names its path.
-  cargoArchive: { folder: 'cargo-archives', extension: '.zip', segmentsSchema: packageVersionSegmentsSchema },
-  toolchain: {
-    folder: 'toolchains',
-    extension: '.tgz',
-    segmentsSchema: z.tuple([compilerTargetSchema, compilerCommitSchema]),
-  },
-  proofKit: {
-    folder: 'proof-kits',
-    extension: '.tar.zst',
-    segmentsSchema: z.tuple([compilerTargetSchema, compilerCommitSchema, archiveDigestSchema]),
-  },
-  compilerArchive: {
-    folder: 'compilers',
-    extension: '.tar.zst',
-    segmentsSchema: z.tuple([compilerKeySchema, z.enum(compilerArchiveKinds), archiveDigestSchema]),
-  },
-} as const satisfies Record<string, ArchivePathForm>;
-
-type ArchiveKind = keyof typeof archivePathForms;
-
-type ArchiveSegments = {
-  [TKind in ArchiveKind]: z.infer<(typeof archivePathForms)[TKind]['segmentsSchema']>;
+  cargoArchive: { folder: 'cargo-archives', extension: '.zip' },
+  toolchain: { folder: 'toolchains', extension: '.tgz' },
+  proofKit: { folder: 'proof-kits', extension: '.tar.zst' },
+  compilerArchive: { folder: 'compilers', extension: '.tar.zst' },
 };
+
+const tarballSegmentsSchema = z.tuple([packageNameSchema, versionSchema]);
+
+const archiveDigestSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 // The key of an archive in the registry bucket.
 export const buildArchiveKey = <TKind extends ArchiveKind>(kind: TKind, segments: ArchiveSegments[TKind]): string =>
@@ -78,24 +74,20 @@ export const buildTarballPath = (name: PackageName, version: Version): string =>
   return buildArchivePath('tarball', [name, version]);
 };
 
-// The segments of a decoded path below the folder of the form that ends in its extension, the extension cut from the
-// last segment; null for a path below another folder or with another extension.
-const splitArchivePath = (path: string, form: ArchivePathForm): string[] | null =>
+// The inverse of buildTarballPath on a decoded path; null for every path it does not build.
+export const parseTarballPath = (path: string): { name: PackageName; version: Version; } | null =>
 {
-  const folderPath = `${REGISTRY_BASE_PATH}/${form.folder}/`;
+  const { folder, extension } = archivePathForms.tarball;
+  const folderPath = `${REGISTRY_BASE_PATH}/${folder}/`;
 
-  if (!path.startsWith(folderPath) || !path.endsWith(form.extension))
+  if (!path.startsWith(folderPath) || !path.endsWith(extension))
   {
     return null;
   }
 
-  return path.slice(folderPath.length, path.length - form.extension.length).split('/');
-};
-
-// The inverse of buildTarballPath on a decoded path; null for every path it does not build.
-export const parseTarballPath = (path: string): { name: PackageName; version: Version; } | null =>
-{
-  const segments = archivePathForms.tarball.segmentsSchema.safeParse(splitArchivePath(path, archivePathForms.tarball));
+  const segments = tarballSegmentsSchema.safeParse(
+    path.slice(folderPath.length, path.length - extension.length).split('/'),
+  );
 
   if (!segments.success)
   {
@@ -254,21 +246,4 @@ export const isProofKitReleaseAsset = (kit: ListedProofKit, asset: ReleaseAsset)
     sizeBytes: kit.sizeBytes,
     integrity: kit.proofKitIntegrity,
   });
-};
-
-// The inverse of every archive path above on a decoded path: the key of its archive in the registry bucket, or null for
-// every path none of them builds. No segment schema rewrites its text, so the key is the path below the registry.
-export const parseRegistryArchivePath = (path: string): string | null =>
-{
-  const isArchivePath = Object.values(archivePathForms).some((form) =>
-  {
-    return form.segmentsSchema.safeParse(splitArchivePath(path, form)).success;
-  });
-
-  if (!isArchivePath)
-  {
-    return null;
-  }
-
-  return path.slice(`${REGISTRY_BASE_PATH}/`.length);
 };

@@ -7,7 +7,7 @@ import type { HostUser, VerifiedBuildCommandText } from '../host.ts';
 import { BAZEL_INTERRUPTED_EXIT_CODE } from '../../resolve/bazel/end.ts';
 import { findIllegalInstructionError } from '../docker/faults.ts';
 
-// The digest of the linux/amd64 manifest of 0.1.4, not of the index; a step of apps/cli/RELEASING.md renews it.
+// The digest of the linux/amd64 manifest of 0.1.4, not of the index; no later version is published.
 export const BAZEL_CONTAINER_IMAGE =
   'ghcr.io/rattlebell/checker@sha256:93530d03864bb690d65d41a1cd78e4ef04b1f8d6148f06763a0aff5d6be1d157';
 

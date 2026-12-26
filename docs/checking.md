@@ -2,11 +2,11 @@
 
 This page explains how `bell check` proves the project and its dependencies in a verified build of Rattle, what it reports for each package, and what it needs on the machine.
 
-`bell build` compiles. `bell check` runs the whole verified build of Rattle through Bazel: the contracts, the theorem, and the typing of each crate, and the verdict of a program that links it. The registry runs the same command on every published version; [Platform checker](/docs/platform-checker) describes the container it runs it in.
+`bell build` compiles. `bell check` runs the whole verified build of Rattle through Bazel: the contracts, the theorem, and the typing of each crate, and the verdict of a program that links it. The registry proves every published version with a tool of the compiler release in place of Bazel; [Platform checker](/docs/platform-checker) says how.
 
 ## What no run has proven yet
 
-The platform checker runs `bell check` on each published version, with real Bazel and the proof kit of the registry: it has accepted packages, and it has met a goal that no proof answers. One part no run has seen work:
+Until it took another tool, the platform checker ran `bell check` on each published version, with real Bazel and the proof kit of the registry: it accepted packages, and it met a goal that no proof answers. One part no run has seen work:
 
 - No run has shown `bell check` on an Arm machine other than a Mac with Apple silicon, such as one with Arm Linux. The [check in Docker](#check-in-docker) has run on a Mac with Apple silicon, on an Intel Mac, whose times stand in [Memory and time](#memory-and-time), and on one x86-64 Linux machine, made to take the Docker route: there it accepted an example of the repository of rattlebell, and refused a changed copy of it with its goal and place. No check in Docker has used a `RATTLE_HOME` checkout that was built from source. The one run with `RATTLE_HOME` took a tree made from the proof kit.
 
@@ -70,7 +70,7 @@ app 1.0.0: refused, since its dependency geometry 1.0.0 is refused
 2 packages: 0 accepted, 2 refused, 0 undecided.
 ```
 
-The [platform checker](/docs/platform-checker#what-the-checker-does) answers `undecided` for a version that is refused only this way, since the registry does not know a rejected source as a refusal.
+The [platform checker](/docs/platform-checker#what-the-checker-does) refuses such a version too, and names the error as the cause.
 
 ## The verdict of a library
 
@@ -157,7 +157,7 @@ With `--json`, the outcome says what the check was made with, and holds one entr
 ```
 
 - `target` is the target every crate was built for.
-- `provenance` names the rule of the check, the integrities of the archives the toolchain and its proof kit were installed from, and the version of `bell`. The rule is a number that rises whenever `accepted` comes to mean more; see [What the platform checks](/docs/platform-checks#what-the-platform-checks). Both integrities are `null` for the tree of `RATTLE_HOME`, which no archive gave, and that of the proof kit also where the store holds no record of it.
+- `provenance` names the rule of the check, the integrities of the archives the toolchain and its proof kit were installed from, and the version of `bell`. The rule is a number that rises whenever `accepted` comes to mean more, and is 2 today: a program that links the library gets its verdict too, and nothing the library rests on stands open, neither an item of an `extern "Rattle"` block nor a function of another language, used or not. Rule 1 asked for the steps of the package itself alone. Both integrities are `null` for the tree of `RATTLE_HOME`, which no archive gave, and that of the proof kit also where the store holds no record of it.
 
 `goals` stands beside a refusal of the kind `goal-failed` and holds every goal of the failed step, at most 100, the one of the `refusal` first.
 
@@ -241,7 +241,7 @@ On macOS and on Linux on a processor other than x86-64, `bell check` runs Bazel 
 
 The container of a check:
 
-- is the public image `ghcr.io/rattlebell/checker`, pinned by the digest of its `linux/amd64` image, the image the registry checks with; [What the image holds](/docs/platform-checker#what-the-image-holds) lists its content. Docker downloads about 260 MB on the first run and keeps about 900 MB;
+- is the public image `ghcr.io/rattlebell/checker` 0.1.4, pinned by the digest of its `linux/amd64` image. It is a Debian with Bazelisk and what Bazel asks for on Linux: `g++`, `unzip`, and `zip`. Docker downloads about 260 MB on the first run and keeps about 900 MB;
 - mounts the Rattle tree read-only, and `.rattlebell/check/` of the project to write into. For a checkout in `RATTLE_HOME` it also mounts, read-only, the folders `antt` and `x86-model` beside the tree, which the tree links into. It mounts nothing else of your machine, not even the rest of the project;
 - has the network, which the first run needs: Bazelisk downloads its Bazel into the volume, and Bazel [its modules](#what-bazel-downloads), unless the proof kit carries them. `bell` passes no proxy on: a proxy for containers comes from the configuration of Docker. It passes `X86_MODEL` of your shell on neither;
 - ends with the build, and with it the Bazel server.
@@ -305,4 +305,4 @@ Once the build runs, `ok` stays `true`, since the packages the build decided kee
 - `bell` writes every `BUILD.bazel` of the workspace itself, and copies only the sources the rules of Rattle read: the `.rt` and `.rs` files under `src/`, and the `.antt` files under `specs/`, `lemmas/`, and `proofs/`. A `BUILD.bazel` a package carries never enters the workspace, so no build file of a package runs.
 - Bazel runs the rules of the Rattle tree. Under its linux-sandbox an action has no network.
 - Rattle reads the source and the proofs of every package. Upstream states that a check does not defend against hostile source, dependencies, or build files, nor against a forged or shared Bazel cache. Check a package you do not trust on a machine you can throw away, and share Bazel's cache with no one you do not trust.
-- In Docker, the container keeps a step of the build from the files of your machine it does not mount. It does not keep the steps from each other or from the network: Bazel falls back to its processwrapper-sandbox there, which hides no file and blocks no network; see [What the container cannot rely on](/docs/platform-checker#what-the-container-cannot-rely-on). Code that a package gets to run in a step can change what `bell check` reports, and, since one [volume](#the-volume) serves every project, what a later check of another project reports. So remove the volume after a check of a package you do not trust.
+- In Docker, the container keeps a step of the build from the files of your machine it does not mount. It does not keep the steps from each other or from the network: the linux-sandbox of Bazel needs a user namespace, which a container without privileges cannot create, so Bazel falls back to its processwrapper-sandbox there, which hides no file and blocks no network. Code that a package gets to run in a step can change what `bell check` reports, and, since one [volume](#the-volume) serves every project, what a later check of another project reports. So remove the volume after a check of a package you do not trust.

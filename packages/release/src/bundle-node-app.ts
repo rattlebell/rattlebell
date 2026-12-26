@@ -33,6 +33,8 @@ export const bundleNodeApp = async (params: {
   target: `node${number}`;
   workingDirectory: string;
   noticesPath: string;
+  // By the global name the sources read each under, which stands in the bundle alone.
+  textConstants?: Record<string, string>;
 }): Promise<NodeAppBundle> =>
 {
   // A failed build writes no notices, so the notices of an earlier build must not stay to ship.
@@ -47,6 +49,10 @@ export const bundleNodeApp = async (params: {
     platform: 'node',
     format: 'esm',
     target: params.target,
+    // esbuild takes each value as the text of an expression.
+    define: Object.fromEntries(
+      Object.entries(params.textConstants ?? {}).map(([name, text]) => [name, JSON.stringify(text)]),
+    ),
     banner: {
       js: `#!/usr/bin/env node
 ${REQUIRE_SHIM}`,

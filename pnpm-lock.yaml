@@ -199,15 +199,18 @@ importers:
       '@aws-sdk/client-sts':
         specifier: 3.1189.0
         version: 3.1189.0
-      '@bazel/bazelisk':
-        specifier: 1.28.1
-        version: 1.28.1
+      '@rattlebell/archive':
+        specifier: workspace:*
+        version: link:../../packages/archive
       '@rattlebell/child-process':
         specifier: workspace:*
         version: link:../../packages/child-process
       '@rattlebell/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@rattlebell/proof-system':
+        specifier: workspace:*
+        version: link:../../packages/proof-system
       '@rattlebell/release':
         specifier: workspace:*
         version: link:../../packages/release
@@ -396,10 +399,6 @@ packages:
   '@aws/lambda-invoke-store@0.3.0':
     resolution: {integrity: sha512-sl4Bm6yiMNYrZKkqqDFWN0UfnWhlS8ivKxrYl+6t0gCLrqr8y3B2IqZZbFRkfaVVp7C/baApyh71P+LeE1A2sQ==}
     engines: {node: '>=18.0.0'}
-
-  '@bazel/bazelisk@1.28.1':
-    resolution: {integrity: sha512-K21x83NXOtd0yb2qzjMES3UV4xEWZ1q1vnXFhADA1u7IoiMVQkJAVQRK3oZ5txpnrGafY15HS+YYr2nmsEP4Tg==}
-    hasBin: true
 
   '@dprint/android-arm64@0.57.1':
     resolution: {integrity: sha512-7Te1PWxMhkabwaOf7lJk30LINeGzoEo9ehYXIb1V/9fex+4vhOXTETKzZa9bxq66OWyriUx41CdEsxJ87eQacA==}
@@ -1676,8 +1675,6 @@ snapshots:
       tslib: 2.9.1
 
   '@aws/lambda-invoke-store@0.3.0': {}
-
-  '@bazel/bazelisk@1.28.1': {}
 
   '@dprint/android-arm64@0.57.1':
     optional: true

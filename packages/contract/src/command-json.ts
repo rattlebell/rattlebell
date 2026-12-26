@@ -24,13 +24,9 @@ const buildCommandJsonDocumentSchema = <TResult extends z.ZodType>(resultSchema:
 
 export type CommandJsonDocument = z.infer<ReturnType<typeof buildCommandJsonDocumentSchema<z.ZodUnknown>>>;
 
-// The --json document of any command, read for whether it succeeded and, if not, the error it ended with; the result of
-// a success stays unread.
-export const commandJsonDocumentSchema = buildCommandJsonDocumentSchema(z.unknown());
-
 const checkPackageIdentitySchema = z.object({ name: packageNameSchema, version: versionSchema });
 
-// The refusals of the platform, and one the platform checker answers as undecided, since the registry does not know it.
+// The refusals of platformCheckRefusalSchema, and one that `bell check` alone reports.
 /** @deprecated Replaced by the cause of a refused checkAnswerSchema in checks.ts. */
 export const checkCommandRefusalSchema = z.discriminatedUnion('kind', [
   ...platformCheckRefusalSchema.options,
