@@ -26,13 +26,13 @@ Set `version` in `apps/cli/package.json` to the new version, and merge it into m
 
 When a command was added, removed, or its summary changed, the table of `README.md` follows `bell --help` in the same pull request, since npm shows the README and cannot run the CLI.
 
-In the same pull request, renew the digest in `reference` of `compilerImage` in `src/toolchain/compiler-image.ts`, the image of [Build in Docker](../../docs/building.md#build-in-docker). Ask its registry for the manifests behind the tag:
+In the same pull request, renew the digest in `reference` of `compilerImage` in `src/toolchain/compiler-image.ts`, the image in which `bell build`, `bell check`, and `bell prove` run the compiler in Docker; see [Build in Docker](../../docs/building.md#build-in-docker). Ask its registry for the manifests behind the tag:
 
 ```sh
 curl -s -H 'Accept: application/vnd.oci.image.index.v1+json' https://gcr.io/v2/distroless/python3-debian13/manifests/latest
 ```
 
-Take the `digest` of the entry whose `platform` is `linux` with the architecture `amd64`, never the digest of the index itself. When it differs from the pinned one, replace it, and run `bell build` and `bell check` of an example on a Mac before the release. The image must keep Python 3.11 or later at `pythonPath`.
+Take the `digest` of the entry whose `platform` is `linux` with the architecture `amd64`, never the digest of the index itself. When it differs from the pinned one, replace it, and run the three commands in an example on a Mac before the release. The image must keep Python 3.11 or later at `pythonPath`.
 
 Last in that pull request, write the section of the version into `CHANGELOG.md`, from the root of the repository:
 
