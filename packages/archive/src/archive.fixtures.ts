@@ -105,18 +105,6 @@ export const compilerProofKitFixtureEntries: ArchiveFixtureEntry[] = [
   { path: 'prove/source/library/core/lib.rt', type: 'File', mode: 0o644, body: 'fn main() {}' },
 ];
 
-// A proof kit as the registry would build one: the module of a Rattle tree and its recorded results, no compiler.
-export const PROOF_KIT_FIXTURE_ENTRIES: ArchiveFixtureEntry[] = [
-  { path: 'MODULE.bazel', type: 'File', mode: 0o644, body: 'module(name = "rattle")\n' },
-  { path: '.bazelversion', type: 'File', mode: 0o644, body: '9.3.1\n' },
-  { path: 'bazel/', type: 'Directory', mode: 0o755, body: '' },
-  { path: 'bazel/rules.bzl', type: 'File', mode: 0o644, body: '# The rules of Rattle.\n' },
-  { path: 'build/', type: 'Directory', mode: 0o755, body: '' },
-  { path: 'build/checked/', type: 'Directory', mode: 0o755, body: '' },
-  { path: 'build/checked/logic.tar', type: 'File', mode: 0o755, body: 'recorded results' },
-  { path: 'library/core/lib.rt', type: 'File', mode: 0o644, body: 'fn main() {}' },
-];
-
 // The bytes the files of the entries take on disk once unpacked.
 export const sumFixtureFileBodyBytes = (entries: ArchiveFixtureEntry[]): number =>
 {

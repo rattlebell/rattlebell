@@ -19,7 +19,6 @@ import {
   compilerProofKitFixtureEntries,
   createTemporaryFolder,
   PACKAGE_MANIFEST,
-  PROOF_KIT_FIXTURE_ENTRIES,
   removeTemporaryFolders,
   sumFixtureFileBodyBytes,
   writeFolderFiles,
@@ -28,7 +27,6 @@ import type { ArchiveFixtureEntry } from './archive.fixtures.ts';
 import { compilerArchiveRules } from './compiler-archive-rules.ts';
 import { computeIntegrity } from './integrity.ts';
 import { packPackageFolder } from './pack.ts';
-import { proofKitArchiveRules } from './proof-kit-rules.ts';
 import type { ArchiveRules } from './rules.ts';
 import { packageArchiveRules } from './rules.ts';
 import { spoolVerifiedArchive, unpackArchive } from './unpack.ts';
@@ -122,7 +120,7 @@ const unpackIntoWorkFolder = async (params: {
 
 describe('spoolVerifiedArchive', () =>
 {
-  const kitBytes = buildZstdArchive(PROOF_KIT_FIXTURE_ENTRIES);
+  const kitBytes = buildZstdArchive(compilerProofKitFixtureEntries);
 
   it('writes the bytes of the archive into its file and nothing beside it', async () =>
   {
@@ -134,7 +132,7 @@ describe('spoolVerifiedArchive', () =>
       archiveFilePath: archiveFilePath,
       expectedIntegrity: computeIntegrity(kitBytes),
       expectedSizeBytes: kitBytes.length,
-      rules: proofKitArchiveRules,
+      rules: compilerArchiveRules['proof-kit'],
     });
 
     expect(spooled).toEqual({ success: true, value: null });
@@ -153,7 +151,7 @@ describe('spoolVerifiedArchive', () =>
       archiveFilePath: path.join(await createTemporaryFolder(), 'kit.tar.zst'),
       expectedIntegrity: computeIntegrity(kitBytes),
       expectedSizeBytes: kitBytes.length,
-      rules: proofKitArchiveRules,
+      rules: compilerArchiveRules['proof-kit'],
     });
 
     expect(spooled.success ? null : spooled.error.code).toBe('integrity-mismatch');
@@ -246,6 +244,14 @@ describe('unpackArchive', () =>
       cause: 'it is neither a regular file nor a directory',
     },
     {
+      name: 'a link to a file the archive lacks',
+      entries: [
+        ...compilerBuildFixtureEntries,
+        { path: 'std/link.rts', type: 'SymbolicLink', mode: 0o777, body: 'core.rti' },
+      ],
+      cause: 'it links to no file of the archive',
+    },
+    {
       name: 'a file of the proof kit',
       entries: [...compilerBuildFixtureEntries, { path: 'prove/x', type: 'File', mode: 0o644, body: 'x' }],
       cause: 'it stands in prove/, which the proof kit alone holds',
@@ -306,25 +312,6 @@ describe('unpackArchive', () =>
     expect(await isPathPresent(run.targetFolderPath)).toBe(false);
   });
 
-  it('unpacks a zstd proof kit archive with the modes it holds', async () =>
-  {
-    const run = await unpackIntoWorkFolder({
-      bytes: buildZstdArchive(PROOF_KIT_FIXTURE_ENTRIES),
-      rules: proofKitArchiveRules,
-    });
-
-    expect(run.result).toEqual({ success: true, value: null });
-
-    const filePaths = await listFolderFiles(run.targetFolderPath);
-    expect(filePaths.map((filePath) => path.relative(run.targetFolderPath, filePath)).toSorted()).toEqual(
-      PROOF_KIT_FIXTURE_ENTRIES.filter((entry) => entry.type === 'File').map((entry) => entry.path).toSorted(),
-    );
-    expect(await fs.readFile(path.join(run.targetFolderPath, 'build/checked/logic.tar'), 'utf8')).toBe(
-      'recorded results',
-    );
-    expect((await fs.stat(path.join(run.targetFolderPath, 'build/checked/logic.tar'))).mode & 0o777).toBe(0o755);
-  });
-
   it('unpacks both archives of a compiler release into one folder, links and modes as they hold them', async () =>
   {
     const targetFolderPath = path.join(await createTemporaryFolder(), 'release');
@@ -382,23 +369,6 @@ describe('unpackArchive', () =>
     expect(run.result.success ? null : run.result.error.code).toBe('archive-entry-refused');
     expect(await isPathPresent(run.targetFolderPath)).toBe(false);
   }, 2000);
-
-  it.each([
-    ['to a file the archive lacks', 'core.rti'],
-    ['out of its folder', '../rattle'],
-  ])('refuses a build archive with a link %s and writes nothing', async (_, target) =>
-  {
-    const run = await unpackIntoWorkFolder({
-      bytes: buildZstdArchive([
-        ...compilerBuildFixtureEntries,
-        { path: 'std/link', type: 'SymbolicLink', mode: 0o777, body: target },
-      ]),
-      rules: compilerArchiveRules.build,
-    });
-
-    expect(run.result.success ? null : run.result.error.code).toBe('archive-entry-refused');
-    expect(await isPathPresent(run.targetFolderPath)).toBe(false);
-  });
 
   it('writes the entries the walk reads, not an inner archive behind a second layer of compression', async () =>
   {

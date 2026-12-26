@@ -16,9 +16,9 @@ import {
   buildRawGzipTarball,
   buildZstdArchive,
   compilerBuildFixtureEntries,
+  compilerProofKitFixtureEntries,
   createTemporaryFolder,
   PACKAGE_MANIFEST,
-  PROOF_KIT_FIXTURE_ENTRIES,
   removeTemporaryFolders,
   sumFixtureFileBodyBytes,
   writeFolderFiles,
@@ -27,7 +27,6 @@ import { compilerArchiveRules } from './compiler-archive-rules.ts';
 import { drainArchiveStream, inspectArchive, readArchiveEntries } from './inspect.ts';
 import { computeIntegrity } from './integrity.ts';
 import { packPackageFolder } from './pack.ts';
-import { proofKitArchiveRules } from './proof-kit-rules.ts';
 import type { ArchiveRules } from './rules.ts';
 import { packageArchiveRules } from './rules.ts';
 
@@ -391,11 +390,11 @@ describe('readArchiveEntries', () =>
   it('answers the bytes of the files of a proof kit in sum', async () =>
   {
     const contents = await readArchiveEntries(
-      Readable.from([buildZstdArchive(PROOF_KIT_FIXTURE_ENTRIES)]),
-      proofKitArchiveRules,
+      Readable.from([buildZstdArchive(compilerProofKitFixtureEntries)]),
+      compilerArchiveRules['proof-kit'],
     );
     expect(contents.success ? contents.value.unpackedBytes : null).toBe(
-      sumFixtureFileBodyBytes(PROOF_KIT_FIXTURE_ENTRIES),
+      sumFixtureFileBodyBytes(compilerProofKitFixtureEntries),
     );
   });
 

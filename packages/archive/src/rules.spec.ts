@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
 
 import { PACKAGE_MANIFEST } from './archive.fixtures.ts';
 import { compilerArchiveRules } from './compiler-archive-rules.ts';
-import { proofKitArchiveRules } from './proof-kit-rules.ts';
 import type { ArchiveEntry, ArchiveEntryKind, ArchivePathIndex, ArchiveRules } from './rules.ts';
 import {
   admitArchiveEntry,
@@ -108,7 +107,7 @@ describe('checkArchiveEntry', () =>
   // Nobody who installs one of these can rename its files.
   it.each<[string, string, ArchiveRules]>([
     ['toolchain', 'std/a=b.rt', compilerArchiveRules.build],
-    ['proof kit', 'offline/repository-cache/a=b', proofKitArchiveRules],
+    ['proof kit', 'prove/a=b.rt', compilerArchiveRules['proof-kit']],
   ])('passes a path with an equals sign in a %s', (_, entryPath, rules) =>
   {
     expect(checkArchiveEntry(buildEntry(entryPath, 'file'), emptyTotals, rules)).toBeNull();
@@ -304,25 +303,6 @@ type ServedArchive = {
 
 const servedArchives: ServedArchive[] = [
   {
-    name: 'proofKitArchiveRules',
-    rules: proofKitArchiveRules,
-    held: [
-      ['build/', 'directory', false],
-      ['build/checked/', 'directory', false],
-      ['build/checked/core/proof.json', 'file', false],
-      ['build/checked/core/proof.json', 'file', true],
-      ['tools/run.sh', 'file', true],
-      ['MODULE.bazel', 'file', false],
-    ],
-    refused: [
-      ['build/rattle', 'file', true],
-      ['build/rattle', 'file', false],
-      ['build/out.o', 'file', false],
-      ['build/cache/', 'directory', false],
-    ],
-    fixTexts: ['report the proof kit', 'bell check runs with RATTLE_HOME set to a checkout'],
-  },
-  {
     name: 'compilerArchiveRules.build',
     rules: compilerArchiveRules.build,
     held: [
@@ -405,16 +385,6 @@ describe('compilerArchiveRules', () =>
     expect(checkArchiveEntry({ ...entry, sizeBytes: 5 }, emptyTotals, smallRules)?.code).toBe('archive-too-large');
     expect(checkCompressedArchiveSize(10, smallRules)).toBeNull();
     expect(checkCompressedArchiveSize(11, smallRules)?.fix).toContain('maintainers of rattlebell');
-  });
-});
-
-describe('proofKitArchiveRules', () =>
-{
-  it('writes the fix of a kit that lacks paths a verified build needs', () =>
-  {
-    expect(proofKitArchiveRules.formatFix({ kind: 'entries-missing', entryPaths: ['MODULE.bazel'] })).toBe(
-      'The registry served a proof kit archive that lacks paths a proof kit must hold: report the proof kit and this message to the maintainers of rattlebell; meanwhile, bell check runs with RATTLE_HOME set to a checkout of the Rattle repository with recorded results.',
-    );
   });
 });
 
