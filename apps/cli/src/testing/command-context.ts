@@ -34,7 +34,7 @@ export const SPEC_SUPPORTED_HOST: CommandContext['host'] = {
   {
     return Promise.resolve('processor\t: 0\nflags\t\t: fpu sse2 avx avx2\n');
   },
-  loadPythonProbe: () => Promise.resolve({ kind: 'found' }),
+  loadPythonProbe: () => Promise.resolve({ kind: 'found', executablePath: '/usr/bin/python3' }),
   user: { userId: 1000, groupId: 1000 },
 };
 
