@@ -4,7 +4,6 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 import type { VerifiedBuildCommandText } from '../toolchain/host.ts';
-import type { TreeDownloads } from '../toolchain/rattle-tree.ts';
 import type { ProjectCrate } from './build-plan.ts';
 
 import { findFreeCrateName } from '@rattlebell/contract/names';
@@ -54,6 +53,12 @@ type WorkspaceFile = {
   // Relative to the workspace folder, with forward slashes.
   relativePath: string;
   text: string;
+};
+
+// What a Rattle tree carries of the downloads of Bazel; a null path means it carries the lockfile alone.
+export type TreeDownloads = {
+  moduleLockfileText: string;
+  repositoryCachePath: string | null;
 };
 
 export type CrateSourceCopy = {

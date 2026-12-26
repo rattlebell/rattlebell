@@ -179,24 +179,44 @@ const toolchainUserPattern: ImportPattern = {
   allowTypeImports: true,
 };
 
-const getFilePatterns = (file: string): ImportPattern[] =>
+// With its spec.
+const RATTLE_MANIFEST_DECISION_FILES = 'apps/cli/src/resolve/rattle-manifest-write{,.spec}.ts';
+
+const rattleManifestPattern: ImportPattern = {
+  group: ['@rattlebell/contract/rattle-manifest'],
+  message: 'In apps/cli, resolve/rattle-manifest-write.ts alone knows the format of Rattle.json.',
+};
+
+const getCliFolderPatterns = (file: string): ImportPattern[] =>
 {
   if (file.startsWith(LIB_FOLDER_PATH))
   {
-    return [...getPartPatterns(file), terminalFolderPattern, toolchainUserPattern];
+    return [toolchainUserPattern];
   }
 
   if (file.startsWith(DOCKER_FOLDER_PATH))
   {
-    return [...getPartPatterns(file), terminalFolderPattern, dockerUserPattern];
+    return [dockerUserPattern];
   }
 
-  if (file.startsWith('apps/cli/src/'))
+  return [];
+};
+
+const getFilePatterns = (file: string): ImportPattern[] =>
+{
+  if (!file.startsWith('apps/cli/src/'))
   {
-    return [...getPartPatterns(file), terminalFolderPattern];
+    return getPartPatterns(file);
   }
 
-  return getPartPatterns(file);
+  const patterns = [...getPartPatterns(file), terminalFolderPattern, ...getCliFolderPatterns(file)];
+
+  if (file === RATTLE_MANIFEST_DECISION_FILES)
+  {
+    return patterns;
+  }
+
+  return [...patterns, rattleManifestPattern];
 };
 
 const restrictImports = (
@@ -226,6 +246,8 @@ const pureFiles: PureFile[] = [
   { file: 'packages/resolver/src/**' },
   { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
   { file: 'apps/cli/src/resolve/**' },
+  // After the folder that holds it, whose patterns would else stand.
+  { file: RATTLE_MANIFEST_DECISION_FILES },
   { file: 'apps/cli/src/update-notice/rules.ts' },
   { file: 'apps/cli/src/update-notice/update-command.ts' },
   { file: 'apps/cli/release/npm-release-tag.ts' },
@@ -263,7 +285,8 @@ const styleTextMessage =
 
 export default defineConfig(
   {
-    ignores: ['**/dist/**'],
+    // A worktree below .claude is a checkout of its own, whose own lint reads it.
+    ignores: ['**/dist/**', '.claude/worktrees/**'],
   },
   {
     files: ['**/*.{ts,tsx,mts}'],
@@ -287,7 +310,11 @@ export default defineConfig(
   }),
   restrictImports([`${LIB_FOLDER_PATH}**`], getFilePatterns(`${LIB_FOLDER_PATH}**`)),
   restrictImports([`${DOCKER_FOLDER_PATH}**`], getFilePatterns(`${DOCKER_FOLDER_PATH}**`)),
-  restrictImports(terminalCallerFiles, [...getPartPatterns('apps/cli/src/**'), terminalEntryPattern]),
+  restrictImports(terminalCallerFiles, [
+    ...getPartPatterns('apps/cli/src/**'),
+    terminalEntryPattern,
+    rattleManifestPattern,
+  ]),
   restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
   {
     files: ['apps/cli/src/**'],

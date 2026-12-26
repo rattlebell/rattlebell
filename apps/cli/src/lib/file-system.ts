@@ -1,3 +1,5 @@
+import type { Stats } from 'node:fs';
+
 import { randomUUID } from 'node:crypto';
 import {
   access,
@@ -204,6 +206,56 @@ export const loadFileTextIfPresent = async (path: string): Promise<BellResult<st
     toleratedSystemCodes: ['ENOENT'],
     call: () => readFile(path, 'utf8'),
   });
+};
+
+export type FolderEntry = {
+  name: string;
+  path: string;
+  // Of the entry itself: a link is not followed.
+  stats: Stats;
+};
+
+// Visits what stands directly in the folder, one entry after the other, and answers the first failure without a visit of
+// the rest.
+export const visitFolderEntries = async (
+  folderPath: string,
+  visitEntry: (entry: FolderEntry) => Promise<BellResult<null>>,
+): Promise<BellResult<null>> =>
+{
+  const names = await attemptFileSystemCall({
+    action: 'list the folder',
+    path: folderPath,
+    call: () => readdir(folderPath),
+  });
+
+  if (!names.success)
+  {
+    return names;
+  }
+
+  for (const name of names.value)
+  {
+    const entryPath = join(folderPath, name);
+    const stats = await attemptFileSystemCall({
+      action: 'read the type of',
+      path: entryPath,
+      call: () => lstat(entryPath),
+    });
+
+    if (!stats.success)
+    {
+      return stats;
+    }
+
+    const visited = await visitEntry({ name: name, path: entryPath, stats: stats.value });
+
+    if (!visited.success)
+    {
+      return visited;
+    }
+  }
+
+  return { success: true, value: null };
 };
 
 // Gives the folder and each folder in it the write right. A missing entry, one that another process deletes meanwhile, a

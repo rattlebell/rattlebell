@@ -21,6 +21,7 @@ import {
   createFolder,
   deleteFolderTree,
   getSystemErrorCode,
+  visitFolderEntries,
 } from './file-system.ts';
 
 // The read side of a global store, one read-only folder per key, shared by every project of the user.
@@ -29,6 +30,9 @@ export type StoreFolders<TKey> = {
   has: (key: TKey) => Promise<boolean>;
   getFolderPath: (key: TKey) => string;
 };
+
+// Completes the unpacked tree while it is still writable and outside the store; a failure places nothing.
+type PrepareTree = (treeFolderPath: string) => Promise<BellResult<null>>;
 
 // A global store of unpacked archives.
 export type UnpackedArchiveStore<TKey> = StoreFolders<TKey> & {
@@ -40,6 +44,7 @@ export type UnpackedArchiveStore<TKey> = StoreFolders<TKey> & {
     expectedIntegrity: Integrity;
     // The size of the archive the registry lists; null where the caller knows none, such as from a lockfile.
     expectedSizeBytes: number | null;
+    prepareTree?: PrepareTree;
   }) => Promise<BellResult<{ folderPath: string; }>>;
 };
 
@@ -61,7 +66,7 @@ export type ReplacingArchiveStore<TKey> = ReplacingArchiveStoreReader<TKey> & {
     archive: Readable;
     expectedIntegrity: Integrity;
     expectedSizeBytes: number;
-    prepareTree: (treeFolderPath: string) => Promise<BellResult<null>>;
+    prepareTree: PrepareTree;
   }) => Promise<BellResult<{ folderPath: string; }>>;
 };
 
@@ -223,62 +228,28 @@ const moveWritableStoreFolder = async (params: {
   });
 };
 
-const removeTreeWriteRights = async (entryPath: string): Promise<BellResult<null>> =>
-{
-  const stats = await attemptFileSystemCall({
-    action: 'read the type of',
-    path: entryPath,
-    call: () => lstat(entryPath),
-  });
-
-  if (!stats.success)
-  {
-    return stats;
-  }
-
-  // chmod would follow a link out of the store; the rules of an archive refuse links anyway.
-  if (stats.value.isSymbolicLink())
-  {
-    return { success: true, value: null };
-  }
-
-  if (stats.value.isDirectory())
-  {
-    const contentRemoved = await removeFolderContentWriteRights(entryPath);
-
-    if (!contentRemoved.success)
-    {
-      return contentRemoved;
-    }
-  }
-
-  return removeEntryWriteRights(entryPath, stats.value.mode);
-};
-
 const removeFolderContentWriteRights = async (folderPath: string): Promise<BellResult<null>> =>
 {
-  const names = await attemptFileSystemCall({
-    action: 'list the folder',
-    path: folderPath,
-    call: () => readdir(folderPath),
-  });
-
-  if (!names.success)
+  return visitFolderEntries(folderPath, async (entry) =>
   {
-    return names;
-  }
-
-  for (const name of names.value)
-  {
-    const removed = await removeTreeWriteRights(join(folderPath, name));
-
-    if (!removed.success)
+    // chmod would follow the link, and what it leads to loses its write rights as an entry of its own.
+    if (entry.stats.isSymbolicLink())
     {
-      return removed;
+      return { success: true, value: null };
     }
-  }
 
-  return { success: true, value: null };
+    if (entry.stats.isDirectory())
+    {
+      const contentRemoved = await removeFolderContentWriteRights(entry.path);
+
+      if (!contentRemoved.success)
+      {
+        return contentRemoved;
+      }
+    }
+
+    return removeEntryWriteRights(entry.path, entry.stats.mode);
+  });
 };
 
 // The folder stands whole in place already, so a failure here answers the error and undoes nothing.
@@ -597,9 +568,21 @@ export const createUnpackedArchiveStore = <TKey>(
   const placeTreeKeepingStanding = async (params: {
     key: TKey;
     folderPath: string;
+    // null for a tree that is whole as its archive unpacks.
+    prepareTree: PrepareTree | null;
     workFolder: WorkFolder;
   }): Promise<BellResult<{ folderPath: string; }>> =>
   {
+    if (params.prepareTree !== null)
+    {
+      const prepared = await params.prepareTree(params.workFolder.treeFolderPath);
+
+      if (!prepared.success)
+      {
+        return prepared;
+      }
+    }
+
     // The top folder keeps its write right until it stands in place, as moveStoreFolderAside notes.
     const contentRemoved = await removeFolderContentWriteRights(params.workFolder.treeFolderPath);
 
@@ -652,7 +635,12 @@ export const createUnpackedArchiveStore = <TKey>(
         expectedSizeBytes: addition.expectedSizeBytes,
         placeUnpackedTree: (workFolder) =>
         {
-          return placeTreeKeepingStanding({ key: addition.key, folderPath: folderPath, workFolder: workFolder });
+          return placeTreeKeepingStanding({
+            key: addition.key,
+            folderPath: folderPath,
+            prepareTree: addition.prepareTree ?? null,
+            workFolder: workFolder,
+          });
         },
       });
     },
@@ -881,7 +869,7 @@ export const createReplacingArchiveStore = <TKey>(
   const placeTreeReplacing = async (params: {
     folderPath: string;
     expectedIntegrity: Integrity;
-    prepareTree: (treeFolderPath: string) => Promise<BellResult<null>>;
+    prepareTree: PrepareTree;
     workFolder: WorkFolder;
   }): Promise<BellResult<{ folderPath: string; }>> =>
   {

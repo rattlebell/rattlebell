@@ -10,14 +10,7 @@ import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findPackageEntry, listSortedPackageNames } from '@rattlebell/contract/names';
 
-// Relative to the folder of the project. It stands here, in pure code, because the plan reads each crate through its
-// link and lib/links.ts writes the links.
-export const CRATE_LINKS_FOLDER_PATH = '.rattlebell/crates';
-
-export const buildCrateLinkFolderPath = (projectFolderPath: string, crateName: PackageName): string =>
-{
-  return `${projectFolderPath}/${CRATE_LINKS_FOLDER_PATH}/${crateName}`;
-};
+import { buildCrateLinkFolderPath } from './crate-links.ts';
 
 export type BuildPlanStep = {
   crateName: PackageName;
