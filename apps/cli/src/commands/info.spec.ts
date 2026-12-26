@@ -1,12 +1,18 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import type { VersionCheckState } from '@rattlebell/contract/checks';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 
+import { versionSchema } from '@rattlebell/contract/versions';
+
 import type { SpecPlatform } from '../testing/package-documents.ts';
 
-import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
+import { buildRecordingSpecContext, countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
 import { buildSpecPackageDocumentFromVersions, buildSpecPackageVersion } from '../testing/package-documents.ts';
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { infoCommand } from './info.ts';
 
 const INTEGRITY = `sha256-${'A'.repeat(43)}=`;
@@ -47,15 +53,23 @@ const downloads = {
 const DOCUMENT_URL = 'https://r.test/api/v1/packages/acme__file_path/document';
 const DOWNLOADS_URL = 'https://r.test/api/v1/packages/acme__file_path/downloads';
 
-const runInfo = async (positionals: string[], answers: Response[]): Promise<{
+// The version of the document at the time of the specs, which is the time it was published.
+const youngVersion = { version: '1.2.3', comesOfAgeAt: '2026-01-04T00:00:00.000Z', remainingMs: 259_200_000 };
+
+const runInfo = async (positionals: string[], answers: Response[], cwd = '/project'): Promise<{
   outcome: Awaited<ReturnType<typeof infoCommand.run>>;
   requestedUrls: string[];
+  noticeTexts: string[];
 }> =>
 {
-  const spec = buildRecordingSpecContext({ cwd: '/project', answers: answers });
+  const spec = buildRecordingSpecContext({ cwd: cwd, answers: answers });
   const outcome = await infoCommand.run({ options: {}, positionals: positionals }, spec.context);
 
-  return { outcome: outcome, requestedUrls: spec.requestedUrls };
+  return {
+    outcome: outcome,
+    requestedUrls: spec.requestedUrls,
+    noticeTexts: listSpecNoticeTexts(spec.reportedEvents),
+  };
 };
 
 describe('bell info', () =>
@@ -66,7 +80,10 @@ describe('bell info', () =>
     {
       const run = await runInfo([name], [Response.json(document), Response.json(downloads)]);
 
-      expect(run.outcome).toEqual({ success: true, value: { document: document, weeklyDownloads: 1234 } });
+      expect(run.outcome).toEqual({
+        success: true,
+        value: { document: document, weeklyDownloads: 1234, tooYoung: [youngVersion] },
+      });
       expect(run.requestedUrls).toEqual([DOCUMENT_URL, DOWNLOADS_URL]);
     },
   );
@@ -82,7 +99,66 @@ describe('bell info', () =>
   {
     const run = await runInfo(['acme__file_path'], [Response.json(document), downloadsAnswer]);
 
-    expect(run.outcome).toEqual({ success: true, value: { document: document, weeklyDownloads: null } });
+    expect(run.outcome).toEqual({
+      success: true,
+      value: { document: document, weeklyDownloads: null, tooYoung: [youngVersion] },
+    });
+  });
+
+  it.each([
+    { label: 'the hours of the project', settings: { minimumReleaseAgeHours: 1 }, remainingMs: 3_600_000 },
+    { label: 'an exclusion of the project', settings: { minimumReleaseAgeExclude: ['acme__*'] }, remainingMs: null },
+  ])('counts the age of a version by $label it runs in', async (example) =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeFile(
+      join(folderPath, 'rattlebell.json'),
+      JSON.stringify({
+        name: 'app',
+        version: '0.1.0',
+        description: 'A project.',
+        license: 'MIT',
+        ...example.settings,
+      }),
+    );
+
+    const run = await runInfo(['acme__file_path'], [Response.json(document), Response.json(downloads)], folderPath);
+
+    expect(run.outcome).toMatchObject({
+      success: true,
+      value: {
+        tooYoung: example.remainingMs === null ? [] : [{ version: '1.2.3', remainingMs: example.remainingMs }],
+      },
+    });
+    expect(run.noticeTexts).toEqual([]);
+  });
+
+  it('counts with the default in a project whose rattlebell.json it cannot read, and says so', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeFile(join(folderPath, 'rattlebell.json'), '{ "not": "a manifest" ');
+
+    const run = await runInfo(['acme__file_path'], [Response.json(document), Response.json(downloads)], folderPath);
+
+    expect(run.outcome).toMatchObject({ success: true, value: { tooYoung: [youngVersion] } });
+    expect(run.noticeTexts).toHaveLength(1);
+    expect(run.noticeTexts[0]).toContain('The minimum release age counts as 72 hours here, the default.');
+  });
+
+  it('lists no yanked and no unpublished version as too young', async () =>
+  {
+    const held = buildInfoDocument([
+      buildInfoVersion({ version: '1.0.0', state: 'unpublished' }),
+      buildInfoVersion({
+        version: '1.1.0',
+        yank: { message: 'Corrupts paths on Windows.', yankedAt: '2026-01-01T00:00:00.000Z' },
+      }),
+    ]);
+    const run = await runInfo(['acme__file_path'], [Response.json(held), Response.json(downloads)]);
+
+    expect(run.outcome).toMatchObject({ success: true, value: { tooYoung: [] } });
   });
 
   it('passes on not-found of the document, whatever the downloads answer', async () =>
@@ -141,7 +217,7 @@ describe('the text of bell info', () =>
       buildInfoVersion({ version: '1.3.0', state: 'unpublished', repository: 'https://example.com/pulled' }),
     ];
 
-    expect(infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: 1234567 })).toBe(
+    expect(infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: 1234567, tooYoung: [] })).toBe(
       [
         '@acme/file_path, owned by acme',
         'Weekly downloads: 1,234,567',
@@ -164,9 +240,26 @@ describe('the text of bell info', () =>
       yank: { message: 'Corrupts paths on Windows.', yankedAt: '2026-02-01T00:00:00.000Z' },
     });
     const versions = [buildInfoVersion({ version: '1.2.0', repository: 'https://github.com/acme/file_path' }), yanked];
-    const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null });
+    const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null, tooYoung: [] });
 
     expect(text).toContain('\nRepository: https://github.com/acme/file_path\nKeywords: none\n');
+  });
+
+  it('ends the line of a version that is too young with the time it is old enough', () =>
+  {
+    const text = infoCommand.text({
+      document: buildInfoDocument([buildInfoVersion({ version: '1.2.3' })]),
+      weeklyDownloads: null,
+      tooYoung: [{
+        version: versionSchema.parse('1.2.3'),
+        comesOfAgeAt: '2026-01-04T00:00:00.000Z',
+        remainingMs: 259_200_000,
+      }],
+    });
+
+    expect(text).toContain(
+      '  1.2.3 published 2026-01-01T00:00:00.000Z, platform check: accepted, younger than the minimum release age until 2026-01-04T00:00:00.000Z, in 3 days',
+    );
   });
 
   it('ends the line of a yanked version with the time and the message of its yank', () =>
@@ -178,7 +271,7 @@ describe('the text of bell info', () =>
         yank: { message: 'Corrupts paths on Windows.', yankedAt: '2026-02-01T00:00:00.000Z' },
       }),
     ];
-    const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null });
+    const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null, tooYoung: [] });
 
     expect(text).toContain(
       [
@@ -200,6 +293,7 @@ describe('the text of bell info', () =>
     const text = infoCommand.text({
       document: buildInfoDocument([buildInfoVersion({ version: '1.0.0', platform: state })]),
       weeklyDownloads: null,
+      tooYoung: [],
     });
 
     expect(text.split('\n').at(-1)).toBe(`  1.0.0 published 2026-01-01T00:00:00.000Z, platform check: ${state}`);
@@ -210,6 +304,7 @@ describe('the text of bell info', () =>
     const text = infoCommand.text({
       document: buildInfoDocument([buildInfoVersion({ version: '1.0.0' })]),
       weeklyDownloads: null,
+      tooYoung: [],
     });
 
     expect(text).toContain('\nRepository: none\nKeywords: none\n');
@@ -220,6 +315,7 @@ describe('the text of bell info', () =>
     const text = infoCommand.text({
       document: buildInfoDocument([buildInfoVersion({ version: '1.0.0' })]),
       weeklyDownloads: 0,
+      tooYoung: [],
     });
 
     expect(text).toContain('\nWeekly downloads: 0\n');
@@ -231,7 +327,7 @@ describe('the text of bell info', () =>
       buildInfoVersion({ version: '1.2.3' }),
       buildInfoVersion({ version: '1.3.0', publisher: { githubLogin: 'octo-cat', tokenKind: 'ci' } }),
     ];
-    const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null });
+    const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null, tooYoung: [] });
 
     expect(text.split('\n').slice(-2)).toEqual([
       '  1.2.3 published 2026-01-01T00:00:00.000Z, platform check: accepted',
@@ -246,7 +342,7 @@ describe('the text of bell info', () =>
       publisher: { githubLogin: 'octo-cat', tokenKind: 'cli' },
       yank: { message: 'Corrupts paths on Windows.', yankedAt: '2026-02-01T00:00:00.000Z' },
     });
-    const text = infoCommand.text({ document: buildInfoDocument([yanked]), weeklyDownloads: null });
+    const text = infoCommand.text({ document: buildInfoDocument([yanked]), weeklyDownloads: null, tooYoung: [] });
 
     expect(text.split('\n').at(-1)).toBe(
       '  1.3.0 published 2026-01-01T00:00:00.000Z by octo-cat with a cli token, platform check: accepted, yanked 2026-02-01T00:00:00.000Z: Corrupts paths on Windows.',
@@ -256,7 +352,7 @@ describe('the text of bell info', () =>
   it('leaves the weekly downloads and both version lines out when the registry answered none and no version is published', () =>
   {
     const versions = [buildInfoVersion({ version: '1.0.0', state: 'unpublished', repository: 'https://example.com' })];
-    const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null });
+    const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null, tooYoung: [] });
 
     expect(text).toBe(
       [

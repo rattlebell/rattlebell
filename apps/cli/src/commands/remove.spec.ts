@@ -66,6 +66,7 @@ describe('removeCommand', () =>
           yanks: emptyLockfileYankReport,
           platform: emptyLockedPlatformReport,
           passedOver: [],
+          releaseAgeExclusion: null,
         },
       },
     });

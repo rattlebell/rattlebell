@@ -32,7 +32,7 @@ import type * as RattleManifestFileModule from '../lib/rattle-manifest-file.ts';
 import type { PackageStore } from '../lib/store.ts';
 import type { LockedPlatformReport, LockfileYankReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
-import type { LocalPackage, PassedOverPackage } from '../resolve/resolve.ts';
+import type { LocalPackage, PassedOverPackage, ReleaseAgeHold } from '../resolve/resolve.ts';
 import type { SpecPackageVersionParams, SpecPlatform } from './package-documents.ts';
 
 import { createPackageStore } from '../lib/store.ts';
@@ -71,6 +71,8 @@ type SpecWorld = {
   resolutionError: BellError | null;
   // What the fake resolver answers as passed over, since the rule has its home in resolve/resolve.ts.
   resolutionPassedOver: PassedOverPackage[];
+  // What it answers as held back by the minimum release age, for the same reason.
+  resolutionReleaseAgeHold: ReleaseAgeHold | null;
   documents: PackageDocument[];
   toolchains: ListedToolchain[];
   toolchainListReadCount: number;
@@ -157,6 +159,7 @@ const buildEmptySpecWorld = (): SpecWorld =>
     locals: {},
     resolutionError: null,
     resolutionPassedOver: [],
+    resolutionReleaseAgeHold: null,
     documents: [],
     toolchains: [specListedRelease],
     toolchainListReadCount: 0,
@@ -432,7 +435,11 @@ export const fakeResolveModule: typeof ResolveModule = {
 
     return {
       success: true,
-      value: { lockfile: { formatVersion: 2, packages: packages }, passedOver: specWorld.resolutionPassedOver },
+      value: {
+        lockfile: { formatVersion: 2, packages: packages },
+        passedOver: specWorld.resolutionPassedOver,
+        releaseAgeHold: specWorld.resolutionReleaseAgeHold,
+      },
     };
   },
 };

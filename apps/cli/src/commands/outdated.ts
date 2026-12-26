@@ -16,7 +16,12 @@ import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versi
 
 import type { Command } from '../command.ts';
 import type { LoadDocument, PassedOverPackage } from '../resolve/resolve.ts';
-import type { CandidateRefusal, CombinationRefusal, VersionRefusalNotAccepted } from '../resolve/version-refusals.ts';
+import type {
+  CandidateRefusal,
+  CombinationRefusal,
+  ReleaseAgeWait,
+  VersionRefusalNotAccepted,
+} from '../resolve/version-refusals.ts';
 
 import { findRegistryVersion } from '../lib/locked-packages.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
@@ -25,7 +30,7 @@ import { formatTextColumns } from '../lib/text-columns.ts';
 import {
   findBindingAcceptanceRefusal,
   findPlatformRefusal,
-  findReleaseAgeRefusal,
+  findReleaseAgeWait,
   formatVersionRefusal,
   isCombinationRefusal,
 } from '../resolve/version-refusals.ts';
@@ -41,8 +46,10 @@ type OutdatedPackage = {
   // null when bell update would drop the package from rattlebell.lock.
   updateVersion: Version | null;
   newestVersion: Version;
-  // An ISO time; null when the minimum release age admits the newest version.
+  // Follows from newestReleaseAgeWait, and stays because scripts read it from the --json result.
   newestComesOfAgeAt: string | null;
+  // null when the minimum release age admits the newest version.
+  newestReleaseAgeWait: ReleaseAgeWait | null;
   // The override of rattlebell.json the newest version falls outside; null when no override keeps it out.
   newestOutsideOverride: Range | null;
   // Follows from newestPlatformRefusal, and stays because scripts read it from the --json result.
@@ -128,8 +135,8 @@ const findOutdatedPackage = async (params: {
     return { success: true, value: null };
   }
 
-  const releaseAgeRefusal = findReleaseAgeRefusal({
-    root: params.manifest,
+  const releaseAgeWait = findReleaseAgeWait({
+    settings: params.manifest,
     now: params.now,
     name: params.name,
     publishedAt: newest.publishedAt,
@@ -147,7 +154,8 @@ const findOutdatedPackage = async (params: {
       lockedVersion: lockedVersion,
       updateVersion: findRegistryVersion(plannedEntry),
       newestVersion: newest.version,
-      newestComesOfAgeAt: releaseAgeRefusal?.comesOfAgeAt ?? null,
+      newestComesOfAgeAt: releaseAgeWait?.comesOfAgeAt ?? null,
+      newestReleaseAgeWait: releaseAgeWait,
       newestOutsideOverride: outsideOverride,
       newestPlatformCheckState: platformRefusal?.state ?? 'accepted',
       newestPlatformRefusal: platformRefusal,
@@ -173,27 +181,30 @@ const compareOutdatedPackages = (left: OutdatedPackage, right: OutdatedPackage):
   return compareCodeUnits(left.name, right.name);
 };
 
+// A young version reads as proved or as what else holds it back, so one the platform has not accepted never looks like
+// one that only has to wait.
+const listNewestRefusals = (outdated: OutdatedPackage): (CandidateRefusal | CombinationRefusal)[] =>
+{
+  const combinationRefusal = outdated.newestCombinationRefusal;
+  const missingCombinations = combinationRefusal?.kind === 'combination-missing' ? [combinationRefusal] : [];
+  const unlistedCombinations = combinationRefusal?.kind === 'combinations-unlisted' ? combinationRefusal : null;
+  const acceptanceRefusal = outdated.newestPlatformRefusal ?? unlistedCombinations;
+
+  if (outdated.newestReleaseAgeWait !== null)
+  {
+    return [
+      { kind: 'too-young', ...outdated.newestReleaseAgeWait, acceptanceRefusal: acceptanceRefusal },
+      ...missingCombinations,
+    ];
+  }
+
+  return acceptanceRefusal === null ? missingCombinations : [acceptanceRefusal, ...missingCombinations];
+};
+
 // The refusals stand in parentheses after the version, an override that keeps it out after them.
 const formatNewestCell = (outdated: OutdatedPackage): string =>
 {
-  const refusals: (CandidateRefusal | CombinationRefusal)[] = [];
-
-  if (outdated.newestPlatformRefusal !== null)
-  {
-    refusals.push(outdated.newestPlatformRefusal);
-  }
-
-  if (outdated.newestCombinationRefusal !== null)
-  {
-    refusals.push(outdated.newestCombinationRefusal);
-  }
-
-  if (outdated.newestComesOfAgeAt !== null)
-  {
-    refusals.push({ kind: 'too-young', comesOfAgeAt: outdated.newestComesOfAgeAt });
-  }
-
-  const refusalTexts = refusals.map((refusal) => `(${formatVersionRefusal(refusal)})`);
+  const refusalTexts = listNewestRefusals(outdated).map((refusal) => `(${formatVersionRefusal(refusal)})`);
   const versionText = [outdated.newestVersion, ...refusalTexts].join(' ');
 
   if (outdated.newestOutsideOverride === null)

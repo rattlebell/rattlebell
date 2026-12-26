@@ -82,6 +82,7 @@ describe('updateCommand', () =>
       yanks: emptyLockfileYankReport,
       platform: emptyLockedPlatformReport,
       passedOver: [],
+      releaseAgeExclusion: null,
     });
     expect(specWorld.savedLockfiles).toEqual([
       buildSpecLockfile({
@@ -174,6 +175,7 @@ Wrote rattlebell.lock.`);
       yanks: emptyLockfileYankReport,
       platform: emptyLockedPlatformReport,
       passedOver: [],
+      releaseAgeExclusion: null,
     });
     expect(specWorld.savedLockfiles).toEqual([]);
     expect(updateCommand.text(updated)).toBe(`No package moved.
@@ -193,6 +195,7 @@ rattlebell.lock is unchanged.`);
       yanks: emptyLockfileYankReport,
       platform: emptyLockedPlatformReport,
       passedOver: [],
+      releaseAgeExclusion: null,
     });
   });
 
@@ -208,6 +211,7 @@ rattlebell.lock is unchanged.`);
       yanks: emptyLockfileYankReport,
       platform: emptyLockedPlatformReport,
       passedOver: [{ name: 'json', version: '1.1.0', passedOver: [{ version: '1.2.0', reason: { kind: 'yanked' } }] }],
+      releaseAgeExclusion: null,
     });
   });
 
@@ -266,6 +270,7 @@ Took json 1.1.0; passed over 1.2.0 (its check at the platform still runs).`);
           },
         }],
       }],
+      releaseAgeExclusion: null,
     });
     expect(specWorld.savedLockfiles).toEqual([]);
     expect(updateCommand.text(updated)).toBe(`No package moved.
@@ -316,6 +321,7 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
       yanks: { yanked: [{ name: 'json', version: '1.2.0', yank: jsonYank }], unchecked: [] },
       platform: emptyLockedPlatformReport,
       passedOver: [],
+      releaseAgeExclusion: null,
     });
     expect(specWorld.savedLockfiles).toEqual([]);
   });

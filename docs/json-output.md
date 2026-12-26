@@ -137,6 +137,30 @@ A `reason` of the kind `not-accepted` says that the platform has not accepted th
 }
 ```
 
+A `reason` of the kind `too-young` says that the [minimum release age](/docs/dependencies#minimum-release-age) holds the version back. `comesOfAgeAt` is the time it is old enough, and `remainingMs` the milliseconds from the run until then. `acceptanceRefusal` is `null` for a proved version. A version that only an entry in `unsafeDependencies` or `failedProofDependencies` lets in has there why it is not proved: a `reason` of the kind `not-accepted` or `combinations-unlisted`.
+
+```json
+{
+  "kind": "too-young",
+  "comesOfAgeAt": "2026-12-28T09:57:00.922Z",
+  "remainingMs": 151200000,
+  "acceptanceRefusal": null
+}
+```
+
+Beside `passedOver` stands `releaseAgeExclusion`, `null` when the minimum release age kept out no newer proved version the command would else have taken. Else its `versions` lists each of them with its `name`, its `version`, and its `outgrownList`: the list of `rattlebell.json` whose range has to admit the version first, or `null` when `bell update` takes it as the ranges stand. Its `entries` are what `minimumReleaseAgeExclude` needs for them, each dependency that is too young as well included:
+
+```json
+{
+  "releaseAgeExclusion": {
+    "versions": [{ "name": "acme__http", "version": "1.3.0", "outgrownList": null }],
+    "entries": ["acme__*"]
+  }
+}
+```
+
+In the result of `bell outdated`, `newestReleaseAgeWait` holds the `comesOfAgeAt` and the `remainingMs` of a newest version that is too young, and is `null` for any other; `newestComesOfAgeAt` holds the time alone. In the result of `bell info`, `tooYoung` lists the published versions that are too young and not yanked, each with its `version`, `comesOfAgeAt`, and `remainingMs`.
+
 Two more kinds of `reason` come from the rule that a graph holds only versions the platform [accepted together](/docs/platform-checks#versions-accepted-together):
 
 - `combination-missing`: the platform accepted `holder` only with other versions. `holder` is the package in the way, with its `name` and `version`: another package of the graph, or the version itself. `acceptedWith` lists the alternatives, each an object from package name to version that holds only the names in dispute.

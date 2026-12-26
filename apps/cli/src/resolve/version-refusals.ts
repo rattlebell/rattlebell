@@ -21,16 +21,25 @@ import {
   listCountingCombinations,
 } from '@rattlebell/contract/package-document';
 
+import { formatRemainingTime } from '../lib/format-remaining-time.ts';
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
 
 type VersionRefusalYanked = {
   kind: 'yanked';
 };
 
-export type VersionRefusalTooYoung = {
-  kind: 'too-young';
+// How long the minimum release age still holds a version back.
+export type ReleaseAgeWait = {
   // An ISO time.
   comesOfAgeAt: string;
+  // From the time of the run until then, since the text of a result has no clock.
+  remainingMs: number;
+};
+
+export type VersionRefusalTooYoung = ReleaseAgeWait & {
+  kind: 'too-young';
+  // Why the version is not proved for the compiler that counts, which an entry of the root lifts; null when it is proved.
+  acceptanceRefusal: AcceptanceRefusal | null;
 };
 
 // Every state of a version but accepted holds it back.
@@ -98,6 +107,8 @@ export type CandidateContext = {
   locked: LockfileFormat2 | null;
 };
 
+export type ReleaseAgeSettings = Pick<ProjectManifest, 'minimumReleaseAgeHours' | 'minimumReleaseAgeExclude'>;
+
 const MILLISECONDS_PER_HOUR = 3_600_000;
 
 // How much of a missing combination a text names, so it stays readable whatever the registry lists.
@@ -123,38 +134,60 @@ const liftingListsByState: Record<HeldBackState, WaivingListName[]> = {
   'accepted-elsewhere': ['unsafeDependencies', 'failedProofDependencies'],
 };
 
+const buildScopeExclusion = (scope: string): string =>
+{
+  return `${scope}__*`;
+};
+
 // The entries of minimumReleaseAgeExclude that each admit the package.
-export const listReleaseAgeExclusions = (name: PackageName): string[] =>
+const listReleaseAgeExclusions = (name: PackageName): string[] =>
 {
   const scope = getPackageScope(name);
 
-  return scope === null ? [name] : [name, `${scope}__*`];
+  return scope === null ? [name] : [name, buildScopeExclusion(scope)];
 };
 
-// null when the minimum release age of the root admits the version already.
-export const findReleaseAgeRefusal = (params: {
-  root: ProjectManifest;
+// The fewest entries of minimumReleaseAgeExclude that admit all of the packages: that of the scope for two or more of
+// one scope.
+export const buildReleaseAgeExclusions = (names: PackageName[]): string[] =>
+{
+  const exclusions = names.map((name) =>
+  {
+    const scope = getPackageScope(name);
+    const isScopeShared = scope !== null && names.filter((other) => getPackageScope(other) === scope).length > 1;
+
+    return isScopeShared ? buildScopeExclusion(scope) : name;
+  });
+
+  return [...new Set(exclusions)];
+};
+
+export const formatReleaseAgeExclusions = (exclusions: string[]): string =>
+{
+  return exclusions.map((exclusion) => `"${exclusion}"`).join(', ');
+};
+
+// null when the settings admit a version of this time already.
+export const findReleaseAgeWait = (params: {
+  settings: ReleaseAgeSettings;
   now: Date;
   name: PackageName;
   publishedAt: string;
-}): VersionRefusalTooYoung | null =>
+}): ReleaseAgeWait | null =>
 {
   const exclusions = listReleaseAgeExclusions(params.name);
-  const excluded = params.root.minimumReleaseAgeExclude.some((exclusion) => exclusions.includes(exclusion));
+  const excluded = params.settings.minimumReleaseAgeExclude.some((exclusion) => exclusions.includes(exclusion));
 
-  if (params.root.minimumReleaseAgeHours === 0 || excluded)
+  if (params.settings.minimumReleaseAgeHours === 0 || excluded)
   {
     return null;
   }
 
-  const comesOfAgeAtMs = Date.parse(params.publishedAt) + params.root.minimumReleaseAgeHours * MILLISECONDS_PER_HOUR;
+  const comesOfAgeAtMs = Date.parse(params.publishedAt)
+    + params.settings.minimumReleaseAgeHours * MILLISECONDS_PER_HOUR;
+  const remainingMs = comesOfAgeAtMs - params.now.getTime();
 
-  if (comesOfAgeAtMs <= params.now.getTime())
-  {
-    return null;
-  }
-
-  return { kind: 'too-young', comesOfAgeAt: new Date(comesOfAgeAtMs).toISOString() };
+  return remainingMs <= 0 ? null : { comesOfAgeAt: new Date(comesOfAgeAtMs).toISOString(), remainingMs: remainingMs };
 };
 
 // The one rule of the platform for a version: null only when the platform accepted it with the compiler, or without one,
@@ -329,6 +362,18 @@ const formatPlatformRefusal = (refusal: VersionRefusalNotAccepted): string =>
   }`;
 };
 
+// The end of a wait, for a program and for a person.
+export const formatReleaseAgeEnd = (wait: ReleaseAgeWait): string =>
+{
+  return `${wait.comesOfAgeAt}, ${formatRemainingTime(wait.remainingMs)}`;
+};
+
+// Without whether the version is proved, for a place that says so itself.
+export const formatReleaseAgeWait = (wait: ReleaseAgeWait): string =>
+{
+  return `younger than the minimum release age until ${formatReleaseAgeEnd(wait)}`;
+};
+
 // The version was judged for the compiler of the project.
 export const formatVersionRefusal = (refusal: VersionRefusal): string =>
 {
@@ -337,7 +382,9 @@ export const formatVersionRefusal = (refusal: VersionRefusal): string =>
     case 'yanked':
       return 'yanked';
     case 'too-young':
-      return `younger than the minimum release age until ${refusal.comesOfAgeAt}`;
+      return refusal.acceptanceRefusal === null
+        ? `proved, but ${formatReleaseAgeWait(refusal)}`
+        : `${formatVersionRefusal(refusal.acceptanceRefusal)}; ${formatReleaseAgeWait(refusal)}`;
     case 'not-accepted':
       return formatPlatformRefusal(refusal);
     case 'not-listed':
@@ -415,12 +462,18 @@ export const findCandidateRefusal = (params: {
     return acceptanceRefusal;
   }
 
-  return findReleaseAgeRefusal({
-    root: params.context.root,
+  const wait = findReleaseAgeWait({
+    settings: params.context.root,
     now: params.context.now,
     name: params.name,
     publishedAt: params.version.publishedAt,
   });
+
+  return wait === null ? null : {
+    kind: 'too-young',
+    ...wait,
+    acceptanceRefusal: findAcceptanceRefusal(params.version, params.context.compiler),
+  };
 };
 
 export const listCandidateVersions = (params: {

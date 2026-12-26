@@ -45,12 +45,14 @@ import type {
   CandidateContext,
   CandidateRefusal,
   RefusedVersion,
+  ReleaseAgeWait,
   UnavailableVersionRefusal,
   VersionRefusalTooYoung,
 } from './version-refusals.ts';
 
 import { formatAddCommand } from '../lib/dependency-lists.ts';
 import {
+  buildReleaseAgeExclusions,
   findCandidateRefusal,
   findListedVersion,
   findUnavailableVersionRefusal,
@@ -59,10 +61,12 @@ import {
   formatMissingCombination,
   formatRefusedVersion,
   formatRefusedVersions,
+  formatReleaseAgeEnd,
+  formatReleaseAgeExclusions,
+  formatVersionRefusal,
   getHelpingList,
   listCandidateVersions,
   listPublishedVersions,
-  listReleaseAgeExclusions,
 } from './version-refusals.ts';
 
 // What the errors of a conflict read of the resolution that met it.
@@ -149,6 +153,13 @@ export type RangeChangeRegistry = {
 export type ProjectRangeChange = RangeChangeOverride | RangeChangeDeclared;
 
 export type RangeChange = ProjectRangeChange | RangeChangeRegistry;
+
+// A version the minimum release age holds back, in a graph that stands without that rule.
+export type YoungVersion = RefusedVersion<VersionRefusalTooYoung> & {
+  name: PackageName;
+};
+
+export type YoungVersions = [YoungVersion, ...YoungVersion[]];
 
 type HeldBackPackage = {
   name: PackageName;
@@ -401,35 +412,99 @@ const formatUnacceptedVersions = (unaccepted: RefusedVersion<AcceptanceRefusal>[
   return formatRefusedVersions(sortVersionsNewestFirst(unaccepted));
 };
 
-// tooYoung holds the refusals of the versions the minimum release age alone holds back, unaccepted those the platform
-// holds back; every other version of the requirements is yanked.
+const isTooYoung = (
+  refused: RefusedVersion<CandidateRefusal>,
+): refused is RefusedVersion<VersionRefusalTooYoung> =>
+{
+  return refused.reason.kind === 'too-young';
+};
+
+// When the last of the versions is old enough.
+const getLastReleaseAgeEnd = (youngVersions: YoungVersions): ReleaseAgeWait =>
+{
+  const [first, ...further] = youngVersions;
+
+  return further.reduce<ReleaseAgeWait>(
+    (last, young) => young.reason.remainingMs > last.remainingMs ? young.reason : last,
+    first.reason,
+  );
+};
+
+// From when an install takes the version of the name among them, which needs the others too.
+const formatTakenFrom = (name: PackageName, youngVersions: YoungVersions): string =>
+{
+  const otherTexts = youngVersions
+    .filter((young) => young.name !== name)
+    .map((young) => formatPackageVersionDisplayName(young.name, young.version));
+  const otherListText = formatLimitedList({ texts: otherTexts, limit: LISTED_VERSION_MAX_COUNT, separator: ', ' });
+  const togetherText = otherTexts.length === 0
+    ? ''
+    : ` together with ${otherListText}, which ${otherTexts.length === 1 ? 'is' : 'are'} too young as well,`;
+
+  return `An install takes it${togetherText} from ${formatReleaseAgeEnd(getLastReleaseAgeEnd(youngVersions))}.`;
+};
+
+const formatReleaseAgeFix = (youngVersions: YoungVersions): string =>
+{
+  const exclusionsText = formatReleaseAgeExclusions(
+    buildReleaseAgeExclusions(youngVersions.map((young) => young.name)),
+  );
+
+  return `Run the command again after ${
+    formatReleaseAgeEnd(getLastReleaseAgeEnd(youngVersions))
+  }, or do not wait: add ${exclusionsText} to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME} and run it again.`;
+};
+
 const buildReleaseAgeError = (params: {
-  context: CandidateContext;
   name: PackageName;
+  minimumReleaseAgeHours: number;
   requirements: RangeRequirement[];
-  tooYoung: VersionRefusalTooYoung[];
-  unaccepted: RefusedVersion<AcceptanceRefusal>[];
+  // Every published version that satisfies the requirements, at least one of them too young.
+  heldBack: RefusedVersion<CandidateRefusal>[];
+  youngVersions: YoungVersions | null;
 }): BellError =>
 {
   const packageText = formatPackageDisplayName(params.name);
-  const hours = params.context.root.minimumReleaseAgeHours;
-  const firstComesOfAgeMs = Math.min(...params.tooYoung.map((refusal) => Date.parse(refusal.comesOfAgeAt)));
-  const comesOfAgeAt = new Date(firstComesOfAgeMs).toISOString();
-  const exclusionText = listReleaseAgeExclusions(params.name).map((exclusion) => `"${exclusion}"`).join(' or ');
-  const requirementsText = formatRequirements(params.requirements);
-  const ageText = `younger than ${hours} hours, the minimum release age of ${MANIFEST_FILE_NAME}`;
-  const heldBackVerb = params.unaccepted.length === 1 ? 'is' : 'are';
-  const versionsText = params.unaccepted.length === 0
-    ? `Every published version of ${packageText} that satisfies ${requirementsText} and is not yanked is ${ageText}.`
-    : `${
-      formatUnacceptedVersions(params.unaccepted)
-    } of ${packageText} ${heldBackVerb} held back, and every other published version of it that satisfies ${requirementsText} and is not yanked is ${ageText}.`;
+  const heldBack = sortVersionsNewestFirst(params.heldBack);
+  const tooYoung = heldBack.filter(isTooYoung);
+  const taken = params.youngVersions?.find((young) => young.name === params.name) ?? null;
+  const lead = taken ?? tooYoung.find(({ reason }) => reason.acceptanceRefusal === null) ?? tooYoung[0];
+
+  if (lead === undefined)
+  {
+    throw new Error(`The minimum release age holds back no version of ${params.name}.`);
+  }
+
+  const provedText = lead.reason.acceptanceRefusal === null
+    ? 'is proved'
+    : `is not proved (${formatVersionRefusal(lead.reason.acceptanceRefusal)})`;
+  const messageTexts = [
+    `${formatPackageVersionDisplayName(params.name, lead.version)} ${provedText} and satisfies ${
+      formatRequirements(params.requirements)
+    }, but it was published less than ${params.minimumReleaseAgeHours} hours ago, the minimum release age of ${MANIFEST_FILE_NAME}.`,
+    taken === null || params.youngVersions === null
+      ? `It is old enough from ${formatReleaseAgeEnd(lead.reason)}.`
+      : formatTakenFrom(params.name, params.youngVersions),
+  ];
+  const others = heldBack.filter((refused) => refused.version !== lead.version);
+
+  if (others.length > 0)
+  {
+    const othersText = formatLimitedList({
+      texts: others.map(formatRefusedVersion),
+      limit: LISTED_VERSION_MAX_COUNT,
+      separator: ', ',
+    });
+
+    messageTexts.push(`Also held back: ${othersText}.`);
+  }
 
   return {
     code: 'release-age-unmet',
-    message: `${versionsText} The first comes of age at ${comesOfAgeAt}.`,
-    fix:
-      `Run the command again after ${comesOfAgeAt}, or admit ${packageText} now: add ${exclusionText} to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME}.`,
+    message: messageTexts.join(' '),
+    fix: params.youngVersions === null
+      ? `bell found no versions that fit together without the minimum release age either, so to wait or to add an entry to minimumReleaseAgeExclude may not be enough. Change the ranges on ${packageText}, or depend on other versions of the packages that ask for it; bell info ${packageText} lists its versions.`
+      : formatReleaseAgeFix(params.youngVersions),
   };
 };
 
@@ -634,6 +709,7 @@ const buildUnresolvableError = (params: {
   name: PackageName;
   document: PackageDocument;
   requirements: RangeRequirement[];
+  youngVersions: YoungVersions | null;
 }): BellError =>
 {
   const packageText = formatPackageDisplayName(params.name);
@@ -679,16 +755,21 @@ const buildUnresolvableError = (params: {
       return buildRangeConflictError({ name: params.name, published: published, requirements: params.requirements });
     case 'unrefused':
     {
-      const matchingRefusals = reason.matching.map((version) => findVersionRefusal(version));
+      const heldBack = reason.matching.flatMap((version): RefusedVersion<CandidateRefusal>[] =>
+      {
+        const refusal = findVersionRefusal(version);
 
-      if (matchingRefusals.every((refusal) => refusal !== null))
+        return refusal === null ? [] : [{ version: version.version, reason: refusal }];
+      });
+
+      if (heldBack.length === reason.matching.length)
       {
         return buildReleaseAgeError({
-          context: params.context,
           name: params.name,
+          minimumReleaseAgeHours: params.context.root.minimumReleaseAgeHours,
           requirements: params.requirements,
-          tooYoung: matchingRefusals.flatMap((refusal) => refusal.kind === 'too-young' ? [refusal] : []),
-          unaccepted: listUnacceptedVersions(reason.matching, findVersionRefusal),
+          heldBack: heldBack,
+          youngVersions: params.youngVersions,
         });
       }
 
@@ -729,18 +810,23 @@ const getSearchedDocument = (context: ConflictContext, name: PackageName): Packa
   return document;
 };
 
-const buildRangeCauseError = (context: ConflictContext, cause: SearchRangeConflictCause): BellError =>
+const buildRangeCauseError = (params: {
+  context: ConflictContext;
+  cause: SearchRangeConflictCause;
+  youngVersions: YoungVersions | null;
+}): BellError =>
 {
-  switch (cause.kind)
+  switch (params.cause.kind)
   {
     case 'name-taken':
-      return buildNameTakenError(context.fixedPaths, cause.requirement);
+      return buildNameTakenError(params.context.fixedPaths, params.cause.requirement);
     case 'version-missing':
       return buildUnresolvableError({
-        context: context,
-        name: cause.name,
-        document: getSearchedDocument(context, cause.name),
-        requirements: cause.requirements,
+        context: params.context,
+        name: params.cause.name,
+        document: getSearchedDocument(params.context, params.cause.name),
+        requirements: params.cause.requirements,
+        youngVersions: params.youngVersions,
       });
   }
 };
@@ -1169,6 +1255,8 @@ export const buildCombinationConflictError = (params: {
   causes: SearchConflictCauses;
   // The changes that together let an accepted graph stand; empty when the search found none.
   rangeChanges: RangeChange[];
+  // What the minimum release age holds back of a graph that stands without it; null when the search found none.
+  youngVersions: YoungVersions | null;
   // Whether the search without the combinations reached its bound, so a waiver of the package may not help.
   hasWaiverSearchGivenUp: boolean;
 }): BellError =>
@@ -1202,7 +1290,9 @@ export const buildCombinationConflictError = (params: {
 
   if (rangeCause !== null && !namedPackages.every((blocked) => blocked.isExplained))
   {
-    messageTexts.push(buildRangeCauseError(params.context, rangeCause).message);
+    messageTexts.push(
+      buildRangeCauseError({ context: params.context, cause: rangeCause, youngVersions: params.youngVersions }).message,
+    );
   }
 
   const holder = firstCause.missing.holder;
@@ -1213,6 +1303,11 @@ export const buildCombinationConflictError = (params: {
     ? formatWaiverSearchGivenUp(holder.name)
     : formatWaiverCommand({ name: holder.name, range: commandRange, list: 'unsafeDependencies' });
   const fixTexts = ['Stop and ask your user which of these ways to take.'];
+
+  if (params.youngVersions !== null)
+  {
+    fixTexts.push(formatReleaseAgeFix(params.youngVersions));
+  }
 
   if (params.rangeChanges.length > 0)
   {
@@ -1251,17 +1346,26 @@ export const listCombinationCauses = (causes: SearchConflictCauses): SearchConfl
 };
 
 // The error of a conflict no accepted combination takes part in.
-export const buildRangeOnlyConflictError = (context: ConflictContext, causes: SearchConflictCauses): BellError =>
+export const buildRangeOnlyConflictError = (params: {
+  context: ConflictContext;
+  causes: SearchConflictCauses;
+  // What the minimum release age holds back of a graph that stands without it; null when the search found none.
+  youngVersions: YoungVersions | null;
+}): BellError =>
 {
-  const rangeCause = findStandaloneRangeCause(context, causes)
-    ?? causes.find((cause) => cause.kind !== 'combination-missing');
+  const rangeCause = findStandaloneRangeCause(params.context, params.causes)
+    ?? params.causes.find((cause) => cause.kind !== 'combination-missing');
 
   if (rangeCause === undefined)
   {
     throw new Error('The search named a conflict without a cause of ranges.');
   }
 
-  return buildRangeCauseError(context, rangeCause);
+  return buildRangeCauseError({
+    context: params.context,
+    cause: rangeCause,
+    youngVersions: params.youngVersions,
+  });
 };
 
 export const buildResolutionGaveUpError = (conflictingNames: PackageName[]): BellError =>

@@ -32,7 +32,8 @@ import type {
   WaivedLockedVersion,
 } from '../resolve/locked-versions.ts';
 import type { ProjectMove } from '../resolve/project-move.ts';
-import type { LoadDocument, LocalPackage, PassedOverPackage } from '../resolve/resolve.ts';
+import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
+import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from '../resolve/resolve.ts';
 import type { LoadToolchains } from './toolchain-entry.ts';
 
 import { startCountedActivity } from '../lib/counted-activity.ts';
@@ -46,6 +47,7 @@ import { findProjectFolderPath, loadLocalPackages } from '../lib/project.ts';
 import { updateRattleManifest } from '../lib/rattle-manifest-file.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
+import { buildReleaseAgeExclusion, formatReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import { resolveDependencies } from '../resolve/resolve.ts';
 import { formatRefusedVersions, formatVersionRefusal, isCombinationRefusal } from '../resolve/version-refusals.ts';
 import { buildRunToolchainLoader, loadNewestPin, loadProjectToolchainEntry } from './toolchain-entry.ts';
@@ -63,6 +65,8 @@ export type InstallResult = {
   // The names whose locked version this run changed or added; then those the command released that did not move, with
   // the combination refusals alone, since a pending or yanked version would else come up in every update.
   passedOver: PassedOverPackage[];
+  // null when the minimum release age left no newer proved version out, or bell found no way to take one now.
+  releaseAgeExclusion: ReleaseAgeExclusion | null;
 };
 
 // What an install replaced of the files of a project from before bell 0.9.0.
@@ -92,9 +96,7 @@ type InstallInputs = InstallFiles & {
   locals: Record<PackageName, LocalPackage>;
 };
 
-type InstallPlan = ProjectFilesPlan & {
-  passedOver: PassedOverPackage[];
-};
+type InstallPlan = ProjectFilesPlan & Pick<Resolution, 'passedOver' | 'releaseAgeHold'>;
 
 const TARBALL_FETCH_CONCURRENCY = 8;
 
@@ -116,7 +118,10 @@ const planFrozenInstall = (inputs: InstallInputs): BellResult<InstallPlan> =>
     throw new Error('validateFrozenLockfile passed a project without a lockfile.');
   }
 
-  return { success: true, value: { manifest: inputs.draft, lockfile: inputs.lockfile, passedOver: [] } };
+  return {
+    success: true,
+    value: { manifest: inputs.draft, lockfile: inputs.lockfile, passedOver: [], releaseAgeHold: null },
+  };
 };
 
 // One loader per run of a command, so the resolution and the locked version report read each document once.
@@ -220,6 +225,7 @@ export const planResolvedInstall = async (params: {
       manifest: params.manifest,
       lockfile: lockfile,
       passedOver: passedOver,
+      releaseAgeHold: resolution.value.releaseAgeHold,
     },
   };
 };
@@ -590,6 +596,10 @@ export const installProject = async (params: {
         yanks: { yanked: plan.report.yanked, unchecked: plan.report.unchecked },
         platform: { unsafe: plan.report.unsafe },
         passedOver: plan.passedOver,
+        // Of the manifest as written, whose range can admit less than the one the resolution read.
+        releaseAgeExclusion: plan.releaseAgeHold === null
+          ? null
+          : buildReleaseAgeExclusion(plan.manifest, plan.releaseAgeHold),
       },
     },
   };
@@ -626,7 +636,9 @@ const formatPassedOverLine = (passed: PassedOverPackage): string =>
 
 // The lines of the locked versions against their documents and of the versions the resolution passed over, which every
 // install and bell update end their text with.
-export const formatInstallReportLines = (result: Pick<InstallResult, 'yanks' | 'platform' | 'passedOver'>): string[] =>
+export const formatInstallReportLines = (
+  result: Pick<InstallResult, 'yanks' | 'platform' | 'passedOver' | 'releaseAgeExclusion'>,
+): string[] =>
 {
   const lines = result.yanks.yanked.map((yanked) =>
   {
@@ -643,6 +655,11 @@ export const formatInstallReportLines = (result: Pick<InstallResult, 'yanks' | '
 
   lines.push(...result.platform.unsafe.map(formatWaivedLockedVersionLine));
   lines.push(...result.passedOver.map(formatPassedOverLine));
+
+  if (result.releaseAgeExclusion !== null)
+  {
+    lines.push(formatReleaseAgeExclusion(result.releaseAgeExclusion));
+  }
 
   return lines;
 };

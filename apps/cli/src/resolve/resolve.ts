@@ -36,8 +36,15 @@ import {
 } from '@rattlebell/contract/versions';
 import { listVersionsSatisfyingAll, searchDependencies, VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
 
-import type { ConflictContext, ProjectRangeChange, RangeChange, RangeChangeRegistry } from './resolution-errors.ts';
-import type { CandidateRefusal, RefusedVersion } from './version-refusals.ts';
+import type {
+  ConflictContext,
+  ProjectRangeChange,
+  RangeChange,
+  RangeChangeRegistry,
+  YoungVersion,
+  YoungVersions,
+} from './resolution-errors.ts';
+import type { CandidateRefusal, RefusedVersion, VersionRefusalTooYoung } from './version-refusals.ts';
 
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
 import {
@@ -50,6 +57,7 @@ import {
   listHolderCombinations,
 } from './resolution-errors.ts';
 import {
+  findAcceptanceRefusal,
   findCandidateRefusal,
   findPlatformRefusal,
   isVersionWaived,
@@ -75,6 +83,16 @@ export type Resolution = {
   lockfile: LockfileFormat2;
   // By name; a name that passed over no version stands not in it.
   passedOver: PassedOverPackage[];
+  // null when the minimum release age kept no newer proved version out, or when no graph with one was found.
+  releaseAgeHold: ReleaseAgeHold | null;
+};
+
+// What the project would take newly without its minimum release age.
+export type ReleaseAgeHold = {
+  // The proved versions above the ones it took, by name, never empty.
+  versions: { name: PackageName; version: Version; }[];
+  // What that graph holds that is too young, so an exclusion of each name lets it stand.
+  youngVersions: YoungVersions;
 };
 
 // A path dependency of the root, or of another path dependency.
@@ -82,6 +100,25 @@ export type LocalPackage = {
   manifest: ProjectManifest;
   // Its folder relative to the folder of the project, as the lockfile holds it.
   path: string;
+};
+
+type ResolutionInputs = {
+  root: ProjectManifest;
+  // The one the project locks for its pin; null for a project without a pin.
+  compiler: CompilerIdentity | null;
+  // The path dependencies of the root and of each other, by crate name.
+  locals: Record<PackageName, LocalPackage>;
+  loadDocument: LoadDocument;
+  now: Date;
+  // The lockfile of the project, whose versions stand while they still satisfy the manifests.
+  locked: LockfileFormat2 | null;
+  // The names an update releases from their locked versions; their locked integrity is still checked.
+  released: Set<PackageName>;
+};
+
+type ReleaseAgeLift = {
+  decisions: Map<PackageName, Decision>;
+  youngVersions: YoungVersions;
 };
 
 type FixedPathPackage = {
@@ -266,28 +303,23 @@ const loadCandidates = async (context: SearchContext, name: PackageName): Promis
   };
 };
 
-// The same candidates, bound by their ranges alone.
-const loadUnboundCandidates = async (
-  context: SearchContext,
-  name: PackageName,
-): Promise<BellResult<Decision[]>> =>
+// What a search makes of the candidates of a name before it tries them.
+type ArrangeCandidates = (candidates: Decision[], name: PackageName) => Decision[];
+
+const keepCandidates: ArrangeCandidates = (candidates) =>
 {
-  const loaded = await loadCandidates(context, name);
+  return candidates;
+};
 
-  if (!loaded.success)
-  {
-    return loaded;
-  }
-
-  return {
-    success: true,
-    value: loaded.value.map((candidate): Decision => ({ ...candidate, loadCombinations: null })),
-  };
+// The same candidates, bound by their ranges alone.
+const unbindCandidates: ArrangeCandidates = (candidates) =>
+{
+  return candidates.map((candidate): Decision => ({ ...candidate, loadCombinations: null }));
 };
 
 const searchGraph = async (
   context: SearchContext,
-  loadGraphCandidates: typeof loadCandidates,
+  arrangeCandidates: ArrangeCandidates,
 ): Promise<SearchOutcome<Decision, BellError>> =>
 {
   return await searchDependencies({
@@ -297,7 +329,12 @@ const searchGraph = async (
     requirements: context.requirements,
     // The newest version of a released name is decided before the locks of other names can bound it.
     decidedFirst: context.released,
-    loadCandidates: (name) => loadGraphCandidates(context, name),
+    loadCandidates: async (name) =>
+    {
+      const loaded = await loadCandidates(context, name);
+
+      return loaded.success ? { success: true, value: arrangeCandidates(loaded.value, name) } : loaded;
+    },
     budget: context.budget,
   });
 };
@@ -309,22 +346,22 @@ const buildExactOverrides = (versions: [PackageName, Version][]): Overrides =>
   return Object.fromEntries(versions.map(([name, version]) => [name, buildExactRange(version)]));
 };
 
-// The graph of the project with other overrides and ranges, null when the search found none, also because it gave up
+// The graph of the project with another root and other ranges, null when the search found none, also because it gave up
 // or was aborted. It reads documents of its own, so no text about the first search changes.
 const loadChangedGraph = async (params: {
   context: SearchContext;
-  overrides: Overrides;
+  root: ProjectManifest;
   requirements: DeclaredRequirement[];
-  loadGraphCandidates: typeof loadCandidates;
+  arrangeCandidates: ArrangeCandidates;
 }): Promise<SearchOutcomeResolved<Decision> | null> =>
 {
   const changedContext: SearchContext = {
     ...params.context,
-    root: { ...params.context.root, overrides: params.overrides },
+    root: params.root,
     requirements: params.requirements,
     searchedDocuments: new Map(),
   };
-  const outcome = await searchGraph(changedContext, params.loadGraphCandidates);
+  const outcome = await searchGraph(changedContext, params.arrangeCandidates);
 
   return outcome.kind === 'resolved' ? outcome : null;
 };
@@ -376,9 +413,12 @@ const loadProjectChangedGraph = async (
 
   return await loadChangedGraph({
     context: context,
-    overrides: { ...context.root.overrides, ...buildExactOverrides(changedOverrides) },
+    root: {
+      ...context.root,
+      overrides: { ...context.root.overrides, ...buildExactOverrides(changedOverrides) },
+    },
     requirements: changedRequirements,
-    loadGraphCandidates: loadCandidates,
+    arrangeCandidates: keepCandidates,
   });
 };
 
@@ -409,28 +449,22 @@ const loadLiftedGraph = async (
 {
   return await loadChangedGraph({
     context: context,
-    overrides: { ...context.root.overrides, ...buildExactOverrides(listPackageEntries(accepted)) },
+    root: {
+      ...context.root,
+      overrides: { ...context.root.overrides, ...buildExactOverrides(listPackageEntries(accepted)) },
+    },
     requirements: context.requirements,
-    loadGraphCandidates: async (changedContext, name) =>
+    arrangeCandidates: (candidates, name) =>
     {
-      const loaded = await loadCandidates(changedContext, name);
-
-      if (!loaded.success)
-      {
-        return loaded;
-      }
-
       const isInTheWay = (candidate: Decision): boolean =>
       {
         return listVersionsKeptOut({ root: context.root, accepted: accepted, version: candidate.version }).length > 0;
       };
-      const replaceable = loaded.value.filter(isInTheWay)
-        .map((candidate): Decision => ({ ...candidate, loadCombinations: null }));
 
-      return {
-        success: true,
-        value: [...loaded.value.filter((candidate) => !isInTheWay(candidate)), ...replaceable],
-      };
+      return [
+        ...candidates.filter((candidate) => !isInTheWay(candidate)),
+        ...unbindCandidates(candidates.filter(isInTheWay), name),
+      ];
     },
   });
 };
@@ -520,15 +554,117 @@ const loadRangeChanges = async (
   return fewestChanges;
 };
 
+// null for a version anything else holds back as well, since waiting for its age alone would not help.
+const findReleaseAgeRefusal = (
+  context: SearchContext,
+  name: PackageName,
+  version: PackageVersion,
+): VersionRefusalTooYoung | null =>
+{
+  const refusal = findCandidateRefusal({ context: context, name: name, version: version });
+
+  return refusal?.kind === 'too-young' ? refusal : null;
+};
+
+// The graph of the project without its minimum release age, null when no version is too young or the search found none,
+// so whatever ends it leaves the outcome of the resolution as it is. A name of newestFirst takes its newest version,
+// every other one a version that is old enough when it can, so what is young in the graph is what it needs: the names
+// whose exclusion lets it stand.
+const loadReleaseAgeLift = async (
+  context: SearchContext,
+  newestFirst: Set<PackageName>,
+): Promise<ReleaseAgeLift | null> =>
+{
+  const hasYoungVersion = [...context.searchedDocuments].some(([name, document]) =>
+  {
+    return listPublishedVersions(document).some((version) => findReleaseAgeRefusal(context, name, version) !== null);
+  });
+
+  if (!hasYoungVersion)
+  {
+    return null;
+  }
+
+  const graph = await loadChangedGraph({
+    context: { ...context, budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT } },
+    root: { ...context.root, minimumReleaseAgeHours: 0 },
+    requirements: context.requirements,
+    arrangeCandidates: (candidates, name) =>
+    {
+      if (newestFirst.has(name))
+      {
+        return candidates;
+      }
+
+      const isYoung = (candidate: Decision): boolean =>
+      {
+        return findReleaseAgeRefusal(context, name, candidate.version) !== null;
+      };
+
+      return [...candidates.filter((candidate) => !isYoung(candidate)), ...candidates.filter(isYoung)];
+    },
+  });
+
+  if (graph === null)
+  {
+    return null;
+  }
+
+  const [first, ...further] = [...graph.decisions]
+    .toSorted((left, right) => compareCodeUnits(left[0], right[0]))
+    .flatMap(([name, decision]): YoungVersion[] =>
+    {
+      const refusal = findReleaseAgeRefusal(context, name, decision.version);
+
+      return refusal === null ? [] : [{ name: name, version: decision.version.version, reason: refusal }];
+    });
+
+  return first === undefined ? null : { decisions: graph.decisions, youngVersions: [first, ...further] };
+};
+
+// Only the names that move off their locks count, as a version nobody asked for would else come up in every install.
+const loadReleaseAgeHold = async (
+  context: SearchContext,
+  decisions: Map<PackageName, Decision>,
+): Promise<ReleaseAgeHold | null> =>
+{
+  const moved = [...decisions].filter(([name, decision]) =>
+  {
+    return findLockedRegistryPackage(context.locked, name)?.version !== decision.version.version;
+  });
+  const lift = await loadReleaseAgeLift(context, new Set(moved.map(([name]) => name)));
+
+  if (lift === null)
+  {
+    return null;
+  }
+
+  const versions = moved.flatMap(([name, decision]): ReleaseAgeHold['versions'] =>
+  {
+    const lifted = lift.decisions.get(name)?.version;
+    const isTaken = lifted !== undefined && compareVersions(lifted.version, decision.version.version) > 0
+      && findAcceptanceRefusal(lifted, context.compiler) === null;
+
+    return isTaken ? [{ name: name, version: lifted.version }] : [];
+  });
+
+  return versions.length === 0 ? null : {
+    versions: versions.toSorted((left, right) => compareCodeUnits(left.name, right.name)),
+    youngVersions: lift.youngVersions,
+  };
+};
+
 // A waiver of the combinations helps only where a graph stands without them, so ranges that leave none by themselves
 // are the conflict to name.
 const loadConflictError = async (context: SearchContext, causes: SearchConflictCauses): Promise<BellError> =>
 {
   const [firstCombinationCause, ...furtherCombinationCauses] = listCombinationCauses(causes);
+  const lift = await loadReleaseAgeLift(context, new Set());
+  const youngVersions = lift?.youngVersions ?? null;
 
   if (firstCombinationCause === undefined)
   {
-    return buildRangeOnlyConflictError(context, causes);
+    return buildRangeOnlyConflictError({ context: context, causes: causes, youngVersions: youngVersions });
   }
 
   // Documents of its own, so what this search reads beyond the first one changes no text about the first one.
@@ -537,12 +673,16 @@ const loadConflictError = async (context: SearchContext, causes: SearchConflictC
     searchedDocuments: new Map(),
     budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
   };
-  const unboundOutcome = await searchGraph(unboundContext, loadUnboundCandidates);
+  const unboundOutcome = await searchGraph(unboundContext, unbindCandidates);
 
   switch (unboundOutcome.kind)
   {
     case 'conflict':
-      return buildRangeOnlyConflictError(unboundContext, unboundOutcome.causes);
+      return buildRangeOnlyConflictError({
+        context: unboundContext,
+        causes: unboundOutcome.causes,
+        youngVersions: youngVersions,
+      });
     case 'resolved':
     case 'aborted':
     case 'gave-up':
@@ -555,6 +695,7 @@ const loadConflictError = async (context: SearchContext, causes: SearchConflictC
         combinationCauses: [firstCombinationCause, ...furtherCombinationCauses],
         causes: causes,
         rangeChanges: await loadRangeChanges(changesContext, firstCombinationCause.missing.holder),
+        youngVersions: youngVersions,
         hasWaiverSearchGivenUp: unboundOutcome.kind === 'gave-up',
       });
     }
@@ -731,22 +872,26 @@ const buildResolvedLockfile = (params: {
   return lockfile;
 };
 
+const buildSearchContext = (params: ResolutionInputs, fixed: FixedGraph): SearchContext =>
+{
+  return {
+    root: params.root,
+    compiler: params.compiler,
+    now: params.now,
+    locked: params.locked,
+    released: params.released,
+    fixedPaths: fixed.paths,
+    requirements: fixed.requirements,
+    loadDocument: params.loadDocument,
+    searchedDocuments: new Map(),
+    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
+  };
+};
+
 // Takes no version the platform has not accepted for the compiler of the project, and none outside the graphs it was
 // accepted with, unless the entry of the name in unsafeDependencies or failedProofDependencies of the root lifts the
 // rule for it.
-export const resolveDependencies = async (params: {
-  root: ProjectManifest;
-  // The one the project locks for its pin; null for a project without a pin.
-  compiler: CompilerIdentity | null;
-  // The path dependencies of the root and of each other, by crate name.
-  locals: Record<PackageName, LocalPackage>;
-  loadDocument: LoadDocument;
-  now: Date;
-  // The lockfile of the project, whose versions stand while they still satisfy the manifests.
-  locked: LockfileFormat2 | null;
-  // The names an update releases from their locked versions; their locked integrity is still checked.
-  released: Set<PackageName>;
-}): Promise<BellResult<Resolution>> =>
+export const resolveDependencies = async (params: ResolutionInputs): Promise<BellResult<Resolution>> =>
 {
   const fixed = buildFixedGraph({ root: params.root, locals: params.locals });
 
@@ -755,19 +900,8 @@ export const resolveDependencies = async (params: {
     return fixed;
   }
 
-  const context: SearchContext = {
-    root: params.root,
-    compiler: params.compiler,
-    now: params.now,
-    locked: params.locked,
-    released: params.released,
-    fixedPaths: fixed.value.paths,
-    requirements: fixed.value.requirements,
-    loadDocument: params.loadDocument,
-    searchedDocuments: new Map(),
-    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
-  };
-  const outcome = await searchGraph(context, loadCandidates);
+  const context = buildSearchContext(params, fixed.value);
+  const outcome = await searchGraph(context, keepCandidates);
 
   switch (outcome.kind)
   {
@@ -782,6 +916,7 @@ export const resolveDependencies = async (params: {
             requirements: outcome.requirements,
             rejections: outcome.rejections,
           }),
+          releaseAgeHold: await loadReleaseAgeHold(context, outcome.decisions),
         },
       };
     case 'aborted':

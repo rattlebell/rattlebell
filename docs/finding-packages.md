@@ -51,7 +51,7 @@ bell info @acme/file_path
 - the scope that owns it;
 - its weekly downloads, which count the current UTC day and the six days before it;
 - the repository and the keywords of its newest published version that is not yanked;
-- every version, published or unpublished, with its state, the time it was published, in UTC, and its publisher: the GitHub login of the account that published it and the kind of token it used, `cli` or `ci`; then the [state of its platform check](/docs/platform-checks#the-states), as it reads for a project without a pin; a yanked version also with the time and the message of its yank.
+- every version, published or unpublished, with its state, the time it was published, in UTC, and its publisher: the GitHub login of the account that published it and the kind of token it used, `cli` or `ci`; then the [state of its platform check](/docs/platform-checks#the-states), as it reads for a project without a pin; a yanked version also with the time and the message of its yank, and any other published one that is younger than the [minimum release age](/docs/dependencies#minimum-release-age) with the time it is old enough. Inside a project its `rattlebell.json` sets that age, outside one it is 72 hours.
 
 ```sh
 $ bell info @acme/file_path
@@ -64,6 +64,7 @@ Versions:
   1.1.1 unpublished 2026-09-15T10:40:57.000Z by octo-cat with a cli token, platform check: refused
   1.2.0 published 2026-10-03T16:25:30.000Z by octo-cat with a ci token, platform check: accepted, yanked 2026-10-20T09:12:04.000Z: Breaks joins on Windows; use 1.2.1.
   1.2.1 published 2026-10-21T11:03:48.000Z by octo-cat with a ci token, platform check: accepted
+  1.3.0 published 2026-11-02T08:30:00.000Z by octo-cat with a ci token, platform check: accepted, younger than the minimum release age until 2026-11-05T08:30:00.000Z, in 2 days
 ```
 
 The versions stand in the order of their numbers, the lowest first. A version published before the registry recorded publishers names none. A package without a published version that is not yanked shows no repository and no keywords. When the registry does not answer the weekly downloads, `bell info` shows the package without them. A name the registry does not hold fails with `not-found`.

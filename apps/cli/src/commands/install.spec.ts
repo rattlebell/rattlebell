@@ -217,6 +217,7 @@ describe('installCommand', () =>
         yanks: emptyLockfileYankReport,
         platform: emptyLockedPlatformReport,
         passedOver: [],
+        releaseAgeExclusion: null,
         move: { pin: null, hasReplacedLockfile: false },
       },
     });
@@ -414,6 +415,7 @@ describe('installCommand', () =>
       },
       platform: emptyLockedPlatformReport,
       passedOver: [],
+      releaseAgeExclusion: null,
     });
 
     expect(text).toBe(`Installed 2 packages: 2 reused from the store.
@@ -497,11 +499,23 @@ Could not check 2 packages for a yank or the platform checks, because their docu
         passedOver: [
           { version: toSpecVersion('1.3.0'), reason: { kind: 'not-accepted', state: 'pending' } },
           { version: toSpecVersion('1.2.5'), reason: { kind: 'yanked' } },
-          { version: toSpecVersion('1.2.4'), reason: { kind: 'too-young', comesOfAgeAt: '2026-12-24T00:00:00.000Z' } },
+          {
+            version: toSpecVersion('1.2.4'),
+            reason: {
+              kind: 'too-young',
+              comesOfAgeAt: '2026-12-24T00:00:00.000Z',
+              remainingMs: 7_200_000,
+              acceptanceRefusal: null,
+            },
+          },
           { version: toSpecVersion('1.2.3'), reason: httpCombinationMissing },
           { version: toSpecVersion('1.2.2'), reason: { kind: 'combinations-unlisted' } },
         ],
       }],
+      releaseAgeExclusion: {
+        versions: [{ name: toSpecName('acme__file_path'), version: toSpecVersion('1.2.4'), outgrownList: null }],
+        entries: ['acme__*'],
+      },
     });
 
     expect(text).toBe(`Installed 2 packages: 2 reused from the store.
@@ -514,7 +528,8 @@ http 1.0.0 stands in unsafeDependencies: the platform accepted http 1.0.0 only w
 toml 1.0.0 stands in unsafeDependencies: accepted at the platform, but its registry does not list with which dependencies.
 ratgrep 0.1.0 stands in failedProofDependencies: the platform refused its proof.
 The platform accepts zip 0.2.0 now, so it no longer needs its entry in failedProofDependencies.
-Took @acme/file_path 1.2.0; passed over 1.3.0 (its check at the platform still runs), 1.2.5 (yanked), 1.2.4 (younger than the minimum release age until 2026-12-24T00:00:00.000Z), 1.2.3 (the platform accepted http 1.0.0 only with json 1.0.0), 1.2.2 (accepted at the platform, but its registry does not list with which dependencies).`);
+Took @acme/file_path 1.2.0; passed over 1.3.0 (its check at the platform still runs), 1.2.5 (yanked), 1.2.4 (proved, but younger than the minimum release age until 2026-12-24T00:00:00.000Z, in 2 hours), 1.2.3 (the platform accepted http 1.0.0 only with json 1.0.0), 1.2.2 (accepted at the platform, but its registry does not list with which dependencies).
+To take @acme/file_path 1.2.4 now, add "acme__*" to minimumReleaseAgeExclude in rattlebell.json, then run bell update @acme/file_path.`);
   });
 
   it('fails a frozen install on a pair of locked versions nobody accepted, before any write', async () =>
@@ -842,6 +857,7 @@ describe('formatInstallSummary', () =>
         yanks: emptyLockfileYankReport,
         platform: emptyLockedPlatformReport,
         passedOver: [],
+        releaseAgeExclusion: null,
       },
       text: `Installed 2 packages: 2 downloaded.
   downloaded json 1.2.0
@@ -859,6 +875,7 @@ Wrote rattlebell.lock.`,
         yanks: emptyLockfileYankReport,
         platform: emptyLockedPlatformReport,
         passedOver: [],
+        releaseAgeExclusion: null,
       },
       text: `Installed 2 packages: 2 reused from the store.
 Links in .rattlebell/crates: 2 already in place.
@@ -878,6 +895,7 @@ rattlebell.lock is unchanged.`,
         yanks: emptyLockfileYankReport,
         platform: emptyLockedPlatformReport,
         passedOver: [],
+        releaseAgeExclusion: null,
       },
       text: `Installed 3 packages: 1 downloaded, 1 reused from the store, 1 from a local path.
   downloaded json 1.2.0
@@ -894,6 +912,7 @@ Wrote rattlebell.lock.`,
         yanks: emptyLockfileYankReport,
         platform: emptyLockedPlatformReport,
         passedOver: [],
+        releaseAgeExclusion: null,
       },
       text: `Installed 1 package: 1 reused from the store.
 Links in .rattlebell/crates: 1 already in place.
@@ -909,6 +928,7 @@ rattlebell.lock is unchanged.`,
         yanks: emptyLockfileYankReport,
         platform: emptyLockedPlatformReport,
         passedOver: [],
+        releaseAgeExclusion: null,
       },
       text: `Installed 0 packages.
 Links in .rattlebell/crates: 1 removed.
@@ -924,6 +944,7 @@ Wrote rattlebell.lock.`,
         yanks: emptyLockfileYankReport,
         platform: emptyLockedPlatformReport,
         passedOver: [],
+        releaseAgeExclusion: null,
       },
       text: `Installed 0 packages.
 rattlebell.lock is unchanged.`,

@@ -112,6 +112,7 @@ describe('outdatedCommand', () =>
         updateVersion: '1.2.0',
         newestVersion: '2.0.0',
         newestComesOfAgeAt: null,
+        newestReleaseAgeWait: null,
         newestOutsideOverride: null,
         newestPlatformCheckState: 'accepted',
         newestPlatformRefusal: null,
@@ -124,6 +125,7 @@ describe('outdatedCommand', () =>
         updateVersion: '2.1.0',
         newestVersion: '3.0.0',
         newestComesOfAgeAt: null,
+        newestReleaseAgeWait: null,
         newestOutsideOverride: null,
         newestPlatformCheckState: 'accepted',
         newestPlatformRefusal: null,
@@ -256,12 +258,17 @@ describe('outdatedCommand', () =>
     const outdated = getSpecValue(await runOutdated([]));
 
     expect(outdated.packages).toMatchObject([
-      { updateVersion: '1.0.0', newestVersion: '1.1.0', newestComesOfAgeAt: '2026-01-02T10:00:00.000Z' },
+      {
+        updateVersion: '1.0.0',
+        newestVersion: '1.1.0',
+        newestComesOfAgeAt: '2026-01-02T10:00:00.000Z',
+        newestReleaseAgeWait: { comesOfAgeAt: '2026-01-02T10:00:00.000Z' },
+      },
     ]);
     expect(outdatedCommand.text(outdated)).toBe(
       [
         'Package  Dependency  Locked  Update  Newest',
-        'json     direct      1.0.0   1.0.0   1.1.0 (younger than the minimum release age until 2026-01-02T10:00:00.000Z)',
+        'json     direct      1.0.0   1.0.0   1.1.0 (proved, but younger than the minimum release age until 2026-01-02T10:00:00.000Z, in 34 hours)',
       ].join('\n'),
     );
   });

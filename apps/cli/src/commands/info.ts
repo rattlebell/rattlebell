@@ -1,17 +1,33 @@
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
+import type { Version } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS } from '@rattlebell/contract/limits';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
-import { findNewestResolvableVersion, getVersionCheckState } from '@rattlebell/contract/package-document';
+import {
+  findNewestResolvableVersion,
+  getVersionCheckState,
+  isVersionResolvable,
+} from '@rattlebell/contract/package-document';
 
-import type { Command } from '../command.ts';
+import type { Command, CommandContext } from '../command.ts';
+import type { ReleaseAgeSettings, ReleaseAgeWait } from '../resolve/version-refusals.ts';
 
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
+import { loadProject } from '../lib/project.ts';
+import { findReleaseAgeWait, formatReleaseAgeWait } from '../resolve/version-refusals.ts';
 
 export type InfoResult = {
   document: PackageDocument;
   // null when the registry did not answer the downloads, such as one that predates their route.
   weeklyDownloads: number | null;
+  // The published versions the minimum release age still holds back, by their order in the document, none of them
+  // yanked. Whether an install takes one after its wait is a matter of its platform check too.
+  tooYoung: YoungInfoVersion[];
+};
+
+type YoungInfoVersion = ReleaseAgeWait & {
+  version: Version;
 };
 
 const downloadCountFormat = new Intl.NumberFormat('en-US');
@@ -55,16 +71,62 @@ const formatVersionPublishLine = (version: PackageVersion): string =>
   return `${line} by ${version.publisher.githubLogin} with a ${version.publisher.tokenKind} token`;
 };
 
-const formatVersionLine = (version: PackageVersion): string =>
+const formatVersionLine = (version: PackageVersion, wait: ReleaseAgeWait | null): string =>
 {
   const line = `${formatVersionPublishLine(version)}, platform check: ${getVersionCheckState(version)}`;
 
-  if (version.yank === null)
+  if (version.yank !== null)
   {
-    return line;
+    return `${line}, yanked ${version.yank.yankedAt}: ${version.yank.message}`;
   }
 
-  return `${line}, yanked ${version.yank.yankedAt}: ${version.yank.message}`;
+  return wait === null ? line : `${line}, ${formatReleaseAgeWait(wait)}`;
+};
+
+const defaultReleaseAgeSettings: ReleaseAgeSettings = {
+  minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
+  minimumReleaseAgeExclude: [],
+};
+
+// Those of the project around the command. bell info answers outside a project too, and says when it cannot read one.
+const loadReleaseAgeSettings = async (context: CommandContext): Promise<ReleaseAgeSettings> =>
+{
+  const project = await loadProject(context.cwd);
+
+  if (project.success)
+  {
+    return project.value.manifest;
+  }
+
+  if (project.error.code !== 'manifest-not-found')
+  {
+    context.report({
+      kind: 'notice',
+      text:
+        `The minimum release age counts as ${MINIMUM_RELEASE_AGE_DEFAULT_HOURS} hours here, the default. ${project.error.message}`,
+    });
+  }
+
+  return defaultReleaseAgeSettings;
+};
+
+const listYoungVersions = (params: {
+  document: PackageDocument;
+  settings: ReleaseAgeSettings;
+  now: Date;
+}): YoungInfoVersion[] =>
+{
+  return params.document.versions.filter(isVersionResolvable).flatMap((version): YoungInfoVersion[] =>
+  {
+    const wait = findReleaseAgeWait({
+      settings: params.settings,
+      now: params.now,
+      name: params.document.name,
+      publishedAt: version.publishedAt,
+    });
+
+    return wait === null ? [] : [{ version: version.version, ...wait }];
+  });
 };
 
 export const infoCommand: Command<'info', InfoResult> = {
@@ -92,6 +154,11 @@ export const infoCommand: Command<'info', InfoResult> = {
       value: {
         document: document.value,
         weeklyDownloads: downloads.success ? downloads.value.weeklyDownloads : null,
+        tooYoung: listYoungVersions({
+          document: document.value,
+          settings: await loadReleaseAgeSettings(context),
+          now: context.now(),
+        }),
       },
     };
   },
@@ -102,7 +169,10 @@ export const infoCommand: Command<'info', InfoResult> = {
       ...formatWeeklyDownloadsLines(result.weeklyDownloads),
       ...formatCurrentVersionLines(result.document.versions),
       'Versions:',
-      ...result.document.versions.map(formatVersionLine),
+      ...result.document.versions.map((version) =>
+      {
+        return formatVersionLine(version, result.tooYoung.find((young) => young.version === version.version) ?? null);
+      }),
     ].join('\n');
   },
 };
