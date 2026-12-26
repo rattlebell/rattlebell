@@ -68,8 +68,8 @@ The compiler still reads the source of every package. What that means for a pack
 
 ## Where it keeps its files
 
-The project holds the program alone, in `.rattlebell/build/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build only compiles what changed. A clone or a pull can therefore not bring files into it. You can remove `.work/` at any time; the next build then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
+The project holds the program alone, in `.rattlebell/build/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build only compiles what changed. A clone or a pull can therefore not bring files into it. You can remove `.work/` while no `bell build` and no `bell prove` runs; the next one then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
 
-[bell prove](/docs/proving#where-it-keeps-its-files) keeps a folder of its own beside it, and [bell check](/docs/checking#bell-check) works in a new one below `.rattlebell/` of the project on each run. So the three run side by side. Only one `bell build` at a time works on a project: a second one ends with [project-busy](/docs/errors#work-folder-errors) before it writes anything.
+[bell prove](/docs/proving#where-it-keeps-its-files) keeps a folder of its own beside it, and [bell check](/docs/checking#bell-check) works in a new one below `.rattlebell/` of the project on each run. So the three run side by side. Only one `bell build` at a time works on a project: a second one ends with [project-busy](/docs/errors#work-folder-errors) and leaves the work of the first alone.
 
 On an x86-64 Linux machine with 4 CPUs, the first build of a small program with two dependencies took about 0.4 s, and one with nothing changed about 0.1 s.

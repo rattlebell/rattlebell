@@ -53,7 +53,7 @@ This code comes from [Platform checks](/docs/platform-checks#what-an-install-tak
 
 This code comes from `bell build` and `bell prove`:
 
-- `project-busy`: another `bell build`, or for `bell prove` another `bell prove`, works on this project, and the message names its process. Each of the two keeps [one work folder per project](/docs/building#where-it-keeps-its-files) in the store and lets one run at a time into it; the command ended before it wrote anything. The fix is to wait for the other run. Where that run is gone and `bell` could not tell, such as one in another container with the same home folder, delete the file the error names.
+- `project-busy`: another `bell build`, or for `bell prove` another `bell prove`, works on this project. The message names its process, or says that it runs on another host or in another container. Each of the two keeps [one work folder per project](/docs/building#where-it-keeps-its-files) in the store and lets one run at a time into it; the second one ends and leaves the work of the first alone. Two that start at the same moment may both end so. The fix is to wait for the other run. Where that run is gone and `bell` could not tell, such as one in a container that shares the home folder, delete the file the fix names.
 
 ## Store errors
 
