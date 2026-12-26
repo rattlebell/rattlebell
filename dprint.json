@@ -24,7 +24,6 @@
   "excludes": [
     "**/node_modules",
     "**/dist",
-    ".claude/worktrees",
     "pnpm-lock.yaml"
   ],
   "plugins": [
