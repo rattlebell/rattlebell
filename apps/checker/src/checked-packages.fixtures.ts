@@ -66,6 +66,8 @@ export const buildCheckedPackage = async (params: {
   dependencies: Record<string, string>;
   // The fields of rattlebell.json the package states otherwise than the registry lists it.
   manifestChanges?: Record<string, unknown>;
+  // Beside its manifest and its root file, each text by its path.
+  extraFiles?: Record<string, string>;
 }): Promise<CheckedPackage> =>
 {
   const manifest = {
@@ -76,7 +78,11 @@ export const buildCheckedPackage = async (params: {
     dependencies: params.dependencies,
     ...params.manifestChanges,
   };
-  const files = { 'rattlebell.json': JSON.stringify(manifest), 'src/lib.rt': `// The root of ${params.name}.\n` };
+  const files = {
+    'rattlebell.json': JSON.stringify(manifest),
+    'src/lib.rt': `// The root of ${params.name}.\n`,
+    ...params.extraFiles,
+  };
   const tarball = await buildGzipTarball({ files: files, entryPaths: Object.keys(files) });
 
   return {

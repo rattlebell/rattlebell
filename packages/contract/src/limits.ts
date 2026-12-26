@@ -34,6 +34,9 @@ export const SCOPE_MAX_LENGTH = GITHUB_LOGIN_MAX_LENGTH;
 // The programs of one package, the one of its root included. Each is proved with its package, within the one timeout of
 // the check.
 export const PACKAGE_PROGRAM_MAX_COUNT = 32;
+// One proved program a checker keeps, whose memory holds the whole file. The largest of the registry in December 2026
+// has 245 kB.
+export const PACKAGE_PROGRAM_MAX_BYTES = 50 * 1024 * 1024;
 
 export const UNPUBLISH_WINDOW_HOURS = 72;
 // In UTF-16 code units, as the length of a string counts, so an emoji of the astral planes counts twice.

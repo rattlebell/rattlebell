@@ -1,25 +1,25 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { ProofPackage, ProofProjectResult } from '@rattlebell/proof-system/proof-project';
-import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
+import type { CrateAnswer, ProofSystem, ProvedProgram } from '@rattlebell/proof-system/proof-system';
 
-import type { ProverJob } from './prover-job.ts';
+import type { ProverJob, ProverReport } from './prover-job.ts';
 
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, rename } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { unpackArchive } from '@rattlebell/archive/unpack';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { installedManifestSchema, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { buildNoVerdictAnswer, buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
+import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { createCargoRattle, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
 import { loadPackagePrograms } from '@rattlebell/proof-system/package-programs';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
-import { proverJobSchema } from './prover-job.ts';
+import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, proverJobSchema } from './prover-job.ts';
 
 // The Python of the image.
 const PYTHON_PATH = '/usr/bin/python3';
@@ -86,12 +86,58 @@ const formatProjectFault = (fault: Exclude<ProofProjectResult, { kind: 'built'; 
   }
 };
 
+const getRootAnswer = (job: ProverJob, answers: CrateAnswer[]): CheckAnswer =>
+{
+  const root = answers.find((crate) => crate.name === job.rootName);
+
+  if (root === undefined)
+  {
+    throw new Error(`The proof system answered nothing for the root ${job.rootName}.`);
+  }
+
+  return root.answer.state === 'undecided' && root.answer.cause.kind === 'timed-out'
+    ? buildTimedOutAnswer(job.timeoutSeconds)
+    : root.answer;
+};
+
+// Moves the file of each program to where the runner looks for it. One that does not move is reported and left out,
+// since its proof holds without the file.
+const collectPrograms = async (params: {
+  job: ProverJob;
+  provedPrograms: ProvedProgram[];
+  reportLine: (line: string) => void;
+}): Promise<ProverReport['programs']> =>
+{
+  const programs: ProverReport['programs'] = [];
+
+  for (const { name, filePath, integrity } of params.provedPrograms)
+  {
+    const targetFilePath = buildProvedProgramPath(params.job, name);
+    const moved = await attemptSystemCall(async () =>
+    {
+      await mkdir(dirname(targetFilePath), { recursive: true });
+      await rename(filePath, targetFilePath);
+    });
+
+    if (!moved.success)
+    {
+      params.reportLine(`the file of the program ${name} could not be moved: ${moved.error.code}`);
+
+      continue;
+    }
+
+    programs.push({ name: name, integrity: integrity });
+  }
+
+  return programs;
+};
+
 export const proveJob = async (params: {
   job: ProverJob;
   proofSystem: ProofSystem;
   now: () => number;
   reportLine: (line: string) => void;
-}): Promise<CheckAnswer> =>
+}): Promise<ProverReport> =>
 {
   const proofPackages: ProofPackage[] = [];
 
@@ -101,7 +147,7 @@ export const proveJob = async (params: {
 
     if (!unpacked.success)
     {
-      return buildNoVerdictAnswer(unpacked.error);
+      return buildNoVerdictReport(unpacked.error);
     }
 
     proofPackages.push(unpacked.value);
@@ -122,14 +168,14 @@ export const proveJob = async (params: {
 
   if (built.kind !== 'built')
   {
-    return buildNoVerdictAnswer(formatProjectFault(built));
+    return buildNoVerdictReport(formatProjectFault(built));
   }
 
   const secondsLeft = Math.floor((params.job.proofDeadlineMs - params.now()) / 1000);
 
   if (secondsLeft < 1)
   {
-    return buildTimedOutAnswer(params.job.timeoutSeconds);
+    return buildAnswerReport(buildTimedOutAnswer(params.job.timeoutSeconds));
   }
 
   const proofFolderPath = join(params.job.workFolderPath, 'proof');
@@ -146,29 +192,24 @@ export const proveJob = async (params: {
 
   if (!outcome.success)
   {
-    return buildNoVerdictAnswer(outcome.error.message);
+    return buildNoVerdictReport(outcome.error.message);
   }
 
-  const root = outcome.value.crates.find((crate) => crate.name === params.job.rootName);
-
-  if (root === undefined)
-  {
-    throw new Error(`The proof system answered nothing for the root ${params.job.rootName}.`);
-  }
-
-  if (root.answer.state === 'undecided' && root.answer.cause.kind === 'timed-out')
-  {
-    return buildTimedOutAnswer(params.job.timeoutSeconds);
-  }
-
-  return root.answer;
+  return {
+    answer: getRootAnswer(params.job, outcome.value.crates),
+    programs: await collectPrograms({
+      job: params.job,
+      provedPrograms: outcome.value.programs,
+      reportLine: params.reportLine,
+    }),
+  };
 };
 
-// The prover process: it reads its job from the file, prints one CheckAnswer to stdout, and answers the exit code.
+// The prover process: it reads its job from the file, prints one ProverReport to stdout, and answers the exit code.
 export const provePackage = async (jobFilePath: string): Promise<number> =>
 {
   const job = proverJobSchema.parse(JSON.parse(await readFile(jobFilePath, 'utf8')));
-  const answer = await proveJob({
+  const report = await proveJob({
     job: job,
     proofSystem: createCargoRattle({
       pythonPath: PYTHON_PATH,
@@ -182,7 +223,7 @@ export const provePackage = async (jobFilePath: string): Promise<number> =>
     },
   });
 
-  process.stdout.write(`${JSON.stringify(answer)}\n`);
+  process.stdout.write(`${JSON.stringify(report)}\n`);
 
   return 0;
 };

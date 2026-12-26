@@ -1,17 +1,21 @@
 import { z } from 'zod';
 
+import type { ProgramName } from './names.ts';
+
 import { archivePathSchema } from './archive-paths.ts';
 import { compilerIdentitySchema, knownCompilerMarkerSchema } from './compilers.ts';
 import { buildClosedSchema, buildKnownKindSchema, buildKnownListSchema } from './known-values.ts';
 import {
   CHECK_GOAL_MAX_COUNT,
   CHECK_SOURCE_MESSAGE_MAX_LENGTH,
+  PACKAGE_PROGRAM_MAX_BYTES,
+  PACKAGE_PROGRAM_MAX_COUNT,
   PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
   PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH,
   PLATFORM_CHECK_GOAL_MAX_LENGTH,
 } from './limits.ts';
 import { toolchainIntegritiesSchema } from './listed-toolchains.ts';
-import { packageNameSchema } from './names.ts';
+import { packageNameSchema, programNameSchema } from './names.ts';
 import { integritySchema, versionSchema } from './versions.ts';
 
 // The platform checks each published version itself, in a fresh task per check, by a proof with one compiler. It reads
@@ -238,19 +242,43 @@ export const latestChecksSchema = z.object({
 
 export type LatestChecks = z.infer<typeof latestChecksSchema>;
 
+export const checkedProgramSchema = z.object({
+  name: programNameSchema,
+  integrity: integritySchema,
+  sizeBytes: z.number().int().positive().max(PACKAGE_PROGRAM_MAX_BYTES),
+});
+
+export type CheckedProgram = z.infer<typeof checkedProgramSchema>;
+
+export const hasUniqueProgramNames = (programs: Pick<CheckedProgram, 'name'>[]): boolean =>
+{
+  return new Set(programs.map((program) => program.name)).size === programs.length;
+};
+
 // The answer of a checker to one check, which it writes once to the results bucket and the registry reads; at most
 // PLATFORM_CHECK_RESULT_MAX_BYTES. Closed, since the registry stores what stands here: it learns a new field before a
 // checker writes one.
-export const checkResultDocumentSchema = buildClosedSchema(checkIdentitySchema.extend({
-  formatVersion: z.literal(2),
-  provenance: checkProvenanceSchema,
-  answer: checkAnswerSchema,
-}));
+export const checkResultDocumentSchema = buildClosedSchema(
+  checkIdentitySchema.extend({
+    formatVersion: z.literal(2),
+    provenance: checkProvenanceSchema,
+    answer: checkAnswerSchema,
+    // The proved programs of an accepted version whose files the checker saved beside this document, each at the key of
+    // buildPlatformCheckProgramKey. Absent where it saved none, also where the save of a program failed.
+    programs: z.array(checkedProgramSchema).min(1).max(PACKAGE_PROGRAM_MAX_COUNT)
+      .refine(hasUniqueProgramNames, 'two programs have one name')
+      .optional(),
+  }),
+).refine(
+  (document) => document.programs === undefined || document.answer.state === 'accepted',
+  'programs stand beside an answer that is not accepted',
+);
 
 export type CheckResultDocument = z.infer<typeof checkResultDocumentSchema>;
 
 // The UserId STS answers for the role session of a checker task, such as `AROA…:<task id>`. It names the folder of the
-// result, so the policy of the task role grants the write of that one key through the variable aws:userid.
+// result and its programs, so the policy of the task role grants the write into that one folder through the variable
+// aws:userid.
 export const platformCheckCallerIdSchema = z.string()
   .regex(/^[\w+=,.@:-]+$/u)
   .brand<'PlatformCheckCallerId'>();
@@ -272,6 +300,16 @@ export const buildPlatformCheckResultKey = (params: {
 }): string =>
 {
   return `${params.resultFolder}/${params.callerId}/result.json`;
+};
+
+// The key of one proved program beside that document.
+export const buildPlatformCheckProgramKey = (params: {
+  resultFolder: PlatformCheckResultFolder;
+  callerId: PlatformCheckCallerId;
+  programName: ProgramName;
+}): string =>
+{
+  return `${params.resultFolder}/${params.callerId}/programs/${params.programName}`;
 };
 
 // A check as the package document lists it beside its version; the detail stays on its route.

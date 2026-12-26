@@ -5,11 +5,11 @@ import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { CheckerEnvironment } from './checker/environment.ts';
 import type { CheckerLogEvent, CheckerLogFacts } from './checker/log.ts';
-import type { CheckResultSave, RegistryObjectLoad } from './platform-check-storage.ts';
+import type { CheckObjectSave, ProgramFile, RegistryObjectLoad } from './platform-check-storage.ts';
 import type { ProverJob } from './prover-job.ts';
 import type { PlatformCheckRunEnd } from './run-platform-check.ts';
 
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -41,13 +41,14 @@ const STARTED_AT_MS = Date.UTC(2026, 11, 21, 9, 0);
 const COMPILER_KEY = formatCompilerKey(checkIdentity.compiler);
 
 // Stands for this program under its command prove: it keeps its arguments, its env, and its stdin, writes a line to
-// stderr, and prints the output the spec left for it.
+// stderr, leaves the programs the spec left for it in the work folder, and prints the output the spec left for it.
 const FAKE_PROGRAM_SCRIPT = `spec_folder="$1"
 shift
 printf '%s\\n' "$@" > "$spec_folder/arguments"
 env > "$spec_folder/env"
 cat > "$spec_folder/stdin"
 echo 'a line of the tool' >&2
+cp -R "$spec_folder/programs" "$HOME/work/programs"
 cat "$spec_folder/output"
 exit "$(cat "$spec_folder/exit")"
 `;
@@ -76,6 +77,8 @@ type SpecLogEntry = {
 type SpecRun = {
   end: PlatformCheckRunEnd;
   savedDocuments: CheckResultDocument[];
+  // Each saved program with whether the document stood already.
+  savedPrograms: { name: string; text: string; isAfterDocument: boolean; }[];
   logEntries: SpecLogEntry[];
   // null where the prover process was not started.
   job: ProverJob | null;
@@ -139,8 +142,12 @@ const loadJob = async (programFolderPath: string): Promise<ProverJob | null> =>
 };
 
 const runSpecCheck = async (params: {
-  // The line the prover process prints, as a value of JSON.
-  output?: unknown;
+  // The answer the prover process prints.
+  answer?: unknown;
+  // What it prints beside its answer.
+  outputFields?: Record<string, unknown>;
+  // The programs it leaves in the work folder, each text by its name.
+  programTexts?: Record<string, string>;
   exitCode?: number;
   parserTarball?: Buffer;
   toolchainAnswer?: FakeRegistryAnswer;
@@ -149,7 +156,9 @@ const runSpecCheck = async (params: {
   // Stands before the bucket of the registry.
   loadRegistryObject?: (key: string, signal: AbortSignal) => Promise<RegistryObjectLoad> | null;
   timeoutSeconds?: number;
-  save?: CheckResultSave;
+  save?: CheckObjectSave;
+  // null for a program that is saved.
+  saveProgram?: (program: ProgramFile, signal: AbortSignal) => CheckObjectSave | null;
   processesEnd?: ChildProcessOutcome;
 }): Promise<SpecRun> =>
 {
@@ -163,7 +172,16 @@ const runSpecCheck = async (params: {
   const programPath = join(programFolderPath, 'program.sh');
 
   await writeFile(programPath, FAKE_PROGRAM_SCRIPT);
-  await writeFile(join(programFolderPath, 'output'), `${JSON.stringify(params.output ?? acceptedAnswer)}\n`);
+  const output = { answer: params.answer ?? acceptedAnswer, programs: [], ...params.outputFields };
+
+  await writeFile(join(programFolderPath, 'output'), `${JSON.stringify(output)}\n`);
+  await mkdir(join(programFolderPath, 'programs'));
+
+  for (const [name, text] of Object.entries(params.programTexts ?? {}))
+  {
+    await writeFile(join(programFolderPath, 'programs', name), text);
+  }
+
   await writeFile(join(programFolderPath, 'exit'), String(params.exitCode ?? 0));
 
   const packages = await buildParserPackages();
@@ -189,6 +207,7 @@ const runSpecCheck = async (params: {
   ]);
 
   const savedDocuments: CheckResultDocument[] = [];
+  const savedPrograms: SpecRun['savedPrograms'] = [];
   const logEntries: SpecLogEntry[] = [];
   let wasProverRunAtProcessesEnd: boolean | null = null;
 
@@ -204,6 +223,23 @@ const runSpecCheck = async (params: {
           : { success: true, value: Readable.from([bytes]) };
 
         return params.loadRegistryObject?.(key, signal) ?? Promise.resolve(load);
+      },
+      saveProgram: (program, signal) =>
+      {
+        const refusal = params.saveProgram?.(program, signal) ?? null;
+
+        if (refusal !== null)
+        {
+          return Promise.resolve(refusal);
+        }
+
+        savedPrograms.push({
+          name: program.name,
+          text: program.bytes.toString('utf8'),
+          isAfterDocument: savedDocuments.length > 0,
+        });
+
+        return Promise.resolve({ success: true, value: null });
       },
       saveResultDocument: (document) =>
       {
@@ -236,6 +272,7 @@ const runSpecCheck = async (params: {
   return {
     end: end,
     savedDocuments: savedDocuments,
+    savedPrograms: savedPrograms,
     logEntries: logEntries,
     job: await loadJob(programFolderPath),
     wasProverRunAtProcessesEnd: wasProverRunAtProcessesEnd,
@@ -244,9 +281,14 @@ const runSpecCheck = async (params: {
   };
 };
 
-const buildSavedDocument = (answer: unknown): unknown =>
+const buildSavedDocument = (answer: unknown, fields: object = {}): unknown =>
 {
-  return { formatVersion: 2, ...checkIdentity, provenance: provenance, answer: answer };
+  return { formatVersion: 2, ...checkIdentity, provenance: provenance, answer: answer, ...fields };
+};
+
+const buildReportedProgram = (name: string, text: string): { name: string; integrity: string; } =>
+{
+  return { name: name, integrity: computeIntegrity(Buffer.from(text)) };
 };
 
 const buildNoVerdictDocument = (reason: unknown): unknown =>
@@ -323,10 +365,60 @@ describe('runPlatformCheck', () =>
     expect(run.end).toBe('result-saved');
   });
 
+  it('saves the file of each proved program before the result, and lists it there with its size', async () =>
+  {
+    const programs = [buildReportedProgram('2048', 'a game'), buildReportedProgram('serve', 'a server')];
+    const run = await runSpecCheck({
+      outputFields: { programs: programs },
+      programTexts: { 2048: 'a game', serve: 'a server', unreported: 'a file' },
+    });
+
+    expect(run.savedPrograms).toEqual([
+      { name: '2048', text: 'a game', isAfterDocument: false },
+      { name: 'serve', text: 'a server', isAfterDocument: false },
+    ]);
+    expect(run.savedDocuments).toEqual([
+      buildSavedDocument(acceptedAnswer, {
+        programs: [{ ...programs[0], sizeBytes: 6 }, { ...programs[1], sizeBytes: 8 }],
+      }),
+    ]);
+    expect(run.logEntries).toContainEqual({ event: 'step-ended', facts: { step: 'programs', durationMs: 0 } });
+  });
+
+  it('accepts a version whose programs it cannot save, lists none of them, and logs why', async () =>
+  {
+    const run = await runSpecCheck({
+      outputFields: {
+        programs: [buildReportedProgram('migrate', 'the proved bytes'), buildReportedProgram('serve', 'a server')],
+      },
+      programTexts: { migrate: 'other bytes', serve: 'a server' },
+      saveProgram: (program) => program.name === 'serve' ? { success: false, error: 'AccessDenied' } : null,
+    });
+
+    expect(run.end).toBe('result-saved');
+    expect(run.savedPrograms).toEqual([]);
+    expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
+    expect(run.logEntries.filter((entry) => entry.event === 'program-not-saved')).toEqual([
+      { event: 'program-not-saved', facts: { name: 'migrate', reason: 'its file is not the one the proof is of' } },
+      { event: 'program-not-saved', facts: { name: 'serve', reason: 'its file could not be saved: AccessDenied' } },
+    ]);
+  });
+
+  it('saves no program of a prover process whose processes did not end', async () =>
+  {
+    const run = await runSpecCheck({
+      outputFields: { programs: [buildReportedProgram('serve', 'a server')] },
+      programTexts: { serve: 'a server' },
+      processesEnd: { kind: 'timed-out', exitCode: null },
+    });
+
+    expect(run.savedPrograms).toEqual([]);
+  });
+
   it('takes no provenance from the prover process', async () =>
   {
     const run = await runSpecCheck({
-      output: { ...acceptedAnswer, provenance: { ...provenance, bellVersion: '9.9.9' } },
+      outputFields: { provenance: { ...provenance, bellVersion: '9.9.9' } },
     });
 
     expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
@@ -347,7 +439,7 @@ describe('runPlatformCheck', () =>
     {
       title: 'the prover process answers no verdict',
       run: {
-        output: {
+        answer: {
           state: 'undecided',
           cause: {
             kind: 'no-verdict',
