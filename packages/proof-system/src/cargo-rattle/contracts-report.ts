@@ -2,7 +2,7 @@ import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { ContractClause, ContractsOutcome, FunctionContract, ProofCrate } from '../proof-system.ts';
+import type { ContractClause, ContractsOutcome, FunctionContract } from '../proof-system.ts';
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
@@ -49,6 +49,7 @@ const functionLineSchema = z.object({
   path: z.string(),
   at: placeSchema,
   header: z.string(),
+  from_macro: z.boolean(),
   exported: z.boolean(),
   // A text, since a newer tool can know more of them.
   implementation: z.string(),
@@ -138,10 +139,10 @@ const toFunctionContract = (params: {
   };
 };
 
-// The compiler writes the functions of an allocator into each program.
-const isOutsideSources = (rootCrate: ProofCrate, functionPath: string): boolean =>
+// The compiler writes the functions of an allocator, by a macro of its own, into each crate with a main function.
+const isOutsideSources = (toolCrateName: string, line: FunctionLine): boolean =>
 {
-  return rootCrate.kind === 'program' && functionPath.startsWith(`${rootCrate.name}::__default_allocator::`);
+  return line.from_macro && line.path.startsWith(`${toolCrateName}::__default_allocator::`);
 };
 
 const takeFunctionLine = (params: {
@@ -162,7 +163,7 @@ const takeFunctionLine = (params: {
     functionLineCount: params.findings.functionLineCount + 1,
   };
 
-  if (isOutsideSources(params.toolProject.rootCrate, params.line.path))
+  if (isOutsideSources(crateLine.crate, params.line))
   {
     return { kind: 'found', findings: counted };
   }

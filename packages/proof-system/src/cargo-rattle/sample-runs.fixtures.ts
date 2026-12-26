@@ -599,6 +599,38 @@ const shapesFunctions: FunctionContract[] = [
   },
 ];
 
+const greetingMainFunctions: FunctionContract[] = [
+  {
+    crateName: greetingName,
+    path: 'acme__greeting::greeting_volume',
+    place: { path: 'src/lib.rt', line: 1, column: 1 },
+    signature: 'pub fn greeting_volume() -> u8',
+    parameters: [],
+    resultType: { written: 'u8', resolved: 'u8' },
+    clauses: [],
+    isComplete: true,
+    isTotal: false,
+    isPanicFree: false,
+    isAssumed: false,
+    isExported: true,
+  },
+  {
+    crateName: greetingName,
+    path: 'acme__greeting::main',
+    place: { path: 'src/lib.rt', line: 5, column: 1 },
+    signature: 'fn main()',
+    parameters: [],
+    // The exit code, which the tool names for a main function that writes no type.
+    resultType: { written: null, resolved: 'u8' },
+    clauses: [],
+    isComplete: true,
+    isTotal: false,
+    isPanicFree: false,
+    isAssumed: false,
+    isExported: false,
+  },
+];
+
 const contractsRuns: SampleRun[] = [
   buildProjectSample({
     title: 'reads the contract of each function of the sources, in their order',
@@ -606,6 +638,20 @@ const contractsRuns: SampleRun[] = [
     packages: [shapesPackage],
     method: 'loadContracts',
     expected: { success: true, value: { kind: 'loaded', functions: shapesFunctions } },
+  }),
+  buildProjectSample({
+    title: 'reads no function the compiler writes into a crate with a main function',
+    recordingName: 'contracts-of-main-loaded',
+    packages: [
+      buildGreetingPackage(`pub fn greeting_volume() -> u8 {
+    1
+}
+
+fn main() {}
+`),
+    ],
+    method: 'loadContracts',
+    expected: { success: true, value: { kind: 'loaded', functions: greetingMainFunctions } },
   }),
   buildProjectSample({
     title: 'names the errors of sources whose contracts the compiler cannot read',

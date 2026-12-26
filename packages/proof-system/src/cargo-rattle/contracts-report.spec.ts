@@ -33,6 +33,7 @@ const buildFunctionLine = (
     path: path,
     at: { file: file ?? 'acme__base/src/lib.rt', line: line ?? 1, column: 1 },
     header: 'fn volume()',
+    from_macro: false,
     exported: true,
     implementation: 'written',
     marks: [],
@@ -110,14 +111,31 @@ describe('readContractsOutcome', () =>
     expect(functions.map((entry) => entry.crateName)).toEqual(['acme__base', 'acme__middle', 'acme__top']);
   });
 
-  it('leaves out the allocator the compiler writes into a program', () =>
+  it.each([
+    { title: 'a program', project: specProgramProject, crateName: 'acme__app', file: 'acme__app/src/main.rt' },
+    {
+      title: 'a root with a main function',
+      project: specProject,
+      crateName: 'acme__top',
+      file: 'acme__top/src/lib.rt',
+    },
+    {
+      title: 'a library below it with a main function',
+      project: specProject,
+      crateName: 'acme__base',
+      file: 'acme__base/src/lib.rt',
+    },
+  ])('leaves out the allocator the compiler writes into $title', (testCase) =>
   {
     const outcome = readContractsOutcome(buildSpecToolRun({
-      reader: buildContractsReportReader(buildToolProject(specProgramProject)),
+      reader: buildContractsReportReader(buildToolProject(testCase.project)),
       lines: [
-        buildCrateLine('acme__app'),
-        buildFunctionLine('acme__app::main', { file: 'acme__app/src/main.rt' }),
-        buildFunctionLine('acme__app::__default_allocator::allocate', { file: 'acme__app/src/main.rt' }),
+        buildCrateLine(testCase.crateName),
+        buildFunctionLine(`${testCase.crateName}::main`, { file: testCase.file }),
+        buildFunctionLine(`${testCase.crateName}::__default_allocator::unnamed-definition-2`, {
+          file: testCase.file,
+          from_macro: true,
+        }),
         buildFinishedLine(2),
       ],
       end: null,
@@ -125,11 +143,11 @@ describe('readContractsOutcome', () =>
 
     expect(outcome).toMatchObject({
       success: true,
-      value: { kind: 'loaded', functions: [{ path: 'acme__app::main' }] },
+      value: { kind: 'loaded', functions: [{ path: `${testCase.crateName}::main` }] },
     });
   });
 
-  it('keeps a module of a library that has the name of that allocator', () =>
+  it('keeps a module of the sources that has the name of that allocator', () =>
   {
     const functions = loadSpecFunctions([
       buildCrateLine('acme__top'),
