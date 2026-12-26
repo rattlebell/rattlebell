@@ -1,16 +1,19 @@
 import type { ProofSystemIdentity } from '@rattlebell/contract/checks';
+import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CheckRun } from './cargo-rattle/check-report.ts';
 import type { ToolFolders } from './cargo-rattle/project-folder.ts';
 import type { ToolProject } from './cargo-rattle/tool-project.ts';
-import type { RunBound, ToolHost } from './cargo-rattle/tool-run.ts';
+import type { RunBound, ToolHost, ToolRun } from './cargo-rattle/tool-run.ts';
 import type {
   BuildOutcome,
+  BuiltProgram,
   ContractsOutcome,
   InstalledProofToolchain,
   InstalledToolchain,
   ProjectRun,
+  ProjectRunTimedOut,
   ProofOutcome,
   ProofRun,
   ProofSystem,
@@ -305,6 +308,84 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
   return { success: true, value: { crates: answers.value.crates, programs: programs } };
 };
 
+type ToolCommand = {
+  name: 'build' | 'check';
+  options: string[];
+};
+
+// The commands of the tool that build the project, one after the other. The compiler of a Mac makes a whole program at
+// once: its tool refuses to build a library, takes one program per call, and compiles a library alone with check.
+const listBuildCommands = (toolProject: ToolProject, target: CompilerTarget): ToolCommand[] =>
+{
+  if (target !== 'aarch64-darwin')
+  {
+    return [{ name: 'build', options: [] }];
+  }
+
+  const programs = listLinkedPrograms(toolProject);
+
+  return programs.length === 0
+    ? [{ name: 'check', options: [] }]
+    : programs.map(({ crateName }) => ({ name: 'build', options: ['--bin', crateName] }));
+};
+
+const listBuiltPrograms = (toolProject: ToolProject, folders: ToolFolders): BuiltProgram[] =>
+{
+  // A build puts no program above a library, so each has a name.
+  return listLinkedPrograms(toolProject).flatMap(({ crateName, name }) =>
+  {
+    return name === null ? [] : [{ name: name, filePath: join(folders.targetFolderPath, 'debug', crateName) }];
+  });
+};
+
+// Why a command of a build did not end well: the errors of the sources, the timeout, or an error of the machine.
+const explainFailedBuild = async (params: {
+  host: ToolHost;
+  run: ProjectRun;
+  prepared: PreparedProject;
+  bound: RunBound;
+  commandName: string;
+  build: ToolRun;
+}): Promise<BellResult<SourcesRejected | ProjectRunTimedOut>> =>
+{
+  const { end, errorLines } = params.build;
+
+  if (end.kind === 'timed-out')
+  {
+    return { success: true, value: end };
+  }
+
+  if (isToolInterrupted(end))
+  {
+    return {
+      success: false,
+      error: buildToolError(params.commandName, `it ${formatChildProcessOutcome(end)}`),
+    };
+  }
+
+  const check = await checkSources({
+    host: params.host,
+    toolchain: params.run.toolchain,
+    prepared: params.prepared,
+    bound: params.bound,
+  });
+
+  if (!check.success)
+  {
+    return check;
+  }
+
+  const refusal = readBuildRefusal({
+    toolProject: params.prepared.toolProject,
+    buildErrorLines: errorLines,
+    check: check.value,
+  });
+
+  return refusal.success
+    ? refusal
+    : { success: false, error: buildToolError(params.commandName, refusal.error) };
+};
+
 const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult<BuildOutcome>> =>
 {
   const bound = startRunBound(run.timeoutSeconds);
@@ -316,71 +397,52 @@ const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult
   }
 
   const { toolProject, folders } = opened.prepared;
-  const build = await runTool({
-    host: host,
-    toolchain: run.toolchain,
-    folders: folders,
-    toolArguments: ['build'],
-    bound: bound,
-    reportLine: (line) => reportToolLine(run, line),
-    takeOutputLine: (line) => reportToolLine(run, line),
-  });
+  const commands = listBuildCommands(toolProject, run.toolchain.compiler.target);
+  const errorLines: string[] = [];
 
-  if (!build.success)
+  for (const command of commands)
   {
-    return build;
-  }
-
-  const end = build.value.end;
-
-  if (end.kind === 'exited' && end.exitCode === 0)
-  {
-    // A build puts no program above a library, so each has a name.
-    const programs = listLinkedPrograms(toolProject).flatMap(({ crateName, name }) =>
-    {
-      return name === null ? [] : [{ name: name, filePath: join(folders.targetFolderPath, 'debug', crateName) }];
+    const build = await runTool({
+      host: host,
+      toolchain: run.toolchain,
+      folders: folders,
+      toolArguments: [command.name, ...command.options],
+      bound: bound,
+      reportLine: (line) => reportToolLine(run, line),
+      takeOutputLine: (line) => reportToolLine(run, line),
     });
 
-    return {
-      success: true,
-      value: { kind: 'built', programs: programs, functionCounts: findFunctionCounts(build.value.errorLines) },
-    };
+    if (!build.success)
+    {
+      return build;
+    }
+
+    const end = build.value.end;
+
+    if (end.kind !== 'exited' || end.exitCode !== 0)
+    {
+      return explainFailedBuild({
+        host: host,
+        run: run,
+        prepared: opened.prepared,
+        bound: bound,
+        commandName: command.name,
+        build: build.value,
+      });
+    }
+
+    errorLines.push(...build.value.errorLines);
   }
 
-  if (end.kind === 'timed-out')
-  {
-    return { success: true, value: end };
-  }
-
-  if (isToolInterrupted(end))
-  {
-    return { success: false, error: buildToolError('build', `it ${formatChildProcessOutcome(end)}`) };
-  }
-
-  const check = await checkSources({
-    host: host,
-    toolchain: run.toolchain,
-    prepared: opened.prepared,
-    bound: bound,
-  });
-
-  if (!check.success)
-  {
-    return check;
-  }
-
-  const refusal = readBuildRefusal({
-    toolProject: toolProject,
-    buildErrorLines: build.value.errorLines,
-    check: check.value,
-  });
-
-  if (!refusal.success)
-  {
-    return { success: false, error: buildToolError('build', refusal.error) };
-  }
-
-  return refusal;
+  return {
+    success: true,
+    value: {
+      kind: 'built',
+      programs: listBuiltPrograms(toolProject, folders),
+      // Each command counts the functions of the crates it shares with the others anew, so several give no whole.
+      functionCounts: commands.length === 1 ? findFunctionCounts(errorLines) : null,
+    },
+  };
 };
 
 const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResult<ContractsOutcome>> =>

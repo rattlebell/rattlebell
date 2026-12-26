@@ -10,11 +10,17 @@ import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createCargoRattle } from './cargo-rattle.ts';
 import { replayRecordedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
-import { appPackage, greetingPackage, shoutPackage } from './cargo-rattle/sample-packages.fixtures.ts';
+import {
+  addPrograms,
+  appPackage,
+  greetingPackage,
+  shoutPackage,
+  shoutWithProgramsPackage,
+} from './cargo-rattle/sample-packages.fixtures.ts';
 import { createSampleRun, runSample, sampleRuns } from './cargo-rattle/sample-runs.fixtures.ts';
 
 const PYTHON_PATH = '/usr/bin/python3';
@@ -353,6 +359,146 @@ describe('buildProject', () =>
     const result = await createSpecProofSystem(startTool).buildProject(run);
 
     expect(result).toEqual({ success: true, value: { kind: 'timed-out', timeoutSeconds: 60 } });
+  });
+});
+
+describe('buildProject with a toolchain for a Mac', () =>
+{
+  const createMacRun = async (samplePackages: SamplePackage[]): Promise<ProofRun> =>
+  {
+    const run = await createSpecRun(samplePackages);
+    const compiler = { ...run.toolchain.compiler, target: 'aarch64-darwin' as const };
+
+    return { ...run, toolchain: { ...run.toolchain, compiler: compiler } };
+  };
+
+  // Hands each start on, and keeps the arguments of the tool that are of the command itself.
+  const watchCommands = (startTool: StartTool): { startTool: StartTool; commands: string[][]; } =>
+  {
+    const commands: string[][] = [];
+
+    return {
+      startTool: (params) =>
+      {
+        commands.push(params.command.slice(3, params.command.indexOf('--offline')));
+
+        return startTool(params);
+      },
+      commands: commands,
+    };
+  };
+
+  const succeed: StartTool = () => Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+
+  it('names the one program it builds, since the tool refuses to build a library, and answers its counts', async () =>
+  {
+    const run = await createMacRun([greetingPackage, shoutPackage, appPackage]);
+    const watched = watchCommands((await replayRecordedRun('program-built')).startTool);
+
+    const result = await createSpecProofSystem(watched.startTool).buildProject(run);
+
+    expect(watched.commands).toEqual([['build', '--bin', 'acme__app']]);
+    expect(result).toMatchObject({
+      success: true,
+      value: {
+        kind: 'built',
+        programs: [{ name: 'app', filePath: join(run.workFolderPath, 'target', 'debug', 'acme__app') }],
+        functionCounts: { total: 3 },
+      },
+    });
+  });
+
+  it('builds several programs one after the other, by the names of their crates, and answers no counts', async () =>
+  {
+    const run = await createMacRun([greetingPackage, shoutWithProgramsPackage]);
+    const watched = watchCommands((params) =>
+    {
+      params.onLine(
+        'stderr',
+        'note: of 1 function: 0 proved by `cargo rattle prove`, 0 with a contract that no proof covers, 1 with no contract, 0 foreign',
+      );
+
+      return succeed(params);
+    });
+
+    const result = await createSpecProofSystem(watched.startTool).buildProject(run);
+
+    expect(watched.commands).toEqual([['build', '--bin', 'program'], ['build', '--bin', 'serve']]);
+    expect(result).toEqual({
+      success: true,
+      value: {
+        kind: 'built',
+        programs: [
+          { name: '2048', filePath: join(run.workFolderPath, 'target', 'debug', 'program') },
+          { name: 'serve', filePath: join(run.workFolderPath, 'target', 'debug', 'serve') },
+        ],
+        functionCounts: null,
+      },
+    });
+  });
+
+  it('checks a library without a program, and says what the compiler warns of', async () =>
+  {
+    const run = await createMacRun([greetingPackage, shoutPackage]);
+    const watched = watchCommands((params) =>
+    {
+      params.onLine('stderr', 'warning: unused variable: `volume`');
+
+      return succeed(params);
+    });
+    const lines: string[] = [];
+
+    const result = await createSpecProofSystem(watched.startTool).buildProject({
+      ...run,
+      reportLine: (line) =>
+      {
+        lines.push(line);
+      },
+    });
+
+    expect(watched.commands).toEqual([['check']]);
+    expect(result).toEqual({ success: true, value: { kind: 'built', programs: [], functionCounts: null } });
+    expect(lines).toEqual(['warning: unused variable: `volume`']);
+  });
+
+  it('stops at the first program the compiler rejects, and names the errors of the sources', async () =>
+  {
+    const programs = { serve: 'fn main() -> u8 {\n    missing()\n}\n', ship: 'fn main() {}\n' };
+    const run = await createMacRun([greetingPackage, addPrograms(shoutPackage, programs)]);
+    const watched = watchCommands((await replayRecordedRun('build-library-program-rejected')).startTool);
+
+    const result = await createSpecProofSystem(watched.startTool).buildProject(run);
+
+    expect(watched.commands).toEqual([['build', '--bin', 'serve'], expect.arrayContaining(['check'])]);
+    expect(result).toMatchObject({
+      success: true,
+      value: {
+        kind: 'sources-rejected',
+        errors: [{ crateName: 'acme__shout', place: { path: 'bins/serve/src/main.rt' } }],
+      },
+    });
+  });
+
+  it('gives all commands of a build one timeout', async () =>
+  {
+    const run = await createMacRun([greetingPackage, shoutWithProgramsPackage]);
+    const timeouts: (number | undefined)[] = [];
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() =>
+    {
+      vi.useRealTimers();
+    });
+
+    await createSpecProofSystem((params) =>
+    {
+      timeouts.push(params.timeout?.afterMs);
+      vi.setSystemTime(Date.now() + 1100);
+
+      return succeed(params);
+    }).buildProject(run);
+
+    expect(timeouts).toEqual([60_000, 59_000]);
   });
 });
 

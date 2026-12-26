@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import type { ImportedToolchain } from './listed-toolchains.ts';
+
 import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from './compilers.fixtures.ts';
 import {
   buildSpecImportedToolchain,
@@ -33,9 +35,14 @@ const toolchainWithoutKit = buildSpecImportedToolchain({
   proofKit: null,
 });
 
+const macToolchain: ImportedToolchain = {
+  ...toolchainWithoutKit,
+  compiler: { ...buildSpecFoundationCompiler('0.1.0-preview.9'), target: 'aarch64-darwin' },
+};
+
 describe('toolchainListSchema', () =>
 {
-  it('keeps an imported toolchain, one without a kit, one with its rebuild, and one the registry built', () =>
+  it('keeps an imported toolchain, one without a kit, one for a Mac, one with its rebuild, and one the registry built', () =>
   {
     const rebuild = { build: buildSpecToolchainBuild('rebuild-1'), compilerIntegrity: SPEC_COMPILER_INTEGRITY };
     const list = {
@@ -43,6 +50,7 @@ describe('toolchainListSchema', () =>
         { ...importedToolchain, rebuild: rebuild },
         importedToolchain,
         toolchainWithoutKit,
+        macToolchain,
         specBuiltToolchain,
       ],
     };
@@ -146,6 +154,14 @@ describe('findNewestInstallableToolchain', () =>
     const importedLater = { ...toolchainWithoutKit, importedAt: '2026-12-24T09:00:00.000Z' };
 
     expect(findNewestInstallableToolchain([importedLater, importedToolchain], 'x86_64-linux')).toBe(importedToolchain);
+  });
+
+  it('passes over a newer toolchain of another target', () =>
+  {
+    const toolchains = [macToolchain, importedToolchain];
+
+    expect(findNewestInstallableToolchain(toolchains, 'x86_64-linux')).toBe(importedToolchain);
+    expect(findNewestInstallableToolchain(toolchains, 'aarch64-darwin')).toBe(macToolchain);
   });
 
   it('passes over a toolchain the registry built and one of another distribution', () =>
