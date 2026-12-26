@@ -42,6 +42,12 @@ vi.mock('../lib/links.ts', async () =>
 
   return kit.fakeLinksModule;
 });
+vi.mock('../lib/rattle-manifest-file.ts', async () =>
+{
+  const kit = await import('../testing/dependency-commands.ts');
+
+  return kit.fakeRattleManifestFileModule;
+});
 
 const runInstall = (
   frozenLockfile: boolean | null,
