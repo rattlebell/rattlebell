@@ -1,6 +1,6 @@
 # Package index for cargo-rattle
 
-This page describes the package index of rattlebell for `cargo-rattle`, the build tool of the [Rattle Foundation](https://github.com/rattle-foundation/rattle): its files, which versions stand in it, and the field that rattlebell adds to each version. The registry does not serve the index yet.
+This page describes the package index of rattlebell for `cargo-rattle`, the build tool of the [Rattle Foundation](https://github.com/rattle-foundation/rattle): its files, which versions stand in it, what differs from an install with `bell`, and the field that rattlebell adds to each version. The registry does not serve the index yet.
 
 The files follow `rfcs/0000-package-index.md` of the repository of the Foundation at its release `v0.1.0-preview.3`, and the reader of that release where it differs from the text. `bell` does not read this index.
 
@@ -34,7 +34,7 @@ The format cannot name every version and every package, and `cargo-rattle` canno
 - `cargo rattle add <name>` takes the newest version in the index, and adds none of its dependencies.
 - `cargo rattle update` moves each package in `packages` of your `Rattle.json` to the newest version compatible with the listed one: the same first number, or the same first two while the first is 0. With a name, it moves that package alone.
 - A package that either `update` moves or adds only because another one requires it goes to the least version in the index that meets the requirement. It stands in `packages` from then on, so the next `cargo rattle update` without a name moves it to the newest compatible version too.
-- `update` passes over a newer version of a package it was asked to move when the index cannot meet a requirement of that version itself, and refuses when any other requirement stays unmet.
+- `update` passes over a newer version of a package it was asked to move when a requirement of that version itself cannot be met: the index holds no version for it, or a package you list would have to move to an incompatible one. It refuses when any other requirement stays unmet.
 
 **The minimum release age.** `bell` holds back a version younger than the [minimum release age](/docs/dependencies#minimum-release-age), 72 hours by default. The index lists a version as soon as the platform accepts it, so `cargo-rattle` takes it at once.
 
