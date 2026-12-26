@@ -12,7 +12,7 @@ import {
   buildCountingSource,
   buildFixtureEntryBlocks,
   buildGzipTarball,
-  buildPaxSizeBlock,
+  buildPaxBlock,
   buildRawGzipTarball,
   buildToolchainTarball,
   buildZstdArchive,
@@ -405,7 +405,7 @@ describe('readArchiveEntries', () =>
       name: 'a pax size that is no whole number of bytes',
       bytes: buildRawGzipTarball({
         blocks: [
-          buildPaxSizeBlock({ sizeBytes: 1.5, isGlobal: false }),
+          buildPaxBlock({ fields: { size: 1.5 }, isGlobal: false }),
           ...buildFixtureEntryBlocks({ path: 'a.md', type: 'File', mode: 0o644, body: 'a' }),
         ],
       }),
@@ -414,8 +414,8 @@ describe('readArchiveEntries', () =>
       name: 'a global pax size that differs from the local one',
       bytes: buildRawGzipTarball({
         blocks: [
-          buildPaxSizeBlock({ sizeBytes: 1, isGlobal: true }),
-          buildPaxSizeBlock({ sizeBytes: 64 * 1024, isGlobal: false }),
+          buildPaxBlock({ fields: { size: 1 }, isGlobal: true }),
+          buildPaxBlock({ fields: { size: 64 * 1024 }, isGlobal: false }),
           ...buildFixtureEntryBlocks({ path: 'big.md', type: 'File', mode: 0o644, body: 'a'.repeat(64 * 1024) }),
         ],
       }),
