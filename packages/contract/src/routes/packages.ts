@@ -8,6 +8,7 @@ import { keywordQuerySchema } from '../keywords.ts';
 import { ARCHIVE_FILE_MAX_COUNT } from '../limits.ts';
 import { packageNameSchema, scopeSchema } from '../names.ts';
 import { packageDocumentSchema } from '../package-document.ts';
+import { packageScoreReadingSchema, packageScoreSchema } from '../package-scores.ts';
 import {
   latestPlatformChecksSchema,
   platformCheckIdentitySchema,
@@ -21,10 +22,12 @@ import { buildOffsetCursorSchema } from './offset-cursor.ts';
 import type { RouteGroup } from './entry.ts';
 
 // The lists of packages in one generation of checks: the routes a bell up to 0.8.0 calls and the ones that replace them
-// differ in the field of the check state alone, its name and its values.
-const buildPackageListSchemas = <TNullableState extends z.ZodRawShape, TState extends z.ZodRawShape>(params: {
-  nullableState: TNullableState;
-  // The same field for a list whose latestVersion is never null.
+// differ in the field of the check state, its name and its values, and in the fields only the new ones hold.
+const buildPackageListSchemas = <TOwnFields extends z.ZodRawShape, TState extends z.ZodRawShape>(params: {
+  // The check state of latestVersion for a reader without a pin, null exactly when latestVersion is null, and every
+  // other field of this generation alone.
+  ownFields: TOwnFields;
+  // The check state for a list whose latestVersion is never null.
   state: TState;
 }) =>
 {
@@ -34,15 +37,21 @@ const buildPackageListSchemas = <TNullableState extends z.ZodRawShape, TState ex
     description: z.string(),
     // The newest version that is published and not yanked; null when there is none.
     latestVersion: versionSchema.nullable(),
-    // The state of latestVersion for a reader without a pin; null exactly when latestVersion is null.
-    ...params.nullableState,
+    ...params.ownFields,
     updatedAt: z.iso.datetime(),
     // The weeklyDownloads of getPackageDownloads.
     weeklyDownloads: downloadCountSchema,
   });
 
+  const datedSummarySchema = summarySchema.extend({
+    // The earliest publishedAt over all versions of the package, the yanked and the unpublished ones included, so no
+    // later change of a version moves the package.
+    firstPublishedAt: z.iso.datetime(),
+  });
+
   return {
     summary: summarySchema,
+    datedSummary: datedSummarySchema,
     page: z.object({ packages: z.array(summarySchema), nextCursor: z.string().nullable() }),
     trending: z.object({
       // The most weeklyDownloads first. A package whose weeklyDownloads is 0 or whose latestVersion is null is absent.
@@ -51,11 +60,7 @@ const buildPackageListSchemas = <TNullableState extends z.ZodRawShape, TState ex
         ...params.state,
       })),
       // The latest firstPublishedAt first. A package whose latestVersion is null is listed too.
-      newest: z.array(summarySchema.extend({
-        // The earliest publishedAt over all versions of the package, the yanked and the unpublished ones included, so
-        // no later change of a version moves the package.
-        firstPublishedAt: z.iso.datetime(),
-      })),
+      newest: z.array(datedSummarySchema),
     }),
   };
 };
@@ -63,7 +68,7 @@ const buildPackageListSchemas = <TNullableState extends z.ZodRawShape, TState ex
 // The state is what getVersionPlatformCheckState gives for the platform checks of the version, the newest toolchain
 // first.
 const platformCheckedListSchemas = buildPackageListSchemas({
-  nullableState: { latestVersionPlatformCheckState: platformCheckStateSchema.nullable() },
+  ownFields: { latestVersionPlatformCheckState: platformCheckStateSchema.nullable() },
   state: { latestVersionPlatformCheckState: platformCheckStateSchema },
 });
 
@@ -75,7 +80,12 @@ export type TrendingPackages = z.infer<typeof platformCheckedListSchemas.trendin
 
 // The state is what getVersionCheckState of package-document.ts gives for the version.
 const packageListSchemas = buildPackageListSchemas({
-  nullableState: { latestVersionCheckState: versionCheckStateSchema.nullable() },
+  ownFields: {
+    latestVersionCheckState: versionCheckStateSchema.nullable(),
+    // The score of the newest version the platform accepted, which can be older than latestVersion; null without one,
+    // and from a registry that sends no score.
+    score: packageScoreSchema.nullable().default(null),
+  },
   state: { latestVersionCheckState: versionCheckStateSchema },
 });
 
@@ -83,8 +93,13 @@ export const packageListingSchema = packageListSchemas.summary;
 
 export type PackageListing = z.infer<typeof packageListingSchema>;
 
+export const datedPackageListingSchema = packageListSchemas.datedSummary;
+
+export type DatedPackageListing = z.infer<typeof datedPackageListingSchema>;
+
 export const packageListingPageSchema = packageListSchemas.page;
 
+/** @deprecated Replaced by PackageRankingPage. */
 export type TrendingPackageList = z.infer<typeof packageListSchemas.trending>;
 
 const packageSearchSchema = z.object({
@@ -148,8 +163,19 @@ export const packagesRoutes = {
     request: packageSearchSchema,
     response: platformCheckedListSchemas.page,
   },
+  // The score of the newest version the platform accepted, with the levels behind it; not-found when the registry holds
+  // no package of that name.
+  getPackageScore: {
+    kind: 'json',
+    method: 'GET',
+    path: '/packages/:name/score',
+    accepts: [],
+    request: z.object({ name: packageNameSchema }),
+    response: packageScoreReadingSchema,
+  },
   // At most TRENDING_PACKAGE_MAX_COUNT packages in each list, equal ones by name. Packages of every owner and of every
-  // check state appear, the examples too; a reader that shows fewer picks them itself. A new ranking is a new field.
+  // check state appear, the examples too; a reader that shows fewer picks them itself.
+  /** @deprecated Replaced by rankPackages. */
   getTrendingPackageList: {
     kind: 'json',
     method: 'GET',
