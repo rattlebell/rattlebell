@@ -85,3 +85,12 @@ export const TRENDING_PACKAGE_MAX_COUNT = 50;
 // The entries in each list of getLatestChecks and of the old getLatestPlatformChecks, bound by no schema either, for
 // the same reason.
 export const LATEST_PLATFORM_CHECK_MAX_COUNT = 20;
+
+// The longest display name of a package, @scope/name.
+export const PACKAGE_SEARCH_TEXT_MAX_LENGTH = SCOPE_MAX_LENGTH + PACKAGE_LOCAL_NAME_MAX_LENGTH + 2;
+export const PACKAGE_SEARCH_WORD_MAX_COUNT = 8;
+// The packages in one answer of findPackages and the similar ones beside them, bound by no schema either.
+export const PACKAGE_SEARCH_PAGE_SIZE = 20;
+export const SIMILAR_PACKAGE_MAX_COUNT = 5;
+// Where the last page of a search starts, so no request makes the registry rank and skip more.
+export const PACKAGE_SEARCH_OFFSET_MAX = 200;

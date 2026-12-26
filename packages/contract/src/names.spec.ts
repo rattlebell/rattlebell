@@ -16,6 +16,7 @@ import {
   packageNameSchema,
   parsePackageDisplayName,
   parsePackageName,
+  removePackageScope,
   toPackageNamePrefix,
 } from './names.ts';
 import { versionSchema } from './versions.ts';
@@ -147,6 +148,19 @@ describe('getPackageScope', () =>
 
     expect(scoped.success && getPackageScope(scoped.value)).toBe('my_org');
     expect(flat.success && getPackageScope(flat.value)).toBeNull();
+  });
+});
+
+describe('removePackageScope', () =>
+{
+  it.each([
+    ['my_org__file_path', 'file_path'],
+    ['file_path', 'file_path'],
+    ['my_org__', ''],
+    ['', ''],
+  ])('maps %j to %j', (text, local) =>
+  {
+    expect(removePackageScope(text)).toBe(local);
   });
 });
 

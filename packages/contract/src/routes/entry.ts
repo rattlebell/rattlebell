@@ -19,8 +19,10 @@ export type JsonRouteEntry = {
   // Below API_BASE_PATH, with one `:field` segment per path parameter, each a field of the request.
   path: string;
   // Empty for a public route. A public GET answers with an ETag and `no-cache`, so the edge asks again at every
-  // read; every other route answers `no-store`.
+  // read, unless it names maxAgeSeconds; every other route answers `no-store`.
   accepts: TokenKind[];
+  // On a public GET alone: for how long the edge and the client may show an answer again without asking.
+  maxAgeSeconds?: number;
   // One flat object: the path parameters by name, the other fields from the query of a GET or a DELETE and from the
   // JSON body of a POST.
   request: z.ZodType;
