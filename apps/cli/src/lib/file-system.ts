@@ -361,6 +361,21 @@ export const deleteFolderTree = async (folderPath: string): Promise<void> =>
   await rm(folderPath, { recursive: true, force: true });
 };
 
+// As deleteFolderTree; a missing folder counts as deleted.
+export const deleteFolder = async (folderPath: string): Promise<BellResult<null>> =>
+{
+  return attemptFileSystemCall({
+    action: 'delete the folder',
+    path: folderPath,
+    call: async () =>
+    {
+      await deleteFolderTree(folderPath);
+
+      return null;
+    },
+  });
+};
+
 // Deletes what the folder holds and keeps the folder itself. A link or a file in its place goes instead, and what the
 // link leads to stays.
 export const emptyFolder = async (folderPath: string): Promise<void> =>

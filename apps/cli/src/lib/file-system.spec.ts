@@ -14,6 +14,7 @@ import {
   createFolder,
   createProjectFolder,
   deleteFiles,
+  deleteFolder,
   deleteFolderTree,
   emptyFolder,
   loadFileTextIfPresent,
@@ -400,6 +401,33 @@ describe('deleteFolderTree', () =>
   it('accepts a missing folder', async () =>
   {
     await expect(deleteFolderTree(join(testFolderPath, 'missing'))).resolves.toBeUndefined();
+  });
+});
+
+describe('deleteFolder', () =>
+{
+  it('removes a tree whose folders are read-only, and counts a missing one as deleted', async () =>
+  {
+    const folderPath = join(testFolderPath, 'folder');
+
+    await mkdir(join(folderPath, 'inner'), { recursive: true });
+    await chmod(folderPath, 0o555);
+
+    expect(await deleteFolder(folderPath)).toEqual({ success: true, value: null });
+    expect(await isPathPresent(folderPath)).toBe(false);
+    expect(await deleteFolder(folderPath)).toEqual({ success: true, value: null });
+  });
+
+  it('answers file-system-failed naming a path below a file', async () =>
+  {
+    const filePath = join(testFolderPath, 'file.txt');
+
+    await writeFile(filePath, 'content');
+
+    const error = getSpecError(await deleteFolder(join(filePath, 'folder')));
+
+    expect(error.code).toBe('file-system-failed');
+    expect(error.message).toContain(`could not delete the folder ${join(filePath, 'folder')}`);
   });
 });
 

@@ -62,7 +62,8 @@ const attemptFolderCall = async <T>(folderPath: string, call: () => Promise<T>):
 };
 
 // Copies the sources of the crate below one folder of its package, and answers their paths within the package. An entry
-// is read as it stands, so a link is neither a file nor a folder here and never followed.
+// is read as it stands, so a link is neither a file nor a folder here and never followed. A pack leaves out each entry
+// whose name starts with a dot, so none is a source, and no copy walks into the folder .rattlebell of a project below.
 const copySourceFolder = async (params: {
   crate: ProofCrate;
   crateFolderPath: string;
@@ -74,6 +75,11 @@ const copySourceFolder = async (params: {
 
   for (const entry of entries)
   {
+    if (entry.name.startsWith('.'))
+    {
+      continue;
+    }
+
     const relativePath = `${params.relativeFolderPath}/${entry.name}`;
 
     if (entry.isDirectory())

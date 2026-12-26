@@ -8,8 +8,7 @@ import type { ProjectRun } from '@rattlebell/proof-system/proof-system';
 import type { CompilerCommandText, CompilerRoute } from './host.ts';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
-import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
+import { buildSpecCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
@@ -42,16 +41,7 @@ const setUpRun = async (): Promise<SpecRun> =>
   return {
     run: {
       project: {
-        crates: [{
-          name: packageNameSchema.parse('app'),
-          version: versionSchema.parse('1.0.0'),
-          kind: 'library',
-          folderPath: crateFolderPath,
-          rootFilePath: 'src/lib.rt',
-          dependencyNames: [],
-          unprovedModules: [],
-          axioms: [],
-        }],
+        crates: [buildSpecCrate({ name: 'app', folderPath: crateFolderPath })],
       },
       toolchain: {
         compiler: specLockedRelease.compiler,

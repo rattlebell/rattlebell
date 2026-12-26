@@ -1,11 +1,10 @@
 import { chmod, lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { ProofCrate, ProofProject } from '@rattlebell/proof-system/proof-system';
+import type { ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
-import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
+import { buildSpecCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import type { InstalledProjectFiles } from './project-files.ts';
@@ -21,30 +20,12 @@ type SpecProject = {
   projectFolderPath: string;
 };
 
-const buildSpecCrate = (params: {
-  name: string;
-  folderPath: string;
-  dependencyNames: string[];
-}): ProofCrate =>
-{
-  return {
-    name: packageNameSchema.parse(params.name),
-    version: versionSchema.parse('1.0.0'),
-    kind: 'library',
-    folderPath: params.folderPath,
-    rootFilePath: 'src/lib.rt',
-    dependencyNames: params.dependencyNames.map((name) => packageNameSchema.parse(name)),
-    unprovedModules: [],
-    axioms: [],
-  };
-};
-
 // The project app above the packages of the names.
 const buildSpecProject = (spec: SpecProject, packageNames: string[]): ProofProject =>
 {
   const packages = packageNames.map((name) =>
   {
-    return buildSpecCrate({ name: name, folderPath: join(spec.folderPath, name), dependencyNames: [] });
+    return buildSpecCrate({ name: name, folderPath: join(spec.folderPath, name) });
   });
 
   return {
@@ -129,7 +110,7 @@ describe('saveRattleManifestFile', () =>
     await rm(sourcePath);
     await writeFile(sourcePath, 'changed geometry');
 
-    expect(getSpecValue(await saveSpecFile(spec, ['geometry']))).toEqual({ kind: 'unchanged' });
+    expect(getSpecValue(await saveSpecFile(spec, ['geometry']))).toEqual({ kind: 'written' });
     expect(await readProjectFile(spec, 'Rattle.json')).toBe(expectedText);
     expect(await readProjectFile(spec, '.rattlebell/rattle/geometry/src/lib.rt')).toBe('changed geometry');
   });
@@ -154,6 +135,34 @@ describe('saveRattleManifestFile', () =>
 
     expect(await readdir(join(spec.projectFolderPath, '.rattlebell'))).toEqual(['rattle']);
     expect(await readdir(join(spec.projectFolderPath, '.rattlebell/rattle'))).toEqual(['geometry']);
+  });
+
+  it('copies no copy of its own for a project below the sources of its dependency', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const projectFolderPath = join(folderPath, 'src/app');
+    const project: ProofProject = {
+      crates: [
+        buildSpecCrate({ name: 'geometry', folderPath: folderPath }),
+        buildSpecCrate({ name: 'app', folderPath: projectFolderPath, dependencyNames: ['geometry'] }),
+      ],
+    };
+
+    await writeFolderFiles(folderPath, { 'src/lib.rt': 'geometry', 'src/app/src/lib.rt': 'app' });
+
+    const saveAndListCopies = async (): Promise<string[]> =>
+    {
+      getSpecValue(await saveRattleManifestFile({ projectFolderPath: projectFolderPath, project: project }));
+
+      const paths = await readdir(join(projectFolderPath, '.rattlebell/rattle'), { recursive: true });
+
+      return paths.toSorted();
+    };
+
+    const firstPaths = await saveAndListCopies();
+
+    expect(firstPaths).toContain('geometry/src/app/src/lib.rt');
+    expect(await saveAndListCopies()).toEqual(firstPaths);
   });
 
   it('leaves the manifest and the folders as they were when the sources of a package cannot be read', async () =>

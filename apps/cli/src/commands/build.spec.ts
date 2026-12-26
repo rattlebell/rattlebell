@@ -8,6 +8,7 @@ import type { BuildOutcome, ProjectRun } from '@rattlebell/proof-system/proof-sy
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 
+import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { BuildResult } from './build.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -41,12 +42,6 @@ describe('buildCommand', () =>
   {
     const proofSystem = createSpecProofSystem({ buildProject: (run) => buildSpecProgram(run, 'first') });
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
-    const workFolderPath = getSpecValue(
-      await project.context.store.createProjectWorkFolder({
-        projectFolderPath: project.projectFolderPath,
-        name: 'build',
-      }),
-    );
     const outputPath = join(project.projectFolderPath, '.rattlebell/build/app');
 
     const result = getSpecValue(await buildCommand.run(INPUT, project.context));
@@ -56,7 +51,7 @@ describe('buildCommand', () =>
     expect(await readFile(outputPath, 'utf8')).toBe('first');
     expect(await loadPermissionBits(outputPath)).toBe(0o755);
     expect(proofSystem.buildRuns).toMatchObject([{
-      workFolderPath: workFolderPath,
+      workFolderPath: expect.stringMatching(/\/\.work\/[0-9a-f]{64}\/build$/u) as unknown,
       timeoutSeconds: null,
       project: { crates: [{ name: 'geometry' }, { name: 'app' }] },
       toolchain: { integrities: { proofKitIntegrity: null } },
@@ -106,6 +101,32 @@ describe('buildCommand', () =>
     getSpecValue(await buildCommand.run(INPUT, project.context));
 
     expect(await readFile(join(project.projectFolderPath, '.rattlebell/build/app'), 'utf8')).toBe('second');
+  });
+
+  it('refuses a second build of the project while the first one runs, and builds again after it', async () =>
+  {
+    const outcomesMeanwhile: BellResult<BuildResult>[] = [];
+    const proofSystem: SpecProofSystem = createSpecProofSystem({
+      buildProject: async (run) =>
+      {
+        if (proofSystem.buildRuns.length === 1)
+        {
+          outcomesMeanwhile.push(await buildCommand.run(INPUT, project.context));
+        }
+
+        return buildSpecProgram(run, 'program');
+      },
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+
+    getSpecValue(await buildCommand.run(INPUT, project.context));
+
+    expect(outcomesMeanwhile).toMatchObject([{ success: false, error: { code: 'project-busy' } }]);
+    expect(proofSystem.buildRuns).toHaveLength(1);
+
+    getSpecValue(await buildCommand.run(INPUT, project.context));
+
+    expect(proofSystem.buildRuns).toHaveLength(2);
   });
 
   it('answers no program for a root that is a library', async () =>

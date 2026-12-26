@@ -1,47 +1,13 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import type { ProofCrate } from './proof-system.ts';
-
-import { packageNameSchema } from '@rattlebell/contract/names';
+import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { rattleManifestSchema } from '@rattlebell/contract/rattle-manifest';
-import { versionSchema } from '@rattlebell/contract/versions';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { buildToolProject } from './cargo-rattle/tool-project.ts';
+import { buildSpecCrate } from './proof-crate.fixtures.ts';
 import { buildRattleManifest, copyCrateSources } from './rattle-project.ts';
-
-const buildSpecCrate = (params: {
-  name: string;
-  kind: ProofCrate['kind'];
-  folderPath?: string;
-  dependencyNames?: string[];
-}): ProofCrate =>
-{
-  return {
-    name: packageNameSchema.parse(params.name),
-    version: versionSchema.parse('1.2.0'),
-    kind: params.kind,
-    folderPath: params.folderPath ?? `/packages/${params.name}`,
-    rootFilePath: params.kind === 'program' ? 'src/main.rt' : 'src/lib.rt',
-    dependencyNames: (params.dependencyNames ?? []).map((name) => packageNameSchema.parse(name)),
-    unprovedModules: [],
-    axioms: [],
-  };
-};
-
-const createSpecFolder = async (): Promise<string> =>
-{
-  const folderPath = await mkdtemp(join(tmpdir(), 'rattle-project-spec-'));
-
-  onTestFinished(async () =>
-  {
-    await rm(folderPath, { recursive: true, force: true });
-  });
-
-  return folderPath;
-};
 
 const writeSpecFiles = async (folderPath: string, filePaths: string[]): Promise<void> =>
 {
@@ -52,8 +18,13 @@ const writeSpecFiles = async (folderPath: string, filePaths: string[]): Promise<
   }
 };
 
-const geometry = buildSpecCrate({ name: 'geometry', kind: 'library' });
-const app = buildSpecCrate({ name: 'app', kind: 'program', dependencyNames: ['geometry'] });
+const geometry = buildSpecCrate({ name: 'geometry', folderPath: '/packages/geometry' });
+const app = buildSpecCrate({
+  name: 'app',
+  folderPath: '/packages/app',
+  kind: 'program',
+  dependencyNames: ['geometry'],
+});
 
 describe('buildRattleManifest', () =>
 {
@@ -61,12 +32,12 @@ describe('buildRattleManifest', () =>
   {
     const manifest = buildRattleManifest(
       { crates: [geometry, app] },
-      (crate) => crate.name === app.name ? '.' : `copies/${crate.name}`,
+      (crate, rootCrate) => crate.name === rootCrate.name ? '.' : `copies/${crate.name}`,
     );
 
     expect(rattleManifestSchema.parse(manifest)).toEqual({
       name: 'app',
-      version: '1.2.0',
+      version: '1.0.0',
       crates: {
         geometry: { path: 'copies/geometry', deps: ['std'] },
         app: { path: '.', deps: ['std', 'geometry'] },
@@ -90,7 +61,7 @@ describe('buildToolProject', () =>
 
     expect(JSON.parse(toolProject.generatedFiles[0]?.text ?? '')).toEqual({
       name: 'geometry',
-      version: '1.2.0',
+      version: '1.0.0',
       crates: {
         geometry: { path: 'geometry', deps: ['std'] },
         proof_root: { path: 'proof_root', deps: ['std', 'geometry'] },
@@ -103,7 +74,7 @@ describe('copyCrateSources', () =>
 {
   it('copies the sources a proof reads and answers their paths', async () =>
   {
-    const folderPath = await createSpecFolder();
+    const folderPath = await createTemporaryFolder();
     const packageFolderPath = join(folderPath, 'package');
     const copyFolderPath = join(folderPath, 'copy');
 
@@ -114,12 +85,14 @@ describe('copyCrateSources', () =>
       'proofs/Lib.antt',
       'README.md',
       'src/notes.md',
+      'src/.draft.rt',
+      'src/.rattlebell/rattle/text/src/lib.rt',
       'rattlebell.json',
     ]);
     await symlink(join(packageFolderPath, 'README.md'), join(packageFolderPath, 'src', 'linked.rt'));
 
     const copiedPaths = await copyCrateSources(
-      buildSpecCrate({ name: 'geometry', kind: 'library', folderPath: packageFolderPath }),
+      buildSpecCrate({ name: 'geometry', folderPath: packageFolderPath }),
       copyFolderPath,
     );
     const entries = await readdir(copyFolderPath, { recursive: true, withFileTypes: true });

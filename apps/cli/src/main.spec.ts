@@ -20,6 +20,7 @@ import { createCredentialsStore } from './lib/credentials.ts';
 import { buildProcessContext, loadRegistryToken, runBell } from './main.ts';
 import { getSpecValue } from './testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch } from './testing/command-context.ts';
+import { specLockedRelease } from './testing/compiler-release.ts';
 import { buildHeadlessTerminalOutput, buildRecordedTerminalOutput } from './testing/terminal-output.ts';
 import { buildFakeUpdateNoticeSources } from './testing/update-notice-sources.ts';
 
@@ -700,5 +701,21 @@ describe('buildProcessContext', () =>
     expect(context.bellVersion).toBe(
       await loadManifestVersion(join(import.meta.dirname, '..', 'package.json')),
     );
+  });
+
+  it('keeps both stores at absolute paths for a relative RATTLEBELL_HOME', async () =>
+  {
+    const context = getSpecValue(
+      await buildProcessContext({
+        askPerson: null,
+        env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: './rh' },
+        registryUrl: 'https://r.test',
+        report: () => undefined,
+      }),
+    );
+    const homePath = join(process.cwd(), 'rh');
+
+    expect(context.store.rootFolderPath).toBe(join(homePath, 'store'));
+    expect(context.compilers.getFolderPath(specLockedRelease).startsWith(join(homePath, 'compilers'))).toBe(true);
   });
 });

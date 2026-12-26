@@ -56,13 +56,13 @@ const getRootCrate = (project: ProofProject): ProofCrate =>
 export const buildRattleManifest = (
   project: ProofProject,
   // Relative to the folder of the manifest, with forward slashes; `.` for that folder itself.
-  getCratePath: (crate: ProofCrate) => string,
+  getCratePath: (crate: ProofCrate, rootCrate: ProofCrate) => string,
 ): RattleManifest =>
 {
   const rootCrate = getRootCrate(project);
   const crates: RattleManifest['crates'] = Object.fromEntries(project.crates.map((crate) =>
   {
-    return [crate.name, buildManifestCrate(getCratePath(crate), crate.dependencyNames)];
+    return [crate.name, buildManifestCrate(getCratePath(crate, rootCrate), crate.dependencyNames)];
   }));
 
   return { name: rootCrate.name, version: rootCrate.version, crates: crates };
