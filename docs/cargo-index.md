@@ -25,6 +25,19 @@ The format cannot name every version and every package, and `cargo-rattle` canno
 - a version that requires such a version or such a package;
 - a version without an archive for `cargo-rattle`, or with one over 32 MiB.
 
+## What differs from an install with bell
+
+`bell` chooses versions by two rules that `cargo-rattle` does not know.
+
+**Versions accepted together.** `bell` takes only versions the platform [accepted together](/docs/platform-checks#versions-accepted-together). `cargo-rattle` goes by `requires` alone, so it can put versions together that no check of the platform proved together. So run `cargo rattle prove` on your own project: it runs the proofs on your own machine, with the versions the project holds. [Yanked](#a-yanked-version) versions aside, the tool picks them like this:
+
+- `cargo rattle add <name>` takes the newest version in the index, and adds none of its dependencies.
+- `cargo rattle update` moves each package in `packages` of your `Rattle.json` to the newest version compatible with the listed one: the same first number, or the same first two while the first is 0. With a name, it moves that package alone.
+- A package that either `update` moves or adds only because another one requires it goes to the least version in the index that meets the requirement. It stands in `packages` from then on, so the next `cargo rattle update` without a name moves it to the newest compatible version too.
+- `update` passes over a newer version of a package it was asked to move when the index cannot meet a requirement of that version itself, and refuses when any other requirement stays unmet.
+
+**The minimum release age.** `bell` holds back a version younger than the [minimum release age](/docs/dependencies#minimum-release-age), 72 hours by default. The index lists a version as soon as the platform accepts it, so `cargo-rattle` takes it at once.
+
 ## The record of a version
 
 Each version is one line of the file, the oldest version first. Spread over several lines for reading, a record looks like this:
@@ -78,4 +91,4 @@ A [yanked](/docs/unpublishing#yanking) version keeps its record, and a second on
 
 `proof_system` is `null` where the registry does not name it.
 
-The field speaks of its own version alone, not of the versions in `requires`. The platform checks each of those by itself, so one may be missing from the index: `cargo rattle update` then takes the next compatible version that stands in it, and refuses when there is none. The field is the word of the registry about a check it ran, not a proof: `cargo rattle prove` runs the proofs of a project on your own machine.
+The field speaks of its own version alone, not of the versions in `requires`. The platform checks each of those by itself, so one may be missing from the index; [What differs from an install with bell](#what-differs-from-an-install-with-bell) says what `cargo-rattle` takes then. The field is the word of the registry about a check it ran, not a proof.
