@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { VersionYank } from '@rattlebell/contract/index-document';
+import type { VersionYank } from '@rattlebell/contract/package-document';
 
 import type { UpdateResult } from './update.ts';
 
@@ -242,7 +242,7 @@ rattlebell.lock is unchanged.`);
     expect(updated.platform).toEqual(emptyLockedPlatformReport);
     expect(updateCommand.text(updated)).toBe(`Moved json from 1.0.0 to 1.1.0.
 Wrote rattlebell.lock.
-Took json 1.1.0; passed over 1.2.0 (pending at the platform).`);
+Took json 1.1.0; passed over 1.2.0 (its check at the platform still runs).`);
   });
 
   it('leaves a named package of failedProofDependencies at the version of its entry, though a newer one is accepted', async () =>

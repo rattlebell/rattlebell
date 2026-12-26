@@ -1,15 +1,15 @@
-import type { IndexDocument, IndexVersion } from '@rattlebell/contract/index-document';
+import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { findNewestResolvableVersion } from '@rattlebell/contract/index-document';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { findNewestResolvableVersion, getVersionCheckState } from '@rattlebell/contract/package-document';
 
 import type { Command } from '../command.ts';
 
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 
 export type InfoResult = {
-  document: IndexDocument;
+  document: PackageDocument;
   // null when the registry did not answer the downloads, such as one that predates their route.
   weeklyDownloads: number | null;
 };
@@ -28,7 +28,7 @@ const formatWeeklyDownloadsLines = (weeklyDownloads: number | null): string[] =>
 
 // The repository and the keywords of the version the package page details; none without a version that is
 // published and not yanked.
-const formatCurrentVersionLines = (versions: IndexVersion[]): string[] =>
+const formatCurrentVersionLines = (versions: PackageVersion[]): string[] =>
 {
   const current = findNewestResolvableVersion(versions);
 
@@ -43,7 +43,7 @@ const formatCurrentVersionLines = (versions: IndexVersion[]): string[] =>
   ];
 };
 
-const formatVersionPublishLine = (version: IndexVersion): string =>
+const formatVersionPublishLine = (version: PackageVersion): string =>
 {
   const line = `  ${version.version} ${version.state} ${version.publishedAt}`;
 
@@ -55,16 +55,16 @@ const formatVersionPublishLine = (version: IndexVersion): string =>
   return `${line} by ${version.publisher.githubLogin} with a ${version.publisher.tokenKind} token`;
 };
 
-const formatVersionLine = (version: IndexVersion): string =>
+const formatVersionLine = (version: PackageVersion): string =>
 {
-  const line = formatVersionPublishLine(version);
+  const line = `${formatVersionPublishLine(version)}, platform check: ${getVersionCheckState(version)}`;
 
   if (version.yank === null)
   {
     return line;
   }
 
-  return `${line} yanked ${version.yank.yankedAt}: ${version.yank.message}`;
+  return `${line}, yanked ${version.yank.yankedAt}: ${version.yank.message}`;
 };
 
 export const infoCommand: Command<'info', InfoResult> = {
@@ -78,7 +78,7 @@ export const infoCommand: Command<'info', InfoResult> = {
     }
 
     const [document, downloads] = await Promise.all([
-      context.registry.packages.getIndexDocument({ name: name.value }),
+      context.registry.packages.getPackageDocument({ name: name.value }),
       context.registry.downloads.getPackageDownloads({ name: name.value }),
     ]);
 

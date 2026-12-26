@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { IndexVersion, VersionYank } from '@rattlebell/contract/index-document';
+import type { PackageVersion, VersionYank } from '@rattlebell/contract/package-document';
 
-import { platformCheckSchema } from '@rattlebell/contract/platform-checks';
+import { checkRunSchema } from '@rattlebell/contract/checks';
+import { formatCompilerKey } from '@rattlebell/contract/compilers';
 
 import type { SpecPlatform } from '../testing/index-versions.ts';
 import type { AddResult } from './add.ts';
@@ -16,6 +17,7 @@ import {
   buildSpecIntegrity,
   buildSpecLockfile,
   buildSpecManifest,
+  buildSpecPinnedLockfile,
   buildSpecPinnedManifest,
   emptyLockfileYankReport,
   publishSpecPackage,
@@ -25,9 +27,9 @@ import {
 import {
   buildSpecIndexDocumentFromVersions,
   buildSpecIndexVersion,
-  SPEC_OTHER_RATTLE_REVISION,
-  SPEC_RATTLE_REVISION,
   specAcceptedElsewhere,
+  specCompiler,
+  specOtherCompiler,
 } from '../testing/index-versions.ts';
 import { addCommand } from './add.ts';
 import { formatInstallSummary } from './install.ts';
@@ -74,7 +76,7 @@ type FailedProofRun = {
   isUnsafe?: boolean;
   // null for a run without a person.
   answer?: string | null;
-  // The state and what belongs to it of the run the registry answers, or the error of the load.
+  // The progress and what belongs to it of the run the registry answers, or the error of the load.
   detail?: Record<string, unknown> | BellError;
   // What happens to the project while the question waits.
   editProject?: () => void;
@@ -88,16 +90,30 @@ type FailedProofOutcome = {
 
 const FILE_PATH_VERSION = '@acme/file_path@1.4.0';
 
-const goalFailedDetail = {
-  state: 'refused',
-  finishedAt: '2026-12-02T00:00:00.000Z',
-  refusal: {
-    kind: 'goal-failed',
-    step: 'theorem',
-    goal: 'sum_positive',
-    place: { path: 'src/lib.rt', line: 12, column: 5 },
-  },
+const buildFinishedDetail = (answer: Record<string, unknown>): Record<string, unknown> =>
+{
+  return {
+    progress: 'finished',
+    finishedAt: '2026-12-02T00:00:00.000Z',
+    dependencies: {},
+    answer: answer,
+    provenance: null,
+    checkerImage: null,
+  };
 };
+
+const goalsUnprovedDetail = buildFinishedDetail({
+  state: 'refused',
+  cause: {
+    kind: 'goals-unproved',
+    goals: [{
+      place: { path: 'src/lib.rt', line: 12, column: 5 },
+      functionName: 'sum_positive',
+      message: 'postcondition might not hold',
+    }],
+    goalCount: 1,
+  },
+});
 
 const detailLoadError: BellError = {
   code: 'registry-unreachable',
@@ -110,7 +126,7 @@ const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<FailedPro
 {
   const context = buildSpecCommandContext();
   const detailRequests: unknown[] = [];
-  const detail = params.detail ?? goalFailedDetail;
+  const detail = params.detail ?? goalsUnprovedDetail;
   const answer = params.answer === undefined ? '@acme/file_path' : params.answer;
   const person = answer === null ? null : buildSpecPerson(answer, params.editProject);
 
@@ -126,7 +142,7 @@ const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<FailedPro
         ...context.registry,
         packages: {
           ...context.registry.packages,
-          getPlatformCheck: (request) =>
+          getCheckRun: (request) =>
           {
             detailRequests.push(request);
 
@@ -136,9 +152,10 @@ const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<FailedPro
                 ? { success: false, error: detail as BellError }
                 : {
                   success: true,
-                  value: platformCheckSchema.parse({
-                    ...request,
-                    dependencies: {},
+                  value: checkRunSchema.parse({
+                    name: request.name,
+                    version: request.version,
+                    compiler: specCompiler,
                     queuedAt: '2026-12-01T00:00:00.000Z',
                     ...detail,
                   }),
@@ -321,7 +338,7 @@ ${formatInstallSummary(added.install)}`);
       buildSpecPinnedManifest({ json: '^1.0.0', yaml: '^0.3.0', acme__file_path: '^1.4.0' }),
     ]);
     expect(specWorld.savedLockfiles).toEqual([
-      buildSpecLockfile({
+      buildSpecPinnedLockfile({
         json: buildLockedRegistryPackage('json', '1.3.2'),
         yaml: buildLockedRegistryPackage('yaml', '0.3.0'),
         acme__file_path: buildLockedRegistryPackage('acme__file_path', '1.4.0'),
@@ -370,7 +387,9 @@ ${formatInstallSummary(added.install)}`);
   });
 });
 
-const FAILURE_TEXT = '@acme/file_path 1.4.0 is refused in the theorem step, goal sum_positive at src/lib.rt:12:5.';
+const GOALS_TEXT = `is refused, with 1 unproved goal:
+  src/lib.rt:12:5 in sum_positive: postcondition might not hold`;
+const FAILURE_TEXT = `@acme/file_path 1.4.0 ${GOALS_TEXT}`;
 const RETRY_COMMAND = 'bell add @acme/file_path@1.4.0 --allow-failed-proof';
 
 const publishFilePath = (platform: SpecPlatform): void =>
@@ -415,7 +434,7 @@ describe('addCommand with --allow-failed-proof', () =>
     const result = getSpecValue(added);
 
     expect(detailRequests).toEqual([
-      { name: 'acme__file_path', version: '1.4.0', rattle: SPEC_RATTLE_REVISION, target: 'x86_64-linux' },
+      { name: 'acme__file_path', version: '1.4.0', compiler: formatCompilerKey(specCompiler) },
     ]);
     expect(listSpecNoticeTexts(specWorld.events)[0]).toBe(FAILURE_TEXT);
     expect(questions).toEqual([
@@ -524,25 +543,25 @@ describe('addCommand with --allow-failed-proof', () =>
 
   it.each([
     {
-      title: 'a goal',
-      refusal: goalFailedDetail.refusal,
-      text: FAILURE_TEXT,
-    },
-    {
       title: 'a refused dependency',
-      refusal: { kind: 'dependency-refused', name: 'acme__geometry', version: '1.2.0' },
-      text: '@acme/file_path 1.4.0 is refused, since its dependency @acme/geometry 1.2.0 is refused.',
+      cause: { kind: 'dependency-refused', name: 'acme__geometry', version: '1.2.0' },
+      text: '@acme/file_path 1.4.0 is refused, since its dependency @acme/geometry 1.2.0 is refused',
     },
     {
-      title: 'an open assumption',
-      refusal: { kind: 'assumption-open', assumptions: [{ kind: 'foreign', name: 'clock::now' }] },
-      text: '@acme/file_path 1.4.0 is refused, since nothing proves clock::now (a foreign function).',
+      title: 'a source the compiler rejects',
+      cause: {
+        kind: 'source-rejected',
+        message: 'mismatched types',
+        place: { path: 'src/lib.rt', line: 3, column: 1 },
+      },
+      text:
+        '@acme/file_path 1.4.0 is refused, since the compiler rejects its source at src/lib.rt:3:1: mismatched types',
     },
-  ])('shows $title that failed', async ({ refusal, text }) =>
+  ])('shows $title that failed', async ({ cause, text }) =>
   {
     publishFilePath('refused');
 
-    await runFailedProofAdd({ detail: { ...goalFailedDetail, refusal: refusal } });
+    await runFailedProofAdd({ detail: buildFinishedDetail({ state: 'refused', cause: cause }) });
 
     expect(listSpecNoticeTexts(specWorld.events)[0]).toBe(text);
   });
@@ -550,16 +569,16 @@ describe('addCommand with --allow-failed-proof', () =>
   it.each([
     { title: 'without a pin', manifest: buildSpecManifest({}) },
     { title: 'with another pin', manifest: buildSpecPinnedManifest({}) },
-  ])('names the Rattle of the check $title', async ({ manifest }) =>
+  ])('names the compiler of the check $title', async ({ manifest }) =>
   {
-    publishFilePath([{ rattle: SPEC_OTHER_RATTLE_REVISION, state: 'refused' }]);
+    publishFilePath([{ compiler: specOtherCompiler, state: 'refused' }]);
     specWorld.manifest = manifest;
 
     const { detailRequests } = await runFailedProofAdd();
 
-    expect(detailRequests).toMatchObject([{ rattle: SPEC_OTHER_RATTLE_REVISION }]);
+    expect(detailRequests).toMatchObject([{ compiler: formatCompilerKey(specOtherCompiler) }]);
     expect(listSpecNoticeTexts(specWorld.events)[0]).toBe(
-      `${FAILURE_TEXT} It was checked with Rattle fedcba9, which this project does not pin.`,
+      `@acme/file_path 1.4.0, checked with Rattle Foundation 0.1.0-preview.2, which this project does not pin, ${GOALS_TEXT}`,
     );
   });
 
@@ -599,6 +618,8 @@ describe('addCommand with --allow-failed-proof', () =>
     { title: 'accepted', platform: 'accepted', command: '`bell add @acme/file_path@1.4.0`' },
     { title: 'pending', platform: 'pending', command: '`bell add @acme/file_path@1.4.0 --unsafe`' },
     { title: 'undecided', platform: 'undecided', command: '`bell add @acme/file_path@1.4.0 --unsafe`' },
+    { title: 'uncheckable', platform: 'uncheckable', command: '`bell add @acme/file_path@1.4.0 --unsafe`' },
+    { title: 'not checked', platform: 'not-checked', command: '`bell add @acme/file_path@1.4.0 --unsafe`' },
     {
       title: 'accepted elsewhere',
       platform: specAcceptedElsewhere,
@@ -615,18 +636,22 @@ describe('addCommand with --allow-failed-proof', () =>
     expect([questions, detailRequests, specWorld.writes]).toEqual([[], [], []]);
   });
 
-  it('names --unsafe for a version the platform does not check', async () =>
+  it('says that a version the platform cannot check has no failed proof', async () =>
   {
-    publishSpecPackage('acme__file_path', ['1.4.0'], { isCheckedByPlatform: false, platforms: { '1.4.0': null } });
+    publishFilePath('uncheckable');
 
     const { added } = await runFailedProofAdd();
 
-    expect(added).toMatchObject({ success: false, error: { code: 'invalid-request' } });
-    expect(added.success ? null : added.error.fix).toContain('`bell add @acme/file_path@1.4.0 --unsafe`');
-    expect(specWorld.writes).toEqual([]);
+    expect(added).toMatchObject({
+      success: false,
+      error: {
+        message:
+          'The platform did not refuse @acme/file_path 1.4.0, so there is no failed proof to allow: the platform cannot check it, which is no fault found in it.',
+      },
+    });
   });
 
-  it.each<{ title: string; versions: IndexVersion[]; message: string; }>([
+  it.each<{ title: string; versions: PackageVersion[]; message: string; }>([
     { title: 'not listed', versions: [], message: '@acme/file_path 1.4.0 is not listed by its registry.' },
     {
       title: 'unpublished',
@@ -664,17 +689,26 @@ describe('addCommand with --allow-failed-proof', () =>
       },
     },
     {
-      title: 'reads another state',
-      detail: { state: 'pending' },
+      title: 'waits for its next run',
+      detail: { progress: 'queued' },
       error: {
         code: 'version-not-accepted',
         message:
-          'The registry lists @acme/file_path 1.4.0 as refused, but its latest check is pending and shows no failure, so there is nothing to allow yet.',
+          'The registry lists @acme/file_path 1.4.0 as refused, but its latest check is queued and shows no failure, so there is nothing to allow yet.',
       },
     },
     {
-      title: 'has a refusal of an unknown kind',
-      detail: { ...goalFailedDetail, refusal: { kind: 'moon-phase' } },
+      title: 'has another answer',
+      detail: buildFinishedDetail({ state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 60 } }),
+      error: {
+        code: 'version-not-accepted',
+        message:
+          'The registry lists @acme/file_path 1.4.0 as refused, but its latest check is undecided and shows no failure, so there is nothing to allow yet.',
+      },
+    },
+    {
+      title: 'has a cause of an unknown kind',
+      detail: buildFinishedDetail({ state: 'refused', cause: { kind: 'moon-phase' } }),
       error: {
         code: 'version-not-accepted',
         fix: `Update bell to its newest version, then run \`${RETRY_COMMAND}\` again.`,
@@ -702,7 +736,7 @@ describe('addCommand with --allow-failed-proof', () =>
       error: {
         code: 'confirmation-required',
         message:
-          `${FAILURE_TEXT} Nobody confirmed the entry of @acme/file_path 1.4.0 in failedProofDependencies, because the command runs without a person at a terminal. Nothing was changed.`,
+          `${FAILURE_TEXT}\nNobody confirmed the entry of @acme/file_path 1.4.0 in failedProofDependencies, because the command runs without a person at a terminal. Nothing was changed.`,
         fix:
           `Run \`${RETRY_COMMAND}\` at a terminal and answer the question with @acme/file_path. An AI agent stops here and leaves the answer to its user.`,
       },

@@ -4,7 +4,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { bellErrorStatus } from '@rattlebell/contract/errors';
-import { yankedVersionSchema } from '@rattlebell/contract/index-document';
+import { yankedVersionSchema } from '@rattlebell/contract/package-document';
 
 import type { YankResult } from './yank.ts';
 
