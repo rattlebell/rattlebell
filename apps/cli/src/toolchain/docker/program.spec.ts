@@ -135,6 +135,7 @@ const runSpecProgram = async (path: string): Promise<SpecDockerRun> =>
     env: { DATABASE_PASSWORD: SECRET, PATH: path },
     stdin: 'closed',
     commandText: 'bell run',
+    platform: 'darwin',
     startProgram: (program) => runForegroundProcess({ ...program, isInterruptShared: true }),
     reportPort: (port) =>
     {

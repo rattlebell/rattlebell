@@ -17,16 +17,26 @@ describe('dockerProbeOutcomeToError', () =>
 {
   it('returns null when docker version exits with 0', () =>
   {
-    expect(dockerProbeOutcomeToError({ kind: 'exited', exitCode: 0 }, 'bell check')).toBeNull();
+    expect(dockerProbeOutcomeToError({
+      outcome: { kind: 'exited', exitCode: 0 },
+      commandText: 'bell check',
+      platform: 'linux',
+    })).toBeNull();
   });
 
-  it('answers docker-not-found when docker is not on the PATH', () =>
+  it.each([
+    { platform: 'darwin', product: 'Docker Desktop' },
+    { platform: 'linux', product: 'Docker Engine' },
+  ])('answers docker-not-found on $platform with $product when docker is not on the PATH', (testCase) =>
   {
-    expect(dockerProbeOutcomeToError({ kind: 'not-started', errorCode: 'ENOENT' }, 'bell check')).toEqual({
+    expect(dockerProbeOutcomeToError({
+      outcome: { kind: 'not-started', errorCode: 'ENOENT' },
+      commandText: 'bell check',
+      platform: testCase.platform,
+    })).toEqual({
       code: 'docker-not-found',
-      message: 'bell check runs the Rattle compiler in Docker on this machine, and finds no `docker` on the PATH.',
-      fix:
-        'Install Docker Desktop, or Docker Engine on Linux, so that `docker` is on the PATH, then run `bell check` again.',
+      message: 'The Rattle compiler runs in Docker on this machine, and no `docker` is on the PATH.',
+      fix: `Install ${testCase.product}, so that \`docker\` is on the PATH, then run \`bell check\` again.`,
     });
   });
 
@@ -37,13 +47,28 @@ describe('dockerProbeOutcomeToError', () =>
     { outcome: { kind: 'not-started', errorCode: 'EACCES' }, text: 'could not start: EACCES' },
   ])('answers docker-not-running when docker version $text', (testCase) =>
   {
-    const error = dockerProbeOutcomeToError(testCase.outcome, 'bell check');
+    expect(dockerProbeOutcomeToError({
+      outcome: testCase.outcome,
+      commandText: 'bell check',
+      platform: 'darwin',
+    })).toEqual({
+      code: 'docker-not-running',
+      message: `\`docker version\` ${testCase.text}`,
+      fix: 'Start Docker Desktop and wait until `docker version` shows a Server. Then run `bell check` again.',
+    });
+  });
 
-    expect(error?.code).toBe('docker-not-running');
-    expect(error?.message).toContain('bell check runs the Rattle compiler in Docker');
-    expect(error?.message).toContain(`\`docker version\` ${testCase.text}`);
-    expect(error?.fix).toContain('add the user to the group docker');
-    expect(error?.fix).toContain('Then run `bell check` again.');
+  it('names the engine and the group docker on Linux alone', () =>
+  {
+    expect(
+      dockerProbeOutcomeToError({
+        outcome: { kind: 'exited', exitCode: 1 },
+        commandText: 'bell check',
+        platform: 'linux',
+      })?.fix,
+    ).toBe(
+      'Start the Docker engine and wait until `docker version` shows a Server. If Docker reports a permission denied on its socket, add the user to the group docker. Then run `bell check` again.',
+    );
   });
 });
 

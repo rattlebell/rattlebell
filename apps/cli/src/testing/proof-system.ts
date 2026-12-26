@@ -9,6 +9,7 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type {
   BuildOutcome,
   CrateAnswer,
+  FunctionCounts,
   ProjectRun,
   ProofRun,
   ProofSystem,
@@ -112,6 +113,14 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   };
 };
 
+export const specFunctionCounts: FunctionCounts = {
+  total: 3751,
+  proved: 0,
+  contractWithoutProof: 1606,
+  withoutContract: 2145,
+  foreign: 0,
+};
+
 // Leaves the program where the proof system does, below its work folder.
 export const buildSpecProgram = async (run: ProjectRun, content: string): Promise<BellResult<BuildOutcome>> =>
 {
@@ -119,7 +128,10 @@ export const buildSpecProgram = async (run: ProjectRun, content: string): Promis
   await writeFile(programFilePath, content);
   await chmod(programFilePath, 0o755);
 
-  return { success: true, value: { kind: 'built', programFilePath: programFilePath } };
+  return {
+    success: true,
+    value: { kind: 'built', programFilePath: programFilePath, functionCounts: specFunctionCounts },
+  };
 };
 
 const addSpecRelease = async (compilers: CompilerStore): Promise<void> =>

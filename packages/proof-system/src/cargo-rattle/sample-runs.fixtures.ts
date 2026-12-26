@@ -8,6 +8,7 @@ import type {
   ContractType,
   CrateAnswer,
   FunctionContract,
+  FunctionCounts,
   InstalledProofToolchain,
   ProofOutcome,
   ProofRun,
@@ -355,6 +356,27 @@ pub fn process_id() -> i32 {
   }),
 ];
 
+const buildLibraryBuilt = (counts: Pick<FunctionCounts, 'contractWithoutProof' | 'withoutContract'>): {
+  success: true;
+  value: BuildOutcome;
+} =>
+{
+  return {
+    success: true,
+    value: {
+      kind: 'built',
+      programFilePath: null,
+      functionCounts: {
+        total: counts.contractWithoutProof + counts.withoutContract,
+        proved: 0,
+        contractWithoutProof: counts.contractWithoutProof,
+        withoutContract: counts.withoutContract,
+        foreign: 0,
+      },
+    },
+  };
+};
+
 const buildRuns: SampleRun[] = [
   // Its answer alone names a path below the work folder, so no builder makes it.
   {
@@ -367,7 +389,11 @@ const buildRuns: SampleRun[] = [
     {
       return {
         success: true,
-        value: { kind: 'built', programFilePath: join(workFolderPath, 'target', 'debug', 'acme__app') },
+        value: {
+          kind: 'built',
+          programFilePath: join(workFolderPath, 'target', 'debug', 'acme__app'),
+          functionCounts: { total: 3, proved: 0, contractWithoutProof: 2, withoutContract: 1, foreign: 0 },
+        },
       };
     },
   },
@@ -376,21 +402,21 @@ const buildRuns: SampleRun[] = [
     recordingName: 'library-built',
     packages: [greetingPackage, shoutPackage],
     method: 'buildProject',
-    expected: { success: true, value: { kind: 'built', programFilePath: null } },
+    expected: buildLibraryBuilt({ contractWithoutProof: 2, withoutContract: 0 }),
   }),
   buildProjectSample({
     title: 'builds a crate that includes a file beside its code',
     recordingName: 'included-text-built',
     packages: [greetingTextPackage],
     method: 'buildProject',
-    expected: { success: true, value: { kind: 'built', programFilePath: null } },
+    expected: buildLibraryBuilt({ contractWithoutProof: 0, withoutContract: 1 }),
   }),
   buildProjectSample({
     title: 'builds a crate that includes a file of Bazel',
     recordingName: 'included-bazel-file-built',
     packages: [greetingBazelFilePackage],
     method: 'buildProject',
-    expected: { success: true, value: { kind: 'built', programFilePath: null } },
+    expected: buildLibraryBuilt({ contractWithoutProof: 0, withoutContract: 1 }),
   }),
   buildProjectSample({
     title: 'names the errors of a build the compiler rejects',
@@ -450,7 +476,7 @@ pub fn shout_volume() -> u8 {
     recordingName: 'library-allocator-built',
     packages: [greetingAllocatorPackage],
     method: 'buildProject',
-    expected: { success: true, value: { kind: 'built', programFilePath: null } },
+    expected: buildLibraryBuilt({ contractWithoutProof: 1, withoutContract: 0 }),
   }),
   buildProjectSample({
     title: 'rejects the build of a program above a library with an allocator of its own, which it cannot link',

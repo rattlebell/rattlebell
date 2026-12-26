@@ -2,16 +2,25 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { Command, ReportCommandEvent } from '../command.ts';
+import type { Block, OutputReader } from '../output/blocks.ts';
 import type { OpenedProofRun } from '../toolchain/project-run.ts';
 
 import { lstat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-
 import { attemptFileSystemCallTolerating, createFileWhole, createFolder } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
-import { formatCheckAnswer, formatUnprovedGoals } from '../resolve/answer-text.ts';
+import { buildAside, buildNext, buildNote, parseAsideProse } from '../output/blocks.ts';
+import {
+  buildProvedBlock,
+  buildUnprovedBlock,
+  isEveryPackageAccepted,
+  isUnreachedPackage,
+  listPackageLines,
+  listPersonPackageBlocks,
+  listUnreachedBlocks,
+} from '../output/proof-report.ts';
+import { countUnprovedGoals, describeProofAnswer, formatTrust } from '../resolve/answer-text.ts';
 import { openProofRun } from '../toolchain/project-run.ts';
 
 export type ProveResult = {
@@ -152,19 +161,6 @@ const isProofsRootMissing = async (projectFolderPath: string): Promise<boolean> 
   return stats.success && stats.value === null;
 };
 
-const getOpenGoalCount = (crate: CrateAnswer): number =>
-{
-  return crate.answer.state === 'refused' && crate.answer.cause.kind === 'goals-unproved'
-    ? crate.answer.cause.goalCount
-    : 0;
-};
-
-// Nothing is wrong with such a package, and a run that does not end at another one decides it.
-const isUnreachedPackage = (crate: CrateAnswer): boolean =>
-{
-  return crate.answer.state === 'undecided' && crate.answer.cause.kind === 'not-reached';
-};
-
 // The packages without a proof for another cause than an open goal, of their own or of another package.
 const listStoppedPackages = (packages: CrateAnswer[]): CrateAnswer[] =>
 {
@@ -184,39 +180,43 @@ const listStoppedPackages = (packages: CrateAnswer[]): CrateAnswer[] =>
   });
 };
 
-const formatPackageText = (crate: CrateAnswer): string =>
+const formatGoalCounts = (packages: CrateAnswer[]): string =>
 {
-  const { answer } = crate;
-  const text = answer.state === 'refused' && answer.cause.kind === 'goals-unproved'
-    ? formatUnprovedGoals({ cause: answer.cause, singular: 'open goal', plural: 'open goals' })
-    : formatCheckAnswer(answer);
-
-  return `${formatPackageVersionDisplayName(crate.name, crate.version)}: ${text}`;
-};
-
-const formatCountLine = (packages: CrateAnswer[]): string =>
-{
-  const goalCount = packages.reduce((count, crate) => count + getOpenGoalCount(crate), 0);
+  const goalCount = packages.reduce((count, crate) => count + countUnprovedGoals(crate.answer), 0);
   const stoppedCount = listStoppedPackages(packages).length;
   const goalText = goalCount === 0 ? 'No goal open' : formatCount(goalCount, 'open goal', 'open goals');
 
   return stoppedCount === 0
-    ? `${goalText}.`
-    : `${goalText}, and ${formatCount(stoppedCount, 'package', 'packages')} without a proof for another cause.`;
+    ? goalText
+    : `${goalText}, and ${formatCount(stoppedCount, 'package', 'packages')} without a proof for another cause`;
 };
 
-const formatUnreachedLines = (unreached: CrateAnswer[]): string[] =>
+const buildSummaryBlock = (packages: CrateAnswer[]): Block =>
 {
-  if (unreached.length === 0)
+  return isEveryPackageAccepted(packages)
+    ? buildProvedBlock({ packages: packages, state: 'done', title: 'No goal open' })
+    : buildUnprovedBlock(packages, [buildAside(formatGoalCounts(packages))]);
+};
+
+const listPackageBlocks = (packages: CrateAnswer[], reader: OutputReader): Block[] =>
+{
+  if (reader.form === 'person')
   {
-    return [];
+    return listPersonPackageBlocks({
+      packages: packages,
+      describeAnswer: describeProofAnswer,
+      isVerbose: reader.isVerbose,
+    });
   }
 
-  const names = unreached.map((crate) => formatPackageVersionDisplayName(crate.name, crate.version)).join(', ');
+  const named = packages.filter((crate) =>
+  {
+    return crate.answer.state === 'accepted'
+      ? reader.isVerbose || formatTrust(crate.answer) !== null
+      : !isUnreachedPackage(crate);
+  });
 
-  return [
-    `The proof ended there, before it decided ${formatCount(unreached.length, 'package', 'packages')}: ${names}.`,
-  ];
+  return [...listPackageLines(named, describeProofAnswer), ...listUnreachedBlocks(packages, true)];
 };
 
 const proveInWorkFolder = async (params: {
@@ -252,7 +252,7 @@ const proveInWorkFolder = async (params: {
 
   const packages = outcome.value.crates;
   const rootCrate = packages.at(-1);
-  const hasOpenRootGoal = rootCrate !== undefined && getOpenGoalCount(rootCrate) > 0;
+  const hasOpenRootGoal = rootCrate !== undefined && countUnprovedGoals(rootCrate.answer) > 0;
 
   if (
     hasOpenRootGoal && !proofsRoot.value.isLinked && await isProofsRootMissing(params.opened.project.folderPath)
@@ -292,18 +292,14 @@ export const proveCommand: Command<'prove', ProveResult> = {
       },
     });
   },
-  text: (result) =>
+  blocks: (result, reader) =>
   {
-    const packageTexts = result.packages
-      .filter((crate) => crate.answer.state !== 'accepted' && !isUnreachedPackage(crate))
-      .map(formatPackageText);
-    const summaryLines = [
-      formatCountLine(result.packages),
-      ...formatUnreachedLines(result.packages.filter(isUnreachedPackage)),
-      'Only `bell check` gives the verdict.',
+    return [
+      buildSummaryBlock(result.packages),
+      ...listPackageBlocks(result.packages, reader),
+      buildNote(parseAsideProse('Only `bell check` gives the verdict')),
+      ...(isEveryPackageAccepted(result.packages) ? [buildNext({ command: 'check', text: 'get the verdict' })] : []),
     ];
-
-    return [...packageTexts, summaryLines.join('\n')].join('\n\n');
   },
   exitStatus: (result) =>
   {
@@ -312,6 +308,6 @@ export const proveCommand: Command<'prove', ProveResult> = {
       return 1;
     }
 
-    return result.packages.every((crate) => crate.answer.state === 'accepted') ? 0 : 2;
+    return isEveryPackageAccepted(result.packages) ? 0 : 2;
   },
 };

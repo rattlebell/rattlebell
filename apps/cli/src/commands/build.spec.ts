@@ -12,9 +12,15 @@ import type { BuildResult } from './build.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
-import { buildSpecProgram, createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import {
+  buildSpecProgram,
+  createSpecProofSystem,
+  setUpSpecCompilerProject,
+  specFunctionCounts,
+} from '../testing/proof-system.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildCommand } from './build.ts';
 
@@ -24,6 +30,14 @@ vi.mock('../lib/project-files.ts', { spy: true });
 const INPUT = { options: {}, positionals: [] };
 const APP = packageNameSchema.parse('app');
 const GEOMETRY = packageNameSchema.parse('geometry');
+
+const macProgramResult: BuildResult = {
+  name: APP,
+  outputPath: '/app/.rattlebell/build/app',
+  isRunnableOnHost: false,
+  durationMs: 58_900,
+  functions: specFunctionCounts,
+};
 
 describe('buildCommand', () =>
 {
@@ -35,8 +49,13 @@ describe('buildCommand', () =>
 
     const result = getSpecValue(await buildCommand.run(INPUT, project.context));
 
-    expect(result).toEqual({ outputPath: outputPath, isRunnableOnHost: true });
-    expect(buildCommand.text(result)).toBe(`Built ${outputPath}.`);
+    expect(result).toEqual({
+      name: 'app',
+      outputPath: outputPath,
+      isRunnableOnHost: true,
+      durationMs: 0,
+      functions: specFunctionCounts,
+    });
     expect(await readFile(outputPath, 'utf8')).toBe('first');
     expect(await loadPermissionBits(outputPath)).toBe(0o755);
     expect(proofSystem.buildRuns).toMatchObject([{
@@ -121,16 +140,32 @@ describe('buildCommand', () =>
   it('answers no program for a root that is a library', async () =>
   {
     const proofSystem = createSpecProofSystem({
-      buildProject: () => Promise.resolve({ success: true, value: { kind: 'built', programFilePath: null } }),
+      buildProject: () =>
+      {
+        return Promise.resolve({
+          success: true,
+          value: { kind: 'built', programFilePath: null, functionCounts: null },
+        });
+      },
     });
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const times = [new Date(1000), new Date(3100)];
 
-    const result = getSpecValue(await buildCommand.run(INPUT, project.context));
-
-    expect(result).toEqual({ outputPath: null });
-    expect(buildCommand.text(result)).toBe(
-      'Compiled the project, whose root is a library, so there is no program.',
+    const result = getSpecValue(
+      await buildCommand.run(INPUT, { ...project.context, now: () => times.shift() ?? new Date(0) }),
     );
+
+    expect(result).toEqual({ name: 'app', outputPath: null, durationMs: 2100, functions: null });
+    expect(drawSpecResult(buildCommand, result)).toEqual({
+      person: `
+  ✓ Built app   2.1 s
+
+  Next   b check   prove the contracts
+`,
+      plain: `Built app  2.1 s
+  a library, so there is no program
+`,
+    });
   });
 
   it('lists every error of the compiler with its crate and its place, and leaves no program', async () =>
@@ -192,12 +227,94 @@ describe('buildCommand', () =>
     expect(await isPathPresent(join(project.projectFolderPath, '.rattlebell'))).toBe(false);
   });
 
-  it('says of a program for another machine that this one does not run it', () =>
+  it('shows a program with what stands behind its functions, and where it runs', () =>
   {
-    const result: BuildResult = { outputPath: '/app/.rattlebell/build/app', isRunnableOnHost: false };
+    expect(drawSpecResult(buildCommand, macProgramResult, { platform: 'darwin' })).toEqual({
+      person: `
+  ✓ Built app   58.9 s
+    .rattlebell/build/app · x86-64 Linux
 
-    expect(buildCommand.text(result)).toBe(
-      'Built /app/.rattlebell/build/app, a program for x86-64 Linux, which this machine does not run.',
+  No proof behind this build
+
+  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ■ proved                    0     0 %
+  ■ contract, no proof    1,606    43 %
+  ■ no contract           2,145    57 %
+
+  Next   b check   prove the contracts
+         b run     run it in Docker, macOS cannot run it directly
+`,
+      plain: `Built app  58.9 s
+  .rattlebell/build/app · x86-64 Linux, which this machine does not run
+No proof behind this build
+proved                  0   0 %
+contract, no proof  1,606  43 %
+no contract         2,145  57 %
+`,
+    });
+  });
+
+  it('names Docker only where the machine needs it, and macOS only on macOS', () =>
+  {
+    const runnableResult: BuildResult = { ...macProgramResult, isRunnableOnHost: true };
+
+    expect(drawSpecResult(buildCommand, runnableResult).person).toContain('b run     run it\n');
+    expect(drawSpecResult(buildCommand, runnableResult).plain).toContain('· x86-64 Linux\n');
+    expect(drawSpecResult(buildCommand, macProgramResult).person).toContain(
+      'run it in Docker, this machine cannot run it directly\n',
     );
+  });
+
+  it('leaves the section out where the counts are missing', () =>
+  {
+    expect(drawSpecResult(buildCommand, { ...macProgramResult, functions: null }, { platform: 'darwin' })).toEqual({
+      person: `
+  ✓ Built app   58.9 s
+    .rattlebell/build/app · x86-64 Linux
+
+  Next   b check   prove the contracts
+         b run     run it in Docker, macOS cannot run it directly
+`,
+      plain: `Built app  58.9 s
+  .rattlebell/build/app · x86-64 Linux, which this machine does not run
+`,
+    });
+  });
+
+  it('counts foreign functions where there are any, and names a proof where one stands', () =>
+  {
+    const result: BuildResult = {
+      ...macProgramResult,
+      isRunnableOnHost: true,
+      functions: { total: 4, proved: 1, contractWithoutProof: 1, withoutContract: 1, foreign: 1 },
+    };
+
+    expect(drawSpecResult(buildCommand, result)).toEqual({
+      person: `
+  ✓ Built app   58.9 s
+    .rattlebell/build/app · x86-64 Linux
+
+  A proof behind 1 of 4 functions of this build
+
+  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  ■ proved                1    25 %
+  ■ contract, no proof    1    25 %
+  ■ no contract           1    25 %
+  ■ foreign               1    25 %
+
+  Next   b check   prove the contracts
+         b run     run it
+`,
+      plain: `Built app  58.9 s
+  .rattlebell/build/app · x86-64 Linux
+A proof behind 1 of 4 functions of this build
+proved              1  25 %
+contract, no proof  1  25 %
+no contract         1  25 %
+foreign             1  25 %
+`,
+    });
   });
 });
