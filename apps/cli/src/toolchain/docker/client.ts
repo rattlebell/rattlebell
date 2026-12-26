@@ -19,6 +19,9 @@ import {
 } from './faults.ts';
 import { planDockerRun } from './run.ts';
 
+// An engine that starts answers within seconds; one that hangs must not hold the command.
+const dockerProbeTimeout: ChildProcessTimeout = { afterMs: 30_000, graceMs: 1000 };
+
 // Docker removes a container within a second or two; a removal the engine does not answer must not outlast the timeout
 // of the run it follows by much.
 const containerRemovalTimeout: ChildProcessTimeout = { afterMs: 20_000, graceMs: 1000 };
@@ -28,7 +31,6 @@ export const findDockerFault = async (params: {
   commandText: CompilerCommandText;
   folderPath: string;
   env: Record<string, string>;
-  timeout: ChildProcessTimeout | null;
 }): Promise<BellError | null> =>
 {
   const outcome = await runChildProcess({
@@ -39,7 +41,7 @@ export const findDockerFault = async (params: {
     {
       // The probe answers only through its exit code.
     },
-    timeout: params.timeout,
+    timeout: dockerProbeTimeout,
   });
 
   return dockerProbeOutcomeToError(outcome, params.commandText);
@@ -63,7 +65,6 @@ export const loadBindMounts = async (
     }
 
     mounts.push({
-      kind: 'bind',
       source: source.value,
       containerPath: folder.path,
       isReadOnly: folder.isReadOnly,
@@ -73,11 +74,11 @@ export const loadBindMounts = async (
   return { success: true, value: mounts };
 };
 
-// Ends the container of the name, if one runs. A removal that fails is reported and stops nothing: a run that follows it
-// ends with the refusal of Docker, which names the container. Answers whether a SIGINT reached bell meanwhile.
+// Ends the container that has the name of the run, if one does. A removal that fails is reported and stops nothing: a
+// run that follows it ends with the refusal of Docker, which names the container. Answers whether a SIGINT reached bell
+// meanwhile.
 const removeDockerContainer = async (params: {
-  containerName: string;
-  folderPath: string;
+  run: DockerRun;
   env: Record<string, string>;
   onLine: ChildProcessLineReporter;
 }): Promise<boolean> =>
@@ -96,8 +97,8 @@ const removeDockerContainer = async (params: {
   try
   {
     const outcome = await runChildProcess({
-      command: ['docker', 'rm', '--force', params.containerName],
-      folderPath: params.folderPath,
+      command: ['docker', 'rm', '--force', params.run.containerName],
+      folderPath: params.run.folderPath,
       env: params.env,
       onLine: (stream, line) =>
       {
@@ -137,24 +138,9 @@ export const runDockerContainer = async (params: {
   onLine: ChildProcessLineReporter;
 }): Promise<BellResult<ChildProcessEnd>> =>
 {
-  const removeNamedContainer = async (): Promise<boolean> =>
-  {
-    if (params.run.containerName === null)
-    {
-      return false;
-    }
-
-    return removeDockerContainer({
-      containerName: params.run.containerName,
-      folderPath: params.run.folderPath,
-      env: params.env,
-      onLine: params.onLine,
-    });
-  };
-
   // The new run takes the name on purpose, also from a container another bell still runs, whose run ends by it: the
   // name stands for work only one container at a time may do.
-  const interrupted = await removeNamedContainer();
+  const interrupted = await removeDockerContainer(params);
 
   if (interrupted)
   {
@@ -190,7 +176,7 @@ export const runDockerContainer = async (params: {
     || (outcome.kind === 'timed-out' && outcome.exitCode === null)
   )
   {
-    await removeNamedContainer();
+    await removeDockerContainer(params);
   }
 
   return dockerRunOutcomeToEnd({

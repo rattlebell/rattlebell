@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PythonProbe } from './host.ts';
 
-import { SPEC_AVX2_CPU_INFO_TEXT, SPEC_NO_AVX2_CPU_INFO_TEXT, specCommandTexts } from '../testing/compiler-host.ts';
+import { SPEC_AVX2_CPU_INFO_TEXT, SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
 import {
   buildPythonUnusableError,
   findAvx2Fault,
@@ -75,25 +75,22 @@ describe('hostToCompilerRoute', () =>
     { platform: 'win32', arch: 'arm64', user: USER, machine: 'win32/arm64' },
     { platform: 'darwin', arch: 'arm64', user: null, machine: 'darwin/arm64' },
     { platform: 'linux', arch: 'arm64', user: null, machine: 'linux/arm64' },
-  ])('refuses $machine, names it, and names the hosts that run each command', (testCase) =>
+  ])('refuses $machine, names it, and names the hosts that run the command', (testCase) =>
   {
-    for (const commandText of specCommandTexts)
-    {
-      const route = hostToCompilerRoute({
-        host: { platform: testCase.platform, arch: testCase.arch, user: testCase.user },
-        python: null,
-        commandText: commandText,
-      });
+    const route = hostToCompilerRoute({
+      host: { platform: testCase.platform, arch: testCase.arch, user: testCase.user },
+      python: null,
+      commandText: 'bell check',
+    });
 
-      expect(route).toEqual({
-        success: false,
-        error: {
-          code: 'host-unsupported',
-          message: `${commandText} cannot run the Rattle compiler on this machine, which is ${testCase.machine}.`,
-          fix: `Run \`${commandText}\` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.`,
-        },
-      });
-    }
+    expect(route).toEqual({
+      success: false,
+      error: {
+        code: 'host-unsupported',
+        message: `bell check cannot run the Rattle compiler on this machine, which is ${testCase.machine}.`,
+        fix: 'Run `bell check` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.',
+      },
+    });
   });
 });
 
@@ -137,14 +134,14 @@ describe('findAvx2Fault', () =>
     expect(fault?.fix).toContain('a container shares the CPU of this machine');
   });
 
-  it.each(specCommandTexts)('names %s in its message and its fix', (commandText) =>
+  it('names the command in its message and its fix', () =>
   {
-    expect(findAvx2Fault(SPEC_NO_AVX2_CPU_INFO_TEXT, commandText)).toEqual({
+    expect(findAvx2Fault(SPEC_NO_AVX2_CPU_INFO_TEXT, 'bell check')).toEqual({
       code: 'host-unsupported',
       message:
-        `${commandText} runs the Rattle compiler, which runs on x86-64 Linux with AVX2 only, and this machine is x86-64 Linux without AVX2.`,
+        'bell check runs the Rattle compiler, which runs on x86-64 Linux with AVX2 only, and this machine is x86-64 Linux without AVX2.',
       fix:
-        `Run \`${commandText}\` on an x86-64 Linux machine with AVX2: a container shares the CPU of this machine, so it does not help.`,
+        'Run `bell check` on an x86-64 Linux machine with AVX2: a container shares the CPU of this machine, so it does not help.',
     });
   });
 });

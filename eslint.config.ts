@@ -1,4 +1,4 @@
-import { defineConfig } from 'eslint/config';
+import { defineConfig, includeIgnoreFile } from 'eslint/config';
 import { globSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import tseslint from 'typescript-eslint';
@@ -323,10 +323,7 @@ const styleTextMessage =
   'This file is pure: it calls styleText with the options { validateStream: false } alone, so that styleText reads no stream and no environment.';
 
 export default defineConfig(
-  {
-    // A worktree below .claude is a checkout of its own, whose own lint reads it.
-    ignores: ['**/dist/**', '.claude/worktrees/**'],
-  },
+  includeIgnoreFile(path.join(import.meta.dirname, '.gitignore')),
   {
     files: ['**/*.{ts,tsx,mts}'],
     extends: [tseslint.configs.recommendedTypeChecked],

@@ -13,27 +13,22 @@ import {
   buildGzipTarball,
   buildPaxBlock,
   buildRawGzipTarball,
-  buildToolchainTarball,
   buildZstdArchive,
   buildZstdPolyglotTarball,
   compilerBuildFixtureEntries,
   compilerProofKitFixtureEntries,
   createTemporaryFolder,
   PACKAGE_MANIFEST,
-  PROOF_KIT_FIXTURE_ENTRIES,
   removeTemporaryFolders,
   sumFixtureFileBodyBytes,
-  TOOLCHAIN_FIXTURE_ENTRIES,
   writeFolderFiles,
 } from './archive.fixtures.ts';
 import type { ArchiveFixtureEntry } from './archive.fixtures.ts';
 import { compilerArchiveRules } from './compiler-archive-rules.ts';
 import { computeIntegrity } from './integrity.ts';
 import { packPackageFolder } from './pack.ts';
-import { proofKitArchiveRules } from './proof-kit-rules.ts';
 import type { ArchiveRules } from './rules.ts';
 import { packageArchiveRules } from './rules.ts';
-import { toolchainArchiveRules } from './toolchain-rules.ts';
 import { spoolVerifiedArchive, unpackArchive } from './unpack.ts';
 
 const PACKAGE_FILES: Record<string, string> = {
@@ -125,7 +120,7 @@ const unpackIntoWorkFolder = async (params: {
 
 describe('spoolVerifiedArchive', () =>
 {
-  const kitBytes = buildZstdArchive(PROOF_KIT_FIXTURE_ENTRIES);
+  const kitBytes = buildZstdArchive(compilerProofKitFixtureEntries);
 
   it('writes the bytes of the archive into its file and nothing beside it', async () =>
   {
@@ -137,7 +132,7 @@ describe('spoolVerifiedArchive', () =>
       archiveFilePath: archiveFilePath,
       expectedIntegrity: computeIntegrity(kitBytes),
       expectedSizeBytes: kitBytes.length,
-      rules: proofKitArchiveRules,
+      rules: compilerArchiveRules['proof-kit'],
     });
 
     expect(spooled).toEqual({ success: true, value: null });
@@ -156,7 +151,7 @@ describe('spoolVerifiedArchive', () =>
       archiveFilePath: path.join(await createTemporaryFolder(), 'kit.tar.zst'),
       expectedIntegrity: computeIntegrity(kitBytes),
       expectedSizeBytes: kitBytes.length,
-      rules: proofKitArchiveRules,
+      rules: compilerArchiveRules['proof-kit'],
     });
 
     expect(spooled.success ? null : spooled.error.code).toBe('integrity-mismatch');
@@ -226,27 +221,11 @@ describe('unpackArchive', () =>
     expect(await isPathPresent(run.targetFolderPath)).toBe(false);
   });
 
-  it('writes build/rattle of a toolchain executable and every other file not', async () =>
-  {
-    const run = await unpackIntoWorkFolder({
-      bytes: buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES),
-      rules: toolchainArchiveRules,
-    });
-
-    expect(run.result).toEqual({ success: true, value: null });
-    expect((await fs.stat(path.join(run.targetFolderPath, 'build/rattle'))).mode & 0o777).toBe(0o755);
-
-    for (const filePath of ['library/core/lib.rt', 'LICENSE', 'NOTICE'])
-    {
-      expect((await fs.stat(path.join(run.targetFolderPath, filePath))).mode & 0o777).toBe(0o644);
-    }
-  });
-
   it('answers integrity-mismatch for a toolchain before it writes any byte, with the fix of a toolchain', async () =>
   {
     const run = await unpackIntoWorkFolder({
-      bytes: buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES),
-      rules: toolchainArchiveRules,
+      bytes: buildZstdArchive(compilerBuildFixtureEntries),
+      rules: compilerArchiveRules.build,
       expectedIntegrity: computeIntegrity(Buffer.from('other')),
     });
 
@@ -257,33 +236,36 @@ describe('unpackArchive', () =>
 
   it.each<{ name: string; entries: ArchiveFixtureEntry[]; cause: string; }>([
     {
-      name: 'a link',
+      name: 'a link out of its folder',
       entries: [
-        ...TOOLCHAIN_FIXTURE_ENTRIES,
-        { path: 'library/core/link.rt', type: 'SymbolicLink', mode: 0o777, body: 'lib.rt' },
+        ...compilerBuildFixtureEntries,
+        { path: 'std/link.rts', type: 'SymbolicLink', mode: 0o777, body: '../VERSION' },
       ],
       cause: 'it is neither a regular file nor a directory',
     },
     {
-      name: 'a path outside the allowlist',
-      entries: [...TOOLCHAIN_FIXTURE_ENTRIES, { path: 'x.md', type: 'File', mode: 0o644, body: 'x' }],
-      cause: 'its path is outside the allowlist of a toolchain',
+      name: 'a link to a file the archive lacks',
+      entries: [
+        ...compilerBuildFixtureEntries,
+        { path: 'std/link.rts', type: 'SymbolicLink', mode: 0o777, body: 'core.rti' },
+      ],
+      cause: 'it links to no file of the archive',
     },
     {
-      name: 'an executable library file',
-      entries: [...TOOLCHAIN_FIXTURE_ENTRIES, { path: 'library/run', type: 'File', mode: 0o755, body: 'x' }],
-      cause: 'only the compiler of a toolchain may be executable',
+      name: 'a file of the proof kit',
+      entries: [...compilerBuildFixtureEntries, { path: 'prove/x', type: 'File', mode: 0o644, body: 'x' }],
+      cause: 'it stands in prove/, which the proof kit alone holds',
     },
     {
       name: 'a compiler that is not executable',
-      entries: [{ path: 'build/rattle', type: 'File', mode: 0o644, body: 'x' }],
-      cause: 'the compiler build/rattle is not executable',
+      entries: [{ path: 'rattle', type: 'File', mode: 0o644, body: 'x' }],
+      cause: 'the compiler rattle is no executable file',
     },
   ])('refuses a toolchain with $name and writes nothing', async (testCase) =>
   {
     const run = await unpackIntoWorkFolder({
-      bytes: buildToolchainTarball(testCase.entries),
-      rules: toolchainArchiveRules,
+      bytes: buildZstdArchive(testCase.entries),
+      rules: compilerArchiveRules.build,
     });
 
     expect(run.result.success ? null : run.result.error.code).toBe('archive-entry-refused');
@@ -304,8 +286,8 @@ describe('unpackArchive', () =>
     const unpackedSizes: number[] = [];
 
     const run = await unpackIntoWorkFolder({
-      bytes: buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES),
-      rules: toolchainArchiveRules,
+      bytes: buildZstdArchive(compilerBuildFixtureEntries),
+      rules: compilerArchiveRules.build,
       validateUnpackedSize: (unpackedBytes) =>
       {
         unpackedSizes.push(unpackedBytes);
@@ -315,38 +297,19 @@ describe('unpackArchive', () =>
     });
 
     expect(run.result).toEqual({ success: true, value: null });
-    expect(unpackedSizes).toEqual([sumFixtureFileBodyBytes(TOOLCHAIN_FIXTURE_ENTRIES)]);
+    expect(unpackedSizes).toEqual([sumFixtureFileBodyBytes(compilerBuildFixtureEntries)]);
   });
 
   it('answers the refusal of the check of the unpacked size and writes nothing', async () =>
   {
     const run = await unpackIntoWorkFolder({
-      bytes: buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES),
-      rules: toolchainArchiveRules,
+      bytes: buildZstdArchive(compilerBuildFixtureEntries),
+      rules: compilerArchiveRules.build,
       validateUnpackedSize: () => Promise.resolve(DISK_FULL_ERROR),
     });
 
     expect(run.result).toEqual({ success: false, error: DISK_FULL_ERROR });
     expect(await isPathPresent(run.targetFolderPath)).toBe(false);
-  });
-
-  it('unpacks a zstd proof kit archive with the modes it holds', async () =>
-  {
-    const run = await unpackIntoWorkFolder({
-      bytes: buildZstdArchive(PROOF_KIT_FIXTURE_ENTRIES),
-      rules: proofKitArchiveRules,
-    });
-
-    expect(run.result).toEqual({ success: true, value: null });
-
-    const filePaths = await listFolderFiles(run.targetFolderPath);
-    expect(filePaths.map((filePath) => path.relative(run.targetFolderPath, filePath)).toSorted()).toEqual(
-      PROOF_KIT_FIXTURE_ENTRIES.filter((entry) => entry.type === 'File').map((entry) => entry.path).toSorted(),
-    );
-    expect(await fs.readFile(path.join(run.targetFolderPath, 'build/checked/logic.tar'), 'utf8')).toBe(
-      'recorded results',
-    );
-    expect((await fs.stat(path.join(run.targetFolderPath, 'build/checked/logic.tar'))).mode & 0o777).toBe(0o755);
   });
 
   it('unpacks both archives of a compiler release into one folder, links and modes as they hold them', async () =>
@@ -406,23 +369,6 @@ describe('unpackArchive', () =>
     expect(run.result.success ? null : run.result.error.code).toBe('archive-entry-refused');
     expect(await isPathPresent(run.targetFolderPath)).toBe(false);
   }, 2000);
-
-  it.each([
-    ['to a file the archive lacks', 'core.rti'],
-    ['out of its folder', '../rattle'],
-  ])('refuses a build archive with a link %s and writes nothing', async (_, target) =>
-  {
-    const run = await unpackIntoWorkFolder({
-      bytes: buildZstdArchive([
-        ...compilerBuildFixtureEntries,
-        { path: 'std/link', type: 'SymbolicLink', mode: 0o777, body: target },
-      ]),
-      rules: compilerArchiveRules.build,
-    });
-
-    expect(run.result.success ? null : run.result.error.code).toBe('archive-entry-refused');
-    expect(await isPathPresent(run.targetFolderPath)).toBe(false);
-  });
 
   it('writes the entries the walk reads, not an inner archive behind a second layer of compression', async () =>
   {

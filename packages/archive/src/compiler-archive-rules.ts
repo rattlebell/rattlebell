@@ -14,16 +14,11 @@ import type { ArchiveEntry, ArchiveRefusal, ArchiveRules } from './rules.ts';
 const RELEASE_COMPILER_PATH = 'rattle';
 const RELEASE_PROOF_KIT_FOLDER_PATH = 'prove';
 
-const OTHER_RELEASE_FALLBACK = 'meanwhile, pin another release that `bell toolchain ls` lists.';
-
 // The fix of an archive the registry served, which only the maintainers of rattlebell can mend.
-export const buildServedArchiveFixFormatter = (params: {
-  archiveKind: string;
-  fallback: string;
-}): (refusal: ArchiveRefusal) => string =>
+const buildServedArchiveFixFormatter = (archiveName: string): (refusal: ArchiveRefusal) => string =>
 {
   const reportToMaintainers =
-    `report the ${params.archiveKind} and this message to the maintainers of rattlebell; ${params.fallback}`;
+    `report the ${archiveName} and this message to the maintainers of rattlebell; meanwhile, pin another release that \`bell toolchain ls\` lists.`;
 
   return (refusal: ArchiveRefusal): string =>
   {
@@ -31,16 +26,14 @@ export const buildServedArchiveFixFormatter = (params: {
     {
       case 'integrity-mismatch':
       case 'longer-than-expected':
-        return `The registry served a ${params.archiveKind} archive that does not match its integrity: run the same command again, and if it still differs, ${reportToMaintainers}`;
-      case 'entries-missing':
-        return `The registry served a ${params.archiveKind} archive that lacks paths a ${params.archiveKind} must hold: ${reportToMaintainers}`;
+        return `The registry served a ${archiveName} archive that does not match its integrity: run the same command again, and if it still differs, ${reportToMaintainers}`;
       case 'entry-refused':
       case 'too-many-entries':
       case 'unpacked-too-large':
       case 'compressed-too-large':
       case 'decompressed-too-large':
       case 'unreadable':
-        return `The registry served a ${params.archiveKind} archive outside the rules of a ${params.archiveKind}: ${reportToMaintainers}`;
+        return `The registry served a ${archiveName} archive outside the rules of a ${archiveName}: ${reportToMaintainers}`;
     }
   };
 };
@@ -88,9 +81,9 @@ export const compilerArchiveNames: Record<CompilerArchiveKind, string> = {
   'proof-kit': 'proof kit',
 };
 
-// The two archives of a Rattle Foundation release; toolchain-rules.ts and proof-kit-rules.ts hold those of the Anthropic
-// compiler. Both unpack into one folder, which is then the release as published, so no path may stand in both. The
-// integrity a project locks decides everything else, since the next release may hold other files.
+// The two archives of a Rattle Foundation release. Both unpack into one folder, which is then the release as published,
+// so no path may stand in both. The integrity a project locks decides everything else, since the next release may hold
+// other files.
 export const compilerArchiveRules = {
   build: {
     compression: 'zstd',
@@ -101,10 +94,7 @@ export const compilerArchiveRules = {
       unpackedMaxBytes: TOOLCHAIN_ARCHIVE_UNPACKED_MAX_BYTES,
       entryMaxCount: TOOLCHAIN_ARCHIVE_FILE_MAX_COUNT,
     },
-    formatFix: buildServedArchiveFixFormatter({
-      archiveKind: compilerArchiveNames.build,
-      fallback: OTHER_RELEASE_FALLBACK,
-    }),
+    formatFix: buildServedArchiveFixFormatter(compilerArchiveNames.build),
   },
   'proof-kit': {
     compression: 'zstd',
@@ -115,9 +105,6 @@ export const compilerArchiveRules = {
       unpackedMaxBytes: PROOF_KIT_ARCHIVE_UNPACKED_MAX_BYTES,
       entryMaxCount: PROOF_KIT_ARCHIVE_FILE_MAX_COUNT,
     },
-    formatFix: buildServedArchiveFixFormatter({
-      archiveKind: compilerArchiveNames['proof-kit'],
-      fallback: OTHER_RELEASE_FALLBACK,
-    }),
+    formatFix: buildServedArchiveFixFormatter(compilerArchiveNames['proof-kit']),
   },
 } as const satisfies Record<CompilerArchiveKind, ArchiveRules>;

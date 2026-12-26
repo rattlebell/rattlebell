@@ -188,7 +188,7 @@ describe('checkCommandJsonDocumentSchema', () =>
   {
     const document = {
       ok: false,
-      error: { code: 'bazel-not-found', message: 'bell check could not start `bazel`.', fix: 'Install Bazelisk.' },
+      error: { code: 'docker-not-found', message: 'bell check finds no `docker`.', fix: 'Install Docker.' },
     };
 
     expect(checkCommandJsonDocumentSchema.parse(document)).toEqual(document);

@@ -10,7 +10,7 @@ import { loadInstalledManifest } from '../lib/project.ts';
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { SPEC_PIN, specLockedRelease } from './compiler-release.ts';
 
-export const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
+const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
 
 const SPEC_CRATE_VERSION = '1.0.0';
 

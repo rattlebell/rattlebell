@@ -8,10 +8,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildCountingSource,
   buildFixtureEntryBlocks,
+  buildGzipArchive,
   buildGzipTarball,
   buildPaxBlock,
   buildRawGzipTarball,
-  buildToolchainTarball,
   removeTemporaryFolders,
 } from './archive.fixtures.ts';
 import type { ArchiveEntry } from './rules.ts';
@@ -106,7 +106,7 @@ describe('walkArchive', () =>
   {
     const walked = await walkArchive({
       source: Readable.from([
-        buildToolchainTarball([
+        buildGzipArchive([
           { path: 'std/core.rts', type: 'SymbolicLink', mode: 0o777, body: 'core.rto' },
           { path: 'core', type: 'SymbolicLink', mode: 0o777, body: 'core.rto' },
           { path: 'std/up', type: 'SymbolicLink', mode: 0o777, body: '../core.rto' },
@@ -130,7 +130,7 @@ describe('walkArchive', () =>
   {
     const walked = await walkArchive({
       source: Readable.from([
-        buildToolchainTarball([
+        buildGzipArchive([
           { path: 'build/rattle', type: 'File', mode: 0o700, body: 'x' },
           { path: 'other', type: 'File', mode: 0o601, body: 'x' },
           { path: 'LICENSE', type: 'File', mode: 0o666, body: 'x' },

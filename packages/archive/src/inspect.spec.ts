@@ -14,23 +14,21 @@ import {
   buildGzipTarball,
   buildPaxBlock,
   buildRawGzipTarball,
-  buildToolchainTarball,
   buildZstdArchive,
+  compilerBuildFixtureEntries,
+  compilerProofKitFixtureEntries,
   createTemporaryFolder,
   PACKAGE_MANIFEST,
-  PROOF_KIT_FIXTURE_ENTRIES,
   removeTemporaryFolders,
   sumFixtureFileBodyBytes,
-  TOOLCHAIN_FIXTURE_ENTRIES,
   writeFolderFiles,
 } from './archive.fixtures.ts';
+import { compilerArchiveRules } from './compiler-archive-rules.ts';
 import { drainArchiveStream, inspectArchive, readArchiveEntries } from './inspect.ts';
 import { computeIntegrity } from './integrity.ts';
 import { packPackageFolder } from './pack.ts';
-import { proofKitArchiveRules } from './proof-kit-rules.ts';
 import type { ArchiveRules } from './rules.ts';
 import { packageArchiveRules } from './rules.ts';
-import { toolchainArchiveRules } from './toolchain-rules.ts';
 
 const MEBIBYTE_BYTE_COUNT = 1024 * 1024;
 
@@ -392,11 +390,11 @@ describe('readArchiveEntries', () =>
   it('answers the bytes of the files of a proof kit in sum', async () =>
   {
     const contents = await readArchiveEntries(
-      Readable.from([buildZstdArchive(PROOF_KIT_FIXTURE_ENTRIES)]),
-      proofKitArchiveRules,
+      Readable.from([buildZstdArchive(compilerProofKitFixtureEntries)]),
+      compilerArchiveRules['proof-kit'],
     );
     expect(contents.success ? contents.value.unpackedBytes : null).toBe(
-      sumFixtureFileBodyBytes(PROOF_KIT_FIXTURE_ENTRIES),
+      sumFixtureFileBodyBytes(compilerProofKitFixtureEntries),
     );
   });
 
@@ -427,14 +425,14 @@ describe('readArchiveEntries', () =>
     expect(contents.success ? null : contents.error.code).toBe('archive-entry-refused');
   });
 
-  it('fails refused for a toolchain whose library holds a symbolic link', async () =>
+  it('fails refused for a toolchain that holds a symbolic link out of its folder', async () =>
   {
-    const bytes = buildToolchainTarball([
-      ...TOOLCHAIN_FIXTURE_ENTRIES,
-      { path: 'library/core/link.rt', type: 'SymbolicLink', mode: 0o777, body: 'lib.rt' },
+    const bytes = buildZstdArchive([
+      ...compilerBuildFixtureEntries,
+      { path: 'std/link.rts', type: 'SymbolicLink', mode: 0o777, body: '../VERSION' },
     ]);
 
-    const contents = await readArchiveEntries(Readable.from([bytes]), toolchainArchiveRules);
+    const contents = await readArchiveEntries(Readable.from([bytes]), compilerArchiveRules.build);
 
     expect(contents.success ? null : { reason: contents.reason, code: contents.error.code }).toEqual({
       reason: 'refused',
@@ -445,7 +443,7 @@ describe('readArchiveEntries', () =>
 
   it('fails source-failed for a source stream that errors midway', async () =>
   {
-    const bytes = buildToolchainTarball(TOOLCHAIN_FIXTURE_ENTRIES);
+    const bytes = buildZstdArchive(compilerBuildFixtureEntries);
     let pushed = false;
     const source = new Readable({
       read(): void
@@ -462,7 +460,7 @@ describe('readArchiveEntries', () =>
       },
     });
 
-    const contents = await readArchiveEntries(source, toolchainArchiveRules);
+    const contents = await readArchiveEntries(source, compilerArchiveRules.build);
 
     expect(contents.success ? null : { reason: contents.reason, code: contents.error.code }).toEqual({
       reason: 'source-failed',

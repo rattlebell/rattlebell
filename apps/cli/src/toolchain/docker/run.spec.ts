@@ -6,9 +6,8 @@ import { planDockerRun } from './run.ts';
 
 const minimalRun: DockerRun = {
   image: 'example.com/image@sha256:abc',
-  containerName: null,
+  containerName: 'rattlebell-1000',
   user: { userId: 1000, groupId: 1001 },
-  network: 'none',
   env: {},
   folderPath: '/work/app',
   mounts: [],
@@ -24,20 +23,19 @@ const planMountOption = (mount: DockerMount): string | undefined =>
 
 describe('planDockerRun', () =>
 {
-  it('plans the whole command line of a named run with variables, a network, and mounts', () =>
+  it('plans the whole command line of a run with variables and mounts, without a network', () =>
   {
     const command = planDockerRun({
       image: 'example.com/image@sha256:abc',
-      containerName: 'rattlebell-check-1000',
+      containerName: 'rattlebell-1000',
       user: { userId: 1000, groupId: 1001 },
-      network: 'bridge',
-      env: { HOME: '/var/tmp/home', USER: 'bell' },
+      env: { HOME: '/work/app/home', USER: 'bell' },
       folderPath: '/work/app',
       mounts: [
-        { kind: 'bind', source: '/home/user/app', containerPath: '/work/app', isReadOnly: false },
-        { kind: 'volume', source: 'rattlebell-check-1000', containerPath: '/var/tmp', isReadOnly: true },
+        { source: '/home/user/app', containerPath: '/work/app', isReadOnly: false },
+        { source: '/home/user/toolchain', containerPath: '/toolchain', isReadOnly: true },
       ],
-      command: ['bazel', 'build', '//:app'],
+      command: ['/usr/bin/python3', '/toolchain/cargo_rattle.py', 'prove'],
     });
 
     expect(command).toEqual([
@@ -45,46 +43,7 @@ describe('planDockerRun', () =>
       'run',
       '--rm',
       '--name',
-      'rattlebell-check-1000',
-      '--init',
-      '--env',
-      'TINI_KILL_PROCESS_GROUP=1',
-      '--quiet',
-      '--platform',
-      'linux/amd64',
-      '--network',
-      'bridge',
-      '--read-only',
-      '--cap-drop',
-      'ALL',
-      '--security-opt',
-      'no-new-privileges',
-      '--user',
-      '1000:1001',
-      '--workdir',
-      '/work/app',
-      '--env',
-      'HOME=/var/tmp/home',
-      '--env',
-      'USER=bell',
-      '--mount',
-      'type=bind,source=/home/user/app,target=/work/app',
-      '--mount',
-      'type=volume,source=rattlebell-check-1000,target=/var/tmp,readonly',
-      '--entrypoint',
-      'bazel',
-      'example.com/image@sha256:abc',
-      'build',
-      '//:app',
-    ]);
-  });
-
-  it('plans a run without a name, a variable, or a mount', () =>
-  {
-    expect(planDockerRun(minimalRun)).toEqual([
-      'docker',
-      'run',
-      '--rm',
+      'rattlebell-1000',
       '--init',
       '--env',
       'TINI_KILL_PROCESS_GROUP=1',
@@ -102,9 +61,19 @@ describe('planDockerRun', () =>
       '1000:1001',
       '--workdir',
       '/work/app',
+      '--env',
+      'HOME=/work/app/home',
+      '--env',
+      'USER=bell',
+      '--mount',
+      'type=bind,source=/home/user/app,target=/work/app',
+      '--mount',
+      'type=bind,source=/home/user/toolchain,target=/toolchain,readonly',
       '--entrypoint',
-      '/bin/tool',
+      '/usr/bin/python3',
       'example.com/image@sha256:abc',
+      '/toolchain/cargo_rattle.py',
+      'prove',
     ]);
   });
 
@@ -115,13 +84,13 @@ describe('planDockerRun', () =>
     { title: 'a carriage return', source: '/home/my\rapp', field: '"source=/home/my\rapp"' },
   ])('quotes the field of a mount whose path holds $title, and no other field', (testCase) =>
   {
-    expect(planMountOption({ kind: 'bind', source: testCase.source, containerPath: '/work', isReadOnly: true }))
+    expect(planMountOption({ source: testCase.source, containerPath: '/work', isReadOnly: true }))
       .toBe(`type=bind,${testCase.field},target=/work,readonly`);
   });
 
   it('quotes the path in the container too', () =>
   {
-    expect(planMountOption({ kind: 'bind', source: '/home/app', containerPath: '/work/my,app', isReadOnly: false }))
+    expect(planMountOption({ source: '/home/app', containerPath: '/work/my,app', isReadOnly: false }))
       .toBe('type=bind,source=/home/app,"target=/work/my,app"');
   });
 

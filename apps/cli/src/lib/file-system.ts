@@ -2,7 +2,6 @@ import type { Stats } from 'node:fs';
 
 import { randomUUID } from 'node:crypto';
 import {
-  access,
   chmod,
   constants,
   copyFile,
@@ -10,11 +9,9 @@ import {
   lstat,
   mkdir,
   readdir,
-  readFile,
   realpath,
   rename,
   rm,
-  stat,
   statfs,
   symlink,
   writeFile,
@@ -150,8 +147,19 @@ export const createProjectFolder = async (params: {
 // The mode node gives a new file; the umask of the process narrows it.
 const DEFAULT_FILE_MODE = 0o666;
 
+// For a cleanup behind an answer that stands already: a file the file system does not delete stays, and only an error
+// without a system code is thrown.
+export const deleteLeftoverFile = async (filePath: string): Promise<void> =>
+{
+  await attemptFileSystemCall({
+    action: 'delete',
+    path: filePath,
+    call: () => rm(filePath, { force: true }),
+  });
+};
+
 // Writes the content into a temporary file beside the target and lets the placing step move it there, so a crash never
-// leaves half of the target. The temporary file is gone afterwards in every case.
+// leaves half of the target. The temporary file is deleted afterwards as a leftover, also after a failed write.
 const writeFileThroughTemporaryFile = async <T>(params: {
   filePath: string;
   content: string | Uint8Array;
@@ -172,7 +180,7 @@ const writeFileThroughTemporaryFile = async <T>(params: {
     },
   });
 
-  await rm(temporaryFilePath, { force: true });
+  await deleteLeftoverFile(temporaryFilePath);
 
   return written;
 };
@@ -257,17 +265,6 @@ export const attemptFileSystemCallTolerating = async <T>(params: {
   });
 };
 
-// Null for a file that is missing.
-export const loadFileTextIfPresent = async (path: string): Promise<BellResult<string | null>> =>
-{
-  return attemptFileSystemCallTolerating({
-    action: 'read',
-    path: path,
-    toleratedSystemCodes: ['ENOENT'],
-    call: () => readFile(path, 'utf8'),
-  });
-};
-
 export type FolderEntry = {
   name: string;
   path: string;
@@ -320,7 +317,7 @@ export const visitFolderEntries = async (
 
 // Gives the folder and each folder in it the write right. A missing entry, one that another process deletes meanwhile, a
 // file, and a link are no folder and stay as they are.
-const restoreFolderWriteRights = async (folderPath: string): Promise<'restored' | 'no-folder'> =>
+const restoreFolderWriteRights = async (folderPath: string): Promise<void> =>
 {
   try
   {
@@ -328,7 +325,7 @@ const restoreFolderWriteRights = async (folderPath: string): Promise<'restored' 
 
     if (!stats.isDirectory())
     {
-      return 'no-folder';
+      return;
     }
 
     await chmod(folderPath, stats.mode | 0o700);
@@ -340,17 +337,13 @@ const restoreFolderWriteRights = async (folderPath: string): Promise<'restored' 
         await restoreFolderWriteRights(join(folderPath, entry.name));
       }
     }
-
-    return 'restored';
   }
   catch (e)
   {
-    if (getSystemErrorCode(e) === 'ENOENT')
+    if (getSystemErrorCode(e) !== 'ENOENT')
     {
-      return 'no-folder';
+      throw e;
     }
-
-    throw e;
   }
 };
 
@@ -375,65 +368,6 @@ export const deleteFolder = async (folderPath: string): Promise<BellResult<null>
       return null;
     },
   });
-};
-
-// Deletes what the folder holds and keeps the folder itself. A link or a file in its place goes instead, and what the
-// link leads to stays.
-export const emptyFolder = async (folderPath: string): Promise<void> =>
-{
-  if (await restoreFolderWriteRights(folderPath) === 'no-folder')
-  {
-    await rm(folderPath, { recursive: true, force: true });
-
-    return;
-  }
-
-  for (const entryName of await readdir(folderPath))
-  {
-    await rm(join(folderPath, entryName), { recursive: true, force: true });
-  }
-};
-
-// Deletes the files in their order; one that is missing counts as deleted.
-export const deleteFiles = async (filePaths: string[]): Promise<BellResult<null>> =>
-{
-  for (const filePath of filePaths)
-  {
-    const deleted = await attemptFileSystemCall({
-      action: 'delete',
-      path: filePath,
-      call: () => rm(filePath, { force: true }),
-    });
-
-    if (!deleted.success)
-    {
-      return deleted;
-    }
-  }
-
-  return { success: true, value: null };
-};
-
-// False for a path that is missing, unreadable, no regular file, or not executable by this process.
-export const isExecutableFile = async (path: string): Promise<boolean> =>
-{
-  try
-  {
-    const stats = await stat(path);
-
-    if (!stats.isFile())
-    {
-      return false;
-    }
-
-    await access(path, constants.X_OK);
-
-    return true;
-  }
-  catch
-  {
-    return false;
-  }
 };
 
 // The bytes a process without the rights of root may still write on the file system of the folder.

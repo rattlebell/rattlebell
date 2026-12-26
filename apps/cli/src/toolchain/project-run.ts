@@ -1,4 +1,3 @@
-import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type {
@@ -50,9 +49,6 @@ type OpenedRun<TToolchain extends InstalledToolchain> = {
 export type OpenedBuildRun = OpenedRun<InstalledToolchain>;
 
 export type OpenedProofRun = OpenedRun<InstalledProofToolchain>;
-
-// An engine that starts answers within seconds; one that hangs must not hold the command.
-const dockerProbeTimeout: ChildProcessTimeout = { afterMs: 30_000, graceMs: 1000 };
 
 const findPinnedToolchain = (
   files: InstalledProjectFiles,
@@ -126,7 +122,6 @@ const loadCompilerRoute = async (params: RunParams, folderPath: string): Promise
     commandText: params.commandText,
     folderPath: folderPath,
     env: buildChildProcessEnv(params.context.env),
-    timeout: dockerProbeTimeout,
   });
   const pythonFault = route.value.pythonFault;
 

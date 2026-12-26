@@ -19,10 +19,11 @@ import {
   attemptFileSystemCallTolerating,
   createFolder,
   deleteFolder,
+  deleteLeftoverFile,
   loadFreeDiskBytes,
   saveLinkAtomically,
 } from './file-system.ts';
-import { claimFolder, deleteFolderClaim } from './folder-claim.ts';
+import { claimFolder } from './folder-claim.ts';
 import { createUnpackedArchiveStore, moveStoreFolderAside } from './unpacked-archive-store.ts';
 
 declare const recordNameBrand: unique symbol;
@@ -475,7 +476,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     }
     finally
     {
-      await deleteFolderClaim(claim.value.claimFilePath);
+      await deleteLeftoverFile(claim.value.claimFilePath);
     }
   };
 

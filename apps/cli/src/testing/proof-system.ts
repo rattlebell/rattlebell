@@ -110,7 +110,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   };
 };
 
-export const addSpecRelease = async (compilers: CompilerStore): Promise<void> =>
+const addSpecRelease = async (compilers: CompilerStore): Promise<void> =>
 {
   const build = await compilers.addBuild({
     key: toLockedBuild(specLockedRelease),
