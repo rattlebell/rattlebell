@@ -12,7 +12,7 @@ import type * as UnpackModule from '@rattlebell/archive/unpack';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import { buildFileEntryBlocks, buildRawGzipTarball, writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { buildFixtureEntryBlocks, buildRawGzipTarball, writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { unpackArchive } from '@rattlebell/archive/unpack';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -356,7 +356,7 @@ describe('createPackageStore', () =>
     vi.mocked(unpackArchive).mockImplementation(actualUnpackModule.unpackArchive);
     const store = createPackageStore(testFolderPath);
     const bytes = buildRawGzipTarball({
-      blocks: buildFileEntryBlocks({ path: 'specs/a=b.antt', body: Buffer.from('theorem') }),
+      blocks: buildFixtureEntryBlocks({ path: 'specs/a=b.antt', type: 'File', mode: 0o644, body: 'theorem' }),
     });
     const integrity = computeIntegrity(bytes);
 

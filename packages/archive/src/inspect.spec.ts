@@ -10,12 +10,12 @@ import { ARCHIVE_COMPRESSED_MAX_BYTES } from '@rattlebell/contract/limits';
 
 import {
   buildCountingSource,
-  buildFileEntryBlocks,
+  buildFixtureEntryBlocks,
   buildGzipTarball,
   buildPaxSizeBlock,
-  buildProofKitArchive,
   buildRawGzipTarball,
   buildToolchainTarball,
+  buildZstdArchive,
   createTemporaryFolder,
   PACKAGE_MANIFEST,
   PROOF_KIT_FIXTURE_ENTRIES,
@@ -392,7 +392,7 @@ describe('readArchiveEntries', () =>
   it('answers the bytes of the files of a proof kit in sum', async () =>
   {
     const contents = await readArchiveEntries(
-      Readable.from([buildProofKitArchive(PROOF_KIT_FIXTURE_ENTRIES)]),
+      Readable.from([buildZstdArchive(PROOF_KIT_FIXTURE_ENTRIES)]),
       proofKitArchiveRules,
     );
     expect(contents.success ? contents.value.unpackedBytes : null).toBe(
@@ -406,7 +406,7 @@ describe('readArchiveEntries', () =>
       bytes: buildRawGzipTarball({
         blocks: [
           buildPaxSizeBlock({ sizeBytes: 1.5, isGlobal: false }),
-          ...buildFileEntryBlocks({ path: 'a.md', body: Buffer.from('a') }),
+          ...buildFixtureEntryBlocks({ path: 'a.md', type: 'File', mode: 0o644, body: 'a' }),
         ],
       }),
     },
@@ -416,7 +416,7 @@ describe('readArchiveEntries', () =>
         blocks: [
           buildPaxSizeBlock({ sizeBytes: 1, isGlobal: true }),
           buildPaxSizeBlock({ sizeBytes: 64 * 1024, isGlobal: false }),
-          ...buildFileEntryBlocks({ path: 'big.md', body: Buffer.alloc(64 * 1024, 'a') }),
+          ...buildFixtureEntryBlocks({ path: 'big.md', type: 'File', mode: 0o644, body: 'a'.repeat(64 * 1024) }),
         ],
       }),
     },
@@ -429,17 +429,18 @@ describe('readArchiveEntries', () =>
 
   it('fails refused for a toolchain whose library holds a symbolic link', async () =>
   {
-    const entries = TOOLCHAIN_FIXTURE_ENTRIES.map((entry) =>
-    {
-      return entry.path === 'library/core/lib.rt' ? { ...entry, type: 'SymbolicLink' as const, body: '' } : entry;
-    });
+    const bytes = buildToolchainTarball([
+      ...TOOLCHAIN_FIXTURE_ENTRIES,
+      { path: 'library/core/link.rt', type: 'SymbolicLink', mode: 0o777, body: 'lib.rt' },
+    ]);
 
-    const contents = await readArchiveEntries(Readable.from([buildToolchainTarball(entries)]), toolchainArchiveRules);
+    const contents = await readArchiveEntries(Readable.from([bytes]), toolchainArchiveRules);
 
     expect(contents.success ? null : { reason: contents.reason, code: contents.error.code }).toEqual({
       reason: 'refused',
       code: 'archive-entry-refused',
     });
+    expect(contents.success ? null : contents.error.message).toContain('it is neither a regular file nor a directory');
   });
 
   it('fails source-failed for a source stream that errors midway', async () =>

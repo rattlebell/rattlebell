@@ -25,7 +25,7 @@ type ArchiveEntryHeader = {
   isExecutable: boolean;
 };
 
-type ArchiveEntryUnlinked = ArchiveEntryHeader & {
+type ArchiveEntryWithoutTarget = ArchiveEntryHeader & {
   kind: 'file' | 'directory' | 'link' | 'other';
 };
 
@@ -36,7 +36,7 @@ export type ArchiveEntrySiblingLink = ArchiveEntryHeader & {
   targetPath: string;
 };
 
-export type ArchiveEntry = ArchiveEntryUnlinked | ArchiveEntrySiblingLink;
+export type ArchiveEntry = ArchiveEntryWithoutTarget | ArchiveEntrySiblingLink;
 
 export type ArchiveEntryKind = ArchiveEntry['kind'];
 
@@ -82,7 +82,8 @@ export type ArchiveTotals = {
 // as a file is, so no entry stands below one and no write goes through it.
 export type ArchivePathIndex = Map<string, 'leaf' | 'directory'>;
 
-// The running state of a pack or a read: the totals of the files so far and the paths the entries claimed.
+// The running state of a pack or a read: the totals of the files so far, the paths the entries claimed, the file paths
+// in their exact case, which the collision key of the index drops, and the links whose targets are still to check.
 export type ArchiveLedger = {
   totals: ArchiveTotals;
   pathIndex: ArchivePathIndex;
@@ -276,7 +277,7 @@ export const findCompilerPathFault = (path: string): string | null =>
     : null;
 };
 
-const stripDirectorySlash = (entryPath: string): string =>
+export const stripDirectorySlash = (entryPath: string): string =>
 {
   return entryPath.endsWith('/') ? entryPath.slice(0, -1) : entryPath;
 };

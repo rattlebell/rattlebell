@@ -10,11 +10,11 @@ import type { Integrity } from '@rattlebell/contract/versions';
 
 import {
   buildGzipTarball,
-  buildProofKitArchive,
   buildToolchainTarball,
+  buildZstdArchive,
   buildZstdPolyglotTarball,
-  COMPILER_BUILD_FIXTURE_ENTRIES,
-  COMPILER_PROOF_KIT_FIXTURE_ENTRIES,
+  compilerBuildFixtureEntries,
+  compilerProofKitFixtureEntries,
   createTemporaryFolder,
   PACKAGE_MANIFEST,
   PROOF_KIT_FIXTURE_ENTRIES,
@@ -92,11 +92,6 @@ type UnpackRun = {
   targetFolderPath: string;
 };
 
-const compilerFixtures: ['build' | 'proof-kit', ArchiveFixtureEntry[]][] = [
-  ['build', COMPILER_BUILD_FIXTURE_ENTRIES],
-  ['proof-kit', COMPILER_PROOF_KIT_FIXTURE_ENTRIES],
-];
-
 // Unpacks into a fresh work folder, as a store does: the archive file and, unless the call names one, the target side by
 // side in it.
 const unpackIntoWorkFolder = async (params: {
@@ -127,7 +122,7 @@ const unpackIntoWorkFolder = async (params: {
 
 describe('spoolVerifiedArchive', () =>
 {
-  const kitBytes = buildProofKitArchive(PROOF_KIT_FIXTURE_ENTRIES);
+  const kitBytes = buildZstdArchive(PROOF_KIT_FIXTURE_ENTRIES);
 
   it('writes the bytes of the archive into its file and nothing beside it', async () =>
   {
@@ -257,26 +252,39 @@ describe('unpackArchive', () =>
     expect(await isPathPresent(run.targetFolderPath)).toBe(false);
   });
 
-  it.each<[string, ArchiveFixtureEntry[]]>([
-    ['a link', [...TOOLCHAIN_FIXTURE_ENTRIES, { path: 'library/link', type: 'SymbolicLink', mode: 0o777, body: '' }]],
-    ['a path outside the allowlist', [...TOOLCHAIN_FIXTURE_ENTRIES, {
-      path: 'x.md',
-      type: 'File',
-      mode: 0o644,
-      body: 'x',
-    }]],
-    ['an executable library file', [...TOOLCHAIN_FIXTURE_ENTRIES, {
-      path: 'library/run',
-      type: 'File',
-      mode: 0o755,
-      body: 'x',
-    }]],
-    ['a compiler that is not executable', [{ path: 'build/rattle', type: 'File', mode: 0o644, body: 'x' }]],
-  ])('refuses a toolchain with %s and writes nothing', async (_, entries) =>
+  it.each<{ name: string; entries: ArchiveFixtureEntry[]; cause: string; }>([
+    {
+      name: 'a link',
+      entries: [
+        ...TOOLCHAIN_FIXTURE_ENTRIES,
+        { path: 'library/core/link.rt', type: 'SymbolicLink', mode: 0o777, body: 'lib.rt' },
+      ],
+      cause: 'it is neither a regular file nor a directory',
+    },
+    {
+      name: 'a path outside the allowlist',
+      entries: [...TOOLCHAIN_FIXTURE_ENTRIES, { path: 'x.md', type: 'File', mode: 0o644, body: 'x' }],
+      cause: 'its path is outside the allowlist of a toolchain',
+    },
+    {
+      name: 'an executable library file',
+      entries: [...TOOLCHAIN_FIXTURE_ENTRIES, { path: 'library/run', type: 'File', mode: 0o755, body: 'x' }],
+      cause: 'only the compiler of a toolchain may be executable',
+    },
+    {
+      name: 'a compiler that is not executable',
+      entries: [{ path: 'build/rattle', type: 'File', mode: 0o644, body: 'x' }],
+      cause: 'the compiler build/rattle is not executable',
+    },
+  ])('refuses a toolchain with $name and writes nothing', async (testCase) =>
   {
-    const run = await unpackIntoWorkFolder({ bytes: buildToolchainTarball(entries), rules: toolchainArchiveRules });
+    const run = await unpackIntoWorkFolder({
+      bytes: buildToolchainTarball(testCase.entries),
+      rules: toolchainArchiveRules,
+    });
 
     expect(run.result.success ? null : run.result.error.code).toBe('archive-entry-refused');
+    expect(run.result.success ? null : run.result.error.message).toContain(testCase.cause);
     expect(await isPathPresent(run.targetFolderPath)).toBe(false);
   });
 
@@ -322,7 +330,7 @@ describe('unpackArchive', () =>
   it('unpacks a zstd proof kit archive with the modes it holds', async () =>
   {
     const run = await unpackIntoWorkFolder({
-      bytes: buildProofKitArchive(PROOF_KIT_FIXTURE_ENTRIES),
+      bytes: buildZstdArchive(PROOF_KIT_FIXTURE_ENTRIES),
       rules: proofKitArchiveRules,
     });
 
@@ -341,12 +349,16 @@ describe('unpackArchive', () =>
   it('unpacks both archives of a compiler release into one folder, links and modes as they hold them', async () =>
   {
     const targetFolderPath = path.join(await createTemporaryFolder(), 'release');
+    const compilerFixtures: [ArchiveRules, ArchiveFixtureEntry[]][] = [
+      [compilerArchiveRules.build, compilerBuildFixtureEntries],
+      [compilerArchiveRules['proof-kit'], compilerProofKitFixtureEntries],
+    ];
 
-    for (const [archiveKind, entries] of compilerFixtures)
+    for (const [rules, entries] of compilerFixtures)
     {
       const run = await unpackIntoWorkFolder({
-        bytes: buildProofKitArchive(entries),
-        rules: compilerArchiveRules[archiveKind],
+        bytes: buildZstdArchive(entries),
+        rules: rules,
         targetFolderPath: targetFolderPath,
       });
 
@@ -360,14 +372,29 @@ describe('unpackArchive', () =>
     expect(await fs.readFile(path.join(targetFolderPath, 'prove/linux_logic.hashes'), 'utf8')).toBe('hashes');
   });
 
+  // The extraction of tar waits for ever on a link whose target is named as the first folder of its own path.
+  it('unpacks a link to a file named as the top folder of the link', async () =>
+  {
+    const run = await unpackIntoWorkFolder({
+      bytes: buildZstdArchive([
+        { path: 'antt/bin/antt', type: 'File', mode: 0o755, body: '#!/bin/sh\necho antt\n' },
+        { path: 'antt/bin/antt-4', type: 'SymbolicLink', mode: 0o777, body: 'antt' },
+      ]),
+      rules: compilerArchiveRules.build,
+    });
+
+    expect(run.result).toEqual({ success: true, value: null });
+    expect(await fs.readlink(path.join(run.targetFolderPath, 'antt/bin/antt-4'))).toBe('antt');
+  }, 2000);
+
   it.each([
     ['to a file the archive lacks', 'core.rti'],
     ['out of its folder', '../rattle'],
   ])('refuses a build archive with a link %s and writes nothing', async (_, target) =>
   {
     const run = await unpackIntoWorkFolder({
-      bytes: buildProofKitArchive([
-        ...COMPILER_BUILD_FIXTURE_ENTRIES,
+      bytes: buildZstdArchive([
+        ...compilerBuildFixtureEntries,
         { path: 'std/link', type: 'SymbolicLink', mode: 0o777, body: target },
       ]),
       rules: compilerArchiveRules.build,

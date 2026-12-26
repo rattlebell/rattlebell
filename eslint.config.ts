@@ -220,9 +220,7 @@ type PureFile = {
 };
 
 const pureFiles: PureFile[] = [
-  { file: 'packages/archive/src/rules.ts' },
-  { file: 'packages/archive/src/toolchain-rules.ts' },
-  { file: 'packages/archive/src/proof-kit-rules.ts' },
+  { file: 'packages/archive/src/*rules.ts' },
   { file: 'packages/release/src/release-tag.ts' },
   { file: 'packages/release/src/third-party-notices.ts' },
   { file: 'packages/resolver/src/**' },

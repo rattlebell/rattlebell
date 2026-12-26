@@ -8,7 +8,7 @@ import type { Integrity } from '@rattlebell/contract/versions';
 import { toErrorMessage } from './error-message.ts';
 import type { StreamIntegrity } from './integrity.ts';
 import { buildStreamIntegrityHasher } from './integrity.ts';
-import type { ArchiveEntry, ArchiveLedger, ArchiveRules } from './rules.ts';
+import type { ArchiveEntry, ArchiveEntrySiblingLink, ArchiveLedger, ArchiveRules } from './rules.ts';
 import {
   admitArchiveEntry,
   buildArchiveRefusalError,
@@ -36,6 +36,7 @@ export type ArchiveContents = {
   manifestText: string | null;
   // The bytes of the files of the archive in sum, as they will stand on disk.
   unpackedBytes: number;
+  siblingLinks: ArchiveEntrySiblingLink[];
 };
 
 type ArchiveStreamRead =
@@ -219,7 +220,11 @@ const buildAdmissionVisitor = (
     },
     finish: (): ArchiveContents =>
     {
-      return { manifestText: manifestText, unpackedBytes: ledger.totals.unpackedBytes };
+      return {
+        manifestText: manifestText,
+        unpackedBytes: ledger.totals.unpackedBytes,
+        siblingLinks: ledger.siblingLinks,
+      };
     },
   };
 };
