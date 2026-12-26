@@ -18,16 +18,11 @@ import type { ReportCommandEvent } from '../command.ts';
 import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
 
 import { toArchiveStream } from '@rattlebell/archive/archive-stream';
-import {
-  DEFAULT_COMPILER_DISTRIBUTION,
-  formatCompilerPin,
-  formatCompilerText,
-  isSameCompiler,
-} from '@rattlebell/contract/compilers';
-import { findNewestInstallableToolchain } from '@rattlebell/contract/listed-toolchains';
+import { formatCompilerText, isSameCompiler } from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
+import { formatToolchainChoiceFix } from '../resolve/toolchain-lock.ts';
 
 export type ToolchainRegistry = Pick<RegistryClient, 'fetchCompilerArchive'> & {
   toolchains: Pick<RegistryClient['toolchains'], 'getToolchainList'>;
@@ -65,27 +60,12 @@ const formatArchiveText = (kind: CompilerArchiveKind, compiler: CompilerIdentity
 
 const buildToolchainNotListedError = (compiler: CompilerIdentity, listed: ListedToolchain[]): BellError =>
 {
-  const newest = findNewestInstallableToolchain(listed, compiler.target)?.compiler ?? null;
-  const message = `The registry lists no toolchain of ${
-    formatCompilerText(compiler)
-  } at the commit ${compiler.commit} for ${compiler.target}, which ${LOCKFILE_FILE_NAME} locks.`;
-
-  if (newest === null || newest.distribution !== DEFAULT_COMPILER_DISTRIBUTION)
-  {
-    return {
-      code: 'toolchain-not-found',
-      message: message,
-      fix: 'Run the command again once `bell toolchain ls` lists a toolchain.',
-    };
-  }
-
-  const newestPin = formatCompilerPin({ distribution: newest.distribution, name: newest.version });
-
   return {
     code: 'toolchain-not-found',
-    message: message,
-    fix:
-      `Install the newest toolchain with \`bell toolchain install ${newestPin}\`, or pick another from \`bell toolchain ls\`.`,
+    message: `The registry lists no toolchain of ${
+      formatCompilerText(compiler)
+    } at the commit ${compiler.commit} for ${compiler.target}, which ${LOCKFILE_FILE_NAME} locks.`,
+    fix: formatToolchainChoiceFix(listed, compiler.target),
   };
 };
 
