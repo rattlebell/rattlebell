@@ -18,10 +18,12 @@ The files follow `rfcs/0000-package-index.md` of the repository of the Foundatio
 
 A published version stands in the index while the platform accepts it. The check that counts is the one with the newest compiler of the Rattle Foundation that has an answer. A version the platform refused, cannot check, came to no answer on, or has not checked is left out, and a version that stops being accepted leaves the index. An unpublished version leaves it too.
 
-The format cannot name every version and every package, so these are left out as well:
+The format cannot name every version and every package, and `cargo-rattle` cannot take every archive, so these are left out as well:
 
 - a version other than three numbers of at most nine digits, such as `1.0.0-rc.1`;
-- a package whose name has fewer than 3 or more than 64 characters, is `rattle`, `cargo`, or `antt`, or is the name of a device of Windows, such as `con`.
+- a package whose name has fewer than 3 or more than 64 characters, is `rattle`, `cargo`, or `antt`, or is the name of a device of Windows, such as `con`;
+- a version that requires such a version or such a package;
+- a version without an archive for `cargo-rattle`, or with one over 32 MiB.
 
 ## The record of a version
 
@@ -76,4 +78,4 @@ A [yanked](/docs/unpublishing#yanking) version keeps its record, and a second on
 
 `proof_system` is `null` where the registry does not name it.
 
-The field speaks of its own version alone. The versions in `requires` have a record and a field of their own, and `cargo-rattle` may take a newer one than `requires` names. The field is the word of the registry about a check it ran, not a proof: `cargo rattle prove` runs the proofs of a project on your own machine.
+The field speaks of its own version alone, not of the versions in `requires`. The platform checks each of those by itself, so one may be missing from the index: `cargo rattle update` then takes the next compatible version that stands in it, and refuses when there is none. The field is the word of the registry about a check it ran, not a proof: `cargo rattle prove` runs the proofs of a project on your own machine.

@@ -159,7 +159,7 @@ const buildVersionRecords = (params: {
 // 404 then, since cargo-rattle refuses an empty file.
 export const buildCargoIndexText = (params: {
   document: PackageDocument;
-  // Of each version the registry packed one for.
+  // A version whose ZIP is missing or refused by cargoArchiveSchema has no entry here and stays out of the index.
   archives: ReadonlyMap<Version, CargoArchive>;
   origin: CargoIndexOrigin;
 }): string | null =>
