@@ -14,6 +14,7 @@ import type { EntryOwner } from './entry-owner.ts';
 
 import { buildOwnedNamePrefix, isEntryAbandoned, loadCurrentEntryOwner, parseEntryOwner } from './entry-owner.ts';
 import { attemptFileSystemCall, createFolder, deleteFolderTree, visitFolderEntries } from './file-system.ts';
+import { formatByteSize } from './format-byte-size.ts';
 
 // The read side of a global store, one read-only folder per key, shared by every project of the user.
 export type StoreFolders<TKey> = {
@@ -214,11 +215,14 @@ const validateFreeDiskBytes = async (params: {
 
   return {
     code: 'disk-space-insufficient',
-    message:
-      `rattlebell needs ${params.neededBytes} bytes free in ${params.folderPath} for ${params.contentLabel}, but its file system has ${freeBytes.value} bytes free.`,
+    message: `rattlebell needs ${
+      formatByteSize(params.neededBytes)
+    } free in ${params.folderPath} for ${params.contentLabel}, but its file system has ${
+      formatByteSize(freeBytes.value)
+    } free.`,
     fix: `Free at least ${
-      params.neededBytes - freeBytes.value
-    } more bytes on the file system of ${params.folderPath}, or set RATTLEBELL_HOME to a folder on a disk with room, then run the same command again.`,
+      formatByteSize(params.neededBytes - freeBytes.value)
+    } more on the file system of ${params.folderPath}, or set RATTLEBELL_HOME to a folder on a disk with room, then run the same command again.`,
   };
 };
 

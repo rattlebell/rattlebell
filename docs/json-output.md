@@ -52,7 +52,7 @@ What the command does from now until its next activity or its outcome, such as t
 ```
 
 ```json
-{ "kind": "activity", "label": "Uploading @acme/file_path 1.2.0, 18432 bytes", "progress": null }
+{ "kind": "activity", "label": "Uploading @acme/file_path 1.2.0, 18 kB", "progress": null }
 ```
 
 ### compiler-output

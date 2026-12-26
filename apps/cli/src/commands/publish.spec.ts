@@ -18,6 +18,7 @@ import type { Project } from '../lib/project.ts';
 import type { LocalPackage } from '../resolve/resolve.ts';
 import type { PublishResult } from './publish.ts';
 
+import { formatByteSize } from '../lib/format-byte-size.ts';
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { getSpecError } from '../testing/bell-result.ts';
@@ -381,7 +382,7 @@ describe('publishCommand', () =>
         kind: 'event',
         event: {
           kind: 'activity',
-          label: `Uploading @acme/file_path 1.2.0, ${packedBytes.length} bytes`,
+          label: `Uploading @acme/file_path 1.2.0, ${formatByteSize(packedBytes.length)}`,
           progress: null,
         },
       },
@@ -628,7 +629,7 @@ describe('publishCommand', () =>
         kind: 'event',
         event: {
           kind: 'activity',
-          label: `Uploading @acme/file_path 1.2.0, ${packedBytes.length} bytes`,
+          label: `Uploading @acme/file_path 1.2.0, ${formatByteSize(packedBytes.length)}`,
           progress: null,
         },
       },

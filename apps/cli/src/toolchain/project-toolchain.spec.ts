@@ -15,6 +15,7 @@ import { buildSpecFoundationCompiler, SPEC_FOUNDATION_COMMIT } from '@rattlebell
 import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 
 import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
+import { formatByteSize } from '../lib/format-byte-size.ts';
 import { getSpecError } from '../testing/bell-result.ts';
 import {
   specBuildBytes,
@@ -34,7 +35,9 @@ const buildLog = [
   `request build ${specLockedRelease.buildIntegrity}`,
 ];
 const proofKitLog = [
-  `notice A proof needs the proof kit of ${COMPILER_TEXT}, which is not in the store yet: bell downloads ${specProofKitBytes.length} bytes.`,
+  `notice A proof needs the proof kit of ${COMPILER_TEXT}, which is not in the store yet: bell downloads ${
+    formatByteSize(specProofKitBytes.length)
+  }.`,
   `activity Downloading and unpacking the proof kit of ${COMPILER_TEXT}`,
   `request proof-kit ${specLockedRelease.proofKitIntegrity}`,
 ];

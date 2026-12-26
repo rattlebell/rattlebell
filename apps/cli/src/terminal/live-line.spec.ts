@@ -227,7 +227,7 @@ describe('createLiveRenderer', () =>
 
     run.renderer.renderEvent({
       kind: 'activity',
-      label: 'Uploading @acme/file_path 1.2.0, 2048 bytes',
+      label: 'Uploading @acme/file_path 1.2.0, 2.0 kB',
       progress: null,
     });
     passOneSecond();

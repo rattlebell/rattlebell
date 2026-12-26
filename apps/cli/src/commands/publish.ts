@@ -18,6 +18,7 @@ import {
 
 import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
 
+import { formatByteSize } from '../lib/format-byte-size.ts';
 import { fetchActionsOidcToken, findActionsEnvironment } from '../lib/github-actions.ts';
 import { loadLocalPackages, loadProject } from '../lib/project.ts';
 import { buildRegistryClient } from '../lib/registry.ts';
@@ -330,7 +331,7 @@ export const publishCommand: Command<'publish', PublishResult> = {
 
     const label = formatPackageVersionDisplayName(name, version);
 
-    context.report({ kind: 'activity', label: `Uploading ${label}, ${sizeBytes} bytes`, progress: null });
+    context.report({ kind: 'activity', label: `Uploading ${label}, ${formatByteSize(sizeBytes)}`, progress: null });
 
     const uploaded = await uploadPackedArchive({
       fetch: context.fetch,
