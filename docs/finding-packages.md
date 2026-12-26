@@ -2,7 +2,7 @@
 
 This page explains how to find a package of the registry with `bell search`, `bell info`, and the website.
 
-The registry finds a package by the start of its name, by a keyword, or by both. It searches no description.
+`bell search` finds a package by the start of its name, by a keyword, or by both. The search of the website also finds it by a word inside its name, by its owner, and by its description.
 
 ## bell search
 
@@ -61,7 +61,11 @@ An unpublished version keeps its line, because its number stays taken; see [Unpu
 
 ## The website
 
-The page [/packages](/packages) lists the packages of the registry by the start of their names, by a keyword, or by both, 20 to a page, the same way `bell search` does; `/packages?keyword=parser` lists the packages of the keyword `parser`. Each entry shows the name, the newest published version that is not yanked, the description, the owning scope, and the weekly downloads, and links to the page of the package.
+The search stands in the header of every page and suggests packages while you type. Enter lists every match on the page [/packages](/packages), 20 to a page.
+
+A package matches when each word you type is the start of a word in its name, its keywords, its owner, or its description. Upper and lower case are alike, and so are `my-json` and `my_json`. The closest match comes first: a name that is the word itself, then the start of a name, a word in a name, a keyword or the owner, and the description. Of two equal matches, the package with more weekly downloads comes first. A package the [platform check](/docs/platform-checks#the-states) refused, or one without a version to install, comes after the others of its kind of match. When hardly any package matches, the page shows a few with similar names below, so a typing mistake still finds its package.
+
+Without a text, [/packages](/packages) lists every package in the order of their names, and `/packages?keyword=parser` those of the keyword `parser`. Each entry shows the name, the newest published version that is not yanked, the description, the owning scope, and the weekly downloads, and links to the page of the package. A change of a package reaches the search within a few minutes.
 
 The page of a package is `/packages/<name>`, by its crate name, such as `/packages/acme__file_path`. It shows:
 
