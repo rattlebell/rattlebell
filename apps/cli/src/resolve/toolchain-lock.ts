@@ -35,7 +35,8 @@ export const findLockedToolchain = (
   return locked !== null && isWantedToolchain(locked, wanted) ? locked : null;
 };
 
-const findNewestToolchainPin = (toolchains: ListedToolchain[], target: CompilerTarget): CompilerPin | null =>
+// null when the list holds none bell can install.
+export const findNewestToolchainPin = (toolchains: ListedToolchain[], target: CompilerTarget): CompilerPin | null =>
 {
   const compiler = findNewestInstallableToolchain(toolchains, target)?.compiler;
 
