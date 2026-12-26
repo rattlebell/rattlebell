@@ -24,7 +24,7 @@ bell search file --keyword parser
 
 `bell search <word>...` lists the 20 closest matches and says when more packages match. Without a word, `bell search` lists every package of the registry in the order of their names.
 
-`bell search --keyword <keyword>` lists every package that indexes the keyword, in the order of their names. The keyword is read in its normal form, so `--keyword "Machine Learning"` finds the packages of `machine-learning`; which keywords of a package the registry indexes is explained under [keywords](/docs/manifest#keywords). With a word as well, it lists only the packages of the keyword that match the word, the closest match first.
+`bell search --keyword <keyword>` lists every package that indexes the keyword, in the order of their names. The keyword is read in its normal form, so `--keyword "Machine Learning"` finds the packages of `machine-learning`; which keywords of a package the registry indexes is explained under [keywords](/docs/manifest#keywords). With a word as well, it lists the 20 closest matches among the packages of the keyword.
 
 A keyword that has no normal form, and a search with too many words or characters, fail with `invalid-request` before `bell` asks the registry.
 

@@ -96,6 +96,7 @@ export const searchCommand: Command<'search', SearchResult> = {
     const text = input.positionals.join(' ');
     const query = toPackageSearchText(text);
 
+    // The query rather than the text, so the blanks typed between the words count for no limit.
     if (query !== '' && !packageSearchTextSchema.safeParse(query).success)
     {
       return {
