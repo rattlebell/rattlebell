@@ -252,13 +252,16 @@ describe('dockerRunOutcomeToEnd', () =>
 
 describe('findIllegalInstructionError', () =>
 {
-  it.each([
-    { title: 'no exit code', exitCodes: [] },
-    { title: 'other exit codes', exitCodes: [0, 1, 131, 133, 137] },
+  it.each<{ title: string; end: ChildProcessEnd; }>([
+    { title: 'a success', end: { kind: 'exited', exitCode: 0 } },
+    { title: 'the exit code 131', end: { kind: 'exited', exitCode: 131 } },
+    { title: 'the exit code 133', end: { kind: 'exited', exitCode: 133 } },
+    { title: 'a timeout', end: { kind: 'timed-out', exitCode: null } },
   ])('returns null for $title', (testCase) =>
   {
     expect(findIllegalInstructionError({
-      exitCodes: testCase.exitCodes,
+      end: testCase.end,
+      hasIllegalInstructionBelow: false,
       commandText: 'bell check',
       programText: PROGRAM_TEXT,
       platform: 'linux',
@@ -267,21 +270,26 @@ describe('findIllegalInstructionError', () =>
 
   it.each([
     {
+      title: 'the program itself',
       platform: 'darwin',
-      exitCodes: [132],
+      exitCode: 132,
+      hasIllegalInstructionBelow: false,
       fix:
         'Turn on Rosetta for x86-64/amd64 emulation in Docker Desktop on macOS 15 or later, then run `bell check` again; otherwise run `bell check` on an x86-64 Linux machine with AVX2.',
     },
     {
+      title: 'a program it started',
       platform: 'linux',
-      exitCodes: [1, 132, 137],
+      exitCode: 102,
+      hasIllegalInstructionBelow: true,
       fix:
         'Renew the amd64 emulation with `docker run --privileged --rm tonistiigi/binfmt --install amd64`, then run `bell check` again, since QEMU emulates AVX2 from version 7.2 on; otherwise run `bell check` on an x86-64 Linux machine with AVX2.',
     },
-  ])('answers host-unsupported on $platform for the exit codes $exitCodes', (testCase) =>
+  ])('answers host-unsupported on $platform for an illegal instruction of $title', (testCase) =>
   {
     expect(findIllegalInstructionError({
-      exitCodes: testCase.exitCodes,
+      end: { kind: 'exited', exitCode: testCase.exitCode },
+      hasIllegalInstructionBelow: testCase.hasIllegalInstructionBelow,
       commandText: 'bell check',
       programText: PROGRAM_TEXT,
       platform: testCase.platform,
