@@ -25,11 +25,11 @@ import {
 } from '../testing/dependency-commands.ts';
 import {
   buildSpecAcceptedCheck,
-  buildSpecIndexDocumentFromVersions,
-  buildSpecIndexVersion,
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
   specAcceptedElsewhere,
   specAcceptedElsewhereRefusal,
-} from '../testing/index-versions.ts';
+} from '../testing/package-documents.ts';
 import { outdatedCommand } from './outdated.ts';
 import { updateCommand } from './update.ts';
 
@@ -46,7 +46,7 @@ const buildSpecVersion = (params: {
   isYanked?: boolean;
 }): PackageVersion =>
 {
-  const built = buildSpecIndexVersion({
+  const built = buildSpecPackageVersion({
     name: params.name,
     version: params.version,
     integrity: buildSpecIntegrity(params.name, params.version),
@@ -64,7 +64,7 @@ const buildSpecVersion = (params: {
 
 const publishSpecVersions = (name: string, versions: PackageVersion[]): void =>
 {
-  specWorld.documents.push(buildSpecIndexDocumentFromVersions({ name: name, versions: versions }));
+  specWorld.documents.push(buildSpecPackageDocumentFromVersions({ name: name, versions: versions }));
 };
 
 // json is a direct dependency with a newer major, @acme/file_path an indirect one through http, yaml is on its newest
@@ -146,7 +146,7 @@ describe('outdatedCommand', () =>
     getSpecValue(await runOutdated([], { CI: 'true' }));
 
     expect(specWorld.writes).toEqual([]);
-    expect(specWorld.indexReads.toSorted()).toEqual(['acme__file_path', 'http', 'json', 'yaml']);
+    expect(specWorld.documentReads.toSorted()).toEqual(['acme__file_path', 'http', 'json', 'yaml']);
   });
 
   it('names in the Update column what bell update locks on the same project', async () =>

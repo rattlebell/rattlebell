@@ -154,7 +154,7 @@ describe('each command that installs', () =>
     // Another entry than the registry lists, so the written one is the one of the edit.
     const lockedToolchain = { ...specLockedRelease, proofKitIntegrity: null };
 
-    specWorld.editDuringIndexRead = () =>
+    specWorld.editDuringDocumentRead = () =>
     {
       specWorld.manifest = { ...specWorld.manifest, ...edit };
       specWorld.lockfile = { ...buildSpecLockfile({}), toolchain: lockedToolchain };
@@ -318,7 +318,7 @@ describe('installCommand', () =>
       success: true,
       value: { lockfileChanged: false, yanks: emptyLockfileYankReport },
     });
-    expect(specWorld.indexReads.toSorted()).toEqual(['acme__file_path', 'json']);
+    expect(specWorld.documentReads.toSorted()).toEqual(['acme__file_path', 'json']);
     expect(specWorld.savedLockfiles).toEqual([]);
     expect(specWorld.savedLinks).toHaveLength(1);
   });
@@ -337,7 +337,7 @@ describe('installCommand', () =>
         yanks: { yanked: [{ name: 'json', version: '1.2.0', yank: jsonYank }], unchecked: [] },
       },
     });
-    expect(specWorld.indexReads.toSorted()).toEqual(['acme__file_path', 'json']);
+    expect(specWorld.documentReads.toSorted()).toEqual(['acme__file_path', 'json']);
     expect(specWorld.savedLinks).toHaveLength(1);
   });
 

@@ -33,14 +33,18 @@ import type { PackageStore } from '../lib/store.ts';
 import type { LockedPlatformReport, LockfileYankReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
 import type { LocalPackage, PassedOverPackage } from '../resolve/resolve.ts';
-import type { SpecIndexVersionParams, SpecPlatform } from './index-versions.ts';
+import type { SpecPackageVersionParams, SpecPlatform } from './package-documents.ts';
 
 import { createPackageStore } from '../lib/store.ts';
 import { parseJsonValue } from '../resolve/json-text.ts';
 import { findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
 import { SPEC_PIN, specListedRelease, specLockedRelease } from './compiler-release.ts';
-import { buildSpecAcceptedCheck, buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from './index-versions.ts';
+import {
+  buildSpecAcceptedCheck,
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+} from './package-documents.ts';
 
 type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links' | 'rattle-manifest';
 
@@ -75,8 +79,8 @@ type SpecWorld = {
   integrityMismatches: Set<string>;
   storeAdds: SpecStoreAdd[];
   // What a person does to the project while the next request of a document waits for its answer; it runs once.
-  editDuringIndexRead: (() => void) | null;
-  indexReads: string[];
+  editDuringDocumentRead: (() => void) | null;
+  documentReads: string[];
   tarballFetches: string[];
   savedManifests: ProjectManifest[];
   savedLockfiles: LockfileFormat2[];
@@ -160,8 +164,8 @@ const buildEmptySpecWorld = (): SpecWorld =>
     storedPackages: new Set(),
     integrityMismatches: new Set(),
     storeAdds: [],
-    editDuringIndexRead: null,
-    indexReads: [],
+    editDuringDocumentRead: null,
+    documentReads: [],
     tarballFetches: [],
     savedManifests: [],
     savedLockfiles: [],
@@ -238,7 +242,7 @@ export const buildLockedRegistryPackage = (
 };
 
 // Each map is keyed by the version.
-type SpecIndexDocumentDetails = {
+type SpecPackageDocumentDetails = {
   dependencies?: Record<string, Record<string, string>>;
   yanks?: Record<string, VersionYank>;
   // A version left out reads as accepted.
@@ -247,15 +251,15 @@ type SpecIndexDocumentDetails = {
 
 // The document of one package with its published versions, each with the ranges of its dependencies, its yank,
 // and its platform state or checks.
-export const buildSpecIndexDocument = (
+export const buildSpecPackageDocument = (
   name: string,
   versions: string[],
-  details: SpecIndexDocumentDetails = {},
+  details: SpecPackageDocumentDetails = {},
 ): PackageDocument =>
 {
-  const indexVersions = versions.map((version) =>
+  const packageVersions = versions.map((version) =>
   {
-    const versionParams: SpecIndexVersionParams = {
+    const versionParams: SpecPackageVersionParams = {
       name: name,
       version: version,
       integrity: buildSpecIntegrity(name, version),
@@ -270,28 +274,28 @@ export const buildSpecIndexDocument = (
       versionParams.platform = platform;
     }
 
-    return buildSpecIndexVersion(versionParams);
+    return buildSpecPackageVersion(versionParams);
   });
 
-  return buildSpecIndexDocumentFromVersions({ name: name, versions: indexVersions });
+  return buildSpecPackageDocumentFromVersions({ name: name, versions: packageVersions });
 };
 
-// Adds the document of buildSpecIndexDocument to the registry of the spec.
-export const publishSpecPackage = (name: string, versions: string[], details: SpecIndexDocumentDetails = {}): void =>
+// Adds the document of buildSpecPackageDocument to the registry of the spec.
+export const publishSpecPackage = (name: string, versions: string[], details: SpecPackageDocumentDetails = {}): void =>
 {
-  specWorld.documents.push(buildSpecIndexDocument(name, versions, details));
+  specWorld.documents.push(buildSpecPackageDocument(name, versions, details));
 };
 
 // http 1.0.0 depends on json, and the platform accepted it with each of these combinations.
 export const buildSpecHttpDocument = (acceptedCombinations: Record<string, string>[]): PackageDocument =>
 {
-  return buildSpecIndexDocument('http', ['1.0.0'], {
+  return buildSpecPackageDocument('http', ['1.0.0'], {
     dependencies: { '1.0.0': { json: '^1.0.0' } },
     platforms: { '1.0.0': [buildSpecAcceptedCheck(acceptedCombinations)] },
   });
 };
 
-export const specJsonDocument = buildSpecIndexDocument('json', ['1.0.0', '1.1.0']);
+export const specJsonDocument = buildSpecPackageDocument('json', ['1.0.0', '1.1.0']);
 
 export const buildSpecLockedHttpWithJson = (jsonVersion: string): LockfileFormat2 =>
 {
@@ -380,9 +384,9 @@ const resolveSpecDependency = async (params: {
     return document;
   }
 
-  const versions = document.value.versions.map((indexVersion) =>
+  const versions = document.value.versions.map((packageVersion) =>
   {
-    return indexVersion.version;
+    return packageVersion.version;
   });
   const version = findNewestSatisfyingVersion(versions, params.dependency);
 
@@ -673,20 +677,20 @@ const answerSpecRequest = (url: string): Response =>
   {
     if (url === `${SPEC_REGISTRY_URL}/api/v1/packages/${document.name}/document`)
     {
-      const edit = specWorld.editDuringIndexRead;
+      const edit = specWorld.editDuringDocumentRead;
 
-      specWorld.indexReads.push(document.name);
-      specWorld.editDuringIndexRead = null;
+      specWorld.documentReads.push(document.name);
+      specWorld.editDuringDocumentRead = null;
       edit?.();
 
       return Response.json(document);
     }
 
-    for (const indexVersion of document.versions)
+    for (const packageVersion of document.versions)
     {
-      if (url === `${SPEC_REGISTRY_URL}${buildTarballPath(document.name, indexVersion.version)}`)
+      if (url === `${SPEC_REGISTRY_URL}${buildTarballPath(document.name, packageVersion.version)}`)
       {
-        const key = toPackageKey(document.name, indexVersion.version);
+        const key = toPackageKey(document.name, packageVersion.version);
 
         specWorld.tarballFetches.push(key);
 

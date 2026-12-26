@@ -121,7 +121,7 @@ describe('removeCommand', () =>
 
   it('leaves rattlebell.json as it is when the name is taken out by hand while it resolves', async () =>
   {
-    specWorld.editDuringIndexRead = () =>
+    specWorld.editDuringDocumentRead = () =>
     {
       specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
     };

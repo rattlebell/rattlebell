@@ -22,7 +22,7 @@ import {
   resetSpecWorld,
   specWorld,
 } from '../testing/dependency-commands.ts';
-import { specAcceptedElsewhere, specOtherCompiler } from '../testing/index-versions.ts';
+import { specAcceptedElsewhere, specOtherCompiler } from '../testing/package-documents.ts';
 import { installCommand } from './install.ts';
 
 // The real resolver runs here, which install.spec.ts replaces.
@@ -151,7 +151,7 @@ describe('installCommand with a pinned compiler', () =>
     specWorld.toolchains = [otherListedRelease];
 
     expect(getSpecError(await runInstall(null)).code).toBe('toolchain-not-found');
-    expect(specWorld.indexReads).toEqual([]);
+    expect(specWorld.documentReads).toEqual([]);
     expect(specWorld.writes).toEqual([]);
   });
 });

@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { VersionCheckState } from '@rattlebell/contract/checks';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 
-import type { SpecPlatform } from '../testing/index-versions.ts';
+import type { SpecPlatform } from '../testing/package-documents.ts';
 
 import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
-import { buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from '../testing/index-versions.ts';
+import { buildSpecPackageDocumentFromVersions, buildSpecPackageVersion } from '../testing/package-documents.ts';
 import { infoCommand } from './info.ts';
 
 const INTEGRITY = `sha256-${'A'.repeat(43)}=`;
@@ -21,7 +21,7 @@ const buildInfoVersion = (params: {
   platform?: SpecPlatform;
 }): PackageVersion =>
 {
-  return buildSpecIndexVersion({
+  return buildSpecPackageVersion({
     name: 'acme__file_path',
     integrity: INTEGRITY,
     publishedAt: '2026-01-01T00:00:00.000Z',
@@ -31,7 +31,7 @@ const buildInfoVersion = (params: {
 
 const buildInfoDocument = (versions: PackageVersion[]): PackageDocument =>
 {
-  return buildSpecIndexDocumentFromVersions({ name: 'acme__file_path', versions: versions });
+  return buildSpecPackageDocumentFromVersions({ name: 'acme__file_path', versions: versions });
 };
 
 const document = buildInfoDocument([

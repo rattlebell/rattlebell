@@ -8,7 +8,7 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion, VersionYank } from '@rattlebell/contract/package-document';
 
-import type { SpecIndexVersionParams, SpecPackageCheck, SpecPlatform } from '../testing/index-versions.ts';
+import type { SpecPackageCheck, SpecPackageVersionParams, SpecPlatform } from '../testing/package-documents.ts';
 import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from './resolve.ts';
 import type { CandidateRefusal } from './version-refusals.ts';
 
@@ -23,13 +23,13 @@ import {
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecAcceptedCheck,
-  buildSpecIndexDocumentFromVersions,
-  buildSpecIndexVersion,
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
   specAcceptedElsewhere,
   specAcceptedElsewhereRefusal,
   specCompiler,
   specOtherCompiler,
-} from '../testing/index-versions.ts';
+} from '../testing/package-documents.ts';
 import { resolveDependencies } from './resolve.ts';
 import { formatVersionRefusal } from './version-refusals.ts';
 
@@ -70,11 +70,11 @@ const buildIntegrity = (name: string, version: string, salt = ''): string =>
   return `sha256-${body}=`;
 };
 
-const buildIndexVersions = (name: string, versions: VersionFixture[]): PackageVersion[] =>
+const buildPackageVersions = (name: string, versions: VersionFixture[]): PackageVersion[] =>
 {
   return versions.map((fixture) =>
   {
-    const versionParams: SpecIndexVersionParams = {
+    const versionParams: SpecPackageVersionParams = {
       name: name,
       version: fixture.version,
       integrity: buildIntegrity(name, fixture.version),
@@ -89,22 +89,22 @@ const buildIndexVersions = (name: string, versions: VersionFixture[]): PackageVe
       versionParams.platform = fixture.platform;
     }
 
-    return buildSpecIndexVersion(versionParams);
+    return buildSpecPackageVersion(versionParams);
   });
 };
 
-const buildIndexDocument = (name: string, versions: VersionFixture[]): PackageDocument =>
+const buildPackageDocument = (name: string, versions: VersionFixture[]): PackageDocument =>
 {
-  return buildSpecIndexDocumentFromVersions({ name: name, versions: buildIndexVersions(name, versions) });
+  return buildSpecPackageDocumentFromVersions({ name: name, versions: buildPackageVersions(name, versions) });
 };
 
 // A document whose versions nobody asked a check of.
-const buildNotCheckedIndexDocument = (
+const buildNotCheckedPackageDocument = (
   name: string,
   versions: Omit<VersionFixture, 'platform'>[],
 ): PackageDocument =>
 {
-  return buildIndexDocument(name, versions.map((version) => ({ ...version, platform: 'not-checked' })));
+  return buildPackageDocument(name, versions.map((version) => ({ ...version, platform: 'not-checked' })));
 };
 
 const buildManifest = (fixture: ManifestFixture): ProjectManifest =>
@@ -207,7 +207,7 @@ const findResolvedPackage = (result: BellResult<Resolution>, name: string): Lock
   return expectResolution(result).packages[packageNameSchema.parse(name)];
 };
 
-const filePathDocument = buildIndexDocument('file_path', [
+const filePathDocument = buildPackageDocument('file_path', [
   { version: '1.0.0' },
   { version: '1.2.0', dependencies: { text_utils: '^2.0.0' } },
   { version: '2.0.0' },
@@ -218,7 +218,7 @@ const cacheYank: VersionYank = {
   yankedAt: '2026-05-20T00:00:00.000Z',
 };
 
-const textUtilsDocument = buildIndexDocument('text_utils', [
+const textUtilsDocument = buildPackageDocument('text_utils', [
   { version: '2.0.0' },
   { version: '2.1.0' },
   { version: '3.0.0' },
@@ -267,7 +267,7 @@ describe('resolveDependencies', () =>
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
       documents: [
-        buildIndexDocument('file_path', [{ version: '1.0.0' }, { version: '1.3.0', state: 'unpublished' }]),
+        buildPackageDocument('file_path', [{ version: '1.0.0' }, { version: '1.3.0', state: 'unpublished' }]),
       ],
     });
 
@@ -278,7 +278,7 @@ describe('resolveDependencies', () =>
   {
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
-      documents: [buildIndexDocument('file_path', [{ version: '1.0.0' }, { version: '1.3.0', hoursAgo: 71 }])],
+      documents: [buildPackageDocument('file_path', [{ version: '1.0.0' }, { version: '1.3.0', hoursAgo: 71 }])],
     });
 
     expect(findResolvedPackage(result, 'file_path')).toMatchObject({ version: '1.0.0' });
@@ -288,7 +288,7 @@ describe('resolveDependencies', () =>
   {
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: '^1.0.0' }, minimumReleaseAgeHours: 0 }),
-      documents: [buildIndexDocument('file_path', [{ version: '1.0.0' }, { version: '1.3.0', hoursAgo: 0 }])],
+      documents: [buildPackageDocument('file_path', [{ version: '1.0.0' }, { version: '1.3.0', hoursAgo: 0 }])],
     });
 
     expect(findResolvedPackage(result, 'file_path')).toMatchObject({ version: '1.3.0' });
@@ -304,7 +304,7 @@ describe('resolveDependencies', () =>
         dependencies: { [example.name]: '^1.0.0' },
         minimumReleaseAgeExclude: [example.exclusion],
       }),
-      documents: [buildIndexDocument(example.name, [{ version: '1.0.0' }, { version: '1.3.0', hoursAgo: 1 }])],
+      documents: [buildPackageDocument(example.name, [{ version: '1.0.0' }, { version: '1.3.0', hoursAgo: 1 }])],
     });
 
     expect(findResolvedPackage(result, example.name)).toMatchObject({ version: '1.3.0' });
@@ -315,9 +315,9 @@ describe('resolveDependencies', () =>
     const result = await resolveWith({
       root: buildManifest({ dependencies: { alpha: '^1.0.0', beta: '^1.0.0' } }),
       documents: [
-        buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '>=1.1.0' } }]),
-        buildIndexDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '<1.3.0' } }]),
-        buildIndexDocument('gamma', [
+        buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '>=1.1.0' } }]),
+        buildPackageDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '<1.3.0' } }]),
+        buildPackageDocument('gamma', [
           { version: '1.0.0' },
           { version: '1.1.0' },
           { version: '1.2.0' },
@@ -332,8 +332,8 @@ describe('resolveDependencies', () =>
   it('moves an earlier name to an older version when a later range rules out its pick, loading each name once', async () =>
   {
     const registry = buildRegistry([
-      buildIndexDocument('alpha', [{ version: '1.0.0' }, { version: '1.2.0' }, { version: '1.3.0' }]),
-      buildIndexDocument('beta', [{ version: '1.0.0', dependencies: { alpha: '<1.3.0' } }]),
+      buildPackageDocument('alpha', [{ version: '1.0.0' }, { version: '1.2.0' }, { version: '1.3.0' }]),
+      buildPackageDocument('beta', [{ version: '1.0.0', dependencies: { alpha: '<1.3.0' } }]),
     ]);
 
     const result = await resolveDependencies({
@@ -355,7 +355,7 @@ describe('resolveDependencies', () =>
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
       documents: [
-        buildIndexDocument('file_path', [
+        buildPackageDocument('file_path', [
           { version: '1.0.0', dependencies: { text_utils: '^2.0.0' } },
           { version: '1.2.0', dependencies: { text_utils: '^9.0.0' } },
         ]),
@@ -405,7 +405,7 @@ describe('resolveDependencies', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.3.0' } }),
         documents: [
-          buildIndexDocument('file_path', [{ version: '1.0.0' }, { version: '1.3.0', state: 'unpublished' }]),
+          buildPackageDocument('file_path', [{ version: '1.0.0' }, { version: '1.3.0', state: 'unpublished' }]),
         ],
       }),
     );
@@ -418,7 +418,7 @@ describe('resolveDependencies', () =>
     const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { acme__file_path: '^1.0.0' } }),
-        documents: [buildIndexDocument('acme__file_path', [{ version: '1.0.0', hoursAgo: 10 }])],
+        documents: [buildPackageDocument('acme__file_path', [{ version: '1.0.0', hoursAgo: 10 }])],
       }),
     );
 
@@ -437,9 +437,9 @@ describe('resolveDependencies', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0', beta: '^1.0.0' } }),
         documents: [
-          buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
-          buildIndexDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '^2.0.0' } }]),
-          buildIndexDocument('gamma', [{ version: '1.0.0' }, { version: '2.0.0' }]),
+          buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
+          buildPackageDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '^2.0.0' } }]),
+          buildPackageDocument('gamma', [{ version: '1.0.0' }, { version: '2.0.0' }]),
         ],
       }),
     );
@@ -458,9 +458,9 @@ describe('resolveDependencies', () =>
       label: 'two packages keep out each other while each satisfies the range of the project',
       dependencies: { gamma: '^1.0.0', alpha: '^1.0.0', beta: '^1.0.0' },
       documents: [
-        buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '<1.1.0' } }]),
-        buildIndexDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '^1.1.0' } }]),
-        buildIndexDocument('gamma', [{ version: '1.0.0' }, { version: '1.1.0' }]),
+        buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '<1.1.0' } }]),
+        buildPackageDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '^1.1.0' } }]),
+        buildPackageDocument('gamma', [{ version: '1.0.0' }, { version: '1.1.0' }]),
       ],
       message:
         'No version of gamma satisfies every range on it: ^1.0.0 from the project app, <1.1.0 from alpha 1.0.0, ^1.1.0 from beta 1.0.0.',
@@ -469,9 +469,9 @@ describe('resolveDependencies', () =>
       label: 'the newest version falls for a package deeper in the graph',
       dependencies: { gamma: '*', alpha: '^1.0.0' },
       documents: [
-        buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '=1.1.0', beta: '^1.0.0' } }]),
-        buildIndexDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '^2.0.0' } }]),
-        buildIndexDocument('gamma', [{ version: '1.1.0' }, { version: '2.0.0' }]),
+        buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '=1.1.0', beta: '^1.0.0' } }]),
+        buildPackageDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '^2.0.0' } }]),
+        buildPackageDocument('gamma', [{ version: '1.1.0' }, { version: '2.0.0' }]),
       ],
       message:
         'No version of gamma satisfies every range on it: * from the project app, =1.1.0 from alpha 1.0.0, ^2.0.0 from beta 1.0.0.',
@@ -492,9 +492,11 @@ describe('resolveDependencies', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0', beta: '^1.0.0' } }),
         documents: [
-          buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^2.0.0' } }, { version: '1.1.0' }]),
-          buildIndexDocument('beta', [{ version: '1.0.0', dependencies: { alpha: '=1.0.0' } }]),
-          buildIndexDocument('gamma', [{ version: '1.0.0' }]),
+          buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^2.0.0' } }, {
+            version: '1.1.0',
+          }]),
+          buildPackageDocument('beta', [{ version: '1.0.0', dependencies: { alpha: '=1.0.0' } }]),
+          buildPackageDocument('gamma', [{ version: '1.0.0' }]),
         ],
       }),
     );
@@ -530,7 +532,7 @@ describe('resolveDependencies', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { local_lib: { path: '../local_lib' }, file_path: '^1.0.0' } }),
         locals: { local_lib: { manifest: buildManifest({ name: 'local_lib' }), path: '../local_lib' } },
-        documents: [buildIndexDocument('file_path', [{ version: '1.0.0', dependencies: { local_lib: '^1.0.0' } }])],
+        documents: [buildPackageDocument('file_path', [{ version: '1.0.0', dependencies: { local_lib: '^1.0.0' } }])],
       }),
     );
 
@@ -543,7 +545,7 @@ describe('resolveDependencies', () =>
     {
       label: 'a registry version',
       dependencies: { file_path: '^1.0.0' },
-      documents: [buildIndexDocument('file_path', [{ version: '1.0.0', dependencies: { app: '^0.1.0' } }])],
+      documents: [buildPackageDocument('file_path', [{ version: '1.0.0', dependencies: { app: '^0.1.0' } }])],
     },
   ])('answers resolution-conflict for a dependency on the name of the root by $label', async (example) =>
   {
@@ -617,17 +619,17 @@ describe('resolveDependencies', () =>
     {
       label: 'is unpublished now',
       range: '^1.0.0',
-      document: buildIndexDocument('file_path', [{ version: '1.0.0', state: 'unpublished' }, { version: '1.2.0' }]),
+      document: buildPackageDocument('file_path', [{ version: '1.0.0', state: 'unpublished' }, { version: '1.2.0' }]),
     },
     {
       label: 'is younger than the minimum release age',
       range: '^1.0.0',
-      document: buildIndexDocument('file_path', [{ version: '1.0.0', hoursAgo: 5 }, { version: '1.2.0' }]),
+      document: buildPackageDocument('file_path', [{ version: '1.0.0', hoursAgo: 5 }, { version: '1.2.0' }]),
     },
     {
       label: 'is unpublished and yanked',
       range: '^1.0.0',
-      document: buildIndexDocument('file_path', [
+      document: buildPackageDocument('file_path', [
         { version: '1.0.0', state: 'unpublished', yank: cacheYank },
         { version: '1.2.0' },
       ]),
@@ -647,7 +649,7 @@ describe('resolveDependencies', () =>
   {
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
-      documents: [buildIndexDocument('file_path', [{ version: '1.0.0' }, { version: '1.2.0', yank: cacheYank }])],
+      documents: [buildPackageDocument('file_path', [{ version: '1.0.0' }, { version: '1.2.0', yank: cacheYank }])],
     });
 
     expect(findResolvedPackage(result, 'file_path')).toMatchObject({ version: '1.0.0' });
@@ -663,7 +665,7 @@ describe('resolveDependencies', () =>
   {
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
-      documents: [buildIndexDocument('file_path', example.versions)],
+      documents: [buildPackageDocument('file_path', example.versions)],
       locked: buildLockfile({ file_path: { version: '1.0.0' } }),
     });
 
@@ -681,7 +683,7 @@ describe('resolveDependencies', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '1.2.0' } }),
         documents: [
-          buildIndexDocument('file_path', [
+          buildPackageDocument('file_path', [
             { version: '1.0.0' },
             { version: '1.2.0', hoursAgo: example.hoursAgo, yank: cacheYank },
           ]),
@@ -704,7 +706,7 @@ describe('resolveDependencies', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         documents: [
-          buildIndexDocument('file_path', [
+          buildPackageDocument('file_path', [
             { version: '1.0.0', yank: cacheYank },
             { version: '1.1.0', hoursAgo: 10 },
           ]),
@@ -722,8 +724,8 @@ describe('resolveDependencies', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0' } }),
         documents: [
-          buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
-          buildIndexDocument('gamma', [{ version: '1.0.0', yank: cacheYank }, { version: '2.0.0' }]),
+          buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
+          buildPackageDocument('gamma', [{ version: '1.0.0', yank: cacheYank }, { version: '2.0.0' }]),
         ],
       }),
     );
@@ -741,8 +743,8 @@ describe('resolveDependencies', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0', gamma: '<2.0.0' } }),
         documents: [
-          buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '>=1.0.0' } }]),
-          buildIndexDocument('gamma', [
+          buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '>=1.0.0' } }]),
+          buildPackageDocument('gamma', [
             { version: '0.5.0' },
             { version: '1.5.0', yank: cacheYank },
             { version: '2.0.0' },
@@ -758,7 +760,7 @@ describe('resolveDependencies', () =>
     expect(error.fix).toContain('Depend on another version of alpha');
   });
 
-  it('answers integrity-mismatch when the index document names another integrity for a locked version', async () =>
+  it('answers integrity-mismatch when the package document names another integrity for a locked version', async () =>
   {
     const error = getSpecError(
       await resolveWith({
@@ -794,8 +796,8 @@ describe('resolveDependencies', () =>
     const result = await resolveWith({
       root: buildManifest({ dependencies: { alpha: '^1.0.0', zeta: '^1.0.0' } }),
       documents: [
-        buildIndexDocument('alpha', [{ version: '1.0.0' }, { version: '1.1.0' }]),
-        buildIndexDocument('zeta', [
+        buildPackageDocument('alpha', [{ version: '1.0.0' }, { version: '1.1.0' }]),
+        buildPackageDocument('zeta', [
           { version: '1.0.0', dependencies: { alpha: '^1.0.0' } },
           { version: '1.1.0', dependencies: { alpha: '^1.1.0' } },
         ]),
@@ -818,7 +820,7 @@ describe('resolveDependencies', () =>
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: example.range } }),
       documents: [
-        buildIndexDocument('file_path', [{ version: '1.0.0' }, { version: '1.1.0' }, {
+        buildPackageDocument('file_path', [{ version: '1.0.0' }, { version: '1.1.0' }, {
           version: '1.2.0',
           yank: cacheYank,
         }]),
@@ -830,7 +832,7 @@ describe('resolveDependencies', () =>
     expect(expectResolution(result).packages).toMatchObject({ file_path: { version: example.expectedVersion } });
   });
 
-  it('answers integrity-mismatch for a released name whose locked integrity the index document contradicts', async () =>
+  it('answers integrity-mismatch for a released name whose locked integrity the package document contradicts', async () =>
   {
     const error = getSpecError(
       await resolveWith({
@@ -859,9 +861,9 @@ describe('resolveDependencies', () =>
 describe('resolveDependencies with overrides', () =>
 {
   const conflictingDocuments = [
-    buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
-    buildIndexDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '^2.0.0' } }]),
-    buildIndexDocument('gamma', [{ version: '1.0.0' }, { version: '2.0.0' }]),
+    buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
+    buildPackageDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '^2.0.0' } }]),
+    buildPackageDocument('gamma', [{ version: '1.0.0' }, { version: '2.0.0' }]),
   ];
 
   it('widens a transitive range past a conflict, and the resolution carries the overrides of the root', async () =>
@@ -890,7 +892,7 @@ describe('resolveDependencies with overrides', () =>
     const result = await resolveWith({
       root: buildManifest({ dependencies: { constructor: '^1.0.0' } }),
       documents: [
-        buildIndexDocument('constructor', [{ version: '1.0.0' }, { version: '1.3.0' }, { version: '2.0.0' }]),
+        buildPackageDocument('constructor', [{ version: '1.0.0' }, { version: '1.3.0' }, { version: '2.0.0' }]),
       ],
     });
 
@@ -933,7 +935,7 @@ describe('resolveDependencies with overrides', () =>
   {
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: '^1.0.0' }, overrides: { file_path: '^2.0.0' } }),
-      documents: [buildIndexDocument('file_path', [{ version: '2.0.0' }, { version: '2.1.0', hoursAgo: 5 }])],
+      documents: [buildPackageDocument('file_path', [{ version: '2.0.0' }, { version: '2.1.0', hoursAgo: 5 }])],
     });
 
     expect(findResolvedPackage(result, 'file_path')).toMatchObject({ version: '2.0.0' });
@@ -944,7 +946,7 @@ describe('resolveDependencies with overrides', () =>
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: '^1.0.0' }, overrides: { file_path: '~1.0.0' } }),
       documents: [
-        buildIndexDocument('file_path', [{ version: '1.0.0' }, { version: '1.0.5' }, { version: '1.2.0' }]),
+        buildPackageDocument('file_path', [{ version: '1.0.0' }, { version: '1.0.5' }, { version: '1.2.0' }]),
       ],
       locked: buildLockfile({ file_path: { version: '1.0.0' } }),
       released: ['file_path'],
@@ -959,8 +961,8 @@ describe('resolveDependencies with overrides', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0' }, overrides: { gamma: '^2.0.0' } }),
         documents: [
-          buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
-          buildIndexDocument('gamma', [{ version: '1.0.0' }, { version: '2.0.0', hoursAgo: 1 }]),
+          buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
+          buildPackageDocument('gamma', [{ version: '1.0.0' }, { version: '2.0.0', hoursAgo: 1 }]),
         ],
       }),
     );
@@ -1006,7 +1008,7 @@ describe('resolveDependencies with overrides', () =>
     const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' }, overrides: { file_path: '^2.0.0' } }),
-        documents: [buildIndexDocument('file_path', [{ version: '1.0.0' }, { version: '2.0.0', yank: cacheYank }])],
+        documents: [buildPackageDocument('file_path', [{ version: '1.0.0' }, { version: '2.0.0', yank: cacheYank }])],
       }),
     );
 
@@ -1024,8 +1026,8 @@ describe('resolveDependencies with overrides', () =>
     const result = await resolveWith({
       root: buildManifest({ dependencies: { alpha: '^1.0.0' }, overrides: { gamma: '^9.0.0' } }),
       documents: [
-        buildIndexDocument('alpha', [{ version: '1.0.0' }, { version: '1.1.0', dependencies: { gamma: '^1.0.0' } }]),
-        buildIndexDocument('gamma', [{ version: '1.0.0' }]),
+        buildPackageDocument('alpha', [{ version: '1.0.0' }, { version: '1.1.0', dependencies: { gamma: '^1.0.0' } }]),
+        buildPackageDocument('gamma', [{ version: '1.0.0' }]),
       ],
     });
 
@@ -1080,7 +1082,7 @@ describe('resolveDependencies with platform checks', () =>
       const result = await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         documents: [
-          buildIndexDocument('file_path', [
+          buildPackageDocument('file_path', [
             { version: '1.0.0', platform: 'accepted' },
             { version: '1.2.0', platform: example.state },
           ]),
@@ -1100,7 +1102,7 @@ describe('resolveDependencies with platform checks', () =>
     {
       label: 'a package the platform checks',
       range: '^1.2.0',
-      document: buildIndexDocument('file_path', [
+      document: buildPackageDocument('file_path', [
         { version: '1.0.0', platform: 'accepted' },
         { version: '1.2.1', platform: 'refused' },
         { version: '1.3.0', platform: 'pending' },
@@ -1111,14 +1113,14 @@ describe('resolveDependencies with platform checks', () =>
     {
       label: 'a package nobody asked a check of',
       range: '^1.0.0',
-      document: buildNotCheckedIndexDocument('file_path', [{ version: '1.0.0' }]),
+      document: buildNotCheckedPackageDocument('file_path', [{ version: '1.0.0' }]),
       versionsText: '1.0.0 (the platform has not checked it, and checks it only when somebody asks)',
       absentText: 'refused',
     },
     {
       label: 'a package the platform cannot check',
       range: '^1.0.0',
-      document: buildIndexDocument('file_path', [{ version: '1.0.0', platform: 'uncheckable' }]),
+      document: buildPackageDocument('file_path', [{ version: '1.0.0', platform: 'uncheckable' }]),
       versionsText: '1.0.0 (the platform cannot check it, which is no fault found in it)',
       absentText: 'refused',
     },
@@ -1147,12 +1149,12 @@ describe('resolveDependencies with platform checks', () =>
   it.each([
     {
       label: 'a package the platform checks',
-      gammaDocument: buildIndexDocument('gamma', [{ version: '1.0.0', platform: 'undecided' }]),
+      gammaDocument: buildPackageDocument('gamma', [{ version: '1.0.0', platform: 'undecided' }]),
       stateText: 'undecided at the platform',
     },
     {
       label: 'a package nobody asked a check of',
-      gammaDocument: buildNotCheckedIndexDocument('gamma', [{ version: '1.0.0' }]),
+      gammaDocument: buildNotCheckedPackageDocument('gamma', [{ version: '1.0.0' }]),
       stateText: 'the platform has not checked it, and checks it only when somebody asks',
     },
   ])(
@@ -1163,7 +1165,7 @@ describe('resolveDependencies with platform checks', () =>
         await resolveWith({
           root: buildManifest({ dependencies: { alpha: '^1.0.0' } }),
           documents: [
-            buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
+            buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
             example.gammaDocument,
           ],
         }),
@@ -1181,7 +1183,7 @@ describe('resolveDependencies with platform checks', () =>
     const result = await resolveWith({
       root: buildManifest({ unsafeDependencies: { file_path: '^1.0.0' } }),
       documents: [
-        buildNotCheckedIndexDocument('file_path', [
+        buildNotCheckedPackageDocument('file_path', [
           { version: '1.0.0' },
           { version: '1.1.0' },
           { version: '1.2.0', yank: cacheYank },
@@ -1202,7 +1204,7 @@ describe('resolveDependencies with platform checks', () =>
     const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
-        documents: [buildNotCheckedIndexDocument('file_path', [{ version: '1.0.0' }, { version: '1.2.0' }])],
+        documents: [buildNotCheckedPackageDocument('file_path', [{ version: '1.0.0' }, { version: '1.2.0' }])],
         locked: buildLockfile({ file_path: { version: '1.0.0' } }),
       }),
     );
@@ -1220,8 +1222,8 @@ describe('resolveDependencies with platform checks', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0', gamma: '<2.0.0' } }),
         documents: [
-          buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '>=1.0.0' } }]),
-          buildIndexDocument('gamma', [
+          buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '>=1.0.0' } }]),
+          buildPackageDocument('gamma', [
             { version: '0.5.0', platform: 'accepted' },
             { version: '1.5.0', platform: 'pending' },
             { version: '2.0.0', platform: 'accepted' },
@@ -1242,9 +1244,9 @@ describe('resolveDependencies with platform checks', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { alpha: '^1.0.0', beta: '^1.0.0' } }),
         documents: [
-          buildIndexDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
-          buildIndexDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '>=1.2.0' } }]),
-          buildIndexDocument('gamma', [
+          buildPackageDocument('alpha', [{ version: '1.0.0', dependencies: { gamma: '^1.0.0' } }]),
+          buildPackageDocument('beta', [{ version: '1.0.0', dependencies: { gamma: '>=1.2.0' } }]),
+          buildPackageDocument('gamma', [
             { version: '1.0.0', platform: 'accepted' },
             { version: '1.5.0', platform: 'pending' },
             { version: '2.0.0', platform: 'accepted' },
@@ -1268,7 +1270,7 @@ describe('resolveDependencies with platform checks', () =>
       const error = getSpecError(
         await resolveWith({
           root: buildManifest({ dependencies: { gamma: example.declaredRange } }),
-          documents: [buildIndexDocument('gamma', [{ version: '1.0.0', platform: 'pending' }])],
+          documents: [buildPackageDocument('gamma', [{ version: '1.0.0', platform: 'pending' }])],
         }),
       );
 
@@ -1283,7 +1285,7 @@ describe('resolveDependencies with platform checks', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' }, overrides: { file_path: '^2.0.0' } }),
         documents: [
-          buildIndexDocument('file_path', [
+          buildPackageDocument('file_path', [
             { version: '1.0.0', platform: 'accepted' },
             { version: '2.0.0', platform: 'pending' },
           ]),
@@ -1316,7 +1318,7 @@ describe('resolveDependencies with platform checks', () =>
     const error = getSpecError(
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
-        documents: [buildIndexDocument('file_path', example.versions)],
+        documents: [buildPackageDocument('file_path', example.versions)],
       }),
     );
 
@@ -1330,7 +1332,7 @@ describe('resolveDependencies with platform checks', () =>
       await resolveWith({
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         documents: [
-          buildIndexDocument('file_path', [
+          buildPackageDocument('file_path', [
             { version: '1.0.0', hoursAgo: 10, platform: 'accepted' },
             { version: '1.2.0', platform: 'pending' },
             { version: '1.3.0', platform: 'refused' },
@@ -1394,7 +1396,7 @@ describe('resolveDependencies with platform checks', () =>
   {
     const result = await resolveWith({
       root: buildManifest({ unsafeDependencies: { file_path: '^1.0.0' } }),
-      documents: [buildIndexDocument('file_path', example.versions)],
+      documents: [buildPackageDocument('file_path', example.versions)],
     });
 
     expect(findResolvedPackage(result, 'file_path')).toMatchObject({ version: example.expectedVersion });
@@ -1407,7 +1409,7 @@ describe('resolveDependencies with platform checks', () =>
       await resolveWith({
         root: buildManifest({ unsafeDependencies: { file_path: '^1.0.0' } }),
         documents: [
-          buildIndexDocument('file_path', [
+          buildPackageDocument('file_path', [
             { version: '1.0.0', platform: 'refused' },
             { version: '1.2.0', platform: 'refused' },
             { version: '1.3.0', platform: 'refused', yank: cacheYank },
@@ -1431,7 +1433,7 @@ describe('resolveDependencies with platform checks', () =>
     const error = getSpecError(
       await resolveWith({
         root: buildManifest({ failedProofDependencies: { file_path: '1.0.0' } }),
-        documents: [buildIndexDocument('file_path', [{ version: '1.0.0', platform: 'uncheckable' }])],
+        documents: [buildPackageDocument('file_path', [{ version: '1.0.0', platform: 'uncheckable' }])],
       }),
     );
 
@@ -1446,12 +1448,12 @@ describe('resolveDependencies with platform checks', () =>
     const result = await resolveWith({
       root: buildManifest({ dependencies: { alpha: '^1.0.0' }, failedProofDependencies: { file_path: '1.0.0' } }),
       documents: [
-        buildIndexDocument('alpha', [{
+        buildPackageDocument('alpha', [{
           version: '1.0.0',
           dependencies: { file_path: '^1.0.0' },
           platform: [buildSpecAcceptedCheck([{ file_path: '1.0.0' }])],
         }]),
-        buildIndexDocument('file_path', [
+        buildPackageDocument('file_path', [
           { version: '1.0.0', platform: 'refused' },
           { version: '1.2.0', platform: 'accepted' },
         ]),
@@ -1466,7 +1468,7 @@ describe('resolveDependencies with platform checks', () =>
   it('waives nothing by the unsafeDependencies of a path dependency, which stand as its requirements', async () =>
   {
     const localManifest = buildManifest({ name: 'local_lib', unsafeDependencies: { file_path: '^1.0.0' } });
-    const documents = [buildIndexDocument('file_path', [{ version: '1.0.0', platform: 'pending' }])];
+    const documents = [buildPackageDocument('file_path', [{ version: '1.0.0', platform: 'pending' }])];
     const locals = { local_lib: { manifest: localManifest, path: '../local_lib' } };
 
     const error = getSpecError(
@@ -1498,7 +1500,7 @@ describe('resolveDependencies with platform checks', () =>
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
       documents: [
-        buildIndexDocument('file_path', [
+        buildPackageDocument('file_path', [
           { version: '1.0.0', platform: 'refused' },
           { version: '1.1.0', platform: 'accepted' },
           { version: '1.2.0', platform: 'accepted' },
@@ -1520,7 +1522,7 @@ describe('resolveDependencies with platform checks', () =>
     const result = await resolveWith({
       root: buildManifest({ unsafeDependencies: { file_path: '^1.0.0' } }),
       documents: [
-        buildIndexDocument('file_path', [
+        buildPackageDocument('file_path', [
           { version: '1.0.0', platform: 'pending' },
           { version: '1.2.0', platform: 'accepted' },
         ]),
@@ -1537,7 +1539,7 @@ describe('resolveDependencies with platform checks', () =>
     const result = await resolveWith({
       root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
       documents: [
-        buildIndexDocument('file_path', [
+        buildPackageDocument('file_path', [
           { version: '1.0.0', platform: 'accepted' },
           { version: '1.2.4', hoursAgo: 5, platform: 'accepted' },
           { version: '1.2.5', yank: cacheYank, platform: 'accepted' },
@@ -1660,7 +1662,7 @@ describe('resolveDependencies with a pinned compiler', () =>
   {
     const project: Parameters<typeof resolveWith>[0] = {
       root: buildManifest(example.root),
-      documents: [buildIndexDocument('file_path', example.versions)],
+      documents: [buildPackageDocument('file_path', example.versions)],
     };
 
     if (example.compiler !== undefined)
@@ -1686,7 +1688,7 @@ describe('resolveDependencies with a pinned compiler', () =>
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         compiler: specCompiler,
         documents: [
-          buildIndexDocument('file_path', [
+          buildPackageDocument('file_path', [
             { version: '1.0.0', platform: 'refused' },
             { version: '1.5.0', platform: specAcceptedElsewhere },
           ]),
@@ -1711,7 +1713,7 @@ const buildCheckedDocument = (params: {
   platform: SpecPackageCheck[];
 }): PackageDocument =>
 {
-  return buildIndexDocument(params.name, [
+  return buildPackageDocument(params.name, [
     { version: '1.0.0', dependencies: params.dependencies, platform: params.platform },
   ]);
 };
@@ -1744,11 +1746,13 @@ const buildHttpAcceptedWith = (
   });
 };
 
-const jsonDocument = buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }]);
+const jsonDocument = buildPackageDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }]);
 
-const textDocument = buildIndexDocument('text', [{ version: '1.0.0' }, { version: '1.1.0' }]);
+const textDocument = buildPackageDocument('text', [{ version: '1.0.0' }, { version: '1.1.0' }]);
 
-const textWithYankDocument = buildIndexDocument('text', [{ version: '1.0.0', yank: cacheYank }, { version: '1.1.0' }]);
+const textWithYankDocument = buildPackageDocument('text', [{ version: '1.0.0', yank: cacheYank }, {
+  version: '1.1.0',
+}]);
 
 const httpAcceptedByTwoCompilers = buildCheckedDocument({
   name: 'http',
@@ -1787,11 +1791,11 @@ const zlibCheck = buildSpecAcceptedCheck([{ zlib: '1.0.0' }, { zlib: '1.1.0' }])
 
 const documentsWithZlibBelowJson = [
   buildHttpAcceptedWith({ json: '^1.0.0' }, [{ json: '1.0.0', zlib: '1.0.0' }]),
-  buildIndexDocument('json', [
+  buildPackageDocument('json', [
     { version: '1.0.0', dependencies: { zlib: '^1.0.0' }, platform: [zlibCheck] },
     { version: '1.1.0', dependencies: { zlib: '^1.0.0' }, platform: [zlibCheck] },
   ]),
-  buildIndexDocument('zlib', [{ version: '1.0.0' }, { version: '1.1.0' }]),
+  buildPackageDocument('zlib', [{ version: '1.0.0' }, { version: '1.1.0' }]),
 ];
 
 const yamlRequiringNewerJsonDocument = buildCheckedDocument({
@@ -1824,7 +1828,7 @@ const projectWithTwoRangesOnJson: Parameters<typeof resolveWith>[0] = {
   root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.0.0', xml: '^1.0.0', yaml: '^1.0.0' } }),
   documents: [
     buildHttpDocument(['1.1.0', '1.2.0']),
-    buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0' }]),
+    buildPackageDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0' }]),
     buildCheckedDocument({
       name: 'xml',
       dependencies: { json: '<1.2.0' },
@@ -1847,7 +1851,7 @@ describe('resolveDependencies with accepted combinations', () =>
         root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.0.0', yaml: '^1.0.0' } }),
         documents: [
           buildHttpDocument(['1.0.0']),
-          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '2.0.0' }]),
+          buildPackageDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '2.0.0' }]),
           buildCheckedDocument({
             name: 'yaml',
             dependencies: { json: '^2.0.0' },
@@ -1963,7 +1967,7 @@ describe('resolveDependencies with accepted combinations', () =>
         compiler: specOtherCompiler,
         documents: [
           httpAcceptedByTwoCompilers,
-          buildIndexDocument('json', [
+          buildPackageDocument('json', [
             { version: '1.0.0', platform: specAcceptedElsewhere },
             { version: '1.1.0', platform: specAcceptedElsewhere },
           ]),
@@ -2038,7 +2042,7 @@ describe('resolveDependencies with accepted combinations', () =>
         root: buildManifest({ dependencies: { http: '^1.0.0' }, unsafeDependencies: { json: '^1.1.0' } }),
         documents: [
           buildHttpDocument(['1.0.0']),
-          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', platform: 'pending' }]),
+          buildPackageDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', platform: 'pending' }]),
         ],
       },
       message:
@@ -2050,7 +2054,7 @@ describe('resolveDependencies with accepted combinations', () =>
         root: buildManifest({ dependencies: { http: '^1.0.0' }, failedProofDependencies: { json: '1.1.0' } }),
         documents: [
           buildHttpDocument(['1.0.0']),
-          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', platform: 'refused' }]),
+          buildPackageDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', platform: 'refused' }]),
         ],
       },
       message:
@@ -2062,7 +2066,7 @@ describe('resolveDependencies with accepted combinations', () =>
         root: buildManifest({ dependencies: { http: '^1.0.0' } }),
         documents: [
           buildHttpDocument(['1.0.0']),
-          buildIndexDocument('json', [{ version: '1.0.0', yank: cacheYank }, { version: '1.1.0' }]),
+          buildPackageDocument('json', [{ version: '1.0.0', yank: cacheYank }, { version: '1.1.0' }]),
         ],
       },
       message:
@@ -2074,7 +2078,7 @@ describe('resolveDependencies with accepted combinations', () =>
         root: buildManifest({ dependencies: { http: '^1.0.0' } }),
         documents: [
           buildHttpDocument(['1.1.0']),
-          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', hoursAgo: 5 }]),
+          buildPackageDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', hoursAgo: 5 }]),
         ],
       },
       message:
@@ -2090,7 +2094,7 @@ describe('resolveDependencies with accepted combinations', () =>
             { json: '1.1.0', yaml: '1.0.0' },
           ]),
           jsonDocument,
-          buildIndexDocument('yaml', [{ version: '1.0.0' }, { version: '1.1.0' }]),
+          buildPackageDocument('yaml', [{ version: '1.0.0' }, { version: '1.1.0' }]),
         ],
       },
       message:
@@ -2102,7 +2106,7 @@ describe('resolveDependencies with accepted combinations', () =>
         root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.7.0' } }),
         documents: [
           buildHttpDocument(['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0']),
-          buildIndexDocument('json', [
+          buildPackageDocument('json', [
             { version: '1.0.0' },
             { version: '1.1.0' },
             { version: '1.2.0' },
@@ -2127,7 +2131,7 @@ describe('resolveDependencies with accepted combinations', () =>
           buildJsonDependentDocument('text', ['1.0.0', '1.1.0', '1.3.0']),
           buildJsonDependentDocument('xml', ['1.0.0', '1.2.0', '1.3.0']),
           buildJsonDependentDocument('yaml', ['1.1.0', '1.2.0', '1.3.0']),
-          buildIndexDocument('json', [
+          buildPackageDocument('json', [
             { version: '1.0.0' },
             { version: '1.1.0' },
             { version: '1.2.0' },
@@ -2159,7 +2163,7 @@ describe('resolveDependencies with accepted combinations', () =>
         root: buildManifest({ dependencies: { http: '^1.0.0' } }),
         documents: [
           buildHttpAcceptedWith({ json: '^1.0.0' }, [{ json: '1.0.0', text: '1.0.0' }]),
-          buildIndexDocument('json', [
+          buildPackageDocument('json', [
             {
               version: '1.0.0',
               dependencies: { text: '^1.0.0' },
@@ -2186,11 +2190,11 @@ describe('resolveDependencies with accepted combinations', () =>
         documents: [
           buildHttpAcceptedWith({ json: '^1.0.0' }, [{ json: '1.0.0', zlib: '1.0.0' }]),
           yamlRequiringNewerJsonDocument,
-          buildIndexDocument('json', [
+          buildPackageDocument('json', [
             { version: '1.0.0', dependencies: { zlib: '^1.0.0' } },
             { version: '1.1.0', dependencies: { zlib: '^1.1.0' } },
           ]),
-          buildIndexDocument('zlib', [{ version: '1.0.0' }, { version: '1.1.0' }]),
+          buildPackageDocument('zlib', [{ version: '1.0.0' }, { version: '1.1.0' }]),
         ],
       },
       message:
@@ -2230,7 +2234,7 @@ describe('resolveDependencies with accepted combinations', () =>
             dependencies: { text: '^1.0.0' },
             platform: [buildSpecAcceptedCheck([{ text: '1.1.0' }])],
           }),
-          buildIndexDocument('json', [
+          buildPackageDocument('json', [
             { version: '1.0.0', dependencies: { text: '^1.0.0' }, platform: [textCheck] },
             { version: '1.1.0', dependencies: { text: '^1.0.0' }, platform: [textCheck] },
           ]),
@@ -2247,7 +2251,7 @@ describe('resolveDependencies with accepted combinations', () =>
         locals: { local_lib: { manifest: buildManifest({ name: 'local_lib' }), path: '../local_lib' } },
         documents: [
           buildHttpAcceptedWith({ json: '^1.0.0' }, [{ json: '1.0.0', local_lib: '1.0.0' }]),
-          buildIndexDocument('json', [
+          buildPackageDocument('json', [
             { version: '1.0.0', dependencies: { local_lib: '^1.0.0' } },
             { version: '1.1.0' },
           ]),
@@ -2321,7 +2325,7 @@ describe('resolveDependencies with accepted combinations', () =>
             { json: '1.0.0', text: '1.0.0' },
             { json: '1.1.0', text: '1.1.0' },
           ]),
-          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0' }]),
+          buildPackageDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0' }]),
           textWithYankDocument,
         ],
       },
@@ -2394,15 +2398,15 @@ describe('resolveDependencies with accepted combinations', () =>
       project: {
         root: buildManifest({ dependencies: { json: '^1.1.0', kit: '^1.0.0' } }),
         documents: [
-          buildIndexDocument('kit', [{ version: '1.0.0', dependencies: { web: '^1.0.0' } }]),
+          buildPackageDocument('kit', [{ version: '1.0.0', dependencies: { web: '^1.0.0' } }]),
           buildCheckedDocument({
             name: 'web',
             dependencies: { json: '^1.0.0' },
             platform: [buildSpecAcceptedCheck([{ json: '1.0.0', zlib: '1.0.0' }])],
           }),
-          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', dependencies: { foo: '^1.0.0' } }]),
-          buildIndexDocument('foo', [{ version: '1.0.0', dependencies: { zlib: '^1.1.0' } }]),
-          buildIndexDocument('zlib', [{ version: '1.0.0' }, { version: '1.1.0' }]),
+          buildPackageDocument('json', [{ version: '1.0.0' }, { version: '1.1.0', dependencies: { foo: '^1.0.0' } }]),
+          buildPackageDocument('foo', [{ version: '1.0.0', dependencies: { zlib: '^1.1.0' } }]),
+          buildPackageDocument('zlib', [{ version: '1.0.0' }, { version: '1.1.0' }]),
         ],
       },
       ways:
@@ -2430,9 +2434,9 @@ describe('resolveDependencies with accepted combinations', () =>
         root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0', text: '^1.1.0' } }),
         documents: [
           buildHttpAcceptedWith({ json: '^1.0.0', text: '^1.0.0' }, [{ json: '1.0.0', text: '1.0.0', zlib: '1.0.0' }]),
-          buildIndexDocument('json', [{ version: '1.0.0', dependencies: { zlib: '^1.0.0' } }, { version: '1.1.0' }]),
+          buildPackageDocument('json', [{ version: '1.0.0', dependencies: { zlib: '^1.0.0' } }, { version: '1.1.0' }]),
           textDocument,
-          buildIndexDocument('zlib', [{ version: '1.0.0', yank: cacheYank }, { version: '1.1.0' }]),
+          buildPackageDocument('zlib', [{ version: '1.0.0', yank: cacheYank }, { version: '1.1.0' }]),
         ],
       },
       ways: httpWaysText,
@@ -2446,7 +2450,7 @@ describe('resolveDependencies with accepted combinations', () =>
         locals: { local_lib: { manifest: buildManifest({ name: 'local_lib' }), path: '../local_lib' } },
         documents: [
           buildHttpAcceptedWith({ json: '^1.0.0' }, [{ json: '1.0.0', local_lib: '1.0.0' }]),
-          buildIndexDocument('json', [
+          buildPackageDocument('json', [
             { version: '1.0.0', dependencies: { local_lib: '^1.0.0' } },
             { version: '1.1.0' },
           ]),
@@ -2459,7 +2463,7 @@ describe('resolveDependencies with accepted combinations', () =>
       project: {
         root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0', yaml: '^1.0.0' } }),
         documents: [
-          buildIndexDocument('http', [
+          buildPackageDocument('http', [
             {
               version: '1.0.0',
               dependencies: { json: '^1.0.0', text: '^1.0.0' },
@@ -2490,7 +2494,7 @@ describe('resolveDependencies with accepted combinations', () =>
             { json: '1.0.0', text: '1.0.0' },
             { json: '1.1.0', text: '1.1.0' },
           ]),
-          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0' }]),
+          buildPackageDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0' }]),
           textDocument,
           yamlRequiringNewerTextDocument,
         ],
@@ -2503,7 +2507,7 @@ describe('resolveDependencies with accepted combinations', () =>
       project: {
         root: buildManifest({ dependencies: { http: '^1.0.0', json: '=1.1.0', yaml: '^1.0.0' } }),
         documents: [
-          buildIndexDocument('http', [
+          buildPackageDocument('http', [
             {
               version: '1.0.0',
               dependencies: { json: '^1.0.0' },
@@ -2515,8 +2519,8 @@ describe('resolveDependencies with accepted combinations', () =>
               platform: [buildSpecAcceptedCheck([{ json: '1.0.0' }])],
             },
           ]),
-          buildIndexDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0' }]),
-          buildIndexDocument('yaml', [{ version: '1.0.0', dependencies: { http: '~1.0.0' } }]),
+          buildPackageDocument('json', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0' }]),
+          buildPackageDocument('yaml', [{ version: '1.0.0', dependencies: { http: '~1.0.0' } }]),
         ],
       },
       ways:
@@ -2531,7 +2535,7 @@ describe('resolveDependencies with accepted combinations', () =>
         documents: [
           buildHttpDocument(['1.0.0']),
           jsonDocument,
-          buildIndexDocument('xml', [{ version: '1.0.0' }, { version: '1.1.0', dependencies: { json: '^1.1.0' } }]),
+          buildPackageDocument('xml', [{ version: '1.0.0' }, { version: '1.1.0', dependencies: { json: '^1.1.0' } }]),
           yamlRequiringNewerJsonDocument,
         ],
       },
@@ -2544,7 +2548,7 @@ describe('resolveDependencies with accepted combinations', () =>
         root: buildManifest({ dependencies: { http: '^1.0.0', json: '^1.1.0' } }),
         documents: [
           buildHttpAcceptedWith({ json: '^1.0.0', text: '^1.0.0' }, [{ json: '1.0.0', text: '1.0.0' }]),
-          buildIndexDocument('json', [{ version: '1.0.0', dependencies: { text: '^1.1.0' } }, { version: '1.1.0' }]),
+          buildPackageDocument('json', [{ version: '1.0.0', dependencies: { text: '^1.1.0' } }, { version: '1.1.0' }]),
           textDocument,
         ],
       },
@@ -2563,7 +2567,7 @@ describe('resolveDependencies on packages that contradict each other', () =>
   const contradictingRanges = buildContradictingRootRanges(20);
   const contradictingDocuments = Object.entries(buildContradictingDependencies(20)).map(([name, versions]) =>
   {
-    return buildIndexDocument(
+    return buildPackageDocument(
       name,
       Object.entries(versions).map(([version, dependencies]) => ({ version: version, dependencies: dependencies })),
     );

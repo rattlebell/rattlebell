@@ -454,7 +454,7 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
     publishSpecPackage('yaml', ['0.3.0']);
     specWorld.manifest = buildSpecManifest({ x: { path: '../x' } });
     specWorld.locals = { [toSpecName('x')]: { manifest: buildSpecManifest({ json: '^1.0.0' }), path: '../x' } };
-    specWorld.editDuringIndexRead = () =>
+    specWorld.editDuringDocumentRead = () =>
     {
       specWorld.locals = { [toSpecName('x')]: { manifest: buildSpecManifest({ yaml: '^0.3.0' }), path: '../x' } };
     };
