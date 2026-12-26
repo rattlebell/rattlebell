@@ -66,7 +66,7 @@ export const parseCargoIndexPath = (path: string): PackageName | null =>
 };
 
 // What the format takes as the reason of a yank.
-const yankReasonExpression = /^(?:[^\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u{2800}]| ){1,280}$/u;
+const yankReasonExpression = /^(?! )(?:[^\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u{2800}]| ){1,280}(?<! )$/u;
 
 const formatYankReason = (message: string): string =>
 {

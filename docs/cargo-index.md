@@ -59,7 +59,7 @@ A [yanked](/docs/unpublishing#yanking) version keeps its record, and a second on
 { "t": "yank", "vers": "1.2.0", "reason": "unsound contract of parse" }
 ```
 
-`cargo-rattle` then takes the version only when you name it, and warns; a project that holds it already still builds. `reason` is the message of the yank. The format takes at most 280 characters there and none that is invisible, so another message reads `Yanked by the publisher`.
+`cargo-rattle` then takes the version only when you name it, and warns; a project that holds it already still builds. `reason` is the message of the yank. The format takes at most 280 characters there, none that is invisible, and no space at the beginning or the end, so another message reads `Yanked by the publisher`.
 
 ## The field rattlebell_check
 
