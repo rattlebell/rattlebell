@@ -6,6 +6,7 @@ import {
   TOOLCHAIN_ARCHIVE_FILE_MAX_COUNT,
   TOOLCHAIN_ARCHIVE_UNPACKED_MAX_BYTES,
 } from '@rattlebell/contract/limits';
+import type { CompilerArchiveKind } from '@rattlebell/contract/listed-toolchains';
 
 import type { ArchiveEntry, ArchiveRefusal, ArchiveRules } from './rules.ts';
 
@@ -79,8 +80,6 @@ const findProofKitEntryFault = (entry: ArchiveEntry): string | null =>
 
   return null;
 };
-
-type CompilerArchiveKind = 'build' | 'proof-kit';
 
 // The two archives of a Rattle Foundation release; toolchain-rules.ts and proof-kit-rules.ts hold those of the Anthropic
 // compiler. Both unpack into one folder, which is then the release as published, so no path may stand in both. The
