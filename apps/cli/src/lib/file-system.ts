@@ -22,11 +22,12 @@ import {
 import { join } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
+import { attemptSystemCall, isSystemError } from '@rattlebell/contract/system-call';
 
 // Every failure of node:fs carries the code of the system; an error without one is a bug and stays thrown.
 export const getSystemErrorCode = (error: unknown): string =>
 {
-  if (error instanceof Error && 'code' in error && typeof error.code === 'string')
+  if (isSystemError(error))
   {
     return error.code;
   }
@@ -40,24 +41,24 @@ export const attemptFileSystemCall = async <T>(params: {
   call: () => Promise<T>;
 }): Promise<BellResult<T>> =>
 {
-  try
-  {
-    return { success: true, value: await params.call() };
-  }
-  catch (e)
-  {
-    const systemCode = getSystemErrorCode(e);
+  const outcome = await attemptSystemCall(params.call);
 
-    return {
-      success: false,
-      error: {
-        code: 'file-system-failed',
-        message: `rattlebell could not ${params.action} ${params.path}: the file system answered ${systemCode}.`,
-        fix:
-          `Find why the file system answered ${systemCode} when rattlebell tried to ${params.action} ${params.path}, such as missing permissions, a full disk, or a read-only volume. Fix that cause, then run the same bell command again.`,
-      },
-    };
+  if (outcome.success)
+  {
+    return outcome;
   }
+
+  const systemCode = outcome.error.code;
+
+  return {
+    success: false,
+    error: {
+      code: 'file-system-failed',
+      message: `rattlebell could not ${params.action} ${params.path}: the file system answered ${systemCode}.`,
+      fix:
+        `Find why the file system answered ${systemCode} when rattlebell tried to ${params.action} ${params.path}, such as missing permissions, a full disk, or a read-only volume. Fix that cause, then run the same bell command again.`,
+    },
+  };
 };
 
 export const loadRealPath = async (path: string): Promise<BellResult<string>> =>
