@@ -63,7 +63,7 @@ describe('loadJsonFile', () =>
     expect(outcome.kind === 'not-json' && outcome.syntaxError).toMatch(/JSON/u);
   });
 
-  it('answers invalid with each issue by its key, an unknown key among them', async () =>
+  it('answers invalid with the JSON it refused and each issue by its key, an unknown key among them', async () =>
   {
     const folderPath = await createTemporaryFolder();
     const filePath = join(folderPath, 'file.json');
@@ -76,6 +76,7 @@ describe('loadJsonFile', () =>
 
     expect(issueList).toContain('formatVersion: ');
     expect(issueList).toContain('extra: unknown key');
+    expect(outcome.kind === 'invalid' && outcome.json).toEqual({ formatVersion: 2, packages: {}, extra: true });
   });
 
   it('names the root for a document that is no object', async () =>

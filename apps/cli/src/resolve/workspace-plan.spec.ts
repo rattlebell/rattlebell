@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Manifest } from '@rattlebell/contract/manifest';
 import type { VerifiedBuildCommandText } from '../toolchain/host.ts';
-import type { TreeDownloads } from '../toolchain/rattle-tree.ts';
+import type { TreeDownloads } from './workspace-plan.ts';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 

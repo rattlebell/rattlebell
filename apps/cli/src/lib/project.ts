@@ -8,8 +8,8 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 import { dependencyListNames, MANIFEST_FILE_NAME, manifestSchema } from '@rattlebell/contract/manifest';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
+import type { JsonFileSchema } from '../resolve/json-text.ts';
 import type { LocalPackage } from '../resolve/resolve.ts';
-import type { JsonFileSchema } from './json-file.ts';
 
 import { loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
 
