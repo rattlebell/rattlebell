@@ -3,6 +3,17 @@ import type { BellError } from '@rattlebell/contract/errors';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 
+export const isYesAnswer = (answer: string): boolean =>
+{
+  return ['y', 'yes'].includes(answer.trim().toLowerCase());
+};
+
+// The cause of an unconfirmed step whose question was answered; null for a person who ended the input.
+export const formatUnconfirmingAnswer = (answer: string | null, expected: string): string =>
+{
+  return answer === null ? 'the input ended without an answer' : `the answer was not ${expected}`;
+};
+
 // The end of a command that asks a person and got no confirmation, before it changed anything.
 export const buildUnconfirmedStepError = (params: {
   // What nobody confirmed, such as "the change of the pin".

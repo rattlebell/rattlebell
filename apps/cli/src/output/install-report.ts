@@ -1,0 +1,240 @@
+import type { LockedPackage } from '@rattlebell/contract/lockfile';
+import type { PackageName } from '@rattlebell/contract/names';
+import type { YankedVersion } from '@rattlebell/contract/package-document';
+
+import {
+  formatPackageDisplayName,
+  formatPackageVersionDisplayName,
+  listPackageEntries,
+} from '@rattlebell/contract/names';
+
+import type { InstallResult } from '../commands/install.ts';
+import type { UncheckedPackage, WaivedLockedVersion } from '../resolve/locked-versions.ts';
+import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
+import type { PassedOverPackage } from '../resolve/resolve.ts';
+import type { Block, OutputReader, RichText, StatusRow } from './blocks.ts';
+
+import { formatWaivingListNote } from '../lib/dependency-lists.ts';
+import { formatCount } from '../lib/format-count.ts';
+import { formatNumber } from '../lib/format-number.ts';
+import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
+import { formatReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
+import { formatRefusedVersions, formatVersionRefusal } from '../resolve/version-refusals.ts';
+import { buildAside, buildStatus, buildStatusRow, parseProse } from './blocks.ts';
+
+type CountedText = {
+  count: number;
+  text: string;
+};
+
+// null when every count is 0.
+const formatNonzeroCounts = (counts: CountedText[]): string | null =>
+{
+  const texts = counts.filter((entry) => entry.count > 0).map((entry) => `${formatNumber(entry.count)} ${entry.text}`);
+
+  return texts.length === 0 ? null : texts.join(' · ');
+};
+
+const isPathPackage = ([, entry]: [PackageName, LockedPackage]): boolean =>
+{
+  return entry.source === 'path';
+};
+
+// One block for each kind of what an install found, with a line for each package; none for a kind without a package.
+const listAttentionBlocks = <TItem>(params: {
+  items: TItem[];
+  formatTitle: (packages: string) => string;
+  buildLine: (item: TItem) => RichText;
+  note: RichText | null;
+}): Block[] =>
+{
+  if (params.items.length === 0)
+  {
+    return [];
+  }
+
+  const lines = params.items.map(params.buildLine);
+
+  return [
+    buildStatus({
+      state: 'attention',
+      title: params.formatTitle(formatCount(params.items.length, 'package', 'packages')),
+      lines: params.note === null ? lines : [...lines, params.note],
+    }),
+  ];
+};
+
+const formatYankedLine = (yanked: YankedVersion): string =>
+{
+  return `${formatPackageVersionDisplayName(yanked.name, yanked.version)}: ${yanked.yank.message}`;
+};
+
+const formatUncheckedLine = (unchecked: UncheckedPackage): string =>
+{
+  return `${formatPackageDisplayName(unchecked.name)}: its document did not load. ${unchecked.error.message}`;
+};
+
+const formatWaivedLine = (waived: WaivedLockedVersion): string =>
+{
+  const refusal = waived.combinationRefusal ?? waived.platformRefusal;
+  const reason = refusal === null ? 'the platform accepts it now' : formatVersionRefusal(refusal);
+  const versionText = formatPackageVersionDisplayName(waived.name, waived.version);
+
+  return `${versionText}${formatWaivingListNote(waived.list)}: ${reason}`;
+};
+
+const formatPassedOverLine = (passed: PassedOverPackage): string =>
+{
+  const tookText = formatPackageVersionDisplayName(passed.name, passed.version);
+
+  return `took ${tookText}, passed over ${formatRefusedVersions(passed.passedOver)}`;
+};
+
+const listReleaseAgeBlocks = (exclusion: ReleaseAgeExclusion | null): Block[] =>
+{
+  if (exclusion === null)
+  {
+    return [];
+  }
+
+  const versions = formatCount(exclusion.versions.length, 'version is', 'versions are');
+
+  return [
+    buildStatus({
+      state: 'attention',
+      title: `${versions} younger than the minimum release age`,
+      lines: [parseProse(formatReleaseAgeExclusion(exclusion))],
+    }),
+  ];
+};
+
+const isWaiverNeeded = (waived: WaivedLockedVersion): boolean =>
+{
+  return waived.combinationRefusal !== null || waived.platformRefusal !== null;
+};
+
+// The locked versions against their documents and the versions the resolution passed over, which every command that
+// installs ends with.
+export const listInstallAttentionBlocks = (
+  result: Pick<InstallResult, 'yanks' | 'platform' | 'passedOver' | 'releaseAgeExclusion'>,
+): Block[] =>
+{
+  const waived = result.platform.unsafe;
+
+  return [
+    ...listAttentionBlocks({
+      items: result.yanks.yanked,
+      formatTitle: (packages) => `Yanked, but still locked: ${packages}`,
+      buildLine: formatYankedLine,
+      note: buildAside('A locked version stays installed, but a new resolution does not take it'),
+    }),
+    ...listAttentionBlocks({
+      items: result.yanks.unchecked,
+      formatTitle: (packages) => `Could not check ${packages} for a yank or the platform checks`,
+      buildLine: formatUncheckedLine,
+      note: null,
+    }),
+    ...listAttentionBlocks({
+      items: waived.filter(isWaiverNeeded),
+      formatTitle: (packages) => `The project waives the platform check of ${packages}`,
+      buildLine: formatWaivedLine,
+      note: null,
+    }),
+    ...listAttentionBlocks({
+      items: waived.filter((entry) => !isWaiverNeeded(entry)),
+      formatTitle: (packages) => `No longer in need of a waiver: ${packages}`,
+      buildLine: formatWaivedLine,
+      note: null,
+    }),
+    ...listAttentionBlocks({
+      items: result.passedOver,
+      formatTitle: (packages) => `Passed over versions of ${packages}`,
+      buildLine: formatPassedOverLine,
+      note: null,
+    }),
+    ...listReleaseAgeBlocks(result.releaseAgeExclusion),
+  ];
+};
+
+export const buildLockfileRow = (detail: string): StatusRow =>
+{
+  return buildStatusRow({ state: 'done', title: 'Lockfile', detail: detail });
+};
+
+export const formatLockfileState = (lockfileChanged: boolean): string =>
+{
+  return lockfileChanged ? 'written' : 'unchanged';
+};
+
+const buildPackagesRow = (result: InstallResult): StatusRow =>
+{
+  const lockedPackages = listPackageEntries(result.packages);
+  const pathCount = lockedPackages.filter(isPathPackage).length;
+
+  return buildStatusRow({
+    state: 'done',
+    title: formatCount(lockedPackages.length, 'package', 'packages'),
+    detail: formatNonzeroCounts([
+      { count: result.downloaded.length, text: 'downloaded' },
+      { count: lockedPackages.length - pathCount - result.downloaded.length, text: 'cached' },
+      { count: pathCount, text: 'local' },
+    ]),
+  });
+};
+
+const listLinksRows = (result: InstallResult): StatusRow[] =>
+{
+  const changedCount = result.links.added.length + result.links.replaced.length;
+  const counts = formatNonzeroCounts([
+    { count: result.links.added.length, text: 'added' },
+    { count: result.links.replaced.length, text: 'replaced' },
+    { count: listPackageEntries(result.packages).length - changedCount, text: 'already in place' },
+    { count: result.links.removed.length, text: 'removed' },
+  ]);
+
+  return counts === null
+    ? []
+    : [buildStatusRow({ state: 'done', title: 'Links', detail: `${counts} in ${CRATE_LINKS_FOLDER_PATH}` })];
+};
+
+const listDownloadedBlocks = (result: InstallResult): Block[] =>
+{
+  const rows = listPackageEntries(result.packages).flatMap(([name, entry]): RichText[][] =>
+  {
+    return entry.source === 'registry' && result.downloaded.includes(name)
+      ? [[formatPackageDisplayName(name), entry.version]]
+      : [];
+  });
+
+  return rows.length === 0
+    ? []
+    : [{ kind: 'section', title: 'Downloaded', body: [{ kind: 'table', header: null, rows: rows }] }];
+};
+
+// What an install did, which bell add and bell remove end with.
+export const listInstallBlocks = (params: {
+  result: InstallResult;
+  reader: OutputReader;
+  // Stand before the count of the packages.
+  firstRows: StatusRow[];
+  lockfileState: string;
+}): Block[] =>
+{
+  const { reader, result } = params;
+  const showsLinks = reader.form === 'plain' || reader.isVerbose;
+
+  return [
+    {
+      kind: 'status',
+      rows: [
+        ...params.firstRows,
+        buildPackagesRow(result),
+        buildLockfileRow(params.lockfileState),
+        ...(showsLinks ? listLinksRows(result) : []),
+      ],
+      body: [],
+    },
+    ...(reader.isVerbose ? listDownloadedBlocks(result) : []),
+    ...listInstallAttentionBlocks(result),
+  ];
+};

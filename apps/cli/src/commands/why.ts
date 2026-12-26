@@ -15,11 +15,14 @@ import {
 } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
+import type { TreeNode } from '../output/blocks.ts';
 
 import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
+import { formatCount } from '../lib/format-count.ts';
 import { collectReachableNames, formatLockedPackage } from '../lib/locked-packages.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
+import { buildNote, parseAsideProse } from '../output/blocks.ts';
 
 type WhyChainLink = {
   name: PackageName;
@@ -138,20 +141,20 @@ const formatLink = (link: WhyChainLink): string =>
   return `${formatPackageDisplayName(link.name)} ${formatLockedPackage(link.locked)}`;
 };
 
-const formatHeadLine = (result: WhyResult): string =>
+// One branch for each package the chains start with, in the order of the chains. Every chain ends at the same package and
+// holds it once, so none is the start of another.
+const buildChainNodes = (chains: WhyChainLink[][]): TreeNode[] =>
 {
-  const target = `${formatLink(result)}${formatWaivingListNote(result.list)}`;
-  const projectName = formatPackageDisplayName(result.projectName);
+  const chainsByStart = Map.groupBy(chains.filter((chain) => chain.length > 0), (chain) => chain[0]?.name);
 
-  switch (result.chains.length)
+  return [...chainsByStart.values()].flatMap((started): TreeNode[] =>
   {
-    case 0:
-      return `${target} is in ${LOCKFILE_FILE_NAME}, but no dependency of ${projectName} leads to it, so the next \`bell install\` removes it.`;
-    case 1:
-      return `${target} is in the graph of ${projectName} through 1 chain:`;
-    default:
-      return `${target} is in the graph of ${projectName} through ${result.chains.length} chains, shortest first:`;
-  }
+    const start = started[0]?.[0];
+
+    return start === undefined
+      ? []
+      : [{ text: formatLink(start), children: buildChainNodes(started.map((chain) => chain.slice(1))) }];
+  });
 };
 
 export const whyCommand: Command<'why', WhyResult> = {
@@ -206,14 +209,26 @@ export const whyCommand: Command<'why', WhyResult> = {
       },
     };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
+    const target = `${formatLink(result)}${formatWaivingListNote(result.list)}`;
     const projectName = formatPackageDisplayName(result.projectName);
-    const chainLines = result.chains.map((chain) =>
-    {
-      return `  ${[projectName, ...chain.map(formatLink)].join(' → ')}`;
-    });
 
-    return [formatHeadLine(result), ...chainLines].join('\n');
+    if (result.chains.length === 0)
+    {
+      return [
+        buildNote(
+          `${target} is in ${LOCKFILE_FILE_NAME}, but no dependency of ${projectName} leads to it`,
+          parseAsideProse('The next `bell install` removes it'),
+        ),
+      ];
+    }
+
+    const chains = formatCount(result.chains.length, 'chain', 'chains');
+
+    return [
+      buildNote(`${target} is in the graph of ${projectName} through ${chains}`),
+      { kind: 'tree', roots: [{ text: projectName, children: buildChainNodes(result.chains) }] },
+    ];
   },
 };

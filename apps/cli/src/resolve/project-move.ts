@@ -19,6 +19,11 @@ export type ProjectMove = {
   hasOldLockfile: boolean;
 };
 
+export const hasOldProjectFile = (move: ProjectMove): boolean =>
+{
+  return move.oldPin !== null || move.hasOldLockfile;
+};
+
 type ProjectFileOutcomes = {
   manifest: JsonFileOutcome<ProjectManifest>;
   lockfile: JsonFileOutcome<LockfileFormat2>;

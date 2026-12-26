@@ -11,6 +11,7 @@ import type { Project } from '../lib/project.ts';
 import { loadNearestProjectFiles } from '../lib/project-files.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { lsCommand } from './ls.ts';
 
 vi.mock('../lib/project-files.ts', () =>
@@ -87,7 +88,7 @@ describe('bell ls', () =>
     expect(spec.requestedUrls).toEqual([]);
   });
 
-  it('shows the range a path dependency names beside its path in the text', async () =>
+  it('shows the range a path dependency names beside its path', async () =>
   {
     const rangedProject: Project = {
       folderPath: '/project',
@@ -98,10 +99,10 @@ describe('bell ls', () =>
     };
     arrangeProjectFiles({ project: rangedProject, lockfile: null });
 
-    const outcome = await runLs();
-
-    expect(outcome.success ? lsCommand.text(outcome.value) : null).toBe(
-      '@acme/file_path path ../file_path (^2.1.0): not installed',
+    expect(drawSpecResult(lsCommand, getSpecValue(await runLs())).plain).toBe(
+      `Package          Requested                   Locked
+@acme/file_path  path ../file_path (^2.1.0)  not installed
+`,
     );
   });
 
@@ -166,8 +167,27 @@ describe('bell ls', () =>
 
     const result = getSpecValue(await runLs());
 
-    expect(lsCommand.text(result)).toBe(`@acme/file_path path ../file_path: path ../file_path
-serde ^1.2.0: not installed`);
+    expect(drawSpecResult(lsCommand, result)).toEqual({
+      person: `
+  Package           Requested           Locked
+  @acme/file_path   path ../file_path   path ../file_path
+  serde             ^1.2.0              not installed
+
+  Next   b install
+`,
+      plain: `Package          Requested          Locked
+@acme/file_path  path ../file_path  path ../file_path
+serde            ^1.2.0             not installed
+`,
+    });
+  });
+
+  it('says so in one line when the project has no dependency', () =>
+  {
+    expect(drawSpecResult(lsCommand, { dependencies: [] })).toEqual({
+      person: '\n  No dependencies\n',
+      plain: 'No dependencies\n',
+    });
   });
 
   it.each([
@@ -191,7 +211,8 @@ serde ^1.2.0: not installed`);
       { name: 'acme__file_path', list: 'dependencies', isUnsafe: false },
       { name: 'serde', list: example.list, isUnsafe: example.isUnsafe },
     ]);
-    expect(lsCommand.text(result)).toBe(`@acme/file_path path ../file_path: path ../file_path
-serde ${example.range} (in ${example.list}): 1.2.3`);
+    const lines = drawSpecResult(lsCommand, result).person.trimEnd().split('\n');
+
+    expect(lines.at(-1)).toBe(`  serde             ${example.range} (in ${example.list})   1.2.3`);
   });
 });

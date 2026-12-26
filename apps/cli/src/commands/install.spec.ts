@@ -8,7 +8,7 @@ import type { VersionYank } from '@rattlebell/contract/package-document';
 import type { PassedOverPackage } from '../resolve/resolve.ts';
 import type { CombinationRefusal } from '../resolve/version-refusals.ts';
 import type { AddResult } from './add.ts';
-import type { InstallCommandResult, InstallResult } from './install.ts';
+import type { InstallCommandResult } from './install.ts';
 
 import '../testing/dependency-command-mocks.ts';
 
@@ -39,8 +39,9 @@ import {
   toSpecName,
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { addCommand } from './add.ts';
-import { formatInstallSummary, installCommand } from './install.ts';
+import { installCommand } from './install.ts';
 import { removeCommand } from './remove.ts';
 import { updateCommand } from './update.ts';
 
@@ -89,6 +90,23 @@ const setUpLockedYankedVersion = (): void =>
   publishSpecPackage('acme__file_path', ['2.1.0']);
   specWorld.manifest = buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' });
   specWorld.lockfile = lockedTwoRegistryDependencies;
+};
+
+// An install that found every package in place, but for the fields a case gives.
+const buildSpecInstallResult = (fields: Partial<InstallCommandResult> = {}): InstallCommandResult =>
+{
+  return {
+    packages: lockedTwoRegistryDependencies.packages,
+    lockfileChanged: false,
+    downloaded: [],
+    links: emptyCrateLinkChanges,
+    yanks: emptyLockfileYankReport,
+    platform: emptyLockedPlatformReport,
+    passedOver: [],
+    releaseAgeExclusion: null,
+    move: { pin: null, hasReplacedLockfile: false },
+    ...fields,
+  };
 };
 
 const httpCombinationMissing: CombinationRefusal = {
@@ -399,13 +417,9 @@ describe('installCommand', () =>
     expect(specWorld.savedLinks).toEqual([{ json: getSpecStoreFolderPath('json', '1.2.0') }]);
   });
 
-  it('appends a line per yanked package and one for the unchecked packages to its text', () =>
+  it('shows the yanked and the unchecked packages, each kind as one block with a line per package', () =>
   {
-    const text = formatInstallSummary({
-      packages: lockedTwoRegistryDependencies.packages,
-      lockfileChanged: false,
-      downloaded: [],
-      links: emptyCrateLinkChanges,
+    const result = buildSpecInstallResult({
       yanks: {
         yanked: [{ name: toSpecName('acme__file_path'), version: toSpecVersion('2.1.0'), yank: jsonYank }],
         unchecked: [
@@ -413,26 +427,39 @@ describe('installCommand', () =>
           { name: toSpecName('yaml'), error: { code: 'internal', message: 'The registry failed.', fix: 'Retry.' } },
         ],
       },
-      platform: emptyLockedPlatformReport,
-      passedOver: [],
-      releaseAgeExclusion: null,
     });
 
-    expect(text).toBe(`Installed 2 packages: 2 reused from the store.
-Links in .rattlebell/crates: 2 already in place.
-rattlebell.lock is unchanged.
-@acme/file_path 2.1.0 is yanked. It stays installed from rattlebell.lock, but a new resolution does not take it. Message of the yank: Corrupts the cache on Windows; use 1.2.1.
-Could not check 2 packages for a yank or the platform checks, because their documents did not load: json, yaml. Nothing at json.`);
+    expect(drawSpecResult(installCommand, result)).toEqual({
+      person: `
+  ✓ 2 packages   2 cached
+  ✓ Lockfile     unchanged
+
+  ▲ Yanked, but still locked: 1 package
+    @acme/file_path 2.1.0: Corrupts the cache on Windows; use 1.2.1.
+    A locked version stays installed, but a new resolution does not take it
+
+  ▲ Could not check 2 packages for a yank or the platform checks
+    json: its document did not load. Nothing at json.
+    yaml: its document did not load. The registry failed.
+
+  Next   b build
+`,
+      plain: `2 packages  2 cached
+Lockfile    unchanged
+Links       2 already in place in .rattlebell/crates
+warning  Yanked, but still locked: 1 package
+  @acme/file_path 2.1.0: Corrupts the cache on Windows; use 1.2.1.
+  A locked version stays installed, but a new resolution does not take it
+warning  Could not check 2 packages for a yank or the platform checks
+  json: its document did not load. Nothing at json.
+  yaml: its document did not load. The registry failed.
+`,
+    });
   });
 
-  it('appends a line per waived package, with its list and the state of its version, and one per package with passed-over versions', () =>
+  it('shows the waived packages with the list and the state, the passed-over versions, and how to take a young one', () =>
   {
-    const text = formatInstallSummary({
-      packages: lockedTwoRegistryDependencies.packages,
-      lockfileChanged: false,
-      downloaded: [],
-      links: emptyCrateLinkChanges,
-      yanks: emptyLockfileYankReport,
+    const result = buildSpecInstallResult({
       platform: {
         unsafe: [
           {
@@ -518,18 +545,55 @@ Could not check 2 packages for a yank or the platform checks, because their docu
       },
     });
 
-    expect(text).toBe(`Installed 2 packages: 2 reused from the store.
-Links in .rattlebell/crates: 2 already in place.
-rattlebell.lock is unchanged.
-json 1.2.3 stands in unsafeDependencies: its check at the platform still runs.
-The platform accepts yaml 1.3.0 now, so it no longer needs its entry in unsafeDependencies.
-hello_anthropic 1.0.0 stands in unsafeDependencies: the platform has not checked it, and checks it only when somebody asks.
-http 1.0.0 stands in unsafeDependencies: the platform accepted http 1.0.0 only with json 1.0.0.
-toml 1.0.0 stands in unsafeDependencies: accepted at the platform, but its registry does not list with which dependencies.
-ratgrep 0.1.0 stands in failedProofDependencies: the platform refused its proof.
-The platform accepts zip 0.2.0 now, so it no longer needs its entry in failedProofDependencies.
-Took @acme/file_path 1.2.0; passed over 1.3.0 (its check at the platform still runs), 1.2.5 (yanked), 1.2.4 (proved, but younger than the minimum release age until 2026-12-24T00:00:00.000Z, in 2 hours), 1.2.3 (the platform accepted http 1.0.0 only with json 1.0.0), 1.2.2 (accepted at the platform, but its registry does not list with which dependencies).
-To take @acme/file_path 1.2.4 now, add "acme__*" to minimumReleaseAgeExclude in rattlebell.json, then run bell update @acme/file_path.`);
+    expect(drawSpecResult(installCommand, result)).toEqual({
+      person: `
+  ✓ 2 packages   2 cached
+  ✓ Lockfile     unchanged
+
+  ▲ The project waives the platform check of 5 packages
+    json 1.2.3 (in unsafeDependencies): its check at the platform still runs
+    hello_anthropic 1.0.0 (in unsafeDependencies): the platform has not checked it, and checks it
+    only when somebody asks
+    http 1.0.0 (in unsafeDependencies): the platform accepted http 1.0.0 only with json 1.0.0
+    toml 1.0.0 (in unsafeDependencies): accepted at the platform, but its registry does not list
+    with which dependencies
+    ratgrep 0.1.0 (in failedProofDependencies): the platform refused its proof
+
+  ▲ No longer in need of a waiver: 2 packages
+    yaml 1.3.0 (in unsafeDependencies): the platform accepts it now
+    zip 0.2.0 (in failedProofDependencies): the platform accepts it now
+
+  ▲ Passed over versions of 1 package
+    took @acme/file_path 1.2.0, passed over 1.3.0 (its check at the platform still runs), 1.2.5
+    (yanked), 1.2.4 (proved, but younger than the minimum release age until
+    2026-12-24T00:00:00.000Z, in 2 hours), 1.2.3 (the platform accepted http 1.0.0 only with json
+    1.0.0), 1.2.2 (accepted at the platform, but its registry does not list with which
+    dependencies)
+
+  ▲ 1 version is younger than the minimum release age
+    To take @acme/file_path 1.2.4 now, add "acme__*" to minimumReleaseAgeExclude in
+    rattlebell.json, then run bell update @acme/file_path.
+
+  Next   b build
+`,
+      plain: `2 packages  2 cached
+Lockfile    unchanged
+Links       2 already in place in .rattlebell/crates
+warning  The project waives the platform check of 5 packages
+  json 1.2.3 (in unsafeDependencies): its check at the platform still runs
+  hello_anthropic 1.0.0 (in unsafeDependencies): the platform has not checked it, and checks it only when somebody asks
+  http 1.0.0 (in unsafeDependencies): the platform accepted http 1.0.0 only with json 1.0.0
+  toml 1.0.0 (in unsafeDependencies): accepted at the platform, but its registry does not list with which dependencies
+  ratgrep 0.1.0 (in failedProofDependencies): the platform refused its proof
+warning  No longer in need of a waiver: 2 packages
+  yaml 1.3.0 (in unsafeDependencies): the platform accepts it now
+  zip 0.2.0 (in failedProofDependencies): the platform accepts it now
+warning  Passed over versions of 1 package
+  took @acme/file_path 1.2.0, passed over 1.3.0 (its check at the platform still runs), 1.2.5 (yanked), 1.2.4 (proved, but younger than the minimum release age until 2026-12-24T00:00:00.000Z, in 2 hours), 1.2.3 (the platform accepted http 1.0.0 only with json 1.0.0), 1.2.2 (accepted at the platform, but its registry does not list with which dependencies)
+warning  1 version is younger than the minimum release age
+  To take @acme/file_path 1.2.4 now, add "acme__*" to minimumReleaseAgeExclude in rattlebell.json, then run bell update @acme/file_path.
+`,
+    });
   });
 
   it('fails a frozen install on a pair of locked versions nobody accepted, before any write', async () =>
@@ -844,46 +908,30 @@ To take @acme/file_path 1.2.4 now, add "acme__*" to minimumReleaseAgeExclude in 
 
 const lockedPathPackage: LockedPackage = { source: 'path', path: '../lib', dependencies: [] };
 
-describe('formatInstallSummary', () =>
+describe('the blocks of installCommand', () =>
 {
-  it.each<{ title: string; result: InstallResult; text: string; }>([
+  it.each<{ title: string; result: InstallCommandResult; person: string; plain: string; }>([
     {
       title: 'a fresh install',
-      result: {
-        packages: lockedTwoRegistryDependencies.packages,
+      result: buildSpecInstallResult({
         lockfileChanged: true,
         downloaded: [toSpecName('json'), toSpecName('acme__file_path')],
         links: { added: [toSpecName('json'), toSpecName('acme__file_path')], replaced: [], removed: [] },
-        yanks: emptyLockfileYankReport,
-        platform: emptyLockedPlatformReport,
-        passedOver: [],
-        releaseAgeExclusion: null,
-      },
-      text: `Installed 2 packages: 2 downloaded.
-  downloaded json 1.2.0
-  downloaded @acme/file_path 2.1.0
-Links in .rattlebell/crates: 2 added.
-Wrote rattlebell.lock.`,
-    },
-    {
-      title: 'an install with nothing to do',
-      result: {
-        packages: lockedTwoRegistryDependencies.packages,
-        lockfileChanged: false,
-        downloaded: [],
-        links: emptyCrateLinkChanges,
-        yanks: emptyLockfileYankReport,
-        platform: emptyLockedPlatformReport,
-        passedOver: [],
-        releaseAgeExclusion: null,
-      },
-      text: `Installed 2 packages: 2 reused from the store.
-Links in .rattlebell/crates: 2 already in place.
-rattlebell.lock is unchanged.`,
+      }),
+      person: `
+  ✓ 2 packages   2 downloaded
+  ✓ Lockfile     written
+
+  Next   b build
+`,
+      plain: `2 packages  2 downloaded
+Lockfile    written
+Links       2 added in .rattlebell/crates
+`,
     },
     {
       title: 'every origin and every link change at once',
-      result: {
+      result: buildSpecInstallResult({
         packages: { ...lockedTwoRegistryDependencies.packages, [toSpecName('local_lib')]: lockedPathPackage },
         lockfileChanged: true,
         downloaded: [toSpecName('json')],
@@ -892,65 +940,74 @@ rattlebell.lock is unchanged.`,
           replaced: [toSpecName('json')],
           removed: [toSpecName('yaml')],
         },
-        yanks: emptyLockfileYankReport,
-        platform: emptyLockedPlatformReport,
-        passedOver: [],
-        releaseAgeExclusion: null,
-      },
-      text: `Installed 3 packages: 1 downloaded, 1 reused from the store, 1 from a local path.
-  downloaded json 1.2.0
-Links in .rattlebell/crates: 1 added, 1 replaced, 1 already in place, 1 removed.
-Wrote rattlebell.lock.`,
+      }),
+      person: `
+  ✓ 3 packages   1 downloaded · 1 cached · 1 local
+  ✓ Lockfile     written
+
+  Next   b build
+`,
+      plain: `3 packages  1 downloaded · 1 cached · 1 local
+Lockfile    written
+Links       1 added · 1 replaced · 1 already in place · 1 removed in .rattlebell/crates
+`,
     },
     {
       title: 'one package',
-      result: {
+      result: buildSpecInstallResult({
         packages: { [toSpecName('json')]: buildLockedRegistryPackage('json', '1.2.0') },
-        lockfileChanged: false,
-        downloaded: [],
-        links: emptyCrateLinkChanges,
-        yanks: emptyLockfileYankReport,
-        platform: emptyLockedPlatformReport,
-        passedOver: [],
-        releaseAgeExclusion: null,
-      },
-      text: `Installed 1 package: 1 reused from the store.
-Links in .rattlebell/crates: 1 already in place.
-rattlebell.lock is unchanged.`,
-    },
-    {
-      title: 'a project whose last dependency went',
-      result: {
-        packages: {},
-        lockfileChanged: true,
-        downloaded: [],
-        links: { added: [], replaced: [], removed: [toSpecName('json')] },
-        yanks: emptyLockfileYankReport,
-        platform: emptyLockedPlatformReport,
-        passedOver: [],
-        releaseAgeExclusion: null,
-      },
-      text: `Installed 0 packages.
-Links in .rattlebell/crates: 1 removed.
-Wrote rattlebell.lock.`,
+      }),
+      person: `
+  ✓ 1 package   1 cached
+  ✓ Lockfile    unchanged
+
+  Next   b build
+`,
+      plain: `1 package  1 cached
+Lockfile   unchanged
+Links      1 already in place in .rattlebell/crates
+`,
     },
     {
       title: 'a project without dependencies',
-      result: {
-        packages: {},
-        lockfileChanged: false,
-        downloaded: [],
-        links: emptyCrateLinkChanges,
-        yanks: emptyLockfileYankReport,
-        platform: emptyLockedPlatformReport,
-        passedOver: [],
-        releaseAgeExclusion: null,
-      },
-      text: `Installed 0 packages.
-rattlebell.lock is unchanged.`,
+      result: buildSpecInstallResult({ packages: {} }),
+      person: `
+  ✓ 0 packages
+  ✓ Lockfile   unchanged
+
+  Next   b build
+`,
+      plain: `0 packages
+Lockfile    unchanged
+`,
     },
-  ])('writes $title', (example) =>
+  ])('draw $title', (example) =>
   {
-    expect(formatInstallSummary(example.result)).toBe(example.text);
+    expect(drawSpecResult(installCommand, example.result)).toEqual({ person: example.person, plain: example.plain });
+  });
+
+  it('list the downloaded packages and the links with --verbose alone', () =>
+  {
+    const result = buildSpecInstallResult({ downloaded: [toSpecName('json')] });
+
+    expect(drawSpecResult(installCommand, result, { isVerbose: true })).toEqual({
+      person: `
+  ✓ 2 packages   1 downloaded · 1 cached
+  ✓ Lockfile     unchanged
+  ✓ Links        2 already in place in .rattlebell/crates
+
+  Downloaded
+    json   1.2.0
+
+  Next   b build
+`,
+      plain: `2 packages  1 downloaded · 1 cached
+Lockfile    unchanged
+Links       2 already in place in .rattlebell/crates
+
+Downloaded:
+  json  1.2.0
+`,
+    });
   });
 });
