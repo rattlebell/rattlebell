@@ -2,6 +2,16 @@
 
 What changed for a user of `bell` in each release of the npm package `rattlebell`, the newest first. The releases up to 0.2.0 came without a changelog.
 
+## 0.10.0
+
+### Features
+
+- add bell run (#96)
+
+  `bell run` builds the project as `bell build` does, then starts its program in the folder of the project and exits with the status of the program. Everything after `--` goes to the program as it stands, such as `bell run -- --port 8000`. On macOS and on Linux on any processor but x86-64, the program runs in Docker, and `bell run` opens each TCP port it listens on at `127.0.0.1` of your machine and writes a line with the address; see the [docs](https://rattlebell.com/docs/running).
+
+  With `--json`, each line of the program is an event of the new kind `program-output`, and the result holds `outputPath` and `exitStatus`; see the [docs](https://rattlebell.com/docs/json-output#what-a-run-leaves).
+
 ## 0.9.1
 
 ### Features
