@@ -4,6 +4,7 @@ import { authRoutes } from './auth.ts';
 import { downloadsRoutes } from './downloads.ts';
 import { packagesRoutes } from './packages.ts';
 import { publishRoutes } from './publish.ts';
+import { searchRoutes } from './search.ts';
 import { systemRoutes } from './system.ts';
 import { tokensRoutes } from './tokens.ts';
 import { toolchainsRoutes } from './toolchains.ts';
@@ -16,6 +17,7 @@ export const routeGroups = {
   auth: authRoutes,
   tokens: tokensRoutes,
   packages: packagesRoutes,
+  search: searchRoutes,
   publish: publishRoutes,
   downloads: downloadsRoutes,
   toolchains: toolchainsRoutes,

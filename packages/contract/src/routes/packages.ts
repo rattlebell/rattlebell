@@ -16,6 +16,7 @@ import {
 } from '../platform-checks.ts';
 import { versionSchema } from '../versions.ts';
 import { downloadCountSchema } from './downloads.ts';
+import { buildOffsetCursorSchema } from './offset-cursor.ts';
 
 import type { RouteGroup } from './entry.ts';
 
@@ -78,7 +79,11 @@ const packageListSchemas = buildPackageListSchemas({
   state: { latestVersionCheckState: versionCheckStateSchema },
 });
 
-export type PackageListing = z.infer<typeof packageListSchemas.summary>;
+export const packageListingSchema = packageListSchemas.summary;
+
+export type PackageListing = z.infer<typeof packageListingSchema>;
+
+export const packageListingPageSchema = packageListSchemas.page;
 
 export type TrendingPackageList = z.infer<typeof packageListSchemas.trending>;
 
@@ -95,19 +100,6 @@ const versionFileSchema = z.object({
 });
 
 export type VersionFile = z.infer<typeof versionFileSchema>;
-
-// The index of the next file in the order of the archive, as the nextCursor of the page before gave it; an archive
-// holds at most ARCHIVE_FILE_MAX_COUNT files.
-const versionFileCursorSchema = z
-  .string()
-  .regex(/^[1-9][0-9]*$/u)
-  .transform((text) => Number(text))
-  .pipe(z.number().int().lt(ARCHIVE_FILE_MAX_COUNT));
-
-export const formatVersionFileCursor = (fileIndex: number): string =>
-{
-  return String(fileIndex);
-};
 
 const versionFileContentSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('text'), text: z.string() }),
@@ -145,7 +137,7 @@ export const packagesRoutes = {
     path: '/search',
     accepts: [],
     request: packageSearchSchema,
-    response: packageListSchemas.page,
+    response: packageListingPageSchema,
   },
   /** @deprecated Replaced by searchPackages. */
   listPackages: {
@@ -184,7 +176,8 @@ export const packagesRoutes = {
     request: z.object({
       name: packageNameSchema,
       version: versionSchema,
-      cursor: versionFileCursorSchema.nullable().default(null),
+      // By the order of the files in the archive, whose last index is the highest offset.
+      cursor: buildOffsetCursorSchema(ARCHIVE_FILE_MAX_COUNT - 1).nullable().default(null),
     }),
     response: z.object({ files: z.array(versionFileSchema), nextCursor: z.string().nullable() }),
   },
