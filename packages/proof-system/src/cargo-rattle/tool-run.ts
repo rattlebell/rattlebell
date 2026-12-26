@@ -10,10 +10,11 @@ import { join } from 'node:path';
 import { cutMessage } from '@rattlebell/contract/reported-text';
 
 // How the tool starts, which differs between a machine that runs it itself and one that runs it in a container. It reads
-// the folder of the toolchain and writes the work folder of the run, and no other of this machine.
+// the folder of the toolchain and writes the work folder of the run, and no other of this machine. An error is a fault
+// of that way, such as a container engine that does not answer, and ends the run as it is.
 export type StartTool = (
   params: Omit<Parameters<typeof runChildProcess>[0], 'user'>,
-) => Promise<ChildProcessOutcome>;
+) => Promise<BellResult<ChildProcessOutcome>>;
 
 export type ToolHost = {
   // Python 3.11 or later, where the tool starts.
@@ -106,7 +107,7 @@ export const runTool = async (
   }
 
   const errorLines: string[] = [];
-  const outcome = await params.host.startTool({
+  const started = await params.host.startTool({
     command: [
       params.host.pythonPath,
       // Python reads no variable and no module from outside its own installation.
@@ -145,6 +146,13 @@ export const runTool = async (
       }
     },
   });
+
+  if (!started.success)
+  {
+    return started;
+  }
+
+  const outcome = started.value;
 
   if (outcome.kind === 'not-started')
   {

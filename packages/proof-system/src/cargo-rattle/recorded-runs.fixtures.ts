@@ -103,7 +103,7 @@ export const replayRecordedRun = async (recordingName: string): Promise<Replayed
         await writeFile(recordPath, JSON.stringify(recorded.proofRecord));
       }
 
-      return recorded.end;
+      return { success: true, value: recorded.end };
     },
     listCommandNamesLeft: () => commandsLeft.map((command) => command.name),
   };
@@ -156,7 +156,7 @@ export const createRunRecorder = (): RunRecorder =>
         });
       }
 
-      return outcome;
+      return { success: true, value: outcome };
     },
     saveRun: async (recordingName) =>
     {
