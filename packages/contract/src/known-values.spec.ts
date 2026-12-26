@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { buildKnownListSchema, buildKnownValueSchema } from './known-values.ts';
+import {
+  buildClosedSchema,
+  buildKnownKindSchema,
+  buildKnownListSchema,
+  buildKnownValueSchema,
+} from './known-values.ts';
 
 const shapeSchema = z.object({ kind: z.enum(['circle', 'square']), sizeMm: z.number() });
 const markerSchema = shapeSchema.pick({ kind: true });
@@ -35,6 +40,33 @@ describe('buildKnownValueSchema', () =>
   });
 });
 
+describe('buildKnownKindSchema', () =>
+{
+  const outlineSchema = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('circle'), radiusMm: z.number() }),
+    z.object({ kind: z.literal('square'), edgeMm: z.number() }),
+  ]);
+  const documentSchema = z.object({ outline: buildKnownKindSchema(outlineSchema) });
+
+  it.each([
+    { kind: 'circle', radiusMm: 4 },
+    { kind: 'square', edgeMm: 9 },
+  ])('keeps a value of the kind $kind, which an option names', (outline) =>
+  {
+    expect(documentSchema.parse({ outline: outline })).toEqual({ outline: outline });
+  });
+
+  it.each([{ kind: 'triangle', edges: 3 }, null])('reads %j, which no option names, as null', (outline) =>
+  {
+    expect(documentSchema.parse({ outline: outline })).toEqual({ outline: null });
+  });
+
+  it('refuses a malformed value of a kind an option names', () =>
+  {
+    expect(documentSchema.safeParse({ outline: { kind: 'circle', edgeMm: 9 } }).success).toBe(false);
+  });
+});
+
 describe('buildKnownListSchema', () =>
 {
   const listSchema = buildKnownListSchema({ entry: shapeSchema, marker: markerSchema });
@@ -54,5 +86,53 @@ describe('buildKnownListSchema', () =>
   it('refuses a value that is no list', () =>
   {
     expect(listSchema.safeParse(null).success).toBe(false);
+  });
+});
+
+describe('buildClosedSchema', () =>
+{
+  const drawingSchema = z.object({
+    frame: shapeSchema,
+    shapes: z.array(shapeSchema),
+    layers: z.record(z.string(), shapeSchema),
+    title: z.string().optional(),
+  });
+  const closedSchema = buildClosedSchema(drawingSchema);
+  const drawing = { frame: square, shapes: [circle, square], layers: { front: circle } };
+
+  it.each([
+    { case: 'without its optional field', value: drawing },
+    { case: 'with its optional field', value: { ...drawing, title: 'Plan' } },
+    { case: 'with other keys in its record', value: { ...drawing, layers: { back: square, toString: circle } } },
+  ])('keeps a value $case unchanged', (testCase) =>
+  {
+    expect(closedSchema.parse(testCase.value)).toStrictEqual(testCase.value);
+  });
+
+  it.each([
+    { case: 'at the root', value: { ...drawing, color: 'red' }, path: [] },
+    { case: 'in a nested object', value: { ...drawing, frame: { ...square, color: 'red' } }, path: ['frame'] },
+    {
+      case: 'in an entry of an array',
+      value: { ...drawing, shapes: [circle, { ...square, color: 'red' }] },
+      path: ['shapes', 1],
+    },
+    {
+      case: 'in a value of a record',
+      value: { ...drawing, layers: { front: { ...circle, color: 'red' } } },
+      path: ['layers', 'front'],
+    },
+  ])('refuses an unknown field $case, and names it and its place', (testCase) =>
+  {
+    expect(closedSchema.safeParse(testCase.value).error?.issues).toEqual([
+      { code: 'unrecognized_keys', keys: ['color'], path: testCase.path, message: 'Unrecognized key: "color"' },
+    ]);
+  });
+
+  it('reports for a malformed value the faults of the schema alone', () =>
+  {
+    const malformed = { ...drawing, frame: { kind: 'circle', sizeMm: 'four', color: 'red' } };
+
+    expect(closedSchema.safeParse(malformed).error?.issues).toEqual(drawingSchema.safeParse(malformed).error?.issues);
   });
 });

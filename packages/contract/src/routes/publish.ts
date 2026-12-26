@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-import { yankedVersionSchema } from '../index-document.ts';
 import { ARCHIVE_COMPRESSED_MAX_BYTES, YANK_MESSAGE_MAX_LENGTH } from '../limits.ts';
 import { packageNameSchema } from '../names.ts';
+import { yankedVersionSchema } from '../package-document.ts';
 import { integritySchema, versionSchema } from '../versions.ts';
 
 import type { RouteGroup } from './entry.ts';

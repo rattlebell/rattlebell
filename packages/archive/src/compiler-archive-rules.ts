@@ -1,3 +1,5 @@
+import type { CompilerArchiveKind } from '@rattlebell/contract/listed-toolchains';
+
 import {
   PROOF_KIT_ARCHIVE_COMPRESSED_MAX_BYTES,
   PROOF_KIT_ARCHIVE_FILE_MAX_COUNT,
@@ -79,8 +81,6 @@ const findProofKitEntryFault = (entry: ArchiveEntry): string | null =>
 
   return null;
 };
-
-type CompilerArchiveKind = 'build' | 'proof-kit';
 
 // The two archives of a compiler release. Both unpack into one folder, which is then the release as its publisher
 // packed it, so no path may stand in both; the integrity a project locks decides everything else, since the next

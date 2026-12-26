@@ -1,15 +1,15 @@
+import type { DependencyCombination } from '@rattlebell/contract/checks';
 import type { BellErrorCode } from '@rattlebell/contract/errors';
-import type { ResolvableVersionCandidate } from '@rattlebell/contract/index-document';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
+import type { ResolvableVersionCandidate } from '@rattlebell/contract/package-document';
 import type { RattleRevision } from '@rattlebell/contract/toolchains';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
 import type { SearchBudget, SearchCandidate, SearchConflictCause, SearchOutcomeWithinBounds } from './search.ts';
 import type { KnownPackageVersions } from './version-set.ts';
 
-import { isVersionResolvable } from '@rattlebell/contract/index-document';
 import { listPackageNames, listSortedPackageEntries } from '@rattlebell/contract/names';
+import { isVersionResolvable } from '@rattlebell/contract/package-document';
 import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
 import { memoizeLoad } from './memoize-load.ts';
@@ -34,7 +34,7 @@ type PendingCheckRunning = {
 
 export type PendingCheck = PendingCheckQueued | PendingCheckRunning;
 
-// What the platform says of a version under one toolchain. The registry has to show an acceptance together with the
+// What the platform says of a version with one compiler. The registry has to show an acceptance together with the
 // further checks it queues for the versions above: in between, a check would build with a combination that one replaces.
 export type PlatformCheckFacts = {
   // Empty while the platform has accepted the version with none.
@@ -43,8 +43,19 @@ export type PlatformCheckFacts = {
   pendingCheck: PendingCheck | null;
 };
 
-export type VersionFacts = ResolvableVersionCandidate & {
+type DependingVersion = ResolvableVersionCandidate & {
   dependencies: Record<PackageName, Range>;
+};
+
+// A version and its check with the one compiler of the check under resolution. A check never uses what another compiler
+// accepted, so the caller picks the facts of its own compiler, and no compiler is named here.
+export type CheckedVersionFacts = DependingVersion & {
+  // null where the compiler never accepted the version, and no check of it is to come.
+  checkFacts: PlatformCheckFacts | null;
+};
+
+/** @deprecated Replaced by CheckedVersionFacts, whose facts the caller picks by the identity of a compiler. */
+export type VersionFacts = DependingVersion & {
   // A toolchain without an entry never accepted the version, and no check of it is to come.
   platformChecks: Record<RattleRevision, PlatformCheckFacts>;
 };
@@ -105,8 +116,7 @@ type DependentVersion = {
 };
 
 type ResolutionContext = {
-  rattle: RattleRevision;
-  loadVersionsOnce: (name: PackageName) => Promise<VersionFacts[]>;
+  loadVersionsOnce: (name: PackageName) => Promise<CheckedVersionFacts[]>;
   // By name and version; null for a version no graph stands below.
   expectedGraphs: Map<string, ExpectedGraph | null>;
   // By name and version: a pending check of theirs counts as none.
@@ -120,7 +130,7 @@ const formatVersionKey = (name: PackageName, version: Version): string =>
   return `${name}@${version}`;
 };
 
-const listResolvableVersions = (versions: VersionFacts[]): VersionFacts[] =>
+const listResolvableVersions = (versions: CheckedVersionFacts[]): CheckedVersionFacts[] =>
 {
   return sortVersionsNewestFirst(versions.filter(isVersionResolvable));
 };
@@ -227,7 +237,7 @@ const findExpectedGraphOnce = async (
 const loadExpectedCombinations = async (params: {
   context: ResolutionContext;
   name: PackageName;
-  version: VersionFacts;
+  version: CheckedVersionFacts;
   checkFacts: PlatformCheckFacts;
 }): Promise<DependencyCombination[]> =>
 {
@@ -261,15 +271,13 @@ const loadCheckableCandidates = async (
 
   return versions.flatMap((version) =>
   {
-    const recordedFacts = version.platformChecks[context.rattle];
-
-    if (recordedFacts === undefined)
+    if (version.checkFacts === null)
     {
       return [];
     }
 
     const isPassedOver = context.passedOverKeys.has(formatVersionKey(name, version.version));
-    const checkFacts = isPassedOver ? { ...recordedFacts, pendingCheck: null } : recordedFacts;
+    const checkFacts = isPassedOver ? { ...version.checkFacts, pendingCheck: null } : version.checkFacts;
 
     if (checkFacts.acceptedCombinations.length === 0 && checkFacts.pendingCheck === null)
     {
@@ -531,18 +539,17 @@ const resolveBelow = async (
   return buildWaiting(expected);
 };
 
-// Which versions below it the check of a version builds with, asked when the check starts.
-export const resolvePlatformCheck = async (params: {
+// Which versions below it the check of a version uses, asked when the check starts.
+export const resolveCheckDependencies = async (params: {
   name: PackageName;
   version: Version;
   dependencies: Record<PackageName, Range>;
-  rattle: RattleRevision;
-  // Every version of the package, an empty list for a package the registry does not hold. It throws when it cannot read.
-  loadVersions: (name: PackageName) => Promise<VersionFacts[]>;
+  // Every version of the package with the facts of the compiler of this check, an empty list for a package the registry
+  // does not hold. It throws when it cannot read.
+  loadVersions: (name: PackageName) => Promise<CheckedVersionFacts[]>;
 }): Promise<PlatformCheckResolution> =>
 {
   const context: ResolutionContext = {
-    rattle: params.rattle,
     loadVersionsOnce: memoizeLoad(params.loadVersions),
     expectedGraphs: new Map(),
     passedOverKeys: new Set(),
@@ -567,4 +574,29 @@ export const resolvePlatformCheck = async (params: {
 
     throw error;
   }
+};
+
+/** @deprecated Replaced by resolveCheckDependencies, whose caller picks the facts of its compiler. */
+export const resolvePlatformCheck = (params: {
+  name: PackageName;
+  version: Version;
+  dependencies: Record<PackageName, Range>;
+  rattle: RattleRevision;
+  loadVersions: (name: PackageName) => Promise<VersionFacts[]>;
+}): Promise<PlatformCheckResolution> =>
+{
+  return resolveCheckDependencies({
+    name: params.name,
+    version: params.version,
+    dependencies: params.dependencies,
+    loadVersions: async (name) =>
+    {
+      const versions = await params.loadVersions(name);
+
+      return versions.map((version) =>
+      {
+        return { ...version, checkFacts: version.platformChecks[params.rattle] ?? null };
+      });
+    },
+  });
 };

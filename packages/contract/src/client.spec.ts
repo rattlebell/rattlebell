@@ -2,9 +2,13 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { RegistryClient } from './client.ts';
 import type { BellError, BellResult } from './errors.ts';
+import type { CompilerArchive } from './listed-toolchains.ts';
 import type { PackageName } from './names.ts';
 
 import { createRegistryClient, loadEveryCursorPage } from './client.ts';
+import { buildSpecFoundationCompiler } from './compilers.fixtures.ts';
+import { formatCompilerKey } from './compilers.ts';
+import { bellErrorStatus } from './errors.ts';
 import { parsePackageName } from './names.ts';
 import { routeGroups } from './routes/groups.ts';
 import { rattleRevisionSchema, toolchainTargetSchema } from './toolchains.ts';
@@ -69,15 +73,24 @@ const proofKit = {
 };
 const PROOF_KIT_URL = `https://r.test/registry/proof-kits/x86_64-linux/${'a'.repeat(40)}/${'ab'.repeat(32)}.tar.zst`;
 
-// The error the client answers for the refusal of a proof kit; null when it takes the answer for the archive.
-const fetchRefusedProofKit = async (refusal: Response): Promise<BellError | null> =>
+const compilerArchive: CompilerArchive = {
+  compiler: buildSpecFoundationCompiler(),
+  kind: 'proof-kit',
+  integrity: proofKit.proofKitIntegrity,
+};
+const compilerKey = formatCompilerKey(compilerArchive.compiler);
+const COMPILER_ARCHIVE_URL = `https://r.test/registry/compilers/${compilerKey}/proof-kit/${'ab'.repeat(32)}.tar.zst`;
+
+// The error the client answers for the refusal of an archive of a compiler; null when it takes the answer for the
+// archive.
+const fetchRefusedArchive = async (refusal: Response): Promise<BellError | null> =>
 {
   const client = createRegistryClient({
     baseUrl: 'https://r.test',
     fetch: createRecordingFetch([refusal]).fetch,
     token: null,
   });
-  const answer = await client.fetchProofKitArchive(proofKit);
+  const answer = await client.fetchCompilerArchive(compilerArchive);
 
   return answer.success ? null : answer.error;
 };
@@ -159,9 +172,13 @@ describe('createRegistryClient', () =>
     const recording = createRecordingFetch([Response.json(downloads)]);
     const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
 
-    expect(Object.keys(client).toSorted()).toEqual(
-      [...Object.keys(routeGroups), 'fetchTarball', 'fetchToolchainArchive', 'fetchProofKitArchive'].toSorted(),
-    );
+    expect(Object.keys(client).toSorted()).toEqual([
+      ...Object.keys(routeGroups),
+      'fetchTarball',
+      'fetchCompilerArchive',
+      'fetchToolchainArchive',
+      'fetchProofKitArchive',
+    ].toSorted());
     expect(await client.downloads.getPackageDownloads({ name: parseNameOrThrow('acme__file_path') })).toEqual({
       success: true,
       value: downloads,
@@ -223,19 +240,49 @@ describe('createRegistryClient', () =>
     expect(recording.seen[0]?.url).toBe(PROOF_KIT_URL);
   });
 
-  it.each([
-    { code: 'proof-kit-not-found', status: 404 },
-    { code: 'proof-kit-unavailable', status: 503 },
-  ])('answers a refused proof kit archive with the BellError $code of the registry', async (testCase) =>
+  it('names a proof kit archive as not available in the code a bell up to 0.8.0 reads', async () =>
   {
-    const error = { code: testCase.code, message: 'What the registry says.', fix: 'What the registry advises.' };
-    const recording = createRecordingFetch([Response.json(error, { status: testCase.status })]);
+    const recording = createRecordingFetch([new Response('', { status: 503 })]);
     const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
 
-    expect(await client.fetchProofKitArchive(proofKit)).toEqual({ success: false, error: error });
+    expect(await client.fetchProofKitArchive(proofKit)).toEqual({
+      success: false,
+      error: {
+        code: 'proof-kit-unavailable',
+        message: `The proof kit archive is not available at the moment: ${PROOF_KIT_URL} answered with the status 503.`,
+        fix: 'Run the command again later; if it keeps failing, report this message to the maintainers of rattlebell.',
+      },
+    });
   });
 
-  const readableError = JSON.stringify({ code: 'proof-kit-not-found', message: 'No kit.', fix: 'None.' });
+  it('reads an archive of a compiler at the path of the registry layout, with no token', async () =>
+  {
+    const recording = createRecordingFetch([new Response('kit'), new Response('compiler')]);
+    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: 'bell_cli_x' });
+
+    const foundKit = await client.fetchCompilerArchive(compilerArchive);
+    const foundBuild = await client.fetchCompilerArchive({ ...compilerArchive, kind: 'build' });
+
+    expect(foundKit.success ? await foundKit.value.text() : '').toBe('kit');
+    expect(foundBuild.success ? await foundBuild.value.text() : '').toBe('compiler');
+    expect(recording.seen.map((request) => request.url)).toEqual([
+      COMPILER_ARCHIVE_URL,
+      COMPILER_ARCHIVE_URL.replace('/proof-kit/', '/build/'),
+    ]);
+    expect(recording.seen[0]?.init.headers).toBeUndefined();
+  });
+
+  it.each([
+    { code: 'toolchain-not-found', status: bellErrorStatus['toolchain-not-found'] },
+    { code: 'toolchain-unavailable', status: bellErrorStatus['toolchain-unavailable'] },
+  ])('answers a refused archive with the BellError $code of the registry', async (testCase) =>
+  {
+    const error = { code: testCase.code, message: 'What the registry says.', fix: 'What the registry advises.' };
+
+    expect(await fetchRefusedArchive(Response.json(error, { status: testCase.status }))).toEqual(error);
+  });
+
+  const readableError = JSON.stringify({ code: 'toolchain-not-found', message: 'No kit.', fix: 'None.' });
   const jsonHeaders = { 'content-type': 'application/json; charset=utf-8' };
 
   it.each<{ case: string; body: string | null; headers: Record<string, string>; }>([
@@ -245,13 +292,14 @@ describe('createRegistryClient', () =>
     { case: 'JSON that is no BellError', body: '{"message":"Not Found"}', headers: jsonHeaders },
     { case: 'broken JSON', body: '{', headers: jsonHeaders },
     { case: 'a BellError past the bound', body: `${readableError}${' '.repeat(64 * 1024)}`, headers: jsonHeaders },
-  ])('answers proof-kit-unavailable with the address and the status for a refusal with $case', async (testCase) =>
+  ])('answers toolchain-unavailable with the address and the status for a refusal with $case', async (testCase) =>
   {
     const refusal = new Response(testCase.body, { status: 403, headers: testCase.headers });
 
-    expect(await fetchRefusedProofKit(refusal)).toEqual({
-      code: 'proof-kit-unavailable',
-      message: `The proof kit archive is not available at the moment: ${PROOF_KIT_URL} answered with the status 403.`,
+    expect(await fetchRefusedArchive(refusal)).toEqual({
+      code: 'toolchain-unavailable',
+      message:
+        `The proof kit archive of Rattle Foundation 0.1.0-preview.3 is not available at the moment: ${COMPILER_ARCHIVE_URL} answered with the status 403.`,
       fix: 'Run the command again later; if it keeps failing, report this message to the maintainers of rattlebell.',
     });
   });
@@ -262,10 +310,10 @@ describe('createRegistryClient', () =>
     Object.defineProperty(refusal, 'url', { value: 'https://assets.test/kit.tar.zst?sig=secret#part' });
     Object.defineProperty(refusal, 'redirected', { value: true });
 
-    expect(await fetchRefusedProofKit(refusal)).toEqual({
-      code: 'proof-kit-unavailable',
+    expect(await fetchRefusedArchive(refusal)).toEqual({
+      code: 'toolchain-unavailable',
       message:
-        'The proof kit archive is not available at the moment: https://assets.test/kit.tar.zst answered with the status 404.',
+        'The proof kit archive of Rattle Foundation 0.1.0-preview.3 is not available at the moment: https://assets.test/kit.tar.zst answered with the status 404.',
       fix: 'Run the command again later; if it keeps failing, report this message to the maintainers of rattlebell.',
     });
   });
@@ -304,7 +352,7 @@ describe('createRegistryClient', () =>
       },
     });
     const settled = vi.fn();
-    const refused = fetchRefusedProofKit(new Response(body, { status: 503, headers: jsonHeaders })).then((error) =>
+    const refused = fetchRefusedArchive(new Response(body, { status: 503, headers: jsonHeaders })).then((error) =>
     {
       settled();
 
@@ -317,7 +365,7 @@ describe('createRegistryClient', () =>
     await vi.advanceTimersByTimeAsync(1);
     expect(settled).toHaveBeenCalledOnce();
     expect(cancel).toHaveBeenCalledOnce();
-    expect((await refused)?.code).toBe('proof-kit-unavailable');
+    expect((await refused)?.code).toBe('toolchain-unavailable');
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -329,15 +377,15 @@ describe('createRegistryClient', () =>
       vi.useRealTimers();
     });
 
-    const refused = await fetchRefusedProofKit(new Response(readableError, { status: 404, headers: jsonHeaders }));
+    const refused = await fetchRefusedArchive(new Response(readableError, { status: 404, headers: jsonHeaders }));
 
-    expect(refused?.code).toBe('proof-kit-not-found');
+    expect(refused?.code).toBe('toolchain-not-found');
     expect(vi.getTimerCount()).toBe(0);
   });
 
   // An open body nobody reads holds the process of the client until its connection ends.
   it.each<{ download: string; fetchArchive: (client: RegistryClient) => Promise<BellResult<Response>>; }>([
-    { download: 'proof kit', fetchArchive: (client) => client.fetchProofKitArchive(proofKit) },
+    { download: 'archive of a compiler', fetchArchive: (client) => client.fetchCompilerArchive(compilerArchive) },
     { download: 'toolchain', fetchArchive: (client) => client.fetchToolchainArchive(proofKit) },
     {
       download: 'tarball',
@@ -360,20 +408,20 @@ describe('createRegistryClient', () =>
     expect(cancel).toHaveBeenCalledOnce();
   });
 
-  it('names both hosts of a proof kit download that got no answer, and the registry alone for a toolchain', async () =>
+  it('names both hosts of a redirected download that got no answer, and the registry alone for a toolchain', async () =>
   {
     const recording = createRecordingFetch([null, null]);
     const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
 
-    const unansweredProofKit = await client.fetchProofKitArchive(proofKit);
+    const unansweredArchive = await client.fetchCompilerArchive(compilerArchive);
     const unansweredToolchain = await client.fetchToolchainArchive(proofKit);
 
-    expect(unansweredProofKit).toEqual({
+    expect(unansweredArchive).toEqual({
       success: false,
       error: {
         code: 'registry-unreachable',
         message:
-          `The download of the proof kit archive at ${PROOF_KIT_URL} got no answer, from the registry or from GitHub, where the registry sends the download on to.`,
+          `The download of the proof kit archive of Rattle Foundation 0.1.0-preview.3 at ${COMPILER_ARCHIVE_URL} got no answer, from the registry or from GitHub, where the registry may send the download on to.`,
         fix:
           'Check the registry URL and that the network connection reaches both the registry and GitHub, then run the command again.',
       },

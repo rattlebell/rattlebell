@@ -31,6 +31,7 @@ export const commandJsonDocumentSchema = buildCommandJsonDocumentSchema(z.unknow
 const checkPackageIdentitySchema = z.object({ name: packageNameSchema, version: versionSchema });
 
 // The refusals of the platform, and one the platform checker answers as undecided, since the registry does not know it.
+/** @deprecated Replaced by the cause of a refused checkAnswerSchema in checks.ts. */
 export const checkCommandRefusalSchema = z.discriminatedUnion('kind', [
   ...platformCheckRefusalSchema.options,
   // A mistake or a hole in a file of the package, which Rattle rejects again on each run.
@@ -41,9 +42,11 @@ export const checkCommandRefusalSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
+/** @deprecated Replaced by the cause of a refused CheckAnswer in checks.ts. */
 export type CheckCommandRefusal = z.infer<typeof checkCommandRefusalSchema>;
 
 // Whether the refusal is of a kind the platform knows, and not of bell check alone.
+/** @deprecated It ends without a successor: the platform knows every cause. */
 export const isPlatformCheckRefusal = (refusal: CheckCommandRefusal): refusal is PlatformCheckRefusal =>
 {
   return platformCheckRefusalSchema.options.some((option) => option.shape.kind.value === refusal.kind);
@@ -51,6 +54,7 @@ export const isPlatformCheckRefusal = (refusal: CheckCommandRefusal): refusal is
 
 // The cause of an undecided package and the fault of the machine are for the reader of the output; a program reads only
 // the state.
+/** @deprecated It has no successor yet: bell adds one over checkAnswerSchema with its new check command. */
 export const checkCommandResultSchema = z.object({
   packages: z.array(z.discriminatedUnion('state', [
     checkPackageIdentitySchema.extend({ state: z.literal('accepted') }),
@@ -70,12 +74,15 @@ export const checkCommandResultSchema = z.object({
   hostFault: z.unknown().optional(),
 });
 
+/** @deprecated It has no successor yet, as checkCommandResultSchema. */
 export type CheckCommandResult = z.infer<typeof checkCommandResultSchema>;
 
+/** @deprecated It has no successor yet, as checkCommandResultSchema. */
 export type CheckCommandPackage = CheckCommandResult['packages'][number];
 
 // The refusal at the end of the chain of refused dependencies, the given one where it names no dependency. Null where
 // the chain leads to no refused entry or in a circle.
+/** @deprecated It ends without a successor: a proof system fills in the causes from below. */
 export const findRootRefusal = (
   refusal: CheckCommandRefusal,
   packages: CheckCommandPackage[],
@@ -99,6 +106,8 @@ export const findRootRefusal = (
   return findRootRefusal(dependency.refusal, packages.filter((candidate) => candidate !== dependency));
 };
 
+/** @deprecated It has no successor yet, as checkCommandResultSchema. */
 export const checkCommandJsonDocumentSchema = buildCommandJsonDocumentSchema(checkCommandResultSchema);
 
+/** @deprecated It has no successor yet, as checkCommandResultSchema. */
 export type CheckCommandJsonDocument = z.infer<typeof checkCommandJsonDocumentSchema>;

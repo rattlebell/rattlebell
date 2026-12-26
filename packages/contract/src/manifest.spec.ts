@@ -2,14 +2,17 @@ import { describe, expect, it } from 'vitest';
 
 import type { DependencyListName } from './manifest.ts';
 
+import { COMPILER_PIN_FIX } from './compilers.ts';
 import { MINIMUM_RELEASE_AGE_MAX_HOURS } from './limits.ts';
 import {
   findDependencyList,
+  findManifestPinError,
   getDirectDependencies,
   getEffectiveRange,
   installedManifestSchema,
   manifestSchema,
   overridesSchema,
+  projectManifestSchema,
   publishedManifestSchema,
   removeManifestDependencies,
 } from './manifest.ts';
@@ -25,33 +28,78 @@ const MANIFEST = {
   license: 'MIT',
 };
 
-describe('manifestSchema', () =>
+const COMPILER_PIN = 'rattle-foundation@0.1.0-preview.3';
+
+describe('the pin of a manifest', () =>
 {
-  it('reads a project without the key rattle as one that pins no toolchain', () =>
+  it.each([
+    { name: 'projectManifestSchema', schema: projectManifestSchema },
+    { name: 'manifestSchema', schema: manifestSchema },
+  ])('is null for a project that names none, in $name', (testCase) =>
   {
-    expect(manifestSchema.parse(MANIFEST).rattle).toBeNull();
+    expect(testCase.schema.parse(MANIFEST).rattle).toBeNull();
+    expect(testCase.schema.parse({ ...MANIFEST, rattle: null }).rattle).toBeNull();
   });
 
-  it.each([RATTLE_REVISION, null])('accepts the key rattle as %j', (rattle) =>
+  it('names a release in projectManifestSchema, and a commit in manifestSchema', () =>
   {
-    expect(manifestSchema.parse({ ...MANIFEST, rattle: rattle }).rattle).toBe(rattle);
+    expect(projectManifestSchema.parse({ ...MANIFEST, rattle: COMPILER_PIN }).rattle).toBe(COMPILER_PIN);
+    expect(manifestSchema.parse({ ...MANIFEST, rattle: RATTLE_REVISION }).rattle).toBe(RATTLE_REVISION);
   });
 
-  const refusedRevisions = [RATTLE_REVISION.toUpperCase(), RATTLE_REVISION.slice(0, 7), 'main', ''];
+  it.each([RATTLE_REVISION, `anthropic@${RATTLE_REVISION}`, '0.1.0-preview.3', ''])(
+    'is not %j in projectManifestSchema',
+    (rattle) =>
+    {
+      expect(projectManifestSchema.safeParse({ ...MANIFEST, rattle: rattle }).success).toBe(false);
+    },
+  );
 
-  it.each(refusedRevisions)('refuses the key rattle as %j', (rattle) =>
+  it.each([COMPILER_PIN, RATTLE_REVISION.toUpperCase(), RATTLE_REVISION.slice(0, 7), 'main', ''])(
+    'is not %j in manifestSchema',
+    (rattle) =>
+    {
+      expect(manifestSchema.safeParse({ ...MANIFEST, rattle: rattle }).success).toBe(false);
+    },
+  );
+});
+
+describe('findManifestPinError', () =>
+{
+  it('names the file, the fault of the pin, and what to run, for the bare commit of an older bell', () =>
   {
-    expect(manifestSchema.safeParse({ ...MANIFEST, rattle: rattle }).success).toBe(false);
+    const json = { ...MANIFEST, rattle: RATTLE_REVISION };
+
+    expect(findManifestPinError({ json: json, filePath: 'demo/rattlebell.json' })).toEqual({
+      code: 'invalid-manifest',
+      message:
+        `demo/rattlebell.json is not a valid manifest: The compiler pin "${RATTLE_REVISION}" is a commit alone, the form bell read before version 0.9.0.`,
+      fix: COMPILER_PIN_FIX,
+    });
   });
 
+  it.each([
+    { case: 'a pin that parses', json: { ...MANIFEST, rattle: COMPILER_PIN } },
+    { case: 'no pin', json: MANIFEST },
+    { case: 'a pin of null', json: { ...MANIFEST, rattle: null } },
+    { case: 'a pin that is no text', json: { ...MANIFEST, rattle: 7 } },
+    { case: 'a file that is no object', json: 'text' },
+  ])('leaves $case to the schema', (testCase) =>
+  {
+    expect(findManifestPinError({ json: testCase.json, filePath: 'rattlebell.json' })).toBeNull();
+  });
+});
+
+describe('the fields of projectManifestSchema beside the pin', () =>
+{
   it('accepts minimumReleaseAgeHours at its bound and refuses one hour above it', () =>
   {
     expect(
-      manifestSchema.parse({ ...MANIFEST, minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_MAX_HOURS })
+      projectManifestSchema.parse({ ...MANIFEST, minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_MAX_HOURS })
         .minimumReleaseAgeHours,
     ).toBe(MINIMUM_RELEASE_AGE_MAX_HOURS);
 
-    const parsed = manifestSchema.safeParse({
+    const parsed = projectManifestSchema.safeParse({
       ...MANIFEST,
       minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_MAX_HOURS + 1,
     });
@@ -62,48 +110,48 @@ describe('manifestSchema', () =>
 
   it('reads a manifest without overrides as one with none', () =>
   {
-    expect(manifestSchema.parse(MANIFEST).overrides).toEqual({});
+    expect(projectManifestSchema.parse(MANIFEST).overrides).toEqual({});
   });
 
   it('reads overrides as ranges by package name and refuses a path', () =>
   {
-    expect(manifestSchema.parse({ ...MANIFEST, overrides: { text_utf8: '^2.0.0' } }).overrides).toEqual({
+    expect(projectManifestSchema.parse({ ...MANIFEST, overrides: { text_utf8: '^2.0.0' } }).overrides).toEqual({
       text_utf8: '^2.0.0',
     });
-    expect(manifestSchema.safeParse({ ...MANIFEST, overrides: { text_utf8: { path: '../text' } } }).success).toBe(
-      false,
-    );
+    expect(projectManifestSchema.safeParse({ ...MANIFEST, overrides: { text_utf8: { path: '../text' } } }).success)
+      .toBe(false);
   });
 
   it('reads a manifest without unsafeDependencies as one with none', () =>
   {
-    expect(manifestSchema.parse(MANIFEST).unsafeDependencies).toEqual({});
+    expect(projectManifestSchema.parse(MANIFEST).unsafeDependencies).toEqual({});
   });
 
   it('reads unsafeDependencies as ranges by package name and refuses a path', () =>
   {
-    expect(manifestSchema.parse({ ...MANIFEST, unsafeDependencies: { text_utf8: '^2.0.0' } }).unsafeDependencies)
-      .toEqual({ text_utf8: '^2.0.0' });
     expect(
-      manifestSchema.safeParse({ ...MANIFEST, unsafeDependencies: { text_utf8: { path: '../text' } } }).success,
+      projectManifestSchema.parse({ ...MANIFEST, unsafeDependencies: { text_utf8: '^2.0.0' } }).unsafeDependencies,
+    ).toEqual({ text_utf8: '^2.0.0' });
+    expect(
+      projectManifestSchema.safeParse({ ...MANIFEST, unsafeDependencies: { text_utf8: { path: '../text' } } }).success,
     ).toBe(false);
   });
 
   it('reads a manifest without failedProofDependencies as one with none', () =>
   {
-    expect(manifestSchema.parse(MANIFEST).failedProofDependencies).toEqual({});
+    expect(projectManifestSchema.parse(MANIFEST).failedProofDependencies).toEqual({});
   });
 
   it('reads failedProofDependencies as exact versions by package name', () =>
   {
-    const manifest = manifestSchema.parse({ ...MANIFEST, failedProofDependencies: { text_utf8: '2.0.0' } });
+    const manifest = projectManifestSchema.parse({ ...MANIFEST, failedProofDependencies: { text_utf8: '2.0.0' } });
 
     expect(manifest.failedProofDependencies).toEqual({ text_utf8: '2.0.0' });
   });
 
   it.each(['^2.0.0', '*', '=2.0.0', { path: '../text' }])('refuses %j in failedProofDependencies', (entry) =>
   {
-    expect(manifestSchema.safeParse({ ...MANIFEST, failedProofDependencies: { text_utf8: entry } }).success)
+    expect(projectManifestSchema.safeParse({ ...MANIFEST, failedProofDependencies: { text_utf8: entry } }).success)
       .toBe(false);
   });
 
@@ -113,7 +161,7 @@ describe('manifestSchema', () =>
     ['unsafeDependencies', 'failedProofDependencies'],
   ])('refuses a name in both %s and %s, and names the field of the second', (firstListName, secondListName) =>
   {
-    const parsed = manifestSchema.safeParse({
+    const parsed = projectManifestSchema.safeParse({
       ...MANIFEST,
       [firstListName]: { text_utf8: '1.0.0', json: '1.0.0' },
       [secondListName]: { text_utf8: '1.0.0' },
@@ -128,11 +176,30 @@ describe('manifestSchema', () =>
   });
 });
 
+describe('manifestSchema', () =>
+{
+  it('refuses a name in two lists, as projectManifestSchema does', () =>
+  {
+    const parsed = manifestSchema.safeParse({
+      ...MANIFEST,
+      dependencies: { text_utf8: '1.0.0' },
+      unsafeDependencies: { text_utf8: '1.0.0' },
+    });
+
+    expect(parsed.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ['unsafeDependencies', 'text_utf8'],
+        message: 'stands in dependencies too, but a name stands in one list only',
+      }),
+    ]);
+  });
+});
+
 describe('getDirectDependencies', () =>
 {
   it('answers the entries of every list of a manifest in one record', () =>
   {
-    const manifest = manifestSchema.parse({
+    const manifest = projectManifestSchema.parse({
       ...MANIFEST,
       dependencies: { file_path: '^1.0.0', text_case: { path: '../text_case' } },
       unsafeDependencies: { text_utf8: '^2.0.0' },
@@ -150,7 +217,7 @@ describe('getDirectDependencies', () =>
 
 describe('findDependencyList', () =>
 {
-  const manifest = manifestSchema.parse({
+  const manifest = projectManifestSchema.parse({
     ...MANIFEST,
     dependencies: { file_path: '^1.0.0' },
     unsafeDependencies: { text_utf8: '^2.0.0' },
@@ -174,7 +241,7 @@ describe('removeManifestDependencies', () =>
 {
   it('takes each name out of whichever list holds it and keeps the others', () =>
   {
-    const manifest = manifestSchema.parse({
+    const manifest = projectManifestSchema.parse({
       ...MANIFEST,
       dependencies: { file_path: '^1.0.0', text_case: { path: '../text_case' } },
       unsafeDependencies: { text_utf8: '^2.0.0', json: '^3.0.0' },
@@ -225,7 +292,7 @@ describe('getEffectiveRange', () =>
 
 describe('publishedManifestSchema', () =>
 {
-  it.each([RATTLE_REVISION, null])('refuses the key rattle as %j, which only the project form knows', (rattle) =>
+  it.each([COMPILER_PIN, null])('refuses the key rattle as %j, which only the project form knows', (rattle) =>
   {
     expect(publishedManifestSchema.safeParse({ ...MANIFEST, rattle: rattle }).success).toBe(false);
   });
@@ -248,6 +315,6 @@ describe('installedManifestSchema', () =>
     const manifest = { ...MANIFEST, dependencies: { text_utf8: '^1.0.0' }, proof: { proved: true } };
     const laterManifest = { ...manifest, proof: { ...manifest.proof, later_key: true }, later_key: true };
 
-    expect(installedManifestSchema.parse(laterManifest)).toEqual(manifestSchema.parse(manifest));
+    expect(installedManifestSchema.parse(laterManifest)).toEqual(projectManifestSchema.parse(manifest));
   });
 });
