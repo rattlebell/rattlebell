@@ -318,15 +318,7 @@ Links       2 already in place in .rattlebell/crates
   {
     await runAdd(['acme__file_path']);
 
-    expect(specWorld.writes).toEqual([
-      'record',
-      'manifest',
-      'lockfile',
-      'package',
-      'package',
-      'links',
-      'rattle-manifest',
-    ]);
+    expect(specWorld.writes).toEqual(['record', 'manifest', 'lockfile', 'package', 'package', 'links']);
   });
 
   it('installs for a pin and a dependency written by hand while it resolves', async () =>

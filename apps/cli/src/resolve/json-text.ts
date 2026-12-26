@@ -30,12 +30,6 @@ export const parseJsonText = (text: string): JsonTextOutcome =>
   }
 };
 
-// Two spaces of indent and a final newline: the bytes of every JSON file bell writes.
-export const formatJsonFileText = (value: unknown): string =>
-{
-  return `${JSON.stringify(value, null, 2)}\n`;
-};
-
 // The part of a zod issue a message names, so the CLI reads the issues of a contract schema without depending on zod.
 type SchemaIssue = {
   path: PropertyKey[];

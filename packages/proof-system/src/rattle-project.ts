@@ -1,4 +1,4 @@
-// What an editor needs to read a project as the tool reads it: the manifest of its crates, wherever they stand, and the
-// copy of the sources of one crate.
+// Which files of a package are the sources of its crate, and the copy of them, for the registry, which imports this
+// module from outside this repository.
 export { copyCrateSources } from './cargo-rattle/project-folder.ts';
-export { buildRattleManifest, isCrateSourcePath } from './cargo-rattle/tool-project.ts';
+export { isCrateSourcePath } from './cargo-rattle/tool-project.ts';

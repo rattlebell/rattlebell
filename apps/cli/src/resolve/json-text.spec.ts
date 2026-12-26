@@ -1,20 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatJsonFileText, parseJsonText } from './json-text.ts';
-
-describe('formatJsonFileText', () =>
-{
-  it('indents by two spaces and ends with a newline', () =>
-  {
-    expect(formatJsonFileText({ a: [1], b: null })).toBe(`{
-  "a": [
-    1
-  ],
-  "b": null
-}
-`);
-  });
-});
+import { parseJsonText } from './json-text.ts';
 
 describe('parseJsonText', () =>
 {
