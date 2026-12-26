@@ -1,4 +1,4 @@
-import type { YankedVersion } from '@rattlebell/contract/index-document';
+import type { YankedVersion } from '@rattlebell/contract/package-document';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
