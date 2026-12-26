@@ -19,7 +19,7 @@ The checker starts as root and runs every `bell` command as the user `checker`. 
 Every package of the build stands in `failedProofDependencies`, because only an entry there lets a version into a build in every state, a refused one too; see [A version whose proof failed](/docs/platform-checks#a-version-whose-proof-failed). Exact versions leave the resolver one candidate per name, and with no override a graph that contradicts a declared range fails instead of being forced. The answer is the state `bell check` reports for the version under check:
 
 - `accepted` when `bell check` accepts it.
-- `refused` when `bell check` refuses it, by a failed goal, by a dependency refused in the same build, or by an [open assumption](/docs/checking#open-assumptions), and not through a rejected source alone, as below.
+- `refused` when `bell check` refuses it, by a failed goal, by a dependency refused in the same build, or by an open assumption, and not through a rejected source alone, as below.
 - `undecided` for everything else: `bell check` reports it undecided, or refuses it only through a [rejected source](/docs/checking#a-rejected-source), its own or that of a dependency it builds on, directly or through other refused dependencies, since the registry does not know a rejected source as a refusal; or names another target than the check or none, the toolchain, its proof kit, or a dependency version cannot be installed, the build holds other packages than the check names, `bell check` fails or prints what the checker cannot read, or the time runs out.
 
 The registry counts `undecided` and a check with no answer alike: neither is an answer, so an older answer stands; see [The states](/docs/platform-checks#the-states).
@@ -70,7 +70,7 @@ The image builds from `apps/checker/Dockerfile` of this repository, on `node:24.
 - the user `checker`, with the user ID and group ID 10001 and the home `/home/checker`;
 - `LICENSE` and `NOTICE` of rattlebell, and the notices of the packages bundled into bell and into the checker, as `THIRD-PARTY-NOTICES-bell` and `THIRD-PARTY-NOTICES-checker`, all in `/opt/rattlebell/`.
 
-It holds no Bazel modules and no Bazel rc. Each check downloads the Bazel modules the `MODULE.bazel` of the Rattle tree names, unless the proof kit carries them, but not the Rust toolchain of Rattle's prover, which no step runs; see [What Bazel downloads](/docs/checking#what-bazel-downloads). Bazel takes its default strategy, which takes the linux-sandbox wherever the kernel allows it.
+It holds no Bazel modules and no Bazel rc. Each check downloads the Bazel modules the `MODULE.bazel` of the Rattle tree names, unless the proof kit carries them, but not the Rust toolchain of Rattle's prover, which no step runs. Bazel takes its default strategy, which takes the linux-sandbox wherever the kernel allows it.
 
 The registry names the digest it pins. The label `org.opencontainers.image.revision` of the image names the commit it was built from.
 
@@ -103,7 +103,7 @@ bell install
 bell check
 ```
 
-On macOS and on Linux on a processor other than x86-64, that `bell check` runs Bazel in this same image, pinned by a digest of its own; see [Check in Docker](/docs/checking#check-in-docker).
+On macOS and on Linux on a processor other than x86-64, that `bell check` runs the proof in a container of another image; see [Check in Docker](/docs/checking#check-in-docker).
 
 With the image, run each command as `checker`. Each run starts from the image again, so keep the project and the store of bell in folders of the machine, here `project` and `store`, both given to the user ID 10001, since `checker` writes into them:
 
@@ -116,6 +116,6 @@ docker run --rm --user checker --env HOME=/home/checker \
 
 Then the same with `install`, and with `check`. The check needs the network for the Bazel modules of the Rattle tree, unless the proof kit carries them.
 
-A toolchain the registry lists without a proof kit ends `bell toolchain install --proof-kit` with `proof-kit-not-found`. For such a toolchain the checker answers `undecided`, and you run the check with a Rattle tree of your own in `RATTLE_HOME` and `bell toolchain install` without `--proof-kit`; see [The Rattle tree](/docs/checking#the-rattle-tree). Mount the tree into the container and pass `--env RATTLE_HOME=<its path in the container>`. The machine and the cost are those of any check; see [The machine](/docs/checking#the-machine).
+A toolchain the registry lists without a proof kit ends `bell toolchain install --proof-kit` with `proof-kit-not-found`. For such a toolchain the checker answers `undecided`, and you run the check with a Rattle tree of your own in `RATTLE_HOME` and `bell toolchain install` without `--proof-kit`. Mount the tree into the container and pass `--env RATTLE_HOME=<its path in the container>`. The machine and the cost are those of any check; see [The machine](/docs/checking#the-machine).
 
 Your own install downloads the kit as any other does, from GitHub or from the registry, so it can also end with `proof-kit-unavailable`, which says nothing about the check of the platform; run it again later.
