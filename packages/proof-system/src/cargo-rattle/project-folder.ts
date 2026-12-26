@@ -94,7 +94,8 @@ const copySourceFolder = async (params: {
   return copiedPaths;
 };
 
-const copyCrateSources = async (crate: ProofCrate, crateFolderPath: string): Promise<string[]> =>
+// Answers the paths of the copied files within the package. An error of the file system is thrown as it is.
+export const copyCrateSources = async (crate: ProofCrate, crateFolderPath: string): Promise<string[]> =>
 {
   const entries = await readdir(crate.folderPath, { withFileTypes: true });
   const folderNames = entries

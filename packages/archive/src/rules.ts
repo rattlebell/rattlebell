@@ -6,11 +6,11 @@ import {
   ARCHIVE_PATH_MAX_LENGTH,
   ARCHIVE_UNPACKED_MAX_BYTES,
 } from '@rattlebell/contract/limits';
-import type { Manifest, PublishedManifest } from '@rattlebell/contract/manifest';
+import type { ProjectManifest, PublishedManifest } from '@rattlebell/contract/manifest';
 import {
   getDirectDependencies,
   MANIFEST_FILE_NAME,
-  manifestSchema,
+  projectManifestSchema,
   publishedManifestSchema,
 } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, listPackageEntries } from '@rattlebell/contract/names';
@@ -516,7 +516,7 @@ const buildInvalidManifest = (cause: string): BellError =>
 };
 
 // The one decision over the key private, for this reading and for bell publish ahead of its checks of path dependencies.
-export const findPrivatePackageRefusal = (manifest: Manifest): BellError | null =>
+export const findPrivatePackageRefusal = (manifest: ProjectManifest): BellError | null =>
 {
   if (!manifest.private)
   {
@@ -545,7 +545,7 @@ export const parsePublishedManifestText = (text: string): BellResult<PublishedMa
     return { success: false, error: buildInvalidManifest('it is no JSON') };
   }
 
-  const local = manifestSchema.safeParse(json);
+  const local = projectManifestSchema.safeParse(json);
 
   if (local.success)
   {
@@ -600,7 +600,7 @@ const publishedManifestKeys = new Set(Object.keys(publishedManifestSchema.shape)
 const preparePublishedManifestText = (fileText: string): string =>
 {
   const json = parseJsonText(fileText);
-  const local = manifestSchema.safeParse(json);
+  const local = projectManifestSchema.safeParse(json);
 
   if (!local.success || typeof json !== 'object' || json === null || local.data.private)
   {
