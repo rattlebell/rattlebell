@@ -1,4 +1,4 @@
-import type { PackageListing } from '@rattlebell/contract/routes/packages';
+import type { PackageSearchResult } from '@rattlebell/contract/routes/search';
 
 import { describe, expect, it } from 'vitest';
 
@@ -30,17 +30,13 @@ const fileWatchListing = packageListingSchema.parse({
   weeklyDownloads: 0,
 });
 
-const buildFoundAnswer = (found: {
-  packages?: PackageListing[];
-  similarPackages?: PackageListing[];
-  nextCursor?: string;
-}): Response =>
+const refusedListing = packageListingSchema.parse({ ...fileListing, latestVersionCheckState: 'refused' });
+
+const buildFoundAnswer = (result: Partial<PackageSearchResult>): Response =>
 {
-  return Response.json({
-    packages: found.packages ?? [],
-    similarPackages: found.similarPackages ?? [],
-    nextCursor: found.nextCursor ?? null,
-  });
+  const answer: PackageSearchResult = { packages: [], similarPackages: [], nextCursor: null, ...result };
+
+  return Response.json(answer);
 };
 
 const runSearch = async (params: {
@@ -66,45 +62,57 @@ const buildSearchResult = (result: Partial<SearchResult>): SearchResult =>
 
 describe('bell search', () =>
 {
-  it('answers the closest matches of the words in the order of the registry', async () =>
-  {
-    const run = await runSearch({
+  it.each<{
+    title: string;
+    positionals: string[];
+    keyword?: string;
+    answers: Response[];
+    result: Partial<SearchResult>;
+    requestedUrls: string[];
+  }>([
+    {
+      title: 'answers the closest matches of the words in the order of the registry',
       positionals: ['file', 'watch'],
       answers: [buildFoundAnswer({ packages: [fileWatchListing, fileListing] })],
-    });
-
-    expect(run.outcome).toEqual({
-      success: true,
-      value: buildSearchResult({ query: 'file watch', packages: [fileWatchListing, fileListing] }),
-    });
-    expect(run.requestedUrls).toEqual(['https://r.test/api/v1/package-search?query=file+watch']);
-  });
-
-  it('answers the first page alone and says that more packages match', async () =>
-  {
-    const run = await runSearch({
+      result: { query: 'file watch', packages: [fileWatchListing, fileListing] },
+      requestedUrls: ['https://r.test/api/v1/package-search?query=file+watch'],
+    },
+    {
+      title: 'answers the first page alone and says that more packages match',
       positionals: ['file'],
       answers: [buildFoundAnswer({ packages: [fileListing], nextCursor: '20' })],
-    });
-
-    expect(run.outcome).toEqual({
-      success: true,
-      value: buildSearchResult({ packages: [fileListing], hasMorePackages: true }),
-    });
-    expect(run.requestedUrls).toHaveLength(1);
-  });
-
-  it('answers the packages with similar names', async () =>
-  {
-    const run = await runSearch({
+      result: { packages: [fileListing], hasMorePackages: true },
+      requestedUrls: ['https://r.test/api/v1/package-search?query=file'],
+    },
+    {
+      title: 'answers the packages with similar names',
       positionals: ['flie'],
       answers: [buildFoundAnswer({ similarPackages: [fileListing] })],
-    });
+      result: { query: 'flie', similarPackages: [fileListing] },
+      requestedUrls: ['https://r.test/api/v1/package-search?query=flie'],
+    },
+    {
+      title: 'asks for the normal form of the keyword beside the words, and answers it',
+      positionals: ['file'],
+      keyword: '  Machine Learning ',
+      answers: [buildFoundAnswer({ packages: [fileListing] })],
+      result: { keyword: toKeyword('machine-learning'), packages: [fileListing] },
+      requestedUrls: ['https://r.test/api/v1/package-search?query=file&keyword=machine-learning'],
+    },
+    {
+      title: 'lists the packages of the keyword alone without a word',
+      positionals: [],
+      keyword: 'C++',
+      answers: [Response.json({ packages: [], nextCursor: null })],
+      result: { query: '', keyword: toKeyword('c++') },
+      requestedUrls: ['https://r.test/api/v1/search?query=&keyword=c%2B%2B'],
+    },
+  ])('$title', async (example) =>
+  {
+    const run = await runSearch(example);
 
-    expect(run.outcome).toEqual({
-      success: true,
-      value: buildSearchResult({ query: 'flie', similarPackages: [fileListing] }),
-    });
+    expect(run.outcome).toEqual({ success: true, value: buildSearchResult(example.result) });
+    expect(run.requestedUrls).toEqual(example.requestedUrls);
   });
 
   it.each([
@@ -121,23 +129,6 @@ describe('bell search', () =>
     expect(run.outcome).toEqual({ success: true, value: buildSearchResult({ query: query }) });
     expect(run.requestedUrls).toEqual([
       `https://r.test/api/v1/package-search?${new URLSearchParams({ query: query }).toString()}`,
-    ]);
-  });
-
-  it('asks for the normal form of the keyword beside the words, and answers it', async () =>
-  {
-    const run = await runSearch({
-      positionals: ['file'],
-      keyword: '  Machine Learning ',
-      answers: [buildFoundAnswer({ packages: [fileListing] })],
-    });
-
-    expect(run.outcome).toEqual({
-      success: true,
-      value: buildSearchResult({ keyword: toKeyword('machine-learning'), packages: [fileListing] }),
-    });
-    expect(run.requestedUrls).toEqual([
-      'https://r.test/api/v1/package-search?query=file&keyword=machine-learning',
     ]);
   });
 
@@ -163,18 +154,6 @@ describe('bell search', () =>
       'https://r.test/api/v1/search?query=',
       'https://r.test/api/v1/search?query=&cursor=page-2',
     ]);
-  });
-
-  it('lists the packages of the keyword alone without a word', async () =>
-  {
-    const run = await runSearch({
-      positionals: [],
-      keyword: 'C++',
-      answers: [Response.json({ packages: [], nextCursor: null })],
-    });
-
-    expect(run.outcome).toEqual({ success: true, value: buildSearchResult({ query: '', keyword: toKeyword('c++') }) });
-    expect(run.requestedUrls).toEqual(['https://r.test/api/v1/search?query=&keyword=c%2B%2B']);
   });
 
   it.each([
@@ -224,45 +203,51 @@ describe('bell search', () =>
     expect(run.outcome).toEqual({ success: false, error: error });
   });
 
-  it('prints a line for each package, and marks one without a version to add and one the platform check refused', () =>
-  {
-    const refusedListing = packageListingSchema.parse({ ...fileListing, latestVersionCheckState: 'refused' });
-    const result = buildSearchResult({ packages: [fileListing, refusedListing, fileWatchListing] });
-
-    expect(searchCommand.text(result)).toBe(
-      [
+  it.each<{
+    title: string;
+    result: Partial<SearchResult>;
+    lines: string[];
+  }>([
+    {
+      title: 'prints a line for each package, marking one without a version to add and one refused',
+      result: { packages: [fileListing, refusedListing, fileWatchListing] },
+      lines: [
         '@acme/file_path 1.2.3: Paths of files.',
-        '@acme/file_path 1.2.3 (refused by the platform check): Paths of files.',
+        '@acme/file_path 1.2.3 (the platform refused its proof): Paths of files.',
         '@acme/file_watch (no version to add): Watches files.',
-      ].join('\n'),
-    );
-  });
-
-  it('prints below the matches that more match', () =>
+      ],
+    },
+    {
+      title: 'prints the line that more packages match below the matches',
+      result: { packages: [fileListing], hasMorePackages: true },
+      lines: [
+        '@acme/file_path 1.2.3: Paths of files.',
+        'More packages match. Add a word to narrow the search.',
+      ],
+    },
+    {
+      title: 'prints the similar names below their heading',
+      result: { query: 'flie', similarPackages: [fileListing] },
+      lines: ['No package matches "flie".', 'Similar names:', '  @acme/file_path 1.2.3: Paths of files.'],
+    },
+    {
+      title: 'names the words when no package matches them',
+      result: { query: 'file', keyword: null },
+      lines: ['No package matches "file".'],
+    },
+    {
+      title: 'names the keyword when no package has it',
+      result: { query: '', keyword: toKeyword('http') },
+      lines: ['No package has the keyword "http".'],
+    },
+    {
+      title: 'names the keyword and the words when no package with the keyword matches them',
+      result: { query: 'file', keyword: toKeyword('http') },
+      lines: ['No package with the keyword "http" matches "file".'],
+    },
+  ])('$title', (example) =>
   {
-    const result = buildSearchResult({ packages: [fileListing], hasMorePackages: true });
-
-    expect(searchCommand.text(result)).toBe(
-      '@acme/file_path 1.2.3: Paths of files.\nMore packages match. Add a word to narrow the search.',
-    );
-  });
-
-  it('prints the similar names below their heading', () =>
-  {
-    const result = buildSearchResult({ query: 'flie', similarPackages: [fileListing] });
-
-    expect(searchCommand.text(result)).toBe(
-      'No package matches "flie".\nSimilar names:\n  @acme/file_path 1.2.3: Paths of files.',
-    );
-  });
-
-  it.each([
-    [{ query: 'file', keyword: null }, 'No package matches "file".'],
-    [{ query: '', keyword: toKeyword('http') }, 'No package has the keyword "http".'],
-    [{ query: 'file', keyword: toKeyword('http') }, 'No package with the keyword "http" matches "file".'],
-  ])('names what it searched when nothing matched: %o', (search, text) =>
-  {
-    expect(searchCommand.text(buildSearchResult(search))).toBe(text);
+    expect(searchCommand.text(buildSearchResult(example.result))).toBe(example.lines.join('\n'));
   });
 
   it('writes nothing to the terminal', async () =>

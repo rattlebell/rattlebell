@@ -13,6 +13,8 @@ import { packageSearchTextSchema, toPackageSearchText } from '@rattlebell/contra
 
 import type { Command } from '../command.ts';
 
+import { formatVersionRefusal } from '../resolve/version-refusals.ts';
+
 export type SearchResult = {
   // The words as the registry searched them, in the form of toPackageSearchText; empty when the search took none.
   query: string;
@@ -67,7 +69,9 @@ const formatPackageLine = (listing: PackageListing): string =>
 {
   const version = listing.latestVersion ?? '(no version to add)';
   // bell add takes such a version only with --allow-failed-proof.
-  const refusedNote = listing.latestVersionCheckState === 'refused' ? ' (refused by the platform check)' : '';
+  const refusedNote = listing.latestVersionCheckState === 'refused'
+    ? ` (${formatVersionRefusal({ kind: 'not-accepted', state: 'refused' })})`
+    : '';
 
   return `${formatPackageDisplayName(listing.name)} ${version}${refusedNote}: ${listing.description}`;
 };
