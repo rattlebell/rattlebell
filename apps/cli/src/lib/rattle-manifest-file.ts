@@ -35,8 +35,8 @@ const RATTLE_MANIFEST_KEPT_NOTICE =
 // One fixed name, so the next call clears what an interrupted one left.
 const STAGED_CRATES_FOLDER_PATH = `${RATTLE_CRATES_FOLDER_PATH}.next`;
 
-type ExistingManifestNoFile = {
-  kind: 'no-file';
+type ExistingManifestNotFile = {
+  kind: 'not-a-file';
 };
 
 type ExistingManifestFile = {
@@ -44,9 +44,9 @@ type ExistingManifestFile = {
   text: string;
 };
 
-type ExistingManifest = ExistingManifestNoFile | ExistingManifestFile;
+type ExistingManifest = ExistingManifestNotFile | ExistingManifestFile;
 
-// Null where nothing stands. A link, like a folder, is no-file and never followed.
+// Null where nothing stands. A link, like a folder, is not a file here and never followed.
 const loadExistingManifest = (manifestPath: string): Promise<BellResult<ExistingManifest | null>> =>
 {
   return attemptFileSystemCallTolerating({
@@ -57,7 +57,7 @@ const loadExistingManifest = (manifestPath: string): Promise<BellResult<Existing
     {
       const stats = await lstat(manifestPath);
 
-      return stats.isFile() ? { kind: 'file', text: await readFile(manifestPath, 'utf8') } : { kind: 'no-file' };
+      return stats.isFile() ? { kind: 'file', text: await readFile(manifestPath, 'utf8') } : { kind: 'not-a-file' };
     },
   });
 };
@@ -149,7 +149,7 @@ export const saveRattleManifestFile = async (params: {
     return existing;
   }
 
-  if (existing.value?.kind === 'no-file')
+  if (existing.value?.kind === 'not-a-file')
   {
     return { success: true, value: { kind: 'kept-of-author' } };
   }

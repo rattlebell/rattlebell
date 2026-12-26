@@ -1,6 +1,6 @@
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range, Version } from '@rattlebell/contract/versions';
@@ -30,7 +30,7 @@ import {
   formatFailedProof,
 } from '../resolve/failed-proof.ts';
 import { formatInstallSummary, installProject } from './install.ts';
-import { buildRunToolchainLoader, loadToolchainEntry } from './toolchain-entry.ts';
+import { buildRunToolchainLoader, loadProjectToolchainEntry } from './toolchain-entry.ts';
 import { buildChangedProjectError, buildUnconfirmedStepError } from './unconfirmed-step.ts';
 
 const FAILED_PROOF_USAGE = 'bell add <name>@<exact version> --allow-failed-proof';
@@ -286,14 +286,11 @@ const addFailedProofDependency = async (
   }
 
   const { project, lockfile } = files.value;
-  const pin = project.manifest.rattle;
-  const toolchain: BellResult<LockedCompilerToolchain | null> = pin === null
-    ? { success: true, value: null }
-    : await loadToolchainEntry({
-      pin: pin,
-      locked: lockfile?.toolchain ?? null,
-      loadToolchains: buildRunToolchainLoader(context),
-    });
+  const toolchain = await loadProjectToolchainEntry({
+    manifest: project.manifest,
+    lockfile: lockfile,
+    loadToolchains: buildRunToolchainLoader(context),
+  });
 
   if (!toolchain.success)
   {

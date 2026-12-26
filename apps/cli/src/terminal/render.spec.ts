@@ -70,7 +70,7 @@ Check the name with bell search.
       event: { kind: 'activity', label: 'Downloading', progress: { done: 2, total: 5 } },
       line: 'Downloading 2/5\n',
     },
-    { event: { kind: 'compiler-output', stream: 'stderr', line: 'compiled core' }, line: 'compiled core\n' },
+    { event: { kind: 'compiler-output', line: 'compiled core' }, line: 'compiled core\n' },
   ])('writes the $event.kind event as a line on stderr', (example) =>
   {
     const recorded = buildRecordedTerminalOutput();
@@ -88,7 +88,6 @@ Check the name with bell search.
 
     renderer.renderEvent({
       kind: 'compiler-output',
-      stream: 'stderr',
       line: 'a\rb\x1b[2Kc\x1b]0;title\x07d\te\x1b[31mred\x1b[0m',
     });
     renderer.renderOutcome({
