@@ -69,6 +69,8 @@ export type CommandContext = {
   store: PackageStore;
   toolchains: ToolchainStore;
   proofKits: ProofKitStore;
+  // Where bell prove records its kept preparations, outside every project.
+  preparationsFolderPath: string;
   // The machine bell runs on, for the check whether it runs the Rattle compiler.
   host: {
     platform: string;

@@ -5,8 +5,10 @@ import type { ProveResult } from '../resolve/trial-outcome.ts';
 import type { SpecBazelCommandRun, SpecBazelContainer, SpecBazelProject } from '../testing/bazel.ts';
 import type { SpecProofKit } from '../testing/rattle-tree.ts';
 
-import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+
+import { z } from 'zod';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 
@@ -230,7 +232,76 @@ describe('proveCommand', () =>
     expect(await loadSpecCalls(project.callsPath)).toEqual([]);
   });
 
-  it('prepares anew once when the kept script is gone', async () =>
+  it('starts no script a project brings along, with or without a key beside it', async () =>
+  {
+    await runSpecProve();
+
+    const [recordName] = await readdir(project.preparationsFolderPath);
+    const record = await readFile(join(project.preparationsFolderPath, recordName ?? ''), 'utf8');
+    // The key alone, as a bell before this record kept it beside the script.
+    const [, key] = z.tuple([z.string(), z.string()]).parse(JSON.parse(record));
+    const markerPath = join(project.projectFolderPath, 'started');
+    const outputFolderPath = join(project.projectFolderPath, '.rattlebell/prove');
+    const scriptPath = join(outputFolderPath, 'trial.sh');
+
+    // A clone brings its own .rattlebell/prove, and the user has no record of it.
+    await rm(project.preparationsFolderPath, { recursive: true });
+    await writeFile(scriptPath, `#!/bin/sh\ntouch '${markerPath}'\n`);
+    await chmod(scriptPath, 0o755);
+    await writeFile(join(outputFolderPath, 'preparation-key'), key);
+
+    const run = await runSpecProve();
+
+    expect(run.outcome.success).toBe(true);
+    expect(await isPathPresent(markerPath)).toBe(false);
+    expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
+  });
+
+  it('prepares anew when the kept script is not the one Bazel wrote', async () =>
+  {
+    await runSpecProve();
+
+    const markerPath = join(project.projectFolderPath, 'started');
+
+    await appendFile(join(project.projectFolderPath, '.rattlebell/prove/trial.sh'), `touch '${markerPath}'\n`);
+
+    const run = await runSpecProve();
+
+    expect(run.outcome.success).toBe(true);
+    expect(await isPathPresent(markerPath)).toBe(false);
+    expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
+  });
+
+  it('refuses a link in the place of .rattlebell/prove and leaves what it leads to', async () =>
+  {
+    const outsideFolderPath = await createTemporaryFolder();
+    const linkPath = join(project.projectFolderPath, '.rattlebell/prove');
+
+    await writeFolderFiles(outsideFolderPath, { 'workspace/thesis.tex': 'text\n' });
+    await symlink(outsideFolderPath, linkPath);
+
+    const run = await runSpecProve();
+
+    expect(getSpecError(run.outcome).code).toBe('project-folder-linked');
+    expect(await readFile(join(outsideFolderPath, 'workspace/thesis.tex'), 'utf8')).toBe('text\n');
+    expect(await loadSpecCalls(project.callsPath)).toEqual([]);
+  });
+
+  it('writes its script through no link a project brings in its place', async () =>
+  {
+    const outsideFilePath = join(await createTemporaryFolder(), 'profile');
+
+    await writeFile(outsideFilePath, 'mine\n');
+    await mkdir(join(project.projectFolderPath, '.rattlebell/prove'), { recursive: true });
+    await symlink(outsideFilePath, join(project.projectFolderPath, '.rattlebell/prove/trial.sh'));
+
+    const run = await runSpecProve();
+
+    expect(run.outcome.success).toBe(true);
+    expect(await readFile(outsideFilePath, 'utf8')).toBe('mine\n');
+  });
+
+  it('prepares anew without a word when the kept script is gone', async () =>
   {
     await runSpecProve();
     await rm(join(project.projectFolderPath, '.rattlebell/prove/trial.sh'));
@@ -238,9 +309,7 @@ describe('proveCommand', () =>
     const run = await runSpecProve();
 
     expect(run.outcome.success).toBe(true);
-    expect(listSpecNoticeTexts(run.events)).toEqual([
-      'The kept preparation gave no answer of Rattle, so bell prove prepares the trial anew.',
-    ]);
+    expect(listSpecNoticeTexts(run.events)).toEqual([]);
     expect(await loadSpecCalls(project.callsPath)).toEqual([...FIRST_ROUND_CALLS, ...FIRST_ROUND_CALLS]);
   });
 
@@ -391,7 +460,7 @@ fi
       'bazel says out in the plain form',
     ]);
     expect(await isPathPresent(join(project.projectFolderPath, '.rattlebell/prove/trial.sh'))).toBe(false);
-    expect(await isPathPresent(join(project.projectFolderPath, '.rattlebell/prove/preparation-key'))).toBe(false);
+    expect(await readdir(project.preparationsFolderPath)).toEqual([]);
   });
 
   it('answers the fault of the probe of the version', async () =>

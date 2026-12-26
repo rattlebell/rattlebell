@@ -37,6 +37,7 @@ import {
   PROOF_KITS_FOLDER_NAME,
   TOOLCHAINS_FOLDER_NAME,
 } from './lib/toolchain-store.ts';
+import { PREPARATIONS_FOLDER_NAME } from './resolve/trial-plan.ts';
 import { createAskPerson, createTerminalRenderer, isPersonReadingStderr } from './terminal/index.ts';
 import { findProcessScreen, findProcessTerminalInput, processTerminalOutput } from './terminal/process-terminal.ts';
 import { compilerCommands } from './toolchain/host.ts';
@@ -496,6 +497,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       store: createPackageStore(join(rattlebellHomePath, STORE_FOLDER_NAME)),
       toolchains: createToolchainStore(join(rattlebellHomePath, TOOLCHAINS_FOLDER_NAME)),
       proofKits: createProofKitStore(join(rattlebellHomePath, PROOF_KITS_FOLDER_NAME)),
+      preparationsFolderPath: join(rattlebellHomePath, PREPARATIONS_FOLDER_NAME),
       host: {
         platform: process.platform,
         arch: process.arch,

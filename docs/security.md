@@ -36,6 +36,8 @@ It protects against an install script that runs the code of a package on your ma
 
 `bell install` downloads, checks, unpacks, and links; it runs nothing. Rattle has no build scripts, and `rattlebell.json` has no key for a script. `bell build` runs one program, the Rattle compiler at `$RATTLE_HOME/build/rattle`, and never a file of a package. See [Installing](/docs/installing#nothing-runs).
 
+A project you cloned is someone else's folder. `bell` creates `.rattlebell/` and its folders step by step and ends with `project-folder-linked` when a link stands in the place of one, so no command writes or deletes outside the project through it. `bell prove` starts the script of a kept preparation only when a record under `RATTLEBELL_HOME` names its bytes, so it starts no script a clone brings along.
+
 ## The files of a package
 
 It protects against a binary or a script hidden in a package, and against an archive that writes outside its folder.

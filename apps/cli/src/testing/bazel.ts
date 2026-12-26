@@ -43,6 +43,8 @@ export type SpecBazelProject = {
   trialPath: string;
   // The arguments of each trial, one trial per line, missing until the first.
   trialCallsPath: string;
+  // Stands for the folder of rattlebell of the user, outside the project.
+  preparationsFolderPath: string;
 };
 
 type SpecBazelPaths = Pick<
@@ -163,6 +165,7 @@ export const createSpecBazelProject = async (): Promise<SpecBazelProject> =>
     outputFolderPath: join(projectFolderPath, 'bazel-output'),
     trialPath: join(projectFolderPath, 'trial'),
     trialCallsPath: join(projectFolderPath, 'trial-calls'),
+    preparationsFolderPath: await createTemporaryFolder(),
   };
 
   await writeFolderFiles(projectFolderPath, { 'src/main.rt': 'fn main() {}\n' });
@@ -226,6 +229,7 @@ export const buildSpecBazelContext = (
     env: params.env,
     fetch: fetch,
     proofKits: params.proofKits,
+    preparationsFolderPath: params.project.preparationsFolderPath,
     host: params.host,
     now: params.now,
     report: params.report,

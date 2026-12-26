@@ -189,6 +189,6 @@ Ctrl-C stops the preparation or the trial, and nothing runs after it.
 
 ## Where it keeps its files
 
-`bell prove` keeps its workspace, its script, and what the script was prepared from in `.rattlebell/prove/` of the project. `bell check` has a folder of its own, `.rattlebell/check/`, so you can edit and prove while a check runs, and the check still judges the sources it started with. You can remove `.rattlebell/prove/` at any time; the next round prepares anew.
+`bell prove` keeps its workspace and its script in `.rattlebell/prove/` of the project. What the script was prepared from, and the SHA-256 of the script, it records under `RATTLEBELL_HOME` in `prove-preparations/`, so a project you cloned brings no preparation along: `bell prove` starts a script only when your own record names its bytes, and prepares anew otherwise. `bell check` has a folder of its own, `.rattlebell/check/`, so you can edit and prove while a check runs, and the check still judges the sources it started with. You can remove `.rattlebell/prove/` at any time; the next round prepares anew.
 
 The output of Bazel lies where Bazel keeps it: in its own cache on x86-64 Linux, and in Docker in [the volume](/docs/checking#the-volume) that `bell check` uses too. It takes about 1.3 GB for each project.

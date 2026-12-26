@@ -10,8 +10,6 @@ export type TrialPlan = {
   bazelPackage: string;
   // Starts the trial without Bazel.
   scriptPath: string;
-  // Holds the key of the preparation that wrote the script.
-  keyPath: string;
   // Build what the trial needs and write the script.
   bazelCommands: BazelCommands;
 };
@@ -29,9 +27,19 @@ export const planTrial = (workspace: WorkspacePlan): TrialPlan =>
   return {
     bazelPackage: workspace.rootTarget.bazelPackage,
     scriptPath: scriptPath,
-    keyPath: `${workspace.outputFolderPath}/preparation-key`,
     bazelCommands: bazelCommands,
   };
+};
+
+// In the folder of rattlebell of the user, beside the store. A record lies there and not in the project, so that no
+// project brings a record of its own and with it a script bell would start.
+export const PREPARATIONS_FOLDER_NAME = 'prove-preparations';
+
+// What bell keeps of a preparation: the key and the digest of the script Bazel wrote for it. The script lies in the
+// project, so it is started again only while its bytes are the ones recorded here. Compared for equality alone.
+export const formatPreparationRecord = (key: string, scriptSha256Hex: string): string =>
+{
+  return JSON.stringify([scriptSha256Hex, key]);
 };
 
 // The arguments of the script that try the functions whose name starts with only, every function for null.

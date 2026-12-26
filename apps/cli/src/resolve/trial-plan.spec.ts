@@ -9,7 +9,7 @@ import {
   SPEC_OTHER_INTEGRITY,
   specAppLockfile,
 } from '../testing/project-crates.ts';
-import { buildTrialArguments, formatPreparationKey, planTrial } from './trial-plan.ts';
+import { buildTrialArguments, formatPreparationKey, formatPreparationRecord, planTrial } from './trial-plan.ts';
 import { buildSpecWorkspacePlan } from './workspace-plan.fixtures.ts';
 
 const specWorkspace = buildSpecWorkspacePlan('prove');
@@ -34,12 +34,23 @@ describe('planTrial', () =>
     expect(planTrial(specWorkspace)).toEqual({
       bazelPackage: 'app',
       scriptPath: '/work/app/.rattlebell/prove/trial.sh',
-      keyPath: '/work/app/.rattlebell/prove/preparation-key',
       bazelCommands: {
         sparing: [...commandStart, '--spare', '--', '//app:app.dev'],
         plain: [...commandStart, '--plain', '--', '//app:app.dev'],
       },
     });
+  });
+});
+
+describe('formatPreparationRecord', () =>
+{
+  it('differs by the key and by the digest of the script', () =>
+  {
+    const record = formatPreparationRecord('key', 'aa');
+
+    expect(formatPreparationRecord('key', 'aa')).toBe(record);
+    expect(formatPreparationRecord('other', 'aa')).not.toBe(record);
+    expect(formatPreparationRecord('key', 'ab')).not.toBe(record);
   });
 });
 
