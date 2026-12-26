@@ -38,6 +38,8 @@ export type ProofKitReleasePlanFailure =
   // A release of a kit exists, so the list is at fault.
   | 'untrusted-list';
 
+// The build archive goes out beside the kit because it alone holds the LICENSE and the NOTICE of Rattle, which must go
+// with each copy.
 export const listProofKitReleases = (toolchains: ListedToolchain[]): ProofKitRelease[] =>
 {
   const releases: ProofKitRelease[] = [];
@@ -77,31 +79,40 @@ export const listTooLargeArchives = (release: ProofKitRelease): ListedCompilerAr
 };
 
 const planReleaseChanges = (
-  releases: ProofKitRelease[],
-  kitReleases: RepositoryRelease[],
+  askedReleases: ProofKitRelease[],
+  repositoryReleases: RepositoryRelease[],
 ): ProofKitReleasePlan =>
 {
-  const drafts = kitReleases.filter((release) => release.isDraft);
-  const publishedReleases = kitReleases.filter((release) => !release.isDraft);
-  const publishedTags = new Set(publishedReleases.map((release) => release.tag));
-  const releasesByTag = new Map(releases.map((release) => [release.tag, release]));
-  const unpublishedReleases = [...releasesByTag.values()].filter((release) => !publishedTags.has(release.tag));
+  const repositoryDrafts = repositoryReleases.filter((repositoryRelease) => repositoryRelease.isDraft);
+  const publishedRepositoryReleases = repositoryReleases.filter((repositoryRelease) => !repositoryRelease.isDraft);
+  const publishedTags = new Set(publishedRepositoryReleases.map((repositoryRelease) => repositoryRelease.tag));
+  const askedReleasesByTag = new Map(askedReleases.map((askedRelease) => [askedRelease.tag, askedRelease]));
 
-  const mismatchedReleases = publishedReleases.filter((publishedRelease) =>
+  const unpublishedAskedReleases = [...askedReleasesByTag.values()].filter((askedRelease) =>
   {
-    const release = releasesByTag.get(publishedRelease.tag);
+    return !publishedTags.has(askedRelease.tag);
+  });
 
-    return release !== undefined && !hasEveryArchive(publishedRelease, release);
+  const mismatchedRepositoryReleases = publishedRepositoryReleases.filter((repositoryRelease) =>
+  {
+    const askedRelease = askedReleasesByTag.get(repositoryRelease.tag);
+
+    return askedRelease !== undefined && !hasEveryArchive(repositoryRelease, askedRelease);
   });
 
   return {
     // gh names a release by its tag alone, so a delete of a draft beside a published release of its tag could take the
     // published one: such a draft stays.
-    draftTagsToDiscard: drafts.map((release) => release.tag).filter((tag) => !publishedTags.has(tag)),
-    releasesToPublish: unpublishedReleases.filter((release) => listTooLargeArchives(release).length === 0),
-    tooLargeReleases: unpublishedReleases.filter((release) => listTooLargeArchives(release).length > 0),
-    mismatchedReleaseTags: mismatchedReleases.map((release) => release.tag),
-    releaseTagsToWithdraw: [...publishedTags].filter((tag) => !releasesByTag.has(tag)),
+    draftTagsToDiscard: repositoryDrafts
+      .map((repositoryRelease) => repositoryRelease.tag)
+      .filter((tag) => !publishedTags.has(tag)),
+    releasesToPublish: unpublishedAskedReleases.filter((askedRelease) =>
+    {
+      return listTooLargeArchives(askedRelease).length === 0;
+    }),
+    tooLargeReleases: unpublishedAskedReleases.filter((askedRelease) => listTooLargeArchives(askedRelease).length > 0),
+    mismatchedReleaseTags: mismatchedRepositoryReleases.map((repositoryRelease) => repositoryRelease.tag),
+    releaseTagsToWithdraw: [...publishedTags].filter((tag) => !askedReleasesByTag.has(tag)),
   };
 };
 
@@ -110,14 +121,17 @@ export const planProofKitReleases = (params: {
   releases: RepositoryRelease[];
 }): Result<ProofKitReleasePlan, ProofKitReleasePlanFailure> =>
 {
-  const kitReleases = params.releases.filter((release) => isCompilerProofKitReleaseTag(release.tag));
+  const kitRepositoryReleases = params.releases.filter((repositoryRelease) =>
+  {
+    return isCompilerProofKitReleaseTag(repositoryRelease.tag);
+  });
 
   // The registry never withdraws every imported toolchain at once, and the ones it built itself, which it lists as
   // evidence, ask for no release. An imported one without a kit is enough to trust the list.
   if (!params.toolchains.some((toolchain) => toolchain.kind === 'imported'))
   {
-    return { success: false, error: kitReleases.length === 0 ? 'before-first-import' : 'untrusted-list' };
+    return { success: false, error: kitRepositoryReleases.length === 0 ? 'before-first-import' : 'untrusted-list' };
   }
 
-  return { success: true, value: planReleaseChanges(listProofKitReleases(params.toolchains), kitReleases) };
+  return { success: true, value: planReleaseChanges(listProofKitReleases(params.toolchains), kitRepositoryReleases) };
 };
