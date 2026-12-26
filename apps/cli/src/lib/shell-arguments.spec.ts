@@ -19,7 +19,7 @@ describe('quoteShellArgument', () =>
     ['gamma@>=1.0.0', `'gamma@>=1.0.0'`],
     ['gamma@1.x || 2.x', `'gamma@1.x || 2.x'`],
     ['~/rattle', `'~/rattle'`],
-    ['$RATTLE_HOME', `'$RATTLE_HOME'`],
+    ['$HOME', `'$HOME'`],
     ['', `''`],
   ])('writes %s as %s', (argument, quoted) =>
   {
