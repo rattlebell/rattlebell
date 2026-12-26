@@ -26,19 +26,13 @@ Set `version` in `apps/cli/package.json` to the new version, and merge it into m
 
 When a command was added, removed, or its summary changed, the table of `README.md` follows `bell --help` in the same pull request, since npm shows the README and cannot run the CLI.
 
-In the same pull request, renew the digest of the image in the table below. Ask the registry of the image for the manifests behind its tag:
+In the same pull request, renew the digest in `reference` of `compilerImage` in `src/toolchain/compiler-image.ts`, the image of [Build in Docker](../../docs/building.md#build-in-docker). Ask its registry for the manifests behind the tag:
 
 ```sh
 curl -s -H 'Accept: application/vnd.oci.image.index.v1+json' https://gcr.io/v2/distroless/python3-debian13/manifests/latest
 ```
 
-Take the `digest` of the entry whose `platform` is `linux` with the architecture `amd64`, never the digest of the index itself. `docker buildx imagetools inspect <image>:<tag>` names the same one beside `Platform: linux/amd64`.
-
-| Serves                                                    | Constant                                             | Image and tag                               | Run on a Mac before the release, when the digest changed |
-| --------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------- |
-| [Build in Docker](../../docs/building.md#build-in-docker) | `compilerImage` in `src/toolchain/compiler-image.ts` | `gcr.io/distroless/python3-debian13:latest` | `bell build` and `bell check` of an example              |
-
-When the digest differs from the pinned one, replace it in `reference`, then run both commands on a Mac before the release. The image must keep Python 3.11 or later at `pythonPath`.
+Take the `digest` of the entry whose `platform` is `linux` with the architecture `amd64`, never the digest of the index itself. When it differs from the pinned one, replace it, and run `bell build` and `bell check` of an example on a Mac before the release. The image must keep Python 3.11 or later at `pythonPath`.
 
 Last in that pull request, write the section of the version into `CHANGELOG.md`, from the root of the repository:
 

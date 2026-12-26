@@ -45,6 +45,27 @@ describe('commandCatalogue', () =>
     expect(commandCatalogue.install.alias).toBe('i');
   });
 
+  it('says that bell prove exits with 2 only where goals are open and nothing else is wrong', () =>
+  {
+    expect(commandCatalogue.prove.note).toContain(
+      '0 when every package is proved, 2 when goals are open and nothing else is wrong, and 1 for anything else',
+    );
+  });
+
+  it('says that a timeout of bell check leaves every package undecided, one with an open goal too', () =>
+  {
+    expect(commandCatalogue.check.options.timeout.description).toContain(
+      'every package is then undecided, also one with an open goal the proof had already reported',
+    );
+  });
+
+  it('says that bell install --no-frozen-lockfile only replaces an old pin, and sets none where none stood', () =>
+  {
+    expect(commandCatalogue.install.options['frozen-lockfile'].negatedDescription).toContain(
+      'it replaces a pin of that time by the newest release',
+    );
+  });
+
   it.each(aliasedCommands)('gives $name the alias $alias of one word, for a name of one word', (aliased) =>
   {
     expect(aliased.alias).toMatch(/^\S+$/u);

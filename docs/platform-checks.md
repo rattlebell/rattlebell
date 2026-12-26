@@ -1,6 +1,6 @@
 # Platform checks
 
-This page explains how the platform checks each published version itself, which states a check takes, which versions `bell install` and `bell add` take because of it, why that is an older version at times, what to do when no accepted versions fit together, and how a project builds with a package the platform has not accepted.
+This page explains how the platform checks published versions itself and when, which states a check takes, which versions `bell install` and `bell add` take because of it, why that is an older version at times, what to do when no accepted versions fit together, and how a project builds with a package the platform has not accepted.
 
 ## What the platform checks
 
@@ -45,7 +45,7 @@ What holds a version back decides how you can take it anyway:
 
 ## What an install takes
 
-A range resolves only to a version the platform accepted, with [the Rattle that counts](/docs/installing#the-rattle-that-counts) for the project. `bell install`, `bell add`, `bell remove`, and `bell update` take the newest accepted version of the range that is not [yanked](/docs/unpublishing#yanking) and old enough for the [minimum release age](/docs/dependencies#minimum-release-age), and that the platform accepted together with the other versions of the graph; see [Versions accepted together](#versions-accepted-together). A version nobody asked a check of is no exception; see [Until the registry checks a package](#until-the-registry-checks-a-package). Each install names the newer versions it passed over for each package it added or moved, with the reason, such as `(its check at the platform still runs)`.
+A range resolves only to a version the platform accepted, with [the Rattle that counts](/docs/installing#the-rattle-that-counts) for the project. `bell install`, `bell add`, `bell remove`, and `bell update` take the newest accepted version of the range that is not [yanked](/docs/unpublishing#yanking) and old enough for the [minimum release age](/docs/dependencies#minimum-release-age), and that the platform accepted together with the other versions of the graph; see [Versions accepted together](#versions-accepted-together). A version without a check is no exception; see [Until the registry checks a package](#until-the-registry-checks-a-package). Each install names the newer versions it passed over for each package it added or moved, with the reason, such as `(its check at the platform still runs)`.
 
 When no version of the range is accepted, the install fails with `version-not-accepted`. Its message lists the versions it held back with their states, such as `1.3.0 (its check at the platform still runs)`, and says how to add the package anyway, such as `bell add foo@^1.2.0 --unsafe`, or, where the platform refused every one of them, `bell add foo@1.3.0 --allow-failed-proof`. Its fix tells an AI agent to stop and ask its user: only the user decides to build with a package the platform has not accepted.
 
@@ -148,6 +148,6 @@ An entry of `failedProofDependencies` moves nowhere: `bell pack` and `bell publi
 
 ## Until the registry checks a package
 
-The platform checks a version only when somebody asks. Until then the document of the package lists no check for the version, so `bell` holds it back, and a range without another accepted version fails with `version-not-accepted`. To build with it anyway, add the package to `unsafeDependencies`, as above.
+Until a version has [its check](#what-the-platform-checks) and the answer is there, `bell` holds it back, and a range without another accepted version fails with `version-not-accepted`. Right after a publish, wait for the answer. To build with the version anyway, add the package to `unsafeDependencies`, as above.
 
 A local or development registry is no exception. To install from one without `--unsafe`, its package documents must list an accepted check for each version, with the versions of its dependencies it was accepted with when it declares any; otherwise the project names the packages in `unsafeDependencies`.

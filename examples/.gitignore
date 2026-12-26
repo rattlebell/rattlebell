@@ -1,4 +1,4 @@
-# bell install writes these into a package folder during the round trip; they pin the versions of one stage.
+# bell install writes these into a package folder during the round trip, for the versions of one stage.
 .rattlebell/
 rattlebell.lock
 Rattle.json

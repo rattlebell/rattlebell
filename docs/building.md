@@ -46,9 +46,8 @@ For `bell build`, `bell check`, and `bell prove` in Docker:
 
 - They need Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` they end with `docker-not-found`, and when the engine does not answer, with `docker-not-running`. A container that Docker cannot start ends `bell build` with `build-failed` and the other two with `docker-run-failed`; what Docker printed stands before the error.
 - The container is a public image with Python on Debian, pinned by its digest. It holds no shell, and Docker downloads it on the first run.
-- The container has no network and no capability, its own files are read-only, and it runs as your user and group, so the files it writes into the project belong to you.
-- It mounts two folders of your machine, each at the path it has there: the toolchain in the store, read-only, and the work folder of the command below `.rattlebell/` of the project, to which `bell` copied the sources. It sees nothing else of the project, of the store, or of your home folder.
-- A second run in the same work folder ends the container of the first, since two runs cannot share one.
+- The container has no network and no capability, its own files are read-only, and it runs as your user and group, so the files it writes belong to you.
+- It mounts two folders of your machine, each at the path it has there: the folder of the toolchain, read-only, and the [work folder of the command](#where-it-keeps-its-files), to which `bell` copied the sources. It sees nothing else of the project, of the store, or of your home folder.
 
 The container runs as `linux/amd64`, so on Apple silicon and on Arm Linux the compiler runs under the x86-64 emulation of Docker. The toolchain has built, proved, and refused in this image on x86-64 Linux; no run has shown it under emulation.
 
@@ -70,5 +69,7 @@ The compiler still reads the source of every package. What that means for a pack
 ## Where it keeps its files
 
 The project holds the program alone, in `.rattlebell/build/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build only compiles what changed. A clone or a pull can therefore not bring files into it. You can remove `.work/` at any time; the next build then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
+
+[bell prove](/docs/proving#where-it-keeps-its-files) keeps a folder of its own beside it, and [bell check](/docs/checking#bell-check) works in a new one below `.rattlebell/` of the project on each run. So the three run side by side. Only one `bell build` at a time works on a project: a second one ends with [project-busy](/docs/errors#work-folder-errors) before it writes anything.
 
 On an x86-64 Linux machine with 4 CPUs, the first build of a small program with two dependencies took about 0.4 s, and one with nothing changed about 0.1 s.

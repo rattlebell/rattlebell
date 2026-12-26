@@ -20,7 +20,7 @@ A frozen install writes no entry, so it fails with `lockfile-frozen` when the lo
 
 ### Moving a project of bell before 0.9.0
 
-`bell` before version 0.9.0 pinned a commit in `rattlebell.json` and wrote a lockfile of another format. Every command names either one as an error, and one command moves the project over:
+`bell` before version 0.9.0 pinned a commit in `rattlebell.json` and wrote a lockfile of another format. Every command that reads them names either one as an error, and one command moves the project over:
 
 ```sh
 bell install --no-frozen-lockfile

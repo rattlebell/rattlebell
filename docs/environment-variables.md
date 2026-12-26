@@ -20,7 +20,7 @@ The registry, when `--registry` is left out. With neither set, `bell` uses `http
 
 ## RATTLEBELL_HOME
 
-The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. Installed toolchains live under `<RATTLEBELL_HOME>/compilers/`, and the [install with curl](/docs/install-the-cli#curl) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
+The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. A relative path counts from the folder the command runs in. Installed toolchains live under `<RATTLEBELL_HOME>/compilers/`, and the [install with curl](/docs/install-the-cli#curl) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
 
 ## RATTLEBELL_ANIMATION
 

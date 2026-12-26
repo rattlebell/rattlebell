@@ -54,7 +54,7 @@ Each hash has the form of the integrity of a tarball. An archive that does not m
 
 The key `formatVersion` names the format of the file, `2`. A lockfile of another format ends every command that reads it with `invalid-lockfile`:
 
-- Format `1` is the one `bell` wrote before version 0.9.0. Run `bell install --no-frozen-lockfile`, which resolves every dependency anew and writes the file in the new format, then commit it. The same command replaces a pin of that time; see [Installing](/docs/installing).
+- Format `1` is the one `bell` wrote before version 0.9.0. See [Moving a project](/docs/installing#moving-a-project-of-bell-before-090).
 - A higher format comes from a newer `bell`. Update yours; see [Install the CLI](/docs/install-the-cli).
 
 ## Frozen lockfile

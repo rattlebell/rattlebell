@@ -45,7 +45,7 @@ bell toolchain install [<pin>] [--proof-kit]
 
 You need it to pin a toolchain or to change the pin. `bell build`, `bell check`, and `bell prove` download by themselves what they need of the toolchain the lockfile names. Run `bell toolchain install --proof-kit` to have all of it before you go offline.
 
-It checks the SHA-256 of each archive against the integrity the registry lists, and only then unpacks it. Where the lockfile holds another integrity for the same release than the registry lists, it ends with `integrity-mismatch`. It works on every machine, also where the compiler cannot run.
+A toolchain the store holds under the hashes of the lockfile is taken as it stands, without asking the registry. Before a download, the command compares the lockfile with the registry, and ends with `integrity-mismatch` where the two hold different hashes for the same release. It does so too, download or not, while the lockfile locks no proof kit, since it then asks the registry for one. It checks the SHA-256 of each archive it downloads, and only then unpacks it. It works on every machine, also where the compiler cannot run.
 
 With `--proof-kit` it installs the proof kit too. For a toolchain the registry lists without one, it ends with `proof-kit-not-found` before it downloads or writes anything.
 
@@ -57,7 +57,10 @@ A package is proved with one compiler, and may not be with the next. So before t
 
 At a terminal it then asks whether to go on, and only `y` or `yes` does. Any other answer ends the command with `confirmation-required`, before anything is downloaded or written. Without a terminal, in CI, and with `--json` it asks nothing and goes on; the `--json` result holds the list as `unproved` and `unchecked`.
 
-The next `bell install` moves the listed packages to versions proved with the new release, and fails where there is none. Entries of `failedProofDependencies` stay as they are, and so do those of `unsafeDependencies`, unless the version was refused with the new release: such an entry fails the install when its range holds no other version.
+The next `bell install` moves the listed packages to versions proved with the new release, and fails where there is none. Entries of `failedProofDependencies` and of `unsafeDependencies` stay as they are, with two exceptions, which fail the install:
+
+- an entry of `unsafeDependencies` whose version was refused with the new release, when its range holds no other version;
+- an entry of `failedProofDependencies` the platform cannot check with the new release, since [uncheckable](/docs/platform-checks#the-states) takes an entry in `unsafeDependencies`.
 
 The command reads both project files again right before it writes them, so an edit you make while it asks or downloads stays. When the pin, the locked toolchain, or, on a change of the pin, the locked packages changed meanwhile, it ends with `confirmation-required` and writes neither file. The toolchain is in the store by then, so a second run downloads nothing.
 
@@ -67,7 +70,7 @@ The command reads both project files again right before it writes them, so an ed
 bell toolchain ls
 ```
 
-`bell toolchain ls` lists the toolchains you can pin, the newest first, with what the store holds of each and the one the project pins:
+`bell toolchain ls` lists the toolchains you can pin, the newest first, each pin once, with what the store holds of it and the one the project pins. It works in every folder, also in a project whose pin or lockfile `bell` cannot read:
 
 ```text
 rattle-foundation@0.1.0-preview.3  installed  kit not installed  pinned

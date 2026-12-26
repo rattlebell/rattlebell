@@ -20,7 +20,7 @@ Run it in a project after `bell install`. `bell check`:
 
 The folder is new on each run, so nothing an earlier run left can change an answer, and every check does the whole work. A `bell check` that something killed can leave its folder `.rattlebell/check-XXXXXX` behind; you can remove it.
 
-Two checks of one project can run side by side, and you can go on to edit while one runs: it judges the sources it copied.
+Any number of checks of one project can run side by side, also beside a `bell build` and a `bell prove`, and you can go on to edit while one runs: it judges the sources it copied.
 
 ## The four answers
 
@@ -31,24 +31,26 @@ Each package gets one answer, each after the packages it depends on, the project
   - goals stay unproved. The answer names each goal with its place, its function, and what it says, up to a limit, and how many there are;
   - the compiler rejects a source of the package; see [A rejected source](#a-rejected-source);
   - a package it depends on is refused.
-- `undecided`: the proof did not come to an answer, which says nothing about the package. The timeout of `--timeout` stopped it, the proof ended at what it found in another package before it covered this one, or the proof system ended without a verdict, such as for lack of memory. So a refused project can leave its dependencies `undecided`.
-- `uncheckable`: the proof system cannot judge the package, which is no fault found in it. The package declares something the proof system does not check, such as an axiom or an unproved module; or it calls functions of another language where no proof reaches them; or a package it depends on is uncheckable.
+- `undecided`: the proof did not come to an answer, which says nothing about the package. The timeout of `--timeout` stopped it, the run ended at what it found in another package before it decided this one, or the proof system ended without a verdict, such as for lack of memory. So a refused project can leave its dependencies `undecided`.
+- `uncheckable`: the proof system cannot judge the package, which is no fault found in it. The package declares something the proof system does not check: an axiom, an unproved module, or a [root file](/docs/manifest#root) of another path than the four Rattle takes; or it calls functions of another language where no proof reaches them; or a package it depends on is uncheckable.
 
 For a person, `bell check` prints one line per package, below a refused one a line for each goal, and a count:
 
 ```text
-geometry 1.0.0: undecided, since the proof system ended without a verdict: the proof ended at another package of the project, before it covered this one
+geometry 1.0.0: undecided, since the run ended at another package of the project before it decided this one
 app 1.0.0: refused, with 1 unproved goal:
-  src/main.rt:3:1 in add_one: (count.result + 1) < (2 ^ 8)
+  src/main.rt:4:5 in add_one: overflow_add-result : (args.count + 1) < (2 ^ 8)
 2 packages: 0 accepted, 1 refused, 1 undecided, 0 uncheckable.
 ```
+
+A goal starts with its name, here `overflow_add-result`; see [Read the output](/docs/proving#read-the-output).
 
 ## A rejected source
 
 A misspelled name in `specs/`, a syntax error in `proofs/`, or a type error in `src/` is a mistake the compiler finds at a place in the package, and finds again on each run. `bell check` refuses the package for it, and each package above it, which builds on it:
 
 ```text
-geometry 1.0.0: refused, since the compiler rejects its source at src/lib.rt:9:13: expected `u8`, found `bool`
+geometry 1.0.0: refused, since the compiler rejects its source at src/lib.rt:4:5: expected `u8`, found `bool`
 app 1.0.0: refused, since its dependency geometry 1.0.0 is refused
 2 packages: 0 accepted, 2 refused, 0 undecided, 0 uncheckable.
 ```
@@ -72,7 +74,7 @@ What a package rests on shows only in a program that links it. So where the proj
 bell check --timeout 3600
 ```
 
-`--timeout` bounds the proof to that many seconds, a whole number from 1. It does not bound the download of a toolchain before it. A package the proof did not decide until then is `undecided` with the cause `timed-out`. Without `--timeout` the proof runs until it ends.
+`--timeout` bounds the proof to that many seconds, a whole number from 1. It does not bound the download of a toolchain before it. When the time runs out, every package is `undecided` with the cause `timed-out`, also one with an open goal the proof had already reported: the lines on stderr are all that is left of it. Without `--timeout` the proof runs until it ends.
 
 Ctrl-C stops the proof as well.
 
@@ -103,10 +105,7 @@ With `--json`, the outcome says what the check was made with, and holds one entr
         "version": "1.0.0",
         "answer": {
           "state": "undecided",
-          "cause": {
-            "kind": "no-verdict",
-            "message": "the proof ended at another package of the project, before it covered this one"
-          }
+          "cause": { "kind": "not-reached" }
         }
       },
       {
@@ -118,9 +117,9 @@ With `--json`, the outcome says what the check was made with, and holds one entr
             "kind": "goals-unproved",
             "goals": [
               {
-                "place": { "path": "src/main.rt", "line": 3, "column": 1 },
+                "place": { "path": "src/main.rt", "line": 4, "column": 5 },
                 "functionName": "add_one",
-                "message": "(count.result + 1) < (2 ^ 8)"
+                "message": "overflow_add-result : (args.count + 1) < (2 ^ 8)"
               }
             ],
             "goalCount": 1
@@ -143,6 +142,7 @@ With `--json`, the outcome says what the check was made with, and holds one entr
 | `refused`     | `source-rejected`        | `message`, and `place`, `null` for an error of the whole package                           |
 | `refused`     | `dependency-refused`     | `name` and `version` of the dependency                                                     |
 | `undecided`   | `timed-out`              | `timeoutSeconds`                                                                           |
+| `undecided`   | `not-reached`            | none: the run ended at another package before it decided this one                          |
 | `undecided`   | `no-verdict`             | `message`, with what the proof system said last                                            |
 | `uncheckable` | `setting-unsupported`    | `settings`, what the package declares                                                      |
 | `uncheckable` | `foreign-call`           | `functionNames`, empty where the proof system does not name them                           |
@@ -158,13 +158,13 @@ A toolchain with its proof kit takes about 3.3 GB of disk, once for all projects
 
 ## Check in Docker
 
-On macOS, on Linux on a processor other than x86-64, and on x86-64 Linux without Python 3.11 or later, the proof runs in a container without a network, which sees the toolchain and the folder of this one run and nothing else. [Build in Docker](/docs/building#build-in-docker) says what holds for every container `bell` starts, and how a fault of the emulation shows.
+[Build in Docker](/docs/building#build-in-docker) says what holds for every container `bell` starts, and how a fault of the emulation shows.
 
 Docker Desktop gives its containers a part of the memory of the machine, set under Settings, Resources. A proof that runs out of it leaves packages `undecided`.
 
-## The proof declaration does not count
+## What the proof declaration does
 
-The `proof` of `rattlebell.json` is what a publisher says about the package; see [Manifest](/docs/manifest#proof). `bell check` takes no claim from it. A package that declares an axiom or an unproved module there gets the answer `uncheckable`, since the proof system does not check either.
+The `proof` of `rattlebell.json` is what a publisher says about the package; see [Manifest](/docs/manifest#proof). `bell check` takes no claim of it as proved. A package that declares an axiom or an unproved module there gets the answer `uncheckable`, since the proof system does not check either.
 
 ## What runs on the machine
 
