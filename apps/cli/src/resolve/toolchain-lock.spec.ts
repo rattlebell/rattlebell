@@ -120,8 +120,9 @@ describe('lockListedToolchain', () =>
 
     expect(getSpecError(lockListedToolchain(toolchains, buildSpecWanted('0.1.0-preview.3')))).toEqual({
       code: 'toolchain-not-found',
-      message: 'The registry lists no toolchain bell can install for x86_64-linux yet.',
-      fix: 'Run the command again once the registry lists a toolchain in `bell toolchain ls`.',
+      message:
+        'The registry lists no toolchain rattle-foundation@0.1.0-preview.3 that bell can install for x86_64-linux.',
+      fix: 'Run the command again once `bell toolchain ls` lists a toolchain.',
     });
   });
 });

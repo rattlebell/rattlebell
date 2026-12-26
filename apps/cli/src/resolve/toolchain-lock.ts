@@ -1,6 +1,6 @@
 import type { CompilerPin, CompilerTarget } from '@rattlebell/contract/compilers';
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { ImportedToolchain, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
+import type { BellResult } from '@rattlebell/contract/errors';
+import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 
 import {
@@ -35,27 +35,26 @@ export const findLockedToolchain = (
   return locked !== null && isWantedToolchain(locked, wanted) ? locked : null;
 };
 
-const buildToolchainNotFoundError = (wanted: WantedToolchain, newest: ImportedToolchain | null): BellError =>
+const findNewestToolchainPin = (toolchains: ListedToolchain[], target: CompilerTarget): CompilerPin | null =>
 {
-  const newestCompiler = newest?.compiler;
+  const compiler = findNewestInstallableToolchain(toolchains, target)?.compiler;
 
-  if (newestCompiler?.distribution !== DEFAULT_COMPILER_DISTRIBUTION)
+  return compiler?.distribution === DEFAULT_COMPILER_DISTRIBUTION
+    ? formatCompilerPin({ distribution: compiler.distribution, name: compiler.version })
+    : null;
+};
+
+// The fix of an error for a toolchain the registry does not list.
+export const formatToolchainChoiceFix = (toolchains: ListedToolchain[], target: CompilerTarget): string =>
+{
+  const newestPin = findNewestToolchainPin(toolchains, target);
+
+  if (newestPin === null)
   {
-    return {
-      code: 'toolchain-not-found',
-      message: `The registry lists no toolchain bell can install for ${wanted.target} yet.`,
-      fix: 'Run the command again once the registry lists a toolchain in `bell toolchain ls`.',
-    };
+    return 'Run the command again once `bell toolchain ls` lists a toolchain.';
   }
 
-  const newestPin = formatCompilerPin({ distribution: newestCompiler.distribution, name: newestCompiler.version });
-
-  return {
-    code: 'toolchain-not-found',
-    message: `The registry lists no toolchain ${wanted.pin} that bell can install for ${wanted.target}.`,
-    fix:
-      `Install the newest toolchain with \`bell toolchain install ${newestPin}\`, or pick another from \`bell toolchain ls\`.`,
-  };
+  return `Install the newest toolchain with \`bell toolchain install ${newestPin}\`, or pick another from \`bell toolchain ls\`.`;
 };
 
 // The entry a lockfile takes for the pin from the list of the registry. A toolchain the registry built itself has no
@@ -71,9 +70,14 @@ export const lockListedToolchain = (
 
   if (toolchain === undefined)
   {
-    const newest = findNewestInstallableToolchain(toolchains, wanted.target);
-
-    return { success: false, error: buildToolchainNotFoundError(wanted, newest) };
+    return {
+      success: false,
+      error: {
+        code: 'toolchain-not-found',
+        message: `The registry lists no toolchain ${wanted.pin} that bell can install for ${wanted.target}.`,
+        fix: formatToolchainChoiceFix(toolchains, wanted.target),
+      },
+    };
   }
 
   return { success: true, value: { compiler: toolchain.compiler, ...getToolchainIntegrities(toolchain) } };
