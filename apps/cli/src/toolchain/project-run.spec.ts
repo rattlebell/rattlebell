@@ -65,7 +65,7 @@ describe('openProofRun', () =>
       { route: { kind: 'native', pythonPath: '/usr/bin/python3' }, commandText: 'bell check' },
     ]);
     expect(opened.isProgramRunnable).toBe(true);
-    expect(opened.run.toolchain).toMatchObject({ buildFolderPath: folderPath, proofKitFolderPath: folderPath });
+    expect(opened.run.toolchain.folderPath).toBe(folderPath);
     expect(opened.run.project.crates.map((crate) => crate.name)).toEqual(['geometry', 'app']);
   });
 

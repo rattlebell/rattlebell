@@ -1,7 +1,7 @@
 import { rattleManifestSchema } from '@rattlebell/contract/rattle-manifest';
 import { describe, expect, it } from 'vitest';
 
-import { buildSpecCrate } from './cargo-rattle/spec-project.fixtures.ts';
+import { buildSpecCrate } from './proof-crate.fixtures.ts';
 import { buildRattleManifest } from './rattle-project.ts';
 
 const geometry = buildSpecCrate('geometry');
@@ -13,7 +13,7 @@ describe('buildRattleManifest', () =>
   {
     const manifest = buildRattleManifest(
       { crates: [geometry, app] },
-      (crate) => crate.name === app.name ? '.' : `copies/${crate.name}`,
+      (crate, rootCrate) => crate.name === rootCrate.name ? '.' : `copies/${crate.name}`,
     );
 
     expect(rattleManifestSchema.parse(manifest)).toEqual({

@@ -1,30 +1,10 @@
-import type { ProofCrate, ProofProject } from '../proof-system.ts';
+import type { ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ToolReport, ToolReportReader, ToolReportRun, ToolRunEnd } from './diagnostic-lines.ts';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
-
+import { buildSpecCrate } from '../proof-crate.fixtures.ts';
 import { buildCheckReportReader } from './check-report.ts';
 import { buildToolProject } from './tool-project.ts';
-
-export const buildSpecCrate = (
-  name: string,
-  fields: Partial<Omit<ProofCrate, 'name' | 'dependencyNames'>> & { dependencyNames?: string[]; } = {},
-): ProofCrate =>
-{
-  return {
-    version: versionSchema.parse('1.0.0'),
-    kind: 'library',
-    folderPath: `/packages/${name}`,
-    rootFilePath: 'src/lib.rt',
-    unprovedModules: [],
-    axioms: [],
-    ...fields,
-    name: packageNameSchema.parse(name),
-    dependencyNames: (fields.dependencyNames ?? []).map((dependencyName) => packageNameSchema.parse(dependencyName)),
-  };
-};
 
 // The library acme__top, which depends on acme__middle, which depends on acme__base.
 export const specProject: ProofProject = {

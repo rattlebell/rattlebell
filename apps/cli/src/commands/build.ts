@@ -2,6 +2,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { SourceError, SourcesRejected } from '@rattlebell/proof-system/proof-system';
 
 import type { Command } from '../command.ts';
+import type { OpenedBuildRun } from '../toolchain/project-run.ts';
 
 import { readFile } from 'node:fs/promises';
 
@@ -47,14 +48,15 @@ ${rejected.errors.map(formatSourceError).join('\n')}`,
   };
 };
 
-// Copies the program out of the work folder, where the next build may write it anew.
+// Copies the program out of the work folder, where the next build writes it anew.
 const finishBuild = async (params: {
   programFilePath: string | null;
   outputPath: string;
   isProgramRunnable: boolean;
 }): Promise<BellResult<BuildResult>> =>
 {
-  const { programFilePath, outputPath } = params;
+  // The callback below needs the path narrowed to a text.
+  const programFilePath = params.programFilePath;
 
   if (programFilePath === null)
   {
@@ -73,14 +75,46 @@ const finishBuild = async (params: {
   }
 
   const placed = await replaceFileWhole({
-    filePath: outputPath,
+    filePath: params.outputPath,
     content: program.value,
     fileMode: PROGRAM_FILE_MODE,
   });
 
   return placed.success
-    ? { success: true, value: { outputPath: outputPath, isRunnableOnHost: params.isProgramRunnable } }
+    ? { success: true, value: { outputPath: params.outputPath, isRunnableOnHost: params.isProgramRunnable } }
     : placed;
+};
+
+const buildInWorkFolder = async (params: {
+  opened: OpenedBuildRun;
+  workFolderPath: string;
+  outputPath: string;
+}): Promise<BellResult<BuildResult>> =>
+{
+  const outcome = await params.opened.proofSystem.buildProject({
+    ...params.opened.run,
+    workFolderPath: params.workFolderPath,
+    timeoutSeconds: null,
+  });
+
+  if (!outcome.success)
+  {
+    return outcome;
+  }
+
+  switch (outcome.value.kind)
+  {
+    case 'sources-rejected':
+      return { success: false, error: buildSourcesRejectedError(outcome.value) };
+    case 'timed-out':
+      throw new Error('A build without a timeout was stopped by one.');
+    case 'built':
+      return finishBuild({
+        programFilePath: outcome.value.programFilePath,
+        outputPath: params.outputPath,
+        isProgramRunnable: params.opened.isProgramRunnable,
+      });
+  }
 };
 
 export const buildCommand: Command<'build', BuildResult> = {
@@ -93,7 +127,7 @@ export const buildCommand: Command<'build', BuildResult> = {
       return opened;
     }
 
-    const { project, proofSystem, run, isProgramRunnable } = opened.value;
+    const { project } = opened.value;
     const outputFolderPath = `${project.folderPath}/${compilerCommands[COMMAND_TEXT].outputFolderPath}`;
     const outputFolder = await createProjectFolder({
       projectFolderPath: project.folderPath,
@@ -105,46 +139,24 @@ export const buildCommand: Command<'build', BuildResult> = {
       return outputFolder;
     }
 
-    const workFolderPath = await context.store.createProjectWorkFolder({
+    return context.store.runInProjectWorkFolder({
       projectFolderPath: project.folderPath,
       name: 'build',
-    });
-
-    if (!workFolderPath.success)
-    {
-      return workFolderPath;
-    }
-
-    context.report({
-      kind: 'activity',
-      label: `Compiling ${formatPackageDisplayName(project.manifest.name)}`,
-      progress: null,
-    });
-
-    const outcome = await proofSystem.buildProject({
-      ...run,
-      workFolderPath: workFolderPath.value,
-      timeoutSeconds: null,
-    });
-
-    if (!outcome.success)
-    {
-      return outcome;
-    }
-
-    switch (outcome.value.kind)
-    {
-      case 'sources-rejected':
-        return { success: false, error: buildSourcesRejectedError(outcome.value) };
-      case 'timed-out':
-        throw new Error('A build without a timeout was stopped by one.');
-      case 'built':
-        return finishBuild({
-          programFilePath: outcome.value.programFilePath,
-          outputPath: `${outputFolderPath}/${project.manifest.name}`,
-          isProgramRunnable: isProgramRunnable,
+      run: (workFolderPath) =>
+      {
+        context.report({
+          kind: 'activity',
+          label: `Compiling ${formatPackageDisplayName(project.manifest.name)}`,
+          progress: null,
         });
-    }
+
+        return buildInWorkFolder({
+          opened: opened.value,
+          workFolderPath: workFolderPath,
+          outputPath: `${outputFolderPath}/${project.manifest.name}`,
+        });
+      },
+    });
   },
   text: (result) =>
   {

@@ -22,24 +22,30 @@ describe('decideRattleManifestWrite', () =>
       title: 'its file from before the first dependency',
       existingText: formatJsonFileText({ ...wantedJson, crates: { app: { path: '.', deps: ['core', 'std'] } } }),
     },
+    { title: 'its file with the wanted manifest', existingText: wantedText },
+    {
+      title: 'its file whose version alone the author changed',
+      existingText: formatJsonFileText({ ...wantedJson, version: '2.0.0' }),
+    },
+    {
+      title: 'its file whose root crate lost a package to the author',
+      existingText: formatJsonFileText({
+        ...wantedJson,
+        crates: { ...wantedJson.crates, app: { path: '.', deps: ['core', 'std'] } },
+      }),
+    },
   ])('writes the wanted manifest over $title', (testCase) =>
   {
-    expect(decideRattleManifestWrite(testCase.existingText, wanted)).toEqual({ kind: 'write', manifest: wanted });
-  });
-
-  it('leaves the file that holds the wanted manifest', () =>
-  {
-    expect(decideRattleManifestWrite(wantedText, wanted)).toEqual({ kind: 'unchanged', manifest: wanted });
+    expect(decideRattleManifestWrite(testCase.existingText, wanted)).toEqual(wanted);
   });
 
   it('knows its own file again when the keys of the wanted manifest stand in another order', () =>
   {
     const reordered: RattleManifest = { crates: wanted.crates, version: wanted.version, name: wanted.name };
-    const write = decideRattleManifestWrite(null, reordered);
-    const writtenText = write.kind === 'write' ? formatJsonFileText(write.manifest) : null;
+    const writtenText = formatJsonFileText(decideRattleManifestWrite(null, reordered));
 
     expect(writtenText).toBe(wantedText);
-    expect(decideRattleManifestWrite(writtenText, reordered)).toEqual({ kind: 'unchanged', manifest: wanted });
+    expect(decideRattleManifestWrite(writtenText, reordered)).toEqual(wanted);
   });
 
   it.each([
@@ -88,6 +94,6 @@ describe('decideRattleManifestWrite', () =>
     },
   ])('keeps a file that $title as the one of its author', (testCase) =>
   {
-    expect(decideRattleManifestWrite(testCase.existingText, wanted)).toEqual({ kind: 'kept-of-author' });
+    expect(decideRattleManifestWrite(testCase.existingText, wanted)).toBeNull();
   });
 });

@@ -18,22 +18,18 @@ import { compilerArchiveRules } from '@rattlebell/archive/compiler-archive-rules
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { specLockedRelease, specProofKitBytes } from '../testing/compiler-release.ts';
+import { DEAD_PID } from '../testing/dead-process.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { buildOwnerHash, loadCurrentPidNamespace } from './entry-owner.ts';
 import { loadFreeDiskBytes } from './file-system.ts';
-import {
-  buildWorkFolderOwnerHash,
-  createUnpackedArchiveStore,
-  loadCurrentPidNamespace,
-} from './unpacked-archive-store.ts';
+import { createUnpackedArchiveStore } from './unpacked-archive-store.ts';
 
 const PID_NAMESPACE = getSpecValue(await loadCurrentPidNamespace());
-const WORK_FOLDER_HOST = buildWorkFolderOwnerHash(hostname(), PID_NAMESPACE);
+const WORK_FOLDER_HOST = buildOwnerHash(hostname(), PID_NAMESPACE);
 // The owner of a process on this host name in another pid namespace, such as a container on the network of the host.
-const OTHER_PID_NAMESPACE_HOST = buildWorkFolderOwnerHash(hostname(), `${PID_NAMESPACE}-other`);
+const OTHER_PID_NAMESPACE_HOST = buildOwnerHash(hostname(), `${PID_NAMESPACE}-other`);
 const WORK_FOLDER_START_MS = Math.round(performance.timeOrigin);
-// Above the largest pid Linux and macOS hand out, so no process runs under it.
-const DEAD_PID = 2147483646;
 const OTHER_HOST = WORK_FOLDER_HOST === 'f'.repeat(12) ? 'e'.repeat(12) : 'f'.repeat(12);
 const EIGHT_DAYS_MS = 8 * 24 * 60 * 60 * 1000;
 

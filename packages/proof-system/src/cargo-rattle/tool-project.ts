@@ -57,13 +57,13 @@ const getRootCrate = (project: ProofProject): ProofCrate =>
 export const buildRattleManifest = (
   project: ProofProject,
   // Relative to the folder of the manifest, with forward slashes; `.` for that folder itself.
-  getCratePath: (crate: ProofCrate) => string,
+  getCratePath: (crate: ProofCrate, rootCrate: ProofCrate) => string,
 ): RattleManifest =>
 {
   const rootCrate = getRootCrate(project);
   const crates: RattleManifest['crates'] = Object.fromEntries(project.crates.map((crate) =>
   {
-    return [crate.name, buildManifestCrate(getCratePath(crate), crate.dependencyNames)];
+    return [crate.name, buildManifestCrate(getCratePath(crate, rootCrate), crate.dependencyNames)];
   }));
 
   return { name: rootCrate.name, version: rootCrate.version, crates: crates };
@@ -143,10 +143,20 @@ const isBazelFilePath = (relativePath: string): boolean =>
 // Says whether a file of the package, by its path relative to it, belongs in the folder of its crate.
 export type SourcePathPredicate = (crate: Pick<ProofCrate, 'rootFilePath'>, relativePath: string) => boolean;
 
-// Beside the code stands any file, since the code can include it. No second root file belongs there, since a package is
-// one crate.
+const hasDotEntry = (relativePath: string): boolean =>
+{
+  return relativePath.split('/').some((entryName) => entryName.startsWith('.'));
+};
+
+// Beside the code stands any file, since the code can include it, but none a pack leaves out, which are those with a
+// name or a folder that starts with a dot. No second root file belongs there, since a package is one crate.
 export const isCrateSourcePath: SourcePathPredicate = (crate, relativePath) =>
 {
+  if (hasDotEntry(relativePath))
+  {
+    return false;
+  }
+
   if (toolRootFilePaths.includes(relativePath))
   {
     return relativePath === crate.rootFilePath;

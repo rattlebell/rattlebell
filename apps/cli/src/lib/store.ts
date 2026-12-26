@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, readdir, readlink, realpath, rmdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
@@ -18,10 +18,11 @@ import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
   createFolder,
-  deleteFolderTree,
+  deleteFolder,
   loadFreeDiskBytes,
   saveLinkAtomically,
 } from './file-system.ts';
+import { claimFolder, deleteFolderClaim } from './folder-claim.ts';
 import { createUnpackedArchiveStore, moveStoreFolderAside } from './unpacked-archive-store.ts';
 
 declare const recordNameBrand: unique symbol;
@@ -98,15 +99,17 @@ export type PackageStore = {
   // Records the project by a back link to its realpath, so a prune reads the links of the project.
   saveLinkedProject: (projectFolderPath: string) => Promise<BellResult<null>>;
   loadLinkedProjects: () => Promise<BellResult<LinkedProject[]>>;
-  // Deletes the record and the work folders of the project. A record already gone counts as deleted.
+  // Deletes the record and the work folders of the project with the claims of their runs. A record already gone counts as deleted.
   deleteLinkedProject: (project: LinkedProjectGone) => Promise<BellResult<null>>;
-  // Answers the folder a command keeps for the project between its runs, created for the user alone, and records the
-  // project, so a prune deletes the folder with the record. It stands in the store because a clone or a pull can bring
+  // Lends the folder a command keeps for the project between its runs to one run, until it answers or throws; a second
+  // one meanwhile ends with project-busy and never starts. The folder is created for the user alone, and the project
+  // recorded, so a prune deletes the folder with the record. It stands in the store because a clone or a pull can bring
   // files into a project, and a run trusts what it finds in its work folder.
-  createProjectWorkFolder: (params: {
+  runInProjectWorkFolder: <T>(params: {
     projectFolderPath: string;
     name: ProjectWorkFolderName;
-  }) => Promise<BellResult<string>>;
+    run: (workFolderPath: string) => Promise<BellResult<T>>;
+  }) => Promise<BellResult<T>>;
   loadStoredEntries: () => Promise<BellResult<StoredEntry[]>>;
   // The bytes of the regular files and links below the folder, by lstat, following no link.
   measureStoredEntry: (entry: StoredEntry) => Promise<BellResult<number>>;
@@ -338,6 +341,24 @@ const loadLinkedProject = async (
   };
 };
 
+const buildProjectBusyError = (params: {
+  name: ProjectWorkFolderName;
+  claimFilePath: string;
+  // Null for a run on another host or in another container.
+  pid: number | null;
+}): BellError =>
+{
+  const commandText = `bell ${params.name}`;
+  const holderText = params.pid === null ? 'on another host or in another container' : `the process ${params.pid}`;
+
+  return {
+    code: 'project-busy',
+    message: `Another \`${commandText}\` works on this project, ${holderText}.`,
+    fix:
+      `Wait until it has ended, then run \`${commandText}\` again. If no such run exists any more, delete ${params.claimFilePath}, then run it again.`,
+  };
+};
+
 export const createPackageStore = (rootFolderPath: string): PackageStore =>
 {
   const versions = createUnpackedArchiveStore<StoredPackageKey>({
@@ -416,10 +437,11 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     return recordName.success ? { success: true, value: null } : recordName;
   };
 
-  const createProjectWorkFolder = async (params: {
+  const runInProjectWorkFolder = async <T>(params: {
     projectFolderPath: string;
     name: ProjectWorkFolderName;
-  }): Promise<BellResult<string>> =>
+    run: (workFolderPath: string) => Promise<BellResult<T>>;
+  }): Promise<BellResult<T>> =>
   {
     const recordName = await saveProjectRecord(params.projectFolderPath);
 
@@ -431,7 +453,31 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     const workFolderPath = join(getWorkFoldersPath(recordName.value), params.name);
     const created = await createFolder({ folderPath: workFolderPath, mode: 0o700 });
 
-    return created.success ? { success: true, value: workFolderPath } : created;
+    if (!created.success)
+    {
+      return created;
+    }
+
+    const claim = await claimFolder(workFolderPath);
+
+    if (!claim.success)
+    {
+      return claim;
+    }
+
+    if (claim.value.kind === 'held')
+    {
+      return { success: false, error: buildProjectBusyError({ name: params.name, ...claim.value }) };
+    }
+
+    try
+    {
+      return await params.run(workFolderPath);
+    }
+    finally
+    {
+      await deleteFolderClaim(claim.value.claimFilePath);
+    }
   };
 
   const loadLinkedProjects = async (): Promise<BellResult<LinkedProject[]>> =>
@@ -482,12 +528,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
   const deleteLinkedProject = async (project: LinkedProjectGone): Promise<BellResult<null>> =>
   {
     // The record goes last, so an interrupted call leaves no work folder a later prune does not find.
-    const workFoldersPath = getWorkFoldersPath(project.recordName);
-    const workFoldersDeleted = await attemptFileSystemCall({
-      action: 'delete the folder',
-      path: workFoldersPath,
-      call: () => deleteFolderTree(workFoldersPath),
-    });
+    const workFoldersDeleted = await deleteFolder(getWorkFoldersPath(project.recordName));
 
     if (!workFoldersDeleted.success)
     {
@@ -702,11 +743,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
       return remainsFolderPath;
     }
 
-    const deleted = await attemptFileSystemCall({
-      action: 'delete the folder',
-      path: remainsFolderPath.value,
-      call: () => deleteFolderTree(remainsFolderPath.value),
-    });
+    const deleted = await deleteFolder(remainsFolderPath.value);
 
     if (!deleted.success)
     {
@@ -746,7 +783,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     saveLinkedProject: saveLinkedProject,
     loadLinkedProjects: loadLinkedProjects,
     deleteLinkedProject: deleteLinkedProject,
-    createProjectWorkFolder: createProjectWorkFolder,
+    runInProjectWorkFolder: runInProjectWorkFolder,
     loadStoredEntries: loadStoredEntries,
     measureStoredEntry: measureStoredEntry,
     deleteStoredEntry: deleteStoredEntry,
