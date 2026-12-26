@@ -34,6 +34,8 @@ curl -s -H 'Accept: application/vnd.oci.image.index.v1+json' https://gcr.io/v2/d
 
 Take the `digest` of the entry whose `platform` is `linux` with the architecture `amd64`, never the digest of the index itself. When it differs from the pinned one, replace it, and run the three commands in an example on a Mac before the release. The image must keep Python 3.11 or later at `pythonPath`.
 
+Never delete a published version of `ghcr.io/rattlebell/checker`: a `bell` before 0.9.0 runs its `bell check` in Docker in the one it pins, and would fail.
+
 Last in that pull request, write the section of the version into `CHANGELOG.md`, from the root of the repository:
 
 ```sh
