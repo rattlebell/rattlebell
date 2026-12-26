@@ -17,6 +17,8 @@ import type {
   CommandEntry,
   CommandInput,
   CommandOutput,
+  ProgramStreams,
+  ProgramTerminal,
   ReportCommandEvent,
 } from './command.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
@@ -32,8 +34,18 @@ import { readProcessEnvironment } from './lib/process-environment.ts';
 import { buildRegistryClient, parseRegistryUrl } from './lib/registry.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
 import { formatTextColumns } from './lib/text-columns.ts';
-import { createAskPerson, createTerminalRenderer, isPersonReadingStderr } from './terminal/index.ts';
-import { findProcessScreen, findProcessTerminalInput, processTerminalOutput } from './terminal/process-terminal.ts';
+import {
+  createAskPerson,
+  createProgramTerminal,
+  createTerminalRenderer,
+  isPersonReadingStderr,
+} from './terminal/index.ts';
+import {
+  findProcessScreen,
+  findProcessTerminalInput,
+  getProcessProgramStreams,
+  processTerminalOutput,
+} from './terminal/process-terminal.ts';
 import { createRouteProofSystem } from './toolchain/proof-system.ts';
 import { loadPythonProbe } from './toolchain/python-probe.ts';
 import { createUpdateNoticeSources, NPM_DIST_TAGS_URL, startUpdateNotice } from './update-notice/notice.ts';
@@ -54,6 +66,7 @@ type BuildCommandContext = (params: {
   registryUrl: string;
   report: ReportCommandEvent;
   askPerson: AskPerson | null;
+  programTerminal: ProgramTerminal | null;
 }) => Promise<BellResult<CommandContext>>;
 
 type GlobalOptions = {
@@ -64,10 +77,33 @@ type GlobalOptions = {
   version: boolean;
 };
 
-// A first pass that knows only the global options, to find the command before its own options are known.
-const readGlobalOptions = (argv: string[]): GlobalOptions =>
+type CommandLine = {
+  // What bell reads for the name of the command and for options.
+  ownArguments: string[];
+  // What follows the first `--`, where nothing is an option of bell.
+  separatedArguments: string[];
+};
+
+const ARGUMENT_SEPARATOR = '--';
+
+const splitCommandLine = (argv: string[]): CommandLine =>
 {
-  const parsed = parseArgs({ args: argv, options: globalParseArgsOptions, allowPositionals: true, strict: false });
+  const separatorIndex = argv.indexOf(ARGUMENT_SEPARATOR);
+
+  return separatorIndex === -1
+    ? { ownArguments: argv, separatedArguments: [] }
+    : { ownArguments: argv.slice(0, separatorIndex), separatedArguments: argv.slice(separatorIndex + 1) };
+};
+
+// A first pass that knows only the global options, to find the command before its own options are known.
+const readGlobalOptions = (ownArguments: string[]): GlobalOptions =>
+{
+  const parsed = parseArgs({
+    args: ownArguments,
+    options: globalParseArgsOptions,
+    allowPositionals: true,
+    strict: false,
+  });
 
   return {
     commandWords: parsed.positionals.slice(0, 2),
@@ -203,14 +239,17 @@ type CommandArguments = {
   registry: string | null;
 };
 
-const parseCommandLine = (entry: CommandEntry, argv: string[]): BellResult<ReturnType<typeof parseArgs>> =>
+const parseOwnArguments = (
+  entry: CommandEntry,
+  ownArguments: string[],
+): BellResult<ReturnType<typeof parseArgs>> =>
 {
   try
   {
     return {
       success: true,
       value: parseArgs({
-        args: argv,
+        args: ownArguments,
         options: { ...buildParseArgsOptions(entry.description.options), ...globalParseArgsOptions },
         allowPositionals: true,
         allowNegative: true,
@@ -229,9 +268,9 @@ const parseCommandLine = (entry: CommandEntry, argv: string[]): BellResult<Retur
   }
 };
 
-const parseCommandArguments = (entry: CommandEntry, argv: string[]): BellResult<CommandArguments> =>
+const parseCommandArguments = (entry: CommandEntry, commandLine: CommandLine): BellResult<CommandArguments> =>
 {
-  const parsed = parseCommandLine(entry, argv);
+  const parsed = parseOwnArguments(entry, commandLine.ownArguments);
 
   if (!parsed.success)
   {
@@ -240,7 +279,22 @@ const parseCommandArguments = (entry: CommandEntry, argv: string[]): BellResult<
 
   // The first positionals are the words the command was called by, its name or its alias, which by the rule of an
   // alias in the catalogue has as many words as the name: one.
-  const positionals = parsed.value.positionals.slice(entry.name.split(' ').length);
+  const ownPositionals = parsed.value.positionals.slice(entry.name.split(' ').length);
+
+  if (entry.description.takesProgramArguments === true && ownPositionals.length > 0)
+  {
+    return {
+      success: false,
+      error: buildInvalidArgumentsError(
+        entry,
+        `bell ${entry.name} takes the arguments of the program after --, but got before it: ${
+          ownPositionals.join(' ')
+        }.`,
+      ),
+    };
+  }
+
+  const positionals = [...ownPositionals, ...commandLine.separatedArguments];
 
   if (!entry.description.allowPositionals && positionals.length > 0)
   {
@@ -286,13 +340,14 @@ const loadRunningVersion = (): Promise<Version | null> =>
 };
 
 const dispatchCommand = async (params: {
-  argv: string[];
+  commandLine: CommandLine;
   env: Record<string, string>;
   commandEntries: CommandEntry[];
   globals: GlobalOptions;
   buildContext: BuildCommandContext;
   report: ReportCommandEvent;
   askPerson: AskPerson | null;
+  programTerminal: ProgramTerminal | null;
 }): Promise<BellResult<CommandOutput>> =>
 {
   if (params.globals.version)
@@ -321,7 +376,7 @@ const dispatchCommand = async (params: {
     return buildTextOutcome(formatCommandHelp(entry));
   }
 
-  const commandArguments = parseCommandArguments(entry, params.argv);
+  const commandArguments = parseCommandArguments(entry, params.commandLine);
 
   if (!commandArguments.success)
   {
@@ -342,6 +397,7 @@ const dispatchCommand = async (params: {
     registryUrl: registryUrl.value,
     report: params.report,
     askPerson: params.askPerson,
+    programTerminal: params.programTerminal,
   });
 
   if (!context.success)
@@ -361,13 +417,15 @@ export const runBell = async (params: {
   screen: TerminalScreen | null;
   // The terminal behind stdin; null when stdin is a file or a pipe.
   terminalInput: TerminalInput | null;
+  programStreams: ProgramStreams;
   // A value from 0 up to 1 that picks the animation of the run.
   animationSeed: number;
   buildContext: BuildCommandContext;
   updateNotice: UpdateNoticeSources;
 }): Promise<number> =>
 {
-  const globals = readGlobalOptions(params.argv);
+  const commandLine = splitCommandLine(params.argv);
+  const globals = readGlobalOptions(commandLine.ownArguments);
   const noticeWanted = isPersonReadingStderr({ isJson: globals.json, screen: params.screen, env: params.env })
     && isUpdateNoticeWanted({ env: params.env, commandWords: globals.commandWords });
   const runningVersion = noticeWanted ? await loadRunningVersion() : null;
@@ -396,13 +454,21 @@ export const runBell = async (params: {
   // An outcome closes the renderer itself. A command that throws has none, so the renderer closes here, and nothing
   // of it stands where the stack trace starts.
   const outcome = await dispatchCommand({
-    argv: params.argv,
+    commandLine: commandLine,
     env: params.env,
     commandEntries: params.commandEntries,
     globals: globals,
     buildContext: params.buildContext,
     report: renderer.renderEvent,
     askPerson: askPerson,
+    programTerminal: globals.json
+      ? null
+      : createProgramTerminal({
+        streams: params.programStreams,
+        screen: params.screen,
+        output: params.output,
+        renderer: renderer,
+      }),
   }).catch((error: unknown) =>
   {
     renderer.close();
@@ -502,6 +568,7 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       now: () => new Date(),
       report: params.report,
       askPerson: params.askPerson,
+      programTerminal: params.programTerminal,
     },
   };
 };
@@ -534,6 +601,7 @@ export const runBellProcess = async (): Promise<void> =>
     output: processTerminalOutput,
     screen: findProcessScreen(),
     terminalInput: findProcessTerminalInput(),
+    programStreams: getProcessProgramStreams(),
     animationSeed: Math.random(),
     buildContext: buildProcessContext,
     updateNotice: updateNotice,

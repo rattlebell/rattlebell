@@ -100,6 +100,7 @@ export const buildSpecCommandContextFromFetch = (params: {
     now: params.now ?? readFixedSpecTime,
     report: params.report,
     askPerson: null,
+    programTerminal: null,
   };
 };
 

@@ -51,9 +51,9 @@ This code comes from [Platform checks](/docs/platform-checks#what-an-install-tak
 
 ## Work folder errors
 
-This code comes from `bell build` and `bell prove`:
+This code comes from `bell build`, `bell run`, and `bell prove`:
 
-- `project-busy`: another `bell build`, or for `bell prove` another `bell prove`, works on this project. The message names its process, or says that it runs on another host or in another container. Each of the two keeps [one work folder per project](/docs/building#where-it-keeps-its-files) in the store and lets one run at a time into it; the second one ends and leaves the work of the first alone. Two that start at the same moment may both end so. The fix is to wait for the other run. Where that run is gone and `bell` could not tell, such as one in a container that shares the home folder, delete the file the fix names.
+- `project-busy`: another build of `bell build` or `bell run`, or for `bell prove` another `bell prove`, works on this project. A program `bell run` started keeps no build waiting. The message names its process, or says that it runs on another host or in another container. A build and a proof each keep [one work folder per project](/docs/building#where-it-keeps-its-files) in the store and let one run at a time into it; the second one ends and leaves the work of the first alone. Two that start at the same moment may both end so. The fix is to wait for the other run. Where that run is gone and `bell` could not tell, such as one in a container that shares the home folder, delete the file the fix names.
 
 ## Store errors
 
@@ -63,7 +63,7 @@ These codes come from an install into the store under `RATTLEBELL_HOME`, of a pa
 
 ## Toolchain errors
 
-These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/docs/building), [bell check](/docs/checking), and [bell prove](/docs/proving) find the toolchain of the project and [the place to run it](/docs/building#where-the-compiler-runs):
+These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/docs/building), [bell run](/docs/running), [bell check](/docs/checking), and [bell prove](/docs/proving) find the toolchain of the project and [the place to run it](/docs/building#where-the-compiler-runs):
 
 - `toolchain-not-pinned`: `rattlebell.json` names no `rattle`. The fix is `bell toolchain install`, which pins the newest toolchain.
 - `toolchain-not-installed`: `rattlebell.lock` does not lock the toolchain `rattlebell.json` pins. The fix is `bell install`. The code also stands for an installed toolchain that cannot answer, such as one whose files were changed. An install takes a folder that stands in the store as it is, so both folders of that toolchain have to go, the one of the build and the one with the proof kit; [The store](/docs/toolchains#the-store) says where they are and how to delete them. The next command that needs the toolchain downloads it again.
@@ -71,10 +71,10 @@ These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/
 - `toolchain-unavailable`: the registry lists the toolchain, and an archive of it cannot be downloaded at the moment. Where the registry gave no reason of its own, the message names the address that refused and its status. The fix is to run the command again later, and to report the message to the maintainers of rattlebell when it keeps failing.
 - `proof-kit-not-found`: a proof, or `bell toolchain install --proof-kit`, needs a [proof kit](/docs/toolchains#proof-kits), and the registry lists none for the toolchain, or `rattlebell.lock` locks none. The fix is `bell toolchain install` once `bell toolchain ls` shows a kit for the toolchain.
 - `proof-kit-not-installed`: the folder of the toolchain in the store holds no proof kit although it should, such as after someone removed files there. The fix is to remove that folder and to install the toolchain again.
-- `host-unsupported`: the machine runs the compiler neither directly nor in Docker: it is x86-64 Linux without AVX2, or Windows, or it has neither Python 3.11 or later nor a Docker that answers. In [Docker](/docs/building#build-in-docker) it also stands for a fault of the x86-64 emulation: Docker runs no x86-64 program, or the emulated processor lacks AVX2.
+- `host-unsupported`: the machine runs the compiler neither directly nor in Docker: it is x86-64 Linux without AVX2, or Windows, or it has neither Python 3.11 or later nor a Docker that answers. In [Docker](/docs/building#build-in-docker) it also stands for a fault of the x86-64 emulation: Docker runs no x86-64 program, or the emulated processor lacks AVX2. For `bell run` it also stands for a program the system refuses to start.
 - `docker-not-found`: the machine runs the compiler in Docker and finds no `docker` on the `PATH`. The fix is to install Docker Desktop, or Docker Engine on Linux.
 - `docker-not-running`: the machine runs the compiler in Docker, and `docker version` reaches no engine. The fix is to start Docker Desktop or the engine; on Linux, a user outside the group `docker` may lack the right to reach it.
-- `docker-run-failed`: for `bell check` or `bell prove`, `docker run` started no container, such as for an image it cannot download. What Docker printed stands before the error. The fix is to mend what it names.
+- `docker-run-failed`: for `bell run`, `bell check`, or `bell prove`, `docker run` started no container, such as for an image it cannot download. What Docker printed stands before the error. The fix is to mend what it names.
 - `build-failed`: the compiler rejects the sources of the project, and the message names each error with its package and its place. The code also stands for a run that something outside the sources stopped, such as Ctrl-C or a full disk, and for a container Docker did not start for `bell build`.
 
 A package that is refused, undecided, or uncheckable is a result of `bell check`, not an error, and so is an open goal or a rejected source of `bell prove`; see [Checking](/docs/checking#the-four-answers) and [Proving](/docs/proving#exit-status).

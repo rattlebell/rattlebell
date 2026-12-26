@@ -11,7 +11,7 @@ import type {
 import type { CommandContext } from '../command.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
-import type { CompilerCommandText, CompilerRoute } from './host.ts';
+import type { CompilerCommandText, CompilerRoute, ProgramRoute } from './host.ts';
 import type { ToolchainInstallParams } from './project-toolchain.ts';
 
 import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
@@ -24,6 +24,7 @@ import { findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { findDockerFault } from './docker/client.ts';
 import {
   buildPythonUnusableError,
+  compilerRouteToProgramRoute,
   findAvx2Fault,
   formatPythonNotice,
   hostToCompilerRoute,
@@ -42,8 +43,8 @@ type OpenedRun<TToolchain extends InstalledToolchain> = {
   proofSystem: ProofSystem;
   // The fields every run of the command shares.
   run: Pick<ProjectRun, 'reportLine'> & { project: ProofProject; toolchain: TToolchain; };
-  // False when the machine does not run a program built for x86-64 Linux.
-  isProgramRunnable: boolean;
+  // For the program a build leaves.
+  programRoute: ProgramRoute;
 };
 
 export type OpenedBuildRun = OpenedRun<InstalledToolchain>;
@@ -202,7 +203,7 @@ const openRun = async <TToolchain extends InstalledToolchain>(
           params.context.report({ kind: 'compiler-output', stream: 'stderr', line: line });
         },
       },
-      isProgramRunnable: isNativeCompilerHost(params.context.host),
+      programRoute: compilerRouteToProgramRoute(route.value, params.context.host),
     },
   };
 };

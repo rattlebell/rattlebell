@@ -108,6 +108,26 @@ const signalProcessGroup = (groupId: number, signal: NodeJS.Signals): void =>
   }
 };
 
+// Hands each of the signals this process receives on, in place of its default, until the function it answers is called.
+export const forwardProcessSignals = (
+  signals: NodeJS.Signals[],
+  forwardSignal: (signal: NodeJS.Signals) => void,
+): () => void =>
+{
+  for (const signal of signals)
+  {
+    process.on(signal, forwardSignal);
+  }
+
+  return () =>
+  {
+    for (const signal of signals)
+    {
+      process.removeListener(signal, forwardSignal);
+    }
+  };
+};
+
 // A child runs downloaded code, such as the compiler or the rules of a Rattle tree, so no variable of bell, such as
 // RATTLEBELL_TOKEN, reaches it.
 export const buildChildProcessEnv = (env: Record<string, string>): Record<string, string> =>
@@ -124,9 +144,9 @@ const SETTLE_AFTER_EXIT_MS = 1000;
 
 // Settles once the process exited and either both line readers closed or SETTLE_AFTER_EXIT_MS passed, so no line is
 // reported after the outcome and a process that left the group cannot hold the run open. The child leads a process
-// group of its own, so each signal reaches the processes it started and kept in the group: every SIGINT bell receives
-// while the child runs, and on the timeout SIGINT, then SIGKILL once the grace passed or the run settles with its output
-// still open.
+// group of its own, so each signal reaches the processes it started and kept in the group: every forwarded signal bell
+// receives while the child runs, and on the timeout SIGINT, then SIGKILL once the grace passed or the run settles with
+// its output still open.
 export const runChildProcess = (params: {
   command: string[];
   folderPath: string;
@@ -136,6 +156,8 @@ export const runChildProcess = (params: {
   timeout: ChildProcessTimeout | null;
   // The user the child runs as; left out, it runs as the user of this process.
   user?: ChildProcessUser;
+  // The signals this process passes on to the child in place of ending by them; left out, SIGINT alone.
+  forwardedSignals?: NodeJS.Signals[];
 }): Promise<ChildProcessOutcome> =>
 {
   const [executablePath, ...childArguments] = params.command;
@@ -181,12 +203,7 @@ export const runChildProcess = (params: {
     };
 
     // The group of the child no longer gets the SIGINT of the terminal.
-    const forwardInterrupt = (): void =>
-    {
-      signalChildGroup('SIGINT');
-    };
-
-    process.on('SIGINT', forwardInterrupt);
+    const stopForwardingSignals = forwardProcessSignals(params.forwardedSignals ?? ['SIGINT'], signalChildGroup);
 
     const timeout = params.timeout;
     const timeoutTimer = timeout === null
@@ -203,7 +220,7 @@ export const runChildProcess = (params: {
 
     const stopWatchingChild = (): void =>
     {
-      process.removeListener('SIGINT', forwardInterrupt);
+      stopForwardingSignals();
 
       if (timeoutTimer !== null)
       {

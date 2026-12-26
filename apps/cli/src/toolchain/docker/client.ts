@@ -77,7 +77,7 @@ export const loadBindMounts = async (
 // Ends the container that has the name of the run, if one does. A removal that fails is reported and stops nothing: a
 // run that follows it ends with the refusal of Docker, which names the container. Answers whether a SIGINT reached bell
 // meanwhile.
-const removeDockerContainer = async (params: {
+export const removeDockerContainer = async (params: {
   run: DockerRun;
   env: Record<string, string>;
   onLine: ChildProcessLineReporter;

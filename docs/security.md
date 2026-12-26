@@ -46,12 +46,14 @@ A project you cloned is someone else's folder. `bell` creates `.rattlebell/` and
 
 Here the protection ends where the trust in a package does: `bell build`, `bell check`, and `bell prove` hand the sources of every package to the compiler, and the last two to the prover as well.
 
-No command starts a program of a package. They run the tool, the compiler, and the prover of the pinned toolchain alone, whose archives `bell` checked against the integrities of the lockfile. But these programs read whatever a package holds, and the publisher of Rattle calls the release an early preview that nobody audited, to be used only on code you trust. A source written to exploit a fault in them can make them do what its author wants.
+None of the three starts a program of a package. They run the tool, the compiler, and the prover of the pinned toolchain alone, whose archives `bell` checked against the integrities of the lockfile. But these programs read whatever a package holds, and the publisher of Rattle calls the release an early preview that nobody audited, to be used only on code you trust. A source written to exploit a fault in them can make them do what its author wants.
 
 What such a source could reach depends on [where the compiler runs](/docs/building#where-the-compiler-runs):
 
 - **Directly on x86-64 Linux**, the programs run with the rights of your user, and nothing holds them back. They could read, change, and delete every file your user can, the token of `bell login` among them, and use the network. `bell` keeps the variables of your shell from them, which is no barrier to the rest.
 - **In Docker**, they run in a container without a network, which mounts the toolchain read-only and the [work folder of the command](/docs/building#where-it-keeps-its-files), and nothing else of your machine. They could still change what the command leaves in that folder: the program `bell build` built, what its next build of the project takes over, and the answer `bell check` gives.
+
+[bell run](/docs/running) builds as `bell build` does and then starts the program of the project, which holds the code of its packages. Directly on x86-64 Linux, that program runs with the rights of your user. In Docker it can change the folder of the project and use the network, and it reaches nothing else of your files. On both it gets the variables of your shell, without those of `bell`.
 
 So for a package you do not trust:
 

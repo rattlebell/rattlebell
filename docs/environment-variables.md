@@ -44,7 +44,7 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 | `NO_COLOR` | Takes the colors of the animated line.                                                                                                                 |
 | `TERM`     | Set to `dumb`: a terminal gets plain lines.                                                                                                            |
 
-`bell build`, `bell check`, and `bell prove` look for `python3` and `docker` on the `PATH`. The compiler they start gets the `PATH` and no other variable of your shell; see [Where the compiler runs](/docs/building#where-the-compiler-runs).
+`bell build`, `bell run`, `bell check`, and `bell prove` look for `python3` and `docker` on the `PATH`. The compiler they start gets the `PATH` and no other variable of your shell; see [Where the compiler runs](/docs/building#where-the-compiler-runs). The program `bell run` starts gets the variables of your shell, but none whose name starts with `RATTLEBELL_`; see [Running](/docs/running#variables-of-the-program).
 
 ## Variables of GitHub Actions
 

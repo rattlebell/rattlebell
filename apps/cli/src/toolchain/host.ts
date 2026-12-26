@@ -42,8 +42,21 @@ export type CompilerRouteContainer = {
 
 export type CompilerRoute = CompilerRouteNative | CompilerRouteContainer;
 
+type ProgramRouteNative = {
+  kind: 'native';
+};
+
+type ProgramRouteContainer = {
+  kind: 'container';
+  user: HostUser;
+};
+
+// How this machine runs a program built for x86-64 Linux. It may do so itself where the compiler, for want of a Python,
+// runs in a container.
+export type ProgramRoute = ProgramRouteNative | ProgramRouteContainer;
+
 // The commands that run the Rattle compiler on this machine.
-export type CompilerCommandText = 'bell build' | 'bell check' | 'bell prove';
+export type CompilerCommandText = 'bell build' | 'bell run' | 'bell check' | 'bell prove';
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 
@@ -100,6 +113,13 @@ export const hostToCompilerRoute = (params: {
       fix: `Run \`${params.commandText}\` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.`,
     },
   };
+};
+
+export const compilerRouteToProgramRoute = (route: CompilerRoute, host: CompilerHost): ProgramRoute =>
+{
+  return route.kind === 'native' || isNativeCompilerHost(host)
+    ? { kind: 'native' }
+    : { kind: 'container', user: route.user };
 };
 
 const formatPythonFault = (python: PythonUnusable): string =>

@@ -10,7 +10,7 @@ const PROGRAM_TEXT = 'the proof system';
 
 const AMD64_EMULATION_COMMAND = 'docker run --privileged --rm tonistiigi/binfmt --install amd64';
 
-const buildDockerUnavailableError = (params: {
+export const buildDockerUnavailableError = (params: {
   outcome: ChildProcessOutcome;
   dockerCommandText: 'docker version' | 'docker run';
   commandText: CompilerCommandText;
@@ -86,17 +86,24 @@ const buildExecFormatError = (commandText: CompilerCommandText, platform: string
   };
 };
 
-const DOCKER_RUN_FAILED_MIN_EXIT_CODE = 125;
+// Docker started no container, and from the next code up to the last one no program in it.
+export const DOCKER_RUN_FAILED_EXIT_CODE = 125;
 const DOCKER_RUN_FAILED_MAX_EXIT_CODE = 127;
 
-const buildRunRefusedError = (commandText: CompilerCommandText, exitCode: number): BellError =>
+export const buildRunRefusedError = (params: {
+  commandText: CompilerCommandText;
+  // What the container was to run, in the middle of the sentence.
+  subject: string;
+  exitCode: number;
+}): BellError =>
 {
   return {
     // docs/errors.md names a container Docker did not start for bell build as build-failed.
-    code: commandText === 'bell build' ? 'build-failed' : 'docker-run-failed',
-    message: `Docker could not run ${PROGRAM_TEXT} in the container: docker run exited with the code ${exitCode}.`,
+    code: params.commandText === 'bell build' ? 'build-failed' : 'docker-run-failed',
+    message:
+      `Docker could not run ${params.subject} in the container: docker run exited with the code ${params.exitCode}.`,
     fix:
-      `Read the Docker output ${commandText} reported before this error, fix its cause, then run \`${commandText}\` again.`,
+      `Read the Docker output ${params.commandText} reported before this error, fix its cause, then run \`${params.commandText}\` again.`,
   };
 };
 
@@ -140,11 +147,18 @@ export const dockerRunOutcomeToEnd = (params: {
   }
 
   if (
-    params.outcome.exitCode >= DOCKER_RUN_FAILED_MIN_EXIT_CODE
+    params.outcome.exitCode >= DOCKER_RUN_FAILED_EXIT_CODE
     && params.outcome.exitCode <= DOCKER_RUN_FAILED_MAX_EXIT_CODE
   )
   {
-    return { success: false, error: buildRunRefusedError(params.commandText, params.outcome.exitCode) };
+    return {
+      success: false,
+      error: buildRunRefusedError({
+        commandText: params.commandText,
+        subject: PROGRAM_TEXT,
+        exitCode: params.outcome.exitCode,
+      }),
+    };
   }
 
   return { success: true, value: params.outcome };

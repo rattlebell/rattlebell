@@ -1,10 +1,9 @@
-import { chmod, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { BuildOutcome, ProjectRun } from '@rattlebell/proof-system/proof-system';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 
@@ -15,7 +14,7 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
-import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import { buildSpecProgram, createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildCommand } from './build.ts';
 
@@ -25,16 +24,6 @@ vi.mock('../lib/project-files.ts', { spy: true });
 const INPUT = { options: {}, positionals: [] };
 const APP = packageNameSchema.parse('app');
 const GEOMETRY = packageNameSchema.parse('geometry');
-
-// Leaves the program where the proof system does, below its work folder.
-const buildSpecProgram = async (run: ProjectRun, content: string): Promise<BellResult<BuildOutcome>> =>
-{
-  const programFilePath = join(run.workFolderPath, 'program');
-  await writeFile(programFilePath, content);
-  await chmod(programFilePath, 0o755);
-
-  return { success: true, value: { kind: 'built', programFilePath: programFilePath } };
-};
 
 describe('buildCommand', () =>
 {

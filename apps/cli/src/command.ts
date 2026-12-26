@@ -43,18 +43,41 @@ export type CommandEventCompilerOutput = {
   line: string;
 };
 
+// A line of the program bell run started, under --json alone: else the program writes to the streams of bell itself.
+type CommandEventProgramOutput = {
+  kind: 'program-output';
+  stream: 'stdout' | 'stderr';
+  line: string;
+};
+
 // What a command shows while it runs, and the notice of a newer bell, which runBell shows after the outcome; the folder
 // terminal alone writes them.
 export type CommandEvent =
   | CommandEventNotice
   | CommandEventDeviceCode
   | CommandEventActivity
-  | CommandEventCompilerOutput;
+  | CommandEventCompilerOutput
+  | CommandEventProgramOutput;
 
 export type ReportCommandEvent = (event: CommandEvent) => void;
 
 // Shows the question and answers the line the person typed, the empty text when they ended the input without one.
 export type AskPerson = (question: string) => Promise<string>;
+
+// The streams of bell as a program bell starts takes them over.
+export type ProgramStreams = {
+  // Whether stdin and stdout are both a terminal.
+  isInteractive: boolean;
+  // Whether a terminal stands behind one of the streams, which sends Ctrl+C to bell and the program alike.
+  isInterruptShared: boolean;
+};
+
+export type ProgramTerminal = ProgramStreams & {
+  // Takes off the screen what bell keeps there, before the program writes to it.
+  release: () => void;
+  // Writes a line of bell on stderr while the program runs.
+  writeLine: (text: string) => void;
+};
 
 export type CommandContext = {
   cwd: string;
@@ -86,6 +109,8 @@ export type CommandContext = {
   report: ReportCommandEvent;
   // null when no person reads and answers at a terminal, as under --json and in CI.
   askPerson: AskPerson | null;
+  // null under --json, whose streams hold the events and the outcome alone.
+  programTerminal: ProgramTerminal | null;
 };
 
 // An option whose description has no default is null when the arguments leave it out.

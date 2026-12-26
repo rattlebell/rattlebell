@@ -43,7 +43,7 @@ bell toolchain install [<pin>] [--proof-kit]
 
 `bell toolchain install` installs a toolchain into the store and pins it in the project. It takes the pin you name; without one, the pin of `rattlebell.json`; without that, the newest release the registry lists. Outside a project it only fills the store.
 
-You need it to pin a toolchain or to change the pin. `bell build`, `bell check`, and `bell prove` download by themselves what they need of the toolchain the lockfile names. Run `bell toolchain install --proof-kit` to have all of it before you go offline.
+You need it to pin a toolchain or to change the pin. `bell build`, `bell run`, `bell check`, and `bell prove` download by themselves what they need of the toolchain the lockfile names. Run `bell toolchain install --proof-kit` to have all of it before you go offline.
 
 A toolchain the store holds under the hashes of the lockfile is taken as it stands, without asking the registry. Before a download, the command compares the lockfile with the registry, and ends with `integrity-mismatch` where the two hold different hashes for the same release. It does so too, download or not, while the lockfile locks no proof kit, since it then asks the registry for one. It checks the SHA-256 of each archive it downloads, and only then unpacks it. It works on every machine, also where the compiler cannot run.
 

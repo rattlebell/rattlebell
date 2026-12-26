@@ -353,7 +353,7 @@ describe('runChildProcess', () =>
       {
         if (line.line === 'started')
         {
-          process.emit('SIGINT');
+          process.emit('SIGINT', 'SIGINT');
         }
       },
     });

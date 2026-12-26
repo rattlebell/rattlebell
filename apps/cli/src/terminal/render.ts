@@ -55,6 +55,7 @@ const formatUnstrippedEventText = (event: CommandEvent): string =>
     case 'activity':
       return formatActivityText(event);
     case 'compiler-output':
+    case 'program-output':
       return event.line;
   }
 };
