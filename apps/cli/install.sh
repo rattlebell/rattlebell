@@ -170,7 +170,7 @@ link_commands() {
     say '#!/bin/sh'
     # bell names itself as it was called, and the path of its script does not say so.
     say "export RATTLEBELL_CALLED_AS=\"\${0##*/}\""
-    say "exec$(quote_for_shell "$node") $(quote_for_shell "$package_folder/dist/bell.mjs") \"\$@\""
+    say "exec $(quote_for_shell "$node") $(quote_for_shell "$package_folder/dist/bell.mjs") \"\$@\""
   } >"$staging_folder/bell"
   chmod 755 "$staging_folder/bell"
   RATTLEBELL_UPDATE_NOTICE=off "$staging_folder/bell" --version >/dev/null || fail "bell $version does not start."
