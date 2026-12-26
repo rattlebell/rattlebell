@@ -42,19 +42,8 @@ export type CompilerRouteContainer = {
 
 export type CompilerRoute = CompilerRouteNative | CompilerRouteContainer;
 
-type CompilerCommand = {
-  // Relative to the folder of the project.
-  outputFolderPath: string;
-};
-
 // The commands that run the Rattle compiler on this machine.
-export const compilerCommands = {
-  'bell build': { outputFolderPath: '.rattlebell/build' },
-  'bell check': { outputFolderPath: '.rattlebell/check' },
-  'bell prove': { outputFolderPath: '.rattlebell/prove' },
-} as const satisfies Record<string, CompilerCommand>;
-
-export type CompilerCommandText = keyof typeof compilerCommands;
+export type CompilerCommandText = 'bell build' | 'bell check' | 'bell prove';
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 
