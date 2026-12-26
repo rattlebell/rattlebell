@@ -12,6 +12,7 @@ import {
   attemptFileSystemCallTolerating,
   createFileWhole,
   createFolder,
+  createProjectFolder,
   deleteFiles,
   deleteFolderTree,
   emptyFolder,
@@ -132,6 +133,58 @@ describe('createFolder', () =>
 
     expect(error.code).toBe('file-system-failed');
     expect(error.message).toBe(`rattlebell could not create the folder ${filePath}: the file system answered EEXIST.`);
+  });
+});
+
+describe('createProjectFolder', () =>
+{
+  it('creates the folder with its missing steps and accepts one that stands', async () =>
+  {
+    const params = { projectFolderPath: testFolderPath, folderPath: join(testFolderPath, '.rattlebell', 'crates') };
+
+    expect(await createProjectFolder(params)).toEqual({ success: true, value: null });
+    expect(await readdir(params.folderPath)).toEqual([]);
+    expect(await createProjectFolder(params)).toEqual({ success: true, value: null });
+  });
+
+  it.each([
+    { title: 'the first step', linkPath: '.rattlebell' },
+    { title: 'the folder itself', linkPath: '.rattlebell/crates' },
+    { title: 'the folder itself that leads nowhere', linkPath: '.rattlebell/crates', isTargetMissing: true },
+  ])('refuses a link in the place of $title and creates nothing behind it', async (testCase) =>
+  {
+    const outsideFolderPath = await createTemporaryFolder();
+    const targetPath = testCase.isTargetMissing === true ? join(outsideFolderPath, 'missing') : outsideFolderPath;
+    const linkPath = join(testFolderPath, testCase.linkPath);
+
+    await mkdir(join(linkPath, '..'), { recursive: true });
+    await symlink(targetPath, linkPath);
+
+    const error = getSpecError(
+      await createProjectFolder({
+        projectFolderPath: testFolderPath,
+        folderPath: join(testFolderPath, '.rattlebell', 'crates'),
+      }),
+    );
+
+    expect(error.code).toBe('project-folder-linked');
+    expect(error.message).toContain(`A link stands at ${linkPath}`);
+    expect(await readdir(outsideFolderPath)).toEqual([]);
+  });
+
+  it('refuses a file in the place of a step', async () =>
+  {
+    await writeFile(join(testFolderPath, '.rattlebell'), '');
+
+    const error = getSpecError(
+      await createProjectFolder({
+        projectFolderPath: testFolderPath,
+        folderPath: join(testFolderPath, '.rattlebell', 'crates'),
+      }),
+    );
+
+    expect(error.code).toBe('project-folder-linked');
+    expect(error.message).toContain(`A file stands at ${join(testFolderPath, '.rattlebell')}`);
   });
 });
 
