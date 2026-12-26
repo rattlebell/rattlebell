@@ -1,5 +1,5 @@
 import type { BellError } from '@rattlebell/contract/errors';
-import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
+import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { DependencyListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
@@ -54,7 +54,7 @@ const buildNotInGraphError = (params: {
   };
 };
 
-const collectDependentNamesByName = (packages: Lockfile['packages']): Map<PackageName, PackageName[]> =>
+const collectDependentNamesByName = (packages: LockfileFormat2['packages']): Map<PackageName, PackageName[]> =>
 {
   const dependentNamesByName = new Map<PackageName, PackageName[]>();
 
@@ -89,7 +89,7 @@ const compareChains = (left: WhyChainLink[], right: WhyChainLink[]): number =>
 // Every chain without a repeated package from a direct dependency of the project to the target.
 const findDependencyChains = (params: {
   rootDependencyNames: PackageName[];
-  packages: Lockfile['packages'];
+  packages: LockfileFormat2['packages'];
   targetName: PackageName;
 }): WhyChainLink[][] =>
 {

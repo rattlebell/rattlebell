@@ -6,13 +6,13 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
-import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecCrateManifest,
   buildSpecCrateManifestRecord,
   buildSpecRegistryEntry,
   SPEC_INTEGRITY,
-} from '../testing/project-crates.ts';
+} from '../testing/bazel-plan-crates.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { orderProjectCrates, planBuild } from './build-plan.ts';
 
 const SPEC_RATTLE_HOME = '/opt/rattle';

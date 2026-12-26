@@ -26,20 +26,16 @@ import type { UpdateNoticeSources } from './update-notice/notice.ts';
 
 import { buildInvalidArgumentsError, buildParseArgsOptions, listCommandNames } from './command.ts';
 import { commands } from './commands/index.ts';
+import { COMPILERS_FOLDER_NAME, createCompilerStore } from './lib/compiler-store.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials.ts';
 import { readProcessEnvironment } from './lib/process-environment.ts';
 import { buildRegistryClient, parseRegistryUrl } from './lib/registry.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
 import { formatTextColumns } from './lib/text-columns.ts';
-import {
-  createProofKitStore,
-  createToolchainStore,
-  PROOF_KITS_FOLDER_NAME,
-  TOOLCHAINS_FOLDER_NAME,
-} from './lib/toolchain-store.ts';
 import { createAskPerson, createTerminalRenderer, isPersonReadingStderr } from './terminal/index.ts';
 import { findProcessScreen, findProcessTerminalInput, processTerminalOutput } from './terminal/process-terminal.ts';
-import { compilerCommands } from './toolchain/host.ts';
+import { createRouteProofSystem } from './toolchain/proof-system.ts';
+import { loadPythonProbe } from './toolchain/python-probe.ts';
 import { createUpdateNoticeSources, NPM_DIST_TAGS_URL, startUpdateNotice } from './update-notice/notice.ts';
 import {
   askedVersionPace,
@@ -102,11 +98,6 @@ const buildOptionHelpRows = (options: CommandOptions): HelpRow[] =>
   });
 };
 
-// Such as "bell build, bell check, and bell prove".
-const compilerCommandChoices = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(
-  Object.keys(compilerCommands),
-);
-
 const environmentHelpRows: HelpRow[] = [
   { label: 'RATTLEBELL_TOKEN', text: 'A token that stands before the stored login, for a run in CI.' },
   { label: 'RATTLEBELL_REGISTRY', text: 'The registry, when --registry is left out.' },
@@ -116,10 +107,6 @@ const environmentHelpRows: HelpRow[] = [
   },
   { label: 'RATTLEBELL_ANIMATION', text: 'Set to off for plain lines on a terminal, in place of the animated line.' },
   { label: 'RATTLEBELL_UPDATE_NOTICE', text: 'Set to off to stop the check for a newer bell and its notice.' },
-  {
-    label: 'RATTLE_HOME',
-    text: `The folder of the Rattle tree that ${compilerCommandChoices} use, before any pinned toolchain.`,
-  },
 ];
 
 const formatGeneralHelp = (commandEntries: CommandEntry[]): string =>
@@ -494,12 +481,21 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       fetch: fetch,
       credentials: credentials,
       store: createPackageStore(join(rattlebellHomePath, STORE_FOLDER_NAME)),
-      toolchains: createToolchainStore(join(rattlebellHomePath, TOOLCHAINS_FOLDER_NAME)),
-      proofKits: createProofKitStore(join(rattlebellHomePath, PROOF_KITS_FOLDER_NAME)),
+      compilers: createCompilerStore(join(rattlebellHomePath, COMPILERS_FOLDER_NAME)),
+      buildProofSystem: (run) =>
+      {
+        return createRouteProofSystem({
+          route: run.route,
+          commandText: run.commandText,
+          platform: process.platform,
+          env: params.env,
+        });
+      },
       host: {
         platform: process.platform,
         arch: process.arch,
         loadCpuInfoText: loadCpuInfoText,
+        loadPythonProbe: () => loadPythonProbe(params.env),
         user: findProcessUser(),
       },
       now: () => new Date(),
