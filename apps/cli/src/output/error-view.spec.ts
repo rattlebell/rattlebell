@@ -18,7 +18,7 @@ const drawSpecError = (
 
 const dockerError: BellError = {
   code: 'docker-not-running',
-  message: '`docker version` exited with code 1',
+  message: '`docker version` exited with the code 1',
   fix: 'Start Docker, then run `bell build` again.',
 };
 
@@ -47,7 +47,7 @@ describe('buildErrorBlocks', () =>
   ✗ Docker is not running
     Start Docker Desktop, then run it again
 
-  docker version exited with code 1
+  docker version exited with the code 1
   Start Docker, then run b build again.
 
   Next   b build

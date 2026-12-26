@@ -572,7 +572,7 @@ warning  Could not check 2 packages for a yank or the platform checks
 
   ▲ 1 version is younger than the minimum release age
     To take @acme/file_path 1.2.4 now, add "acme__*" to minimumReleaseAgeExclude in
-    rattlebell.json, then run bell update @acme/file_path.
+    rattlebell.json, then run b update @acme/file_path.
 
   Next   b build
 `,
@@ -591,7 +591,7 @@ warning  No longer in need of a waiver: 2 packages
 warning  Passed over versions of 1 package
   took @acme/file_path 1.2.0, passed over 1.3.0 (its check at the platform still runs), 1.2.5 (yanked), 1.2.4 (proved, but younger than the minimum release age until 2026-12-24T00:00:00.000Z, in 2 hours), 1.2.3 (the platform accepted http 1.0.0 only with json 1.0.0), 1.2.2 (accepted at the platform, but its registry does not list with which dependencies)
 warning  1 version is younger than the minimum release age
-  To take @acme/file_path 1.2.4 now, add "acme__*" to minimumReleaseAgeExclude in rattlebell.json, then run bell update @acme/file_path.
+  To take @acme/file_path 1.2.4 now, add "acme__*" to minimumReleaseAgeExclude in rattlebell.json, then run \`bell update @acme/file_path\`.
 `,
     });
   });

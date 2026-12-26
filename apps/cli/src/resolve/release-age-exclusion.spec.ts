@@ -51,7 +51,7 @@ describe('buildReleaseAgeExclusion and formatReleaseAgeExclusion', () =>
     const text = formatExclusion(buildSpecManifest({ json: '^1.0.0' }), buildHold({ versions: { json: '1.1.0' } }));
 
     expect(text).toBe(
-      'To take json 1.1.0 now, add "json" to minimumReleaseAgeExclude in rattlebell.json, then run bell update json.',
+      'To take json 1.1.0 now, add "json" to minimumReleaseAgeExclude in rattlebell.json, then run `bell update json`.',
     );
   });
 
@@ -60,7 +60,7 @@ describe('buildReleaseAgeExclusion and formatReleaseAgeExclusion', () =>
     const text = formatExclusion(buildSpecManifest({ json: '^0.1.0' }), buildHold({ versions: { json: '0.2.0' } }));
 
     expect(text).toBe(
-      'To take json 0.2.0 now, add "json" to minimumReleaseAgeExclude in rattlebell.json, then run bell add json@^0.2.0.',
+      'To take json 0.2.0 now, add "json" to minimumReleaseAgeExclude in rattlebell.json, then run `bell add json@^0.2.0`.',
     );
   });
 
@@ -69,7 +69,7 @@ describe('buildReleaseAgeExclusion and formatReleaseAgeExclusion', () =>
     const manifest = buildSpecManifest({}, { unsafeDependencies: { json: '^0.1.0' } });
     const text = formatExclusion(manifest, buildHold({ versions: { json: '0.2.0' } }));
 
-    expect(text).toContain('then run bell add json@^0.2.0 --unsafe.');
+    expect(text).toContain('then run `bell add json@^0.2.0 --unsafe`.');
   });
 
   it('names every package below that is too young as well, those of one scope by the scope alone', () =>
@@ -83,7 +83,7 @@ describe('buildReleaseAgeExclusion and formatReleaseAgeExclusion', () =>
     );
 
     expect(text).toBe(
-      'To take @acme/tls 0.1.1 now, add "acme__*", "json" to minimumReleaseAgeExclude in rattlebell.json, then run bell update @acme/tls.',
+      'To take @acme/tls 0.1.1 now, add "acme__*", "json" to minimumReleaseAgeExclude in rattlebell.json, then run `bell update @acme/tls`.',
     );
   });
 
@@ -96,7 +96,7 @@ describe('buildReleaseAgeExclusion and formatReleaseAgeExclusion', () =>
     );
 
     expect(text).toBe(
-      'To take @acme/aa 1.1.0, @acme/bb 1.1.0, @acme/cc 1.1.0, @acme/dd 1.1.0, @acme/ee 1.1.0, and 2 more now, add "acme__*" to minimumReleaseAgeExclude in rattlebell.json, then run bell update.',
+      'To take @acme/aa 1.1.0, @acme/bb 1.1.0, @acme/cc 1.1.0, @acme/dd 1.1.0, @acme/ee 1.1.0, and 2 more now, add "acme__*" to minimumReleaseAgeExclude in rattlebell.json, then run `bell update`.',
     );
   });
 });

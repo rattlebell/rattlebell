@@ -14,7 +14,7 @@ On a terminal, `bell` names the fault, what to do about it, and the command that
 
 ```text
 error  docker-not-running
-cause  `docker version` exited with code 1
+cause  `docker version` exited with the code 1
 fix    Start Docker, wait until `docker version` shows a Server, then run `bell build` again.
 ```
 

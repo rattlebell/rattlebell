@@ -261,10 +261,10 @@ describe('toolchainInstallCommand', () =>
     });
     expect(drawSpecResult(toolchainInstallCommand, result)).toEqual({
       person: `
-  ✓ ${NEWEST_TEXT}       downloaded
+  ✓ ${NEWEST_TEXT}     downloaded
   ✓ rattlebell.json and rattlebell.lock   written
 `,
-      plain: `${NEWEST_TEXT}      downloaded
+      plain: `${NEWEST_TEXT}    downloaded
 rattlebell.json and rattlebell.lock  written
 `,
     });
@@ -410,8 +410,8 @@ describe('toolchainInstallCommand --proof-kit', () =>
       writtenFileNames: [LOCKFILE_FILE_NAME],
     });
     expect(drawSpecResult(toolchainInstallCommand, result).plain).toBe(`${NEWEST_TEXT}  downloaded
-Proof kit                            downloaded
-rattlebell.lock                      written
+Proof kit                          downloaded
+rattlebell.lock                    written
 `);
     expect(await world.compilers.has(NEWEST_LOCKED)).toBe(true);
   });
@@ -426,7 +426,7 @@ rattlebell.lock                      written
     expect(result).toMatchObject({ installed: false, proofKit: { installed: true } });
     expect(drawSpecResult(toolchainInstallCommand, result).person).toBe(`
   ✓ ${NEWEST_TEXT}   in the store already
-  ✓ Proof kit                             downloaded
+  ✓ Proof kit                           downloaded
 `);
   });
 
@@ -744,9 +744,11 @@ ${OLDER_PIN}  installed      installed      pinned by this project
     const result = getSpecValue(await runLs(world));
 
     expect(result.toolchains).toMatchObject([{ proofKit: 'none', pinned: null }]);
-    expect(drawSpecResult(toolchainLsCommand, result).plain).toBe(`Toolchain                          State          Proof kit
+    expect(drawSpecResult(toolchainLsCommand, result).plain).toBe(
+      `Toolchain                          State          Proof kit
 ${SPEC_PIN}  not installed  none
-`);
+`,
+    );
   });
 
   it('says that there is none yet', async () =>
