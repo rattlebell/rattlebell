@@ -188,7 +188,7 @@ describe('cargoIndexOriginSchema', () =>
     'http://rattlebell.com',
     'https://localhost',
     'https://127.0.0.1',
-    'https://Rattlebell.com',
+    'https://EXAMPLE.com',
     'https://rattlebell.com:8443',
     'https://user@rattlebell.com',
     'https://rattlebell.com/',

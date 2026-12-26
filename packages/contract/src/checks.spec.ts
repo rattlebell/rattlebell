@@ -435,6 +435,18 @@ describe('packageCheckSchema', () =>
     },
   );
 
+  it('keeps the proof system of an accepted check', () =>
+  {
+    const check = {
+      compiler: compiler,
+      state: 'accepted',
+      acceptedCombinations: [{}],
+      proofSystem: provenance.proofSystem,
+    };
+
+    expect(packageCheckSchema.parse(check)).toEqual(check);
+  });
+
   it('refuses an accepted check that does not say with which combinations', () =>
   {
     expect(packageCheckSchema.safeParse({ compiler: compiler, state: 'accepted' }).success).toBe(false);
