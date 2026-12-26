@@ -157,7 +157,7 @@ With `--json`, the outcome says what the check was made with, and holds one entr
 ```
 
 - `target` is the target every crate was built for.
-- `provenance` names the rule of the check, the integrities of the archives the toolchain and its proof kit were installed from, and the version of `bell`. The rule is a number that rises whenever `accepted` comes to mean more; see [What the platform checks](/docs/platform-checks#what-the-platform-checks). Both integrities are `null` for the tree of `RATTLE_HOME`, which no archive gave, and that of the proof kit also where the store holds no record of it.
+- `provenance` names the rule of the check, the integrities of the archives the toolchain and its proof kit were installed from, and the version of `bell`. The rule is a number that rises whenever `accepted` comes to mean more, and is 2 today: a program that links the library gets its verdict too, and nothing the library rests on stands open, neither an item of an `extern "Rattle"` block nor a function of another language, used or not. Rule 1 asked for the steps of the package itself alone. Both integrities are `null` for the tree of `RATTLE_HOME`, which no archive gave, and that of the proof kit also where the store holds no record of it.
 
 `goals` stands beside a refusal of the kind `goal-failed` and holds every goal of the failed step, at most 100, the one of the `refusal` first.
 

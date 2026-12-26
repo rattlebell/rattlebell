@@ -64,7 +64,7 @@ const findPublishedVersion = (document: PackageDocument | null, version: Version
 // The versions a check proves together, as the registry lists them now, or why it cannot prove them. A dependency the
 // check does not name and a package nothing depends on are for buildProofProject to find, which reads the manifest of
 // each package.
-export const buildCheckGraph = (params: {
+export const listCheckedVersions = (params: {
   combination: DependencyCombination;
   // One for each package of the combination.
   documents: PackageDocument[];

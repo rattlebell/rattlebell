@@ -14,7 +14,7 @@ import {
   textName,
   textVersion,
 } from '../checked-packages.fixtures.ts';
-import { buildCheckCombination, buildCheckGraph } from './graph.ts';
+import { buildCheckCombination, listCheckedVersions } from './versions.ts';
 
 const queuedAt = '2026-12-20T10:00:00.000Z';
 
@@ -89,11 +89,11 @@ describe('buildCheckCombination', () =>
   });
 });
 
-describe('buildCheckGraph', () =>
+describe('listCheckedVersions', () =>
 {
   it('answers the listed integrity and size of each version', () =>
   {
-    const versions = buildCheckGraph({
+    const versions = listCheckedVersions({
       combination: combination,
       documents: [buildParserDocument('^2.0.0'), buildSpecPackageDocument(textPackage)],
     });
@@ -112,7 +112,7 @@ describe('buildCheckGraph', () =>
     { title: 'was unpublished', documents: [buildSpecPackageDocument(textPackage, 'unpublished')] },
   ])('fails for a version that $title', (testCase) =>
   {
-    const versions = buildCheckGraph({
+    const versions = listCheckedVersions({
       combination: combination,
       documents: [buildParserDocument('^2.0.0'), ...testCase.documents],
     });
@@ -125,7 +125,7 @@ describe('buildCheckGraph', () =>
 
   it('fails for a version outside the range a package of the check declares', () =>
   {
-    const versions = buildCheckGraph({
+    const versions = listCheckedVersions({
       combination: combination,
       documents: [buildParserDocument('^3.0.0'), buildSpecPackageDocument(textPackage)],
     });
@@ -138,7 +138,7 @@ describe('buildCheckGraph', () =>
 
   it('leaves a dependency the check does not name to the reading of the packages', () =>
   {
-    const versions = buildCheckGraph({
+    const versions = listCheckedVersions({
       combination: { [parserName]: parserVersion },
       documents: [buildParserDocument('^2.0.0')],
     });

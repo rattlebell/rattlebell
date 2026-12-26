@@ -5,7 +5,7 @@ import type { Result } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
 
 import type { CheckDeadlines } from './check/deadline.ts';
-import type { CheckedVersion } from './check/graph.ts';
+import type { CheckedVersion } from './check/versions.ts';
 import type { CheckerEnvironment } from './checker/environment.ts';
 import type { CheckerLog } from './checker/log.ts';
 import type { CheckerUser } from './checker/user.ts';
@@ -29,8 +29,8 @@ import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { cargoRattleIdentity } from '@rattlebell/proof-system/cargo-rattle';
 
 import { getCheckDeadlines, getProverTimeout } from './check/deadline.ts';
-import { buildCheckCombination, buildCheckGraph } from './check/graph.ts';
 import { buildResultDocument } from './check/result-document.ts';
+import { buildCheckCombination, listCheckedVersions } from './check/versions.ts';
 import { buildCheckerHomePaths, runAsCheckerUser } from './checker/user.ts';
 import { loadProvingToolchain } from './load-proving-toolchain.ts';
 import { parseProverAnswer } from './prover-job.ts';
@@ -77,7 +77,7 @@ const measureStep = async <T>(run: PlatformCheckRunParams, step: CheckStep, call
   return value;
 };
 
-const loadCheckGraph = async (check: ListedCheck): Promise<Result<CheckedVersion[], string>> =>
+const loadCheckedVersions = async (check: ListedCheck): Promise<Result<CheckedVersion[], string>> =>
 {
   const checkRun = await check.registryClient.packages.getCheckRun({
     name: check.run.environment.name,
@@ -114,7 +114,7 @@ const loadCheckGraph = async (check: ListedCheck): Promise<Result<CheckedVersion
     };
   }
 
-  return buildCheckGraph({ combination: combination.value, documents: documents.value });
+  return listCheckedVersions({ combination: combination.value, documents: documents.value });
 };
 
 // The runner compares each tarball with its integrity and reads no entry of it.
@@ -175,15 +175,16 @@ const spoolTarballs = async (params: {
   return { success: true, value: packages };
 };
 
-// The tarballs and the job belong to root, and the two folders the prover process writes to belong to its user.
-const createProverJob = async (params: {
+// Puts into the home of the checker user what the prover process reads, the verified tarballs and its job, which belong
+// to root, and the two folders it writes to, which belong to that user.
+const prepareProverInput = async (params: {
   check: ListedCheck;
   versions: CheckedVersion[];
   toolchainFolderPath: string;
 }): Promise<Result<null, string>> =>
 {
   const paths = buildCheckerHomePaths(params.check.run.checkerUser.home);
-  const created = await attemptSystemCall(async (): Promise<Result<null, string>> =>
+  const prepared = await attemptSystemCall(async (): Promise<Result<null, string>> =>
   {
     await mkdir(paths.tarballsFolderPath);
 
@@ -222,9 +223,9 @@ const createProverJob = async (params: {
     return { success: true, value: null };
   });
 
-  return created.success
-    ? created.value
-    : { success: false, error: `the job of the prover process could not be written: ${created.error.code}` };
+  return prepared.success
+    ? prepared.value
+    : { success: false, error: `the input of the prover process could not be written: ${prepared.error.code}` };
 };
 
 const runProver = async (check: ListedCheck): Promise<CheckAnswer> =>
@@ -275,7 +276,7 @@ const runProver = async (check: ListedCheck): Promise<CheckAnswer> =>
 
 const proveCheck = async (check: ListedCheck): Promise<CheckAnswer> =>
 {
-  const versions = await loadCheckGraph(check);
+  const versions = await loadCheckedVersions(check);
 
   if (!versions.success)
   {
@@ -299,18 +300,18 @@ const proveCheck = async (check: ListedCheck): Promise<CheckAnswer> =>
     return buildNoVerdictAnswer(toolchainFolderPath.error);
   }
 
-  const job = await measureStep(check.run, 'tarballs', () =>
+  const proverInput = await measureStep(check.run, 'tarballs', () =>
   {
-    return createProverJob({
+    return prepareProverInput({
       check: check,
       versions: versions.value,
       toolchainFolderPath: toolchainFolderPath.value,
     });
   });
 
-  if (!job.success)
+  if (!proverInput.success)
   {
-    return buildNoVerdictAnswer(job.error);
+    return buildNoVerdictAnswer(proverInput.error);
   }
 
   return measureStep(check.run, 'proof', () =>

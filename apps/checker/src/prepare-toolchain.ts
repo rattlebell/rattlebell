@@ -47,6 +47,8 @@ export const prepareToolchain = async (compilerKeyText: string): Promise<number>
     return 1;
   }
 
+  // The build of an image has no settings of a check. The folder is named by the hashes of its archives, so a check with
+  // another registry takes it only where that registry lists the same archives.
   const registryClient = createRegistryClient({ baseUrl: PRODUCTION_ORIGIN, fetch: fetch, token: null });
   const toolchain = await loadProvingToolchain(registryClient, compilerKeyToIdentity(compilerKey.data));
 
