@@ -7,9 +7,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   buildCountingSource,
-  buildFileEntryBlocks,
+  buildFixtureEntryBlocks,
   buildGzipTarball,
-  buildPaxSizeBlock,
+  buildPaxBlock,
   buildRawGzipTarball,
   buildToolchainTarball,
   removeTemporaryFolders,
@@ -99,6 +99,30 @@ describe('walkArchive', () =>
       { path: 'README.md', kind: 'file', sizeBytes: 6, isExecutable: false },
       { path: 'src/', kind: 'directory', sizeBytes: 0, isExecutable: true },
       { path: 'src/lib.rt', kind: 'file', sizeBytes: 12, isExecutable: false },
+    ]);
+  });
+
+  it('tells a link to its own folder, with its target, from every other link', async () =>
+  {
+    const walked = await walkArchive({
+      source: Readable.from([
+        buildToolchainTarball([
+          { path: 'std/core.rts', type: 'SymbolicLink', mode: 0o777, body: 'core.rto' },
+          { path: 'core', type: 'SymbolicLink', mode: 0o777, body: 'core.rto' },
+          { path: 'std/up', type: 'SymbolicLink', mode: 0o777, body: '../core.rto' },
+          { path: 'std/root', type: 'SymbolicLink', mode: 0o777, body: '/etc/passwd' },
+        ]),
+      ]),
+      limits: ROOMY_LIMITS,
+      compression: 'gzip',
+      visitor: buildSkippingVisitor(),
+    });
+
+    expect(walked.success ? walked.value.entries : walked.failure).toEqual([
+      { path: 'std/core.rts', kind: 'sibling-link', sizeBytes: 0, isExecutable: true, targetPath: 'std/core.rto' },
+      { path: 'core', kind: 'sibling-link', sizeBytes: 0, isExecutable: true, targetPath: 'core.rto' },
+      { path: 'std/up', kind: 'link', sizeBytes: 0, isExecutable: true },
+      { path: 'std/root', kind: 'link', sizeBytes: 0, isExecutable: true },
     ]);
   });
 
@@ -336,9 +360,9 @@ describe('walkArchive', () =>
   {
     const tarball = buildRawGzipTarball({
       blocks: [
-        buildPaxSizeBlock({ sizeBytes: 1, isGlobal: true }),
-        buildPaxSizeBlock({ sizeBytes: 64 * 1024, isGlobal: false }),
-        ...buildFileEntryBlocks({ path: 'big.md', body: Buffer.alloc(64 * 1024, 'a') }),
+        buildPaxBlock({ fields: { size: 1 }, isGlobal: true }),
+        buildPaxBlock({ fields: { size: 64 * 1024 }, isGlobal: false }),
+        ...buildFixtureEntryBlocks({ path: 'big.md', type: 'File', mode: 0o644, body: 'a'.repeat(64 * 1024) }),
       ],
     });
 
@@ -362,8 +386,8 @@ describe('walkArchive', () =>
   {
     const tarball = buildRawGzipTarball({
       blocks: [
-        buildPaxSizeBlock({ sizeBytes: 1.5, isGlobal: false }),
-        ...buildFileEntryBlocks({ path: 'a.md', body: Buffer.from('a') }),
+        buildPaxBlock({ fields: { size: 1.5 }, isGlobal: false }),
+        ...buildFixtureEntryBlocks({ path: 'a.md', type: 'File', mode: 0o644, body: 'a' }),
       ],
     });
 
@@ -375,6 +399,28 @@ describe('walkArchive', () =>
     });
 
     expect(walked.success ? null : walked.failure.reason).toBe('unreadable');
+  });
+
+  it('fails unreadable for a file with the link target of a global pax header', async () =>
+  {
+    const tarball = buildRawGzipTarball({
+      blocks: [
+        buildPaxBlock({ fields: { linkpath: 'src' }, isGlobal: true }),
+        ...buildFixtureEntryBlocks({ path: 'src/lib.rt', type: 'File', mode: 0o644, body: 'fn main() {}' }),
+      ],
+    });
+
+    const walked = await walkArchive({
+      source: Readable.from([tarball]),
+      limits: ROOMY_LIMITS,
+      compression: 'gzip',
+      visitor: buildSkippingVisitor(),
+    });
+
+    expect(walked.success ? null : walked.failure).toEqual({
+      reason: 'unreadable',
+      cause: 'an entry that is no link declares a link target',
+    });
   });
 
   it('fails source-failed for a source that errors midway', async () =>

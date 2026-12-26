@@ -1,10 +1,7 @@
-import {
-  TOOLCHAIN_ARCHIVE_COMPRESSED_MAX_BYTES,
-  TOOLCHAIN_ARCHIVE_FILE_MAX_COUNT,
-  TOOLCHAIN_ARCHIVE_UNPACKED_MAX_BYTES,
-} from '@rattlebell/contract/limits';
+import type { ArchiveEntry, ArchiveRules } from './rules.ts';
 
-import type { ArchiveEntry, ArchiveRefusal, ArchiveRules } from './rules.ts';
+import { buildServedArchiveFixFormatter, compilerArchiveRules } from './compiler-archive-rules.ts';
+import { stripDirectorySlash } from './rules.ts';
 
 export const TOOLCHAIN_COMPILER_PATH = 'build/rattle';
 
@@ -12,38 +9,9 @@ const TOOLCHAIN_ROOT_FILE_PATHS = [TOOLCHAIN_COMPILER_PATH, 'LICENSE', 'NOTICE']
 const TOOLCHAIN_DIRECTORY_PATHS = ['build', 'library'];
 const TOOLCHAIN_LIBRARY_PREFIX = 'library/';
 
-// The fix of an archive the registry served, which only the maintainers of rattlebell can mend.
-export const buildServedArchiveFixFormatter = (params: {
-  archiveKind: string;
-  fallback: string;
-}): (refusal: ArchiveRefusal) => string =>
-{
-  const reportToMaintainers =
-    `report the ${params.archiveKind} and this message to the maintainers of rattlebell; ${params.fallback}`;
-
-  return (refusal: ArchiveRefusal): string =>
-  {
-    switch (refusal.kind)
-    {
-      case 'integrity-mismatch':
-      case 'longer-than-expected':
-        return `The registry served a ${params.archiveKind} archive that does not match its integrity: run the same command again, and if it still differs, ${reportToMaintainers}`;
-      case 'entries-missing':
-        return `The registry served a ${params.archiveKind} archive that lacks paths a ${params.archiveKind} must hold: ${reportToMaintainers}`;
-      case 'entry-refused':
-      case 'too-many-entries':
-      case 'unpacked-too-large':
-      case 'compressed-too-large':
-      case 'decompressed-too-large':
-      case 'unreadable':
-        return `The registry served a ${params.archiveKind} archive outside the rules of a ${params.archiveKind}: ${reportToMaintainers}`;
-    }
-  };
-};
-
 const findToolchainEntryFault = (entry: ArchiveEntry): string | null =>
 {
-  const path = entry.path.endsWith('/') ? entry.path.slice(0, -1) : entry.path;
+  const path = stripDirectorySlash(entry.path);
   const inLibrary = path.startsWith(TOOLCHAIN_LIBRARY_PREFIX);
 
   if (entry.kind === 'directory')
@@ -68,12 +36,9 @@ const findToolchainEntryFault = (entry: ArchiveEntry): string | null =>
 
 export const toolchainArchiveRules: ArchiveRules = {
   compression: 'gzip',
+  canHoldSiblingLinks: false,
   findEntryFault: findToolchainEntryFault,
-  limits: {
-    compressedMaxBytes: TOOLCHAIN_ARCHIVE_COMPRESSED_MAX_BYTES,
-    unpackedMaxBytes: TOOLCHAIN_ARCHIVE_UNPACKED_MAX_BYTES,
-    entryMaxCount: TOOLCHAIN_ARCHIVE_FILE_MAX_COUNT,
-  },
+  limits: compilerArchiveRules.build.limits,
   formatFix: buildServedArchiveFixFormatter({
     archiveKind: 'toolchain',
     fallback: 'meanwhile, RATTLE_HOME still points bell at a Rattle toolchain you installed yourself.',

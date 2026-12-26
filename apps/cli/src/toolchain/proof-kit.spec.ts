@@ -15,7 +15,7 @@ import type { CommandContext } from '../command.ts';
 import type { ProofKitStore } from '../lib/toolchain-store.ts';
 import type { ProofKitInstallResult } from './proof-kit.ts';
 
-import { buildProofKitArchive, PROOF_KIT_FIXTURE_ENTRIES } from '@rattlebell/archive/archive.fixtures';
+import { buildZstdArchive, PROOF_KIT_FIXTURE_ENTRIES } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { proofKitArchiveRules } from '@rattlebell/archive/proof-kit-rules';
 import { TOOLCHAIN_COMPILER_PATH } from '@rattlebell/archive/toolchain-rules';
@@ -37,7 +37,7 @@ const TOOLCHAIN: LockedToolchain = {
   target: TARGET,
   integrity: computeIntegrity(Buffer.from('the toolchain archive')),
 };
-const KIT_ARCHIVE_BYTES = buildProofKitArchive(PROOF_KIT_FIXTURE_ENTRIES);
+const KIT_ARCHIVE_BYTES = buildZstdArchive(PROOF_KIT_FIXTURE_ENTRIES);
 const KIT_INTEGRITY: Integrity = computeIntegrity(KIT_ARCHIVE_BYTES);
 const OTHER_KIT_INTEGRITY: Integrity = computeIntegrity(Buffer.from('a kit built before'));
 const KIT_ARCHIVE_URL = `${SPEC_REGISTRY_URL}${

@@ -17,16 +17,28 @@ import { formatPackageDisplayName, listPackageEntries } from '@rattlebell/contra
 
 import type { ArchiveCompression } from './decompress.ts';
 
-export type ArchiveEntryKind = 'file' | 'directory' | 'link' | 'other';
-
-export type ArchiveEntry = {
+type ArchiveEntryHeader = {
   // As the archive names it, relative to the root of the package.
   path: string;
-  kind: ArchiveEntryKind;
   sizeBytes: number;
   // Any execute bit of the mode in the tar header, or of the file a pack takes.
   isExecutable: boolean;
 };
+
+type ArchiveEntryWithoutTarget = ArchiveEntryHeader & {
+  kind: 'file' | 'directory' | 'link' | 'other';
+};
+
+// A symbolic link whose target is a plain name, so it leads to its own folder; every other link is of kind link.
+export type ArchiveEntrySiblingLink = ArchiveEntryHeader & {
+  kind: 'sibling-link';
+  // The path of the target, relative to the root of the package.
+  targetPath: string;
+};
+
+export type ArchiveEntry = ArchiveEntryWithoutTarget | ArchiveEntrySiblingLink;
+
+export type ArchiveEntryKind = ArchiveEntry['kind'];
 
 // What the archive package refuses; the package writes the code and the message, the rules of the kind of archive write
 // the fix, since only they know who reads it.
@@ -49,11 +61,12 @@ export type ArchiveLimits = {
   entryMaxCount: number;
 };
 
-// The rules of one kind of archive as data, beside the rules every kind shares: regular files and directories only,
-// findPathFault, and the path collision index.
+// The rules of one kind of archive as data, beside the rules every kind shares: regular files, directories, and at most
+// links to a file beside them, findPathFault, and the path collision index.
 export type ArchiveRules = {
   compression: ArchiveCompression;
-  // The rule of the kind over the path and the mode of a file or directory entry; null admits it.
+  canHoldSiblingLinks: boolean;
+  // The rule of the kind over the path and the mode of an entry whose kind it can hold; null admits it.
   findEntryFault: (entry: ArchiveEntry) => string | null;
   limits: ArchiveLimits;
   formatFix: (refusal: ArchiveRefusal) => string;
@@ -65,13 +78,17 @@ export type ArchiveTotals = {
   unpackedBytes: number;
 };
 
-// The kind of each path an archive holds so far, by its collision key, the folders a file implies included.
-export type ArchivePathIndex = Map<string, 'file' | 'directory'>;
+// What each path an archive holds so far is, by its collision key, the folders a file implies included. A link is a leaf
+// as a file is, so no entry stands below one and no write goes through it.
+export type ArchivePathIndex = Map<string, 'leaf' | 'directory'>;
 
-// The running state of a pack or a read: the totals of the files so far and the paths the entries claimed.
+// The running state of a pack or a read: the totals of the files so far, the paths the entries claimed, the file paths
+// in their exact case, which the collision key of the index drops, and the links whose targets are still to check.
 export type ArchiveLedger = {
   totals: ArchiveTotals;
   pathIndex: ArchivePathIndex;
+  filePaths: Set<string>;
+  siblingLinks: ArchiveEntrySiblingLink[];
 };
 
 const PACKABLE_FILE_EXTENSIONS = ['.rt', '.rs', '.antt', '.md'];
@@ -260,7 +277,7 @@ export const findCompilerPathFault = (path: string): string | null =>
     : null;
 };
 
-const stripDirectorySlash = (entryPath: string): string =>
+export const stripDirectorySlash = (entryPath: string): string =>
 {
   return entryPath.endsWith('/') ? entryPath.slice(0, -1) : entryPath;
 };
@@ -279,7 +296,10 @@ const findArchiveEntryRefusal = (
     return { kind: 'entry-refused', entryPath: entry.path, cause: pathFault };
   }
 
-  if (entry.kind === 'link' || entry.kind === 'other')
+  const hasRefusedKind = entry.kind === 'link' || entry.kind === 'other'
+    || (entry.kind === 'sibling-link' && !rules.canHoldSiblingLinks);
+
+  if (hasRefusedKind)
   {
     return { kind: 'entry-refused', entryPath: entry.path, cause: 'it is neither a regular file nor a directory' };
   }
@@ -324,14 +344,15 @@ const toPathCollisionKey = (entryPath: string): string =>
   return stripDirectorySlash(entryPath).normalize('NFD').toLowerCase().toUpperCase();
 };
 
-// Records the path of an entry checkArchiveEntry passed, or answers its refusal and records nothing: a file at a path
-// an earlier entry holds, or a path below an earlier file, would overwrite or break it on unpack.
+// Records the path of an entry checkArchiveEntry passed, or answers its refusal and records nothing: a file or a link at
+// a path an earlier entry holds, or a path below an earlier one, would overwrite or break it on unpack.
 export const claimArchivePath = (entry: ArchiveEntry, index: ArchivePathIndex): ArchiveRefusal | null =>
 {
   const key = toPathCollisionKey(entry.path);
-  const kindSeen = index.get(key);
+  const claim = entry.kind === 'directory' ? 'directory' : 'leaf';
+  const claimSeen = index.get(key);
 
-  if (kindSeen !== undefined && (kindSeen === 'file' || entry.kind === 'file'))
+  if (claimSeen !== undefined && (claimSeen === 'leaf' || claim === 'leaf'))
   {
     return {
       kind: 'entry-refused',
@@ -343,12 +364,12 @@ export const claimArchivePath = (entry: ArchiveEntry, index: ArchivePathIndex): 
   const segments = key.split('/');
   const ancestorKeys = segments.slice(1).map((_, position) => segments.slice(0, position + 1).join('/'));
 
-  if (ancestorKeys.some((ancestorKey) => index.get(ancestorKey) === 'file'))
+  if (ancestorKeys.some((ancestorKey) => index.get(ancestorKey) === 'leaf'))
   {
     return {
       kind: 'entry-refused',
       entryPath: entry.path,
-      cause: 'it lies below a path an earlier entry holds as a file',
+      cause: 'it lies below a path an earlier entry holds as a file or a link',
     };
   }
 
@@ -357,13 +378,14 @@ export const claimArchivePath = (entry: ArchiveEntry, index: ArchivePathIndex): 
     index.set(ancestorKey, 'directory');
   }
 
-  index.set(key, entry.kind === 'file' ? 'file' : 'directory');
+  index.set(key, claim);
 
   return null;
 };
 
 export const packageArchiveRules: ArchiveRules = {
   compression: 'gzip',
+  canHoldSiblingLinks: false,
   findEntryFault: (entry: ArchiveEntry): string | null =>
   {
     const compilerPathFault = findCompilerPathFault(entry.path);
@@ -411,7 +433,12 @@ export const packageArchiveRules: ArchiveRules = {
 
 export const createArchiveLedger = (): ArchiveLedger =>
 {
-  return { totals: { entryCount: 0, unpackedBytes: 0 }, pathIndex: new Map() };
+  return {
+    totals: { entryCount: 0, unpackedBytes: 0 },
+    pathIndex: new Map(),
+    filePaths: new Set(),
+    siblingLinks: [],
+  };
 };
 
 // Checks an entry against the rules and the entries before it, then counts it in the ledger; a refusal counts nothing.
@@ -429,9 +456,31 @@ export const admitArchiveEntry = (entry: ArchiveEntry, ledger: ArchiveLedger, ru
   if (entry.kind === 'file')
   {
     ledger.totals.unpackedBytes += entry.sizeBytes;
+    ledger.filePaths.add(entry.path);
+  }
+
+  if (entry.kind === 'sibling-link')
+  {
+    ledger.siblingLinks.push(entry);
   }
 
   return null;
+};
+
+// Runs once every entry is admitted, since an archive may hold a link before its target.
+export const checkSiblingLinkTargets = (ledger: ArchiveLedger, rules: ArchiveRules): BellError | null =>
+{
+  const danglingLink = ledger.siblingLinks.find((link) => !ledger.filePaths.has(link.targetPath));
+
+  if (danglingLink === undefined)
+  {
+    return null;
+  }
+
+  return buildArchiveRefusalError(
+    { kind: 'entry-refused', entryPath: danglingLink.path, cause: 'it links to no file of the archive' },
+    rules,
+  );
 };
 
 export const checkCompressedArchiveSize = (byteCount: number, rules: ArchiveRules): BellError | null =>
