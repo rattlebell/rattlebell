@@ -37,21 +37,21 @@ describe('readPersonLine', () =>
       isEnded: false,
       answer: '\u00fc',
     },
-    { title: 'an input that ends at once', chunks: [], isEnded: true, answer: '' },
-    { title: 'an input that ends after some text', chunks: ['yes'], isEnded: true, answer: '' },
+    { title: 'an input that ends at once', chunks: [], isEnded: true, answer: null },
+    { title: 'an input that ends after some text', chunks: ['yes'], isEnded: true, answer: null },
   ])('answers "$answer" for $title', async (testCase) =>
   {
     expect(await readPersonLine(buildInput(testCase.chunks, testCase.isEnded))).toBe(testCase.answer);
   });
 
-  it('answers a second question from the rest of one chunk, and the empty text once the input ended', async () =>
+  it('answers a second question from the rest of one chunk, and null once the input ended', async () =>
   {
     const input = buildInput(['first\nsecond\n'], true);
 
     expect(await readPersonLine(input)).toBe('first');
     expect(await readPersonLine(input)).toBe('second');
-    expect(await readPersonLine(input)).toBe('');
-    expect(await readPersonLine(input)).toBe('');
+    expect(await readPersonLine(input)).toBeNull();
+    expect(await readPersonLine(input)).toBeNull();
   });
 
   it('answers a second question from a line typed after the first answer', async () =>

@@ -18,9 +18,10 @@ import { saveCrateLinks } from '../lib/links.ts';
 import { createPackageStore, isRecordName, isRemainsFolderName } from '../lib/store.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { planStorePrune, storeCommand } from './store.ts';
+import { planStorePrune, storePruneCommand } from './store.ts';
 
 const toRemainsFolderName = (text: string): RemainsFolderName =>
 {
@@ -84,7 +85,7 @@ const runStorePruneOutcome = async (params: {
     },
   });
 
-  return storeCommand.run({ options: { 'dry-run': params.isDryRun }, positionals: ['prune'] }, context);
+  return storePruneCommand.run({ options: { 'dry-run': params.isDryRun }, positionals: [] }, context);
 };
 
 const runStorePrune = async (params: {
@@ -250,7 +251,7 @@ describe('planStorePrune', () =>
   });
 });
 
-describe('storeCommand', () =>
+describe('storePruneCommand', () =>
 {
   const setUpTwoProjectsAndOneGone = async (): Promise<{
     store: PackageStore;
@@ -314,10 +315,23 @@ describe('storeCommand', () =>
       linkedProjectCount: 2,
       forgottenProjectFolderPaths: [world.goneProjectFolderPath],
     });
-    expect(storeCommand.text(result)).toBe(`Removed @acme/file_path 1.0.0, 4 bytes.
-Removed json 2.0.0, 10 bytes.
-Forgot the project ${world.goneProjectFolderPath}, whose folder is gone.
-Freed 14 bytes. Kept 2 versions that 2 projects link to.`);
+    expect(drawSpecResult(storePruneCommand, result)).toEqual({
+      person: `
+  ✓ Removed 2 packages, freed 14 bytes
+    Kept 2 versions that 2 projects link to
+
+  ✓ Forgot 1 project whose folder is gone
+    ${world.goneProjectFolderPath}
+`,
+      plain: `Removed 2 packages, freed 14 bytes
+  Kept 2 versions that 2 projects link to
+@acme/file_path 1.0.0  4 bytes
+json 2.0.0             10 bytes
+Forgot 1 project whose folder is gone
+  ${world.goneProjectFolderPath}
+`,
+    });
+    expect(drawSpecResult(storePruneCommand, result, { isVerbose: true }).person).toContain('json 2.0.0');
     expect(await loadTreeEntries(world.store.rootFolderPath)).toEqual([
       '.projects folder',
       expect.stringMatching(/^\.projects\/[0-9a-f]{64} link$/u),
@@ -348,10 +362,18 @@ Freed 14 bytes. Kept 2 versions that 2 projects link to.`);
       freedBytes: 14,
       forgottenProjectFolderPaths: [world.goneProjectFolderPath],
     });
-    expect(storeCommand.text(result)).toBe(`Would remove @acme/file_path 1.0.0, 4 bytes.
-Would remove json 2.0.0, 10 bytes.
-Would forget the project ${world.goneProjectFolderPath}, whose folder is gone.
-Would free 14 bytes; removed nothing. Kept 2 versions that 2 projects link to.`);
+    expect(drawSpecResult(storePruneCommand, result).person).toBe(`
+  ✓ A prune would remove 2 packages and free 14 bytes
+    Kept 2 versions that 2 projects link to
+
+  @acme/file_path 1.0.0   4 bytes
+  json 2.0.0              10 bytes
+
+  ✓ It would forget 1 project whose folder is gone
+    ${world.goneProjectFolderPath}
+
+  Next   b store prune
+`);
     expect(await loadTreeEntries(world.store.rootFolderPath)).toEqual(entriesBefore);
   });
 
@@ -473,8 +495,10 @@ Would free 14 bytes; removed nothing. Kept 2 versions that 2 projects link to.`)
     const result = await runStorePrune({ store: store, isDryRun: false });
 
     expect(result.removals).toEqual([{ kind: 'remains', name: jsonName, sizeBytes: 4 }]);
-    expect(storeCommand.text(result)).toBe(`Removed the remains of an interrupted prune in json, 4 bytes.
-Freed 4 bytes. Kept 0 versions that 0 projects link to.`);
+    expect(drawSpecResult(storePruneCommand, result).plain).toBe(`Removed 1 package, freed 4 bytes
+  Kept 0 versions that 0 projects link to
+the remains of an interrupted prune in json  4 bytes
+`);
     expect(await readdir(store.rootFolderPath)).toEqual([]);
   });
 
@@ -538,36 +562,8 @@ Freed 4 bytes before the failure.`,
 
     const result = await runStorePrune({ store: store, isDryRun: false });
 
-    expect(storeCommand.text(result)).toBe(
-      'The store holds no package that no project links to. Kept 1 version that 1 project links to.',
-    );
-  });
-
-  it.each([
-    { positionals: [] },
-    { positionals: ['purge'] },
-    { positionals: ['prune', 'extra'] },
-  ])('answers invalid-request for the positionals $positionals', async (example) =>
-  {
-    const context = buildSpecCommandContextFromFetch({
-      cwd: testFolderPath,
-      env: {},
-      fetch: refuseRequest,
-      store: createPackageStore(join(testFolderPath, 'store')),
-      report: () =>
-      {
-        throw new Error('bell store reports no event');
-      },
-    });
-
-    const outcome = await storeCommand.run(
-      { options: { 'dry-run': false }, positionals: example.positionals },
-      context,
-    );
-
-    expect(outcome).toMatchObject({
-      success: false,
-      error: { code: 'invalid-request', fix: expect.stringContaining('bell store prune [--dry-run]') as unknown },
-    });
+    expect(drawSpecResult(storePruneCommand, result).plain).toBe(`The store holds nothing to remove
+  Kept 1 version that 1 project links to
+`);
   });
 });

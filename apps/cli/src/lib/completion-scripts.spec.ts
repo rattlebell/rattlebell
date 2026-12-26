@@ -21,6 +21,7 @@ const buildSpecCommandEntry = (params: {
   return toCommandEntry({
     name: params.name,
     description: {
+      group: 'project',
       alias: null,
       summary: params.summary,
       usage: `bell ${params.name}`,
@@ -34,10 +35,7 @@ const buildSpecCommandEntry = (params: {
       {
         return Promise.resolve({ success: true, value: null });
       },
-      text: () =>
-      {
-        return '';
-      },
+      blocks: () => [],
     },
   });
 };
@@ -115,6 +113,7 @@ describe('formatCompletionScript', () =>
     expect(completeInBash(script, ['bell', 'frob'])).toEqual(['frobnicate']);
     expect(completeInBash(script, ['bell', 'frobnicate', '--'])).toEqual([
       '--json',
+      '--verbose',
       '--registry',
       '--help',
       '--version',

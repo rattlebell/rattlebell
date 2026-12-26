@@ -38,7 +38,20 @@ export type CommandGuide = {
   slug: string;
 };
 
+// What the help lists the commands under, in its order.
+export const commandGroupTitles = {
+  project: 'Project',
+  packages: 'Packages',
+  toolchain: 'Toolchain',
+  publish: 'Publish',
+  registry: 'Registry',
+  machine: 'Machine',
+} as const;
+
+export type CommandGroup = keyof typeof commandGroupTitles;
+
 export type CommandDescription<TOptions extends CommandOptions = CommandOptions> = {
+  group: CommandGroup;
   // Another name of one word for a command of one word, such as i for install; it equals no name of the catalogue,
   // no first word of a name, and no other alias.
   alias: string | null;
@@ -101,6 +114,11 @@ export const buildCommandOptionRows = (options: CommandOptions): CommandOptionRo
 // The options bell takes with every command, before the command or after it, in the order of bell --help.
 export const globalCommandOptions = {
   json: { type: 'boolean', default: false, description: 'Print each event and the outcome as JSON.' },
+  verbose: {
+    type: 'boolean',
+    default: false,
+    description: 'Print every line of the compiler and every package, where a count stands otherwise.',
+  },
   registry: {
     type: 'string',
     default: null,
@@ -135,6 +153,7 @@ const installTheCliGuide = { title: 'Install the CLI', slug: 'install-the-cli' }
 // In the order bell --help lists the commands.
 export const commandCatalogue = {
   init: {
+    group: 'project',
     alias: null,
     summary: 'Create rattlebell.json in the current folder.',
     usage: 'bell init',
@@ -144,6 +163,7 @@ export const commandCatalogue = {
     note: null,
   },
   add: {
+    group: 'packages',
     alias: null,
     summary: 'Add dependencies to rattlebell.json and install them.',
     usage: 'bell add [--unsafe | --allow-failed-proof] <name>[@<range>]...',
@@ -166,6 +186,7 @@ export const commandCatalogue = {
     note: null,
   },
   remove: {
+    group: 'packages',
     alias: null,
     summary: 'Remove dependencies from rattlebell.json and install the rest.',
     usage: 'bell remove <name>...',
@@ -175,6 +196,7 @@ export const commandCatalogue = {
     note: null,
   },
   install: {
+    group: 'packages',
     alias: 'i',
     summary: 'Resolve the dependencies, write rattlebell.lock, and link each package into the project.',
     usage: 'bell install [--frozen-lockfile | --no-frozen-lockfile]',
@@ -192,6 +214,7 @@ export const commandCatalogue = {
     note: 'The option has no default: left out, the lockfile is frozen when the environment sets CI.',
   },
   update: {
+    group: 'packages',
     alias: null,
     summary: 'Update the locked packages to the newest versions their ranges admit and install them.',
     usage: 'bell update [<name>...]',
@@ -201,6 +224,7 @@ export const commandCatalogue = {
     note: 'Without a name, every package is updated.',
   },
   outdated: {
+    group: 'packages',
     alias: null,
     summary: 'List the locked packages that are not on their newest version, with the version bell update would lock.',
     usage: 'bell outdated [<name>...]',
@@ -211,6 +235,7 @@ export const commandCatalogue = {
       'Without a name, every package locked from the registry is listed. It changes nothing: no rattlebell.lock, no package, no link.',
   },
   ls: {
+    group: 'packages',
     alias: null,
     summary: 'List the dependencies of the project with their locked versions.',
     usage: 'bell ls',
@@ -220,6 +245,7 @@ export const commandCatalogue = {
     note: null,
   },
   why: {
+    group: 'packages',
     alias: null,
     summary: 'Show every chain of dependencies that leads from the project to a package.',
     usage: 'bell why <name>',
@@ -229,6 +255,7 @@ export const commandCatalogue = {
     note: null,
   },
   build: {
+    group: 'project',
     alias: null,
     summary: 'Build the project and its dependencies with the pinned toolchain.',
     usage: 'bell build',
@@ -238,6 +265,7 @@ export const commandCatalogue = {
     note: null,
   },
   run: {
+    group: 'project',
     alias: null,
     summary: 'Build the project and run its program.',
     usage: 'bell run [-- <argument>...]',
@@ -249,6 +277,7 @@ export const commandCatalogue = {
       'Everything after -- reaches the program unread, also --help and --json. It exits with the status of the program, 128 plus the number of the signal where one ended it, and with 1 when the program did not start.',
   },
   check: {
+    group: 'project',
     alias: null,
     summary: 'Prove the project and its dependencies with the pinned toolchain and give a verdict on each package.',
     usage: 'bell check [--timeout <seconds>]',
@@ -267,6 +296,7 @@ export const commandCatalogue = {
       'It exits with 0 when every package is accepted, 2 when any is refused, and 3 when none is refused and any is undecided or uncheckable.',
   },
   prove: {
+    group: 'project',
     alias: null,
     summary: 'Show every open goal of the project, faster after the first run, without a verdict.',
     usage: 'bell prove [--default-tactic]',
@@ -284,6 +314,7 @@ export const commandCatalogue = {
       'It exits with 0 when every package is proved, 2 when goals are open and nothing else is wrong, and 1 for anything else, such as a mistake in the sources. The verdict comes from bell check alone.',
   },
   'toolchain install': {
+    group: 'toolchain',
     alias: null,
     summary: 'Install a Rattle toolchain into the store and pin it in rattlebell.json and rattlebell.lock.',
     usage: 'bell toolchain install [<pin>] [--proof-kit] [--frozen-lockfile | --no-frozen-lockfile]',
@@ -307,6 +338,7 @@ export const commandCatalogue = {
       'A pin names a release, such as rattle-foundation@0.1.0-preview.3. Without one, bell installs the toolchain rattlebell.json pins, else the newest the registry lists. --frozen-lockfile has no default: left out, the lockfile is frozen when the environment sets CI.',
   },
   'toolchain ls': {
+    group: 'toolchain',
     alias: null,
     summary:
       'List the Rattle toolchains of the registry, newest first, which are installed, and the state of their proof kits.',
@@ -316,49 +348,8 @@ export const commandCatalogue = {
     guide: buildingGuide,
     note: null,
   },
-  store: {
-    alias: null,
-    summary: 'Remove the packages of the store that no project links to.',
-    usage: 'bell store prune [--dry-run]',
-    options: {
-      'dry-run': {
-        type: 'boolean',
-        default: false,
-        description: 'List what the prune would remove and forget, and change nothing.',
-      },
-    },
-    allowPositionals: true,
-    guide: installingGuide,
-    note: null,
-  },
-  login: {
-    alias: null,
-    summary: 'Log in to the registry through the browser and store the token.',
-    usage: 'bell login',
-    options: {},
-    allowPositionals: false,
-    guide: loggingInGuide,
-    note: null,
-  },
-  logout: {
-    alias: null,
-    summary: 'Delete the stored token of the registry.',
-    usage: 'bell logout',
-    options: {},
-    allowPositionals: false,
-    guide: loggingInGuide,
-    note: null,
-  },
-  whoami: {
-    alias: null,
-    summary: 'Show the account of the stored token.',
-    usage: 'bell whoami',
-    options: {},
-    allowPositionals: false,
-    guide: loggingInGuide,
-    note: null,
-  },
   version: {
+    group: 'publish',
     alias: null,
     summary: 'Raise the version of the package in rattlebell.json.',
     usage: 'bell version <major|minor|patch|<version>>',
@@ -368,6 +359,7 @@ export const commandCatalogue = {
     note: null,
   },
   pack: {
+    group: 'publish',
     alias: null,
     summary: 'Pack the project into a tarball in the current folder.',
     usage: 'bell pack [--overwrite]',
@@ -383,6 +375,7 @@ export const commandCatalogue = {
     note: null,
   },
   publish: {
+    group: 'publish',
     alias: null,
     summary: 'Pack the project and publish it to the registry.',
     usage: 'bell publish [--dry-run]',
@@ -394,6 +387,7 @@ export const commandCatalogue = {
     note: null,
   },
   unpublish: {
+    group: 'publish',
     alias: null,
     summary: 'Unpublish a version of a package while its window is open.',
     usage: 'bell unpublish <name>@<version>',
@@ -403,6 +397,7 @@ export const commandCatalogue = {
     note: null,
   },
   yank: {
+    group: 'publish',
     alias: null,
     summary: 'Yank a version of a package, so that a new resolution no longer takes it.',
     usage: 'bell yank <name>@<version> --message <message>',
@@ -421,6 +416,7 @@ export const commandCatalogue = {
       'A yanked version keeps its number and its tarball, and a lockfile that holds it still installs it. Yanking a version that is yanked already replaces its message.',
   },
   unyank: {
+    group: 'publish',
     alias: null,
     summary: 'Take back the yank of a version, so that a new resolution may take it again.',
     usage: 'bell unyank <name>@<version>',
@@ -430,6 +426,7 @@ export const commandCatalogue = {
     note: null,
   },
   search: {
+    group: 'registry',
     alias: null,
     summary: 'Search the registry for packages by name, keyword, owner, or description, the closest match first.',
     usage: 'bell search [<word>...] [--keyword <keyword>]',
@@ -448,6 +445,7 @@ export const commandCatalogue = {
       'A package matches when each word is the start of one of its words, such as pars of parser. Without a word it lists every package by name.',
   },
   info: {
+    group: 'registry',
     alias: null,
     summary: 'Show a package of the registry with its versions.',
     usage: 'bell info <name>',
@@ -456,7 +454,54 @@ export const commandCatalogue = {
     guide: findingPackagesGuide,
     note: null,
   },
+  login: {
+    group: 'registry',
+    alias: null,
+    summary: 'Log in to the registry through the browser and store the token.',
+    usage: 'bell login',
+    options: {},
+    allowPositionals: false,
+    guide: loggingInGuide,
+    note: null,
+  },
+  logout: {
+    group: 'registry',
+    alias: null,
+    summary: 'Delete the stored token of the registry.',
+    usage: 'bell logout',
+    options: {},
+    allowPositionals: false,
+    guide: loggingInGuide,
+    note: null,
+  },
+  whoami: {
+    group: 'registry',
+    alias: null,
+    summary: 'Show the account of the stored token.',
+    usage: 'bell whoami',
+    options: {},
+    allowPositionals: false,
+    guide: loggingInGuide,
+    note: null,
+  },
+  'store prune': {
+    group: 'machine',
+    alias: null,
+    summary: 'Remove the packages of the store that no project links to.',
+    usage: 'bell store prune [--dry-run]',
+    options: {
+      'dry-run': {
+        type: 'boolean',
+        default: false,
+        description: 'List what the prune would remove and forget, and change nothing.',
+      },
+    },
+    allowPositionals: false,
+    guide: installingGuide,
+    note: null,
+  },
   completion: {
+    group: 'machine',
     alias: null,
     summary: `Print the completion script of bell for ${completionShellChoices}.`,
     usage: `bell completion <${COMPLETION_SHELLS.join('|')}>`,

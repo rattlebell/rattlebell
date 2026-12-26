@@ -1,15 +1,24 @@
 import type { CommandJsonDocument } from '@rattlebell/contract/command-json';
-import type { BellResult } from '@rattlebell/contract/errors';
 
-import type { CommandEvent, CommandEventActivity, CommandOutput } from '../command.ts';
+import type { CommandEvent, CommandEventActivity, CommandOutcome } from '../command.ts';
+import type { Block, OutputReader } from '../output/blocks.ts';
+import type { PersonView } from './draw-person.ts';
 
-import ansiRegex from 'ansi-regex';
-
-import { formatErrorText } from '../lib/format-error.ts';
+import { buildStatus, parseProse } from '../output/blocks.ts';
+import { buildErrorBlocks } from '../output/error-view.ts';
+import { drawPersonBlocks } from './draw-person.ts';
+import { drawPlainBlocks, drawPlainError } from './draw-plain.ts';
+import { stripTerminalControls } from './terminal-controls.ts';
 
 export type TerminalOutput = {
   writeStdout: (text: string) => void;
   writeStderr: (text: string) => void;
+};
+
+// The terminal behind stdout or behind stderr.
+export type TerminalScreen = {
+  getColumns: () => number;
+  hasColors: boolean;
 };
 
 // Writes what a run shows: each event while the command runs, then its outcome, then the notice of a newer bell as one
@@ -20,18 +29,28 @@ export type TerminalRenderer = {
   // nothing for a renderer of lines.
   close: () => void;
   // Closes the renderer before it writes.
-  renderOutcome: (outcome: BellResult<CommandOutput>) => void;
+  renderOutcome: (outcome: CommandOutcome) => void;
 };
 
-// Every control character but the line break and the tab.
-const CONTROL_CHARACTER_EXPRESSION = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/gu;
+// How bell was called.
+export type ProgramCall = {
+  // bell, or b for a person who called it so.
+  programName: string;
+  // What follows the name, as a shell reads it back.
+  command: string;
+  isVerbose: boolean;
+  platform: string;
+};
 
-// A text from outside bell, such as a line of the compiler, an error of the registry, or the description of a package,
-// may hold escape sequences that move the cursor or rewrite the screen, so the terminal gets its characters alone.
-// ansi-regex and not stripVTControlCharacters of node:util, whose pattern differs between the versions of Node.js.
-const stripTerminalControls = (text: string): string =>
+// For each stream the terminal a person reads it on, null where no person does and the text is plain.
+export type PersonScreens = {
+  stdout: TerminalScreen | null;
+  stderr: TerminalScreen | null;
+};
+
+export const buildPersonView = (screen: TerminalScreen, programName: string): PersonView =>
 {
-  return text.replace(ansiRegex(), '').replace(CONTROL_CHARACTER_EXPRESSION, '');
+  return { columns: screen.getColumns(), hasColors: screen.hasColors, programName: programName };
 };
 
 const formatActivityText = (activity: CommandEventActivity): string =>
@@ -60,36 +79,139 @@ const formatUnstrippedEventText = (event: CommandEvent): string =>
   }
 };
 
-// What a renderer for a human shows for an event.
 export const formatEventText = (event: CommandEvent): string =>
 {
   return stripTerminalControls(formatUnstrippedEventText(event));
 };
 
-export const formatEventLine = (event: CommandEvent): string =>
+type FormatEvent = (event: CommandEvent) => string;
+
+const formatPlainEvent: FormatEvent = (event) =>
 {
   return `${formatEventText(event)}\n`;
 };
 
-// Events go to stderr, so stdout holds the outcome alone.
-export const createPlainRenderer = (output: TerminalOutput): TerminalRenderer =>
+const buildNoticeBlock = (text: string): Block =>
 {
+  const [firstLine = '', ...furtherLines] = text.split('\n');
+
+  return buildStatus({ state: 'attention', title: parseProse(firstLine), lines: furtherLines.map(parseProse) });
+};
+
+// Lines that follow each other, such as those of the compiler, stand together below one blank line.
+const createPersonEventFormat = (screen: TerminalScreen, programName: string): FormatEvent =>
+{
+  let lastKind: CommandEvent['kind'] | null = null;
+
+  const formatLine = (event: CommandEvent): string =>
+  {
+    const start = lastKind === event.kind ? '' : '\n';
+
+    return `${start}  ${formatEventText(event)}\n`;
+  };
+
+  const formatEvent: FormatEvent = (event) =>
+  {
+    switch (event.kind)
+    {
+      case 'notice':
+        return drawPersonBlocks([buildNoticeBlock(event.text)], buildPersonView(screen, programName));
+      case 'device-code':
+        return drawPersonBlocks([
+          buildStatus({
+            state: 'attention',
+            title: 'Approve this login in the browser',
+            lines: [
+              event.verificationUrl,
+              [{ role: 'aside', text: 'Code   ' }, { role: 'input', text: event.userCode }],
+            ],
+          }),
+        ], buildPersonView(screen, programName));
+      case 'activity':
+      case 'compiler-output':
+      case 'program-output':
+        return formatLine(event);
+    }
+  };
+
+  return (event) =>
+  {
+    const text = formatEvent(event);
+    lastKind = event.kind;
+
+    return text;
+  };
+};
+
+const createEventFormat = (screen: TerminalScreen | null, programName: string): FormatEvent =>
+{
+  return screen === null ? formatPlainEvent : createPersonEventFormat(screen, programName);
+};
+
+// The text of a run for a person or, stream by stream, as plain lines. Events go to stderr, so stdout holds the outcome
+// alone.
+export const createTextRenderer = (params: {
+  output: TerminalOutput;
+  screens: PersonScreens;
+  call: ProgramCall;
+}): TerminalRenderer =>
+{
+  const formatEvent = createEventFormat(params.screens.stderr, params.call.programName);
+
+  const buildReader = (screen: TerminalScreen | null): OutputReader =>
+  {
+    return {
+      form: screen === null ? 'plain' : 'person',
+      isVerbose: params.call.isVerbose,
+      platform: params.call.platform,
+    };
+  };
+
+  const drawBlocks = (blocks: Block[], screen: TerminalScreen | null): string =>
+  {
+    return screen === null
+      ? drawPlainBlocks(blocks)
+      : drawPersonBlocks(blocks, buildPersonView(screen, params.call.programName));
+  };
+
   return {
     renderEvent: (event) =>
     {
-      output.writeStderr(formatEventLine(event));
+      params.output.writeStderr(formatEvent(event));
     },
     close: () => undefined,
     renderOutcome: (outcome) =>
     {
-      if (!outcome.success)
+      if (outcome.success)
       {
-        output.writeStderr(`${stripTerminalControls(formatErrorText(outcome.error))}\n`);
+        const screen = params.screens.stdout;
+        const text = drawBlocks(outcome.value.blocks(buildReader(screen)), screen);
+
+        if (text !== '')
+        {
+          params.output.writeStdout(text);
+        }
+
+        return;
       }
-      else if (outcome.value.text !== '')
+
+      const screen = params.screens.stderr;
+
+      if (screen === null)
       {
-        output.writeStdout(`${stripTerminalControls(outcome.value.text)}\n`);
+        params.output.writeStderr(drawPlainError(outcome.error));
+
+        return;
       }
+
+      const blocks = buildErrorBlocks({
+        error: outcome.error,
+        view: outcome.view,
+        command: params.call.command,
+        reader: buildReader(screen),
+      });
+
+      params.output.writeStderr(drawBlocks(blocks, screen));
     },
   };
 };

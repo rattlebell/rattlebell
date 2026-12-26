@@ -3,17 +3,18 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
-import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { compareVersions } from '@rattlebell/contract/versions';
 
 import type { Command, ReportCommandEvent } from '../command.ts';
 import type { LinkedProject, LinkedProjectGone, PackageStore, StoredEntry } from '../lib/store.ts';
+import type { Block } from '../output/blocks.ts';
 
-import { buildInvalidArgumentsError } from '../command.ts';
 import { startCountedActivity } from '../lib/counted-activity.ts';
+import { formatByteSize } from '../lib/format-byte-size.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { loadCrateLinkTargets } from '../lib/links.ts';
+import { buildAside, buildNext, buildStatus } from '../output/blocks.ts';
 
 type StorePruneRemovalVersion = {
   kind: 'version';
@@ -55,8 +56,6 @@ type StoredEntriesRemovalFailed = {
 
 type StoredEntriesRemoval = StoredEntriesRemovalRemoved | StoredEntriesRemovalFailed;
 
-type RemovalVerb = 'Removed' | 'Would remove';
-
 type StorePrunePlan = {
   // The versions no link reaches and all remains, ordered by name in code units, then the versions by compareVersions,
   // two archives of one version by their integrities with the folder of none first, then the remains.
@@ -66,8 +65,6 @@ type StorePrunePlan = {
   linkedProjectCount: number;
   forgottenProjects: LinkedProjectGone[];
 };
-
-const PRUNE_ACTION = 'prune';
 
 const compareStoredEntries = (left: StoredEntry, right: StoredEntry): number =>
 {
@@ -237,9 +234,9 @@ const formatRemovalSubject = (removal: StorePruneRemoval): string =>
   }
 };
 
-const formatRemovalLine = (removal: StorePruneRemoval, verb: RemovalVerb): string =>
+const formatRemovalLine = (removal: StorePruneRemoval): string =>
 {
-  return `${verb} ${formatRemovalSubject(removal)}, ${removal.sizeBytes} bytes.`;
+  return `Removed ${formatRemovalSubject(removal)}, ${formatByteSize(removal.sizeBytes)}.`;
 };
 
 const sumRemovalBytes = (removals: StorePruneRemoval[]): number =>
@@ -262,8 +259,8 @@ const buildPruneFailureError = (params: {
     };
   }
 
-  const removalLines = params.removalsBefore.map((removal) => formatRemovalLine(removal, 'Removed'));
-  const freedLine = `Freed ${sumRemovalBytes(params.removalsBefore)} bytes before the failure.`;
+  const removalLines = params.removalsBefore.map(formatRemovalLine);
+  const freedLine = `Freed ${formatByteSize(sumRemovalBytes(params.removalsBefore))} before the failure.`;
 
   return {
     code: params.error.code,
@@ -272,45 +269,63 @@ const buildPruneFailureError = (params: {
   };
 };
 
-const formatKeptLine = (result: StorePruneResult): string =>
+const formatKeptText = (result: StorePruneResult): string =>
 {
   const versions = formatCount(result.keptVersionCount, 'version', 'versions');
   const projects = formatCount(result.linkedProjectCount, 'project links', 'projects link');
 
-  return `Kept ${versions} that ${projects} to.`;
+  return `Kept ${versions} that ${projects} to`;
 };
 
-const formatSummaryLine = (result: StorePruneResult): string =>
+const buildSummaryBlock = (result: StorePruneResult): Block =>
 {
+  const lines = [buildAside(formatKeptText(result))];
+
   if (result.removals.length === 0)
   {
-    return `The store holds no package that no project links to. ${formatKeptLine(result)}`;
+    return buildStatus({ state: 'done', title: 'The store holds nothing to remove', lines: lines });
   }
 
-  if (result.isDryRun)
-  {
-    return `Would free ${result.freedBytes} bytes; removed nothing. ${formatKeptLine(result)}`;
-  }
+  const packages = formatCount(result.removals.length, 'package', 'packages');
+  const size = formatByteSize(result.freedBytes);
 
-  return `Freed ${result.freedBytes} bytes. ${formatKeptLine(result)}`;
+  const title = result.isDryRun
+    ? `A prune would remove ${packages} and free ${size}`
+    : `Removed ${packages}, freed ${size}`;
+
+  return buildStatus({ state: 'done', title: title, lines: lines });
 };
 
-export const storeCommand: Command<'store', StorePruneResult> = {
+const listRemovalTables = (removals: StorePruneRemoval[]): Block[] =>
+{
+  const rows = removals.map((removal) => [formatRemovalSubject(removal), formatByteSize(removal.sizeBytes)]);
+
+  return rows.length === 0 ? [] : [{ kind: 'table', header: null, rows: rows }];
+};
+
+const listForgottenBlocks = (result: StorePruneResult): Block[] =>
+{
+  const paths = result.forgottenProjectFolderPaths;
+
+  if (paths.length === 0)
+  {
+    return [];
+  }
+
+  const projects = formatCount(paths.length, 'project whose folder is gone', 'projects whose folders are gone');
+
+  return [
+    buildStatus({
+      state: 'done',
+      title: `${result.isDryRun ? 'It would forget' : 'Forgot'} ${projects}`,
+      lines: paths,
+    }),
+  ];
+};
+
+export const storePruneCommand: Command<'store prune', StorePruneResult> = {
   run: async (input, context) =>
   {
-    if (input.positionals.length !== 1 || input.positionals[0] !== PRUNE_ACTION)
-    {
-      const received = input.positionals.length === 0 ? 'none' : input.positionals.join(' ');
-
-      return {
-        success: false,
-        error: buildInvalidArgumentsError(
-          { name: 'store', description: commandCatalogue.store },
-          `bell store takes one action, ${PRUNE_ACTION}, but got: ${received}.`,
-        ),
-      };
-    }
-
     context.report({ kind: 'activity', label: 'Reading the store', progress: null });
 
     // First, so a version an install adds after this listing is never considered.
@@ -385,16 +400,16 @@ export const storeCommand: Command<'store', StorePruneResult> = {
       },
     };
   },
-  text: (result) =>
+  blocks: (result, reader) =>
   {
-    const removalVerb = result.isDryRun ? 'Would remove' : 'Removed';
-    const forgetVerb = result.isDryRun ? 'Would forget' : 'Forgot';
-    const removalLines = result.removals.map((removal) => formatRemovalLine(removal, removalVerb));
-    const forgetLines = result.forgottenProjectFolderPaths.map((projectFolderPath) =>
-    {
-      return `${forgetVerb} the project ${projectFolderPath}, whose folder is gone.`;
-    });
+    // A dry run is there to say which, a prune how much.
+    const listsRemovals = result.isDryRun || reader.isVerbose || reader.form === 'plain';
 
-    return [...removalLines, ...forgetLines, formatSummaryLine(result)].join('\n');
+    return [
+      buildSummaryBlock(result),
+      ...(listsRemovals ? listRemovalTables(result.removals) : []),
+      ...listForgottenBlocks(result),
+      ...(result.isDryRun && result.removals.length > 0 ? [buildNext({ command: 'store prune', text: null })] : []),
+    ];
   },
 };

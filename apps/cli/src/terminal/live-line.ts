@@ -1,16 +1,18 @@
-import type { TerminalOutput, TerminalRenderer } from './render.ts';
+import type { CommandEventActivity } from '../command.ts';
+import type { TerminalOutput, TerminalRenderer, TerminalScreen } from './render.ts';
 
 import { drawStage, pickAnimation } from './animations.ts';
 import { formatLiveFrame } from './frame.ts';
-import { createPlainRenderer, formatEventLine, formatEventText } from './render.ts';
-
-// The terminal that shows stderr.
-export type TerminalScreen = {
-  getColumns: () => number;
-  hasColors: boolean;
-};
+import { formatEventText } from './render.ts';
 
 const FRAME_INTERVAL_MS = 80;
+
+type LiveStep = {
+  label: string;
+  // With the share that is done.
+  text: string;
+  startedAtMs: number;
+};
 
 const LINE_START = '\r';
 const ERASE_TO_LINE_END = '\x1b[K';
@@ -19,35 +21,40 @@ const ERASE_TO_LINE_END = '\x1b[K';
 const SYNCHRONIZED_OUTPUT_BEGIN = '\x1b[?2026h';
 const SYNCHRONIZED_OUTPUT_END = '\x1b[?2026l';
 
-// The plain renderer plus one line that passes: while an activity stands, its text follows the stage of an animation
-// on the last row of stderr, and every other event is written as the plain renderer writes it, above that line. Each
-// change of the screen is one write that leaves no mode of the terminal set, so a run that ends at any point leaves it
-// as it was.
+// The renderer of lines plus one line that passes: while an activity stands, its text and the seconds it runs follow
+// the stage of an animation on the last row of stderr, and every other event is written as the renderer of lines writes
+// it, above that line. Each change of the screen is one write that leaves no mode of the terminal set, so a run that ends
+// at any point leaves it as it was.
 export const createLiveRenderer = (params: {
+  // Builds the renderer of lines over the output it is given.
+  createLines: (output: TerminalOutput) => TerminalRenderer;
   output: TerminalOutput;
+  // The terminal that shows stderr.
   screen: TerminalScreen;
   // A value from 0 up to 1 that picks the animation of the run and scatters its sparks.
   seed: number;
+  // A clock in milliseconds that never goes back.
+  readClockMs: () => number;
 }): TerminalRenderer =>
 {
-  const plain = createPlainRenderer(params.output);
   const animation = pickAnimation(params.seed);
 
-  let activityText: string | null = null;
+  let step: LiveStep | null = null;
   let tick = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
 
   // Writes the text given, which ends at the start of a row, and the line on that row.
   const drawLineAfter = (text: string): void =>
   {
-    if (activityText === null)
+    if (step === null)
     {
       return;
     }
 
     const frame = formatLiveFrame({
       cells: drawStage({ animation: animation, tick: tick, seed: params.seed }),
-      text: activityText,
+      text: step.text,
+      elapsedMs: params.readClockMs() - step.startedAtMs,
       columns: params.screen.getColumns(),
       hasColors: params.screen.hasColors,
     });
@@ -71,40 +78,58 @@ export const createLiveRenderer = (params: {
       timer = null;
     }
 
-    if (activityText !== null)
+    if (step !== null)
     {
       params.output.writeStderr(`${LINE_START}${ERASE_TO_LINE_END}`);
-      activityText = null;
+      step = null;
     }
   };
+
+  const showStep = (activity: CommandEventActivity): void =>
+  {
+    step = {
+      label: activity.label,
+      text: formatEventText(activity),
+      // A step that counts up goes on, so its seconds do too.
+      startedAtMs: step?.label === activity.label ? step.startedAtMs : params.readClockMs(),
+    };
+    // Unref'd, so the line never keeps the process alive.
+    timer ??= setInterval(drawNextFrame, FRAME_INTERVAL_MS).unref();
+    drawLineAfter('');
+  };
+
+  const lines = params.createLines({
+    writeStdout: params.output.writeStdout,
+    writeStderr: (text) =>
+    {
+      if (step === null)
+      {
+        params.output.writeStderr(text);
+      }
+      else
+      {
+        drawLineAfter(`${LINE_START}${ERASE_TO_LINE_END}${text}`);
+      }
+    },
+  });
 
   return {
     renderEvent: (event) =>
     {
       if (event.kind === 'activity')
       {
-        activityText = formatEventText(event);
-        // Unref'd, so the line never keeps the process alive.
-        timer ??= setInterval(drawNextFrame, FRAME_INTERVAL_MS).unref();
-        drawLineAfter('');
-
-        return;
+        showStep(event);
       }
-
-      if (activityText === null)
+      else
       {
-        plain.renderEvent(event);
-
-        return;
+        lines.renderEvent(event);
       }
-
-      drawLineAfter(`${LINE_START}${ERASE_TO_LINE_END}${formatEventLine(event)}`);
     },
     close: close,
     renderOutcome: (outcome) =>
     {
       close();
-      plain.renderOutcome(outcome);
+      lines.renderOutcome(outcome);
     },
   };
 };
