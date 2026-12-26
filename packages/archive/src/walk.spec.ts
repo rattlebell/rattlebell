@@ -401,6 +401,28 @@ describe('walkArchive', () =>
     expect(walked.success ? null : walked.failure.reason).toBe('unreadable');
   });
 
+  it('fails unreadable for a file with the link target of a global pax header', async () =>
+  {
+    const tarball = buildRawGzipTarball({
+      blocks: [
+        buildPaxBlock({ fields: { linkpath: 'src' }, isGlobal: true }),
+        ...buildFixtureEntryBlocks({ path: 'src/lib.rt', type: 'File', mode: 0o644, body: 'fn main() {}' }),
+      ],
+    });
+
+    const walked = await walkArchive({
+      source: Readable.from([tarball]),
+      limits: ROOMY_LIMITS,
+      compression: 'gzip',
+      visitor: buildSkippingVisitor(),
+    });
+
+    expect(walked.success ? null : walked.failure).toEqual({
+      reason: 'unreadable',
+      cause: 'an entry that is no link declares a link target',
+    });
+  });
+
   it('fails source-failed for a source that errors midway', async () =>
   {
     const tarball = await buildDemoTarball();
