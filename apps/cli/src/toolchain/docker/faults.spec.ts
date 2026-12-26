@@ -84,7 +84,7 @@ describe('isForcedClientExitLine', () =>
 
   it.each([
     'step: got 3 SIGTERM/SIGINTs, forcefully exiting',
-    'Bazel caught interrupt signal; cancelling pending invocation.',
+    'error: interrupted',
     '',
   ])('does not count the line "%s"', (line) =>
   {

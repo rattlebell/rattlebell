@@ -57,7 +57,6 @@ const buildContainerToolStart = (params: {
         image: compilerImage.reference,
         containerName: buildContainerName(params.route.user.userId, params.run.workFolderPath),
         user: params.route.user,
-        network: 'none',
         env: tool.env,
         folderPath: tool.folderPath,
         mounts: mounts.value,

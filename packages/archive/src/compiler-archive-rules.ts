@@ -88,9 +88,9 @@ export const compilerArchiveNames: Record<CompilerArchiveKind, string> = {
   'proof-kit': 'proof kit',
 };
 
-// The two archives of a Rattle Foundation release; toolchain-rules.ts and proof-kit-rules.ts hold those of the Anthropic
-// compiler. Both unpack into one folder, which is then the release as published, so no path may stand in both. The
-// integrity a project locks decides everything else, since the next release may hold other files.
+// The two archives of a Rattle Foundation release; proof-kit-rules.ts holds the proof kit of the Anthropic compiler. Both
+// unpack into one folder, which is then the release as published, so no path may stand in both. The integrity a project
+// locks decides everything else, since the next release may hold other files.
 export const compilerArchiveRules = {
   build: {
     compression: 'zstd',

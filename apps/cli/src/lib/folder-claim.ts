@@ -13,7 +13,7 @@ import {
   loadCurrentEntryOwner,
   parseEntryOwner,
 } from './entry-owner.ts';
-import { attemptFileSystemCall, deleteFiles } from './file-system.ts';
+import { attemptFileSystemCall, deleteFile } from './file-system.ts';
 
 type FolderClaimTaken = {
   kind: 'taken';
@@ -85,7 +85,7 @@ const findOtherHolder = async (params: {
     if (await isEntryAbandoned({ entryPath: claimFilePath, entryOwner: claimOwner, currentOwner: params.owner }))
     {
       // One that stays refuses nobody, and the next claim tries again.
-      await deleteFiles([claimFilePath]);
+      await deleteFile(claimFilePath);
 
       continue;
     }
@@ -106,7 +106,7 @@ const findOtherHolder = async (params: {
 // A claim that cannot be deleted holds the folder until this process ends, and the next claim then deletes it.
 export const deleteFolderClaim = async (claimFilePath: string): Promise<void> =>
 {
-  await deleteFiles([claimFilePath]);
+  await deleteFile(claimFilePath);
 };
 
 // Claims the folder, which stands, for this call alone, also against another one of this process. The own claim is
