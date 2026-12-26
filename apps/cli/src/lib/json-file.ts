@@ -6,7 +6,7 @@ import type { JsonFileSchema, JsonTextOutcomeNotJson, JsonValueOutcome } from '.
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
-import { formatJsonFileText, parseJsonText, parseJsonValue } from '../resolve/json-text.ts';
+import { parseJsonText, parseJsonValue } from '../resolve/json-text.ts';
 import { createFolder, getSystemErrorCode, replaceFileWhole } from './file-system.ts';
 
 type JsonFileOutcomeAbsent = {
@@ -91,7 +91,7 @@ export const saveJsonFile = async (params: {
 {
   const replacement: Parameters<typeof replaceFileWhole>[0] = {
     filePath: params.filePath,
-    content: formatJsonFileText(params.value),
+    content: `${JSON.stringify(params.value, null, 2)}\n`,
   };
 
   if (params.fileMode !== undefined)

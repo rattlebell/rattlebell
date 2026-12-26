@@ -73,4 +73,4 @@ Everything in this repository is licensed under the Apache License 2.0; see [LIC
 
 ---
 
-An independent project, helping Rattle from Anthropic flourish.
+An independent project, helping Rattle from Anthropic flourish. Not affiliated with or endorsed by Anthropic.

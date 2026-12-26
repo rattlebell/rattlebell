@@ -182,7 +182,7 @@ const dockerUserPattern: ImportPattern = {
 const PROOF_SYSTEM_ROUTE_FILES = 'apps/cli/src/toolchain/proof-system{,.spec}.ts';
 
 const proofSystemAdapterPattern: ImportPattern = {
-  group: ['@rattlebell/proof-system/cargo-rattle'],
+  group: ['@rattlebell/proof-system/cargo-rattle', '@rattlebell/proof-system/rattle-project'],
   message:
     'In apps/cli, toolchain/proof-system.ts alone knows which proof system stands behind the interface; every other file takes a ProofSystem.',
 };
@@ -193,40 +193,6 @@ const toolchainUserPattern: ImportPattern = {
   regex: '^(\\.\\./)+toolchain/',
   message: 'The folder toolchain builds on the folder lib, so lib imports of toolchain only types.',
   allowTypeImports: true,
-};
-
-// Each with its spec.
-const RATTLE_MANIFEST_DECISION_FILES = 'apps/cli/src/resolve/rattle-manifest-write{,.spec}.ts';
-const RATTLE_MANIFEST_DISK_FILES = 'apps/cli/src/lib/rattle-manifest-file{,.spec}.ts';
-
-const rattleManifestPattern: ImportPattern = {
-  group: ['@rattlebell/contract/rattle-manifest'],
-  message:
-    'In apps/cli, resolve/rattle-manifest-write.ts and lib/rattle-manifest-file.ts alone know the format of Rattle.json.',
-};
-
-const rattleProjectPattern: ImportPattern = {
-  group: ['@rattlebell/proof-system/rattle-project'],
-  message: 'In apps/cli, lib/rattle-manifest-file.ts alone copies the sources Rattle.json names.',
-};
-
-type GuardedImport = {
-  pattern: ImportPattern;
-  // The files of apps/cli/src that alone may import what the pattern names.
-  importers: string[];
-};
-
-const guardedImports: GuardedImport[] = [
-  { pattern: rattleManifestPattern, importers: [RATTLE_MANIFEST_DECISION_FILES, RATTLE_MANIFEST_DISK_FILES] },
-  { pattern: rattleProjectPattern, importers: [RATTLE_MANIFEST_DISK_FILES] },
-  { pattern: proofSystemAdapterPattern, importers: [PROOF_SYSTEM_ROUTE_FILES] },
-];
-
-const guardedImportFiles = [...new Set(guardedImports.flatMap((guard) => guard.importers))];
-
-const getGuardPatterns = (file: string): ImportPattern[] =>
-{
-  return guardedImports.filter((guard) => !guard.importers.includes(file)).map((guard) => guard.pattern);
 };
 
 const getCliFolderPatterns = (file: string): ImportPattern[] =>
@@ -251,7 +217,9 @@ const getFilePatterns = (file: string): ImportPattern[] =>
     return getPartPatterns(file);
   }
 
-  return [...getPartPatterns(file), terminalFolderPattern, ...getCliFolderPatterns(file), ...getGuardPatterns(file)];
+  const patterns = [...getPartPatterns(file), terminalFolderPattern, ...getCliFolderPatterns(file)];
+
+  return file === PROOF_SYSTEM_ROUTE_FILES ? patterns : [...patterns, proofSystemAdapterPattern];
 };
 
 const restrictImports = (
@@ -285,8 +253,6 @@ const pureFiles: PureFile[] = [
   // Every file of the folder but the two that touch the file system or start the tool, and those of the specs.
   { file: 'packages/proof-system/src/cargo-rattle/!(project-folder|tool-run|*.spec|*.fixtures).ts' },
   { file: 'apps/cli/src/resolve/**' },
-  // After the folder that holds it, whose patterns would else stand.
-  { file: RATTLE_MANIFEST_DECISION_FILES },
   { file: 'apps/cli/src/update-notice/rules.ts' },
   { file: 'apps/cli/src/update-notice/update-command.ts' },
   { file: 'apps/cli/release/npm-release-tag.ts' },
@@ -354,11 +320,11 @@ export default defineConfig(
   }),
   restrictImports([`${LIB_FOLDER_PATH}**`], getFilePatterns(`${LIB_FOLDER_PATH}**`)),
   restrictImports([`${DOCKER_FOLDER_PATH}**`], getFilePatterns(`${DOCKER_FOLDER_PATH}**`)),
-  ...guardedImportFiles.map((file) => restrictImports([file], getFilePatterns(file))),
+  restrictImports([PROOF_SYSTEM_ROUTE_FILES], getFilePatterns(PROOF_SYSTEM_ROUTE_FILES)),
   restrictImports(terminalCallerFiles, [
     ...getPartPatterns('apps/cli/src/**'),
     terminalEntryPattern,
-    ...getGuardPatterns('apps/cli/src/main.ts'),
+    proofSystemAdapterPattern,
   ]),
   restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
   {

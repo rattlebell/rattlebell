@@ -180,25 +180,17 @@ export type FakeRegistrySpecContext = {
 };
 
 // A spec context whose registry client and fetch reach fakeRegistry, as does every client built over that fetch.
-export const buildFakeRegistrySpecContext = (params: {
-  env: Record<string, string>;
-  token: string | null;
-  credentials: CredentialsStore;
-}): FakeRegistrySpecContext =>
+export const buildFakeRegistrySpecContext = (
+  params: Partial<Omit<Parameters<typeof buildSpecCommandContextFromFetch>[0], 'fetch' | 'report'>>,
+): FakeRegistrySpecContext =>
 {
   const reportedEvents: CommandEvent[] = [];
 
   const context = buildSpecCommandContextFromFetch({
     cwd: '/project',
-    env: params.env,
+    env: {},
+    ...params,
     fetch: fakeRegistry.fetch,
-    token: params.token,
-    credentials: params.credentials,
-    // bell login measures the lifetime of its device code on this clock, so fake timers have to move it.
-    now: () =>
-    {
-      return new Date();
-    },
     report: (event) =>
     {
       reportedEvents.push(event);

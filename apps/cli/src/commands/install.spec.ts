@@ -2,17 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockedPackage } from '@rattlebell/contract/lockfile';
-import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { VersionYank } from '@rattlebell/contract/package-document';
 
 import type { PassedOverPackage } from '../resolve/resolve.ts';
 import type { CombinationRefusal } from '../resolve/version-refusals.ts';
-import type { AddResult } from './add.ts';
 import type { InstallCommandResult } from './install.ts';
 
 import '../testing/dependency-command-mocks.ts';
 
-import { countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
+import { countTerminalWrites } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
 import {
   addSpecStoredPackage,
@@ -40,10 +38,8 @@ import {
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { addCommand } from './add.ts';
+import { installingCommands, specTwoDependenciesManifest } from '../testing/installing-commands.ts';
 import { installCommand } from './install.ts';
-import { removeCommand } from './remove.ts';
-import { updateCommand } from './update.ts';
 
 vi.mock('../resolve/resolve.ts', async () =>
 {
@@ -66,7 +62,7 @@ const setUpTwoRegistryDependencies = (): void =>
 {
   publishSpecPackage('json', ['1.0.0', '1.2.0', '2.0.0']);
   publishSpecPackage('acme__file_path', ['2.1.0']);
-  specWorld.manifest = buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' });
+  specWorld.manifest = specTwoDependenciesManifest;
 };
 
 const lockedTwoRegistryDependencies = buildSpecLockfile({
@@ -88,7 +84,7 @@ const setUpLockedYankedVersion = (): void =>
 {
   publishSpecPackage('json', ['1.0.0', '1.2.0', '2.0.0'], { yanks: { '1.2.0': jsonYank } });
   publishSpecPackage('acme__file_path', ['2.1.0']);
-  specWorld.manifest = buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' });
+  specWorld.manifest = specTwoDependenciesManifest;
   specWorld.lockfile = lockedTwoRegistryDependencies;
 };
 
@@ -121,43 +117,6 @@ const setUpHttpWithJson = (acceptedCombinations: Record<string, string>[]): void
   specWorld.manifest = buildSpecManifest({ http: '^1.0.0', json: '^1.0.0' });
 };
 
-const runAdd = (argument: string, isUnsafe: boolean): Promise<BellResult<AddResult>> =>
-{
-  return addCommand.run(
-    { options: { 'unsafe': isUnsafe, 'allow-failed-proof': false }, positionals: [argument] },
-    buildSpecCommandContext(),
-  );
-};
-
-// Each command that installs, on the project of setUpTwoRegistryDependencies, and the manifest it leaves there.
-const installingCommands: { title: string; run: () => Promise<BellResult<unknown>>; manifest: ProjectManifest; }[] = [
-  {
-    title: 'bell add',
-    run: () => runAdd('json@^1.2.0', false),
-    manifest: buildSpecManifest({ json: '^1.2.0', acme__file_path: '^2.0.0' }),
-  },
-  {
-    title: 'bell add --unsafe',
-    run: () => runAdd('json@^1.2.0', true),
-    manifest: buildSpecManifest({ acme__file_path: '^2.0.0' }, { unsafeDependencies: { json: '^1.2.0' } }),
-  },
-  {
-    title: 'bell remove',
-    run: () => removeCommand.run({ options: {}, positionals: ['acme__file_path'] }, buildSpecCommandContext()),
-    manifest: buildSpecManifest({ json: '^1.0.0' }),
-  },
-  {
-    title: 'bell install',
-    run: () => runInstall(null),
-    manifest: buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' }),
-  },
-  {
-    title: 'bell update',
-    run: () => updateCommand.run({ options: {}, positionals: [] }, buildSpecCommandContext()),
-    manifest: buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' }),
-  },
-];
-
 describe('each command that installs', () =>
 {
   beforeEach(() =>
@@ -178,7 +137,7 @@ describe('each command that installs', () =>
       specWorld.lockfile = { ...buildSpecLockfile({}), toolchain: lockedToolchain };
     };
 
-    expect(await command.run()).toMatchObject({ success: true });
+    expect(await command.run(buildSpecCommandContext())).toMatchObject({ success: true });
     expect(specWorld.manifest).toEqual({ ...command.manifest, ...edit });
     expect(specWorld.savedLockfiles).toMatchObject([{ toolchain: lockedToolchain }]);
   });
@@ -187,7 +146,7 @@ describe('each command that installs', () =>
   {
     specWorld.manifest = { ...specWorld.manifest, rattle: buildSpecPinnedManifest({}).rattle };
 
-    expect(await command.run()).toMatchObject({ success: true });
+    expect(await command.run(buildSpecCommandContext())).toMatchObject({ success: true });
     expect(specWorld.savedLockfiles).toMatchObject([{ toolchain: specLockedRelease }]);
     expect(specWorld.toolchainListReadCount).toBe(1);
   });
@@ -200,14 +159,17 @@ describe('each command that installs', () =>
       fix: 'Fix the rights of /store.',
     };
 
-    expect(await command.run()).toEqual({ success: false, error: specWorld.linkedProjectFailure });
+    expect(await command.run(buildSpecCommandContext())).toEqual({
+      success: false,
+      error: specWorld.linkedProjectFailure,
+    });
     expect(specWorld.writes).toEqual([]);
     expect(specWorld.tarballFetches).toEqual([]);
   });
 
   it.each(installingCommands)('$title writes nothing to the terminal', async (command) =>
   {
-    expect(await countTerminalWrites(command.run)).toBe(0);
+    expect(await countTerminalWrites(() => command.run(buildSpecCommandContext()))).toBe(0);
     expect(specWorld.savedLinks).toHaveLength(1);
   });
 });
@@ -258,21 +220,8 @@ describe('installCommand', () =>
       json: getSpecStoreFolderPath('json', '1.2.0'),
       acme__file_path: getSpecStoreFolderPath('acme__file_path', '2.1.0'),
     }]);
-    expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links', 'rattle-manifest']);
+    expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links']);
     expect(specWorld.linkedProjectFolderPaths).toEqual([SPEC_PROJECT_FOLDER_PATH]);
-  });
-
-  it('writes Rattle.json from the files it saved, and reports what keeps it from being up to date', async () =>
-  {
-    setUpTwoRegistryDependencies();
-    specWorld.rattleManifestNotice = 'Rattle.json is not one bell wrote.';
-
-    expect(await runInstall(null)).toMatchObject({ success: true });
-    expect(specWorld.rattleManifestFiles).toEqual([{
-      project: { folderPath: SPEC_PROJECT_FOLDER_PATH, manifest: specWorld.manifest },
-      lockfile: lockedTwoRegistryDependencies,
-    }]);
-    expect(listSpecNoticeTexts(specWorld.events)).toEqual([specWorld.rattleManifestNotice]);
   });
 
   it('keeps the toolchain entry the pin picks when it writes the lockfile, and reads no list for it', async () =>
@@ -658,7 +607,7 @@ warning  1 version is younger than the minimum release age
   {
     publishSpecPackage('json', ['1.0.0', '1.2.0']);
     publishSpecPackage('acme__file_path', ['2.1.0']);
-    specWorld.manifest = buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' });
+    specWorld.manifest = specTwoDependenciesManifest;
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
     const passedOverOf = (name: string): PassedOverPackage =>
     {

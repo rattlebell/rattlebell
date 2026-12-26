@@ -20,14 +20,21 @@ export type InstalledCrates = InstalledProjectFiles & {
   programs: PackagePrograms;
 };
 
-// Beside the files, the programs of the project and the manifest of each crate the lockfile locks, read through its link
-// in the project; rerunCommandLine is the command a fix runs again.
-export const loadLockedCrates = async (
-  files: InstalledProjectFiles,
-  rerunCommandLine: string,
+// The files and the programs of the nearest project upward and the manifest of each crate its lockfile locks, read
+// through its link in the project; commandText is the command a fix runs again.
+export const loadInstalledCrates = async (
+  startFolderPath: string,
+  commandText: CompilerCommandText,
 ): Promise<BellResult<InstalledCrates>> =>
 {
-  const { project, lockfile } = files;
+  const files = await loadInstalledProjectFiles(startFolderPath, commandText);
+
+  if (!files.success)
+  {
+    return files;
+  }
+
+  const { project, lockfile } = files.value;
   const crateManifests: Record<PackageName, ProjectManifest> = {};
 
   for (const [name, lockedPackage] of listSortedPackageEntries(lockfile.packages))
@@ -44,7 +51,7 @@ export const loadLockedCrates = async (
         error: {
           code: 'not-installed',
           message: `The crate ${name} is not installed: its link ${linkFolderPath} holds no rattlebell.json.`,
-          fix: `Run \`bell install\` in ${project.folderPath}, then run \`${rerunCommandLine}\` again.`,
+          fix: `Run \`bell install\` in ${project.folderPath}, then run \`${commandText}\` again.`,
         },
       };
     }
@@ -72,15 +79,4 @@ export const loadLockedCrates = async (
     success: true,
     value: { project: project, lockfile: lockfile, crateManifests: crateManifests, programs: programs.value },
   };
-};
-
-// As loadLockedCrates, for the nearest project upward.
-export const loadInstalledCrates = async (
-  startFolderPath: string,
-  commandText: CompilerCommandText,
-): Promise<BellResult<InstalledCrates>> =>
-{
-  const files = await loadInstalledProjectFiles(startFolderPath, commandText);
-
-  return files.success ? loadLockedCrates(files.value, commandText) : files;
 };

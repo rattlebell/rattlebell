@@ -4,6 +4,8 @@ This page describes `rattlebell.json`, the manifest of a package, with every key
 
 Every project has one `rattlebell.json` in its root folder. `bell init` creates it, with the name of the folder as the name of the package and the newest release of the Rattle compiler as its [rattle](#rattle). A key the manifest does not know is refused, so a typo fails loudly instead of being ignored.
 
+`rattlebell.json` is the only manifest of a project: `bell` neither writes nor reads a `Rattle.json` there, so `cargo rattle` run by hand in a project needs one you write yourself.
+
 ## Example
 
 ```json
@@ -149,20 +151,3 @@ bins/serve/proofs/Lib.antt
 `bell build`, `bell check`, `bell prove`, and the platform take every program of the package, and [bell run](/docs/running#several-programs) starts one of them. So what looks like a program and is none is an error of the package: a folder without a root file, a `.rt` or `.rs` file right in `bins/`, a name no program can have, or a link. Any other file, such as a `README.md`, and a name that starts with a dot are left alone.
 
 The programs of a package you depend on are no part of your project: nothing builds or proves them there.
-
-## Rattle.json
-
-`Rattle.json` is the manifest the tools of the Rattle Foundation read, such as the language server of an editor. You write `rattlebell.json` alone: each install writes `Rattle.json` beside it, with the project, its [programs](#programs), and every package of its graph. No command of `bell` reads it to build, check, or prove, and a published package never carries it.
-
-The tools take no package outside the folder of the project, so each install also copies the sources of every package into `.rattlebell/rattle/<name>`. After an edit of a path dependency, or for a new program below `bins/`, run `bell install` for the editor to see it. Edit nothing in that folder: the next install replaces it.
-
-You may commit `Rattle.json` or ignore it, since an install of the same graph writes the same file.
-
-To take the file over, make one of these edits:
-
-- add a setting of the tools that `bell` does not write;
-- give a crate another folder;
-- add or remove a library crate in the `deps` of a crate;
-- lay the text out in another way.
-
-The file is then yours, as is a link in its place: an install writes neither the file nor the copies, and says so. A changed version or a changed package alone does not make it yours, and the next install writes over it. To hand the file back, delete `Rattle.json` and run `bell install`.
