@@ -23,6 +23,8 @@ const toVersion = (text: string): Version =>
 const NOW = new Date('2026-12-21T12:00:00.000Z');
 const JUST_UNDER_12_HOURS_AGO = '2026-12-21T00:00:00.001Z';
 const HOURS_AGO_12 = '2026-12-21T00:00:00.000Z';
+const HOUR_AGO = '2026-12-21T11:00:00.000Z';
+const JUST_UNDER_AN_HOUR_AGO = '2026-12-21T11:00:00.001Z';
 const HOUR_AHEAD = '2026-12-21T13:00:00.000Z';
 
 const buildCheck = (latestVersion: string | null, noticeShownAt: string | null): UpdateCheck =>
@@ -41,10 +43,10 @@ const buildSpecNextUpdateCheck = (
 {
   return buildNextUpdateCheck({
     kept: null,
-    startedAt: null,
+    checkedAt: null,
     answer: null,
     now: NOW,
-    intervalMs: besideCommandPace.intervalMs,
+    noticeIntervalMs: besideCommandPace.noticeIntervalMs,
     runningVersion: toVersion('0.3.0'),
     updateCommand: 'brew upgrade rattlebell',
     ...params,
@@ -53,17 +55,23 @@ const buildSpecNextUpdateCheck = (
 
 describe('isIntervalPassedSince', () =>
 {
+  const commandNotice = besideCommandPace.noticeIntervalMs;
+  const commandRequest = besideCommandPace.requestIntervalMs;
+  const versionRequest = askedVersionPace.requestIntervalMs;
+
   it.each([
-    { run: 'a command', pace: besideCommandPace, moment: null, passed: true },
-    { run: 'a command', pace: besideCommandPace, moment: HOURS_AGO_12, passed: true },
-    { run: 'a command', pace: besideCommandPace, moment: JUST_UNDER_12_HOURS_AGO, passed: false },
-    { run: 'a command', pace: besideCommandPace, moment: HOUR_AHEAD, passed: true },
-    { run: '--version', pace: askedVersionPace, moment: null, passed: true },
-    { run: '--version', pace: askedVersionPace, moment: NOW.toISOString(), passed: true },
-    { run: '--version', pace: askedVersionPace, moment: HOUR_AHEAD, passed: true },
-  ])('answers $passed for $run since $moment', (testCase) =>
+    { what: 'the notice of a command', intervalMs: commandNotice, moment: null, passed: true },
+    { what: 'the notice of a command', intervalMs: commandNotice, moment: HOURS_AGO_12, passed: true },
+    { what: 'the notice of a command', intervalMs: commandNotice, moment: JUST_UNDER_12_HOURS_AGO, passed: false },
+    { what: 'the notice of a command', intervalMs: commandNotice, moment: HOUR_AHEAD, passed: true },
+    { what: 'the request of a command', intervalMs: commandRequest, moment: HOUR_AGO, passed: true },
+    { what: 'the request of a command', intervalMs: commandRequest, moment: JUST_UNDER_AN_HOUR_AGO, passed: false },
+    { what: 'the request of --version', intervalMs: versionRequest, moment: null, passed: true },
+    { what: 'the request of --version', intervalMs: versionRequest, moment: NOW.toISOString(), passed: true },
+    { what: 'the request of --version', intervalMs: versionRequest, moment: HOUR_AHEAD, passed: true },
+  ])('answers $passed for $what since $moment', (testCase) =>
   {
-    expect(isIntervalPassedSince({ moment: testCase.moment, now: NOW, intervalMs: testCase.pace.intervalMs }))
+    expect(isIntervalPassedSince({ moment: testCase.moment, now: NOW, intervalMs: testCase.intervalMs }))
       .toBe(testCase.passed);
   });
 });
@@ -119,7 +127,7 @@ describe('buildNextUpdateCheck', () =>
   {
     const next = buildSpecNextUpdateCheck({
       kept: buildCheck('0.4.0', testCase.shownAt),
-      intervalMs: testCase.pace.intervalMs,
+      noticeIntervalMs: testCase.pace.noticeIntervalMs,
     });
 
     expect(next.notice).not.toBeNull();
@@ -138,7 +146,7 @@ describe('buildNextUpdateCheck', () =>
     const startedAt = new Date('2026-12-21T11:59:59.000Z');
 
     expect(buildSpecNextUpdateCheck({
-      startedAt: startedAt,
+      checkedAt: startedAt,
       answer: toVersion('0.2.1'),
       runningVersion: toVersion('0.2.1'),
     })).toEqual({
@@ -147,14 +155,14 @@ describe('buildNextUpdateCheck', () =>
     });
   });
 
-  it('records the start of an aborted or failed request and keeps the version known', () =>
+  it('records the start of a failed request and keeps the version known', () =>
   {
     const startedAt = new Date('2026-12-21T11:59:59.000Z');
     const keptNext = buildSpecNextUpdateCheck({
       kept: buildCheck('0.4.0', JUST_UNDER_12_HOURS_AGO),
-      startedAt: startedAt,
+      checkedAt: startedAt,
     });
-    const firstNext = buildSpecNextUpdateCheck({ startedAt: startedAt });
+    const firstNext = buildSpecNextUpdateCheck({ checkedAt: startedAt });
 
     expect(keptNext.check).toEqual({
       checkedAt: startedAt.toISOString(),

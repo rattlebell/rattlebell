@@ -28,7 +28,7 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 
 ## RATTLEBELL_UPDATE_NOTICE
 
-`bell` asks npm for the newest version of the CLI with `GET https://registry.npmjs.org/-/package/rattlebell/dist-tags`, beside the command it runs and never waiting for the answer. When npm holds a newer version than the one that runs, `bell` writes one line on stderr that names the command that [updates your install](/docs/install-the-cli#update). The request and the line each come at most once in 12 hours.
+`bell` asks npm for the newest version of the CLI with `GET https://registry.npmjs.org/-/package/rattlebell/dist-tags`, beside the command it runs and never waiting for the answer. When npm holds a newer version than the one that runs, `bell` writes one line on stderr that names the command that [updates your install](/docs/install-the-cli#update). The request goes out at most once an hour, and the line comes at most once in 12 hours. A request that the end of a quick command cuts off does not count, so the next command asks again; one that failed by itself counts.
 
 `bell --version` keeps to no such limit: it asks on every call, waits up to 2 seconds for the answer once the version is printed, and names a newer version each time.
 
@@ -41,7 +41,7 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 | Variable   | What it does                                                                                                                                           |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `CI`       | Set to anything but an empty value, `0`, or `false`: `bell install` and `bell toolchain install` freeze the lockfile, and a terminal gets plain lines. |
-| `NO_COLOR` | Takes the colors of the animated line.                                                                                                                 |
+| `NO_COLOR` | Takes every color `bell` prints; each state keeps its sign, such as `✓` or `✗`.                                                                        |
 | `TERM`     | Set to `dumb`: a terminal gets plain lines.                                                                                                            |
 
 `bell build`, `bell run`, `bell check`, and `bell prove` look for `python3` and `docker` on the `PATH`. The compiler they start gets the `PATH` and no other variable of your shell; see [Where the compiler runs](/docs/building#where-the-compiler-runs). The program `bell run` starts gets the variables of your shell, but none whose name starts with `RATTLEBELL_`; see [Running](/docs/running#variables-of-the-program).
