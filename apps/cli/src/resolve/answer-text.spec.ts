@@ -100,8 +100,8 @@ describe('formatCheckAnswer', () =>
     },
     {
       title: 'the settings no proof system checks',
-      answer: { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['axioms', 'unproved'] } },
-      text: 'uncheckable, since the proof system does not check what it declares: axioms, unproved',
+      answer: { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['axioms', 'include'] } },
+      text: 'uncheckable, since it uses what the proof system does not check: axioms, include',
     },
     {
       title: 'the foreign functions a program calls',

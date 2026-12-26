@@ -26,7 +26,7 @@ A check has one of five states:
 - `accepted`: every goal is proved. The answer names what the proof takes on trust, such as the contracts of functions of another language.
 - `refused`: a goal stays unproved, the compiler rejects the source, or a package below the version was refused itself.
 - `undecided`: the check gave no answer that says anything about the package: it outlasted its timeout, the run ended at another package before it decided this one, or the proof system ended without a verdict.
-- `uncheckable`: the proof system cannot judge the package, which is no fault found in it. The package declares something no proof system checks, it is a program that calls functions of another language, or a package below it is uncheckable itself.
+- `uncheckable`: the proof system cannot judge the package, which is no fault found in it. The package uses something no proof system checks, such as an axiom, it is a program that calls functions of another language, or a package below it is uncheckable itself.
 
 A version without any check is `not-checked`, such as an older one [nobody asked a check of](#what-the-platform-checks).
 

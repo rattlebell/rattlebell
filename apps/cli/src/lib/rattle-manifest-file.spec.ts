@@ -150,19 +150,13 @@ describe('saveRattleManifestFile', () =>
 
     await writeFolderFiles(folderPath, { 'src/lib.rt': 'geometry', 'src/app/src/lib.rt': 'app' });
 
-    const saveAndListCopies = async (): Promise<string[]> =>
-    {
-      getSpecValue(await saveRattleManifestFile({ projectFolderPath: projectFolderPath, project: project }));
+    getSpecValue(await saveRattleManifestFile({ projectFolderPath: projectFolderPath, project: project }));
+    getSpecValue(await saveRattleManifestFile({ projectFolderPath: projectFolderPath, project: project }));
 
-      const paths = await readdir(join(projectFolderPath, '.rattlebell/rattle'), { recursive: true });
+    const copiedPaths = await readdir(join(projectFolderPath, '.rattlebell/rattle'), { recursive: true });
 
-      return paths.toSorted();
-    };
-
-    const firstPaths = await saveAndListCopies();
-
-    expect(firstPaths).toContain('geometry/src/app/src/lib.rt');
-    expect(await saveAndListCopies()).toEqual(firstPaths);
+    expect(copiedPaths).toContain('geometry/src/app/src/lib.rt');
+    expect(copiedPaths.filter((path) => path.includes('.rattlebell'))).toEqual([]);
   });
 
   it('leaves the manifest and the folders as they were when the sources of a package cannot be read', async () =>
