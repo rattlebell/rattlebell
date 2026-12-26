@@ -16,6 +16,8 @@ export const toPackageSearchWords = (text: string): string[] =>
     // Some letters have a composed form with their mark in lower case alone.
     .toLowerCase()
     .normalize('NFKC')
+    // toLowerCase makes a capital sigma that ends a word the final one, which starts no longer word.
+    .replaceAll('ς', 'σ')
     .split(whitespaceRunExpression)
     .map((word) => toPackageNamePrefix(word.replace(leadingAtSignsExpression, '@')))
     .filter((word) => word !== '');

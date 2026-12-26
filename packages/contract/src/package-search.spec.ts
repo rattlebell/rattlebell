@@ -31,6 +31,10 @@ describe('toPackageSearchText', () =>
     ['@@json', 'json'],
     ['json @@', 'json'],
     ['@@rattlebell/json', 'rattlebell__json'],
+    // Every sigma is the one inside a word, so a word starts each longer one.
+    ['ΟΔΟΣ', 'οδοσ'],
+    ['οδος', 'οδοσ'],
+    ['ΟΔΟΣΑ', 'οδοσα'],
     // Only the small j has a composed form with the caron.
     ['J\u030c', '\u01f0'],
   ])('maps %j to %j, which maps to itself', (text, searchText) =>
