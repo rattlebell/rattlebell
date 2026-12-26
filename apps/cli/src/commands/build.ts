@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import { attemptFileSystemCall, createFolder, replaceFileWhole } from '../lib/file-system.ts';
-import { formatSourcePlace } from '../resolve/refusal-text.ts';
+import { formatSourcePlace, indentFurtherLines } from '../resolve/answer-text.ts';
 import { compilerCommands } from '../toolchain/host.ts';
 import { openBuildRun } from '../toolchain/project-run.ts';
 
@@ -36,7 +36,7 @@ const formatSourceError = (error: SourceError): string =>
 {
   const placeText = error.place === null ? '' : ` ${formatSourcePlace(error.place)}`;
 
-  return `  ${formatPackageDisplayName(error.crateName)}${placeText}: ${error.message.replaceAll('\n', '\n    ')}`;
+  return `  ${formatPackageDisplayName(error.crateName)}${placeText}: ${indentFurtherLines(error.message)}`;
 };
 
 const buildSourcesRejectedError = (rejected: SourcesRejected): BellError =>

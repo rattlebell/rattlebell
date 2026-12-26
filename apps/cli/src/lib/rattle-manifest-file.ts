@@ -8,11 +8,15 @@ import type { ProofCrate, ProofProject } from '@rattlebell/proof-system/proof-sy
 import { RATTLE_MANIFEST_FILE_NAME } from '@rattlebell/contract/rattle-manifest';
 import { buildRattleManifest, copyCrateSources } from '@rattlebell/proof-system/rattle-project';
 
+import type { InstalledProjectFiles } from './project-files.ts';
+
+import { buildInstalledProofProject } from '../resolve/proof-project.ts';
 import {
   decideRattleManifestWrite,
   getRattleCratePath,
   RATTLE_CRATES_FOLDER_PATH,
 } from '../resolve/rattle-manifest-write.ts';
+import { loadLockedCrates } from './crate-manifests.ts';
 import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
@@ -25,7 +29,7 @@ export type RattleManifestSave = {
   kind: 'written' | 'unchanged' | 'kept-of-author';
 };
 
-export const RATTLE_MANIFEST_KEPT_NOTICE =
+const RATTLE_MANIFEST_KEPT_NOTICE =
   `${RATTLE_MANIFEST_FILE_NAME} is not one bell wrote, so it stays as it is, and an editor may not see the installed packages. To let bell write it, delete ${RATTLE_MANIFEST_FILE_NAME} and run \`bell install\`.`;
 
 const BELL_FOLDER_PATH = '.rattlebell';
@@ -227,4 +231,36 @@ export const saveRattleManifestFile = async (params: {
   return replaced.success
     ? { success: true, value: { kind: write.kind === 'write' ? 'written' : 'unchanged' } }
     : replaced;
+};
+
+const saveInstalledRattleManifest = async (
+  files: InstalledProjectFiles,
+): Promise<BellResult<RattleManifestSave>> =>
+{
+  const installed = await loadLockedCrates(files, 'bell install');
+
+  if (!installed.success)
+  {
+    return installed;
+  }
+
+  const project = buildInstalledProofProject(installed.value);
+
+  return project.success
+    ? saveRattleManifestFile({ projectFolderPath: files.project.folderPath, project: project.value })
+    : project;
+};
+
+// As saveRattleManifestFile, for a project whose links are in place. Only an editor reads the file, so what keeps it
+// from being up to date is the text of a notice, else null.
+export const updateRattleManifest = async (files: InstalledProjectFiles): Promise<string | null> =>
+{
+  const saved = await saveInstalledRattleManifest(files);
+
+  if (!saved.success)
+  {
+    return `${RATTLE_MANIFEST_FILE_NAME} is not up to date, so an editor may not see the installed packages. ${saved.error.message} ${saved.error.fix}`;
+  }
+
+  return saved.value.kind === 'kept-of-author' ? RATTLE_MANIFEST_KEPT_NOTICE : null;
 };

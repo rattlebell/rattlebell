@@ -58,6 +58,12 @@ vi.mock('../lib/links.ts', async () =>
 
   return kit.fakeLinksModule;
 });
+vi.mock('../lib/rattle-manifest-file.ts', async () =>
+{
+  const kit = await import('../testing/dependency-commands.ts');
+
+  return kit.fakeRattleManifestFileModule;
+});
 
 const runAdd = (
   positionals: string[],
@@ -320,7 +326,15 @@ ${formatInstallSummary(added.install)}`);
   {
     await runAdd(['acme__file_path']);
 
-    expect(specWorld.writes).toEqual(['record', 'manifest', 'lockfile', 'package', 'package', 'links']);
+    expect(specWorld.writes).toEqual([
+      'record',
+      'manifest',
+      'lockfile',
+      'package',
+      'package',
+      'links',
+      'rattle-manifest',
+    ]);
   });
 
   it('installs for a pin and a dependency written by hand while it resolves', async () =>
