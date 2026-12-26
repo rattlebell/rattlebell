@@ -3,10 +3,10 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofPackage, ProofProjectResult } from './proof-project.ts';
 import type { ProofCrate } from './proof-system.ts';
 
-import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
+import { buildSpecManifest } from './project-manifest.fixtures.ts';
 import { buildProofProject } from './proof-project.ts';
 
 const toPackageName = (name: string): PackageName =>
@@ -14,18 +14,11 @@ const toPackageName = (name: string): PackageName =>
   return packageNameSchema.parse(name);
 };
 
-const buildSpecPackage = (name: string, fields: Record<string, unknown> = {}): ProofPackage =>
+const buildSpecPackage = (...manifestArguments: Parameters<typeof buildSpecManifest>): ProofPackage =>
 {
-  return {
-    manifest: projectManifestSchema.parse({
-      name: name,
-      version: '1.0.0',
-      description: 'A package of a spec.',
-      license: 'MIT',
-      ...fields,
-    }),
-    folderPath: `/packages/${name}`,
-  };
+  const manifest = buildSpecManifest(...manifestArguments);
+
+  return { manifest: manifest, folderPath: `/packages/${manifest.name}` };
 };
 
 const getCrates = (result: ProofProjectResult): ProofCrate[] =>

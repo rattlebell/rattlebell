@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { getToolFolders } from './project-folder.ts';
 import { buildSampleToolchain } from './sample-runs.fixtures.ts';
-import { runTool } from './tool-run.ts';
+import { runTool, startRunBound } from './tool-run.ts';
 
 const buildSpecParams = (startTool: ToolRunParams['host']['startTool']): Parameters<typeof runTool>[0] =>
 {
@@ -13,7 +13,7 @@ const buildSpecParams = (startTool: ToolRunParams['host']['startTool']): Paramet
     toolchain: buildSampleToolchain('/toolchain'),
     folders: getToolFolders('/work'),
     toolArguments: ['check', '--warnings', 'allow'],
-    timeoutSeconds: 60,
+    bound: startRunBound(60),
     reportLine: () =>
     {
       // No case reads it.
@@ -70,10 +70,47 @@ describe('runTool', () =>
 
         return Promise.resolve({ kind: 'exited', exitCode: 0 });
       }),
-      timeoutSeconds: null,
+      bound: startRunBound(null),
     });
 
     expect(timeouts).toEqual([null]);
+  });
+
+  it('gives a later command what the earlier ones left of the bound, and answers its timeout with the whole of it', async () =>
+  {
+    const timeouts: unknown[] = [];
+
+    const run = await runTool({
+      ...buildSpecParams((params) =>
+      {
+        timeouts.push(params.timeout);
+
+        return Promise.resolve({ kind: 'timed-out', exitCode: null });
+      }),
+      bound: { timeoutSeconds: 60, startedAtMs: Date.now() - 45_500 },
+    });
+
+    expect(timeouts).toEqual([{ afterMs: 15_000, graceMs: 2000 }]);
+    expect(run).toEqual({
+      success: true,
+      value: { end: { kind: 'timed-out', timeoutSeconds: 60 }, errorLines: [] },
+    });
+  });
+
+  it('starts nothing where the bound of the run has passed', async () =>
+  {
+    const run = await runTool({
+      ...buildSpecParams(() =>
+      {
+        throw new Error('Nothing is left of the bound.');
+      }),
+      bound: { timeoutSeconds: 60, startedAtMs: Date.now() - 60_000 },
+    });
+
+    expect(run).toEqual({
+      success: true,
+      value: { end: { kind: 'timed-out', timeoutSeconds: 60 }, errorLines: [] },
+    });
   });
 
   it('fails where the interpreter does not start', async () =>

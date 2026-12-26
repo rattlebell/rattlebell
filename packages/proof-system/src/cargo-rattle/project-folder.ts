@@ -5,7 +5,9 @@ import type { ProofCrate } from '../proof-system.ts';
 import type { ToolProject } from './tool-project.ts';
 
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
+
+import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
 import { PROOF_RECORD_PATH } from './proof-record.ts';
 import { isCrateSourcePath, sourceFolderNames } from './tool-project.ts';
@@ -31,91 +33,52 @@ export const getToolFolders = (workFolderPath: string): ToolFolders =>
   };
 };
 
-const isSystemError = (error: unknown): error is NodeJS.ErrnoException =>
+// The paths of the sources of the crate within its package, with forward slashes. An entry is read as it stands, so a
+// link is neither a file nor a folder here and never followed.
+const findCrateSourcePaths = async (crate: ProofCrate): Promise<string[]> =>
 {
-  return error instanceof Error && 'code' in error;
-};
+  const packageEntries = await readdir(crate.folderPath, { withFileTypes: true });
+  const sourcePaths: string[] = [];
 
-const attemptFolderCall = async <T>(folderPath: string, call: () => Promise<T>): Promise<BellResult<T>> =>
-{
-  try
+  for (const packageEntry of packageEntries)
   {
-    return { success: true, value: await call() };
-  }
-  catch (e)
-  {
-    if (!isSystemError(e))
+    if (!packageEntry.isDirectory() || !sourceFolderNames.includes(packageEntry.name))
     {
-      throw e;
+      continue;
     }
 
-    return {
-      success: false,
-      error: {
-        code: 'file-system-failed',
-        message: `rattlebell could not prepare the project in ${folderPath}: ${e.message}.`,
-        fix:
-          `Fix the cause the file system names, such as missing permissions or a full disk at ${folderPath}, then run the same command again.`,
-      },
-    };
-  }
-};
+    const sourceFolderPath = join(crate.folderPath, packageEntry.name);
 
-// Copies the sources of the crate below one folder of its package, and answers their paths within the package. An entry
-// is read as it stands, so a link is neither a file nor a folder here and never followed.
-const copySourceFolder = async (params: {
-  crate: ProofCrate;
-  crateFolderPath: string;
-  relativeFolderPath: string;
-}): Promise<string[]> =>
-{
-  const entries = await readdir(join(params.crate.folderPath, params.relativeFolderPath), { withFileTypes: true });
-  const copiedPaths: string[] = [];
-
-  for (const entry of entries)
-  {
-    const relativePath = `${params.relativeFolderPath}/${entry.name}`;
-
-    if (entry.isDirectory())
+    for (const entry of await readdir(sourceFolderPath, { recursive: true, withFileTypes: true }))
     {
-      copiedPaths.push(...await copySourceFolder({ ...params, relativeFolderPath: relativePath }));
-    }
+      const relativePath = relative(crate.folderPath, join(entry.parentPath, entry.name)).replaceAll(sep, '/');
 
-    if (entry.isFile() && isCrateSourcePath(params.crate, relativePath))
-    {
-      const targetPath = join(params.crateFolderPath, relativePath);
-
-      await mkdir(dirname(targetPath), { recursive: true });
-      await copyFile(join(params.crate.folderPath, relativePath), targetPath);
-      copiedPaths.push(relativePath);
+      if (entry.isFile() && isCrateSourcePath(crate, relativePath))
+      {
+        sourcePaths.push(relativePath);
+      }
     }
   }
 
-  return copiedPaths;
+  return sourcePaths;
 };
 
+// Answers the paths of the copied files within the package.
 const copyCrateSources = async (crate: ProofCrate, crateFolderPath: string): Promise<string[]> =>
 {
-  const entries = await readdir(crate.folderPath, { withFileTypes: true });
-  const folderNames = entries
-    .filter((entry) => entry.isDirectory() && sourceFolderNames.includes(entry.name))
-    .map((entry) => entry.name);
-  const copiedPaths: string[] = [];
+  const sourcePaths = await findCrateSourcePaths(crate);
 
   await mkdir(crateFolderPath, { recursive: true });
 
-  for (const folderName of folderNames)
+  for (const sourcePath of sourcePaths)
   {
-    const copiedFolderPaths = await copySourceFolder({
-      crate: crate,
-      crateFolderPath: crateFolderPath,
-      relativeFolderPath: folderName,
-    });
+    const targetPath = join(crateFolderPath, sourcePath);
 
-    copiedPaths.push(...copiedFolderPaths);
+    await mkdir(dirname(targetPath), { recursive: true });
+    await copyFile(join(crate.folderPath, sourcePath), targetPath);
   }
 
-  return copiedPaths;
+  return sourcePaths;
 };
 
 export type WrittenProject = {
@@ -130,7 +93,7 @@ export const writeToolProject = async (
   folders: ToolFolders,
 ): Promise<BellResult<WrittenProject>> =>
 {
-  return attemptFolderCall(folders.workFolderPath, async () =>
+  const written = await attemptSystemCall(async () =>
   {
     await rm(folders.projectFolderPath, { recursive: true, force: true });
     await rm(join(folders.targetFolderPath, PROOF_RECORD_PATH), { force: true });
@@ -162,25 +125,52 @@ export const writeToolProject = async (
 
     return { rootlessCrateNames: rootlessCrateNames };
   });
+
+  if (written.success)
+  {
+    return written;
+  }
+
+  const systemCode = written.error.code;
+
+  return {
+    success: false,
+    error: {
+      code: 'file-system-failed',
+      message:
+        `rattlebell could not prepare the project in ${folders.workFolderPath}: the file system answered ${systemCode}.`,
+      fix:
+        `Find why the file system answered ${systemCode}, such as missing permissions or a full disk at ${folders.workFolderPath}, or a source file of a package that cannot be read. Fix that cause, then run the same command again.`,
+    },
+  };
 };
 
 // null where the run wrote none.
 export const loadProofRecordText = async (folders: ToolFolders): Promise<BellResult<string | null>> =>
 {
-  return attemptFolderCall(folders.workFolderPath, async () =>
-  {
-    try
-    {
-      return await readFile(join(folders.targetFolderPath, PROOF_RECORD_PATH), 'utf8');
-    }
-    catch (e)
-    {
-      if (isSystemError(e) && e.code === 'ENOENT')
-      {
-        return null;
-      }
+  const recordPath = join(folders.targetFolderPath, PROOF_RECORD_PATH);
+  const recordText = await attemptSystemCall(() => readFile(recordPath, 'utf8'));
 
-      throw e;
-    }
-  });
+  if (recordText.success)
+  {
+    return recordText;
+  }
+
+  const systemCode = recordText.error.code;
+
+  if (systemCode === 'ENOENT')
+  {
+    return { success: true, value: null };
+  }
+
+  return {
+    success: false,
+    error: {
+      code: 'file-system-failed',
+      message:
+        `rattlebell could not read the record of the proof ${recordPath}: the file system answered ${systemCode}.`,
+      fix:
+        `Find why the file system answered ${systemCode} for ${recordPath}, such as missing permissions. Fix that cause, then run the same command again.`,
+    },
+  };
 };

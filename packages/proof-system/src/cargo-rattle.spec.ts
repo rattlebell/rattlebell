@@ -13,13 +13,8 @@ import { describe, expect, it } from 'vitest';
 
 import { createCargoRattle } from './cargo-rattle.ts';
 import { replayRecordedRun } from './cargo-rattle/recorded-runs.fixtures.ts';
-import {
-  appPackage,
-  greetingPackage,
-  shoutPackage,
-  writeSampleProject,
-} from './cargo-rattle/sample-packages.fixtures.ts';
-import { buildSampleToolchain, runSample, sampleRuns } from './cargo-rattle/sample-runs.fixtures.ts';
+import { appPackage, greetingPackage, shoutPackage } from './cargo-rattle/sample-packages.fixtures.ts';
+import { createSampleRun, runSample, sampleRuns } from './cargo-rattle/sample-runs.fixtures.ts';
 
 const PYTHON_PATH = '/usr/bin/python3';
 
@@ -44,18 +39,11 @@ const createSpecProofSystem = (startTool: StartTool): ProofSystem =>
 
 const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun> =>
 {
-  const folderPath = await createTemporaryFolder();
-
-  return {
-    project: await writeSampleProject(join(folderPath, 'packages'), samplePackages),
-    toolchain: buildSampleToolchain(await createReleaseFolder()),
-    workFolderPath: join(folderPath, 'work'),
+  return createSampleRun({
+    packages: samplePackages,
+    releaseFolderPath: await createReleaseFolder(),
     timeoutSeconds: 60,
-    reportLine: () =>
-    {
-      // No case reads it but the one that hands in its own.
-    },
-  };
+  });
 };
 
 const getAnswers = (result: BellResult<ProofOutcome>): CheckAnswer[] =>

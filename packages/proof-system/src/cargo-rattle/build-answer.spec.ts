@@ -1,29 +1,16 @@
-import type { CheckReport } from './check-report.ts';
-
 import { describe, expect, it } from 'vitest';
 
 import { readBuildRefusal } from './build-answer.ts';
-import { buildCheckReportReader } from './check-report.ts';
-import { readSpecLines, specProject } from './spec-project.fixtures.ts';
+import {
+  buildSpecCheck,
+  checkRefusedLine,
+  compilerBugMessages,
+  specErrorLine,
+  specProject,
+} from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
 
 const toolProject = buildToolProject(specProject);
-
-const errorLine = {
-  reason: 'error',
-  severity: 'error',
-  crate: null,
-  message: 'nothing named `missing` is in scope',
-  file: 'acme__base/src/lib.rt',
-  line: 2,
-  column: 1,
-  rendered: '',
-};
-
-const readSpecReport = (lines: (string | Record<string, unknown>)[]): CheckReport =>
-{
-  return readSpecLines(buildCheckReportReader(toolProject), lines);
-};
 
 describe('readBuildRefusal', () =>
 {
@@ -32,11 +19,11 @@ describe('readBuildRefusal', () =>
     const refusal = readBuildRefusal({
       toolProject: toolProject,
       buildErrorLines: ['error: could not compile `acme__top`'],
-      checkReport: readSpecReport([
-        { ...errorLine, severity: 'warning', message: 'an unused name' },
-        errorLine,
-        { ...errorLine, message: 'the crate is too large', file: null, line: null, column: null },
-        { reason: 'check-finished', verdict: 'refused', exit_status: 101 },
+      check: buildSpecCheck([
+        { ...specErrorLine, severity: 'warning', message: 'an unused name' },
+        specErrorLine,
+        { ...specErrorLine, message: 'the crate is too large', file: null, line: null, column: null },
+        checkRefusedLine,
       ]),
     });
 
@@ -56,6 +43,61 @@ describe('readBuildRefusal', () =>
     });
   });
 
+  it('takes a limit of the compiler for a rejection, and leaves out a bug of it beside one', () =>
+  {
+    const limitMessage = "this closure's type is too large for `--search-depth`, with those that it captures";
+    const refusal = readBuildRefusal({
+      toolProject: toolProject,
+      buildErrorLines: [],
+      check: buildSpecCheck([
+        ...compilerBugMessages.map((message) => ({ ...specErrorLine, message: message })),
+        { ...specErrorLine, message: limitMessage },
+        checkRefusedLine,
+      ]),
+    });
+
+    expect(refusal).toMatchObject({
+      success: true,
+      value: { kind: 'sources-rejected', errors: [{ message: limitMessage }] },
+    });
+  });
+
+  it.each(compilerBugMessages)('fails in the words of the compiler where it names nothing but its bug: %s', (message) =>
+  {
+    const refusal = readBuildRefusal({
+      toolProject: toolProject,
+      buildErrorLines: ['error: could not compile `acme__top`'],
+      check: buildSpecCheck([{ ...specErrorLine, message: message }, checkRefusedLine]),
+    });
+
+    expect(refusal).toEqual({ success: false, error: message });
+  });
+
+  it('counts no error of a check that ends otherwise than its last line says', () =>
+  {
+    const refusal = readBuildRefusal({
+      toolProject: toolProject,
+      buildErrorLines: [],
+      check: buildSpecCheck([specErrorLine, checkRefusedLine], { kind: 'killed', signal: 'SIGKILL' }),
+    });
+
+    expect(refusal).toEqual({
+      success: false,
+      error: 'cargo-rattle was killed by the signal SIGKILL, but its output names the code 101',
+    });
+  });
+
+  it('answers the timeout of the check', () =>
+  {
+    const refusal = readBuildRefusal({
+      toolProject: toolProject,
+      buildErrorLines: [],
+      check: buildSpecCheck([specErrorLine], { kind: 'timed-out', timeoutSeconds: 60 }),
+    });
+
+    expect(refusal).toEqual({ success: true, value: { kind: 'timed-out', timeoutSeconds: 60 } });
+  });
+
   it.each([
     {
       title: 'the last line of the build where it names no error',
@@ -68,7 +110,7 @@ describe('readBuildRefusal', () =>
     const refusal = readBuildRefusal({
       toolProject: toolProject,
       buildErrorLines: testCase.buildErrorLines,
-      checkReport: readSpecReport([{ reason: 'check-finished', verdict: 'checks', exit_status: 0 }]),
+      check: buildSpecCheck([{ reason: 'check-finished', verdict: 'checks', exit_status: 0 }]),
     });
 
     expect(refusal).toEqual({ success: false, error: testCase.error });
@@ -79,7 +121,7 @@ describe('readBuildRefusal', () =>
     const refusal = readBuildRefusal({
       toolProject: toolProject,
       buildErrorLines: ['error: could not compile `acme__top`'],
-      checkReport: readSpecReport(['Traceback (most recent call last):']),
+      check: buildSpecCheck(['Traceback (most recent call last):']),
     });
 
     expect(refusal).toMatchObject({ success: false });

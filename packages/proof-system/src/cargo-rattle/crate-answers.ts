@@ -1,13 +1,12 @@
-import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { CrateAnswer, ProofCrate, SourceError } from '../proof-system.ts';
-import type { CheckReport } from './check-report.ts';
+import type { CheckRun } from './check-report.ts';
 import type { ProofRecord } from './proof-record.ts';
-import type { CrateFindings, ProveEnd, ProveReport } from './prove-report.ts';
+import type { CrateFindings, ProveEnd, ProveReportRun } from './prove-report.ts';
 import type { ToolProject } from './tool-project.ts';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
@@ -15,10 +14,24 @@ import { buildNoVerdictAnswer, cutMessage, toReportedNames } from '@rattlebell/c
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { readCheckErrors } from './check-report.ts';
+import { readReportEnd } from './diagnostic-lines.ts';
 import { listUnsupportedSettings } from './tool-project.ts';
 
 // The name in an answer for a file that include_str! or include_bytes! takes into the code.
 const INCLUDE_SETTING_NAME = 'include';
+
+// The name in an answer for valid code the proofs of the compiler do not support yet.
+const LANGUAGE_FEATURE_SETTING_NAME = 'language-feature';
+
+const buildUnsupportedAnswer = (settings: string[]): CheckAnswer =>
+{
+  return { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: settings } };
+};
+
+const buildTimedOutAnswer = (timeoutSeconds: number): CheckAnswer =>
+{
+  return { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: timeoutSeconds } };
+};
 
 const buildSourceRejectedAnswer = (error: Pick<SourceError, 'message' | 'place'>): CheckAnswer =>
 {
@@ -110,10 +123,7 @@ export const findUnsupportedCrateAnswers = (crates: ProofCrate[]): CrateAnswer[]
 
     if (settings.length > 0)
     {
-      ownAnswers.set(crate.name, {
-        state: 'uncheckable',
-        cause: { kind: 'setting-unsupported', settings: settings },
-      });
+      ownAnswers.set(crate.name, buildUnsupportedAnswer(settings));
     }
   }
 
@@ -147,14 +157,10 @@ export const buildRejectedCrateAnswers = (crates: ProofCrate[], errors: SourceEr
   });
 };
 
-type ProofEndTimedOut = {
-  kind: 'timed-out';
-  timeoutSeconds: number;
-};
-
-type ProofEndNoVerdict = {
-  kind: 'no-verdict';
-  message: string;
+type ProofEndUndecided = {
+  kind: 'undecided';
+  // Of each crate.
+  answer: CheckAnswer;
 };
 
 type ProofEndProved = {
@@ -166,19 +172,16 @@ type ProofEndRefused = {
   kind: 'refused';
 };
 
-type ProofEnd = ProofEndTimedOut | ProofEndNoVerdict | ProofEndProved | ProofEndRefused;
+type ProofEnd = ProofEndUndecided | ProofEndProved | ProofEndRefused;
 
-export type ProveRun = {
+export type ProveRun = ProveReportRun & {
   toolProject: ToolProject;
-  end: ChildProcessEnd;
-  timeoutSeconds: number | null;
-  report: ProveReport;
-  // Of the check that ran after a proof that could not read an included file; null where the proof read each.
-  checkReport: CheckReport | null;
+  // The check that ran after a proof that could not read an included file; null where the proof read each.
+  check: CheckRun | null;
   // Fails with the cause for which the record cannot be read.
   record: Result<ProofRecord, string>;
-  // The last line the tool wrote to stderr; null for none.
-  lastErrorLine: string | null;
+  // The last line the tool wrote to stderr, or a text that says there is none.
+  lastErrorLine: string;
 };
 
 // The bound the tool sets itself on each step.
@@ -187,9 +190,9 @@ const TOOL_STEP_TIMEOUT_SECONDS = 60 * 60;
 // or on a crash of it, which says nothing about the project.
 const REFUSED_EXIT_STATUS = 101;
 
-const buildNoVerdictEnd = (message: string): ProofEndNoVerdict =>
+const buildNoVerdictEnd = (message: string): ProofEndUndecided =>
 {
-  return { kind: 'no-verdict', message: message };
+  return { kind: 'undecided', answer: buildNoVerdictAnswer(message) };
 };
 
 // The crates of the record must be those of the project, so a crate the tool skipped never reads as proved.
@@ -200,15 +203,15 @@ const findRecordFault = (toolProject: ToolProject, record: Result<ProofRecord, s
     return record.error;
   }
 
-  const [program, ...otherPrograms] = record.value.programs;
+  const program = record.value.programs[toolProject.programName];
 
-  if (program === undefined || otherPrograms.length > 0 || program.name !== toolProject.programName)
+  if (program === undefined || Object.keys(record.value.programs).length > 1)
   {
     return `the record of the proof is not of the one program ${toolProject.programName}`;
   }
 
   const expectedNames = new Set<string>([...toolProject.crates.map((crate) => crate.name), toolProject.programName]);
-  const provedNames = new Set(program.crateNames);
+  const provedNames = new Set(program.crates);
   const missingNames = [...expectedNames.difference(provedNames)];
   const foreignNames = [...provedNames.difference(expectedNames)];
 
@@ -225,16 +228,16 @@ const findRecordFault = (toolProject: ToolProject, record: Result<ProofRecord, s
   return null;
 };
 
-const readProvedEnd = (run: ProveRun, end: ProveEnd): ProofEndNoVerdict | ProofEndProved =>
+const readProvedEnd = (run: ProveRun, end: ProveEnd): ProofEndUndecided | ProofEndProved =>
 {
-  if (end.exitStatus !== 0 || run.report.findings.crates.size > 0)
+  if (end.exit_status !== 0 || run.report.findings.crates.size > 0)
   {
     return buildNoVerdictEnd('cargo-rattle says proved, but not without a goal or an error');
   }
 
-  if (end.aloneCrateNames.length > 0)
+  if (end.alone.length > 0)
   {
-    const aloneNames = end.aloneCrateNames.join(', ');
+    const aloneNames = end.alone.join(', ');
 
     return buildNoVerdictEnd(
       `cargo-rattle proved ${aloneNames} alone, not as a part of the program ${run.toolProject.programName}`,
@@ -252,56 +255,44 @@ const readProofEnd = (run: ProveRun): ProofEnd =>
 {
   if (run.end.kind === 'timed-out')
   {
-    if (run.timeoutSeconds === null)
-    {
-      throw new Error('A run without a timeout ended at one.');
-    }
+    return { kind: 'undecided', answer: buildTimedOutAnswer(run.end.timeoutSeconds) };
+  }
 
-    return { kind: 'timed-out', timeoutSeconds: run.timeoutSeconds };
+  const findings = run.report.findings;
+  const endLine = readReportEnd(run.end, run.report);
+
+  if (!endLine.success)
+  {
+    return buildNoVerdictEnd(endLine.error);
   }
 
   const endText = `cargo-rattle ${formatChildProcessOutcome(run.end)}`;
-  const report = run.report;
+  const end = endLine.value;
 
-  if (report.unreadableCause !== null)
+  if (end === null)
   {
-    return buildNoVerdictEnd(`the output of cargo-rattle cannot be read: ${report.unreadableCause}`);
+    return buildNoVerdictEnd(`${endText} without a verdict: ${run.lastErrorLine}`);
   }
 
-  if (report.end === null)
-  {
-    return buildNoVerdictEnd(`${endText} without a verdict: ${run.lastErrorLine ?? 'it says no more'}`);
-  }
-
-  if (run.end.kind === 'killed' || run.end.exitCode !== report.end.exitStatus)
-  {
-    return buildNoVerdictEnd(`${endText}, but its output names the code ${report.end.exitStatus}`);
-  }
-
-  if (
-    report.end.goalLineCount !== report.findings.goalLineCount
-    || report.end.errorLineCount !== report.findings.errorLineCount
-  )
+  if (end.goals !== findings.goalLineCount || end.errors !== findings.errorLineCount)
   {
     return buildNoVerdictEnd('the output of cargo-rattle lacks some of the goals or errors it counts');
   }
 
-  switch (report.end.verdict)
+  switch (end.verdict)
   {
     case 'proved':
-      return readProvedEnd(run, report.end);
+      return readProvedEnd(run, end);
     case 'timed_out':
-      return { kind: 'timed-out', timeoutSeconds: TOOL_STEP_TIMEOUT_SECONDS };
+      return { kind: 'undecided', answer: buildTimedOutAnswer(TOOL_STEP_TIMEOUT_SECONDS) };
     case 'refused':
-      if (report.end.exitStatus === REFUSED_EXIT_STATUS && report.findings.crates.size > 0)
+      if (end.exit_status === REFUSED_EXIT_STATUS && findings.crates.size > 0)
       {
         return { kind: 'refused' };
       }
   }
 
-  const toolText = report.end.message ?? run.lastErrorLine ?? 'it says no more';
-
-  return buildNoVerdictEnd(`${endText} with the verdict ${report.end.verdict}: ${toolText}`);
+  return buildNoVerdictEnd(`${endText} with the verdict ${end.verdict}: ${end.message ?? run.lastErrorLine}`);
 };
 
 // The names of each crate and of every crate below it.
@@ -327,7 +318,7 @@ const buildAcceptedAnswers = (crates: ProofCrate[], end: ProveEnd): CrateAnswer[
   return crates.map((crate) =>
   {
     const closure = closures.get(crate.name);
-    const assumed = toReportedNames(end.assumedFunctionNames.filter((functionName) =>
+    const assumed = toReportedNames(end.assumed.filter((functionName) =>
     {
       const declaringName = functionName.split('::')[0] ?? functionName;
 
@@ -342,7 +333,7 @@ const buildAcceptedAnswers = (crates: ProofCrate[], end: ProveEnd): CrateAnswer[
         state: 'accepted',
         cause: {
           kind: 'proved',
-          assumed: { functionNames: assumed.names, isComplete: assumed.isComplete && !end.mayLackAssumed },
+          assumed: { functionNames: assumed.names, isComplete: assumed.isComplete && !end.assumed_may_lack },
         },
       },
     };
@@ -350,15 +341,20 @@ const buildAcceptedAnswers = (crates: ProofCrate[], end: ProveEnd): CrateAnswer[
 };
 
 // The answer to a crate whose included file the proof could not read. Check reads every file of the crate, so a crate it
-// passes has no fault, and one it names has.
-const buildIncludeAnswer = (crateName: PackageName, checkReport: CheckReport | null): CheckAnswer =>
+// names no error of has no fault, and one it refuses for its sources has, also where it lacks the included file.
+const buildIncludeAnswer = (crateName: PackageName, check: CheckRun | null): CheckAnswer =>
 {
-  if (checkReport === null)
+  if (check === null)
   {
     throw new Error(`No check read the files that ${crateName} includes.`);
   }
 
-  const errors = readCheckErrors(checkReport);
+  if (check.end.kind === 'timed-out')
+  {
+    return buildTimedOutAnswer(check.end.timeoutSeconds);
+  }
+
+  const errors = readCheckErrors(check.end, check.report);
 
   if (!errors.success)
   {
@@ -370,48 +366,61 @@ const buildIncludeAnswer = (crateName: PackageName, checkReport: CheckReport | n
     return buildNoVerdictAnswer('cargo-rattle did not say whether the compiler takes the files the code includes');
   }
 
-  const error = errors.value.find((sourceError) => sourceError.crateName === crateName);
+  const crateErrors = errors.value.filter((sourceError) => sourceError.error.crateName === crateName);
+  const rejection = crateErrors.find((sourceError) => sourceError.ground === 'sources');
 
-  return error === undefined
-    ? { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: [INCLUDE_SETTING_NAME] } }
-    : buildSourceRejectedAnswer(error);
+  if (rejection !== undefined)
+  {
+    return buildSourceRejectedAnswer(rejection.error);
+  }
+
+  const [compilerFault] = crateErrors;
+
+  return compilerFault === undefined
+    ? buildUnsupportedAnswer([INCLUDE_SETTING_NAME])
+    : buildNoVerdictAnswer(compilerFault.error.message);
 };
 
-const buildOwnAnswer = (
-  crateName: PackageName,
-  findings: CrateFindings,
-  checkReport: CheckReport | null,
-): CheckAnswer =>
+const buildOwnAnswer = (params: {
+  crateName: PackageName;
+  findings: CrateFindings;
+  check: CheckRun | null;
+}): CheckAnswer =>
 {
-  const [firstGoal, ...otherGoals] = findings.goals;
+  const [firstGoal, ...otherGoals] = params.findings.goals;
 
-  if (findings.rejection !== null)
+  if (params.findings.rejection !== null)
   {
-    return buildSourceRejectedAnswer(findings.rejection);
+    return buildSourceRejectedAnswer(params.findings.rejection);
   }
 
   if (firstGoal !== undefined)
   {
     return {
       state: 'refused',
-      cause: { kind: 'goals-unproved', goals: [firstGoal, ...otherGoals], goalCount: findings.goalCount },
+      cause: { kind: 'goals-unproved', goals: [firstGoal, ...otherGoals], goalCount: params.findings.goalCount },
     };
   }
 
-  if (findings.lacksIncludedFile)
+  if (params.findings.lacksIncludedFile)
   {
-    return buildIncludeAnswer(crateName, checkReport);
+    return buildIncludeAnswer(params.crateName, params.check);
   }
 
-  if (findings.foreignFunctionNames.length > 0)
+  if (params.findings.hasUnsupportedCode)
+  {
+    return buildUnsupportedAnswer([LANGUAGE_FEATURE_SETTING_NAME]);
+  }
+
+  if (params.findings.foreignFunctionNames.length > 0)
   {
     return {
       state: 'uncheckable',
-      cause: { kind: 'foreign-call', functionNames: toReportedNames(findings.foreignFunctionNames).names },
+      cause: { kind: 'foreign-call', functionNames: toReportedNames(params.findings.foreignFunctionNames).names },
     };
   }
 
-  return buildNoVerdictAnswer(findings.compilerFault ?? 'cargo-rattle names no cause');
+  return buildNoVerdictAnswer(params.findings.compilerFault ?? 'cargo-rattle names no cause');
 };
 
 // The answer to each crate of the project; fails with a fault of the toolchain, which says nothing about the project.
@@ -420,12 +429,12 @@ export const readCrateAnswers = (run: ProveRun, compilerIntegrity: Integrity): R
   const crates = run.toolProject.crates;
   const compilerDigest = integrityToHexDigest(compilerIntegrity);
 
-  if (run.record.success && run.record.value.compilerDigest !== compilerDigest)
+  if (run.record.success && run.record.value.compiler_sha256 !== compilerDigest)
   {
     return {
       success: false,
       error:
-        `the proof ran with the compiler of the SHA-256 ${run.record.value.compilerDigest}, not with that of ${compilerDigest}`,
+        `the proof ran with the compiler of the SHA-256 ${run.record.value.compiler_sha256}, not with that of ${compilerDigest}`,
     };
   }
 
@@ -433,23 +442,15 @@ export const readCrateAnswers = (run: ProveRun, compilerIntegrity: Integrity): R
 
   switch (end.kind)
   {
-    case 'timed-out':
-      return {
-        success: true,
-        value: answerEachCrate(crates, {
-          state: 'undecided',
-          cause: { kind: 'timed-out', timeoutSeconds: end.timeoutSeconds },
-        }),
-      };
-    case 'no-verdict':
-      return { success: true, value: answerEachCrate(crates, buildNoVerdictAnswer(end.message)) };
+    case 'undecided':
+      return { success: true, value: answerEachCrate(crates, end.answer) };
     case 'proved':
       return { success: true, value: buildAcceptedAnswers(crates, end.end) };
     case 'refused':
     {
       const ownAnswers = new Map([...run.report.findings.crates].map(([name, findings]) =>
       {
-        return [name, buildOwnAnswer(name, findings, run.checkReport)] as const;
+        return [name, buildOwnAnswer({ crateName: name, findings: findings, check: run.check })] as const;
       }));
 
       return {

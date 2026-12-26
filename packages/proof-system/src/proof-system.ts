@@ -89,7 +89,7 @@ export type SourcesRejected = {
 };
 
 // The run ended at its timeout, which says nothing about the sources. A proof answers its timeout per crate instead.
-type ProjectRunTimedOut = {
+export type ProjectRunTimedOut = {
   kind: 'timed-out';
   timeoutSeconds: number;
 };

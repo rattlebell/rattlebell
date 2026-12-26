@@ -18,8 +18,9 @@ describe('parseProofRecord', () =>
     expect(parseProofRecord(JSON.stringify(recordFields))).toEqual({
       success: true,
       value: {
-        compilerDigest: digest,
-        programs: [{ name: 'proof_root', crateNames: ['acme__base', 'proof_root'] }],
+        format: 1,
+        compiler_sha256: digest,
+        programs: { proof_root: { crates: ['acme__base', 'proof_root'] } },
       },
     });
   });

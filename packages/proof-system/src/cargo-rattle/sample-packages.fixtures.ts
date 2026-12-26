@@ -6,9 +6,9 @@ import type { ProofProject } from '../proof-system.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
+import { buildSpecManifest } from '../project-manifest.fixtures.ts';
 import { buildProofProject } from '../proof-project.ts';
 
 export const greetingName = packageNameSchema.parse('acme__greeting');
@@ -36,11 +36,8 @@ const buildSamplePackage = (params: {
 }): SamplePackage =>
 {
   return {
-    manifest: projectManifestSchema.parse({
-      name: params.name,
+    manifest: buildSpecManifest(params.name, {
       version: '1.2.0',
-      description: 'A package of a spec.',
-      license: 'MIT',
       root: params.rootFilePath,
       dependencies: Object.fromEntries(params.dependencyNames.map((name) => [name, '^1.0.0'])),
     }),
@@ -58,12 +55,22 @@ export const buildGreetingPackage = (rootText: string): SamplePackage =>
   });
 };
 
-export const greetingPackage = buildGreetingPackage(`pub fn greeting_volume() -> u8
+const GREETING_TEXT = `pub fn greeting_volume() -> u8
     ensures { result ≡ 1 }
 {
     1
 }
-`);
+`;
+
+export const greetingPackage = buildGreetingPackage(GREETING_TEXT);
+
+// The proofs do not support the associated type of its trait yet.
+export const greetingLenderPackage = buildGreetingPackage(`pub trait Lender {
+    type Lent<'a, T> where Self: 'a, T: 'a;
+    fn lend<'a, T>(&'a self, value: &'a T) -> Self::Lent<'a, T>;
+}
+
+${GREETING_TEXT}`);
 
 // Its code takes in a file the package lacks.
 export const greetingWithoutTextPackage = buildGreetingPackage(`pub fn greeting_text() -> &'static str {

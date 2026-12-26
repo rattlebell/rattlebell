@@ -72,6 +72,7 @@ describe('writeToolProject', () =>
     const secretFolderPath = await createTemporaryFolder();
 
     await writeFile(join(secretFolderPath, 'secret.rt'), 'the secret');
+    await writeFile(join(secretFolderPath, 'Secret.antt'), 'the secret');
     await symlink(join(secretFolderPath, 'secret.rt'), join(packagesFolderPath, 'acme__shout', 'src', 'secret.rt'));
     await symlink(secretFolderPath, join(packagesFolderPath, 'acme__shout', 'src', 'secrets'));
     await symlink(secretFolderPath, join(packagesFolderPath, 'acme__shout', 'specs'));
@@ -82,6 +83,31 @@ describe('writeToolProject', () =>
       'proofs/Lib.antt',
       'src/lib.rt',
     ]);
+  });
+
+  it('copies a nested file at its path within the package, with forward slashes', async () =>
+  {
+    const { project, packagesFolderPath, folders } = await createSpecProject();
+    const shoutFolderPath = join(packagesFolderPath, 'acme__shout');
+
+    await mkdir(join(shoutFolderPath, 'src', 'texts', 'loud'), { recursive: true });
+    await writeFile(join(shoutFolderPath, 'src', 'texts', 'loud', 'shout.txt'), 'HELLO');
+    await writeFile(join(shoutFolderPath, 'src', 'texts', 'loud', 'BUILD'), '');
+    await mkdir(join(shoutFolderPath, 'proofs', 'volume'));
+    await writeFile(join(shoutFolderPath, 'proofs', 'volume', 'Loud.antt'), '');
+    await writeFile(join(shoutFolderPath, 'proofs', 'volume', 'notes.txt'), '');
+
+    await writeToolProject(buildToolProject(project), folders);
+
+    const crateFolderPath = join(folders.projectFolderPath, 'acme__shout');
+
+    expect(await listFilePaths(crateFolderPath)).toEqual([
+      'proofs/Lib.antt',
+      'proofs/volume/Loud.antt',
+      'src/lib.rt',
+      'src/texts/loud/shout.txt',
+    ]);
+    expect(await readFile(join(crateFolderPath, 'src/texts/loud/shout.txt'), 'utf8')).toBe('HELLO');
   });
 
   it('removes what an earlier run wrote but the caches of the tool', async () =>
@@ -111,5 +137,25 @@ describe('writeToolProject', () =>
     const written = await writeToolProject(buildToolProject(project), getToolFolders(join(folderPath, 'work')));
 
     expect(written).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
+    expect(written.success ? null : written.error.message).toContain('could not prepare the project');
+  });
+});
+
+describe('loadProofRecordText', () =>
+{
+  it('says that the record cannot be read, with its path and the system code', async () =>
+  {
+    const folders = getToolFolders(await createTemporaryFolder());
+    const recordPath = join(folders.targetFolderPath, 'prove', 'record.json');
+
+    await mkdir(recordPath, { recursive: true });
+
+    expect(await loadProofRecordText(folders)).toMatchObject({
+      success: false,
+      error: {
+        code: 'file-system-failed',
+        message: `rattlebell could not read the record of the proof ${recordPath}: the file system answered EISDIR.`,
+      },
+    });
   });
 });

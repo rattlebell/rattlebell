@@ -1,11 +1,10 @@
-import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { ProofSystemIdentity } from '@rattlebell/contract/checks';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import type { CheckReport } from './cargo-rattle/check-report.ts';
+import type { CheckRun } from './cargo-rattle/check-report.ts';
 import type { ToolFolders } from './cargo-rattle/project-folder.ts';
 import type { ToolProject } from './cargo-rattle/tool-project.ts';
-import type { ToolHost } from './cargo-rattle/tool-run.ts';
+import type { RunBound, ToolHost } from './cargo-rattle/tool-run.ts';
 import type {
   BuildOutcome,
   ContractsOutcome,
@@ -17,6 +16,7 @@ import type {
   ProofRun,
   ProofSystem,
   SourceError,
+  SourcesRejected,
 } from './proof-system.ts';
 
 import { stat } from 'node:fs/promises';
@@ -32,11 +32,12 @@ import {
   findUnsupportedCrateAnswers,
   readCrateAnswers,
 } from './cargo-rattle/crate-answers.ts';
+import { NO_MORE_TEXT } from './cargo-rattle/diagnostic-lines.ts';
 import { getToolFolders, loadProofRecordText, writeToolProject } from './cargo-rattle/project-folder.ts';
 import { parseProofRecord } from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
 import { buildToolProject, listProjectErrors } from './cargo-rattle/tool-project.ts';
-import { runReportingTool, runTool } from './cargo-rattle/tool-run.ts';
+import { runReportingTool, runTool, startRunBound } from './cargo-rattle/tool-run.ts';
 
 export type { StartTool, ToolHost } from './cargo-rattle/tool-run.ts';
 
@@ -123,17 +124,34 @@ const prepareProject = async (project: ProofProject, workFolderPath: string): Pr
   };
 };
 
-// The whole seconds left of a bound since a time in ms; null for no bound, and 0 once it passed.
-const getSecondsLeft = (timeoutSeconds: number | null, startedAtMs: number): number | null =>
-{
-  return timeoutSeconds === null
-    ? null
-    : Math.max(0, Math.ceil(timeoutSeconds - (Date.now() - startedAtMs) / 1000));
+type OpenedProjectReady = {
+  kind: 'ready';
+  prepared: PreparedProject;
 };
 
-type CheckRun = {
-  end: ChildProcessEnd;
-  report: CheckReport;
+// No command of the tool runs.
+type OpenedProjectEnded = {
+  kind: 'ended';
+  result: BellResult<SourcesRejected>;
+};
+
+type OpenedProject = OpenedProjectReady | OpenedProjectEnded;
+
+// Prepares the project of a run that answers the whole project at once, as a proof does not.
+const openProject = async (run: ProjectRun): Promise<OpenedProject> =>
+{
+  const prepared = await prepareProject(run.project, run.workFolderPath);
+
+  if (!prepared.success)
+  {
+    return { kind: 'ended', result: prepared };
+  }
+
+  const rejected = toSourcesRejected(prepared.value.errors);
+
+  return rejected === null
+    ? { kind: 'ready', prepared: prepared.value }
+    : { kind: 'ended', result: { success: true, value: rejected } };
 };
 
 // Runs check over a project another command of the tool refused, for what that command does not say.
@@ -141,7 +159,7 @@ const checkSources = async (params: {
   host: ToolHost;
   toolchain: InstalledToolchain;
   prepared: PreparedProject;
-  timeoutSeconds: number | null;
+  bound: RunBound;
 }): Promise<BellResult<CheckRun>> =>
 {
   return runReportingTool({
@@ -149,7 +167,7 @@ const checkSources = async (params: {
     toolchain: params.toolchain,
     folders: params.prepared.folders,
     toolArguments: ['check', '--warnings', 'allow'],
-    timeoutSeconds: params.timeoutSeconds,
+    bound: params.bound,
     reportLine: () =>
     {
       // It says nothing to a person the other command did not.
@@ -160,7 +178,7 @@ const checkSources = async (params: {
 
 const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<ProofOutcome>> =>
 {
-  const startedAtMs = Date.now();
+  const bound = startRunBound(run.timeoutSeconds);
   const crates = run.project.crates;
   const unsupportedAnswers = findUnsupportedCrateAnswers(crates);
 
@@ -196,7 +214,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     folders: folders,
     // Without its two searches for a hint, which no answer holds and which take time.
     toolArguments: ['prove', '--no-unfold', '--no-values'],
-    timeoutSeconds: run.timeoutSeconds,
+    bound: bound,
     reportLine: run.reportLine,
     reader: buildProveReportReader(toolProject),
   });
@@ -214,12 +232,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
   }
 
   const check = lacksIncludedFile(proof.value.report)
-    ? await checkSources({
-      host: host,
-      toolchain: run.toolchain,
-      prepared: prepared.value,
-      timeoutSeconds: getSecondsLeft(run.timeoutSeconds, startedAtMs),
-    })
+    ? await checkSources({ host: host, toolchain: run.toolchain, prepared: prepared.value, bound: bound })
     : null;
 
   if (check !== null && !check.success)
@@ -230,11 +243,10 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
   const answers = readCrateAnswers({
     toolProject: toolProject,
     end: proof.value.end,
-    timeoutSeconds: run.timeoutSeconds,
     report: proof.value.report,
-    checkReport: check?.value.report ?? null,
+    check: check?.value ?? null,
     record: parseProofRecord(recordText.value),
-    lastErrorLine: proof.value.errorLines.at(-1) ?? null,
+    lastErrorLine: proof.value.errorLines.at(-1) ?? NO_MORE_TEXT,
   }, run.toolchain.integrities.compilerIntegrity);
 
   if (!answers.success)
@@ -247,28 +259,21 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
 
 const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult<BuildOutcome>> =>
 {
-  const startedAtMs = Date.now();
-  const prepared = await prepareProject(run.project, run.workFolderPath);
+  const bound = startRunBound(run.timeoutSeconds);
+  const opened = await openProject(run);
 
-  if (!prepared.success)
+  if (opened.kind === 'ended')
   {
-    return prepared;
+    return opened.result;
   }
 
-  const { toolProject, folders, errors } = prepared.value;
-  const rejected = toSourcesRejected(errors);
-
-  if (rejected !== null)
-  {
-    return { success: true, value: rejected };
-  }
-
+  const { toolProject, folders } = opened.prepared;
   const build = await runTool({
     host: host,
     toolchain: run.toolchain,
     folders: folders,
     toolArguments: ['build'],
-    timeoutSeconds: run.timeoutSeconds,
+    bound: bound,
     reportLine: run.reportLine,
     takeOutputLine: run.reportLine,
   });
@@ -294,18 +299,16 @@ const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult
     return { success: false, error: buildToolError('build', `it ${formatChildProcessOutcome(end)}`) };
   }
 
-  const secondsLeft = getSecondsLeft(run.timeoutSeconds, startedAtMs);
-
-  if (run.timeoutSeconds !== null && (end.kind === 'timed-out' || secondsLeft === 0))
+  if (end.kind === 'timed-out')
   {
-    return { success: true, value: { kind: 'timed-out', timeoutSeconds: run.timeoutSeconds } };
+    return { success: true, value: end };
   }
 
   const check = await checkSources({
     host: host,
     toolchain: run.toolchain,
-    prepared: prepared.value,
-    timeoutSeconds: secondsLeft,
+    prepared: opened.prepared,
+    bound: bound,
   });
 
   if (!check.success)
@@ -313,15 +316,10 @@ const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult
     return check;
   }
 
-  if (check.value.end.kind === 'timed-out' && run.timeoutSeconds !== null)
-  {
-    return { success: true, value: { kind: 'timed-out', timeoutSeconds: run.timeoutSeconds } };
-  }
-
   const refusal = readBuildRefusal({
     toolProject: toolProject,
     buildErrorLines: build.value.errorLines,
-    checkReport: check.value.report,
+    check: check.value,
   });
 
   if (!refusal.success)
@@ -334,29 +332,22 @@ const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult
 
 const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResult<ContractsOutcome>> =>
 {
-  const prepared = await prepareProject(run.project, run.workFolderPath);
+  const bound = startRunBound(run.timeoutSeconds);
+  const opened = await openProject(run);
 
-  if (!prepared.success)
+  if (opened.kind === 'ended')
   {
-    return prepared;
-  }
-
-  const { toolProject, folders, errors } = prepared.value;
-  const rejected = toSourcesRejected(errors);
-
-  if (rejected !== null)
-  {
-    return { success: true, value: rejected };
+    return opened.result;
   }
 
   const contracts = await runReportingTool({
     host: host,
     toolchain: run.toolchain,
-    folders: folders,
+    folders: opened.prepared.folders,
     toolArguments: ['contracts', '--all'],
-    timeoutSeconds: run.timeoutSeconds,
+    bound: bound,
     reportLine: run.reportLine,
-    reader: buildContractsReportReader(toolProject),
+    reader: buildContractsReportReader(opened.prepared.toolProject),
   });
 
   if (!contracts.success)
@@ -364,12 +355,7 @@ const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResul
     return contracts;
   }
 
-  if (contracts.value.end.kind === 'timed-out' && run.timeoutSeconds !== null)
-  {
-    return { success: true, value: { kind: 'timed-out', timeoutSeconds: run.timeoutSeconds } };
-  }
-
-  const outcome = readContractsOutcome(contracts.value.report);
+  const outcome = readContractsOutcome(contracts.value);
 
   if (!outcome.success)
   {

@@ -1,12 +1,17 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { SourceError } from '../proof-system.ts';
-import type { ToolReport, ToolReportReader } from './diagnostic-lines.ts';
+import type {
+  ToolReport,
+  ToolReportReader,
+  ToolReportRun,
+  ToolRunEndFinished,
+  ToolSourceError,
+} from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
 import { z } from 'zod';
 
-import { buildReportReader, takeSourceError, toolErrorLineSchema } from './diagnostic-lines.ts';
+import { buildReportReader, readReportEnd, takeSourceError, toolErrorLineSchema } from './diagnostic-lines.ts';
 
 const checkFinishedLineSchema = z.object({
   reason: z.literal('check-finished'),
@@ -17,14 +22,12 @@ const checkFinishedLineSchema = z.object({
 const checkLineSchema = z.discriminatedUnion('reason', [toolErrorLineSchema, checkFinishedLineSchema]);
 
 type CheckFindings = {
-  errors: SourceError[];
+  errors: ToolSourceError[];
 };
 
-type CheckEnd = {
-  verdict: string;
-};
+type CheckEnd = z.output<typeof checkFinishedLineSchema>;
 
-export type CheckReport = ToolReport<CheckFindings, CheckEnd>;
+export type CheckRun = ToolReportRun<CheckFindings, CheckEnd>;
 
 export const buildCheckReportReader = (toolProject: ToolProject): ToolReportReader<CheckFindings, CheckEnd> =>
 {
@@ -38,24 +41,29 @@ export const buildCheckReportReader = (toolProject: ToolProject): ToolReportRead
         case 'error':
           return takeSourceError({ toolProject: toolProject, findings: findings, line: line });
         case 'check-finished':
-          return { kind: 'ended', end: { verdict: line.verdict } };
+          return { kind: 'ended', end: line };
       }
     },
   });
 };
 
-// The errors of the sources: none where check passes them, null where it ended without either. Fails with the cause for
-// which its output cannot be read.
-export const readCheckErrors = (report: CheckReport): Result<SourceError[] | null, string> =>
+// The errors of a check that ended by itself: none where it passes the sources, null where it ended without a verdict.
+// Fails with the cause for which its output does not count.
+export const readCheckErrors = (
+  end: ToolRunEndFinished,
+  report: ToolReport<CheckFindings, CheckEnd>,
+): Result<ToolSourceError[] | null, string> =>
 {
-  if (report.unreadableCause !== null)
+  const endLine = readReportEnd(end, report);
+
+  if (!endLine.success)
   {
-    return { success: false, error: `the output of cargo-rattle cannot be read: ${report.unreadableCause}` };
+    return endLine;
   }
 
   const errors = report.findings.errors;
 
-  switch (report.end?.verdict)
+  switch (endLine.value?.verdict)
   {
     case 'checks':
       return { success: true, value: [] };

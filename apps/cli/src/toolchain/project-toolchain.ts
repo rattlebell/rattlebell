@@ -247,21 +247,18 @@ const toInstalledToolchain = (compilers: CompilerStore, toolchain: LockedCompile
   return {
     compiler: compiler,
     integrities: integrities,
-    buildFolderPath: compilers.getFolderPath(build),
+    folderPath: compilers.getFolderPath(build),
   };
 };
 
 const toInstalledProofToolchain = (compilers: CompilerStore, release: LockedRelease): InstalledProofToolchain =>
 {
   const { compiler, ...integrities } = release;
-  const releaseFolderPath = compilers.getFolderPath(release);
 
   return {
     compiler: compiler,
     integrities: integrities,
-    // The folder of a release holds its build part too, and the proof system takes both from one folder.
-    buildFolderPath: releaseFolderPath,
-    proofKitFolderPath: releaseFolderPath,
+    folderPath: compilers.getFolderPath(release),
   };
 };
 

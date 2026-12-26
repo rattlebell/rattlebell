@@ -1,10 +1,12 @@
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { SourceError, SourcesRejected } from '../proof-system.ts';
-import type { CheckReport } from './check-report.ts';
+import type { ProjectRunTimedOut, SourceError, SourcesRejected } from '../proof-system.ts';
+import type { CheckRun } from './check-report.ts';
+import type { ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
 import { readCheckErrors } from './check-report.ts';
+import { NO_MORE_TEXT } from './diagnostic-lines.ts';
 
 const ERROR_LINE_PREFIX = 'error: ';
 const HELP_LINE_PREFIX = 'help: ';
@@ -20,27 +22,52 @@ export const toSourcesRejected = (errors: SourceError[]): SourcesRejected | null
   return firstError === undefined ? null : { kind: 'sources-rejected', errors: [firstError, ...otherErrors] };
 };
 
-// Why build refused the project; fails with the fault of the machine, in the words of the tool.
+// The rejection by the errors of a command; null where it named none. A limit of the compiler rejects too, since the
+// project meets it on each run. Fails with the first bug of the compiler where it named nothing else.
+export const readSourcesRejected = (errors: ToolSourceError[]): Result<SourcesRejected | null, string> =>
+{
+  const rejected = toSourcesRejected(
+    errors.filter((sourceError) => sourceError.ground !== 'compiler-bug').map((sourceError) => sourceError.error),
+  );
+  const [firstError] = errors;
+
+  return rejected === null && firstError !== undefined
+    ? { success: false, error: firstError.error.message }
+    : { success: true, value: rejected };
+};
+
+// Why build refused the project, or the timeout that ended the check for it; fails with the fault of the machine or of
+// the toolchain, in the words of the tool.
 export const readBuildRefusal = (params: {
   toolProject: ToolProject;
   // What build wrote to stderr.
   buildErrorLines: string[];
-  // Of the check that ran after it, since build prints its errors for a person alone and check names them as data.
-  checkReport: CheckReport;
-}): Result<SourcesRejected, string> =>
+  // The check that ran after it, since build prints its errors for a person alone and check names them as data.
+  check: CheckRun;
+}): Result<SourcesRejected | ProjectRunTimedOut, string> =>
 {
-  const checkErrors = readCheckErrors(params.checkReport);
+  if (params.check.end.kind === 'timed-out')
+  {
+    return { success: true, value: params.check.end };
+  }
+
+  const checkErrors = readCheckErrors(params.check.end, params.check.report);
 
   if (!checkErrors.success)
   {
     return checkErrors;
   }
 
-  const rejected = toSourcesRejected(checkErrors.value ?? []);
+  const rejected = readSourcesRejected(checkErrors.value ?? []);
 
-  if (rejected !== null)
+  if (!rejected.success)
   {
-    return { success: true, value: rejected };
+    return rejected;
+  }
+
+  if (rejected.value !== null)
+  {
+    return { success: true, value: rejected.value };
   }
 
   const mainErrorLine = params.buildErrorLines.find((line) => line.includes(MAIN_REFUSED_TEXT));
@@ -69,6 +96,6 @@ export const readBuildRefusal = (params: {
 
   return {
     success: false,
-    error: shownText === '' ? 'it says no more' : shownText.replace(ERROR_LINE_PREFIX, ''),
+    error: shownText === '' ? NO_MORE_TEXT : shownText.replace(ERROR_LINE_PREFIX, ''),
   };
 };

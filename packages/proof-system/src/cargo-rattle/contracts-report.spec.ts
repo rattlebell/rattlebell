@@ -1,11 +1,12 @@
 import type { Result } from '@rattlebell/contract/errors';
 
 import type { ContractsOutcome, FunctionContract } from '../proof-system.ts';
+import type { ToolRunEnd } from './diagnostic-lines.ts';
 
 import { describe, expect, it } from 'vitest';
 
 import { buildContractsReportReader, readContractsOutcome } from './contracts-report.ts';
-import { readSpecLines, specProject } from './spec-project.fixtures.ts';
+import { buildSpecToolRun, compilerBugMessages, specErrorLine, specProject } from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
 
 const buildCrateLine = (crate: string, marks: string[] = []): Record<string, unknown> =>
@@ -41,9 +42,16 @@ const buildFinishedLine = (functionCount: number): Record<string, unknown> =>
   return { reason: 'contracts-finished', exit_status: 0, functions: functionCount, message: null };
 };
 
-const readSpecOutcome = (lines: Record<string, unknown>[]): Result<ContractsOutcome, string> =>
+const refusedLine = { ...buildFinishedLine(0), exit_status: 101 };
+
+const readSpecOutcome = (
+  lines: Record<string, unknown>[],
+  end: ToolRunEnd | null = null,
+): Result<ContractsOutcome, string> =>
 {
-  return readContractsOutcome(readSpecLines(buildContractsReportReader(buildToolProject(specProject)), lines));
+  const reader = buildContractsReportReader(buildToolProject(specProject));
+
+  return readContractsOutcome(buildSpecToolRun({ reader: reader, lines: lines, end: end }));
 };
 
 const loadSpecFunctions = (lines: Record<string, unknown>[]): FunctionContract[] =>
@@ -138,7 +146,48 @@ describe('readContractsOutcome', () =>
     }]);
   });
 
+  it('rejects the sources for an error of theirs, and leaves out a bug of the compiler beside it', () =>
+  {
+    const outcome = readSpecOutcome([
+      ...compilerBugMessages.map((message) => ({ ...specErrorLine, message: message })),
+      specErrorLine,
+      refusedLine,
+    ]);
+
+    expect(outcome).toEqual({
+      success: true,
+      value: {
+        kind: 'sources-rejected',
+        errors: [{
+          crateName: 'acme__base',
+          message: 'nothing named `missing` is in scope',
+          place: { path: 'src/lib.rt', line: 2, column: 1 },
+        }],
+      },
+    });
+  });
+
+  it.each(compilerBugMessages)('fails in the words of the compiler where it names nothing but its bug: %s', (message) =>
+  {
+    const outcome = readSpecOutcome([{ ...specErrorLine, message: message }, refusedLine]);
+
+    expect(outcome).toEqual({ success: false, error: message });
+  });
+
+  it('counts no error of a run that ends otherwise than its last line says', () =>
+  {
+    expect(readSpecOutcome([specErrorLine, refusedLine], { kind: 'exited', exitCode: 1 })).toEqual({
+      success: false,
+      error: 'cargo-rattle exited with the code 1, but its output names the code 101',
+    });
+  });
+
   it.each([
+    {
+      title: 'the list ends after an error without its last line',
+      lines: [specErrorLine],
+      error: 'the list of contracts was cut off',
+    },
     {
       title: 'the list ends without its last line',
       lines: [buildCrateLine('acme__base'), buildFunctionLine('acme__base::volume')],

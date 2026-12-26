@@ -1,9 +1,11 @@
+import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { SourceError } from '../proof-system.ts';
+import type { ProjectRunTimedOut, SourceError } from '../proof-system.ts';
 import type { ToolProject } from './tool-project.ts';
 
+import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { z } from 'zod';
 
@@ -32,14 +34,17 @@ export const toolErrorLineSchema = z.object({
   rendered: z.string(),
 });
 
-export type ToolErrorLine = z.infer<typeof toolErrorLineSchema>;
+export type ToolErrorLine = z.output<typeof toolErrorLineSchema>;
+
+// Stands where the tool wrote nothing that says why it ended.
+export const NO_MORE_TEXT = 'it says no more';
 
 // What the lines of one command said so far.
 export type ToolReport<TFindings, TEnd> = {
   findings: TFindings;
   // null until the last line came.
   end: TEnd | null;
-  // Why the output cannot be read; null while it can. No later line counts after that.
+  // The sentence that says why the output cannot be read; null while it can. No later line counts after that.
   unreadableCause: string | null;
 };
 
@@ -49,10 +54,26 @@ export type ToolReportReader<TFindings, TEnd> = {
   takeLine: (report: ToolReport<TFindings, TEnd>, text: string) => ToolReport<TFindings, TEnd>;
 };
 
+type ToolLineEffectFound<TFindings> = {
+  kind: 'found';
+  findings: TFindings;
+};
+
+type ToolLineEffectEnded<TEnd> = {
+  kind: 'ended';
+  end: TEnd;
+};
+
+type ToolLineEffectUnreadable = {
+  kind: 'unreadable';
+  // Continues a sentence about the output.
+  cause: string;
+};
+
 export type ToolLineEffect<TFindings, TEnd> =
-  | { kind: 'found'; findings: TFindings; }
-  | { kind: 'ended'; end: TEnd; }
-  | { kind: 'unreadable'; cause: string; };
+  | ToolLineEffectFound<TFindings>
+  | ToolLineEffectEnded<TEnd>
+  | ToolLineEffectUnreadable;
 
 type ToolLineOption = z.ZodObject<{ reason: z.ZodLiteral<string>; }>;
 
@@ -66,6 +87,11 @@ export const buildReportReader = <TOptions extends [ToolLineOption, ...ToolLineO
 {
   const knownReasons = params.schema.options.map((option) => option.shape.reason.value);
 
+  const buildUnreadableReport = (report: ToolReport<TFindings, TEnd>, cause: string): ToolReport<TFindings, TEnd> =>
+  {
+    return { ...report, unreadableCause: `the output of cargo-rattle cannot be read: ${cause}` };
+  };
+
   const takeLine = (report: ToolReport<TFindings, TEnd>, text: string): ToolReport<TFindings, TEnd> =>
   {
     if (report.unreadableCause !== null)
@@ -78,17 +104,17 @@ export const buildReportReader = <TOptions extends [ToolLineOption, ...ToolLineO
 
     if (!envelope.success)
     {
-      return { ...report, unreadableCause: 'a line of it is no JSON object with a reason and a version' };
+      return buildUnreadableReport(report, 'a line of it is no JSON object with a reason and a version');
     }
 
     if (envelope.data.version !== TOOL_LINE_VERSION)
     {
-      return { ...report, unreadableCause: `a line of it has the version ${envelope.data.version}` };
+      return buildUnreadableReport(report, `a line of it has the version ${envelope.data.version}`);
     }
 
     if (report.end !== null)
     {
-      return { ...report, unreadableCause: 'a line of it follows the one that ends it' };
+      return buildUnreadableReport(report, 'a line of it follows the one that ends it');
     }
 
     if (!knownReasons.includes(envelope.data.reason))
@@ -100,7 +126,7 @@ export const buildReportReader = <TOptions extends [ToolLineOption, ...ToolLineO
 
     if (!line.success)
     {
-      return { ...report, unreadableCause: `a line "${envelope.data.reason}" of it has a form that is not known` };
+      return buildUnreadableReport(report, `a line "${envelope.data.reason}" of it has a form that is not known`);
     }
 
     const effect = params.readLine(report.findings, line.data);
@@ -112,11 +138,77 @@ export const buildReportReader = <TOptions extends [ToolLineOption, ...ToolLineO
       case 'ended':
         return { ...report, end: effect.end };
       case 'unreadable':
-        return { ...report, unreadableCause: effect.cause };
+        return buildUnreadableReport(report, effect.cause);
     }
   };
 
   return { emptyReport: { findings: params.noFindings, end: null, unreadableCause: null }, takeLine: takeLine };
+};
+
+export type ToolRunEndFinished = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
+
+// How a command of the tool ended; at a timeout, with the seconds of the whole run it belongs to.
+export type ToolRunEnd = ToolRunEndFinished | ProjectRunTimedOut;
+
+// A command that ended, with what its output said.
+export type ToolReportRun<TFindings, TEnd> = {
+  end: ToolRunEnd;
+  report: ToolReport<TFindings, TEnd>;
+};
+
+// The last line of a command that ended by itself; null where none came. Fails with the cause for which nothing the
+// output says counts.
+export const readReportEnd = <TFindings, TEnd extends { exit_status: number; }>(
+  end: ToolRunEndFinished,
+  report: ToolReport<TFindings, TEnd>,
+): Result<TEnd | null, string> =>
+{
+  if (report.unreadableCause !== null)
+  {
+    return { success: false, error: report.unreadableCause };
+  }
+
+  if (report.end !== null && (end.kind === 'killed' || end.exitCode !== report.end.exit_status))
+  {
+    return {
+      success: false,
+      error: `cargo-rattle ${formatChildProcessOutcome(end)}, but its output names the code ${report.end.exit_status}`,
+    };
+  }
+
+  return { success: true, value: report.end };
+};
+
+// What an error of the compiler rests on: the sources, a bug it calls its own, or a limit it was started with.
+type ToolErrorGround = 'sources' | 'compiler-bug' | 'compiler-limit';
+
+export type ToolSourceError = {
+  ground: ToolErrorGround;
+  error: SourceError;
+};
+
+// The compiler quotes in backticks what it takes from the sources, so a text of a package never reads as its own words.
+export const removeQuotedText = (message: string): string =>
+{
+  return message.replaceAll(/`[^`]*`/gu, '``');
+};
+
+const compilerBugPattern = /compiler bug|internal error: /u;
+
+// The compiler says on a later line that this is a bug of its own, unless a larger depth helps.
+const mirRefusedPattern = /^the MIR of `[^`]*` fails its type check with `--max-type-depth \d+`/u;
+
+// The words by which the compiler itself tells a limit from a refusal, in `is_limit`.
+const compilerLimitPattern = /`--max-[^`]*` allows|for `--search-depth`/u;
+
+const readErrorGround = (message: string): ToolErrorGround =>
+{
+  if (compilerBugPattern.test(removeQuotedText(message)) || mirRefusedPattern.test(message))
+  {
+    return 'compiler-bug';
+  }
+
+  return compilerLimitPattern.test(message) ? 'compiler-limit' : 'sources';
 };
 
 // The crate of the project that answers for a crate the tool names; else the cause for which the output cannot be read.
@@ -145,7 +237,7 @@ const readErrorCrateName = (toolProject: ToolProject, line: ToolErrorLine): Resu
   return { success: true, value: crateNameOfFile ?? toolProject.rootCrate.name };
 };
 
-export const readSourceError = (toolProject: ToolProject, line: ToolErrorLine): Result<SourceError, string> =>
+export const readSourceError = (toolProject: ToolProject, line: ToolErrorLine): Result<ToolSourceError, string> =>
 {
   const crateName = readErrorCrateName(toolProject, line);
 
@@ -156,12 +248,15 @@ export const readSourceError = (toolProject: ToolProject, line: ToolErrorLine): 
 
   return {
     success: true,
-    value: { crateName: crateName.value, message: line.message, place: findSourcePlace(crateName.value, line) },
+    value: {
+      ground: readErrorGround(line.message),
+      error: { crateName: crateName.value, message: line.message, place: findSourcePlace(crateName.value, line) },
+    },
   };
 };
 
 // The errors of a command that only collects them; a warning decides nothing.
-export const takeSourceError = <TFindings extends { errors: SourceError[]; }, TEnd>(params: {
+export const takeSourceError = <TFindings extends { errors: ToolSourceError[]; }, TEnd>(params: {
   toolProject: ToolProject;
   findings: TFindings;
   line: ToolErrorLine;

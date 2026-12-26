@@ -91,7 +91,7 @@ const logicFolderNames = ['specs', 'lemmas', 'proofs'];
 export const sourceFolderNames = [CODE_FOLDER_NAME, ...logicFolderNames];
 
 // The root files the tool knows. It takes no other, and makes a crate of each one it finds.
-const TOOL_ROOT_FILE_PATHS = ['src/lib.rt', 'src/lib.rs', 'src/main.rt', 'src/main.rs'];
+const toolRootFilePaths = ['src/lib.rt', 'src/lib.rs', 'src/main.rt', 'src/main.rs'];
 
 const bazelFileNames = ['build', 'build.bazel', 'module.bazel', 'repo.bazel', 'workspace', 'workspace.bazel'];
 
@@ -107,7 +107,7 @@ const isBazelFilePath = (relativePath: string): boolean =>
 // Bazel, on which the tool stops.
 export const isCrateSourcePath = (crate: Pick<ProofCrate, 'rootFilePath'>, relativePath: string): boolean =>
 {
-  if (TOOL_ROOT_FILE_PATHS.includes(relativePath))
+  if (toolRootFilePaths.includes(relativePath))
   {
     return relativePath === crate.rootFilePath;
   }
@@ -123,7 +123,7 @@ export const isCrateSourcePath = (crate: Pick<ProofCrate, 'rootFilePath'>, relat
 
 const isKnownRootFilePath = (crate: ProofCrate): boolean =>
 {
-  return TOOL_ROOT_FILE_PATHS.includes(crate.rootFilePath);
+  return toolRootFilePaths.includes(crate.rootFilePath);
 };
 
 // What a package declares that the tool stops on, by the names of its settings, and `root` for a root file it does not
@@ -143,7 +143,7 @@ const listRootFileFaults = (crate: ProofCrate, rootlessCrateNames: PackageName[]
 {
   if (!isKnownRootFilePath(crate))
   {
-    const knownPaths = TOOL_ROOT_FILE_PATHS.join(', ');
+    const knownPaths = toolRootFilePaths.join(', ');
 
     return [`its root file is ${crate.rootFilePath}, and the tools of Rattle take ${knownPaths} alone`];
   }

@@ -1,8 +1,12 @@
 import type { ProofCrate, ProofProject } from '../proof-system.ts';
-import type { ToolReport, ToolReportReader } from './diagnostic-lines.ts';
+import type { CheckRun } from './check-report.ts';
+import type { ToolReport, ToolReportReader, ToolReportRun, ToolRunEnd } from './diagnostic-lines.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
+
+import { buildCheckReportReader } from './check-report.ts';
+import { buildToolProject } from './tool-project.ts';
 
 export const buildSpecCrate = (
   name: string,
@@ -31,14 +35,59 @@ export const specProject: ProofProject = {
   ],
 };
 
-// Reads the lines as the tool writes them; a text stands for itself, and an object for its JSON.
+// A line of the tool as it writes it, or the fields of its JSON.
+export type SpecLine = string | Record<string, unknown>;
+
+// An error of the sources of acme__base, which its file names alone.
+export const specErrorLine = {
+  reason: 'error',
+  severity: 'error',
+  crate: null,
+  message: 'nothing named `missing` is in scope',
+  file: 'acme__base/src/lib.rt',
+  line: 2,
+  column: 1,
+  rendered: '',
+};
+
+// The errors by which the compiler names a bug of its own, in each wording.
+export const compilerBugMessages = [
+  'compiler bug: name resolution failed a check of its own; please report it',
+  'internal error: the typed form of this item is ill formed',
+  'no proof can be generated yet for internal error: a type lacks some of its parts',
+  'the MIR of `acme__base` fails its type check with `--max-type-depth 128`',
+];
+
 export const readSpecLines = <TFindings, TEnd>(
   reader: ToolReportReader<TFindings, TEnd>,
-  lines: (string | Record<string, unknown>)[],
+  lines: SpecLine[],
 ): ToolReport<TFindings, TEnd> =>
 {
   return lines.reduce<ToolReport<TFindings, TEnd>>((report, line) =>
   {
     return reader.takeLine(report, typeof line === 'string' ? line : JSON.stringify({ version: 1, ...line }));
   }, reader.emptyReport);
+};
+
+export const buildSpecToolRun = <TFindings, TEnd extends { exit_status: number; }>(params: {
+  reader: ToolReportReader<TFindings, TEnd>;
+  lines: SpecLine[];
+  // null for an exit with the code the last line names.
+  end: ToolRunEnd | null;
+}): ToolReportRun<TFindings, TEnd> =>
+{
+  const report = readSpecLines(params.reader, params.lines);
+
+  return { end: params.end ?? { kind: 'exited', exitCode: report.end?.exit_status ?? 0 }, report: report };
+};
+
+export const checkRefusedLine = { reason: 'check-finished', verdict: 'refused', exit_status: 101 };
+
+export const buildSpecCheck = (lines: SpecLine[], end: ToolRunEnd | null = null): CheckRun =>
+{
+  return buildSpecToolRun({
+    reader: buildCheckReportReader(buildToolProject(specProject)),
+    lines: lines,
+    end: end,
+  });
 };

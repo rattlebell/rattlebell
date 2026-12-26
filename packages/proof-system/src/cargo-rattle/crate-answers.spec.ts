@@ -1,10 +1,10 @@
-import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 
 import type { CrateAnswer } from '../proof-system.ts';
-import type { CheckReport } from './check-report.ts';
+import type { CheckRun } from './check-report.ts';
 import type { ProveRun } from './crate-answers.ts';
+import type { ToolRunEnd } from './diagnostic-lines.ts';
 import type { CrateFindings, ProveEnd } from './prove-report.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -12,31 +12,30 @@ import { integrityToHexDigest } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
 import { findUnsupportedCrateAnswers, readCrateAnswers } from './crate-answers.ts';
-import { RECORDED_COMPILER_INTEGRITY } from './sample-runs.fixtures.ts';
-import { buildSpecCrate, specProject } from './spec-project.fixtures.ts';
+import { emptyCrateFindings } from './prove-report.ts';
+import { recordedCompilerIntegrity } from './sample-runs.fixtures.ts';
+import {
+  buildSpecCheck,
+  buildSpecCrate,
+  checkRefusedLine,
+  compilerBugMessages,
+  specErrorLine,
+  specProject,
+} from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
 
-const middleName = packageNameSchema.parse('acme__middle');
-const topName = packageNameSchema.parse('acme__top');
+const toolProject = buildToolProject(specProject);
 
 const provedEnd: ProveEnd = {
+  reason: 'prove-finished',
   verdict: 'proved',
-  exitStatus: 0,
+  exit_status: 0,
+  goals: 0,
+  errors: 0,
   message: null,
-  goalLineCount: 0,
-  errorLineCount: 0,
-  assumedFunctionNames: [],
-  mayLackAssumed: false,
-  aloneCrateNames: [],
-};
-
-const noFindings: CrateFindings = {
-  rejection: null,
-  lacksIncludedFile: false,
-  compilerFault: null,
-  goals: [],
-  goalCount: 0,
-  foreignFunctionNames: [],
+  assumed: [],
+  assumed_may_lack: false,
+  alone: [],
 };
 
 const buildSpecRecord = (crateNames: string[], programName = 'proof_root'): ProveRun['record'] =>
@@ -44,19 +43,22 @@ const buildSpecRecord = (crateNames: string[], programName = 'proof_root'): Prov
   return {
     success: true,
     value: {
-      compilerDigest: integrityToHexDigest(RECORDED_COMPILER_INTEGRITY),
-      programs: [{ name: programName, crateNames: crateNames }],
+      format: 1,
+      compiler_sha256: integrityToHexDigest(recordedCompilerIntegrity),
+      programs: { [programName]: { crates: crateNames } },
     },
   };
 };
 
+const middleErrorLine = { ...specErrorLine, file: 'acme__middle/src/lib.rt' };
+
 const wholeRecord = buildSpecRecord(['acme__base', 'acme__middle', 'acme__top', 'proof_root']);
 
 const buildSpecRun = (params: {
-  processEnd?: ChildProcessEnd;
+  processEnd?: ToolRunEnd;
   end?: Partial<ProveEnd> | null;
   findings?: Record<string, Partial<CrateFindings>>;
-  checkReport?: CheckReport;
+  check?: CheckRun;
   record?: ProveRun['record'];
   unreadableCause?: string;
 }): ProveRun =>
@@ -64,13 +66,12 @@ const buildSpecRun = (params: {
   const end = params.end === null ? null : { ...provedEnd, ...params.end };
   const foundCrates = Object.entries(params.findings ?? {}).map(([name, findings]) =>
   {
-    return [packageNameSchema.parse(name), { ...noFindings, ...findings }] as const;
+    return [packageNameSchema.parse(name), { ...emptyCrateFindings, ...findings }] as const;
   });
 
   return {
-    toolProject: buildToolProject(specProject),
-    end: params.processEnd ?? { kind: 'exited', exitCode: end?.exitStatus ?? 0 },
-    timeoutSeconds: 60,
+    toolProject: toolProject,
+    end: params.processEnd ?? { kind: 'exited', exitCode: end?.exit_status ?? 0 },
     report: {
       findings: {
         crates: new Map(foundCrates),
@@ -80,7 +81,7 @@ const buildSpecRun = (params: {
       end: end,
       unreadableCause: params.unreadableCause ?? null,
     },
-    checkReport: params.checkReport ?? null,
+    check: params.check ?? null,
     record: params.record ?? wholeRecord,
     lastErrorLine: 'the last line',
   };
@@ -98,17 +99,17 @@ const getAnswers = (result: Result<CrateAnswer[], string>): CheckAnswer[] =>
 
 const readSpecAnswers = (run: ProveRun): CheckAnswer[] =>
 {
-  return getAnswers(readCrateAnswers(run, RECORDED_COMPILER_INTEGRITY));
+  return getAnswers(readCrateAnswers(run, recordedCompilerIntegrity));
 };
 
-const refusedEnd: Partial<ProveEnd> = { verdict: 'refused', exitStatus: 101 };
+const refusedEnd: Partial<ProveEnd> = { verdict: 'refused', exit_status: 101 };
 
 describe('readCrateAnswers', () =>
 {
   it('names an assumed function for its crate and those above it, and one of the library of the compiler for each', () =>
   {
     const answers = readSpecAnswers(buildSpecRun({
-      end: { assumedFunctionNames: ['acme__middle::getpid', 'std::exit'] },
+      end: { assumed: ['acme__middle::getpid', 'std::exit'] },
     }));
 
     expect(answers.map((answer) => answer.state === 'accepted' ? answer.cause.assumed.functionNames : null)).toEqual([
@@ -120,7 +121,7 @@ describe('readCrateAnswers', () =>
 
   it('says that the list of assumed functions may lack some where the tool says so', () =>
   {
-    const [answer] = readSpecAnswers(buildSpecRun({ end: { mayLackAssumed: true } }));
+    const [answer] = readSpecAnswers(buildSpecRun({ end: { assumed_may_lack: true } }));
 
     expect(answer).toMatchObject({ cause: { assumed: { functionNames: [], isComplete: false } } });
   });
@@ -128,8 +129,8 @@ describe('readCrateAnswers', () =>
   it.each<{ title: string; run: Parameters<typeof buildSpecRun>[0]; message: string; }>([
     {
       title: 'the output cannot be read',
-      run: { unreadableCause: 'a line of it has the version 2' },
-      message: 'the output of cargo-rattle cannot be read: a line of it has the version 2',
+      run: { unreadableCause: 'the output cannot be read' },
+      message: 'the output cannot be read',
     },
     {
       title: 'the output ends without its last line',
@@ -148,7 +149,7 @@ describe('readCrateAnswers', () =>
     },
     {
       title: 'the output lacks a goal the last line counts',
-      run: { end: { ...refusedEnd, goalLineCount: 1 } },
+      run: { end: { ...refusedEnd, goals: 1 } },
       message: 'the output of cargo-rattle lacks some of the goals or errors it counts',
     },
     {
@@ -158,12 +159,12 @@ describe('readCrateAnswers', () =>
     },
     {
       title: 'the tool failed',
-      run: { end: { verdict: 'failed', exitStatus: 1, message: 'the crate names itself' } },
+      run: { end: { verdict: 'failed', exit_status: 1, message: 'the crate names itself' } },
       message: 'cargo-rattle exited with the code 1 with the verdict failed: the crate names itself',
     },
     {
       title: 'the compiler met a limit of its own, though the verdict is refused',
-      run: { end: { verdict: 'refused', exitStatus: 3 }, findings: { acme__base: {} } },
+      run: { end: { verdict: 'refused', exit_status: 3 }, findings: { acme__base: {} } },
       message: 'cargo-rattle exited with the code 3 with the verdict refused: the last line',
     },
     {
@@ -178,7 +179,7 @@ describe('readCrateAnswers', () =>
     },
     {
       title: 'the tool proved a library as a part of no program',
-      run: { end: { aloneCrateNames: ['acme__top'] } },
+      run: { end: { alone: ['acme__top'] } },
       message: 'cargo-rattle proved acme__top alone, not as a part of the program proof_root',
     },
     {
@@ -210,7 +211,7 @@ describe('readCrateAnswers', () =>
 
   it('names the bound of the tool where a step of it ran out of time', () =>
   {
-    const [answer] = readSpecAnswers(buildSpecRun({ end: { verdict: 'timed_out', exitStatus: 1 } }));
+    const [answer] = readSpecAnswers(buildSpecRun({ end: { verdict: 'timed_out', exit_status: 1 } }));
 
     expect(answer).toEqual({ state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 3600 } });
   });
@@ -246,36 +247,80 @@ describe('readCrateAnswers', () =>
     ]);
   });
 
-  it.each<{ title: string; checkReport: CheckReport; answer: CheckAnswer; }>([
+  it('says that the proofs do not support a crate before its foreign functions, and names it for the crate above it', () =>
+  {
+    const answers = readSpecAnswers(buildSpecRun({
+      end: refusedEnd,
+      findings: {
+        acme__base: { rejection: { message: 'it does not parse', place: null }, hasUnsupportedCode: true },
+        acme__middle: {
+          hasUnsupportedCode: true,
+          foreignFunctionNames: ['acme__middle::getpid'],
+          compilerFault: 'compiler bug: no such block',
+        },
+      },
+    }));
+
+    expect(answers).toMatchObject([
+      { state: 'refused', cause: { kind: 'source-rejected' } },
+      { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['language-feature'] } },
+      { state: 'uncheckable', cause: { kind: 'dependency-uncheckable', name: 'acme__middle' } },
+    ]);
+  });
+
+  it.each<{ title: string; check: CheckRun; answer: CheckAnswer; }>([
     {
       title: 'cannot check a crate whose included file check reads',
-      checkReport: { findings: { errors: [] }, end: { verdict: 'checks' }, unreadableCause: null },
+      check: buildSpecCheck([{ reason: 'check-finished', verdict: 'checks', exit_status: 0 }]),
       answer: { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['include'] } },
     },
     {
-      title: 'refuses a crate check refuses too, for what check says',
-      checkReport: {
-        findings: {
-          errors: [
-            { crateName: topName, message: 'an error of a crate above', place: null },
-            { crateName: middleName, message: 'no such file', place: { path: 'src/lib.rt', line: 7, column: 5 } },
-          ],
-        },
-        end: { verdict: 'refused' },
-        unreadableCause: null,
-      },
+      title: 'refuses a crate check refuses too, for what check says of its sources',
+      check: buildSpecCheck([
+        { ...specErrorLine, file: 'acme__top/src/lib.rt', message: 'an error of a crate above' },
+        { ...middleErrorLine, message: 'compiler bug: no such block' },
+        { ...middleErrorLine, message: 'no such file' },
+        checkRefusedLine,
+      ]),
       answer: {
         state: 'refused',
         cause: {
           kind: 'source-rejected',
           message: 'no such file',
-          place: { path: 'src/lib.rt', line: 7, column: 5 },
+          place: { path: 'src/lib.rt', line: 2, column: 1 },
+        },
+      },
+    },
+    ...[
+      ...compilerBugMessages,
+      'interpreting this needs a type that is made from more types than `--max-type-depth` allows',
+    ].map((message): { title: string; check: CheckRun; answer: CheckAnswer; } =>
+    {
+      return {
+        title: `leaves a crate undecided where check meets a bug or a limit of the compiler: ${message}`,
+        check: buildSpecCheck([{ ...middleErrorLine, message: message }, checkRefusedLine]),
+        answer: { state: 'undecided', cause: { kind: 'no-verdict', message: message } },
+      };
+    }),
+    {
+      title: 'leaves a crate undecided where check runs into the bound of the run',
+      check: buildSpecCheck([middleErrorLine], { kind: 'timed-out', timeoutSeconds: 60 }),
+      answer: { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 60 } },
+    },
+    {
+      title: 'leaves a crate undecided where check ends otherwise than its last line says',
+      check: buildSpecCheck([middleErrorLine, checkRefusedLine], { kind: 'exited', exitCode: 1 }),
+      answer: {
+        state: 'undecided',
+        cause: {
+          kind: 'no-verdict',
+          message: 'cargo-rattle exited with the code 1, but its output names the code 101',
         },
       },
     },
     {
       title: 'leaves a crate undecided where check ends without a verdict',
-      checkReport: { findings: { errors: [] }, end: null, unreadableCause: null },
+      check: buildSpecCheck([]),
       answer: {
         state: 'undecided',
         cause: {
@@ -286,7 +331,7 @@ describe('readCrateAnswers', () =>
     },
     {
       title: 'leaves a crate undecided where the output of check cannot be read',
-      checkReport: { findings: { errors: [] }, end: null, unreadableCause: 'a line of it has the version 2' },
+      check: buildSpecCheck([{ ...checkRefusedLine, version: 2 }]),
       answer: {
         state: 'undecided',
         cause: {
@@ -300,7 +345,7 @@ describe('readCrateAnswers', () =>
     const answers = readSpecAnswers(buildSpecRun({
       end: refusedEnd,
       findings: { acme__middle: { lacksIncludedFile: true } },
-      checkReport: testCase.checkReport,
+      check: testCase.check,
     }));
 
     expect(answers[1]).toEqual(testCase.answer);
@@ -340,10 +385,10 @@ describe('readCrateAnswers', () =>
   {
     const run = buildSpecRun({
       end: refusedEnd,
-      record: { success: true, value: { compilerDigest: 'f'.repeat(64), programs: [] } },
+      record: { success: true, value: { format: 1, compiler_sha256: 'f'.repeat(64), programs: {} } },
     });
 
-    expect(readCrateAnswers(run, RECORDED_COMPILER_INTEGRITY)).toMatchObject({ success: false });
+    expect(readCrateAnswers(run, recordedCompilerIntegrity)).toMatchObject({ success: false });
   });
 });
 

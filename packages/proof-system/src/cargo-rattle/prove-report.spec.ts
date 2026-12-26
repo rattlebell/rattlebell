@@ -1,10 +1,11 @@
 import type { ProveReport } from './prove-report.ts';
+import type { SpecLine } from './spec-project.fixtures.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
-import { buildProveReportReader, lacksIncludedFile } from './prove-report.ts';
-import { readSpecLines, specProject } from './spec-project.fixtures.ts';
+import { buildProveReportReader, emptyCrateFindings, lacksIncludedFile } from './prove-report.ts';
+import { compilerBugMessages, readSpecLines, specErrorLine, specProject } from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
 
 const baseName = packageNameSchema.parse('acme__base');
@@ -21,16 +22,7 @@ const goalLine = {
   column: 5,
 };
 
-const errorLine = {
-  reason: 'error',
-  severity: 'error',
-  crate: 'acme__base',
-  message: 'nothing named `missing` is in scope',
-  file: 'acme__base/src/lib.rt',
-  line: 2,
-  column: 1,
-  rendered: '',
-};
+const errorLine = { ...specErrorLine, crate: 'acme__base' };
 
 const finishedLine = {
   reason: 'prove-finished',
@@ -41,7 +33,7 @@ const finishedLine = {
   message: null,
 };
 
-const readSpecReport = (lines: (string | Record<string, unknown>)[]): ProveReport =>
+const readSpecReport = (lines: SpecLine[]): ProveReport =>
 {
   return readSpecLines(buildProveReportReader(buildToolProject(specProject)), lines);
 };
@@ -52,7 +44,7 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ reason: 'timing', seconds: 3 }, { ...finishedLine, seconds: 3 }]);
 
-    expect(report).toMatchObject({ unreadableCause: null, end: { verdict: 'proved', exitStatus: 0 } });
+    expect(report).toMatchObject({ unreadableCause: null, end: { verdict: 'proved', exit_status: 0 } });
   });
 
   it.each([
@@ -73,7 +65,9 @@ describe('buildProveReportReader', () =>
 
   it('finds the output unreadable for a line that follows the last one', () =>
   {
-    expect(readSpecReport([finishedLine, goalLine]).unreadableCause).toBe('a line of it follows the one that ends it');
+    expect(readSpecReport([finishedLine, goalLine]).unreadableCause).toBe(
+      'the output of cargo-rattle cannot be read: a line of it follows the one that ends it',
+    );
   });
 
   it('keeps the first goals of a crate up to the bound of the contract, and counts each', () =>
@@ -108,6 +102,56 @@ describe('buildProveReportReader', () =>
         message: 'nothing named `missing` is in scope',
         place: { path: 'src/lib.rt', line: 2, column: 1 },
       },
+    });
+  });
+
+  it.each([
+    ...compilerBugMessages,
+    'interpreting this needs a type that is made from more types than `--max-type-depth` allows',
+    "proofs don't support a copy of a type that is too large for `--search-depth`",
+  ])('holds a bug or a limit of the compiler against no source: %s', (message) =>
+  {
+    const report = readSpecReport([{ ...errorLine, message: message }]);
+
+    expect(report.findings.crates.get(baseName)).toEqual({ ...emptyCrateFindings, compilerFault: message });
+  });
+
+  it.each([
+    "proofs don't support an associated type that takes both a lifetime and a type, or a type with associated types, yet",
+    "this needs `acme__base::Lender`, which proofs don't support yet",
+    "proofs don't yet support a `dyn` of a trait that bounds a type other than `Self` and has clauses or ghost members",
+    "proofs can't yet recur through `Cell`; recur through `Box`",
+    "`pong-future` can't be proved yet, since it and another future or `impl Trait` use each other",
+    "proved code can't use `acme__greeting::Greeter::GREET` here yet; a trait's constant can't have a function pointer, a `dyn`, an associated type or its impl's lifetime in its type",
+    "the compiler can't yet check this item's statement against its source",
+    "a generic type or future can't yet hold, at its own parameters, a type whose model has `given`",
+    "a model with `given` needs a type that has a const parameter or is keyed by a bound, and can't yet be part of a recursion, take levels or state `facts`",
+    "a ghost field can't yet cite a bound that has a generic associated type, or an open one under `for<..>`",
+    "a type with further levels can't state `facts` yet",
+    "a clause can't name an `isize` const parameter yet",
+    "a function of `acme__base` is too large for the check of its MIR's types",
+  ])('keeps valid code the proofs do not support apart from a rejection: %s', (message) =>
+  {
+    const report = readSpecReport([{ ...errorLine, message: message }]);
+
+    expect(report.findings.crates.get(baseName)).toEqual({ ...emptyCrateFindings, hasUnsupportedCode: true });
+  });
+
+  it.each([
+    'no proof can be generated yet for a loop whose invariant is missing',
+    "proofs can't find the bound that this needs",
+    'proofs support only an array of a known length',
+    'not supported yet: a `union` with a destructor',
+    "inline modules aren't supported yet",
+    "nothing named `proofs don't support this yet` is in scope",
+    'nothing named `compiler bug` is in scope',
+  ])('takes an error of the sources for a rejection: %s', (message) =>
+  {
+    const report = readSpecReport([{ ...errorLine, message: message }]);
+
+    expect(report.findings.crates.get(baseName)).toEqual({
+      ...emptyCrateFindings,
+      rejection: { message: message, place: { path: 'src/lib.rt', line: 2, column: 1 } },
     });
   });
 

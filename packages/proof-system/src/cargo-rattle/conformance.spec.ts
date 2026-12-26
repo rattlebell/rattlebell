@@ -4,12 +4,7 @@ import { createRunRecorder } from './recorded-runs.fixtures.ts';
 import { runSample, sampleRuns } from './sample-runs.fixtures.ts';
 
 // Holds the adapter, and each recorded output, against the release the recordings were made with. It takes minutes and
-// 3.5 GB of toolchain, so it runs only where RATTLE_RELEASE_PATH names the folder of the unpacked release:
-//
-// RATTLE_RELEASE_PATH=<folder> pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle/conformance.spec.ts
-//
-// RATTLE_PYTHON_PATH names a Python 3.11 or later other than /usr/bin/python3. With RATTLE_RECORD_OUTPUT=1 each run that
-// passes takes the place of its recording.
+// 3.5 GB of toolchain, so it runs only where RATTLE_RELEASE_PATH names an unpacked release; CONTRIBUTING.md says how.
 const releaseFolderPath = process.env['RATTLE_RELEASE_PATH'];
 const pythonPath = process.env['RATTLE_PYTHON_PATH'] ?? '/usr/bin/python3';
 const shouldRecord = process.env['RATTLE_RECORD_OUTPUT'] === '1';

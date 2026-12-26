@@ -1,6 +1,5 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { PackageName } from '@rattlebell/contract/names';
 
 import type {
   BuildOutcome,
@@ -11,6 +10,9 @@ import type {
   FunctionContract,
   InstalledProofToolchain,
   ProofOutcome,
+  ProofRun,
+  SourceError,
+  SourcesRejected,
 } from '../proof-system.ts';
 import type { SamplePackage } from './sample-packages.fixtures.ts';
 import type { StartTool } from './tool-run.ts';
@@ -18,8 +20,9 @@ import type { StartTool } from './tool-run.ts';
 import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
-import { compilerIdentitySchema } from '@rattlebell/contract/compilers';
-import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
+import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import { SPEC_BUILD_ARCHIVE, SPEC_PROOF_KIT_ARCHIVE } from '@rattlebell/contract/listed-toolchains.fixtures';
+import { integritySchema } from '@rattlebell/contract/versions';
 
 import { createCargoRattle } from '../cargo-rattle.ts';
 import {
@@ -29,6 +32,7 @@ import {
   buildGreetingPackage,
   buildShoutPackage,
   buildShoutPackageWith,
+  greetingLenderPackage,
   greetingName,
   greetingPackage,
   greetingTextPackage,
@@ -55,9 +59,61 @@ export type SampleRun = {
   buildExpected: (workFolderPath: string) => BellResult<SampleOutcome>;
 };
 
-const buildSampleAnswer = (name: PackageName, answer: CheckAnswer): CrateAnswer =>
+const RUN_TIMEOUT_SECONDS = 300;
+
+const buildProofSample = (params: {
+  title: string;
+  recordingName: string;
+  packages: SamplePackage[];
+  // One per package, in their order.
+  answers: CheckAnswer[];
+  // RUN_TIMEOUT_SECONDS when left out.
+  timeoutSeconds?: number;
+}): SampleRun =>
 {
-  return { name: name, version: versionSchema.parse('1.2.0'), answer: answer };
+  const crates = params.answers.map((answer, index): CrateAnswer =>
+  {
+    const samplePackage = params.packages[index];
+
+    if (samplePackage === undefined)
+    {
+      throw new Error(`The sample ${params.recordingName} holds more answers than packages.`);
+    }
+
+    return { name: samplePackage.manifest.name, version: samplePackage.manifest.version, answer: answer };
+  });
+
+  return {
+    title: params.title,
+    recordingName: params.recordingName,
+    packages: params.packages,
+    method: 'proveProject',
+    timeoutSeconds: params.timeoutSeconds ?? RUN_TIMEOUT_SECONDS,
+    buildExpected: () => ({ success: true, value: { crates: crates } }),
+  };
+};
+
+const buildProjectSample = (params: {
+  title: string;
+  recordingName: string;
+  packages: SamplePackage[];
+  method: 'buildProject' | 'loadContracts';
+  expected: BellResult<BuildOutcome | ContractsOutcome>;
+}): SampleRun =>
+{
+  return {
+    title: params.title,
+    recordingName: params.recordingName,
+    packages: params.packages,
+    method: params.method,
+    timeoutSeconds: RUN_TIMEOUT_SECONDS,
+    buildExpected: () => params.expected,
+  };
+};
+
+const buildSourcesRejected = (error: SourceError): BellResult<SourcesRejected> =>
+{
+  return { success: true, value: { kind: 'sources-rejected', errors: [error] } };
 };
 
 const buildProvedAnswer = (assumedFunctionNames: string[]): CheckAnswer =>
@@ -76,76 +132,42 @@ const undecidedInRefusedRun: CheckAnswer = {
   },
 };
 
-const buildDependencyRefusedAnswer = (name: PackageName): CheckAnswer =>
+const buildDependencyRefusedAnswer = (dependency: SamplePackage): CheckAnswer =>
 {
   return {
     state: 'refused',
-    cause: { kind: 'dependency-refused', name: name, version: versionSchema.parse('1.2.0') },
+    cause: { kind: 'dependency-refused', name: dependency.manifest.name, version: dependency.manifest.version },
   };
 };
 
-const RUN_TIMEOUT_SECONDS = 300;
+const buildDependencyUncheckableAnswer = (dependency: SamplePackage): CheckAnswer =>
+{
+  return {
+    state: 'uncheckable',
+    cause: { kind: 'dependency-uncheckable', name: dependency.manifest.name, version: dependency.manifest.version },
+  };
+};
 
 const proofRuns: SampleRun[] = [
-  {
+  buildProofSample({
     title: 'accepts each crate of a library, which it proves below a program of its own',
     recordingName: 'library-proved',
     packages: [greetingPackage, shoutPackage],
-    method: 'proveProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: true,
-        value: {
-          crates: [
-            buildSampleAnswer(greetingName, buildProvedAnswer([])),
-            buildSampleAnswer(shoutName, buildProvedAnswer([])),
-          ],
-        },
-      };
-    },
-  },
-  {
+    answers: [buildProvedAnswer([]), buildProvedAnswer([])],
+  }),
+  buildProofSample({
     title: 'accepts a program with each crate below it',
     recordingName: 'program-proved',
     packages: [greetingPackage, shoutPackage, appPackage],
-    method: 'proveProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: true,
-        value: {
-          crates: [
-            buildSampleAnswer(greetingName, buildProvedAnswer([])),
-            buildSampleAnswer(shoutName, buildProvedAnswer([])),
-            buildSampleAnswer(appName, buildProvedAnswer([])),
-          ],
-        },
-      };
-    },
-  },
-  {
+    answers: [buildProvedAnswer([]), buildProvedAnswer([]), buildProvedAnswer([])],
+  }),
+  buildProofSample({
     title: 'names a foreign function a crate declares and nothing calls as assumed, for that crate alone',
     recordingName: 'foreign-function-declared',
     packages: [greetingPackage, buildShoutPackageWith('unsafe extern "C" {\n    pub fn getpid() -> i32;\n}\n')],
-    method: 'proveProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: true,
-        value: {
-          crates: [
-            buildSampleAnswer(greetingName, buildProvedAnswer([])),
-            buildSampleAnswer(shoutName, buildProvedAnswer(['acme__shout::getpid'])),
-          ],
-        },
-      };
-    },
-  },
-  {
+    answers: [buildProvedAnswer([]), buildProvedAnswer(['acme__shout::getpid'])],
+  }),
+  buildProofSample({
     title: 'refuses a crate with an open goal, and the crates above it for that crate',
     recordingName: 'dependency-refused',
     packages: [
@@ -158,34 +180,24 @@ const proofRuns: SampleRun[] = [
       shoutPackage,
       appPackage,
     ],
-    method: 'proveProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: true,
-        value: {
-          crates: [
-            buildSampleAnswer(greetingName, {
-              state: 'refused',
-              cause: {
-                kind: 'goals-unproved',
-                goals: [{
-                  place: { path: 'src/lib.rt', line: 4, column: 5 },
-                  functionName: 'greeting_volume',
-                  message: 'returns : ⟦result ≡ 2⟧ where result = 1',
-                }],
-                goalCount: 1,
-              },
-            }),
-            buildSampleAnswer(shoutName, buildDependencyRefusedAnswer(greetingName)),
-            buildSampleAnswer(appName, buildDependencyRefusedAnswer(greetingName)),
-          ],
+    answers: [
+      {
+        state: 'refused',
+        cause: {
+          kind: 'goals-unproved',
+          goals: [{
+            place: { path: 'src/lib.rt', line: 4, column: 5 },
+            functionName: 'greeting_volume',
+            message: 'returns : ⟦result ≡ 2⟧ where result = 1',
+          }],
+          goalCount: 1,
         },
-      };
-    },
-  },
-  {
+      },
+      buildDependencyRefusedAnswer(greetingPackage),
+      buildDependencyRefusedAnswer(greetingPackage),
+    ],
+  }),
+  buildProofSample({
     title: 'refuses a crate the compiler rejects, and leaves the crate below it undecided',
     recordingName: 'source-rejected',
     packages: [
@@ -197,103 +209,65 @@ pub fn shout_volume() -> u8 {
 }
 `),
     ],
-    method: 'proveProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: true,
-        value: {
-          crates: [
-            buildSampleAnswer(greetingName, undecidedInRefusedRun),
-            buildSampleAnswer(shoutName, {
-              state: 'refused',
-              cause: {
-                kind: 'source-rejected',
-                message: 'nothing named `missing` is in scope',
-                place: { path: 'src/lib.rt', line: 4, column: 25 },
-              },
-            }),
-          ],
+    answers: [
+      undecidedInRefusedRun,
+      {
+        state: 'refused',
+        cause: {
+          kind: 'source-rejected',
+          message: 'nothing named `missing` is in scope',
+          place: { path: 'src/lib.rt', line: 4, column: 25 },
         },
-      };
-    },
-  },
-  {
+      },
+    ],
+  }),
+  buildProofSample({
     title: 'answers that it cannot check a crate that includes a file beside its code',
     recordingName: 'included-text-unseen',
     packages: [greetingTextPackage],
-    method: 'proveProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: true,
-        value: {
-          crates: [
-            buildSampleAnswer(greetingName, {
-              state: 'uncheckable',
-              cause: { kind: 'setting-unsupported', settings: ['include'] },
-            }),
-          ],
-        },
-      };
-    },
-  },
-  {
+    answers: [{ state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['include'] } }],
+  }),
+  buildProofSample({
     title: 'refuses a crate that includes a file its package lacks',
     recordingName: 'included-text-missing',
     packages: [greetingWithoutTextPackage],
-    method: 'proveProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: true,
-        value: {
-          crates: [
-            buildSampleAnswer(greetingName, {
-              state: 'refused',
-              cause: {
-                kind: 'source-rejected',
-                message:
-                  "`include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro",
-                place: { path: 'src/lib.rt', line: 2, column: 5 },
-              },
-            }),
-          ],
-        },
-      };
-    },
-  },
-  {
+    answers: [{
+      state: 'refused',
+      cause: {
+        kind: 'source-rejected',
+        message:
+          "`include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro",
+        place: { path: 'src/lib.rt', line: 2, column: 5 },
+      },
+    }],
+  }),
+  buildProofSample({
+    title: 'answers that it cannot check a crate with code the proofs do not support yet',
+    recordingName: 'language-feature-unsupported',
+    packages: [greetingLenderPackage, shoutPackage],
+    answers: [
+      { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['language-feature'] } },
+      buildDependencyUncheckableAnswer(greetingLenderPackage),
+    ],
+  }),
+  buildProofSample({
     title: 'refuses a program without a main function',
     recordingName: 'main-missing',
     packages: [greetingPackage, shoutPackage, buildAppPackage('fn helper() {}\n')],
-    method: 'proveProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: true,
-        value: {
-          crates: [
-            buildSampleAnswer(greetingName, undecidedInRefusedRun),
-            buildSampleAnswer(shoutName, undecidedInRefusedRun),
-            buildSampleAnswer(appName, {
-              state: 'refused',
-              cause: {
-                kind: 'source-rejected',
-                message: "in `Program`: `Rattle.acme__app.contracts` doesn't export `main-claim`",
-                place: null,
-              },
-            }),
-          ],
+    answers: [
+      undecidedInRefusedRun,
+      undecidedInRefusedRun,
+      {
+        state: 'refused',
+        cause: {
+          kind: 'source-rejected',
+          message: "in `Program`: `Rattle.acme__app.contracts` doesn't export `main-claim`",
+          place: null,
         },
-      };
-    },
-  },
-  {
+      },
+    ],
+  }),
+  buildProofSample({
     title: 'answers that it cannot check a crate that calls a foreign function',
     recordingName: 'foreign-function-called',
     packages: [
@@ -308,33 +282,13 @@ pub fn process_id() -> i32 {
 `),
       appPackage,
     ],
-    method: 'proveProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: true,
-        value: {
-          crates: [
-            buildSampleAnswer(greetingName, undecidedInRefusedRun),
-            buildSampleAnswer(shoutName, {
-              state: 'uncheckable',
-              cause: { kind: 'foreign-call', functionNames: ['acme__shout::getpid'] },
-            }),
-            buildSampleAnswer(appName, {
-              state: 'uncheckable',
-              cause: {
-                kind: 'dependency-uncheckable',
-                name: shoutName,
-                version: versionSchema.parse('1.2.0'),
-              },
-            }),
-          ],
-        },
-      };
-    },
-  },
-  {
+    answers: [
+      undecidedInRefusedRun,
+      { state: 'uncheckable', cause: { kind: 'foreign-call', functionNames: ['acme__shout::getpid'] } },
+      buildDependencyUncheckableAnswer(shoutPackage),
+    ],
+  }),
+  buildProofSample({
     title: 'answers that it cannot check a crate that calls an unsafe foreign function',
     recordingName: 'foreign-function-unsafe',
     packages: [
@@ -348,43 +302,25 @@ pub fn process_id() -> i32 {
 }
 `),
     ],
-    method: 'proveProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: true,
-        value: {
-          crates: [
-            buildSampleAnswer(greetingName, undecidedInRefusedRun),
-            buildSampleAnswer(shoutName, {
-              state: 'uncheckable',
-              cause: { kind: 'foreign-call', functionNames: ['acme__shout::getpid'] },
-            }),
-          ],
-        },
-      };
-    },
-  },
-  {
+    answers: [
+      undecidedInRefusedRun,
+      { state: 'uncheckable', cause: { kind: 'foreign-call', functionNames: ['acme__shout::getpid'] } },
+    ],
+  }),
+  buildProofSample({
     title: 'leaves each crate undecided where the proof does not end in time',
     recordingName: 'proof-timed-out',
     packages: [greetingPackage, shoutPackage],
-    method: 'proveProject',
+    answers: [
+      { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 2 } },
+      { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 2 } },
+    ],
     timeoutSeconds: 2,
-    buildExpected: () =>
-    {
-      const answer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 2 } };
-
-      return {
-        success: true,
-        value: { crates: [buildSampleAnswer(greetingName, answer), buildSampleAnswer(shoutName, answer)] },
-      };
-    },
-  },
+  }),
 ];
 
 const buildRuns: SampleRun[] = [
+  // Its answer alone names a path below the work folder, so no builder makes it.
   {
     title: 'builds a program and answers the path of its executable',
     recordingName: 'program-built',
@@ -399,29 +335,21 @@ const buildRuns: SampleRun[] = [
       };
     },
   },
-  {
+  buildProjectSample({
     title: 'builds a library, which has no executable',
     recordingName: 'library-built',
     packages: [greetingPackage, shoutPackage],
     method: 'buildProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return { success: true, value: { kind: 'built', programFilePath: null } };
-    },
-  },
-  {
+    expected: { success: true, value: { kind: 'built', programFilePath: null } },
+  }),
+  buildProjectSample({
     title: 'builds a crate that includes a file beside its code',
     recordingName: 'included-text-built',
     packages: [greetingTextPackage],
     method: 'buildProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return { success: true, value: { kind: 'built', programFilePath: null } };
-    },
-  },
-  {
+    expected: { success: true, value: { kind: 'built', programFilePath: null } },
+  }),
+  buildProjectSample({
     title: 'names the errors of a build the compiler rejects',
     recordingName: 'build-rejected',
     packages: [
@@ -435,44 +363,24 @@ pub fn shout_volume() -> u8 {
       appPackage,
     ],
     method: 'buildProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: true,
-        value: {
-          kind: 'sources-rejected',
-          errors: [{
-            crateName: shoutName,
-            message: 'nothing named `missing` is in scope',
-            place: { path: 'src/lib.rt', line: 4, column: 25 },
-          }],
-        },
-      };
-    },
-  },
-  {
+    expected: buildSourcesRejected({
+      crateName: shoutName,
+      message: 'nothing named `missing` is in scope',
+      place: { path: 'src/lib.rt', line: 4, column: 25 },
+    }),
+  }),
+  buildProjectSample({
     title: 'rejects the build of a program without a main function, which no check of its sources finds',
     recordingName: 'build-main-missing',
     packages: [greetingPackage, shoutPackage, buildAppPackage('fn helper() {}\n')],
     method: 'buildProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: true,
-        value: {
-          kind: 'sources-rejected',
-          errors: [{
-            crateName: appName,
-            message: "`acme__app::main` must be defined in the crate's root, with no parameters and no `async`",
-            place: null,
-          }],
-        },
-      };
-    },
-  },
-  {
+    expected: buildSourcesRejected({
+      crateName: appName,
+      message: "`acme__app::main` must be defined in the crate's root, with no parameters and no `async`",
+      place: null,
+    }),
+  }),
+  buildProjectSample({
     title: 'fails where a program with foreign code finds no C compiler on the machine',
     recordingName: 'build-without-c-compiler',
     packages: [
@@ -488,21 +396,17 @@ fn main() {
 `),
     ],
     method: 'buildProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: false,
-        error: {
-          code: 'build-failed',
-          message:
-            `cargo-rattle build failed for a cause outside the sources of the project: the program calls foreign code through \`getpid\`, so linking it needs a C compiler (\`cc\`, \`gcc\` or \`clang\`), and none is in PATH
+    expected: {
+      success: false,
+      error: {
+        code: 'build-failed',
+        message:
+          `cargo-rattle build failed for a cause outside the sources of the project: the program calls foreign code through \`getpid\`, so linking it needs a C compiler (\`cc\`, \`gcc\` or \`clang\`), and none is in PATH
 help: install one (Debian and Ubuntu: \`apt install gcc\`; Fedora: \`dnf install gcc\`; Alpine: \`apk add gcc musl-dev\`) and build again`,
-          fix: 'Fix the cause it names on this machine or in the toolchain, then run the same command again.',
-        },
-      };
+        fix: 'Fix the cause it names on this machine or in the toolchain, then run the same command again.',
+      },
     },
-  },
+  }),
 ];
 
 const sideType: ContractType = { written: 'Side', resolved: 'u32' };
@@ -607,18 +511,14 @@ const shapesFunctions: FunctionContract[] = [
 ];
 
 const contractsRuns: SampleRun[] = [
-  {
+  buildProjectSample({
     title: 'reads the contract of each function of the sources, in their order and without the program above a library',
     recordingName: 'contracts-loaded',
     packages: [shapesPackage],
     method: 'loadContracts',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return { success: true, value: { kind: 'loaded', functions: shapesFunctions } };
-    },
-  },
-  {
+    expected: { success: true, value: { kind: 'loaded', functions: shapesFunctions } },
+  }),
+  buildProjectSample({
     title: 'names the errors of sources whose contracts the compiler cannot read',
     recordingName: 'contracts-rejected',
     packages: [
@@ -629,46 +529,50 @@ const contractsRuns: SampleRun[] = [
       shoutPackage,
     ],
     method: 'loadContracts',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () =>
-    {
-      return {
-        success: true,
-        value: {
-          kind: 'sources-rejected',
-          errors: [{
-            crateName: greetingName,
-            message: 'nothing named `Missing` is in scope',
-            place: { path: 'src/lib.rt', line: 1, column: 29 },
-          }],
-        },
-      };
-    },
-  },
+    expected: buildSourcesRejected({
+      crateName: greetingName,
+      message: 'nothing named `Missing` is in scope',
+      place: { path: 'src/lib.rt', line: 1, column: 29 },
+    }),
+  }),
 ];
 
 export const sampleRuns: SampleRun[] = [...proofRuns, ...buildRuns, ...contractsRuns];
 
 // The SHA-256 of the compiler of the release every recording was made with, the preview 3 of the Rattle Foundation.
-export const RECORDED_COMPILER_INTEGRITY = integritySchema.parse('sha256-M1Jbpl23hklOGxNb0G1pN9/n0iJnJH5o9sCZgKZnbMU=');
+export const recordedCompilerIntegrity = integritySchema.parse('sha256-M1Jbpl23hklOGxNb0G1pN9/n0iJnJH5o9sCZgKZnbMU=');
 
 export const buildSampleToolchain = (releaseFolderPath: string): InstalledProofToolchain =>
 {
-  const archiveIntegrity = integritySchema.parse(`sha256-${'a'.repeat(42)}A=`);
-
   return {
-    compiler: compilerIdentitySchema.parse({
-      distribution: 'rattle-foundation',
-      version: '0.1.0-preview.3',
-      commit: '5e4eded2ac5599c3f13a62d70219694c4853e85e',
-      target: 'x86_64-linux',
-    }),
+    compiler: buildSpecFoundationCompiler(),
     integrities: {
-      compilerIntegrity: RECORDED_COMPILER_INTEGRITY,
-      buildIntegrity: archiveIntegrity,
-      proofKitIntegrity: archiveIntegrity,
+      compilerIntegrity: recordedCompilerIntegrity,
+      buildIntegrity: SPEC_BUILD_ARCHIVE.integrity,
+      proofKitIntegrity: SPEC_PROOF_KIT_ARCHIVE.integrity,
     },
     folderPath: releaseFolderPath,
+  };
+};
+
+// Writes the packages into a new folder, with a work folder beside them that nothing created yet.
+export const createSampleRun = async (params: {
+  packages: SamplePackage[];
+  releaseFolderPath: string;
+  timeoutSeconds: number;
+}): Promise<ProofRun> =>
+{
+  const folderPath = await createTemporaryFolder();
+
+  return {
+    project: await writeSampleProject(join(folderPath, 'packages'), params.packages),
+    toolchain: buildSampleToolchain(params.releaseFolderPath),
+    workFolderPath: join(folderPath, 'work'),
+    timeoutSeconds: params.timeoutSeconds,
+    reportLine: () =>
+    {
+      // A case that reads what the tool writes for a person hands in its own.
+    },
   };
 };
 
@@ -684,26 +588,20 @@ export const runSample = async (params: {
   startTool: StartTool;
 }): Promise<SampleRunResult> =>
 {
-  const folderPath = await createTemporaryFolder();
-  const workFolderPath = join(folderPath, 'work');
+  const run = await createSampleRun({
+    packages: params.sampleRun.packages,
+    releaseFolderPath: params.releaseFolderPath,
+    timeoutSeconds: params.sampleRun.timeoutSeconds,
+  });
   const cargoRattle = createCargoRattle({
     pythonPath: params.pythonPath,
     // No program stands there, so no run rests on one of the machine, such as a C compiler.
-    pathVariable: join(folderPath, 'no-programs'),
+    pathVariable: join(run.workFolderPath, 'no-programs'),
     startTool: params.startTool,
   });
 
   return {
-    result: await cargoRattle[params.sampleRun.method]({
-      project: await writeSampleProject(join(folderPath, 'packages'), params.sampleRun.packages),
-      toolchain: buildSampleToolchain(params.releaseFolderPath),
-      workFolderPath: workFolderPath,
-      timeoutSeconds: params.sampleRun.timeoutSeconds,
-      reportLine: () =>
-      {
-        // No sample reads what the tool writes for a person.
-      },
-    }),
-    expected: params.sampleRun.buildExpected(workFolderPath),
+    result: await cargoRattle[params.sampleRun.method](run),
+    expected: params.sampleRun.buildExpected(run.workFolderPath),
   };
 };

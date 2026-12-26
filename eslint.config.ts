@@ -252,14 +252,8 @@ const pureFiles: PureFile[] = [
   { file: 'packages/resolver/src/**' },
   { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
   { file: 'packages/proof-system/src/proof-project.ts', patterns: proofProjectPatterns },
-  { file: 'packages/proof-system/src/cargo-rattle/build-answer.ts' },
-  { file: 'packages/proof-system/src/cargo-rattle/check-report.ts' },
-  { file: 'packages/proof-system/src/cargo-rattle/contracts-report.ts' },
-  { file: 'packages/proof-system/src/cargo-rattle/crate-answers.ts' },
-  { file: 'packages/proof-system/src/cargo-rattle/diagnostic-lines.ts' },
-  { file: 'packages/proof-system/src/cargo-rattle/proof-record.ts' },
-  { file: 'packages/proof-system/src/cargo-rattle/prove-report.ts' },
-  { file: 'packages/proof-system/src/cargo-rattle/tool-project.ts' },
+  // Every file of the folder but the two that touch the file system or start the tool, and those of the specs.
+  { file: 'packages/proof-system/src/cargo-rattle/!(project-folder|tool-run|*.spec|*.fixtures).ts' },
   { file: 'apps/cli/src/resolve/**' },
   // After the folder that holds it, whose patterns would else stand.
   { file: RATTLE_MANIFEST_DECISION_FILES },

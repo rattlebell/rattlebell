@@ -40,13 +40,13 @@ type ProofProjectFault = ProofProjectPackageMissing | ProofProjectCycle | ProofP
 // A fault is a value, so each caller words its own error.
 export type ProofProjectResult = ProofProjectBuilt | ProofProjectFault;
 
-const PROGRAM_ROOT_FILE_NAMES = ['main.rt', 'main.rs'];
+const programRootFileNames = ['main.rt', 'main.rs'];
 
 const getCrateKind = (rootFilePath: string): ProofCrate['kind'] =>
 {
   const rootFileName = rootFilePath.slice(rootFilePath.lastIndexOf('/') + 1);
 
-  return PROGRAM_ROOT_FILE_NAMES.includes(rootFileName) ? 'program' : 'library';
+  return programRootFileNames.includes(rootFileName) ? 'program' : 'library';
 };
 
 const buildProofCrate = (proofPackage: ProofPackage): ProofCrate =>

@@ -2,7 +2,7 @@ import type { ChildProcessEnd, ChildProcessOutcome, runChildProcess } from '@rat
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { InstalledToolchain } from '../proof-system.ts';
-import type { ToolReport, ToolReportReader } from './diagnostic-lines.ts';
+import type { ToolReportReader, ToolReportRun, ToolRunEnd } from './diagnostic-lines.ts';
 import type { ToolFolders } from './project-folder.ts';
 
 import { join } from 'node:path';
@@ -43,10 +43,38 @@ const buildPythonError = (host: ToolHost, cause: string): BellError =>
   };
 };
 
+// The bound of a whole run, which each command of it shares; null for a run without one.
+export type RunBound = {
+  timeoutSeconds: number;
+  // Unix time in milliseconds.
+  startedAtMs: number;
+} | null;
+
+// The bound of a run that starts now.
+export const startRunBound = (timeoutSeconds: number | null): RunBound =>
+{
+  return timeoutSeconds === null ? null : { timeoutSeconds: timeoutSeconds, startedAtMs: Date.now() };
+};
+
 type ToolRun = {
-  end: ChildProcessEnd;
+  end: ToolRunEnd;
   // What the tool wrote to stderr.
   errorLines: string[];
+};
+
+const toToolRunEnd = (end: ChildProcessEnd, bound: RunBound): ToolRunEnd =>
+{
+  if (end.kind !== 'timed-out')
+  {
+    return end;
+  }
+
+  if (bound === null)
+  {
+    throw new Error('A command without a bound ended at one.');
+  }
+
+  return { kind: 'timed-out', timeoutSeconds: bound.timeoutSeconds };
 };
 
 export type ToolRunParams = {
@@ -55,16 +83,28 @@ export type ToolRunParams = {
   folders: ToolFolders;
   // The command of the tool with the options that are its own.
   toolArguments: string[];
-  timeoutSeconds: number | null;
+  bound: RunBound;
   // Takes each line of stderr, which the tool writes for a person.
   reportLine: (line: string) => void;
 };
 
-// Runs one command of the tool in the folder of the project. An error is a fault of the machine.
+// Runs one command of the tool in the folder of the project, within what is left of the bound of the run; where nothing
+// is left, it starts nothing. An error is a fault of the machine.
 export const runTool = async (
   params: ToolRunParams & { takeOutputLine: (line: string) => void; },
 ): Promise<BellResult<ToolRun>> =>
 {
+  const secondsLeft = params.bound === null
+    ? null
+    : Math.ceil(params.bound.timeoutSeconds - (Date.now() - params.bound.startedAtMs) / 1000);
+
+  if (secondsLeft !== null && secondsLeft <= 0)
+  {
+    const end = toToolRunEnd({ kind: 'timed-out', exitCode: null }, params.bound);
+
+    return { success: true, value: { end: end, errorLines: [] } };
+  }
+
   const errorLines: string[] = [];
   const outcome = await params.host.startTool({
     command: [
@@ -86,9 +126,7 @@ export const runTool = async (
       TMPDIR: params.folders.temporaryFolderPath,
       LANG: 'C.UTF-8',
     },
-    timeout: params.timeoutSeconds === null
-      ? null
-      : { afterMs: params.timeoutSeconds * 1000, graceMs: TOOL_STOP_GRACE_MS },
+    timeout: secondsLeft === null ? null : { afterMs: secondsLeft * 1000, graceMs: TOOL_STOP_GRACE_MS },
     onLine: (stream, line) =>
     {
       if (stream === 'stdout')
@@ -120,13 +158,13 @@ export const runTool = async (
     return { success: false, error: buildPythonError(params.host, pythonRefusal) };
   }
 
-  return { success: true, value: { end: outcome, errorLines: errorLines } };
+  return { success: true, value: { end: toToolRunEnd(outcome, params.bound), errorLines: errorLines } };
 };
 
 // Runs a command that answers in JSON lines, and reads them as they come.
 export const runReportingTool = async <TFindings, TEnd>(
   params: ToolRunParams & { reader: ToolReportReader<TFindings, TEnd>; },
-): Promise<BellResult<ToolRun & { report: ToolReport<TFindings, TEnd>; }>> =>
+): Promise<BellResult<ToolRun & ToolReportRun<TFindings, TEnd>>> =>
 {
   let report = params.reader.emptyReport;
 
