@@ -55,10 +55,20 @@ export const compilerCommitSchema = z.string().regex(/^[0-9a-f]{40}$/u).brand<'C
 
 export type CompilerCommit = z.infer<typeof compilerCommitSchema>;
 
-// Rattle runs on and targets x86-64 Linux with AVX2 alone.
-export const compilerTargetSchema = z.enum(['x86_64-linux']);
+// The machine a compiler runs on and builds for. The one of x86-64 Linux needs AVX2. The one of a Mac builds whole
+// programs and proves nothing.
+export const compilerTargetSchema = z.enum(['x86_64-linux', 'aarch64-darwin']);
 
 export type CompilerTarget = z.infer<typeof compilerTargetSchema>;
+
+// Every proof runs with a compiler of this target, so it is the one a pin stands for and a package is accepted with.
+export const PROVING_COMPILER_TARGET = 'x86_64-linux' satisfies CompilerTarget;
+
+// For a person, as in "a program for macOS on Apple silicon".
+export const compilerTargetTexts = {
+  'x86_64-linux': 'x86-64 Linux',
+  'aarch64-darwin': 'macOS on Apple silicon',
+} as const satisfies Record<CompilerTarget, string>;
 
 // One build of a compiler. Its version is null exactly where the distribution has none. One commit can stand in two
 // distributions, so no part of it names a compiler alone.

@@ -81,7 +81,7 @@ export const isToolInterrupted = (end: ToolRunEndFinished): boolean =>
   return end.kind === 'killed' || end.exitCode === TOOL_INTERRUPTED_EXIT_CODE;
 };
 
-type ToolRun = {
+export type ToolRun = {
   end: ToolRunEnd;
   // What the tool wrote to stderr.
   errorLines: string[];

@@ -52,7 +52,7 @@ export type ProofProject = {
   programs: PackagePrograms;
 };
 
-// A toolchain as it stands unpacked on this machine, enough to build and to read contracts.
+// A toolchain as it stands unpacked on this machine, enough to build and to read contracts; one for a Mac builds alone.
 export type InstalledToolchain = {
   compiler: CompilerIdentity;
   integrities: ToolchainIntegrities;
