@@ -38,7 +38,7 @@ file_path 1.2.0: Paths of files, parsed and joined without surprises.
 
 A package whose every version was unpublished or [yanked](/docs/unpublishing#yanking) shows `(no version to add)` in place of its version. One whose proof the platform check refused shows `(the platform refused its proof)` behind its version. When no package matches, `bell search` says so.
 
-With `--json`, the result holds the words as the registry read them in `query`, the keyword in its normal form or `null`, and each package with its name, owner, description, newest published version that is not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, its [score](/docs/package-scores) or `null`, the time of its last change, and its weekly downloads. `hasMorePackages` says whether more packages match than `packages` holds, and `similarPackages` holds the packages with similar names; see [JSON output](/docs/json-output).
+With `--json`, the result holds the words as the registry read them in `query`, the keyword in its normal form or `null`, and each package with its name, owner, description, newest published version that is not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, the [score](/docs/package-scores) of the package or `null`, the time of its last change, and its weekly downloads. `hasMorePackages` says whether more packages match than `packages` holds, and `similarPackages` holds the packages with similar names; see [JSON output](/docs/json-output).
 
 ## bell info
 
