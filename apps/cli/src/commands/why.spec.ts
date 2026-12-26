@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Lockfile } from '@rattlebell/contract/lockfile';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
-import { lockfileSchema } from '@rattlebell/contract/lockfile';
-import { manifestSchema } from '@rattlebell/contract/manifest';
+import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
+import { projectManifestSchema } from '@rattlebell/contract/manifest';
 
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
@@ -24,7 +24,7 @@ const buildProject = (dependencies: Record<string, unknown>): Project =>
 {
   return {
     folderPath: '/project',
-    manifest: manifestSchema.parse({
+    manifest: projectManifestSchema.parse({
       name: 'app',
       version: '1.0.0',
       description: 'An app.',
@@ -48,8 +48,8 @@ const lockedText = buildLockedRegistryPackage('2.0.3', ['itoa']);
 const lockedItoa = buildLockedRegistryPackage('0.4.0', []);
 const lockedStale = buildLockedRegistryPackage('3.0.0', []);
 
-const lockfile: Lockfile = lockfileSchema.parse({
-  formatVersion: 1,
+const lockfile: LockfileFormat2 = lockfileFormat2Schema.parse({
+  formatVersion: 2,
   packages: {
     serde: lockedSerde,
     acme__file_path: lockedFilePath,
@@ -131,8 +131,8 @@ describe('bell why', () =>
 
   it('ends a chain at a package already on it, so a cycle in the lockfile ends', async () =>
   {
-    const cyclicLockfile = lockfileSchema.parse({
-      formatVersion: 1,
+    const cyclicLockfile = lockfileFormat2Schema.parse({
+      formatVersion: 2,
       packages: {
         left: buildLockedRegistryPackage('1.0.0', ['right']),
         right: buildLockedRegistryPackage('1.0.0', ['left', 'leaf']),
@@ -171,7 +171,7 @@ describe('bell why', () =>
   {
     const waivingProject: Project = {
       folderPath: '/project',
-      manifest: manifestSchema.parse({
+      manifest: projectManifestSchema.parse({
         ...project.manifest,
         dependencies: { serde: '^1.2.0' },
         [example.list]: { text: example.range },
@@ -221,8 +221,8 @@ describe('bell why', () =>
     const lockedConstructor = buildLockedRegistryPackage('2.1.0', []);
     arrangeProjectFiles({
       project: buildProject({ json: '^1.0.0' }),
-      lockfile: lockfileSchema.parse({
-        formatVersion: 1,
+      lockfile: lockfileFormat2Schema.parse({
+        formatVersion: 2,
         packages: { json: lockedDependent, constructor: lockedConstructor },
       }),
     });

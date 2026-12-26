@@ -63,8 +63,8 @@ const findCrateSourcePaths = async (crate: ProofCrate, isSourcePath: SourcePathP
   return sourcePaths;
 };
 
-// Answers the paths of the copied files within the package.
-const copyCrateSources = async (params: {
+// Answers the paths of the copied files within the package. An error of the file system is thrown as it is.
+export const copyCrateSources = async (params: {
   crate: ProofCrate;
   crateFolderPath: string;
   isSourcePath: SourcePathPredicate;

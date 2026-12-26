@@ -4,21 +4,42 @@ This page explains what rattlebell is and walks through a first project, from `b
 
 rattlebell is a security-first package manager and registry for the language Rattle. Its command line is `bell`, and its registry is `https://rattlebell.com`. What security-first covers, and what it does not, is gathered in [Security](/docs/security).
 
+## What you need
+
+The commands that manage packages run wherever `bell` does. `bell build`, `bell check`, and `bell prove` run the Rattle compiler, which needs one of:
+
+- x86-64 Linux with AVX2, and Python 3.11 or later as `python3`;
+- Docker, on macOS, on Linux on another processor, and on x86-64 Linux without that Python. An x86-64 processor without AVX2 stays without the compiler, since a container shares it.
+
+You install no compiler yourself: `bell` downloads the release your project pins when a command first needs it.
+
 ## A first project
 
 1. [Install the CLI](/docs/install-the-cli), which gives you the command `bell`.
-2. Create `rattlebell.json` in the folder of your project with `bell init`. See [Manifest](/docs/manifest).
-3. Add a dependency with `bell add <name>`, which writes it to `rattlebell.json` and installs it. See [Dependencies](/docs/dependencies).
-4. Resolve all dependencies, write `rattlebell.lock`, and link each package into the project with `bell install`. See [Installing](/docs/installing) and [Lockfile](/docs/lockfile).
-5. Build the project and its dependencies with `bell build`. See [Building](/docs/building).
-6. Log in to the registry with `bell login`. See [Logging in](/docs/logging-in).
-7. Publish the package with `bell publish`. See [Publishing](/docs/publishing).
+2. Create `rattlebell.json` with `bell init` in the folder of your project, whose name becomes the name of the package. It pins the newest release of the Rattle compiler. See [Manifest](/docs/manifest).
+3. Write the root file of the package, `src/lib.rt`, such as this function with a contract:
+
+   ```text
+   pub fn answer() -> u8
+       ensures { result ≡ 42 }
+   {
+       42
+   }
+   ```
+
+4. Add a dependency with `bell add <name>`, which writes it to `rattlebell.json` and installs it. See [Dependencies](/docs/dependencies).
+5. Resolve all dependencies, write `rattlebell.lock`, and link each package into the project with `bell install`. A project without a dependency needs it too, since the lockfile holds the hashes of the compiler. See [Installing](/docs/installing) and [Lockfile](/docs/lockfile).
+6. Build the project and its dependencies with `bell build`. See [Building](/docs/building).
+7. Check the proofs of the project and its dependencies with `bell check`. The first check downloads the proof kit of the compiler and names its size before it starts. See [Checking](/docs/checking).
+8. Log in to the registry with `bell login`. See [Logging in](/docs/logging-in).
+9. Publish the package with `bell publish`. See [Publishing](/docs/publishing).
 
 ```sh
 bell init
 bell add file_path
 bell install
 bell build
+bell check
 bell login
 bell publish
 ```

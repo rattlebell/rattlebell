@@ -55,9 +55,9 @@ A published package carries only the files the allowlist takes:
 - license and notice files;
 - `rattlebell.json`, `antt-project.json`, and `BUILD.bazel`.
 
-It carries no binary, no script, and no symlink.
+It carries no binary, no script, and no symlink, and no [Rattle.json](/docs/manifest), which each install writes for its own project.
 
-`rattlebell.json` is packed without `overrides`, which only your project reads: a project that depends on the package resolves the ranges the package declares. See [Dependencies](/docs/dependencies).
+`rattlebell.json` is packed without `overrides`, which only your project reads: a project that depends on the package resolves the ranges the package declares. See [Dependencies](/docs/dependencies). It is packed without the pin [rattle](/docs/manifest#rattle) too, since the project that installs the package picks the compiler.
 
 The pack moves `unsafeDependencies` into `dependencies`, so a project that installs the package needs a version of each of them that the platform accepted, or its own entry in `unsafeDependencies`. See [Platform checks](/docs/platform-checks#publishing-with-unsafe-dependencies).
 
