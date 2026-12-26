@@ -41,8 +41,17 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
   docker volume rm rattlebell-check-$(id -u)
   ```
 
+- list the 20 closest matches of `bell search <word>...`, the best one first, in place of every package whose name starts with the query (#91)
+
+  What a script has to know:
+
+  - With a word, `packages` in the `--json` result holds the 20 closest matches in their rank, in place of every match by name. That holds for a scope such as `@acme/` too. Without a word, it still holds every package by name.
+  - `hasMorePackages` is new and says whether more packages match than `packages` holds.
+  - `similarPackages` is new and holds packages with similar names when hardly any package matched.
+
 ### Features
 
+- find a package with `bell search` by the words of its name, its keywords, its owner, and its description, and by a similar name when hardly any package matches (#91)
 - pin the newest release of the compiler with `bell init` (#85)
 - write a `Rattle.json` beside `rattlebell.json` with each install, for the language server of an editor, and keep one you wrote or changed (#85)
 
