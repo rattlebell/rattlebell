@@ -31,6 +31,10 @@ export const GITHUB_LOGIN_MAX_LENGTH = 39;
 // A scope is a login.
 export const SCOPE_MAX_LENGTH = GITHUB_LOGIN_MAX_LENGTH;
 
+// The programs of one package, the one of its root included. Each is proved with its package, within the one timeout of
+// the check.
+export const PACKAGE_PROGRAM_MAX_COUNT = 32;
+
 export const UNPUBLISH_WINDOW_HOURS = 72;
 // In UTF-16 code units, as the length of a string counts, so an emoji of the astral planes counts twice.
 export const YANK_MESSAGE_MAX_LENGTH = 300;

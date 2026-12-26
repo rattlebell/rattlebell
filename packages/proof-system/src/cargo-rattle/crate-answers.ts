@@ -3,12 +3,13 @@ import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import type { CrateAnswer, ProofCrate, SourceError } from '../proof-system.ts';
+import type { CrateAnswer, ProofCrate, ProvedProgram, SourceError } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ProofRecord } from './proof-record.ts';
 import type { CrateFindings, ProveEnd, ProveReportRun } from './prove-report.ts';
 import type { ToolProject, UnsupportedSettingName } from './tool-project.ts';
 
+import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import {
   buildNoVerdictAnswer,
@@ -20,7 +21,7 @@ import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { readCheckErrors } from './check-report.ts';
 import { isProofRejection, readReportEnd } from './diagnostic-lines.ts';
-import { getProvedProgramName, listUnsupportedSettings } from './tool-project.ts';
+import { findAnsweringCrateName, listLinkedPrograms, listUnsupportedSettings } from './tool-project.ts';
 
 const buildUnsupportedAnswer = (settings: UnsupportedSettingName[]): CheckAnswer =>
 {
@@ -150,6 +151,7 @@ type ProofJudgementUndecided = {
 type ProofJudgementProved = {
   kind: 'proved';
   end: ProveEnd;
+  record: ProofRecord;
 };
 
 type ProofJudgementRefused = {
@@ -179,35 +181,67 @@ const buildNoVerdictJudgement = (message: string): ProofJudgementUndecided =>
   return { kind: 'undecided', answer: buildNoVerdictAnswer(message) };
 };
 
-// The crates of the record must be those of the project, so a crate the tool skipped never reads as proved.
-const findRecordFault = (toolProject: ToolProject, record: Result<ProofRecord, string>): string | null =>
+// The names of every crate below each crate, and its own as the last one.
+const buildCrateClosures = (crates: ProofCrate[]): Map<PackageName, Set<string>> =>
 {
-  if (!record.success)
+  const closures = new Map<PackageName, Set<string>>();
+
+  for (const crate of crates)
   {
-    return record.error;
+    const namesBelow = crate.dependencyNames.flatMap((name) => [...closures.get(name) ?? []]);
+
+    closures.set(crate.name, new Set([...namesBelow, crate.name]));
   }
 
-  const programName = getProvedProgramName(toolProject);
-  const program = record.value.programs[programName];
+  return closures;
+};
 
-  if (program === undefined || Object.keys(record.value.programs).length > 1)
+// The crates the verdict of each program covers, by the name of its crate.
+const buildProgramClosures = (toolProject: ToolProject): Map<PackageName, Set<string>> =>
+{
+  const closures = buildCrateClosures([...toolProject.crates, ...toolProject.programs.map((program) => program.crate)]);
+
+  return new Map(
+    listLinkedPrograms(toolProject).map(({ crateName }) =>
+    {
+      // The generated program is no crate of the project, and stands above the root.
+      const names = closures.get(crateName)
+        ?? new Set([...closures.get(toolProject.rootCrate.name) ?? [], crateName]);
+
+      return [crateName, names] as const;
+    }),
+  );
+};
+
+// The programs of the record must be those of the project, each with the crates below it, so a program or a crate the
+// tool skipped never reads as proved.
+const findRecordFault = (toolProject: ToolProject, record: ProofRecord): string | null =>
+{
+  const closures = buildProgramClosures(toolProject);
+  const recordedNames = Object.keys(record.programs);
+
+  if (new Set<string>(closures.keys()).symmetricDifference(new Set(recordedNames)).size > 0)
   {
-    return `the record of the proof is not of the one program ${programName}`;
+    return `the record of the proof names ${recordedNames.join(', ') || 'no program'}, not ${
+      [...closures.keys()].join(', ')
+    }`;
   }
 
-  const expectedNames = new Set<string>([...toolProject.crates.map((crate) => crate.name), programName]);
-  const provedNames = new Set(program.crates);
-  const missingNames = [...expectedNames.difference(provedNames)];
-  const foreignNames = [...provedNames.difference(expectedNames)];
-
-  if (missingNames.length > 0)
+  for (const [programName, expectedNames] of closures)
   {
-    return `the record of the proof lacks ${missingNames.join(', ')}`;
-  }
+    const provedNames = new Set(record.programs[programName]?.crates);
+    const missingNames = [...expectedNames.difference(provedNames)];
+    const foreignNames = [...provedNames.difference(expectedNames)];
 
-  if (foreignNames.length > 0)
-  {
-    return `the record of the proof holds ${foreignNames.join(', ')}, none of the project`;
+    if (missingNames.length > 0)
+    {
+      return `the record of the proof lacks ${missingNames.join(', ')}`;
+    }
+
+    if (foreignNames.length > 0)
+    {
+      return `the record of the proof holds ${foreignNames.join(', ')}, none of the project`;
+    }
   }
 
   return null;
@@ -222,19 +256,19 @@ const judgeProvedEnd = (proof: FinishedProof, end: ProveEnd): ProofJudgementUnde
 
   if (end.alone.length > 0)
   {
-    const aloneNames = end.alone.join(', ');
-    const programName = getProvedProgramName(proof.toolProject);
-
-    return buildNoVerdictJudgement(
-      `cargo-rattle proved ${aloneNames} alone, not as a part of the program ${programName}`,
-    );
+    return buildNoVerdictJudgement(`cargo-rattle proved ${end.alone.join(', ')} alone, as a part of no program`);
   }
 
-  const recordFault = findRecordFault(proof.toolProject, proof.record);
+  const recordFault = proof.record.success
+    ? findRecordFault(proof.toolProject, proof.record.value)
+    : proof.record.error;
 
-  return recordFault === null
-    ? { kind: 'proved', end: end }
-    : buildNoVerdictJudgement(`cargo-rattle says proved, but ${recordFault}`);
+  if (!proof.record.success || recordFault !== null)
+  {
+    return buildNoVerdictJudgement(`cargo-rattle says proved, but ${recordFault}`);
+  }
+
+  return { kind: 'proved', end: end, record: proof.record.value };
 };
 
 const judgeProof = (proof: FinishedProof): ProofJudgement =>
@@ -281,35 +315,20 @@ const judgeProof = (proof: FinishedProof): ProofJudgement =>
   return buildNoVerdictJudgement(`${endText} with the verdict ${end.verdict}: ${end.message ?? proof.lastErrorLine}`);
 };
 
-// The names of each crate and of every crate below it.
-const buildCrateClosures = (crates: ProofCrate[]): Map<PackageName, Set<string>> =>
+const buildAcceptedAnswers = (toolProject: ToolProject, end: ProveEnd): CrateAnswer[] =>
 {
-  const closures = new Map<PackageName, Set<string>>();
-
-  for (const crate of crates)
-  {
-    const namesBelow = crate.dependencyNames.flatMap((name) => [...closures.get(name) ?? []]);
-
-    closures.set(crate.name, new Set([crate.name, ...namesBelow]));
-  }
-
-  return closures;
-};
-
-const buildAcceptedAnswers = (crates: ProofCrate[], end: ProveEnd): CrateAnswer[] =>
-{
+  const crates = toolProject.crates;
   const closures = buildCrateClosures(crates);
-  const crateNames = new Set<string>(crates.map((crate) => crate.name));
 
   return crates.map((crate) =>
   {
     const closure = closures.get(crate.name);
     const assumed = toReportedNames(end.assumed.filter((functionName) =>
     {
-      const declaringName = functionName.split('::')[0] ?? functionName;
+      const declaringName = findAnsweringCrateName(toolProject, functionName.split('::')[0] ?? functionName);
 
       // A function of a crate outside the project counts for each, since nothing says which one calls it.
-      return closure?.has(declaringName) === true || !crateNames.has(declaringName);
+      return declaringName === null || closure?.has(declaringName) === true;
     }));
 
     return {
@@ -413,8 +432,29 @@ const buildOwnAnswer = (params: {
   return buildNoVerdictAnswer(params.findings.undecidedCause ?? 'cargo-rattle names no cause');
 };
 
-// The answer to each crate of the project; fails with a fault of the toolchain, which says nothing about the project.
-export const readCrateAnswers = (proof: FinishedProof, compilerIntegrity: Integrity): Result<CrateAnswer[], string> =>
+type ProofAnswers = {
+  // One per package.
+  crates: CrateAnswer[];
+  // The programs of the package whose proof the run made; none where it accepted nothing.
+  programs: ProvedToolProgram[];
+};
+
+export type ProvedToolProgram = Omit<ProvedProgram, 'filePath'> & { crateName: PackageName; };
+
+const listProvedPrograms = (toolProject: ToolProject, record: ProofRecord): ProvedToolProgram[] =>
+{
+  return listLinkedPrograms(toolProject).flatMap(({ crateName, name }) =>
+  {
+    const verdict = record.programs[crateName]?.verdict;
+
+    return name === null || verdict === undefined
+      ? []
+      : [{ name: name, crateName: crateName, integrity: sha256HexToIntegrity(verdict) }];
+  });
+};
+
+// The answer to each package of the project; fails with a fault of the toolchain, which says nothing about the project.
+export const readProofAnswers = (proof: FinishedProof, compilerIntegrity: Integrity): Result<ProofAnswers, string> =>
 {
   const crates = proof.toolProject.crates;
   const compilerDigest = integrityToHexDigest(compilerIntegrity);
@@ -433,9 +473,15 @@ export const readCrateAnswers = (proof: FinishedProof, compilerIntegrity: Integr
   switch (judgement.kind)
   {
     case 'undecided':
-      return { success: true, value: answerEachCrate(crates, judgement.answer) };
+      return { success: true, value: { crates: answerEachCrate(crates, judgement.answer), programs: [] } };
     case 'proved':
-      return { success: true, value: buildAcceptedAnswers(crates, judgement.end) };
+      return {
+        success: true,
+        value: {
+          crates: buildAcceptedAnswers(proof.toolProject, judgement.end),
+          programs: listProvedPrograms(proof.toolProject, judgement.record),
+        },
+      };
     case 'refused':
     {
       const ownAnswers = new Map([...proof.report.findings.crates].map(([name, findings]) =>
@@ -443,7 +489,7 @@ export const readCrateAnswers = (proof: FinishedProof, compilerIntegrity: Integr
         return [name, buildOwnAnswer({ crateName: name, findings: findings, check: proof.check })] as const;
       }));
 
-      return { success: true, value: completeCrateAnswers(crates, ownAnswers) };
+      return { success: true, value: { crates: completeCrateAnswers(crates, ownAnswers), programs: [] } };
     }
   }
 };

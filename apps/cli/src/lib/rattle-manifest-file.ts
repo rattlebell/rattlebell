@@ -154,9 +154,9 @@ export const saveRattleManifestFile = async (params: {
     return { success: true, value: { kind: 'kept-of-author' } };
   }
 
-  const wanted = buildRattleManifest(params.project, (crate, rootCrate) =>
-  {
-    return getRattleCratePath(crate.name, rootCrate.name);
+  const wanted = buildRattleManifest(params.project, {
+    getPackagePath: (crate, rootCrate) => getRattleCratePath(crate.name, rootCrate.name),
+    getProgramPath: (program) => program.folderPath,
   });
   const manifest = decideRattleManifestWrite(existing.value?.text ?? null, wanted);
 

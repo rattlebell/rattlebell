@@ -1,8 +1,15 @@
 import type { PackageName } from '@rattlebell/contract/names';
 import type { RattleManifest } from '@rattlebell/contract/rattle-manifest';
 
-import { findPackageEntry, listPackageEntries } from '@rattlebell/contract/names';
+import {
+  findPackageEntry,
+  findProgramCrateName,
+  listPackageEntries,
+  listPackageNames,
+  programNameSchema,
+} from '@rattlebell/contract/names';
 import { rattleManifestSchema } from '@rattlebell/contract/rattle-manifest';
+import { PROGRAMS_FOLDER_NAME } from '@rattlebell/proof-system/package-programs';
 
 import { formatJsonFileText, parseJsonText } from './json-text.ts';
 
@@ -16,12 +23,28 @@ export const getRattleCratePath = (crateName: PackageName, rootName: PackageName
   return crateName === rootName ? '.' : `${RATTLE_CRATES_FOLDER_PATH}/${crateName}`;
 };
 
+// A program stands where the author keeps it, under the one name bell gives its crate beside the other crates.
+const isProgramCrateOfBell = (manifest: RattleManifest, crateName: PackageName, path: string): boolean =>
+{
+  const programsPrefix = `${PROGRAMS_FOLDER_NAME}/`;
+
+  if (!path.startsWith(programsPrefix))
+  {
+    return false;
+  }
+
+  const programName = programNameSchema.safeParse(path.slice(programsPrefix.length));
+  const otherNames = new Set(listPackageNames(manifest.crates).filter((name) => name !== crateName));
+
+  return programName.success && findProgramCrateName(programName.data, otherNames) === crateName;
+};
+
 const hasCrateFoldersOfBell = (manifest: RattleManifest): boolean =>
 {
   return findPackageEntry(manifest.crates, manifest.name) !== null
     && listPackageEntries(manifest.crates).every(([name, crate]) =>
     {
-      return crate.path === getRattleCratePath(name, manifest.name);
+      return crate.path === getRattleCratePath(name, manifest.name) || isProgramCrateOfBell(manifest, name, crate.path);
     });
 };
 

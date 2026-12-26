@@ -23,10 +23,12 @@ import { join } from 'node:path';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 import { SPEC_BUILD_ARCHIVE, SPEC_PROOF_KIT_ARCHIVE } from '@rattlebell/contract/listed-toolchains.fixtures';
+import { programNameSchema } from '@rattlebell/contract/names';
 import { integritySchema } from '@rattlebell/contract/versions';
 
 import { createCargoRattle } from '../cargo-rattle.ts';
 import {
+  addPrograms,
   appName,
   appPackage,
   buildAppPackage,
@@ -44,10 +46,11 @@ import {
   shapesPackage,
   shoutName,
   shoutPackage,
+  shoutWithProgramsPackage,
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
 
-type SampleOutcome = ProofOutcome | BuildOutcome | ContractsOutcome;
+export type SampleOutcome = ProofOutcome | BuildOutcome | ContractsOutcome;
 
 // One run of the adapter with the answer it gives. The spec of the adapter replays what the tool wrote for it, and the
 // conformance spec runs it against a release.
@@ -64,12 +67,21 @@ export type SampleRun = {
 
 const RUN_TIMEOUT_SECONDS = 300;
 
+type SampleProgram = {
+  name: string;
+  crateName: string;
+  // Of the program the recorded run proved, as every run of the same release over the same sources makes it.
+  integrity: string;
+};
+
 const buildProofSample = (params: {
   title: string;
   recordingName: string;
   packages: SamplePackage[];
   // One per package, in their order.
   answers: CheckAnswer[];
+  // Of the root; none when left out.
+  programs?: SampleProgram[];
   // RUN_TIMEOUT_SECONDS when left out.
   timeoutSeconds?: number;
 }): SampleRun =>
@@ -92,7 +104,68 @@ const buildProofSample = (params: {
     packages: params.packages,
     method: 'proveProject',
     timeoutSeconds: params.timeoutSeconds ?? RUN_TIMEOUT_SECONDS,
-    buildExpected: () => ({ success: true, value: { crates: crates } }),
+    buildExpected: (workFolderPath) =>
+    {
+      const programs = (params.programs ?? []).map((program) =>
+      {
+        return {
+          name: programNameSchema.parse(program.name),
+          filePath: join(workFolderPath, 'target', 'prove', 'bin', program.crateName),
+          integrity: integritySchema.parse(program.integrity),
+        };
+      });
+
+      return { success: true, value: { crates: crates, programs: programs } };
+    },
+  };
+};
+
+// Its answer names paths below the work folder.
+type SampleFunctionCounts = Pick<FunctionCounts, 'contractWithoutProof' | 'withoutContract'>;
+
+const buildFunctionCounts = (counts: SampleFunctionCounts): FunctionCounts =>
+{
+  return {
+    total: counts.contractWithoutProof + counts.withoutContract,
+    proved: 0,
+    contractWithoutProof: counts.contractWithoutProof,
+    withoutContract: counts.withoutContract,
+    foreign: 0,
+  };
+};
+
+const buildLibraryBuilt = (counts: SampleFunctionCounts): { success: true; value: BuildOutcome; } =>
+{
+  return { success: true, value: { kind: 'built', programs: [], functionCounts: buildFunctionCounts(counts) } };
+};
+
+const buildBuiltSample = (params: {
+  title: string;
+  recordingName: string;
+  packages: SamplePackage[];
+  // The names of its programs, each with that of its crate.
+  crateNamesByProgram: Record<string, string>;
+  functions: SampleFunctionCounts;
+}): SampleRun =>
+{
+  return {
+    title: params.title,
+    recordingName: params.recordingName,
+    packages: params.packages,
+    method: 'buildProject',
+    timeoutSeconds: RUN_TIMEOUT_SECONDS,
+    buildExpected: (workFolderPath) =>
+    {
+      const programs = Object.entries(params.crateNamesByProgram).map(([name, crateName]) =>
+      {
+        return { name: programNameSchema.parse(name), filePath: join(workFolderPath, 'target', 'debug', crateName) };
+      });
+
+      return {
+        success: true,
+        value: { kind: 'built', programs: programs, functionCounts: buildFunctionCounts(params.functions) },
+      };
+    },
   };
 };
 
@@ -162,6 +235,99 @@ const proofRuns: SampleRun[] = [
     recordingName: 'program-proved',
     packages: [greetingPackage, shoutPackage, appPackage],
     answers: [buildProvedAnswer([]), buildProvedAnswer([]), buildProvedAnswer([])],
+    programs: [{
+      name: 'app',
+      crateName: 'acme__app',
+      integrity: 'sha256-Pgdi1ljb86CYWFVZvJpjEQ1UC8uZ7jVygknNHXXYl6g=',
+    }],
+  }),
+  buildProofSample({
+    title: 'accepts a library with every program beside it, and puts no program of its own above them',
+    recordingName: 'library-programs-proved',
+    packages: [greetingPackage, shoutWithProgramsPackage],
+    answers: [buildProvedAnswer([]), buildProvedAnswer([])],
+    programs: [
+      { name: '2048', crateName: 'program', integrity: 'sha256-RjJT9C8aWn+rFog7DcM3Sbe6P0hDvHONfQObKbA9ZG0=' },
+      { name: 'serve', crateName: 'serve', integrity: 'sha256-db+tWQAJd1MEQ5Wl06X1XMNyKDhBz88nii66zQY4xWw=' },
+    ],
+  }),
+  buildProofSample({
+    title: 'accepts a program with another one beside it, which uses the dependency of the package',
+    recordingName: 'program-programs-proved',
+    packages: [
+      greetingPackage,
+      shoutPackage,
+      addPrograms(appPackage, {
+        serve: `use acme__shout::shout_volume;
+
+fn main() -> u8 {
+    shout_volume() + 1
+}
+`,
+      }),
+    ],
+    answers: [buildProvedAnswer([]), buildProvedAnswer([]), buildProvedAnswer([])],
+    programs: [
+      { name: 'app', crateName: 'acme__app', integrity: 'sha256-Pgdi1ljb86CYWFVZvJpjEQ1UC8uZ7jVygknNHXXYl6g=' },
+      { name: 'serve', crateName: 'serve', integrity: 'sha256-St9JjqamFJ8FFcqJ3XSXVVlIvJxdkJ1KeayIuJR8ltM=' },
+    ],
+  }),
+  buildProofSample({
+    title: 'refuses a library for an open goal of a program beside it, at its place in the package',
+    recordingName: 'library-program-refused',
+    packages: [
+      greetingPackage,
+      addPrograms(shoutWithProgramsPackage, {
+        serve: `use acme__shout::shout_volume;
+
+fn serve_volume() -> u8
+    ensures { result ≡ 11 }
+{
+    shout_volume()
+}
+
+fn main() -> u8 {
+    serve_volume()
+}
+`,
+      }),
+    ],
+    answers: [
+      undecidedInRefusedRun,
+      {
+        state: 'refused',
+        cause: {
+          kind: 'goals-unproved',
+          goals: [{
+            place: { path: 'bins/serve/src/main.rt', line: 6, column: 5 },
+            functionName: 'serve_volume',
+            message: 'returns : ⟦result ≡ 11⟧ where result = shout_volume.result',
+          }],
+          goalCount: 1,
+        },
+      },
+    ],
+  }),
+  buildProofSample({
+    title: 'answers that it cannot check a library for a program beside it that calls a foreign function',
+    recordingName: 'library-program-foreign-call',
+    packages: [
+      greetingPackage,
+      addPrograms(shoutPackage, {
+        serve: `unsafe extern "C" {
+    safe fn getpid() -> i32;
+}
+
+fn main() {
+    let _ = getpid();
+}
+`,
+      }),
+    ],
+    answers: [
+      undecidedInRefusedRun,
+      { state: 'uncheckable', cause: { kind: 'foreign-call', functionNames: ['serve::getpid'] } },
+    ],
   }),
   buildProofSample({
     title: 'names a foreign function a crate declares and nothing calls as assumed, for that crate alone',
@@ -356,47 +522,32 @@ pub fn process_id() -> i32 {
   }),
 ];
 
-const buildLibraryBuilt = (counts: Pick<FunctionCounts, 'contractWithoutProof' | 'withoutContract'>): {
-  success: true;
-  value: BuildOutcome;
-} =>
-{
-  return {
-    success: true,
-    value: {
-      kind: 'built',
-      programFilePath: null,
-      functionCounts: {
-        total: counts.contractWithoutProof + counts.withoutContract,
-        proved: 0,
-        contractWithoutProof: counts.contractWithoutProof,
-        withoutContract: counts.withoutContract,
-        foreign: 0,
-      },
-    },
-  };
-};
-
 const buildRuns: SampleRun[] = [
-  // Its answer alone names a path below the work folder, so no builder makes it.
-  {
+  buildBuiltSample({
     title: 'builds a program and answers the path of its executable',
     recordingName: 'program-built',
     packages: [greetingPackage, shoutPackage, appPackage],
+    crateNamesByProgram: { app: 'acme__app' },
+    functions: { contractWithoutProof: 2, withoutContract: 1 },
+  }),
+  buildBuiltSample({
+    title: 'builds a library with every program beside it',
+    recordingName: 'library-programs-built',
+    packages: [greetingPackage, shoutWithProgramsPackage],
+    crateNamesByProgram: { 2048: 'program', serve: 'serve' },
+    functions: { contractWithoutProof: 2, withoutContract: 2 },
+  }),
+  buildProjectSample({
+    title: 'rejects the build of a library for an error of a program beside it, at its place in the package',
+    recordingName: 'build-library-program-rejected',
+    packages: [greetingPackage, addPrograms(shoutPackage, { serve: 'fn main() -> u8 {\n    missing()\n}\n' })],
     method: 'buildProject',
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: (workFolderPath) =>
-    {
-      return {
-        success: true,
-        value: {
-          kind: 'built',
-          programFilePath: join(workFolderPath, 'target', 'debug', 'acme__app'),
-          functionCounts: { total: 3, proved: 0, contractWithoutProof: 2, withoutContract: 1, foreign: 0 },
-        },
-      };
-    },
-  },
+    expected: buildSourcesRejected({
+      crateName: shoutName,
+      message: 'nothing named `missing` is in scope',
+      place: { path: 'bins/serve/src/main.rt', line: 2, column: 5 },
+    }),
+  }),
   buildProjectSample({
     title: 'builds a library, which has no executable',
     recordingName: 'library-built',

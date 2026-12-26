@@ -1,4 +1,4 @@
-import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { FunctionCounts } from '@rattlebell/proof-system/proof-system';
 
 import type { Command } from '../command.ts';
@@ -10,6 +10,7 @@ import { formatCount } from '../lib/format-count.ts';
 import { formatDuration } from '../lib/format-duration.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { buildAside, buildNext, buildNote, buildStatus } from '../output/blocks.ts';
+import { findDefaultProgramName } from '../resolve/program-choice.ts';
 import { buildOpenedProject, getProgramRelativePath } from '../toolchain/project-build.ts';
 import { openBuildRun } from '../toolchain/project-run.ts';
 
@@ -22,47 +23,54 @@ type BuildResultBase = {
   functions: FunctionCounts | null;
 };
 
-type BuildResultProgram = BuildResultBase & {
+type BuildResultProgram = {
+  name: ProgramName;
   outputPath: string;
-  // False when the program was built for x86-64 Linux on a machine that does not run it.
+};
+
+type BuildResultPrograms = BuildResultBase & {
+  // Of the program `bell run` starts without --bin; null where it asks which one.
+  outputPath: string | null;
+  programs: BuildResultProgram[];
+  // False when the programs were built for x86-64 Linux on a machine that does not run them.
   isRunnableOnHost: boolean;
 };
 
-// The root of the project is a library, so the build leaves no program.
+// The project is a library without a program, so the build leaves none.
 type BuildResultLibrary = BuildResultBase & {
   outputPath: null;
+  programs: [];
 };
 
-export type BuildResult = BuildResultProgram | BuildResultLibrary;
+export type BuildResult = BuildResultPrograms | BuildResultLibrary;
 
 const COMMAND_TEXT = 'bell build';
 
 const PROGRAM_PLATFORM_TEXT = 'x86-64 Linux';
 
-const buildOutputLine = (result: BuildResult, reader: OutputReader): string | null =>
+const listOutputLines = (result: BuildResult, reader: OutputReader): string[] =>
 {
-  if (result.outputPath === null)
+  if (!('isRunnableOnHost' in result))
   {
-    return reader.form === 'plain' ? 'a library, so there is no program' : null;
+    return reader.form === 'plain' ? ['a library, so there is no program'] : [];
   }
 
-  const programText = `${getProgramRelativePath(result.name)} · ${PROGRAM_PLATFORM_TEXT}`;
-
   // A person reads it beside the command that runs the program.
-  return reader.form === 'plain' && !result.isRunnableOnHost
-    ? `${programText}, which this machine does not run`
-    : programText;
+  const hostText = reader.form === 'plain' && !result.isRunnableOnHost ? ', which this machine does not run' : '';
+
+  return result.programs.map((program) =>
+  {
+    return `${getProgramRelativePath(program.outputPath)} · ${PROGRAM_PLATFORM_TEXT}${hostText}`;
+  });
 };
 
 const buildBuiltBlock = (result: BuildResult, reader: OutputReader): Block =>
 {
-  const outputLine = buildOutputLine(result, reader);
-
   return buildStatus({
     state: 'done',
     title: `Built ${formatPackageDisplayName(result.name)}`,
     detail: buildAside(formatDuration(result.durationMs)),
-    lines: outputLine === null ? [] : [buildAside(outputLine)],
+    lines: listOutputLines(result, reader).map(buildAside),
   });
 };
 
@@ -93,23 +101,32 @@ const listFunctionBlocks = (functions: FunctionCounts | null): Block[] =>
   return [buildNote(headline), { kind: 'bar', parts: parts, caption: null }];
 };
 
-const formatRunText = (isRunnableOnHost: boolean, platform: string): string =>
+const getRunProgramText = (result: BuildResultPrograms): string =>
 {
-  if (isRunnableOnHost)
+  if (result.programs.length === 1)
   {
-    return 'run it';
+    return 'it';
   }
 
-  return `run it in Docker, ${platform === 'darwin' ? 'macOS' : 'this machine'} cannot run it directly`;
+  return result.programs.find((program) => program.outputPath === result.outputPath)?.name ?? 'one of them';
+};
+
+const buildRunStep = (result: BuildResultPrograms, reader: OutputReader): NextStep =>
+{
+  const runText = `run ${getRunProgramText(result)}`;
+  const machineText = reader.platform === 'darwin' ? 'macOS' : 'this machine';
+
+  return {
+    command: result.outputPath === null ? 'run --bin <program>' : 'run',
+    text: result.isRunnableOnHost ? runText : `${runText} in Docker, ${machineText} cannot run it directly`,
+  };
 };
 
 const listNextSteps = (result: BuildResult, reader: OutputReader): NextStep[] =>
 {
   const check: NextStep = { command: 'check', text: 'prove the contracts' };
 
-  return result.outputPath === null
-    ? [check]
-    : [check, { command: 'run', text: formatRunText(result.isRunnableOnHost, reader.platform) }];
+  return 'isRunnableOnHost' in result ? [check, buildRunStep(result, reader)] : [check];
 };
 
 export const buildCommand: Command<'build', BuildResult> = {
@@ -136,16 +153,24 @@ export const buildCommand: Command<'build', BuildResult> = {
       functions: build.value.functions,
     };
 
-    if (build.value.programPath === null)
+    const programs = build.value.programs;
+
+    if (programs.length === 0)
     {
-      return { success: true, value: { ...base, outputPath: null } };
+      return { success: true, value: { ...base, outputPath: null, programs: [] } };
     }
+
+    const defaultName = findDefaultProgramName({
+      packageName: base.name,
+      programNames: programs.map((program) => program.name),
+    });
 
     return {
       success: true,
       value: {
         ...base,
-        outputPath: build.value.programPath,
+        outputPath: programs.find((program) => program.name === defaultName)?.path ?? null,
+        programs: programs.map((program) => ({ name: program.name, outputPath: program.path })),
         isRunnableOnHost: opened.value.programRoute.kind === 'native',
       },
     };

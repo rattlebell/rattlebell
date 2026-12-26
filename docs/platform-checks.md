@@ -4,7 +4,7 @@ This page explains how the platform checks published versions itself and when, w
 
 ## What the platform checks
 
-The platform proves a published version of a package itself, with a compiler release of the Rattle Foundation and the tool `cargo-rattle` that release carries. The proof covers the version, every version below it, and a program above them. For a library the checker generates that program, since only a program gets the full verdict of the tool. How the registry runs that proof, and what isolates it, is on [Platform checker](/docs/platform-checker).
+The platform proves a published version of a package itself, with a compiler release of the Rattle Foundation and the tool `cargo-rattle` that release carries. The proof covers the version with each of its [programs](/docs/manifest#programs), every version below it, and a program above them. For a library without a program the checker generates that one, since only a program gets the full verdict of the tool. How the registry runs that proof, and what isolates it, is on [Platform checker](/docs/platform-checker).
 
 The platform checks:
 
@@ -14,7 +14,7 @@ The platform checks:
 
 A check is `pending` until its answer is there. A version has at most one check per compiler, which is one release for one target; the retry after a run that gave no answer, and a run with newer versions of the packages below, are the same check.
 
-The document of a package lists each check of a version with its compiler and its state. The check itself, which the registry answers for one version and one compiler, adds the cause of the answer and what it was made with: the integrities of the compiler, of the build archive, and of the [proof kit](/docs/toolchains#proof-kits), the version of `bell` in the source of the checker, the image of the checker, and the proof system with the version of its method. That version rises only when what `accepted` means changes.
+The document of a package lists each check of a version with its compiler and its state. The check itself, which the registry answers for one version and one compiler, adds the cause of the answer and what it was made with: the integrities of the compiler, of the build archive, and of the [proof kit](/docs/toolchains#proof-kits), the version of `bell` in the source of the checker, the image of the checker, and the proof system with the version of its method. That version rises only when what `accepted` means changes: the version 2 proves the programs below `bins/` too, which the version 1 left out.
 
 The check reads apart from the `proof` of [rattlebell.json](/docs/manifest#proof). The publisher declares `proof`, and nobody verifies it; the platform check is a proof the platform made.
 
@@ -23,7 +23,7 @@ The check reads apart from the `proof` of [rattlebell.json](/docs/manifest#proof
 A check has one of five states:
 
 - `pending`: the check is queued or running.
-- `accepted`: every goal of the version and of every version below it is proved, in one project with a program above them. The answer names each function of another language these packages declare, since the proof takes its contract on trust.
+- `accepted`: every goal of the version, of its programs, and of every version below it is proved, in one project with a program above them. The answer names each function of another language these packages declare, since the proof takes its contract on trust.
 - `refused`: a goal stayed open, the compiler rejects a file of the version, or a version below it is refused. The answer lists the first open goals with their places and counts all of them, or names the error or the package.
 - `uncheckable`: the tool cannot judge the version, which is no fault found in it. Its manifest declares axioms or unproved modules, its code uses a feature of the language the proofs of the compiler do not support yet or calls a function of another language, or a version below it is uncheckable. [The answers](/docs/platform-checker#the-answers) lists every cause.
 - `undecided`: the check gave no answer, and neither did its retry: it outlasted its timeout, the run ended at another package before it decided this one, or it ended for another reason that says nothing about the version.

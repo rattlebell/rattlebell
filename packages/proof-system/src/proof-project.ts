@@ -1,10 +1,11 @@
 import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 
-import type { ProofCrate, ProofProject } from './proof-system.ts';
+import type { PackagePrograms, ProofCrate, ProofProject } from './proof-system.ts';
 
+import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
-import { listSortedPackageNames } from '@rattlebell/contract/names';
+import { getRootProgramName, listSortedPackageNames } from '@rattlebell/contract/names';
 
 export type ProofPackage = {
   // As the package or the project states it in rattlebell.json.
@@ -65,11 +66,56 @@ const buildProofCrate = (proofPackage: ProofPackage): ProofCrate =>
   };
 };
 
+// The programs of the root, with a fault for more than a package may have, the root itself counted where it is one, and
+// for one that bears the name of that root program.
+const checkPrograms = (rootCrate: ProofCrate, programs: PackagePrograms): PackagePrograms =>
+{
+  const programCount = programs.found.length + (rootCrate.kind === 'program' ? 1 : 0);
+
+  if (programCount > PACKAGE_PROGRAM_MAX_COUNT)
+  {
+    return {
+      found: [],
+      faults: [
+        ...programs.faults,
+        `the package has ${programCount} programs, and at most ${PACKAGE_PROGRAM_MAX_COUNT} are allowed`,
+      ],
+    };
+  }
+
+  const rootProgramName = getRootProgramName(rootCrate.name);
+  const namesake = programs.found.find((program) => program.name === rootProgramName);
+
+  if (rootCrate.kind === 'library' || namesake === undefined)
+  {
+    return programs;
+  }
+
+  return {
+    ...programs,
+    faults: [
+      ...programs.faults,
+      `${rootCrate.rootFilePath} and ${namesake.folderPath} are both the program ${rootProgramName}, and each needs a name of its own`,
+    ],
+  };
+};
+
+// Each program of the root, the one of its root file first.
+export const listProgramNames = (project: ProofProject): ProgramName[] =>
+{
+  const rootCrate = project.crates.at(-1);
+  const rootProgramNames = rootCrate?.kind === 'program' ? [getRootProgramName(rootCrate.name)] : [];
+
+  return [...rootProgramNames, ...project.programs.found.map((program) => program.name)];
+};
+
 // Orders the packages below the root, each after those it depends on. The packages hold the root and everything below
 // it, each once.
 export const buildProofProject = (params: {
   rootName: PackageName;
   packages: ProofPackage[];
+  // Of the root, as loadPackagePrograms of package-programs.ts reads them.
+  programs: PackagePrograms;
 }): ProofProjectResult =>
 {
   const cratesByName = new Map(params.packages.map((proofPackage) =>
@@ -139,5 +185,8 @@ export const buildProofProject = (params: {
     return { kind: 'package-unreached', name: unreachedName };
   }
 
-  return { kind: 'built', project: { crates: [...orderedCrates.values()] } };
+  return {
+    kind: 'built',
+    project: { crates: [...orderedCrates.values()], programs: checkPrograms(rootCrate, params.programs) },
+  };
 };

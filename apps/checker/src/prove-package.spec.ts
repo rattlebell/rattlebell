@@ -94,7 +94,10 @@ const proveSpecPackages = async (params: {
   const runs: ProofRun[] = [];
   const answer = await proveJob({
     job: job,
-    proofSystem: buildSpecProofSystem(runs, params.outcome ?? { success: true, value: { crates: crates } }),
+    proofSystem: buildSpecProofSystem(
+      runs,
+      params.outcome ?? { success: true, value: { crates: crates, programs: [] } },
+    ),
     now: () => NOW_MS,
     reportLine: () =>
     {

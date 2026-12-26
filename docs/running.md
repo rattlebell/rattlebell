@@ -1,16 +1,26 @@
 # Running
 
-This page explains how `bell run` builds and starts the program of the project, what the program gets, and how you reach it where it runs in Docker.
+This page explains how `bell run` builds and starts a program of the project, what the program gets, and how you reach it where it runs in Docker.
 
 ## bell run
 
 ```sh
-bell run
+bell run [--bin <program>]
 ```
 
-Run it in a project after `bell install`. `bell run` first builds the project as [bell build](/docs/building) does, then starts the program in the folder of the project. A build that fails starts nothing. A project whose root is a library has no program: `bell run` then ends with `invalid-request`.
+Run it in a project after `bell install`. `bell run` first builds the project as [bell build](/docs/building) does, then starts the program in the folder of the project. A build that fails starts nothing. A library without a program has nothing to run: `bell run` then ends with `invalid-request`.
 
 Like `bell build`, it proves nothing; [bell check](/docs/checking) gives the verdict.
+
+## Several programs
+
+A package can bring [programs below `bins/`](/docs/manifest#programs). `--bin` names the one to run:
+
+```sh
+bell run --bin serve -- --port 8000
+```
+
+Without `--bin`, `bell run` starts the only program, or among several the one named like the package without its scope, such as `http` of `@acme/http`. Where neither exists, it ends with `invalid-request` and lists the names. It builds every program each time, whichever one it starts.
 
 ## Arguments of the program
 

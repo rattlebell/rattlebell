@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import type { ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
+import { programNameSchema } from '@rattlebell/contract/names';
+import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
 import { buildSpecCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -50,6 +52,7 @@ const buildSpecProject = (spec: SpecProject, packageNames: string[]): ProofProje
       ...packages,
       buildSpecCrate('app', { folderPath: spec.projectFolderPath, dependencyNames: packageNames }),
     ],
+    programs: noPackagePrograms,
   };
 };
 
@@ -90,6 +93,7 @@ const createNestedSpecProject = async (): Promise<{ projectFolderPath: string; p
         buildSpecCrate('geometry', { folderPath: folderPath }),
         buildSpecCrate('app', { folderPath: projectFolderPath, dependencyNames: ['geometry'] }),
       ],
+      programs: noPackagePrograms,
     },
   };
 };
@@ -134,6 +138,29 @@ describe('saveRattleManifestFile', () =>
       'geometry/src',
       'geometry/src/lib.rt',
     ]);
+  });
+
+  it('names a program beside the root where the author keeps it, and copies none of its sources', async () =>
+  {
+    const spec = await createSpecProject();
+    const project: ProofProject = {
+      ...buildSpecProject(spec, ['geometry']),
+      programs: {
+        found: [{ name: programNameSchema.parse('serve'), folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
+        faults: [],
+      },
+    };
+    const save = { projectFolderPath: spec.projectFolderPath, project: project };
+
+    expect(getSpecValue(await saveRattleManifestFile(save))).toEqual({ kind: 'written' });
+    expect(JSON.parse(await readProjectFile(spec, 'Rattle.json'))).toMatchObject({
+      crates: { app: { path: '.' }, serve: { path: 'bins/serve', deps: ['std', 'geometry', 'app'] } },
+    });
+    expect(await readdir(join(spec.projectFolderPath, '.rattlebell/rattle'))).toEqual(['geometry']);
+
+    // The file with the program is still the one of bell once the program is gone.
+    expect(getSpecValue(await saveSpecFile(spec, ['geometry']))).toEqual({ kind: 'written' });
+    expect(await readProjectFile(spec, 'Rattle.json')).toBe(expectedText);
   });
 
   it('copies the sources anew where the manifest is unchanged, also read-only ones', async () =>

@@ -297,6 +297,9 @@ importers:
 
   packages/proof-system:
     dependencies:
+      '@rattlebell/archive':
+        specifier: workspace:*
+        version: link:../archive
       '@rattlebell/child-process':
         specifier: workspace:*
         version: link:../child-process

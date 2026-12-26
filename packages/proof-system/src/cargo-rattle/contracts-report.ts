@@ -97,19 +97,26 @@ type ContractsRun = ToolReportRun<ContractsFindings, ContractsEnd>;
 
 type ContractsLineEffect = ToolLineEffect<ContractsFindings, ContractsEnd>;
 
-const toContractClause = (crateName: PackageName, clause: ClauseLine): ContractClause =>
+const toContractClause = (params: {
+  toolProject: ToolProject;
+  crateName: PackageName;
+  clause: ClauseLine;
+}): ContractClause =>
 {
+  const clause = params.clause;
+
   return {
     keyword: clause.kind,
     name: clause.name,
     text: clause.text.replaceAll(/\$\w+/gu, (name) => clause.values[name] ?? name),
     isAboutRawMemory: clause.starred,
     // Also null for one inherited from another crate of the project, since a place names no crate.
-    place: clause.at === null ? null : findSourcePlace(crateName, clause.at),
+    place: clause.at === null ? null : findSourcePlace({ ...params, toolPlace: clause.at }),
   };
 };
 
 const toFunctionContract = (params: {
+  toolProject: ToolProject;
   crateName: PackageName;
   crateMarks: string[];
   place: SourcePlace;
@@ -129,7 +136,10 @@ const toFunctionContract = (params: {
       return { name: parameter.name, passing: parameter.mode, type: parameter.type };
     }),
     resultType: params.line.result,
-    clauses: params.line.clauses.map((clause) => toContractClause(params.crateName, clause)),
+    clauses: params.line.clauses.map((clause) =>
+    {
+      return toContractClause({ toolProject: params.toolProject, crateName: params.crateName, clause: clause });
+    }),
     isComplete: params.line.clauses_complete,
     isTotal: isTotal,
     // The mark total says it too.
@@ -175,7 +185,11 @@ const takeFunctionLine = (params: {
     return { kind: 'unreadable', cause: crateName.error };
   }
 
-  const place = findSourcePlace(crateName.value, params.line.at);
+  const place = findSourcePlace({
+    toolProject: params.toolProject,
+    crateName: crateName.value,
+    toolPlace: params.line.at,
+  });
 
   if (place === null)
   {
@@ -183,6 +197,7 @@ const takeFunctionLine = (params: {
   }
 
   const functionContract = toFunctionContract({
+    toolProject: params.toolProject,
     crateName: crateName.value,
     crateMarks: crateLine.marks,
     place: place,

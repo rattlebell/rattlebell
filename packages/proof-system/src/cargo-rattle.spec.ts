@@ -285,7 +285,7 @@ describe('buildProject', () =>
       },
     });
 
-    expect(result).toEqual({ success: true, value: { kind: 'built', programFilePath: null, functionCounts: null } });
+    expect(result).toEqual({ success: true, value: { kind: 'built', programs: [], functionCounts: null } });
     expect(lines).toEqual([
       { text: '   Compiling acme__greeting v1.2.0 (/work)', isRoutine: true },
       { text: 'warning: unused variable: `volume`', isRoutine: false },

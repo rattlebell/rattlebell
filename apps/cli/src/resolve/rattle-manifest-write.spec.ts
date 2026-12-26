@@ -28,6 +28,18 @@ describe('decideRattleManifestWrite', () =>
       existingText: formatJsonFileText({ ...wantedJson, version: '2.0.0' }),
     },
     {
+      title: 'its file with a program that is gone, and one whose name another crate has',
+      existingText: formatJsonFileText({
+        ...wantedJson,
+        crates: {
+          ...wantedJson.crates,
+          serve: { path: 'bins/serve', deps: ['core', 'std', 'file_path', 'app'] },
+          program: { path: 'bins/app', deps: ['core', 'std', 'file_path', 'app'] },
+          program_1: { path: 'bins/2048', deps: ['core', 'std', 'file_path', 'app'] },
+        },
+      }),
+    },
+    {
       title: 'its file whose root crate lost a package to the author',
       existingText: formatJsonFileText({
         ...wantedJson,
@@ -71,6 +83,27 @@ describe('decideRattleManifestWrite', () =>
       existingText: formatJsonFileText({
         ...wantedJson,
         crates: { app: rootCrate, file_path: { ...filePathCrate, path: 'vendor/file_path' } },
+      }),
+    },
+    {
+      title: 'has a program under a name of the author',
+      existingText: formatJsonFileText({
+        ...wantedJson,
+        crates: { ...wantedJson.crates, server: { path: 'bins/serve', deps: ['core', 'std'] } },
+      }),
+    },
+    {
+      title: 'has a program under a name of the author, whose folder no crate can be named like',
+      existingText: formatJsonFileText({
+        ...wantedJson,
+        crates: { ...wantedJson.crates, game: { path: 'bins/2048', deps: ['core', 'std'] } },
+      }),
+    },
+    {
+      title: 'has a crate of the author in a folder no program can have',
+      existingText: formatJsonFileText({
+        ...wantedJson,
+        crates: { ...wantedJson.crates, my_tool: { path: 'bins/my-tool', deps: ['core', 'std'] } },
       }),
     },
     {

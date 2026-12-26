@@ -217,7 +217,11 @@ const takeGoalLine = (params: {
     return { kind: 'unreadable', cause: crateName.error };
   }
 
-  const place = findSourcePlace(crateName.value, params.line);
+  const place = findSourcePlace({
+    toolProject: params.toolProject,
+    crateName: crateName.value,
+    toolPlace: params.line,
+  });
 
   if (place === null)
   {

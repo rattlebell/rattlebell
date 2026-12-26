@@ -6,8 +6,10 @@ import type { ProofCrate } from './proof-system.ts';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { describe, expect, it } from 'vitest';
 
+import { buildSpecProgram } from './cargo-rattle/spec-project.fixtures.ts';
+import { noPackagePrograms } from './package-programs.ts';
 import { buildSpecManifest } from './project-manifest.fixtures.ts';
-import { buildProofProject } from './proof-project.ts';
+import { buildProofProject, listProgramNames } from './proof-project.ts';
 
 const toPackageName = (name: string): PackageName =>
 {
@@ -43,6 +45,7 @@ describe('buildProofProject', () =>
         buildSpecPackage('acme__beta', { dependencies: { acme__gamma: '^1.0.0' } }),
         buildSpecPackage('acme__gamma'),
       ],
+      programs: noPackagePrograms,
     });
 
     expect(getCrates(result).map((crate) => crate.name)).toEqual([
@@ -66,6 +69,7 @@ describe('buildProofProject', () =>
         buildSpecPackage('acme__alpha'),
         buildSpecPackage('acme__zeta'),
       ],
+      programs: noPackagePrograms,
     });
 
     expect(getCrates(result)).toEqual([
@@ -107,6 +111,7 @@ describe('buildProofProject', () =>
     const result = buildProofProject({
       rootName: toPackageName('acme__app'),
       packages: [buildSpecPackage('acme__app', { dependencies: { acme__alpha: '^1.0.0' } })],
+      programs: noPackagePrograms,
     });
 
     expect(result).toEqual({ kind: 'package-missing', name: 'acme__alpha', dependentName: 'acme__app' });
@@ -121,6 +126,7 @@ describe('buildProofProject', () =>
         buildSpecPackage('acme__alpha', { dependencies: { acme__beta: '^1.0.0' } }),
         buildSpecPackage('acme__beta', { dependencies: { acme__alpha: '^1.0.0' } }),
       ],
+      programs: noPackagePrograms,
     });
 
     expect(result).toEqual({ kind: 'cycle', names: ['acme__alpha', 'acme__beta', 'acme__alpha'] });
@@ -131,6 +137,7 @@ describe('buildProofProject', () =>
     const result = buildProofProject({
       rootName: toPackageName('acme__app'),
       packages: [buildSpecPackage('acme__app'), buildSpecPackage('acme__alpha')],
+      programs: noPackagePrograms,
     });
 
     expect(result).toEqual({ kind: 'package-unreached', name: 'acme__alpha' });
@@ -140,7 +147,66 @@ describe('buildProofProject', () =>
   {
     expect(() =>
     {
-      return buildProofProject({ rootName: toPackageName('acme__app'), packages: [] });
+      return buildProofProject({
+        rootName: toPackageName('acme__app'),
+        packages: [],
+        programs: noPackagePrograms,
+      });
     }).toThrow('do not hold its root acme__app');
+  });
+
+  it.each([
+    { root: 'src/lib.rt', mostBeside: 32 },
+    { root: 'src/main.rt', mostBeside: 31 },
+  ])('takes $mostBeside programs beside $root, and none of more', ({ root, mostBeside }) =>
+  {
+    const programs = Array.from({ length: mostBeside + 1 }, (_, index) => buildSpecProgram(`tool_${index}`));
+    const buildPrograms = (found: typeof programs): unknown =>
+    {
+      const result = buildProofProject({
+        rootName: toPackageName('acme__app'),
+        packages: [buildSpecPackage('acme__app', { root: root })],
+        programs: { found: found, faults: ['a fault of the folder'] },
+      });
+
+      return result.kind === 'built' ? result.project.programs : result;
+    };
+
+    expect(buildPrograms(programs.slice(1))).toEqual({ found: programs.slice(1), faults: ['a fault of the folder'] });
+    expect(buildPrograms(programs)).toEqual({
+      found: [],
+      faults: ['a fault of the folder', 'the package has 33 programs, and at most 32 are allowed'],
+    });
+  });
+
+  it.each([
+    {
+      title: 'a program beside a root program of its name is a fault',
+      root: 'src/main.rt',
+      faults: ['src/main.rt and bins/app are both the program app, and each needs a name of its own'],
+      programNames: ['app', 'serve', 'app'],
+    },
+    {
+      title: 'a program beside a library of its name is none',
+      root: 'src/lib.rt',
+      faults: [],
+      programNames: ['serve', 'app'],
+    },
+  ])('says that $title', (testCase) =>
+  {
+    const programs = [buildSpecProgram('serve'), buildSpecProgram('app')];
+    const result = buildProofProject({
+      rootName: toPackageName('acme__app'),
+      packages: [buildSpecPackage('acme__app', { root: testCase.root })],
+      programs: { found: programs, faults: [] },
+    });
+
+    if (result.kind !== 'built')
+    {
+      throw new Error(`The project ends in the fault ${result.kind}.`);
+    }
+
+    expect(result.project.programs).toEqual({ found: programs, faults: testCase.faults });
+    expect(listProgramNames(result.project)).toEqual(testCase.programNames);
   });
 });

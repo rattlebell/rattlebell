@@ -30,7 +30,7 @@ import { buildContractsReportReader, readContractsOutcome } from './cargo-rattle
 import {
   buildRejectedCrateAnswers,
   findUnsupportedCrateAnswers,
-  readCrateAnswers,
+  readProofAnswers,
 } from './cargo-rattle/crate-answers.ts';
 import { NO_MORE_TEXT } from './cargo-rattle/diagnostic-lines.ts';
 import { findFunctionCounts, isRoutineLine } from './cargo-rattle/printed-lines.ts';
@@ -40,12 +40,13 @@ import {
   loadProofRecordText,
   writeToolProject,
 } from './cargo-rattle/project-folder.ts';
-import { parseProofRecord } from './cargo-rattle/proof-record.ts';
+import { parseProofRecord, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
 import {
   buildProofToolProject,
   buildToolProject,
   correctProvingLine,
+  listLinkedPrograms,
   listProjectErrors,
 } from './cargo-rattle/tool-project.ts';
 import { isToolInterrupted, runReportingTool, runTool, startRunBound } from './cargo-rattle/tool-run.ts';
@@ -53,7 +54,8 @@ import { isToolInterrupted, runReportingTool, runTool, startRunBound } from './c
 export type { StartTool, ToolHost } from './cargo-rattle/tool-run.ts';
 export { isIllegalInstructionLine, startNativeTool } from './cargo-rattle/tool-run.ts';
 
-export const cargoRattleIdentity: ProofSystemIdentity = { name: 'cargo-rattle', methodVersion: 1 };
+// The version 2 proves the programs below bins/ of a package with it, which the version 1 left out.
+export const cargoRattleIdentity: ProofSystemIdentity = { name: 'cargo-rattle', methodVersion: 2 };
 
 const PROOF_KIT_FOLDER_NAME = 'prove';
 
@@ -222,7 +224,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
 
   if (unsupportedAnswers !== null)
   {
-    return { success: true, value: { crates: unsupportedAnswers } };
+    return { success: true, value: { crates: unsupportedAnswers, programs: [] } };
   }
 
   const proofKitError = await findProofKitError(run.toolchain);
@@ -243,7 +245,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
 
   if (errors.length > 0)
   {
-    return { success: true, value: { crates: buildRejectedCrateAnswers(crates, errors) } };
+    return { success: true, value: { crates: buildRejectedCrateAnswers(crates, errors), programs: [] } };
   }
 
   const proof = await runReportingTool({
@@ -281,7 +283,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     return check;
   }
 
-  const answers = readCrateAnswers({
+  const answers = readProofAnswers({
     toolProject: toolProject,
     end: proof.value.end,
     report: proof.value.report,
@@ -295,7 +297,12 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     return { success: false, error: buildToolchainError(answers.error) };
   }
 
-  return { success: true, value: { crates: answers.value } };
+  const programs = answers.value.programs.map(({ crateName, ...program }) =>
+  {
+    return { ...program, filePath: join(folders.targetFolderPath, PROVED_PROGRAMS_PATH, crateName) };
+  });
+
+  return { success: true, value: { crates: answers.value.crates, programs: programs } };
 };
 
 const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult<BuildOutcome>> =>
@@ -328,17 +335,15 @@ const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult
 
   if (end.kind === 'exited' && end.exitCode === 0)
   {
-    const programFilePath = toolProject.rootCrate.kind === 'program'
-      ? join(folders.targetFolderPath, 'debug', toolProject.rootCrate.name)
-      : null;
+    // A build puts no program above a library, so each has a name.
+    const programs = listLinkedPrograms(toolProject).flatMap(({ crateName, name }) =>
+    {
+      return name === null ? [] : [{ name: name, filePath: join(folders.targetFolderPath, 'debug', crateName) }];
+    });
 
     return {
       success: true,
-      value: {
-        kind: 'built',
-        programFilePath: programFilePath,
-        functionCounts: findFunctionCounts(build.value.errorLines),
-      },
+      value: { kind: 'built', programs: programs, functionCounts: findFunctionCounts(build.value.errorLines) },
     };
   }
 

@@ -16,6 +16,7 @@ import { installedManifestSchema, MANIFEST_FILE_NAME } from '@rattlebell/contrac
 import { buildNoVerdictAnswer, buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { createCargoRattle, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
+import { loadPackagePrograms } from '@rattlebell/proof-system/package-programs';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
 import { proverJobSchema } from './prover-job.ts';
@@ -106,7 +107,18 @@ export const proveJob = async (params: {
     proofPackages.push(unpacked.value);
   }
 
-  const built = buildProofProject({ rootName: params.job.rootName, packages: proofPackages });
+  const rootPackage = proofPackages.find((proofPackage) => proofPackage.manifest.name === params.job.rootName);
+
+  if (rootPackage === undefined)
+  {
+    throw new Error(`The job names no package ${params.job.rootName}, its root.`);
+  }
+
+  const built = buildProofProject({
+    rootName: params.job.rootName,
+    packages: proofPackages,
+    programs: await loadPackagePrograms(rootPackage.folderPath),
+  });
 
   if (built.kind !== 'built')
   {

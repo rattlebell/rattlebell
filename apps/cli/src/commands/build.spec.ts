@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
+import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { BuildResult } from './build.ts';
@@ -15,8 +15,10 @@ import { SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
+import { buildSpecCrateManifest, specAppManifest } from '../testing/project-crates.ts';
 import {
   buildSpecProgram,
+  buildSpecPrograms,
   createSpecProofSystem,
   setUpSpecCompilerProject,
   specFunctionCounts,
@@ -34,6 +36,7 @@ const GEOMETRY = packageNameSchema.parse('geometry');
 const macProgramResult: BuildResult = {
   name: APP,
   outputPath: '/app/.rattlebell/build/app',
+  programs: [{ name: programNameSchema.parse('app'), outputPath: '/app/.rattlebell/build/app' }],
   isRunnableOnHost: false,
   durationMs: 58_900,
   functions: specFunctionCounts,
@@ -52,6 +55,7 @@ describe('buildCommand', () =>
     expect(result).toEqual({
       name: 'app',
       outputPath: outputPath,
+      programs: [{ name: 'app', outputPath: outputPath }],
       isRunnableOnHost: true,
       durationMs: 0,
       functions: specFunctionCounts,
@@ -144,7 +148,7 @@ describe('buildCommand', () =>
       {
         return Promise.resolve({
           success: true,
-          value: { kind: 'built', programFilePath: null, functionCounts: null },
+          value: { kind: 'built', programs: [], functionCounts: null },
         });
       },
     });
@@ -155,7 +159,7 @@ describe('buildCommand', () =>
       await buildCommand.run(INPUT, { ...project.context, now: () => times.shift() ?? new Date(0) }),
     );
 
-    expect(result).toEqual({ name: 'app', outputPath: null, durationMs: 2100, functions: null });
+    expect(result).toEqual({ name: 'app', outputPath: null, programs: [], durationMs: 2100, functions: null });
     expect(drawSpecResult(buildCommand, result)).toEqual({
       person: `
   ✓ Built app   2.1 s
@@ -166,6 +170,63 @@ describe('buildCommand', () =>
   a library, so there is no program
 `,
     });
+  });
+
+  it('puts each program into the project, the one of the root file under the whole name of the package', async () =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        buildProject: (run) => buildSpecPrograms(run, { app: 'root', serve: 'beside' }),
+      }),
+      projectManifest: buildSpecCrateManifest({
+        name: 'acme__app',
+        root: 'src/main.rt',
+        dependencies: { geometry: '^1.0.0' },
+        rattle: specAppManifest.rattle ?? null,
+      }),
+    });
+    const outputFolderPath = join(project.projectFolderPath, '.rattlebell/build');
+
+    const result = getSpecValue(await buildCommand.run(INPUT, project.context));
+
+    expect(result).toMatchObject({
+      outputPath: `${outputFolderPath}/acme__app`,
+      programs: [
+        { name: 'app', outputPath: `${outputFolderPath}/acme__app` },
+        { name: 'serve', outputPath: `${outputFolderPath}/serve` },
+      ],
+    });
+    expect(await readFile(join(outputFolderPath, 'acme__app'), 'utf8')).toBe('root');
+    expect(await readFile(join(outputFolderPath, 'serve'), 'utf8')).toBe('beside');
+    expect(drawSpecResult(buildCommand, { ...result, functions: null })).toEqual({
+      person: `
+  ✓ Built @acme/app   0.0 s
+    .rattlebell/build/acme__app · x86-64 Linux
+    .rattlebell/build/serve · x86-64 Linux
+
+  Next   b check   prove the contracts
+         b run     run app
+`,
+      plain: `Built @acme/app  0.0 s
+  .rattlebell/build/acme__app · x86-64 Linux
+  .rattlebell/build/serve · x86-64 Linux
+`,
+    });
+  });
+
+  it('answers no output path where no program is the one to run, and asks for its name', async () =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        buildProject: (run) => buildSpecPrograms(run, { migrate: 'first', serve: 'second' }),
+      }),
+    });
+
+    const result = getSpecValue(await buildCommand.run(INPUT, project.context));
+
+    expect(result.outputPath).toBeNull();
+    expect(result.programs.map((program) => program.name)).toEqual(['migrate', 'serve']);
+    expect(drawSpecResult(buildCommand, result).person).toContain('b run --bin <program>   run one of them\n');
   });
 
   it('lists every error of the compiler with its crate and its place, and leaves no program', async () =>

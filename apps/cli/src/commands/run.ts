@@ -1,8 +1,9 @@
 import type { Command } from '../command.ts';
 
 import { processEndToExitStatus } from '@rattlebell/child-process/foreground-process';
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { listProgramNames } from '@rattlebell/proof-system/proof-project';
 
+import { chooseProgram } from '../resolve/program-choice.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { buildOpenedProject } from '../toolchain/project-build.ts';
 import { openBuildRun } from '../toolchain/project-run.ts';
@@ -27,17 +28,16 @@ export const runCommand: Command<'run', RunResult> = {
 
     const { project, programRoute, run } = opened.value;
 
-    if (run.project.crates.at(-1)?.kind === 'library')
+    const programName = chooseProgram({
+      packageName: project.manifest.name,
+      programNames: listProgramNames(run.project),
+      wantedName: input.options.bin,
+    });
+
+    // A fault below bins/ can be why the program is missing, and the build names it.
+    if (!programName.success && run.project.programs.faults.length === 0)
     {
-      return {
-        success: false,
-        error: {
-          code: 'invalid-request',
-          message: `${formatPackageDisplayName(project.manifest.name)} is a library, so there is no program to run.`,
-          fix:
-            'Run `bell build` to compile the library, or `bell run` in a project whose root is a program, such as src/main.rt.',
-        },
-      };
+      return programName;
     }
 
     const build = await buildOpenedProject({ opened: opened.value, context: context, commandText: COMMAND_TEXT });
@@ -47,11 +47,16 @@ export const runCommand: Command<'run', RunResult> = {
       return build;
     }
 
-    const { programPath } = build.value;
-
-    if (programPath === null)
+    if (!programName.success)
     {
-      throw new Error('The build of a program left none.');
+      return programName;
+    }
+
+    const program = build.value.programs.find((entry) => entry.name === programName.value);
+
+    if (program === undefined)
+    {
+      throw new Error(`The build left no program ${programName.value}.`);
     }
 
     const end = await runBuiltProgram({
@@ -59,7 +64,7 @@ export const runCommand: Command<'run', RunResult> = {
       commandText: COMMAND_TEXT,
       route: programRoute,
       project: { folderPath: project.folderPath, name: project.manifest.name },
-      programPath: programPath,
+      programPath: program.path,
       programArguments: input.positionals,
     });
 
@@ -70,7 +75,7 @@ export const runCommand: Command<'run', RunResult> = {
 
     return {
       success: true,
-      value: { outputPath: programPath, exitStatus: processEndToExitStatus(end.value) },
+      value: { outputPath: program.path, exitStatus: processEndToExitStatus(end.value) },
     };
   },
   // Stdout is the one of the program.

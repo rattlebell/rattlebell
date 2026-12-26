@@ -56,6 +56,17 @@ export const removePackageScope = (text: string): string =>
   return splitPackageScope(text).local;
 };
 
+const programNameExpression = new RegExp(`^${SEGMENTS_PATTERN}$`, 'u');
+
+// A program of a package, as a person types it: serve for bins/serve, and for a package whose root is a program the
+// name of the package within its scope. It is safe as the name of a file.
+export const programNameSchema = z.string()
+  .max(PACKAGE_LOCAL_NAME_MAX_LENGTH)
+  .regex(programNameExpression)
+  .brand<'ProgramName'>();
+
+export type ProgramName = z.infer<typeof programNameSchema>;
+
 const findPackageNameFault = (text: string): PackageNameFault | null =>
 {
   if (text !== text.toLowerCase())
@@ -119,6 +130,12 @@ export const packageNameSchema = z.string()
 
 export type PackageName = z.infer<typeof packageNameSchema>;
 
+// The program of a package whose root is one: http for acme__http.
+export const getRootProgramName = (packageName: PackageName): ProgramName =>
+{
+  return programNameSchema.parse(removePackageScope(packageName));
+};
+
 export const listPackageNames = (record: Record<PackageName, unknown>): PackageName[] =>
 {
   // Object.keys widens the branded keys of the record to string; the record itself declares them.
@@ -158,6 +175,21 @@ export const findFreeCrateName = (base: string, takenNames: ReadonlySet<string>)
   }
 
   return candidate;
+};
+
+// cargo-rattle takes no crate of such a name.
+const windowsDeviceNameExpression = /^(?:con|prn|aux|nul|com\d|lpt\d)$/u;
+const PROGRAM_CRATE_NAME_BASE = 'program';
+
+// The crate of a program below bins/: its own name where a crate can have it and no other one does, else the first free
+// one of program, program_1, …, as for 2048, std, and aux.
+export const findProgramCrateName = (programName: ProgramName, takenNames: ReadonlySet<string>): PackageName =>
+{
+  const ownName = packageNameSchema.safeParse(programName);
+
+  return ownName.success && !takenNames.has(ownName.data) && !windowsDeviceNameExpression.test(ownName.data)
+    ? ownName.data
+    : packageNameSchema.parse(findFreeCrateName(PROGRAM_CRATE_NAME_BASE, takenNames));
 };
 
 export const parsePackageName = (text: string): BellResult<PackageName> =>
