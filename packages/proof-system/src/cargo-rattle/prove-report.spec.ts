@@ -12,7 +12,7 @@ import {
   specErrorLine,
   specProject,
 } from './spec-project.fixtures.ts';
-import { buildToolProject } from './tool-project.ts';
+import { buildProofToolProject } from './tool-project.ts';
 
 const baseName = packageNameSchema.parse('acme__base');
 const topName = packageNameSchema.parse('acme__top');
@@ -41,7 +41,7 @@ const finishedLine = {
 
 const readSpecReport = (lines: SpecLine[]): ProveReport =>
 {
-  return readSpecLines(buildProveReportReader(buildToolProject(specProject)), lines);
+  return readSpecLines(buildProveReportReader(buildProofToolProject(specProject)), lines);
 };
 
 describe('buildProveReportReader', () =>
@@ -141,9 +141,12 @@ describe('buildProveReportReader', () =>
     "a function of `acme__base` is too large for the check of its MIR's types",
   ])('keeps valid code the proofs do not support apart from a rejection: %s', (message) =>
   {
-    const report = readSpecReport([{ ...errorLine, message: message }]);
+    const report = readSpecReport([{ ...errorLine, message: message }, { ...errorLine, message: message }]);
 
-    expect(report.findings.crates.get(baseName)).toEqual({ ...emptyCrateFindings, hasUnsupportedCode: true });
+    expect(report.findings.crates.get(baseName)).toEqual({
+      ...emptyCrateFindings,
+      unsupportedSettings: ['language-feature'],
+    });
   });
 
   it.each([

@@ -8,8 +8,8 @@
       },
       "stdout": [],
       "stderr": [
-        "   Compiling acme__app v1.2.0 (/tmp/rattlebell-spec-wDFMLt/work/project)",
-        "    Finished `dev` profile target(s) in 0.36s",
+        "   Compiling acme__app v1.2.0 (/tmp/rattlebell-spec-kHY9z0/work/project)",
+        "    Finished `dev` profile target(s) in 0.38s",
         "note: nothing was proved, so the program comes with no guarantee.",
         "note: of 3 functions: 0 proved by `cargo rattle prove`, 2 with a contract that no proof covers, 1 with no contract, 0 foreign",
         "note: assumed and not proved: no foreign function, and the compiler, the proof checker and the standard library's contracts (rattle/docs/THREAT_MODEL.md)",

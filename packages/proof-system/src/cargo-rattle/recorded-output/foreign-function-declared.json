@@ -15,8 +15,8 @@
         "     Proving acme__shout v1.2.0 (acme__shout)",
         "     Proving proof_root v1.2.0 (proof_root)",
         "     Proving the program `proof_root` as a whole",
-        "      Proved `acme__greeting`, `acme__shout`, `proof_root` (17 steps, 14.1s)",
-        "        Made the proved program /tmp/rattlebell-spec-PkoSow/work/target/prove/bin/proof_root",
+        "      Proved `acme__greeting`, `acme__shout`, `proof_root` (17 steps, 21.8s)",
+        "        Made the proved program /tmp/rattlebell-spec-cGBR59/work/target/prove/bin/proof_root",
         "note: this proof is for no features (another feature set is another program).",
         "note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (specs/), and nothing about whether they say enough: read them.",
         "note: proved up to assumptions: 1 foreign function (acme__shout::getpid) is taken on trust, as the contract that is stated for it says; `cargo rattle status` lists them"

@@ -59,14 +59,21 @@ export type ProveEnd = z.output<typeof proveFinishedLineSchema>;
 
 const proveLineSchema = z.discriminatedUnion('reason', [goalLineSchema, toolErrorLineSchema, proveFinishedLineSchema]);
 
+// The name in an answer for valid code the proofs of the compiler do not support yet.
+const LANGUAGE_FEATURE_SETTING_NAME = 'language-feature';
+
+// The name in an answer for an allocator of a library, since the tool proves a library fully only below a program, and
+// each program sets an allocator too.
+const GLOBAL_ALLOCATOR_SETTING_NAME = 'global-allocator';
+
 // What the tool holds against one crate.
 export type CrateFindings = {
   // The first error that no field below holds.
   rejection: { message: string; place: SourcePlace | null; } | null;
   // Whether it cannot read a file the code includes. A proof sees the sources alone, so the file may still be there.
   lacksIncludedFile: boolean;
-  // Whether some of its code is valid and the proofs of the compiler do not support it yet.
-  hasUnsupportedCode: boolean;
+  // What of its valid code the proof does not take, each name once.
+  unsupportedSettings: string[];
   // The first error that leaves the crate undecided, since it rests on a bug or a limit of the compiler, or on a fault of
   // the machine.
   undecidedCause: string | null;
@@ -92,7 +99,7 @@ export type ProveReportRun = ToolReportRun<ProveFindings, ProveEnd>;
 export const emptyCrateFindings: CrateFindings = {
   rejection: null,
   lacksIncludedFile: false,
-  hasUnsupportedCode: false,
+  unsupportedSettings: [],
   undecidedCause: null,
   goals: [],
   goalCount: 0,
@@ -185,6 +192,23 @@ const findForeignCallCrateName = (params: {
   return params.toolProject.rootCrate.name;
 };
 
+// How the compiler refuses two crates that each set an allocator. The conformance spec holds it against a real release.
+const allocatorClashPattern = /^`([^`]+)` and `([^`]+)` both define `global::extern-[^`]+`$/u;
+
+// The library whose allocator clashes with that of the generated program. Null for a clash between crates of the
+// project, which no program can link.
+const findAllocatorCrateName = (toolProject: ToolProject, message: string): PackageName | null =>
+{
+  const clashingNames = allocatorClashPattern.exec(message)?.slice(1) ?? [];
+
+  if (!clashingNames.some((name) => name === toolProject.generatedProgramName))
+  {
+    return null;
+  }
+
+  return toolProject.crates.find((crate) => clashingNames.includes(crate.name))?.name ?? null;
+};
+
 type ProveLineEffect = ToolLineEffect<ProveFindings, ProveEnd>;
 
 const takeGoalLine = (params: {
@@ -234,6 +258,11 @@ const takeGoalLine = (params: {
   };
 };
 
+const addUnsupportedSetting = (findings: CrateFindings, settingName: string): CrateFindings =>
+{
+  return { ...findings, unsupportedSettings: [...new Set([...findings.unsupportedSettings, settingName])] };
+};
+
 const addSourceError = (findings: CrateFindings, sourceError: ToolSourceError): CrateFindings =>
 {
   const error = sourceError.error;
@@ -250,7 +279,7 @@ const addSourceError = (findings: CrateFindings, sourceError: ToolSourceError): 
 
   if (saysUnsupportedCode(error.message))
   {
-    return { ...findings, hasUnsupportedCode: true };
+    return addUnsupportedSetting(findings, LANGUAGE_FEATURE_SETTING_NAME);
   }
 
   return {
@@ -287,6 +316,19 @@ const takeErrorLine = (params: {
       {
         return { ...findings, foreignFunctionNames: [...findings.foreignFunctionNames, foreignFunctionName] };
       },
+    });
+
+    return { kind: 'found', findings: { ...counted, crates: crates } };
+  }
+
+  const allocatorCrateName = findAllocatorCrateName(params.toolProject, params.line.message);
+
+  if (allocatorCrateName !== null)
+  {
+    const crates = buildChangedCrates({
+      crates: counted.crates,
+      crateName: allocatorCrateName,
+      change: (findings) => addUnsupportedSetting(findings, GLOBAL_ALLOCATOR_SETTING_NAME),
     });
 
     return { kind: 'found', findings: { ...counted, crates: crates } };

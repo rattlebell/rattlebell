@@ -11,6 +11,7 @@ import {
   compilerBugMessages,
   machineFaultMessages,
   specErrorLine,
+  specProgramProject,
   specProject,
 } from './spec-project.fixtures.ts';
 import { buildToolProject } from './tool-project.ts';
@@ -109,17 +110,33 @@ describe('readContractsOutcome', () =>
     expect(functions.map((entry) => entry.crateName)).toEqual(['acme__base', 'acme__middle', 'acme__top']);
   });
 
-  it('leaves out the program above a library and the allocator the compiler writes', () =>
+  it('leaves out the allocator the compiler writes into a program', () =>
+  {
+    const outcome = readContractsOutcome(buildSpecToolRun({
+      reader: buildContractsReportReader(buildToolProject(specProgramProject)),
+      lines: [
+        buildCrateLine('acme__app'),
+        buildFunctionLine('acme__app::main', { file: 'acme__app/src/main.rt' }),
+        buildFunctionLine('acme__app::__default_allocator::allocate', { file: 'acme__app/src/main.rt' }),
+        buildFinishedLine(2),
+      ],
+      end: null,
+    }));
+
+    expect(outcome).toMatchObject({
+      success: true,
+      value: { kind: 'loaded', functions: [{ path: 'acme__app::main' }] },
+    });
+  });
+
+  it('keeps a module of a library that has the name of that allocator', () =>
   {
     const functions = loadSpecFunctions([
-      buildCrateLine('acme__base'),
-      buildFunctionLine('acme__base::volume'),
-      buildCrateLine('proof_root'),
-      buildFunctionLine('proof_root::main', { file: 'proof_root/src/main.rt' }),
-      buildFunctionLine('proof_root::__default_allocator::allocate', { file: 'proof_root/src/main.rt' }),
+      buildCrateLine('acme__top'),
+      buildFunctionLine('acme__top::__default_allocator::allocate', { file: 'acme__top/src/lib.rt' }),
     ]);
 
-    expect(functions.map((entry) => entry.path)).toEqual(['acme__base::volume']);
+    expect(functions.map((entry) => entry.path)).toEqual(['acme__top::__default_allocator::allocate']);
   });
 
   it.each([

@@ -11,7 +11,7 @@
         "{\"reason\":\"contracts-finished\",\"version\":1,\"crate\":null,\"crates\":0,\"types\":0,\"functions\":0,\"clauses\":0,\"errors\":1,\"exit_status\":101,\"message\":null}"
       ],
       "stderr": [
-        "    Checking acme__shout v1.2.0 (/tmp/rattlebell-spec-ikLs1H/work/project)",
+        "    Checking acme__shout v1.2.0 (/tmp/rattlebell-spec-QUDneb/work/project)",
         "found 1 error"
       ],
       "proofRecord": null

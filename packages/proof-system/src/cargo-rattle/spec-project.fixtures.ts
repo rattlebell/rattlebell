@@ -35,6 +35,14 @@ export const specProject: ProofProject = {
   ],
 };
 
+// The program acme__app, which depends on acme__top and the libraries below it.
+export const specProgramProject: ProofProject = {
+  crates: [
+    ...specProject.crates,
+    buildSpecCrate('acme__app', { kind: 'program', rootFilePath: 'src/main.rt', dependencyNames: ['acme__top'] }),
+  ],
+};
+
 // A line of the tool as it writes it, or the fields of its JSON.
 export type SpecLine = string | Record<string, unknown>;
 

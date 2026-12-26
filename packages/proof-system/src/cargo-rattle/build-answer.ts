@@ -16,7 +16,7 @@ const HELP_LINE_PREFIX = 'help: ';
 const buildRejectionPatterns = [
   /^`` must be defined in the crate's root, /u,
   /^two crates set the allocator, /u,
-  // How a build words a library with an allocator of its own, which no program can link, since each sets one too.
+  // How a build words a program above a library with an allocator of its own, since each program sets one too.
   /^two items have the id /u,
   /^`` is defined twice/u,
   /^no object defines ``/u,

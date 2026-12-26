@@ -18,10 +18,11 @@ export type ToolProject = {
   // Each after those it depends on, the root last.
   crates: ProofCrate[];
   rootCrate: ProofCrate;
-  // The crate whose verdict covers the project: the root where it is a program, else a program generated above it, since
-  // the tool says less of a library no program uses.
-  programName: PackageName;
+  // The program a proof puts above a root that is a library; null where the crates stand alone.
+  generatedProgramName: PackageName | null;
   generatedFiles: ToolProjectFile[];
+  // The files of each package that belong in it.
+  isSourcePath: SourcePathPredicate;
 };
 
 const GENERATED_PROGRAM_NAME_BASE = 'proof_root';
@@ -43,6 +44,15 @@ const buildManifestFile = (rootCrate: ProofCrate, crates: RattleManifest['crates
   return { relativePath: RATTLE_MANIFEST_FILE_NAME, text: `${JSON.stringify(manifest, null, 2)}\n` };
 };
 
+const buildManifestCrates = (crates: ProofCrate[]): RattleManifest['crates'] =>
+{
+  return Object.fromEntries(crates.map((crate) =>
+  {
+    return [crate.name, buildManifestCrate(crate.name, crate.dependencyNames)];
+  }));
+};
+
+// The project of every command but a proof: its crates alone.
 export const buildToolProject = (project: ProofProject): ToolProject =>
 {
   const rootCrate = project.crates.at(-1);
@@ -52,36 +62,47 @@ export const buildToolProject = (project: ProofProject): ToolProject =>
     throw new Error('A project holds no crate.');
   }
 
-  const manifestCrates: RattleManifest['crates'] = Object.fromEntries(project.crates.map((crate) =>
-  {
-    return [crate.name, buildManifestCrate(crate.name, crate.dependencyNames)];
-  }));
+  return {
+    crates: project.crates,
+    rootCrate: rootCrate,
+    generatedProgramName: null,
+    generatedFiles: [buildManifestFile(rootCrate, buildManifestCrates(project.crates))],
+    isSourcePath: isCrateSourcePath,
+  };
+};
+
+// The project of a proof, with a program above a root that is a library, since the tool says less of a library no
+// program uses.
+export const buildProofToolProject = (project: ProofProject): ToolProject =>
+{
+  const toolProject: ToolProject = { ...buildToolProject(project), isSourcePath: isProofSourcePath };
+  const rootCrate = toolProject.rootCrate;
 
   if (rootCrate.kind === 'program')
   {
-    return {
-      crates: project.crates,
-      rootCrate: rootCrate,
-      programName: rootCrate.name,
-      generatedFiles: [buildManifestFile(rootCrate, manifestCrates)],
-    };
+    return toolProject;
   }
 
   const takenNames = new Set<string>(project.crates.map((crate) => crate.name));
   const programName = packageNameSchema.parse(findFreeCrateName(GENERATED_PROGRAM_NAME_BASE, takenNames));
 
   return {
-    crates: project.crates,
-    rootCrate: rootCrate,
-    programName: programName,
+    ...toolProject,
+    generatedProgramName: programName,
     generatedFiles: [
       buildManifestFile(rootCrate, {
-        ...manifestCrates,
+        ...buildManifestCrates(project.crates),
         [programName]: buildManifestCrate(programName, [rootCrate.name]),
       }),
       { relativePath: `${programName}/${GENERATED_PROGRAM_ROOT_FILE_PATH}`, text: GENERATED_PROGRAM_SOURCE },
     ],
   };
+};
+
+// The program whose verdict covers the project of a proof.
+export const getProvedProgramName = (toolProject: ToolProject): PackageName =>
+{
+  return toolProject.generatedProgramName ?? toolProject.rootCrate.name;
 };
 
 const CODE_FOLDER_NAME = 'src';
@@ -192,7 +213,7 @@ export const listProjectErrors = (params: {
 // that is neither.
 export const findAnsweringCrateName = (toolProject: ToolProject, toolCrateName: string): PackageName | null =>
 {
-  if (toolCrateName === toolProject.programName)
+  if (toolCrateName === toolProject.generatedProgramName)
   {
     return toolProject.rootCrate.name;
   }
@@ -206,6 +227,20 @@ export const findAnsweringCrateNameOfFile = (toolProject: ToolProject, filePath:
   const separatorIndex = filePath.indexOf('/');
 
   return separatorIndex === -1 ? null : findAnsweringCrateName(toolProject, filePath.slice(0, separatorIndex));
+};
+
+const provingLinePattern = /^( *Proving (\S+) v)\S+/u;
+
+// A line of the tool that says which crate it proves, with the version of that crate. The one manifest of the project
+// holds the version of the root alone, so the tool names that one for each crate.
+export const correctProvingLine = (toolProject: ToolProject, line: string): string =>
+{
+  const [, textBeforeVersion, crateName] = provingLinePattern.exec(line) ?? [];
+  const crate = toolProject.crates.find((entry) => entry.name === crateName);
+
+  return textBeforeVersion === undefined || crate === undefined
+    ? line
+    : line.replace(provingLinePattern, `${textBeforeVersion}${crate.version}`);
 };
 
 export type ToolPlace = {

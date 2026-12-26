@@ -150,6 +150,11 @@ const buildDependencyUncheckableAnswer = (dependency: SamplePackage): CheckAnswe
   };
 };
 
+const allocatorUnsupportedAnswer: CheckAnswer = {
+  state: 'uncheckable',
+  cause: { kind: 'setting-unsupported', settings: ['global-allocator'] },
+};
+
 const proofRuns: SampleRun[] = [
   buildProofSample({
     title: 'accepts each crate of a library, which it proves below a program of its own',
@@ -224,17 +229,33 @@ pub fn shout_volume() -> u8 {
     ],
   }),
   buildProofSample({
-    title: 'refuses a library with an allocator of its own, which no program can link',
-    recordingName: 'allocator-refused',
+    title: 'answers that it cannot check a library with an allocator of its own',
+    recordingName: 'library-allocator-unsupported',
     packages: [greetingAllocatorPackage],
-    answers: [{
-      state: 'refused',
-      cause: {
-        kind: 'source-rejected',
-        message: '`acme__greeting` and `proof_root` both define `global::extern-Held`',
-        place: null,
+    answers: [allocatorUnsupportedAnswer],
+  }),
+  buildProofSample({
+    title: 'answers that it cannot check a library with an allocator of its own, nor the library above it',
+    recordingName: 'dependency-allocator-unsupported',
+    packages: [greetingAllocatorPackage, shoutPackage],
+    answers: [allocatorUnsupportedAnswer, buildDependencyUncheckableAnswer(greetingAllocatorPackage)],
+  }),
+  buildProofSample({
+    title: 'refuses a program above a library with an allocator of its own, which it cannot link',
+    recordingName: 'program-allocator-refused',
+    packages: [greetingAllocatorPackage, shoutPackage, appPackage],
+    answers: [
+      undecidedInRefusedRun,
+      undecidedInRefusedRun,
+      {
+        state: 'refused',
+        cause: {
+          kind: 'source-rejected',
+          message: '`acme__greeting` and `acme__app` both define `global::extern-Held`',
+          place: null,
+        },
       },
-    }],
+    ],
   }),
   buildProofSample({
     title: 'answers that it cannot check a crate that includes a file beside its code',
@@ -431,12 +452,19 @@ pub fn shout_volume() -> u8 {
     }),
   }),
   buildProjectSample({
-    title: 'rejects the build of a library with an allocator of its own, which no program can link',
-    recordingName: 'build-allocator-refused',
+    title: 'builds a library with an allocator of its own',
+    recordingName: 'library-allocator-built',
     packages: [greetingAllocatorPackage],
     method: 'buildProject',
+    expected: { success: true, value: { kind: 'built', programFilePath: null } },
+  }),
+  buildProjectSample({
+    title: 'rejects the build of a program above a library with an allocator of its own, which it cannot link',
+    recordingName: 'build-program-allocator-rejected',
+    packages: [greetingAllocatorPackage, shoutPackage, appPackage],
+    method: 'buildProject',
     expected: buildSourcesRejected({
-      crateName: greetingName,
+      crateName: appName,
       message: 'two items have the id 0a7575dce5020cf0',
       place: null,
     }),
@@ -573,7 +601,7 @@ const shapesFunctions: FunctionContract[] = [
 
 const contractsRuns: SampleRun[] = [
   buildProjectSample({
-    title: 'reads the contract of each function of the sources, in their order and without the program above a library',
+    title: 'reads the contract of each function of the sources, in their order',
     recordingName: 'contracts-loaded',
     packages: [shapesPackage],
     method: 'loadContracts',

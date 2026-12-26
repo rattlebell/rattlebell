@@ -3,7 +3,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CheckRun } from './cargo-rattle/check-report.ts';
 import type { ToolFolders } from './cargo-rattle/project-folder.ts';
-import type { SourcePathPredicate, ToolProject } from './cargo-rattle/tool-project.ts';
+import type { ToolProject } from './cargo-rattle/tool-project.ts';
 import type { RunBound, ToolHost } from './cargo-rattle/tool-run.ts';
 import type {
   BuildOutcome,
@@ -12,7 +12,6 @@ import type {
   InstalledToolchain,
   ProjectRun,
   ProofOutcome,
-  ProofProject,
   ProofRun,
   ProofSystem,
   SourceError,
@@ -43,9 +42,9 @@ import {
 import { parseProofRecord } from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
 import {
+  buildProofToolProject,
   buildToolProject,
-  isCrateSourcePath,
-  isProofSourcePath,
+  correctProvingLine,
   listProjectErrors,
 } from './cargo-rattle/tool-project.ts';
 import { runReportingTool, runTool, startRunBound } from './cargo-rattle/tool-run.ts';
@@ -107,19 +106,13 @@ type PreparedProject = {
   errors: SourceError[];
 };
 
-const prepareProject = async (params: {
-  project: ProofProject;
-  workFolderPath: string;
-  isSourcePath: SourcePathPredicate;
-}): Promise<BellResult<PreparedProject>> =>
+const prepareProject = async (
+  toolProject: ToolProject,
+  workFolderPath: string,
+): Promise<BellResult<PreparedProject>> =>
 {
-  const toolProject = buildToolProject(params.project);
-  const folders = getToolFolders(params.workFolderPath);
-  const written = await writeToolProject({
-    toolProject: toolProject,
-    folders: folders,
-    isSourcePath: params.isSourcePath,
-  });
+  const folders = getToolFolders(workFolderPath);
+  const written = await writeToolProject(toolProject, folders);
 
   if (!written.success)
   {
@@ -155,11 +148,7 @@ type OpenedProject = OpenedProjectReady | OpenedProjectEnded;
 // Prepares the project of a run that answers the whole project at once, as a proof does not.
 const openProject = async (run: ProjectRun): Promise<OpenedProject> =>
 {
-  const prepared = await prepareProject({
-    project: run.project,
-    workFolderPath: run.workFolderPath,
-    isSourcePath: isCrateSourcePath,
-  });
+  const prepared = await prepareProject(buildToolProject(run.project), run.workFolderPath);
 
   if (!prepared.success)
   {
@@ -203,11 +192,7 @@ const checkIncludedFiles = async (params: {
   bound: RunBound;
 }): Promise<BellResult<CheckRun>> =>
 {
-  const prepared = await prepareProject({
-    project: params.run.project,
-    workFolderPath: params.run.workFolderPath,
-    isSourcePath: isCrateSourcePath,
-  });
+  const prepared = await prepareProject(buildToolProject(params.run.project), params.run.workFolderPath);
 
   if (!prepared.success)
   {
@@ -240,11 +225,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     return { success: false, error: proofKitError };
   }
 
-  const prepared = await prepareProject({
-    project: run.project,
-    workFolderPath: run.workFolderPath,
-    isSourcePath: isProofSourcePath,
-  });
+  const prepared = await prepareProject(buildProofToolProject(run.project), run.workFolderPath);
 
   if (!prepared.success)
   {
@@ -265,7 +246,10 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     // Without its two searches for a hint, which no answer holds and which take time.
     toolArguments: ['prove', '--no-unfold', '--no-values'],
     bound: bound,
-    reportLine: run.reportLine,
+    reportLine: (line) =>
+    {
+      run.reportLine(correctProvingLine(toolProject, line));
+    },
     reader: buildProveReportReader(toolProject),
   });
 

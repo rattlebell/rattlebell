@@ -15,13 +15,10 @@ import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { readCheckErrors } from './check-report.ts';
 import { isProofRejection, readReportEnd } from './diagnostic-lines.ts';
-import { listUnsupportedSettings } from './tool-project.ts';
+import { getProvedProgramName, listUnsupportedSettings } from './tool-project.ts';
 
 // The name in an answer for a file that include_str! or include_bytes! takes into the code.
 const INCLUDE_SETTING_NAME = 'include';
-
-// The name in an answer for valid code the proofs of the compiler do not support yet.
-const LANGUAGE_FEATURE_SETTING_NAME = 'language-feature';
 
 const buildUnsupportedAnswer = (settings: string[]): CheckAnswer =>
 {
@@ -203,14 +200,15 @@ const findRecordFault = (toolProject: ToolProject, record: Result<ProofRecord, s
     return record.error;
   }
 
-  const program = record.value.programs[toolProject.programName];
+  const programName = getProvedProgramName(toolProject);
+  const program = record.value.programs[programName];
 
   if (program === undefined || Object.keys(record.value.programs).length > 1)
   {
-    return `the record of the proof is not of the one program ${toolProject.programName}`;
+    return `the record of the proof is not of the one program ${programName}`;
   }
 
-  const expectedNames = new Set<string>([...toolProject.crates.map((crate) => crate.name), toolProject.programName]);
+  const expectedNames = new Set<string>([...toolProject.crates.map((crate) => crate.name), programName]);
   const provedNames = new Set(program.crates);
   const missingNames = [...expectedNames.difference(provedNames)];
   const foreignNames = [...provedNames.difference(expectedNames)];
@@ -238,9 +236,10 @@ const readProvedEnd = (run: ProveRun, end: ProveEnd): ProofEndUndecided | ProofE
   if (end.alone.length > 0)
   {
     const aloneNames = end.alone.join(', ');
+    const programName = getProvedProgramName(run.toolProject);
 
     return buildNoVerdictEnd(
-      `cargo-rattle proved ${aloneNames} alone, not as a part of the program ${run.toolProject.programName}`,
+      `cargo-rattle proved ${aloneNames} alone, not as a part of the program ${programName}`,
     );
   }
 
@@ -408,9 +407,9 @@ const buildOwnAnswer = (params: {
     return buildIncludeAnswer(params.crateName, params.check);
   }
 
-  if (params.findings.hasUnsupportedCode)
+  if (params.findings.unsupportedSettings.length > 0)
   {
-    return buildUnsupportedAnswer([LANGUAGE_FEATURE_SETTING_NAME]);
+    return buildUnsupportedAnswer(params.findings.unsupportedSettings);
   }
 
   if (params.findings.foreignFunctionNames.length > 0)

@@ -1,11 +1,17 @@
+import { parseJsonText } from '@rattlebell/contract/json-text';
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { rattleManifestSchema } from '@rattlebell/contract/rattle-manifest';
+import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { buildSpecCrate, specProject } from './spec-project.fixtures.ts';
+import { buildSpecCrate, specProgramProject, specProject } from './spec-project.fixtures.ts';
 import {
+  buildProofToolProject,
   buildToolProject,
+  correctProvingLine,
   findAnsweringCrateName,
   findSourcePlace,
+  getProvedProgramName,
   isCrateSourcePath,
   isProofSourcePath,
   listProjectErrors,
@@ -16,11 +22,44 @@ const baseName = packageNameSchema.parse('acme__base');
 
 describe('buildToolProject', () =>
 {
+  it.each([
+    { title: 'a library', project: specProject, crateNames: ['acme__base', 'acme__middle', 'acme__top'] },
+    {
+      title: 'a program',
+      project: specProgramProject,
+      crateNames: ['acme__base', 'acme__middle', 'acme__top', 'acme__app'],
+    },
+  ])('names the crates of $title alone in one manifest', (testCase) =>
+  {
+    const toolProject = buildToolProject(testCase.project);
+    const [manifestFile, ...otherFiles] = toolProject.generatedFiles;
+
+    expect(toolProject.generatedProgramName).toBeNull();
+    expect(otherFiles).toEqual([]);
+    expect(manifestFile?.relativePath).toBe('Rattle.json');
+
+    const manifest = rattleManifestSchema.parse(parseJsonText(manifestFile?.text ?? ''));
+
+    expect(Object.keys(manifest.crates)).toEqual(testCase.crateNames);
+  });
+
+  it('throws for a project without a crate, which only a caller at fault hands in', () =>
+  {
+    expect(() =>
+    {
+      return buildToolProject({ crates: [] });
+    }).toThrow('A project holds no crate.');
+  });
+});
+
+describe('buildProofToolProject', () =>
+{
   it('names each crate of a library in one manifest, with a program above the root', () =>
   {
-    const toolProject = buildToolProject(specProject);
+    const toolProject = buildProofToolProject(specProject);
 
-    expect(toolProject.programName).toBe('proof_root');
+    expect(toolProject.generatedProgramName).toBe('proof_root');
+    expect(getProvedProgramName(toolProject)).toBe('proof_root');
     expect(toolProject.generatedFiles).toEqual([
       {
         relativePath: 'Rattle.json',
@@ -65,28 +104,20 @@ describe('buildToolProject', () =>
 
   it('puts no program above a root that is one', () =>
   {
-    const app = buildSpecCrate('acme__app', { kind: 'program', rootFilePath: 'src/main.rt' });
-    const toolProject = buildToolProject({ crates: [app] });
+    const toolProject = buildProofToolProject(specProgramProject);
 
-    expect(toolProject.programName).toBe('acme__app');
-    expect(toolProject.generatedFiles.map((file) => file.relativePath)).toEqual(['Rattle.json']);
+    expect(toolProject.generatedProgramName).toBeNull();
+    expect(getProvedProgramName(toolProject)).toBe('acme__app');
+    expect(toolProject.generatedFiles).toEqual(buildToolProject(specProgramProject).generatedFiles);
   });
 
   it('gives the program a name no crate of the project has', () =>
   {
-    const toolProject = buildToolProject({
+    const toolProject = buildProofToolProject({
       crates: [buildSpecCrate('proof_root'), buildSpecCrate('acme__top', { dependencyNames: ['proof_root'] })],
     });
 
-    expect(toolProject.programName).toBe('proof_root_1');
-  });
-
-  it('throws for a project without a crate, which only a caller at fault hands in', () =>
-  {
-    expect(() =>
-    {
-      return buildToolProject({ crates: [] });
-    }).toThrow('A project holds no crate.');
+    expect(toolProject.generatedProgramName).toBe('proof_root_1');
   });
 });
 
@@ -213,7 +244,33 @@ describe('findAnsweringCrateName', () =>
     { toolCrateName: 'std', crateName: null },
   ])('answers $crateName for $toolCrateName', (testCase) =>
   {
-    expect(findAnsweringCrateName(buildToolProject(specProject), testCase.toolCrateName)).toBe(testCase.crateName);
+    expect(findAnsweringCrateName(buildProofToolProject(specProject), testCase.toolCrateName)).toBe(testCase.crateName);
+  });
+});
+
+describe('correctProvingLine', () =>
+{
+  const toolProject = buildProofToolProject({
+    crates: [
+      buildSpecCrate('acme__base', { version: versionSchema.parse('0.3.1-beta.2') }),
+      buildSpecCrate('acme__top', { dependencyNames: ['acme__base'] }),
+    ],
+  });
+
+  it('names the version of the crate in place of that of the root', () =>
+  {
+    expect(correctProvingLine(toolProject, '     Proving acme__base v1.0.0 (acme__base)'))
+      .toBe('     Proving acme__base v0.3.1-beta.2 (acme__base)');
+  });
+
+  it.each([
+    '     Proving acme__top v1.0.0 (acme__top)',
+    '     Proving proof_root v1.0.0 (proof_root)',
+    '     Proving the program `proof_root` as a whole',
+    '    Checking the proof kit of /toolchain',
+  ])('leaves the line "%s" as it is', (line) =>
+  {
+    expect(correctProvingLine(toolProject, line)).toBe(line);
   });
 });
 

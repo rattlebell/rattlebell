@@ -15,8 +15,8 @@
         "     Proving acme__shout v1.2.0 (acme__shout)",
         "     Proving acme__app v1.2.0 (acme__app)",
         "     Proving the program `acme__app` as a whole",
-        "      Proved `acme__greeting`, `acme__shout`, `acme__app` (17 steps, 14.7s)",
-        "        Made the proved program /tmp/rattlebell-spec-fuVc7P/work/target/prove/bin/acme__app",
+        "      Proved `acme__greeting`, `acme__shout`, `acme__app` (17 steps, 20.6s)",
+        "        Made the proved program /tmp/rattlebell-spec-pYdv07/work/target/prove/bin/acme__app",
         "note: this proof is for no features (another feature set is another program).",
         "note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (specs/), and nothing about whether they say enough: read them."
       ],

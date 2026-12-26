@@ -72,7 +72,7 @@ export const greetingLenderPackage = buildGreetingPackage(`pub trait Lender {
 
 ${GREETING_TEXT}`);
 
-// No program can link it, since each program sets an allocator too.
+// It builds alone, and no program can link it, since each program sets an allocator too.
 export const greetingAllocatorPackage = buildGreetingPackage(`#[global_allocator]
 static HEAP: std::alloc::Heap = std::alloc::Heap;
 

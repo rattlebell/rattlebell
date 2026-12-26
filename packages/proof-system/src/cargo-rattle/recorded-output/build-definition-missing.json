@@ -8,7 +8,7 @@
       },
       "stdout": [],
       "stderr": [
-        "   Compiling acme__app v1.2.0 (/tmp/rattlebell-spec-yEbY1f/work/project)",
+        "   Compiling acme__app v1.2.0 (/tmp/rattlebell-spec-SQpJrb/work/project)",
         "error: no object defines `acme__shout::extern-chosen_volume`",
         "error: could not compile `acme__app`"
       ],
@@ -21,7 +21,7 @@
         "exitCode": 0
       },
       "stdout": [
-        "{\"reason\":\"check-finished\",\"version\":1,\"verdict\":\"checks\",\"proved\":false,\"exit_status\":0,\"errors\":0,\"warnings\":0,\"seconds\":0.148,\"message\":null}"
+        "{\"reason\":\"check-finished\",\"version\":1,\"verdict\":\"checks\",\"proved\":false,\"exit_status\":0,\"errors\":0,\"warnings\":0,\"seconds\":0.233,\"message\":null}"
       ],
       "stderr": [
         "note: nothing was proved: this read the code and checked its types, not its contracts; `cargo rattle prove` proves them."

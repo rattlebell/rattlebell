@@ -8,7 +8,7 @@
       },
       "stdout": [],
       "stderr": [
-        "   Compiling acme__app v1.2.0 (/tmp/rattlebell-spec-yNiiL7/work/project)",
+        "   Compiling acme__app v1.2.0 (/tmp/rattlebell-spec-0R9mNt/work/project)",
         "error: the program calls foreign code through `getpid`, so linking it needs a C compiler (`cc`, `gcc` or `clang`), and none is in PATH",
         "help: install one (Debian and Ubuntu: `apt install gcc`; Fedora: `dnf install gcc`; Alpine: `apk add gcc musl-dev`) and build again"
       ],
@@ -21,7 +21,7 @@
         "exitCode": 0
       },
       "stdout": [
-        "{\"reason\":\"check-finished\",\"version\":1,\"verdict\":\"checks\",\"proved\":false,\"exit_status\":0,\"errors\":0,\"warnings\":0,\"seconds\":0.128,\"message\":null}"
+        "{\"reason\":\"check-finished\",\"version\":1,\"verdict\":\"checks\",\"proved\":false,\"exit_status\":0,\"errors\":0,\"warnings\":0,\"seconds\":0.147,\"message\":null}"
       ],
       "stderr": [
         "note: nothing was proved: this read the code and checked its types, not its contracts; `cargo rattle prove` proves them."

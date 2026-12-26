@@ -1,7 +1,7 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 
-import type { CrateAnswer } from '../proof-system.ts';
+import type { CrateAnswer, ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ProveRun } from './crate-answers.ts';
 import type { ToolRunEnd } from './diagnostic-lines.ts';
@@ -23,11 +23,12 @@ import {
   compilerBugMessages,
   machineFaultMessages,
   specErrorLine,
+  specProgramProject,
   specProject,
 } from './spec-project.fixtures.ts';
-import { buildToolProject } from './tool-project.ts';
+import { buildProofToolProject } from './tool-project.ts';
 
-const toolProject = buildToolProject(specProject);
+const toolProject = buildProofToolProject(specProject);
 
 const provedEnd: ProveEnd = {
   reason: 'prove-finished',
@@ -54,6 +55,9 @@ const buildSpecRecord = (crateNames: string[], programName = 'proof_root'): Prov
 };
 
 const middleErrorLine = { ...specErrorLine, file: 'acme__middle/src/lib.rt' };
+
+// An error of a whole crate, which has no place.
+const crateErrorLine = { ...specErrorLine, file: null, line: null, column: null };
 
 const wholeRecord = buildSpecRecord(['acme__base', 'acme__middle', 'acme__top', 'proof_root']);
 
@@ -106,6 +110,19 @@ const readSpecAnswers = (run: ProveRun): CheckAnswer[] =>
 };
 
 const refusedEnd: Partial<ProveEnd> = { verdict: 'refused', exit_status: 101 };
+
+// The answers to a project the tool refuses with the error lines.
+const readRefusedAnswers = (project: ProofProject, errorLines: SpecLine[]): CheckAnswer[] =>
+{
+  const refusedProject = buildProofToolProject(project);
+  const run = buildSpecToolRun({
+    reader: buildProveReportReader(refusedProject),
+    lines: [...errorLines, { ...provedEnd, ...refusedEnd, errors: errorLines.length }],
+    end: null,
+  });
+
+  return readSpecAnswers({ ...buildSpecRun({}), ...run, toolProject: refusedProject });
+};
 
 describe('readCrateAnswers', () =>
 {
@@ -255,9 +272,12 @@ describe('readCrateAnswers', () =>
     const answers = readSpecAnswers(buildSpecRun({
       end: refusedEnd,
       findings: {
-        acme__base: { rejection: { message: 'it does not parse', place: null }, hasUnsupportedCode: true },
+        acme__base: {
+          rejection: { message: 'it does not parse', place: null },
+          unsupportedSettings: ['language-feature'],
+        },
         acme__middle: {
-          hasUnsupportedCode: true,
+          unsupportedSettings: ['language-feature', 'global-allocator'],
           foreignFunctionNames: ['acme__middle::getpid'],
           undecidedCause: 'compiler bug: no such block',
         },
@@ -266,7 +286,10 @@ describe('readCrateAnswers', () =>
 
     expect(answers).toMatchObject([
       { state: 'refused', cause: { kind: 'source-rejected' } },
-      { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['language-feature'] } },
+      {
+        state: 'uncheckable',
+        cause: { kind: 'setting-unsupported', settings: ['language-feature', 'global-allocator'] },
+      },
       { state: 'uncheckable', cause: { kind: 'dependency-uncheckable', name: 'acme__middle' } },
     ]);
   });
@@ -378,32 +401,55 @@ describe('readCrateAnswers', () =>
   it('leaves a crate undecided whose proof ended at a fault of the machine, unless its sources are rejected too', () =>
   {
     const message = "can't write out/x.rto: No space left on device (os error 28)";
-    const machineErrorLine = {
-      ...specErrorLine,
-      crate: 'acme__base',
-      message: message,
-      file: null,
-      line: null,
-      column: null,
-    };
-    const readAnswer = (lines: SpecLine[]): CheckAnswer | undefined =>
-    {
-      const run = buildSpecToolRun({
-        reader: buildProveReportReader(toolProject),
-        lines: [...lines, { ...provedEnd, ...refusedEnd, errors: lines.length }],
-        end: null,
-      });
+    const machineErrorLine = { ...crateErrorLine, crate: 'acme__base', message: message };
+    const sourceErrorLine = { ...specErrorLine, crate: 'acme__base' };
 
-      return readSpecAnswers({ ...buildSpecRun({}), ...run })[0];
-    };
-
-    expect(readAnswer([machineErrorLine])).toEqual({
+    expect(readRefusedAnswers(specProject, [machineErrorLine])[0]).toEqual({
       state: 'undecided',
       cause: { kind: 'no-verdict', message: message },
     });
-    expect(readAnswer([machineErrorLine, { ...specErrorLine, crate: 'acme__base' }])).toMatchObject({
+    expect(readRefusedAnswers(specProject, [machineErrorLine, sourceErrorLine])[0]).toMatchObject({
       state: 'refused',
       cause: { kind: 'source-rejected', message: 'nothing named `missing` is in scope' },
+    });
+  });
+
+  it.each([
+    '`acme__middle` and `proof_root` both define `global::extern-Held`',
+    '`proof_root` and `acme__middle` both define `global::extern-Held`',
+  ])('cannot check a library whose allocator clashes with the program above it, nor one above it: %s', (message) =>
+  {
+    const answers = readRefusedAnswers(specProject, [{ ...crateErrorLine, crate: 'proof_root', message: message }]);
+
+    expect(answers).toMatchObject([
+      { state: 'undecided' },
+      { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['global-allocator'] } },
+      { state: 'uncheckable', cause: { kind: 'dependency-uncheckable', name: 'acme__middle' } },
+    ]);
+  });
+
+  it.each([
+    {
+      title: 'a program of the project whose allocator clashes with that of a library below it',
+      project: specProgramProject,
+      rootName: 'acme__app',
+      message: '`acme__base` and `acme__app` both define `global::extern-Held`',
+    },
+    {
+      title: 'a library above two whose allocators clash with each other',
+      project: specProject,
+      rootName: 'proof_root',
+      message: '`acme__base` and `acme__middle` both define `global::extern-Held`',
+    },
+  ])('refuses $title', (testCase) =>
+  {
+    const answers = readRefusedAnswers(testCase.project, [
+      { ...crateErrorLine, crate: testCase.rootName, message: testCase.message },
+    ]);
+
+    expect(answers.at(-1)).toEqual({
+      state: 'refused',
+      cause: { kind: 'source-rejected', message: testCase.message, place: null },
     });
   });
 

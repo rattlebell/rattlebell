@@ -2,7 +2,7 @@ import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { ContractClause, ContractsOutcome, FunctionContract } from '../proof-system.ts';
+import type { ContractClause, ContractsOutcome, FunctionContract, ProofCrate } from '../proof-system.ts';
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
 import type { ToolProject } from './tool-project.ts';
 
@@ -138,18 +138,10 @@ const toFunctionContract = (params: {
   };
 };
 
-// The compiler writes the functions of an allocator into each program, and the generated program is none of the project.
-const isOutsideSources = (params: {
-  toolProject: ToolProject;
-  toolCrateName: string;
-  functionPath: string;
-}): boolean =>
+// The compiler writes the functions of an allocator into each program.
+const isOutsideSources = (rootCrate: ProofCrate, functionPath: string): boolean =>
 {
-  const programName = params.toolProject.programName;
-  const isGenerated = params.toolCrateName === programName
-    && params.toolCrateName !== params.toolProject.rootCrate.name;
-
-  return isGenerated || params.functionPath.startsWith(`${programName}::__default_allocator::`);
+  return rootCrate.kind === 'program' && functionPath.startsWith(`${rootCrate.name}::__default_allocator::`);
 };
 
 const takeFunctionLine = (params: {
@@ -169,13 +161,8 @@ const takeFunctionLine = (params: {
     ...params.findings,
     functionLineCount: params.findings.functionLineCount + 1,
   };
-  const outsideSources = isOutsideSources({
-    toolProject: params.toolProject,
-    toolCrateName: crateLine.crate,
-    functionPath: params.line.path,
-  });
 
-  if (outsideSources)
+  if (isOutsideSources(params.toolProject.rootCrate, params.line.path))
   {
     return { kind: 'found', findings: counted };
   }

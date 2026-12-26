@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { getToolFolders, loadProofRecordText, writeToolProject } from './project-folder.ts';
 import { greetingPackage, shoutPackage, writeSampleProject } from './sample-packages.fixtures.ts';
-import { buildToolProject, isCrateSourcePath, isProofSourcePath } from './tool-project.ts';
+import { buildProofToolProject, buildToolProject } from './tool-project.ts';
 
 const listFilePaths = async (folderPath: string): Promise<string[]> =>
 {
@@ -50,11 +50,7 @@ describe('writeToolProject', () =>
     await mkdir(join(packagesFolderPath, 'acme__shout', 'target'));
     await writeFile(join(packagesFolderPath, 'acme__shout', 'target', 'lib.rt'), '');
 
-    const written = await writeToolProject({
-      toolProject: buildToolProject(project),
-      folders: folders,
-      isSourcePath: isCrateSourcePath,
-    });
+    const written = await writeToolProject(buildProofToolProject(project), folders);
 
     expect(written).toEqual({ success: true, value: { rootlessCrateNames: [] } });
     expect(await listFilePaths(folders.projectFolderPath)).toEqual([
@@ -81,11 +77,7 @@ describe('writeToolProject', () =>
     await symlink(secretFolderPath, join(packagesFolderPath, 'acme__shout', 'src', 'secrets'));
     await symlink(secretFolderPath, join(packagesFolderPath, 'acme__shout', 'specs'));
 
-    await writeToolProject({
-      toolProject: buildToolProject(project),
-      folders: folders,
-      isSourcePath: isCrateSourcePath,
-    });
+    await writeToolProject(buildToolProject(project), folders);
 
     expect(await listFilePaths(join(folders.projectFolderPath, 'acme__shout'))).toEqual([
       'proofs/Lib.antt',
@@ -104,11 +96,7 @@ describe('writeToolProject', () =>
     await writeFile(join(shoutFolderPath, 'proofs', 'volume', 'Loud.antt'), '');
     await writeFile(join(shoutFolderPath, 'proofs', 'volume', 'notes.txt'), '');
 
-    await writeToolProject({
-      toolProject: buildToolProject(project),
-      folders: folders,
-      isSourcePath: isCrateSourcePath,
-    });
+    await writeToolProject(buildToolProject(project), folders);
 
     const crateFolderPath = join(folders.projectFolderPath, 'acme__shout');
 
@@ -131,32 +119,28 @@ describe('writeToolProject', () =>
     await writeFile(join(folders.targetFolderPath, 'prove', 'record.json'), '{}');
     await writeFile(join(folders.targetFolderPath, 'prove', 'cache'), '');
 
-    await writeToolProject({
-      toolProject: buildToolProject(project),
-      folders: folders,
-      isSourcePath: isCrateSourcePath,
-    });
+    await writeToolProject(buildToolProject(project), folders);
 
     expect(await readdir(folders.projectFolderPath)).not.toContain('acme__old');
     expect(await listFilePaths(folders.targetFolderPath)).toEqual(['prove/cache']);
     expect(await loadProofRecordText(folders)).toEqual({ success: true, value: null });
   });
 
-  it('copies the paths its caller takes alone, also over a project it wrote before', async () =>
+  it('copies a file a proof stops on for every other command, also over the project of a proof', async () =>
   {
     const { project, packagesFolderPath, folders } = await createSpecProject();
-    const toolProject = buildToolProject(project);
     const copiedFilePath = join(folders.projectFolderPath, 'acme__shout', 'src', 'BUILD');
 
     await writeFile(join(packagesFolderPath, 'acme__shout', 'src', 'BUILD'), 'a text');
 
-    await writeToolProject({ toolProject: toolProject, folders: folders, isSourcePath: isProofSourcePath });
+    await writeToolProject(buildProofToolProject(project), folders);
 
     expect(await listFilePaths(folders.projectFolderPath)).not.toContain('acme__shout/src/BUILD');
 
-    await writeToolProject({ toolProject: toolProject, folders: folders, isSourcePath: isCrateSourcePath });
+    await writeToolProject(buildToolProject(project), folders);
 
     expect(await readFile(copiedFilePath, 'utf8')).toBe('a text');
+    expect(await readdir(folders.projectFolderPath)).not.toContain('proof_root');
   });
 
   it('fails where the work folder cannot be written', async () =>
@@ -166,11 +150,7 @@ describe('writeToolProject', () =>
 
     await writeFile(join(folderPath, 'work'), 'a file, not a folder');
 
-    const written = await writeToolProject({
-      toolProject: buildToolProject(project),
-      folders: getToolFolders(join(folderPath, 'work')),
-      isSourcePath: isCrateSourcePath,
-    });
+    const written = await writeToolProject(buildToolProject(project), getToolFolders(join(folderPath, 'work')));
 
     expect(written).toMatchObject({ success: false, error: { code: 'file-system-failed' } });
     expect(written.success ? null : written.error.message).toContain('could not prepare the project');

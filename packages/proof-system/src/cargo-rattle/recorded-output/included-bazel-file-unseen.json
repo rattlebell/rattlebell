@@ -25,7 +25,7 @@
         "exitCode": 0
       },
       "stdout": [
-        "{\"reason\":\"check-finished\",\"version\":1,\"verdict\":\"checks\",\"proved\":false,\"exit_status\":0,\"errors\":0,\"warnings\":0,\"seconds\":0.287,\"message\":null}"
+        "{\"reason\":\"check-finished\",\"version\":1,\"verdict\":\"checks\",\"proved\":false,\"exit_status\":0,\"errors\":0,\"warnings\":0,\"seconds\":0.163,\"message\":null}"
       ],
       "stderr": [
         "note: nothing was proved: this read the code and checked its types, not its contracts; `cargo rattle prove` proves them."

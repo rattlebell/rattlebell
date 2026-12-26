@@ -92,25 +92,23 @@ export type WrittenProject = {
 
 // Writes the project in place of the one an earlier run left, and removes the record of its proof, so nothing of that
 // run can answer for this one.
-export const writeToolProject = async (params: {
-  toolProject: ToolProject;
-  folders: ToolFolders;
-  // The files of each package it copies.
-  isSourcePath: SourcePathPredicate;
-}): Promise<BellResult<WrittenProject>> =>
+export const writeToolProject = async (
+  toolProject: ToolProject,
+  folders: ToolFolders,
+): Promise<BellResult<WrittenProject>> =>
 {
-  const projectFolderPath = params.folders.projectFolderPath;
+  const projectFolderPath = folders.projectFolderPath;
   const written = await attemptSystemCall(async () =>
   {
     await rm(projectFolderPath, { recursive: true, force: true });
-    await rm(join(params.folders.targetFolderPath, PROOF_RECORD_PATH), { force: true });
+    await rm(join(folders.targetFolderPath, PROOF_RECORD_PATH), { force: true });
 
-    for (const folderPath of [projectFolderPath, params.folders.homeFolderPath, params.folders.temporaryFolderPath])
+    for (const folderPath of [projectFolderPath, folders.homeFolderPath, folders.temporaryFolderPath])
     {
       await mkdir(folderPath, { recursive: true });
     }
 
-    for (const file of params.toolProject.generatedFiles)
+    for (const file of toolProject.generatedFiles)
     {
       const filePath = join(projectFolderPath, file.relativePath);
 
@@ -120,12 +118,12 @@ export const writeToolProject = async (params: {
 
     const rootlessCrateNames: PackageName[] = [];
 
-    for (const crate of params.toolProject.crates)
+    for (const crate of toolProject.crates)
     {
       const copiedPaths = await copyCrateSources({
         crate: crate,
         crateFolderPath: join(projectFolderPath, crate.name),
-        isSourcePath: params.isSourcePath,
+        isSourcePath: toolProject.isSourcePath,
       });
 
       if (!copiedPaths.includes(crate.rootFilePath))
@@ -143,7 +141,7 @@ export const writeToolProject = async (params: {
   }
 
   const systemCode = written.error.code;
-  const workFolderPath = params.folders.workFolderPath;
+  const workFolderPath = folders.workFolderPath;
 
   return {
     success: false,
