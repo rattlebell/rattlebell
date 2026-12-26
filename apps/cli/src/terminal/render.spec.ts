@@ -70,7 +70,7 @@ Check the name with bell search.
       event: { kind: 'activity', label: 'Downloading', progress: { done: 2, total: 5 } },
       line: 'Downloading 2/5\n',
     },
-    { event: { kind: 'compiler-output', line: 'compiled core' }, line: 'compiled core\n' },
+    { event: { kind: 'compiler-output', stream: 'stderr', line: 'compiled core' }, line: 'compiled core\n' },
   ])('writes the $event.kind event as a line on stderr', (example) =>
   {
     const recorded = buildRecordedTerminalOutput();
@@ -88,6 +88,7 @@ Check the name with bell search.
 
     renderer.renderEvent({
       kind: 'compiler-output',
+      stream: 'stderr',
       line: 'a\rb\x1b[2Kc\x1b]0;title\x07d\te\x1b[31mred\x1b[0m',
     });
     renderer.renderOutcome({
@@ -150,14 +151,22 @@ describe('createJsonRenderer', () =>
     expect(recorded.stderr).toEqual([]);
   });
 
-  it('writes an event as one JSON line on stderr', () =>
+  it.each<{ event: CommandEvent; line: string; }>([
+    {
+      event: { kind: 'activity', label: 'Downloading', progress: { done: 2, total: 5 } },
+      line: '{"kind":"activity","label":"Downloading","progress":{"done":2,"total":5}}\n',
+    },
+    {
+      event: { kind: 'compiler-output', stream: 'stderr', line: 'compiled core' },
+      line: '{"kind":"compiler-output","stream":"stderr","line":"compiled core"}\n',
+    },
+  ])('writes the $event.kind event as one JSON line on stderr', (example) =>
   {
-    const event: CommandEvent = { kind: 'activity', label: 'Downloading', progress: { done: 2, total: 5 } };
     const recorded = buildRecordedTerminalOutput();
 
-    createJsonRenderer(recorded.output).renderEvent(event);
+    createJsonRenderer(recorded.output).renderEvent(example.event);
 
-    expect(recorded.stderr).toEqual([`${JSON.stringify(event)}\n`]);
+    expect(recorded.stderr).toEqual([example.line]);
     expect(recorded.stdout).toEqual([]);
   });
 });

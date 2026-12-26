@@ -38,6 +38,8 @@ export type CommandEventActivity = {
 
 export type CommandEventCompilerOutput = {
   kind: 'compiler-output';
+  // No code here reads it: --json prints an event as it stands, and scripts rely on the fields of docs/json-output.md.
+  stream: 'stderr';
   line: string;
 };
 
