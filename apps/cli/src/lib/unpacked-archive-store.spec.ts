@@ -8,16 +8,13 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { UnpackedArchiveStore } from './unpacked-archive-store.ts';
 
-import { buildZstdArchive, compilerProofKitFixtureEntries } from '@rattlebell/archive/archive.fixtures';
 import { compilerArchiveRules } from '@rattlebell/archive/compiler-archive-rules';
-import { computeIntegrity } from '@rattlebell/archive/integrity';
 
+import { specLockedRelease, specProofKitBytes } from '../testing/compiler-release.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadFreeDiskBytes } from './file-system.ts';
 import { createUnpackedArchiveStore } from './unpacked-archive-store.ts';
-
-const ARCHIVE_BYTES = buildZstdArchive(compilerProofKitFixtureEntries);
 
 const createStore = (rootFolderPath: string): UnpackedArchiveStore<string> =>
 {
@@ -36,9 +33,9 @@ const addPrepared = async (
 {
   return store.add({
     key: 'kit',
-    archive: Readable.from([ARCHIVE_BYTES]),
-    expectedIntegrity: computeIntegrity(ARCHIVE_BYTES),
-    expectedSizeBytes: ARCHIVE_BYTES.length,
+    archive: Readable.from([specProofKitBytes]),
+    expectedIntegrity: specLockedRelease.proofKitIntegrity,
+    expectedSizeBytes: specProofKitBytes.length,
     prepareTree: prepareTree,
   });
 };

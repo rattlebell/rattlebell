@@ -9,20 +9,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArchiveFixtureEntry } from '@rattlebell/archive/archive.fixtures';
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import type { CompilerStore, LockedRelease } from './compiler-store.ts';
+import type { CompilerStore } from './compiler-store.ts';
 
-import {
-  buildZstdArchive,
-  compilerBuildFixtureEntries,
-  compilerProofKitFixtureEntries,
-} from '@rattlebell/archive/archive.fixtures';
+import { buildZstdArchive, compilerProofKitFixtureEntries } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
-import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
-import { SPEC_COMPILER_INTEGRITY } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { specBuildBytes, specLockedRelease, specProofKitBytes } from '../testing/compiler-release.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createCompilerStore, toLockedBuild } from './compiler-store.ts';
@@ -40,31 +35,23 @@ beforeEach(() =>
   vi.mocked(link).mockReset();
 });
 
-const BUILD_BYTES = buildZstdArchive(compilerBuildFixtureEntries);
-const PROOF_KIT_BYTES = buildZstdArchive(compilerProofKitFixtureEntries);
-const RELEASE: LockedRelease = {
-  compiler: buildSpecFoundationCompiler(),
-  compilerIntegrity: SPEC_COMPILER_INTEGRITY,
-  buildIntegrity: computeIntegrity(BUILD_BYTES),
-  proofKitIntegrity: computeIntegrity(PROOF_KIT_BYTES),
-};
-const BUILD = toLockedBuild(RELEASE);
-const BUILD_FOLDER_NAME = integrityToHexDigest(RELEASE.buildIntegrity);
-const RELEASE_FOLDER_NAME = `${BUILD_FOLDER_NAME}-${integrityToHexDigest(RELEASE.proofKitIntegrity)}`;
+const lockedBuild = toLockedBuild(specLockedRelease);
+const buildFolderName = integrityToHexDigest(specLockedRelease.buildIntegrity);
+const releaseFolderName = `${buildFolderName}-${integrityToHexDigest(specLockedRelease.proofKitIntegrity)}`;
 
 const addBuild = async (compilers: CompilerStore): Promise<BellResult<{ folderPath: string; }>> =>
 {
   return compilers.addBuild({
-    key: BUILD,
-    archive: Readable.from([BUILD_BYTES]),
-    expectedSizeBytes: BUILD_BYTES.length,
+    key: lockedBuild,
+    archive: Readable.from([specBuildBytes]),
+    expectedSizeBytes: specBuildBytes.length,
   });
 };
 
 const addProofKit = async (
   compilers: CompilerStore,
-  key = RELEASE,
-  bytes = PROOF_KIT_BYTES,
+  key = specLockedRelease,
+  bytes = specProofKitBytes,
 ): Promise<BellResult<{ folderPath: string; }>> =>
 {
   return compilers.addProofKit({ key: key, archive: Readable.from([bytes]), expectedSizeBytes: bytes.length });
@@ -72,7 +59,7 @@ const addProofKit = async (
 
 const listCompilerFolder = async (rootFolderPath: string): Promise<string[]> =>
 {
-  return (await readdir(join(rootFolderPath, formatCompilerKey(RELEASE.compiler)))).toSorted();
+  return (await readdir(join(rootFolderPath, formatCompilerKey(specLockedRelease.compiler)))).toSorted();
 };
 
 const expectWholeRelease = async (folderPath: string): Promise<void> =>
@@ -102,13 +89,13 @@ describe('createCompilerStore', () =>
   {
     const rootFolderPath = await createTemporaryFolder();
     const compilers = createCompilerStore(rootFolderPath);
-    const folderPath = join(rootFolderPath, formatCompilerKey(RELEASE.compiler), BUILD_FOLDER_NAME);
+    const folderPath = join(rootFolderPath, formatCompilerKey(specLockedRelease.compiler), buildFolderName);
 
     expect(await addBuild(compilers)).toEqual({ success: true, value: { folderPath: folderPath } });
 
-    expect(compilers.getFolderPath(BUILD)).toBe(folderPath);
-    expect(await compilers.has(BUILD)).toBe(true);
-    expect(await compilers.has(RELEASE)).toBe(false);
+    expect(compilers.getFolderPath(lockedBuild)).toBe(folderPath);
+    expect(await compilers.has(lockedBuild)).toBe(true);
+    expect(await compilers.has(specLockedRelease)).toBe(false);
     expect(await readlink(join(folderPath, 'std', 'core.rts'))).toBe('core.rto');
     expect(await loadPermissionBits(join(folderPath, 'rattle'))).toBe(0o555);
     expect(await loadPermissionBits(folderPath) & 0o222).toBe(0);
@@ -118,12 +105,12 @@ describe('createCompilerStore', () =>
   {
     const rootFolderPath = await createTemporaryFolder();
     const compilers = createCompilerStore(rootFolderPath);
-    const folderPath = join(rootFolderPath, formatCompilerKey(RELEASE.compiler), RELEASE_FOLDER_NAME);
+    const folderPath = join(rootFolderPath, formatCompilerKey(specLockedRelease.compiler), releaseFolderName);
     const buildFolderPath = getSpecValue(await addBuild(compilers)).folderPath;
 
     expect(await addProofKit(compilers)).toEqual({ success: true, value: { folderPath: folderPath } });
 
-    expect(compilers.getFolderPath(RELEASE)).toBe(folderPath);
+    expect(compilers.getFolderPath(specLockedRelease)).toBe(folderPath);
     await expectWholeRelease(folderPath);
 
     for (const path of ['', 'VERSION', 'rattle', 'std', 'std/core.rto'])
@@ -134,7 +121,7 @@ describe('createCompilerStore', () =>
     }
 
     expect((await stat(join(folderPath, 'rattle'))).ino).toBe((await stat(join(buildFolderPath, 'rattle'))).ino);
-    expect(await listCompilerFolder(rootFolderPath)).toEqual([BUILD_FOLDER_NAME, RELEASE_FOLDER_NAME]);
+    expect(await listCompilerFolder(rootFolderPath)).toEqual([buildFolderName, releaseFolderName]);
   });
 
   it('copies the files of the build with their modes where the file system refuses a hard link', async () =>
@@ -159,8 +146,8 @@ describe('createCompilerStore', () =>
 
     expect(getSpecError(await addProofKit(compilers)).code).toBe('file-system-failed');
 
-    expect(await compilers.has(RELEASE)).toBe(false);
-    expect(await listCompilerFolder(rootFolderPath)).toEqual([BUILD_FOLDER_NAME]);
+    expect(await compilers.has(specLockedRelease)).toBe(false);
+    expect(await listCompilerFolder(rootFolderPath)).toEqual([buildFolderName]);
   });
 
   it('leaves no folder of the release when the build does not stand in the store', async () =>
@@ -179,10 +166,10 @@ describe('createCompilerStore', () =>
     const compilers = createCompilerStore(rootFolderPath);
     await addBuild(compilers);
 
-    const refused = await addProofKit(compilers, RELEASE, buildZstdArchive([]));
+    const refused = await addProofKit(compilers, specLockedRelease, buildZstdArchive([]));
 
     expect(getSpecError(refused).code).toBe('integrity-mismatch');
-    expect(await listCompilerFolder(rootFolderPath)).toEqual([BUILD_FOLDER_NAME]);
+    expect(await listCompilerFolder(rootFolderPath)).toEqual([buildFolderName]);
   });
 
   it('refuses a proof kit that holds a path of the build, and leaves the build as it stands', async () =>
@@ -192,11 +179,12 @@ describe('createCompilerStore', () =>
     const buildFolderPath = getSpecValue(await addBuild(compilers)).folderPath;
     const compilerEntry: ArchiveFixtureEntry = { path: 'rattle', type: 'File', mode: 0o755, body: 'another compiler' };
     const bytes = buildZstdArchive([...compilerProofKitFixtureEntries, compilerEntry]);
+    const key = { ...specLockedRelease, proofKitIntegrity: computeIntegrity(bytes) };
 
-    const refused = await addProofKit(compilers, { ...RELEASE, proofKitIntegrity: computeIntegrity(bytes) }, bytes);
+    const refused = await addProofKit(compilers, key, bytes);
 
     expect(getSpecError(refused).code).toBe('archive-entry-refused');
-    expect(await listCompilerFolder(rootFolderPath)).toEqual([BUILD_FOLDER_NAME]);
+    expect(await listCompilerFolder(rootFolderPath)).toEqual([buildFolderName]);
     expect(await readFile(join(buildFolderPath, 'rattle'), 'utf8')).toBe('#!/bin/sh\necho rattle\n');
   });
 
@@ -204,13 +192,13 @@ describe('createCompilerStore', () =>
   {
     const rootFolderPath = await createTemporaryFolder();
     const compilers = createCompilerStore(rootFolderPath);
-    const placedBuild = { success: true, value: { folderPath: compilers.getFolderPath(BUILD) } };
-    const placedRelease = { success: true, value: { folderPath: compilers.getFolderPath(RELEASE) } };
+    const placedBuild = { success: true, value: { folderPath: compilers.getFolderPath(lockedBuild) } };
+    const placedRelease = { success: true, value: { folderPath: compilers.getFolderPath(specLockedRelease) } };
 
     expect(await Promise.all([addBuild(compilers), addBuild(compilers)])).toEqual([placedBuild, placedBuild]);
     expect(await Promise.all([addProofKit(compilers), addProofKit(compilers)])).toEqual([placedRelease, placedRelease]);
 
-    await expectWholeRelease(compilers.getFolderPath(RELEASE));
-    expect(await listCompilerFolder(rootFolderPath)).toEqual([BUILD_FOLDER_NAME, RELEASE_FOLDER_NAME]);
+    await expectWholeRelease(compilers.getFolderPath(specLockedRelease));
+    expect(await listCompilerFolder(rootFolderPath)).toEqual([buildFolderName, releaseFolderName]);
   });
 });
