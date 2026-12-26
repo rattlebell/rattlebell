@@ -73,14 +73,15 @@ bell toolchain ls
 `bell toolchain ls` lists the toolchains you can pin, the newest first, each pin once, with what the store holds of it and the one the project pins. It works in every folder, also in a project whose pin or lockfile `bell` cannot read:
 
 ```text
-rattle-foundation@0.1.0-preview.3  installed  kit not installed  pinned
+Toolchain                           State       Proof kit
+rattle-foundation@0.1.0-preview.3   installed   not installed   pinned by this project
 ```
 
 The state of the proof kit is one of:
 
-- `no kit`: the registry lists none.
-- `kit not installed`: the registry lists one, and the store lacks it.
-- `kit installed`: the store holds it.
+- `none`: the registry lists none.
+- `not installed`: the registry lists one, and the store lacks it.
+- `installed`: the store holds it.
 
 ## The store
 

@@ -206,7 +206,7 @@ Beside them stand `platformRefusal` in `platform.unsafe` and `newestPlatformRefu
 
 ## A project moved over
 
-The result of `bell install` names in `move` what the install replaced in a project of `bell` before version 0.9.0, which only `bell install --no-frozen-lockfile` does; see [Moving a project](/docs/installing#moving-a-project-of-bell-before-090):
+The result of `bell install` names in `move` what the install replaced in a project of `bell` before version 0.9.0, which `bell install --no-frozen-lockfile` does, and a yes to its question on a terminal; see [Moving a project](/docs/installing#moving-a-project-of-bell-before-090):
 
 - `pin` is `null` when the project held no pin of that time, else an object with the `oldPin`, a commit, and the `newPin`.
 - `hasReplacedLockfile` says whether `rattlebell.lock` had the format of that time, so that every dependency resolved anew.
@@ -243,13 +243,17 @@ The result of `bell toolchain install` lists what a [change of the pin](/docs/to
 - `unproved`: each locked package that is not proved with the new release, with its `name`, its `version`, and a `reason` of a kind above, or of the kind `not-listed` or `unpublished` for a version its registry does not offer any more.
 - `unchecked`: each locked package whose document did not load, with its `name` and the `error` of that load.
 
-Beside them it names the `toolchain` as the lockfile holds it, with its `compiler` and its integrities. `installed` is `false` when the store held it already, and `proofKit` is `null` without `--proof-kit`, else an object with an `installed` of its own.
+Beside them it names the `toolchain` as the lockfile holds it, with its `compiler` and its integrities. `installed` is `false` when the store held it already, and `proofKit` is `null` without `--proof-kit`, else an object with an `installed` of its own. `writtenFileNames` lists the files of the project the command wrote, `rattlebell.json` and `rattlebell.lock` or none.
 
 Each entry of `toolchains` in the result of `bell toolchain ls` holds the `pin`, the `compiler`, `installed`, the state of the `proofKit` as `none`, `not-installed`, or `installed`, and `pinned`, which is `null` outside a project.
 
 ## What a build leaves
 
-The result of `bell build` holds in `outputPath` the path of the program and in `isRunnableOnHost` whether this machine runs it. For a project whose root is a library, `outputPath` is `null` and the other field is absent.
+The result of `bell build` holds in `outputPath` the path of the program and in `isRunnableOnHost` whether this machine runs it. For a project whose root is a library, `outputPath` is `null` and the other field is absent. Beside them stand:
+
+- `name`: the name of the project.
+- `durationMs`: how long the compiler worked, in milliseconds, without a download of the toolchain before it.
+- `functions`: the `total` of the functions of the build, and how many of them are `proved`, have a contract that no proof of this build covers (`contractWithoutProof`), have no contract (`withoutContract`), or are of another language (`foreign`). It is `null` when the compiler does not say so. `bell build` proves nothing, so `proved` is 0 also after a `bell check` that accepted every package.
 
 ## What a run leaves
 

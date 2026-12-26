@@ -48,7 +48,7 @@ On either route the tool gets a fixed set of variables, never the environment of
 
 For the compiler in Docker, under `bell build`, `bell run`, `bell check`, and `bell prove`:
 
-- They need Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` they end with `docker-not-found`, and when the engine does not answer, with `docker-not-running`. A container that Docker cannot start ends `bell build` with `build-failed` and the others with `docker-run-failed`; what Docker printed stands before the error.
+- They need Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` they end with `docker-not-found`, and when the engine does not answer, with `docker-not-running`. On macOS, at a terminal, `bell` first offers to open Docker: Enter opens it, and the command goes on by itself once the engine answers, for which it waits up to 2 minutes. A container that Docker cannot start ends `bell build` with `build-failed` and the others with `docker-run-failed`; what Docker printed stands before the error.
 - The container is a public image with Python on Debian, pinned by its digest. It holds no shell, and Docker downloads it on the first run.
 - The container has no network and no capability, its own files are read-only, and it runs as your user and group, so the files it writes belong to you.
 - It mounts two folders of your machine, each at the path it has there: the folder of the toolchain, read-only, and the [work folder of the command](#where-it-keeps-its-files), to which `bell` copied the sources. It sees nothing else of the project, of the store, or of your home folder.

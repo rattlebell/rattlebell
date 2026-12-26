@@ -20,13 +20,13 @@ A frozen install writes no entry, so it fails with `lockfile-frozen` when the lo
 
 ### Moving a project of bell before 0.9.0
 
-`bell` before version 0.9.0 pinned a commit in `rattlebell.json` and wrote a lockfile of another format. Every command that reads them names either one as an error, and one command moves the project over:
+`bell` before version 0.9.0 pinned a commit in `rattlebell.json` and wrote a lockfile of another format. Every command that reads them names either one as an error. On a terminal, `bell install` asks whether to move the project over, and Enter is a yes; any other answer than yes changes nothing and ends with `confirmation-required`. In CI, in a script, and with `--json` nobody can answer, so there the option says it:
 
 ```sh
 bell install --no-frozen-lockfile
 ```
 
-It replaces the commit with the newest release of the Rattle compiler the registry lists, resolves every dependency anew, writes both files, and says what it replaced. Only the option itself does this: a plain `bell install` ends with the error, also where the lockfile is not frozen. When the registry lists no toolchain, the command ends with `toolchain-not-found` and changes nothing. With `--json`, the result names both changes as `move`.
+Either way, the install replaces the commit with the newest release of the Rattle compiler the registry lists, resolves every dependency anew when the lockfile has the old format, writes both files, and says what it replaced. Without a yes and without the option it ends with the error, also where the lockfile is not frozen. When the registry lists no toolchain, the command ends with `toolchain-not-found` and changes nothing. With `--json`, the result names both changes as `move`.
 
 ### The Rattle that counts
 
@@ -81,18 +81,27 @@ Mind these limits before you prune:
 While it works, `bell install` says what it does now: resolving the dependencies, checking the locked versions for a yank and against the platform checks, downloading with a count such as `Downloading 3/12`, and linking the packages. It ends with a summary:
 
 ```text
-Installed 12 packages: 2 downloaded, 9 reused from the store, 1 from a local path.
-  downloaded @acme/json 1.4.0
-  downloaded @acme/strings 2.1.3
-Links in .rattlebell/crates: 2 added, 1 replaced, 9 already in place, 1 removed.
-Wrote rattlebell.lock.
+  ✓ 12 packages   2 downloaded · 9 cached · 1 local
+  ✓ Lockfile      written
+
+  ▲ Yanked, but still locked: 1 package
+    foo 1.2.3: Loses data on a full disk
+    A locked version stays installed, but a new resolution does not take it
+
+  Next   bell build
 ```
 
-- The first line counts the packages of the lockfile by where each came from: downloaded from the registry in this run, reused from the store, or linked from a local path. Each downloaded package follows with its version.
-- The line of the links counts the links in `.rattlebell/crates/`: added, replaced because another entry stood in their place, already in place, and removed because the lockfile no longer holds their package.
-- The line of the lockfile says whether `rattlebell.lock` was written or is unchanged. A line for each package that stays locked at a yanked version follows it, and then one line that names the packages of `unsafeDependencies` and `failedProofDependencies` whose yank and platform state could not be checked. [Yanking](/docs/unpublishing#yanking) describes both.
-- Then come the lines of the [platform checks](/docs/platform-checks). Each package of `unsafeDependencies` and `failedProofDependencies` gets its list and its state, as `foo 1.2.3 stands in unsafeDependencies: its check at the platform still runs.` or `baz 0.1.0 stands in failedProofDependencies: the platform refused its proof.`, or, for one accepted only with [another compiler](#the-rattle-that-counts), `foo 1.2.3 stands in unsafeDependencies: proved with Rattle Foundation 0.1.0-preview.2, this project uses Rattle Foundation 0.1.0-preview.3.`, or, once accepted, `The platform accepts foo 1.3.0 now, so it no longer needs its entry in unsafeDependencies.` One the platform accepts, but not with the locked graph, reads `foo 1.2.3 stands in unsafeDependencies: the platform accepted foo 1.2.3 only with json 1.0.0.`, and one whose registry does not list with which dependencies it was accepted says so in the same place.
-- Last, each package whose locked version the install added or changed gets the newer versions of its range that it passed over, with the reason, as `Took foo 1.2.0; passed over 1.3.0 (its check at the platform still runs), 1.2.5 (yanked), 1.2.4 (proved, but younger than the minimum release age until <time>, in 2 days).` When a newer proved version was left out for its age alone, one more line says how to take it now; see [Minimum release age](/docs/dependencies#minimum-release-age). A version held back because the platform has not accepted it together with another package is listed too, as `(the platform accepted http 1.0.0 only with json 1.0.0)`. A version that only the lockfile or a conflict of ranges kept out is not listed.
+- The first line counts the packages of the lockfile by where each came from: downloaded from the registry in this run, cached in the store, or linked from a local path. `--verbose` names each downloaded package with its version.
+- The line of the lockfile says whether `rattlebell.lock` was written or is unchanged.
+- With `--verbose`, and wherever a [plain form](/docs/commands#output) is printed, one more line counts the links in `.rattlebell/crates/`: added, replaced because another entry stood in their place, already in place, and removed because the lockfile no longer holds their package.
+
+Below them stands a `▲` block for each kind of thing that needs you, with a line for each package:
+
+- **Yanked, but still locked**: the package stays locked at a yanked version, with the message of the yank. A second block names the packages of `unsafeDependencies` and `failedProofDependencies` whose yank and platform state could not be checked. [Yanking](/docs/unpublishing#yanking) describes both.
+- **The project waives the platform check**: each package of `unsafeDependencies` and `failedProofDependencies` with its list and its state in the [platform checks](/docs/platform-checks), as `foo 1.2.3 (in unsafeDependencies): its check at the platform still runs` or `baz 0.1.0 (in failedProofDependencies): the platform refused its proof`, or, for one accepted only with [another compiler](#the-rattle-that-counts), `foo 1.2.3 (in unsafeDependencies): proved with Rattle Foundation 0.1.0-preview.2, this project uses Rattle Foundation 0.1.0-preview.3`. One the platform accepts, but not with the locked graph, reads `foo 1.2.3 (in unsafeDependencies): the platform accepted foo 1.2.3 only with json 1.0.0`, and one whose registry does not list with which dependencies it was accepted says so in the same place.
+- **No longer in need of a waiver**: the platform accepts the package now, so you can take its entry out of the list.
+- **Passed over versions**: each package whose locked version the install added or changed, with the newer versions of its range that it did not take and the reason, as `took foo 1.2.0, passed over 1.3.0 (its check at the platform still runs), 1.2.5 (yanked), 1.2.4 (proved, but younger than the minimum release age until <time>, in 2 days)`. A version held back because the platform has not accepted it together with another package is listed too, as `(the platform accepted http 1.0.0 only with json 1.0.0)`. A version that only the lockfile or a conflict of ranges kept out is not listed.
+- **Younger than the minimum release age**: a newer proved version was left out for its age alone, and the block says how to take it now; see [Minimum release age](/docs/dependencies#minimum-release-age).
 
 A count of zero is left out. `bell add` and `bell remove` end with the same summary, and their `--json` result holds the result of their install, its `yanks`, `platform`, and `passedOver` included, as `install`; see [JSON output](/docs/json-output#versions-held-back). See [Commands](/docs/commands#output) for how a terminal shows what a command does now.
 
