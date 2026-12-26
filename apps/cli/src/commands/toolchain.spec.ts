@@ -644,6 +644,27 @@ The next \`bell install\` moves them to versions proved with it and fails where 
     });
     expect([await readProjectTexts(world)]).toEqual(editedTexts);
   });
+
+  it('names no new pin when another toolchain was locked during the download of the pinned one', async () =>
+  {
+    const world = await setUpProject({ pin: SPEC_PIN, locked: null });
+    const compilers: CompilerStore = {
+      ...world.compilers,
+      has: async (release) =>
+      {
+        await writeLockfile(world, OLDER_LOCKED);
+
+        return world.compilers.has(release);
+      },
+    };
+
+    const error = getSpecError(await runInstall({ ...world, compilers: compilers }));
+
+    expect(error.message).toBe(
+      'The project changed while the command ran: rattlebell.lock locks another toolchain. The toolchain to lock may differ now, so the command wrote neither rattlebell.json nor rattlebell.lock.',
+    );
+    expect(await readProjectFile(world, LOCKFILE_FILE_NAME)).toMatchObject({ toolchain: OLDER_LOCKED });
+  });
 });
 
 describe('toolchainLsCommand', () =>

@@ -412,7 +412,9 @@ const planProjectToolchain = (params: {
     return {
       success: false,
       error: buildChangedProjectError({
-        shown: 'The packages the new pin leaves unproved',
+        shown: isPinChanged(params.reviewed, params.wanted.pin)
+          ? 'The packages the new pin leaves unproved'
+          : 'The toolchain to lock',
         change: change,
         fix:
           `Run \`bell toolchain install ${params.wanted.pin}\` again; the toolchain is in the store already, so it downloads nothing.`,
