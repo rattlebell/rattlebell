@@ -8,21 +8,38 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
 - build, check, and prove with the compiler releases of the Rattle Foundation, which need neither Bazel nor a checkout of the compiler: a project pins a release such as `rattle-foundation@0.1.0-preview.3`, and `bell build`, `bell check`, and `bell prove` download what they need of it (#83, #85)
 
-  To move a project of an earlier version over, run `bell install --no-frozen-lockfile` in its folder, then commit `rattlebell.json` and `rattlebell.lock`. The install pins the newest release, resolves every dependency anew, and writes the lockfile in a format an earlier `bell` does not read. Until then, each command that reads the two files ends with an error that names this command.
+  To move a project of an earlier version over, run `bell install --no-frozen-lockfile` in its folder. It replaces the commit the project pins with the newest release, resolves every dependency anew, and writes the lockfile in a format an earlier `bell` does not read. For a project that pins no commit, such as one built with `RATTLE_HOME`, run `bell toolchain install` after it. Then commit `rattlebell.json` and `rattlebell.lock`. Until a project has moved, each command that reads the two files ends with an error that names the install.
 
   What a script has to know:
 
   - `RATTLE_HOME`, `bell build --print`, and `bell prove --only` are gone.
+  - `bell toolchain install` takes a release such as `rattle-foundation@0.1.0-preview.3`, and refuses a commit.
   - `bell check` has a fourth answer, `uncheckable`, for a package that uses what the proofs of the compiler do not cover. It exits with `3` for it, as for `undecided`.
-  - With `--json`, `bell check` and `bell prove` give each package an `answer` of one form, and a version held back names `acceptedCompiler` and `judgedCompiler` in place of `acceptedRattle` and `judgedRattle`.
+  - When its `--timeout` runs out, `bell check` leaves every package `undecided`, also one it had refused by then, and so exits with `3`.
+  - `bell prove` tries the goals of the dependencies too, and exits with `1` also when it has no answer for a package, such as an `uncheckable` one.
   - A second `bell build` or `bell prove` of one project ends with `project-busy` while the first one runs.
+
+  What changed in the `--json` results, whose present form the [docs](https://rattlebell.com/docs/json-output) show:
+
+  - `bell check` and `bell prove` give each package an `answer` of one form.
+  - `bell build` names no `isPrintOnly`, and its `outputPath` is `null` for a library.
+  - `bell toolchain ls` names each toolchain by its `pin` and its `compiler`, in place of `rattle` and `verifiedAt`, and `bell toolchain install` names its `compiler` with the integrity of each archive.
+  - `bell info` lists the `checks` of each version, in place of `platformChecks`, and `bell search` the `latestVersionCheckState`, in place of `latestVersionPlatformCheckState`.
+  - A version held back names `acceptedCompiler` and `judgedCompiler`, in place of `acceptedRattle` and `judgedRattle`.
 
   On x86-64 Linux the compiler needs Python 3.11 or later on the `PATH`. Without it, on macOS, and on Arm Linux it runs in Docker, in a small public image.
 
-  An earlier version left the folders `toolchains` and `proof-kits` in `~/.rattlebell`, and the Docker volume `rattlebell-check-<your user ID>`, which no command removes. Delete them once you use no earlier `bell` any more.
+  No command removes the toolchains, the proof kits, and the Docker volume an earlier version left on the machine. Once you use no earlier `bell` any more, delete them by hand; the folders are read-only, so they take their write rights back first:
+
+  ```sh
+  find ~/.rattlebell/toolchains ~/.rattlebell/proof-kits -type d -exec chmod u+w {} +
+  rm -rf ~/.rattlebell/toolchains ~/.rattlebell/proof-kits
+  docker volume rm rattlebell-check-$(id -u)
+  ```
 
 ### Features
 
+- pin the newest release of the compiler with `bell init` (#85)
 - write a `Rattle.json` beside `rattlebell.json` with each install, for the language server of an editor (#85)
 
 ### Fixes
