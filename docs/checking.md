@@ -32,7 +32,7 @@ Each package gets one answer, each after the packages it depends on, the project
   - the compiler rejects a source of the package; see [A rejected source](#a-rejected-source);
   - a package it depends on is refused.
 - `undecided`: the proof did not come to an answer, which says nothing about the package. The timeout of `--timeout` stopped it, the run ended at what it found in another package before it decided this one, or the proof system ended without a verdict, such as for lack of memory. So a refused project can leave its dependencies `undecided`.
-- `uncheckable`: the proof system cannot judge the package, which is no fault found in it. The package declares something the proof system does not check: an axiom, an unproved module, or a [root file](/docs/manifest#root) of another path than the four Rattle takes; or it calls functions of another language where no proof reaches them; or a package it depends on is uncheckable.
+- `uncheckable`: the proof system cannot judge the package, which is no fault found in it. The package uses something the proof system does not check, such as an axiom or an included file, which the answer [names](#the-json-result); or it calls functions of another language where no proof reaches them; or a package it depends on is uncheckable.
 
 For a person, `bell check` prints one line per package, below a refused one a line for each goal, and a count:
 
@@ -144,9 +144,17 @@ With `--json`, the outcome says what the check was made with, and holds one entr
 | `undecided`   | `timed-out`              | `timeoutSeconds`                                                                           |
 | `undecided`   | `not-reached`            | none: the run ended at another package before it decided this one                          |
 | `undecided`   | `no-verdict`             | `message`, with what the proof system said last                                            |
-| `uncheckable` | `setting-unsupported`    | `settings`, what the package declares                                                      |
+| `uncheckable` | `setting-unsupported`    | `settings`, the names below of what the package uses                                       |
 | `uncheckable` | `foreign-call`           | `functionNames`, empty where the proof system does not name them                           |
 | `uncheckable` | `dependency-uncheckable` | `name` and `version` of the dependency                                                     |
+
+The names in `settings`, for what the proof system does not check:
+
+- `axioms` and `unproved`: the manifest [declares](#what-the-proof-declaration-does) an axiom or an unproved module.
+- `root`: the [root file](/docs/manifest#root) has another path than the four Rattle takes.
+- `include`: the code takes in a file with `include_str!` or `include_bytes!`.
+- `language-feature`: the code is valid, but the proofs of the compiler do not support a part of it yet.
+- `global-allocator`: a library sets an allocator of its own.
 
 The lines of the proof system come as events of the kind `compiler-output`; see [JSON output](/docs/json-output).
 
@@ -168,6 +176,6 @@ The `proof` of `rattlebell.json` is what a publisher says about the package; see
 
 ## What runs on the machine
 
-`bell check` runs the tool, the compiler, and the prover of the pinned toolchain, and no program of a package. It copies only the sources of each package: files, never a link, and never a build file.
+`bell check` runs the tool, the compiler, and the prover of the pinned toolchain, and no program of a package. They read copies of the sources of each package, and a link among those is never followed.
 
 The compiler and the prover read those sources with the rights they have, which on x86-64 Linux are those of your user. See [Security](/docs/security#building-and-proving-a-package) for what that means and what to do with a package you do not trust.

@@ -104,7 +104,7 @@ const formatUncheckableCause = (cause: CauseOf<'uncheckable'>): string =>
   switch (cause.kind)
   {
     case 'setting-unsupported':
-      return `uncheckable, since the proof system does not check what it declares: ${cause.settings.join(', ')}`;
+      return `uncheckable, since it uses what the proof system does not check: ${cause.settings.join(', ')}`;
     case 'foreign-call':
     {
       const nameText = cause.functionNames.length === 0 ? '' : `: ${cause.functionNames.join(', ')}`;
