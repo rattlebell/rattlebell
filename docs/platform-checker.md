@@ -1,121 +1,141 @@
 # Platform checker
 
-This page explains how the registry checks a published version: the image it runs, the project it builds there, what keeps a build away from the credentials and the result, what it cannot keep away, and how you run the same check yourself.
+This page explains how the registry checks a published version: the steps of a check, the answers it gives, what keeps a package away from the credentials and the result, what the image of the checker holds, and how you make the same check yourself.
 
-The registry decides each [platform check](/docs/platform-checks) by a verified build. For each check it starts one container of the public image `ghcr.io/rattlebell/checker`, pinned by its digest, and the checker in that container runs `bell check` on a throwaway project.
+The registry decides each [platform check](/docs/platform-checks) by a proof it makes itself, with `cargo-rattle`, the tool each compiler release of the Rattle Foundation carries. For each check it starts one container, and in it the platform checker. The checker is public source, in `apps/checker` of the repository [rattlebell/rattlebell](https://github.com/rattlebell/rattlebell), and the registry builds its image from that source with the `Dockerfile` beside it.
 
 ## What the checker does
 
-The checker starts as root and runs every `bell` command as the user `checker`. One check runs these steps:
+The checker starts as root and makes the proof as the user `checker`. One check runs these steps:
 
-1. It reads its settings from the environment of the container, and loads the check from the registry. The check must still be `pending`, and name the same package, version, and toolchain, its commit and its target, the container was started for.
-2. It writes a throwaway project into the home of `checker`: a private `rattlebell.json` that pins the toolchain of the check with `rattle`, sets `minimumReleaseAgeHours` to `0`, and lists the version under check and every dependency version of the check in `failedProofDependencies`, each at its exact version, with no overrides, and an empty `src/lib.rt`.
-3. It starts a registry origin on the loopback address of the container. The origin answers the archives of packages, toolchains, and proof kits from the storage of the registry, passes the API of the registry on to the registry, and answers everything else with 404. So a check takes the proof kit from that storage too, and never follows the [redirect to GitHub](/docs/toolchains#proof-kits) other downloads of a kit take.
-4. As `checker`, it runs `bell toolchain install --proof-kit` and `bell install` against that origin. This is bell's own install, with its check of each archive against the integrity the index document and the toolchain list name.
-5. It closes the origin, and runs `bell check --json` as `checker`, with a timeout that leaves room for the steps after it.
-6. It kills every process of `checker`, the Bazel server among them.
-7. It reads the one line of JSON `bell check` printed, and stores one answer for the check: `accepted`, `refused` with its refusal, or `undecided`. The answer carries the `provenance` of that line, what the check was made with; see [The JSON result](/docs/checking#the-json-result). An answer without such a line carries none.
+1. It reads its settings from the environment of the container, and takes the toolchain of the compiler under check from the list of the registry. The check ends here, without an answer, when the registry lists no toolchain with a proof kit for that compiler.
+2. It loads the check from the registry, which must be running and name the same package, version, and compiler, and then what the registry lists of the version and of every version below it. The versions below are part of the check, each one exact.
+3. It puts the toolchain in place: the build archive and the proof kit, unpacked into one folder that belongs to root. A folder the image was built with serves as it stands; otherwise both archives come from the storage of the registry, each compared with the integrity the registry lists.
+4. It loads the tarball of every version from that storage and compares it with its integrity. As root, it opens none of them.
+5. It starts itself again as `checker`. This second process unpacks the tarballs, reads each `rattlebell.json`, writes one project in which every package is a crate with its dependencies by path, and runs `cargo-rattle prove` on it, with a deadline that leaves room for the steps after it. The tool gives its full verdict to a program alone, so a library is proved below a small generated program that depends on it and does nothing else.
+6. As root again, it kills every process of `checker`.
+7. It reads the one line the second process printed as text nobody vouches for, and stores one answer for the check.
 
-Every package of the build stands in `failedProofDependencies`, because only an entry there lets a version into a build in every state, a refused one too; see [A version whose proof failed](/docs/platform-checks#a-version-whose-proof-failed). Exact versions leave the resolver one candidate per name, and with no override a graph that contradicts a declared range fails instead of being forced. The answer is the state `bell check` reports for the version under check:
+## The answers
 
-- `accepted` when `bell check` accepts it.
-- `refused` when `bell check` refuses it, by a failed goal, by a dependency refused in the same build, or by an [open assumption](/docs/checking#open-assumptions), and not through a rejected source alone, as below.
-- `undecided` for everything else: `bell check` reports it undecided, or refuses it only through a [rejected source](/docs/checking#a-rejected-source), its own or that of a dependency it builds on, directly or through other refused dependencies, since the registry does not know a rejected source as a refusal; or names another target than the check or none, the toolchain, its proof kit, or a dependency version cannot be installed, the build holds other packages than the check names, `bell check` fails or prints what the checker cannot read, or the time runs out.
+The checker reads the verdict of the tool, its exit status, and the record of what it proved. An output it does not know is never taken for an acceptance.
 
-The registry counts `undecided` and a check with no answer alike: neither is an answer, so an older answer stands; see [The states](/docs/platform-checks#the-states).
+- `accepted`: the verdict is `proved`, and the crates the tool recorded as proved are exactly the crates of the project. The answer names each function of another language the packages declare, since the proof takes its contract on trust, and says where there may be more than it names.
+- `refused`: a goal of the version stayed open, the compiler rejects its source, or a package below it was refused. The answer lists the first open goals, each with its function and its place, and counts all of them, or names the error or the package.
+- `uncheckable`: the tool cannot judge the version, which is no fault found in it. The answer names the cause:
+  - `setting-unsupported`, with the names of the settings: `axioms` and `unproved` for what the [proof](/docs/manifest#proof) of its `rattlebell.json` declares, `root` for a root file the tool does not know, `include` for a file the code includes and the proof cannot read, `language-feature` for valid code the proofs of the compiler do not support yet, and `global-allocator` for a library that sets an allocator of its own, since the program above it sets one too.
+  - `foreign-call`, with the functions of another language its code calls.
+  - `dependency-uncheckable`, with the package below it that is uncheckable.
+- `undecided`: everything else, which is no finding about the version. The time ran out, the tool ended without a verdict or stopped at another package before it covered this one, the compiler met a limit or a fault of its own, or a step before the proof failed.
+
+What a `rattlebell.json` already says needs no proof, so a check whose packages declare axioms or unproved modules, or name an unknown root file, runs none.
+
+These four are the answers of the checker. The fifth state of a check, `pending`, is that of a check that is queued or running; see [The states](/docs/platform-checks#the-states). There you also find which of them let an older answer stand.
+
+Every answer carries its provenance: the integrity of the compiler and of both archives of the toolchain, the name of the proof system with the version of its method, and the version of `bell` in the same commit of the source. Root takes the integrities from the list of the registry, never from the process that read the package.
 
 ## What the log says
 
-The checker prints its log to stdout, one JSON object per line, each with its `time`, the `runId` of the check, and its `event`. Two events tell how long each part took:
+The checker prints its log to stdout, one JSON object per line, each with its `time`, the `runId` of the check, and its `event`. These tell how a check went:
 
-- `command-ended` follows each `bell` command, with its `outcome` and its `durationMs`: the install of the toolchain and its proof kit, the install of the version under check, and `bell check`.
-- `command-stderr` carries each line such a command printed to stderr. One line of `bell check` says how long each part of the [build](/docs/checking#bell-check) took; a check that builds twice prints one for each build.
+- `step-ended` follows each step, `toolchain`, `tarballs`, and `proof`, with its `durationMs`.
+- `prover-stderr` carries each line the process of the proof printed to stderr.
+- `check-undecided` names the reason of an answer without a verdict.
+- `check-answered` names the state and the kind of its cause.
 
 ```json
 {
-  "time": "2026-12-23T17:18:20.114Z",
+  "time": "2026-12-26T00:34:01.486Z",
   "runId": "b0c1",
-  "event": "command-stderr",
-  "command": "bell check --json --timeout 3550",
-  "line": "{\"kind\":\"notice\",\"text\":\"Bazel took 34.6 s: 1.4 s to start, 4.9 s for fetches, 2.5 s for the analysis, 25.8 s for the actions.\"}"
+  "event": "step-ended",
+  "step": "proof",
+  "durationMs": 23637
 }
 ```
 
 ## The isolation
 
-The boundary between the checker and the build is the user ID. The checker runs as root; `bell install`, `bell check`, Bazel, and every build action run as `checker`, with the user ID 10001. It holds three things:
+The boundary between the checker and the package is the user ID. The checker runs as root; what unpacks a tarball, `cargo-rattle`, the compiler, and the prover run as `checker`, with the user ID 10001. It holds four things:
 
-- **The credentials of the task.** They live in the environment of the checker alone. The kernel lets no other user read the environment of a root process, and `checker` starts with a short list of variables: `PATH`, `HOME`, `USER`, `TMPDIR`, `LANG`, `RATTLEBELL_HOME`, and `RATTLEBELL_REGISTRY` for the two installs alone. No credential is written to a file or passed as an argument.
+- **The credentials of the task.** They live in the environment of the checker alone. The kernel lets no other user read the environment of a root process, and `checker` starts with a short list of variables: `PATH`, `HOME`, `USER`, `TMPDIR`, and `LANG`. No credential is written to a file or passed as an argument.
 - **The place of the answer.** Only root writes the answer, and only after every process of `checker` is dead.
-- **The origin.** It is closed before the build starts, so the build cannot fetch an archive through it.
+- **What root runs, and the toolchain.** The checker, Node.js, Python, and the toolchain belong to root, so nothing a check starts can change the compiler or the prover that judges it. In the image, `checker` can write to its home and the folders for temporary files alone.
+- **The other checks.** Each check has a container of its own, so nothing one check leaves behind reaches another.
 
 ## What the container cannot rely on
 
-The container runs without privileges, and two protections need them:
+A proof reads what the publisher wrote, and the authors of `cargo-rattle` leave sources written to deceive the tool [outside of what it defends against](https://github.com/rattle-foundation/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#the-adversary). The process that unpacks a package also reports its answer, and the container reaches the network. So the isolation above is made to hold on its own: whatever a package gets the tool to do can touch the answer of that one check, but not the credentials of the task, the place of the answer, or the toolchain.
 
-- **No user namespaces.** A container without privileges cannot create a user namespace, and Bazel's linux-sandbox needs one. Bazel then falls back to the processwrapper-sandbox, which hides no file and blocks neither the network nor other processes. Bazel names the sandbox it took in its last line, such as `4 processes: 4 processwrapper-sandbox`, and that line lands in the log of each check.
-- **No network isolation.** The container reaches the network, and nothing inside it can keep a build action off it.
-
-So a version that runs code in a build action can change what `bell check` reports, and so make itself accepted. Upstream states that a check of Rattle does not defend against hostile source, dependencies, or build files; see [What runs on the machine](/docs/checking#what-runs-on-the-machine). Under the processwrapper-sandbox any action can do it, through the build events or the output of `bell check`, which run as the same user. Under the linux-sandbox only the proving action of the version itself can, through its own exit and outputs. Under either, such code reaches neither the credentials of the task nor the place of the answer.
+An accepted version proves what its contracts say, and says nothing on whether they say enough. Read the contracts of a package before you rely on them.
 
 ## What the image holds
 
-The image builds from `apps/checker/Dockerfile` of this repository, on `node:24.21.0-trixie-slim` pinned by digest, for linux/amd64. It holds:
+The image builds from `apps/checker/Dockerfile`, on Debian 13 pinned by digest, for linux/amd64. It holds:
 
-- the checker at `/opt/rattlebell/checker.mjs`, which the image starts through `tini` as root;
-- `bell` at `/opt/rattlebell/bell.mjs`, built as the npm package `rattlebell` builds it, with its `package.json` in `/opt/rattlebell/bell/`, and as `bell` on the `PATH`;
-- Bazelisk as `/usr/local/bin/bazel`, the linux_amd64 binary of the npm package `@bazel/bazelisk`, with its licence at `/opt/bazelisk/LICENSE`;
-- Bazel 9.3.1 in the Bazelisk cache of `checker`, downloaded when the image was built and checked against its SHA-256, so a Rattle tree that names 9.3.1 in its `.bazelversion` needs no download of Bazel;
-- `g++`, `unzip`, and `zip`, which [Bazel's Linux install guide](https://bazel.build/install/ubuntu) asks for, `ca-certificates`, and `tini`;
+- the checker at `/opt/rattlebell/checker.mjs`, which the image starts through `tini` as root, and the executable of Node.js 24 that runs it;
+- Python 3.13, since `cargo-rattle` needs Python 3.11 or later;
 - the user `checker`, with the user ID and group ID 10001 and the home `/home/checker`;
-- `LICENSE` and `NOTICE` of rattlebell, and the notices of the packages bundled into bell and into the checker, as `THIRD-PARTY-NOTICES-bell` and `THIRD-PARTY-NOTICES-checker`, all in `/opt/rattlebell/`.
+- `LICENSE` and `NOTICE` of rattlebell, the licence of Node.js as `LICENSE-node`, and the notices of the packages bundled into the checker as `THIRD-PARTY-NOTICES`, all in `/opt/rattlebell/`.
 
-It holds no Bazel modules and no Bazel rc. Each check downloads the Bazel modules the `MODULE.bazel` of the Rattle tree names, unless the proof kit carries them, but not the Rust toolchain of Rattle's prover, which no step runs; see [What Bazel downloads](/docs/checking#what-bazel-downloads). Bazel takes its default strategy, which takes the linux-sandbox wherever the kernel allows it.
+It holds no compiler, no `bell`, and no setuid or setgid binary.
 
-The registry names the digest it pins. The label `org.opencontainers.image.revision` of the image names the commit it was built from.
+The command `prepare-toolchain <compiler>` of the checker puts the toolchain of a compiler into an image that builds on this one, so no check has to download it. It takes the archives from the public routes of the registry, compares them with the integrities the registry lists, and needs no credential. The toolchain takes about 3.3 GB on the disk.
 
-## Running the same check
+Build the image yourself at the root of the repository. The build needs neither the history of git nor a secret:
 
-Run the check of a version yourself, with the image or with your own `bell`. Make a folder with a `rattlebell.json` that lists the version at its exact version in `failedProofDependencies`, holds no release age back, and pins the toolchain of the check:
+```sh
+docker build --platform linux/amd64 --file apps/checker/Dockerfile --tag rattlebell-checker .
+```
+
+## Making the same check
+
+You need neither the registry nor the image to make the proof of a check: the release of the Rattle Foundation makes it. It runs on Linux on x86-64 with AVX2, and needs Python 3.11 or later and 4 GB of free disk space. This example proves `bell_example_shout` 0.1.1 together with `bell_example_greeting` 0.1.1, the one package below it.
+
+Download the release of the compiler the check names, and compare its files with their checksums:
+
+```sh
+curl -fLO https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.3/rattle-x86_64-linux.tar.xz
+tar -xf rattle-x86_64-linux.tar.xz
+(cd rattle-x86_64-linux && sha256sum --check --quiet SHA256SUMS)
+```
+
+Unpack the version and each version below it, at the exact versions of the check, into a folder of its name. Add a program that does nothing, which stands above the library:
+
+```sh
+mkdir -p project/bell_example_greeting project/bell_example_shout project/proof_root/src
+curl -fsSL https://rattlebell.com/registry/tarballs/bell_example_greeting/0.1.1.tgz | tar -xz -C project/bell_example_greeting
+curl -fsSL https://rattlebell.com/registry/tarballs/bell_example_shout/0.1.1.tgz | tar -xz -C project/bell_example_shout
+echo 'fn main() {}' > project/proof_root/src/main.rt
+```
+
+Write `project/Rattle.json`, which names every crate with its folder and what it depends on:
 
 ```json
 {
-  "name": "platform_check_root",
-  "version": "0.0.0",
-  "description": "The check of one version.",
-  "license": "Apache-2.0",
-  "private": true,
-  "minimumReleaseAgeHours": 0,
-  "rattle": "0123456789abcdef0123456789abcdef01234567",
-  "failedProofDependencies": {
-    "file_path": "1.2.0"
+  "name": "bell_example_shout",
+  "version": "0.1.1",
+  "crates": {
+    "bell_example_greeting": { "path": "bell_example_greeting", "deps": ["std"] },
+    "bell_example_shout": { "path": "bell_example_shout", "deps": ["std", "bell_example_greeting"] },
+    "proof_root": { "path": "proof_root", "deps": ["std", "bell_example_shout"] }
   }
 }
 ```
 
-Add an empty `src/lib.rt`. To build with the versions the registry checked below it, list each of them the same way.
-
-With your own `bell`, in that folder:
+A package whose root file is `src/main.rt` is a program itself, so leave `proof_root` out for it. Then prove the project, with the options the checker passes:
 
 ```sh
-bell toolchain install --proof-kit
-bell install
-bell check
+cd project
+python3 -I ../rattle-x86_64-linux/cargo-rattle prove --no-unfold --no-values --offline \
+  --compiler ../rattle-x86_64-linux --message-format json
 ```
 
-On macOS and on Linux on a processor other than x86-64, that `bell check` runs Bazel in this same image, pinned by a digest of its own; see [Check in Docker](/docs/checking#check-in-docker).
+The proof of this example takes about half a minute. Its last line on stdout gives the verdict:
 
-With the image, run each command as `checker`. Each run starts from the image again, so keep the project and the store of bell in folders of the machine, here `project` and `store`, both given to the user ID 10001, since `checker` writes into them:
-
-```sh
-docker run --rm --user checker --env HOME=/home/checker \
-  --volume "$PWD/project:/home/checker/project" --volume "$PWD/store:/home/checker/.rattlebell" \
-  --workdir /home/checker/project \
-  --entrypoint bell ghcr.io/rattlebell/checker@sha256:<digest> toolchain install --proof-kit
+```text
+{"reason":"prove-finished","version":1,"verdict":"proved","exit_status":0,"goals":0,"errors":0,"message":null}
 ```
 
-Then the same with `install`, and with `check`. The check needs the network for the Bazel modules of the Rattle tree, unless the proof kit carries them.
+The tool names each open goal and each error in a line of its own before that one. The file `target/prove/record.json` lists the crates the verdict covers under `programs`, and `compiler_sha256`, the SHA-256 of the compiler, which the provenance of a check names as the integrity of the compiler. For an `accepted`, the crates must be all of your `Rattle.json`.
 
-A toolchain the registry lists without a proof kit ends `bell toolchain install --proof-kit` with `proof-kit-not-found`. For such a toolchain the checker answers `undecided`, and you run the check with a Rattle tree of your own in `RATTLE_HOME` and `bell toolchain install` without `--proof-kit`; see [The Rattle tree](/docs/checking#the-rattle-tree). Mount the tree into the container and pass `--env RATTLE_HOME=<its path in the container>`. The machine and the cost are those of any check; see [The machine](/docs/checking#the-machine).
-
-Your own install downloads the kit as any other does, from GitHub or from the registry, so it can also end with `proof-kit-unavailable`, which says nothing about the check of the platform; run it again later.
+The checker hands the tool less of a package than its tarball holds: the folder `src`, and the `.antt` files of `specs`, `lemmas`, and `proofs`, without any file of Bazel. When the tool stops on another file of a package, delete that file and prove again.

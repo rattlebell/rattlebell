@@ -11,7 +11,3 @@
 **/.env.*
 **/.DS_Store
 **/.rattlebell
-# The build of apps/cli writes these into the package; the image takes them from the build stage.
-apps/cli/LICENSE
-apps/cli/NOTICE
-apps/cli/THIRD-PARTY-NOTICES
