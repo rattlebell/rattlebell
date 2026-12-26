@@ -1,7 +1,8 @@
 import type { CompilerIdentity } from './compilers.ts';
-import type { ImportedToolchain, ListedArchive, ToolchainBuild } from './listed-toolchains.ts';
+import type { ImportedToolchain, ListedArchive, ListedToolchain, ToolchainBuild } from './listed-toolchains.ts';
 import type { Integrity } from './versions.ts';
 
+import { buildSpecAnthropicCompiler } from './compilers.fixtures.ts';
 import { integritySchema } from './versions.ts';
 
 // A letter of base64 gives an integrity of its own.
@@ -19,10 +20,20 @@ export const buildSpecToolchainBuild = (id: string, finishedAt = '2026-12-21T10:
   return { id: id, availabilityZone: 'zone-a', cpuModel: 'Test CPU', finishedAt: finishedAt };
 };
 
+export const specBuiltToolchain: ListedToolchain = {
+  kind: 'built',
+  compiler: buildSpecAnthropicCompiler(),
+  archive: { integrity: buildSpecIntegrity('t'), sizeBytes: 104_857_600 },
+  builds: [buildSpecToolchainBuild('run-1'), buildSpecToolchainBuild('run-2')],
+  verifiedAt: '2026-12-19T10:00:00.000Z',
+};
+
 // A toolchain imported from a release, whose rebuild has not finished.
 export const buildSpecImportedToolchain = (params: {
   compiler: CompilerIdentity;
   importedAt: string;
+  // SPEC_BUILD_ARCHIVE when left out.
+  build?: ListedArchive;
   // null lists the toolchain without a kit.
   proofKit: ListedArchive | null;
 }): ImportedToolchain =>
@@ -31,7 +42,7 @@ export const buildSpecImportedToolchain = (params: {
     kind: 'imported',
     compiler: params.compiler,
     compilerIntegrity: SPEC_COMPILER_INTEGRITY,
-    archives: { build: SPEC_BUILD_ARCHIVE, proofKit: params.proofKit },
+    archives: { build: params.build ?? SPEC_BUILD_ARCHIVE, proofKit: params.proofKit },
     upstreamArchive: {
       url: 'https://github.com/rattle-foundation/rattle/releases/download/release.tar.zst',
       integrity: buildSpecIntegrity('u'),

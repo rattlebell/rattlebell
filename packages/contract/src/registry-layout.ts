@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { CompilerArchive, ListedProofKitArchive, ProofKitArchive } from './listed-toolchains.ts';
+import type { CompilerArchive, ListedCompilerArchive, ProofKitArchive } from './listed-toolchains.ts';
 import type { PackageName } from './names.ts';
 import type { ListedProofKit, ProofKitIdentity, RattleRevision, ToolchainTarget } from './toolchains.ts';
 import type { Integrity, Version } from './versions.ts';
@@ -179,9 +179,9 @@ const isSameReleaseAsset = (
     && asset.digest === `sha256:${integrityToHexDigest(archive.integrity)}`;
 };
 
-// The tag of the release that holds the archive of the kit as its one asset: `proof-kit@`, the key of the compiler, and
-// the SHA-256 of the kit, joined by the @ that parts the key too. So a kit packed anew takes a new release, and the
-// bytes behind a tag never change.
+// The tag of the release that holds the kit and, beside it, the build archive of its compiler: `proof-kit@`, the key of
+// the compiler, and the SHA-256 of the kit, joined by the @ that parts the key too. So a kit packed anew takes a new
+// release, and the bytes of the kit behind a tag never change; the tag fixes those of the kit alone.
 export const buildCompilerProofKitReleaseTag = (proofKit: ProofKitArchive): string =>
 {
   return `${proofKit.kind}@${formatCompilerKey(proofKit.compiler)}@${integrityToHexDigest(proofKit.integrity)}`;
@@ -200,9 +200,9 @@ export const isCompilerProofKitReleaseTag = (tag: string): boolean =>
 };
 
 // Without the key of the compiler, since GitHub rewrites an @ in the name of an asset.
-export const buildCompilerProofKitReleaseAssetName = (proofKit: ProofKitArchive): string =>
+export const buildCompilerProofKitReleaseAssetName = (archive: CompilerArchive): string =>
 {
-  return `${proofKit.kind}-${integrityToHexDigest(proofKit.integrity)}${archivePathForms.compilerArchive.extension}`;
+  return `${archive.kind}-${integrityToHexDigest(archive.integrity)}${archivePathForms.compilerArchive.extension}`;
 };
 
 export const buildCompilerProofKitReleaseAssetUrl = (proofKit: ProofKitArchive): string =>
@@ -213,18 +213,16 @@ export const buildCompilerProofKitReleaseAssetUrl = (proofKit: ProofKitArchive):
   );
 };
 
-// Whether an asset holds the bytes of the kit. The publisher asks before it publishes a release and the registry before
-// it sends a download there, so what one accepts the other accepts.
-export const isCompilerProofKitReleaseAsset = (kit: ListedProofKitArchive, asset: ReleaseAsset): boolean =>
+// Whether an asset holds the bytes of the archive, the kit or the build archive beside it. The publisher asks before it
+// publishes a release and the registry before it sends a download there, so what one accepts the other accepts.
+export const isCompilerProofKitReleaseAsset = (archive: ListedCompilerArchive, asset: ReleaseAsset): boolean =>
 {
   return isSameReleaseAsset(asset, {
-    name: buildCompilerProofKitReleaseAssetName(kit),
-    sizeBytes: kit.sizeBytes,
-    integrity: kit.integrity,
+    name: buildCompilerProofKitReleaseAssetName(archive),
+    sizeBytes: archive.sizeBytes,
+    integrity: archive.integrity,
   });
 };
-
-const PROOF_KIT_RELEASE_TAG_PREFIX = 'proof-kit-';
 
 // The tag of the release that holds the archive of the kit as its one asset. The SHA-256 of the kit stands in it, so a
 // rebuilt kit takes a new release, and the bytes behind a tag never change.
@@ -233,24 +231,7 @@ export const buildProofKitReleaseTag = (proofKit: ProofKitIdentity): string =>
 {
   const digest = integrityToHexDigest(proofKit.proofKitIntegrity);
 
-  return `${PROOF_KIT_RELEASE_TAG_PREFIX}${proofKit.target}-${proofKit.rattle}-${digest}`;
-};
-
-// Whether buildProofKitReleaseTag builds the tag for some kit. The publisher of the kits deletes a release of such a tag
-// once the registry lists no kit of it, and touches no other release. A tag of a target or a commit form this code does
-// not know is no such tag, since the list of the toolchains drops the entries this code does not know too.
-/** @deprecated Replaced by isCompilerProofKitReleaseTag. */
-export const isProofKitReleaseTag = (tag: string): boolean =>
-{
-  if (!tag.startsWith(PROOF_KIT_RELEASE_TAG_PREFIX))
-  {
-    return false;
-  }
-
-  // A target may hold a hyphen itself, the commit and the SHA-256 never do.
-  const match = /^(.+)-([^-]+)-([^-]+)$/u.exec(tag.slice(PROOF_KIT_RELEASE_TAG_PREFIX.length));
-
-  return match !== null && archivePathForms.proofKit.segmentsSchema.safeParse(match.slice(1)).success;
+  return `proof-kit-${proofKit.target}-${proofKit.rattle}-${digest}`;
 };
 
 /** @deprecated Replaced by buildCompilerProofKitReleaseAssetName. */

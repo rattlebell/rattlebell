@@ -146,22 +146,37 @@ export type CompilerArchive = {
 
 export type ProofKitArchive = CompilerArchive & { kind: 'proof-kit'; };
 
-export type ListedProofKitArchive = ProofKitArchive & { sizeBytes: number; };
+export type ListedCompilerArchive = CompilerArchive & { sizeBytes: number; };
+
+export type ListedProofKitArchive = ProofKitArchive & ListedCompilerArchive;
+
+// The archives of a toolchain, each with the names it is served by; a null kit is one the registry does not hold.
+export const getCompilerArchives = (
+  toolchain: ImportedToolchain,
+): { build: ListedCompilerArchive; proofKit: ListedProofKitArchive | null; } =>
+{
+  const { build, proofKit } = toolchain.archives;
+
+  return {
+    build: {
+      compiler: toolchain.compiler,
+      kind: 'build',
+      integrity: build.integrity,
+      sizeBytes: build.sizeBytes,
+    },
+    proofKit: proofKit === null ? null : {
+      compiler: toolchain.compiler,
+      kind: 'proof-kit',
+      integrity: proofKit.integrity,
+      sizeBytes: proofKit.sizeBytes,
+    },
+  };
+};
 
 export const listProofKitArchives = (toolchains: ListedToolchain[]): ListedProofKitArchive[] =>
 {
-  return toolchains.flatMap((toolchain) =>
-  {
-    if (toolchain.kind !== 'imported' || toolchain.archives.proofKit === null)
-    {
-      return [];
-    }
-
-    return [{
-      compiler: toolchain.compiler,
-      kind: 'proof-kit',
-      integrity: toolchain.archives.proofKit.integrity,
-      sizeBytes: toolchain.archives.proofKit.sizeBytes,
-    }];
-  });
+  return toolchains
+    .filter((toolchain) => toolchain.kind === 'imported')
+    .map((toolchain) => getCompilerArchives(toolchain).proofKit)
+    .filter((proofKit) => proofKit !== null);
 };

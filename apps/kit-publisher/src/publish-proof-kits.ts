@@ -1,9 +1,9 @@
 import type { RegistryClient } from '@rattlebell/contract/client';
-import type { Result } from '@rattlebell/contract/errors';
-import type { ListedProofKit } from '@rattlebell/contract/toolchains';
+import type { BellResult, Result } from '@rattlebell/contract/errors';
+import type { ListedCompilerArchive, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 
 import type { RunGh } from './gh.ts';
-import type { ProofKitReleasePlan } from './release-plan.ts';
+import type { ProofKitRelease, ProofKitReleasePlan, ProofKitReleasePlanFailure } from './release-plan.ts';
 import type { RunReport } from './run-report.ts';
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -11,25 +11,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { toArchiveStream } from '@rattlebell/archive/archive-stream';
-import { proofKitArchiveRules } from '@rattlebell/archive/proof-kit-rules';
+import { compilerArchiveRules } from '@rattlebell/archive/compiler-archive-rules';
 import { spoolVerifiedArchive } from '@rattlebell/archive/unpack';
-import {
-  buildProofKitReleaseAssetName,
-  buildProofKitReleaseTag,
-  isProofKitReleaseAsset,
-} from '@rattlebell/contract/registry-layout';
+import { buildCompilerProofKitReleaseAssetName } from '@rattlebell/contract/registry-layout';
 import { PUBLIC_REPOSITORY } from '@rattlebell/contract/site';
-import { listProofKits } from '@rattlebell/contract/toolchains';
 
 import { loadRepositoryReleases } from './gh.ts';
-import { planProofKitReleases } from './release-plan.ts';
+import { hasEveryArchive, listTooLargeArchives, planProofKitReleases } from './release-plan.ts';
 import { buildReleaseBody, buildReleaseTitle } from './release-text.ts';
 import { formatRunReport } from './run-report.ts';
 
 const repository = `${PUBLIC_REPOSITORY.owner}/${PUBLIC_REPOSITORY.name}`;
 
 export type KitPublisherEffects = {
-  registry: Pick<RegistryClient, 'toolchains' | 'fetchProofKitArchive'>;
+  registry: Pick<RegistryClient, 'toolchains' | 'fetchCompilerArchive'>;
   runGh: RunGh;
   writeLine: (line: string) => void;
 };
@@ -39,63 +34,99 @@ export type KitPublisherRunEnd = 'complete' | 'faulty';
 
 type RunStep = () => Promise<RunReport>;
 
-// Every delete of the run stands on this plan, so it exists only once the list of the registry answered and parsed.
-const loadReleasePlan = async (effects: KitPublisherEffects): Promise<Result<ProofKitReleasePlan, string>> =>
+const planFailureReports: Record<ProofKitReleasePlanFailure, RunReport> = {
+  'before-first-import': {
+    level: 'warning',
+    message: 'The registry lists no imported toolchain yet, so this run changes no release.',
+  },
+  'untrusted-list': {
+    level: 'error',
+    message:
+      `The registry lists no imported toolchain, but ${repository} holds a release of a proof kit, so the list is at fault and this run changes no release.`,
+  },
+};
+
+const loadListedToolchains = async (effects: KitPublisherEffects): Promise<Result<ListedToolchain[], string>> =>
 {
-  const list = await effects.registry.toolchains.listToolchains({});
+  const list = await effects.registry.toolchains.getToolchainList({});
 
-  if (!list.success)
+  if (list.success)
   {
-    return { success: false, error: `The list of toolchains did not load: ${list.error.message}` };
+    return { success: true, value: list.value.toolchains };
   }
 
-  // The registry never withdraws every toolchain at once, so an empty list is a fault of it.
-  if (list.value.toolchains.length === 0)
+  // A registry that does not serve the list yet has imported no toolchain, which the plan judges.
+  if (list.error.code === 'not-found')
   {
-    return { success: false, error: 'The registry lists no toolchain at all, so this run changes no release.' };
+    return { success: true, value: [] };
   }
 
-  const kits = listProofKits(list.value.toolchains);
+  return { success: false, error: `The list of toolchains did not load: ${list.error.message}` };
+};
+
+// Every delete of the run stands on this plan, so it exists only once the list of the registry answered and parsed.
+const loadReleasePlan = async (effects: KitPublisherEffects): Promise<Result<ProofKitReleasePlan, RunReport>> =>
+{
+  const toolchains = await loadListedToolchains(effects);
+
+  if (!toolchains.success)
+  {
+    return { success: false, error: { level: 'error', message: toolchains.error } };
+  }
 
   const releases = await loadRepositoryReleases(effects.runGh, repository);
 
   if (!releases.success)
   {
-    return { success: false, error: `The releases of ${repository} did not load: ${releases.error}` };
+    const message = `The releases of ${repository} did not load: ${releases.error}`;
+
+    return { success: false, error: { level: 'error', message: message } };
   }
 
-  return { success: true, value: planProofKitReleases({ kits: kits, releases: releases.value }) };
+  const plan = planProofKitReleases({ toolchains: toolchains.value, releases: releases.value });
+
+  if (!plan.success)
+  {
+    return { success: false, error: planFailureReports[plan.error] };
+  }
+
+  return plan;
 };
 
-const discardDraft = async (runGh: RunGh, tag: string): Promise<RunReport> =>
+const runGhStep = async (params: { runGh: RunGh; args: string[]; successMessage: string; }): Promise<RunReport> =>
 {
-  // No --cleanup-tag, since the tag of a draft does not exist yet.
-  const deletion = await runGh(['release', 'delete', tag, '--repo', repository, '--yes']);
+  const result = await params.runGh(params.args);
 
-  if (!deletion.success)
+  if (!result.success)
   {
-    return { level: 'error', message: deletion.error };
+    return { level: 'error', message: result.error };
   }
 
-  return { level: 'info', message: `Discarded the draft ${tag}, which an earlier run left.` };
+  return { level: 'info', message: params.successMessage };
 };
 
-const withdrawRelease = async (runGh: RunGh, tag: string): Promise<RunReport> =>
+const discardDraft = (runGh: RunGh, tag: string): Promise<RunReport> =>
 {
-  const deletion = await runGh(['release', 'delete', tag, '--repo', repository, '--yes', '--cleanup-tag']);
+  return runGhStep({
+    runGh: runGh,
+    // No --cleanup-tag, since the tag of a draft does not exist yet.
+    args: ['release', 'delete', tag, '--repo', repository, '--yes'],
+    successMessage: `Discarded the draft ${tag}, which an earlier run left.`,
+  });
+};
 
-  if (!deletion.success)
-  {
-    return { level: 'error', message: deletion.error };
-  }
-
-  return { level: 'info', message: `Withdrew the release ${tag}, whose kit the registry no longer lists.` };
+const withdrawRelease = (runGh: RunGh, tag: string): Promise<RunReport> =>
+{
+  return runGhStep({
+    runGh: runGh,
+    args: ['release', 'delete', tag, '--repo', repository, '--yes', '--cleanup-tag'],
+    successMessage: `Withdrew the release ${tag}, whose kit the registry no longer lists.`,
+  });
 };
 
 // Every call of gh names a release by its tag alone, so the draft must also be the only release of the tag.
-const hasVerifiedDraft = async (runGh: RunGh, kit: ListedProofKit): Promise<Result<boolean, string>> =>
+const hasVerifiedDraft = async (runGh: RunGh, release: ProofKitRelease): Promise<Result<boolean, string>> =>
 {
-  const tag = buildProofKitReleaseTag(kit);
   const releases = await loadRepositoryReleases(runGh, repository);
 
   if (!releases.success)
@@ -103,37 +134,35 @@ const hasVerifiedDraft = async (runGh: RunGh, kit: ListedProofKit): Promise<Resu
     return releases;
   }
 
-  const [release, ...otherReleases] = releases.value.filter((candidate) => candidate.tag === tag);
-  const verified = release !== undefined
+  const [draft, ...otherReleases] = releases.value.filter((candidate) => candidate.tag === release.tag);
+  const verified = draft !== undefined
     && otherReleases.length === 0
-    && release.isDraft
-    && release.assets.some((asset) => isProofKitReleaseAsset(kit, asset));
+    && draft.isDraft
+    && hasEveryArchive(draft, release);
 
   return { success: true, value: verified };
 };
 
-const publishVerifiedArchive = async (params: {
+const publishVerifiedArchives = async (params: {
   runGh: RunGh;
-  kit: ListedProofKit;
-  archiveFilePath: string;
+  release: ProofKitRelease;
+  archiveFilePaths: string[];
   bodyFilePath: string;
 }): Promise<RunReport> =>
 {
-  const tag = buildProofKitReleaseTag(params.kit);
-
-  await writeFile(params.bodyFilePath, buildReleaseBody(params.kit));
+  await writeFile(params.bodyFilePath, buildReleaseBody(params.release));
 
   const creation = await params.runGh([
     'release',
     'create',
-    tag,
-    params.archiveFilePath,
+    params.release.tag,
+    ...params.archiveFilePaths,
     '--repo',
     repository,
     '--draft',
     '--latest=false',
     '--title',
-    buildReleaseTitle(params.kit),
+    buildReleaseTitle(params.release),
     '--notes-file',
     params.bodyFilePath,
   ]);
@@ -143,7 +172,7 @@ const publishVerifiedArchive = async (params: {
     return { level: 'error', message: creation.error };
   }
 
-  const verification = await hasVerifiedDraft(params.runGh, params.kit);
+  const verification = await hasVerifiedDraft(params.runGh, params.release);
 
   if (!verification.success)
   {
@@ -155,81 +184,119 @@ const publishVerifiedArchive = async (params: {
     return {
       level: 'error',
       message:
-        `GitHub holds no single draft ${tag} with the name, the size, and the SHA-256 of the kit, so it stays unpublished; the next run makes it anew.`,
+        `GitHub holds no single draft ${params.release.tag} with the name, the size, and the SHA-256 of each of its archives, so it stays unpublished; the next run makes it anew.`,
     };
   }
 
-  const publication = await params.runGh([
-    'release',
-    'edit',
-    tag,
-    '--repo',
-    repository,
-    '--draft=false',
-    '--latest=false',
-  ]);
-
-  if (!publication.success)
-  {
-    return { level: 'error', message: publication.error };
-  }
-
-  return { level: 'info', message: `Published ${tag}.` };
+  return runGhStep({
+    runGh: params.runGh,
+    args: ['release', 'edit', params.release.tag, '--repo', repository, '--draft=false', '--latest=false'],
+    successMessage: `Published ${params.release.tag}.`,
+  });
 };
 
-const copyKitIntoRelease = async (params: {
+// Answers the path of the verified file.
+const downloadArchive = async (params: {
   effects: KitPublisherEffects;
-  kit: ListedProofKit;
+  archive: ListedCompilerArchive;
   workFolderPath: string;
-}): Promise<RunReport> =>
+}): Promise<BellResult<string>> =>
 {
-  const tag = buildProofKitReleaseTag(params.kit);
-  const answer = await params.effects.registry.fetchProofKitArchive(params.kit);
+  const assetName = buildCompilerProofKitReleaseAssetName(params.archive);
+  const answer = await params.effects.registry.fetchCompilerArchive(params.archive);
 
   if (!answer.success)
   {
-    // The registry may close the kits for part of the day, and a later run copies this one.
-    const level = answer.error.code === 'proof-kit-unavailable' ? 'warning' : 'error';
-
-    return { level: level, message: `${tag} is not published: ${answer.error.message}` };
+    return answer;
   }
 
-  const stream = toArchiveStream({ response: answer.value, archiveText: 'the archive of the proof kit' });
+  const stream = toArchiveStream({ response: answer.value, archiveText: `the archive ${assetName}` });
 
   if (!stream.success)
   {
-    return { level: 'error', message: `${tag} is not published: ${stream.error.message}` };
+    return stream;
   }
 
-  const archiveFilePath = join(params.workFolderPath, buildProofKitReleaseAssetName(params.kit));
+  const archiveFilePath = join(params.workFolderPath, assetName);
   const spooled = await spoolVerifiedArchive({
     stream: stream.value,
     archiveFilePath: archiveFilePath,
-    expectedIntegrity: params.kit.proofKitIntegrity,
-    expectedSizeBytes: params.kit.sizeBytes,
-    rules: proofKitArchiveRules,
+    expectedIntegrity: params.archive.integrity,
+    expectedSizeBytes: params.archive.sizeBytes,
+    rules: compilerArchiveRules[params.archive.kind],
   });
 
   if (!spooled.success)
   {
-    return { level: 'error', message: `${tag} is not published: ${spooled.error.message}` };
+    return spooled;
   }
 
-  return publishVerifiedArchive({
+  return { success: true, value: archiveFilePath };
+};
+
+// Answers the paths of the verified files in the order of the archives, or the report of why the release is not
+// published.
+const downloadArchives = async (params: {
+  effects: KitPublisherEffects;
+  release: ProofKitRelease;
+  workFolderPath: string;
+}): Promise<Result<string[], RunReport>> =>
+{
+  const archiveFilePaths: string[] = [];
+
+  // One after the other, so a fault of the small build archive spares the download of the kit.
+  for (const archive of params.release.archives)
+  {
+    const download = await downloadArchive({
+      effects: params.effects,
+      archive: archive,
+      workFolderPath: params.workFolderPath,
+    });
+
+    if (!download.success)
+    {
+      // The registry may close the archives for part of the day, and a later run copies this kit.
+      const level = download.error.code === 'toolchain-unavailable' ? 'warning' : 'error';
+      const assetName = buildCompilerProofKitReleaseAssetName(archive);
+      const message = `${params.release.tag} is not published for want of ${assetName}: ${download.error.message}`;
+
+      return { success: false, error: { level: level, message: message } };
+    }
+
+    archiveFilePaths.push(download.value);
+  }
+
+  return { success: true, value: archiveFilePaths };
+};
+
+const copyArchivesIntoRelease = async (params: {
+  effects: KitPublisherEffects;
+  release: ProofKitRelease;
+  workFolderPath: string;
+}): Promise<RunReport> =>
+{
+  const downloads = await downloadArchives(params);
+
+  if (!downloads.success)
+  {
+    return downloads.error;
+  }
+
+  return publishVerifiedArchives({
     runGh: params.effects.runGh,
-    kit: params.kit,
-    archiveFilePath: archiveFilePath,
+    release: params.release,
+    archiveFilePaths: downloads.value,
     bodyFilePath: join(params.workFolderPath, 'release.md'),
   });
 };
 
-const publishProofKit = async (effects: KitPublisherEffects, kit: ListedProofKit): Promise<RunReport> =>
+const publishProofKit = async (effects: KitPublisherEffects, release: ProofKitRelease): Promise<RunReport> =>
 {
   const workFolderPath = await mkdtemp(join(tmpdir(), 'rattlebell-kit-publisher-'));
 
   try
   {
-    return await copyKitIntoRelease({ effects: effects, kit: kit, workFolderPath: workFolderPath });
+    return await copyArchivesIntoRelease({ effects: effects, release: release, workFolderPath: workFolderPath });
   }
   finally
   {
@@ -237,28 +304,27 @@ const publishProofKit = async (effects: KitPublisherEffects, kit: ListedProofKit
   }
 };
 
-const planToReports = (plan: ProofKitReleasePlan): RunReport[] =>
+const buildTooLargeReport = (release: ProofKitRelease): RunReport =>
 {
-  const tooLargeReports = plan.tooLargeKits.map((kit): RunReport =>
+  const archiveTexts = listTooLargeArchives(release).map((archive) =>
   {
-    const tag = buildProofKitReleaseTag(kit);
+    return `${buildCompilerProofKitReleaseAssetName(archive)} with ${archive.sizeBytes} bytes`;
+  }).join(', ');
 
-    return {
-      level: 'warning',
-      message:
-        `${tag} is not published: its ${kit.sizeBytes} bytes are more than an asset of GitHub holds, so the registry keeps serving it.`,
-    };
-  });
-  const mismatchReports = plan.mismatchedReleaseTags.map((tag): RunReport =>
-  {
-    return {
-      level: 'error',
-      message:
-        `The published release ${tag} holds no asset with the name, the size, and the SHA-256 of its kit. No run overwrites a published release: find out how it changed, then delete it with its tag, and the next run publishes it anew.`,
-    };
-  });
+  return {
+    level: 'warning',
+    message:
+      `${release.tag} is not published, since GitHub takes no asset of 2 GiB or more: ${archiveTexts}. The registry keeps serving the kit.`,
+  };
+};
 
-  return [...tooLargeReports, ...mismatchReports];
+const buildMismatchReport = (tag: string): RunReport =>
+{
+  return {
+    level: 'error',
+    message:
+      `The published release ${tag} lacks an asset with the name, the size, and the SHA-256 of one of its archives. No run overwrites a published release: find out how the release or the list of the registry changed, then delete the release with its tag, and the next run publishes it anew.`,
+  };
 };
 
 // The drafts go first, so the draft a kit gets is the only one of its tag, and the copies last, so a slow one delays no
@@ -268,8 +334,13 @@ const planToSteps = (effects: KitPublisherEffects, plan: ProofKitReleasePlan): R
   return [
     ...plan.draftTagsToDiscard.map((tag): RunStep => () => discardDraft(effects.runGh, tag)),
     ...plan.releaseTagsToWithdraw.map((tag): RunStep => () => withdrawRelease(effects.runGh, tag)),
-    ...plan.kitsToPublish.map((kit): RunStep => () => publishProofKit(effects, kit)),
+    ...plan.releasesToPublish.map((release): RunStep => () => publishProofKit(effects, release)),
   ];
+};
+
+const toRunEnd = (reports: RunReport[]): KitPublisherRunEnd =>
+{
+  return reports.some((report) => report.level === 'error') ? 'faulty' : 'complete';
 };
 
 // Brings the releases of the proof kits in line with the list of the registry, and writes one line per outcome.
@@ -279,12 +350,15 @@ export const publishProofKits = async (effects: KitPublisherEffects): Promise<Ki
 
   if (!plan.success)
   {
-    effects.writeLine(formatRunReport({ level: 'error', message: plan.error }));
+    effects.writeLine(formatRunReport(plan.error));
 
-    return 'faulty';
+    return toRunEnd([plan.error]);
   }
 
-  const reports = planToReports(plan.value);
+  const reports = [
+    ...plan.value.tooLargeReleases.map(buildTooLargeReport),
+    ...plan.value.mismatchedReleaseTags.map(buildMismatchReport),
+  ];
 
   for (const report of reports)
   {
@@ -300,5 +374,5 @@ export const publishProofKits = async (effects: KitPublisherEffects): Promise<Ki
     reports.push(report);
   }
 
-  return reports.some((report) => report.level === 'error') ? 'faulty' : 'complete';
+  return toRunEnd(reports);
 };

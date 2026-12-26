@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ListedToolchain } from './listed-toolchains.ts';
-
 import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from './compilers.fixtures.ts';
 import {
   buildSpecImportedToolchain,
@@ -10,9 +8,11 @@ import {
   SPEC_BUILD_ARCHIVE,
   SPEC_COMPILER_INTEGRITY,
   SPEC_PROOF_KIT_ARCHIVE,
+  specBuiltToolchain,
 } from './listed-toolchains.fixtures.ts';
 import {
   findNewestInstallableToolchain,
+  getCompilerArchives,
   getRebuildState,
   getToolchainIntegrities,
   listProofKitArchives,
@@ -33,21 +33,18 @@ const toolchainWithoutKit = buildSpecImportedToolchain({
   proofKit: null,
 });
 
-const builtToolchain: ListedToolchain = {
-  kind: 'built',
-  compiler: buildSpecAnthropicCompiler(),
-  archive: { integrity: buildSpecIntegrity('t'), sizeBytes: 104_857_600 },
-  builds: [buildSpecToolchainBuild('run-1'), buildSpecToolchainBuild('run-2')],
-  verifiedAt: '2026-12-19T10:00:00.000Z',
-};
-
 describe('toolchainListSchema', () =>
 {
   it('keeps an imported toolchain, one without a kit, one with its rebuild, and one the registry built', () =>
   {
     const rebuild = { build: buildSpecToolchainBuild('rebuild-1'), compilerIntegrity: SPEC_COMPILER_INTEGRITY };
     const list = {
-      toolchains: [{ ...importedToolchain, rebuild: rebuild }, importedToolchain, toolchainWithoutKit, builtToolchain],
+      toolchains: [
+        { ...importedToolchain, rebuild: rebuild },
+        importedToolchain,
+        toolchainWithoutKit,
+        specBuiltToolchain,
+      ],
     };
 
     expect(toolchainListSchema.parse(list)).toEqual(list);
@@ -102,11 +99,11 @@ describe('toolchainListSchema', () =>
     { case: 'no word on its rebuild', toolchain: { ...importedToolchain, rebuild: undefined } },
     {
       case: 'a single build of the registry',
-      toolchain: { ...builtToolchain, builds: [buildSpecToolchainBuild('run-1')] },
+      toolchain: { ...specBuiltToolchain, builds: [buildSpecToolchainBuild('run-1')] },
     },
     {
       case: 'an archive of no bytes',
-      toolchain: { ...builtToolchain, archive: { ...SPEC_BUILD_ARCHIVE, sizeBytes: 0 } },
+      toolchain: { ...specBuiltToolchain, archive: { ...SPEC_BUILD_ARCHIVE, sizeBytes: 0 } },
     },
   ])('refuses a toolchain of a kind it knows with $case', (testCase) =>
   {
@@ -155,9 +152,26 @@ describe('findNewestInstallableToolchain', () =>
   {
     const importedElsewhere = { ...importedToolchain, compiler: buildSpecAnthropicCompiler() };
 
-    expect(findNewestInstallableToolchain([builtToolchain, importedElsewhere, toolchainWithoutKit], 'x86_64-linux'))
+    expect(
+      findNewestInstallableToolchain([specBuiltToolchain, importedElsewhere, toolchainWithoutKit], 'x86_64-linux'),
+    )
       .toBe(toolchainWithoutKit);
-    expect(findNewestInstallableToolchain([builtToolchain, importedElsewhere], 'x86_64-linux')).toBeNull();
+    expect(findNewestInstallableToolchain([specBuiltToolchain, importedElsewhere], 'x86_64-linux')).toBeNull();
+  });
+});
+
+describe('getCompilerArchives', () =>
+{
+  it('names each archive by the compiler and its kind, and gives null for a kit the registry does not hold', () =>
+  {
+    expect(getCompilerArchives(importedToolchain)).toEqual({
+      build: { compiler: importedToolchain.compiler, kind: 'build', ...SPEC_BUILD_ARCHIVE },
+      proofKit: { compiler: importedToolchain.compiler, kind: 'proof-kit', ...SPEC_PROOF_KIT_ARCHIVE },
+    });
+    expect(getCompilerArchives(toolchainWithoutKit)).toEqual({
+      build: { compiler: toolchainWithoutKit.compiler, kind: 'build', ...SPEC_BUILD_ARCHIVE },
+      proofKit: null,
+    });
   });
 });
 
@@ -171,9 +185,10 @@ describe('listProofKitArchives', () =>
       proofKit: { integrity: buildSpecIntegrity('q'), sizeBytes: 7 },
     });
 
-    expect(listProofKitArchives([newerToolchain, builtToolchain, toolchainWithoutKit, importedToolchain])).toEqual([
-      { compiler: newerToolchain.compiler, kind: 'proof-kit', integrity: buildSpecIntegrity('q'), sizeBytes: 7 },
-      { compiler: importedToolchain.compiler, kind: 'proof-kit', ...SPEC_PROOF_KIT_ARCHIVE },
-    ]);
+    expect(listProofKitArchives([newerToolchain, specBuiltToolchain, toolchainWithoutKit, importedToolchain]))
+      .toEqual([
+        { compiler: newerToolchain.compiler, kind: 'proof-kit', integrity: buildSpecIntegrity('q'), sizeBytes: 7 },
+        { compiler: importedToolchain.compiler, kind: 'proof-kit', ...SPEC_PROOF_KIT_ARCHIVE },
+      ]);
   });
 });
