@@ -1,7 +1,8 @@
 import type { CompilerIdentity } from './compilers.ts';
-import type { ImportedToolchain, ListedArchive, ToolchainBuild } from './listed-toolchains.ts';
+import type { ImportedToolchain, ListedArchive, ListedToolchain, ToolchainBuild } from './listed-toolchains.ts';
 import type { Integrity } from './versions.ts';
 
+import { buildSpecAnthropicCompiler } from './compilers.fixtures.ts';
 import { integritySchema } from './versions.ts';
 
 // A letter of base64 gives an integrity of its own.
@@ -17,6 +18,14 @@ export const SPEC_PROOF_KIT_ARCHIVE: ListedArchive = { integrity: buildSpecInteg
 export const buildSpecToolchainBuild = (id: string, finishedAt = '2026-12-21T10:00:00.000Z'): ToolchainBuild =>
 {
   return { id: id, availabilityZone: 'zone-a', cpuModel: 'Test CPU', finishedAt: finishedAt };
+};
+
+export const SPEC_BUILT_TOOLCHAIN: ListedToolchain = {
+  kind: 'built',
+  compiler: buildSpecAnthropicCompiler(),
+  archive: { integrity: buildSpecIntegrity('t'), sizeBytes: 104_857_600 },
+  builds: [buildSpecToolchainBuild('run-1'), buildSpecToolchainBuild('run-2')],
+  verifiedAt: '2026-12-19T10:00:00.000Z',
 };
 
 // A toolchain imported from a release, whose rebuild has not finished.

@@ -1,120 +1,215 @@
-import type { ListedProofKit } from '@rattlebell/contract/toolchains';
+import type { ImportedToolchain, ListedArchive, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 
 import type { RepositoryRelease } from './gh.ts';
-import type { ProofKitReleasePlan } from './release-plan.ts';
+import type { ProofKitRelease, ProofKitReleasePlan } from './release-plan.ts';
 
-import { buildProofKitReleaseAssetName, buildProofKitReleaseTag } from '@rattlebell/contract/registry-layout';
+import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import {
+  buildSpecImportedToolchain,
+  buildSpecIntegrity,
+  SPEC_BUILD_ARCHIVE,
+  SPEC_BUILT_TOOLCHAIN,
+  SPEC_PROOF_KIT_ARCHIVE,
+} from '@rattlebell/contract/listed-toolchains.fixtures';
+import { buildCompilerProofKitReleaseAssetName } from '@rattlebell/contract/registry-layout';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { buildSpecKit } from './listed-kits.fixtures.ts';
-import { planProofKitReleases } from './release-plan.ts';
+import { getSpecRelease } from './release-plan.fixtures.ts';
+import { listProofKitReleases, listTooLargeArchives, planProofKitReleases } from './release-plan.ts';
 
 const emptyPlan: ProofKitReleasePlan = {
+  kind: 'changes',
   draftTagsToDiscard: [],
-  kitsToPublish: [],
-  tooLargeKits: [],
+  releasesToPublish: [],
+  tooLargeReleases: [],
   mismatchedReleaseTags: [],
   releaseTagsToWithdraw: [],
 };
 
-const firstKit = buildSpecKit('a', Buffer.from('the first kit'));
-const secondKit = buildSpecKit('b', Buffer.from('the second kit'));
-const firstTag = buildProofKitReleaseTag(firstKit);
+const buildToolchain = (version: string, proofKit: ListedArchive | null): ImportedToolchain =>
+{
+  return buildSpecImportedToolchain({
+    compiler: buildSpecFoundationCompiler(version),
+    importedAt: '2026-12-21T09:00:00.000Z',
+    proofKit: proofKit,
+  });
+};
 
-const buildKitRelease = (kit: ListedProofKit, isDraft: boolean): RepositoryRelease =>
+const firstToolchain = buildToolchain('0.1.0', { integrity: buildSpecIntegrity('d'), sizeBytes: 100 });
+const secondToolchain = buildToolchain('0.2.0', { integrity: buildSpecIntegrity('e'), sizeBytes: 200 });
+const thirdToolchain = buildToolchain('0.3.0', { integrity: buildSpecIntegrity('f'), sizeBytes: 300 });
+const toolchainWithoutKit = buildToolchain('0.4.0', null);
+const firstRelease = getSpecRelease(firstToolchain);
+const secondRelease = getSpecRelease(secondToolchain);
+const thirdRelease = getSpecRelease(thirdToolchain);
+
+const oldFormTag = `proof-kit-x86_64-linux-${'a'.repeat(40)}-${'0'.repeat(64)}`;
+
+const buildRepositoryRelease = (release: ProofKitRelease, isDraft: boolean): RepositoryRelease =>
 {
   return {
-    tag: buildProofKitReleaseTag(kit),
+    tag: release.tag,
     isDraft: isDraft,
-    assets: [{
-      name: buildProofKitReleaseAssetName(kit),
-      sizeBytes: kit.sizeBytes,
-      digest: `sha256:${integrityToHexDigest(kit.proofKitIntegrity)}`,
-    }],
+    assets: release.archives.map((archive) =>
+    {
+      return {
+        name: buildCompilerProofKitReleaseAssetName(archive),
+        sizeBytes: archive.sizeBytes,
+        digest: `sha256:${integrityToHexDigest(archive.integrity)}`,
+      };
+    }),
   };
 };
+
+describe('listProofKitReleases', () =>
+{
+  it('asks for one release per imported toolchain with a kit, the build archive before the kit', () =>
+  {
+    const compiler = firstToolchain.compiler;
+
+    expect(listProofKitReleases([SPEC_BUILT_TOOLCHAIN, toolchainWithoutKit, firstToolchain])).toEqual([{
+      tag: firstRelease.tag,
+      toolchain: firstToolchain,
+      archives: [
+        { ...SPEC_BUILD_ARCHIVE, compiler: compiler, kind: 'build' },
+        { integrity: buildSpecIntegrity('d'), sizeBytes: 100, compiler: compiler, kind: 'proof-kit' },
+      ],
+    }]);
+  });
+});
 
 describe('planProofKitReleases', () =>
 {
   it('publishes each listed kit without a published release, in the order of the list', () =>
   {
-    const thirdKit = buildSpecKit('c', Buffer.from('the third kit'));
-
     expect(planProofKitReleases({
-      kits: [secondKit, firstKit, thirdKit],
-      releases: [buildKitRelease(firstKit, false)],
-    })).toEqual({ ...emptyPlan, kitsToPublish: [secondKit, thirdKit] });
+      toolchains: [secondToolchain, firstToolchain, thirdToolchain],
+      releases: [buildRepositoryRelease(firstRelease, false)],
+    })).toEqual({ ...emptyPlan, releasesToPublish: [secondRelease, thirdRelease] });
   });
 
-  it('publishes a rebuilt kit and withdraws the release of the kit before', () =>
+  it('publishes a kit packed anew and withdraws the release of the kit before', () =>
   {
-    const rebuiltKit = buildSpecKit('a', Buffer.from('the first kit, built again'));
+    const repackedToolchain = buildToolchain('0.1.0', SPEC_PROOF_KIT_ARCHIVE);
 
-    expect(planProofKitReleases({ kits: [rebuiltKit], releases: [buildKitRelease(firstKit, false)] })).toEqual({
+    expect(planProofKitReleases({
+      toolchains: [repackedToolchain],
+      releases: [buildRepositoryRelease(firstRelease, false)],
+    })).toEqual({
       ...emptyPlan,
-      kitsToPublish: [rebuiltKit],
-      releaseTagsToWithdraw: [firstTag],
+      releasesToPublish: [getSpecRelease(repackedToolchain)],
+      releaseTagsToWithdraw: [firstRelease.tag],
     });
   });
 
   it('discards every draft of a kit, listed or not, and publishes the listed one anew', () =>
   {
     expect(planProofKitReleases({
-      kits: [firstKit],
-      releases: [buildKitRelease(firstKit, true), buildKitRelease(firstKit, true), buildKitRelease(secondKit, true)],
+      toolchains: [firstToolchain],
+      releases: [
+        buildRepositoryRelease(firstRelease, true),
+        buildRepositoryRelease(firstRelease, true),
+        buildRepositoryRelease(secondRelease, true),
+      ],
     })).toEqual({
       ...emptyPlan,
-      draftTagsToDiscard: [firstTag, firstTag, buildProofKitReleaseTag(secondKit)],
-      kitsToPublish: [firstKit],
+      draftTagsToDiscard: [firstRelease.tag, firstRelease.tag, secondRelease.tag],
+      releasesToPublish: [firstRelease],
     });
   });
 
   it('leaves a draft beside the published release of its tag, which a delete by the tag could take', () =>
   {
     expect(planProofKitReleases({
-      kits: [firstKit],
-      releases: [buildKitRelease(firstKit, true), buildKitRelease(firstKit, false)],
+      toolchains: [firstToolchain],
+      releases: [buildRepositoryRelease(firstRelease, true), buildRepositoryRelease(firstRelease, false)],
     })).toEqual(emptyPlan);
   });
 
-  // The list drops an entry of a target or a revision form this code does not know, so a release of such a kit looks
-  // unlisted here and is not.
+  // The list drops an entry of a compiler this code does not know, so a release of such a kit looks unlisted here and
+  // is not.
   it.each([
     { case: 'another app', tag: 'cli-v0.7.0' },
-    { case: 'a kit of an unknown target', tag: firstTag.replace('x86_64-linux', 'aarch64-linux') },
-    { case: 'a kit of an unknown revision form', tag: firstTag.replace(firstKit.rattle, '1.0.0') },
+    { case: 'a kit of the older tag form', tag: oldFormTag },
+    { case: 'a kit of an unknown target', tag: firstRelease.tag.replace('x86_64-linux', 'aarch64-linux') },
+    { case: 'a kit of an unknown distribution', tag: firstRelease.tag.replace('rattle-foundation', 'somebody') },
   ])('touches no release of $case, neither a published one nor a draft', (testCase) =>
   {
     for (const isDraft of [false, true])
     {
+      const releases = [{ tag: testCase.tag, isDraft: isDraft, assets: [] }];
+
+      expect(planProofKitReleases({ toolchains: [toolchainWithoutKit], releases: releases })).toEqual(emptyPlan);
+      expect(planProofKitReleases({ toolchains: [], releases: releases })).toEqual({ kind: 'before-first-import' });
+    }
+  });
+
+  it('trusts a list whose one imported toolchain has no kit, and withdraws the release it no longer names', () =>
+  {
+    expect(planProofKitReleases({
+      toolchains: [toolchainWithoutKit],
+      releases: [buildRepositoryRelease(firstRelease, false)],
+    })).toEqual({ ...emptyPlan, releaseTagsToWithdraw: [firstRelease.tag] });
+  });
+
+  it.each<{ case: string; toolchains: ListedToolchain[]; }>([
+    { case: 'no toolchain', toolchains: [] },
+    { case: 'built toolchains alone', toolchains: [SPEC_BUILT_TOOLCHAIN] },
+  ])('changes nothing for a list of $case, which is at fault once a release or a draft of a kit exists', (testCase) =>
+  {
+    expect(planProofKitReleases({ toolchains: testCase.toolchains, releases: [] })).toEqual({
+      kind: 'before-first-import',
+    });
+
+    for (const isDraft of [false, true])
+    {
       expect(planProofKitReleases({
-        kits: [],
-        releases: [{ tag: testCase.tag, isDraft: isDraft, assets: [] }],
-      })).toEqual(emptyPlan);
+        toolchains: testCase.toolchains,
+        releases: [buildRepositoryRelease(firstRelease, isDraft)],
+      })).toEqual({ kind: 'untrusted-list' });
     }
   });
 
   it('holds back a kit of 2 GiB or more, and publishes one a byte smaller', () =>
   {
-    const largestKit = { ...firstKit, sizeBytes: 2 ** 31 - 1 };
-    const tooLargeKit = { ...secondKit, sizeBytes: 2 ** 31 };
+    const largestToolchain = buildToolchain('0.1.0', { ...SPEC_PROOF_KIT_ARCHIVE, sizeBytes: 2 ** 31 - 1 });
+    const tooLargeToolchain = buildToolchain('0.2.0', { ...SPEC_PROOF_KIT_ARCHIVE, sizeBytes: 2 ** 31 });
 
-    expect(planProofKitReleases({ kits: [largestKit, tooLargeKit], releases: [] })).toEqual({
+    expect(planProofKitReleases({ toolchains: [largestToolchain, tooLargeToolchain], releases: [] })).toEqual({
       ...emptyPlan,
-      kitsToPublish: [largestKit],
-      tooLargeKits: [tooLargeKit],
+      releasesToPublish: [getSpecRelease(largestToolchain)],
+      tooLargeReleases: [getSpecRelease(tooLargeToolchain)],
     });
   });
 
+  it('holds back a kit whose build archive alone is too large, and names that archive', () =>
+  {
+    const toolchain: ImportedToolchain = {
+      ...firstToolchain,
+      archives: { ...firstToolchain.archives, build: { ...SPEC_BUILD_ARCHIVE, sizeBytes: 2 ** 31 } },
+    };
+    const release = getSpecRelease(toolchain);
+
+    expect(planProofKitReleases({ toolchains: [toolchain], releases: [] })).toEqual({
+      ...emptyPlan,
+      tooLargeReleases: [release],
+    });
+    expect(listTooLargeArchives(release).map((archive) => archive.kind)).toEqual(['build']);
+  });
+
+  const firstAssets = buildRepositoryRelease(firstRelease, false).assets;
+
   it.each<{ case: string; assets: RepositoryRelease['assets']; }>([
     { case: 'no asset', assets: [] },
-    { case: 'the asset of another kit', assets: buildKitRelease(secondKit, false).assets },
+    { case: 'the assets of another kit', assets: buildRepositoryRelease(secondRelease, false).assets },
+    { case: 'the kit without the build archive', assets: firstAssets.slice(1) },
+    { case: 'the build archive without the kit', assets: firstAssets.slice(0, 1) },
   ])('names a published release of a listed kit with $case, and neither publishes nor withdraws it', (testCase) =>
   {
     expect(planProofKitReleases({
-      kits: [firstKit],
-      releases: [{ tag: firstTag, isDraft: false, assets: testCase.assets }],
-    })).toEqual({ ...emptyPlan, mismatchedReleaseTags: [firstTag] });
+      toolchains: [firstToolchain],
+      releases: [{ tag: firstRelease.tag, isDraft: false, assets: testCase.assets }],
+    })).toEqual({ ...emptyPlan, mismatchedReleaseTags: [firstRelease.tag] });
   });
 });

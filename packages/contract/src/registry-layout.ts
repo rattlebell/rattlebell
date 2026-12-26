@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { CompilerArchive, ListedProofKitArchive, ProofKitArchive } from './listed-toolchains.ts';
+import type { CompilerArchive, ListedCompilerArchive, ProofKitArchive } from './listed-toolchains.ts';
 import type { PackageName } from './names.ts';
 import type { ListedProofKit, ProofKitIdentity, RattleRevision, ToolchainTarget } from './toolchains.ts';
 import type { Integrity, Version } from './versions.ts';
@@ -179,9 +179,9 @@ const isSameReleaseAsset = (
     && asset.digest === `sha256:${integrityToHexDigest(archive.integrity)}`;
 };
 
-// The tag of the release that holds the archive of the kit as its one asset: `proof-kit@`, the key of the compiler, and
-// the SHA-256 of the kit, joined by the @ that parts the key too. So a kit packed anew takes a new release, and the
-// bytes behind a tag never change.
+// The tag of the release that holds the kit and, beside it, the build archive of its compiler: `proof-kit@`, the key of
+// the compiler, and the SHA-256 of the kit, joined by the @ that parts the key too. So a kit packed anew takes a new
+// release, and the bytes of the kit behind a tag never change; the tag fixes those of the kit alone.
 export const buildCompilerProofKitReleaseTag = (proofKit: ProofKitArchive): string =>
 {
   return `${proofKit.kind}@${formatCompilerKey(proofKit.compiler)}@${integrityToHexDigest(proofKit.integrity)}`;
@@ -200,9 +200,9 @@ export const isCompilerProofKitReleaseTag = (tag: string): boolean =>
 };
 
 // Without the key of the compiler, since GitHub rewrites an @ in the name of an asset.
-export const buildCompilerProofKitReleaseAssetName = (proofKit: ProofKitArchive): string =>
+export const buildCompilerProofKitReleaseAssetName = (archive: CompilerArchive): string =>
 {
-  return `${proofKit.kind}-${integrityToHexDigest(proofKit.integrity)}${archivePathForms.compilerArchive.extension}`;
+  return `${archive.kind}-${integrityToHexDigest(archive.integrity)}${archivePathForms.compilerArchive.extension}`;
 };
 
 export const buildCompilerProofKitReleaseAssetUrl = (proofKit: ProofKitArchive): string =>
@@ -213,14 +213,14 @@ export const buildCompilerProofKitReleaseAssetUrl = (proofKit: ProofKitArchive):
   );
 };
 
-// Whether an asset holds the bytes of the kit. The publisher asks before it publishes a release and the registry before
-// it sends a download there, so what one accepts the other accepts.
-export const isCompilerProofKitReleaseAsset = (kit: ListedProofKitArchive, asset: ReleaseAsset): boolean =>
+// Whether an asset holds the bytes of the archive, the kit or the build archive beside it. The publisher asks before it
+// publishes a release and the registry before it sends a download there, so what one accepts the other accepts.
+export const isCompilerProofKitReleaseAsset = (archive: ListedCompilerArchive, asset: ReleaseAsset): boolean =>
 {
   return isSameReleaseAsset(asset, {
-    name: buildCompilerProofKitReleaseAssetName(kit),
-    sizeBytes: kit.sizeBytes,
-    integrity: kit.integrity,
+    name: buildCompilerProofKitReleaseAssetName(archive),
+    sizeBytes: archive.sizeBytes,
+    integrity: archive.integrity,
   });
 };
 

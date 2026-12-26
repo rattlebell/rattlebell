@@ -146,7 +146,9 @@ export type CompilerArchive = {
 
 export type ProofKitArchive = CompilerArchive & { kind: 'proof-kit'; };
 
-export type ListedProofKitArchive = ProofKitArchive & { sizeBytes: number; };
+export type ListedCompilerArchive = CompilerArchive & { sizeBytes: number; };
+
+export type ListedProofKitArchive = ProofKitArchive & ListedCompilerArchive;
 
 export const listProofKitArchives = (toolchains: ListedToolchain[]): ListedProofKitArchive[] =>
 {

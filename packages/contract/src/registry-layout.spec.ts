@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CompilerArchive, ListedProofKitArchive } from './listed-toolchains.ts';
+import type { CompilerArchive, ListedCompilerArchive, ListedProofKitArchive } from './listed-toolchains.ts';
 import type { ListedProofKit } from './toolchains.ts';
 
 import {
@@ -243,7 +243,7 @@ describe('the release of the proof kit of a compiler', () =>
     expect(isCompilerProofKitReleaseTag(otherTag)).toBe(false);
   });
 
-  it('holds one asset whose name GitHub keeps as it is, at the download address of the public repository', () =>
+  it('names the kit so that GitHub keeps it as it is, at the download address of the public repository', () =>
   {
     expect(buildCompilerProofKitReleaseAssetName(kit)).toBe(assetName);
     expect(assetName).toMatch(/^[\w.-]+$/u);
@@ -261,6 +261,16 @@ describe('the release of the proof kit of a compiler', () =>
   ])('judges an asset, $case: $isTaken', (testCase) =>
   {
     expect(isCompilerProofKitReleaseAsset(kit, testCase.asset)).toBe(testCase.isTaken);
+  });
+
+  it('names the build archive beside the kit by its own kind, and takes no asset of the one for the other', () =>
+  {
+    const buildArchive: ListedCompilerArchive = { ...kit, kind: 'build' };
+    const buildAsset = { ...asset, name: `build-${PROOF_KIT_HEX_DIGEST}.tar.zst` };
+
+    expect(buildCompilerProofKitReleaseAssetName(buildArchive)).toBe(buildAsset.name);
+    expect(isCompilerProofKitReleaseAsset(buildArchive, buildAsset)).toBe(true);
+    expect(isCompilerProofKitReleaseAsset(buildArchive, asset)).toBe(false);
   });
 });
 

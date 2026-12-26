@@ -1,9 +1,9 @@
 name: Publish proof kits
 
-# Deletes the release of each proof kit the registry no longer lists, then copies each kit it lists into a release of
-# this repository. The registry may close the kits for part of the day and then serves them only in the hours 0, 6, 12,
-# and 18 UTC, from a few minutes past the hour on. So the run starts at minute 17: the kits are open by then, and a late
-# start still falls into the hour.
+# Deletes the release of each proof kit the registry no longer lists, then copies each kit it lists, with the build
+# archive of its compiler, into a release of this repository. The registry may close the kits for part of the day and
+# then serves them only in the hours 0, 6, 12, and 18 UTC, from a few minutes past the hour on. So the run starts at
+# minute 17: the kits are open by then, and a late start still falls into the hour.
 on:
   schedule:
     - cron: '17 * * * *'
@@ -21,7 +21,7 @@ jobs:
   publish:
     if: github.repository == 'rattlebell/rattlebell'
     runs-on: ubuntu-latest
-    # Longer than the 30 minutes a download and a call of gh may each take, with room for more than one kit.
+    # Longer than the two downloads and the one upload of a kit, each of which may take 30 minutes.
     timeout-minutes: 120
     # The token may write the releases and their tags in this job alone.
     permissions:
@@ -36,9 +36,9 @@ jobs:
       # no install script of any package.
       - run: pnpm install --frozen-lockfile --ignore-scripts --prod --filter '@rattlebell/kit-publisher...'
       # The token of the run is the only credential, and no other command of the job gets it. A delete is safe: it takes
-      # only a release whose tag has the exact form of a proof kit this code knows, only after the list of the registry
-      # answered and named a toolchain, and the registry holds the archive of every kit it lists, so a later run
-      # publishes a lost release again.
+      # only a release whose tag names a proof kit by the key of a compiler this code knows, so the releases of the older
+      # tag form stay untouched, and only after the list of the registry named an imported toolchain. The registry holds
+      # both archives of every kit it lists, so a later run publishes a lost release again.
       - env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm --filter @rattlebell/kit-publisher run publish
