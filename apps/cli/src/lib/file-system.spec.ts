@@ -13,9 +13,9 @@ import {
   createFileWhole,
   createFolder,
   createProjectFolder,
-  deleteFile,
   deleteFolder,
   deleteFolderTree,
+  deleteLeftoverFile,
   loadRealPath,
   replaceFileWhole,
   saveLinkAtomically,
@@ -212,6 +212,17 @@ describe('createFileWhole', () =>
     expect(await readFile(filePath, 'utf8')).toBe('kept');
     expect(await readdir(testFolderPath)).toEqual(['present.txt']);
   });
+
+  it('answers file-system-failed for a path below a file', async () =>
+  {
+    const parentFilePath = join(testFolderPath, 'file.txt');
+
+    await writeFile(parentFilePath, 'content');
+
+    const outcome = await createFileWhole({ filePath: join(parentFilePath, 'new.txt'), content: 'new' });
+
+    expect(getSpecError(outcome).code).toBe('file-system-failed');
+  });
 });
 
 describe('replaceFileWhole', () =>
@@ -227,6 +238,17 @@ describe('replaceFileWhole', () =>
     expect(outcome).toEqual({ success: true, value: null });
     expect(await readFile(filePath, 'utf8')).toBe('new');
     expect(await readdir(testFolderPath)).toEqual(['present.txt']);
+  });
+
+  it('answers file-system-failed for a path below a file', async () =>
+  {
+    const parentFilePath = join(testFolderPath, 'file.txt');
+
+    await writeFile(parentFilePath, 'content');
+
+    const outcome = await replaceFileWhole({ filePath: join(parentFilePath, 'new.txt'), content: 'new' });
+
+    expect(getSpecError(outcome).code).toBe('file-system-failed');
   });
 });
 
@@ -427,26 +449,26 @@ describe('deleteFolder', () =>
   });
 });
 
-describe('deleteFile', () =>
+describe('deleteLeftoverFile', () =>
 {
-  it('deletes the file, and counts a missing one as deleted', async () =>
+  it('deletes the file, and passes over a missing one', async () =>
   {
     const filePath = join(testFolderPath, 'file.txt');
 
     await writeFile(filePath, 'content');
+    await deleteLeftoverFile(filePath);
 
-    expect(await deleteFile(filePath)).toEqual({ success: true, value: null });
     expect(await isPathPresent(filePath)).toBe(false);
-    expect(await deleteFile(filePath)).toEqual({ success: true, value: null });
+    await expect(deleteLeftoverFile(filePath)).resolves.toBeUndefined();
   });
 
-  it('answers file-system-failed for a folder in its place, and leaves that folder', async () =>
+  it('passes over a folder in its place, which stays', async () =>
   {
     const folderPath = join(testFolderPath, 'folder');
 
     await mkdir(folderPath);
 
-    expect(getSpecError(await deleteFile(folderPath)).code).toBe('file-system-failed');
+    await expect(deleteLeftoverFile(folderPath)).resolves.toBeUndefined();
     expect(await isPathPresent(folderPath)).toBe(true);
   });
 });

@@ -9,7 +9,8 @@ import { getSpecValue } from '../testing/bell-result.ts';
 import { DEAD_PID } from '../testing/dead-process.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildOwnedNamePrefix, loadCurrentEntryOwner } from './entry-owner.ts';
-import { claimFolder, deleteFolderClaim } from './folder-claim.ts';
+import { deleteLeftoverFile } from './file-system.ts';
+import { claimFolder } from './folder-claim.ts';
 
 const EIGHT_DAYS_MS = 8 * 24 * 60 * 60 * 1000;
 
@@ -65,7 +66,7 @@ describe('claimFolder', () =>
     });
     expect((await readdir(parentFolderPath)).toSorted()).toEqual(['build', basename(first.claimFilePath)]);
 
-    await deleteFolderClaim(first.claimFilePath);
+    await deleteLeftoverFile(first.claimFilePath);
 
     expect(await readdir(parentFolderPath)).toEqual(['build']);
     expect(getSpecValue(await claimFolder(folderPath)).kind).toBe('taken');

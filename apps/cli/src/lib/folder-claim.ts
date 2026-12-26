@@ -13,10 +13,12 @@ import {
   loadCurrentEntryOwner,
   parseEntryOwner,
 } from './entry-owner.ts';
-import { attemptFileSystemCall, deleteFile } from './file-system.ts';
+import { attemptFileSystemCall, deleteLeftoverFile } from './file-system.ts';
 
 type FolderClaimTaken = {
   kind: 'taken';
+  // Deleting this file gives the folder back. One that nobody could delete holds the folder until this process ends, and
+  // the next claim then deletes it.
   claimFilePath: string;
 };
 
@@ -85,7 +87,7 @@ const findOtherHolder = async (params: {
     if (await isEntryAbandoned({ entryPath: claimFilePath, entryOwner: claimOwner, currentOwner: params.owner }))
     {
       // One that stays refuses nobody, and the next claim tries again.
-      await deleteFile(claimFilePath);
+      await deleteLeftoverFile(claimFilePath);
 
       continue;
     }
@@ -101,12 +103,6 @@ const findOtherHolder = async (params: {
   }
 
   return { success: true, value: null };
-};
-
-// A claim that cannot be deleted holds the folder until this process ends, and the next claim then deletes it.
-export const deleteFolderClaim = async (claimFilePath: string): Promise<void> =>
-{
-  await deleteFile(claimFilePath);
 };
 
 // Claims the folder, which stands, for this call alone, also against another one of this process. The own claim is
@@ -136,14 +132,14 @@ export const claimFolder = async (folderPath: string): Promise<BellResult<Folder
 
   if (!otherHolder.success)
   {
-    await deleteFolderClaim(claimFilePath.value);
+    await deleteLeftoverFile(claimFilePath.value);
 
     return otherHolder;
   }
 
   if (otherHolder.value !== null)
   {
-    await deleteFolderClaim(claimFilePath.value);
+    await deleteLeftoverFile(claimFilePath.value);
 
     return { success: true, value: otherHolder.value };
   }

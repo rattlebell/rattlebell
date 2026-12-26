@@ -147,8 +147,19 @@ export const createProjectFolder = async (params: {
 // The mode node gives a new file; the umask of the process narrows it.
 const DEFAULT_FILE_MODE = 0o666;
 
+// For a cleanup behind an answer that stands already: a file the file system does not delete stays, and only an error
+// without a system code is thrown.
+export const deleteLeftoverFile = async (filePath: string): Promise<void> =>
+{
+  await attemptFileSystemCall({
+    action: 'delete',
+    path: filePath,
+    call: () => rm(filePath, { force: true }),
+  });
+};
+
 // Writes the content into a temporary file beside the target and lets the placing step move it there, so a crash never
-// leaves half of the target. The temporary file is gone afterwards in every case.
+// leaves half of the target. The temporary file is deleted afterwards as a leftover, also after a failed write.
 const writeFileThroughTemporaryFile = async <T>(params: {
   filePath: string;
   content: string | Uint8Array;
@@ -169,7 +180,7 @@ const writeFileThroughTemporaryFile = async <T>(params: {
     },
   });
 
-  await rm(temporaryFilePath, { force: true });
+  await deleteLeftoverFile(temporaryFilePath);
 
   return written;
 };
@@ -353,21 +364,6 @@ export const deleteFolder = async (folderPath: string): Promise<BellResult<null>
     call: async () =>
     {
       await deleteFolderTree(folderPath);
-
-      return null;
-    },
-  });
-};
-
-// A missing file counts as deleted.
-export const deleteFile = async (filePath: string): Promise<BellResult<null>> =>
-{
-  return attemptFileSystemCall({
-    action: 'delete',
-    path: filePath,
-    call: async () =>
-    {
-      await rm(filePath, { force: true });
 
       return null;
     },
