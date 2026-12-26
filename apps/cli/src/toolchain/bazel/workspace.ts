@@ -16,7 +16,7 @@ import { dirname } from 'node:path';
 import { buildChildProcessEnv, formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 
 import { copyCrateSources } from '../../lib/crate-sources.ts';
-import { attemptFileSystemCall, emptyFolder } from '../../lib/file-system.ts';
+import { attemptFileSystemCall, createProjectOutputFolder, emptyFolder } from '../../lib/file-system.ts';
 import { formatCount } from '../../lib/format-count.ts';
 import { hasBazelEndedByItself } from '../../resolve/bazel/end.ts';
 import { findBazelVersionFault } from '../../resolve/bazel/version.ts';
@@ -238,6 +238,18 @@ export const openBazelWorkspace = async (params: {
   if (!plan.success)
   {
     return plan;
+  }
+
+  // Before the first write: a project may come from a clone, and a link in the place of the folder would lead the
+  // workspace, the events, and the script of a trial out of the project.
+  const outputFolder = await createProjectOutputFolder({
+    projectFolderPath: params.installed.project.folderPath,
+    folderPath: plan.value.outputFolderPath,
+  });
+
+  if (!outputFolder.success)
+  {
+    return outputFolder;
   }
 
   const ownSourcePaths = await writeWorkspace(plan.value);

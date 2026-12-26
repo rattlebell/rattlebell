@@ -357,7 +357,7 @@ describe('buildCommand', () =>
     expect(await readFile(fixture.callsPath, 'utf8')).toBe('run\n');
   });
 
-  it('answers file-system-failed when the output folder cannot be created, and runs no compiler', async () =>
+  it('answers project-folder-linked for a file where the output folder belongs, and runs no compiler', async () =>
   {
     await writeFile(join(fixture.projectFolderPath, '.rattlebell'), 'a file where the folder belongs');
 
@@ -369,8 +369,8 @@ describe('buildCommand', () =>
 
     const error = getSpecError(outcome);
 
-    expect(error.code).toBe('file-system-failed');
-    expect(error.message).toContain(`${fixture.projectFolderPath}/.rattlebell/build`);
+    expect(error.code).toBe('project-folder-linked');
+    expect(error.message).toContain(`A file stands at ${fixture.projectFolderPath}/.rattlebell,`);
     expect(await isPathPresent(fixture.callsPath)).toBe(false);
   });
 

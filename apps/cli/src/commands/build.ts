@@ -10,7 +10,7 @@ import type { RattleTreeFolder } from '../toolchain/rattle-home.ts';
 import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
 
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
-import { createFolder, isExecutableFile } from '../lib/file-system.ts';
+import { createProjectOutputFolder, isExecutableFile } from '../lib/file-system.ts';
 import { loadCrateLinkTargets } from '../lib/links.ts';
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { buildCompilerPath, planBuild } from '../resolve/build-plan.ts';
@@ -154,7 +154,10 @@ const runNativeBuild = async (params: {
   context: CommandContext;
 }): Promise<BellError | null> =>
 {
-  const outputFolder = await createFolder({ folderPath: params.outputFolderPath });
+  const outputFolder = await createProjectOutputFolder({
+    projectFolderPath: params.projectFolderPath,
+    folderPath: params.outputFolderPath,
+  });
 
   if (!outputFolder.success)
   {
@@ -228,7 +231,10 @@ const runContainerBuild = async (params: {
     return dockerFault;
   }
 
-  const outputFolder = await createFolder({ folderPath: params.outputFolderPath });
+  const outputFolder = await createProjectOutputFolder({
+    projectFolderPath: params.projectFolderPath,
+    folderPath: params.outputFolderPath,
+  });
 
   if (!outputFolder.success)
   {

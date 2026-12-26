@@ -172,6 +172,32 @@ describe('saveCrateLinks', () =>
     expect((await readdir(cratesFolderPath)).toSorted()).toEqual(['json', 'stale']);
   });
 
+  it.each([
+    { title: '.rattlebell', linkPath: '.rattlebell', targetPath: '.rattlebell/crates' },
+    { title: '.rattlebell/crates', linkPath: '.rattlebell/crates', targetPath: '' },
+  ])('refuses a link in the place of $title and deletes nothing behind it', async (testCase) =>
+  {
+    const outsideFolderPath = await createTemporaryFolder();
+    const victimFolderPath = join(outsideFolderPath, testCase.targetPath);
+    const linkPath = join(projectFolderPath, testCase.linkPath);
+
+    await mkdir(victimFolderPath, { recursive: true });
+    await writeFile(join(victimFolderPath, 'id_ed25519'), 'key\n');
+    await mkdir(join(linkPath, '..'), { recursive: true });
+    await symlink(outsideFolderPath, linkPath);
+
+    const outcome = await saveCrateLinks({
+      projectFolderPath: projectFolderPath,
+      targetFolderPaths: { [filePathName]: buildStoreFolderPath('file_path') },
+    });
+
+    const error = getSpecError(outcome);
+
+    expect(error.code).toBe('project-folder-linked');
+    expect(error.message).toContain(linkPath);
+    expect(await readdir(victimFolderPath)).toEqual(['id_ed25519']);
+  });
+
   it('writes a relative target as its absolute path', async () =>
   {
     const relativeTargetFolderPath = relative(process.cwd(), buildStoreFolderPath('file_path'));

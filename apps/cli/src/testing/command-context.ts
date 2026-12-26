@@ -60,6 +60,7 @@ export const buildSpecCommandContextFromFetch = (params: {
   store?: PackageStore;
   toolchains?: ToolchainStore;
   proofKits?: ProofKitStore | undefined;
+  preparationsFolderPath?: string | undefined;
   host?: CommandContext['host'] | undefined;
   token?: string | null;
   credentials?: CredentialsStore;
@@ -82,6 +83,7 @@ export const buildSpecCommandContextFromFetch = (params: {
     store: params.store ?? createPackageStore('/nowhere/store'),
     toolchains: params.toolchains ?? createToolchainStore('/nowhere/toolchains'),
     proofKits: params.proofKits ?? createProofKitStore('/nowhere/proof-kits'),
+    preparationsFolderPath: params.preparationsFolderPath ?? '/nowhere/prove-preparations',
     host: params.host ?? SPEC_SUPPORTED_HOST,
     now: params.now ?? readFixedSpecTime,
     report: params.report,

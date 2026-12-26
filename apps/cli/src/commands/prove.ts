@@ -7,6 +7,7 @@ import type { TrialPlan } from '../resolve/trial-plan.ts';
 import type { Bazel } from '../toolchain/bazel/bazel.ts';
 import type { BazelWorkspace } from '../toolchain/bazel/workspace.ts';
 
+import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 
 import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
@@ -17,13 +18,19 @@ import {
   createFileWhole,
   createFolder,
   deleteFiles,
+  loadFileBytesIfPresent,
   loadFileTextIfPresent,
   replaceFileWhole,
 } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { isInterrupted } from '../resolve/bazel/end.ts';
 import { getProveExitStatus, isDefaultTacticAdvised, readTrial } from '../resolve/trial-outcome.ts';
-import { buildTrialArguments, formatPreparationKey, planTrial } from '../resolve/trial-plan.ts';
+import {
+  buildTrialArguments,
+  formatPreparationKey,
+  formatPreparationRecord,
+  planTrial,
+} from '../resolve/trial-plan.ts';
 import { findBazelFault, openBazelWorkspace, runWithDownloadFallback } from '../toolchain/bazel/workspace.ts';
 
 const COMMAND_TEXT = 'bell prove';
@@ -77,21 +84,47 @@ const reportLines = (lines: CommandEventCompilerOutput[], report: ReportCommandE
   }
 };
 
-const isPreparationKept = async (trial: TrialPlan, key: string | null): Promise<BellResult<boolean>> =>
+const formatRecord = (key: string, scriptBytes: Uint8Array): string =>
 {
+  return formatPreparationRecord(key, createHash('sha256').update(scriptBytes).digest('hex'));
+};
+
+// Kept only while the record of the user names this key and the bytes the script has now.
+const isPreparationKept = async (params: {
+  trial: TrialPlan;
+  recordPath: string;
+  key: string | null;
+}): Promise<BellResult<boolean>> =>
+{
+  const { trial, recordPath, key } = params;
+
   if (key === null)
   {
     return { success: true, value: false };
   }
 
-  const keptKey = await loadFileTextIfPresent(trial.keyPath);
+  const keptRecord = await loadFileTextIfPresent(recordPath);
 
-  return keptKey.success ? { success: true, value: keptKey.value === key } : keptKey;
+  if (!keptRecord.success || keptRecord.value === null)
+  {
+    return keptRecord.success ? { success: true, value: false } : keptRecord;
+  }
+
+  const scriptBytes = await loadFileBytesIfPresent(trial.scriptPath);
+
+  if (!scriptBytes.success || scriptBytes.value === null)
+  {
+    return scriptBytes.success ? { success: true, value: false } : scriptBytes;
+  }
+
+  return { success: true, value: keptRecord.value === formatRecord(key, scriptBytes.value) };
 };
 
 type TrialRound = {
   workspace: BazelWorkspace;
   trial: TrialPlan;
+  // Holds the record of the preparation that wrote the script, in the folder of rattlebell of the user.
+  recordPath: string;
   // Null when no preparation is kept.
   key: string | null;
   only: string | null;
@@ -156,11 +189,11 @@ const findPreparationRunFault = async (round: TrialRound): Promise<BellError | n
   return error;
 };
 
-// Builds what the trial needs and writes its script, then the key that says so.
+// Builds what the trial needs and writes its script, then the record that says so.
 const prepareTrial = async (round: TrialRound): Promise<BellError | null> =>
 {
-  // The key goes first, so none outlives its script.
-  const deleted = await deleteFiles([round.trial.keyPath, round.trial.scriptPath]);
+  // The record goes first, so none outlives its script.
+  const deleted = await deleteFiles([round.recordPath, round.trial.scriptPath]);
 
   if (!deleted.success)
   {
@@ -188,7 +221,31 @@ const prepareTrial = async (round: TrialRound): Promise<BellError | null> =>
     return null;
   }
 
-  const saved = await replaceFileWhole({ filePath: round.trial.keyPath, content: round.key });
+  const scriptBytes = await loadFileBytesIfPresent(round.trial.scriptPath);
+
+  if (!scriptBytes.success)
+  {
+    return scriptBytes.error;
+  }
+
+  // Bazel answered success and wrote no script: nothing is kept, and the trial names the missing script.
+  if (scriptBytes.value === null)
+  {
+    return null;
+  }
+
+  const recordsFolder = await createFolder({ folderPath: dirname(round.recordPath), mode: 0o700 });
+
+  if (!recordsFolder.success)
+  {
+    return recordsFolder.error;
+  }
+
+  const saved = await replaceFileWhole({
+    filePath: round.recordPath,
+    content: formatRecord(round.key, scriptBytes.value),
+    fileMode: 0o600,
+  });
 
   return saved.success ? null : saved.error;
 };
@@ -268,7 +325,7 @@ const finishTrial = (run: TrialRun, report: ReportCommandEvent): BellResult<Prov
 const proveRound = async (round: TrialRound): Promise<BellResult<ProveResult>> =>
 {
   const { report } = round.context;
-  const kept = await isPreparationKept(round.trial, round.key);
+  const kept = await isPreparationKept({ trial: round.trial, recordPath: round.recordPath, key: round.key });
 
   if (!kept.success)
   {
@@ -379,6 +436,7 @@ export const proveCommand: Command<'prove', ProveResult> = {
 
     const { plan, integrities, ownSourcePaths } = workspace.value;
     const trial = planTrial(plan);
+    const outputFolderSha256Hex = createHash('sha256').update(plan.outputFolderPath).digest('hex');
     const key = formatPreparationKey({
       workspace: plan,
       trial: trial,
@@ -389,6 +447,7 @@ export const proveCommand: Command<'prove', ProveResult> = {
     const proved = await proveRound({
       workspace: workspace.value,
       trial: trial,
+      recordPath: join(context.preparationsFolderPath, outputFolderSha256Hex),
       key: key,
       only: input.options.only,
       context: context,

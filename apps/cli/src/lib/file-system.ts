@@ -15,9 +15,10 @@ import {
   stat,
   statfs,
   symlink,
+  unlink,
   writeFile,
 } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
@@ -83,6 +84,98 @@ export const createFolder = async (params: {
       return null;
     },
   });
+};
+
+// Creates the folder bell keeps in a project, such as .rattlebell/crates, one step below the project at a time, and
+// refuses a link or a file in the place of a step. A project comes from a clone as often as from its owner, and a link
+// there would lead every write and every deletion of bell out of the project.
+export const createProjectFolder = async (params: {
+  projectFolderPath: string;
+  // Below the project.
+  folderPath: string;
+}): Promise<BellResult<null>> =>
+{
+  let stepPath = params.projectFolderPath;
+
+  for (const stepName of relative(params.projectFolderPath, params.folderPath).split(sep))
+  {
+    stepPath = join(stepPath, stepName);
+
+    const currentStepPath = stepPath;
+    const stats = await attemptFileSystemCall({
+      action: 'create the folder',
+      path: currentStepPath,
+      call: async () =>
+      {
+        // A folder that stands counts as created; lstat then says what stands there.
+        await mkdir(currentStepPath).catch((e: unknown) =>
+        {
+          if (getSystemErrorCode(e) !== 'EEXIST')
+          {
+            throw e;
+          }
+        });
+
+        return lstat(currentStepPath);
+      },
+    });
+
+    if (!stats.success)
+    {
+      return stats;
+    }
+
+    if (!stats.value.isDirectory())
+    {
+      const entryText = stats.value.isSymbolicLink() ? 'link' : 'file';
+
+      return {
+        success: false,
+        error: {
+          code: 'project-folder-linked',
+          message:
+            `A ${entryText} stands at ${currentStepPath}, where rattlebell keeps a folder of its own, and rattlebell writes and deletes through no ${entryText} of a project.`,
+          fix:
+            `Delete the ${entryText} ${currentStepPath} itself, not what it leads to, then run the same bell command again. If the project is a clone you did not write, look first at what else it holds under .rattlebell/.`,
+        },
+      };
+    }
+  }
+
+  return { success: true, value: null };
+};
+
+// Deletes each link that stands directly in the folder, so that no file the caller or a tool of it writes there next
+// goes through a link. What a link leads to stays.
+export const deleteFolderLinks = async (folderPath: string): Promise<BellResult<null>> =>
+{
+  return attemptFileSystemCall({
+    action: 'delete the links in',
+    path: folderPath,
+    call: async () =>
+    {
+      for (const entry of await readdir(folderPath, { withFileTypes: true }))
+      {
+        if (entry.isSymbolicLink())
+        {
+          await unlink(join(folderPath, entry.name));
+        }
+      }
+
+      return null;
+    },
+  });
+};
+
+// The folder a command writes its output into, such as .rattlebell/build: createProjectFolder, then deleteFolderLinks.
+export const createProjectOutputFolder = async (params: {
+  projectFolderPath: string;
+  folderPath: string;
+}): Promise<BellResult<null>> =>
+{
+  const created = await createProjectFolder(params);
+
+  return created.success ? deleteFolderLinks(params.folderPath) : created;
 };
 
 // The mode node gives a new file; the umask of the process narrows it.
@@ -203,6 +296,17 @@ export const loadFileTextIfPresent = async (path: string): Promise<BellResult<st
     path: path,
     toleratedSystemCodes: ['ENOENT'],
     call: () => readFile(path, 'utf8'),
+  });
+};
+
+// Null for a file that is missing.
+export const loadFileBytesIfPresent = async (path: string): Promise<BellResult<Uint8Array | null>> =>
+{
+  return attemptFileSystemCallTolerating({
+    action: 'read',
+    path: path,
+    toleratedSystemCodes: ['ENOENT'],
+    call: () => readFile(path),
   });
 };
 
