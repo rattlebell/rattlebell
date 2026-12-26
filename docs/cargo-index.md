@@ -1,6 +1,6 @@
 # Package index for cargo-rattle
 
-This page describes the package index of rattlebell for `cargo-rattle`, the build tool of the [Rattle Foundation](https://github.com/rattle-foundation/rattle): its files, which versions stand in it, and the field that rattlebell adds to each version. The registry does not serve the index yet.
+This page describes the package index of rattlebell for `cargo-rattle`, the build tool of the [Rattle Foundation](https://github.com/rattle-foundation/rattle): its files, which versions stand in it, what differs from an install with `bell`, and the field that rattlebell adds to each version. The registry does not serve the index yet.
 
 The files follow `rfcs/0000-package-index.md` of the repository of the Foundation at its release `v0.1.0-preview.3`, and the reader of that release where it differs from the text. `bell` does not read this index.
 
@@ -24,6 +24,20 @@ The format cannot name every version and every package, and `cargo-rattle` canno
 - a package whose name has fewer than 3 or more than 64 characters, is `rattle`, `cargo`, or `antt`, or is the name of a device of Windows, such as `con`;
 - a version that requires such a version or such a package;
 - a version without an archive for `cargo-rattle`, or with one over 32 MiB.
+
+## What differs from an install with bell
+
+`bell` chooses versions by two rules that `cargo-rattle` does not know.
+
+**Versions accepted together.** `bell` takes only versions the platform [accepted together](/docs/platform-checks#versions-accepted-together). `cargo-rattle` goes by `requires` alone, so it can put versions together that no check of the platform proved together. So run `cargo rattle prove` on your own project: it runs the proofs on your own machine, with the versions the project holds. [Yanked](#a-yanked-version) versions aside, the tool picks them like this:
+
+- `cargo rattle add <name>` takes the newest version in the index, and adds none of its dependencies.
+- `cargo rattle update` moves each package to the newest version compatible with the one your `Rattle.json` names in `packages`: the same first number, or the same first two while the first is 0. With a name, it moves that package alone.
+- Dependencies come in with `cargo rattle update`, with or without a name. A package it adds or moves only because another one requires it goes to the least version in the index that meets the requirement. Your `Rattle.json` names it from then on, so the next `cargo rattle update` without a name moves it to the newest compatible version too.
+- A requirement cannot be met when the index holds no version for it, or when a package your `Rattle.json` names would have to move to an incompatible one. `update` passes over a newer version with such a requirement and takes an older one. It refuses when the requirement belongs to your project, to a version your `Rattle.json` names already, or to a package it adds or moves only because another one requires it.
+- `update` never moves a package off a version that has left the index, such as one the platform no longer accepts; `cargo rattle add <name>` does.
+
+**The minimum release age.** `bell` holds back a version younger than the [minimum release age](/docs/dependencies#minimum-release-age), 72 hours by default. The index lists a version as soon as the platform accepts it, so `cargo-rattle` takes it at once.
 
 ## The record of a version
 
@@ -78,4 +92,4 @@ A [yanked](/docs/unpublishing#yanking) version keeps its record, and a second on
 
 `proof_system` is `null` where the registry does not name it.
 
-The field speaks of its own version alone, not of the versions in `requires`. The platform checks each of those by itself, so one may be missing from the index: `cargo rattle update` then takes the next compatible version that stands in it, and refuses when there is none. The field is the word of the registry about a check it ran, not a proof: `cargo rattle prove` runs the proofs of a project on your own machine.
+The field speaks of its own version alone, not of the versions in `requires`. The platform checks each of those by itself, so one may be missing from the index; [What differs from an install with bell](#what-differs-from-an-install-with-bell) says what `cargo-rattle` takes then. The field is the word of the registry about a check it ran, not a proof.
