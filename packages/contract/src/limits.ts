@@ -60,10 +60,6 @@ export const PLATFORM_CHECK_RESULT_MAX_BYTES = 65_536;
 // 10 packages below each then takes 92 kB, 2.8 kB as gzip, against 16 kB and 1.7 kB without them. No schema enforces
 // the bound, since a released bell would refuse the whole document once it rises.
 export const ACCEPTED_COMBINATION_MAX_COUNT = 16;
-// How long `bell check` waits after its timeout for Bazel to cancel its actions and close its files on SIGINT before it
-// kills Bazel.
-/** @deprecated It ends without a successor: no proof runs through Bazel. */
-export const CHECK_BAZEL_STOP_GRACE_SECONDS = 10;
 
 export const SESSION_TOKEN_LIFETIME_DAYS = 30;
 export const CLI_TOKEN_LIFETIME_DAYS = 30;

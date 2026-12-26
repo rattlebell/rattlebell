@@ -81,7 +81,7 @@ A command that succeeds prints `ok: true` and its `result`, the data of the comm
         "owner": "jane_doe",
         "description": "Paths of files, parsed and joined without surprises.",
         "latestVersion": "1.2.0",
-        "latestVersionPlatformCheckState": "accepted",
+        "latestVersionCheckState": "accepted",
         "updatedAt": "2026-11-02T09:14:00.000Z",
         "weeklyDownloads": 214
       }
