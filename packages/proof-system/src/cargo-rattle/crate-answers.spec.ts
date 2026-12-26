@@ -12,12 +12,12 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
+import { buildSpecCrate } from '../proof-crate.fixtures.ts';
 import { findUnsupportedCrateAnswers, readCrateAnswers } from './crate-answers.ts';
 import { buildProveReportReader, emptyCrateFindings } from './prove-report.ts';
 import { recordedCompilerIntegrity } from './sample-runs.fixtures.ts';
 import {
   buildSpecCheck,
-  buildSpecCrate,
   buildSpecToolRun,
   checkRefusedLine,
   compilerBugMessages,

@@ -21,12 +21,12 @@ import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
   createProjectFolder,
-  deleteFolderTree,
+  deleteFolder,
 } from './file-system.ts';
 import { saveJsonFile } from './json-file.ts';
 
 export type RattleManifestSave = {
-  kind: 'written' | 'unchanged' | 'kept-of-author';
+  kind: 'written' | 'kept-of-author';
 };
 
 const RATTLE_MANIFEST_KEPT_NOTICE =
@@ -35,7 +35,16 @@ const RATTLE_MANIFEST_KEPT_NOTICE =
 // One fixed name, so the next call clears what an interrupted one left.
 const STAGED_CRATES_FOLDER_PATH = `${RATTLE_CRATES_FOLDER_PATH}.next`;
 
-type ExistingManifest = { kind: 'no-file'; } | { kind: 'file'; text: string; };
+type ExistingManifestNoFile = {
+  kind: 'no-file';
+};
+
+type ExistingManifestFile = {
+  kind: 'file';
+  text: string;
+};
+
+type ExistingManifest = ExistingManifestNoFile | ExistingManifestFile;
 
 // Null where nothing stands. A link, like a folder, is no-file and never followed.
 const loadExistingManifest = (manifestPath: string): Promise<BellResult<ExistingManifest | null>> =>
@@ -49,20 +58,6 @@ const loadExistingManifest = (manifestPath: string): Promise<BellResult<Existing
       const stats = await lstat(manifestPath);
 
       return stats.isFile() ? { kind: 'file', text: await readFile(manifestPath, 'utf8') } : { kind: 'no-file' };
-    },
-  });
-};
-
-const deleteFolder = (folderPath: string): Promise<BellResult<null>> =>
-{
-  return attemptFileSystemCall({
-    action: 'delete the folder',
-    path: folderPath,
-    call: async () =>
-    {
-      await deleteFolderTree(folderPath);
-
-      return null;
     },
   });
 };
@@ -146,13 +141,6 @@ export const saveRattleManifestFile = async (params: {
   project: ProofProject;
 }): Promise<BellResult<RattleManifestSave>> =>
 {
-  const rootCrate = params.project.crates.at(-1);
-
-  if (rootCrate === undefined)
-  {
-    throw new Error('A project holds no crate.');
-  }
-
   const manifestPath = join(params.projectFolderPath, RATTLE_MANIFEST_FILE_NAME);
   const existing = await loadExistingManifest(manifestPath);
 
@@ -166,10 +154,13 @@ export const saveRattleManifestFile = async (params: {
     return { success: true, value: { kind: 'kept-of-author' } };
   }
 
-  const wanted = buildRattleManifest(params.project, (crate) => getRattleCratePath(crate.name, rootCrate.name));
-  const write = decideRattleManifestWrite(existing.value?.text ?? null, wanted);
+  const wanted = buildRattleManifest(params.project, (crate, rootCrate) =>
+  {
+    return getRattleCratePath(crate.name, rootCrate.name);
+  });
+  const manifest = decideRattleManifestWrite(existing.value?.text ?? null, wanted);
 
-  if (write.kind === 'kept-of-author')
+  if (manifest === null)
   {
     return { success: true, value: { kind: 'kept-of-author' } };
   }
@@ -194,14 +185,12 @@ export const saveRattleManifestFile = async (params: {
 
   const replaced = await replaceManifestAndSources({
     manifestPath: manifestPath,
-    manifest: write.manifest,
+    manifest: manifest,
     stagedFolderPath: stagedFolderPath,
     cratesFolderPath: join(params.projectFolderPath, RATTLE_CRATES_FOLDER_PATH),
   });
 
-  return replaced.success
-    ? { success: true, value: { kind: write.kind === 'write' ? 'written' : 'unchanged' } }
-    : replaced;
+  return replaced.success ? { success: true, value: { kind: 'written' } } : replaced;
 };
 
 const saveInstalledRattleManifest = async (

@@ -559,11 +559,17 @@ describe('the record of linked projects', () =>
 
 describe('the work folders of a project', () =>
 {
+  // A run that ends at once, so the folder it answers is free again.
   const createWorkFolder = async (projectFolderPath: string, name: 'build' | 'prove'): Promise<string> =>
   {
     const store = createPackageStore(join(testFolderPath, 'store'));
+    const workFolderPath = await store.runInProjectWorkFolder({
+      projectFolderPath: projectFolderPath,
+      name: name,
+      run: (folderPath) => Promise.resolve({ success: true, value: folderPath }),
+    });
 
-    return getSpecValue(await store.createProjectWorkFolder({ projectFolderPath: projectFolderPath, name: name }));
+    return getSpecValue(workFolderPath);
   };
 
   it('keeps one folder per project and command in the store, for two spellings of one project the same', async () =>
@@ -590,6 +596,109 @@ describe('the work folders of a project', () =>
     await createWorkFolder(await createProjectFolder('project'), 'build');
 
     expect(await loadPermissionBits(join(testFolderPath, 'store', '.work'))).toBe(0o700);
+  });
+
+  it('refuses a second run of the command in the project, and names the process and the claim of the first', async () =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+    const projectFolderPath = await createProjectFolder('project');
+    const secondRun = vi.fn(() => Promise.resolve({ success: true as const, value: null }));
+
+    const outcome = await store.runInProjectWorkFolder({
+      projectFolderPath: projectFolderPath,
+      name: 'build',
+      run: async (workFolderPath) =>
+      {
+        const names = await readdir(dirname(workFolderPath));
+        const claimFileName = names.find((name) => name !== 'build') ?? '';
+        const error = getSpecError(
+          await store.runInProjectWorkFolder({
+            projectFolderPath: projectFolderPath,
+            name: 'build',
+            run: secondRun,
+          }),
+        );
+
+        expect(error).toEqual({
+          code: 'project-busy',
+          message: `Another \`bell build\` works on this project, the process ${process.pid}.`,
+          fix: `Wait until it has ended, then run \`bell build\` again. If no such run exists any more, delete ${
+            join(dirname(workFolderPath), claimFileName)
+          }, then run it again.`,
+        });
+        expect(await readdir(dirname(workFolderPath))).toEqual(names);
+
+        return { success: true, value: null };
+      },
+    });
+
+    expect(outcome).toEqual({ success: true, value: null });
+    expect(secondRun).not.toHaveBeenCalled();
+  });
+
+  it('names no process for a run in another container', async () =>
+  {
+    const workFolderPath = await createWorkFolder(await createProjectFolder('project'), 'prove');
+
+    await writeFile(join(dirname(workFolderPath), `prove.claim-${'f'.repeat(12)}-1234-1-aaaaaa`), '');
+
+    const store = createPackageStore(join(testFolderPath, 'store'));
+    const outcome = await store.runInProjectWorkFolder({
+      projectFolderPath: join(testFolderPath, 'project'),
+      name: 'prove',
+      run: () => Promise.resolve({ success: true, value: null }),
+    });
+
+    expect(getSpecError(outcome).message).toBe(
+      'Another `bell prove` works on this project, on another host or in another container.',
+    );
+  });
+
+  it('runs two commands of one project side by side', async () =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+    const projectFolderPath = await createProjectFolder('project');
+
+    const outcome = await store.runInProjectWorkFolder({
+      projectFolderPath: projectFolderPath,
+      name: 'build',
+      run: () =>
+      {
+        return store.runInProjectWorkFolder({
+          projectFolderPath: projectFolderPath,
+          name: 'prove',
+          run: () => Promise.resolve({ success: true, value: 'proved beside the build' }),
+        });
+      },
+    });
+
+    expect(outcome).toEqual({ success: true, value: 'proved beside the build' });
+  });
+
+  it('frees the folder after an error and after a throw', async () =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+    const projectFolderPath = await createProjectFolder('project');
+    const failure = { code: 'build-failed', message: 'The run failed.', fix: 'Mend the run.' } as const;
+
+    expect(
+      await store.runInProjectWorkFolder({
+        projectFolderPath: projectFolderPath,
+        name: 'build',
+        run: () => Promise.resolve({ success: false, error: failure }),
+      }),
+    ).toEqual({ success: false, error: failure });
+    await expect(
+      store.runInProjectWorkFolder({
+        projectFolderPath: projectFolderPath,
+        name: 'build',
+        run: () => Promise.reject(new Error('a bug')),
+      }),
+    ).rejects.toThrow('a bug');
+
+    const workFolderPath = await createWorkFolder(projectFolderPath, 'build');
+
+    expect(await readdir(dirname(workFolderPath))).toEqual(['build']);
   });
 
   it('records the project, and goes with the record once the project is gone', async () =>

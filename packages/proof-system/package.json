@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./cargo-rattle": "./src/cargo-rattle.ts",
+    "./proof-crate.fixtures": "./src/proof-crate.fixtures.ts",
     "./proof-project": "./src/proof-project.ts",
     "./proof-system": "./src/proof-system.ts",
     "./rattle-project": "./src/rattle-project.ts",

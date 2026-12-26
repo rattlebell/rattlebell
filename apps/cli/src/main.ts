@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import type { CommandOptions } from '@rattlebell/contract/commands';
@@ -453,9 +453,10 @@ const loadCpuInfoText = async (): Promise<string | null> =>
   }
 };
 
+// Absolute also for a relative variable, since a run of the compiler starts in another folder than bell.
 const findRattlebellHomePath = (env: Record<string, string>): string =>
 {
-  return env['RATTLEBELL_HOME'] ?? join(homedir(), '.rattlebell');
+  return resolve(env['RATTLEBELL_HOME'] ?? join(homedir(), '.rattlebell'));
 };
 
 export const buildProcessContext: BuildCommandContext = async (params) =>

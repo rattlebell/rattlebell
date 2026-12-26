@@ -1,52 +1,53 @@
 import type { StartTool, ToolHost } from '@rattlebell/proof-system/cargo-rattle';
-import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
+import type { ProjectRun, ProofSystem } from '@rattlebell/proof-system/proof-system';
 
 import type { CompilerCommandText, CompilerRoute, CompilerRouteContainer } from './host.ts';
 
 import { createHash } from 'node:crypto';
 
 import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
-import { createCargoRattle, isIllegalInstructionLine } from '@rattlebell/proof-system/cargo-rattle';
+import {
+  cargoRattleIdentity,
+  createCargoRattle,
+  isIllegalInstructionLine,
+} from '@rattlebell/proof-system/cargo-rattle';
 
 import { compilerImage } from './compiler-image.ts';
 import { loadBindMounts, runDockerContainer } from './docker/client.ts';
 import { findIllegalInstructionError } from './docker/faults.ts';
 
-const FOLDERS_DIGEST_LENGTH = 12;
+const FOLDER_DIGEST_LENGTH = 12;
 
-// One container at a time works on each folder, and a run removes the one a killed run left.
-const buildContainerName = (userId: number, writtenFolderPaths: string[]): string =>
+// One container at a time works on each work folder, and a run removes the one a killed run left.
+const buildContainerName = (userId: number, workFolderPath: string): string =>
 {
-  const digest = createHash('sha256').update(writtenFolderPaths.join('\n')).digest('hex');
+  const digest = createHash('sha256').update(workFolderPath).digest('hex');
 
-  return `rattlebell-${userId}-${digest.slice(0, FOLDERS_DIGEST_LENGTH)}`;
+  return `rattlebell-${userId}-${digest.slice(0, FOLDER_DIGEST_LENGTH)}`;
 };
 
 const startNativeTool: StartTool = async (tool) =>
 {
-  const outcome = await runChildProcess({
-    command: tool.command,
-    folderPath: tool.folderPath,
-    env: tool.env,
-    onLine: tool.onLine,
-    timeout: tool.timeout,
-  });
-
-  return { success: true, value: outcome };
+  return { success: true, value: await runChildProcess(tool) };
 };
+
+// The run whose folders the tool works on.
+type RunFolders = Pick<ProjectRun, 'toolchain' | 'workFolderPath'>;
 
 const buildContainerToolStart = (params: {
   route: CompilerRouteContainer;
   commandText: CompilerCommandText;
   platform: string;
   env: Record<string, string>;
+  run: RunFolders;
 }): StartTool =>
 {
   return async (tool) =>
   {
+    // Each at the path it has here, because the command and the output of the tool name them.
     const mounts = await loadBindMounts([
-      ...tool.readFolderPaths.map((path) => ({ path: path, isReadOnly: true })),
-      ...tool.writtenFolderPaths.map((path) => ({ path: path, isReadOnly: false })),
+      { path: params.run.toolchain.folderPath, isReadOnly: true },
+      { path: params.run.workFolderPath, isReadOnly: false },
     ]);
 
     if (!mounts.success)
@@ -58,7 +59,7 @@ const buildContainerToolStart = (params: {
     const end = await runDockerContainer({
       run: {
         image: compilerImage.reference,
-        containerName: buildContainerName(params.route.user.userId, tool.writtenFolderPaths),
+        containerName: buildContainerName(params.route.user.userId, params.run.workFolderPath),
         user: params.route.user,
         network: 'none',
         env: tool.env,
@@ -97,12 +98,15 @@ const buildContainerToolStart = (params: {
   };
 };
 
-const buildToolHost = (params: {
+type RouteProofSystemParams = {
   route: CompilerRoute;
+  // The command an error of the route runs again.
   commandText: CompilerCommandText;
   platform: string;
   env: Record<string, string>;
-}): ToolHost =>
+};
+
+const buildToolHost = (params: RouteProofSystemParams & { run: RunFolders; }): ToolHost =>
 {
   switch (params.route.kind)
   {
@@ -123,13 +127,18 @@ const buildToolHost = (params: {
 
 // The proof system as it runs on the route. The tool gets the environment its adapter names and no variable beside it,
 // since it runs downloaded code.
-export const createRouteProofSystem = (params: {
-  route: CompilerRoute;
-  // The command an error of the route runs again.
-  commandText: CompilerCommandText;
-  platform: string;
-  env: Record<string, string>;
-}): ProofSystem =>
+export const createRouteProofSystem = (params: RouteProofSystemParams): ProofSystem =>
 {
-  return createCargoRattle(buildToolHost(params));
+  // One per run, since a container mounts the folders of its run alone.
+  const createRunProofSystem = (run: RunFolders): ProofSystem =>
+  {
+    return createCargoRattle(buildToolHost({ ...params, run: run }));
+  };
+
+  return {
+    identity: cargoRattleIdentity,
+    proveProject: (run) => createRunProofSystem(run).proveProject(run),
+    buildProject: (run) => createRunProofSystem(run).buildProject(run),
+    loadContracts: (run) => createRunProofSystem(run).loadContracts(run),
+  };
 };

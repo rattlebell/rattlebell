@@ -200,9 +200,33 @@ const RATTLE_MANIFEST_DECISION_FILES = 'apps/cli/src/resolve/rattle-manifest-wri
 const RATTLE_MANIFEST_DISK_FILES = 'apps/cli/src/lib/rattle-manifest-file{,.spec}.ts';
 
 const rattleManifestPattern: ImportPattern = {
-  group: ['@rattlebell/contract/rattle-manifest', '@rattlebell/proof-system/rattle-project'],
+  group: ['@rattlebell/contract/rattle-manifest'],
   message:
     'In apps/cli, resolve/rattle-manifest-write.ts and lib/rattle-manifest-file.ts alone know the format of Rattle.json.',
+};
+
+const rattleProjectPattern: ImportPattern = {
+  group: ['@rattlebell/proof-system/rattle-project'],
+  message: 'In apps/cli, lib/rattle-manifest-file.ts alone copies the sources Rattle.json names.',
+};
+
+type GuardedImport = {
+  pattern: ImportPattern;
+  // The files of apps/cli/src that alone may import what the pattern names.
+  importers: string[];
+};
+
+const guardedImports: GuardedImport[] = [
+  { pattern: rattleManifestPattern, importers: [RATTLE_MANIFEST_DECISION_FILES, RATTLE_MANIFEST_DISK_FILES] },
+  { pattern: rattleProjectPattern, importers: [RATTLE_MANIFEST_DISK_FILES] },
+  { pattern: proofSystemAdapterPattern, importers: [PROOF_SYSTEM_ROUTE_FILES] },
+];
+
+const guardedImportFiles = [...new Set(guardedImports.flatMap((guard) => guard.importers))];
+
+const getGuardPatterns = (file: string): ImportPattern[] =>
+{
+  return guardedImports.filter((guard) => !guard.importers.includes(file)).map((guard) => guard.pattern);
 };
 
 const getCliFolderPatterns = (file: string): ImportPattern[] =>
@@ -227,19 +251,7 @@ const getFilePatterns = (file: string): ImportPattern[] =>
     return getPartPatterns(file);
   }
 
-  const patterns = [...getPartPatterns(file), terminalFolderPattern, ...getCliFolderPatterns(file)];
-
-  if (file === RATTLE_MANIFEST_DECISION_FILES || file === RATTLE_MANIFEST_DISK_FILES)
-  {
-    return [...patterns, proofSystemAdapterPattern];
-  }
-
-  if (file === PROOF_SYSTEM_ROUTE_FILES)
-  {
-    return [...patterns, rattleManifestPattern];
-  }
-
-  return [...patterns, rattleManifestPattern, proofSystemAdapterPattern];
+  return [...getPartPatterns(file), terminalFolderPattern, ...getCliFolderPatterns(file), ...getGuardPatterns(file)];
 };
 
 const restrictImports = (
@@ -335,14 +347,12 @@ export default defineConfig(
     ignores: [...terminalCallerFiles, 'apps/cli/src/testing/**'],
   }),
   restrictImports([`${LIB_FOLDER_PATH}**`], getFilePatterns(`${LIB_FOLDER_PATH}**`)),
-  restrictImports([RATTLE_MANIFEST_DISK_FILES], getFilePatterns(RATTLE_MANIFEST_DISK_FILES)),
   restrictImports([`${DOCKER_FOLDER_PATH}**`], getFilePatterns(`${DOCKER_FOLDER_PATH}**`)),
-  restrictImports([PROOF_SYSTEM_ROUTE_FILES], getFilePatterns(PROOF_SYSTEM_ROUTE_FILES)),
+  ...guardedImportFiles.map((file) => restrictImports([file], getFilePatterns(file))),
   restrictImports(terminalCallerFiles, [
     ...getPartPatterns('apps/cli/src/**'),
     terminalEntryPattern,
-    rattleManifestPattern,
-    proofSystemAdapterPattern,
+    ...getGuardPatterns('apps/cli/src/main.ts'),
   ]),
   restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
   {

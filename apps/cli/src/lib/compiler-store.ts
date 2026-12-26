@@ -33,7 +33,7 @@ type ArchiveAddition<TKey> = {
 
 // The global store of the releases of Rattle. A key without a proof kit names the folder of the build part, one with it
 // the folder of the whole release; each folder is complete or absent.
-export type CompilerStore = Pick<StoreFolders<LockedCompilerToolchain>, 'has' | 'getFolderPath'> & {
+export type CompilerStore = StoreFolders<LockedCompilerToolchain> & {
   addBuild: (addition: ArchiveAddition<LockedBuild>) => Promise<BellResult<{ folderPath: string; }>>;
   // The build part of the release stands in the store already: the folder of the release shares its files.
   addProofKit: (addition: ArchiveAddition<LockedRelease>) => Promise<BellResult<{ folderPath: string; }>>;

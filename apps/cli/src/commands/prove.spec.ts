@@ -4,9 +4,11 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { SpecProofSystem } from '../testing/proof-system.ts';
+import type { ProveResult } from './prove.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
@@ -77,19 +79,49 @@ describe('proveCommand', () =>
     const crates = buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer);
     const proofSystem = createAnsweringProofSystem(crates);
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
-    const workFolderPath = getSpecValue(
-      await project.context.store.createProjectWorkFolder({
-        projectFolderPath: project.projectFolderPath,
-        name: 'prove',
-      }),
-    );
 
     expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
-    expect(proofSystem.proofRuns).toMatchObject([{ workFolderPath: workFolderPath, timeoutSeconds: null }]);
+    expect(proofSystem.proofRuns).toMatchObject([{
+      workFolderPath: expect.stringMatching(/\/\.work\/[0-9a-f]{64}\/prove$/u) as unknown,
+      timeoutSeconds: null,
+    }]);
     expect(await readdir(project.projectFolderPath)).toEqual([]);
     expect(project.reportedEvents).toEqual([
       { kind: 'activity', label: 'Trying the goals of the project', progress: null },
     ]);
+  });
+
+  it('refuses a second run of the project while the first one proves, and leaves its folder and the project alone', async () =>
+  {
+    const crates = buildCrateAnswers(ACCEPTED, ACCEPTED);
+    const outcomesMeanwhile: BellResult<ProveResult>[] = [];
+    const recordTexts: string[] = [];
+    const proofSystem: SpecProofSystem = createSpecProofSystem({
+      proveProject: async (run) =>
+      {
+        const recordPath = join(run.workFolderPath, 'record');
+        await writeFile(recordPath, `of run ${proofSystem.proofRuns.length}`);
+
+        if (proofSystem.proofRuns.length === 1)
+        {
+          outcomesMeanwhile.push(await proveCommand.run(PROVE_WITH_DEFAULT_TACTIC, project.context));
+        }
+
+        recordTexts.push(await readFile(recordPath, 'utf8'));
+
+        return { success: true, value: { crates: crates } };
+      },
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+
+    expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
+    expect(outcomesMeanwhile).toMatchObject([{ success: false, error: { code: 'project-busy' } }]);
+    expect(recordTexts).toEqual(['of run 1']);
+    expect(await readdir(project.projectFolderPath)).toEqual([]);
+
+    getSpecValue(await proveCommand.run(PROVE, project.context));
+
+    expect(recordTexts).toEqual(['of run 1', 'of run 2']);
   });
 
   it('writes the root of the proofs with --default-tactic before it proves', async () =>
@@ -158,6 +190,29 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
     ]);
     expect(await isPathPresent(join(project.projectFolderPath, 'elsewhere/Lib.antt'))).toBe(false);
     expect(proofSystem.proofRuns).toHaveLength(1);
+  });
+
+  it.each([
+    { title: 'a folder without proofs', isTargetPresent: true },
+    { title: 'nothing', isTargetPresent: false },
+  ])('names the link alone where proofs links to $title and goals stay open', async (testCase) =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createAnsweringProofSystem(buildCrateAnswers(ACCEPTED, GOALS_OPEN)),
+    });
+
+    if (testCase.isTargetPresent)
+    {
+      await mkdir(join(project.projectFolderPath, 'elsewhere'));
+    }
+
+    await symlink('elsewhere', join(project.projectFolderPath, 'proofs'));
+
+    getSpecValue(await proveCommand.run(PROVE, project.context));
+
+    expect(listSpecNoticeTexts(project.reportedEvents)).toEqual([
+      'proofs is a link, and bell reads no link, so no proof it leads to counts. Put the files themselves in its place.',
+    ]);
   });
 
   it('names --default-tactic when goals of the project stay open and it has no proofs', async () =>

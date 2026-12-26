@@ -8,8 +8,7 @@ import type { ProjectRun, ProofRun, ProofSystem } from '@rattlebell/proof-system
 import type { CompilerCommandText, CompilerRoute } from './host.ts';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
-import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
+import { buildSpecCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
@@ -42,16 +41,7 @@ const setUpRun = async (): Promise<SpecRun> =>
   return {
     run: {
       project: {
-        crates: [{
-          name: packageNameSchema.parse('app'),
-          version: versionSchema.parse('1.0.0'),
-          kind: 'library',
-          folderPath: crateFolderPath,
-          rootFilePath: 'src/lib.rt',
-          dependencyNames: [],
-          unprovedModules: [],
-          axioms: [],
-        }],
+        crates: [buildSpecCrate('app', { folderPath: crateFolderPath })],
       },
       toolchain: {
         compiler: specLockedRelease.compiler,
@@ -60,7 +50,7 @@ const setUpRun = async (): Promise<SpecRun> =>
           buildIntegrity: specLockedRelease.buildIntegrity,
           proofKitIntegrity: null,
         },
-        buildFolderPath: await createTemporaryFolder(),
+        folderPath: await createTemporaryFolder(),
       },
       workFolderPath: await createTemporaryFolder(),
       timeoutSeconds: null,
@@ -77,23 +67,23 @@ const setUpRun = async (): Promise<SpecRun> =>
 const setUpProofRun = async (): Promise<ProofRun> =>
 {
   const { run } = await setUpRun();
-  const geometryName = packageNameSchema.parse('geometry');
-  const toolchain = {
-    ...run.toolchain,
-    integrities: { ...run.toolchain.integrities, proofKitIntegrity: specLockedRelease.proofKitIntegrity },
-    proofKitFolderPath: run.toolchain.buildFolderPath,
-  };
-  await mkdir(join(toolchain.proofKitFolderPath, 'prove'));
+  await mkdir(join(run.toolchain.folderPath, 'prove'));
 
   return {
     ...run,
     project: {
       crates: run.project.crates.flatMap((app) =>
       {
-        return [{ ...app, name: geometryName }, { ...app, dependencyNames: [geometryName] }];
+        return [
+          buildSpecCrate('geometry', { folderPath: app.folderPath }),
+          buildSpecCrate('app', { folderPath: app.folderPath, dependencyNames: ['geometry'] }),
+        ];
       }),
     },
-    toolchain: toolchain,
+    toolchain: {
+      ...run.toolchain,
+      integrities: { ...run.toolchain.integrities, proofKitIntegrity: specLockedRelease.proofKitIntegrity },
+    },
   };
 };
 
@@ -184,7 +174,7 @@ env > "\${0%/*}/env"`,
     const envText = await readFile(join(python, 'env'), 'utf8');
 
     expect(await readFile(join(python, 'arguments'), 'utf8')).toContain(
-      `-I ${run.toolchain.buildFolderPath}/cargo-rattle build`,
+      `-I ${run.toolchain.folderPath}/cargo-rattle build`,
     );
     expect(envText).toContain('PATH=/usr/bin:/bin\n');
     expect(envText).not.toContain('secret-of-the-spec');
@@ -362,7 +352,7 @@ describe('createRouteProofSystem on the container route', () =>
     expect(call).toContain(`--entrypoint /usr/bin/python3 ${compilerImage.reference} -I `);
     expect(call).not.toContain('secret-of-the-spec');
     expect(mounts).toEqual([
-      `type=bind,source=${run.toolchain.buildFolderPath},target=${run.toolchain.buildFolderPath},readonly`,
+      `type=bind,source=${run.toolchain.folderPath},target=${run.toolchain.folderPath},readonly`,
       `type=bind,source=${run.workFolderPath},target=${run.workFolderPath}`,
     ]);
   });
@@ -415,11 +405,11 @@ exit 102`,
   it('answers an error for a folder of the toolchain that is gone', async () =>
   {
     const { run, proofSystem, loadRunCalls } = await setUpContainerRun({ runScript: 'exit 0' });
-    const missingFolderPath = join(dirname(run.toolchain.buildFolderPath), 'rattlebell-spec-gone');
+    const missingFolderPath = join(dirname(run.toolchain.folderPath), 'rattlebell-spec-gone');
 
     const outcome = await proofSystem.buildProject({
       ...run,
-      toolchain: { ...run.toolchain, buildFolderPath: missingFolderPath },
+      toolchain: { ...run.toolchain, folderPath: missingFolderPath },
     });
 
     expect(getSpecError(outcome).message).toContain(missingFolderPath);
