@@ -82,11 +82,16 @@ const findProofKitEntryFault = (entry: ArchiveEntry): string | null =>
   return null;
 };
 
+// What a message calls each archive: the build archive is the toolchain, since it is all a project needs to build.
+export const compilerArchiveNames: Record<CompilerArchiveKind, string> = {
+  'build': 'toolchain',
+  'proof-kit': 'proof kit',
+};
+
 // The two archives of a Rattle Foundation release; toolchain-rules.ts and proof-kit-rules.ts hold those of the Anthropic
 // compiler. Both unpack into one folder, which is then the release as published, so no path may stand in both. The
 // integrity a project locks decides everything else, since the next release may hold other files.
 export const compilerArchiveRules = {
-  // The messages call it the toolchain, since it is all a project needs to build.
   build: {
     compression: 'zstd',
     canHoldSiblingLinks: true,
@@ -96,7 +101,10 @@ export const compilerArchiveRules = {
       unpackedMaxBytes: TOOLCHAIN_ARCHIVE_UNPACKED_MAX_BYTES,
       entryMaxCount: TOOLCHAIN_ARCHIVE_FILE_MAX_COUNT,
     },
-    formatFix: buildServedArchiveFixFormatter({ archiveKind: 'toolchain', fallback: OTHER_RELEASE_FALLBACK }),
+    formatFix: buildServedArchiveFixFormatter({
+      archiveKind: compilerArchiveNames.build,
+      fallback: OTHER_RELEASE_FALLBACK,
+    }),
   },
   'proof-kit': {
     compression: 'zstd',
@@ -107,6 +115,9 @@ export const compilerArchiveRules = {
       unpackedMaxBytes: PROOF_KIT_ARCHIVE_UNPACKED_MAX_BYTES,
       entryMaxCount: PROOF_KIT_ARCHIVE_FILE_MAX_COUNT,
     },
-    formatFix: buildServedArchiveFixFormatter({ archiveKind: 'proof kit', fallback: OTHER_RELEASE_FALLBACK }),
+    formatFix: buildServedArchiveFixFormatter({
+      archiveKind: compilerArchiveNames['proof-kit'],
+      fallback: OTHER_RELEASE_FALLBACK,
+    }),
   },
 } as const satisfies Record<CompilerArchiveKind, ArchiveRules>;

@@ -18,6 +18,7 @@ import type { ReportCommandEvent } from '../command.ts';
 import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
 
 import { toArchiveStream } from '@rattlebell/archive/archive-stream';
+import { compilerArchiveNames } from '@rattlebell/archive/compiler-archive-rules';
 import { formatCompilerText, isSameCompiler } from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
@@ -48,14 +49,9 @@ export type ProofToolchainInstall = {
   isProofKitDownloaded: boolean;
 };
 
-const archiveNames: Record<CompilerArchiveKind, string> = {
-  'build': 'toolchain',
-  'proof-kit': 'proof kit',
-};
-
 const formatArchiveText = (kind: CompilerArchiveKind, compiler: CompilerIdentity): string =>
 {
-  return `the ${archiveNames[kind]} of ${formatCompilerText(compiler)}`;
+  return `the ${compilerArchiveNames[kind]} of ${formatCompilerText(compiler)}`;
 };
 
 const buildToolchainNotListedError = (compiler: CompilerIdentity, listed: ListedToolchain[]): BellError =>
@@ -69,22 +65,23 @@ const buildToolchainNotListedError = (compiler: CompilerIdentity, listed: Listed
   };
 };
 
-// null when the registry lists the archive the lockfile locks.
+// null when the registry lists the integrity the lockfile locks.
 const findIntegrityMismatchError = (params: {
-  locked: CompilerArchive;
+  // What the integrity is of, as the message names it.
+  lockedText: string;
+  lockedIntegrity: Integrity;
   listedIntegrity: Integrity;
 }): BellError | null =>
 {
-  if (params.locked.integrity === params.listedIntegrity)
+  if (params.lockedIntegrity === params.listedIntegrity)
   {
     return null;
   }
 
   return {
     code: 'integrity-mismatch',
-    message: `${LOCKFILE_FILE_NAME} locks ${
-      formatArchiveText(params.locked.kind, params.locked.compiler)
-    } with the integrity ${params.locked.integrity}, but the registry lists ${params.listedIntegrity}.`,
+    message:
+      `${LOCKFILE_FILE_NAME} locks ${params.lockedText} with the integrity ${params.lockedIntegrity}, but the registry lists ${params.listedIntegrity}.`,
     fix:
       `Check where ${LOCKFILE_FILE_NAME} got its integrity; remove its toolchain entry only once you trust the registry, then run the command again.`,
   };
@@ -112,7 +109,7 @@ const buildProofKitNotListedError = (compiler: CompilerIdentity): BellError =>
   };
 };
 
-// The entry of the registry for the locked compiler, whose build archive is the locked one.
+// The entry of the registry for the locked compiler, whose build archive and executable are the locked ones.
 const loadListedToolchain = async (
   registry: ToolchainRegistry,
   locked: LockedCompilerToolchain,
@@ -135,8 +132,13 @@ const loadListedToolchain = async (
   }
 
   const mismatch = findIntegrityMismatchError({
-    locked: { compiler: locked.compiler, kind: 'build', integrity: locked.buildIntegrity },
+    lockedText: formatArchiveText('build', locked.compiler),
+    lockedIntegrity: locked.buildIntegrity,
     listedIntegrity: listed.archives.build.integrity,
+  }) ?? findIntegrityMismatchError({
+    lockedText: `the compiler ${formatCompilerText(locked.compiler)}`,
+    lockedIntegrity: locked.compilerIntegrity,
+    listedIntegrity: listed.compilerIntegrity,
   });
 
   return mismatch === null ? { success: true, value: listed } : { success: false, error: mismatch };
@@ -150,7 +152,8 @@ const getListedProofKit = (listed: ImportedToolchain, locked: LockedRelease): Be
   }
 
   const mismatch = findIntegrityMismatchError({
-    locked: { compiler: locked.compiler, kind: 'proof-kit', integrity: locked.proofKitIntegrity },
+    lockedText: formatArchiveText('proof-kit', locked.compiler),
+    lockedIntegrity: locked.proofKitIntegrity,
     listedIntegrity: listed.archives.proofKit.integrity,
   });
 
@@ -159,48 +162,48 @@ const getListedProofKit = (listed: ImportedToolchain, locked: LockedRelease): Be
     : { success: false, error: mismatch };
 };
 
-const fetchArchiveStream = async (
-  params: Pick<ToolchainInstallParams, 'registry' | 'report'>,
-  archive: CompilerArchive,
-): Promise<BellResult<Readable>> =>
+const downloadArchive = async (
+  params: Pick<ToolchainInstallParams, 'registry' | 'report'> & {
+    archive: CompilerArchive;
+    addToStore: (archive: Readable) => Promise<BellResult<{ folderPath: string; }>>;
+  },
+): Promise<BellResult<{ folderPath: string; }>> =>
 {
-  const archiveText = formatArchiveText(archive.kind, archive.compiler);
+  const archiveText = formatArchiveText(params.archive.kind, params.archive.compiler);
   params.report({ kind: 'activity', label: `Downloading and unpacking ${archiveText}`, progress: null });
 
-  const answer = await params.registry.fetchCompilerArchive(archive);
+  const answer = await params.registry.fetchCompilerArchive(params.archive);
 
   if (!answer.success)
   {
     return answer;
   }
 
-  return toArchiveStream({ response: answer.value, archiveText: archiveText });
+  const archiveStream = toArchiveStream({ response: answer.value, archiveText: archiveText });
+
+  return archiveStream.success ? params.addToStore(archiveStream.value) : archiveStream;
 };
 
 const downloadBuildPart = async (
   params: ToolchainInstallParams,
   listed: ImportedToolchain,
-): Promise<BellResult<null>> =>
+): Promise<BellResult<{ folderPath: string; }>> =>
 {
   const build = toLockedBuild(params.toolchain);
-  const archive = await fetchArchiveStream(params, {
-    compiler: build.compiler,
-    kind: 'build',
-    integrity: build.buildIntegrity,
+
+  return downloadArchive({
+    registry: params.registry,
+    report: params.report,
+    archive: { compiler: build.compiler, kind: 'build', integrity: build.buildIntegrity },
+    addToStore: (archive) =>
+    {
+      return params.compilers.addBuild({
+        key: build,
+        archive: archive,
+        expectedSizeBytes: listed.archives.build.sizeBytes,
+      });
+    },
   });
-
-  if (!archive.success)
-  {
-    return archive;
-  }
-
-  const added = await params.compilers.addBuild({
-    key: build,
-    archive: archive.value,
-    expectedSizeBytes: listed.archives.build.sizeBytes,
-  });
-
-  return added.success ? { success: true, value: null } : added;
 };
 
 const downloadProofKit = async (
@@ -208,7 +211,7 @@ const downloadProofKit = async (
     release: LockedRelease;
     listedProofKit: ListedArchive;
   },
-): Promise<BellResult<null>> =>
+): Promise<BellResult<{ folderPath: string; }>> =>
 {
   const proofKitText = formatArchiveText('proof-kit', params.release.compiler);
   params.report({
@@ -217,59 +220,53 @@ const downloadProofKit = async (
       `A proof needs ${proofKitText}, which is not in the store yet: bell downloads ${params.listedProofKit.sizeBytes} bytes.`,
   });
 
-  const archive = await fetchArchiveStream(params, {
-    compiler: params.release.compiler,
-    kind: 'proof-kit',
-    integrity: params.release.proofKitIntegrity,
+  return downloadArchive({
+    registry: params.registry,
+    report: params.report,
+    archive: {
+      compiler: params.release.compiler,
+      kind: 'proof-kit',
+      integrity: params.release.proofKitIntegrity,
+    },
+    addToStore: (archive) =>
+    {
+      return params.compilers.addProofKit({
+        key: params.release,
+        archive: archive,
+        expectedSizeBytes: params.listedProofKit.sizeBytes,
+      });
+    },
   });
-
-  if (!archive.success)
-  {
-    return archive;
-  }
-
-  const added = await params.compilers.addProofKit({
-    key: params.release,
-    archive: archive.value,
-    expectedSizeBytes: params.listedProofKit.sizeBytes,
-  });
-
-  return added.success ? { success: true, value: null } : added;
 };
 
 const toInstalledToolchain = (compilers: CompilerStore, toolchain: LockedCompilerToolchain): InstalledToolchain =>
 {
   const build = toLockedBuild(toolchain);
+  const { compiler, ...integrities } = build;
 
   return {
-    compiler: build.compiler,
-    integrities: {
-      compilerIntegrity: build.compilerIntegrity,
-      buildIntegrity: build.buildIntegrity,
-      proofKitIntegrity: build.proofKitIntegrity,
-    },
+    compiler: compiler,
+    integrities: integrities,
     buildFolderPath: compilers.getFolderPath(build),
   };
 };
 
 const toInstalledProofToolchain = (compilers: CompilerStore, release: LockedRelease): InstalledProofToolchain =>
 {
+  const { compiler, ...integrities } = release;
   const releaseFolderPath = compilers.getFolderPath(release);
 
   return {
-    compiler: release.compiler,
-    integrities: {
-      compilerIntegrity: release.compilerIntegrity,
-      buildIntegrity: release.buildIntegrity,
-      proofKitIntegrity: release.proofKitIntegrity,
-    },
+    compiler: compiler,
+    integrities: integrities,
     // The folder of a release holds its build part too, and the proof system takes both from one folder.
     buildFolderPath: releaseFolderPath,
     proofKitFolderPath: releaseFolderPath,
   };
 };
 
-// Enough to build a project. What the store holds is taken without a request.
+// Enough to build a project. What the store holds is taken without a request, here and in installProofToolchain: its
+// folder names the hashes of the archives alone, so the locked compilerIntegrity is then not compared.
 export const installBuildToolchain = async (
   params: ToolchainInstallParams,
 ): Promise<BellResult<BuildToolchainInstall>> =>
