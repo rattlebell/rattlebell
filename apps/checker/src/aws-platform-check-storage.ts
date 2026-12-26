@@ -1,16 +1,16 @@
 import type {
+  CheckResultDocument,
   PlatformCheckCallerId,
-  PlatformCheckResultDocument,
   PlatformCheckResultFolder,
-} from '@rattlebell/contract/platform-checks';
+} from '@rattlebell/contract/checks';
 
-import { Readable } from 'node:stream';
+import { addAbortSignal, Readable } from 'node:stream';
 
-import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
-import { buildPlatformCheckResultKey, platformCheckCallerIdSchema } from '@rattlebell/contract/platform-checks';
+import { buildPlatformCheckResultKey, platformCheckCallerIdSchema } from '@rattlebell/contract/checks';
 
-import type { PlatformCheckResultSave, PlatformCheckStorage, RegistryObjectLoad } from './platform-check-storage.ts';
+import type { CheckResultSave, PlatformCheckStorage, RegistryObjectLoad } from './platform-check-storage.ts';
 
 import { formatErrorCause } from './error-cause.ts';
 
@@ -79,26 +79,25 @@ const loadS3Object = async (params: {
   s3: S3Client;
   bucketName: string;
   key: string;
+  signal: AbortSignal;
 }): Promise<RegistryObjectLoad> =>
 {
   try
   {
-    const object = await params.s3.send(new GetObjectCommand({ Bucket: params.bucketName, Key: params.key }));
+    const object = await params.s3.send(
+      new GetObjectCommand({ Bucket: params.bucketName, Key: params.key }),
+      { abortSignal: params.signal },
+    );
 
     if (!(object.Body instanceof Readable))
     {
       return { kind: 'failed', reason: 'the body of the object is no stream of node' };
     }
 
-    return { kind: 'found', body: object.Body, contentLength: object.ContentLength ?? null };
+    return { kind: 'found', body: addAbortSignal(params.signal, object.Body) };
   }
   catch (e)
   {
-    if (e instanceof NoSuchKey)
-    {
-      return { kind: 'not-found' };
-    }
-
     return { kind: 'failed', reason: formatErrorCause(e) };
   }
 };
@@ -107,8 +106,8 @@ const saveS3ResultDocument = async (params: {
   s3: S3Client;
   bucketName: string;
   key: string;
-  document: PlatformCheckResultDocument;
-}): Promise<PlatformCheckResultSave> =>
+  document: CheckResultDocument;
+}): Promise<CheckResultSave> =>
 {
   try
   {
@@ -151,9 +150,9 @@ export const createAwsPlatformCheckStorage = async (params: {
   return {
     kind: 'created',
     storage: {
-      loadRegistryObject: (key) =>
+      loadRegistryObject: (key, signal) =>
       {
-        return loadS3Object({ s3: s3, bucketName: params.registryBucketName, key: key });
+        return loadS3Object({ s3: s3, bucketName: params.registryBucketName, key: key, signal: signal });
       },
       saveResultDocument: (document) =>
       {

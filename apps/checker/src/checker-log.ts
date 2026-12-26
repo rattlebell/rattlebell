@@ -3,20 +3,22 @@ export type CheckerLogEvent =
   | 'checker-user-invalid'
   | 'storage-unavailable'
   | 'run-started'
-  | 'command-ended'
-  | 'command-stderr'
-  | 'registry-origin-failed'
+  | 'toolchain-not-listed'
+  | 'step-ended'
+  | 'prover-stderr'
   | 'check-answered'
   | 'check-undecided'
   | 'result-saved'
-  | 'result-not-saved';
+  | 'result-not-saved'
+  | 'toolchain-prepared'
+  | 'toolchain-not-prepared';
 
 // Never a credential, never a value of the environment but the identifiers of the check, never the body of an answer.
 export type CheckerLogFacts = Record<string, string | number | string[]>;
 
 export type CheckerLog = (event: CheckerLogEvent, facts: CheckerLogFacts) => void;
 
-// One JSON object per line; runId is null before the environment that names it parsed.
+// One JSON object per line; runId is null outside a check, and before the environment that names it parsed.
 export const formatCheckerLogLine = (params: {
   timeMs: number;
   runId: string | null;
