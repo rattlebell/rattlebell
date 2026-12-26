@@ -4,6 +4,8 @@ This page explains how the registry checks a published version: the image it run
 
 The registry decides each [platform check](/docs/platform-checks) by a verified build. For each check it starts one container of the public image `ghcr.io/rattlebell/checker`, pinned by its digest, and the checker in that container runs `bell check` on a throwaway project.
 
+The image in use holds a `bell` from before 0.9.0, which builds with Bazel and pins a compiler by its commit. What this page says of `bell check` holds for that version; [Checking](/docs/checking) describes the present one.
+
 ## What the checker does
 
 The checker starts as root and runs every `bell` command as the user `checker`. One check runs these steps:
@@ -29,7 +31,7 @@ The registry counts `undecided` and a check with no answer alike: neither is an 
 The checker prints its log to stdout, one JSON object per line, each with its `time`, the `runId` of the check, and its `event`. Two events tell how long each part took:
 
 - `command-ended` follows each `bell` command, with its `outcome` and its `durationMs`: the install of the toolchain and its proof kit, the install of the version under check, and `bell check`.
-- `command-stderr` carries each line such a command printed to stderr. One line of `bell check` says how long each part of the [build](/docs/checking#bell-check) took; a check that builds twice prints one for each build.
+- `command-stderr` carries each line such a command printed to stderr. One line of `bell check` says how long each part of the build took; a check that builds twice prints one for each build.
 
 ```json
 {
