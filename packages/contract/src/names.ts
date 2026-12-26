@@ -177,21 +177,6 @@ export const findFreeCrateName = (base: string, takenNames: ReadonlySet<string>)
   return candidate;
 };
 
-// cargo-rattle takes no crate of such a name.
-const windowsDeviceNameExpression = /^(?:con|prn|aux|nul|com\d|lpt\d)$/u;
-const PROGRAM_CRATE_NAME_BASE = 'program';
-
-// The crate of a program below bins/: its own name where a crate can have it and no other one does, else the first free
-// one of program, program_1, …, as for 2048, std, and aux.
-export const findProgramCrateName = (programName: ProgramName, takenNames: ReadonlySet<string>): PackageName =>
-{
-  const ownName = packageNameSchema.safeParse(programName);
-
-  return ownName.success && !takenNames.has(ownName.data) && !windowsDeviceNameExpression.test(ownName.data)
-    ? ownName.data
-    : packageNameSchema.parse(findFreeCrateName(PROGRAM_CRATE_NAME_BASE, takenNames));
-};
-
 export const parsePackageName = (text: string): BellResult<PackageName> =>
 {
   const fault = findPackageNameFault(text);
