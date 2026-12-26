@@ -46,6 +46,6 @@ Both unpacked into one folder give the content of the archive of the release aga
 
 ## License
 
-Rattle is licensed under the Apache License 2.0. Both archives also hold parts of other projects, which stand under their own licenses; these ask that their texts and notices go with each copy. The texts stand in the folder \`licenses/\` of the build archive, and some of them beside their files in \`prove/\` of the proof kit. Whoever passes the proof kit on passes these texts and notices on with it.
+Rattle is licensed under the Apache License 2.0, which asks that its text and the notices of Rattle, the files \`LICENSE\` and \`NOTICE\`, go with each copy. Both archives also hold parts of other projects, which stand under their own licenses; these ask the same for their texts and notices. The folder \`licenses/\` of the build archive holds all of these files. The proof kit holds only some of those of the other projects, beside their files in \`prove/\`, and neither \`LICENSE\` nor \`NOTICE\` of Rattle. So whoever passes the proof kit on passes the folder \`licenses/\` on with it.
 `;
 };

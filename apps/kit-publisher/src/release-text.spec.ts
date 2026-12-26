@@ -53,7 +53,9 @@ describe('buildReleaseBody', () =>
     { case: 'the proof kit', text: `\`proof-kit-${proofKitDigest}.tar.zst\`: the proof kit, the folder \`prove/\`` },
     { case: 'the size and the SHA-256 of the proof kit', text: `200000000 bytes, SHA-256 \`${proofKitDigest}\`` },
     { case: 'the license of Rattle', text: 'Apache License 2.0' },
-    { case: 'the folder of the other licenses', text: '`licenses/` of the build archive' },
+    { case: 'the files that license asks for', text: 'the files `LICENSE` and `NOTICE`, go with each copy' },
+    { case: 'the folder of every license', text: '`licenses/` of the build archive holds all of these files' },
+    { case: 'what the proof kit lacks', text: 'neither `LICENSE` nor `NOTICE` of Rattle' },
   ])('names $case', (testCase) =>
   {
     expect(buildReleaseBody(release)).toContain(testCase.text);
