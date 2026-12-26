@@ -11,7 +11,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 
 import type { CrateLinkChanges } from './links.ts';
 
-import { CRATE_LINKS_FOLDER_PATH } from '../resolve/build-plan.ts';
+import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadCrateLinkTargets, saveCrateLinks } from './links.ts';
