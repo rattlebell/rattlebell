@@ -1,11 +1,12 @@
 import type { YankedVersion } from '@rattlebell/contract/package-document';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
 import { runPublishedVersionCommand } from '../lib/published-version-command.ts';
+import { buildAside, buildStatus } from '../output/blocks.ts';
 
 export type YankResult = YankedVersion;
 
@@ -46,8 +47,14 @@ export const yankCommand: Command<'yank', YankResult> = {
       },
     });
   },
-  text: (result) =>
+  blocks: (result) =>
   {
-    return `Yanked ${formatPackageDisplayName(result.name)} ${result.version}: ${result.yank.message}`;
+    return [
+      buildStatus({
+        state: 'done',
+        title: `Yanked ${formatPackageVersionDisplayName(result.name, result.version)}`,
+        lines: [result.yank.message, buildAside('A project that locks it still installs it, a new install does not')],
+      }),
+    ];
   },
 };

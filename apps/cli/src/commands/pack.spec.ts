@@ -5,14 +5,18 @@ import { describe, expect, it } from 'vitest';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { packPackageFolder } from '@rattlebell/archive/pack';
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandEvent } from '../command.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { packCommand } from './pack.ts';
 
 const TARBALL_FILE_NAME = 'acme__file_path-1.2.0.tgz';
+const SPEC_INTEGRITY = integritySchema.parse(`sha256-${'A'.repeat(43)}=`);
 
 const manifestFields = {
   name: 'acme__file_path',
@@ -72,6 +76,38 @@ describe('bell pack', () =>
     });
     expect(Buffer.from(await readFile(filePath)).equals(Buffer.from(expected.bytes))).toBe(true);
     expect(run.requestedUrls).toEqual([]);
+  });
+
+  it('counts the files for a person and lists them with --verbose and in the plain form', () =>
+  {
+    const result = {
+      name: packageNameSchema.parse('acme__file_path'),
+      version: versionSchema.parse('1.2.0'),
+      fileName: TARBALL_FILE_NAME,
+      filePath: `/project/${TARBALL_FILE_NAME}`,
+      sizeBytes: 34_120,
+      integrity: SPEC_INTEGRITY,
+      entryPaths: ['rattlebell.json', 'src/lib.rt'],
+    };
+    const person = `
+  ✓ Packed @acme/file_path 1.2.0
+    ${TARBALL_FILE_NAME} · 34 kB · 2 files
+    ${SPEC_INTEGRITY}
+`;
+
+    expect(drawSpecResult(packCommand, result)).toEqual({
+      person: person,
+      plain: `Packed @acme/file_path 1.2.0
+  ${TARBALL_FILE_NAME} · 34 kB · 2 files
+  ${SPEC_INTEGRITY}
+  rattlebell.json
+  src/lib.rt
+`,
+    });
+    expect(drawSpecResult(packCommand, result, { isVerbose: true }).person).toBe(`${person}
+    rattlebell.json
+    src/lib.rt
+`);
   });
 
   it('refuses tarball-exists on a second pack and leaves the file byte for byte', async () =>

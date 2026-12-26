@@ -2,11 +2,12 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
 import { runPublishedVersionCommand } from '../lib/published-version-command.ts';
+import { buildAside, buildStatus } from '../output/blocks.ts';
 
 export type UnpublishResult = {
   name: PackageName;
@@ -40,8 +41,14 @@ export const unpublishCommand: Command<'unpublish', UnpublishResult> = {
       value: { name: unpublishAnswer.value.name, version: unpublishAnswer.value.version },
     };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
-    return `Unpublished ${formatPackageDisplayName(result.name)} ${result.version}.`;
+    return [
+      buildStatus({
+        state: 'done',
+        title: `Unpublished ${formatPackageVersionDisplayName(result.name, result.version)}`,
+        lines: [buildAside('Its number stays taken, so a fix needs a higher version')],
+      }),
+    ];
   },
 };

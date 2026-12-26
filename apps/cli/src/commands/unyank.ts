@@ -2,11 +2,12 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
 import { runPublishedVersionCommand } from '../lib/published-version-command.ts';
+import { buildStatus } from '../output/blocks.ts';
 
 export type UnyankResult = {
   name: PackageName;
@@ -37,8 +38,10 @@ export const unyankCommand: Command<'unyank', UnyankResult> = {
 
     return { success: true, value: { name: unyankAnswer.value.name, version: unyankAnswer.value.version } };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
-    return `Took back the yank of ${formatPackageDisplayName(result.name)} ${result.version}.`;
+    const label = formatPackageVersionDisplayName(result.name, result.version);
+
+    return [buildStatus({ state: 'done', title: `Took back the yank of ${label}` })];
   },
 };

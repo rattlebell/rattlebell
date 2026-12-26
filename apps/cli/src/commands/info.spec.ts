@@ -9,8 +9,10 @@ import type { PackageDocument, PackageVersion } from '@rattlebell/contract/packa
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { SpecPlatform } from '../testing/package-documents.ts';
+import type { InfoResult } from './info.ts';
 
 import { buildRecordingSpecContext, countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildSpecPackageDocumentFromVersions, buildSpecPackageVersion } from '../testing/package-documents.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { infoCommand } from './info.ts';
@@ -203,9 +205,22 @@ describe('bell info', () =>
   });
 });
 
-describe('the text of bell info', () =>
+const drawInfo = (
+  versions: PackageVersion[],
+  result: Partial<Pick<InfoResult, 'weeklyDownloads' | 'tooYoung'>> = {},
+): ReturnType<typeof drawSpecResult> =>
 {
-  it('names the weekly downloads, then the repository and the keywords of the newest published version, before every version', () =>
+  return drawSpecResult(infoCommand, {
+    document: buildInfoDocument(versions),
+    weeklyDownloads: null,
+    tooYoung: [],
+    ...result,
+  });
+};
+
+describe('what bell info shows', () =>
+{
+  it('names the facts of the newest published version, before a table of every version', () =>
   {
     const versions = [
       buildInfoVersion({ version: '1.0.0', repository: 'https://example.com/old', keywords: ['old'] }),
@@ -217,18 +232,33 @@ describe('the text of bell info', () =>
       buildInfoVersion({ version: '1.3.0', state: 'unpublished', repository: 'https://example.com/pulled' }),
     ];
 
-    expect(infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: 1234567, tooYoung: [] })).toBe(
-      [
-        '@acme/file_path, owned by acme',
-        'Weekly downloads: 1,234,567',
-        'Repository: https://github.com/acme/file_path',
-        'Keywords: path, file',
-        'Versions:',
-        '  1.0.0 published 2026-01-01T00:00:00.000Z, platform check: accepted',
-        '  1.2.0 published 2026-01-01T00:00:00.000Z, platform check: accepted',
-        '  1.3.0 unpublished 2026-01-01T00:00:00.000Z, platform check: accepted',
-      ].join('\n'),
-    );
+    expect(drawInfo(versions, { weeklyDownloads: 1234567 })).toEqual({
+      person: `
+  @acme/file_path
+
+  Owner              acme
+  Newest             1.2.0
+  Repository         https://github.com/acme/file_path
+  Keywords           path, file
+  Weekly downloads   1,234,567
+
+  Version   State         Published    Publisher   Platform check
+  1.0.0     published     2026-01-01   -           accepted
+  1.2.0     published     2026-01-01   -           accepted
+  1.3.0     unpublished   2026-01-01   -           accepted
+`,
+      plain: `@acme/file_path
+Owner             acme
+Newest            1.2.0
+Repository        https://github.com/acme/file_path
+Keywords          path, file
+Weekly downloads  1,234,567
+Version  State        Published                 Publisher  Platform check
+1.0.0    published    2026-01-01T00:00:00.000Z  -          accepted
+1.2.0    published    2026-01-01T00:00:00.000Z  -          accepted
+1.3.0    unpublished  2026-01-01T00:00:00.000Z  -          accepted
+`,
+    });
   });
 
   it('names the repository and the keywords of the newest version that is not yanked, as the package page does', () =>
@@ -240,16 +270,16 @@ describe('the text of bell info', () =>
       yank: { message: 'Corrupts paths on Windows.', yankedAt: '2026-02-01T00:00:00.000Z' },
     });
     const versions = [buildInfoVersion({ version: '1.2.0', repository: 'https://github.com/acme/file_path' }), yanked];
-    const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null, tooYoung: [] });
-
-    expect(text).toContain('\nRepository: https://github.com/acme/file_path\nKeywords: none\n');
+    expect(drawInfo(versions).plain).toContain(`
+Newest      1.2.0
+Repository  https://github.com/acme/file_path
+Keywords    none
+`);
   });
 
-  it('ends the line of a version that is too young with the time it is old enough', () =>
+  it('ends the row of a version that is too young with the time it is old enough', () =>
   {
-    const text = infoCommand.text({
-      document: buildInfoDocument([buildInfoVersion({ version: '1.2.3' })]),
-      weeklyDownloads: null,
+    const drawn = drawInfo([buildInfoVersion({ version: '1.2.3' })], {
       tooYoung: [{
         version: versionSchema.parse('1.2.3'),
         comesOfAgeAt: '2026-01-04T00:00:00.000Z',
@@ -257,12 +287,15 @@ describe('the text of bell info', () =>
       }],
     });
 
-    expect(text).toContain(
-      '  1.2.3 published 2026-01-01T00:00:00.000Z, platform check: accepted, younger than the minimum release age until 2026-01-04T00:00:00.000Z, in 3 days',
+    expect(drawn.plain).toContain(
+      '\n1.2.3    published  2026-01-01T00:00:00.000Z  -          accepted        younger than the minimum release age until 2026-01-04T00:00:00.000Z, in 3 days\n',
+    );
+    expect(drawn.person.replaceAll(/\s+/gu, ' ')).toContain(
+      'accepted younger than the minimum release age until 2026-01-04T00:00:00.000Z, in 3 days',
     );
   });
 
-  it('ends the line of a yanked version with the time and the message of its yank', () =>
+  it('ends the row of a yanked version with the time and the message of its yank', () =>
   {
     const versions = [
       buildInfoVersion({ version: '1.2.0' }),
@@ -271,14 +304,14 @@ describe('the text of bell info', () =>
         yank: { message: 'Corrupts paths on Windows.', yankedAt: '2026-02-01T00:00:00.000Z' },
       }),
     ];
-    const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null, tooYoung: [] });
+    const drawn = drawInfo(versions);
 
-    expect(text).toContain(
-      [
-        'Versions:',
-        '  1.2.0 published 2026-01-01T00:00:00.000Z, platform check: accepted',
-        '  1.3.0 published 2026-01-01T00:00:00.000Z, platform check: accepted, yanked 2026-02-01T00:00:00.000Z: Corrupts paths on Windows.',
-      ].join('\n'),
+    expect(drawn.plain).toContain(`
+1.2.0    published  2026-01-01T00:00:00.000Z  -          accepted
+1.3.0    published  2026-01-01T00:00:00.000Z  -          accepted        yanked 2026-02-01T00:00:00.000Z: Corrupts paths on Windows.
+`);
+    expect(drawn.person.replaceAll(/\s+/gu, ' ')).toContain(
+      '1.3.0 published 2026-01-01 - accepted yanked 2026-02-01: Corrupts paths on Windows.',
     );
   });
 
@@ -290,76 +323,47 @@ describe('the text of bell info', () =>
     { state: 'not-checked' },
   ])('names the state of a version whose check is $state', ({ state }) =>
   {
-    const text = infoCommand.text({
-      document: buildInfoDocument([buildInfoVersion({ version: '1.0.0', platform: state })]),
-      weeklyDownloads: null,
-      tooYoung: [],
-    });
+    const drawn = drawInfo([buildInfoVersion({ version: '1.0.0', platform: state })]);
 
-    expect(text.split('\n').at(-1)).toBe(`  1.0.0 published 2026-01-01T00:00:00.000Z, platform check: ${state}`);
+    expect(drawn.plain).toMatch(new RegExp(`\\n1\\.0\\.0 .* ${state}\\n$`, 'u'));
+    expect(drawn.person).toMatch(new RegExp(`\\n {2}1\\.0\\.0 .* ${state}\\n$`, 'u'));
   });
 
   it('names none for a version without a repository and without keywords', () =>
   {
-    const text = infoCommand.text({
-      document: buildInfoDocument([buildInfoVersion({ version: '1.0.0' })]),
-      weeklyDownloads: null,
-      tooYoung: [],
-    });
-
-    expect(text).toContain('\nRepository: none\nKeywords: none\n');
+    expect(drawInfo([buildInfoVersion({ version: '1.0.0' })]).plain).toContain(
+      '\nRepository  none\nKeywords    none\n',
+    );
   });
 
   it('names 0 weekly downloads for a package nobody downloaded', () =>
   {
-    const text = infoCommand.text({
-      document: buildInfoDocument([buildInfoVersion({ version: '1.0.0' })]),
-      weeklyDownloads: 0,
-      tooYoung: [],
-    });
-
-    expect(text).toContain('\nWeekly downloads: 0\n');
+    expect(drawInfo([buildInfoVersion({ version: '1.0.0' })], { weeklyDownloads: 0 }).plain).toContain(
+      '\nWeekly downloads  0\n',
+    );
   });
 
-  it('ends the line of a version with its publisher, and keeps the line of a version without one', () =>
+  it('names the publisher of a version, and none for a version without one', () =>
   {
     const versions = [
       buildInfoVersion({ version: '1.2.3' }),
       buildInfoVersion({ version: '1.3.0', publisher: { githubLogin: 'octo-cat', tokenKind: 'ci' } }),
     ];
-    const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null, tooYoung: [] });
 
-    expect(text.split('\n').slice(-2)).toEqual([
-      '  1.2.3 published 2026-01-01T00:00:00.000Z, platform check: accepted',
-      '  1.3.0 published 2026-01-01T00:00:00.000Z by octo-cat with a ci token, platform check: accepted',
-    ]);
+    expect(drawInfo(versions).person).toContain(`
+  1.2.3     published   2026-01-01   -                     accepted
+  1.3.0     published   2026-01-01   octo-cat (ci token)   accepted
+`);
   });
 
-  it('names the publisher of a yanked version before its yank', () =>
-  {
-    const yanked = buildInfoVersion({
-      version: '1.3.0',
-      publisher: { githubLogin: 'octo-cat', tokenKind: 'cli' },
-      yank: { message: 'Corrupts paths on Windows.', yankedAt: '2026-02-01T00:00:00.000Z' },
-    });
-    const text = infoCommand.text({ document: buildInfoDocument([yanked]), weeklyDownloads: null, tooYoung: [] });
-
-    expect(text.split('\n').at(-1)).toBe(
-      '  1.3.0 published 2026-01-01T00:00:00.000Z by octo-cat with a cli token, platform check: accepted, yanked 2026-02-01T00:00:00.000Z: Corrupts paths on Windows.',
-    );
-  });
-
-  it('leaves the weekly downloads and both version lines out when the registry answered none and no version is published', () =>
+  it('leaves the weekly downloads and the facts of a version out when the registry answered none and no version is published', () =>
   {
     const versions = [buildInfoVersion({ version: '1.0.0', state: 'unpublished', repository: 'https://example.com' })];
-    const text = infoCommand.text({ document: buildInfoDocument(versions), weeklyDownloads: null, tooYoung: [] });
 
-    expect(text).toBe(
-      [
-        '@acme/file_path, owned by acme',
-        'Versions:',
-        '  1.0.0 unpublished 2026-01-01T00:00:00.000Z, platform check: accepted',
-      ].join('\n'),
-    );
+    expect(drawInfo(versions).plain).toBe(`@acme/file_path
+Owner  acme
+Version  State        Published                 Publisher  Platform check
+1.0.0    unpublished  2026-01-01T00:00:00.000Z  -          accepted
+`);
   });
 });

@@ -10,6 +10,14 @@ Every error carries three fields:
 - `message`: what went wrong.
 - `fix`: a ready prompt with which an AI agent, or you, fixes the cause.
 
+On a terminal, `bell` names the fault, what to do about it, and the command that follows; with `--verbose`, the message and the fix stand below. Everywhere else, such as in a pipe, in CI, or for an AI agent, it prints the three fields, with the message as `cause`:
+
+```text
+error  docker-not-running
+cause  `docker version` exited with code 1
+fix    Start Docker, wait until `docker version` shows a Server, then run `bell build` again.
+```
+
 With `--json`, `bell` prints the outcome as one line of JSON on stdout, and a failed command exits with status 1. For an error, the outcome is `ok: false` with the error beside it:
 
 ```json

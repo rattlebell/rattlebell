@@ -12,7 +12,9 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { packageSearchTextSchema, toPackageSearchText } from '@rattlebell/contract/package-search';
 
 import type { Command } from '../command.ts';
+import type { Block, RichText } from '../output/blocks.ts';
 
+import { buildAside, buildNote } from '../output/blocks.ts';
 import { formatVersionRefusal } from '../resolve/version-refusals.ts';
 
 export type SearchResult = {
@@ -54,26 +56,46 @@ const formatNoMatchText = (result: SearchResult): string =>
 {
   if (result.keyword === null)
   {
-    return `No package matches "${result.query}".`;
+    return `No package matches "${result.query}"`;
   }
 
   if (result.query === '')
   {
-    return `No package has the keyword "${result.keyword}".`;
+    return `No package has the keyword "${result.keyword}"`;
   }
 
-  return `No package with the keyword "${result.keyword}" matches "${result.query}".`;
+  return `No package with the keyword "${result.keyword}" matches "${result.query}"`;
 };
 
-const formatPackageLine = (listing: PackageListing): string =>
+const buildVersionCell = (listing: PackageListing): RichText =>
 {
-  const version = listing.latestVersion ?? '(no version to add)';
-  // bell add takes such a version only with --allow-failed-proof.
-  const refusedNote = listing.latestVersionCheckState === 'refused'
-    ? ` (${formatVersionRefusal({ kind: 'not-accepted', state: 'refused' })})`
-    : '';
+  if (listing.latestVersion === null)
+  {
+    return buildAside('no version to add');
+  }
 
-  return `${formatPackageDisplayName(listing.name)} ${version}${refusedNote}: ${listing.description}`;
+  if (listing.latestVersionCheckState !== 'refused')
+  {
+    return listing.latestVersion;
+  }
+
+  // bell add takes such a version only with --allow-failed-proof.
+  return [
+    { role: 'content', text: `${listing.latestVersion} ` },
+    { role: 'broken', text: `(${formatVersionRefusal({ kind: 'not-accepted', state: 'refused' })})` },
+  ];
+};
+
+const buildPackageTable = (listings: PackageListing[]): Block =>
+{
+  return {
+    kind: 'table',
+    header: null,
+    rows: listings.map((listing) =>
+    {
+      return [formatPackageDisplayName(listing.name), buildVersionCell(listing), listing.description];
+    }),
+  };
 };
 
 export const searchCommand: Command<'search', SearchResult> = {
@@ -130,22 +152,22 @@ export const searchCommand: Command<'search', SearchResult> = {
       },
     };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
-    const lines = result.packages.length === 0
-      ? [formatNoMatchText(result)]
-      : result.packages.map((listing) => formatPackageLine(listing));
+    const blocks: Block[] = [
+      result.packages.length === 0 ? buildNote(formatNoMatchText(result)) : buildPackageTable(result.packages),
+    ];
 
     if (result.hasMorePackages)
     {
-      lines.push('More packages match. Add a word to narrow the search.');
+      blocks.push(buildNote(buildAside('More packages match, a further word narrows the search')));
     }
 
     if (result.similarPackages.length > 0)
     {
-      lines.push('Similar names:', ...result.similarPackages.map((listing) => `  ${formatPackageLine(listing)}`));
+      blocks.push({ kind: 'section', title: 'Similar names', body: [buildPackageTable(result.similarPackages)] });
     }
 
-    return lines.join('\n');
+    return blocks;
   },
 };

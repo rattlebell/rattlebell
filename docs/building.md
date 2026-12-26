@@ -21,7 +21,9 @@ The compiler rejects the sources of the project:
   geometry src/lib.rt:9:13: expected `u8`, found `bool`
 ```
 
-While the compiler works, `bell build` passes on each line it prints. See [Commands](/docs/commands#output) for how a terminal shows it.
+While the compiler works, `bell build` passes on what it prints, such as a warning, but for the lines that only name its steps. `--verbose` shows those too, and a build that something outside the sources stopped prints them before its error. See [Commands](/docs/commands#output) for how a terminal shows it.
+
+A build ends with how many functions have a proof, a contract that no proof of this build covers, or no contract. `bell build` proves nothing, so its first count is 0, also after a `bell check` that accepted every package.
 
 ## The toolchain
 

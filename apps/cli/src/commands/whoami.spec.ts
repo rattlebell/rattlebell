@@ -7,8 +7,10 @@ import type { WhoamiResult } from './whoami.ts';
 
 import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 
+import { getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, countTerminalWrites, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { buildFakeCredentials } from '../testing/credentials.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { whoamiCommand } from './whoami.ts';
 
 const TOKEN = 'bell_cli_in_use';
@@ -69,6 +71,17 @@ describe('whoamiCommand', () =>
     ]);
     expect(run.reportedEvents).toEqual([]);
     expectTokenHidden(run, outcome);
+    expect(drawSpecResult(whoamiCommand, getSpecValue(outcome))).toEqual({
+      person: `
+  ✓ ada
+    ${SPEC_REGISTRY_URL}
+    Scopes: ada (personal)
+`,
+      plain: `ada
+  ${SPEC_REGISTRY_URL}
+  Scopes: ada (personal)
+`,
+    });
   });
 
   it('passes unauthenticated of the registry on as it came', async () =>

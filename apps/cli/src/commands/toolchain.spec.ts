@@ -41,6 +41,7 @@ import {
   specLockedRelease,
   specProofKitBytes,
 } from '../testing/compiler-release.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
@@ -255,9 +256,18 @@ describe('toolchainInstallCommand', () =>
       toolchain: NEWEST_LOCKED,
       installed: true,
       proofKit: null,
+      writtenFileNames: [MANIFEST_FILE_NAME, LOCKFILE_FILE_NAME],
       ...NOTHING_UNPROVED,
     });
-    expect(toolchainInstallCommand.text(result)).toBe(`Installed: the toolchain of ${NEWEST_TEXT}.`);
+    expect(drawSpecResult(toolchainInstallCommand, result)).toEqual({
+      person: `
+  ✓ ${NEWEST_TEXT}       downloaded
+  ✓ rattlebell.json and rattlebell.lock   written
+`,
+      plain: `${NEWEST_TEXT}      downloaded
+rattlebell.json and rattlebell.lock  written
+`,
+    });
     expect(await readProjectFile(world, MANIFEST_FILE_NAME)).toMatchObject({ rattle: SPEC_PIN });
     expect(await readProjectFile(world, LOCKFILE_FILE_NAME)).toEqual({
       formatVersion: 2,
@@ -303,7 +313,14 @@ describe('toolchainInstallCommand', () =>
     const result = getSpecValue(await runInstall(world));
 
     expect(result.installed).toBe(false);
-    expect(toolchainInstallCommand.text(result)).toBe(`Found in the store: the toolchain of ${NEWEST_TEXT}.`);
+    expect(result.writtenFileNames).toEqual([]);
+    expect(drawSpecResult(toolchainInstallCommand, result)).toEqual({
+      person: `
+  ✓ ${NEWEST_TEXT}   in the store already
+`,
+      plain: `${NEWEST_TEXT}  in the store already
+`,
+    });
     expect(listRequestPaths()).toEqual([]);
   });
 
@@ -387,10 +404,15 @@ describe('toolchainInstallCommand --proof-kit', () =>
 
     const result = getSpecValue(await runInstall(world, { isProofKitWanted: true }));
 
-    expect(result).toMatchObject({ installed: true, proofKit: { installed: true } });
-    expect(toolchainInstallCommand.text(result)).toBe(
-      `Installed: the toolchain of ${NEWEST_TEXT}, and its proof kit.`,
-    );
+    expect(result).toMatchObject({
+      installed: true,
+      proofKit: { installed: true },
+      writtenFileNames: [LOCKFILE_FILE_NAME],
+    });
+    expect(drawSpecResult(toolchainInstallCommand, result).plain).toBe(`${NEWEST_TEXT}  downloaded
+Proof kit                            downloaded
+rattlebell.lock                      written
+`);
     expect(await world.compilers.has(NEWEST_LOCKED)).toBe(true);
   });
 
@@ -402,10 +424,10 @@ describe('toolchainInstallCommand --proof-kit', () =>
     const result = getSpecValue(await runInstall(world, { isProofKitWanted: true }));
 
     expect(result).toMatchObject({ installed: false, proofKit: { installed: true } });
-    expect(toolchainInstallCommand.text(result)).toBe(
-      `Found in the store: the toolchain of ${NEWEST_TEXT}.
-Installed: its proof kit.`,
-    );
+    expect(drawSpecResult(toolchainInstallCommand, result).person).toBe(`
+  ✓ ${NEWEST_TEXT}   in the store already
+  ✓ Proof kit                             downloaded
+`);
   });
 
   it('answers proof-kit-not-found before it asks or downloads anything', async () =>
@@ -551,18 +573,26 @@ describe('toolchainInstallCommand on a change of the pin', () =>
     );
 
     expect(result).toMatchObject(GEOMETRY_UNPROVED);
-    expect(person.questions).toEqual([`Change the pin of the project to ${SPEC_PIN}? [y/N]`]);
-    expect(vi.mocked(listUnprovedLockedVersions)).toHaveBeenCalledWith({ locked: [], compiler: NEWEST.compiler });
-    expect(listSpecNoticeTexts(world.events)).toEqual([
-      `rattlebell.lock locks packages that are not known to be proved with ${NEWEST_TEXT}:
-  geometry 1.0.0 (unpublished)
-  shapes (unknown, because its document did not load)
-The next \`bell install\` moves them to versions proved with it and fails where there is none. It leaves those of failedProofDependencies and unsafeDependencies as they are, but fails on one of unsafeDependencies that was refused with it, unless its range holds another version, and on one of failedProofDependencies that the platform cannot check with it.`,
+    expect(person.questions).toEqual([
+      `
+  ▲ 2 locked packages are not known to be proved with ${NEWEST_TEXT}
+
+    geometry 1.0.0 (unpublished)
+    shapes (unknown, because its document did not load)
+
+    The next b install moves them to versions proved with it and fails where there is none. It
+    leaves those of failedProofDependencies and unsafeDependencies as they are, but fails on one of
+    unsafeDependencies that was refused with it, unless its range holds another version, and on one
+    of failedProofDependencies that the platform cannot check with it.
+Change the pin of the project to ${SPEC_PIN}? [y/N]`,
     ]);
+    expect(vi.mocked(listUnprovedLockedVersions)).toHaveBeenCalledWith({ locked: [], compiler: NEWEST.compiler });
+    // The question says it already.
+    expect(listSpecNoticeTexts(world.events)).toEqual([]);
     expect(await readProjectFile(world, MANIFEST_FILE_NAME)).toMatchObject({ rattle: SPEC_PIN });
   });
 
-  it.each(['n', '', 'yes please'])('changes and downloads nothing with "%s"', async (answer) =>
+  it.each(['n', '', 'yes please', null])('changes and downloads nothing with "%s"', async (answer) =>
   {
     const world = await setUpPinChange();
     const before = await readProjectTexts(world);
@@ -581,7 +611,12 @@ The next \`bell install\` moves them to versions proved with it and fails where 
     const world = await setUpPinChange();
 
     expect(getSpecValue(await runInstall(world, { positionals: [SPEC_PIN] }))).toMatchObject(GEOMETRY_UNPROVED);
-    expect(listSpecNoticeTexts(world.events)).toHaveLength(1);
+    expect(listSpecNoticeTexts(world.events)).toEqual([
+      `rattlebell.lock locks packages that are not known to be proved with ${NEWEST_TEXT}:
+  geometry 1.0.0 (unpublished)
+  shapes (unknown, because its document did not load)
+The next \`bell install\` moves them to versions proved with it and fails where there is none. It leaves those of failedProofDependencies and unsafeDependencies as they are, but fails on one of unsafeDependencies that was refused with it, unless its range holds another version, and on one of failedProofDependencies that the platform cannot check with it.`,
+    ]);
     expect(await readProjectFile(world, MANIFEST_FILE_NAME)).toMatchObject({ rattle: SPEC_PIN });
   });
 
@@ -688,10 +723,17 @@ describe('toolchainLsCommand', () =>
         { pin: OLDER_PIN, compiler: OLDER.compiler, installed: true, proofKit: 'installed', pinned: true },
       ],
     });
-    expect(toolchainLsCommand.text(result)).toBe(
-      `${SPEC_PIN}  not installed  kit not installed
-${OLDER_PIN}  installed  kit installed  pinned`,
-    );
+    expect(drawSpecResult(toolchainLsCommand, result)).toEqual({
+      person: `
+  Toolchain                           State           Proof kit
+  ${SPEC_PIN}   not installed   not installed
+  ${OLDER_PIN}   installed       installed       pinned by this project
+`,
+      plain: `Toolchain                          State          Proof kit
+${SPEC_PIN}  not installed  not installed
+${OLDER_PIN}  installed      installed      pinned by this project
+`,
+    });
   });
 
   it('says that a release has no proof kit, and nothing of a pin outside a project', async () =>
@@ -702,7 +744,9 @@ ${OLDER_PIN}  installed  kit installed  pinned`,
     const result = getSpecValue(await runLs(world));
 
     expect(result.toolchains).toMatchObject([{ proofKit: 'none', pinned: null }]);
-    expect(toolchainLsCommand.text(result)).toBe(`${SPEC_PIN}  not installed  no kit`);
+    expect(drawSpecResult(toolchainLsCommand, result).plain).toBe(`Toolchain                          State          Proof kit
+${SPEC_PIN}  not installed  none
+`);
   });
 
   it('says that there is none yet', async () =>
@@ -710,9 +754,10 @@ ${OLDER_PIN}  installed  kit installed  pinned`,
     const world = await setUpSpecWorld();
     answerList([]);
 
-    expect(toolchainLsCommand.text(getSpecValue(await runLs(world)))).toBe(
-      'The registry lists no toolchain that bell can install yet.',
-    );
+    expect(drawSpecResult(toolchainLsCommand, getSpecValue(await runLs(world)))).toEqual({
+      person: '\n  The registry lists no toolchain that bell can install yet.\n',
+      plain: 'The registry lists no toolchain that bell can install yet.\n',
+    });
   });
 
   it.each([

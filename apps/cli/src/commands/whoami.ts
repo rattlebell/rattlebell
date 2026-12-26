@@ -2,6 +2,8 @@ import type { AccountView } from '@rattlebell/contract/account';
 
 import type { Command } from '../command.ts';
 
+import { buildAside, buildStatus } from '../output/blocks.ts';
+
 export type WhoamiResult = {
   registryUrl: string;
   account: AccountView;
@@ -34,13 +36,19 @@ export const whoamiCommand: Command<'whoami', WhoamiResult> = {
 
     return { success: true, value: { registryUrl: context.registryUrl, account: account.value } };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
     const scopes = result.account.scopes.map((scope) =>
     {
       return `${scope.scope} (${scope.kind})`;
     }).join(', ');
 
-    return `${result.account.githubLogin} on ${result.registryUrl}\nScopes: ${scopes}`;
+    return [
+      buildStatus({
+        state: 'done',
+        title: result.account.githubLogin,
+        lines: [buildAside(result.registryUrl), buildAside(`Scopes: ${scopes}`)],
+      }),
+    ];
   },
 };

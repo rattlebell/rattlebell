@@ -11,6 +11,7 @@ import type { UnyankResult } from './unyank.ts';
 
 import { createCredentialsStore } from '../lib/credentials.ts';
 import { buildFakeRegistrySpecContext, countTerminalWrites, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { unyankCommand } from './unyank.ts';
 
 const CLI_TOKEN = 'bell_cli_secret';
@@ -116,12 +117,16 @@ describe('bell unyank', () =>
     expect(writes).toBe(0);
   });
 
-  it('names the package by its display name and the version in its text', () =>
+  it('names the package by its display name and the version in both forms', () =>
   {
     const unyanked = { name: packageNameSchema.parse('acme__file_path'), version: versionSchema.parse('1.0.0') };
 
-    expect(unyankCommand.text(unyanked)).toBe(
-      'Took back the yank of @acme/file_path 1.0.0.',
-    );
+    expect(drawSpecResult(unyankCommand, unyanked)).toEqual({
+      person: `
+  ✓ Took back the yank of @acme/file_path 1.0.0
+`,
+      plain: `Took back the yank of @acme/file_path 1.0.0
+`,
+    });
   });
 });

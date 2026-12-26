@@ -11,6 +11,7 @@ import { formatPackageDisplayName, parsePackageName } from '@rattlebell/contract
 import type { Command } from '../command.ts';
 
 import { loadManifest, saveManifest } from '../lib/project.ts';
+import { buildNext, buildStatus, parseProse } from '../output/blocks.ts';
 import { buildRunToolchainLoader, loadNewestPin } from './toolchain-entry.ts';
 
 type CreatedPackage = {
@@ -115,16 +116,29 @@ export const initCommand: Command<'init', InitResult> = {
         : { ...created, rattle: null, pinError: pin.error },
     };
   },
-  text: (result) =>
+  blocks: (result) =>
   {
-    const createdText = `Created ${result.manifestPath} for ${formatPackageDisplayName(result.name)} ${result.version}`;
+    const label = `${formatPackageDisplayName(result.name)} ${result.version}`;
+    const title = `Created ${MANIFEST_FILE_NAME} for ${label}`;
 
     if (result.pinError !== null)
     {
-      return `${createdText}.
-It pins no Rattle compiler yet: ${result.pinError.message} Run \`bell toolchain install\` later to set the pin.`;
+      return [
+        buildStatus({ state: 'done', title: title }),
+        buildStatus({
+          state: 'attention',
+          title: 'It pins no Rattle compiler yet',
+          lines: [result.pinError.message, parseProse('Run `bell toolchain install` later to set the pin')],
+        }),
+      ];
     }
 
-    return `${createdText}, which pins ${result.rattle}.`;
+    return [
+      buildStatus({ state: 'done', title: title, lines: [`Compiler ${result.rattle}`] }),
+      buildNext(
+        { command: 'add <name>', text: 'add a dependency' },
+        { command: 'install', text: 'write the lockfile, also without a dependency' },
+      ),
+    ];
   },
 };

@@ -18,7 +18,7 @@ With `--json`, `bell` writes two streams:
 - **stdout** holds the outcome alone: one line of JSON, written once when the command ends.
 - **stderr** holds the events: one line of JSON for each event, written while the command runs.
 
-So a script reads stdout for the answer and may read stderr line by line to follow the run. Without `--json`, the events go to stderr as text, the result of a success goes to stdout as text, and an error goes to stderr with its fix prompt. On a terminal, the text of an activity is one animated line; see [Commands](/docs/commands#output).
+So a script reads stdout for the answer and may read stderr line by line to follow the run. Without `--json`, the events go to stderr as text, the result of a success goes to stdout as text, and an error goes to stderr with [its code, its cause, and its fix](/docs/errors#the-shape-of-an-error). On a terminal, the text of an activity is one animated line; see [Commands](/docs/commands#output).
 
 ## Events
 
@@ -57,7 +57,7 @@ What the command does from now until its next activity or its outcome, such as t
 
 ### compiler-output
 
-One line the tool of the toolchain, its compiler, or its prover printed for a person during `bell build`, `bell run`, `bell check`, or `bell prove`. Its text has no fixed form; what a script needs stands in the result. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
+One line the tool of the toolchain, its compiler, or its prover printed for a person during `bell build`, `bell run`, `bell check`, or `bell prove`. With `--json`, every line is an event, also one the text holds back without `--verbose`. Its text has no fixed form; what a script needs stands in the result. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
 
 ```json
 { "kind": "compiler-output", "stream": "stderr", "line": "a line the compiler printed" }

@@ -8,6 +8,7 @@ import { packageListingSchema } from '@rattlebell/contract/routes/packages';
 import type { SearchResult } from './search.ts';
 
 import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { searchCommand } from './search.ts';
 
 const fileListing = packageListingSchema.parse({
@@ -206,48 +207,73 @@ describe('bell search', () =>
   it.each<{
     title: string;
     result: Partial<SearchResult>;
-    lines: string[];
+    person: string;
+    plain: string;
   }>([
     {
-      title: 'prints a line for each package, marking one without a version to add and one refused',
+      title: 'lists the packages in columns, marking one without a version to add and one refused',
       result: { packages: [fileListing, refusedListing, fileWatchListing] },
-      lines: [
-        '@acme/file_path 1.2.3: Paths of files.',
-        '@acme/file_path 1.2.3 (the platform refused its proof): Paths of files.',
-        '@acme/file_watch (no version to add): Watches files.',
-      ],
+      person: `
+  @acme/file_path    1.2.3                                    Paths of files.
+  @acme/file_path    1.2.3 (the platform refused its proof)   Paths of files.
+  @acme/file_watch   no version to add                        Watches files.
+`,
+      plain: `@acme/file_path   1.2.3                                   Paths of files.
+@acme/file_path   1.2.3 (the platform refused its proof)  Paths of files.
+@acme/file_watch  no version to add                       Watches files.
+`,
     },
     {
-      title: 'prints the line that more packages match below the matches',
+      title: 'says below the matches that more packages match',
       result: { packages: [fileListing], hasMorePackages: true },
-      lines: [
-        '@acme/file_path 1.2.3: Paths of files.',
-        'More packages match. Add a word to narrow the search.',
-      ],
+      person: `
+  @acme/file_path   1.2.3   Paths of files.
+
+  More packages match, a further word narrows the search
+`,
+      plain: `@acme/file_path  1.2.3  Paths of files.
+More packages match, a further word narrows the search
+`,
     },
     {
-      title: 'prints the similar names below their heading',
+      title: 'lists the similar names below their heading',
       result: { query: 'flie', similarPackages: [fileListing] },
-      lines: ['No package matches "flie".', 'Similar names:', '  @acme/file_path 1.2.3: Paths of files.'],
+      person: `
+  No package matches "flie"
+
+  Similar names
+    @acme/file_path   1.2.3   Paths of files.
+`,
+      plain: `No package matches "flie"
+
+Similar names:
+  @acme/file_path  1.2.3  Paths of files.
+`,
     },
     {
       title: 'names the words when no package matches them',
       result: { query: 'file', keyword: null },
-      lines: ['No package matches "file".'],
+      person: '\n  No package matches "file"\n',
+      plain: 'No package matches "file"\n',
     },
     {
       title: 'names the keyword when no package has it',
       result: { query: '', keyword: toKeyword('http') },
-      lines: ['No package has the keyword "http".'],
+      person: '\n  No package has the keyword "http"\n',
+      plain: 'No package has the keyword "http"\n',
     },
     {
       title: 'names the keyword and the words when no package with the keyword matches them',
       result: { query: 'file', keyword: toKeyword('http') },
-      lines: ['No package with the keyword "http" matches "file".'],
+      person: '\n  No package with the keyword "http" matches "file"\n',
+      plain: 'No package with the keyword "http" matches "file"\n',
     },
   ])('$title', (example) =>
   {
-    expect(searchCommand.text(buildSearchResult(example.result))).toBe(example.lines.join('\n'));
+    expect(drawSpecResult(searchCommand, buildSearchResult(example.result))).toEqual({
+      person: example.person,
+      plain: example.plain,
+    });
   });
 
   it('writes nothing to the terminal', async () =>

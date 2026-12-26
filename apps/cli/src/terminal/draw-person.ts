@@ -192,9 +192,10 @@ const layOutTable = (rows: RichText[][], width: number, view: PersonView): Line[
 {
   const cellLines = rows.map((row) => row.map((cell) => toLines(cell, view).flat()));
   const columnCount = Math.max(0, ...rows.map((row) => row.length));
-  const columnWidths = Array.from({ length: columnCount }, (_, column) =>
+  // The last column of the table needs no width, since nothing stands right of it.
+  const columnWidths = Array.from({ length: Math.max(0, columnCount - 1) }, (_, column) =>
   {
-    return Math.max(0, ...cellLines.map((cells) => column < cells.length - 1 ? measureLine(cells[column] ?? []) : 0));
+    return Math.max(0, ...cellLines.map((cells) => measureLine(cells[column] ?? [])));
   });
 
   return cellLines.flatMap((cells) =>

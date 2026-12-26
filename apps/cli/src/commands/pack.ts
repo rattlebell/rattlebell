@@ -5,11 +5,13 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import { formatArchiveFileName } from '@rattlebell/archive/pack';
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
 import { createFileWhole, replaceFileWhole } from '../lib/file-system.ts';
+import { buildNote, buildStatus } from '../output/blocks.ts';
+import { listArchiveLines } from '../output/packed-archive.ts';
 import { packPublishableProject } from './publish.ts';
 
 type PackResult = {
@@ -97,11 +99,17 @@ export const packCommand: Command<'pack', PackResult> = {
       },
     };
   },
-  text: (result) =>
+  blocks: (result, reader) =>
   {
-    const label = `${formatPackageDisplayName(result.name)} ${result.version}`;
+    const listsFiles = reader.isVerbose || reader.form === 'plain';
 
-    return `Packed ${label} into ${result.fileName}, ${result.sizeBytes} bytes, ${result.integrity}:
-${result.entryPaths.join('\n')}`;
+    return [
+      buildStatus({
+        state: 'done',
+        title: `Packed ${formatPackageVersionDisplayName(result.name, result.version)}`,
+        lines: listArchiveLines(result),
+        body: listsFiles ? [buildNote(...result.entryPaths)] : [],
+      }),
+    ];
   },
 };

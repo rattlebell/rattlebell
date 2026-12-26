@@ -7,6 +7,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { VERSION_PART_MAX, versionSchema } from '@rattlebell/contract/versions';
 
 import { buildRecordingSpecContext, countTerminalWrites } from '../testing/command-context.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { versionCommand } from './version.ts';
 
@@ -181,16 +182,24 @@ describe('bell version', () =>
     expect(run.outcome.success === false && run.outcome.error.code).toBe('manifest-not-found');
   });
 
-  it('prints the package with the old and the new version', () =>
+  it('names the package with the old and the new version in both forms', () =>
   {
-    const text = versionCommand.text({
+    const drawn = drawSpecResult(versionCommand, {
       manifestPath: '/project/rattlebell.json',
       name: packageNameSchema.parse(specManifestFields.name),
       previousVersion: versionSchema.parse('1.2.3'),
       version: versionSchema.parse('1.3.0'),
     });
 
-    expect(text).toBe('Raised @acme/file_path from 1.2.3 to 1.3.0.');
+    expect(drawn).toEqual({
+      person: `
+  ✓ Raised @acme/file_path   1.2.3 → 1.3.0
+
+  Next   b publish
+`,
+      plain: `Raised @acme/file_path  1.2.3 → 1.3.0
+`,
+    });
   });
 
   it('writes nothing to the terminal', async () =>
