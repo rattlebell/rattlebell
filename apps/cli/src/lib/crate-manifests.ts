@@ -8,7 +8,7 @@ import { listSortedPackageEntries } from '@rattlebell/contract/names';
 import type { CompilerCommandText } from '../toolchain/host.ts';
 import type { InstalledProjectFiles } from './project-files.ts';
 
-import { buildCrateLinkFolderPath } from '../resolve/build-plan.ts';
+import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { loadInstalledProjectFiles } from './project-files.ts';
 import { loadManifest } from './project.ts';
 

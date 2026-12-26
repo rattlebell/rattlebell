@@ -11,7 +11,7 @@ import { vi } from 'vitest';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadManifest } from '../lib/project.ts';
-import { buildCrateLinkFolderPath } from '../resolve/build-plan.ts';
+import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 
 export const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
 

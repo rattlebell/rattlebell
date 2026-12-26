@@ -4,6 +4,7 @@ import type { Manifest } from '@rattlebell/contract/manifest';
 
 import type { ReportCommandEvent } from '../command.ts';
 import type { StoreFolders } from '../lib/unpacked-archive-store.ts';
+import type { TreeDownloads } from '../resolve/workspace-plan.ts';
 import type { CompilerRoute, VerifiedBuildCommandText } from './host.ts';
 import type { RattleTreeFolderFound } from './rattle-home.ts';
 
@@ -90,12 +91,6 @@ export const findTreeX86ModelPath = (tree: RattleTreeFolderFound): string | null
     case 'in-store':
       return join(tree.folderPath, PROOF_KIT_X86_MODEL_PATH);
   }
-};
-
-// What a Rattle tree carries of the downloads of Bazel; a null path means it carries the lockfile alone.
-export type TreeDownloads = {
-  moduleLockfileText: string;
-  repositoryCachePath: string | null;
 };
 
 // Null for a lockfile that is missing or cannot be read, because a build does without it.
