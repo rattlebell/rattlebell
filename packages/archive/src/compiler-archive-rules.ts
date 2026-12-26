@@ -82,10 +82,11 @@ const findProofKitEntryFault = (entry: ArchiveEntry): string | null =>
   return null;
 };
 
-// The two archives of a compiler release. Both unpack into one folder, which is then the release as its publisher
-// packed it, so no path may stand in both; the integrity a project locks decides everything else, since the next
-// release may hold other files.
+// The two archives of a Rattle Foundation release; toolchain-rules.ts and proof-kit-rules.ts hold those of the Anthropic
+// compiler. Both unpack into one folder, which is then the release as published, so no path may stand in both. The
+// integrity a project locks decides everything else, since the next release may hold other files.
 export const compilerArchiveRules = {
+  // The messages call it the toolchain, since it is all a project needs to build.
   build: {
     compression: 'zstd',
     canHoldSiblingLinks: true,
