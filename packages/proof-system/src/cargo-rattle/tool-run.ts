@@ -1,4 +1,4 @@
-import type { ChildProcessEnd, ChildProcessOutcome, runChildProcess } from '@rattlebell/child-process/child-process';
+import type { ChildProcessEnd, ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { InstalledToolchain } from '../proof-system.ts';
@@ -7,6 +7,7 @@ import type { ToolFolders } from './project-folder.ts';
 
 import { join } from 'node:path';
 
+import { runChildProcess } from '@rattlebell/child-process/child-process';
 import { cutMessage } from '@rattlebell/contract/reported-text';
 
 import { toolPythonText } from '../tool-python.ts';
@@ -17,6 +18,12 @@ import { toolPythonText } from '../tool-python.ts';
 export type StartTool = (
   params: Omit<Parameters<typeof runChildProcess>[0], 'user'>,
 ) => Promise<BellResult<ChildProcessOutcome>>;
+
+// Starts the tool as a program of this machine.
+export const startNativeTool: StartTool = async (tool) =>
+{
+  return { success: true, value: await runChildProcess(tool) };
+};
 
 export type ToolHost = {
   // Where the tool starts, of a version tool-python.ts allows.

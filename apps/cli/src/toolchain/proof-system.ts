@@ -5,11 +5,12 @@ import type { CompilerCommandText, CompilerRoute, CompilerRouteContainer } from 
 
 import { createHash } from 'node:crypto';
 
-import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
+import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 import {
   cargoRattleIdentity,
   createCargoRattle,
   isIllegalInstructionLine,
+  startNativeTool,
 } from '@rattlebell/proof-system/cargo-rattle';
 
 import { compilerImage } from './compiler-image.ts';
@@ -24,11 +25,6 @@ const buildContainerName = (userId: number, workFolderPath: string): string =>
   const digest = createHash('sha256').update(workFolderPath).digest('hex');
 
   return `rattlebell-${userId}-${digest.slice(0, FOLDER_DIGEST_LENGTH)}`;
-};
-
-const startNativeTool: StartTool = async (tool) =>
-{
-  return { success: true, value: await runChildProcess(tool) };
 };
 
 // The run whose folders the tool works on.

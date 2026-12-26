@@ -50,7 +50,7 @@ import {
 import { isToolInterrupted, runReportingTool, runTool, startRunBound } from './cargo-rattle/tool-run.ts';
 
 export type { StartTool, ToolHost } from './cargo-rattle/tool-run.ts';
-export { isIllegalInstructionLine } from './cargo-rattle/tool-run.ts';
+export { isIllegalInstructionLine, startNativeTool } from './cargo-rattle/tool-run.ts';
 
 export const cargoRattleIdentity: ProofSystemIdentity = { name: 'cargo-rattle', methodVersion: 1 };
 

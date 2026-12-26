@@ -11,12 +11,11 @@ import { join } from 'node:path';
 
 import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { unpackArchive } from '@rattlebell/archive/unpack';
-import { runChildProcess } from '@rattlebell/child-process/child-process';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { installedManifestSchema, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { buildNoVerdictAnswer, buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
-import { createCargoRattle } from '@rattlebell/proof-system/cargo-rattle';
+import { createCargoRattle, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
 import { proverJobSchema } from './prover-job.ts';
@@ -162,7 +161,7 @@ export const provePackage = async (jobFilePath: string): Promise<number> =>
     proofSystem: createCargoRattle({
       pythonPath: PYTHON_PATH,
       pathVariable: process.env['PATH'] ?? '',
-      startTool: runChildProcess,
+      startTool: startNativeTool,
     }),
     now: () => Date.now(),
     reportLine: (line) =>
