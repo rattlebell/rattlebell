@@ -54,7 +54,10 @@ describe('decideRattleManifestWrite', () =>
     },
     {
       title: 'has its root crate elsewhere',
-      existingText: formatJsonFileText({ ...wantedJson, crates: { app: { ...rootCrate, path: 'app' } } }),
+      existingText: formatJsonFileText({
+        ...wantedJson,
+        crates: { ...wantedJson.crates, app: { ...rootCrate, path: 'app' } },
+      }),
     },
     { title: 'has no root crate', existingText: formatJsonFileText({ ...wantedJson, crates: {} }) },
     {
@@ -70,6 +73,18 @@ describe('decideRattleManifestWrite', () =>
         ...wantedJson,
         crates: { app: rootCrate, file_path: { ...filePathCrate, path: '.rattlebell/rattle/../../file_path' } },
       }),
+    },
+    {
+      title: 'has the form of cargo-rattle new and a library crate of the author',
+      existingText: formatJsonFileText({
+        name: 'app',
+        version: '0.1.0',
+        crates: { app: { path: '.', deps: ['std', 'heap'] } },
+      }),
+    },
+    {
+      title: 'has the library crates of bell in another order',
+      existingText: formatJsonFileText({ ...wantedJson, crates: { app: { path: '.', deps: ['std', 'core'] } } }),
     },
   ])('keeps a file that $title as the one of its author', (testCase) =>
   {

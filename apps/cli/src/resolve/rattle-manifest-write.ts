@@ -34,9 +34,32 @@ const hasCrateFoldersOfBell = (manifest: RattleManifest): boolean =>
     });
 };
 
-// Whether bell wrote the file, by what the file says itself: a setting of the author, a crate he moved, or a byte bell
-// would write otherwise makes it his.
-const isFileOfBell = (text: string): boolean =>
+type RattleManifestCrate = RattleManifest['crates'][keyof RattleManifest['crates']];
+
+const listLibraryDeps = (manifest: RattleManifest, crate: RattleManifestCrate): string[] =>
+{
+  return crate.deps.filter((dep) => !Object.hasOwn(manifest.crates, dep));
+};
+
+// bell gives every crate the same library crates in one order, so those of the wanted root crate stand for all.
+const hasLibraryDepsOfBell = (manifest: RattleManifest, wanted: RattleManifest): boolean =>
+{
+  const wantedRootCrate = findPackageEntry(wanted.crates, wanted.name);
+  const libraryDepsOfBell = wantedRootCrate === null ? [] : listLibraryDeps(wanted, wantedRootCrate);
+
+  return listPackageEntries(manifest.crates).every(([, crate]) =>
+  {
+    const libraryDeps = listLibraryDeps(manifest, crate);
+
+    return libraryDeps.length === libraryDepsOfBell.length
+      && libraryDeps.every((dep, index) => dep === libraryDepsOfBell[index]);
+  });
+};
+
+// Whether bell wrote the file: a setting of the author, a crate he moved, a library crate he added or left out, or a
+// byte bell would write otherwise makes it his. The tool of the Foundation writes the same form, so the form alone
+// proves nothing.
+const isFileOfBell = (text: string, wanted: RattleManifest): boolean =>
 {
   const json = parseJsonText(text);
 
@@ -47,18 +70,21 @@ const isFileOfBell = (text: string): boolean =>
 
   const manifest = rattleManifestSchema.safeParse(json.value);
 
-  return manifest.success && formatJsonFileText(manifest.data) === text && hasCrateFoldersOfBell(manifest.data);
+  return manifest.success
+    && formatJsonFileText(manifest.data) === text
+    && hasCrateFoldersOfBell(manifest.data)
+    && hasLibraryDepsOfBell(manifest.data, wanted);
 };
 
-// An existing file of bell is compared with the wanted one only once it is known to be of bell, so a new version or a
-// first dependency of the project never makes it one of the author.
+// Whether an existing file is of bell never rests on its version or its packages, so a new version or a first dependency
+// of the project never makes it one of the author.
 export const decideRattleManifestWrite = (
   // Null where the project holds no file.
   existingText: string | null,
   wanted: RattleManifest,
 ): RattleManifestWrite =>
 {
-  if (existingText !== null && !isFileOfBell(existingText))
+  if (existingText !== null && !isFileOfBell(existingText, wanted))
   {
     return { kind: 'kept-of-author' };
   }
