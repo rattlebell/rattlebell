@@ -228,8 +228,8 @@ describe('saveRattleManifestFile', () =>
 
     const error = getSpecError(await saveSpecFile(spec, ['geometry']));
 
-    expect(error.code).toBe('file-system-failed');
-    expect(error.message).toContain(`${join(spec.projectFolderPath, '.rattlebell')} is a link`);
+    expect(error.code).toBe('project-folder-linked');
+    expect(error.message).toContain(`A link stands at ${join(spec.projectFolderPath, '.rattlebell')}`);
     expect(await readdir(outsideFolderPath)).toEqual([]);
     expect(await readdir(spec.projectFolderPath)).toEqual(['.rattlebell', 'src']);
   });

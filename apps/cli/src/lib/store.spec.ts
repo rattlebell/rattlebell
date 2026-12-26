@@ -2,7 +2,7 @@ import type { PathLike } from 'node:fs';
 import type * as FileSystem from 'node:fs/promises';
 
 import { lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
 
@@ -18,7 +18,8 @@ import { unpackArchive } from '@rattlebell/archive/unpack';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
-import { getSpecError } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createPackageStore, fromVersionFolderName } from './store.ts';
 
@@ -553,6 +554,63 @@ describe('the record of linked projects', () =>
     expect(await store.deleteLinkedProject(goneProject)).toEqual({ success: true, value: null });
     expect(await store.deleteLinkedProject(goneProject)).toEqual({ success: true, value: null });
     expect(await readdir(join(testFolderPath, 'store', '.projects'))).toEqual([]);
+  });
+});
+
+describe('the work folders of a project', () =>
+{
+  const createWorkFolder = async (projectFolderPath: string, name: 'build' | 'prove'): Promise<string> =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+
+    return getSpecValue(await store.createProjectWorkFolder({ projectFolderPath: projectFolderPath, name: name }));
+  };
+
+  it('keeps one folder per project and command in the store, for two spellings of one project the same', async () =>
+  {
+    const projectFolderPath = await createProjectFolder('project');
+    const otherSpellingPath = join(testFolderPath, 'spelling');
+
+    await symlink(projectFolderPath, otherSpellingPath);
+
+    const buildFolderPath = await createWorkFolder(projectFolderPath, 'build');
+
+    await writeFile(join(buildFolderPath, 'record'), 'of the first run');
+
+    expect(buildFolderPath.startsWith(join(testFolderPath, 'store', '.work'))).toBe(true);
+    expect(await createWorkFolder(otherSpellingPath, 'build')).toBe(buildFolderPath);
+    expect(await readdir(buildFolderPath)).toEqual(['record']);
+    expect(await createWorkFolder(projectFolderPath, 'prove')).not.toBe(buildFolderPath);
+    expect(await createWorkFolder(await createProjectFolder('other'), 'build')).not.toBe(buildFolderPath);
+    expect(await readdir(projectFolderPath)).toEqual([]);
+  });
+
+  it.skipIf(process.platform === 'win32')('opens them to the user alone', async () =>
+  {
+    await createWorkFolder(await createProjectFolder('project'), 'build');
+
+    expect(await loadPermissionBits(join(testFolderPath, 'store', '.work'))).toBe(0o700);
+  });
+
+  it('records the project, and goes with the record once the project is gone', async () =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+    const projectFolderPath = await createProjectFolder('project');
+    const keptWorkFolderPath = await createWorkFolder(await createProjectFolder('kept'), 'build');
+
+    await writeFile(join(await createWorkFolder(projectFolderPath, 'prove'), 'record'), 'of a run');
+    await rm(projectFolderPath, { recursive: true });
+
+    const goneProject = getSpecValue(await store.loadLinkedProjects()).find((project) => project.kind === 'gone');
+
+    if (goneProject === undefined)
+    {
+      throw new Error('the spec expected a gone project');
+    }
+
+    expect(await store.deleteLinkedProject(goneProject)).toEqual({ success: true, value: null });
+    expect(await readdir(join(testFolderPath, 'store', '.work'))).toEqual([basename(dirname(keptWorkFolderPath))]);
+    expect(getSpecValue(await store.loadLinkedProjects())).toMatchObject([{ kind: 'present' }]);
   });
 });
 

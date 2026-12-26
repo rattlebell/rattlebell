@@ -1,5 +1,5 @@
-import { chmod, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -15,6 +15,7 @@ import { SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildCommand } from './build.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -36,10 +37,16 @@ const buildSpecProgram = async (run: ProjectRun, content: string): Promise<BellR
 
 describe('buildCommand', () =>
 {
-  it('builds in its lasting folder and puts the program beside it, executable', async () =>
+  it('builds in the folder the store keeps for the project and puts the program into it, executable', async () =>
   {
     const proofSystem = createSpecProofSystem({ buildProject: (run) => buildSpecProgram(run, 'first') });
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const workFolderPath = getSpecValue(
+      await project.context.store.createProjectWorkFolder({
+        projectFolderPath: project.projectFolderPath,
+        name: 'build',
+      }),
+    );
     const outputPath = join(project.projectFolderPath, '.rattlebell/build/app');
 
     const result = getSpecValue(await buildCommand.run(INPUT, project.context));
@@ -49,12 +56,42 @@ describe('buildCommand', () =>
     expect(await readFile(outputPath, 'utf8')).toBe('first');
     expect(await loadPermissionBits(outputPath)).toBe(0o755);
     expect(proofSystem.buildRuns).toMatchObject([{
-      workFolderPath: join(project.projectFolderPath, '.rattlebell/build/.work'),
+      workFolderPath: workFolderPath,
       timeoutSeconds: null,
       project: { crates: [{ name: 'geometry' }, { name: 'app' }] },
       toolchain: { integrities: { proofKitIntegrity: null } },
     }]);
+    expect(await readdir(join(project.projectFolderPath, '.rattlebell/build'))).toEqual(['app']);
     expect(project.reportedEvents).toEqual([{ kind: 'activity', label: 'Compiling app', progress: null }]);
+  });
+
+  it('refuses a link in the place of its output folder and writes nothing behind it', async () =>
+  {
+    const proofSystem = createSpecProofSystem({});
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const outsideFolderPath = await createTemporaryFolder();
+    await mkdir(join(project.projectFolderPath, '.rattlebell'));
+    await symlink(outsideFolderPath, join(project.projectFolderPath, '.rattlebell/build'));
+
+    expect(getSpecError(await buildCommand.run(INPUT, project.context)).code).toBe('project-folder-linked');
+    expect(await readdir(outsideFolderPath)).toEqual([]);
+    expect(proofSystem.buildRuns).toEqual([]);
+  });
+
+  it('replaces a link in the place of the program and leaves what it leads to', async () =>
+  {
+    const proofSystem = createSpecProofSystem({ buildProject: (run) => buildSpecProgram(run, 'program') });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const outsideFilePath = join(await createTemporaryFolder(), 'profile');
+    const outputPath = join(project.projectFolderPath, '.rattlebell/build/app');
+    await writeFile(outsideFilePath, 'mine');
+    await mkdir(dirname(outputPath), { recursive: true });
+    await symlink(outsideFilePath, outputPath);
+
+    getSpecValue(await buildCommand.run(INPUT, project.context));
+
+    expect(await readFile(outsideFilePath, 'utf8')).toBe('mine');
+    expect(await readFile(outputPath, 'utf8')).toBe('program');
   });
 
   it('replaces the program of the build before', async () =>

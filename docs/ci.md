@@ -96,7 +96,7 @@ See [Lockfile](/docs/lockfile#frozen-lockfile).
 
 ## Caching the store
 
-The store is the folder `store` in `RATTLEBELL_HOME`, by default `~/.rattlebell/store`. A run that restores it from a cache downloads only the packages the cache lacks.
+The store is the folder `store` in `RATTLEBELL_HOME`, by default `~/.rattlebell/store`. A run that restores it from a cache downloads only the packages the cache lacks. The folder also holds what `bell build` [keeps for its next run](/docs/building#where-it-keeps-its-files), so the cache carries that too; `bell check` reads none of it.
 
 Cache the folder `store` alone, not all of `RATTLEBELL_HOME`: the folder also holds `credentials.json`, the token of a `bell login`. `RATTLEBELL_TOKEN` writes nothing there.
 

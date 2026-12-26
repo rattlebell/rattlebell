@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
-import { attemptFileSystemCall, createFolder, replaceFileWhole } from '../lib/file-system.ts';
+import { attemptFileSystemCall, createProjectFolder, replaceFileWhole } from '../lib/file-system.ts';
 import { formatSourcePlace, indentFurtherLines } from '../resolve/answer-text.ts';
 import { compilerCommands } from '../toolchain/host.ts';
 import { openBuildRun } from '../toolchain/project-run.ts';
@@ -26,9 +26,6 @@ type BuildResultLibrary = {
 export type BuildResult = BuildResultProgram | BuildResultLibrary;
 
 const COMMAND_TEXT = 'bell build';
-
-// Beside the programs, whose names start with no dot.
-const WORK_FOLDER_NAME = '.work';
 
 const PROGRAM_FILE_MODE = 0o755;
 
@@ -98,12 +95,24 @@ export const buildCommand: Command<'build', BuildResult> = {
 
     const { project, proofSystem, run, isProgramRunnable } = opened.value;
     const outputFolderPath = `${project.folderPath}/${compilerCommands[COMMAND_TEXT].outputFolderPath}`;
-    const workFolderPath = `${outputFolderPath}/${WORK_FOLDER_NAME}`;
-    const workFolder = await createFolder({ folderPath: workFolderPath });
+    const outputFolder = await createProjectFolder({
+      projectFolderPath: project.folderPath,
+      folderPath: outputFolderPath,
+    });
 
-    if (!workFolder.success)
+    if (!outputFolder.success)
     {
-      return workFolder;
+      return outputFolder;
+    }
+
+    const workFolderPath = await context.store.createProjectWorkFolder({
+      projectFolderPath: project.folderPath,
+      name: 'build',
+    });
+
+    if (!workFolderPath.success)
+    {
+      return workFolderPath;
     }
 
     context.report({
@@ -112,7 +121,11 @@ export const buildCommand: Command<'build', BuildResult> = {
       progress: null,
     });
 
-    const outcome = await proofSystem.buildProject({ ...run, workFolderPath: workFolderPath, timeoutSeconds: null });
+    const outcome = await proofSystem.buildProject({
+      ...run,
+      workFolderPath: workFolderPath.value,
+      timeoutSeconds: null,
+    });
 
     if (!outcome.success)
     {

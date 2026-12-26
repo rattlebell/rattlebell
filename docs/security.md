@@ -36,6 +36,12 @@ It protects against an install script that runs the code of a package on your ma
 
 `bell install` downloads, checks, unpacks, and links; it runs nothing. Rattle has no build scripts, and `rattlebell.json` has no key for a script. See [Installing](/docs/installing#nothing-runs).
 
+## The project folder
+
+It protects against a clone that leads `bell` out of its own folder, or that brings along what a build or a proof takes as its own work.
+
+A project you cloned is someone else's folder. `bell` creates `.rattlebell/` and each folder below it step by step, and ends with `project-folder-linked` when a link stands in the place of one, so no command writes or deletes outside the project through it. The folders `bell build` and `bell prove` keep between their runs stand under `RATTLEBELL_HOME`, for your user alone, and `bell check` works in a new folder on each run. See [Building](/docs/building#where-it-keeps-its-files).
+
 ## Building and proving a package
 
 Here the protection ends where the trust in a package does: `bell build`, `bell check`, and `bell prove` hand the sources of every package to the compiler, and the last two to the prover as well.
@@ -45,7 +51,7 @@ No command starts a program of a package. They run the tool, the compiler, and t
 What such a source could reach depends on [where the compiler runs](/docs/building#where-the-compiler-runs):
 
 - **Directly on x86-64 Linux**, the programs run with the rights of your user, and nothing holds them back. They could read, change, and delete every file your user can, the token of `bell login` among them, and use the network. `bell` keeps the variables of your shell from them, which is no barrier to the rest.
-- **In Docker**, they run in a container without a network, which mounts the toolchain read-only and one work folder of the project, and nothing else of your machine. They could still change what the command leaves in that folder: the program `bell build` built, and the answer `bell check` gives.
+- **In Docker**, they run in a container without a network, which mounts the toolchain read-only and one work folder of the project, and nothing else of your machine. They could still change what the command leaves in that folder: the program `bell build` built, what its next build of the project takes over, and the answer `bell check` gives.
 
 So for a package you do not trust:
 

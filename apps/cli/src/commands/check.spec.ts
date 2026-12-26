@@ -1,4 +1,4 @@
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -16,6 +16,7 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_BELL_VERSION } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { checkCommand } from './check.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -115,6 +116,18 @@ describe('checkCommand', () =>
 
     await expect(checkCommand.run(INPUT, project.context)).rejects.toThrow('gave no answer');
     expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual([]);
+  });
+
+  it('refuses a link in the place of .rattlebell and writes nothing behind it', async () =>
+  {
+    const proofSystem = createSpecProofSystem({});
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const outsideFolderPath = await createTemporaryFolder();
+    await symlink(outsideFolderPath, join(project.projectFolderPath, '.rattlebell'));
+
+    expect(getSpecError(await checkCommand.run(INPUT, project.context)).code).toBe('project-folder-linked');
+    expect(await readdir(outsideFolderPath)).toEqual([]);
+    expect(proofSystem.proofRuns).toEqual([]);
   });
 
   it('hands the timeout to the proof system', async () =>

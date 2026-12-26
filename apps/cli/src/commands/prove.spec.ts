@@ -1,4 +1,4 @@
-import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -76,17 +76,21 @@ const createProofsRoot = async (projectFolderPath: string): Promise<void> =>
 
 describe('proveCommand', () =>
 {
-  it('proves in the folder it keeps, without a bound', async () =>
+  it('proves in the folder the store keeps for the project, without a bound', async () =>
   {
     const crates = buildCrateAnswers(ACCEPTED, ACCEPTED);
     const proofSystem = createAnsweringProofSystem(crates);
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
-    const workFolderPath = join(project.projectFolderPath, '.rattlebell/prove');
+    const workFolderPath = getSpecValue(
+      await project.context.store.createProjectWorkFolder({
+        projectFolderPath: project.projectFolderPath,
+        name: 'prove',
+      }),
+    );
 
     expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
     expect(proofSystem.proofRuns).toMatchObject([{ workFolderPath: workFolderPath, timeoutSeconds: null }]);
-    expect(await isPathPresent(workFolderPath)).toBe(true);
-    expect(await isPathPresent(join(project.projectFolderPath, 'proofs'))).toBe(false);
+    expect(await readdir(project.projectFolderPath)).toEqual([]);
     expect(project.reportedEvents).toEqual([
       { kind: 'activity', label: 'Trying the goals of the project', progress: null },
     ]);
