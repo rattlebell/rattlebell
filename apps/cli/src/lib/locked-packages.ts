@@ -1,4 +1,4 @@
-import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
+import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
@@ -11,7 +11,7 @@ export type LockedRegistryVersion = {
   integrity: Integrity;
 };
 
-export const listLockedRegistryVersions = (lockfile: Lockfile): LockedRegistryVersion[] =>
+export const listLockedRegistryVersions = (lockfile: LockfileFormat2): LockedRegistryVersion[] =>
 {
   return listPackageEntries(lockfile.packages).flatMap(([name, entry]): LockedRegistryVersion[] =>
   {
@@ -48,7 +48,7 @@ export const findRegistryVersion = (entry: LockedPackage | null): Version | null
 export type LockedRegistryPackage = Extract<LockedPackage, { source: 'registry'; }>;
 
 export const findLockedRegistryPackage = (
-  locked: Lockfile | null,
+  locked: LockfileFormat2 | null,
   name: PackageName,
 ): LockedRegistryPackage | null =>
 {
@@ -117,7 +117,10 @@ const findPackageChange = (params: {
 };
 
 // The registry versions the packages took against the lockfile before, by name; a project without one adds each.
-export const listPackageChanges = (previous: Lockfile | null, packages: Lockfile['packages']): PackageChange[] =>
+export const listPackageChanges = (
+  previous: LockfileFormat2 | null,
+  packages: LockfileFormat2['packages'],
+): PackageChange[] =>
 {
   const leftEntries = new Map<PackageName, LockedPackage>(
     previous === null ? [] : listPackageEntries(previous.packages),

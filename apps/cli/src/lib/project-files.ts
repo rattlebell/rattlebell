@@ -1,29 +1,36 @@
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import { isDeepStrictEqual } from 'node:util';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
+import { projectManifestSchema } from '@rattlebell/contract/manifest';
 
+import type { ProjectMove } from '../resolve/project-move.ts';
 import type { Project } from './project.ts';
 
-import { loadLockfile, saveLockfile } from './lockfile.ts';
-import { loadManifest, loadProject, saveManifest } from './project.ts';
+import { planProjectMove } from '../resolve/project-move.ts';
+import { loadLockfile, loadLockfileOutcome, lockfileOutcomeToResult, saveLockfile } from './lockfile.ts';
+import { loadManifest, loadManifestOutcome, loadProject, projectOutcomeToResult, saveManifest } from './project.ts';
 
 export type ProjectFiles = {
   project: Project;
   // null when the project holds none.
-  lockfile: Lockfile | null;
+  lockfile: LockfileFormat2 | null;
 };
 
 export type InstalledProjectFiles = ProjectFiles & {
-  lockfile: Lockfile;
+  lockfile: LockfileFormat2;
+};
+
+export type MovedProjectFiles = ProjectFiles & {
+  move: ProjectMove;
 };
 
 export type ProjectFilesPlan = {
-  manifest: Manifest;
-  lockfile: Lockfile;
+  manifest: ProjectManifest;
+  lockfile: LockfileFormat2;
 };
 
 const loadLockfileBeside = async (project: Project): Promise<BellResult<ProjectFiles>> =>
@@ -84,6 +91,38 @@ export const loadProjectFiles = async (folderPath: string): Promise<BellResult<P
   return manifest.success
     ? loadLockfileBeside({ folderPath: folderPath, manifest: manifest.value })
     : manifest;
+};
+
+// As loadProjectFiles, for the one command that moves a project of bell before 0.9.0 over: a pin of its form counts as
+// no pin and a lockfile of its format as none, and move says which of both the files hold.
+export const loadProjectFilesToMove = async (folderPath: string): Promise<BellResult<MovedProjectFiles>> =>
+{
+  const files = planProjectMove({
+    manifest: await loadManifestOutcome(folderPath, projectManifestSchema),
+    lockfile: await loadLockfileOutcome(folderPath),
+  });
+  const manifest = projectOutcomeToResult(folderPath, files.manifest);
+
+  if (!manifest.success)
+  {
+    return manifest;
+  }
+
+  const lockfile = lockfileOutcomeToResult(folderPath, files.lockfile);
+
+  if (!lockfile.success)
+  {
+    return lockfile;
+  }
+
+  return {
+    success: true,
+    value: {
+      project: { folderPath: folderPath, manifest: manifest.value },
+      lockfile: lockfile.value,
+      move: files.move,
+    },
+  };
 };
 
 type ProjectFilesUpdate<TInputs, TPlan> = {
