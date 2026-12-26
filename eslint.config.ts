@@ -287,7 +287,8 @@ const styleTextMessage =
 
 export default defineConfig(
   {
-    ignores: ['**/dist/**'],
+    // A worktree below .claude is a checkout of its own, whose own lint reads it.
+    ignores: ['**/dist/**', '.claude/worktrees/**'],
   },
   {
     files: ['**/*.{ts,tsx,mts}'],
