@@ -78,7 +78,8 @@ const knownToolchainMarkerSchema = buildKindMarkerSchema(listedToolchainSchema)
 // The toolchains of the registry. It changes only by adding fields and entries, so its schemas drop what they do not
 // know.
 export const toolchainListSchema = z.object({
-  // As sortCompilersNewestFirst orders them; compilers it does not tell apart stand with the latest one first.
+  // As sortCompilersNewestFirst orders them. Of compilers it does not tell apart, such as two commits of one version, the
+  // one with the latest importedAt or verifiedAt stands first.
   toolchains: buildKnownListSchema({ entry: listedToolchainSchema, marker: knownToolchainMarkerSchema }),
 });
 
