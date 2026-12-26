@@ -14,7 +14,8 @@ import { join } from 'node:path';
 
 import { cutMessage } from './reported-text.ts';
 
-// How the tool starts, which differs between a machine that runs it itself and one that runs it in a container.
+// How the tool starts, which differs between a machine that runs it itself and one that runs it in a container. An error
+// is a fault of that way, such as a container engine that does not answer, and ends the run as it is.
 export type StartTool = (params: {
   command: string[];
   folderPath: string;
@@ -26,7 +27,7 @@ export type StartTool = (params: {
   // null for a run without a bound.
   timeout: ChildProcessTimeout | null;
   onLine: ChildProcessLineReporter;
-}) => Promise<ChildProcessOutcome>;
+}) => Promise<BellResult<ChildProcessOutcome>>;
 
 export type ToolHost = {
   // Python 3.11 or later, where the tool starts.
@@ -79,7 +80,7 @@ export const runTool = async (
 ): Promise<BellResult<ToolRun>> =>
 {
   const errorLines: string[] = [];
-  const outcome = await params.host.startTool({
+  const started = await params.host.startTool({
     command: [
       params.host.pythonPath,
       // Python reads no variable and no module from outside its own installation.
@@ -122,6 +123,13 @@ export const runTool = async (
       }
     },
   });
+
+  if (!started.success)
+  {
+    return started;
+  }
+
+  const outcome = started.value;
 
   if (outcome.kind === 'not-started')
   {
