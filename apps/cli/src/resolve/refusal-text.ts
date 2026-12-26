@@ -1,7 +1,9 @@
 import type { CheckCommandRefusal } from '@rattlebell/contract/command-json';
-import type { FailedGoal, OpenAssumption, SourcePlace } from '@rattlebell/contract/platform-checks';
+import type { FailedGoal, OpenAssumption } from '@rattlebell/contract/platform-checks';
 
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+
+import { formatSourcePlace, indentFurtherLines } from './answer-text.ts';
 
 const openAssumptionKindTexts = {
   'extern-item': 'an extern "Rattle" declaration',
@@ -14,15 +16,9 @@ const formatOpenAssumption = (assumption: OpenAssumption): string =>
   return `${assumption.name} (${openAssumptionKindTexts[assumption.kind]})`;
 };
 
-export const formatSourcePlace = (place: SourcePlace): string =>
-{
-  return `${place.path}:${place.line}:${place.column}`;
-};
-
-// Each further line of the goal stands deeper than the line that names it, also where that one is indented itself.
 export const formatFailedGoal = (goal: FailedGoal): string =>
 {
-  return `goal ${goal.goal.replaceAll('\n', '\n    ')} at ${formatSourcePlace(goal.place)}`;
+  return `goal ${indentFurtherLines(goal.goal)} at ${formatSourcePlace(goal.place)}`;
 };
 
 // What failed, as the clause that follows the name of the package.
