@@ -1,417 +1,147 @@
-import type { ChildProcessLineReporter, ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { SourceError, SourcesRejected } from '@rattlebell/proof-system/proof-system';
 
-import type { Command, CommandContext, ReportCommandEvent } from '../command.ts';
-import type { BuildPlan, BuildPlanStep } from '../resolve/build-plan.ts';
-import type { DockerMount } from '../toolchain/docker/run.ts';
-import type { CompilerRoute, HostUser } from '../toolchain/host.ts';
-import type { RattleTreeFolder } from '../toolchain/rattle-home.ts';
+import type { Command } from '../command.ts';
 
-import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
+import { readFile } from 'node:fs/promises';
 
-import { loadInstalledCrates } from '../lib/crate-manifests.ts';
-import { createFolder, isExecutableFile } from '../lib/file-system.ts';
-import { loadCrateLinkTargets } from '../lib/links.ts';
-import { quoteShellArgument } from '../lib/shell-arguments.ts';
-import { buildCompilerPath, planBuild } from '../resolve/build-plan.ts';
-import { buildCompilerDockerRun } from '../toolchain/compiler/container.ts';
-import { compilerStepOutcomeToError } from '../toolchain/compiler/step.ts';
-import { findDockerFault, loadBindMounts, runDockerContainer } from '../toolchain/docker/client.ts';
-import { findIllegalInstructionError } from '../toolchain/docker/faults.ts';
-import { compilerCommands, hostToCompilerRoute } from '../toolchain/host.ts';
-import {
-  buildToolchainNotInstalledError,
-  findRattleTreeFolder,
-  validateRattleTreeFolder,
-} from '../toolchain/rattle-home.ts';
+import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
-type BuildResultPrinted = {
-  isPrintOnly: true;
-  commands: string[][];
-};
+import { attemptFileSystemCall, createFolder, replaceFileWhole } from '../lib/file-system.ts';
+import { formatSourcePlace } from '../resolve/refusal-text.ts';
+import { compilerCommands } from '../toolchain/host.ts';
+import { openBuildRun } from '../toolchain/project-run.ts';
 
-type BuildResultBuilt = {
-  isPrintOnly: false;
+type BuildResultProgram = {
   outputPath: string;
-  // False when the program was built in a container for x86-64 Linux on a machine that does not run it.
+  // False when the program was built for x86-64 Linux on a machine that does not run it.
   isRunnableOnHost: boolean;
 };
 
-export type BuildResult = BuildResultPrinted | BuildResultBuilt;
+// The root of the project is a library, so the build leaves no program.
+type BuildResultLibrary = {
+  outputPath: null;
+};
 
-// Stands for the compiler in a printed command when RATTLE_HOME is not set, so the shell of the reader fills it in.
-const RATTLE_HOME_PLACEHOLDER = '$RATTLE_HOME';
+export type BuildResult = BuildResultProgram | BuildResultLibrary;
 
-const COMPILER_NOT_FOUND_FIX = `Set RATTLE_HOME to ${
-  compilerCommands['bell build'].checkoutAdvice
-}, so that $RATTLE_HOME/build/rattle exists, then run \`bell build\` again.`;
+const COMMAND_TEXT = 'bell build';
 
-const findCompilerError = async (rattleHome: string): Promise<BellError | null> =>
+// Beside the programs, whose names start with no dot.
+const WORK_FOLDER_NAME = '.work';
+
+const PROGRAM_FILE_MODE = 0o755;
+
+const formatSourceError = (error: SourceError): string =>
 {
-  const compilerPath = buildCompilerPath(rattleHome);
+  const placeText = error.place === null ? '' : ` ${formatSourcePlace(error.place)}`;
 
-  if (await isExecutableFile(compilerPath))
-  {
-    return null;
-  }
+  return `  ${formatPackageDisplayName(error.crateName)}${placeText}: ${error.message.replaceAll('\n', '\n    ')}`;
+};
 
+const buildSourcesRejectedError = (rejected: SourcesRejected): BellError =>
+{
   return {
-    code: 'compiler-not-found',
-    message: `RATTLE_HOME is ${rattleHome}, but ${compilerPath} is no executable file.`,
-    fix: COMPILER_NOT_FOUND_FIX,
+    code: 'build-failed',
+    message: `The compiler rejects the sources of the project:
+${rejected.errors.map(formatSourceError).join('\n')}`,
+    fix:
+      `Fix each error at the place it names, or, in an installed package, install another version of it, then run \`${COMMAND_TEXT}\` again.`,
   };
 };
 
-// The folder of the tree a plan names; the placeholder for a tree no folder holds.
-const getPlannedRattleHome = (treeFolder: RattleTreeFolder): string =>
+// Copies the program out of the work folder, where the next build may write it anew.
+const finishBuild = async (params: {
+  programFilePath: string | null;
+  outputPath: string;
+  isProgramRunnable: boolean;
+}): Promise<BellResult<BuildResult>> =>
 {
-  switch (treeFolder.kind)
-  {
-    case 'rattle-home':
-    case 'in-store':
-      return treeFolder.folderPath;
-    case 'not-pinned':
-    case 'not-locked':
-    case 'not-in-store':
-      return RATTLE_HOME_PLACEHOLDER;
-  }
-};
+  const { programFilePath, outputPath } = params;
 
-const loadCompilerHome = async (params: {
-  treeFolder: RattleTreeFolder;
-  route: CompilerRoute;
-  loadCpuInfoText: () => Promise<string | null>;
-}): Promise<BellResult<string>> =>
-{
-  const tree = await validateRattleTreeFolder({
-    treeFolder: params.treeFolder,
-    route: params.route,
-    commandText: 'bell build',
-    loadCpuInfoText: params.loadCpuInfoText,
-    buildNotInStoreError: (notInStore) =>
-    {
-      return buildToolchainNotInstalledError({ rattle: notInStore.rattle, commandText: 'bell build' });
-    },
+  if (programFilePath === null)
+  {
+    return { success: true, value: { outputPath: null } };
+  }
+
+  const program = await attemptFileSystemCall({
+    action: 'read the program',
+    path: programFilePath,
+    call: () => readFile(programFilePath),
   });
 
-  if (!tree.success)
+  if (!program.success)
   {
-    return tree;
+    return program;
   }
 
-  if (tree.value.kind === 'rattle-home')
-  {
-    const compilerError = await findCompilerError(tree.value.folderPath);
-
-    if (compilerError !== null)
-    {
-      return { success: false, error: compilerError };
-    }
-  }
-
-  return { success: true, value: tree.value.folderPath };
-};
-
-// Stops at the first step that fails; null when every step succeeded.
-const runBuildSteps = async (params: {
-  plan: BuildPlan;
-  report: ReportCommandEvent;
-  runStep: (
-    step: BuildPlanStep,
-    onLine: ChildProcessLineReporter,
-  ) => Promise<BellResult<ChildProcessOutcome>>;
-}): Promise<BellError | null> =>
-{
-  for (const step of params.plan.steps)
-  {
-    params.report({ kind: 'activity', label: `Compiling ${step.crateName}`, progress: null });
-
-    const outcome = await params.runStep(step, (stream, line) =>
-    {
-      params.report({ kind: 'compiler-output', stream: stream, line: line });
-    });
-
-    if (!outcome.success)
-    {
-      return outcome.error;
-    }
-
-    const stepError = compilerStepOutcomeToError({ outcome: outcome.value, crateName: step.crateName });
-
-    if (stepError !== null)
-    {
-      return stepError;
-    }
-  }
-
-  return null;
-};
-
-const runNativeBuild = async (params: {
-  plan: BuildPlan;
-  projectFolderPath: string;
-  outputFolderPath: string;
-  context: CommandContext;
-}): Promise<BellError | null> =>
-{
-  const outputFolder = await createFolder({ folderPath: params.outputFolderPath });
-
-  if (!outputFolder.success)
-  {
-    return outputFolder.error;
-  }
-
-  const compilerEnv = buildChildProcessEnv(params.context.env);
-
-  return runBuildSteps({
-    plan: params.plan,
-    report: params.context.report,
-    runStep: async (step, onLine) =>
-    {
-      const outcome = await runChildProcess({
-        command: step.command,
-        folderPath: params.projectFolderPath,
-        env: compilerEnv,
-        onLine: onLine,
-        timeout: null,
-      });
-
-      return { success: true, value: outcome };
-    },
-  });
-};
-
-// Each mount reaches the container at the path the plan names, so every command of the plan holds as it is.
-const loadBuildMounts = async (params: {
-  compilerHome: string;
-  projectFolderPath: string;
-  outputFolderPath: string;
-}): Promise<BellResult<DockerMount[]>> =>
-{
-  const linkTargets = await loadCrateLinkTargets(params.projectFolderPath);
-
-  if (!linkTargets.success)
-  {
-    return linkTargets;
-  }
-
-  return loadBindMounts([
-    { hostPath: params.compilerHome, containerPath: params.compilerHome, isReadOnly: true },
-    { hostPath: params.projectFolderPath, containerPath: params.projectFolderPath, isReadOnly: true },
-    ...linkTargets.value.map((target) =>
-    {
-      return { hostPath: target.realPath, containerPath: target.linkTargetPath, isReadOnly: true };
-    }),
-    { hostPath: params.outputFolderPath, containerPath: params.outputFolderPath, isReadOnly: false },
-  ]);
-};
-
-const runContainerBuild = async (params: {
-  plan: BuildPlan;
-  projectFolderPath: string;
-  outputFolderPath: string;
-  compilerHome: string;
-  user: HostUser;
-  context: CommandContext;
-}): Promise<BellError | null> =>
-{
-  const dockerEnv = buildChildProcessEnv(params.context.env);
-  const dockerFault = await findDockerFault({
-    commandText: 'bell build',
-    folderPath: params.projectFolderPath,
-    env: dockerEnv,
-    timeout: null,
+  const placed = await replaceFileWhole({
+    filePath: outputPath,
+    content: program.value,
+    fileMode: PROGRAM_FILE_MODE,
   });
 
-  if (dockerFault !== null)
-  {
-    return dockerFault;
-  }
-
-  const outputFolder = await createFolder({ folderPath: params.outputFolderPath });
-
-  if (!outputFolder.success)
-  {
-    return outputFolder.error;
-  }
-
-  const mounts = await loadBuildMounts({
-    compilerHome: params.compilerHome,
-    projectFolderPath: params.projectFolderPath,
-    outputFolderPath: params.outputFolderPath,
-  });
-
-  if (!mounts.success)
-  {
-    return mounts.error;
-  }
-
-  return runBuildSteps({
-    plan: params.plan,
-    report: params.context.report,
-    runStep: async (step, onLine) =>
-    {
-      const programText = `the compiler of the crate ${step.crateName}`;
-      const end = await runDockerContainer({
-        run: buildCompilerDockerRun({
-          command: step.command,
-          folderPath: params.projectFolderPath,
-          mounts: mounts.value,
-          user: params.user,
-        }),
-        commandText: 'bell build',
-        programText: programText,
-        // bell build has always named a run that Docker refused build-failed.
-        runFailedCode: 'build-failed',
-        platform: params.context.host.platform,
-        env: dockerEnv,
-        timeout: null,
-        onLine: onLine,
-      });
-
-      if (!end.success)
-      {
-        return end;
-      }
-
-      const illegalInstructionError = findIllegalInstructionError({
-        exitCodes: end.value.kind === 'exited' ? [end.value.exitCode] : [],
-        commandText: 'bell build',
-        programText: programText,
-        platform: params.context.host.platform,
-      });
-
-      if (illegalInstructionError !== null)
-      {
-        return { success: false, error: illegalInstructionError };
-      }
-
-      return end;
-    },
-  });
+  return placed.success
+    ? { success: true, value: { outputPath: outputPath, isRunnableOnHost: params.isProgramRunnable } }
+    : placed;
 };
 
 export const buildCommand: Command<'build', BuildResult> = {
-  run: async (input, context) =>
+  run: async (_, context) =>
   {
-    const installed = await loadInstalledCrates(context.cwd, 'bell build');
+    const opened = await openBuildRun({ context: context, commandText: COMMAND_TEXT });
 
-    if (!installed.success)
+    if (!opened.success)
     {
-      return installed;
+      return opened;
     }
 
-    const { project, lockfile, crateManifests } = installed.value;
-    const treeFolder = await findRattleTreeFolder({
-      env: context.env,
-      cwd: context.cwd,
-      manifest: project.manifest,
-      lockfile: lockfile,
-      folders: context.toolchains,
-    });
-    const outputFolderPath = `${project.folderPath}/${compilerCommands['bell build'].outputFolderPath}`;
-    const outputPath = `${outputFolderPath}/${project.manifest.name}`;
+    const { project, proofSystem, run, isProgramRunnable } = opened.value;
+    const outputFolderPath = `${project.folderPath}/${compilerCommands[COMMAND_TEXT].outputFolderPath}`;
+    const workFolderPath = `${outputFolderPath}/${WORK_FOLDER_NAME}`;
+    const workFolder = await createFolder({ folderPath: workFolderPath });
 
-    const plan = planBuild({
-      lockfile: lockfile,
-      rootManifest: project.manifest,
-      crateManifests: crateManifests,
-      rattleHome: getPlannedRattleHome(treeFolder),
-      projectFolderPath: project.folderPath,
-      outputPath: outputPath,
+    if (!workFolder.success)
+    {
+      return workFolder;
+    }
+
+    context.report({
+      kind: 'activity',
+      label: `Compiling ${formatPackageDisplayName(project.manifest.name)}`,
+      progress: null,
     });
 
-    if (!plan.success)
+    const outcome = await proofSystem.buildProject({ ...run, workFolderPath: workFolderPath, timeoutSeconds: null });
+
+    if (!outcome.success)
     {
-      return plan;
+      return outcome;
     }
 
-    if (input.options.print)
+    switch (outcome.value.kind)
     {
-      return {
-        success: true,
-        value: {
-          isPrintOnly: true,
-          commands: plan.value.steps.map((step) =>
-          {
-            return step.command;
-          }),
-        },
-      };
-    }
-
-    const route = hostToCompilerRoute({
-      platform: context.host.platform,
-      arch: context.host.arch,
-      user: context.host.user,
-      commandText: 'bell build',
-    });
-
-    if (!route.success)
-    {
-      return route;
-    }
-
-    const compilerHome = await loadCompilerHome({
-      treeFolder: treeFolder,
-      route: route.value,
-      loadCpuInfoText: context.host.loadCpuInfoText,
-    });
-
-    if (!compilerHome.success)
-    {
-      return compilerHome;
-    }
-
-    let buildError: BellError | null;
-
-    switch (route.value.kind)
-    {
-      case 'native':
-        buildError = await runNativeBuild({
-          plan: plan.value,
-          projectFolderPath: project.folderPath,
-          outputFolderPath: outputFolderPath,
-          context: context,
+      case 'sources-rejected':
+        return { success: false, error: buildSourcesRejectedError(outcome.value) };
+      case 'timed-out':
+        throw new Error('A build without a timeout was stopped by one.');
+      case 'built':
+        return finishBuild({
+          programFilePath: outcome.value.programFilePath,
+          outputPath: `${outputFolderPath}/${project.manifest.name}`,
+          isProgramRunnable: isProgramRunnable,
         });
-        break;
-      case 'container':
-        buildError = await runContainerBuild({
-          plan: plan.value,
-          projectFolderPath: project.folderPath,
-          outputFolderPath: outputFolderPath,
-          compilerHome: compilerHome.value,
-          user: route.value.user,
-          context: context,
-        });
-        break;
     }
-
-    if (buildError !== null)
-    {
-      return { success: false, error: buildError };
-    }
-
-    return {
-      success: true,
-      value: { isPrintOnly: false, outputPath: outputPath, isRunnableOnHost: route.value.kind === 'native' },
-    };
   },
   text: (result) =>
   {
-    if (!result.isPrintOnly && result.isRunnableOnHost)
+    if (result.outputPath === null)
     {
-      return `Built ${result.outputPath}.`;
+      return 'Compiled the project, whose root is a library, so there is no program.';
     }
 
-    if (!result.isPrintOnly)
-    {
-      return `Built ${result.outputPath}, a program for x86-64 Linux, which this machine does not run.`;
-    }
-
-    return result.commands.map((command) =>
-    {
-      return command.map(quoteShellArgument).join(' ');
-    }).join('\n');
+    return result.isRunnableOnHost
+      ? `Built ${result.outputPath}.`
+      : `Built ${result.outputPath}, a program for x86-64 Linux, which this machine does not run.`;
   },
 };

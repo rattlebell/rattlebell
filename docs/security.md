@@ -34,7 +34,24 @@ It protects against a version published a moment ago, such as one an attacker pu
 
 It protects against an install script that runs the code of a package on your machine.
 
-`bell install` downloads, checks, unpacks, and links; it runs nothing. Rattle has no build scripts, and `rattlebell.json` has no key for a script. `bell build` runs one program, the Rattle compiler at `$RATTLE_HOME/build/rattle`, and never a file of a package. See [Installing](/docs/installing#nothing-runs).
+`bell install` downloads, checks, unpacks, and links; it runs nothing. Rattle has no build scripts, and `rattlebell.json` has no key for a script. See [Installing](/docs/installing#nothing-runs).
+
+## Building and proving a package
+
+Here the protection ends where the trust in a package does: `bell build`, `bell check`, and `bell prove` hand the sources of every package to the compiler, and the last two to the prover as well.
+
+No command starts a program of a package. They run the tool, the compiler, and the prover of the pinned toolchain alone, whose archives `bell` checked against the integrities of the lockfile. But these programs read whatever a package holds, and the publisher of Rattle calls the release an early preview that nobody audited, to be used only on code you trust. A source written to exploit a fault in them can make them do what its author wants.
+
+What such a source could reach depends on [where the compiler runs](/docs/building#where-the-compiler-runs):
+
+- **Directly on x86-64 Linux**, the programs run with the rights of your user, and nothing holds them back. They could read, change, and delete every file your user can, the token of `bell login` among them, and use the network. `bell` keeps the variables of your shell from them, which is no barrier to the rest.
+- **In Docker**, they run in a container without a network, which mounts the toolchain read-only and one work folder of the project, and nothing else of your machine. They could still change what the command leaves in that folder: the program `bell build` built, and the answer `bell check` gives.
+
+So for a package you do not trust:
+
+- Read what the platform says of it before you build it: it proves each published version on machines of its own; see [Platform checks](/docs/platform-checks).
+- Build and prove it in Docker or on a machine you can throw away, with nothing on it you would miss. On x86-64 Linux with Python 3.11 or later, `bell` never chooses Docker by itself: run `bell` itself in a container you start, or in a virtual machine.
+- Take the answer of `bell check` as what the proof says of honest sources, not as a judgment on a package written to deceive.
 
 ## The files of a package
 
@@ -96,6 +113,6 @@ The platform builds each published version itself, by a verified build with a to
 - **Look-alike names.** A new name is not compared with the names it could be mistaken for: `file_path` and `filepath` are two packages of maybe two owners. See the [roadmap](/roadmap) and [Package names](/docs/package-names#collisions).
 - **The code of a package.** Nobody and no program reviews it, and no scan looks for malware. A publish checks the files against the rules above, the manifest, the dependencies, and the owner of the name.
 - **The origin of a package.** A version carries no signature and is not tied to a commit of its repository; `repository` is the URL its publisher wrote.
-- **Path dependencies.** A path dependency comes from its folder as it is, with no registry, no file rules, and no integrity. Only `bell check` and `bell prove` refuse a source in it whose path holds an equals sign, as they do for the project itself.
+- **Path dependencies.** A path dependency comes from its folder as it is, with no registry, no file rules, and no integrity.
 
 The minimum release age gives others time to find a malicious version; it finds none itself.

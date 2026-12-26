@@ -173,8 +173,18 @@ const getPartPatterns = (file: string): ImportPattern[] =>
 const DOCKER_FOLDER_PATH = 'apps/cli/src/toolchain/docker/';
 
 const dockerUserPattern: ImportPattern = {
-  regex: '^\\.\\./(bazel|compiler)/',
-  message: 'The folder toolchain/docker knows of Docker alone; toolchain/bazel and toolchain/compiler build on it.',
+  regex: '^\\.\\./(?!\\.\\./)',
+  message: 'The folder toolchain/docker knows of Docker alone, so it imports of the files beside it only types.',
+  allowTypeImports: true,
+};
+
+// With its spec.
+const PROOF_SYSTEM_ROUTE_FILES = 'apps/cli/src/toolchain/proof-system{,.spec}.ts';
+
+const proofSystemAdapterPattern: ImportPattern = {
+  group: ['@rattlebell/proof-system/cargo-rattle'],
+  message:
+    'In apps/cli, toolchain/proof-system.ts alone knows which proof system stands behind the interface; every other file takes a ProofSystem.',
 };
 
 const LIB_FOLDER_PATH = 'apps/cli/src/lib/';
@@ -221,10 +231,15 @@ const getFilePatterns = (file: string): ImportPattern[] =>
 
   if (file === RATTLE_MANIFEST_DECISION_FILES || file === RATTLE_MANIFEST_DISK_FILES)
   {
-    return patterns;
+    return [...patterns, proofSystemAdapterPattern];
   }
 
-  return [...patterns, rattleManifestPattern];
+  if (file === PROOF_SYSTEM_ROUTE_FILES)
+  {
+    return [...patterns, rattleManifestPattern];
+  }
+
+  return [...patterns, rattleManifestPattern, proofSystemAdapterPattern];
 };
 
 const restrictImports = (
@@ -274,10 +289,8 @@ const pureFiles: PureFile[] = [
   { file: 'apps/kit-publisher/src/run-report.ts' },
   { file: 'apps/cli/src/terminal/animations.ts' },
   { file: 'apps/cli/src/toolchain/host.ts' },
-  { file: 'apps/cli/src/toolchain/compiler/container.ts' },
   { file: 'apps/cli/src/toolchain/docker/run.ts' },
   { file: 'apps/cli/src/toolchain/docker/faults.ts' },
-  { file: 'apps/cli/src/toolchain/bazel/container-plan.ts' },
   {
     file: 'apps/cli/src/terminal/frame.ts',
     // Called with validateStream false, styleText formats a text and reads no stream and no environment; the syntax
@@ -322,10 +335,12 @@ export default defineConfig(
   restrictImports([`${LIB_FOLDER_PATH}**`], getFilePatterns(`${LIB_FOLDER_PATH}**`)),
   restrictImports([RATTLE_MANIFEST_DISK_FILES], getFilePatterns(RATTLE_MANIFEST_DISK_FILES)),
   restrictImports([`${DOCKER_FOLDER_PATH}**`], getFilePatterns(`${DOCKER_FOLDER_PATH}**`)),
+  restrictImports([PROOF_SYSTEM_ROUTE_FILES], getFilePatterns(PROOF_SYSTEM_ROUTE_FILES)),
   restrictImports(terminalCallerFiles, [
     ...getPartPatterns('apps/cli/src/**'),
     terminalEntryPattern,
     rattleManifestPattern,
+    proofSystemAdapterPattern,
   ]),
   restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
   {
