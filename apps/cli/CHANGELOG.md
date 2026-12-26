@@ -40,7 +40,7 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 ### Features
 
 - pin the newest release of the compiler with `bell init` (#85)
-- write a `Rattle.json` beside `rattlebell.json` with each install, for the language server of an editor (#85)
+- write a `Rattle.json` beside `rattlebell.json` with each install, for the language server of an editor, and keep one you wrote or changed (#85)
 
 ### Fixes
 
