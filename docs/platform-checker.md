@@ -16,7 +16,7 @@ The checker starts as root and runs every `bell` command as the user `checker`. 
 6. It kills every process of `checker`, the Bazel server among them.
 7. It reads the one line of JSON `bell check` printed, and stores one answer for the check: `accepted`, `refused` with its refusal, or `undecided`. The answer carries the `provenance` of that line, what the check was made with; see [The JSON result](/docs/checking#the-json-result). An answer without such a line carries none.
 
-Every package of the build stands in `failedProofDependencies`, because only an entry there lets a version into a build in every state, a refused one too; see [A version whose proof failed](/docs/platform-checks#a-version-whose-proof-failed). Exact versions leave the resolver one candidate per name, and with no override a graph that contradicts a declared range fails instead of being forced. The answer is the state `bell check` reports for the version under check:
+Every package of the build stands in `failedProofDependencies`, because an entry there lets a version into a build in every state but `uncheckable`, a refused one too; see [A version whose proof failed](/docs/platform-checks#a-version-whose-proof-failed). Exact versions leave the resolver one candidate per name, and with no override a graph that contradicts a declared range fails instead of being forced. The answer is the state `bell check` reports for the version under check:
 
 - `accepted` when `bell check` accepts it.
 - `refused` when `bell check` refuses it, by a failed goal, by a dependency refused in the same build, or by an open assumption, and not through a rejected source alone, as below.
@@ -86,14 +86,14 @@ Run the check of a version yourself, with the image or with your own `bell`. Mak
   "license": "Apache-2.0",
   "private": true,
   "minimumReleaseAgeHours": 0,
-  "rattle": "0123456789abcdef0123456789abcdef01234567",
+  "rattle": "rattle-foundation@0.1.0-preview.3",
   "failedProofDependencies": {
     "file_path": "1.2.0"
   }
 }
 ```
 
-Add an empty `src/lib.rt`. To build with the versions the registry checked below it, list each of them the same way.
+A version the platform cannot check goes into `unsafeDependencies` instead. Add an empty `src/lib.rt`. To build with the versions the registry checked below it, list each of them the same way.
 
 With your own `bell`, in that folder:
 
@@ -103,7 +103,7 @@ bell install
 bell check
 ```
 
-On macOS and on Linux on a processor other than x86-64, that `bell check` runs the proof in a container of another image; see [Check in Docker](/docs/checking#check-in-docker).
+Where that `bell check` runs its proof in Docker, it takes a container of another image; see [Where the compiler runs](/docs/building#where-the-compiler-runs).
 
 With the image, run each command as `checker`. Each run starts from the image again, so keep the project and the store of bell in folders of the machine, here `project` and `store`, both given to the user ID 10001, since `checker` writes into them:
 
@@ -114,8 +114,6 @@ docker run --rm --user checker --env HOME=/home/checker \
   --entrypoint bell ghcr.io/rattlebell/checker@sha256:<digest> toolchain install --proof-kit
 ```
 
-Then the same with `install`, and with `check`. The check needs the network for the Bazel modules of the Rattle tree, unless the proof kit carries them.
+Then the same with `install`, and with `check`. The machine and the cost are those of any check; see [The machine](/docs/checking#the-machine).
 
-A toolchain the registry lists without a proof kit ends `bell toolchain install --proof-kit` with `proof-kit-not-found`. For such a toolchain the checker answers `undecided`, and you run the check with a Rattle tree of your own in `RATTLE_HOME` and `bell toolchain install` without `--proof-kit`. Mount the tree into the container and pass `--env RATTLE_HOME=<its path in the container>`. The machine and the cost are those of any check; see [The machine](/docs/checking#the-machine).
-
-Your own install downloads the kit as any other does, from GitHub or from the registry, so it can also end with `proof-kit-unavailable`, which says nothing about the check of the platform; run it again later.
+A toolchain the registry lists without a proof kit ends `bell toolchain install --proof-kit` with `proof-kit-not-found`, and proves nothing until the registry lists one. An archive that cannot be downloaded at the moment ends it with `toolchain-unavailable`, which says nothing about the check of the platform; run it again later.

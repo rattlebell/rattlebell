@@ -6,10 +6,7 @@ rattlebell is a security-first package manager and registry for the language Rat
 
 ## What you need
 
-The commands that manage packages run wherever `bell` does. `bell build`, `bell check`, and `bell prove` run the Rattle compiler, which needs one of:
-
-- x86-64 Linux with AVX2, and Python 3.11 or later as `python3`;
-- Docker, on macOS, on Linux on another processor, and on x86-64 Linux without that Python. An x86-64 processor without AVX2 stays without the compiler, since a container shares it.
+The commands that manage packages run wherever `bell` does. `bell build`, `bell check`, and `bell prove` run the Rattle compiler, which needs x86-64 Linux with AVX2 and Python 3.11 or later, or else Docker; see [Where the compiler runs](/docs/building#where-the-compiler-runs).
 
 You install no compiler yourself: `bell` downloads the release your project pins when a command first needs it.
 
@@ -30,15 +27,17 @@ You install no compiler yourself: `bell` downloads the release your project pins
 4. Add a dependency with `bell add <name>`, which writes it to `rattlebell.json` and installs it. See [Dependencies](/docs/dependencies).
 5. Resolve all dependencies, write `rattlebell.lock`, and link each package into the project with `bell install`. A project without a dependency needs it too, since the lockfile holds the hashes of the compiler. See [Installing](/docs/installing) and [Lockfile](/docs/lockfile).
 6. Build the project and its dependencies with `bell build`. See [Building](/docs/building).
-7. Check the proofs of the project and its dependencies with `bell check`. The first check downloads the proof kit of the compiler and names its size before it starts. See [Checking](/docs/checking).
-8. Log in to the registry with `bell login`. See [Logging in](/docs/logging-in).
-9. Publish the package with `bell publish`. See [Publishing](/docs/publishing).
+7. Prove the contract with `bell prove --default-tactic`. It writes `proofs/Lib.antt`, which sets a tactic that tries every goal; without it, the goal of the contract above stays open. The first proof downloads the proof kit of the compiler and names its size before it starts. See [Proving](/docs/proving).
+8. Get the verdict on the project and its dependencies with `bell check`, which now accepts each package. See [Checking](/docs/checking).
+9. Log in to the registry with `bell login`. See [Logging in](/docs/logging-in).
+10. Publish the package with `bell publish`. See [Publishing](/docs/publishing).
 
 ```sh
 bell init
 bell add file_path
 bell install
 bell build
+bell prove --default-tactic
 bell check
 bell login
 bell publish

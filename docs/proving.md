@@ -14,11 +14,21 @@ Run it in a project after `bell install`. It needs what `bell check` needs: the 
 
 ## A first run
 
-Take a package `spikes` without a folder `proofs/`. `bell prove` names the goals nothing answers yet:
+Take a package `spikes` without a folder `proofs/`, whose `src/lib.rt` is:
+
+```text
+pub fn answer() -> u8
+    ensures { result ≡ 42 }
+{
+    42
+}
+```
+
+`bell prove` names the goals nothing answers yet:
 
 ```text
 spikes 1.0.0: 1 open goal:
-  src/lib.rt:2:1 in max: result ≡ specs.larger x y
+  src/lib.rt:4:5 in answer: returns : ⟦result ≡ 42⟧ where result = 42
 
 1 open goal.
 Only `bell check` gives the verdict.
@@ -35,7 +45,7 @@ Only `bell check` gives the verdict.
 
 Each package without a proof stands with its cause; an accepted one stands nowhere.
 
-- **An open goal** is something the contract, a loop, or an operation of a function needs and nothing proves yet. It stands with its place, its function, and what it says. Where the goal is false, fix the code, its contract, or an invariant; otherwise answer it in `proofs/`.
+- **An open goal** is something the contract, a loop, or an operation of a function needs and nothing proves yet. It stands with its place, its function, its name, and, after a colon, what it says. An answer in `proofs/` bears the name of the function and that of the goal, so `returns` of `answer` is `answer-returns`. Where the goal is false, fix the code, its contract, or an invariant; otherwise answer it in `proofs/`.
 - **A rejected source** is a mistake: a misspelled name, a syntax error, or a type error, in `src/`, `specs/`, or `proofs/`. It stands with its place. Mend it first, since it may keep the proof from reaching the goals behind it.
 - **A package above** one with an open goal or a mistake has no proof either, and names the package it waits for.
 
@@ -43,7 +53,7 @@ While the proof runs, the tool of the toolchain prints its own text, which `bell
 
 The count at the end names the open goals of all packages, and beside them the packages without a proof for another cause.
 
-The proof can end at what it found in one package before it decided the others, such as your dependencies. A line below the count then names those, and nothing is wrong with them: with `--json` they are `undecided`, and a run that finds nothing decides them.
+The proof can end at what it found in one package before it decided the others, such as your dependencies. A line below the count then names those, and nothing is wrong with them: the count leaves them out, with `--json` they are `undecided` with the cause `not-reached`, and a run that finds nothing decides them.
 
 ## --default-tactic
 
@@ -88,9 +98,9 @@ With `--json`, the result holds `packages`, one entry per package with its `name
             "kind": "goals-unproved",
             "goals": [
               {
-                "place": { "path": "src/lib.rt", "line": 2, "column": 1 },
-                "functionName": "max",
-                "message": "result ≡ specs.larger x y"
+                "place": { "path": "src/lib.rt", "line": 4, "column": 5 },
+                "functionName": "answer",
+                "message": "returns : ⟦result ≡ 42⟧ where result = 42"
               }
             ],
             "goalCount": 1
@@ -106,7 +116,7 @@ It names no `provenance`, since it is no verdict. `ok` is `true` also when a sou
 
 ## Where it keeps its files
 
-`bell prove` works outside the project and keeps its folder for the next run, beside [that of bell build](/docs/building#where-it-keeps-its-files), at `<RATTLEBELL_HOME>/store/.work/<sha256>/prove/`. `bell check` never reads it, so you can edit and prove while a check runs. You can remove the folder at any time; the next run then starts anew.
+`bell prove` works outside the project and keeps its folder for the next run, beside [that of bell build](/docs/building#where-it-keeps-its-files), at `<RATTLEBELL_HOME>/store/.work/<sha256>/prove/`. `bell check` never reads it, so you can edit and prove while a check runs. Only one `bell prove` at a time works on a project: a second one ends with [project-busy](/docs/errors#work-folder-errors) before it writes anything. You can remove the folder at any time; the next run then starts anew.
 
 On an x86-64 Linux machine with 4 CPUs, the first run on a small program with two dependencies took about 20 s, and a second one in the same folder about 12 s.
 

@@ -206,7 +206,7 @@ Where `isUnsafe` stands beside it, that is `true` for `unsafeDependencies` alone
 The result of `bell toolchain install` lists what a [change of the pin](/docs/toolchains#a-change-of-the-pin) leaves without a known proof. Both lists are empty when the pin stays:
 
 - `unproved`: each locked package that is not proved with the new release, with its `name`, its `version`, and a `reason` of a kind above, or of the kind `not-listed` or `unpublished` for a version its registry does not offer any more.
-- `unchecked`: each locked package whose index document did not load, with its `name` and the `error` of that load.
+- `unchecked`: each locked package whose document did not load, with its `name` and the `error` of that load.
 
 Beside them it names the `toolchain` as the lockfile holds it, with its `compiler` and its integrities. `installed` is `false` when the store held it already, and `proofKit` is `null` without `--proof-kit`, else an object with an `installed` of its own.
 
@@ -231,24 +231,4 @@ The result of `bell check` also names the `compiler` and, in `provenance`, what 
 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
-### The exit status of bell check
-
-`bell check` adds two statuses for a check that ran, each with `ok: true` and the result of every package:
-
-| Status | Outcome                                                                       |
-| ------ | ----------------------------------------------------------------------------- |
-| `2`    | `ok: true`, and a package is refused.                                         |
-| `3`    | `ok: true`, no package is refused, and a package is undecided or uncheckable. |
-
-See [Checking](/docs/checking#exit-status).
-
-### The exit status of bell prove
-
-`bell prove` prints `ok: true` and the result of every package for these statuses too:
-
-| Status | Outcome                                                                             |
-| ------ | ----------------------------------------------------------------------------------- |
-| `1`    | `ok: true`, and a source is rejected, or a package has no answer for another cause. |
-| `2`    | `ok: true`, goals are open, and nothing else is wrong.                              |
-
-So read `ok` to tell a mistake in the project from an error of the command. See [Proving](/docs/proving#exit-status).
+`bell check` and `bell prove` have statuses of their own; see [Checking](/docs/checking#exit-status) and [Proving](/docs/proving#exit-status). A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. So read `ok` to tell a finding in the project from an error of the command.

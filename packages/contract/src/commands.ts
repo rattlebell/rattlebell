@@ -180,7 +180,7 @@ export const commandCatalogue = {
         default: null,
         description: 'Use rattlebell.lock as it stands and fail instead of changing it.',
         negatedDescription:
-          'Let the install change rattlebell.lock, also in CI. It also moves a project of bell before 0.9.0 over: it pins the newest toolchain and writes the lockfile anew.',
+          'Let the install change rattlebell.lock, also in CI. It also moves a project of bell before 0.9.0 over: it replaces a pin of that time by the newest release and writes the lockfile anew.',
       },
     },
     allowPositionals: false,
@@ -243,7 +243,7 @@ export const commandCatalogue = {
         default: null,
         valueName: 'seconds',
         description:
-          'Stop the proof after this many seconds, a whole number from 1; the packages it did not decide are undecided.',
+          'Stop the proof after this many seconds, a whole number from 1; every package is then undecided, also one with an open goal the proof had already reported.',
       },
     },
     allowPositionals: false,
@@ -266,7 +266,7 @@ export const commandCatalogue = {
     allowPositionals: false,
     guide: provingGuide,
     note:
-      'It exits with 0 when no goal is open, 2 when one is, and 1 for anything else, such as a mistake in the sources. The verdict comes from bell check alone.',
+      'It exits with 0 when every package is proved, 2 when goals are open and nothing else is wrong, and 1 for anything else, such as a mistake in the sources. The verdict comes from bell check alone.',
   },
   'toolchain install': {
     alias: null,

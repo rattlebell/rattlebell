@@ -1,10 +1,18 @@
 # Platform checks
 
-This page explains how the platform checks each published version itself, which states a check takes, which versions `bell install` and `bell add` take because of it, why that is an older version at times, what to do when no accepted versions fit together, and how a project builds with a package the platform has not accepted.
+This page explains how the platform checks published versions itself and when, which states a check takes, which versions `bell install` and `bell add` take because of it, why that is an older version at times, what to do when no accepted versions fit together, and how a project builds with a package the platform has not accepted.
 
 ## What the platform checks
 
 The platform proves a published version of a package itself, with one release of the Rattle compiler and its [proof kit](/docs/toolchains#proof-kits). A version has at most one check per compiler; the retry after a timeout, and a run with newer versions of the packages below, are the same check. How the registry runs a check, and what isolates it, is on [Platform checker](/docs/platform-checker).
+
+The platform checks:
+
+- each version right after its publish;
+- after a new release of the compiler, the newest version of each package with the versions it depends on;
+- an older version without a check with that compiler when somebody asks.
+
+A check is `pending` until its answer is there.
 
 The document of a package lists each check of a version with its compiler and its state. The check itself, which the registry answers for one version and one compiler, adds the cause of the answer and what it was made with: the integrities of the toolchain, the proof system with the version of its method, which rises only when what `accepted` means changes, the version of `bell`, and the image of the checker.
 
@@ -17,10 +25,10 @@ A check has one of five states:
 - `pending`: the check is queued or running.
 - `accepted`: every goal is proved. The answer names what the proof takes on trust, such as the contracts of functions of another language.
 - `refused`: a goal stays unproved, the compiler rejects the source, or a package below the version was refused itself.
-- `undecided`: the check gave no answer that says anything about the package: it outlasted its timeout, or the proof system ended without a verdict.
+- `undecided`: the check gave no answer that says anything about the package: it outlasted its timeout, the run ended at another package before it decided this one, or the proof system ended without a verdict.
 - `uncheckable`: the proof system cannot judge the package, which is no fault found in it. The package declares something no proof system checks, it is a program that calls functions of another language, or a package below it is uncheckable itself.
 
-A version without any check is `not-checked`: the platform checks it only when somebody asks.
+A version without any check is `not-checked`, such as an older one [nobody asked a check of](#what-the-platform-checks).
 
 A version can have one check per compiler, so one state counts for it: the answer of the compiler the project pins, else the answer of the newest release; see [The Rattle that counts](/docs/installing#the-rattle-that-counts). Only `accepted`, `refused`, and `uncheckable` are answers, so `pending` and `undecided` let another answer stand. An answer of another compiler than the pinned one accepts nothing: a version refused or uncheckable there counts as that, and a version accepted there as `accepted-elsewhere`, a state only `bell` gives and the registry never serves. Only checks with a compiler of the same distribution count, for a project without a pin those of the Rattle Foundation, and `bell` passes over a check of a target it does not know. A version with checks but no answer is `pending` while one of them is pending, and `undecided` otherwise.
 
@@ -37,7 +45,7 @@ What holds a version back decides how you can take it anyway:
 
 ## What an install takes
 
-A range resolves only to a version the platform accepted, with [the Rattle that counts](/docs/installing#the-rattle-that-counts) for the project. `bell install`, `bell add`, `bell remove`, and `bell update` take the newest accepted version of the range that is not [yanked](/docs/unpublishing#yanking) and old enough for the [minimum release age](/docs/dependencies#minimum-release-age), and that the platform accepted together with the other versions of the graph; see [Versions accepted together](#versions-accepted-together). A version nobody asked a check of is no exception; see [Until the registry checks a package](#until-the-registry-checks-a-package). Each install names the newer versions it passed over for each package it added or moved, with the reason, such as `(its check at the platform still runs)`.
+A range resolves only to a version the platform accepted, with [the Rattle that counts](/docs/installing#the-rattle-that-counts) for the project. `bell install`, `bell add`, `bell remove`, and `bell update` take the newest accepted version of the range that is not [yanked](/docs/unpublishing#yanking) and old enough for the [minimum release age](/docs/dependencies#minimum-release-age), and that the platform accepted together with the other versions of the graph; see [Versions accepted together](#versions-accepted-together). A version without a check is no exception; see [Until the registry checks a package](#until-the-registry-checks-a-package). Each install names the newer versions it passed over for each package it added or moved, with the reason, such as `(its check at the platform still runs)`.
 
 When no version of the range is accepted, the install fails with `version-not-accepted`. Its message lists the versions it held back with their states, such as `1.3.0 (its check at the platform still runs)`, and says how to add the package anyway, such as `bell add foo@^1.2.0 --unsafe`, or, where the platform refused every one of them, `bell add foo@1.3.0 --allow-failed-proof`. Its fix tells an AI agent to stop and ask its user: only the user decides to build with a package the platform has not accepted.
 
@@ -140,6 +148,6 @@ An entry of `failedProofDependencies` moves nowhere: `bell pack` and `bell publi
 
 ## Until the registry checks a package
 
-The platform checks a version only when somebody asks. Until then the document of the package lists no check for the version, so `bell` holds it back, and a range without another accepted version fails with `version-not-accepted`. To build with it anyway, add the package to `unsafeDependencies`, as above.
+Until a version has [its check](#what-the-platform-checks) and the answer is there, `bell` holds it back, and a range without another accepted version fails with `version-not-accepted`. Right after a publish, wait for the answer. To build with the version anyway, add the package to `unsafeDependencies`, as above.
 
 A local or development registry is no exception. To install from one without `--unsafe`, its package documents must list an accepted check for each version, with the versions of its dependencies it was accepted with when it declares any; otherwise the project names the packages in `unsafeDependencies`.
