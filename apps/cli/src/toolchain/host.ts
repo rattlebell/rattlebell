@@ -11,6 +11,8 @@ export type HostUser = {
 
 type PythonProbeFound = {
   kind: 'found';
+  // Absolute, the interpreter behind a `python3` that only picks one, which needs variables the tool does not get.
+  executablePath: string;
 };
 
 type PythonProbeTooOld = {
@@ -28,6 +30,7 @@ export type PythonProbe = PythonProbeFound | PythonProbeTooOld | PythonProbeMiss
 
 export type CompilerRouteNative = {
   kind: 'native';
+  pythonPath: string;
 };
 
 export type CompilerRouteContainer = {
@@ -104,7 +107,7 @@ export const hostToCompilerRoute = (params: {
 
   if (params.python?.kind === 'found')
   {
-    return { success: true, value: { kind: 'native' } };
+    return { success: true, value: { kind: 'native', pythonPath: params.python.executablePath } };
   }
 
   if ((platform === 'darwin' || platform === 'linux') && user !== null)
