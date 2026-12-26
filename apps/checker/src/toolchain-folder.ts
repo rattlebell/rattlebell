@@ -1,7 +1,7 @@
 import type { Result } from '@rattlebell/contract/errors';
 import type { ListedCompilerArchive } from '@rattlebell/contract/listed-toolchains';
-import type { Readable } from 'node:stream';
 
+import type { RegistryObjectLoad } from './platform-check-storage.ts';
 import type { ProvingToolchain } from './proving-toolchain.ts';
 
 import { lstat, mkdir, rename, rm } from 'node:fs/promises';
@@ -15,7 +15,7 @@ import { integrityToHexDigest } from '@rattlebell/contract/versions';
 // Where the image holds the toolchains it was built with, and where a check puts one it lacks.
 export const TOOLCHAINS_FOLDER_PATH = '/opt/rattlebell/toolchains';
 
-type LoadToolchainArchive = (archive: ListedCompilerArchive) => Promise<Result<Readable, string>>;
+type LoadToolchainArchive = (archive: ListedCompilerArchive) => Promise<RegistryObjectLoad>;
 
 // null where nothing stands at the path.
 const findPreparedFolder = async (folderPath: string): Promise<Result<string, string> | null> =>

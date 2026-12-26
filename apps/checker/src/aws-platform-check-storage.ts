@@ -11,7 +11,7 @@ import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { buildPlatformCheckResultKey, platformCheckCallerIdSchema } from '@rattlebell/contract/checks';
 
-import type { PlatformCheckStorage } from './platform-check-storage.ts';
+import type { CheckResultSave, PlatformCheckStorage, RegistryObjectLoad } from './platform-check-storage.ts';
 
 import { formatErrorCause } from './error-cause.ts';
 
@@ -67,7 +67,7 @@ const loadS3Object = async (params: {
   bucketName: string;
   key: string;
   signal: AbortSignal;
-}): Promise<Result<Readable, string>> =>
+}): Promise<RegistryObjectLoad> =>
 {
   try
   {
@@ -94,7 +94,7 @@ const saveS3ResultDocument = async (params: {
   bucketName: string;
   key: string;
   document: CheckResultDocument;
-}): Promise<Result<null, string>> =>
+}): Promise<CheckResultSave> =>
 {
   try
   {

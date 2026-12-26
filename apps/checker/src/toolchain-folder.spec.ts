@@ -1,6 +1,7 @@
 import type { Result } from '@rattlebell/contract/errors';
 import type { ListedCompilerArchive } from '@rattlebell/contract/listed-toolchains';
 
+import type { RegistryObjectLoad } from './platform-check-storage.ts';
 import type { ProvingToolchain } from './proving-toolchain.ts';
 
 import { access, constants, lstat, readdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
@@ -27,7 +28,7 @@ const getSpecToolchain = (): ProvingToolchain =>
   return toolchain;
 };
 
-const loadSpecArchive = (archive: ListedCompilerArchive): Promise<Result<Readable, string>> =>
+const loadSpecArchive = (archive: ListedCompilerArchive): Promise<RegistryObjectLoad> =>
 {
   return Promise.resolve({ success: true, value: Readable.from([toolchainArchives[archive.kind]]) });
 };

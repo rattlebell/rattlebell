@@ -1,11 +1,11 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { CheckResultDocument } from '@rattlebell/contract/checks';
 import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
-import type { Result } from '@rattlebell/contract/errors';
 
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { CheckerEnvironment } from './checker/environment.ts';
 import type { CheckerLogEvent, CheckerLogFacts } from './checker/log.ts';
+import type { CheckResultSave, RegistryObjectLoad } from './platform-check-storage.ts';
 import type { ProverJob } from './prover-job.ts';
 import type { PlatformCheckRunEnd } from './run-platform-check.ts';
 
@@ -147,9 +147,9 @@ const runSpecCheck = async (params: {
   checkAnswer?: FakeRegistryAnswer;
   documentAnswer?: FakeRegistryAnswer;
   // Stands before the bucket of the registry.
-  loadRegistryObject?: (key: string, signal: AbortSignal) => Promise<Result<Readable, string>> | null;
+  loadRegistryObject?: (key: string, signal: AbortSignal) => Promise<RegistryObjectLoad> | null;
   timeoutSeconds?: number;
-  save?: Result<null, string>;
+  save?: CheckResultSave;
   processesEnd?: ChildProcessOutcome;
 }): Promise<SpecRun> =>
 {
@@ -199,7 +199,7 @@ const runSpecCheck = async (params: {
       loadRegistryObject: (key, signal) =>
       {
         const bytes = registryObjects.get(key);
-        const load: Result<Readable, string> = bytes === undefined
+        const load: RegistryObjectLoad = bytes === undefined
           ? { success: false, error: 'NoSuchKey' }
           : { success: true, value: Readable.from([bytes]) };
 

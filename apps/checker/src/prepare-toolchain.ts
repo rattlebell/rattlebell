@@ -1,7 +1,7 @@
 import type { RegistryClient } from '@rattlebell/contract/client';
-import type { Result } from '@rattlebell/contract/errors';
 import type { ListedCompilerArchive } from '@rattlebell/contract/listed-toolchains';
-import type { Readable } from 'node:stream';
+
+import type { RegistryObjectLoad } from './platform-check-storage.ts';
 
 import { toArchiveStream } from '@rattlebell/archive/archive-stream';
 import { compilerArchiveNames } from '@rattlebell/archive/compiler-archive-rules';
@@ -16,7 +16,7 @@ import { prepareToolchainFolder, TOOLCHAINS_FOLDER_PATH } from './toolchain-fold
 const loadPublicArchive = async (
   registryClient: RegistryClient,
   archive: ListedCompilerArchive,
-): Promise<Result<Readable, string>> =>
+): Promise<RegistryObjectLoad> =>
 {
   const answered = await registryClient.fetchCompilerArchive(archive);
 
