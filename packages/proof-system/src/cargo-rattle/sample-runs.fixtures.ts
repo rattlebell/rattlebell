@@ -126,13 +126,7 @@ const buildProvedAnswer = (assumedFunctionNames: string[]): CheckAnswer =>
   };
 };
 
-const undecidedInRefusedRun: CheckAnswer = {
-  state: 'undecided',
-  cause: {
-    kind: 'no-verdict',
-    message: 'the proof ended at another package of the project, before it covered this one',
-  },
-};
+const undecidedInRefusedRun: CheckAnswer = { state: 'undecided', cause: { kind: 'not-reached' } };
 
 const buildDependencyRefusedAnswer = (dependency: SamplePackage): CheckAnswer =>
 {

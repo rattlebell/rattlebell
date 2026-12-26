@@ -1,3 +1,4 @@
+import type { ChildProcessEnd } from '@rattlebell/child-process/child-process';
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 
@@ -100,13 +101,7 @@ describe('proveProject', () =>
     const result = await createSpecProofSystem(refuseToStart).proveProject(run);
 
     expect(getAnswers(result)).toEqual([
-      {
-        state: 'undecided',
-        cause: {
-          kind: 'no-verdict',
-          message: 'no proof ran, since another package of the project declares a setting the tool does not check',
-        },
-      },
+      { state: 'undecided', cause: { kind: 'not-reached' } },
       { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['axioms'] } },
       { state: 'uncheckable', cause: { kind: 'dependency-uncheckable', name: 'acme__shout', version: '1.2.0' } },
     ]);
@@ -119,13 +114,7 @@ describe('proveProject', () =>
     const result = await createSpecProofSystem(refuseToStart).proveProject(run);
 
     expect(getAnswers(result)).toEqual([
-      {
-        state: 'undecided',
-        cause: {
-          kind: 'no-verdict',
-          message: 'no proof ran, since the sources of another package of the project are refused',
-        },
-      },
+      { state: 'undecided', cause: { kind: 'not-reached' } },
       {
         state: 'refused',
         cause: {
@@ -301,16 +290,23 @@ describe('buildProject', () =>
     });
   });
 
-  it('fails where a signal ended the build', async () =>
+  it.each<{ title: string; end: ChildProcessEnd; }>([
+    { title: 'a signal', end: { kind: 'killed', signal: 'SIGKILL' } },
+    { title: 'an interrupt the tool took itself', end: { kind: 'exited', exitCode: 130 } },
+  ])('fails where $title ended the build, and checks no sources after it', async (testCase) =>
   {
     const run = await createSpecRun([greetingPackage]);
+    let startCount = 0;
 
     const result = await createSpecProofSystem(() =>
     {
-      return Promise.resolve({ success: true, value: { kind: 'killed', signal: 'SIGKILL' } });
+      startCount += 1;
+
+      return Promise.resolve({ success: true, value: testCase.end });
     }).buildProject(run);
 
     expect(result).toMatchObject({ success: false, error: { code: 'build-failed' } });
+    expect(startCount).toBe(1);
   });
 
   it.each(['build', 'check'])('answers a timeout where %s does not end in time', async (slowCommandName) =>

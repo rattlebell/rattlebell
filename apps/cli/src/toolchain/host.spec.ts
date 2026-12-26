@@ -12,9 +12,9 @@ import {
 } from './host.ts';
 
 const USER = { userId: 1000, groupId: 1000 };
-const PYTHON_FOUND: PythonProbe = { kind: 'found', executablePath: '/opt/python/bin/python3.13' };
-const PYTHON_TOO_OLD = { kind: 'too-old', versionText: '3.10.12' } as const;
-const PYTHON_MISSING = { kind: 'missing' } as const;
+const foundPython: PythonProbe = { kind: 'found', executablePath: '/opt/python/bin/python3.13' };
+const tooOldPython = { kind: 'too-old', versionText: '3.10.12' } as const;
+const missingPython = { kind: 'missing' } as const;
 
 describe('isNativeCompilerHost', () =>
 {
@@ -34,7 +34,7 @@ describe('hostToCompilerRoute', () =>
   {
     const route = hostToCompilerRoute({
       host: { platform: 'linux', arch: 'x64', user: null },
-      python: PYTHON_FOUND,
+      python: foundPython,
       commandText: 'bell check',
     });
 
@@ -44,7 +44,7 @@ describe('hostToCompilerRoute', () =>
     });
   });
 
-  it.each([PYTHON_TOO_OLD, PYTHON_MISSING])('routes x86-64 Linux to the container for a Python $kind', (python) =>
+  it.each([tooOldPython, missingPython])('routes x86-64 Linux to the container for a Python $kind', (python) =>
   {
     const route = hostToCompilerRoute({
       host: { platform: 'linux', arch: 'x64', user: USER },
@@ -52,7 +52,7 @@ describe('hostToCompilerRoute', () =>
       commandText: 'bell check',
     });
 
-    expect(route).toEqual({ success: true, value: { kind: 'container', user: USER, cause: 'python-missing' } });
+    expect(route).toEqual({ success: true, value: { kind: 'container', user: USER, pythonFault: python } });
   });
 
   it.each([
@@ -67,7 +67,7 @@ describe('hostToCompilerRoute', () =>
       commandText: 'bell check',
     });
 
-    expect(route).toEqual({ success: true, value: { kind: 'container', user: USER, cause: 'other-platform' } });
+    expect(route).toEqual({ success: true, value: { kind: 'container', user: USER, pythonFault: null } });
   });
 
   it.each([
@@ -101,14 +101,14 @@ describe('a machine without a Python for the compiler', () =>
 {
   it('is told that the command goes through Docker, and how to do without', () =>
   {
-    expect(formatPythonNotice(PYTHON_TOO_OLD, 'bell prove')).toBe(
+    expect(formatPythonNotice(tooOldPython, 'bell prove')).toBe(
       'The Rattle compiler needs Python 3.11 or later, and the `python3` on the PATH is Python 3.10.12, so bell prove runs it in Docker. Install Python 3.11 or later as `python3` to run it without Docker.',
     );
   });
 
   it('gets both ways as the fix where Docker does not answer either', () =>
   {
-    expect(buildPythonUnusableError(PYTHON_MISSING, 'bell prove')).toEqual({
+    expect(buildPythonUnusableError(missingPython, 'bell prove')).toEqual({
       code: 'host-unsupported',
       message:
         'bell prove runs the Rattle compiler with Python 3.11 or later, or in Docker; the PATH holds no `python3` that answers, and Docker does not answer.',

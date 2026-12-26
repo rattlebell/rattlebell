@@ -13,6 +13,7 @@ import type { CommandContext } from '../command.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
 import type { CompilerCommandText, CompilerRoute } from './host.ts';
+import type { ToolchainInstallParams } from './project-toolchain.ts';
 
 import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
@@ -94,10 +95,12 @@ const findPinnedToolchain = (
 // The route of this machine, once everything it needs of the machine answers.
 const loadCompilerRoute = async (params: RunParams, folderPath: string): Promise<BellResult<CompilerRoute>> =>
 {
-  const { context, commandText } = params;
-  const isNative = isNativeCompilerHost(context.host);
-  const python = isNative ? await context.host.loadPythonProbe() : null;
-  const route = hostToCompilerRoute({ host: context.host, python: python, commandText: commandText });
+  const isNative = isNativeCompilerHost(params.context.host);
+  const route = hostToCompilerRoute({
+    host: params.context.host,
+    python: isNative ? await params.context.host.loadPythonProbe() : null,
+    commandText: params.commandText,
+  });
 
   if (!route.success)
   {
@@ -105,7 +108,9 @@ const loadCompilerRoute = async (params: RunParams, folderPath: string): Promise
   }
 
   // Also for a container on such a machine, which shares its CPU.
-  const avx2Fault = isNative ? findAvx2Fault(await context.host.loadCpuInfoText(), commandText) : null;
+  const avx2Fault = isNative
+    ? findAvx2Fault(await params.context.host.loadCpuInfoText(), params.commandText)
+    : null;
 
   if (avx2Fault !== null)
   {
@@ -118,23 +123,24 @@ const loadCompilerRoute = async (params: RunParams, folderPath: string): Promise
   }
 
   const dockerFault = await findDockerFault({
-    commandText: commandText,
+    commandText: params.commandText,
     folderPath: folderPath,
-    env: buildChildProcessEnv(context.env),
+    env: buildChildProcessEnv(params.context.env),
     timeout: dockerProbeTimeout,
   });
+  const pythonFault = route.value.pythonFault;
 
-  if (python === null || python.kind === 'found')
+  if (pythonFault === null)
   {
     return dockerFault === null ? route : { success: false, error: dockerFault };
   }
 
   if (dockerFault !== null)
   {
-    return { success: false, error: buildPythonUnusableError(python, commandText) };
+    return { success: false, error: buildPythonUnusableError(pythonFault, params.commandText) };
   }
 
-  context.report({ kind: 'notice', text: formatPythonNotice(python, commandText) });
+  params.context.report({ kind: 'notice', text: formatPythonNotice(pythonFault, params.commandText) });
 
   return route;
 };
@@ -143,12 +149,11 @@ const loadCompilerRoute = async (params: RunParams, folderPath: string): Promise
 // before every refusal the project and the machine decide alone.
 const openRun = async <TToolchain extends InstalledToolchain>(
   params: RunParams & {
-    installToolchain: (locked: LockedCompilerToolchain) => Promise<BellResult<{ toolchain: TToolchain; }>>;
+    installToolchain: (install: ToolchainInstallParams) => Promise<BellResult<{ toolchain: TToolchain; }>>;
   },
 ): Promise<BellResult<OpenedRun<TToolchain>>> =>
 {
-  const { context, commandText } = params;
-  const installed = await loadInstalledCrates(context.cwd, commandText);
+  const installed = await loadInstalledCrates(params.context.cwd, params.commandText);
 
   if (!installed.success)
   {
@@ -163,7 +168,7 @@ const openRun = async <TToolchain extends InstalledToolchain>(
     return proofProject;
   }
 
-  const locked = findPinnedToolchain(installed.value, commandText);
+  const locked = findPinnedToolchain(installed.value, params.commandText);
 
   if (!locked.success)
   {
@@ -177,7 +182,12 @@ const openRun = async <TToolchain extends InstalledToolchain>(
     return route;
   }
 
-  const install = await params.installToolchain(locked.value);
+  const install = await params.installToolchain({
+    compilers: params.context.compilers,
+    registry: params.context.registry,
+    report: params.context.report,
+    toolchain: locked.value,
+  });
 
   if (!install.success)
   {
@@ -188,42 +198,26 @@ const openRun = async <TToolchain extends InstalledToolchain>(
     success: true,
     value: {
       project: project,
-      proofSystem: context.buildProofSystem({ route: route.value, commandText: commandText }),
+      proofSystem: params.context.buildProofSystem({ route: route.value, commandText: params.commandText }),
       run: {
         project: proofProject.value,
         toolchain: install.value.toolchain,
         reportLine: (line) =>
         {
-          context.report({ kind: 'compiler-output', stream: 'stderr', line: line });
+          params.context.report({ kind: 'compiler-output', stream: 'stderr', line: line });
         },
       },
-      isProgramRunnable: isNativeCompilerHost(context.host),
+      isProgramRunnable: isNativeCompilerHost(params.context.host),
     },
   };
 };
 
 export const openBuildRun = async (params: RunParams): Promise<BellResult<OpenedBuildRun>> =>
 {
-  const { compilers, registry, report } = params.context;
-
-  return openRun({
-    ...params,
-    installToolchain: (locked) =>
-    {
-      return installBuildToolchain({ compilers: compilers, registry: registry, report: report, toolchain: locked });
-    },
-  });
+  return openRun({ ...params, installToolchain: installBuildToolchain });
 };
 
 export const openProofRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>
 {
-  const { compilers, registry, report } = params.context;
-
-  return openRun({
-    ...params,
-    installToolchain: (locked) =>
-    {
-      return installProofToolchain({ compilers: compilers, registry: registry, report: report, toolchain: locked });
-    },
-  });
+  return openRun({ ...params, installToolchain: installProofToolchain });
 };

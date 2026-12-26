@@ -8,13 +8,17 @@ import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
-
 import { getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
-import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import {
+  buildSpecCrateAnswer,
+  createSpecProofSystem,
+  setUpSpecCompilerProject,
+  specAcceptedAnswer,
+  specDependencyRefusedAnswer,
+  specOpenGoal,
+} from '../testing/proof-system.ts';
 import { proveCommand } from './prove.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -27,40 +31,32 @@ const PROOFS_ROOT_PATH = 'proofs/Lib.antt';
 const NO_PROOFS_NOTICE =
   'The project has no proofs/Lib.antt. Run `bell prove --default-tactic` to write it, so that a tactic tries every goal.';
 
-const PLACE = { path: 'src/lib.rt', line: 3, column: 7 };
-const VERSION = versionSchema.parse('1.0.0');
-
-const ACCEPTED: CheckAnswer = {
-  state: 'accepted',
-  cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
-};
 const GOALS_OPEN: CheckAnswer = {
   state: 'refused',
   cause: {
     kind: 'goals-unproved',
     goals: [
-      { place: PLACE, functionName: 'scale', message: 'x < 10' },
-      { place: { ...PLACE, line: 9 }, functionName: 'area', message: 'a : Int\n⊢ 0 ≤ a' },
+      specOpenGoal,
+      {
+        place: { ...specOpenGoal.place, line: 9 },
+        functionName: 'area',
+        message: 'returns : ⟦0 ≤ result⟧\nwhere a = args.a',
+      },
     ],
     goalCount: 2,
   },
 };
 const SOURCE_REJECTED: CheckAnswer = {
   state: 'refused',
-  cause: { kind: 'source-rejected', message: 'expected `;`', place: PLACE },
+  cause: { kind: 'source-rejected', message: 'expected `;`', place: specOpenGoal.place },
 };
-const DEPENDENCY_REFUSED: CheckAnswer = {
-  state: 'refused',
-  cause: { kind: 'dependency-refused', name: packageNameSchema.parse('geometry'), version: VERSION },
-};
-const UNDECIDED: CheckAnswer = { state: 'undecided', cause: { kind: 'no-verdict', message: 'out of memory' } };
+const NOT_REACHED: CheckAnswer = { state: 'undecided', cause: { kind: 'not-reached' } };
+const NO_VERDICT: CheckAnswer = { state: 'undecided', cause: { kind: 'no-verdict', message: 'out of memory' } };
+const UNCHECKABLE: CheckAnswer = { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['root'] } };
 
 const buildCrateAnswers = (geometry: CheckAnswer, app: CheckAnswer): CrateAnswer[] =>
 {
-  return [
-    { name: packageNameSchema.parse('geometry'), version: VERSION, answer: geometry },
-    { name: packageNameSchema.parse('app'), version: VERSION, answer: app },
-  ];
+  return [buildSpecCrateAnswer('geometry', geometry), buildSpecCrateAnswer('app', app)];
 };
 
 const createAnsweringProofSystem = (crates: CrateAnswer[]): SpecProofSystem =>
@@ -78,7 +74,7 @@ describe('proveCommand', () =>
 {
   it('proves in the folder the store keeps for the project, without a bound', async () =>
   {
-    const crates = buildCrateAnswers(ACCEPTED, ACCEPTED);
+    const crates = buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer);
     const proofSystem = createAnsweringProofSystem(crates);
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
     const workFolderPath = getSpecValue(
@@ -105,7 +101,7 @@ describe('proveCommand', () =>
         const root = run.project.crates.at(-1);
         writtenTexts.push(await readFile(join(root?.folderPath ?? '', PROOFS_ROOT_PATH), 'utf8'));
 
-        return { success: true, value: { crates: buildCrateAnswers(ACCEPTED, ACCEPTED) } };
+        return { success: true, value: { crates: buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer) } };
       },
     });
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
@@ -127,7 +123,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
   it('leaves the proofs of the project as they are with --default-tactic', async () =>
   {
     const project = await setUpSpecCompilerProject({
-      proofSystem: createAnsweringProofSystem(buildCrateAnswers(ACCEPTED, GOALS_OPEN)),
+      proofSystem: createAnsweringProofSystem(buildCrateAnswers(specAcceptedAnswer, GOALS_OPEN)),
     });
     await createProofsRoot(project.projectFolderPath);
 
@@ -144,7 +140,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
     { linkedPath: PROOFS_ROOT_PATH, targetPath: '../elsewhere/Lib.antt' },
   ])('names the link $linkedPath, writes nothing through it, and still proves', async (testCase) =>
   {
-    const proofSystem = createAnsweringProofSystem(buildCrateAnswers(ACCEPTED, ACCEPTED));
+    const proofSystem = createAnsweringProofSystem(buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer));
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
     await mkdir(join(project.projectFolderPath, 'elsewhere'));
 
@@ -167,7 +163,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
   it('names --default-tactic when goals of the project stay open and it has no proofs', async () =>
   {
     const project = await setUpSpecCompilerProject({
-      proofSystem: createAnsweringProofSystem(buildCrateAnswers(ACCEPTED, GOALS_OPEN)),
+      proofSystem: createAnsweringProofSystem(buildCrateAnswers(specAcceptedAnswer, GOALS_OPEN)),
     });
 
     getSpecValue(await proveCommand.run(PROVE, project.context));
@@ -178,7 +174,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
   it('names no option when only a package below has open goals', async () =>
   {
     const project = await setUpSpecCompilerProject({
-      proofSystem: createAnsweringProofSystem(buildCrateAnswers(GOALS_OPEN, DEPENDENCY_REFUSED)),
+      proofSystem: createAnsweringProofSystem(buildCrateAnswers(GOALS_OPEN, specDependencyRefusedAnswer)),
     });
 
     getSpecValue(await proveCommand.run(PROVE, project.context));
@@ -188,11 +184,11 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
   it('lists the open goals and what depends on them, and says which command gives the verdict', () =>
   {
-    expect(proveCommand.text({ packages: buildCrateAnswers(GOALS_OPEN, DEPENDENCY_REFUSED) })).toBe(
+    expect(proveCommand.text({ packages: buildCrateAnswers(GOALS_OPEN, specDependencyRefusedAnswer) })).toBe(
       `geometry 1.0.0: 2 open goals:
-  src/lib.rt:3:7 in scale: x < 10
-  src/lib.rt:9:7 in area: a : Int
-    ⊢ 0 ≤ a
+  src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
+  src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
+    where a = args.a
 
 app 1.0.0: refused, since its dependency geometry 1.0.0 is refused
 
@@ -203,7 +199,7 @@ Only \`bell check\` gives the verdict.`,
 
   it('says that no goal is open, and nothing of an accepted package', () =>
   {
-    expect(proveCommand.text({ packages: buildCrateAnswers(ACCEPTED, ACCEPTED) })).toBe(
+    expect(proveCommand.text({ packages: buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer) })).toBe(
       `No goal open.
 Only \`bell check\` gives the verdict.`,
     );
@@ -218,11 +214,11 @@ Only \`bell check\` gives the verdict.`,
 
   it('names the packages the proof did not reach in one line, below the goals it ended at', () =>
   {
-    expect(proveCommand.text({ packages: buildCrateAnswers(UNDECIDED, GOALS_OPEN) })).toBe(
+    expect(proveCommand.text({ packages: buildCrateAnswers(NOT_REACHED, GOALS_OPEN) })).toBe(
       `app 1.0.0: 2 open goals:
-  src/lib.rt:3:7 in scale: x < 10
-  src/lib.rt:9:7 in area: a : Int
-    ⊢ 0 ≤ a
+  src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
+  src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
+    where a = args.a
 
 2 open goals.
 The proof ended there, before it decided 1 package: geometry 1.0.0.
@@ -230,19 +226,32 @@ Only \`bell check\` gives the verdict.`,
     );
   });
 
+  it('says why a package has no verdict of its own beside an open goal', () =>
+  {
+    const text = proveCommand.text({ packages: buildCrateAnswers(NO_VERDICT, GOALS_OPEN) });
+
+    expect(text).toContain(
+      'geometry 1.0.0: undecided, since the proof system ended without a verdict: out of memory',
+    );
+    expect(text).toContain('2 open goals, and 1 package without a proof for another cause.');
+    expect(text).not.toContain('The proof ended there');
+  });
+
   it.each([
-    { title: 'every package is accepted', geometry: ACCEPTED, app: ACCEPTED, status: 0 },
-    { title: 'goals are open', geometry: ACCEPTED, app: GOALS_OPEN, status: 2 },
-    { title: 'goals of a package below are open', geometry: GOALS_OPEN, app: DEPENDENCY_REFUSED, status: 2 },
+    { title: 'every package is accepted', geometry: specAcceptedAnswer, app: specAcceptedAnswer, status: 0 },
+    { title: 'goals are open', geometry: specAcceptedAnswer, app: GOALS_OPEN, status: 2 },
+    { title: 'goals of a package below are open', geometry: GOALS_OPEN, app: specDependencyRefusedAnswer, status: 2 },
     {
       title: 'the compiler rejects a source beside an open goal',
       geometry: GOALS_OPEN,
       app: SOURCE_REJECTED,
       status: 1,
     },
-    { title: 'the proof ended at an open goal', geometry: UNDECIDED, app: GOALS_OPEN, status: 2 },
-    { title: 'the proof ended at a rejected source', geometry: UNDECIDED, app: SOURCE_REJECTED, status: 1 },
-    { title: 'the run ended without a verdict', geometry: ACCEPTED, app: UNDECIDED, status: 1 },
+    { title: 'a package is uncheckable beside an open goal', geometry: UNCHECKABLE, app: GOALS_OPEN, status: 1 },
+    { title: 'a package has no verdict beside an open goal', geometry: NO_VERDICT, app: GOALS_OPEN, status: 1 },
+    { title: 'the proof ended at an open goal', geometry: NOT_REACHED, app: GOALS_OPEN, status: 2 },
+    { title: 'the proof ended at a rejected source', geometry: NOT_REACHED, app: SOURCE_REJECTED, status: 1 },
+    { title: 'the run ended without a verdict', geometry: specAcceptedAnswer, app: NO_VERDICT, status: 1 },
   ])('exits with $status when $title', (testCase) =>
   {
     expect(proveCommand.exitStatus?.({ packages: buildCrateAnswers(testCase.geometry, testCase.app) }))
