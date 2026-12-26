@@ -9,6 +9,8 @@ import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import type { SpecPlatform } from '../testing/index-versions.ts';
 import type { AddResult } from './add.ts';
 
+import '../testing/dependency-command-mocks.ts';
+
 import { getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecPerson, listSpecNoticeTexts } from '../testing/command-context.ts';
 import {
@@ -34,35 +36,11 @@ import {
 import { addCommand } from './add.ts';
 import { formatInstallSummary } from './install.ts';
 
-vi.mock('../lib/project.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeProjectModule;
-});
-vi.mock('../lib/lockfile.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLockfileModule;
-});
 vi.mock('../resolve/resolve.ts', async () =>
 {
   const kit = await import('../testing/dependency-commands.ts');
 
   return kit.fakeResolveModule;
-});
-vi.mock('../lib/links.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLinksModule;
-});
-vi.mock('../lib/rattle-manifest-file.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeRattleManifestFileModule;
 });
 
 const runAdd = (

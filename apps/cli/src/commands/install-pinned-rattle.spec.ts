@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
@@ -6,6 +6,8 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { InstallCommandResult } from './install.ts';
 
 import { buildSpecImportedToolchain } from '@rattlebell/contract/listed-toolchains.fixtures';
+
+import '../testing/dependency-command-mocks.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { specListedRelease, specLockedRelease } from '../testing/compiler-release.ts';
@@ -24,31 +26,6 @@ import { specAcceptedElsewhere, specOtherCompiler } from '../testing/index-versi
 import { installCommand } from './install.ts';
 
 // The real resolver runs here, which install.spec.ts replaces.
-vi.mock('../lib/project.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeProjectModule;
-});
-vi.mock('../lib/lockfile.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLockfileModule;
-});
-vi.mock('../lib/links.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLinksModule;
-});
-vi.mock('../lib/rattle-manifest-file.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeRattleManifestFileModule;
-});
-
 const runInstall = (
   frozenLockfile: boolean | null,
   env: Record<string, string> = {},

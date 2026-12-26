@@ -5,6 +5,8 @@ import type { VersionYank } from '@rattlebell/contract/package-document';
 
 import type { RemoveResult } from './remove.ts';
 
+import '../testing/dependency-command-mocks.ts';
+
 import { getSpecValue } from '../testing/bell-result.ts';
 import {
   buildLockedRegistryPackage,
@@ -22,35 +24,11 @@ import {
 import { formatInstallSummary } from './install.ts';
 import { removeCommand } from './remove.ts';
 
-vi.mock('../lib/project.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeProjectModule;
-});
-vi.mock('../lib/lockfile.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLockfileModule;
-});
 vi.mock('../resolve/resolve.ts', async () =>
 {
   const kit = await import('../testing/dependency-commands.ts');
 
   return kit.fakeResolveModule;
-});
-vi.mock('../lib/links.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLinksModule;
-});
-vi.mock('../lib/rattle-manifest-file.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeRattleManifestFileModule;
 });
 
 const runRemove = (positionals: string[]): Promise<BellResult<RemoveResult>> =>

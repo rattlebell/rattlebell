@@ -14,7 +14,8 @@ import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import type { ProjectFilesPlan } from './project-files.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildSpecCrateManifest, buildSpecRegistryEntry, SPEC_LOCKED_TOOLCHAIN } from '../testing/project-crates.ts';
+import { specLockedRelease } from '../testing/compiler-release.ts';
+import { buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import {
   loadInstalledProjectFiles,
@@ -26,7 +27,7 @@ import {
 const manifest = buildSpecCrateManifest({ name: 'app', dependencies: { json: '^1.0.0' } });
 const lockfile = lockfileFormat2Schema.parse({ formatVersion: 2, packages: { json: buildSpecRegistryEntry([]) } });
 const changedManifest = buildSpecCrateManifest({ name: 'app', dependencies: { json: '^1.0.1' } });
-const changedLockfile: LockfileFormat2 = { ...lockfile, toolchain: SPEC_LOCKED_TOOLCHAIN };
+const changedLockfile: LockfileFormat2 = { ...lockfile, toolchain: specLockedRelease };
 
 // On one line, which no command writes, so a file that was written again shows it.
 const toHandFormattedText = (value: ProjectManifest | LockfileFormat2): string =>

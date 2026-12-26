@@ -1,8 +1,4 @@
-import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-
-// The one target Rattle builds for, so the target of every toolchain bell installs.
-export const HOST_COMPILER_TARGET: CompilerTarget = 'x86_64-linux';
 
 export type HostUser = {
   userId: number;

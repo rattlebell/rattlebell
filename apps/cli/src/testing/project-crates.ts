@@ -1,13 +1,6 @@
-import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
-import { compilerPinSchema } from '@rattlebell/contract/compilers';
-import { buildSpecFoundationCompiler, SPEC_FOUNDATION_VERSION } from '@rattlebell/contract/compilers.fixtures';
-import {
-  SPEC_BUILD_ARCHIVE,
-  SPEC_COMPILER_INTEGRITY,
-  SPEC_PROOF_KIT_ARCHIVE,
-} from '@rattlebell/contract/listed-toolchains.fixtures';
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { vi } from 'vitest';
@@ -15,18 +8,9 @@ import { vi } from 'vitest';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadInstalledManifest } from '../lib/project.ts';
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
+import { SPEC_PIN, specLockedRelease } from './compiler-release.ts';
 
 export const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
-
-export const SPEC_PIN = compilerPinSchema.parse(`rattle-foundation@${SPEC_FOUNDATION_VERSION}`);
-
-// What the lockfile holds for SPEC_PIN.
-export const SPEC_LOCKED_TOOLCHAIN: LockedCompilerToolchain = {
-  compiler: buildSpecFoundationCompiler(),
-  compilerIntegrity: SPEC_COMPILER_INTEGRITY,
-  buildIntegrity: SPEC_BUILD_ARCHIVE.integrity,
-  proofKitIntegrity: SPEC_PROOF_KIT_ARCHIVE.integrity,
-};
 
 const SPEC_CRATE_VERSION = '1.0.0';
 
@@ -67,10 +51,10 @@ export const specAppManifest = buildSpecCrateManifest({
 
 export const specGeometryManifest = buildSpecCrateManifest({ name: 'geometry', root: 'src/lib.rt' });
 
-// The lockfile of the spec project app, locked with SPEC_LOCKED_TOOLCHAIN.
+// The lockfile of the spec project app, which locks specLockedRelease.
 export const specAppLockfile: LockfileFormat2 = lockfileFormat2Schema.parse({
   formatVersion: 2,
-  toolchain: SPEC_LOCKED_TOOLCHAIN,
+  toolchain: specLockedRelease,
   packages: { geometry: buildSpecRegistryEntry([]) },
 });
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { VersionYank } from '@rattlebell/contract/package-document';
@@ -9,6 +9,8 @@ import {
   buildContradictingDependencies,
   buildContradictingRootRanges,
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
+
+import '../testing/dependency-command-mocks.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
 import {
@@ -28,31 +30,6 @@ import {
   toSpecName,
 } from '../testing/dependency-commands.ts';
 import { updateCommand } from './update.ts';
-
-vi.mock('../lib/project.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeProjectModule;
-});
-vi.mock('../lib/lockfile.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLockfileModule;
-});
-vi.mock('../lib/links.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLinksModule;
-});
-vi.mock('../lib/rattle-manifest-file.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeRattleManifestFileModule;
-});
 
 const runUpdate = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<UpdateResult>> =>
 {

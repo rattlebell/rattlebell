@@ -13,14 +13,24 @@ import type { Command } from '../command.ts';
 import { loadManifest, saveManifest } from '../lib/project.ts';
 import { buildRunToolchainLoader, loadNewestPin } from './toolchain-entry.ts';
 
-export type InitResult = {
+type CreatedPackage = {
   manifestPath: string;
   name: PackageName;
   version: Version;
-  // null when the registry named no release, for the reason of pinError.
-  rattle: CompilerPin | null;
-  pinError: BellError | null;
 };
+
+type InitResultPinned = CreatedPackage & {
+  rattle: CompilerPin;
+  pinError: null;
+};
+
+type InitResultUnpinned = CreatedPackage & {
+  rattle: null;
+  // Why the registry named no release.
+  pinError: BellError;
+};
+
+export type InitResult = InitResultPinned | InitResultUnpinned;
 
 // Any file at the path counts, also one that does not parse, so bell init never overwrites one.
 const findManifestExistsError = async (folderPath: string): Promise<BellError | null> =>
@@ -92,15 +102,17 @@ export const initCommand: Command<'init', InitResult> = {
       return saved;
     }
 
+    const created: CreatedPackage = {
+      manifestPath: join(context.cwd, MANIFEST_FILE_NAME),
+      name: manifest.name,
+      version: manifest.version,
+    };
+
     return {
       success: true,
-      value: {
-        manifestPath: join(context.cwd, MANIFEST_FILE_NAME),
-        name: manifest.name,
-        version: manifest.version,
-        rattle: manifest.rattle,
-        pinError: pin.success ? null : pin.error,
-      },
+      value: pin.success
+        ? { ...created, rattle: pin.value, pinError: null }
+        : { ...created, rattle: null, pinError: pin.error },
     };
   },
   text: (result) =>

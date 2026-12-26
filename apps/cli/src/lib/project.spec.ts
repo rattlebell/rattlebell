@@ -7,7 +7,7 @@ import { SPEC_ANTHROPIC_COMMIT } from '@rattlebell/contract/compilers.fixtures';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { SPEC_PIN } from '../testing/project-crates.ts';
+import { SPEC_PIN } from '../testing/compiler-release.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadLocalPackages, loadManifest, loadProject, saveManifest } from './project.ts';
 

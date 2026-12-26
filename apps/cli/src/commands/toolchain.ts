@@ -1,35 +1,36 @@
 import type { CompilerIdentity, CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { ImportedToolchain, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { UnprovedLockedVersions } from '../resolve/locked-versions.ts';
+import type { PinnableToolchain } from '../resolve/toolchain-lock.ts';
 
 import { isDeepStrictEqual } from 'node:util';
 
 import { formatCompilerText, parseCompilerPin } from '@rattlebell/contract/compilers';
-import { getToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
+import { loadLockfile } from '../lib/lockfile.ts';
 import { loadNearestProjectFiles, loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
+import { findProjectFolderPath, loadManifest } from '../lib/project.ts';
 import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import {
-  findCompilerPin,
+  addListedProofKit,
   findLockedToolchain,
-  findNewestToolchainPin,
-  formatToolchainChoiceFix,
-  lockListedToolchain,
+  listPinnableToolchains,
+  NO_TOOLCHAIN_LISTED_TEXT,
+  toLockedToolchain,
 } from '../resolve/toolchain-lock.ts';
 import { formatUnprovedVersion } from '../resolve/version-refusals.ts';
-import { HOST_COMPILER_TARGET } from '../toolchain/host.ts';
 import { installBuildToolchain, installProofToolchain } from '../toolchain/project-toolchain.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
+import { buildRunToolchainLoader, loadNewestPin, loadToolchainEntry } from './toolchain-entry.ts';
 import { buildChangedProjectError, buildUnconfirmedStepError } from './unconfirmed-step.ts';
 
 const INSTALL_USAGE = 'bell toolchain install [<pin>]';
@@ -105,32 +106,12 @@ const getLockedToolchain = (files: ProjectFiles | null): LockedCompilerToolchain
   return files?.lockfile?.toolchain ?? null;
 };
 
-const toLockedToolchain = (toolchain: ImportedToolchain): LockedCompilerToolchain =>
-{
-  return { compiler: toolchain.compiler, ...getToolchainIntegrities(toolchain) };
-};
-
-// The locked toolchain with its proof kit, once the registry lists one for that very build.
-const addListedProofKit = (
-  locked: LockedCompilerToolchain,
-  toolchains: ListedToolchain[],
-): LockedCompilerToolchain =>
-{
-  const listed = toolchains
-    .filter((toolchain) => toolchain.kind === 'imported')
-    .map(toLockedToolchain)
-    .find((toolchain) => isDeepStrictEqual(toLockedBuild(toolchain), toLockedBuild(locked)));
-
-  return listed ?? locked;
-};
-
 type WantedToolchain = {
   pin: CompilerPin;
   toolchain: LockedCompilerToolchain;
 };
 
-// What the project locks for the pin stays, but takes a proof kit it had none of. The list of the registry decides the
-// rest: the newest release without a pin, and the hashes of one the project does not lock.
+// What the project locks for the pin stays, but takes a proof kit it had none of.
 const loadWantedToolchain = async (params: {
   context: CommandContext;
   // null for the newest release.
@@ -139,47 +120,43 @@ const loadWantedToolchain = async (params: {
   locked: LockedCompilerToolchain | null;
 }): Promise<BellResult<WantedToolchain>> =>
 {
-  const { context, pin } = params;
-  const locked = pin === null
-    ? null
-    : findLockedToolchain(params.locked, { pin: pin, target: HOST_COMPILER_TARGET });
+  const loadToolchains = buildRunToolchainLoader(params.context);
+  const pin: BellResult<CompilerPin> = params.pin === null
+    ? await loadNewestPin(loadToolchains)
+    : { success: true, value: params.pin };
 
-  if (pin !== null && locked !== null && locked.proofKitIntegrity !== null)
+  if (!pin.success)
   {
-    return { success: true, value: { pin: pin, toolchain: locked } };
+    return pin;
   }
 
-  const list = await context.registry.toolchains.getToolchainList({});
+  const entry = await loadToolchainEntry({
+    pin: pin.value,
+    // The newest release takes the hashes the registry lists, whatever the project locks.
+    locked: params.pin === null ? null : params.locked,
+    loadToolchains: loadToolchains,
+  });
 
-  if (!list.success)
+  if (!entry.success)
   {
-    return list;
+    return entry;
   }
 
-  const { toolchains } = list.value;
-
-  if (pin !== null && locked !== null)
+  if (entry.value.proofKitIntegrity !== null)
   {
-    return { success: true, value: { pin: pin, toolchain: addListedProofKit(locked, toolchains) } };
+    return { success: true, value: { pin: pin.value, toolchain: entry.value } };
   }
 
-  const wantedPin = pin ?? findNewestToolchainPin(toolchains, HOST_COMPILER_TARGET);
+  const toolchains = await loadToolchains();
 
-  if (wantedPin === null)
+  if (!toolchains.success)
   {
-    return {
-      success: false,
-      error: {
-        code: 'toolchain-not-found',
-        message: 'The registry lists no toolchain of Rattle that bell can install yet.',
-        fix: formatToolchainChoiceFix(toolchains, HOST_COMPILER_TARGET),
-      },
-    };
+    return toolchains;
   }
 
-  const listed = lockListedToolchain(toolchains, { pin: wantedPin, target: HOST_COMPILER_TARGET });
+  const completed = addListedProofKit(entry.value, toolchains.value);
 
-  return listed.success ? { success: true, value: { pin: wantedPin, toolchain: listed.value } } : listed;
+  return completed.success ? { success: true, value: { pin: pin.value, toolchain: completed.value } } : completed;
 };
 
 const findProofKitFault = (wanted: WantedToolchain): BellError | null =>
@@ -203,12 +180,11 @@ const installIntoStore = async (params: {
   isProofKitWanted: boolean;
 }): Promise<BellResult<StoreInstallResult>> =>
 {
-  const { context, toolchain } = params;
   const source = {
-    compilers: context.compilers,
-    registry: context.registry,
-    report: context.report,
-    toolchain: toolchain,
+    compilers: params.context.compilers,
+    registry: params.context.registry,
+    report: params.context.report,
+    toolchain: params.toolchain,
   };
 
   if (!params.isProofKitWanted)
@@ -222,7 +198,7 @@ const installIntoStore = async (params: {
 
     return {
       success: true,
-      value: { toolchain: toolchain, installed: build.value.isBuildDownloaded, proofKit: null },
+      value: { toolchain: params.toolchain, installed: build.value.isBuildDownloaded, proofKit: null },
     };
   }
 
@@ -236,7 +212,7 @@ const installIntoStore = async (params: {
   return {
     success: true,
     value: {
-      toolchain: toolchain,
+      toolchain: params.toolchain,
       installed: release.value.isBuildDownloaded,
       proofKit: { installed: release.value.isProofKitDownloaded },
     },
@@ -278,12 +254,12 @@ const formatPinChangeReport = (report: UnprovedLockedVersions, compilerText: str
   });
   const uncheckedLines = report.unchecked.map((unchecked) =>
   {
-    return `  ${formatPackageDisplayName(unchecked.name)} (unknown, because its index document did not load)`;
+    return `  ${formatPackageDisplayName(unchecked.name)} (unknown, because its document did not load)`;
   });
 
   return `${LOCKFILE_FILE_NAME} locks packages that are not known to be proved with ${compilerText}:
 ${[...unprovedLines, ...uncheckedLines].join('\n')}
-The next \`bell install\` moves them to versions proved with it and fails where there is none. It leaves those of failedProofDependencies and unsafeDependencies as they are, but fails on one of unsafeDependencies that was refused with it, unless its range holds another version.`;
+The next \`bell install\` moves them to versions proved with it and fails where there is none. It leaves those of failedProofDependencies and unsafeDependencies as they are, but fails on one of unsafeDependencies that was refused with it, unless its range holds another version, and on one of failedProofDependencies that the platform cannot check with it.`;
 };
 
 const isYes = (answer: string): boolean =>
@@ -314,10 +290,9 @@ const reviewPinChange = async (params: {
     return { success: true, value: report };
   }
 
-  const { pin, toolchain } = params.wanted;
   params.context.report({
     kind: 'notice',
-    text: formatPinChangeReport(report, formatCompilerText(toolchain.compiler)),
+    text: formatPinChangeReport(report, formatCompilerText(params.wanted.toolchain.compiler)),
   });
 
   if (params.context.askPerson === null)
@@ -325,11 +300,11 @@ const reviewPinChange = async (params: {
     return { success: true, value: report };
   }
 
-  const answer = await params.context.askPerson(`Change the pin of the project to ${pin}? [y/N]`);
+  const answer = await params.context.askPerson(`Change the pin of the project to ${params.wanted.pin}? [y/N]`);
 
   if (!isYes(answer))
   {
-    return { success: false, error: buildPinChangeDeclinedError(pin) };
+    return { success: false, error: buildPinChangeDeclinedError(params.wanted.pin) };
   }
 
   return { success: true, value: report };
@@ -369,7 +344,7 @@ const findFrozenToolchain = (files: ProjectFiles, pin: CompilerPin | null): Bell
 
   const lockedText = `${LOCKFILE_FILE_NAME} locks ${formatCompilerText(locked.compiler)}`;
 
-  if (findLockedToolchain(locked, { pin: manifestPin, target: HOST_COMPILER_TARGET }) === null)
+  if (findLockedToolchain(locked, manifestPin) === null)
   {
     return {
       success: false,
@@ -398,29 +373,27 @@ const findChangeSinceReview = (params: {
   wanted: WantedToolchain;
 }): string | null =>
 {
-  const { reviewed, current, wanted } = params;
-
-  if (current.project.manifest.rattle !== reviewed.project.manifest.rattle)
+  if (params.current.project.manifest.rattle !== params.reviewed.project.manifest.rattle)
   {
     return `${MANIFEST_FILE_NAME} holds another pin`;
   }
 
   // Another run may have locked the same toolchain meanwhile, which changes nothing.
-  const currentToolchain = getLockedToolchain(current);
-  const isToolchainKept = isDeepStrictEqual(currentToolchain, getLockedToolchain(reviewed))
-    || isDeepStrictEqual(currentToolchain, wanted.toolchain);
+  const currentToolchain = getLockedToolchain(params.current);
+  const isToolchainKept = isDeepStrictEqual(currentToolchain, getLockedToolchain(params.reviewed))
+    || isDeepStrictEqual(currentToolchain, params.wanted.toolchain);
 
   if (!isToolchainKept)
   {
     return `${LOCKFILE_FILE_NAME} locks another toolchain`;
   }
 
-  if (!isPinChanged(reviewed, wanted.pin))
+  if (!isPinChanged(params.reviewed, params.wanted.pin))
   {
     return null;
   }
 
-  return isDeepStrictEqual(current.lockfile?.packages ?? {}, reviewed.lockfile?.packages ?? {})
+  return isDeepStrictEqual(params.current.lockfile?.packages ?? {}, params.reviewed.lockfile?.packages ?? {})
     ? null
     : `${LOCKFILE_FILE_NAME} locks other packages`;
 };
@@ -432,7 +405,6 @@ const planProjectToolchain = (params: {
   wanted: WantedToolchain;
 }): BellResult<ProjectFilesPlan> =>
 {
-  const { current, wanted } = params;
   const change = findChangeSinceReview(params);
 
   if (change !== null)
@@ -443,7 +415,7 @@ const planProjectToolchain = (params: {
         shown: 'The packages the new pin leaves unproved',
         change: change,
         fix:
-          `Run \`bell toolchain install ${wanted.pin}\` again; the toolchain is in the store already, so it downloads nothing.`,
+          `Run \`bell toolchain install ${params.wanted.pin}\` again; the toolchain is in the store already, so it downloads nothing.`,
       }),
     };
   }
@@ -451,8 +423,11 @@ const planProjectToolchain = (params: {
   return {
     success: true,
     value: {
-      manifest: { ...current.project.manifest, rattle: wanted.pin },
-      lockfile: { ...(current.lockfile ?? { formatVersion: 2, packages: {} }), toolchain: wanted.toolchain },
+      manifest: { ...params.current.project.manifest, rattle: params.wanted.pin },
+      lockfile: {
+        ...(params.current.lockfile ?? { formatVersion: 2, packages: {} }),
+        toolchain: params.wanted.toolchain,
+      },
     },
   };
 };
@@ -608,43 +583,53 @@ const loadProofKitState = async (
   return await context.compilers.has(toolchain) ? 'installed' : 'not-installed';
 };
 
-// Empty for a toolchain no project can pin on this target.
-const loadLsEntries = async (params: {
-  context: CommandContext;
-  listed: ImportedToolchain;
-  // null outside a project.
-  files: ProjectFiles | null;
-}): Promise<ToolchainLsEntry[]> =>
-{
-  const { context, listed, files } = params;
-  const pin = findCompilerPin(listed.compiler);
+type ProjectToolchain = {
+  pin: CompilerPin | null;
+  locked: LockedCompilerToolchain | null;
+};
 
-  if (pin === null || listed.compiler.target !== HOST_COMPILER_TARGET)
+// null outside a project. A manifest or a lockfile bell cannot read counts as none here, because the error of either
+// sends a person to this list.
+const loadProjectToolchain = async (cwd: string): Promise<ProjectToolchain | null> =>
+{
+  const folderPath = await findProjectFolderPath(cwd);
+
+  if (!folderPath.success)
   {
-    return [];
+    return null;
   }
 
-  const toolchain = toLockedToolchain(listed);
+  const manifest = await loadManifest(folderPath.value);
+  const lockfile = await loadLockfile(folderPath.value);
 
-  return [{
-    pin: pin,
-    compiler: listed.compiler,
-    installed: await context.compilers.has(toLockedBuild(toolchain)),
-    proofKit: await loadProofKitState(context, toolchain),
-    pinned: files === null ? null : files.project.manifest.rattle === pin,
-  }];
+  return {
+    pin: manifest.success ? manifest.value.rattle : null,
+    locked: lockfile.success ? lockfile.value?.toolchain ?? null : null,
+  };
+};
+
+const loadLsEntry = async (params: {
+  context: CommandContext;
+  pinnable: PinnableToolchain;
+  // null outside a project.
+  project: ProjectToolchain | null;
+}): Promise<ToolchainLsEntry> =>
+{
+  const toolchain = toLockedToolchain(params.pinnable.toolchain);
+
+  return {
+    pin: params.pinnable.pin,
+    compiler: toolchain.compiler,
+    installed: await params.context.compilers.has(toLockedBuild(toolchain)),
+    proofKit: await loadProofKitState(params.context, toolchain),
+    pinned: params.project === null ? null : params.project.pin === params.pinnable.pin,
+  };
 };
 
 export const toolchainLsCommand: Command<'toolchain ls', ToolchainLsResult> = {
   run: async (_, context) =>
   {
-    const files = await findNearestProjectFiles(context.cwd);
-
-    if (!files.success)
-    {
-      return files;
-    }
-
+    const project = await loadProjectToolchain(context.cwd);
     const list = await context.registry.toolchains.getToolchainList({});
 
     if (!list.success)
@@ -652,19 +637,19 @@ export const toolchainLsCommand: Command<'toolchain ls', ToolchainLsResult> = {
       return list;
     }
 
-    const imported = list.value.toolchains.filter((toolchain) => toolchain.kind === 'imported');
-    const entries = await Promise.all(imported.map((listed) =>
+    const pinnables = listPinnableToolchains(list.value.toolchains, project?.locked ?? null);
+    const entries = await Promise.all(pinnables.map((pinnable) =>
     {
-      return loadLsEntries({ context: context, listed: listed, files: files.value });
+      return loadLsEntry({ context: context, pinnable: pinnable, project: project });
     }));
 
-    return { success: true, value: { toolchains: entries.flat() } };
+    return { success: true, value: { toolchains: entries } };
   },
   text: (result) =>
   {
     if (result.toolchains.length === 0)
     {
-      return 'The registry lists no toolchain of Rattle that bell can install yet.';
+      return NO_TOOLCHAIN_LISTED_TEXT;
     }
 
     return result.toolchains.map((toolchain) =>

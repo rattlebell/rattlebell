@@ -29,7 +29,7 @@ import {
   formatVersionRefusal,
   isCombinationRefusal,
 } from '../resolve/version-refusals.ts';
-import { buildRunDocumentLoader, emptyProjectMove, planResolvedInstall } from './install.ts';
+import { buildRunDocumentLoader, planResolvedInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';
 
@@ -247,13 +247,9 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       context: context,
       loadDocument: loadDocument,
       loadToolchains: buildRunToolchainLoader(context),
-      inputs: {
-        project: project,
-        lockfile: lockfile,
-        move: emptyProjectMove,
-        draft: project.manifest,
-        locals: locals.value,
-      },
+      manifest: project.manifest,
+      lockfile: lockfile,
+      locals: locals.value,
       released: released.value,
     });
 

@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,15 +16,12 @@ import type { ToolchainInstallResult } from './toolchain.ts';
 import { buildBytesAnswer, buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { compilerPinSchema } from '@rattlebell/contract/compilers';
 import {
-  buildSpecAnthropicCompiler,
   buildSpecFoundationCompiler,
   SPEC_FOUNDATION_COMMIT,
+  SPEC_FOUNDATION_VERSION,
 } from '@rattlebell/contract/compilers.fixtures';
-import {
-  buildSpecIntegrity,
-  buildSpecToolchainBuild,
-  SPEC_BUILD_ARCHIVE,
-} from '@rattlebell/contract/listed-toolchains.fixtures';
+import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
+import { buildSpecIntegrity, specBuiltToolchain } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { LOCKFILE_FILE_NAME, lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -38,12 +35,13 @@ import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch, buildSpecPerson, listSpecNoticeTexts } from '../testing/command-context.ts';
 import {
+  SPEC_PIN,
   specBuildBytes,
   specListedRelease,
   specLockedRelease,
   specProofKitBytes,
 } from '../testing/compiler-release.ts';
-import { buildSpecCrateManifest, buildSpecRegistryEntry, SPEC_PIN } from '../testing/project-crates.ts';
+import { buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
 
@@ -73,14 +71,6 @@ const OLDER: ImportedToolchain = {
 const NEWEST_LOCKED: LockedCompilerToolchain = specLockedRelease;
 const OLDER_LOCKED: LockedCompilerToolchain = { ...specLockedRelease, compiler: OLDER.compiler };
 
-const BUILT: ListedToolchain = {
-  kind: 'built',
-  compiler: buildSpecAnthropicCompiler(),
-  archive: SPEC_BUILD_ARCHIVE,
-  builds: [buildSpecToolchainBuild('first'), buildSpecToolchainBuild('second')],
-  verifiedAt: '2026-12-24T10:00:00.000Z',
-};
-
 const NOTHING_UNPROVED: UnprovedLockedVersions = { unproved: [], unchecked: [] };
 const GEOMETRY = packageNameSchema.parse('geometry');
 const GEOMETRY_UNPROVED: UnprovedLockedVersions = {
@@ -96,27 +86,27 @@ const FROZEN_MODES: { label: string; frozen: boolean | null; env: Record<string,
   { label: 'CI=true', frozen: null, env: { CI: 'true' } },
 ];
 
-const withoutProofKit = (toolchain: ImportedToolchain): ImportedToolchain =>
+const removeProofKit = (toolchain: ImportedToolchain): ImportedToolchain =>
 {
   return { ...toolchain, archives: { ...toolchain.archives, proofKit: null } };
 };
 
-const buildPathOf = (toolchain: LockedCompilerToolchain): string =>
-{
-  return buildCompilerArchivePath({
-    kind: 'build',
-    compiler: toolchain.compiler,
-    integrity: toolchain.buildIntegrity,
-  });
+// The same release as the registry lists it once it packed the build anew.
+const NEWEST_PACKED_ANEW: ImportedToolchain = {
+  ...NEWEST,
+  archives: { ...NEWEST.archives, build: { ...NEWEST.archives.build, integrity: buildSpecIntegrity('x') } },
 };
 
-const proofKitPathOf = (toolchain: ImportedToolchain): string =>
+const answerArchives = (toolchain: ImportedToolchain): void =>
 {
-  return buildCompilerArchivePath({
-    kind: 'proof-kit',
-    compiler: toolchain.compiler,
-    integrity: specLockedRelease.proofKitIntegrity,
-  });
+  const { build, proofKit } = getCompilerArchives(toolchain);
+
+  fakeRegistry.answerRoute(`GET ${buildCompilerArchivePath(build)}`, [buildBytesAnswer(200, specBuildBytes)]);
+
+  if (proofKit !== null)
+  {
+    fakeRegistry.answerRoute(`GET ${buildCompilerArchivePath(proofKit)}`, [buildBytesAnswer(200, specProofKitBytes)]);
+  }
 };
 
 const answerList = (toolchains: ListedToolchain[]): void =>
@@ -164,13 +154,19 @@ const writeLockfile = async (
   packageNames: string[] = [GEOMETRY],
 ): Promise<void> =>
 {
-  const lockfile = lockfileFormat2Schema.parse({
+  const fields: Record<string, unknown> = {
     formatVersion: 2,
-    ...(toolchain === null ? {} : { toolchain: toolchain }),
     packages: Object.fromEntries(packageNames.map((name) => [name, buildSpecRegistryEntry([])])),
-  });
+  };
 
-  getSpecValue(await saveLockfile({ projectFolderPath: world.folderPath, lockfile: lockfile }));
+  if (toolchain !== null)
+  {
+    fields['toolchain'] = toolchain;
+  }
+
+  getSpecValue(
+    await saveLockfile({ projectFolderPath: world.folderPath, lockfile: lockfileFormat2Schema.parse(fields) }),
+  );
 };
 
 const setUpProject = async (params: {
@@ -239,17 +235,10 @@ const readProjectTexts = async (world: SpecWorld): Promise<(string | null)[]> =>
 beforeEach(() =>
 {
   fakeRegistry.reset();
-  answerList([BUILT, NEWEST, OLDER]);
+  answerList([specBuiltToolchain, NEWEST, OLDER]);
 
-  for (const toolchain of [NEWEST_LOCKED, OLDER_LOCKED])
-  {
-    fakeRegistry.answerRoute(`GET ${buildPathOf(toolchain)}`, [buildBytesAnswer(200, specBuildBytes)]);
-  }
-
-  for (const toolchain of [NEWEST, OLDER])
-  {
-    fakeRegistry.answerRoute(`GET ${proofKitPathOf(toolchain)}`, [buildBytesAnswer(200, specProofKitBytes)]);
-  }
+  answerArchives(NEWEST);
+  answerArchives(OLDER);
 
   vi.mocked(listUnprovedLockedVersions).mockReset().mockReturnValue(NOTHING_UNPROVED);
 });
@@ -278,6 +267,7 @@ describe('toolchainInstallCommand', () =>
     expect(await world.compilers.has(toLockedBuild(NEWEST_LOCKED))).toBe(true);
     expect(await world.compilers.has(NEWEST_LOCKED)).toBe(false);
     expect(world.events).toEqual([
+      { kind: 'activity', label: 'Reading the toolchains of the registry', progress: null },
       { kind: 'activity', label: `Downloading and unpacking the toolchain of ${NEWEST_TEXT}`, progress: null },
     ]);
   });
@@ -342,12 +332,12 @@ describe('toolchainInstallCommand', () =>
   it('answers toolchain-not-found when the registry lists only toolchains it built itself', async () =>
   {
     const world = await setUpProject({ pin: null });
-    answerList([BUILT]);
+    answerList([specBuiltToolchain]);
     const before = await readProjectTexts(world);
 
     expect(getSpecError(await runInstall(world))).toEqual({
       code: 'toolchain-not-found',
-      message: 'The registry lists no toolchain of Rattle that bell can install yet.',
+      message: 'The registry lists no toolchain that bell can install yet.',
       fix: 'Run the command again once `bell toolchain ls` lists a toolchain.',
     });
     expect(await readProjectTexts(world)).toEqual(before);
@@ -379,7 +369,8 @@ describe('toolchainInstallCommand', () =>
   it('writes no file when the archive holds other bytes than the registry lists', async () =>
   {
     const world = await setUpProject({ pin: null });
-    fakeRegistry.answerRoute(`GET ${buildPathOf(NEWEST_LOCKED)}`, [buildBytesAnswer(200, specProofKitBytes)]);
+    const buildPath = buildCompilerArchivePath(getCompilerArchives(NEWEST).build);
+    fakeRegistry.answerRoute(`GET ${buildPath}`, [buildBytesAnswer(200, specProofKitBytes)]);
     const before = await readProjectTexts(world);
 
     expect(getSpecError(await runInstall(world)).code).toBe('integrity-mismatch');
@@ -420,7 +411,7 @@ Installed: its proof kit.`,
   it('answers proof-kit-not-found before it asks or downloads anything', async () =>
   {
     const world = await setUpProject({ pin: OLDER_PIN, locked: OLDER_LOCKED });
-    answerList([withoutProofKit(NEWEST), OLDER]);
+    answerList([removeProofKit(NEWEST), OLDER]);
     vi.mocked(listUnprovedLockedVersions).mockReturnValue(GEOMETRY_UNPROVED);
     const person = buildSpecPerson('y');
 
@@ -441,6 +432,39 @@ Installed: its proof kit.`,
     getSpecValue(await runInstall(world, { isProofKitWanted: true }));
 
     expect(await readProjectFile(world, LOCKFILE_FILE_NAME)).toMatchObject({ toolchain: NEWEST_LOCKED });
+  });
+
+  it.each([{ isProofKitWanted: false }, { isProofKitWanted: true }])(
+    'answers integrity-mismatch where the registry lists the proof kit beside another build than the locked one, with $isProofKitWanted',
+    async ({ isProofKitWanted }) =>
+    {
+      const world = await setUpProject({ pin: SPEC_PIN, locked: toLockedBuild(NEWEST_LOCKED) });
+      answerList([removeProofKit(NEWEST)]);
+      getSpecValue(await runInstall(world));
+      const before = await readProjectTexts(world);
+      answerList([NEWEST_PACKED_ANEW]);
+
+      const error = getSpecError(await runInstall(world, { isProofKitWanted: isProofKitWanted }));
+
+      expect(error.code).toBe('integrity-mismatch');
+      expect(error.message).toContain(NEWEST_PACKED_ANEW.archives.build.integrity);
+      expect(await readProjectTexts(world)).toEqual(before);
+    },
+  );
+
+  it('takes a toolchain the store holds under the hashes of the lockfile without a request, whatever the registry lists by now', async () =>
+  {
+    const world = await setUpProject({ pin: SPEC_PIN });
+    getSpecValue(await runInstall(world, { isProofKitWanted: true }));
+    answerList([NEWEST_PACKED_ANEW]);
+    fakeRegistry.requests.splice(0);
+
+    expect(getSpecValue(await runInstall(world, { isProofKitWanted: true }))).toMatchObject({
+      toolchain: NEWEST_LOCKED,
+      installed: false,
+      proofKit: { installed: false },
+    });
+    expect(listRequestPaths()).toEqual([]);
   });
 });
 
@@ -529,12 +553,12 @@ describe('toolchainInstallCommand on a change of the pin', () =>
     expect(result).toMatchObject(GEOMETRY_UNPROVED);
     expect(person.questions).toEqual([`Change the pin of the project to ${SPEC_PIN}? [y/N]`]);
     expect(vi.mocked(listUnprovedLockedVersions)).toHaveBeenCalledWith({ locked: [], compiler: NEWEST.compiler });
-    expect(listSpecNoticeTexts(world.events)[0]).toContain(
+    expect(listSpecNoticeTexts(world.events)).toEqual([
       `rattlebell.lock locks packages that are not known to be proved with ${NEWEST_TEXT}:
   geometry 1.0.0 (unpublished)
-  shapes (unknown, because its index document did not load)
-`,
-    );
+  shapes (unknown, because its document did not load)
+The next \`bell install\` moves them to versions proved with it and fails where there is none. It leaves those of failedProofDependencies and unsafeDependencies as they are, but fails on one of unsafeDependencies that was refused with it, unless its range holds another version, and on one of failedProofDependencies that the platform cannot check with it.`,
+    ]);
     expect(await readProjectFile(world, MANIFEST_FILE_NAME)).toMatchObject({ rattle: SPEC_PIN });
   });
 
@@ -633,7 +657,7 @@ describe('toolchainLsCommand', () =>
   {
     const world = await setUpProject({ pin: OLDER_PIN });
     await runInstall(world, { isProofKitWanted: true });
-    answerList([BUILT, NEWEST, OLDER]);
+    answerList([specBuiltToolchain, NEWEST, OLDER]);
 
     const result = getSpecValue(await runLs(world));
 
@@ -652,7 +676,7 @@ ${OLDER_PIN}  installed  kit installed  pinned`,
   it('says that a release has no proof kit, and nothing of a pin outside a project', async () =>
   {
     const world = await setUpSpecWorld();
-    answerList([withoutProofKit(NEWEST)]);
+    answerList([removeProofKit(NEWEST)]);
 
     const result = getSpecValue(await runLs(world));
 
@@ -666,7 +690,55 @@ ${OLDER_PIN}  installed  kit installed  pinned`,
     answerList([]);
 
     expect(toolchainLsCommand.text(getSpecValue(await runLs(world)))).toBe(
-      'The registry lists no toolchain of Rattle that bell can install yet.',
+      'The registry lists no toolchain that bell can install yet.',
     );
+  });
+
+  it.each([
+    { title: 'a commit as its pin', fields: { rattle: SPEC_FOUNDATION_COMMIT } },
+    { title: 'a mistyped pin', fields: { rattle: 'rattle-foundation' } },
+    { title: 'a manifest with an unknown key', fields: { colour: 'red' } },
+  ])('lists the releases with none pinned in a project with $title', async (testCase) =>
+  {
+    const world = await setUpProject({ pin: SPEC_PIN });
+    const manifest = buildSpecCrateManifest({ name: 'app', rattle: SPEC_PIN });
+    await writeFile(join(world.folderPath, MANIFEST_FILE_NAME), JSON.stringify({ ...manifest, ...testCase.fields }));
+
+    expect(getSpecValue(await runLs(world)).toolchains).toMatchObject([
+      { pin: SPEC_PIN, pinned: false },
+      { pin: OLDER_PIN, pinned: false },
+    ]);
+  });
+
+  it('lists the releases with the pin of the manifest beside a lockfile from before bell 0.9.0', async () =>
+  {
+    const world = await setUpProject({ pin: SPEC_PIN });
+    await writeFile(join(world.folderPath, LOCKFILE_FILE_NAME), JSON.stringify({ formatVersion: 1, packages: {} }));
+
+    expect(getSpecValue(await runLs(world)).toolchains).toMatchObject([
+      { pin: SPEC_PIN, pinned: true },
+      { pin: OLDER_PIN, pinned: false },
+    ]);
+  });
+
+  it('lists a version of two commits once, by the commit the project locks, else by the first of the list', async () =>
+  {
+    const otherCommit: ImportedToolchain = {
+      ...removeProofKit(NEWEST),
+      compiler: buildSpecFoundationCompiler(SPEC_FOUNDATION_VERSION, 'b'.repeat(40)),
+    };
+    const world = await setUpProject({ pin: SPEC_PIN, locked: NEWEST_LOCKED });
+    await runInstall(world);
+    answerList([otherCommit, NEWEST]);
+
+    expect(getSpecValue(await runLs(world)).toolchains).toEqual([
+      { pin: SPEC_PIN, compiler: NEWEST.compiler, installed: true, proofKit: 'not-installed', pinned: true },
+    ]);
+
+    await writeLockfile(world, null);
+
+    expect(getSpecValue(await runLs(world)).toolchains).toEqual([
+      { pin: SPEC_PIN, compiler: otherCommit.compiler, installed: false, proofKit: 'none', pinned: true },
+    ]);
   });
 });

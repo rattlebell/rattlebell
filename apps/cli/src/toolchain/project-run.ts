@@ -26,7 +26,6 @@ import {
   buildPythonUnusableError,
   findAvx2Fault,
   formatPythonNotice,
-  HOST_COMPILER_TARGET,
   hostToCompilerRoute,
   isNativeCompilerHost,
 } from './host.ts';
@@ -75,7 +74,7 @@ const findPinnedToolchain = (
     };
   }
 
-  const locked = findLockedToolchain(lockfile.toolchain ?? null, { pin: pin, target: HOST_COMPILER_TARGET });
+  const locked = findLockedToolchain(lockfile.toolchain ?? null, pin);
 
   if (locked === null)
   {
