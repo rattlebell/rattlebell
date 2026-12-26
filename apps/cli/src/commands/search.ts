@@ -1,26 +1,60 @@
+import type { RegistryClient } from '@rattlebell/contract/client';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { Keyword } from '@rattlebell/contract/keywords';
 import type { PackageListing } from '@rattlebell/contract/routes/packages';
+import type { PackageSearchResult } from '@rattlebell/contract/routes/search';
 
 import { loadEveryCursorPage } from '@rattlebell/contract/client';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { keywordRuleText, toKeyword } from '@rattlebell/contract/keywords';
-import { formatPackageDisplayName, toPackageNamePrefix } from '@rattlebell/contract/names';
+import { PACKAGE_SEARCH_TEXT_MAX_LENGTH, PACKAGE_SEARCH_WORD_MAX_COUNT } from '@rattlebell/contract/limits';
+import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { packageSearchTextSchema, toPackageSearchText } from '@rattlebell/contract/package-search';
 
 import type { Command } from '../command.ts';
 
+import { formatVersionRefusal } from '../resolve/version-refusals.ts';
+
 export type SearchResult = {
-  // The start of a crate name the registry matched, as toPackageNamePrefix maps the query.
+  // The words as the registry searched them, in the form of toPackageSearchText; empty when the search took none.
   query: string;
   // The keyword the registry matched, in its normal form; null when the search took none.
   keyword: Keyword | null;
+  // With a word the closest matches, the best one first; without one every package, by name.
   packages: PackageListing[];
+  // Whether more packages match than packages holds.
+  hasMorePackages: boolean;
+  // Packages whose names resemble the words; empty unless hardly any package matched.
+  similarPackages: PackageListing[];
+};
+
+// Every package by name, or every one of the keyword, in the form findPackages answers.
+const listPackages = async (
+  registry: RegistryClient,
+  keyword: Keyword | null,
+): Promise<BellResult<PackageSearchResult>> =>
+{
+  const packages = await loadEveryCursorPage({
+    loadPage: (cursor) =>
+    {
+      return registry.packages.searchPackages({ query: '', keyword: keyword, cursor: cursor });
+    },
+    pickItems: (page) => page.packages,
+  });
+
+  if (!packages.success)
+  {
+    return packages;
+  }
+
+  return { success: true, value: { packages: packages.value, nextCursor: null, similarPackages: [] } };
 };
 
 const formatNoMatchText = (result: SearchResult): string =>
 {
   if (result.keyword === null)
   {
-    return `No package name starts with "${result.query}".`;
+    return `No package matches "${result.query}".`;
   }
 
   if (result.query === '')
@@ -28,25 +62,23 @@ const formatNoMatchText = (result: SearchResult): string =>
     return `No package has the keyword "${result.keyword}".`;
   }
 
-  return `No package with the keyword "${result.keyword}" has a name that starts with "${result.query}".`;
+  return `No package with the keyword "${result.keyword}" matches "${result.query}".`;
+};
+
+const formatPackageLine = (listing: PackageListing): string =>
+{
+  const version = listing.latestVersion ?? '(no version to add)';
+  // bell add takes such a version only with --allow-failed-proof.
+  const refusedNote = listing.latestVersionCheckState === 'refused'
+    ? ` (${formatVersionRefusal({ kind: 'not-accepted', state: 'refused' })})`
+    : '';
+
+  return `${formatPackageDisplayName(listing.name)} ${version}${refusedNote}: ${listing.description}`;
 };
 
 export const searchCommand: Command<'search', SearchResult> = {
   run: async (input, context) =>
   {
-    if (input.positionals.length > 1)
-    {
-      return {
-        success: false,
-        error: {
-          code: 'invalid-request',
-          message: `bell search takes one query, and got ${input.positionals.length}: ${input.positionals.join(' ')}.`,
-          fix:
-            `Run \`${commandCatalogue.search.usage}\` with one query, the start of a package name such as @acme/file or file_, or with none to list every package.`,
-        },
-      };
-    }
-
     const keyword = input.options.keyword === null ? null : toKeyword(input.options.keyword);
 
     if (input.options.keyword !== null && keyword === null)
@@ -61,36 +93,59 @@ export const searchCommand: Command<'search', SearchResult> = {
       };
     }
 
-    const query = toPackageNamePrefix(input.positionals[0] ?? '');
-    // Every page of the route, so the answer holds each package whose name starts with the query and, with a
-    // keyword, whose listing indexes it.
-    const packages = await loadEveryCursorPage({
-      loadPage: (cursor) =>
-      {
-        return context.registry.packages.searchPackages({ query: query, keyword: keyword, cursor: cursor });
-      },
-      pickItems: (page) => page.packages,
-    });
+    const text = input.positionals.join(' ');
+    const query = toPackageSearchText(text);
 
-    if (!packages.success)
+    // The query rather than the text, so the blanks typed between the words count for no limit.
+    if (query !== '' && !packageSearchTextSchema.safeParse(query).success)
     {
-      return packages;
+      return {
+        success: false,
+        error: {
+          code: 'invalid-request',
+          message: `The registry cannot search for "${text}", because it holds too many words or characters.`,
+          fix:
+            `Run \`${commandCatalogue.search.usage}\` with at most ${PACKAGE_SEARCH_WORD_MAX_COUNT} words of at most ${PACKAGE_SEARCH_TEXT_MAX_LENGTH} characters together.`,
+        },
+      };
     }
 
-    return { success: true, value: { query: query, keyword: keyword, packages: packages.value } };
+    const found = query === ''
+      ? await listPackages(context.registry, keyword)
+      : await context.registry.search.findPackages({ query: query, keyword: keyword });
+
+    if (!found.success)
+    {
+      return found;
+    }
+
+    return {
+      success: true,
+      value: {
+        query: query,
+        keyword: keyword,
+        packages: found.value.packages,
+        hasMorePackages: found.value.nextCursor !== null,
+        similarPackages: found.value.similarPackages,
+      },
+    };
   },
   text: (result) =>
   {
-    if (result.packages.length === 0)
+    const lines = result.packages.length === 0
+      ? [formatNoMatchText(result)]
+      : result.packages.map((listing) => formatPackageLine(listing));
+
+    if (result.hasMorePackages)
     {
-      return formatNoMatchText(result);
+      lines.push('More packages match. Add a word to narrow the search.');
     }
 
-    return result.packages.map((summary) =>
+    if (result.similarPackages.length > 0)
     {
-      const version = summary.latestVersion ?? '(no version to add)';
+      lines.push('Similar names:', ...result.similarPackages.map((listing) => `  ${formatPackageLine(listing)}`));
+    }
 
-      return `${formatPackageDisplayName(summary.name)} ${version}: ${summary.description}`;
-    }).join('\n');
+    return lines.join('\n');
   },
 };

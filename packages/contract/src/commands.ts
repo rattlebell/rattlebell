@@ -416,20 +416,21 @@ export const commandCatalogue = {
   },
   search: {
     alias: null,
-    summary: 'Search the registry for packages by the start of their name, by a keyword, or both.',
-    usage: 'bell search [<query>] [--keyword <keyword>]',
+    summary: 'Search the registry for packages by name, keyword, owner, or description, the closest match first.',
+    usage: 'bell search [<word>...] [--keyword <keyword>]',
     options: {
       keyword: {
         type: 'string',
         default: null,
         valueName: 'keyword',
         description:
-          'Find the packages that index the keyword in its normal form, such as machine-learning for Machine Learning. With a query, only those whose name starts with it.',
+          'Find the packages that index the keyword in its normal form, such as machine-learning for Machine Learning. With a word, only those of them that match it.',
       },
     },
     allowPositionals: true,
     guide: findingPackagesGuide,
-    note: 'Without a query and a keyword it lists every package.',
+    note:
+      'A package matches when each word is the start of one of its words, such as pars of parser. Without a word it lists every package by name.',
   },
   info: {
     alias: null,

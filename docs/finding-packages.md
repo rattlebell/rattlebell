@@ -2,20 +2,31 @@
 
 This page explains how to find a package of the registry with `bell search`, `bell info`, and the website.
 
-The registry finds a package by the start of its name, by a keyword, or by both. It searches no description.
+Both `bell search` and the website find a package by its name, its keywords, its owner, and its description.
+
+## How a package matches
+
+A package matches when each word you type is the start of a word in its name, its keywords, its owner, or its description. Upper and lower case are alike, and so are `my-json` and `my_json`. A word is read as a package name, so `@acme/` finds the packages of the scope `acme`. A search takes at most 8 words and 105 characters.
+
+The closest match comes first: a name that is the word itself, then the start of a name, a word in a name, a keyword or the owner, and the description. Of two equal matches, the package with more weekly downloads comes first. A package the [platform check](/docs/platform-checks#the-states) refused, or one without a version to install, comes after the others of its kind of match.
+
+When hardly any package matches, a few with similar names follow, so a typing mistake still finds its package.
 
 ## bell search
 
 ```sh
 bell search file
+bell search http client
 bell search @acme/
 bell search --keyword parser
 bell search file --keyword parser
 ```
 
-`bell search <query>` lists every package whose name starts with the query, in the order of their names. The query is read as a package name: it is turned to lower case, `@scope/` becomes `scope__`, and each hyphen becomes an underscore, so `@acme/` lists every package of the scope `acme`. Without a query, `bell search` lists every package of the registry. It takes at most one query.
+`bell search <word>...` lists the 20 closest matches and says when more packages match. Without a word, `bell search` lists every package of the registry in the order of their names.
 
-`bell search --keyword <keyword>` lists every package that indexes the keyword, in the order of their names. The keyword is read in its normal form, so `--keyword "Machine Learning"` finds the packages of `machine-learning`; which keywords of a package the registry indexes is explained under [keywords](/docs/manifest#keywords). With a query as well, it lists only the packages of the keyword whose name starts with the query. A keyword that has no normal form fails with `invalid-request` before `bell` asks the registry.
+`bell search --keyword <keyword>` lists every package that indexes the keyword, in the order of their names. The keyword is read in its normal form, so `--keyword "Machine Learning"` finds the packages of `machine-learning`; which keywords of a package the registry indexes is explained under [keywords](/docs/manifest#keywords). With a word as well, it lists the 20 closest matches among the packages of the keyword.
+
+A keyword that has no normal form, and a search with too many words or characters, fail with `invalid-request` before `bell` asks the registry.
 
 Each line shows the name, the newest published version that is not yanked, and the description:
 
@@ -25,9 +36,9 @@ file_path 1.2.0: Paths of files, parsed and joined without surprises.
 @acme/file_watch 0.3.1: Watches a folder for changed files.
 ```
 
-A package whose every version was unpublished or [yanked](/docs/unpublishing#yanking) shows `(no version to add)` in place of its version. When no package matches, `bell search` says so.
+A package whose every version was unpublished or [yanked](/docs/unpublishing#yanking) shows `(no version to add)` in place of its version. One whose proof the platform check refused shows `(the platform refused its proof)` behind its version. When no package matches, `bell search` says so.
 
-With `--json`, the result holds the query as the registry read it, the keyword in its normal form or `null`, and each package with its name, owner, description, newest published version that is not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, the time of its last change, and its weekly downloads; see [JSON output](/docs/json-output).
+With `--json`, the result holds the words as the registry read them in `query`, the keyword in its normal form or `null`, and each package with its name, owner, description, newest published version that is not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, the time of its last change, and its weekly downloads. `hasMorePackages` says whether more packages match than `packages` holds, and `similarPackages` holds the packages with similar names; see [JSON output](/docs/json-output).
 
 ## bell info
 
@@ -61,7 +72,9 @@ An unpublished version keeps its line, because its number stays taken; see [Unpu
 
 ## The website
 
-The page [/packages](/packages) lists the packages of the registry by the start of their names, by a keyword, or by both, 20 to a page, the same way `bell search` does; `/packages?keyword=parser` lists the packages of the keyword `parser`. Each entry shows the name, the newest published version that is not yanked, the description, the owning scope, and the weekly downloads, and links to the page of the package.
+The search stands in the header of every page and suggests packages while you type. Enter lists the closest matches on the page [/packages](/packages), 20 to a page, as described under [how a package matches](#how-a-package-matches).
+
+Without a text, [/packages](/packages) lists every package in the order of their names, and `/packages?keyword=parser` those of the keyword `parser`. Each entry shows the name, the newest published version that is not yanked, the description, the owning scope, and the weekly downloads, and links to the page of the package. A change of a package reaches the search within a few minutes.
 
 The page of a package is `/packages/<name>`, by its crate name, such as `/packages/acme__file_path`. It shows:
 
