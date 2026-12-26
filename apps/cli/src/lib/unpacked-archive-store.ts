@@ -21,6 +21,7 @@ import {
   createFolder,
   deleteFolderTree,
   getSystemErrorCode,
+  visitFolderEntries,
 } from './file-system.ts';
 
 // The read side of a global store, one read-only folder per key, shared by every project of the user.
@@ -227,62 +228,28 @@ const moveWritableStoreFolder = async (params: {
   });
 };
 
-const removeTreeWriteRights = async (entryPath: string): Promise<BellResult<null>> =>
-{
-  const stats = await attemptFileSystemCall({
-    action: 'read the type of',
-    path: entryPath,
-    call: () => lstat(entryPath),
-  });
-
-  if (!stats.success)
-  {
-    return stats;
-  }
-
-  // chmod would follow the link, and what it leads to loses its write rights as an entry of its own.
-  if (stats.value.isSymbolicLink())
-  {
-    return { success: true, value: null };
-  }
-
-  if (stats.value.isDirectory())
-  {
-    const contentRemoved = await removeFolderContentWriteRights(entryPath);
-
-    if (!contentRemoved.success)
-    {
-      return contentRemoved;
-    }
-  }
-
-  return removeEntryWriteRights(entryPath, stats.value.mode);
-};
-
 const removeFolderContentWriteRights = async (folderPath: string): Promise<BellResult<null>> =>
 {
-  const names = await attemptFileSystemCall({
-    action: 'list the folder',
-    path: folderPath,
-    call: () => readdir(folderPath),
-  });
-
-  if (!names.success)
+  return visitFolderEntries(folderPath, async (entry) =>
   {
-    return names;
-  }
-
-  for (const name of names.value)
-  {
-    const removed = await removeTreeWriteRights(join(folderPath, name));
-
-    if (!removed.success)
+    // chmod would follow the link, and what it leads to loses its write rights as an entry of its own.
+    if (entry.stats.isSymbolicLink())
     {
-      return removed;
+      return { success: true, value: null };
     }
-  }
 
-  return { success: true, value: null };
+    if (entry.stats.isDirectory())
+    {
+      const contentRemoved = await removeFolderContentWriteRights(entry.path);
+
+      if (!contentRemoved.success)
+      {
+        return contentRemoved;
+      }
+    }
+
+    return removeEntryWriteRights(entry.path, entry.stats.mode);
+  });
 };
 
 // The folder stands whole in place already, so a failure here answers the error and undoes nothing.
