@@ -20,7 +20,10 @@ import {
 import { planDockerRun } from './run.ts';
 
 // An engine that starts answers within seconds; one that hangs must not hold the command.
-const dockerProbeTimeout: ChildProcessTimeout = { afterMs: 30_000, graceMs: 1000 };
+export const DOCKER_PROBE_TIMEOUT_MS = 30_000;
+
+// macOS answers as soon as it started the app, long before its engine runs.
+const dockerOpeningTimeout: ChildProcessTimeout = { afterMs: 30_000, graceMs: 1000 };
 
 // Docker removes a container within a second or two; a removal the engine does not answer must not outlast the timeout
 // of the run it follows by much.
@@ -29,8 +32,10 @@ const containerRemovalTimeout: ChildProcessTimeout = { afterMs: 20_000, graceMs:
 // Null when `docker` is on the PATH and its engine answers.
 export const findDockerFault = async (params: {
   commandText: CompilerCommandText;
+  platform: string;
   folderPath: string;
   env: Record<string, string>;
+  timeoutMs: number;
 }): Promise<BellError | null> =>
 {
   const outcome = await runChildProcess({
@@ -41,10 +46,34 @@ export const findDockerFault = async (params: {
     {
       // The probe answers only through its exit code.
     },
-    timeout: dockerProbeTimeout,
+    timeout: { afterMs: params.timeoutMs, graceMs: 1000 },
   });
 
-  return dockerProbeOutcomeToError(outcome, params.commandText);
+  return dockerProbeOutcomeToError({
+    outcome: outcome,
+    commandText: params.commandText,
+    platform: params.platform,
+  });
+};
+
+// Opens Docker Desktop on macOS; answers false when the system could not.
+export const openDockerDesktop = async (params: {
+  folderPath: string;
+  env: Record<string, string>;
+}): Promise<boolean> =>
+{
+  const outcome = await runChildProcess({
+    command: ['open', '-a', 'Docker'],
+    folderPath: params.folderPath,
+    env: params.env,
+    onLine: () =>
+    {
+      // The error of Docker that follows a failure says what to do.
+    },
+    timeout: dockerOpeningTimeout,
+  });
+
+  return hasSucceeded(outcome);
 };
 
 // Each folder stands in the container at its path on the host, which the command and the output name. Docker Desktop

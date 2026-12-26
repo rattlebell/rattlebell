@@ -14,45 +14,43 @@ export const buildDockerUnavailableError = (params: {
   outcome: ChildProcessOutcome;
   dockerCommandText: 'docker version' | 'docker run';
   commandText: CompilerCommandText;
+  platform: string;
 }): BellError =>
 {
+  const isLinux = params.platform === 'linux';
+
   if (params.outcome.kind === 'not-started' && params.outcome.errorCode === 'ENOENT')
   {
     return {
       code: 'docker-not-found',
-      message:
-        `${params.commandText} runs the Rattle compiler in Docker on this machine, and finds no \`docker\` on the PATH.`,
-      fix:
-        `Install Docker Desktop, or Docker Engine on Linux, so that \`docker\` is on the PATH, then run \`${params.commandText}\` again.`,
+      message: 'The Rattle compiler runs in Docker on this machine, and no `docker` is on the PATH.',
+      fix: `Install ${
+        isLinux ? 'Docker Engine' : 'Docker Desktop'
+      }, so that \`docker\` is on the PATH, then run \`${params.commandText}\` again.`,
     };
   }
 
   return {
     code: 'docker-not-running',
-    message:
-      `${params.commandText} runs the Rattle compiler in Docker on this machine, and \`${params.dockerCommandText}\` ${
-        formatChildProcessOutcome(params.outcome)
-      }, so Docker answers without its engine.`,
-    fix:
-      `Start Docker Desktop or the Docker engine and wait until \`docker version\` shows a Server. On Linux, if Docker reports a permission denied on its socket, add the user to the group docker. Then run \`${params.commandText}\` again.`,
+    message: `\`${params.dockerCommandText}\` ${formatChildProcessOutcome(params.outcome)}`,
+    fix: isLinux
+      ? `Start the Docker engine and wait until \`docker version\` shows a Server. If Docker reports a permission denied on its socket, add the user to the group docker. Then run \`${params.commandText}\` again.`
+      : `Start Docker Desktop and wait until \`docker version\` shows a Server. Then run \`${params.commandText}\` again.`,
   };
 };
 
-export const dockerProbeOutcomeToError = (
-  outcome: ChildProcessOutcome,
-  commandText: CompilerCommandText,
-): BellError | null =>
+export const dockerProbeOutcomeToError = (params: {
+  outcome: ChildProcessOutcome;
+  commandText: CompilerCommandText;
+  platform: string;
+}): BellError | null =>
 {
-  if (hasSucceeded(outcome))
+  if (hasSucceeded(params.outcome))
   {
     return null;
   }
 
-  return buildDockerUnavailableError({
-    outcome: outcome,
-    dockerCommandText: 'docker version',
-    commandText: commandText,
-  });
+  return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker version' });
 };
 
 // The init of Docker reports the first form, the runtime of Docker the second.
@@ -126,6 +124,7 @@ export const dockerRunOutcomeToEnd = (params: {
         outcome: params.outcome,
         dockerCommandText: 'docker run',
         commandText: params.commandText,
+        platform: params.platform,
       }),
     };
   }

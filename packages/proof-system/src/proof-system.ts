@@ -55,8 +55,9 @@ export type ProjectRun = {
   workFolderPath: string;
   // null for a run without a bound.
   timeoutSeconds: number | null;
-  // Takes each line a person may read while the run goes on, in no fixed form.
-  reportLine: (line: string) => void;
+  // Takes each line a person may read while the run goes on, in no fixed form. A routine line says nothing the outcome
+  // does not, so a program may leave it out; the proof system answers false for each line it does not know.
+  reportLine: (line: string, isRoutine: boolean) => void;
 };
 
 export type ProofRun = ProjectRun & { toolchain: InstalledProofToolchain; };
@@ -95,10 +96,22 @@ export type ProjectRunTimedOut = {
   timeoutSeconds: number;
 };
 
+// What stands behind the functions of a build. Each one counts once, so the others add up to total.
+export type FunctionCounts = {
+  total: number;
+  proved: number;
+  contractWithoutProof: number;
+  withoutContract: number;
+  // Of another language.
+  foreign: number;
+};
+
 type BuildOutcomeBuilt = {
   kind: 'built';
   // Absolute, below the work folder; null where the root is a library.
   programFilePath: string | null;
+  // null where the proof system did not say it in a form its adapter knows.
+  functionCounts: FunctionCounts | null;
 };
 
 export type BuildOutcome = BuildOutcomeBuilt | SourcesRejected | ProjectRunTimedOut;

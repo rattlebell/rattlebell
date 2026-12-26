@@ -247,23 +247,51 @@ describe('proveProject', () =>
   it('hands each line the tool writes for a person on as it comes', async () =>
   {
     const run = await createSpecRun([greetingPackage, shoutPackage]);
-    const lines: string[] = [];
+    const lines: { text: string; isRoutine: boolean; }[] = [];
 
     await createSpecProofSystem((await replayRecordedRun('library-proved')).startTool).proveProject({
       ...run,
-      reportLine: (line) =>
+      reportLine: (line, isRoutine) =>
       {
-        lines.push(line);
+        lines.push({ text: line, isRoutine: isRoutine });
       },
     });
 
-    expect(lines).toContain('     Proving acme__greeting v1.2.0 (acme__greeting)');
-    expect(lines.some((line) => line.startsWith('{'))).toBe(false);
+    expect(lines).toContainEqual({ text: '     Proving acme__greeting v1.2.0 (acme__greeting)', isRoutine: true });
+    expect(lines.every((line) => line.isRoutine)).toBe(true);
+    expect(lines.some((line) => line.text.startsWith('{'))).toBe(false);
   });
 });
 
 describe('buildProject', () =>
 {
+  it('tells the lines a build always prints from a warning, and answers no counts where no line holds them', async () =>
+  {
+    const run = await createSpecRun([greetingPackage]);
+    const lines: { text: string; isRoutine: boolean; }[] = [];
+    const startTool: StartTool = (params) =>
+    {
+      params.onLine('stderr', '   Compiling acme__greeting v1.2.0 (/work)');
+      params.onLine('stderr', 'warning: unused variable: `volume`');
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+    };
+
+    const result = await createSpecProofSystem(startTool).buildProject({
+      ...run,
+      reportLine: (line, isRoutine) =>
+      {
+        lines.push({ text: line, isRoutine: isRoutine });
+      },
+    });
+
+    expect(result).toEqual({ success: true, value: { kind: 'built', programFilePath: null, functionCounts: null } });
+    expect(lines).toEqual([
+      { text: '   Compiling acme__greeting v1.2.0 (/work)', isRoutine: true },
+      { text: 'warning: unused variable: `volume`', isRoutine: false },
+    ]);
+  });
+
   it('rejects the sources of a project whose crate depends on a program', async () =>
   {
     const run = await createSpecRun([

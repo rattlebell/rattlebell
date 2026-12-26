@@ -11,6 +11,7 @@ import type { CheckResult } from './check.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_BELL_VERSION } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
+import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   buildSpecCrateAnswer,
   createSpecProofSystem,
@@ -28,6 +29,10 @@ vi.mock('../lib/project-files.ts', { spy: true });
 
 const INPUT = { options: { timeout: null }, positionals: [] };
 
+const trustingAnswer: CheckAnswer = {
+  state: 'accepted',
+  cause: { kind: 'proved', assumed: { functionNames: ['clock::now'], isComplete: true } },
+};
 const refusedAnswer: CheckAnswer = {
   state: 'refused',
   cause: { kind: 'goals-unproved', goals: [specOpenGoal], goalCount: 1 },
@@ -145,23 +150,119 @@ describe('checkCommand', () =>
     expect(proofSystem.starts).toEqual([]);
   });
 
-  it('names each package with its answer, then the counts', () =>
+  it('gives the verdict and rings once for a person where every package is accepted', () =>
+  {
+    expect(drawSpecResult(checkCommand, buildCheckResult([specAcceptedAnswer, specAcceptedAnswer]))).toEqual({
+      person: `
+  ◆ Every contract holds
+
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    2 of 2 packages proved
+\x07`,
+      plain: `Every contract holds
+  2 of 2 packages proved
+crate0 1.0.0: accepted
+crate1 1.0.0: accepted
+`,
+    });
+  });
+
+  it('keeps what an accepted package takes on trust in both forms', () =>
+  {
+    const result = buildCheckResult([specAcceptedAnswer, trustingAnswer]);
+
+    expect(drawSpecResult(checkCommand, result)).toEqual({
+      person: `
+  ◆ Every contract holds
+
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    2 of 2 packages proved
+
+  Not proved, but taken on trust
+    crate1 1.0.0   on trust in the contracts of functions of another language: clock::now
+\x07`,
+      plain: `Every contract holds
+  2 of 2 packages proved
+crate0 1.0.0: accepted
+crate1 1.0.0: accepted, on trust in the contracts of functions of another language: clock::now
+`,
+    });
+  });
+
+  it('names each package that is refused or undecided with its cause, and counts the accepted one', () =>
   {
     const result: CheckResult = {
       ...buildCheckResult([]),
       packages: [
+        buildSpecCrateAnswer('base', specAcceptedAnswer),
         buildSpecCrateAnswer('geometry', refusedAnswer),
         buildSpecCrateAnswer('shapes', specDependencyRefusedAnswer),
         buildSpecCrateAnswer('app', undecidedAnswer),
       ],
     };
 
-    expect(checkCommand.text(result)).toBe(
-      `geometry 1.0.0: refused, with 1 unproved goal:
+    expect(drawSpecResult(checkCommand, result)).toEqual({
+      person: `
+  ✗ 3 of 4 packages are not proved
+
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    ■ proved       1    25 %
+    ■ refused      2    50 %
+    ■ undecided    1    25 %
+
+  ✗ geometry 1.0.0   refused, with 1 unproved goal
+    src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
+  ✗ shapes 1.0.0     refused, since its dependency geometry 1.0.0 is refused
+  ▲ app 1.0.0        undecided, since the timeout of 5 seconds stopped the proof
+
+  Next   b prove   work on the open goals
+`,
+      plain: `3 of 4 packages are not proved
+  proved     1  25 %
+  refused    2  50 %
+  undecided  1  25 %
+base 1.0.0: accepted
+geometry 1.0.0: refused, with 1 unproved goal:
   src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
 shapes 1.0.0: refused, since its dependency geometry 1.0.0 is refused
 app 1.0.0: undecided, since the timeout of 5 seconds stopped the proof
-3 packages: 0 accepted, 2 refused, 1 undecided, 0 uncheckable.`,
+`,
+    });
+    expect(drawSpecResult(checkCommand, result, { isVerbose: true }).person).toContain('✓ base 1.0.0       accepted\n');
+  });
+
+  it('warns where a package is uncheckable and none is refused, and names no next command', () =>
+  {
+    expect(drawSpecResult(checkCommand, buildCheckResult([specAcceptedAnswer, uncheckableAnswer]))).toEqual({
+      person: `
+  ▲ 1 of 2 packages is not proved
+
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    ■ proved         1    50 %
+    ■ uncheckable    1    50 %
+
+  ▲ crate1 1.0.0   uncheckable, since it uses what the proof system does not check: choice
+`,
+      plain: `warning  1 of 2 packages is not proved
+  proved       1  50 %
+  uncheckable  1  50 %
+crate0 1.0.0: accepted
+crate1 1.0.0: uncheckable, since it uses what the proof system does not check: choice
+`,
+    });
+  });
+
+  it('counts the packages the run did not reach for a person, and names each in the plain form', () =>
+  {
+    const result = buildCheckResult([{ state: 'undecided', cause: { kind: 'not-reached' } }, refusedAnswer]);
+    const drawn = drawSpecResult(checkCommand, result);
+
+    expect(drawn.person).toContain('\n  The proof ended there, before it decided 1 package\n');
+    expect(drawn.person).not.toContain('crate0');
+    expect(drawn.plain).toContain(
+      'crate0 1.0.0: undecided, since the run ended at another package of the project before it decided this one\n',
     );
   });
 

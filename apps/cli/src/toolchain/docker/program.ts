@@ -131,6 +131,8 @@ export type StartProgram = (params: {
 export const runDockerProgram = async (
   params: DockerProgram & {
     commandText: CompilerCommandText;
+    // Of this machine.
+    platform: string;
     startProgram: StartProgram;
     reportPort: (port: RelayedPort) => void;
   },
@@ -168,6 +170,7 @@ export const runDockerProgram = async (
         outcome: outcome,
         dockerCommandText: 'docker run',
         commandText: params.commandText,
+        platform: params.platform,
       }),
     };
   }

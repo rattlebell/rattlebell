@@ -120,6 +120,7 @@ export const runBuiltProgram = async (params: {
     env: env,
     stdin: terminal === null ? 'closed' : openStdin,
     commandText: params.commandText,
+    platform: context.host.platform,
     startProgram: startProgram,
     reportPort: (port) =>
     {

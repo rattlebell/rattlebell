@@ -1,4 +1,4 @@
-import type { CheckAnswer, CheckProvenance } from '@rattlebell/contract/checks';
+import type { CheckProvenance } from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
@@ -10,12 +10,20 @@ import { dirname, join } from 'node:path';
 
 import { CHILD_PROCESS_TIMEOUT_MAX_SECONDS, parseTimeoutSeconds } from '@rattlebell/child-process/child-process';
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { buildInvalidArgumentsError } from '../command.ts';
 import { attemptFileSystemCall, createProjectFolder, deleteFolder } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
-import { formatCheckAnswer } from '../resolve/answer-text.ts';
+import { buildNext } from '../output/blocks.ts';
+import {
+  buildProvedBlock,
+  buildUnprovedBlock,
+  countAnswers,
+  isEveryPackageAccepted,
+  listPackageLines,
+  listPersonPackageBlocks,
+} from '../output/proof-report.ts';
+import { countUnprovedGoals, describeCheckAnswer } from '../resolve/answer-text.ts';
 import { openProofRun } from '../toolchain/project-run.ts';
 
 export type CheckResult = {
@@ -104,21 +112,6 @@ const runInNewWorkFolder = async <T>(params: {
   }
 };
 
-const countAnswers = (packages: CrateAnswer[], state: CheckAnswer['state']): number =>
-{
-  return packages.filter((crate) => crate.answer.state === state).length;
-};
-
-const formatCountLine = (packages: CrateAnswer[]): string =>
-{
-  const countTexts = (['accepted', 'refused', 'undecided', 'uncheckable'] as const).map((state) =>
-  {
-    return `${countAnswers(packages, state)} ${state}`;
-  });
-
-  return `${formatCount(packages.length, 'package', 'packages')}: ${countTexts.join(', ')}.`;
-};
-
 export const checkCommand: Command<'check', CheckResult> = {
   run: async (input, context) =>
   {
@@ -175,14 +168,29 @@ export const checkCommand: Command<'check', CheckResult> = {
       },
     };
   },
-  text: (result) =>
+  blocks: (result, reader) =>
   {
-    const lines = result.packages.map((crate) =>
-    {
-      return `${formatPackageVersionDisplayName(crate.name, crate.version)}: ${formatCheckAnswer(crate.answer)}`;
-    });
+    const { packages } = result;
+    const summary = isEveryPackageAccepted(packages)
+      ? buildProvedBlock({ packages: packages, state: 'verdict', title: 'Every contract holds' })
+      : buildUnprovedBlock(packages, []);
 
-    return [...lines, formatCountLine(result.packages)].join('\n');
+    if (reader.form === 'plain')
+    {
+      return [summary, ...listPackageLines(packages, describeCheckAnswer)];
+    }
+
+    const hasOpenGoal = packages.some((crate) => countUnprovedGoals(crate.answer) > 0);
+
+    return [
+      summary,
+      ...listPersonPackageBlocks({
+        packages: packages,
+        describeAnswer: describeCheckAnswer,
+        isVerbose: reader.isVerbose,
+      }),
+      ...(hasOpenGoal ? [buildNext({ command: 'prove', text: 'work on the open goals' })] : []),
+    ];
   },
   exitStatus: (result) =>
   {
@@ -191,6 +199,6 @@ export const checkCommand: Command<'check', CheckResult> = {
       return 2;
     }
 
-    return countAnswers(result.packages, 'accepted') === result.packages.length ? 0 : 3;
+    return isEveryPackageAccepted(result.packages) ? 0 : 3;
   },
 };
