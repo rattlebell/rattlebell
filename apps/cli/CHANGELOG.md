@@ -2,6 +2,35 @@
 
 What changed for a user of `bell` in each release of the npm package `rattlebell`, the newest first. The releases up to 0.2.0 came without a changelog.
 
+## 0.9.0
+
+### Breaking changes
+
+- build, check, and prove with the compiler releases of the Rattle Foundation, which need neither Bazel nor a checkout of the compiler: a project pins a release such as `rattle-foundation@0.1.0-preview.3`, and `bell build`, `bell check`, and `bell prove` download what they need of it (#83, #85)
+
+  To move a project of an earlier version over, run `bell install --no-frozen-lockfile` in its folder, then commit `rattlebell.json` and `rattlebell.lock`. The install pins the newest release, resolves every dependency anew, and writes the lockfile in a format an earlier `bell` does not read. Until then, each command that reads the two files ends with an error that names this command.
+
+  What a script has to know:
+
+  - `RATTLE_HOME`, `bell build --print`, and `bell prove --only` are gone.
+  - `bell check` has a fourth answer, `uncheckable`, for a package that uses what the proofs of the compiler do not cover. It exits with `3` for it, as for `undecided`.
+  - With `--json`, `bell check` and `bell prove` give each package an `answer` of one form, and a version held back names `acceptedCompiler` and `judgedCompiler` in place of `acceptedRattle` and `judgedRattle`.
+  - A second `bell build` or `bell prove` of one project ends with `project-busy` while the first one runs.
+
+  On x86-64 Linux the compiler needs Python 3.11 or later on the `PATH`. Without it, on macOS, and on Arm Linux it runs in Docker, in a small public image.
+
+  An earlier version left the folders `toolchains` and `proof-kits` in `~/.rattlebell`, and the Docker volume `rattlebell-check-<your user ID>`, which no command removes. Delete them once you use no earlier `bell` any more.
+
+### Features
+
+- write a `Rattle.json` beside `rattlebell.json` with each install, for the language server of an editor (#85)
+
+### Fixes
+
+- write through no link in the place of a folder `bell` keeps in a project (#85)
+- build with a crate whose manifest holds a key of a later release (#72)
+- refuse a path with an equals sign in a package (#77)
+
 ## 0.8.0
 
 ### Breaking changes
