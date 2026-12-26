@@ -1,6 +1,6 @@
 # Package index for cargo-rattle
 
-This page describes the package index of rattlebell for `cargo-rattle`, the build tool of the [Rattle Foundation](https://github.com/rattle-foundation/rattle): its files, which versions stand in it, what differs from an install with `bell`, and the field that rattlebell adds to each version. The registry does not serve the index yet.
+This page describes the package index of rattlebell for `cargo-rattle`, the build tool of the [Rattle Foundation](https://github.com/rattle-foundation/rattle): its files, which versions stand in it, what differs from an install with `bell`, and the field that rattlebell adds to each version. The registry serves the index at `https://rattlebell.com/index/`.
 
 The files follow `rfcs/0000-package-index.md` of the repository of the Foundation at its release `v0.1.0-preview.3`, and the reader of that release where it differs from the text. `bell` does not read this index.
 

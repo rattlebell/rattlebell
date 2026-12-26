@@ -6,7 +6,7 @@ import type { JsonFileSchema, JsonTextOutcomeNotJson, JsonValueOutcome } from '.
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
-import { formatJsonFileText, parseJsonText, parseJsonValue } from '../resolve/json-text.ts';
+import { parseJsonText, parseJsonValue } from '../resolve/json-text.ts';
 import { createFolder, getSystemErrorCode, replaceFileWhole } from './file-system.ts';
 
 type JsonFileOutcomeAbsent = {
@@ -81,7 +81,7 @@ export const sortKeysByCodeUnit = <TValue>(record: Record<string, TValue>): Reco
   return Object.fromEntries(entries);
 };
 
-// The file is replaced whole, so a crash never leaves half of it.
+// Two spaces of indent and a final newline; the file is replaced whole, so a crash never leaves half of it.
 export const saveJsonFile = async (params: {
   filePath: string;
   value: unknown;
@@ -91,7 +91,7 @@ export const saveJsonFile = async (params: {
 {
   const replacement: Parameters<typeof replaceFileWhole>[0] = {
     filePath: params.filePath,
-    content: formatJsonFileText(params.value),
+    content: `${JSON.stringify(params.value, null, 2)}\n`,
   };
 
   if (params.fileMode !== undefined)

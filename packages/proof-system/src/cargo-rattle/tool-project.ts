@@ -54,25 +54,15 @@ const getRootCrate = (project: ProofProject): ProofCrate =>
   return rootCrate;
 };
 
-export const buildRattleManifest = (
-  project: ProofProject,
-  // Relative to the folder of the manifest, with forward slashes; `.` for that folder itself.
-  getCratePath: (crate: ProofCrate, rootCrate: ProofCrate) => string,
-): RattleManifest =>
+const buildRunManifest = (project: ProofProject): RattleManifest =>
 {
   const rootCrate = getRootCrate(project);
   const crates: RattleManifest['crates'] = Object.fromEntries(project.crates.map((crate) =>
   {
-    return [crate.name, buildManifestCrate(getCratePath(crate, rootCrate), crate.dependencyNames)];
+    return [crate.name, buildManifestCrate(crate.name, crate.dependencyNames)];
   }));
 
   return { name: rootCrate.name, version: rootCrate.version, crates: crates };
-};
-
-// The manifest of a run, whose folder holds each crate in a folder of its name.
-const buildRunManifest = (project: ProofProject): RattleManifest =>
-{
-  return buildRattleManifest(project, (crate) => crate.name);
 };
 
 // The project of every command but a proof: its crates alone.
