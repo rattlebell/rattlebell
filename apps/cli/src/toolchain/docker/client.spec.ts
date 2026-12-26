@@ -24,7 +24,6 @@ type SpecContainerRun = {
 
 const runSpecContainer = async (params: {
   dockerFolderPath: string;
-  containerName: string | null;
   timeout?: ChildProcessTimeout;
 }): Promise<SpecContainerRun> =>
 {
@@ -32,9 +31,8 @@ const runSpecContainer = async (params: {
   const stderrLines: string[] = [];
   const run: DockerRun = {
     image: 'example.com/image',
-    containerName: params.containerName,
+    containerName: CONTAINER_NAME,
     user: { userId: 1000, groupId: 1000 },
-    network: 'none',
     env: {},
     folderPath: await createTemporaryFolder(),
     mounts: [],
@@ -124,8 +122,8 @@ describe('loadBindMounts', () =>
     expect(mounts).toEqual({
       success: true,
       value: [
-        { kind: 'bind', source: targetPath, containerPath: linkPath, isReadOnly: true },
-        { kind: 'bind', source: folderPath, containerPath: '/work', isReadOnly: false },
+        { source: targetPath, containerPath: linkPath, isReadOnly: true },
+        { source: folderPath, containerPath: '/work', isReadOnly: false },
       ],
     });
   });
@@ -143,7 +141,7 @@ describe('loadBindMounts', () =>
 
 describe('runDockerContainer', () =>
 {
-  it('reports every line of both streams and removes nothing for a run without a name', async () =>
+  it('reports every line of both streams', async () =>
   {
     const docker = await createSpecDocker(`echo 'out one'
 echo 'error one' >&2
@@ -151,21 +149,20 @@ echo 'out two'
 echo 'error two' >&2
 exit 3`);
 
-    const result = await runSpecContainer({ dockerFolderPath: docker.folderPath, containerName: null });
+    const result = await runSpecContainer({ dockerFolderPath: docker.folderPath });
 
     expect(result).toEqual({
       end: { success: true, value: { kind: 'exited', exitCode: 3 } },
       stdoutLines: ['out one', 'out two'],
       stderrLines: ['error one', 'error two'],
     });
-    expect(await loadSpecCalls(docker.callsPath)).toEqual(['run']);
   });
 
   it('removes a container of the name before the run, and not after a client that exited', async () =>
   {
     const docker = await createSpecDocker('exit 137');
 
-    const result = await runSpecContainer({ dockerFolderPath: docker.folderPath, containerName: CONTAINER_NAME });
+    const result = await runSpecContainer({ dockerFolderPath: docker.folderPath });
 
     expect(result.end).toEqual({ success: true, value: { kind: 'exited', exitCode: 137 } });
     expect(await loadSpecCalls(docker.callsPath)).toEqual([REMOVE_CALL, 'run']);
@@ -177,7 +174,6 @@ exit 3`);
 
     const result = await runSpecContainer({
       dockerFolderPath: docker.folderPath,
-      containerName: CONTAINER_NAME,
       timeout: { afterMs: 1000, graceMs: 200 },
     });
 
@@ -194,7 +190,6 @@ wait $pid`);
 
     const result = await runSpecContainer({
       dockerFolderPath: docker.folderPath,
-      containerName: CONTAINER_NAME,
       timeout: { afterMs: 1000, graceMs: 10_000 },
     });
 
@@ -206,7 +201,7 @@ wait $pid`);
   {
     const docker = await createSpecDocker('kill -KILL $$');
 
-    const result = await runSpecContainer({ dockerFolderPath: docker.folderPath, containerName: CONTAINER_NAME });
+    const result = await runSpecContainer({ dockerFolderPath: docker.folderPath });
 
     expect(result.end).toEqual({ success: true, value: { kind: 'killed', signal: 'SIGKILL' } });
     expect(await loadSpecCalls(docker.callsPath)).toEqual([REMOVE_CALL, 'run', REMOVE_CALL]);
@@ -217,7 +212,7 @@ wait $pid`);
     const docker = await createSpecDocker(`echo 'got 3 SIGTERM/SIGINTs, forcefully exiting' >&2
 exit 1`);
 
-    const result = await runSpecContainer({ dockerFolderPath: docker.folderPath, containerName: CONTAINER_NAME });
+    const result = await runSpecContainer({ dockerFolderPath: docker.folderPath });
 
     expect(result.end).toEqual({ success: true, value: { kind: 'killed', signal: 'SIGINT' } });
     expect(await loadSpecCalls(docker.callsPath)).toEqual([REMOVE_CALL, 'run', REMOVE_CALL]);
@@ -229,7 +224,7 @@ exit 1`);
     const docker = await createSpecDocker(`echo '${line}' >&2
 exit 1`);
 
-    const result = await runSpecContainer({ dockerFolderPath: docker.folderPath, containerName: null });
+    const result = await runSpecContainer({ dockerFolderPath: docker.folderPath });
 
     expect(result.end).toMatchObject({ success: false, error: { code: 'host-unsupported' } });
     expect(result.stderrLines).toEqual([line]);
@@ -240,14 +235,14 @@ exit 1`);
     const docker = await createSpecDocker(`echo 'exec /bin/tool: exec format error'
 exit 1`);
 
-    const result = await runSpecContainer({ dockerFolderPath: docker.folderPath, containerName: null });
+    const result = await runSpecContainer({ dockerFolderPath: docker.folderPath });
 
     expect(result.end).toEqual({ success: true, value: { kind: 'exited', exitCode: 1 } });
   });
 
   it('answers docker-not-found when docker is missing at the run', async () =>
   {
-    const result = await runSpecContainer({ dockerFolderPath: '/nowhere', containerName: CONTAINER_NAME });
+    const result = await runSpecContainer({ dockerFolderPath: '/nowhere' });
 
     expect(result.end).toMatchObject({ success: false, error: { code: 'docker-not-found' } });
     expect(result.stderrLines).toEqual([]);
@@ -267,7 +262,7 @@ echo 'ran'
 `,
     );
 
-    const result = await runSpecContainer({ dockerFolderPath: dockerFolderPath, containerName: CONTAINER_NAME });
+    const result = await runSpecContainer({ dockerFolderPath: dockerFolderPath });
 
     expect(result).toEqual({
       end: { success: true, value: { kind: 'exited', exitCode: 0 } },
@@ -293,7 +288,7 @@ fi
 `,
     );
 
-    const result = await runSpecContainer({ dockerFolderPath: dockerFolderPath, containerName: CONTAINER_NAME });
+    const result = await runSpecContainer({ dockerFolderPath: dockerFolderPath });
 
     expect(result.end).toEqual({ success: true, value: { kind: 'killed', signal: 'SIGINT' } });
     expect(await loadSpecCalls(join(dockerFolderPath, 'calls'))).toEqual([REMOVE_CALL]);

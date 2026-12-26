@@ -105,14 +105,6 @@ export const compilerProofKitFixtureEntries: ArchiveFixtureEntry[] = [
   { path: 'prove/source/library/core/lib.rt', type: 'File', mode: 0o644, body: 'fn main() {}' },
 ];
 
-export const TOOLCHAIN_FIXTURE_ENTRIES: ArchiveFixtureEntry[] = [
-  { path: 'build/', type: 'Directory', mode: 0o755, body: '' },
-  { path: 'build/rattle', type: 'File', mode: 0o755, body: '#!/bin/sh\necho rattle\n' },
-  { path: 'library/core/lib.rt', type: 'File', mode: 0o644, body: 'fn main() {}' },
-  { path: 'LICENSE', type: 'File', mode: 0o644, body: 'MIT' },
-  { path: 'NOTICE', type: 'File', mode: 0o644, body: 'Notice' },
-];
-
 // A proof kit as the registry would build one: the module of a Rattle tree and its recorded results, no compiler.
 export const PROOF_KIT_FIXTURE_ENTRIES: ArchiveFixtureEntry[] = [
   { path: 'MODULE.bazel', type: 'File', mode: 0o644, body: 'module(name = "rattle")\n' },
@@ -167,8 +159,7 @@ const buildFixtureTarBytes = (entries: ArchiveFixtureEntry[]): Buffer =>
   return concatTarBlocks(entries.flatMap(buildFixtureEntryBlocks));
 };
 
-// A gzip tar of a toolchain with the mode and the type of each entry as given.
-export const buildToolchainTarball = (entries: ArchiveFixtureEntry[]): Buffer =>
+export const buildGzipArchive = (entries: ArchiveFixtureEntry[]): Buffer =>
 {
   return gzipSync(buildFixtureTarBytes(entries));
 };

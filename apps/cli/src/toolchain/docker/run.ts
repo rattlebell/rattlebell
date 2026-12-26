@@ -1,8 +1,7 @@
 import type { HostUser } from '../host.ts';
 
 export type DockerMount = {
-  kind: 'bind' | 'volume';
-  // The real path of a folder of the host, or the name of a volume.
+  // The real path of a folder of the host.
   source: string;
   containerPath: string;
   isReadOnly: boolean;
@@ -10,10 +9,9 @@ export type DockerMount = {
 
 export type DockerRun = {
   image: string;
-  // One container of a name runs at a time; null leaves the name to Docker.
-  containerName: string | null;
+  // One container of a name runs at a time.
+  containerName: string;
   user: HostUser;
-  network: 'none' | 'bridge';
   env: Record<string, string>;
   // The folder the program runs in; it exists on the host as well, where the docker client runs in it.
   folderPath: string;
@@ -35,7 +33,7 @@ const quoteCsvField = (field: string): string =>
 
 const formatMountOption = (mount: DockerMount): string =>
 {
-  const fields = [`type=${mount.kind}`, `source=${mount.source}`, `target=${mount.containerPath}`];
+  const fields = ['type=bind', `source=${mount.source}`, `target=${mount.containerPath}`];
 
   if (mount.isReadOnly)
   {
@@ -54,7 +52,6 @@ export const planDockerRun = (run: DockerRun): string[] =>
     throw new Error('A docker run holds no command.');
   }
 
-  const nameArguments = run.containerName === null ? [] : ['--name', run.containerName];
   const envArguments = Object.entries(run.env).flatMap(([name, value]) => ['--env', `${name}=${value}`]);
   const mountArguments = run.mounts.flatMap((mount) => ['--mount', formatMountOption(mount)]);
 
@@ -62,7 +59,8 @@ export const planDockerRun = (run: DockerRun): string[] =>
     'docker',
     'run',
     '--rm',
-    ...nameArguments,
+    '--name',
+    run.containerName,
     // The program would run as PID 1, which ignores a SIGINT it has no handler for. The init passes it on, and with
     // the variable to every process of the group, so a stop reaches what the program started as well.
     '--init',
@@ -72,7 +70,7 @@ export const planDockerRun = (run: DockerRun): string[] =>
     '--platform',
     'linux/amd64',
     '--network',
-    run.network,
+    'none',
     '--read-only',
     '--cap-drop',
     'ALL',
