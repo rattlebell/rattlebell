@@ -2,14 +2,14 @@ import type { Readable } from 'node:stream';
 
 const LINE_FEED_BYTE = 0x0a;
 
-// Answers the next line without its line break, and the empty text when the input ends before a line break, so a text
-// cut off by the end never counts as an answer. Reads bytes, since a chunk can end within a character.
-export const readPersonLine = (input: Readable): Promise<string> =>
+// Answers the next line without its line break, and null when the input ends before a line break, so a text cut off by
+// the end never counts as an answer. Reads bytes, since a chunk can end within a character.
+export const readPersonLine = (input: Readable): Promise<string | null> =>
 {
   // An input that ended before emits no further event.
   if (input.readableEnded || input.destroyed)
   {
-    return Promise.resolve('');
+    return Promise.resolve(null);
   }
 
   return new Promise((resolve, reject) =>
@@ -54,7 +54,7 @@ export const readPersonLine = (input: Readable): Promise<string> =>
     const answerNothing = (): void =>
     {
       stopReading();
-      resolve('');
+      resolve(null);
     };
 
     const failReading = (error: Error): void =>

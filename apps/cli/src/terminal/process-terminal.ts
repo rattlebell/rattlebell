@@ -1,9 +1,10 @@
+import type { WriteStream } from 'node:tty';
+
 import { isatty } from 'node:tty';
 
 import type { ProgramStreams } from '../command.ts';
-import type { TerminalInput } from './index.ts';
-import type { TerminalScreen } from './live-line.ts';
-import type { TerminalOutput } from './render.ts';
+import type { TerminalInput, TerminalScreens } from './index.ts';
+import type { TerminalOutput, TerminalScreen } from './render.ts';
 
 const STDIN_FILE_DESCRIPTOR = 0;
 const STDOUT_FILE_DESCRIPTOR = 1;
@@ -20,18 +21,23 @@ export const processTerminalOutput: TerminalOutput = {
   },
 };
 
-export const findProcessScreen = (): TerminalScreen | null =>
+const findStreamScreen = (stream: WriteStream): TerminalScreen | null =>
 {
-  if (!process.stderr.isTTY)
+  if (!stream.isTTY)
   {
     return null;
   }
 
   return {
-    getColumns: () => process.stderr.columns,
+    getColumns: () => stream.columns,
     // Reads NO_COLOR, FORCE_COLOR, and TERM as Node does.
-    hasColors: process.stderr.hasColors(),
+    hasColors: stream.hasColors(),
   };
+};
+
+export const findProcessScreens = (): TerminalScreens =>
+{
+  return { stdout: findStreamScreen(process.stdout), stderr: findStreamScreen(process.stderr) };
 };
 
 export const getProcessProgramStreams = (): ProgramStreams =>

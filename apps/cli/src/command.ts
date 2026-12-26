@@ -15,6 +15,8 @@ import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 import type { CompilerStore } from './lib/compiler-store.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
 import type { PackageStore } from './lib/store.ts';
+import type { Block, OutputReader } from './output/blocks.ts';
+import type { ErrorView } from './output/error-view.ts';
 import type { CompilerCommandText, CompilerRoute, HostUser, PythonProbe } from './toolchain/host.ts';
 
 type CommandEventNotice = {
@@ -61,8 +63,15 @@ export type CommandEvent =
 
 export type ReportCommandEvent = (event: CommandEvent) => void;
 
-// Shows the question and answers the line the person typed, the empty text when they ended the input without one.
-export type AskPerson = (question: string) => Promise<string>;
+export type PersonQuestion = {
+  // What the person reads before they answer.
+  blocks: Block[];
+  // Stands on the line they type on; null where the blocks say what an answer does.
+  question: string | null;
+};
+
+// Shows the question and answers the line the person typed, null when they ended the input without one.
+export type AskPerson = (question: PersonQuestion) => Promise<string | null>;
 
 // The streams of bell as a program bell starts takes them over.
 export type ProgramStreams = {
@@ -107,6 +116,8 @@ export type CommandContext = {
   };
   now: () => Date;
   report: ReportCommandEvent;
+  // Whether each line of the compiler counts, also one known to say nothing: under --json and with --verbose.
+  reportsRoutineLines: boolean;
   // null when no person reads and answers at a terminal, as under --json and in CI.
   askPerson: AskPerson | null;
   // null under --json, whose streams hold the events and the outcome alone.
@@ -130,8 +141,8 @@ export type CommandInput<TOptions extends CommandOptions> = {
 export type CommandImplementation<TOptions extends CommandOptions, TResult> = {
   // Returns the result as data and never writes to the terminal.
   run: (input: CommandInput<TOptions>, context: CommandContext) => Promise<BellResult<TResult>>;
-  // The lines a human reads for the result.
-  text: (result: TResult) => string;
+  // What a human or an agent reads for the result, in one form or the other; none for a result without a text.
+  blocks: (result: TResult, reader: OutputReader) => Block[];
   // The status bell exits with for the result; a command without it exits with 0 on a success.
   exitStatus?: (result: TResult) => number;
 };
@@ -144,9 +155,24 @@ export type Command<TName extends CommandName, TResult> = CommandImplementation<
 
 export type CommandOutput = {
   result: unknown;
-  text: string;
+  blocks: (reader: OutputReader) => Block[];
   exitStatus: number;
 };
+
+type CommandOutcomeSuccess = {
+  success: true;
+  value: CommandOutput;
+};
+
+type CommandOutcomeFailure = {
+  success: false;
+  error: BellError;
+  // Set where the code alone does not say how a person reads the error.
+  view: ErrorView | null;
+};
+
+// How a run of bell ended, whether a command ran or not.
+export type CommandOutcome = CommandOutcomeSuccess | CommandOutcomeFailure;
 
 // A command with its types erased, so one list holds all of them.
 export type CommandEntry<TName extends string = string> = {
@@ -211,7 +237,11 @@ export const toCommandEntry = <TName extends string, TOptions extends CommandOpt
 
     return {
       success: true,
-      value: { result: outcome.value, text: params.implementation.text(outcome.value), exitStatus: exitStatus },
+      value: {
+        result: outcome.value,
+        blocks: (reader) => params.implementation.blocks(outcome.value, reader),
+        exitStatus: exitStatus,
+      },
     };
   };
 

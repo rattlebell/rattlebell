@@ -18,13 +18,36 @@ const formatSpecFrame = (params: {
   text: string;
   columns: number;
   hasColors: boolean;
+  elapsedMs?: number;
 }): string =>
 {
-  return formatLiveFrame({ cells: cells, text: params.text, columns: params.columns, hasColors: params.hasColors });
+  return formatLiveFrame({
+    cells: cells,
+    text: params.text,
+    elapsedMs: params.elapsedMs ?? 0,
+    columns: params.columns,
+    hasColors: params.hasColors,
+  });
 };
 
 describe('formatLiveFrame', () =>
 {
+  it.each([
+    { elapsedMs: 999, end: 'Compiling hello' },
+    { elapsedMs: 12_900, end: 'Compiling hello  12 s' },
+    { elapsedMs: 125_000, end: 'Compiling hello  2 min 5 s' },
+  ])('writes the time a step runs behind it after $elapsedMs ms', (example) =>
+  {
+    const frame = formatSpecFrame({
+      text: 'Compiling hello',
+      columns: 80,
+      hasColors: false,
+      elapsedMs: example.elapsedMs,
+    });
+
+    expect(frame).toBe(`(◕) ✦ ${example.end}`);
+  });
+
   it('writes the stage, a blank, and the text, with no escape sequence on a screen without colors', () =>
   {
     const frame = formatSpecFrame({ text: 'Downloading 2/3', columns: 80, hasColors: false });

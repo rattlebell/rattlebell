@@ -11,6 +11,7 @@ import { vi } from 'vitest';
 import { createCompilerStore } from '../lib/compiler-store.ts';
 import { createCredentialsStore } from '../lib/credentials.ts';
 import { createPackageStore } from '../lib/store.ts';
+import { drawSpecPerson } from './drawn-output.ts';
 
 export const SPEC_REGISTRY_URL = 'https://r.test';
 
@@ -79,6 +80,7 @@ export const buildSpecCommandContextFromFetch = (params: {
   credentials?: CredentialsStore;
   now?: (() => Date) | undefined;
   report: ReportCommandEvent;
+  reportsRoutineLines?: boolean;
 }): CommandContext =>
 {
   const token = params.token ?? null;
@@ -99,6 +101,7 @@ export const buildSpecCommandContextFromFetch = (params: {
     host: params.host ?? SPEC_SUPPORTED_HOST,
     now: params.now ?? readFixedSpecTime,
     report: params.report,
+    reportsRoutineLines: params.reportsRoutineLines ?? false,
     askPerson: null,
     programTerminal: null,
   };
@@ -106,18 +109,19 @@ export const buildSpecCommandContextFromFetch = (params: {
 
 export type SpecPerson = {
   askPerson: AskPerson;
+  // Each as the person reads it, the question itself on the last line.
   questions: string[];
 };
 
-// The edit happens while the question waits for its answer.
-export const buildSpecPerson = (answer: string, editProject?: () => void | Promise<void>): SpecPerson =>
+// A null answer ends the input. The edit happens while the question waits for its answer.
+export const buildSpecPerson = (answer: string | null, editProject?: () => void | Promise<void>): SpecPerson =>
 {
   const questions: string[] = [];
 
   return {
     askPerson: async (question) =>
     {
-      questions.push(question);
+      questions.push(`${drawSpecPerson(() => question.blocks)}${question.question ?? ''}`);
       await editProject?.();
 
       return answer;

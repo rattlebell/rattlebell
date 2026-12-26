@@ -25,6 +25,7 @@ import type { UpdateCheck } from './update-notice/rules.ts';
 import { toCommandEntry } from './command.ts';
 import { createCredentialsStore } from './lib/credentials.ts';
 import { buildProcessContext, loadRegistryToken, runBell } from './main.ts';
+import { buildNote, buildStatus } from './output/blocks.ts';
 import { getSpecValue } from './testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch } from './testing/command-context.ts';
 import { specLockedRelease } from './testing/compiler-release.ts';
@@ -37,6 +38,7 @@ type GreetResult = {
 };
 
 const greetDescription = {
+  group: 'project',
   alias: 'hi',
   summary: 'Greet each name.',
   usage: 'bell greet [--loud] [--polite | --no-polite] [--salutation <word>] <name>...',
@@ -77,13 +79,11 @@ const greetImplementation: CommandImplementation<typeof greetDescription.options
       value: { greeting: input.options.loud ? greeting.toUpperCase() : greeting, registryUrl: context.registryUrl },
     });
   },
-  text: (result) =>
-  {
-    return result.greeting;
-  },
+  blocks: (result) => [buildNote(result.greeting)],
 };
 
 const pingDescription = {
+  group: 'machine',
   alias: null,
   summary: 'Answer with nothing.',
   usage: 'bell ping',
@@ -98,13 +98,11 @@ const pingImplementation: CommandImplementation<typeof pingDescription.options, 
   {
     return Promise.resolve({ success: true, value: null });
   },
-  text: () =>
-  {
-    return '';
-  },
+  blocks: () => [],
 };
 
 const waitDescription = {
+  group: 'project',
   alias: null,
   summary: 'Wait, or with the argument forever break.',
   usage: 'bell wait [forever]',
@@ -127,13 +125,11 @@ const waitImplementation: CommandImplementation<typeof waitDescription.options, 
 
     return Promise.resolve({ success: true, value: null });
   },
-  text: () =>
-  {
-    return 'Waited.';
-  },
+  blocks: () => [buildStatus({ state: 'done', title: 'Waited' })],
 };
 
 const gradeDescription = {
+  group: 'project',
   alias: null,
   summary: 'Answer with the grade given, which sets the exit status.',
   usage: 'bell grade <grade>',
@@ -148,10 +144,7 @@ const gradeImplementation: CommandImplementation<typeof gradeDescription.options
   {
     return Promise.resolve({ success: true, value: { grade: Number(input.positionals[0]) } });
   },
-  text: (result) =>
-  {
-    return `Graded ${result.grade}.`;
-  },
+  blocks: (result) => [buildNote(`Graded ${result.grade}.`)],
   exitStatus: (result) =>
   {
     return result.grade;
@@ -159,6 +152,7 @@ const gradeImplementation: CommandImplementation<typeof gradeDescription.options
 };
 
 const askDescription = {
+  group: 'project',
   alias: null,
   summary: 'Ask a person, and answer what they typed.',
   usage: 'bell ask',
@@ -171,17 +165,17 @@ const askDescription = {
 const askImplementation: CommandImplementation<typeof askDescription.options, { answer: string | null; }> = {
   run: async (_, context) =>
   {
-    const answer = context.askPerson === null ? null : await context.askPerson('Who is there?');
+    const answer = context.askPerson === null
+      ? null
+      : await context.askPerson({ blocks: [], question: 'Who is there?' });
 
     return { success: true, value: { answer: answer } };
   },
-  text: (result) =>
-  {
-    return result.answer === null ? 'Nobody to ask.' : `Answered ${result.answer}.`;
-  },
+  blocks: (result) => [buildNote(result.answer === null ? 'Nobody to ask.' : `Answered ${result.answer}.`)],
 };
 
 const playDescription = {
+  group: 'project',
   alias: null,
   summary: 'Play a program.',
   usage: 'bell play [-- <argument>...]',
@@ -201,7 +195,7 @@ const playImplementation: CommandImplementation<typeof playDescription.options, 
 
     return Promise.resolve({ success: true, value: { programArguments: input.positionals } });
   },
-  text: () => '',
+  blocks: () => [],
 };
 
 const specCommandEntries: CommandEntry[] = [
@@ -260,15 +254,23 @@ const buildSpecUpdateNoticeSources = (keptCheck: UpdateCheck | null): UpdateNoti
 
 type RunBellParams = Parameters<typeof runBell>[0];
 
+const noScreens: RunBellParams['screens'] = { stdout: null, stderr: null };
+
+const buildScreens = (screen: RunBellParams['screens']['stderr']): RunBellParams['screens'] =>
+{
+  return { stdout: screen, stderr: screen };
+};
+
 // A run off a terminal with no check kept, but for what a caller states.
 const startSpecBell = (params: Partial<RunBellParams> & Pick<RunBellParams, 'argv' | 'output'>): Promise<number> =>
 {
   return runBell({
     env: {},
     commandEntries: specCommandEntries,
-    screen: null,
+    screens: noScreens,
     terminalInput: null,
     programStreams: { isInteractive: false, isInterruptShared: false },
+    programName: 'b',
     animationSeed: 0,
     buildContext: buildSpecContext,
     updateNotice: buildSpecUpdateNoticeSources(null),
@@ -311,7 +313,7 @@ const startSpecBellAfterNotice = (params: {
     argv: params.argv,
     env: params.env,
     output: recorded.output,
-    screen: params.screen,
+    screens: { stdout: null, stderr: params.screen },
     updateNotice: updateNotice.sources,
   });
 
@@ -331,7 +333,7 @@ const runSpecBellOnScreen = async (
     argv: argv,
     env: env,
     output: terminal.output,
-    screen: terminal.screen,
+    screens: buildScreens(terminal.screen),
     updateNotice: buildSpecUpdateNoticeSources(keptCheck),
   }).catch(() => null);
 
@@ -380,7 +382,7 @@ describe('runBell', () =>
 
     expect(await run.exitCode).toBe(0);
     expect(run.recorded.stdout).toHaveLength(1);
-    expect(run.recorded.stderr).toEqual([expect.stringMatching(/^bell 999\.0\.0 is out, .*\n$/u)]);
+    expect(run.recorded.stderr).toEqual([expect.stringMatching(/^\n {2}▲ bell 999\.0\.0 is out, /u)]);
   });
 
   it.each([
@@ -414,28 +416,40 @@ describe('runBell', () =>
 
     expect(await run.exitCode).toBe(0);
     expect(run.updateNotice.requests).toEqual([]);
-    expect(run.recorded.stderr).toEqual(['Greeting.\n']);
+    expect(run.recorded.stderr).toEqual(['\n  ▲ Greeting.\n']);
   });
 
   it('writes an activity as a line of its own where no terminal shows stderr', async () =>
   {
     const run = await runSpecBell(['wait']);
 
-    expect(run).toEqual({ exitCode: 0, stdout: 'Waited.\n', stderr: 'Waiting\nStill waiting.\n' });
+    expect(run).toEqual({ exitCode: 0, stdout: 'Waited\n', stderr: 'Waiting\nStill waiting.\n' });
   });
 
   it('shows an activity on a terminal as a line that passes, and leaves the notice and the outcome', async () =>
   {
-    expect(await runSpecBellOnScreen(['wait'])).toEqual(['Still waiting.', 'Waited.']);
+    expect(await runSpecBellOnScreen(['wait'])).toEqual(['', '  ▲ Still waiting.', '', '  ✓ Waited']);
   });
 
-  it.each([{ RATTLEBELL_ANIMATION: 'off' }, { CI: 'true' }, { TERM: 'dumb' }])(
+  it.each([{ RATTLEBELL_ANIMATION: 'off' }, { TERM: 'dumb' }])(
     'keeps the line of an activity on a terminal with %o',
     async (env) =>
     {
-      expect(await runSpecBellOnScreen(['wait'], env)).toEqual(['Waiting', 'Still waiting.', 'Waited.']);
+      expect(await runSpecBellOnScreen(['wait'], env)).toEqual([
+        '',
+        '  Waiting',
+        '',
+        '  ▲ Still waiting.',
+        '',
+        '  ✓ Waited',
+      ]);
     },
   );
+
+  it('writes plain lines on the terminal of a run in CI', async () =>
+  {
+    expect(await runSpecBellOnScreen(['wait'], { CI: 'true' })).toEqual(['Waiting', 'Still waiting.', 'Waited']);
+  });
 
   it('erases the line of an activity when the command throws, and passes the error on', async () =>
   {
@@ -443,16 +457,16 @@ describe('runBell', () =>
     const running = startSpecBell({
       argv: ['wait', 'forever'],
       output: recorded.output,
-      screen: specScreen,
+      screens: buildScreens(specScreen),
     });
 
     await expect(running).rejects.toThrow('The wait broke.');
     expect(recorded.stderr.at(-1)).toBe('\r\x1b[K');
-    expect(await runSpecBellOnScreen(['wait', 'forever'])).toEqual(['Still waiting.']);
+    expect(await runSpecBellOnScreen(['wait', 'forever'])).toEqual(['', '  ▲ Still waiting.']);
   });
 
   it.each([
-    { argv: ['ask'], screen: specScreen, stdout: 'Answered ada.\n', stderr: 'Who is there?\n' },
+    { argv: ['ask'], screen: specScreen, stdout: '\n  Answered ada.\n', stderr: '\n  ? Who is there? ' },
     { argv: ['ask'], screen: null, stdout: 'Nobody to ask.\n', stderr: '' },
     { argv: ['ask', '--json'], screen: specScreen, stdout: '{"ok":true,"result":{"answer":null}}\n', stderr: '' },
   ])('hands the command a person to ask for $argv on the screen $screen only where one is there', async (testCase) =>
@@ -464,7 +478,7 @@ describe('runBell', () =>
     const exitCode = await startSpecBell({
       argv: testCase.argv,
       output: recorded.output,
-      screen: testCase.screen,
+      screens: buildScreens(testCase.screen),
       terminalInput: { openStream: () => typed },
     });
 
@@ -502,18 +516,31 @@ describe('runBell', () =>
     expect(parseJsonOutcome(jsonRun)).toEqual({ ok: true, result: { grade: grade } });
   });
 
-  it('writes an error of the command with its fix block and exits with 1', async () =>
+  it('writes an error of the command with its cause and its fix, and exits with 1', async () =>
   {
     const run = await runSpecBell(['greet', 'nobody']);
 
     expect(run.exitCode).toBe(1);
     expect(run.stdout).toBe('');
     expect(run.stderr).toBe(`Greeting.
-There is nobody to greet.
-
-Fix prompt for an agent:
-Pass a name to bell greet.
+error  not-found
+cause  There is nobody to greet.
+fix    Pass a name to bell greet.
 `);
+  });
+
+  it('names the closest command for an unknown one, to a person and to everyone else', async () =>
+  {
+    const run = await runSpecBell(['gret', 'ada']);
+
+    expect(run.stderr).toContain('fix    Run `bell greet`, the closest one, or call bell as');
+    expect(await runSpecBellOnScreen(['gret', 'ada'])).toEqual([
+      '',
+      '  ✗ bell has no command gret',
+      '    Did you mean greet?',
+      '',
+      '  Next   b greet',
+    ]);
   });
 
   it('refuses an unknown command as invalid-request with the usage in its fix', async () =>
@@ -625,9 +652,9 @@ Pass a name to bell greet.
   {
     const recorded = buildRecordedTerminalOutput();
 
-    await startSpecBell({ argv: ['play'], output: recorded.output, screen: specScreen });
+    await startSpecBell({ argv: ['play'], output: recorded.output, screens: buildScreens(specScreen) });
 
-    expect(recorded.stderr.slice(-2)).toEqual(['\r\x1b[K', '\rListening on a port.\r\n']);
+    expect(recorded.stderr.slice(-2)).toEqual(['\r\x1b[K', '\r  Listening on a port.\r\n']);
   });
 
   it('writes nothing for a result whose text is empty', async () =>
@@ -648,6 +675,81 @@ Pass a name to bell greet.
     expect(help.stdout).toMatch(/ping {8}Answer with nothing\./u);
     expect(help.stdout).toMatch(/team greet {2}Greet each name\./u);
     expect(bare).toEqual(help);
+  });
+
+  it('lists the commands by their groups for a person, and the options and the environment with --help', async () =>
+  {
+    const bareRows = await runSpecBellOnScreen([]);
+    const helpRows = await runSpecBellOnScreen(['--help']);
+
+    expect(bareRows).toEqual([
+      '',
+      expect.stringMatching(/^ {2}bell \d+\.\d+\.\d+/u),
+      '',
+      '  Project   greet  team greet  wait  grade  ask  play',
+      '  Machine   ping',
+      '',
+      '  b help <command> for the details',
+    ]);
+    expect(helpRows).toContain('  Global options');
+    expect(helpRows).toContain('  Environment');
+    expect(helpRows.at(-1)).toBe('  b help <command> for the details');
+  });
+
+  it.each([['ping'], ['team', 'greet'], []])(
+    'answers help before the command %s as --help behind it',
+    async (...words) =>
+    {
+      expect(await runSpecBell(['help', ...words])).toEqual(await runSpecBell([...words, '--help']));
+    },
+  );
+
+  it('names an unknown command behind help', async () =>
+  {
+    const run = await runSpecBell(['help', 'wave']);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain('"wave" is not a command of bell.');
+  });
+
+  it('shows a person the help of a command under the name they called bell by', async () =>
+  {
+    expect(await runSpecBellOnScreen(['help', 'hi'])).toEqual([
+      '',
+      '  b greet [--loud] [--polite | --no-polite] [--salutation <word>] <name>...',
+      '',
+      '  Greet each name.',
+      '',
+      '  Short for it: b hi',
+      '',
+      '  Options',
+      '    --loud                Greet in capitals. Default: false.',
+      '    --polite              Greet politely.',
+      '    --no-polite           Greet bluntly.',
+      '    --salutation <word>   The word before the names.',
+    ]);
+  });
+
+  it.each([
+    { argv: ['greet', 'ada'], isReported: false },
+    { argv: ['greet', 'ada', '--verbose'], isReported: true },
+    { argv: ['greet', 'ada', '--json'], isReported: true },
+  ])('tells the command for $argv whether each line of the compiler counts', async (testCase) =>
+  {
+    const reported: boolean[] = [];
+
+    await startSpecBell({
+      argv: testCase.argv,
+      output: buildRecordedTerminalOutput().output,
+      buildContext: (params) =>
+      {
+        reported.push(params.reportsRoutineLines);
+
+        return buildSpecContext(params);
+      },
+    });
+
+    expect(reported).toEqual([testCase.isReported]);
   });
 
   it('writes the usage of a command without options with --help and runs nothing', async () =>
@@ -684,6 +786,7 @@ Options:
 
     expect(run.stdout).toContain(`Global options:
   --json            Print each event and the outcome as JSON. Default: false.
+  --verbose         Print every line of the compiler and every package, where a count stands otherwise. Default: false.
   --registry <url>  The registry, by default RATTLEBELL_REGISTRY or https://rattlebell.com.
   --help            Print the general help, or with a command its usage and its options. Default: false.
   --version         Print the version of bell, and name a newer one when npm holds it. Default: false.
@@ -765,6 +868,7 @@ describe('buildProcessContext', () =>
     const askPerson: AskPerson = () => Promise.resolve('');
     const context = getSpecValue(
       await buildProcessContext({
+        reportsRoutineLines: false,
         askPerson: askPerson,
         programTerminal: null,
         env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: '/nowhere/rattlebell' },
@@ -785,6 +889,7 @@ describe('buildProcessContext', () =>
   {
     const context = getSpecValue(
       await buildProcessContext({
+        reportsRoutineLines: false,
         askPerson: null,
         programTerminal: null,
         env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: './rh' },

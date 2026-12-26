@@ -1,17 +1,40 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { BellResult } from '@rattlebell/contract/errors';
-
-import type { CommandEvent, CommandOutput } from '../command.ts';
+import type { CommandEvent, CommandOutcome } from '../command.ts';
 import type { HeadlessTerminalOutput } from '../testing/terminal-output.ts';
-import type { TerminalRenderer } from './render.ts';
+import type { TerminalOutput, TerminalRenderer, TerminalScreen } from './render.ts';
 
+import { buildNote } from '../output/blocks.ts';
 import { buildHeadlessTerminalOutput, buildRecordedTerminalOutput } from '../testing/terminal-output.ts';
 import { STAGE_WIDTH } from './animations.ts';
 import { createLiveRenderer } from './live-line.ts';
-import { createPlainRenderer } from './render.ts';
+import { createTextRenderer } from './render.ts';
 
 const SPEC_SEED = 0.37;
+
+const createPlainLines = (output: TerminalOutput): TerminalRenderer =>
+{
+  return createTextRenderer({
+    output: output,
+    screens: { stdout: null, stderr: null },
+    call: { programName: 'bell', command: 'build', isVerbose: false, platform: 'linux' },
+  });
+};
+
+const createSpecLiveRenderer = (params: {
+  output: TerminalOutput;
+  screen: TerminalScreen;
+  readClockMs?: () => number;
+}): TerminalRenderer =>
+{
+  return createLiveRenderer({
+    createLines: createPlainLines,
+    output: params.output,
+    screen: params.screen,
+    seed: SPEC_SEED,
+    readClockMs: params.readClockMs ?? (() => 0),
+  });
+};
 
 const resolving: CommandEvent = { kind: 'activity', label: 'Resolving dependencies', progress: null };
 const downloading: CommandEvent = { kind: 'activity', label: 'Downloading', progress: { done: 1, total: 2 } };
@@ -19,9 +42,9 @@ const notice: CommandEvent = { kind: 'notice', text: 'A notice.' };
 const firstCompilerLine: CommandEvent = { kind: 'compiler-output', stream: 'stderr', line: 'compiling one' };
 const secondCompilerLine: CommandEvent = { kind: 'compiler-output', stream: 'stderr', line: 'compiling two' };
 
-const outcome: BellResult<CommandOutput> = {
+const outcome: CommandOutcome = {
   success: true,
-  value: { result: null, text: 'Built the app.', exitStatus: 0 },
+  value: { result: null, blocks: () => [buildNote('Built the app.')], exitStatus: 0 },
 };
 
 type SpecRun = {
@@ -32,7 +55,7 @@ type SpecRun = {
 const buildSpecRun = (columns: number): SpecRun =>
 {
   const terminal = buildHeadlessTerminalOutput({ columns: columns, hasColors: true });
-  const renderer = createLiveRenderer({ output: terminal.output, screen: terminal.screen, seed: SPEC_SEED });
+  const renderer = createSpecLiveRenderer({ output: terminal.output, screen: terminal.screen });
 
   return { terminal: terminal, renderer: renderer };
 };
@@ -83,6 +106,31 @@ describe('createLiveRenderer', () =>
     expect(laterRows).toHaveLength(1);
     expect(laterRows[0]?.slice(STAGE_WIDTH)).toBe(' Resolving dependencies');
     expect(laterRows[0]).not.toBe(firstRows[0]);
+  });
+
+  it('counts the seconds of a step, also while its share grows, and starts anew for the next step', async () =>
+  {
+    let nowMs = 0;
+    const terminal = buildHeadlessTerminalOutput({ columns: 80, hasColors: true });
+    const renderer = createSpecLiveRenderer({
+      output: terminal.output,
+      screen: terminal.screen,
+      readClockMs: () => nowMs,
+    });
+    const readLine = async (): Promise<string | undefined> =>
+    {
+      return (await terminal.readScreenRows())[0]?.slice(STAGE_WIDTH);
+    };
+
+    renderer.renderEvent(downloading);
+    nowMs = 12_400;
+    renderer.renderEvent({ kind: 'activity', label: 'Downloading', progress: { done: 2, total: 2 } });
+
+    expect(await readLine()).toBe(' Downloading 2/2  12 s');
+
+    renderer.renderEvent(resolving);
+
+    expect(await readLine()).toBe(' Resolving dependencies');
   });
 
   it('shows the next activity in the place of the one before, also a shorter one', async () =>
@@ -145,13 +193,13 @@ describe('createLiveRenderer', () =>
   });
 
   it.each([80, 20])(
-    'leaves on %i columns what the plain renderer writes for the events that are no activity, and the outcome',
+    'leaves on %i columns what the renderer of lines writes for the events that are no activity, and the outcome',
     async (columns) =>
     {
       const events = [resolving, notice, downloading, firstCompilerLine, resolving, secondCompilerLine];
       const run = buildSpecRun(columns);
       const recorded = buildRecordedTerminalOutput();
-      const plain = createPlainRenderer(recorded.output);
+      const plain = createPlainLines(recorded.output);
 
       for (const event of events)
       {
@@ -229,10 +277,9 @@ describe('createLiveRenderer', () =>
   it('writes a frame as one text that begins and ends synchronized output, so no mode stays set', () =>
   {
     const recorded = buildRecordedTerminalOutput();
-    const renderer = createLiveRenderer({
+    const renderer = createSpecLiveRenderer({
       output: recorded.output,
       screen: { getColumns: () => 80, hasColors: false },
-      seed: SPEC_SEED,
     });
 
     renderer.renderEvent(resolving);
@@ -256,10 +303,9 @@ describe('createLiveRenderer', () =>
   it('writes a line above the line and the line again as one text inside synchronized output', () =>
   {
     const recorded = buildRecordedTerminalOutput();
-    const renderer = createLiveRenderer({
+    const renderer = createSpecLiveRenderer({
       output: recorded.output,
       screen: { getColumns: () => 80, hasColors: false },
-      seed: SPEC_SEED,
     });
 
     renderer.renderEvent(resolving);
