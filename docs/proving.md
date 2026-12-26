@@ -24,7 +24,7 @@ spikes 1.0.0: 1 open goal:
 Only `bell check` gives the verdict.
 ```
 
-Since the project has no `proofs/Lib.antt`, a line on stderr names [--default-tactic](#default-tactic), which writes one. Once the code and its proofs hold, `bell prove` ends with:
+Since the project has no `proofs/Lib.antt`, a line on stderr names `--default-tactic`, which writes one. Once the code and its proofs hold, `bell prove` ends with:
 
 ```text
 No goal open.
