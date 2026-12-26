@@ -8,11 +8,12 @@ import type { Integrity } from '@rattlebell/contract/versions';
 import { toErrorMessage } from './error-message.ts';
 import type { StreamIntegrity } from './integrity.ts';
 import { buildStreamIntegrityHasher } from './integrity.ts';
-import type { ArchiveEntry, ArchiveRules } from './rules.ts';
+import type { ArchiveEntry, ArchiveLedger, ArchiveRules } from './rules.ts';
 import {
   admitArchiveEntry,
   buildArchiveRefusalError,
   checkCompressedArchiveSize,
+  checkSiblingLinkTargets,
   createArchiveLedger,
   getDecompressedMaxBytes,
   packageArchiveRules,
@@ -186,9 +187,11 @@ const gatherArchiveBytes = async (stream: Readable, rules: ArchiveRules): Promis
 };
 
 // Admits each entry by the rules of the archive, sums the bytes of its files, and reads the manifest at the root.
-const buildAdmissionVisitor = (rules: ArchiveRules): ArchiveVisitor<ArchiveContents, BellError> =>
+const buildAdmissionVisitor = (
+  ledger: ArchiveLedger,
+  rules: ArchiveRules,
+): ArchiveVisitor<ArchiveContents, BellError> =>
 {
-  const ledger = createArchiveLedger();
   let manifestText: string | null = null;
 
   return {
@@ -247,6 +250,7 @@ const admissionWalkFailureToRefusal = (failure: ArchiveWalkFailure<BellError>, r
 
 export const readArchiveEntries = async (source: Readable, rules: ArchiveRules): Promise<ArchiveEntriesResult> =>
 {
+  const ledger = createArchiveLedger();
   const walked = await walkArchive({
     source: source,
     compression: rules.compression,
@@ -254,20 +258,27 @@ export const readArchiveEntries = async (source: Readable, rules: ArchiveRules):
       compressedMaxBytes: rules.limits.compressedMaxBytes,
       decompressedMaxBytes: getDecompressedMaxBytes(rules.limits),
     },
-    visitor: buildAdmissionVisitor(rules),
+    visitor: buildAdmissionVisitor(ledger, rules),
   });
 
-  if (walked.success)
-  {
-    return { success: true, value: walked.value };
-  }
-
-  if (walked.failure.reason === 'source-failed')
+  if (!walked.success && walked.failure.reason === 'source-failed')
   {
     return { success: false, reason: 'source-failed', error: buildStreamFailure(walked.failure.cause) };
   }
 
-  return { success: false, reason: 'refused', error: admissionWalkFailureToRefusal(walked.failure, rules) };
+  if (!walked.success)
+  {
+    return { success: false, reason: 'refused', error: admissionWalkFailureToRefusal(walked.failure, rules) };
+  }
+
+  const linkRefusal = checkSiblingLinkTargets(ledger, rules);
+
+  if (linkRefusal !== null)
+  {
+    return { success: false, reason: 'refused', error: linkRefusal };
+  }
+
+  return { success: true, value: walked.value };
 };
 
 export const inspectArchive = async (stream: Readable): Promise<BellResult<ArchiveReport>> =>

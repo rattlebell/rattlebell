@@ -7,7 +7,6 @@ import { extract } from 'tar';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import type { ArchiveCompression } from './decompress.ts';
 import type { StreamIntegrity } from './integrity.ts';
 import type { ArchiveRefusal, ArchiveRules } from './rules.ts';
 
@@ -17,6 +16,7 @@ import { drainArchiveStream, readArchiveEntries } from './inspect.ts';
 import { buildArchiveRefusalError } from './rules.ts';
 
 const EXTRACTED_ENTRY_TYPES = ['File', 'OldFile', 'ContiguousFile', 'Directory'];
+const EXTRACTED_ENTRY_TYPES_WITH_LINKS = [...EXTRACTED_ENTRY_TYPES, 'SymbolicLink'];
 
 const buildWriteFailure = (cause: string): BellError =>
 {
@@ -89,13 +89,17 @@ const spoolArchiveStream = async (params: {
 const extractArchiveFile = (params: {
   archiveFilePath: string;
   targetFolderPath: string;
-  compression: ArchiveCompression;
+  rules: ArchiveRules;
 }): Promise<void> =>
 {
+  const extractedEntryTypes = params.rules.canHoldSiblingLinks
+    ? EXTRACTED_ENTRY_TYPES_WITH_LINKS
+    : EXTRACTED_ENTRY_TYPES;
+
   return new Promise((resolve, reject) =>
   {
     const source = createReadStream(params.archiveFilePath);
-    const decompressor = createArchiveDecompressor(params.compression);
+    const decompressor = createArchiveDecompressor(params.rules.compression);
     const extraction = extract({
       cwd: params.targetFolderPath,
       strict: true,
@@ -111,7 +115,7 @@ const extractArchiveFile = (params: {
       // files written are the files validated.
       zstd: false,
       brotli: false,
-      filter: (_, entry) => 'type' in entry && EXTRACTED_ENTRY_TYPES.includes(entry.type),
+      filter: (_, entry) => 'type' in entry && extractedEntryTypes.includes(entry.type),
     });
     // As in walkArchive: the parser keeps every byte after the end-of-archive marker in one growing buffer, so the
     // read stops there; the source goes first, so nothing writes into the destroyed decompressor.
@@ -217,7 +221,7 @@ export const unpackArchive = async (
     extractArchiveFile({
       archiveFilePath: params.archiveFilePath,
       targetFolderPath: params.targetFolderPath,
-      compression: params.rules.compression,
+      rules: params.rules,
     })
   );
 

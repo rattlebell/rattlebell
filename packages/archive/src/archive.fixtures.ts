@@ -89,8 +89,24 @@ export type ArchiveFixtureEntry = {
   path: string;
   type: 'File' | 'Directory' | 'SymbolicLink';
   mode: number;
+  // The target of a symbolic link.
   body: string;
 };
+
+export const COMPILER_BUILD_FIXTURE_ENTRIES: ArchiveFixtureEntry[] = [
+  { path: 'VERSION', type: 'File', mode: 0o644, body: 'version 0.1.0-preview.3\n' },
+  { path: 'rattle', type: 'File', mode: 0o755, body: '#!/bin/sh\necho rattle\n' },
+  { path: 'std/', type: 'Directory', mode: 0o755, body: '' },
+  // Ahead of its target, as an archive in no order may hold it.
+  { path: 'std/core.rts', type: 'SymbolicLink', mode: 0o777, body: 'core.rto' },
+  { path: 'std/core.rto', type: 'File', mode: 0o644, body: 'the object of core' },
+];
+
+export const COMPILER_PROOF_KIT_FIXTURE_ENTRIES: ArchiveFixtureEntry[] = [
+  { path: 'prove/', type: 'Directory', mode: 0o755, body: '' },
+  { path: 'prove/linux_logic.hashes', type: 'File', mode: 0o644, body: 'hashes' },
+  { path: 'prove/source/library/core/lib.rt', type: 'File', mode: 0o644, body: 'fn main() {}' },
+];
 
 export const TOOLCHAIN_FIXTURE_ENTRIES: ArchiveFixtureEntry[] = [
   { path: 'build/', type: 'Directory', mode: 0o755, body: '' },
@@ -126,7 +142,7 @@ const concatTarBlocks = (blocks: Buffer[]): Buffer =>
   return Buffer.concat([...blocks, Buffer.alloc(2 * TAR_BLOCK_BYTE_COUNT)]);
 };
 
-// The tar of the entries with the mode and the type of each as given; a link points at build/rattle.
+// The tar of the entries with the mode and the type of each as given.
 const buildFixtureTarBytes = (entries: ArchiveFixtureEntry[]): Buffer =>
 {
   const blocks = entries.flatMap((entry) =>
@@ -138,7 +154,7 @@ const buildFixtureTarBytes = (entries: ArchiveFixtureEntry[]): Buffer =>
       mode: entry.mode,
       size: entry.type === 'File' ? body.length : 0,
       type: entry.type,
-      linkpath: entry.type === 'SymbolicLink' ? 'build/rattle' : '',
+      linkpath: entry.type === 'SymbolicLink' ? entry.body : '',
     });
     header.encode(headerBlock);
 
@@ -155,13 +171,13 @@ const buildFixtureTarBytes = (entries: ArchiveFixtureEntry[]): Buffer =>
   return concatTarBlocks(blocks);
 };
 
-// A gzip tar of a toolchain with the mode and the type of each entry as given; a link points at build/rattle.
+// A gzip tar of a toolchain with the mode and the type of each entry as given.
 export const buildToolchainTarball = (entries: ArchiveFixtureEntry[]): Buffer =>
 {
   return gzipSync(buildFixtureTarBytes(entries));
 };
 
-// A zstd tar of a proof kit with the mode and the type of each entry as given; a link points at build/rattle.
+// A zstd tar of a proof kit, or of either part of a compiler release, with the mode and the type of each entry as given.
 export const buildProofKitArchive = (entries: ArchiveFixtureEntry[]): Buffer =>
 {
   return zstdCompressSync(buildFixtureTarBytes(entries));
