@@ -29,7 +29,7 @@ export type ToolchainRegistry = Pick<RegistryClient, 'fetchCompilerArchive'> & {
   toolchains: Pick<RegistryClient['toolchains'], 'getToolchainList'>;
 };
 
-type ToolchainInstallParams = {
+export type ToolchainInstallParams = {
   compilers: CompilerStore;
   registry: ToolchainRegistry;
   report: ReportCommandEvent;

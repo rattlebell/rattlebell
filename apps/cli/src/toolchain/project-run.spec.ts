@@ -23,20 +23,20 @@ import { openBuildRun, openProofRun } from './project-run.ts';
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
-const TOO_OLD_PYTHON: PythonProbe = { kind: 'too-old', versionText: '3.10.12' };
+const tooOldPython: PythonProbe = { kind: 'too-old', versionText: '3.10.12' };
 
-const HOST_WITH_OLD_PYTHON: CommandContext['host'] = {
+const hostWithOldPython: CommandContext['host'] = {
   ...SPEC_SUPPORTED_HOST,
-  loadPythonProbe: () => Promise.resolve(TOO_OLD_PYTHON),
+  loadPythonProbe: () => Promise.resolve(tooOldPython),
 };
 
-const HOST_WITHOUT_AVX2: CommandContext['host'] = {
-  ...HOST_WITH_OLD_PYTHON,
+const hostWithoutAvx2: CommandContext['host'] = {
+  ...hostWithOldPython,
   loadCpuInfoText: () => Promise.resolve(SPEC_NO_AVX2_CPU_INFO_TEXT),
 };
 
 // The PATH of a machine without docker.
-const NO_DOCKER_ENV = { PATH: '/nowhere' };
+const noDockerEnv = { PATH: '/nowhere' };
 
 const setUp = async (
   params: Omit<Parameters<typeof setUpSpecCompilerProject>[0], 'proofSystem'> = {},
@@ -163,7 +163,7 @@ describe('openBuildRun', () =>
 
     expect(opened.isProgramRunnable).toBe(false);
     expect(project.proofSystem.starts).toEqual([{
-      route: { kind: 'container', user: { userId: 501, groupId: 20 }, cause: 'other-platform' },
+      route: { kind: 'container', user: { userId: 501, groupId: 20 }, pythonFault: null },
       commandText: 'bell build',
     }]);
     expect(project.reportedEvents).toEqual([]);
@@ -171,7 +171,7 @@ describe('openBuildRun', () =>
 
   it('answers the fault of Docker on another platform', async () =>
   {
-    const project = await setUp({ host: SPEC_CONTAINER_HOST, env: NO_DOCKER_ENV });
+    const project = await setUp({ host: SPEC_CONTAINER_HOST, env: noDockerEnv });
 
     const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
 
@@ -180,12 +180,12 @@ describe('openBuildRun', () =>
 
   it('runs in a container on x86-64 Linux with too old a Python, and says why', async () =>
   {
-    const project = await setUp({ host: HOST_WITH_OLD_PYTHON, env: await createDockerEnv() });
+    const project = await setUp({ host: hostWithOldPython, env: await createDockerEnv() });
 
     const opened = getSpecValue(await openBuildRun({ context: project.context, commandText: 'bell build' }));
 
     expect(opened.isProgramRunnable).toBe(true);
-    expect(project.proofSystem.starts).toMatchObject([{ route: { kind: 'container', cause: 'python-missing' } }]);
+    expect(project.proofSystem.starts).toMatchObject([{ route: { kind: 'container', pythonFault: tooOldPython } }]);
     expect(listSpecNoticeTexts(project.reportedEvents)).toEqual([
       expect.stringContaining('is Python 3.10.12, so bell build runs it in Docker'),
     ]);
@@ -193,7 +193,7 @@ describe('openBuildRun', () =>
 
   it('names Python and Docker where neither answers', async () =>
   {
-    const project = await setUp({ host: HOST_WITH_OLD_PYTHON, env: NO_DOCKER_ENV });
+    const project = await setUp({ host: hostWithOldPython, env: noDockerEnv });
 
     const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
 
@@ -203,7 +203,7 @@ describe('openBuildRun', () =>
 
   it('refuses a CPU without AVX2 before it asks Docker, whose containers share it', async () =>
   {
-    const project = await setUp({ host: HOST_WITHOUT_AVX2, env: NO_DOCKER_ENV });
+    const project = await setUp({ host: hostWithoutAvx2, env: noDockerEnv });
 
     const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
 

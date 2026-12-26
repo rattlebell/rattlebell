@@ -12,6 +12,7 @@ import type { ToolFolders } from './project-folder.ts';
 
 import { join } from 'node:path';
 
+import { toolPythonText } from '../tool-python.ts';
 import { cutMessage } from './reported-text.ts';
 
 // How the tool starts, which differs between a machine that runs it itself and one that runs it in a container. An error
@@ -30,7 +31,7 @@ export type StartTool = (params: {
 }) => Promise<BellResult<ChildProcessOutcome>>;
 
 export type ToolHost = {
-  // Python 3.11 or later, where the tool starts.
+  // Where the tool starts, of a version tool-python.ts allows.
   pythonPath: string;
   // The PATH of the tool, on which it finds a C compiler for a program with C code.
   pathVariable: string;
@@ -53,8 +54,23 @@ const buildPythonError = (host: ToolHost, cause: string): BellError =>
   return {
     code: 'host-unsupported',
     message: `The tool cargo-rattle of the toolchain could not run with ${host.pythonPath}: ${cause}.`,
-    fix: 'Install Python 3.11 or later where the toolchain runs, then run the same command again.',
+    fix: `Install ${toolPythonText} where the toolchain runs, then run the same command again.`,
   };
+};
+
+// What the tool writes to stderr of a compiler the CPU refused an instruction.
+export const isIllegalInstructionLine = (line: string): boolean =>
+{
+  return line.startsWith('error: ') && line.includes('(signal: 4, SIGILL)');
+};
+
+// The status the tool ends with once a SIGINT stopped it, as a shell names it.
+const TOOL_INTERRUPTED_EXIT_CODE = 130;
+
+// Whether something outside the tool stopped it, so its end says nothing about the project.
+export const isToolInterrupted = (end: ChildProcessEnd): boolean =>
+{
+  return end.kind === 'killed' || (end.kind === 'exited' && end.exitCode === TOOL_INTERRUPTED_EXIT_CODE);
 };
 
 type ToolRun = {

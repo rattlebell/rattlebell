@@ -49,13 +49,12 @@ export const formatUnprovedGoals = (params: {
   plural: string;
 }): string =>
 {
-  const { goals } = params.cause;
   // The registry may answer a count below the goals it lists, which only the schema of a checker refuses.
-  const goalCount = Math.max(params.cause.goalCount, goals.length);
-  const unlistedCount = goalCount - goals.length;
+  const goalCount = Math.max(params.cause.goalCount, params.cause.goals.length);
+  const unlistedCount = goalCount - params.cause.goals.length;
   const lines = [
     `${formatCount(goalCount, params.singular, params.plural)}:`,
-    ...goals.map((goal) => `  ${formatUnprovedGoal(goal)}`),
+    ...params.cause.goals.map((goal) => `  ${formatUnprovedGoal(goal)}`),
   ];
 
   if (unlistedCount > 0)
@@ -95,6 +94,8 @@ const formatUndecidedCause = (cause: CauseOf<'undecided'>): string =>
       } stopped the proof`;
     case 'no-verdict':
       return `undecided, since the proof system ended without a verdict: ${indentFurtherLines(cause.message)}`;
+    case 'not-reached':
+      return 'undecided, since the run ended at another package of the project before it decided this one';
   }
 };
 

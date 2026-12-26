@@ -5,15 +5,14 @@ import type { PythonProbe } from './host.ts';
 import { isAbsolute } from 'node:path';
 
 import { buildChildProcessEnv, hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
-
-const PYTHON_MIN_MINOR_VERSION = 11;
+import { TOOL_PYTHON_MIN_MINOR_VERSION } from '@rattlebell/proof-system/tool-python';
 
 // Written for every Python 3, since an old one has to say its version too.
 const PROBE_PROGRAM = `import sys
 print("%d.%d.%d" % sys.version_info[:3])
 print(sys.executable)`;
 
-const PYTHON_VERSION_PATTERN = /^3\.(?<minor>\d+)\.\d+$/u;
+const pythonVersionPattern = /^3\.(?<minor>\d+)\.\d+$/u;
 
 const readPythonProbe = (outputLines: string[]): PythonProbe =>
 {
@@ -24,14 +23,14 @@ const readPythonProbe = (outputLines: string[]): PythonProbe =>
     return { kind: 'missing' };
   }
 
-  const minorText = PYTHON_VERSION_PATTERN.exec(versionText)?.groups?.['minor'];
+  const minorText = pythonVersionPattern.exec(versionText)?.groups?.['minor'];
 
   if (minorText === undefined || !isAbsolute(executablePath))
   {
     return { kind: 'missing' };
   }
 
-  return Number(minorText) < PYTHON_MIN_MINOR_VERSION
+  return Number(minorText) < TOOL_PYTHON_MIN_MINOR_VERSION
     ? { kind: 'too-old', versionText: versionText }
     : { kind: 'found', executablePath: executablePath };
 };

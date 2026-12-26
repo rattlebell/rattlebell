@@ -72,7 +72,8 @@ export type CrateAnswer = {
 
 export type ProofOutcome = {
   // One per crate, in the order of the project. A run that ended without a verdict, or at its timeout, answers
-  // undecided for each crate it did not decide.
+  // undecided for every crate, also one it had found an open goal of; a run that ended at what it found in one crate
+  // answers undecided with the cause not-reached for each crate it did not decide.
   crates: CrateAnswer[];
 };
 

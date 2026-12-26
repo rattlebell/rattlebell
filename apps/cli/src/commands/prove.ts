@@ -145,23 +145,15 @@ const getOpenGoalCount = (crate: CrateAnswer): number =>
     : 0;
 };
 
-// The packages the run did not decide because it ended at what it found in another one. Nothing is wrong with them, and
-// a run without that finding decides them. Empty when no finding explains why a package is undecided.
-const listUnreachedPackages = (packages: CrateAnswer[]): CrateAnswer[] =>
+// Nothing is wrong with such a package, and a run that does not end at another one decides it.
+const isUnreachedPackage = (crate: CrateAnswer): boolean =>
 {
-  const hasFinding = packages.some(({ answer }) =>
-  {
-    return answer.state === 'refused' && answer.cause.kind !== 'dependency-refused';
-  });
-
-  return hasFinding ? packages.filter((crate) => crate.answer.state === 'undecided') : [];
+  return crate.answer.state === 'undecided' && crate.answer.cause.kind === 'not-reached';
 };
 
 // The packages without a proof for another cause than an open goal, of their own or of another package.
 const listStoppedPackages = (packages: CrateAnswer[]): CrateAnswer[] =>
 {
-  const unreached = listUnreachedPackages(packages);
-
   return packages.filter((crate) =>
   {
     switch (crate.answer.state)
@@ -171,7 +163,7 @@ const listStoppedPackages = (packages: CrateAnswer[]): CrateAnswer[] =>
       case 'refused':
         return crate.answer.cause.kind === 'source-rejected';
       case 'undecided':
-        return !unreached.includes(crate);
+        return !isUnreachedPackage(crate);
       case 'uncheckable':
         return true;
     }
@@ -275,13 +267,12 @@ export const proveCommand: Command<'prove', ProveResult> = {
   },
   text: (result) =>
   {
-    const unreached = listUnreachedPackages(result.packages);
     const packageTexts = result.packages
-      .filter((crate) => crate.answer.state !== 'accepted' && !unreached.includes(crate))
+      .filter((crate) => crate.answer.state !== 'accepted' && !isUnreachedPackage(crate))
       .map(formatPackageText);
     const summaryLines = [
       formatCountLine(result.packages),
-      ...formatUnreachedLines(unreached),
+      ...formatUnreachedLines(result.packages.filter(isUnreachedPackage)),
       'Only `bell check` gives the verdict.',
     ];
 

@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream';
 
+import type { CheckAnswer, ProofSystemIdentity, UnprovedGoal } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
@@ -14,13 +15,43 @@ import type {
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { CompilerStore } from '../lib/compiler-store.ts';
 
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { versionSchema } from '@rattlebell/contract/versions';
+
 import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { getSpecValue } from './bell-result.ts';
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
 import { specBuildBytes, specLockedRelease, specProofKitBytes } from './compiler-release.ts';
-import { arrangeSpecInstalledProject, specAppLockfile } from './project-crates.ts';
+import { arrangeSpecInstalledProject, specAppLockfile, specAppManifest } from './project-crates.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
+
+const specCrateVersion = versionSchema.parse('1.0.0');
+
+export const buildSpecCrateAnswer = (name: string, answer: CheckAnswer): CrateAnswer =>
+{
+  return { name: packageNameSchema.parse(name), version: specCrateVersion, answer: answer };
+};
+
+export const specAcceptedAnswer: CheckAnswer = {
+  state: 'accepted',
+  cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
+};
+
+// Its message has the form of a real run: the name of the goal, then what it says.
+export const specOpenGoal: UnprovedGoal = {
+  place: { path: 'src/lib.rt', line: 3, column: 7 },
+  functionName: 'scale',
+  message: 'returns : ⟦result ≡ x + x + 1⟧ where x = args.x',
+};
+
+// Of a package above geometry.
+export const specDependencyRefusedAnswer: CheckAnswer = {
+  state: 'refused',
+  cause: { kind: 'dependency-refused', name: packageNameSchema.parse('geometry'), version: specCrateVersion },
+};
+
+export const specProofSystemIdentity: ProofSystemIdentity = { name: 'spec-prover', methodVersion: 7 };
 
 type SpecProofSystemStart = Parameters<CommandContext['buildProofSystem']>[0];
 
@@ -50,7 +81,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
   const buildRuns: ProjectRun[] = [];
 
   const proofSystem: ProofSystem = {
-    identity: { name: 'spec-prover', methodVersion: 7 },
+    identity: specProofSystemIdentity,
     proveProject: (run) =>
     {
       proofRuns.push(run);
@@ -135,7 +166,7 @@ export const setUpSpecCompilerProject = async (params: {
   arrangeSpecInstalledProject({
     projectFolderPath: projectFolderPath,
     lockfile: params.lockfile ?? { ...specAppLockfile, toolchain: specLockedRelease },
-    ...(params.projectManifest === undefined ? {} : { projectManifest: params.projectManifest }),
+    projectManifest: params.projectManifest ?? specAppManifest,
   });
 
   const context = buildSpecCommandContextFromFetch({

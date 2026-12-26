@@ -6,7 +6,6 @@ import type {
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CompilerCommandText } from '../host.ts';
-import type { DockerRunFailedCode } from './faults.ts';
 import type { DockerMount, DockerRun } from './run.ts';
 
 import { hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
@@ -46,17 +45,17 @@ export const findDockerFault = async (params: {
   return dockerProbeOutcomeToError(outcome, params.commandText);
 };
 
-// Docker Desktop shares folders by their real path, so each mount names that as its source and keeps the path the
-// commands of a plan name.
+// Each folder stands in the container at its path on the host, which the command and the output name. Docker Desktop
+// shares folders by their real path, so each mount names that as its source.
 export const loadBindMounts = async (
-  folders: { hostPath: string; containerPath: string; isReadOnly: boolean; }[],
+  folders: { path: string; isReadOnly: boolean; }[],
 ): Promise<BellResult<DockerMount[]>> =>
 {
   const mounts: DockerMount[] = [];
 
   for (const folder of folders)
   {
-    const source = await loadRealPath(folder.hostPath);
+    const source = await loadRealPath(folder.path);
 
     if (!source.success)
     {
@@ -66,7 +65,7 @@ export const loadBindMounts = async (
     mounts.push({
       kind: 'bind',
       source: source.value,
-      containerPath: folder.containerPath,
+      containerPath: folder.path,
       isReadOnly: folder.isReadOnly,
     });
   }
@@ -132,10 +131,7 @@ const removeDockerContainer = async (params: {
 export const runDockerContainer = async (params: {
   run: DockerRun;
   commandText: CompilerCommandText;
-  // The program the container runs, in the middle of a sentence of an error.
-  programText: string;
   platform: string;
-  runFailedCode: DockerRunFailedCode;
   env: Record<string, string>;
   timeout: ChildProcessTimeout | null;
   onLine: ChildProcessLineReporter;
@@ -202,8 +198,6 @@ export const runDockerContainer = async (params: {
     hasExecFormatError: hasExecFormatError,
     hasForcedClientExit: hasForcedClientExit,
     commandText: params.commandText,
-    programText: params.programText,
     platform: params.platform,
-    runFailedCode: params.runFailedCode,
   });
 };
