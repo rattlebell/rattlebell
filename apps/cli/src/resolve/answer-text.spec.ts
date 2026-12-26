@@ -94,9 +94,14 @@ describe('formatCheckAnswer', () =>
       text: 'undecided, since the proof system ended without a verdict: the prover ran out of memory',
     },
     {
+      title: 'that the run ended before it decided the package',
+      answer: { state: 'undecided', cause: { kind: 'not-reached' } },
+      text: 'undecided, since the run ended at another package of the project before it decided this one',
+    },
+    {
       title: 'the settings no proof system checks',
-      answer: { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['axioms', 'unproved'] } },
-      text: 'uncheckable, since the proof system does not check what it declares: axioms, unproved',
+      answer: { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['axioms', 'include'] } },
+      text: 'uncheckable, since it uses what the proof system does not check: axioms, include',
     },
     {
       title: 'the foreign functions a program calls',

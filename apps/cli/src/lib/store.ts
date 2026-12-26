@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, readdir, readlink, realpath, rmdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
@@ -18,10 +18,11 @@ import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
   createFolder,
-  deleteFolderTree,
+  deleteFolder,
   loadFreeDiskBytes,
   saveLinkAtomically,
 } from './file-system.ts';
+import { claimFolder, deleteFolderClaim } from './folder-claim.ts';
 import { createUnpackedArchiveStore, moveStoreFolderAside } from './unpacked-archive-store.ts';
 
 declare const recordNameBrand: unique symbol;
@@ -77,6 +78,9 @@ export type LinkedProjectGone = {
 
 export type LinkedProject = LinkedProjectPresent | LinkedProjectGone;
 
+// The commands that keep a work folder between their runs.
+export type ProjectWorkFolderName = 'build' | 'prove';
+
 // The global store of unpacked packages, one folder per version and archive integrity, shared by every project of the
 // user. The integrity is part of the place, so a folder is only ever read under the integrity its archive was checked
 // against: a version the store holds from another registry, with other bytes, is never taken for the one a lockfile pins.
@@ -95,8 +99,16 @@ export type PackageStore = {
   // Records the project by a back link to its realpath, so a prune reads the links of the project.
   saveLinkedProject: (projectFolderPath: string) => Promise<BellResult<null>>;
   loadLinkedProjects: () => Promise<BellResult<LinkedProject[]>>;
-  // A record already gone counts as deleted.
+  // Deletes the record and the work folders of the project with the claims of their runs. A record already gone counts as deleted.
   deleteLinkedProject: (project: LinkedProjectGone) => Promise<BellResult<null>>;
+  // Lends the kept folder of a command to one run; a second one meanwhile ends with project-busy and never starts.
+  // Records the project, so a prune deletes the folder with it. The folder stands in the store, for the user alone,
+  // because a clone can bring files into a project, and a run trusts what it finds in its work folder.
+  runInProjectWorkFolder: <T>(params: {
+    projectFolderPath: string;
+    name: ProjectWorkFolderName;
+    run: (workFolderPath: string) => Promise<BellResult<T>>;
+  }) => Promise<BellResult<T>>;
   loadStoredEntries: () => Promise<BellResult<StoredEntry[]>>;
   // The bytes of the regular files and links below the folder, by lstat, following no link.
   measureStoredEntry: (entry: StoredEntry) => Promise<BellResult<number>>;
@@ -109,8 +121,9 @@ export const STORE_FOLDER_NAME = 'store';
 
 const PRUNE_FOLDER_PREFIX = '.prune-';
 
-// A dot name, which no package name can take, so it never meets a name folder.
+// Dot names, which no package name can take, so they never meet a name folder.
 const LINKED_PROJECTS_FOLDER_NAME = '.projects';
+const WORK_FOLDERS_FOLDER_NAME = '.work';
 
 const recordNameExpression = /^[0-9a-f]{64}$/u;
 
@@ -327,6 +340,24 @@ const loadLinkedProject = async (
   };
 };
 
+const buildProjectBusyError = (params: {
+  name: ProjectWorkFolderName;
+  claimFilePath: string;
+  // Null for a run on another host or in another container.
+  pid: number | null;
+}): BellError =>
+{
+  const commandText = `bell ${params.name}`;
+  const holderText = params.pid === null ? 'on another host or in another container' : `the process ${params.pid}`;
+
+  return {
+    code: 'project-busy',
+    message: `Another \`${commandText}\` works on this project, ${holderText}.`,
+    fix:
+      `Wait until it has ended, then run \`${commandText}\` again. If no such run exists any more, delete ${params.claimFilePath}, then run it again.`,
+  };
+};
+
 export const createPackageStore = (rootFolderPath: string): PackageStore =>
 {
   const versions = createUnpackedArchiveStore<StoredPackageKey>({
@@ -342,7 +373,12 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
 
   const linkedProjectsFolderPath = join(rootFolderPath, LINKED_PROJECTS_FOLDER_NAME);
 
-  const saveLinkedProject = async (projectFolderPath: string): Promise<BellResult<null>> =>
+  const getWorkFoldersPath = (recordName: RecordName): string =>
+  {
+    return join(rootFolderPath, WORK_FOLDERS_FOLDER_NAME, recordName);
+  };
+
+  const saveProjectRecord = async (projectFolderPath: string): Promise<BellResult<RecordName>> =>
   {
     const realProjectFolderPath = await attemptFileSystemCall({
       action: 'resolve the project folder',
@@ -380,15 +416,67 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     // Windows refuses to rename a junction onto an existing one, so a record that stands is never written again.
     if (currentTarget.value === realProjectFolderPath.value)
     {
-      return { success: true, value: null };
+      return { success: true, value: recordName };
     }
 
     // An interrupted call leaves its dot link behind, which loadLinkedProjects skips.
-    return saveLinkAtomically({
+    const saved = await saveLinkAtomically({
       linkPath: recordPath,
       temporaryLinkPath: join(linkedProjectsFolderPath, `.${recordName}.${randomUUID()}`),
       targetFolderPath: realProjectFolderPath.value,
     });
+
+    return saved.success ? { success: true, value: recordName } : saved;
+  };
+
+  const saveLinkedProject = async (projectFolderPath: string): Promise<BellResult<null>> =>
+  {
+    const recordName = await saveProjectRecord(projectFolderPath);
+
+    return recordName.success ? { success: true, value: null } : recordName;
+  };
+
+  const runInProjectWorkFolder = async <T>(params: {
+    projectFolderPath: string;
+    name: ProjectWorkFolderName;
+    run: (workFolderPath: string) => Promise<BellResult<T>>;
+  }): Promise<BellResult<T>> =>
+  {
+    const recordName = await saveProjectRecord(params.projectFolderPath);
+
+    if (!recordName.success)
+    {
+      return recordName;
+    }
+
+    const workFolderPath = join(getWorkFoldersPath(recordName.value), params.name);
+    const created = await createFolder({ folderPath: workFolderPath, mode: 0o700 });
+
+    if (!created.success)
+    {
+      return created;
+    }
+
+    const claim = await claimFolder(workFolderPath);
+
+    if (!claim.success)
+    {
+      return claim;
+    }
+
+    if (claim.value.kind === 'held')
+    {
+      return { success: false, error: buildProjectBusyError({ name: params.name, ...claim.value }) };
+    }
+
+    try
+    {
+      return await params.run(workFolderPath);
+    }
+    finally
+    {
+      await deleteFolderClaim(claim.value.claimFilePath);
+    }
   };
 
   const loadLinkedProjects = async (): Promise<BellResult<LinkedProject[]>> =>
@@ -438,6 +526,14 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
 
   const deleteLinkedProject = async (project: LinkedProjectGone): Promise<BellResult<null>> =>
   {
+    // The record goes last, so an interrupted call leaves no work folder a later prune does not find.
+    const workFoldersDeleted = await deleteFolder(getWorkFoldersPath(project.recordName));
+
+    if (!workFoldersDeleted.success)
+    {
+      return workFoldersDeleted;
+    }
+
     const recordPath = join(linkedProjectsFolderPath, project.recordName);
     const deleted = await attemptFileSystemCallTolerating({
       action: 'delete the record',
@@ -646,11 +742,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
       return remainsFolderPath;
     }
 
-    const deleted = await attemptFileSystemCall({
-      action: 'delete the folder',
-      path: remainsFolderPath.value,
-      call: () => deleteFolderTree(remainsFolderPath.value),
-    });
+    const deleted = await deleteFolder(remainsFolderPath.value);
 
     if (!deleted.success)
     {
@@ -690,6 +782,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     saveLinkedProject: saveLinkedProject,
     loadLinkedProjects: loadLinkedProjects,
     deleteLinkedProject: deleteLinkedProject,
+    runInProjectWorkFolder: runInProjectWorkFolder,
     loadStoredEntries: loadStoredEntries,
     measureStoredEntry: measureStoredEntry,
     deleteStoredEntry: deleteStoredEntry,

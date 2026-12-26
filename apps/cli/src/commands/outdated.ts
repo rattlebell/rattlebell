@@ -1,16 +1,17 @@
+import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { IndexDocument, IndexVersion, VersionPlatformState } from '@rattlebell/contract/index-document';
-import type { Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectResults } from '@rattlebell/contract/errors';
-import { findNewestResolvableVersion } from '@rattlebell/contract/index-document';
 import { getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { findPackageEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
+import { findNewestResolvableVersion } from '@rattlebell/contract/package-document';
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { Command } from '../command.ts';
@@ -28,8 +29,8 @@ import {
   formatVersionRefusal,
   isCombinationRefusal,
 } from '../resolve/version-refusals.ts';
-import { getProjectToolchain } from '../toolchain/host.ts';
 import { buildRunDocumentLoader, planResolvedInstall } from './install.ts';
+import { buildRunToolchainLoader } from './toolchain-entry.ts';
 import { findReleasedNames, parseReleasedNames } from './update.ts';
 
 type OutdatedPackage = {
@@ -45,7 +46,7 @@ type OutdatedPackage = {
   // The override of rattlebell.json the newest version falls outside; null when no override keeps it out.
   newestOutsideOverride: Range | null;
   // Follows from newestPlatformRefusal, and stays because scripts read it from the --json result.
-  newestPlatformCheckState: VersionPlatformState;
+  newestPlatformCheckState: VersionCheckJudgment['state'];
   // Why that state holds the newest version back, null when it is accepted.
   newestPlatformRefusal: VersionRefusalNotAccepted | null;
   // Why the platform rule holds back a newest version whose state is accepted, null when it does not.
@@ -60,16 +61,16 @@ export type OutdatedResult = {
 // graph no combination lets the version into only the plan of bell update knows.
 const findNewestCombinationRefusal = (params: {
   name: PackageName;
-  manifest: Manifest;
-  document: IndexDocument;
-  newest: IndexVersion;
+  manifest: ProjectManifest;
+  compiler: CompilerIdentity | null;
+  newest: PackageVersion;
   passedOver: PassedOverPackage[];
 }): CombinationRefusal | null =>
 {
   const acceptanceRefusal = findBindingAcceptanceRefusal({
     root: params.manifest,
+    compiler: params.compiler,
     name: params.name,
-    document: params.document,
     version: params.newest,
   });
 
@@ -86,9 +87,10 @@ const findNewestCombinationRefusal = (params: {
 
 const findOutdatedPackage = async (params: {
   name: PackageName;
-  manifest: Manifest;
-  locked: Lockfile;
-  planned: Lockfile;
+  manifest: ProjectManifest;
+  locked: LockfileFormat2;
+  // As bell update would write it; its compiler judges the newest version.
+  planned: LockfileFormat2;
   passedOver: PassedOverPackage[];
   loadDocument: LoadDocument;
   now: Date;
@@ -134,11 +136,8 @@ const findOutdatedPackage = async (params: {
   });
   const override = findPackageEntry(params.manifest.overrides, params.name);
   const outsideOverride = override !== null && !isVersionSatisfying(newest.version, override) ? override : null;
-  const platformRefusal = findPlatformRefusal({
-    document: document.value,
-    version: newest,
-    toolchain: getProjectToolchain(params.manifest),
-  });
+  const compiler = params.planned.toolchain?.compiler ?? null;
+  const platformRefusal = findPlatformRefusal(newest, compiler);
 
   return {
     success: true,
@@ -155,7 +154,7 @@ const findOutdatedPackage = async (params: {
       newestCombinationRefusal: findNewestCombinationRefusal({
         name: params.name,
         manifest: params.manifest,
-        document: document.value,
+        compiler: compiler,
         newest: newest,
         passedOver: params.passedOver,
       }),
@@ -241,13 +240,16 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       return locals;
     }
 
-    // One loader for the resolution and the newest versions, so each index document is fetched once.
+    // One loader for the resolution and the newest versions, so each document is fetched once.
     const loadDocument = buildRunDocumentLoader(context);
     const now = context.now();
     const plan = await planResolvedInstall({
       context: context,
       loadDocument: loadDocument,
-      inputs: { project: project, lockfile: lockfile, draft: project.manifest, locals: locals.value },
+      loadToolchains: buildRunToolchainLoader(context),
+      manifest: project.manifest,
+      lockfile: lockfile,
+      locals: locals.value,
       released: released.value,
     });
 

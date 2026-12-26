@@ -1,28 +1,43 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { Manifest } from '@rattlebell/contract/manifest';
-import type { ToolchainIdentity, ToolchainTarget } from '@rattlebell/contract/toolchains';
 
-// The one target Rattle builds for, so the target of every toolchain bell installs.
-export const HOST_TOOLCHAIN_TARGET: ToolchainTarget = 'x86_64-linux';
-
-// What the answers of the platform count for in the project; null when it pins no Rattle.
-export const getProjectToolchain = (root: Pick<Manifest, 'rattle'>): ToolchainIdentity | null =>
-{
-  return root.rattle === null ? null : { rattle: root.rattle, target: HOST_TOOLCHAIN_TARGET };
-};
+import { toolPythonText } from '@rattlebell/proof-system/tool-python';
 
 export type HostUser = {
   userId: number;
   groupId: number;
 };
 
+type PythonProbeFound = {
+  kind: 'found';
+  // Absolute, the interpreter behind a `python3` that only picks one, which needs variables the tool does not get.
+  executablePath: string;
+};
+
+type PythonProbeTooOld = {
+  kind: 'too-old';
+  // Such as "3.10.12".
+  versionText: string;
+};
+
+type PythonProbeMissing = {
+  kind: 'missing';
+};
+
+export type PythonUnusable = PythonProbeTooOld | PythonProbeMissing;
+
+// What `python3` on the PATH is to the tool of the toolchain.
+export type PythonProbe = PythonProbeFound | PythonUnusable;
+
 export type CompilerRouteNative = {
   kind: 'native';
+  pythonPath: string;
 };
 
 export type CompilerRouteContainer = {
   kind: 'container';
   user: HostUser;
+  // Why a machine of x86-64 Linux does not run the compiler itself; null on any other machine, which never does.
+  pythonFault: PythonUnusable | null;
 };
 
 export type CompilerRoute = CompilerRouteNative | CompilerRouteContainer;
@@ -68,29 +83,34 @@ const hasAvx2Flag = (cpuInfoText: string): boolean =>
   return flags.trim().split(/\s+/u).includes('avx2');
 };
 
-// The Rattle compiler is an x86-64 Linux executable.
-const isNativeCompilerHost = (params: { platform: string; arch: string; }): boolean =>
-{
-  return params.platform === 'linux' && params.arch === 'x64';
-};
-
-// The route the Rattle compiler takes on this machine: native on x86-64 Linux, a container on macOS and on Linux of
-// any other architecture, and else the error that says why it cannot run here.
-export const hostToCompilerRoute = (params: {
+type CompilerHost = {
   platform: string;
   arch: string;
-  user: HostUser | null;
+};
+
+// The Rattle compiler is an x86-64 Linux executable.
+export const isNativeCompilerHost = (host: CompilerHost): boolean =>
+{
+  return host.platform === 'linux' && host.arch === 'x64';
+};
+
+// The route the Rattle compiler takes on this machine: native on x86-64 Linux with Python, a container on macOS, on
+// Linux of any other architecture, and on x86-64 Linux without Python, and else the error that says why it cannot run.
+export const hostToCompilerRoute = (params: {
+  host: CompilerHost & { user: HostUser | null; };
+  // Null where isNativeCompilerHost is false, since the container brings its own Python.
+  python: PythonProbe | null;
   commandText: CompilerCommandText;
 }): BellResult<CompilerRoute> =>
 {
-  if (isNativeCompilerHost(params))
+  if (params.python?.kind === 'found')
   {
-    return { success: true, value: { kind: 'native' } };
+    return { success: true, value: { kind: 'native', pythonPath: params.python.executablePath } };
   }
 
-  if ((params.platform === 'darwin' || params.platform === 'linux') && params.user !== null)
+  if ((params.host.platform === 'darwin' || params.host.platform === 'linux') && params.host.user !== null)
   {
-    return { success: true, value: { kind: 'container', user: params.user } };
+    return { success: true, value: { kind: 'container', user: params.host.user, pythonFault: params.python } };
   }
 
   return {
@@ -98,9 +118,40 @@ export const hostToCompilerRoute = (params: {
     error: {
       code: 'host-unsupported',
       message:
-        `${params.commandText} cannot run the Rattle compiler on this machine, which is ${params.platform}/${params.arch}.`,
+        `${params.commandText} cannot run the Rattle compiler on this machine, which is ${params.host.platform}/${params.host.arch}.`,
       fix: `Run \`${params.commandText}\` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.`,
     },
+  };
+};
+
+const formatPythonFault = (python: PythonUnusable): string =>
+{
+  switch (python.kind)
+  {
+    case 'too-old':
+      return `the \`python3\` on the PATH is Python ${python.versionText}`;
+    case 'missing':
+      return 'the PATH holds no `python3` that answers';
+  }
+};
+
+// For a machine that runs the compiler itself once it has a Python, and until then in Docker.
+export const formatPythonNotice = (python: PythonUnusable, commandText: CompilerCommandText): string =>
+{
+  return `The Rattle compiler needs ${toolPythonText}, and ${
+    formatPythonFault(python)
+  }, so ${commandText} runs it in Docker. Install ${toolPythonText} as \`python3\` to run it without Docker.`;
+};
+
+// For the same machine where Docker does not answer either.
+export const buildPythonUnusableError = (python: PythonUnusable, commandText: CompilerCommandText): BellError =>
+{
+  return {
+    code: 'host-unsupported',
+    message: `${commandText} runs the Rattle compiler with ${toolPythonText}, or in Docker; ${
+      formatPythonFault(python)
+    }, and Docker does not answer.`,
+    fix: `Install ${toolPythonText} as \`python3\`, or install and start Docker, then run \`${commandText}\` again.`,
   };
 };
 

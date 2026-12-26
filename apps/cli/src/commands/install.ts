@@ -1,12 +1,14 @@
+import type { CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import path from 'node:path';
 
 import { toArchiveStream } from '@rattlebell/archive/archive-stream';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
+import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
   findPackageEntry,
   formatPackageDisplayName,
@@ -29,7 +31,9 @@ import type {
   UncheckedPackage,
   WaivedLockedVersion,
 } from '../resolve/locked-versions.ts';
+import type { ProjectMove } from '../resolve/project-move.ts';
 import type { LoadDocument, LocalPackage, PassedOverPackage } from '../resolve/resolve.ts';
+import type { LoadToolchains } from './toolchain-entry.ts';
 
 import { startCountedActivity } from '../lib/counted-activity.ts';
 import { formatCount } from '../lib/format-count.ts';
@@ -37,17 +41,19 @@ import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { saveCrateLinks } from '../lib/links.ts';
 import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { validateFrozenLockfile } from '../lib/lockfile.ts';
-import { loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
-import { loadLocalPackages, loadProject } from '../lib/project.ts';
+import { loadProjectFiles, loadProjectFilesToMove, updateProjectFiles } from '../lib/project-files.ts';
+import { findProjectFolderPath, loadLocalPackages } from '../lib/project.ts';
+import { updateRattleManifest } from '../lib/rattle-manifest-file.ts';
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
 import { resolveDependencies } from '../resolve/resolve.ts';
 import { formatRefusedVersions, formatVersionRefusal, isCombinationRefusal } from '../resolve/version-refusals.ts';
+import { buildRunToolchainLoader, loadNewestPin, loadProjectToolchainEntry } from './toolchain-entry.ts';
 
 // What the lockfile cannot say of an install stands beside its packages: a registry package outside downloaded was
 // reused from the store, and a package the links name in neither list was linked already.
 export type InstallResult = {
-  packages: Lockfile['packages'];
+  packages: LockfileFormat2['packages'];
   lockfileChanged: boolean;
   // The registry packages this run fetched into the store.
   downloaded: PackageName[];
@@ -59,10 +65,29 @@ export type InstallResult = {
   passedOver: PassedOverPackage[];
 };
 
+// What an install replaced of the files of a project from before bell 0.9.0.
+type InstallMove = {
+  // null when the project held no pin of that time.
+  pin: { oldPin: string; newPin: CompilerPin; } | null;
+  // Whether the lockfile had the format of that time, so every dependency resolved anew.
+  hasReplacedLockfile: boolean;
+};
+
+export type InstallCommandResult = InstallResult & {
+  move: InstallMove;
+};
+
+type InstallFiles = ProjectFiles & {
+  // Left out by a load that moves no project of bell before 0.9.0 over.
+  move?: ProjectMove;
+};
+
+type LoadInstallFiles = (projectFolderPath: string) => Promise<BellResult<InstallFiles>>;
+
 // Everything an install reads of the disk.
-type InstallInputs = ProjectFiles & {
+type InstallInputs = InstallFiles & {
   // The manifest the command asks for, built from the one of the project.
-  draft: Manifest;
+  draft: ProjectManifest;
   // The path dependencies of the draft, so one the command removes is not read.
   locals: Record<PackageName, LocalPackage>;
 };
@@ -94,31 +119,61 @@ const planFrozenInstall = (inputs: InstallInputs): BellResult<InstallPlan> =>
   return { success: true, value: { manifest: inputs.draft, lockfile: inputs.lockfile, passedOver: [] } };
 };
 
-// One loader per run of a command, so the resolution and the locked version report read each index document once.
+// One loader per run of a command, so the resolution and the locked version report read each document once.
 export const buildRunDocumentLoader = (context: CommandContext): LoadDocument =>
 {
   return memoizeLoad((name) =>
   {
-    return context.registry.packages.getIndexDocument({ name: name });
+    return context.registry.packages.getPackageDocument({ name: name });
   });
+};
+
+// The draft, with the newest pin in place of one from before bell 0.9.0.
+const loadMovedDraft = async (
+  inputs: InstallInputs,
+  loadToolchains: LoadToolchains,
+): Promise<BellResult<ProjectManifest>> =>
+{
+  if (inputs.move === undefined || inputs.move.oldPin === null)
+  {
+    return { success: true, value: inputs.draft };
+  }
+
+  const pin = await loadNewestPin(loadToolchains);
+
+  return pin.success ? { success: true, value: { ...inputs.draft, rattle: pin.value } } : pin;
 };
 
 export const planResolvedInstall = async (params: {
   context: CommandContext;
   loadDocument: LoadDocument;
-  inputs: InstallInputs;
+  loadToolchains: LoadToolchains;
+  // The manifest the install writes, which may differ from the one of the project.
+  manifest: ProjectManifest;
+  lockfile: LockfileFormat2 | null;
+  // The path dependencies of the manifest.
+  locals: Record<PackageName, LocalPackage>;
   // The names that may move off their locks.
   released: Set<PackageName>;
 }): Promise<BellResult<InstallPlan>> =>
 {
+  // Settled before the resolution, because its compiler judges the versions.
+  const toolchain = await loadProjectToolchainEntry(params);
+
+  if (!toolchain.success)
+  {
+    return toolchain;
+  }
+
   params.context.report({ kind: 'activity', label: 'Resolving dependencies', progress: null });
 
   const resolution = await resolveDependencies({
-    root: params.inputs.draft,
-    locals: params.inputs.locals,
+    root: params.manifest,
+    compiler: toolchain.value?.compiler ?? null,
+    locals: params.locals,
     loadDocument: params.loadDocument,
     now: params.context.now(),
-    locked: params.inputs.lockfile,
+    locked: params.lockfile,
     released: params.released,
   });
 
@@ -127,15 +182,14 @@ export const planResolvedInstall = async (params: {
     return resolution;
   }
 
-  // The resolution knows only the packages; the toolchain bell toolchain install locked stays as it is.
-  const lockfile: Lockfile = { ...resolution.value.lockfile };
+  const lockfile: LockfileFormat2 = { ...resolution.value.lockfile };
 
-  if (params.inputs.lockfile?.toolchain !== undefined)
+  if (toolchain.value !== null)
   {
-    lockfile.toolchain = params.inputs.lockfile.toolchain;
+    lockfile.toolchain = toolchain.value;
   }
 
-  const previousPackages = params.inputs.lockfile?.packages ?? {};
+  const previousPackages = params.lockfile?.packages ?? {};
   const isNewRegistryLock = (name: PackageName): boolean =>
   {
     const tookVersion = findRegistryVersion(findPackageEntry(lockfile.packages, name));
@@ -163,7 +217,7 @@ export const planResolvedInstall = async (params: {
   return {
     success: true,
     value: {
-      manifest: params.inputs.draft,
+      manifest: params.manifest,
       lockfile: lockfile,
       passedOver: passedOver,
     },
@@ -173,7 +227,7 @@ export const planResolvedInstall = async (params: {
 // A version the store holds under another integrity counts as missing: its archive is not the one the lockfile pins.
 const findMissingTarballs = async (params: {
   store: PackageStore;
-  lockfile: Lockfile;
+  lockfile: LockfileFormat2;
 }): Promise<LockedRegistryVersion[]> =>
 {
   const references = listLockedRegistryVersions(params.lockfile);
@@ -294,7 +348,7 @@ const getLinkTargetFolderPath = (params: {
 };
 
 const buildCrateLinkTargets = (params: {
-  lockfile: Lockfile;
+  lockfile: LockfileFormat2;
   projectFolderPath: string;
   getPackageFolderPath: PackageStore['getPackageFolderPath'];
 }): Record<PackageName, string> =>
@@ -314,10 +368,10 @@ const buildCrateLinkTargets = (params: {
   return Object.fromEntries(targets);
 };
 
-// Each locked registry version with the index document of its package, or why that did not load.
+// Each locked registry version with the document of its package, or why that did not load.
 export const loadAnsweredLockedVersions = async (params: {
   loadDocument: LoadDocument;
-  lockfile: Lockfile;
+  lockfile: LockfileFormat2;
 }): Promise<AnsweredLockedVersion[]> =>
 {
   return Promise.all(
@@ -332,31 +386,38 @@ export const loadAnsweredLockedVersions = async (params: {
 const loadLockedVersionReport = async (params: {
   context: CommandContext;
   loadDocument: LoadDocument;
-  lockfile: Lockfile;
-  root: Manifest;
+  plan: InstallPlan;
 }): Promise<BellResult<LockedVersionReport>> =>
 {
   params.context.report({ kind: 'activity', label: 'Checking the locked versions', progress: null });
 
-  const answered = await loadAnsweredLockedVersions({ loadDocument: params.loadDocument, lockfile: params.lockfile });
+  const answered = await loadAnsweredLockedVersions({
+    loadDocument: params.loadDocument,
+    lockfile: params.plan.lockfile,
+  });
 
-  return buildLockedVersionReport({ locked: answered, root: params.root });
+  return buildLockedVersionReport({
+    locked: answered,
+    root: params.plan.manifest,
+    compiler: params.plan.lockfile.toolchain?.compiler ?? null,
+  });
 };
 
-const loadInstallInputs = async (
-  projectFolderPath: string,
-  buildDraft: (manifest: Manifest) => Manifest,
-): Promise<BellResult<InstallInputs>> =>
+const loadInstallInputs = async (params: {
+  projectFolderPath: string;
+  loadFiles: LoadInstallFiles;
+  buildDraft: (manifest: ProjectManifest) => ProjectManifest;
+}): Promise<BellResult<InstallInputs>> =>
 {
-  const files = await loadProjectFiles(projectFolderPath);
+  const files = await params.loadFiles(params.projectFolderPath);
 
   if (!files.success)
   {
     return files;
   }
 
-  const draft = buildDraft(files.value.project.manifest);
-  const locals = await loadLocalPackages({ folderPath: projectFolderPath, manifest: draft });
+  const draft = params.buildDraft(files.value.project.manifest);
+  const locals = await loadLocalPackages({ folderPath: params.projectFolderPath, manifest: draft });
 
   if (!locals.success)
   {
@@ -372,18 +433,22 @@ type CheckedInstallPlan = InstallPlan & {
 
 type ProjectInstall = {
   // The files of the project as the install found them.
-  previous: ProjectFiles;
+  previous: InstallFiles;
+  // The one the project holds now.
+  pin: CompilerPin | null;
   result: InstallResult;
 };
 
 // Writes nothing unless the plan succeeds and its locked versions pass their report; then the record of the project,
-// the files of the project, and the packages, in this order. The record comes first, so a project that links into the
-// store is recorded there, also after a failure halfway.
+// the files of the project, the packages, and the manifest for editors, in this order. The record comes first, so a
+// project that links into the store is recorded there, also after a failure halfway.
 export const installProject = async (params: {
   context: CommandContext;
   projectFolderPath: string;
+  // Left out, the files count as they stand, and one from before bell 0.9.0 ends the install.
+  loadFiles?: LoadInstallFiles;
   // Both run again for an edit of the project made meanwhile, so neither holds on to a manifest or a lockfile.
-  buildDraft: (manifest: Manifest) => Manifest;
+  buildDraft: (manifest: ProjectManifest) => ProjectManifest;
   planInstall: (
     inputs: InstallInputs,
     resolveInstall: (released: Set<PackageName>) => Promise<BellResult<InstallPlan>>,
@@ -391,17 +456,35 @@ export const installProject = async (params: {
 }): Promise<BellResult<ProjectInstall>> =>
 {
   const loadDocument = buildRunDocumentLoader(params.context);
+  const loadToolchains = buildRunToolchainLoader(params.context);
 
   const updated = await updateProjectFiles({
-    loadInputs: () => loadInstallInputs(params.projectFolderPath, params.buildDraft),
+    loadInputs: () =>
+    {
+      return loadInstallInputs({
+        projectFolderPath: params.projectFolderPath,
+        loadFiles: params.loadFiles ?? loadProjectFiles,
+        buildDraft: params.buildDraft,
+      });
+    },
     prepareUpdate: async (inputs): Promise<BellResult<CheckedInstallPlan>> =>
     {
-      const plan = await params.planInstall(inputs, (released) =>
+      const plan = await params.planInstall(inputs, async (released) =>
       {
+        const manifest = await loadMovedDraft(inputs, loadToolchains);
+
+        if (!manifest.success)
+        {
+          return manifest;
+        }
+
         return planResolvedInstall({
           context: params.context,
           loadDocument: loadDocument,
-          inputs: inputs,
+          loadToolchains: loadToolchains,
+          manifest: manifest.value,
+          lockfile: inputs.lockfile,
+          locals: inputs.locals,
           released: released,
         });
       });
@@ -414,8 +497,7 @@ export const installProject = async (params: {
       const report = await loadLockedVersionReport({
         context: params.context,
         loadDocument: loadDocument,
-        lockfile: plan.value.lockfile,
-        root: plan.value.manifest,
+        plan: plan.value,
       });
 
       if (!report.success)
@@ -485,10 +567,21 @@ export const installProject = async (params: {
     return linked;
   }
 
+  const rattleManifestNotice = await updateRattleManifest({
+    project: { folderPath: params.projectFolderPath, manifest: plan.manifest },
+    lockfile: plan.lockfile,
+  });
+
+  if (rattleManifestNotice !== null)
+  {
+    params.context.report({ kind: 'notice', text: rattleManifestNotice });
+  }
+
   return {
     success: true,
     value: {
       previous: previous,
+      pin: plan.manifest.rattle,
       result: {
         packages: plan.lockfile.packages,
         lockfileChanged: lockfileChanged,
@@ -508,27 +601,20 @@ const formatUncheckedPackagesLine = (unchecked: UncheckedPackage[], firstError: 
 
   if (unchecked.length === 1)
   {
-    return `Could not check 1 package for a yank or the platform checks, because its index document did not load: ${names}. ${firstError.message}`;
+    return `Could not check 1 package for a yank or the platform checks, because its document did not load: ${names}. ${firstError.message}`;
   }
 
-  return `Could not check ${unchecked.length} packages for a yank or the platform checks, because their index documents did not load: ${names}. ${firstError.message}`;
+  return `Could not check ${unchecked.length} packages for a yank or the platform checks, because their documents did not load: ${names}. ${firstError.message}`;
 };
 
 const formatWaivedLockedVersionLine = (waived: WaivedLockedVersion): string =>
 {
   const versionText = formatPackageVersionDisplayName(waived.name, waived.version);
+  const refusal = waived.combinationRefusal ?? waived.platformRefusal;
 
-  if (waived.combinationRefusal !== null)
-  {
-    return `${versionText} stands in ${waived.list}: ${formatVersionRefusal(waived.combinationRefusal)}.`;
-  }
-
-  if (waived.platformRefusal === null)
-  {
-    return `The platform accepts ${versionText} now, so it no longer needs its entry in ${waived.list}.`;
-  }
-
-  return `${versionText} stands in ${waived.list}, ${formatVersionRefusal(waived.platformRefusal)}.`;
+  return refusal === null
+    ? `The platform accepts ${versionText} now, so it no longer needs its entry in ${waived.list}.`
+    : `${versionText} stands in ${waived.list}: ${formatVersionRefusal(refusal)}.`;
 };
 
 const formatPassedOverLine = (passed: PassedOverPackage): string =>
@@ -616,21 +702,58 @@ export const formatInstallSummary = (result: InstallResult): string =>
   return lines.join('\n');
 };
 
-export const installCommand: Command<'install', InstallResult> = {
+const buildInstallMove = (move: ProjectMove | undefined, pin: CompilerPin | null): InstallMove =>
+{
+  if (move === undefined)
+  {
+    return { pin: null, hasReplacedLockfile: false };
+  }
+
+  return {
+    pin: move.oldPin === null || pin === null ? null : { oldPin: move.oldPin, newPin: pin },
+    hasReplacedLockfile: move.hasOldLockfile,
+  };
+};
+
+const formatInstallMoveLines = (move: InstallMove): string[] =>
+{
+  const lines: string[] = [];
+
+  if (move.pin !== null)
+  {
+    lines.push(
+      `Moved the pin in ${MANIFEST_FILE_NAME} from the commit ${move.pin.oldPin} to ${move.pin.newPin}, the newest release the registry lists.`,
+    );
+  }
+
+  if (move.hasReplacedLockfile)
+  {
+    lines.push(
+      `Resolved every dependency anew, because ${LOCKFILE_FILE_NAME} had the format bell wrote before version 0.9.0.`,
+    );
+  }
+
+  return lines;
+};
+
+export const installCommand: Command<'install', InstallCommandResult> = {
   run: async (input, context) =>
   {
-    const project = await loadProject(context.cwd);
+    const projectFolderPath = await findProjectFolderPath(context.cwd);
 
-    if (!project.success)
+    if (!projectFolderPath.success)
     {
-      return project;
+      return projectFolderPath;
     }
 
-    const isFrozen = isLockfileFrozen(input.options['frozen-lockfile'], context.env);
+    const lockfileOption = input.options['frozen-lockfile'];
+    const isFrozen = isLockfileFrozen(lockfileOption, context.env);
 
     const installed = await installProject({
       context: context,
-      projectFolderPath: project.value.folderPath,
+      projectFolderPath: projectFolderPath.value,
+      // Only the flag itself replaces a file from before bell 0.9.0, never an environment without CI.
+      loadFiles: lockfileOption === false ? loadProjectFilesToMove : loadProjectFiles,
       buildDraft: (manifest) => manifest,
       planInstall: async (inputs, resolveInstall) =>
       {
@@ -638,7 +761,17 @@ export const installCommand: Command<'install', InstallResult> = {
       },
     });
 
-    return installed.success ? { success: true, value: installed.value.result } : installed;
+    if (!installed.success)
+    {
+      return installed;
+    }
+
+    const { previous, pin, result } = installed.value;
+
+    return { success: true, value: { ...result, move: buildInstallMove(previous.move, pin) } };
   },
-  text: formatInstallSummary,
+  text: (result) =>
+  {
+    return [...formatInstallMoveLines(result.move), formatInstallSummary(result)].join('\n');
+  },
 };

@@ -1,8 +1,6 @@
 # Building
 
-This page explains how `bell build` builds the project and its dependencies with the Rattle compiler.
-
-To build without bootstrapping the compiler yourself, install a prebuilt toolchain of the registry first; see [Toolchains](/docs/toolchains).
+This page explains how `bell build` builds the project and its dependencies with the Rattle compiler, and where the compiler runs.
 
 ## bell build
 
@@ -10,54 +8,68 @@ To build without bootstrapping the compiler yourself, install a prebuilt toolcha
 bell build
 ```
 
-`bell build` derives the arguments from the project and its installed dependencies and runs `rattle build` with them.
+Run it in a project after `bell install`. `bell build` compiles the project and every package it depends on with the toolchain the project pins, and puts the program at `.rattlebell/build/<name>` in the project, with `<name>` the name of the package. A project whose root is a library leaves no program: `bell build` then says that it compiled.
 
-## How bell build finds the compiler
+It proves nothing. [bell prove](/docs/proving) shows the goals that stay open while you write, and [bell check](/docs/checking) gives the verdict.
 
-`bell build` takes the Rattle compiler and the library crates of Rattle from the first of these that applies:
+When the compiler rejects a source, `bell build` ends with `build-failed` and names every error with its package and its place:
 
-1. `RATTLE_HOME`, when it is set: the folder of a Rattle checkout whose compiler you bootstrapped. It stands before any pinned toolchain.
-2. Otherwise the toolchain that [rattlebell.json](/docs/manifest#rattle) pins, from the store. Without a pin it ends with `toolchain-not-pinned`, and with a pin the store does not hold, with `toolchain-not-installed`. The fix of both is `bell toolchain install`, which works on every machine.
+```text
+The compiler rejects the sources of the project:
+  geometry src/lib.rt:9:13: expected `u8`, found `bool`
+```
 
-`bell build` never downloads a compiler on its own: only `bell toolchain install` does.
+While the compiler works, `bell build` passes on each line it prints. See [Commands](/docs/commands#output) for how a terminal shows it.
 
-Rattle runs on x86-64 Linux with AVX2 only. Where the compiler runs depends on the machine:
+## The toolchain
 
-- On x86-64 Linux with AVX2, `bell build` runs the compiler directly.
-- On macOS and on Linux on any other processor, it runs the compiler in Docker; see [Build in Docker](#build-in-docker).
-- On x86-64 Linux without AVX2, and on Windows, it ends with `host-unsupported`. A container shares the processor of the machine, so it brings no AVX2.
+`bell build` takes the toolchain that [rattlebell.json](/docs/manifest#rattle) pins and `rattlebell.lock` locks, from the store. When the store lacks it, `bell build` downloads it first and checks it against the integrity of the lockfile.
 
-While the compiler works, `bell build` says which crate it compiles and passes on each line the compiler prints. See [Commands](/docs/commands#output) for how a terminal shows it.
+Without a pin it ends with `toolchain-not-pinned`, whose fix is `bell toolchain install`, and with a pin the lockfile does not lock, with `toolchain-not-installed`, whose fix is `bell install`. See [Toolchains](/docs/toolchains).
+
+## Where the compiler runs
+
+The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that drives it needs Python 3.11 or later. So the machine decides where they run, in the same way for `bell build`, `bell check`, and `bell prove`:
+
+- On x86-64 Linux with AVX2 and a `python3` of version 3.11 or later on the `PATH`, they run directly, with the rights of your user.
+- On x86-64 Linux with AVX2 and without such a Python, they run in Docker, and a line says so. Where Docker does not answer either, the command ends with `host-unsupported` and names both ways.
+- On macOS and on Linux on any other processor, they run in Docker.
+- On x86-64 Linux without AVX2, and on Windows, the command ends with `host-unsupported`. A container shares the processor of the machine, so it brings no AVX2.
+
+`bell` itself always runs on your machine, on every route.
+
+On either route the tool gets a fixed set of variables, never the environment of your shell. Directly on your machine, `PATH` is the one value it takes from there. So no variable of `bell` reaches it, such as `RATTLEBELL_TOKEN`.
 
 ## Build in Docker
 
-On macOS and on Linux on a processor other than x86-64, `bell build` runs the same compiler with the same arguments in a Docker container, so it leaves the same output as on x86-64 Linux. [bell check](/docs/checking#check-in-docker) and [bell prove](/docs/proving) run Bazel in Docker on the same machines. For all three commands:
+For `bell build`, `bell check`, and `bell prove` in Docker:
 
-- They need Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` they end with `docker-not-found`, and when the engine does not answer, with `docker-not-running`.
-- The container runs as `linux/amd64`, so on Apple silicon and on Arm Linux its programs run under the x86-64 emulation of Docker. `bell build` and `bell check` have run on a Mac with Apple silicon; no run has shown `bell prove` on a Mac, or any of the three on Arm Linux.
-- Each folder of your machine is mounted at the path it has there, so every message names the paths you know.
-- The container runs as your user and group, so the files it writes into the project belong to you.
-- No variable of your shell reaches the container, so no variable of `bell` does, such as `RATTLEBELL_TOKEN`.
+- They need Docker, such as Docker Desktop, with its engine running: without `docker` on the `PATH` they end with `docker-not-found`, and when the engine does not answer, with `docker-not-running`. A container that Docker cannot start ends `bell build` with `build-failed` and the other two with `docker-run-failed`; what Docker printed stands before the error.
+- The container is a public image with Python on Debian, pinned by its digest. It holds no shell, and Docker downloads it on the first run.
+- The container has no network and no capability, its own files are read-only, and it runs as your user and group, so the files it writes belong to you.
+- It mounts two folders of your machine, each at the path it has there: the folder of the toolchain, read-only, and the [work folder of the command](#where-it-keeps-its-files), to which `bell` copied the sources. It sees nothing else of the project, of the store, or of your home folder.
 
-The build needs no image of its own. The container is the public image `gcr.io/distroless/static-debian13`, pinned by the digest of its `linux/amd64` image, which holds no shell and no package manager, and the compiler is mounted into it. It has no network, and it mounts only what the build reads, each read-only: the folder of the compiler, the project, and the crates the project links in `.rattlebell/crates`; and the one folder it writes, `.rattlebell/build`.
+The container runs as `linux/amd64`, so on Apple silicon and on Arm Linux the compiler runs under the x86-64 emulation of Docker. The toolchain has built, proved, and refused in this image on x86-64 Linux; no run has shown it under emulation.
 
-The program it builds is a program for x86-64 Linux, which the machine that built it does not run, and `bell build` says so when it ends.
+The program `bell build` leaves is one for x86-64 Linux on every machine. Where the machine does not run it, `bell build` says so.
 
 ### Faults of the emulation
 
-Two faults of the emulation carry the code `host-unsupported`, in each of the three commands:
+Two faults of the emulation carry the code `host-unsupported`:
 
 - Docker runs no x86-64 program at all, and nothing starts: the container reports `exec format error`. On Linux, register the amd64 emulation with `docker run --privileged --rm tonistiigi/binfmt --install amd64`. On macOS, turn on Rosetta for x86-64/amd64 emulation in the settings of Docker Desktop.
 - A program stops on an instruction the emulated processor lacks, most likely AVX2. On macOS, use Rosetta in Docker Desktop on macOS 15 or later. On Linux, renew the amd64 emulation with the command above, since QEMU emulates AVX2 from version 7.2 on. Otherwise use an x86-64 Linux machine with AVX2.
 
 ## Nothing of a package runs
 
-`bell build` runs the Rattle compiler and nothing else. Rattle has no build scripts and no procedural macros, so a package brings no program that runs while it is built. What the compiler computes at compile time, such as a constant that calls a `const fn` of a dependency, the compiler evaluates itself. `bell` never evaluates the `BUILD.bazel` a package may carry.
+Rattle has no build scripts and no procedural macros, so a package brings no program that runs while it is built. What the compiler computes at compile time, such as a constant that calls a `const fn` of a dependency, the compiler evaluates itself.
 
-## Print the commands
+The compiler still reads the source of every package. What that means for a package you do not trust is on [Security](/docs/security#building-and-proving-a-package).
 
-```sh
-bell build --print
-```
+## Where it keeps its files
 
-With `--print`, `bell build` prints the `rattle build` commands and runs none. Use it to see what a build would do, or to run the compiler yourself. On a machine that builds in Docker, it prints the command the container runs.
+The project holds the program alone, in `.rattlebell/build/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build only compiles what changed. A clone or a pull can therefore not bring files into it. You can remove `.work/` while no `bell build` and no `bell prove` runs; the next one then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
+
+[bell prove](/docs/proving#where-it-keeps-its-files) keeps a folder of its own beside it, and [bell check](/docs/checking#bell-check) works in a new one below `.rattlebell/` of the project on each run. So the three run side by side. Only one `bell build` at a time works on a project: a second one ends with [project-busy](/docs/errors#work-folder-errors) and leaves the work of the first alone.
+
+On an x86-64 Linux machine with 4 CPUs, the first build of a small program with two dependencies took about 0.4 s, and one with nothing changed about 0.1 s.

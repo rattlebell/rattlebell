@@ -1,12 +1,12 @@
+import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { Lockfile } from '@rattlebell/contract/lockfile';
-import type { DependencyListName, Manifest } from '@rattlebell/contract/manifest';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PlatformCheckRefusal } from '@rattlebell/contract/platform-checks';
-import type { ToolchainIdentity } from '@rattlebell/contract/toolchains';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { MANIFEST_FILE_NAME, removeManifestDependencies } from '@rattlebell/contract/manifest';
 import {
   findPackageEntry,
@@ -21,15 +21,16 @@ import type { InstallResult } from './install.ts';
 
 import { isUnsafeList } from '../lib/dependency-lists.ts';
 import { parseDependencyArguments, parsePackageVersionArgument } from '../lib/package-arguments.ts';
+import { loadNearestProjectFiles } from '../lib/project-files.ts';
 import { loadProject } from '../lib/project.ts';
 import {
-  findRefusedPlatformCheck,
+  findRefusedCheck,
   findShownRefusal,
   formatAllowFailedProofCommand,
   formatFailedProof,
 } from '../resolve/failed-proof.ts';
-import { getProjectToolchain } from '../toolchain/host.ts';
 import { formatInstallSummary, installProject } from './install.ts';
+import { buildRunToolchainLoader, loadProjectToolchainEntry } from './toolchain-entry.ts';
 import { buildChangedProjectError, buildUnconfirmedStepError } from './unconfirmed-step.ts';
 
 const FAILED_PROOF_USAGE = 'bell add <name>@<exact version> --allow-failed-proof';
@@ -67,7 +68,7 @@ type ManifestAddition = ManifestAdditionRanges | ManifestAdditionFailedProofs;
 const anyVersionRange = rangeSchema.parse('*');
 
 // A name stands in one of the lists only, so an added dependency leaves the list it stood in.
-const setManifestDependencies = (manifest: Manifest, addition: ManifestAddition): Manifest =>
+const setManifestDependencies = (manifest: ProjectManifest, addition: ManifestAddition): ProjectManifest =>
 {
   const cleared = removeManifestDependencies(manifest, addition.entries.map(([name]) => name));
 
@@ -99,7 +100,7 @@ const buildDraftEntries = (dependencyArguments: DependencyArgument[]): RangeEntr
 // A dependency without a typed range takes the caret range of the version the resolution picked for it.
 const buildSettledEntries = (
   dependencyArguments: DependencyArgument[],
-  packages: Lockfile['packages'],
+  packages: LockfileFormat2['packages'],
 ): RangeEntry[] =>
 {
   return dependencyArguments.map((argument) =>
@@ -153,30 +154,25 @@ const buildBothFlagsError = (): BellError =>
   };
 };
 
-type ShownFailure = {
-  refusal: PlatformCheckRefusal;
-  // The toolchain of the check that refused the version.
-  check: ToolchainIdentity;
-};
-
-const loadShownFailure = async (params: {
+// What failed, as the text the question stands under.
+const loadFailureText = async (params: {
   context: CommandContext;
   argument: PackageVersionArgument;
-  toolchain: ToolchainIdentity | null;
-}): Promise<BellResult<ShownFailure>> =>
+  compiler: CompilerIdentity | null;
+}): Promise<BellResult<string>> =>
 {
   const packages = params.context.registry.packages;
-  const document = await packages.getIndexDocument({ name: params.argument.name });
+  const document = await packages.getPackageDocument({ name: params.argument.name });
 
   if (!document.success)
   {
     return document;
   }
 
-  const check = findRefusedPlatformCheck({
+  const check = findRefusedCheck({
     argument: params.argument,
     document: document.value,
-    toolchain: params.toolchain,
+    compiler: params.compiler,
   });
 
   if (!check.success)
@@ -184,11 +180,10 @@ const loadShownFailure = async (params: {
     return check;
   }
 
-  const run = await packages.getPlatformCheck({
+  const run = await packages.getCheckRun({
     name: params.argument.name,
     version: params.argument.version,
-    rattle: check.value.rattle,
-    target: check.value.target,
+    compiler: formatCompilerKey(check.value.compiler),
   });
 
   if (!run.success)
@@ -205,14 +200,22 @@ const loadShownFailure = async (params: {
     };
   }
 
-  const refusal = findShownRefusal(params.argument, run.value);
+  const answer = findShownRefusal(params.argument, run.value);
 
-  if (!refusal.success)
+  if (!answer.success)
   {
-    return refusal;
+    return answer;
   }
 
-  return { success: true, value: { refusal: refusal.value, check: check.value } };
+  return {
+    success: true,
+    value: formatFailedProof({
+      argument: params.argument,
+      answer: answer.value,
+      checkedCompiler: check.value.compiler,
+      compiler: params.compiler,
+    }),
+  };
 };
 
 // Shows what failed and takes the typed name of the package alone as a yes. There is no way around the question.
@@ -238,7 +241,7 @@ const confirmFailedProof = async (params: {
 
     return {
       success: false,
-      error: { ...unconfirmed, message: `${params.failureText} ${unconfirmed.message}` },
+      error: { ...unconfirmed, message: `${params.failureText}\n${unconfirmed.message}` },
     };
   }
 
@@ -275,30 +278,40 @@ const addFailedProofDependency = async (
     return argument;
   }
 
-  const project = await loadProject(context.cwd);
+  const files = await loadNearestProjectFiles(context.cwd);
 
-  if (!project.success)
+  if (!files.success)
   {
-    return project;
+    return files;
   }
 
-  const toolchain = getProjectToolchain(project.value.manifest);
-  const failure = await loadShownFailure({ context: context, argument: argument.value, toolchain: toolchain });
+  const { project, lockfile } = files.value;
+  const toolchain = await loadProjectToolchainEntry({
+    manifest: project.manifest,
+    lockfile: lockfile,
+    loadToolchains: buildRunToolchainLoader(context),
+  });
 
-  if (!failure.success)
+  if (!toolchain.success)
   {
-    return failure;
+    return toolchain;
+  }
+
+  const failureText = await loadFailureText({
+    context: context,
+    argument: argument.value,
+    compiler: toolchain.value?.compiler ?? null,
+  });
+
+  if (!failureText.success)
+  {
+    return failureText;
   }
 
   const confirmed = await confirmFailedProof({
     context: context,
     argument: argument.value,
-    failureText: formatFailedProof({
-      argument: argument.value,
-      refusal: failure.value.refusal,
-      check: failure.value.check,
-      toolchain: toolchain,
-    }),
+    failureText: failureText.value,
   });
 
   if (!confirmed.success)
@@ -313,12 +326,12 @@ const addFailedProofDependency = async (
 
   const installed = await installProject({
     context: context,
-    projectFolderPath: project.value.folderPath,
+    projectFolderPath: project.folderPath,
     buildDraft: (manifest) => setManifestDependencies(manifest, addition),
     planInstall: async (inputs, resolveInstall) =>
     {
       // The yes covers the failure that was shown, and that one belongs to the pin of its time.
-      if (inputs.draft.rattle !== project.value.manifest.rattle)
+      if (inputs.draft.rattle !== project.manifest.rattle)
       {
         const command = formatAllowFailedProofCommand(argument.value);
 
@@ -366,7 +379,7 @@ export const addCommand: Command<'add', AddResult> = {
     }
 
     const list = input.options.unsafe ? 'unsafeDependencies' : 'dependencies';
-    const buildSettledAddition = (packages: Lockfile['packages']): ManifestAddition =>
+    const buildSettledAddition = (packages: LockfileFormat2['packages']): ManifestAddition =>
     {
       return { list: list, entries: buildSettledEntries(dependencyArguments.value, packages) };
     };

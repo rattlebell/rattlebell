@@ -26,19 +26,15 @@ Set `version` in `apps/cli/package.json` to the new version, and merge it into m
 
 When a command was added, removed, or its summary changed, the table of `README.md` follows `bell --help` in the same pull request, since npm shows the README and cannot run the CLI.
 
-In the same pull request, renew the digest of each image in the table below. Run this command with the image and tag of a row. It names a digest beside `Platform: linux/amd64`; take that digest, never the digest of the index above it:
+In the same pull request, renew the digest in `reference` of `compilerImage` in `src/toolchain/compiler-image.ts`, the image in which `bell build`, `bell check`, and `bell prove` run the compiler in Docker; see [Build in Docker](../../docs/building.md#build-in-docker). Ask its registry for the manifests behind the tag:
 
 ```sh
-docker buildx imagetools inspect <image>:<tag>
+curl -s -H 'Accept: application/vnd.oci.image.index.v1+json' https://gcr.io/v2/distroless/python3-debian13/manifests/latest
 ```
 
-| Serves                                                    | Constant                                                            | Image and tag                              | Run on a Mac before the release, when the digest changed |
-| --------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------- |
-| [Build in Docker](../../docs/building.md#build-in-docker) | `COMPILER_CONTAINER_IMAGE` in `src/toolchain/compiler/container.ts` | `gcr.io/distroless/static-debian13:latest` | `bell build` of an example                               |
+Take the `digest` of the entry whose `platform` is `linux` with the architecture `amd64`, never the digest of the index itself. When it differs from the pinned one, replace it, and run the three commands in an example on a Mac before the release. The image must keep Python 3.11 or later at `pythonPath`.
 
-When a digest differs from the pinned one, replace the constant of its row, then run the command of its row on a Mac before the release.
-
-The [check in Docker](../../docs/checking.md#check-in-docker) keeps its digest, `BAZEL_CONTAINER_IMAGE` in `src/toolchain/bazel/container-plan.ts`: it is that of `ghcr.io/rattlebell/checker:0.1.4`, the last version published. Never delete a version of that image a released CLI pins: every `bell check` in Docker of that CLI would fail.
+Never delete a published version of `ghcr.io/rattlebell/checker`: a `bell` before 0.9.0 runs its `bell check` in Docker in the one it pins, and would fail.
 
 Last in that pull request, write the section of the version into `CHANGELOG.md`, from the root of the repository:
 

@@ -1,3 +1,4 @@
+import type { PackageName } from '@rattlebell/contract/names';
 import type { RattleManifest } from '@rattlebell/contract/rattle-manifest';
 
 import { findPackageEntry, listPackageEntries } from '@rattlebell/contract/names';
@@ -9,28 +10,18 @@ import { formatJsonFileText, parseJsonText } from './json-text.ts';
 // crate name, and no author fills it.
 export const RATTLE_CRATES_FOLDER_PATH = '.rattlebell/rattle';
 
-type RattleManifestWriteNeeded = {
-  kind: 'write';
-  // What saveJsonFile takes: the wanted manifest with its keys in the order bell knows its own file by.
-  manifest: RattleManifest;
+// The path of a crate in the manifest bell writes, relative to the folder of the project.
+export const getRattleCratePath = (crateName: PackageName, rootName: PackageName): string =>
+{
+  return crateName === rootName ? '.' : `${RATTLE_CRATES_FOLDER_PATH}/${crateName}`;
 };
-
-type RattleManifestWriteUnchanged = {
-  kind: 'unchanged';
-};
-
-type RattleManifestWriteKept = {
-  kind: 'kept-of-author';
-};
-
-export type RattleManifestWrite = RattleManifestWriteNeeded | RattleManifestWriteUnchanged | RattleManifestWriteKept;
 
 const hasCrateFoldersOfBell = (manifest: RattleManifest): boolean =>
 {
   return findPackageEntry(manifest.crates, manifest.name) !== null
     && listPackageEntries(manifest.crates).every(([name, crate]) =>
     {
-      return crate.path === (name === manifest.name ? '.' : `${RATTLE_CRATES_FOLDER_PATH}/${name}`);
+      return crate.path === getRattleCratePath(name, manifest.name);
     });
 };
 
@@ -76,26 +67,20 @@ const isFileOfBell = (text: string, wanted: RattleManifest): boolean =>
     && hasLibraryDepsOfBell(manifest.data, wanted);
 };
 
-// Whether an existing file is of bell never rests on its version or its packages, so a new version or a first dependency
-// of the project never makes it one of the author.
+// The manifest to write, or null for a file of the author, which stays. Whether an existing file is of bell never rests
+// on its version or its packages, so a new version or a first dependency of the project never makes it one of the
+// author.
 export const decideRattleManifestWrite = (
   // Null where the project holds no file.
   existingText: string | null,
   wanted: RattleManifest,
-): RattleManifestWrite =>
+): RattleManifest | null =>
 {
   if (existingText !== null && !isFileOfBell(existingText, wanted))
   {
-    return { kind: 'kept-of-author' };
+    return null;
   }
 
   // The schema answers the keys in its own order, by which isFileOfBell reads the file back.
-  const manifest = rattleManifestSchema.parse(wanted);
-
-  if (existingText === formatJsonFileText(manifest))
-  {
-    return { kind: 'unchanged' };
-  }
-
-  return { kind: 'write', manifest: manifest };
+  return rattleManifestSchema.parse(wanted);
 };

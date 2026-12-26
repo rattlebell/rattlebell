@@ -4,7 +4,8 @@ import { rattleManifestSchema } from '@rattlebell/contract/rattle-manifest';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { buildSpecCrate, specProgramProject, specProject } from './spec-project.fixtures.ts';
+import { buildSpecCrate } from '../proof-crate.fixtures.ts';
+import { specProgramProject, specProject } from './spec-project.fixtures.ts';
 import {
   buildProofToolProject,
   buildToolProject,
@@ -131,6 +132,7 @@ describe('isCrateSourcePath', () =>
     'src/usage.md',
     'src/shapes/table.json',
     'src/lib.antt',
+    'src/.banner',
     'specs/Square.antt',
     'lemmas/Square.antt',
     'proofs/shapes/Square.antt',
@@ -151,6 +153,7 @@ describe('isCrateSourcePath', () =>
     'BUILD.bazel',
     'tests/lib.rt',
     'srcs/square.rt',
+    'proofs/.Draft.antt',
   ])('leaves out %s', (relativePath) =>
   {
     expect(isCrateSourcePath({ rootFilePath: 'src/lib.rt' }, relativePath)).toBe(false);

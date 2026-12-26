@@ -8,13 +8,16 @@ import {
   compilerProofKitFixtureEntries,
 } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import { compilerPinSchema } from '@rattlebell/contract/compilers';
+import { buildSpecFoundationCompiler, SPEC_FOUNDATION_VERSION } from '@rattlebell/contract/compilers.fixtures';
 import { buildSpecImportedToolchain, SPEC_COMPILER_INTEGRITY } from '@rattlebell/contract/listed-toolchains.fixtures';
 
 export const specBuildBytes = buildZstdArchive(compilerBuildFixtureEntries);
 export const specProofKitBytes = buildZstdArchive(compilerProofKitFixtureEntries);
 
-// The release of the two archives as a lockfile locks it.
+export const SPEC_PIN = compilerPinSchema.parse(`rattle-foundation@${SPEC_FOUNDATION_VERSION}`);
+
+// The release of the two archives as a lockfile locks it for SPEC_PIN.
 export const specLockedRelease: LockedRelease = {
   compiler: buildSpecFoundationCompiler(),
   compilerIntegrity: SPEC_COMPILER_INTEGRITY,

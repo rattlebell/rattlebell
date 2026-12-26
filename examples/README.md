@@ -26,11 +26,13 @@ cd ../bell_example_app
 bell publish --dry-run
 bell publish
 
+bell toolchain install
 bell install
 bell build
+bell check
 ```
 
-`bell publish --dry-run` lists the files the tarball takes. `bell install` fetches `bell_example_shout` and `bell_example_greeting` back from the registry and writes `rattlebell.lock` and `.rattlebell/`, which `examples/.gitignore` keeps out of git. `bell build` prints the path of the program it built; run it, and its exit code is `10`.
+`bell publish --dry-run` lists the files the tarball takes. `bell toolchain install` pins the newest release of the compiler the stage lists, as `rattle` in the `rattlebell.json` of the app. The pin belongs to that stage, so do not commit it. `bell install` fetches `bell_example_shout` and `bell_example_greeting` back from the registry and writes `rattlebell.lock`, `Rattle.json`, and `.rattlebell/`, which `examples/.gitignore` keeps out of git. `bell build` prints the path of the program it built; run it, and its exit code is `10`. `bell check` accepts the three packages.
 
 `bell install` takes only versions the platform accepted, so it fails with `version-not-accepted` until the stage accepted `bell_example_shout` and `bell_example_greeting`, the first together with the version of the second it installs. On a stage that does not check them, add both to `unsafeDependencies` of the app in one command in place of `bell install`, since a package below an unsafe one needs an entry of its own:
 

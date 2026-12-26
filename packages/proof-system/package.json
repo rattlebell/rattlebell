@@ -6,8 +6,11 @@
   "type": "module",
   "exports": {
     "./cargo-rattle": "./src/cargo-rattle.ts",
+    "./proof-crate.fixtures": "./src/proof-crate.fixtures.ts",
     "./proof-project": "./src/proof-project.ts",
-    "./proof-system": "./src/proof-system.ts"
+    "./proof-system": "./src/proof-system.ts",
+    "./rattle-project": "./src/rattle-project.ts",
+    "./tool-python": "./src/tool-python.ts"
   },
   "scripts": {
     "typecheck": "tsc --project tsconfig.json",

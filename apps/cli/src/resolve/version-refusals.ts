@@ -1,18 +1,13 @@
-import type { IndexDocument, IndexVersion, UnacceptedVersionPlatformState } from '@rattlebell/contract/index-document';
-import type { Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest, ManifestDependencyLists, WaivingListName } from '@rattlebell/contract/manifest';
+import type { DependencyCombination } from '@rattlebell/contract/checks';
+import type { CompilerIdentity } from '@rattlebell/contract/compilers';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { ManifestDependencyLists, ProjectManifest, WaivingListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { DependencyCombination } from '@rattlebell/contract/platform-checks';
-import type { RattleRevision, ToolchainIdentity } from '@rattlebell/contract/toolchains';
+import type { PackageDocument, PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
 import type { Version } from '@rattlebell/contract/versions';
 import type { MissingCombination } from '@rattlebell/resolver/search';
 
-import {
-  getVersionPlatformJudgment,
-  getVersionPlatformState,
-  isVersionResolvable,
-  listAcceptedCombinations,
-} from '@rattlebell/contract/index-document';
+import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { findDependencyList } from '@rattlebell/contract/manifest';
 import {
   findPackageEntry,
@@ -20,9 +15,13 @@ import {
   getPackageScope,
   listPackageEntries,
 } from '@rattlebell/contract/names';
+import {
+  getVersionCheckJudgment,
+  isVersionResolvable,
+  listCountingCombinations,
+} from '@rattlebell/contract/package-document';
 
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
-import { getProjectToolchain } from '../toolchain/host.ts';
 
 type VersionRefusalYanked = {
   kind: 'yanked';
@@ -34,22 +33,25 @@ export type VersionRefusalTooYoung = {
   comesOfAgeAt: string;
 };
 
-type VersionRefusalNotAcceptedOtherRattle = {
+// Every state of a version but accepted holds it back.
+type HeldBackState = Exclude<VersionCheckJudgment['state'], 'accepted'>;
+
+type VersionRefusalNotAcceptedOtherCompiler = {
   kind: 'not-accepted';
   state: 'accepted-elsewhere';
-  acceptedRattle: RattleRevision;
-  // The Rattle the version was judged for.
-  judgedRattle: RattleRevision;
+  acceptedCompiler: CompilerIdentity;
+  // The compiler the version was judged for.
+  judgedCompiler: CompilerIdentity;
 };
 
 type VersionRefusalNotAcceptedState = {
   kind: 'not-accepted';
-  state: Exclude<UnacceptedVersionPlatformState, 'accepted-elsewhere'>;
+  state: Exclude<HeldBackState, 'accepted-elsewhere'>;
 };
 
-export type VersionRefusalNotAccepted = VersionRefusalNotAcceptedOtherRattle | VersionRefusalNotAcceptedState;
+export type VersionRefusalNotAccepted = VersionRefusalNotAcceptedOtherCompiler | VersionRefusalNotAcceptedState;
 
-// The index document of the package holds no entry for the version.
+// The document of the package holds no entry for the version.
 type VersionRefusalNotListed = {
   kind: 'not-listed';
 };
@@ -66,7 +68,7 @@ type VersionRefusalCombinationsUnlisted = {
 // Why the platform lets a version into no graph.
 export type AcceptanceRefusal = VersionRefusalNotAccepted | VersionRefusalCombinationsUnlisted;
 
-// Why the index document offers no version: it lists none, or it lists one that is unpublished.
+// Why the document of a package offers no version: it lists none, or it lists one that is unpublished.
 export type UnavailableVersionRefusal = VersionRefusalNotListed | VersionRefusalUnpublished;
 
 // Why a published version that satisfies the ranges is no candidate.
@@ -87,11 +89,13 @@ export type RefusedVersion<TRefusal extends VersionRefusal> = {
   reason: TRefusal;
 };
 
-// What decides whether a version is a candidate, beside its index document.
+// What decides whether a version is a candidate, beside its entry in the document of its package.
 export type CandidateContext = {
-  root: Manifest;
+  root: ProjectManifest;
+  // The one the project locks, whose answer counts first; null for a project without a pin.
+  compiler: CompilerIdentity | null;
   now: Date;
-  locked: Lockfile | null;
+  locked: LockfileFormat2 | null;
 };
 
 const MILLISECONDS_PER_HOUR = 3_600_000;
@@ -100,14 +104,23 @@ const MILLISECONDS_PER_HOUR = 3_600_000;
 const COMBINATION_MAX_COUNT = 5;
 const COMBINED_DEPENDENCY_MAX_COUNT = 3;
 
-// As many digits of a commit as git shows at least.
-const SHORT_REVISION_LENGTH = 7;
-
-const unacceptedPlatformStateTexts: Record<VersionRefusalNotAcceptedState['state'], string> = {
-  'pending': 'pending at the platform',
-  'refused': 'refused at the platform',
+const heldBackStateTexts: Record<VersionRefusalNotAcceptedState['state'], string> = {
+  'pending': 'its check at the platform still runs',
+  'not-checked': 'the platform has not checked it, and checks it only when somebody asks',
+  'refused': 'the platform refused its proof',
+  'uncheckable': 'the platform cannot check it, which is no fault found in it',
   'undecided': 'undecided at the platform',
-  'not-checked': 'not checked by its registry',
+};
+
+// The lists of the root whose entry takes a version in the state. A person who allowed a failed proof saw it, so that
+// entry still holds while the version is checked anew, but it says nothing of a version the platform cannot check.
+const liftingListsByState: Record<HeldBackState, WaivingListName[]> = {
+  'pending': ['unsafeDependencies', 'failedProofDependencies'],
+  'not-checked': ['unsafeDependencies', 'failedProofDependencies'],
+  'refused': ['failedProofDependencies'],
+  'uncheckable': ['unsafeDependencies'],
+  'undecided': ['unsafeDependencies', 'failedProofDependencies'],
+  'accepted-elsewhere': ['unsafeDependencies', 'failedProofDependencies'],
 };
 
 // The entries of minimumReleaseAgeExclude that each admit the package.
@@ -120,7 +133,7 @@ export const listReleaseAgeExclusions = (name: PackageName): string[] =>
 
 // null when the minimum release age of the root admits the version already.
 export const findReleaseAgeRefusal = (params: {
-  root: Manifest;
+  root: ProjectManifest;
   now: Date;
   name: PackageName;
   publishedAt: string;
@@ -144,15 +157,14 @@ export const findReleaseAgeRefusal = (params: {
   return { kind: 'too-young', comesOfAgeAt: new Date(comesOfAgeAtMs).toISOString() };
 };
 
-// The one rule of the platform for a version: null only when the platform accepted it with the toolchain, or without
-// one, with the toolchain of its newest answer.
-export const findPlatformRefusal = (params: {
-  document: IndexDocument;
-  version: IndexVersion;
-  toolchain: ToolchainIdentity | null;
-}): VersionRefusalNotAccepted | null =>
+// The one rule of the platform for a version: null only when the platform accepted it with the compiler, or without one,
+// with the compiler of the answer that counts for a reader without a pin.
+export const findPlatformRefusal = (
+  version: PackageVersion,
+  compiler: CompilerIdentity | null,
+): VersionRefusalNotAccepted | null =>
 {
-  const judgment = getVersionPlatformJudgment(params.document, params.version, params.toolchain);
+  const judgment = getVersionCheckJudgment(version, compiler);
 
   switch (judgment.state)
   {
@@ -162,11 +174,12 @@ export const findPlatformRefusal = (params: {
       return {
         kind: 'not-accepted',
         state: judgment.state,
-        acceptedRattle: judgment.check.rattle,
-        judgedRattle: judgment.judgedToolchain.rattle,
+        acceptedCompiler: judgment.check.compiler,
+        judgedCompiler: judgment.judgedCompiler,
       };
     case 'pending':
     case 'refused':
+    case 'uncheckable':
     case 'undecided':
     case 'not-checked':
       return { kind: 'not-accepted', state: judgment.state };
@@ -174,26 +187,23 @@ export const findPlatformRefusal = (params: {
 };
 
 // Why the platform lets the version into no graph at all, whatever the graph holds.
-export const findAcceptanceRefusal = (params: {
-  document: IndexDocument;
-  version: IndexVersion;
-  toolchain: ToolchainIdentity | null;
-}): AcceptanceRefusal | null =>
+export const findAcceptanceRefusal = (
+  version: PackageVersion,
+  compiler: CompilerIdentity | null,
+): AcceptanceRefusal | null =>
 {
-  const platformRefusal = findPlatformRefusal(params);
+  const platformRefusal = findPlatformRefusal(version, compiler);
 
   if (platformRefusal !== null)
   {
     return platformRefusal;
   }
 
-  return listAcceptedCombinations(params.version, params.toolchain).length === 0
-    ? { kind: 'combinations-unlisted' }
-    : null;
+  return listCountingCombinations(version, compiler).length === 0 ? { kind: 'combinations-unlisted' } : null;
 };
 
 // The list whose entry waives the platform rule for the name, null for a name without such an entry. Which versions the
-// entry lifts is the business of isIndexVersionWaived.
+// entry lifts is the business of isVersionWaived.
 export const findWaivingList = (root: ManifestDependencyLists, name: PackageName): WaivingListName | null =>
 {
   const list = findDependencyList(root, name);
@@ -203,51 +213,54 @@ export const findWaivingList = (root: ManifestDependencyLists, name: PackageName
 
 // The one judge of what an entry of the root lifts. That an accepted version needs no waiver is the business of
 // findAcceptanceRefusal, so a package without an entry stays bound by its accepted combinations.
-export const isIndexVersionWaived = (params: {
-  root: Pick<Manifest, 'rattle'> & ManifestDependencyLists;
+export const isVersionWaived = (params: {
+  root: ManifestDependencyLists;
+  compiler: CompilerIdentity | null;
   name: PackageName;
-  document: IndexDocument;
-  version: IndexVersion;
+  version: PackageVersion;
 }): boolean =>
 {
-  switch (findWaivingList(params.root, params.name))
+  const list = findWaivingList(params.root, params.name);
+
+  if (list === null)
   {
-    case null:
-      return false;
-    case 'unsafeDependencies':
-      return getVersionPlatformState(params.document, params.version, getProjectToolchain(params.root)) !== 'refused';
-    case 'failedProofDependencies':
-      return findPackageEntry(params.root.failedProofDependencies, params.name) === params.version.version;
+    return false;
   }
+
+  if (
+    list === 'failedProofDependencies'
+    && findPackageEntry(params.root.failedProofDependencies, params.name) !== params.version.version
+  )
+  {
+    return false;
+  }
+
+  const refusal = findPlatformRefusal(params.version, params.compiler);
+
+  return refusal === null || liftingListsByState[refusal.state].includes(list);
 };
 
 // null also for a version the entry of its name in the root lifts.
 export const findBindingAcceptanceRefusal = (params: {
-  root: Manifest;
+  root: ManifestDependencyLists;
+  compiler: CompilerIdentity | null;
   name: PackageName;
-  document: IndexDocument;
-  version: IndexVersion;
+  version: PackageVersion;
 }): AcceptanceRefusal | null =>
 {
-  if (isIndexVersionWaived(params))
-  {
-    return null;
-  }
-
-  return findAcceptanceRefusal({
-    document: params.document,
-    version: params.version,
-    toolchain: getProjectToolchain(params.root),
-  });
+  return isVersionWaived(params) ? null : findAcceptanceRefusal(params.version, params.compiler);
 };
 
-// The list whose entry lets in one of the versions held back: an entry of unsafeDependencies takes no refused version,
-// so it helps only where another one stands among them.
+// The list whose entry lets in one of the versions held back: failedProofDependencies only where unsafeDependencies
+// takes none of them.
 export const getHelpingList = (heldBack: RefusedVersion<VersionRefusal>[]): WaivingListName =>
 {
-  const areAllRefused = heldBack.every(({ reason }) => reason.kind === 'not-accepted' && reason.state === 'refused');
+  const isUnsafeHelping = heldBack.some(({ reason }) =>
+  {
+    return reason.kind !== 'not-accepted' || liftingListsByState[reason.state].includes('unsafeDependencies');
+  });
 
-  return areAllRefused ? 'failedProofDependencies' : 'unsafeDependencies';
+  return isUnsafeHelping ? 'unsafeDependencies' : 'failedProofDependencies';
 };
 
 export const isCombinationRefusal = (refusal: VersionRefusal): refusal is CombinationRefusal =>
@@ -257,7 +270,7 @@ export const isCombinationRefusal = (refusal: VersionRefusal): refusal is Combin
 
 // An unpublished version keeps its entry and its checks, so its platform state says nothing against it.
 export const findUnavailableVersionRefusal = (
-  indexed: IndexVersion | null,
+  indexed: PackageVersion | null,
 ): UnavailableVersionRefusal | null =>
 {
   if (indexed === null)
@@ -304,22 +317,19 @@ export const formatMissingCombination = (missing: MissingCombination): string =>
   } only with ${alternativesText}`;
 };
 
-export const formatRattle = (rattle: RattleRevision): string =>
-{
-  return `Rattle ${rattle.slice(0, SHORT_REVISION_LENGTH)}`;
-};
-
 const formatPlatformRefusal = (refusal: VersionRefusalNotAccepted): string =>
 {
   if (refusal.state !== 'accepted-elsewhere')
   {
-    return unacceptedPlatformStateTexts[refusal.state];
+    return heldBackStateTexts[refusal.state];
   }
 
-  return `proved with ${formatRattle(refusal.acceptedRattle)}, this project uses ${formatRattle(refusal.judgedRattle)}`;
+  return `proved with ${formatCompilerText(refusal.acceptedCompiler)}, this project uses ${
+    formatCompilerText(refusal.judgedCompiler)
+  }`;
 };
 
-// The version was judged for the toolchain of the project.
+// The version was judged for the compiler of the project.
 export const formatVersionRefusal = (refusal: VersionRefusal): string =>
 {
   switch (refusal.kind)
@@ -346,7 +356,7 @@ export const formatRefusedVersion = (refused: RefusedVersion<VersionRefusal>): s
   return `${refused.version} (${formatVersionRefusal(refused.reason)})`;
 };
 
-// The version was judged for a Rattle the project does not use yet, so the text does not say that it does.
+// The version was judged for a compiler the project does not use yet, so the text does not say that it does.
 export const formatUnprovedVersion = (refused: RefusedVersion<VersionRefusal>): string =>
 {
   const refusal = refused.reason;
@@ -356,8 +366,8 @@ export const formatUnprovedVersion = (refused: RefusedVersion<VersionRefusal>): 
     return formatRefusedVersion(refused);
   }
 
-  return `${refused.version} (proved with ${formatRattle(refusal.acceptedRattle)}, not with ${
-    formatRattle(refusal.judgedRattle)
+  return `${refused.version} (proved with ${formatCompilerText(refusal.acceptedCompiler)}, not with ${
+    formatCompilerText(refusal.judgedCompiler)
   })`;
 };
 
@@ -367,12 +377,12 @@ export const formatRefusedVersions = (versions: RefusedVersion<VersionRefusal>[]
 };
 
 // null for a version the document does not list.
-export const findIndexVersion = (document: IndexDocument, version: Version): IndexVersion | null =>
+export const findListedVersion = (document: PackageDocument, version: Version): PackageVersion | null =>
 {
   return document.versions.find((candidate) => candidate.version === version) ?? null;
 };
 
-export const listPublishedVersions = (document: IndexDocument): IndexVersion[] =>
+export const listPublishedVersions = (document: PackageDocument): PackageVersion[] =>
 {
   return document.versions.filter((version) => version.state === 'published');
 };
@@ -382,8 +392,7 @@ export const listPublishedVersions = (document: IndexDocument): IndexVersion[] =
 export const findCandidateRefusal = (params: {
   context: CandidateContext;
   name: PackageName;
-  document: IndexDocument;
-  version: IndexVersion;
+  version: PackageVersion;
 }): CandidateRefusal | null =>
 {
   const lockedVersion = findLockedRegistryPackage(params.context.locked, params.name)?.version;
@@ -396,8 +405,8 @@ export const findCandidateRefusal = (params: {
 
   const acceptanceRefusal = findBindingAcceptanceRefusal({
     root: params.context.root,
+    compiler: params.context.compiler,
     name: params.name,
-    document: params.document,
     version: params.version,
   });
 
@@ -417,16 +426,11 @@ export const findCandidateRefusal = (params: {
 export const listCandidateVersions = (params: {
   context: CandidateContext;
   name: PackageName;
-  document: IndexDocument;
-}): IndexVersion[] =>
+  document: PackageDocument;
+}): PackageVersion[] =>
 {
   return listPublishedVersions(params.document).filter((version) =>
   {
-    return findCandidateRefusal({
-      context: params.context,
-      name: params.name,
-      document: params.document,
-      version: version,
-    }) === null;
+    return findCandidateRefusal({ context: params.context, name: params.name, version: version }) === null;
   });
 };

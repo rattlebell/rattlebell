@@ -1,16 +1,16 @@
 import type { AskPerson, CommandContext, CommandEvent, ReportCommandEvent } from '../command.ts';
+import type { CompilerStore } from '../lib/compiler-store.ts';
 import type { CredentialsStore } from '../lib/credentials.ts';
 import type { PackageStore } from '../lib/store.ts';
-import type { ProofKitStore, ToolchainStore } from '../lib/toolchain-store.ts';
 
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { vi } from 'vitest';
 
+import { createCompilerStore } from '../lib/compiler-store.ts';
 import { createCredentialsStore } from '../lib/credentials.ts';
 import { createPackageStore } from '../lib/store.ts';
-import { createProofKitStore, createToolchainStore } from '../lib/toolchain-store.ts';
 
 export const SPEC_REGISTRY_URL = 'https://r.test';
 
@@ -21,6 +21,11 @@ const readFixedSpecTime = (): Date =>
   return new Date('2026-01-01T00:00:00.000Z');
 };
 
+const refuseSpecPythonProbe = (): Promise<never> =>
+{
+  return Promise.reject(new Error('bell asks no Python of a machine that runs the compiler in a container.'));
+};
+
 // A machine that runs the Rattle compiler.
 export const SPEC_SUPPORTED_HOST: CommandContext['host'] = {
   platform: 'linux',
@@ -29,6 +34,7 @@ export const SPEC_SUPPORTED_HOST: CommandContext['host'] = {
   {
     return Promise.resolve('processor\t: 0\nflags\t\t: fpu sse2 avx avx2\n');
   },
+  loadPythonProbe: () => Promise.resolve({ kind: 'found', executablePath: '/usr/bin/python3' }),
   user: { userId: 1000, groupId: 1000 },
 };
 
@@ -37,6 +43,7 @@ export const SPEC_CONTAINER_HOST: CommandContext['host'] = {
   platform: 'darwin',
   arch: 'arm64',
   loadCpuInfoText: () => Promise.resolve(null),
+  loadPythonProbe: refuseSpecPythonProbe,
   user: { userId: 501, groupId: 20 },
 };
 
@@ -45,7 +52,14 @@ export const SPEC_UNSUPPORTED_HOST: CommandContext['host'] = {
   platform: 'darwin',
   arch: 'arm64',
   loadCpuInfoText: () => Promise.resolve(null),
+  loadPythonProbe: refuseSpecPythonProbe,
   user: null,
+};
+
+// For a command that runs no compiler.
+const refuseSpecProofSystem = (): never =>
+{
+  throw new Error('The spec gave no proof system.');
 };
 
 // The context of a command spec: every request of the registry client and of context.fetch goes to the fetch given.
@@ -58,8 +72,8 @@ export const buildSpecCommandContextFromFetch = (params: {
   registryUrl?: string;
   fetch: typeof fetch;
   store?: PackageStore;
-  toolchains?: ToolchainStore;
-  proofKits?: ProofKitStore | undefined;
+  compilers?: CompilerStore;
+  buildProofSystem?: CommandContext['buildProofSystem'];
   host?: CommandContext['host'] | undefined;
   token?: string | null;
   credentials?: CredentialsStore;
@@ -80,8 +94,8 @@ export const buildSpecCommandContextFromFetch = (params: {
     fetch: params.fetch,
     credentials: params.credentials ?? createCredentialsStore('/nowhere/credentials.json'),
     store: params.store ?? createPackageStore('/nowhere/store'),
-    toolchains: params.toolchains ?? createToolchainStore('/nowhere/toolchains'),
-    proofKits: params.proofKits ?? createProofKitStore('/nowhere/proof-kits'),
+    compilers: params.compilers ?? createCompilerStore('/nowhere/compilers'),
+    buildProofSystem: params.buildProofSystem ?? refuseSpecProofSystem,
     host: params.host ?? SPEC_SUPPORTED_HOST,
     now: params.now ?? readFixedSpecTime,
     report: params.report,

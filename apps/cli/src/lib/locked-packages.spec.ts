@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { lockfileSchema } from '@rattlebell/contract/lockfile';
+import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 
 import {
   collectReachableNames,
@@ -9,8 +9,8 @@ import {
   listPackageChanges,
 } from './locked-packages.ts';
 
-const lockfile = lockfileSchema.parse({
-  formatVersion: 1,
+const lockfile = lockfileFormat2Schema.parse({
+  formatVersion: 2,
   packages: {
     json: { source: 'registry', version: '1.4.0', integrity: `sha256-${'A'.repeat(43)}=`, dependencies: [] },
     file_path: { source: 'path', path: 'vendor/file_path', dependencies: [] },
@@ -54,8 +54,8 @@ describe('collectReachableNames', () =>
 describe('listPackageChanges', () =>
 {
   const integrity = `sha256-${'A'.repeat(43)}=`;
-  const previous = lockfileSchema.parse({
-    formatVersion: 1,
+  const previous = lockfileFormat2Schema.parse({
+    formatVersion: 2,
     packages: {
       http: { source: 'registry', version: '1.0.0', integrity: integrity, dependencies: [] },
       json: { source: 'registry', version: '1.4.0', integrity: integrity, dependencies: [] },
@@ -63,8 +63,8 @@ describe('listPackageChanges', () =>
       file_path: { source: 'registry', version: '2.0.0', integrity: integrity, dependencies: [] },
     },
   });
-  const took = lockfileSchema.parse({
-    formatVersion: 1,
+  const took = lockfileFormat2Schema.parse({
+    formatVersion: 2,
     packages: {
       http: { source: 'registry', version: '1.1.0', integrity: integrity, dependencies: [] },
       json: { source: 'registry', version: '1.4.0', integrity: integrity, dependencies: [] },

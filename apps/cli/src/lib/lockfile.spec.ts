@@ -3,14 +3,19 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
-import { lockfileSchema } from '@rattlebell/contract/lockfile';
-import { manifestSchema } from '@rattlebell/contract/manifest';
+import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
+import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { UPDATE_FIX } from '@rattlebell/contract/site';
 
 import type { LocalPackage } from '../resolve/resolve.ts';
 
+import { getSpecError } from '../testing/bell-result.ts';
+import { SPEC_PIN, specLockedRelease } from '../testing/compiler-release.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadLockfile, saveLockfile, validateFrozenLockfile } from './lockfile.ts';
 
@@ -20,9 +25,9 @@ const buildManifest = (
   name: string,
   dependencies: Record<string, unknown>,
   overrides: Record<string, string> = {},
-): Manifest =>
+): ProjectManifest =>
 {
-  return manifestSchema.parse({
+  return projectManifestSchema.parse({
     name: name,
     version: '1.0.0',
     description: `The package ${name}.`,
@@ -45,14 +50,16 @@ const fittingPackages = {
 const validateFittingProjectWith = (params: {
   packages?: Record<string, unknown>;
   lockedOverrides?: Record<string, string>;
-  rootManifest?: Manifest;
+  toolchain?: LockedCompilerToolchain | undefined;
+  rootManifest?: ProjectManifest;
   locals?: Record<string, LocalPackage>;
 }): string | null =>
 {
   const locals = params.locals ?? fittingLocals;
   const error = validateFrozenLockfile({
-    lockfile: lockfileSchema.parse({
-      formatVersion: 1,
+    lockfile: lockfileFormat2Schema.parse({
+      formatVersion: 2,
+      toolchain: params.toolchain,
       overrides: params.lockedOverrides,
       packages: params.packages ?? fittingPackages,
     }),
@@ -83,7 +90,7 @@ describe('loadLockfile', () =>
   it('reads back the lockfile saveLockfile wrote', async () =>
   {
     const folderPath = await createTemporaryFolder();
-    const lockfile = lockfileSchema.parse({ formatVersion: 1, packages: fittingPackages });
+    const lockfile = lockfileFormat2Schema.parse({ formatVersion: 2, packages: fittingPackages });
 
     expect(await saveLockfile({ projectFolderPath: folderPath, lockfile: lockfile })).toEqual({
       success: true,
@@ -100,7 +107,7 @@ describe('loadLockfile', () =>
     const folderPath = await createTemporaryFolder();
     const filePath = join(folderPath, 'rattlebell.lock');
 
-    await writeFile(filePath, '{ "formatVersion": 1,');
+    await writeFile(filePath, '{ "formatVersion": 2,');
 
     const outcome = await loadLockfile(folderPath);
 
@@ -114,13 +121,40 @@ describe('loadLockfile', () =>
     const folderPath = await createTemporaryFolder();
     const filePath = join(folderPath, 'rattlebell.lock');
 
-    await writeFile(filePath, '{ "formatVersion": 2, "packages": {} }');
+    await writeFile(filePath, '{ "formatVersion": 2, "packages": [] }');
 
     const outcome = await loadLockfile(folderPath);
 
     expect(outcome.success === false && outcome.error.code).toBe('invalid-lockfile');
     expect(outcome.success === false && outcome.error.message).toContain(filePath);
-    expect(outcome.success === false && outcome.error.message).toContain('formatVersion: ');
+    expect(outcome.success === false && outcome.error.message).toContain('packages: ');
+  });
+
+  it.each([
+    {
+      title: 'the format of bell before 0.9.0',
+      formatVersion: 1,
+      messagePart: 'has the format 1, which bell wrote before version 0.9.0',
+      fixPart: 'bell install --no-frozen-lockfile',
+    },
+    {
+      title: 'the format of a newer bell',
+      formatVersion: 3,
+      messagePart: 'has the format 3, written by a newer bell',
+      fixPart: UPDATE_FIX,
+    },
+  ])('answers invalid-lockfile with what to run for $title', async (testCase) =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const filePath = join(folderPath, 'rattlebell.lock');
+
+    await writeFile(filePath, JSON.stringify({ formatVersion: testCase.formatVersion, packages: {} }));
+
+    const error = getSpecError(await loadLockfile(folderPath));
+
+    expect(error.code).toBe('invalid-lockfile');
+    expect(error.message).toContain(`${filePath} ${testCase.messagePart}`);
+    expect(error.fix).toContain(testCase.fixPart);
   });
 });
 
@@ -130,21 +164,21 @@ describe('saveLockfile', () =>
   {
     const sortedFolderPath = await createTemporaryFolder();
     const shuffledFolderPath = await createTemporaryFolder();
-    const sortedLockfile = lockfileSchema.parse({
-      formatVersion: 1,
+    const sortedLockfile = lockfileFormat2Schema.parse({
+      formatVersion: 2,
       packages: {
         alpha: { source: 'registry', version: '1.0.0', integrity: INTEGRITY, dependencies: ['beta', 'gamma'] },
         beta: { source: 'path', path: 'vendor/beta', dependencies: [] },
         gamma: { source: 'registry', version: '2.0.0', integrity: INTEGRITY, dependencies: [] },
       },
     });
-    const shuffledLockfile = lockfileSchema.parse({
+    const shuffledLockfile = lockfileFormat2Schema.parse({
       packages: {
         gamma: { dependencies: [], integrity: INTEGRITY, version: '2.0.0', source: 'registry' },
         beta: { dependencies: [], path: 'vendor/beta', source: 'path' },
         alpha: { dependencies: ['gamma', 'beta'], integrity: INTEGRITY, version: '1.0.0', source: 'registry' },
       },
-      formatVersion: 1,
+      formatVersion: 2,
     });
 
     await saveLockfile({ projectFolderPath: sortedFolderPath, lockfile: sortedLockfile });
@@ -154,14 +188,14 @@ describe('saveLockfile', () =>
     const shuffledText = await readFile(join(shuffledFolderPath, 'rattlebell.lock'), 'utf8');
 
     expect(shuffledText).toBe(sortedText);
-    expect(sortedText).toBe(`${JSON.stringify({ formatVersion: 1, packages: sortedLockfile.packages }, null, 2)}\n`);
+    expect(sortedText).toBe(`${JSON.stringify({ formatVersion: 2, packages: sortedLockfile.packages }, null, 2)}\n`);
   });
 
   it('writes non-empty overrides sorted between formatVersion and packages, and reads them back', async () =>
   {
     const folderPath = await createTemporaryFolder();
-    const lockfile = lockfileSchema.parse({
-      formatVersion: 1,
+    const lockfile = lockfileFormat2Schema.parse({
+      formatVersion: 2,
       overrides: { text: '^3.0.0', json: '^2.0.0' },
       packages: fittingPackages,
     });
@@ -171,12 +205,46 @@ describe('saveLockfile', () =>
     const text = await readFile(join(folderPath, 'rattlebell.lock'), 'utf8');
     const outcome = await loadLockfile(folderPath);
 
-    expect(text).toMatch(/^\{\n {2}"formatVersion": 1,\n {2}"overrides": \{/u);
+    expect(text).toMatch(/^\{\n {2}"formatVersion": 2,\n {2}"overrides": \{/u);
     expect(text).toContain(`"overrides": {
     "json": "^2.0.0",
     "text": "^3.0.0"
   },`);
     expect(outcome.success && outcome.value).toEqual(lockfile);
+  });
+
+  it('writes the toolchain last, its fields in the order of the schema, whatever the order it was given', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const { compiler, compilerIntegrity, buildIntegrity, proofKitIntegrity } = specLockedRelease;
+    const shuffledToolchain: LockedCompilerToolchain = {
+      proofKitIntegrity: proofKitIntegrity,
+      buildIntegrity: buildIntegrity,
+      compilerIntegrity: compilerIntegrity,
+      compiler: buildSpecFoundationCompiler(),
+    };
+
+    await saveLockfile({
+      projectFolderPath: folderPath,
+      lockfile: { toolchain: shuffledToolchain, packages: {}, formatVersion: 2 },
+    });
+
+    expect(await readFile(join(folderPath, 'rattlebell.lock'), 'utf8')).toBe(`{
+  "formatVersion": 2,
+  "packages": {},
+  "toolchain": {
+    "compiler": {
+      "distribution": "rattle-foundation",
+      "version": "${compiler.version}",
+      "commit": "${compiler.commit}",
+      "target": "x86_64-linux"
+    },
+    "compilerIntegrity": "${compilerIntegrity}",
+    "buildIntegrity": "${buildIntegrity}",
+    "proofKitIntegrity": "${proofKitIntegrity}"
+  }
+}
+`);
   });
 });
 
@@ -189,7 +257,11 @@ describe('validateFrozenLockfile', () =>
 
   it('answers lockfile-frozen when the project has no lockfile', () =>
   {
-    const error = validateFrozenLockfile({ lockfile: null, rootManifest: rootManifest, locals: {} });
+    const error = validateFrozenLockfile({
+      lockfile: null,
+      rootManifest: rootManifest,
+      locals: {},
+    });
 
     expect(error?.code).toBe('lockfile-frozen');
     expect(error?.message).toContain('no rattlebell.lock');
@@ -294,11 +366,51 @@ describe('validateFrozenLockfile', () =>
   });
 });
 
+describe('validateFrozenLockfile with a pinned compiler', () =>
+{
+  const pinnedRootManifest = { ...rootManifest, rattle: SPEC_PIN };
+  const olderToolchain = { ...specLockedRelease, compiler: buildSpecFoundationCompiler('0.1.0-preview.2') };
+
+  it.each([
+    { title: 'the toolchain of the pin', toolchain: specLockedRelease },
+    { title: 'a toolchain without a proof kit', toolchain: { ...specLockedRelease, proofKitIntegrity: null } },
+  ])('answers null for a lockfile that holds $title', (testCase) =>
+  {
+    expect(validateFittingProjectWith({ rootManifest: pinnedRootManifest, toolchain: testCase.toolchain })).toBeNull();
+  });
+
+  it.each([
+    {
+      title: 'a pin the lockfile holds no toolchain for',
+      manifest: pinnedRootManifest,
+      toolchain: undefined,
+      mismatch: `it locks no toolchain, but rattlebell.json pins ${SPEC_PIN}`,
+    },
+    {
+      title: 'a pin that names another release than the locked one',
+      manifest: pinnedRootManifest,
+      toolchain: olderToolchain,
+      mismatch: `it locks Rattle Foundation 0.1.0-preview.2, but rattlebell.json pins ${SPEC_PIN}`,
+    },
+    {
+      title: 'a locked toolchain without a pin',
+      manifest: rootManifest,
+      toolchain: olderToolchain,
+      mismatch: 'it locks Rattle Foundation 0.1.0-preview.2, but rattlebell.json pins no toolchain',
+    },
+  ])('answers lockfile-frozen for $title', (testCase) =>
+  {
+    expect(validateFittingProjectWith({ rootManifest: testCase.manifest, toolchain: testCase.toolchain })).toContain(
+      testCase.mismatch,
+    );
+  });
+});
+
 describe('validateFrozenLockfile with unsafeDependencies', () =>
 {
-  const buildUnsafeManifest = (name: string, unsafeDependencies: Record<string, string>): Manifest =>
+  const buildUnsafeManifest = (name: string, unsafeDependencies: Record<string, string>): ProjectManifest =>
   {
-    return manifestSchema.parse({
+    return projectManifestSchema.parse({
       name: name,
       version: '1.0.0',
       description: `The package ${name}.`,

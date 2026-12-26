@@ -5,23 +5,32 @@ import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
+
+import { SPEC_ANTHROPIC_COMMIT } from '@rattlebell/contract/compilers.fixtures';
+import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 
 import type { ProjectFilesPlan } from './project-files.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildLockedRegistryPackage, buildSpecLockfile, buildSpecManifest } from '../testing/dependency-commands.ts';
+import { specLockedRelease } from '../testing/compiler-release.ts';
+import { buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { loadInstalledProjectFiles, loadProjectFiles, updateProjectFiles } from './project-files.ts';
+import {
+  loadInstalledProjectFiles,
+  loadProjectFiles,
+  loadProjectFilesToMove,
+  updateProjectFiles,
+} from './project-files.ts';
 
-const manifest = buildSpecManifest({ json: '^1.0.0' });
-const lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
-const changedManifest = buildSpecManifest({ json: '^1.1.0' });
-const changedLockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.1.0') });
+const manifest = buildSpecCrateManifest({ name: 'app', dependencies: { json: '^1.0.0' } });
+const lockfile = lockfileFormat2Schema.parse({ formatVersion: 2, packages: { json: buildSpecRegistryEntry([]) } });
+const changedManifest = buildSpecCrateManifest({ name: 'app', dependencies: { json: '^1.0.1' } });
+const changedLockfile: LockfileFormat2 = { ...lockfile, toolchain: specLockedRelease };
 
 // On one line, which no command writes, so a file that was written again shows it.
-const toHandFormattedText = (value: Manifest | Lockfile): string =>
+const toHandFormattedText = (value: ProjectManifest | LockfileFormat2): string =>
 {
   return JSON.stringify(value);
 };
@@ -86,6 +95,98 @@ describe('loadProjectFiles', () =>
     await mkdir(folderPath);
 
     expect(getSpecError(await loadProjectFiles(folderPath)).code).toBe('manifest-not-found');
+  });
+});
+
+describe('loadProjectFilesToMove', () =>
+{
+  const oldManifestText = JSON.stringify({ ...manifest, rattle: SPEC_ANTHROPIC_COMMIT });
+  const oldLockfileText = JSON.stringify({ formatVersion: 1, packages: {} });
+
+  const createSpecFolder = async (manifestText: string, lockfileText: string): Promise<string> =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeFile(join(folderPath, 'rattlebell.json'), manifestText);
+    await writeFile(join(folderPath, 'rattlebell.lock'), lockfileText);
+
+    return folderPath;
+  };
+
+  it.each([
+    {
+      title: 'an old pin alone',
+      manifestText: oldManifestText,
+      lockfileText: toHandFormattedText(lockfile),
+      countingLockfile: lockfile,
+      move: { oldPin: SPEC_ANTHROPIC_COMMIT, hasOldLockfile: false },
+    },
+    {
+      title: 'an old lockfile alone',
+      manifestText: toHandFormattedText(manifest),
+      lockfileText: oldLockfileText,
+      countingLockfile: null,
+      move: { oldPin: null, hasOldLockfile: true },
+    },
+    {
+      title: 'both',
+      manifestText: oldManifestText,
+      lockfileText: oldLockfileText,
+      countingLockfile: null,
+      move: { oldPin: SPEC_ANTHROPIC_COMMIT, hasOldLockfile: true },
+    },
+    {
+      title: 'neither',
+      manifestText: toHandFormattedText(manifest),
+      lockfileText: toHandFormattedText(lockfile),
+      countingLockfile: lockfile,
+      move: { oldPin: null, hasOldLockfile: false },
+    },
+  ])('answers the files as they count with $title, and changes neither', async (testCase) =>
+  {
+    const folderPath = await createSpecFolder(testCase.manifestText, testCase.lockfileText);
+
+    expect(await loadProjectFilesToMove(folderPath)).toEqual({
+      success: true,
+      value: {
+        project: { folderPath: folderPath, manifest: manifest },
+        lockfile: testCase.countingLockfile,
+        move: testCase.move,
+      },
+    });
+    expect(await readFile(join(folderPath, 'rattlebell.json'), 'utf8')).toBe(testCase.manifestText);
+    expect(await readFile(join(folderPath, 'rattlebell.lock'), 'utf8')).toBe(testCase.lockfileText);
+  });
+
+  it.each([
+    {
+      title: 'another fault beside an old pin',
+      manifestText: JSON.stringify({ ...manifest, rattle: SPEC_ANTHROPIC_COMMIT, colour: 'red' }),
+      lockfileText: oldLockfileText,
+      code: 'invalid-manifest',
+      messagePart: 'colour: unknown key',
+    },
+    {
+      title: 'a pin of another wrong form',
+      manifestText: JSON.stringify({ ...manifest, rattle: 'newest' }),
+      lockfileText: oldLockfileText,
+      code: 'invalid-manifest',
+      messagePart: '"newest" is not a distribution and a version',
+    },
+    {
+      title: 'a lockfile of a newer bell',
+      manifestText: oldManifestText,
+      lockfileText: JSON.stringify({ formatVersion: 3, packages: {} }),
+      code: 'invalid-lockfile',
+      messagePart: 'written by a newer bell',
+    },
+  ])('refuses $title', async (testCase) =>
+  {
+    const folderPath = await createSpecFolder(testCase.manifestText, testCase.lockfileText);
+    const error = getSpecError(await loadProjectFilesToMove(folderPath));
+
+    expect(error.code).toBe(testCase.code);
+    expect(error.message).toContain(testCase.messagePart);
   });
 });
 

@@ -1,34 +1,53 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import type { CommandContext, CommandEvent } from '../command.ts';
+import type { ImportedToolchain } from '@rattlebell/contract/listed-toolchains';
+
+import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import { buildSpecImportedToolchain } from '@rattlebell/contract/listed-toolchains.fixtures';
+
+import type { RecordingSpecContext } from '../testing/command-context.ts';
+import type { InitResult } from './init.ts';
 
 import { loadManifest } from '../lib/project.ts';
-import { createPackageStore } from '../lib/store.ts';
-import { buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import {
+  buildRecordingSpecContext,
+  buildSpecCommandContextFromFetch,
+  countTerminalWrites,
+} from '../testing/command-context.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { initCommand } from './init.ts';
 
-const buildSpecContext = (cwd: string, events: CommandEvent[]): CommandContext =>
+const NEWEST_PIN = 'rattle-foundation@0.1.0-preview.3';
+
+const buildListedToolchain = (version: string): ImportedToolchain =>
 {
-  return buildSpecCommandContextFromFetch({
-    cwd: cwd,
-    env: {},
-    registryUrl: 'https://rattlebell.com',
-    fetch: fetch,
-    store: createPackageStore('/nowhere/store'),
-    report: (event) =>
-    {
-      events.push(event);
-    },
+  return buildSpecImportedToolchain({
+    compiler: buildSpecFoundationCompiler(version),
+    importedAt: '2026-12-21T10:00:00.000Z',
+    proofKit: null,
   });
 };
 
-const runSpecInit = async (cwd: string): Promise<Awaited<ReturnType<typeof initCommand.run>>> =>
+const buildListAnswer = (toolchains: ImportedToolchain[]): Response =>
 {
-  return await initCommand.run({ options: {}, positionals: [] }, buildSpecContext(cwd, []));
+  return Response.json({ toolchains: toolchains });
+};
+
+const buildSpecContext = (cwd: string): RecordingSpecContext =>
+{
+  return buildRecordingSpecContext({
+    cwd: cwd,
+    answers: [buildListAnswer([buildListedToolchain('0.1.0-preview.3'), buildListedToolchain('0.1.0-preview.2')])],
+  });
+};
+
+const runSpecInit = (spec: Pick<RecordingSpecContext, 'context'>): ReturnType<typeof initCommand.run> =>
+{
+  return initCommand.run({ options: {}, positionals: [] }, spec.context);
 };
 
 const createSpecProjectFolder = async (name: string): Promise<string> =>
@@ -40,81 +59,114 @@ const createSpecProjectFolder = async (name: string): Promise<string> =>
   return folderPath;
 };
 
+const expectUnpinnedProject = async (folderPath: string, result: InitResult, reason: string): Promise<void> =>
+{
+  expect(result.rattle).toBeNull();
+  expect(result.pinError?.message).toContain(reason);
+  expect(initCommand.text(result)).toContain(reason);
+  expect(initCommand.text(result)).toContain('`bell toolchain install`');
+  expect(getSpecValue(await loadManifest(folderPath)).rattle).toBeNull();
+};
+
 describe('bell init', () =>
 {
-  it('writes a manifest that loadManifest reads and answers its path, name, and version', async () =>
+  it('writes a manifest that loadManifest reads, pinned to the newest release of the registry', async () =>
   {
     const folderPath = await createSpecProjectFolder('my_thing');
+    const manifestPath = join(folderPath, 'rattlebell.json');
+    const result = getSpecValue(await runSpecInit(buildSpecContext(folderPath)));
 
-    expect(await runSpecInit(folderPath)).toEqual({
-      success: true,
-      value: { manifestPath: join(folderPath, 'rattlebell.json'), name: 'my_thing', version: '0.1.0' },
+    expect(result).toEqual({
+      manifestPath: manifestPath,
+      name: 'my_thing',
+      version: '0.1.0',
+      rattle: NEWEST_PIN,
+      pinError: null,
     });
-
-    const manifest = await loadManifest(folderPath);
-
-    expect(manifest.success && manifest.value.name).toBe('my_thing');
-    expect(manifest.success && manifest.value.description).toBe('The package my_thing.');
-    expect(manifest.success && manifest.value.license).toBe('MIT');
+    expect(initCommand.text(result)).toBe(`Created ${manifestPath} for my_thing 0.1.0, which pins ${NEWEST_PIN}.`);
+    expect(getSpecValue(await loadManifest(folderPath))).toMatchObject({
+      name: 'my_thing',
+      description: 'The package my_thing.',
+      license: 'MIT',
+      rattle: NEWEST_PIN,
+    });
   });
 
-  it('answers manifest-exists and leaves an existing rattlebell.json unchanged', async () =>
+  it('writes a manifest without a pin when the registry lists no toolchain', async () =>
+  {
+    const folderPath = await createSpecProjectFolder('my_thing');
+    const spec = buildRecordingSpecContext({ cwd: folderPath, answers: [buildListAnswer([])] });
+
+    await expectUnpinnedProject(folderPath, getSpecValue(await runSpecInit(spec)), 'The registry lists no toolchain');
+  });
+
+  it('writes a manifest without a pin when the registry does not answer', async () =>
+  {
+    const folderPath = await createSpecProjectFolder('my_thing');
+    const context = buildSpecCommandContextFromFetch({
+      cwd: folderPath,
+      env: {},
+      fetch: () => Promise.reject(new TypeError('fetch failed')),
+      report: () => undefined,
+    });
+    const result = getSpecValue(await runSpecInit({ context: context }));
+
+    expect(result.pinError?.code).toBe('registry-unreachable');
+    await expectUnpinnedProject(folderPath, result, result.pinError?.message ?? 'no reason');
+  });
+
+  it('answers manifest-exists before it asks the registry, and leaves rattlebell.json unchanged', async () =>
   {
     const folderPath = await createSpecProjectFolder('my_thing');
     const manifestPath = join(folderPath, 'rattlebell.json');
     const text = '{ "not": "a manifest" ';
+    const spec = buildSpecContext(folderPath);
 
     await writeFile(manifestPath, text);
 
-    const outcome = await runSpecInit(folderPath);
+    const error = getSpecError(await runSpecInit(spec));
 
-    expect(outcome.success === false && outcome.error.code).toBe('manifest-exists');
-    expect(outcome.success === false && outcome.error.message).toContain(manifestPath);
+    expect(error.code).toBe('manifest-exists');
+    expect(error.message).toContain(manifestPath);
     expect(await readFile(manifestPath, 'utf8')).toBe(text);
+    expect(spec.requestedUrls).toEqual([]);
+  });
+
+  it('leaves a rattlebell.json that was written while the registry answered', async () =>
+  {
+    const folderPath = await createSpecProjectFolder('my_thing');
+    const manifestPath = join(folderPath, 'rattlebell.json');
+    const context = buildSpecCommandContextFromFetch({
+      cwd: folderPath,
+      env: {},
+      fetch: async () =>
+      {
+        await writeFile(manifestPath, 'by hand');
+
+        return buildListAnswer([]);
+      },
+      report: () => undefined,
+    });
+
+    expect(getSpecError(await runSpecInit({ context: context })).code).toBe('manifest-exists');
+    expect(await readFile(manifestPath, 'utf8')).toBe('by hand');
   });
 
   it('answers invalid-package-name for a folder whose name is no crate name and writes nothing', async () =>
   {
     const folderPath = await createSpecProjectFolder('My-Thing');
+    const error = getSpecError(await runSpecInit(buildSpecContext(folderPath)));
 
-    const outcome = await runSpecInit(folderPath);
-
-    expect(outcome.success === false && outcome.error.code).toBe('invalid-package-name');
-    expect(outcome.success === false && outcome.error.fix).toContain('my_thing');
+    expect(error.code).toBe('invalid-package-name');
+    expect(error.fix).toContain('my_thing');
     expect(await readdir(folderPath)).toEqual([]);
   });
 
-  it('reports through context.report only and writes nothing to the terminal', async () =>
+  it('reports what it waits for through context.report and writes nothing to the terminal', async () =>
   {
-    const folderPath = await createSpecProjectFolder('my_thing');
-    const events: CommandEvent[] = [];
-    const spies = [
-      vi.spyOn(process.stdout, 'write'),
-      vi.spyOn(process.stderr, 'write'),
-      vi.spyOn(console, 'log'),
-      vi.spyOn(console, 'error'),
-      vi.spyOn(console, 'warn'),
-    ];
+    const spec = buildSpecContext(await createSpecProjectFolder('my_thing'));
 
-    try
-    {
-      const outcome = await initCommand.run({ options: {}, positionals: [] }, buildSpecContext(folderPath, events));
-
-      expect(outcome.success).toBe(true);
-
-      for (const spy of spies)
-      {
-        expect(spy).not.toHaveBeenCalled();
-      }
-
-      expect(events).toEqual([]);
-    }
-    finally
-    {
-      for (const spy of spies)
-      {
-        spy.mockRestore();
-      }
-    }
+    expect(await countTerminalWrites(() => runSpecInit(spec))).toBe(0);
+    expect(spec.reportedEvents.map((event) => event.kind)).toEqual(['activity']);
   });
 });

@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { VersionYank } from '@rattlebell/contract/index-document';
+import type { VersionYank } from '@rattlebell/contract/package-document';
 
 import type { UpdateResult } from './update.ts';
 
@@ -9,6 +9,8 @@ import {
   buildContradictingDependencies,
   buildContradictingRootRanges,
 } from '@rattlebell/resolver/contradicting-packages.fixtures';
+
+import '../testing/dependency-command-mocks.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
 import {
@@ -28,25 +30,6 @@ import {
   toSpecName,
 } from '../testing/dependency-commands.ts';
 import { updateCommand } from './update.ts';
-
-vi.mock('../lib/project.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeProjectModule;
-});
-vi.mock('../lib/lockfile.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLockfileModule;
-});
-vi.mock('../lib/links.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLinksModule;
-});
 
 const runUpdate = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<UpdateResult>> =>
 {
@@ -106,7 +89,7 @@ describe('updateCommand', () =>
         json: buildLockedRegistryPackage('json', '1.2.0'),
       }),
     ]);
-    expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links']);
+    expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links', 'rattle-manifest']);
     expect(specWorld.linkedProjectFolderPaths).toEqual([SPEC_PROJECT_FOLDER_PATH]);
     expect(updateCommand.text(updated)).toBe(`Moved json from 1.0.0 to 1.2.0.
 Wrote rattlebell.lock.`);
@@ -242,7 +225,7 @@ rattlebell.lock is unchanged.`);
     expect(updated.platform).toEqual(emptyLockedPlatformReport);
     expect(updateCommand.text(updated)).toBe(`Moved json from 1.0.0 to 1.1.0.
 Wrote rattlebell.lock.
-Took json 1.1.0; passed over 1.2.0 (pending at the platform).`);
+Took json 1.1.0; passed over 1.2.0 (its check at the platform still runs).`);
   });
 
   it('leaves a named package of failedProofDependencies at the version of its entry, though a newer one is accepted', async () =>
@@ -471,7 +454,7 @@ Took json 1.0.0; passed over 1.1.0 (the platform accepted http 1.0.0 only with j
     publishSpecPackage('yaml', ['0.3.0']);
     specWorld.manifest = buildSpecManifest({ x: { path: '../x' } });
     specWorld.locals = { [toSpecName('x')]: { manifest: buildSpecManifest({ json: '^1.0.0' }), path: '../x' } };
-    specWorld.editDuringIndexRead = () =>
+    specWorld.editDuringDocumentRead = () =>
     {
       specWorld.locals = { [toSpecName('x')]: { manifest: buildSpecManifest({ yaml: '^0.3.0' }), path: '../x' } };
     };

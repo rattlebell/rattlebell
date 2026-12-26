@@ -1,0 +1,418 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import type { ProjectRun, ProofRun, ProofSystem } from '@rattlebell/proof-system/proof-system';
+
+import type { CompilerCommandText, CompilerRoute } from './host.ts';
+
+import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
+import { buildSpecCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
+
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { specLockedRelease } from '../testing/compiler-release.ts';
+import { createSpecDocker } from '../testing/docker.ts';
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { compilerImage } from './compiler-image.ts';
+import { createRouteProofSystem } from './proof-system.ts';
+
+const containerRoute: CompilerRoute = {
+  kind: 'container',
+  user: { userId: 501, groupId: 20 },
+  pythonFault: null,
+};
+
+const specSecretEnv = { RATTLEBELL_TOKEN: 'secret-of-the-spec' };
+
+type SpecRun = {
+  run: ProjectRun;
+  reportedLines: string[];
+};
+
+// A build of a library, whose toolchain is a folder without a tool: each spec starts a program in its place.
+const setUpRun = async (): Promise<SpecRun> =>
+{
+  const crateFolderPath = await createTemporaryFolder();
+  const reportedLines: string[] = [];
+  await mkdir(join(crateFolderPath, 'src'));
+  await writeFile(join(crateFolderPath, 'src/lib.rt'), 'pub fn one() -> u8 { 1 }\n');
+
+  return {
+    run: {
+      project: {
+        crates: [buildSpecCrate('app', { folderPath: crateFolderPath })],
+      },
+      toolchain: {
+        compiler: specLockedRelease.compiler,
+        integrities: {
+          compilerIntegrity: specLockedRelease.compilerIntegrity,
+          buildIntegrity: specLockedRelease.buildIntegrity,
+          proofKitIntegrity: null,
+        },
+        folderPath: await createTemporaryFolder(),
+      },
+      workFolderPath: await createTemporaryFolder(),
+      timeoutSeconds: null,
+      reportLine: (line) =>
+      {
+        reportedLines.push(line);
+      },
+    },
+    reportedLines: reportedLines,
+  };
+};
+
+// A proof of the crate of setUpRun above geometry, a second crate of the same sources.
+const setUpProofRun = async (): Promise<ProofRun> =>
+{
+  const { run } = await setUpRun();
+  await mkdir(join(run.toolchain.folderPath, 'prove'));
+
+  return {
+    ...run,
+    project: {
+      crates: run.project.crates.flatMap((app) =>
+      {
+        return [
+          buildSpecCrate('geometry', { folderPath: app.folderPath }),
+          buildSpecCrate('app', { folderPath: app.folderPath, dependencyNames: ['geometry'] }),
+        ];
+      }),
+    },
+    toolchain: {
+      ...run.toolchain,
+      integrities: { ...run.toolchain.integrities, proofKitIntegrity: specLockedRelease.proofKitIntegrity },
+    },
+  };
+};
+
+// A line of the tool, as its adapter reads it from stdout.
+type SpecToolLine = Record<string, unknown> & { reason: string; version: 1; };
+
+const specGoalLine: SpecToolLine = {
+  reason: 'goal',
+  version: 1,
+  crate: 'app',
+  declaration: 'app::double',
+  name: 'returns',
+  message: '⟦result ≡ x + x + 1⟧',
+  file: 'app/src/lib.rt',
+  line: 1,
+  column: 1,
+};
+
+const buildToolLineScript = (line: SpecToolLine): string =>
+{
+  return `printf '%s\\n' '${JSON.stringify(line)}'`;
+};
+
+const buildRefusedProofScript = (params: {
+  lines: SpecToolLine[];
+  goalCount: number;
+  errorCount: number;
+}): string =>
+{
+  const finishedLine: SpecToolLine = {
+    reason: 'prove-finished',
+    version: 1,
+    verdict: 'refused',
+    exit_status: 101,
+    goals: params.goalCount,
+    errors: params.errorCount,
+    message: null,
+  };
+
+  return `${[...params.lines, finishedLine].map(buildToolLineScript).join('\n')}
+exit 101`;
+};
+
+describe('createRouteProofSystem on the native route', () =>
+{
+  const setUpNativeProofSystem = async (toolScript: string): Promise<{
+    proofSystem: ProofSystem;
+    countStarts: () => Promise<number>;
+  }> =>
+  {
+    const python = await createSpecProgram(
+      'python3',
+      `printf 'start\\n' >> "\${0%/*}/starts"
+${toolScript}`,
+    );
+
+    return {
+      proofSystem: createRouteProofSystem({
+        route: { kind: 'native', pythonPath: join(python, 'python3') },
+        commandText: 'bell build',
+        platform: 'linux',
+        env: { PATH: '/usr/bin:/bin' },
+      }),
+      countStarts: async () =>
+      {
+        return (await readFile(join(python, 'starts'), 'utf8')).trimEnd().split('\n').length;
+      },
+    };
+  };
+
+  it('starts the tool with the Python of the route and no variable of the user but the PATH', async () =>
+  {
+    const python = await createSpecProgram(
+      'python3',
+      `printf '%s\\n' "$*" > "\${0%/*}/arguments"
+env > "\${0%/*}/env"`,
+    );
+    const { run } = await setUpRun();
+    const proofSystem = createRouteProofSystem({
+      route: { kind: 'native', pythonPath: join(python, 'python3') },
+      commandText: 'bell build',
+      platform: 'linux',
+      env: { PATH: '/usr/bin:/bin', ...specSecretEnv },
+    });
+
+    getSpecValue(await proofSystem.buildProject(run));
+
+    const envText = await readFile(join(python, 'env'), 'utf8');
+
+    expect(await readFile(join(python, 'arguments'), 'utf8')).toContain(
+      `-I ${run.toolchain.folderPath}/cargo-rattle build`,
+    );
+    expect(envText).toContain('PATH=/usr/bin:/bin\n');
+    expect(envText).not.toContain('secret-of-the-spec');
+  });
+
+  it('starts the tool once for a build an interrupt stopped, and names its exit code', async () =>
+  {
+    const { proofSystem, countStarts } = await setUpNativeProofSystem('exit 130');
+    const { run } = await setUpRun();
+
+    const error = getSpecError(await proofSystem.buildProject(run));
+
+    expect(error.code).toBe('build-failed');
+    expect(error.message).toContain('exited with the code 130');
+    expect(await countStarts()).toBe(1);
+  });
+
+  it('starts the tool once for contracts an interrupt cut off', async () =>
+  {
+    const { proofSystem, countStarts } = await setUpNativeProofSystem('exit 130');
+    const { run } = await setUpRun();
+
+    expect(getSpecError(await proofSystem.loadContracts(run)).code).toBe('build-failed');
+    expect(await countStarts()).toBe(1);
+  });
+
+  it('answers no verdict for every package of a proof an interrupt stopped', async () =>
+  {
+    const { proofSystem, countStarts } = await setUpNativeProofSystem('exit 130');
+
+    const outcome = getSpecValue(await proofSystem.proveProject(await setUpProofRun()));
+    const interrupted = {
+      state: 'undecided',
+      cause: { kind: 'no-verdict', message: expect.stringContaining('exited with the code 130') as unknown },
+    };
+
+    expect(outcome.crates).toMatchObject([
+      { name: 'geometry', answer: interrupted },
+      { name: 'app', answer: interrupted },
+    ]);
+    expect(await countStarts()).toBe(1);
+  });
+
+  it('answers timed-out for every package, also one with an open goal it had reported', async () =>
+  {
+    const { proofSystem } = await setUpNativeProofSystem(`${buildToolLineScript(specGoalLine)}\nexec sleep 30`);
+    const run = await setUpProofRun();
+
+    const outcome = getSpecValue(await proofSystem.proveProject({ ...run, timeoutSeconds: 1 }));
+    const timedOut = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 1 } };
+
+    expect(outcome.crates).toMatchObject([
+      { name: 'geometry', answer: timedOut },
+      { name: 'app', answer: timedOut },
+    ]);
+  });
+
+  it('answers not-reached for a package without a finding of its own when the proof ended at another', async () =>
+  {
+    const { proofSystem } = await setUpNativeProofSystem(
+      buildRefusedProofScript({ lines: [specGoalLine], goalCount: 1, errorCount: 0 }),
+    );
+
+    const outcome = getSpecValue(await proofSystem.proveProject(await setUpProofRun()));
+
+    expect(outcome.crates).toMatchObject([
+      { name: 'geometry', answer: { state: 'undecided', cause: { kind: 'not-reached' } } },
+      {
+        name: 'app',
+        answer: {
+          state: 'refused',
+          cause: { kind: 'goals-unproved', goals: [{ message: 'returns : ⟦result ≡ x + x + 1⟧' }], goalCount: 1 },
+        },
+      },
+    ]);
+  });
+
+  it('keeps the cause of its own of an undecided package beside an open goal of another', async () =>
+  {
+    const faultLine: SpecToolLine = {
+      reason: 'error',
+      version: 1,
+      severity: 'error',
+      crate: 'geometry',
+      message: 'compiler bug: no such region',
+      file: null,
+      line: null,
+      column: null,
+      rendered: '',
+    };
+    const { proofSystem } = await setUpNativeProofSystem(
+      buildRefusedProofScript({ lines: [faultLine, specGoalLine], goalCount: 1, errorCount: 1 }),
+    );
+
+    const outcome = getSpecValue(await proofSystem.proveProject(await setUpProofRun()));
+
+    expect(outcome.crates).toMatchObject([
+      {
+        name: 'geometry',
+        answer: { state: 'undecided', cause: { kind: 'no-verdict', message: 'compiler bug: no such region' } },
+      },
+      { name: 'app', answer: { state: 'refused' } },
+    ]);
+  });
+
+  it('builds no package with a root file the tool does not take, and answers uncheckable for it', async () =>
+  {
+    const { proofSystem } = await setUpNativeProofSystem('exit 1');
+    const run = await setUpProofRun();
+    const crates = run.project.crates.map((crate) =>
+    {
+      return crate.name === 'geometry' ? { ...crate, rootFilePath: 'src/geometry.rt' } : crate;
+    });
+    const runWithOtherRoot = { ...run, project: { crates: crates } };
+
+    expect(getSpecValue(await proofSystem.buildProject(runWithOtherRoot))).toMatchObject({
+      kind: 'sources-rejected',
+      errors: [{
+        crateName: 'geometry',
+        message: expect.stringContaining('src/lib.rt, src/lib.rs, src/main.rt, src/main.rs alone') as unknown,
+      }],
+    });
+    expect(getSpecValue(await proofSystem.proveProject(runWithOtherRoot)).crates).toMatchObject([
+      {
+        name: 'geometry',
+        answer: { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: ['root'] } },
+      },
+      { name: 'app', answer: { state: 'uncheckable', cause: { kind: 'dependency-uncheckable', name: 'geometry' } } },
+    ]);
+  });
+});
+
+describe('createRouteProofSystem on the container route', () =>
+{
+  const setUpContainerRun = async (params: {
+    runScript: string;
+    commandText?: CompilerCommandText;
+  }): Promise<
+    SpecRun & { proofSystem: ReturnType<typeof createRouteProofSystem>; loadRunCalls: () => Promise<string[]>; }
+  > =>
+  {
+    const docker = await createSpecDocker(params.runScript);
+
+    return {
+      ...await setUpRun(),
+      proofSystem: createRouteProofSystem({
+        route: containerRoute,
+        commandText: params.commandText ?? 'bell build',
+        platform: 'darwin',
+        env: { PATH: `${docker.folderPath}:/usr/bin:/bin`, ...specSecretEnv },
+      }),
+      loadRunCalls: async () =>
+      {
+        const calls = (await readFile(docker.callsPath, 'utf8')).trimEnd().split('\n');
+
+        return calls.filter((call) => call.startsWith('run '));
+      },
+    };
+  };
+
+  it('starts the tool in the image as the user, without a network, with its folders alone', async () =>
+  {
+    const { run, proofSystem, loadRunCalls } = await setUpContainerRun({ runScript: 'exit 0' });
+
+    getSpecValue(await proofSystem.buildProject(run));
+
+    const [call, ...furtherCalls] = await loadRunCalls();
+    const mounts = [...call?.matchAll(/--mount (\S+)/gu) ?? []].map((match) => match[1]);
+
+    expect(furtherCalls).toEqual([]);
+    expect(call).toContain('--network none');
+    expect(call).toContain('--read-only');
+    expect(call).toContain('--user 501:20');
+    expect(call).toContain('--env PATH=/usr/bin:/bin ');
+    expect(call).toContain(`--entrypoint /usr/bin/python3 ${compilerImage.reference} -I `);
+    expect(call).not.toContain('secret-of-the-spec');
+    expect(mounts).toEqual([
+      `type=bind,source=${run.toolchain.folderPath},target=${run.toolchain.folderPath},readonly`,
+      `type=bind,source=${run.workFolderPath},target=${run.workFolderPath}`,
+    ]);
+  });
+
+  it('names one container per work folder', async () =>
+  {
+    const { run, proofSystem, loadRunCalls } = await setUpContainerRun({ runScript: 'exit 0' });
+    const otherWorkFolderPath = await createTemporaryFolder();
+
+    getSpecValue(await proofSystem.buildProject(run));
+    getSpecValue(await proofSystem.buildProject(run));
+    getSpecValue(await proofSystem.buildProject({ ...run, workFolderPath: otherWorkFolderPath }));
+
+    const names = (await loadRunCalls()).map((call) => /--name (\S+)/u.exec(call)?.[1]);
+
+    expect(names[0]).toMatch(/^rattlebell-501-[0-9a-f]{12}$/u);
+    expect(names[1]).toBe(names[0]);
+    expect(names[2]).not.toBe(names[0]);
+  });
+
+  it('names the emulated CPU when the tool says that it refused an instruction of the compiler', async () =>
+  {
+    const { run, proofSystem, reportedLines } = await setUpContainerRun({
+      runScript: `echo 'error: the compiler crashed (signal: 4, SIGILL): app' >&2
+exit 102`,
+    });
+
+    const error = getSpecError(await proofSystem.buildProject(run));
+
+    expect(error.code).toBe('host-unsupported');
+    expect(error.message).toContain('AVX2');
+    expect(reportedLines).toEqual(['error: the compiler crashed (signal: 4, SIGILL): app']);
+  });
+
+  it.each(
+    [
+      { commandText: 'bell build', code: 'build-failed' },
+      { commandText: 'bell check', code: 'docker-run-failed' },
+    ] as const,
+  )('answers $code for $commandText when Docker does not start the container', async (testCase) =>
+  {
+    const { run, proofSystem } = await setUpContainerRun({
+      runScript: 'exit 125',
+      commandText: testCase.commandText,
+    });
+
+    expect(getSpecError(await proofSystem.buildProject(run)).code).toBe(testCase.code);
+  });
+
+  it('answers an error for a folder of the toolchain that is gone', async () =>
+  {
+    const { run, proofSystem, loadRunCalls } = await setUpContainerRun({ runScript: 'exit 0' });
+    const missingFolderPath = join(dirname(run.toolchain.folderPath), 'rattlebell-spec-gone');
+
+    const outcome = await proofSystem.buildProject({
+      ...run,
+      toolchain: { ...run.toolchain, folderPath: missingFolderPath },
+    });
+
+    expect(getSpecError(outcome).message).toContain(missingFolderPath);
+    await expect(loadRunCalls()).rejects.toThrow('ENOENT');
+  });
+});

@@ -1,18 +1,58 @@
-import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import { describe, expect, it } from 'vitest';
 
+import type { PythonProbe } from './host.ts';
+
 import { SPEC_AVX2_CPU_INFO_TEXT, SPEC_NO_AVX2_CPU_INFO_TEXT, specCommandTexts } from '../testing/compiler-host.ts';
-import { SPEC_RATTLE_REVISION } from '../testing/index-versions.ts';
-import { findAvx2Fault, getProjectToolchain, hostToCompilerRoute } from './host.ts';
+import {
+  buildPythonUnusableError,
+  findAvx2Fault,
+  formatPythonNotice,
+  hostToCompilerRoute,
+  isNativeCompilerHost,
+} from './host.ts';
 
 const USER = { userId: 1000, groupId: 1000 };
+const foundPython: PythonProbe = { kind: 'found', executablePath: '/opt/python/bin/python3.13' };
+const tooOldPython = { kind: 'too-old', versionText: '3.10.12' } as const;
+const missingPython = { kind: 'missing' } as const;
+
+describe('isNativeCompilerHost', () =>
+{
+  it.each([
+    { platform: 'linux', arch: 'x64', isNative: true },
+    { platform: 'linux', arch: 'arm64', isNative: false },
+    { platform: 'darwin', arch: 'x64', isNative: false },
+  ])('answers $isNative for $platform/$arch', (testCase) =>
+  {
+    expect(isNativeCompilerHost(testCase)).toBe(testCase.isNative);
+  });
+});
 
 describe('hostToCompilerRoute', () =>
 {
-  it('routes x86-64 Linux to the native compiler, without user ids too', () =>
+  it('routes x86-64 Linux to the native compiler with the Python found, without user ids too', () =>
   {
-    expect(hostToCompilerRoute({ platform: 'linux', arch: 'x64', user: null, commandText: 'bell check' }))
-      .toEqual({ success: true, value: { kind: 'native' } });
+    const route = hostToCompilerRoute({
+      host: { platform: 'linux', arch: 'x64', user: null },
+      python: foundPython,
+      commandText: 'bell check',
+    });
+
+    expect(route).toEqual({
+      success: true,
+      value: { kind: 'native', pythonPath: '/opt/python/bin/python3.13' },
+    });
+  });
+
+  it.each([tooOldPython, missingPython])('routes x86-64 Linux to the container for a Python $kind', (python) =>
+  {
+    const route = hostToCompilerRoute({
+      host: { platform: 'linux', arch: 'x64', user: USER },
+      python: python,
+      commandText: 'bell check',
+    });
+
+    expect(route).toEqual({ success: true, value: { kind: 'container', user: USER, pythonFault: python } });
   });
 
   it.each([
@@ -22,13 +62,12 @@ describe('hostToCompilerRoute', () =>
   ])('routes $platform/$arch to the container with the user of the host', (testCase) =>
   {
     const route = hostToCompilerRoute({
-      platform: testCase.platform,
-      arch: testCase.arch,
-      user: USER,
+      host: { ...testCase, user: USER },
+      python: null,
       commandText: 'bell check',
     });
 
-    expect(route).toEqual({ success: true, value: { kind: 'container', user: USER } });
+    expect(route).toEqual({ success: true, value: { kind: 'container', user: USER, pythonFault: null } });
   });
 
   it.each([
@@ -41,9 +80,8 @@ describe('hostToCompilerRoute', () =>
     for (const commandText of specCommandTexts)
     {
       const route = hostToCompilerRoute({
-        platform: testCase.platform,
-        arch: testCase.arch,
-        user: testCase.user,
+        host: { platform: testCase.platform, arch: testCase.arch, user: testCase.user },
+        python: null,
         commandText: commandText,
       });
 
@@ -59,18 +97,23 @@ describe('hostToCompilerRoute', () =>
   });
 });
 
-describe('getProjectToolchain', () =>
+describe('a machine without a Python for the compiler', () =>
 {
-  it('names the pinned Rattle on the target every host compiles for', () =>
+  it('is told that the command goes through Docker, and how to do without', () =>
   {
-    const rattle = rattleRevisionSchema.parse(SPEC_RATTLE_REVISION);
-
-    expect(getProjectToolchain({ rattle: rattle })).toEqual({ rattle: rattle, target: 'x86_64-linux' });
+    expect(formatPythonNotice(tooOldPython, 'bell prove')).toBe(
+      'The Rattle compiler needs Python 3.11 or later, and the `python3` on the PATH is Python 3.10.12, so bell prove runs it in Docker. Install Python 3.11 or later as `python3` to run it without Docker.',
+    );
   });
 
-  it('names no toolchain for a project without a pin', () =>
+  it('gets both ways as the fix where Docker does not answer either', () =>
   {
-    expect(getProjectToolchain({ rattle: null })).toBeNull();
+    expect(buildPythonUnusableError(missingPython, 'bell prove')).toEqual({
+      code: 'host-unsupported',
+      message:
+        'bell prove runs the Rattle compiler with Python 3.11 or later, or in Docker; the PATH holds no `python3` that answers, and Docker does not answer.',
+      fix: 'Install Python 3.11 or later as `python3`, or install and start Docker, then run `bell prove` again.',
+    });
   });
 });
 

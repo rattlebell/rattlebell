@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ChildProcessEnd, ChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import type { BellError } from '@rattlebell/contract/errors';
 
 import type { CompilerCommandText } from '../host.ts';
-import type { DockerRunFailedCode } from './faults.ts';
 
 import { specCommandTexts } from '../../testing/compiler-host.ts';
 import {
@@ -13,8 +13,6 @@ import {
   isExecFormatErrorLine,
   isForcedClientExitLine,
 } from './faults.ts';
-
-const PROGRAM_TEXT = 'the compiler of the crate rattle-core';
 
 describe('dockerProbeOutcomeToError', () =>
 {
@@ -120,9 +118,7 @@ describe('dockerRunOutcomeToEnd', () =>
       hasExecFormatError: testCase.hasExecFormatError,
       hasForcedClientExit: false,
       commandText: 'bell check',
-      programText: PROGRAM_TEXT,
       platform: 'linux',
-      runFailedCode: 'docker-run-failed',
     });
 
     expect(end).toEqual({ success: true, value: testCase.end });
@@ -138,39 +134,35 @@ describe('dockerRunOutcomeToEnd', () =>
       hasExecFormatError: false,
       hasForcedClientExit: true,
       commandText: 'bell check',
-      programText: PROGRAM_TEXT,
       platform: 'linux',
-      runFailedCode: 'docker-run-failed',
     });
 
     expect(end).toEqual({ success: true, value: testCase.end });
   });
 
-  it.each<{ commandText: CompilerCommandText; exitCode: number; runFailedCode: DockerRunFailedCode; }>([
-    { commandText: 'bell build', exitCode: 125, runFailedCode: 'build-failed' },
-    { commandText: 'bell build', exitCode: 126, runFailedCode: 'build-failed' },
-    { commandText: 'bell build', exitCode: 127, runFailedCode: 'build-failed' },
-    { commandText: 'bell check', exitCode: 125, runFailedCode: 'docker-run-failed' },
-    { commandText: 'bell check', exitCode: 126, runFailedCode: 'docker-run-failed' },
-    { commandText: 'bell check', exitCode: 127, runFailedCode: 'docker-run-failed' },
-  ])('answers the code $runFailedCode of $commandText when docker run exits with $exitCode', (testCase) =>
+  it.each<{ commandText: CompilerCommandText; exitCode: number; code: BellError['code']; }>([
+    { commandText: 'bell build', exitCode: 125, code: 'build-failed' },
+    { commandText: 'bell build', exitCode: 126, code: 'build-failed' },
+    { commandText: 'bell build', exitCode: 127, code: 'build-failed' },
+    { commandText: 'bell check', exitCode: 125, code: 'docker-run-failed' },
+    { commandText: 'bell check', exitCode: 126, code: 'docker-run-failed' },
+    { commandText: 'bell prove', exitCode: 127, code: 'docker-run-failed' },
+  ])('answers the code $code of $commandText when docker run exits with $exitCode', (testCase) =>
   {
     const end = dockerRunOutcomeToEnd({
       outcome: { kind: 'exited', exitCode: testCase.exitCode },
       hasExecFormatError: false,
       hasForcedClientExit: false,
       commandText: testCase.commandText,
-      programText: PROGRAM_TEXT,
       platform: 'darwin',
-      runFailedCode: testCase.runFailedCode,
     });
 
     expect(end).toEqual({
       success: false,
       error: {
-        code: testCase.runFailedCode,
+        code: testCase.code,
         message:
-          `Docker could not run ${PROGRAM_TEXT} in the container: docker run exited with the code ${testCase.exitCode}.`,
+          `Docker could not run the proof system in the container: docker run exited with the code ${testCase.exitCode}.`,
         fix:
           `Read the Docker output ${testCase.commandText} reported before this error, fix its cause, then run \`${testCase.commandText}\` again.`,
       },
@@ -202,9 +194,7 @@ describe('dockerRunOutcomeToEnd', () =>
       hasExecFormatError: true,
       hasForcedClientExit: false,
       commandText: 'bell check',
-      programText: PROGRAM_TEXT,
       platform: testCase.platform,
-      runFailedCode: 'docker-run-failed',
     });
 
     expect(end).toEqual({
@@ -212,7 +202,7 @@ describe('dockerRunOutcomeToEnd', () =>
       error: {
         code: 'host-unsupported',
         message:
-          `Docker on this machine runs no x86-64 Linux program, so ${PROGRAM_TEXT} could not start in the container (exec format error).`,
+          'Docker on this machine runs no x86-64 Linux program, so the proof system could not start in the container (exec format error).',
         fix: testCase.fix,
       },
     });
@@ -225,9 +215,7 @@ describe('dockerRunOutcomeToEnd', () =>
       hasExecFormatError: false,
       hasForcedClientExit: false,
       commandText: 'bell build',
-      programText: PROGRAM_TEXT,
       platform: 'linux',
-      runFailedCode: 'build-failed',
     });
 
     expect(end).toMatchObject({ success: false, error: { code: 'docker-not-found' } });
@@ -240,9 +228,7 @@ describe('dockerRunOutcomeToEnd', () =>
       hasExecFormatError: false,
       hasForcedClientExit: false,
       commandText: 'bell build',
-      programText: PROGRAM_TEXT,
       platform: 'linux',
-      runFailedCode: 'build-failed',
     });
 
     expect(end).toMatchObject({ success: false, error: { code: 'docker-not-running' } });
@@ -252,43 +238,49 @@ describe('dockerRunOutcomeToEnd', () =>
 
 describe('findIllegalInstructionError', () =>
 {
-  it.each([
-    { title: 'no exit code', exitCodes: [] },
-    { title: 'other exit codes', exitCodes: [0, 1, 131, 133, 137] },
+  it.each<{ title: string; end: ChildProcessEnd; }>([
+    { title: 'a success', end: { kind: 'exited', exitCode: 0 } },
+    { title: 'the exit code 131', end: { kind: 'exited', exitCode: 131 } },
+    { title: 'the exit code 133', end: { kind: 'exited', exitCode: 133 } },
+    { title: 'a timeout', end: { kind: 'timed-out', exitCode: null } },
   ])('returns null for $title', (testCase) =>
   {
     expect(findIllegalInstructionError({
-      exitCodes: testCase.exitCodes,
+      end: testCase.end,
+      hasIllegalInstructionBelow: false,
       commandText: 'bell check',
-      programText: PROGRAM_TEXT,
       platform: 'linux',
     })).toBeNull();
   });
 
   it.each([
     {
+      title: 'the program itself',
       platform: 'darwin',
-      exitCodes: [132],
+      exitCode: 132,
+      hasIllegalInstructionBelow: false,
       fix:
         'Turn on Rosetta for x86-64/amd64 emulation in Docker Desktop on macOS 15 or later, then run `bell check` again; otherwise run `bell check` on an x86-64 Linux machine with AVX2.',
     },
     {
+      title: 'a program it started',
       platform: 'linux',
-      exitCodes: [1, 132, 137],
+      exitCode: 102,
+      hasIllegalInstructionBelow: true,
       fix:
         'Renew the amd64 emulation with `docker run --privileged --rm tonistiigi/binfmt --install amd64`, then run `bell check` again, since QEMU emulates AVX2 from version 7.2 on; otherwise run `bell check` on an x86-64 Linux machine with AVX2.',
     },
-  ])('answers host-unsupported on $platform for the exit codes $exitCodes', (testCase) =>
+  ])('answers host-unsupported on $platform for an illegal instruction of $title', (testCase) =>
   {
     expect(findIllegalInstructionError({
-      exitCodes: testCase.exitCodes,
+      end: { kind: 'exited', exitCode: testCase.exitCode },
+      hasIllegalInstructionBelow: testCase.hasIllegalInstructionBelow,
       commandText: 'bell check',
-      programText: PROGRAM_TEXT,
       platform: testCase.platform,
     })).toEqual({
       code: 'host-unsupported',
       message:
-        `In the container, ${PROGRAM_TEXT} stopped on an instruction the emulated x86-64 CPU lacks, most likely AVX2.`,
+        'In the container, the proof system stopped on an instruction the emulated x86-64 CPU lacks, most likely AVX2.',
       fix: testCase.fix,
     });
   });

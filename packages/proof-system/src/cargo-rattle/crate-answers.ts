@@ -67,28 +67,25 @@ const findInheritedAnswer = (below: AnsweredCrate): CheckAnswer | null =>
   }
 };
 
+const notReachedAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'not-reached' } };
+
 // Fills in the crates without an answer of their own: a refusal below counts before a crate below that cannot be
-// checked, and a crate no cause reaches stays undecided with the message of the caller, which says why nothing is known
-// of it.
-const completeCrateAnswers = (params: {
-  crates: ProofCrate[];
-  ownAnswers: Map<PackageName, CheckAnswer>;
-  undecidedMessage: string;
-}): CrateAnswer[] =>
+// checked, and a crate no cause reaches was not reached, since the run ended at another one.
+const completeCrateAnswers = (crates: ProofCrate[], ownAnswers: Map<PackageName, CheckAnswer>): CrateAnswer[] =>
 {
   const answeredByName = new Map<PackageName, AnsweredCrate>();
 
-  for (const crate of params.crates)
+  for (const crate of crates)
   {
     const inheritedAnswers = crate.dependencyNames
       .map((name) => answeredByName.get(name))
       .filter((below) => below !== undefined)
       .map(findInheritedAnswer)
       .filter((answer) => answer !== null);
-    const answer = params.ownAnswers.get(crate.name)
+    const answer = ownAnswers.get(crate.name)
       ?? inheritedAnswers.find((inherited) => inherited.state === 'refused')
       ?? inheritedAnswers[0]
-      ?? buildNoVerdictAnswer(params.undecidedMessage);
+      ?? notReachedAnswer;
 
     answeredByName.set(crate.name, { crate: crate, answer: answer });
   }
@@ -127,11 +124,7 @@ export const findUnsupportedCrateAnswers = (crates: ProofCrate[]): CrateAnswer[]
     return null;
   }
 
-  return completeCrateAnswers({
-    crates: crates,
-    ownAnswers: ownAnswers,
-    undecidedMessage: 'no proof ran, since another package of the project declares a setting the tool does not check',
-  });
+  return completeCrateAnswers(crates, ownAnswers);
 };
 
 // The answers where the tool would read no crate for the errors, so no proof runs.
@@ -145,11 +138,7 @@ export const buildRejectedCrateAnswers = (crates: ProofCrate[], errors: SourceEr
     ownAnswers.set(error.crateName, buildSourceRejectedAnswer(error));
   }
 
-  return completeCrateAnswers({
-    crates: crates,
-    ownAnswers: ownAnswers,
-    undecidedMessage: 'no proof ran, since the sources of another package of the project are refused',
-  });
+  return completeCrateAnswers(crates, ownAnswers);
 };
 
 type ProofJudgementUndecided = {
@@ -454,14 +443,7 @@ export const readCrateAnswers = (proof: FinishedProof, compilerIntegrity: Integr
         return [name, buildOwnAnswer({ crateName: name, findings: findings, check: proof.check })] as const;
       }));
 
-      return {
-        success: true,
-        value: completeCrateAnswers({
-          crates: crates,
-          ownAnswers: ownAnswers,
-          undecidedMessage: 'the proof ended at another package of the project, before it covered this one',
-        }),
-      };
+      return { success: true, value: completeCrateAnswers(crates, ownAnswers) };
     }
   }
 };

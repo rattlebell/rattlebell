@@ -77,6 +77,7 @@ describe('checkAnswerSchema', () =>
     { state: 'refused', cause: { kind: 'dependency-refused', ...packageBelow } },
     undecidedAnswer,
     { state: 'undecided', cause: { kind: 'no-verdict', message: 'the prover ran out of memory' } },
+    { state: 'undecided', cause: { kind: 'not-reached' } },
     uncheckableAnswer,
     { state: 'uncheckable', cause: { kind: 'foreign-call', functionNames: [] } },
     { state: 'uncheckable', cause: { kind: 'dependency-uncheckable', ...packageBelow } },

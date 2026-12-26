@@ -1,46 +1,68 @@
 # Toolchains
 
-This page explains the prebuilt toolchains of the registry: what one holds, how the registry builds and verifies it, and how `bell toolchain` installs and pins it.
+This page explains the toolchains of the registry: what one holds, where it comes from, and how `bell toolchain` installs and pins it.
 
-Rattle compiles on x86-64 Linux only, and bootstrapping its compiler takes four to six hours on a large machine. A toolchain saves that: the registry bootstraps the compiler once per commit of the [Rattle repository](https://github.com/anthropics/rattle) and serves the result, so `bell build` can run without a checkout of your own.
+A toolchain is one release of the Rattle compiler with all it needs to build and to prove a project. A project pins the release it is written for, so everyone who works on it, and the CI, builds and proves with the same one.
 
 ## What a toolchain is
 
-A toolchain is one gzip tar archive per commit of the Rattle repository, built for the target `x86_64-linux`, the only target Rattle has. It is named by that commit, 40 lower-case hex digits, since Rattle has no versions yet. The archive holds the layout of `RATTLE_HOME`:
+The toolchains are the releases of the [Rattle Foundation](https://github.com/rattle-foundation/rattle), for x86-64 Linux. The registry serves each in two archives, so that a build does not wait for what only a proof needs:
 
-- `build/rattle`: the compiler, one static executable.
-- `library/`: the source of the library crates of Rattle.
-- `LICENSE` and `NOTICE` of the Rattle repository.
+- the **build archive**: the compiler, the library of Rattle, and the tool `cargo-rattle`, which drives both;
+- the [proof kit](#proof-kits): what proves a project.
 
-## How the registry builds and verifies it
+The registry takes the archive of the release from its publisher, checks it against the SHA-256 it pins for that release, and packs the two archives from it. It also builds the compiler of the release from its source, and lists whether that build gave the same bytes.
 
-The registry follows the newest commit of the branch `main` of the Rattle repository. For each commit, two independent builds bootstrap the compiler from scratch, each on its own machine. The registry publishes the archive only once both builds produced the same bytes, the same SHA-256. Until then it is not listed and cannot be installed. The registry can withdraw a toolchain it finds defective and build its commit again; the integrity a lockfile pins for that commit then no longer matches.
-
-The page [Toolchains](/toolchains) lists every verified toolchain with its integrity and its two builds as the evidence, and shows how to check an archive yourself. `bell` reads the same list, and passes over a toolchain whose target it does not know, or whose name is no commit.
+The page [Toolchains](/toolchains) lists every toolchain with its integrities and this evidence. It also lists toolchains the registry built itself from other sources. They stand there as evidence for earlier checks, and `bell` installs none of them.
 
 ## Proof kits
 
-A verified build of a project needs more than the toolchain: the Bazel module of Rattle with its rules, and the recorded results of the proofs of Rattle's own logic and library. Without those records, every verified build first proves Rattle itself. A proof kit carries them, one per toolchain, built by the registry after the toolchain is verified, so a listed toolchain can stand without a kit.
+The proof kit holds the prover and the recorded proofs of the library of Rattle, so a proof of your project does not begin with that of the library. [bell check](/docs/checking) and [bell prove](/docs/proving) need it, and `bell build` does not.
 
-The archive of a kit is a tar compressed with zstd, hundreds of megabytes. It holds the folder `rattle` of the Rattle repository at the commit of its toolchain, whole, with the recorded results of `bazel build --define checked=record` under `build/checked/`. It also carries what the module reads beside itself in a checkout, each at a path inside the module: the crates of `antt` under `antt/`, and the files of the model of x86 under `x86-model/`, which `bell check` names to Bazel as `X86_MODEL`. It holds files and folders alone, no links, and under `build/` nothing but `checked/`. It leaves out the compiler `build/rattle`: that comes from the installed toolchain, whose two equal builds verified it, and is placed at `build/rattle` of the kit when it is installed.
+A release can stand in the registry without a proof kit for a while. It builds projects then, and proves none.
 
-The registry lists a kit as the entry `proofKit` of its toolchain, absent while the toolchain has none, with the integrity and the size of its archive and the one build that produced it as the evidence. Recorded proofs may not come out byte for byte the same in two builds, so the registry builds a kit once and promises no second, equal build of it, as it does for a toolchain. The address to ask for the archive is `/registry/proof-kits/<target>/<rattle>/<sha256>.tar.zst` at the registry, with `<sha256>` the SHA-256 of the kit archive in hex, not that of its toolchain archive: a kit built again takes a new path, and the bytes behind a path never change.
+The registry may send the download of an archive on to another host. `bell` checks the bytes against the integrity either way.
 
-The registry sends the download on to GitHub where the [public repository](https://github.com/rattlebell/rattlebell/releases) has a release of the kit, tagged `proof-kit-<target>-<rattle>-<sha256>`, with the archive as its one asset. When the SHA-256 and the size of that asset are those the registry lists, the path redirects to it; otherwise the registry serves the archive itself. The releases of this form stay as they are: no job adds or deletes one any more. At times the registry does not serve the archive, and the path answers 503 with `proof-kit-unavailable`. For a kit the registry withdraws, the path answers 404 with `proof-kit-not-found` at once.
+## The pin
+
+The key `rattle` of [rattlebell.json](/docs/manifest#rattle) names the release, by its distribution and its version:
+
+```json
+{ "rattle": "rattle-foundation@0.1.0-preview.3" }
+```
+
+The entry `toolchain` of [rattlebell.lock](/docs/lockfile#toolchain) records which compiler that is and the integrities of the compiler, of the build archive, and of the proof kit. Commit both files. The pin belongs to the project alone: a published `rattlebell.json` never carries it, and only the pin of the root project counts, never one of a dependency.
+
+The pin also decides which versions of a package an install takes; see [Installing](/docs/installing#the-rattle-that-counts).
 
 ## bell toolchain install
 
 ```sh
-bell toolchain install [<rattle>] [--proof-kit]
+bell toolchain install [<pin>] [--proof-kit]
 ```
 
-`bell toolchain install` installs a toolchain into the store. It takes the commit you name; without one, the pin of `rattlebell.json`; without a pin, the newest verified toolchain. It downloads the archive, checks its SHA-256 against the integrity the registry lists, and only then unpacks it. While it downloads, it says so; see [Commands](/docs/commands#output) for how a terminal shows it.
+`bell toolchain install` installs a toolchain into the store and pins it in the project. It takes the pin you name; without one, the pin of `rattlebell.json`; without that, the newest release the registry lists. Outside a project it only fills the store.
 
-It writes the pin into `rattlebell.json` when the project has none or the argument names another commit, and the entry `toolchain` into `rattlebell.lock`, as `bell add` writes a dependency. It reads both files again right before it writes them, so an edit you make while it asks or downloads stays. When the pin changed meanwhile, or the locked packages did while it changes the pin, it ends with `confirmation-required` and writes neither file; the toolchain is in the store by then, so a second run downloads nothing. With a frozen lockfile it changes neither file and installs what the lockfile names. It works on every host, also where the compiler cannot run.
+You need it to pin a toolchain or to change the pin. `bell build`, `bell check`, and `bell prove` download by themselves what they need of the toolchain the lockfile names. Run `bell toolchain install --proof-kit` to have all of it before you go offline.
 
-The pin decides which versions an install takes, since [the answer of the pinned Rattle counts](/docs/installing#the-rattle-that-counts). So before `bell toolchain install`, with a commit or without one, changes the pin or writes the first one, it reads what the platform says of each package `rattlebell.lock` holds from the registry, and lists those not proved with the new Rattle, such as `foo 1.5.0 (proved with Rattle fedcba9, not with Rattle 0123456)`, those of `unsafeDependencies` and `failedProofDependencies` included. A package whose index document did not load stands in the list as unknown. At a terminal it then asks whether to go on, and only `y` or `yes` does: any other answer ends the command with `confirmation-required`, before anything is downloaded or written. Without a terminal, in CI, and with `--json` it asks nothing and goes on; the `--json` result holds the list as `unproved` and `unchecked`. The next `bell install` moves the listed packages to versions proved with the new Rattle and fails where there is none. Entries of `failedProofDependencies` stay as they are, and so do those of `unsafeDependencies`, unless the new Rattle refused the version: such an entry fails the install when its range holds no other version.
+A toolchain the store holds under the hashes of the lockfile is taken as it stands, without asking the registry. Before a download, the command compares the lockfile with the registry, and ends with `integrity-mismatch` where the two hold different hashes for the same release. It does so too, download or not, while the lockfile locks no proof kit, since it then asks the registry for one. It checks the SHA-256 of each archive it downloads, and only then unpacks it. It works on every machine, also where the compiler cannot run.
 
-With `--proof-kit` it installs the proof kit of the toolchain too, after the toolchain, so that `bell check` runs without a checkout of your own. It downloads the kit archive the registry lists, following the redirect of the registry to GitHub, checks its SHA-256 and its size against the list of the registry, the same way wherever the bytes come from, unpacks it by the rules of a kit, and places the compiler of the installed toolchain at `build/rattle` of the kit; it says so once, with the size of the archive, before it starts. A kit the store already holds under the listed integrity, whole, it leaves as it is. A toolchain the registry lists without a kit ends the command with `proof-kit-not-found` before anything is downloaded or written. A listed kit that cannot be downloaded at the moment ends it with `proof-kit-unavailable`; run the command again later. The project files are written only after the kit is installed, so a refused kit leaves them as they were; the toolchain, once installed, stays in the store. With a frozen lockfile `--proof-kit` still writes no file: it reads the index for the kit of the locked toolchain, since the lockfile locks no kit, and ends with `integrity-mismatch` when the registry lists another build of that toolchain. An interrupted download starts over on the next run.
+With `--proof-kit` it installs the proof kit too. For a toolchain the registry lists without one, it ends with `proof-kit-not-found` before it downloads or writes anything.
+
+With a frozen lockfile, as in CI, it changes no file and installs what the lockfile names. It ends with `lockfile-frozen` where the project pins no toolchain, or the lockfile holds none or another one.
+
+### A change of the pin
+
+A package is proved with one compiler, and may not be with the next. So before the pin of a project with a lockfile changes, `bell toolchain install` lists each locked package that is not known to be proved with the new release, those of `unsafeDependencies` and `failedProofDependencies` included. One whose document did not load stands in the list as unknown.
+
+At a terminal it then asks whether to go on, and only `y` or `yes` does. Any other answer ends the command with `confirmation-required`, before anything is downloaded or written. Without a terminal, in CI, and with `--json` it asks nothing and goes on; the `--json` result holds the list as `unproved` and `unchecked`.
+
+The next `bell install` moves the listed packages to versions proved with the new release, and fails where there is none. Entries of `failedProofDependencies` and of `unsafeDependencies` stay as they are, with two exceptions, which fail the install:
+
+- an entry of `unsafeDependencies` whose version was refused with the new release, when its range holds no other version;
+- an entry of `failedProofDependencies` the platform cannot check with the new release, since [uncheckable](/docs/platform-checks#the-states) takes an entry in `unsafeDependencies`.
+
+The command reads both project files again right before it writes them, so an edit you make while it asks or downloads stays. When the pin, the locked toolchain, or, on a change of the pin, the locked packages changed meanwhile, it ends with `confirmation-required` and writes neither file. The toolchain is in the store by then, so a second run downloads nothing.
 
 ## bell toolchain ls
 
@@ -48,29 +70,30 @@ With `--proof-kit` it installs the proof kit of the toolchain too, after the too
 bell toolchain ls
 ```
 
-`bell toolchain ls` lists the verified toolchains of the registry, the newest first, and marks the one that is installed, the state of its proof kit, and the one the project pins. The state of the kit is one of:
+`bell toolchain ls` lists the toolchains you can pin, the newest first, each pin once, with what the store holds of it and the one the project pins. It works in every folder, also in a project whose pin or lockfile `bell` cannot read:
 
-- `no kit`: the registry lists none, and the store holds none.
-- `kit not installed`: the registry lists one, and the store holds none.
-- `kit installed`: the store holds the kit the registry lists, whole.
-- `kit outdated`: the store holds a kit the registry has built again since, or one without its record. `bell toolchain install --proof-kit` replaces it.
-- `kit incomplete`: the store holds a kit that lacks a path a verified build needs. `bell toolchain install --proof-kit` replaces it.
-- `kit unlisted`: the store holds a kit, and the registry lists none for the toolchain.
+```text
+rattle-foundation@0.1.0-preview.3  installed  kit not installed  pinned
+```
 
-## The pin
+The state of the proof kit is one of:
 
-The key `rattle` of [rattlebell.json](/docs/manifest#rattle) names the commit whose toolchain builds the project, and the entry `toolchain` of [rattlebell.lock](/docs/lockfile#toolchain) records the integrity of its archive. Commit both. The pin belongs to the project alone: a published `rattlebell.json` never carries it, and only the pin of the root project counts, never one of a dependency.
+- `no kit`: the registry lists none.
+- `kit not installed`: the registry lists one, and the store lacks it.
+- `kit installed`: the store holds it.
 
 ## The store
 
-An installed toolchain lives in the store under `RATTLEBELL_HOME`, by default `~/.rattlebell`, in the folder `<RATTLEBELL_HOME>/toolchains/<target>/<rattle>/<sha256>/`, with `<sha256>` the SHA-256 of the toolchain archive in hex, such as `~/.rattlebell/toolchains/x86_64-linux/<rattle>/<sha256>/`. It is fetched once for every project on the machine that pins it. `bell build` uses it as described in [Building](/docs/building).
+An installed toolchain lives in `<RATTLEBELL_HOME>/compilers/`, by default `~/.rattlebell/compilers/`, once for every project on the machine that pins it. Below a folder for the compiler stands one folder per archive, named by the SHA-256 of the build archive, and for a toolchain with its proof kit by those of both. So two archives never share a folder.
 
-Beside it, the proof kit of the same toolchain lives in `<RATTLEBELL_HOME>/proof-kits/<target>/<rattle>/<sha256>/`, with `<sha256>` again the SHA-256 of the toolchain archive, where `bell check` looks for it; see [Checking](/docs/checking#the-proof-kit). The kit records the integrity of the kit archive it came from in its own file `build/proof-kit-integrity`, since the registry may build the kit of a toolchain again under the same toolchain. An install of a rebuilt kit unpacks the new one beside the old, moves the old one aside, and renames the new one in, so `bell check` sees a whole kit or none. An interrupted install leaves a hidden work folder `.unpack-...` beside the kit; the next install into the same folder deletes it once the process that left it is gone, or, for a folder another machine or another container left, after 7 days.
+The folder with the proof kit is a whole release. It shares the files of the build by hard links, so they take no second room. A toolchain with its proof kit takes about 3.3 GB.
 
-An install needs room for the kit archive and its unpacked tree at once. It checks the room for the archive before it downloads, and the room for the unpacked tree once the archive is downloaded and its entries are admitted, before it writes the first file; without the room, it ends with `disk-space-insufficient`. The compiler at `build/rattle` of a kit is a hard link to the compiler of its toolchain, so it takes no second room, unless the kits stand on another file system than the toolchains: then it is a copy.
+A folder appears whole or not at all, and is read-only. An interrupted install leaves a hidden work folder `.unpack-...` beside it. The next install of the same compiler deletes it once the process that left it is gone, or, for a folder another machine or another container left, after 7 days.
 
-No command removes a kit, and `bell store prune` touches no toolchain and no kit. To remove one by hand, give the folders of the kit back the write rights the store took, `find <folder> -type d -exec chmod u+w {} +`, then delete the folder. Leave its files read-only: its `build/rattle` shares its bytes with the compiler of the toolchain, which a `chmod -R` would make writable too.
+An install needs room for an archive and its unpacked files at once. It checks the room for the archive before it downloads, and the room for the files before it writes the first one; without the room, it ends with `disk-space-insufficient`.
+
+No command removes a toolchain, and `bell store prune` touches none. To remove one by hand, give its folders their write rights back with `find <folder> -type d -exec chmod u+w {} +`, then delete the folder. Leave the files read-only: another folder may share them.
 
 ## Nothing runs
 
-Installing a toolchain executes nothing: `bell toolchain install` downloads, verifies, and unpacks the archive, and runs none of its files, nor any of a proof kit. The compiler first runs when `bell build` calls it.
+An install of a toolchain executes nothing: `bell toolchain install` downloads, verifies, and unpacks, and runs none of the files. The compiler first runs when `bell build`, `bell check`, or `bell prove` calls it.

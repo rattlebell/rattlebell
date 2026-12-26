@@ -39,7 +39,7 @@ export type LockedPackage = LockedPackages[keyof LockedPackages];
 
 const LOCKFILE_FORMAT_VERSION = 2;
 
-const lockedCompilerToolchainSchema = z.strictObject({
+export const lockedCompilerToolchainSchema = z.strictObject({
   compiler: buildClosedSchema(compilerIdentitySchema),
   // A frozen install reads no list of the registry, so each hash it checks stands here.
   ...toolchainIntegritiesSchema.shape,

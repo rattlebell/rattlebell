@@ -42,14 +42,19 @@ const formatUnprovedGoal = (goal: UnprovedGoal): string =>
   return `${formatSourcePlace(goal.place)} in ${goal.functionName}: ${indentFurtherLines(goal.message)}`;
 };
 
-const formatUnprovedGoals = (cause: Extract<CauseOf<'refused'>, { kind: 'goals-unproved'; }>): string =>
+// The count of the goals, then each on a line of its own; the nouns are those the reader of the text knows them by.
+export const formatUnprovedGoals = (params: {
+  cause: Extract<CauseOf<'refused'>, { kind: 'goals-unproved'; }>;
+  singular: string;
+  plural: string;
+}): string =>
 {
   // The registry may answer a count below the goals it lists, which only the schema of a checker refuses.
-  const goalCount = Math.max(cause.goalCount, cause.goals.length);
-  const unlistedCount = goalCount - cause.goals.length;
+  const goalCount = Math.max(params.cause.goalCount, params.cause.goals.length);
+  const unlistedCount = goalCount - params.cause.goals.length;
   const lines = [
-    `refused, with ${formatCount(goalCount, 'unproved goal', 'unproved goals')}:`,
-    ...cause.goals.map((goal) => `  ${formatUnprovedGoal(goal)}`),
+    `${formatCount(goalCount, params.singular, params.plural)}:`,
+    ...params.cause.goals.map((goal) => `  ${formatUnprovedGoal(goal)}`),
   ];
 
   if (unlistedCount > 0)
@@ -65,7 +70,9 @@ const formatRefusedCause = (cause: CauseOf<'refused'>): string =>
   switch (cause.kind)
   {
     case 'goals-unproved':
-      return formatUnprovedGoals(cause);
+      return `refused, with ${
+        formatUnprovedGoals({ cause: cause, singular: 'unproved goal', plural: 'unproved goals' })
+      }`;
     case 'source-rejected':
     {
       const placeText = cause.place === null ? '' : ` at ${formatSourcePlace(cause.place)}`;
@@ -87,6 +94,8 @@ const formatUndecidedCause = (cause: CauseOf<'undecided'>): string =>
       } stopped the proof`;
     case 'no-verdict':
       return `undecided, since the proof system ended without a verdict: ${indentFurtherLines(cause.message)}`;
+    case 'not-reached':
+      return 'undecided, since the run ended at another package of the project before it decided this one';
   }
 };
 
@@ -95,7 +104,7 @@ const formatUncheckableCause = (cause: CauseOf<'uncheckable'>): string =>
   switch (cause.kind)
   {
     case 'setting-unsupported':
-      return `uncheckable, since the proof system does not check what it declares: ${cause.settings.join(', ')}`;
+      return `uncheckable, since it uses what the proof system does not check: ${cause.settings.join(', ')}`;
     case 'foreign-call':
     {
       const nameText = cause.functionNames.length === 0 ? '' : `: ${cause.functionNames.join(', ')}`;

@@ -109,6 +109,25 @@ describe('writeToolProject', () =>
     expect(await readFile(join(crateFolderPath, 'src/texts/loud/shout.txt'), 'utf8')).toBe('HELLO');
   });
 
+  it('copies a file with a dot name the code can include, and nothing below a folder with one', async () =>
+  {
+    const { project, packagesFolderPath, folders } = await createSpecProject();
+    const codeFolderPath = join(packagesFolderPath, 'acme__shout', 'src');
+    const nestedFolderPath = join(codeFolderPath, 'app', '.rattlebell', 'rattle', 'square', 'src');
+
+    await writeFile(join(codeFolderPath, '.banner'), 'HELLO');
+    await mkdir(nestedFolderPath, { recursive: true });
+    await writeFile(join(nestedFolderPath, 'lib.rt'), '');
+
+    await writeToolProject(buildToolProject(project), folders);
+
+    expect(await listFilePaths(join(folders.projectFolderPath, 'acme__shout'))).toEqual([
+      'proofs/Lib.antt',
+      'src/.banner',
+      'src/lib.rt',
+    ]);
+  });
+
   it('removes what an earlier run wrote but the caches of the tool', async () =>
   {
     const { project, folders } = await createSpecProject();

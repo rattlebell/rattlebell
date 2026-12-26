@@ -1,6 +1,6 @@
 # Lockfile
 
-This page describes `rattlebell.lock`, the file that pins every package of the graph to one version and one hash.
+This page describes `rattlebell.lock`, the file that pins every package of the graph to one version and one hash, and the Rattle compiler of the project to its hashes.
 
 ## What it holds
 
@@ -23,13 +23,39 @@ The integrity of a package of the registry is the SHA-256 of its tarball, writte
 
 ## toolchain
 
-A project that pins a toolchain with the key [rattle](/docs/manifest#rattle) has one more entry at the top level of the lockfile, `toolchain`, with three fields:
+A project that pins a release of the Rattle compiler with the key [rattle](/docs/manifest#rattle) has one more entry at the top level of the lockfile, `toolchain`. The pin names the release, and the entry says which bytes it is:
 
-- `rattle`: the commit of the Rattle repository, as the pin names it.
-- `target`: the target of the archive, `x86_64-linux`.
-- `integrity`: the SHA-256 of the archive, in the form of the integrity of a tarball.
+```json
+"toolchain": {
+  "compiler": {
+    "distribution": "rattle-foundation",
+    "version": "0.1.0-preview.3",
+    "commit": "5e4eded2ac5599c3f13a62d70219694c4853e85e",
+    "target": "x86_64-linux"
+  },
+  "compilerIntegrity": "sha256-...",
+  "buildIntegrity": "sha256-...",
+  "proofKitIntegrity": "sha256-..."
+}
+```
 
-The entry is written only for a project that pins a toolchain; without a pin the lockfile holds none. `bell toolchain install` writes it, and with a frozen lockfile installs the archive it names. See [Toolchains](/docs/toolchains).
+- `compiler.distribution` and `compiler.version`: the release, as the pin names it.
+- `compiler.commit`: the commit of the repository of the distribution the release was built from.
+- `compiler.target`: the machine the compiler runs on, `x86_64-linux`.
+- `compilerIntegrity`: the SHA-256 of the executable of the compiler.
+- `buildIntegrity`: the SHA-256 of the build archive, which `bell build` needs.
+- `proofKitIntegrity`: the SHA-256 of the proof kit, which `bell check` and `bell prove` need too, or `null` when the registry listed none.
+
+Each hash has the form of the integrity of a tarball. An archive that does not match its hash is refused.
+
+`bell install`, `bell add`, `bell update`, `bell remove`, and `bell toolchain install` write the entry. It stays while the pin names its release. Without a pin the lockfile holds none. A frozen install refuses a lockfile whose `toolchain` does not fit the pin. See [Toolchains](/docs/toolchains).
+
+## The format
+
+The key `formatVersion` names the format of the file, `2`. A lockfile of another format ends every command that reads it with `invalid-lockfile`:
+
+- Format `1` is the one `bell` wrote before version 0.9.0. See [Moving a project](/docs/installing#moving-a-project-of-bell-before-090).
+- A higher format comes from a newer `bell`. Update yours; see [Install the CLI](/docs/install-the-cli).
 
 ## Frozen lockfile
 

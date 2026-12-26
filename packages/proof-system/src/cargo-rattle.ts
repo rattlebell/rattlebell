@@ -47,9 +47,10 @@ import {
   correctProvingLine,
   listProjectErrors,
 } from './cargo-rattle/tool-project.ts';
-import { runReportingTool, runTool, startRunBound } from './cargo-rattle/tool-run.ts';
+import { isToolInterrupted, runReportingTool, runTool, startRunBound } from './cargo-rattle/tool-run.ts';
 
 export type { StartTool, ToolHost } from './cargo-rattle/tool-run.ts';
+export { isIllegalInstructionLine, startNativeTool } from './cargo-rattle/tool-run.ts';
 
 export const cargoRattleIdentity: ProofSystemIdentity = { name: 'cargo-rattle', methodVersion: 1 };
 
@@ -328,14 +329,14 @@ const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult
     return { success: true, value: { kind: 'built', programFilePath: programFilePath } };
   }
 
-  if (end.kind === 'killed')
-  {
-    return { success: false, error: buildToolError('build', `it ${formatChildProcessOutcome(end)}`) };
-  }
-
   if (end.kind === 'timed-out')
   {
     return { success: true, value: end };
+  }
+
+  if (isToolInterrupted(end))
+  {
+    return { success: false, error: buildToolError('build', `it ${formatChildProcessOutcome(end)}`) };
   }
 
   const check = await checkSources({

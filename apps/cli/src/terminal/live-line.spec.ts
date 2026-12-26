@@ -17,7 +17,7 @@ const resolving: CommandEvent = { kind: 'activity', label: 'Resolving dependenci
 const downloading: CommandEvent = { kind: 'activity', label: 'Downloading', progress: { done: 1, total: 2 } };
 const notice: CommandEvent = { kind: 'notice', text: 'A notice.' };
 const firstCompilerLine: CommandEvent = { kind: 'compiler-output', stream: 'stderr', line: 'compiling one' };
-const secondCompilerLine: CommandEvent = { kind: 'compiler-output', stream: 'stdout', line: 'compiling two' };
+const secondCompilerLine: CommandEvent = { kind: 'compiler-output', stream: 'stderr', line: 'compiling two' };
 
 const outcome: BellResult<CommandOutput> = {
   success: true,

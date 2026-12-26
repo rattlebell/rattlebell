@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { IndexVersion } from '@rattlebell/contract/index-document';
+import type { PackageVersion } from '@rattlebell/contract/package-document';
 
 import { rangeSchema } from '@rattlebell/contract/versions';
+
+import '../testing/dependency-command-mocks.ts';
 
 import type { OutdatedResult } from './outdated.ts';
 
@@ -23,33 +25,13 @@ import {
 } from '../testing/dependency-commands.ts';
 import {
   buildSpecAcceptedCheck,
-  buildSpecIndexDocumentFromVersions,
-  buildSpecIndexVersion,
-  SPEC_RATTLE_REVISION,
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
   specAcceptedElsewhere,
   specAcceptedElsewhereRefusal,
-} from '../testing/index-versions.ts';
+} from '../testing/package-documents.ts';
 import { outdatedCommand } from './outdated.ts';
 import { updateCommand } from './update.ts';
-
-vi.mock('../lib/project.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeProjectModule;
-});
-vi.mock('../lib/lockfile.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLockfileModule;
-});
-vi.mock('../lib/links.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLinksModule;
-});
 
 const runOutdated = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<OutdatedResult>> =>
 {
@@ -60,11 +42,11 @@ const buildSpecVersion = (params: {
   name: string;
   version: string;
   publishedAt?: string;
-  state?: IndexVersion['state'];
+  state?: PackageVersion['state'];
   isYanked?: boolean;
-}): IndexVersion =>
+}): PackageVersion =>
 {
-  const built = buildSpecIndexVersion({
+  const built = buildSpecPackageVersion({
     name: params.name,
     version: params.version,
     integrity: buildSpecIntegrity(params.name, params.version),
@@ -80,9 +62,9 @@ const buildSpecVersion = (params: {
   return { ...built, yank: { message: 'Breaks the parser.', yankedAt: '2025-06-01T00:00:00.000Z' } };
 };
 
-const publishSpecVersions = (name: string, versions: IndexVersion[]): void =>
+const publishSpecVersions = (name: string, versions: PackageVersion[]): void =>
 {
-  specWorld.documents.push(buildSpecIndexDocumentFromVersions({ name: name, versions: versions }));
+  specWorld.documents.push(buildSpecPackageDocumentFromVersions({ name: name, versions: versions }));
 };
 
 // json is a direct dependency with a newer major, @acme/file_path an indirect one through http, yaml is on its newest
@@ -157,14 +139,14 @@ describe('outdatedCommand', () =>
     );
   });
 
-  it('writes nothing, also with CI set, and reads each index document once', async () =>
+  it('writes nothing, also with CI set, and reads each document once', async () =>
   {
     setUpMixedProject();
 
     getSpecValue(await runOutdated([], { CI: 'true' }));
 
     expect(specWorld.writes).toEqual([]);
-    expect(specWorld.indexReads.toSorted()).toEqual(['acme__file_path', 'http', 'json', 'yaml']);
+    expect(specWorld.documentReads.toSorted()).toEqual(['acme__file_path', 'http', 'json', 'yaml']);
   });
 
   it('names in the Update column what bell update locks on the same project', async () =>
@@ -284,13 +266,15 @@ describe('outdatedCommand', () =>
     );
   });
 
-  it('marks a newest version the platform has not accepted with its state, not checked by its registry too, takes the accepted one in the Update column, and counts unsafeDependencies as direct', async () =>
+  it('marks a newest version the platform has not accepted with its state, one nobody asked a check of too, takes the accepted one in the Update column, and counts unsafeDependencies as direct', async () =>
   {
     publishSpecPackage('json', ['1.0.0', '1.1.0', '1.2.0'], {
       platforms: { '1.0.0': 'accepted', '1.1.0': 'accepted', '1.2.0': 'pending' },
     });
     publishSpecPackage('yaml', ['1.0.0', '1.1.0'], { platforms: { '1.0.0': 'refused', '1.1.0': 'accepted' } });
-    publishSpecPackage('toml', ['1.0.0', '1.1.0'], { isCheckedByPlatform: false });
+    publishSpecPackage('toml', ['1.0.0', '1.1.0'], {
+      platforms: { '1.0.0': 'not-checked', '1.1.0': 'not-checked' },
+    });
     specWorld.manifest = buildSpecManifest({ json: '^1.0.0' }, {
       unsafeDependencies: { yaml: '^1.0.0', toml: '^1.0.0' },
     });
@@ -316,14 +300,14 @@ describe('outdatedCommand', () =>
     expect(outdatedCommand.text(outdated)).toBe(
       [
         'Package  Dependency  Locked  Update  Newest',
-        'json     direct      1.0.0   1.1.0   1.2.0 (pending at the platform)',
-        'toml     direct      1.0.0   1.1.0   1.1.0 (not checked by its registry)',
+        'json     direct      1.0.0   1.1.0   1.2.0 (its check at the platform still runs)',
+        'toml     direct      1.0.0   1.1.0   1.1.0 (the platform has not checked it, and checks it only when somebody asks)',
         'yaml     direct      1.0.0   1.1.0   1.1.0',
       ].join('\n'),
     );
   });
 
-  it('marks a newest version proved with another Rattle than the pinned one with both, also of a waived package', async () =>
+  it('marks a newest version proved with another compiler than the pinned one with both, also of a waived package', async () =>
   {
     const platforms = { '1.1.0': specAcceptedElsewhere };
 
@@ -346,8 +330,8 @@ describe('outdatedCommand', () =>
     expect(outdatedCommand.text(outdated)).toBe(
       [
         'Package  Dependency  Locked  Update  Newest',
-        'json     direct      1.0.0   1.0.0   1.1.0 (proved with Rattle fedcba9, this project uses Rattle 0123456)',
-        'yaml     direct      1.0.0   1.0.0   1.1.0 (proved with Rattle fedcba9, this project uses Rattle 0123456)',
+        'json     direct      1.0.0   1.0.0   1.1.0 (proved with Rattle Foundation 0.1.0-preview.2, this project uses Rattle Foundation 0.1.0-preview.3)',
+        'yaml     direct      1.0.0   1.0.0   1.1.0 (proved with Rattle Foundation 0.1.0-preview.2, this project uses Rattle Foundation 0.1.0-preview.3)',
       ].join('\n'),
     );
   });
@@ -358,7 +342,7 @@ describe('outdatedCommand', () =>
       dependencies: { '1.0.0': { json: '^1.0.0' }, '1.1.0': { json: '^1.0.0' } },
       platforms: {
         '1.0.0': [buildSpecAcceptedCheck([{ json: '1.0.0' }])],
-        '1.1.0': [{ rattle: SPEC_RATTLE_REVISION, state: 'accepted' }],
+        '1.1.0': [buildSpecAcceptedCheck([])],
       },
     });
     publishSpecPackage('json', ['1.0.0', '1.1.0']);

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { VersionYank } from '@rattlebell/contract/index-document';
+import type { VersionYank } from '@rattlebell/contract/package-document';
 
 import type { RemoveResult } from './remove.ts';
+
+import '../testing/dependency-command-mocks.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
 import {
@@ -22,29 +24,11 @@ import {
 import { formatInstallSummary } from './install.ts';
 import { removeCommand } from './remove.ts';
 
-vi.mock('../lib/project.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeProjectModule;
-});
-vi.mock('../lib/lockfile.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLockfileModule;
-});
 vi.mock('../resolve/resolve.ts', async () =>
 {
   const kit = await import('../testing/dependency-commands.ts');
 
   return kit.fakeResolveModule;
-});
-vi.mock('../lib/links.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLinksModule;
 });
 
 const runRemove = (positionals: string[]): Promise<BellResult<RemoveResult>> =>
@@ -137,7 +121,7 @@ describe('removeCommand', () =>
 
   it('leaves rattlebell.json as it is when the name is taken out by hand while it resolves', async () =>
   {
-    specWorld.editDuringIndexRead = () =>
+    specWorld.editDuringDocumentRead = () =>
     {
       specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
     };

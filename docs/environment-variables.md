@@ -2,14 +2,13 @@
 
 This page lists the environment variables `bell` reads: the ones you set, in the table, three that many tools read, and the ones GitHub Actions sets.
 
-| Variable                   | What it sets                                                                                                      |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `RATTLEBELL_TOKEN`         | A token that stands before the stored login, for a run in CI.                                                     |
-| `RATTLEBELL_REGISTRY`      | The registry, when `--registry` is left out.                                                                      |
-| `RATTLEBELL_HOME`          | The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`.                         |
-| `RATTLEBELL_ANIMATION`     | Set to `off` for plain lines on a terminal, in place of the animated line.                                        |
-| `RATTLEBELL_UPDATE_NOTICE` | Set to `off` to stop the check for a newer `bell` and its notice.                                                 |
-| `RATTLE_HOME`              | The folder of the Rattle tree that `bell build`, `bell check`, and `bell prove` use, before any pinned toolchain. |
+| Variable                   | What it sets                                                                              |
+| -------------------------- | ----------------------------------------------------------------------------------------- |
+| `RATTLEBELL_TOKEN`         | A token that stands before the stored login, for a run in CI.                             |
+| `RATTLEBELL_REGISTRY`      | The registry, when `--registry` is left out.                                              |
+| `RATTLEBELL_HOME`          | The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. |
+| `RATTLEBELL_ANIMATION`     | Set to `off` for plain lines on a terminal, in place of the animated line.                |
+| `RATTLEBELL_UPDATE_NOTICE` | Set to `off` to stop the check for a newer `bell` and its notice.                         |
 
 ## RATTLEBELL_TOKEN
 
@@ -21,7 +20,7 @@ The registry, when `--registry` is left out. With neither set, `bell` uses `http
 
 ## RATTLEBELL_HOME
 
-The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. Installed toolchains live under `<RATTLEBELL_HOME>/toolchains/`, and the [install with curl](/docs/install-the-cli#curl) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
+The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. A relative path counts from the folder the command runs in. Installed toolchains live under `<RATTLEBELL_HOME>/compilers/`, and the [install with curl](/docs/install-the-cli#curl) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
 
 ## RATTLEBELL_ANIMATION
 
@@ -35,23 +34,17 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 
 `bell` never asks in CI, under `--json`, when stderr is no terminal, or for `bell completion`. The request carries nothing beyond what an HTTP client sends. The answer is kept in `update-check.json` in `RATTLEBELL_HOME`. Set `RATTLEBELL_UPDATE_NOTICE` to `off` to switch off both the request and the line, for `bell --version` too.
 
-## RATTLE_HOME
-
-The folder of a Rattle checkout whose compiler you bootstrapped. When it is set, `bell build` takes the compiler and the library crates of Rattle from it and ignores the toolchain the project pins. See [Building](/docs/building).
-
-### RATTLE_HOME for bell check and bell prove
-
-`bell check` and `bell prove` take their whole Rattle tree from `RATTLE_HOME` too, before any proof kit of the pinned toolchain. The checkout then also needs the results recorded with `bazel build --define checked=record`. See [Checking](/docs/checking#the-rattle-tree). With `RATTLE_HOME` set, `bell prove` starts Bazel on every round; see [What a round costs](/docs/proving#what-a-round-costs).
-
 ## Variables of the environment
 
 `bell` also follows three variables that many tools read.
 
-| Variable   | What it does                                                                                                               |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `CI`       | Set to anything but an empty value, `0`, or `false`: `bell install` freezes the lockfile, and a terminal gets plain lines. |
-| `NO_COLOR` | Takes the colors of the animated line.                                                                                     |
-| `TERM`     | Set to `dumb`: a terminal gets plain lines.                                                                                |
+| Variable   | What it does                                                                                                                                           |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CI`       | Set to anything but an empty value, `0`, or `false`: `bell install` and `bell toolchain install` freeze the lockfile, and a terminal gets plain lines. |
+| `NO_COLOR` | Takes the colors of the animated line.                                                                                                                 |
+| `TERM`     | Set to `dumb`: a terminal gets plain lines.                                                                                                            |
+
+`bell build`, `bell check`, and `bell prove` look for `python3` and `docker` on the `PATH`. The compiler they start gets the `PATH` and no other variable of your shell; see [Where the compiler runs](/docs/building#where-the-compiler-runs).
 
 ## Variables of GitHub Actions
 

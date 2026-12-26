@@ -32,28 +32,17 @@ const GENERATED_PROGRAM_SOURCE = 'fn main() {}\n';
 
 const standardLibraryName = libraryCrateNameSchema.parse('std');
 
-const buildManifestCrate = (name: PackageName, dependencyNames: PackageName[]): RattleManifest['crates'][PackageName] =>
+const buildManifestCrate = (path: string, dependencyNames: PackageName[]): RattleManifest['crates'][PackageName] =>
 {
-  return { path: name, deps: [standardLibraryName, ...dependencyNames] };
+  return { path: path, deps: [standardLibraryName, ...dependencyNames] };
 };
 
-const buildManifestFile = (rootCrate: ProofCrate, crates: RattleManifest['crates']): ToolProjectFile =>
+const buildManifestFile = (manifest: RattleManifest): ToolProjectFile =>
 {
-  const manifest: RattleManifest = { name: rootCrate.name, version: rootCrate.version, crates: crates };
-
   return { relativePath: RATTLE_MANIFEST_FILE_NAME, text: `${JSON.stringify(manifest, null, 2)}\n` };
 };
 
-const buildManifestCrates = (crates: ProofCrate[]): RattleManifest['crates'] =>
-{
-  return Object.fromEntries(crates.map((crate) =>
-  {
-    return [crate.name, buildManifestCrate(crate.name, crate.dependencyNames)];
-  }));
-};
-
-// The project of every command but a proof: its crates alone.
-export const buildToolProject = (project: ProofProject): ToolProject =>
+const getRootCrate = (project: ProofProject): ProofCrate =>
 {
   const rootCrate = project.crates.at(-1);
 
@@ -62,11 +51,38 @@ export const buildToolProject = (project: ProofProject): ToolProject =>
     throw new Error('A project holds no crate.');
   }
 
+  return rootCrate;
+};
+
+export const buildRattleManifest = (
+  project: ProofProject,
+  // Relative to the folder of the manifest, with forward slashes; `.` for that folder itself.
+  getCratePath: (crate: ProofCrate, rootCrate: ProofCrate) => string,
+): RattleManifest =>
+{
+  const rootCrate = getRootCrate(project);
+  const crates: RattleManifest['crates'] = Object.fromEntries(project.crates.map((crate) =>
+  {
+    return [crate.name, buildManifestCrate(getCratePath(crate, rootCrate), crate.dependencyNames)];
+  }));
+
+  return { name: rootCrate.name, version: rootCrate.version, crates: crates };
+};
+
+// The manifest of a run, whose folder holds each crate in a folder of its name.
+const buildRunManifest = (project: ProofProject): RattleManifest =>
+{
+  return buildRattleManifest(project, (crate) => crate.name);
+};
+
+// The project of every command but a proof: its crates alone.
+export const buildToolProject = (project: ProofProject): ToolProject =>
+{
   return {
     crates: project.crates,
-    rootCrate: rootCrate,
+    rootCrate: getRootCrate(project),
     generatedProgramName: null,
-    generatedFiles: [buildManifestFile(rootCrate, buildManifestCrates(project.crates))],
+    generatedFiles: [buildManifestFile(buildRunManifest(project))],
     isSourcePath: isCrateSourcePath,
   };
 };
@@ -85,14 +101,15 @@ export const buildProofToolProject = (project: ProofProject): ToolProject =>
 
   const takenNames = new Set<string>(project.crates.map((crate) => crate.name));
   const programName = packageNameSchema.parse(findFreeCrateName(GENERATED_PROGRAM_NAME_BASE, takenNames));
+  const manifest = buildRunManifest(project);
 
   return {
     ...toolProject,
     generatedProgramName: programName,
     generatedFiles: [
-      buildManifestFile(rootCrate, {
-        ...buildManifestCrates(project.crates),
-        [programName]: buildManifestCrate(programName, [rootCrate.name]),
+      buildManifestFile({
+        ...manifest,
+        crates: { ...manifest.crates, [programName]: buildManifestCrate(programName, [rootCrate.name]) },
       }),
       { relativePath: `${programName}/${GENERATED_PROGRAM_ROOT_FILE_PATH}`, text: GENERATED_PROGRAM_SOURCE },
     ],
@@ -116,9 +133,14 @@ const toolRootFilePaths = ['src/lib.rt', 'src/lib.rs', 'src/main.rt', 'src/main.
 
 const bazelFileNames = ['build', 'build.bazel', 'module.bazel', 'repo.bazel', 'workspace', 'workspace.bazel'];
 
+const getFileName = (relativePath: string): string =>
+{
+  return relativePath.slice(relativePath.lastIndexOf('/') + 1);
+};
+
 const isBazelFilePath = (relativePath: string): boolean =>
 {
-  const fileName = relativePath.slice(relativePath.lastIndexOf('/') + 1).toLowerCase();
+  const fileName = getFileName(relativePath).toLowerCase();
 
   return bazelFileNames.includes(fileName) || fileName.endsWith('.bzl');
 };
@@ -126,8 +148,9 @@ const isBazelFilePath = (relativePath: string): boolean =>
 // Says whether a file of the package, by its path relative to it, belongs in the folder of its crate.
 export type SourcePathPredicate = (crate: Pick<ProofCrate, 'rootFilePath'>, relativePath: string) => boolean;
 
-// Beside the code stands any file, since the code can include it. No second root file belongs there, since a package is
-// one crate.
+// Beside the code stands any file, since the code can include it, but no second root file, since a package is one crate.
+// Of the other folders the tool takes each file unasked, so one whose name starts with a dot, such as a draft, stays out
+// there, as a pack leaves it out.
 export const isCrateSourcePath: SourcePathPredicate = (crate, relativePath) =>
 {
   if (toolRootFilePaths.includes(relativePath))
@@ -141,6 +164,7 @@ export const isCrateSourcePath: SourcePathPredicate = (crate, relativePath) =>
   }
 
   return relativePath.endsWith('.antt')
+    && !getFileName(relativePath).startsWith('.')
     && logicFolderNames.some((folderName) => relativePath.startsWith(`${folderName}/`));
 };
 

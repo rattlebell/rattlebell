@@ -1,4 +1,7 @@
-import type { ToolRunParams } from './tool-run.ts';
+import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import type { BellError } from '@rattlebell/contract/errors';
+
+import type { StartTool } from './tool-run.ts';
 
 import { describe, expect, it } from 'vitest';
 
@@ -6,10 +9,16 @@ import { getToolFolders } from './project-folder.ts';
 import { buildSampleToolchain } from './sample-runs.fixtures.ts';
 import { runTool, startRunBound } from './tool-run.ts';
 
-const buildSpecParams = (startTool: ToolRunParams['host']['startTool']): Parameters<typeof runTool>[0] =>
+const buildSpecParams = (
+  runSpecTool: (params: Parameters<StartTool>[0]) => Promise<ChildProcessOutcome>,
+): Parameters<typeof runTool>[0] =>
 {
   return {
-    host: { pythonPath: '/usr/bin/python3', pathVariable: '/usr/bin:/bin', startTool: startTool },
+    host: {
+      pythonPath: '/usr/bin/python3',
+      pathVariable: '/usr/bin:/bin',
+      startTool: async (params) => ({ success: true, value: await runSpecTool(params) }),
+    },
     toolchain: buildSampleToolchain('/toolchain'),
     folders: getToolFolders('/work'),
     toolArguments: ['check', '--warnings', 'allow'],
@@ -111,6 +120,22 @@ describe('runTool', () =>
       success: true,
       value: { end: { kind: 'timed-out', timeoutSeconds: 60 }, errorLines: [] },
     });
+  });
+
+  it('ends with the fault of the way the tool starts as it is', async () =>
+  {
+    const error: BellError = { code: 'docker-not-running', message: 'No engine answers.', fix: 'Start Docker.' };
+    const params = buildSpecParams(() =>
+    {
+      throw new Error('This host starts nothing.');
+    });
+
+    const run = await runTool({
+      ...params,
+      host: { ...params.host, startTool: () => Promise.resolve({ success: false, error: error }) },
+    });
+
+    expect(run).toEqual({ success: false, error: error });
   });
 
   it('fails where the interpreter does not start', async () =>

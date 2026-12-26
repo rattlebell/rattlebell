@@ -5,6 +5,9 @@ import type { CompilerCommandText } from '../host.ts';
 
 import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 
+// What the container runs, in the middle of a sentence of an error.
+const PROGRAM_TEXT = 'the proof system';
+
 const AMD64_EMULATION_COMMAND = 'docker run --privileged --rm tonistiigi/binfmt --install amd64';
 
 const buildDockerUnavailableError = (params: {
@@ -71,27 +74,31 @@ export const isForcedClientExitLine = (line: string): boolean =>
   return line === FORCED_CLIENT_EXIT_LINE;
 };
 
-const buildExecFormatError = (params: {
-  commandText: CompilerCommandText;
-  programText: string;
-  platform: string;
-}): BellError =>
+const buildExecFormatError = (commandText: CompilerCommandText, platform: string): BellError =>
 {
   return {
     code: 'host-unsupported',
     message:
-      `Docker on this machine runs no x86-64 Linux program, so ${params.programText} could not start in the container (exec format error).`,
-    fix: params.platform === 'darwin'
-      ? `Turn on Rosetta for x86-64/amd64 emulation in the settings of Docker Desktop, then run \`${params.commandText}\` again.`
-      : `Register amd64 emulation for Docker with \`${AMD64_EMULATION_COMMAND}\`, then run \`${params.commandText}\` again.`,
+      `Docker on this machine runs no x86-64 Linux program, so ${PROGRAM_TEXT} could not start in the container (exec format error).`,
+    fix: platform === 'darwin'
+      ? `Turn on Rosetta for x86-64/amd64 emulation in the settings of Docker Desktop, then run \`${commandText}\` again.`
+      : `Register amd64 emulation for Docker with \`${AMD64_EMULATION_COMMAND}\`, then run \`${commandText}\` again.`,
   };
 };
 
-// The code of the error for a run Docker itself refused.
-export type DockerRunFailedCode = 'build-failed' | 'docker-run-failed';
-
 const DOCKER_RUN_FAILED_MIN_EXIT_CODE = 125;
 const DOCKER_RUN_FAILED_MAX_EXIT_CODE = 127;
+
+const buildRunRefusedError = (commandText: CompilerCommandText, exitCode: number): BellError =>
+{
+  return {
+    // docs/errors.md names a container Docker did not start for bell build as build-failed.
+    code: commandText === 'bell build' ? 'build-failed' : 'docker-run-failed',
+    message: `Docker could not run ${PROGRAM_TEXT} in the container: docker run exited with the code ${exitCode}.`,
+    fix:
+      `Read the Docker output ${commandText} reported before this error, fix its cause, then run \`${commandText}\` again.`,
+  };
+};
 
 // How the program of a run ended, or the error that says why Docker never ran it.
 export const dockerRunOutcomeToEnd = (params: {
@@ -101,9 +108,7 @@ export const dockerRunOutcomeToEnd = (params: {
   // True when the run reported a line of isForcedClientExitLine.
   hasForcedClientExit: boolean;
   commandText: CompilerCommandText;
-  programText: string;
   platform: string;
-  runFailedCode: DockerRunFailedCode;
 }): BellResult<ChildProcessEnd> =>
 {
   if (params.outcome.kind === 'not-started')
@@ -131,14 +136,7 @@ export const dockerRunOutcomeToEnd = (params: {
 
   if (params.hasExecFormatError)
   {
-    return {
-      success: false,
-      error: buildExecFormatError({
-        commandText: params.commandText,
-        programText: params.programText,
-        platform: params.platform,
-      }),
-    };
+    return { success: false, error: buildExecFormatError(params.commandText, params.platform) };
   }
 
   if (
@@ -146,16 +144,7 @@ export const dockerRunOutcomeToEnd = (params: {
     && params.outcome.exitCode <= DOCKER_RUN_FAILED_MAX_EXIT_CODE
   )
   {
-    return {
-      success: false,
-      error: {
-        code: params.runFailedCode,
-        message:
-          `Docker could not run ${params.programText} in the container: docker run exited with the code ${params.outcome.exitCode}.`,
-        fix:
-          `Read the Docker output ${params.commandText} reported before this error, fix its cause, then run \`${params.commandText}\` again.`,
-      },
-    };
+    return { success: false, error: buildRunRefusedError(params.commandText, params.outcome.exitCode) };
   }
 
   return { success: true, value: params.outcome };
@@ -164,15 +153,18 @@ export const dockerRunOutcomeToEnd = (params: {
 // 128 plus SIGILL, the status of a program the CPU refused an instruction.
 const ILLEGAL_INSTRUCTION_EXIT_CODE = 132;
 
-// The exit codes are those of a container and of the steps that ran in it.
 export const findIllegalInstructionError = (params: {
-  exitCodes: number[];
+  // Of the program of the container.
+  end: ChildProcessEnd;
+  // True when that program said so of one it started itself, whose end the container does not show.
+  hasIllegalInstructionBelow: boolean;
   commandText: CompilerCommandText;
-  programText: string;
   platform: string;
 }): BellError | null =>
 {
-  if (!params.exitCodes.includes(ILLEGAL_INSTRUCTION_EXIT_CODE))
+  const isProgramStopped = params.end.kind === 'exited' && params.end.exitCode === ILLEGAL_INSTRUCTION_EXIT_CODE;
+
+  if (!isProgramStopped && !params.hasIllegalInstructionBelow)
   {
     return null;
   }
@@ -184,7 +176,7 @@ export const findIllegalInstructionError = (params: {
   return {
     code: 'host-unsupported',
     message:
-      `In the container, ${params.programText} stopped on an instruction the emulated x86-64 CPU lacks, most likely AVX2.`,
+      `In the container, ${PROGRAM_TEXT} stopped on an instruction the emulated x86-64 CPU lacks, most likely AVX2.`,
     fix: `${emulationFix}; otherwise run \`${params.commandText}\` on an x86-64 Linux machine with AVX2.`,
   };
 };

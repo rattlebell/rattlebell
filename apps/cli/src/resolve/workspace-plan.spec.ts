@@ -6,12 +6,12 @@ import type { TreeDownloads } from './workspace-plan.ts';
 
 import { lockfileSchema } from '@rattlebell/contract/lockfile';
 
-import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecCrateManifest,
   buildSpecCrateManifestRecord,
   buildSpecRegistryEntry,
-} from '../testing/project-crates.ts';
+} from '../testing/bazel-plan-crates.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildBazelCommands, isCrateSourceFolderPath, isCrateSourcePath, planWorkspace } from './workspace-plan.ts';
 
 const SPEC_PROJECT_FOLDER_PATH = '/work/app';

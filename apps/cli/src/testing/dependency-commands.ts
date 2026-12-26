@@ -1,16 +1,17 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { IndexDocument, VersionYank } from '@rattlebell/contract/index-document';
-import type { LockedPackage, Lockfile } from '@rattlebell/contract/lockfile';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
+import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
 import type { Integrity, Range, Version } from '@rattlebell/contract/versions';
 
 import { createHash } from 'node:crypto';
 
-import { getDirectDependencies, manifestSchema } from '@rattlebell/contract/manifest';
+import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
+import { getDirectDependencies, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
-import { rattleRevisionSchema } from '@rattlebell/contract/toolchains';
 import {
   findNewestSatisfyingVersion,
   integritySchema,
@@ -21,26 +22,31 @@ import {
 import { vi } from 'vitest';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
+import type { JsonFileOutcome } from '../lib/json-file.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
 import type * as LinksModule from '../lib/links.ts';
 import type * as LockfileModule from '../lib/lockfile.ts';
+import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type * as ProjectModule from '../lib/project.ts';
+import type * as RattleManifestFileModule from '../lib/rattle-manifest-file.ts';
 import type { PackageStore } from '../lib/store.ts';
 import type { LockedPlatformReport, LockfileYankReport } from '../resolve/locked-versions.ts';
 import type * as ResolveModule from '../resolve/resolve.ts';
 import type { LocalPackage, PassedOverPackage } from '../resolve/resolve.ts';
-import type { SpecIndexDocumentParams, SpecIndexVersionParams, SpecPlatform } from './index-versions.ts';
+import type { SpecPackageVersionParams, SpecPlatform } from './package-documents.ts';
 
 import { createPackageStore } from '../lib/store.ts';
+import { parseJsonValue } from '../resolve/json-text.ts';
+import { findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
+import { SPEC_PIN, specListedRelease, specLockedRelease } from './compiler-release.ts';
 import {
   buildSpecAcceptedCheck,
-  buildSpecIndexDocumentFromVersions,
-  buildSpecIndexVersion,
-  SPEC_RATTLE_REVISION,
-} from './index-versions.ts';
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
+} from './package-documents.ts';
 
-type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links';
+type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links' | 'rattle-manifest';
 
 type SpecTarballFault = 'not-found' | 'no-body';
 
@@ -53,31 +59,41 @@ type SpecStoreAdd = {
 
 // The disk, the registry, and the store of one spec, behind the fakes of the modules the commands call.
 type SpecWorld = {
-  manifest: Manifest;
+  manifest: ProjectManifest;
   // The answer of loadManifest instead of the manifest.
   manifestFailure: BellError | null;
-  lockfile: Lockfile | null;
+  // The pin the manifest on the disk holds in the form of bell before 0.9.0, until a command writes the manifest.
+  oldPin: string | null;
+  lockfile: LockfileFormat2 | null;
+  // Whether the lockfile on the disk has the format before 0.9.0, until a command writes it.
+  hasOldLockfile: boolean;
   locals: Record<PackageName, LocalPackage>;
   resolutionError: BellError | null;
   // What the fake resolver answers as passed over, since the rule has its home in resolve/resolve.ts.
   resolutionPassedOver: PassedOverPackage[];
-  documents: IndexDocument[];
+  documents: PackageDocument[];
+  toolchains: ListedToolchain[];
+  toolchainListReadCount: number;
   tarballFaults: Map<string, SpecTarballFault>;
   storedPackages: Set<string>;
   integrityMismatches: Set<string>;
   storeAdds: SpecStoreAdd[];
-  // What a person does to the project while the next index request waits for its answer; it runs once.
-  editDuringIndexRead: (() => void) | null;
-  indexReads: string[];
+  // What a person does to the project while the next request of a document waits for its answer; it runs once.
+  editDuringDocumentRead: (() => void) | null;
+  documentReads: string[];
   tarballFetches: string[];
-  savedManifests: Manifest[];
-  savedLockfiles: Lockfile[];
+  savedManifests: ProjectManifest[];
+  savedLockfiles: LockfileFormat2[];
   savedLinks: Record<PackageName, string>[];
   linkedProjectFolderPaths: string[];
   // The answer of the record of the project instead of its success.
   linkedProjectFailure: BellError | null;
   // What the fake of saveCrateLinks answers, since the rule of the changes has its home in lib/links.ts.
   linkChanges: CrateLinkChanges;
+  // What an install wrote the Rattle.json of.
+  rattleManifestFiles: InstalledProjectFiles[];
+  // What the fake of updateRattleManifest answers.
+  rattleManifestNotice: string | null;
   writes: SpecWrite[];
   events: CommandEvent[];
 };
@@ -106,9 +122,9 @@ export type SpecWaivingLists = {
 export const buildSpecManifest = (
   dependencies: Record<string, string | { path: string; }>,
   waivingLists: SpecWaivingLists = {},
-): Manifest =>
+): ProjectManifest =>
 {
-  return manifestSchema.parse({
+  return projectManifestSchema.parse({
     name: 'app',
     version: '1.0.0',
     description: 'The application of the spec.',
@@ -118,15 +134,15 @@ export const buildSpecManifest = (
   });
 };
 
-// The manifest of buildSpecManifest with the pin of SPEC_RATTLE_REVISION.
+// The manifest of buildSpecManifest with the pin of specLockedRelease.
 export const buildSpecPinnedManifest = (
   dependencies: Record<string, string>,
   waivingLists: SpecWaivingLists = {},
-): Manifest =>
+): ProjectManifest =>
 {
   return {
     ...buildSpecManifest(dependencies, waivingLists),
-    rattle: rattleRevisionSchema.parse(SPEC_RATTLE_REVISION),
+    rattle: SPEC_PIN,
   };
 };
 
@@ -135,17 +151,21 @@ const buildEmptySpecWorld = (): SpecWorld =>
   return {
     manifest: buildSpecManifest({}),
     manifestFailure: null,
+    oldPin: null,
     lockfile: null,
+    hasOldLockfile: false,
     locals: {},
     resolutionError: null,
     resolutionPassedOver: [],
     documents: [],
+    toolchains: [specListedRelease],
+    toolchainListReadCount: 0,
     tarballFaults: new Map(),
     storedPackages: new Set(),
     integrityMismatches: new Set(),
     storeAdds: [],
-    editDuringIndexRead: null,
-    indexReads: [],
+    editDuringDocumentRead: null,
+    documentReads: [],
     tarballFetches: [],
     savedManifests: [],
     savedLockfiles: [],
@@ -153,6 +173,8 @@ const buildEmptySpecWorld = (): SpecWorld =>
     linkedProjectFolderPaths: [],
     linkedProjectFailure: null,
     linkChanges: buildEmptyCrateLinkChanges(),
+    rattleManifestFiles: [],
+    rattleManifestNotice: null,
     writes: [],
     events: [],
   };
@@ -193,9 +215,15 @@ export const buildSpecIntegrity = (name: string, version: string): Integrity =>
   return integritySchema.parse(`sha256-${digest}`);
 };
 
-export const buildSpecLockfile = (packages: Record<string, LockedPackage>): Lockfile =>
+export const buildSpecLockfile = (packages: Record<string, LockedPackage>): LockfileFormat2 =>
 {
-  return { formatVersion: 1, packages: packages };
+  return { formatVersion: 2, packages: packages };
+};
+
+// The lockfile of a project with the manifest of buildSpecPinnedManifest.
+export const buildSpecPinnedLockfile = (packages: Record<string, LockedPackage>): LockfileFormat2 =>
+{
+  return { ...buildSpecLockfile(packages), toolchain: specLockedRelease };
 };
 
 // The dependency names stand sorted, as the resolver writes them.
@@ -214,25 +242,24 @@ export const buildLockedRegistryPackage = (
 };
 
 // Each map is keyed by the version.
-type SpecIndexDocumentDetails = {
+type SpecPackageDocumentDetails = {
   dependencies?: Record<string, Record<string, string>>;
   yanks?: Record<string, VersionYank>;
   // A version left out reads as accepted.
   platforms?: Record<string, SpecPlatform>;
-  isCheckedByPlatform?: false;
 };
 
-// The index document of one package with its published versions, each with the ranges of its dependencies, its yank,
+// The document of one package with its published versions, each with the ranges of its dependencies, its yank,
 // and its platform state or checks.
-export const buildSpecIndexDocument = (
+export const buildSpecPackageDocument = (
   name: string,
   versions: string[],
-  details: SpecIndexDocumentDetails = {},
-): IndexDocument =>
+  details: SpecPackageDocumentDetails = {},
+): PackageDocument =>
 {
-  const indexVersions = versions.map((version) =>
+  const packageVersions = versions.map((version) =>
   {
-    const versionParams: SpecIndexVersionParams = {
+    const versionParams: SpecPackageVersionParams = {
       name: name,
       version: version,
       integrity: buildSpecIntegrity(name, version),
@@ -247,39 +274,30 @@ export const buildSpecIndexDocument = (
       versionParams.platform = platform;
     }
 
-    return buildSpecIndexVersion(versionParams);
+    return buildSpecPackageVersion(versionParams);
   });
-  const documentParams: SpecIndexDocumentParams = {
-    name: name,
-    versions: indexVersions,
-  };
 
-  if (details.isCheckedByPlatform !== undefined)
-  {
-    documentParams.isCheckedByPlatform = details.isCheckedByPlatform;
-  }
-
-  return buildSpecIndexDocumentFromVersions(documentParams);
+  return buildSpecPackageDocumentFromVersions({ name: name, versions: packageVersions });
 };
 
-// Adds the document of buildSpecIndexDocument to the registry of the spec.
-export const publishSpecPackage = (name: string, versions: string[], details: SpecIndexDocumentDetails = {}): void =>
+// Adds the document of buildSpecPackageDocument to the registry of the spec.
+export const publishSpecPackage = (name: string, versions: string[], details: SpecPackageDocumentDetails = {}): void =>
 {
-  specWorld.documents.push(buildSpecIndexDocument(name, versions, details));
+  specWorld.documents.push(buildSpecPackageDocument(name, versions, details));
 };
 
 // http 1.0.0 depends on json, and the platform accepted it with each of these combinations.
-export const buildSpecHttpDocument = (acceptedCombinations: Record<string, string>[]): IndexDocument =>
+export const buildSpecHttpDocument = (acceptedCombinations: Record<string, string>[]): PackageDocument =>
 {
-  return buildSpecIndexDocument('http', ['1.0.0'], {
+  return buildSpecPackageDocument('http', ['1.0.0'], {
     dependencies: { '1.0.0': { json: '^1.0.0' } },
     platforms: { '1.0.0': [buildSpecAcceptedCheck(acceptedCombinations)] },
   });
 };
 
-export const specJsonDocument = buildSpecIndexDocument('json', ['1.0.0', '1.1.0']);
+export const specJsonDocument = buildSpecPackageDocument('json', ['1.0.0', '1.1.0']);
 
-export const buildSpecLockedHttpWithJson = (jsonVersion: string): Lockfile =>
+export const buildSpecLockedHttpWithJson = (jsonVersion: string): LockfileFormat2 =>
 {
   return buildSpecLockfile({
     http: buildLockedRegistryPackage('http', '1.0.0', ['json']),
@@ -334,10 +352,10 @@ const findLockedVersionThatFits = (locked: LockedPackage | undefined, range: Ran
 
 const resolveSpecDependency = async (params: {
   name: PackageName;
-  dependency: Manifest['dependencies'][PackageName];
+  dependency: ProjectManifest['dependencies'][PackageName];
   locals: Record<PackageName, LocalPackage>;
   loadDocument: ResolveModule.LoadDocument;
-  locked: Lockfile | null;
+  locked: LockfileFormat2 | null;
 }): Promise<BellResult<LockedPackage>> =>
 {
   if (typeof params.dependency !== 'string')
@@ -366,9 +384,9 @@ const resolveSpecDependency = async (params: {
     return document;
   }
 
-  const versions = document.value.versions.map((indexVersion) =>
+  const versions = document.value.versions.map((packageVersion) =>
   {
-    return indexVersion.version;
+    return packageVersion.version;
   });
   const version = findNewestSatisfyingVersion(versions, params.dependency);
 
@@ -392,7 +410,7 @@ export const fakeResolveModule: typeof ResolveModule = {
       return { success: false, error: specWorld.resolutionError };
     }
 
-    const packages: Lockfile['packages'] = {};
+    const packages: LockfileFormat2['packages'] = {};
 
     for (const [name, dependency] of Object.entries(getDirectDependencies(params.root)))
     {
@@ -414,26 +432,49 @@ export const fakeResolveModule: typeof ResolveModule = {
 
     return {
       success: true,
-      value: { lockfile: { formatVersion: 1, packages: packages }, passedOver: specWorld.resolutionPassedOver },
+      value: { lockfile: { formatVersion: 2, packages: packages }, passedOver: specWorld.resolutionPassedOver },
     };
   },
 };
 
+const actualProjectModule = await vi.importActual<typeof ProjectModule>('../lib/project.ts');
+
+// The manifest on the disk of the spec, whatever its pin.
+const readSpecManifest = (): JsonFileOutcome<ProjectManifest> =>
+{
+  return parseJsonValue(
+    specWorld.oldPin === null ? specWorld.manifest : { ...specWorld.manifest, rattle: specWorld.oldPin },
+    projectManifestSchema,
+  );
+};
+
 export const fakeProjectModule: typeof ProjectModule = {
-  loadManifest: () =>
+  ...actualProjectModule,
+  loadManifestOutcome: () =>
+  {
+    return Promise.resolve(readSpecManifest());
+  },
+  loadManifest: (folderPath) =>
   {
     return Promise.resolve(
       specWorld.manifestFailure === null
-        ? { success: true, value: specWorld.manifest }
+        ? actualProjectModule.projectOutcomeToResult(folderPath, readSpecManifest())
         : { success: false, error: specWorld.manifestFailure },
     );
   },
+  findProjectFolderPath: () =>
+  {
+    return Promise.resolve({ success: true, value: SPEC_PROJECT_FOLDER_PATH });
+  },
   loadProject: () =>
   {
-    return Promise.resolve({
-      success: true,
-      value: { folderPath: SPEC_PROJECT_FOLDER_PATH, manifest: specWorld.manifest },
-    });
+    const manifest = actualProjectModule.projectOutcomeToResult(SPEC_PROJECT_FOLDER_PATH, readSpecManifest());
+
+    return Promise.resolve(
+      manifest.success
+        ? { success: true, value: { folderPath: SPEC_PROJECT_FOLDER_PATH, manifest: manifest.value } }
+        : manifest,
+    );
   },
   loadLocalPackages: () =>
   {
@@ -442,6 +483,7 @@ export const fakeProjectModule: typeof ProjectModule = {
   saveManifest: (params) =>
   {
     specWorld.manifest = params.manifest;
+    specWorld.oldPin = null;
     specWorld.savedManifests.push(params.manifest);
     specWorld.writes.push('manifest');
 
@@ -449,14 +491,33 @@ export const fakeProjectModule: typeof ProjectModule = {
   },
 };
 
-export const fakeLockfileModule: typeof LockfileModule = {
-  loadLockfile: () =>
+const actualLockfileModule = await vi.importActual<typeof LockfileModule>('../lib/lockfile.ts');
+
+// The lockfile on the disk of the spec, whatever its format.
+const readSpecLockfile = (): JsonFileOutcome<LockfileFormat2> =>
+{
+  if (specWorld.hasOldLockfile)
   {
-    return Promise.resolve({ success: true, value: specWorld.lockfile });
+    return parseJsonValue({ formatVersion: 1, packages: {} }, lockfileFormat2Schema);
+  }
+
+  return specWorld.lockfile === null ? { kind: 'absent' } : { kind: 'parsed', value: specWorld.lockfile };
+};
+
+export const fakeLockfileModule: typeof LockfileModule = {
+  ...actualLockfileModule,
+  loadLockfileOutcome: () =>
+  {
+    return Promise.resolve(readSpecLockfile());
+  },
+  loadLockfile: (projectFolderPath) =>
+  {
+    return Promise.resolve(actualLockfileModule.lockfileOutcomeToResult(projectFolderPath, readSpecLockfile()));
   },
   saveLockfile: (params) =>
   {
     specWorld.lockfile = params.lockfile;
+    specWorld.hasOldLockfile = false;
     specWorld.savedLockfiles.push(params.lockfile);
     specWorld.writes.push('lockfile');
 
@@ -467,6 +528,13 @@ export const fakeLockfileModule: typeof LockfileModule = {
     if (params.lockfile === null)
     {
       return buildFrozenError('The project holds no lockfile.');
+    }
+
+    const pin = params.rootManifest.rattle;
+
+    if (pin !== null && findLockedToolchain(params.lockfile.toolchain ?? null, pin) === null)
+    {
+      return buildFrozenError('The lockfile holds no toolchain of the pin.');
     }
 
     const lockedPackages = params.lockfile.packages;
@@ -498,6 +566,17 @@ export const fakeLinksModule: typeof LinksModule = {
     specWorld.writes.push('links');
 
     return Promise.resolve({ success: true, value: specWorld.linkChanges });
+  },
+};
+
+// The actual module loads lib/project.ts, whose fake waits for this file.
+export const fakeRattleManifestFileModule: Pick<typeof RattleManifestFileModule, 'updateRattleManifest'> = {
+  updateRattleManifest: (files) =>
+  {
+    specWorld.rattleManifestFiles.push(files);
+    specWorld.writes.push('rattle-manifest');
+
+    return Promise.resolve(specWorld.rattleManifestNotice);
   },
 };
 
@@ -587,24 +666,31 @@ const answerTarballRequest = (key: string): Response =>
 
 const answerSpecRequest = (url: string): Response =>
 {
+  if (url === `${SPEC_REGISTRY_URL}/api/v1/toolchain-list`)
+  {
+    specWorld.toolchainListReadCount += 1;
+
+    return Response.json({ toolchains: specWorld.toolchains });
+  }
+
   for (const document of specWorld.documents)
   {
-    if (url === `${SPEC_REGISTRY_URL}/api/v1/packages/${document.name}/index`)
+    if (url === `${SPEC_REGISTRY_URL}/api/v1/packages/${document.name}/document`)
     {
-      const edit = specWorld.editDuringIndexRead;
+      const edit = specWorld.editDuringDocumentRead;
 
-      specWorld.indexReads.push(document.name);
-      specWorld.editDuringIndexRead = null;
+      specWorld.documentReads.push(document.name);
+      specWorld.editDuringDocumentRead = null;
       edit?.();
 
       return Response.json(document);
     }
 
-    for (const indexVersion of document.versions)
+    for (const packageVersion of document.versions)
     {
-      if (url === `${SPEC_REGISTRY_URL}${buildTarballPath(document.name, indexVersion.version)}`)
+      if (url === `${SPEC_REGISTRY_URL}${buildTarballPath(document.name, packageVersion.version)}`)
       {
-        const key = toPackageKey(document.name, indexVersion.version);
+        const key = toPackageKey(document.name, packageVersion.version);
 
         specWorld.tarballFetches.push(key);
 

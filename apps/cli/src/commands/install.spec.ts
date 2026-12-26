@@ -1,16 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { VersionYank } from '@rattlebell/contract/index-document';
 import type { LockedPackage } from '@rattlebell/contract/lockfile';
-import type { Manifest } from '@rattlebell/contract/manifest';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
+import type { VersionYank } from '@rattlebell/contract/package-document';
 
 import type { PassedOverPackage } from '../resolve/resolve.ts';
 import type { CombinationRefusal } from '../resolve/version-refusals.ts';
 import type { AddResult } from './add.ts';
-import type { InstallResult } from './install.ts';
+import type { InstallCommandResult, InstallResult } from './install.ts';
 
-import { countTerminalWrites } from '../testing/command-context.ts';
+import '../testing/dependency-command-mocks.ts';
+
+import { countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
+import { specLockedRelease } from '../testing/compiler-release.ts';
 import {
   addSpecStoredPackage,
   buildLockedRegistryPackage,
@@ -20,6 +23,8 @@ import {
   buildSpecLockedHttpWithJson,
   buildSpecLockfile,
   buildSpecManifest,
+  buildSpecPinnedLockfile,
+  buildSpecPinnedManifest,
   emptyCrateLinkChanges,
   emptyLockedPlatformReport,
   emptyLockfileYankReport,
@@ -34,39 +39,20 @@ import {
   toSpecName,
   toSpecVersion,
 } from '../testing/dependency-commands.ts';
-import { SPEC_LOCKED_TOOLCHAIN } from '../testing/project-crates.ts';
 import { addCommand } from './add.ts';
 import { formatInstallSummary, installCommand } from './install.ts';
 import { removeCommand } from './remove.ts';
 import { updateCommand } from './update.ts';
 
-vi.mock('../lib/project.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeProjectModule;
-});
-vi.mock('../lib/lockfile.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLockfileModule;
-});
 vi.mock('../resolve/resolve.ts', async () =>
 {
   const kit = await import('../testing/dependency-commands.ts');
 
   return kit.fakeResolveModule;
 });
-vi.mock('../lib/links.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLinksModule;
-});
 
 const runInstall = (frozenLockfile: boolean | null, env: Record<string, string> = {}): Promise<
-  BellResult<InstallResult>
+  BellResult<InstallCommandResult>
 > =>
 {
   return installCommand.run(
@@ -126,7 +112,7 @@ const runAdd = (argument: string, isUnsafe: boolean): Promise<BellResult<AddResu
 };
 
 // Each command that installs, on the project of setUpTwoRegistryDependencies, and the manifest it leaves there.
-const installingCommands: { title: string; run: () => Promise<BellResult<unknown>>; manifest: Manifest; }[] = [
+const installingCommands: { title: string; run: () => Promise<BellResult<unknown>>; manifest: ProjectManifest; }[] = [
   {
     title: 'bell add',
     run: () => runAdd('json@^1.2.0', false),
@@ -164,17 +150,28 @@ describe('each command that installs', () =>
 
   it.each(installingCommands)('$title keeps an edit of both project files made while it resolves', async (command) =>
   {
-    const description = 'Edited while the command resolved.';
+    const edit = { description: 'Edited while the command resolved.', rattle: buildSpecPinnedManifest({}).rattle };
+    // Another entry than the registry lists, so the written one is the one of the edit.
+    const lockedToolchain = { ...specLockedRelease, proofKitIntegrity: null };
 
-    specWorld.editDuringIndexRead = () =>
+    specWorld.editDuringDocumentRead = () =>
     {
-      specWorld.manifest = { ...specWorld.manifest, description: description };
-      specWorld.lockfile = { ...buildSpecLockfile({}), toolchain: SPEC_LOCKED_TOOLCHAIN };
+      specWorld.manifest = { ...specWorld.manifest, ...edit };
+      specWorld.lockfile = { ...buildSpecLockfile({}), toolchain: lockedToolchain };
     };
 
     expect(await command.run()).toMatchObject({ success: true });
-    expect(specWorld.manifest).toEqual({ ...command.manifest, description: description });
-    expect(specWorld.savedLockfiles).toMatchObject([{ toolchain: SPEC_LOCKED_TOOLCHAIN }]);
+    expect(specWorld.manifest).toEqual({ ...command.manifest, ...edit });
+    expect(specWorld.savedLockfiles).toMatchObject([{ toolchain: lockedToolchain }]);
+  });
+
+  it.each(installingCommands)('$title writes the toolchain the registry lists for the pin', async (command) =>
+  {
+    specWorld.manifest = { ...specWorld.manifest, rattle: buildSpecPinnedManifest({}).rattle };
+
+    expect(await command.run()).toMatchObject({ success: true });
+    expect(specWorld.savedLockfiles).toMatchObject([{ toolchain: specLockedRelease }]);
+    expect(specWorld.toolchainListReadCount).toBe(1);
   });
 
   it.each(installingCommands)('$title answers a failed record of the project and writes nothing', async (command) =>
@@ -220,6 +217,7 @@ describe('installCommand', () =>
         yanks: emptyLockfileYankReport,
         platform: emptyLockedPlatformReport,
         passedOver: [],
+        move: { pin: null, hasReplacedLockfile: false },
       },
     });
     expect(specWorld.savedLockfiles).toEqual([lockedTwoRegistryDependencies]);
@@ -241,18 +239,44 @@ describe('installCommand', () =>
       json: getSpecStoreFolderPath('json', '1.2.0'),
       acme__file_path: getSpecStoreFolderPath('acme__file_path', '2.1.0'),
     }]);
-    expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links']);
+    expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links', 'rattle-manifest']);
     expect(specWorld.linkedProjectFolderPaths).toEqual([SPEC_PROJECT_FOLDER_PATH]);
   });
 
-  it('keeps the toolchain entry of the lockfile when it writes the lockfile', async () =>
+  it('writes Rattle.json from the files it saved, and reports what keeps it from being up to date', async () =>
   {
     setUpTwoRegistryDependencies();
-    specWorld.lockfile = { ...buildSpecLockfile({}), toolchain: SPEC_LOCKED_TOOLCHAIN };
+    specWorld.rattleManifestNotice = 'Rattle.json is not one bell wrote.';
+
+    expect(await runInstall(null)).toMatchObject({ success: true });
+    expect(specWorld.rattleManifestFiles).toEqual([{
+      project: { folderPath: SPEC_PROJECT_FOLDER_PATH, manifest: specWorld.manifest },
+      lockfile: lockedTwoRegistryDependencies,
+    }]);
+    expect(listSpecNoticeTexts(specWorld.events)).toEqual([specWorld.rattleManifestNotice]);
+  });
+
+  it('keeps the toolchain entry the pin picks when it writes the lockfile, and reads no list for it', async () =>
+  {
+    setUpTwoRegistryDependencies();
+    specWorld.manifest = buildSpecPinnedManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' });
+    specWorld.lockfile = buildSpecPinnedLockfile({});
 
     await runInstall(null);
 
-    expect(specWorld.savedLockfiles).toEqual([{ ...lockedTwoRegistryDependencies, toolchain: SPEC_LOCKED_TOOLCHAIN }]);
+    expect(specWorld.savedLockfiles).toEqual([buildSpecPinnedLockfile(lockedTwoRegistryDependencies.packages)]);
+    expect(specWorld.toolchainListReadCount).toBe(0);
+  });
+
+  it('drops the toolchain entry of a project without a pin, and reads no list for it', async () =>
+  {
+    setUpTwoRegistryDependencies();
+    specWorld.lockfile = buildSpecPinnedLockfile(lockedTwoRegistryDependencies.packages);
+
+    await runInstall(null);
+
+    expect(specWorld.savedLockfiles).toEqual([lockedTwoRegistryDependencies]);
+    expect(specWorld.toolchainListReadCount).toBe(0);
   });
 
   it('answers the packages it fetched as downloaded, and the link changes of saveCrateLinks as they are', async () =>
@@ -283,7 +307,7 @@ describe('installCommand', () =>
     expect(specWorld.savedLinks).toHaveLength(2);
   });
 
-  it('installs from a fitting lockfile with --frozen-lockfile without writing it, reading each index document for the yank report', async () =>
+  it('installs from a fitting lockfile with --frozen-lockfile without writing it, reading each document for the yank report', async () =>
   {
     setUpTwoRegistryDependencies();
     specWorld.lockfile = lockedTwoRegistryDependencies;
@@ -294,12 +318,12 @@ describe('installCommand', () =>
       success: true,
       value: { lockfileChanged: false, yanks: emptyLockfileYankReport },
     });
-    expect(specWorld.indexReads.toSorted()).toEqual(['acme__file_path', 'json']);
+    expect(specWorld.documentReads.toSorted()).toEqual(['acme__file_path', 'json']);
     expect(specWorld.savedLockfiles).toEqual([]);
     expect(specWorld.savedLinks).toHaveLength(1);
   });
 
-  it('installs a locked yanked version, reports it with its yank, and reads each index document once', async () =>
+  it('installs a locked yanked version, reports it with its yank, and reads each document once', async () =>
   {
     setUpLockedYankedVersion();
 
@@ -313,7 +337,7 @@ describe('installCommand', () =>
         yanks: { yanked: [{ name: 'json', version: '1.2.0', yank: jsonYank }], unchecked: [] },
       },
     });
-    expect(specWorld.indexReads.toSorted()).toEqual(['acme__file_path', 'json']);
+    expect(specWorld.documentReads.toSorted()).toEqual(['acme__file_path', 'json']);
     expect(specWorld.savedLinks).toHaveLength(1);
   });
 
@@ -331,12 +355,12 @@ describe('installCommand', () =>
 
   it.each([
     {
-      title: 'whose index document does not load',
+      title: 'whose document does not load',
       publish: (): void => undefined,
       code: 'not-found',
     },
     {
-      title: 'its index document does not list',
+      title: 'its document does not list',
       publish: (): void => publishSpecPackage('json', ['1.0.0']),
       code: 'version-not-accepted',
     },
@@ -359,7 +383,7 @@ describe('installCommand', () =>
     expect(specWorld.tarballFetches).toEqual([]);
   });
 
-  it('installs a waived package from a frozen lockfile whose index document does not load, and reports it as unchecked', async () =>
+  it('installs a waived package from a frozen lockfile whose document does not load, and reports it as unchecked', async () =>
   {
     specWorld.manifest = buildSpecManifest({}, { unsafeDependencies: { json: '^1.0.0' } });
     specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.2.0') });
@@ -376,7 +400,7 @@ describe('installCommand', () =>
 
   it('appends a line per yanked package and one for the unchecked packages to its text', () =>
   {
-    const text = installCommand.text({
+    const text = formatInstallSummary({
       packages: lockedTwoRegistryDependencies.packages,
       lockfileChanged: false,
       downloaded: [],
@@ -396,12 +420,12 @@ describe('installCommand', () =>
 Links in .rattlebell/crates: 2 already in place.
 rattlebell.lock is unchanged.
 @acme/file_path 2.1.0 is yanked. It stays installed from rattlebell.lock, but a new resolution does not take it. Message of the yank: Corrupts the cache on Windows; use 1.2.1.
-Could not check 2 packages for a yank or the platform checks, because their index documents did not load: json, yaml. Nothing at json.`);
+Could not check 2 packages for a yank or the platform checks, because their documents did not load: json, yaml. Nothing at json.`);
   });
 
   it('appends a line per waived package, with its list and the state of its version, and one per package with passed-over versions', () =>
   {
-    const text = installCommand.text({
+    const text = formatInstallSummary({
       packages: lockedTwoRegistryDependencies.packages,
       lockfileChanged: false,
       downloaded: [],
@@ -483,14 +507,14 @@ Could not check 2 packages for a yank or the platform checks, because their inde
     expect(text).toBe(`Installed 2 packages: 2 reused from the store.
 Links in .rattlebell/crates: 2 already in place.
 rattlebell.lock is unchanged.
-json 1.2.3 stands in unsafeDependencies, pending at the platform.
+json 1.2.3 stands in unsafeDependencies: its check at the platform still runs.
 The platform accepts yaml 1.3.0 now, so it no longer needs its entry in unsafeDependencies.
-hello_anthropic 1.0.0 stands in unsafeDependencies, not checked by its registry.
+hello_anthropic 1.0.0 stands in unsafeDependencies: the platform has not checked it, and checks it only when somebody asks.
 http 1.0.0 stands in unsafeDependencies: the platform accepted http 1.0.0 only with json 1.0.0.
 toml 1.0.0 stands in unsafeDependencies: accepted at the platform, but its registry does not list with which dependencies.
-ratgrep 0.1.0 stands in failedProofDependencies, refused at the platform.
+ratgrep 0.1.0 stands in failedProofDependencies: the platform refused its proof.
 The platform accepts zip 0.2.0 now, so it no longer needs its entry in failedProofDependencies.
-Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (yanked), 1.2.4 (younger than the minimum release age until 2026-12-24T00:00:00.000Z), 1.2.3 (the platform accepted http 1.0.0 only with json 1.0.0), 1.2.2 (accepted at the platform, but its registry does not list with which dependencies).`);
+Took @acme/file_path 1.2.0; passed over 1.3.0 (its check at the platform still runs), 1.2.5 (yanked), 1.2.4 (younger than the minimum release age until 2026-12-24T00:00:00.000Z), 1.2.3 (the platform accepted http 1.0.0 only with json 1.0.0), 1.2.2 (accepted at the platform, but its registry does not list with which dependencies).`);
   });
 
   it('fails a frozen install on a pair of locked versions nobody accepted, before any write', async () =>
@@ -528,7 +552,7 @@ Took @acme/file_path 1.2.0; passed over 1.3.0 (pending at the platform), 1.2.5 (
   {
     publishSpecPackage('json', ['1.2.0'], { platforms: { '1.2.0': 'refused' } });
     publishSpecPackage('acme__file_path', ['2.1.0']);
-    publishSpecPackage('hello_anthropic', ['1.0.0'], { isCheckedByPlatform: false });
+    publishSpecPackage('hello_anthropic', ['1.0.0'], { platforms: { '1.0.0': 'not-checked' } });
     specWorld.manifest = buildSpecManifest({ acme__file_path: '^2.0.0' }, {
       unsafeDependencies: { hello_anthropic: '^1.0.0' },
       failedProofDependencies: { json: '1.2.0' },

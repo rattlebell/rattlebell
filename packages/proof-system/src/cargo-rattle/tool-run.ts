@@ -1,22 +1,32 @@
-import type { ChildProcessEnd, ChildProcessOutcome, runChildProcess } from '@rattlebell/child-process/child-process';
+import type { ChildProcessEnd, ChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { InstalledToolchain } from '../proof-system.ts';
-import type { ToolReportReader, ToolReportRun, ToolRunEnd } from './diagnostic-lines.ts';
+import type { ToolReportReader, ToolReportRun, ToolRunEnd, ToolRunEndFinished } from './diagnostic-lines.ts';
 import type { ToolFolders } from './project-folder.ts';
 
 import { join } from 'node:path';
 
+import { runChildProcess } from '@rattlebell/child-process/child-process';
 import { cutMessage } from '@rattlebell/contract/reported-text';
 
+import { toolPythonText } from '../tool-python.ts';
+
 // How the tool starts, which differs between a machine that runs it itself and one that runs it in a container. It reads
-// the folder of the toolchain and writes the work folder of the run, and no other of this machine.
+// the folder of the toolchain and writes the work folder of the run, and no other of this machine. An error is a fault
+// of that way, such as a container engine that does not answer, and ends the run as it is.
 export type StartTool = (
   params: Omit<Parameters<typeof runChildProcess>[0], 'user'>,
-) => Promise<ChildProcessOutcome>;
+) => Promise<BellResult<ChildProcessOutcome>>;
+
+// Starts the tool as a program of this machine.
+export const startNativeTool: StartTool = async (tool) =>
+{
+  return { success: true, value: await runChildProcess(tool) };
+};
 
 export type ToolHost = {
-  // Python 3.11 or later, where the tool starts.
+  // Where the tool starts, of a version tool-python.ts allows.
   pythonPath: string;
   // The PATH of the tool, on which it finds a C compiler for a program with C code.
   pathVariable: string;
@@ -39,7 +49,7 @@ const buildPythonError = (host: ToolHost, cause: string): BellError =>
   return {
     code: 'host-unsupported',
     message: `The tool cargo-rattle of the toolchain could not run with ${host.pythonPath}: ${cause}.`,
-    fix: 'Install Python 3.11 or later where the toolchain runs, then run the same command again.',
+    fix: `Install ${toolPythonText} where the toolchain runs, then run the same command again.`,
   };
 };
 
@@ -54,6 +64,21 @@ export type RunBound = {
 export const startRunBound = (timeoutSeconds: number | null): RunBound =>
 {
   return timeoutSeconds === null ? null : { timeoutSeconds: timeoutSeconds, startedAtMs: Date.now() };
+};
+
+// What the tool writes to stderr of a compiler the CPU refused an instruction.
+export const isIllegalInstructionLine = (line: string): boolean =>
+{
+  return line.startsWith('error: ') && line.includes('(signal: 4, SIGILL)');
+};
+
+// The status the tool ends with once a SIGINT stopped it, as a shell names it.
+const TOOL_INTERRUPTED_EXIT_CODE = 130;
+
+// Whether something outside the tool stopped it, so its end says nothing about the project.
+export const isToolInterrupted = (end: ToolRunEndFinished): boolean =>
+{
+  return end.kind === 'killed' || end.exitCode === TOOL_INTERRUPTED_EXIT_CODE;
 };
 
 type ToolRun = {
@@ -106,7 +131,7 @@ export const runTool = async (
   }
 
   const errorLines: string[] = [];
-  const outcome = await params.host.startTool({
+  const started = await params.host.startTool({
     command: [
       params.host.pythonPath,
       // Python reads no variable and no module from outside its own installation.
@@ -145,6 +170,13 @@ export const runTool = async (
       }
     },
   });
+
+  if (!started.success)
+  {
+    return started;
+  }
+
+  const outcome = started.value;
 
   if (outcome.kind === 'not-started')
   {

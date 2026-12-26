@@ -2,7 +2,7 @@
 
 This page describes `rattlebell.json`, the manifest of a package, with every key, its meaning, and its default.
 
-Every project has one `rattlebell.json` in its root folder. `bell init` creates it. A key the manifest does not know is refused, so a typo fails loudly instead of being ignored.
+Every project has one `rattlebell.json` in its root folder. `bell init` creates it, with the name of the folder as the name of the package and the newest release of the Rattle compiler as its [rattle](#rattle). A key the manifest does not know is refused, so a typo fails loudly instead of being ignored.
 
 ## Example
 
@@ -23,7 +23,7 @@ Every project has one `rattlebell.json` in its root folder. `bell init` creates 
   },
   "minimumReleaseAgeHours": 72,
   "minimumReleaseAgeExclude": ["acme__*"],
-  "rattle": "0123456789abcdef0123456789abcdef01234567",
+  "rattle": "rattle-foundation@0.1.0-preview.3",
   "dependencies": {
     "text_utf8": "^2.1.0",
     "acme__strings": { "path": "../strings", "version": "^2.1.0" }
@@ -65,7 +65,12 @@ A reader finds the package by an indexed keyword on the search page, `/packages?
 
 ### root
 
-The root file of the crate, a path inside the package with forward slashes. Defaults to `src/lib.rt`. One package is one crate.
+The root file of the crate. Defaults to `src/lib.rt`. One package is one crate. The tools of Rattle take four paths:
+
+- `src/lib.rt` and `src/lib.rs` make a library;
+- `src/main.rt` and `src/main.rs` make a program.
+
+The manifest takes any other path inside the package too, but such a package does not build: `bell build` ends with `build-failed`, and the package and each one above it are [uncheckable](/docs/checking#the-four-answers).
 
 ### targets
 
@@ -78,6 +83,8 @@ What the publisher declares about the proofs of the crate. The website shows it 
 - `proved`: required, `true` or `false`.
 - `unprovedModules`: the modules without a proof. Defaults to `[]`.
 - `axioms`: the axioms the proofs rest on. Defaults to `[]`.
+
+One entry in `unprovedModules` or `axioms` makes the package, and each one above it, `uncheckable` for `bell check` and for the platform, since the proof system checks neither. Such a package installs only through [unsafeDependencies](#unsafedependencies); see [The states](/docs/platform-checks#the-states).
 
 ### minimumReleaseAgeHours
 
@@ -95,11 +102,15 @@ With `false` the package publishes as usual. A published `rattlebell.json` never
 
 ### rattle
 
-The commit of the [Rattle repository](https://github.com/anthropics/rattle) whose toolchain builds the project, 40 lower-case hex digits. Defaults to `null`. `bell toolchain install` writes it; see [Toolchains](/docs/toolchains).
+The pin: the release of the Rattle compiler that builds and checks the project, as its distribution and its version joined by `@`, such as `rattle-foundation@0.1.0-preview.3`. The distribution `rattle-foundation` is the [Rattle Foundation](https://github.com/rattle-foundation/rattle), the only one a project can pin. Defaults to `null`.
+
+`bell init` writes the newest release the registry lists. When the registry does not answer or lists none, `bell init` writes the manifest without a pin and says why. `bell toolchain install` sets the pin then, and changes it later; `bell toolchain ls` lists the releases. See [Toolchains](/docs/toolchains). The commit and the hashes of the release stand in [rattlebell.lock](/docs/lockfile#toolchain).
 
 The pin also decides which versions an install takes: the ones the platform accepted with this Rattle; see [The Rattle that counts](/docs/installing#the-rattle-that-counts).
 
-The key belongs to the project alone. A published `rattlebell.json` never carries it: `bell publish` and `bell pack` leave it out of the `rattlebell.json` they pack. Only the pin of the root project counts, so a path dependency that names its own `rattle` is built with the toolchain of the root project.
+The key belongs to the project alone. A published `rattlebell.json` never carries it: `bell publish` and `bell pack` leave it out of the `rattlebell.json` they pack. Only the pin of the root project counts, so a path dependency that names its own `rattle`, of any form, is built with the toolchain of the root project.
+
+A pin that is a commit alone, the form `bell` read before version 0.9.0, ends every command that reads it with `invalid-manifest`; see [Moving a project](/docs/installing#moving-a-project-of-bell-before-090).
 
 ### dependencies
 
@@ -116,3 +127,20 @@ The dependencies the project builds with although the platform refused their pro
 ### overrides
 
 Ranges that replace the ranges of the graph. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`. For a name it holds, the resolver takes this range in place of every range the graph declares on that name, the dependencies of the project itself included. Only the manifest of the project counts: an override in the manifest of a dependency has no effect. An override is always a range of the registry, never a path. It waives no platform check: a version inside its range is still bound to the versions the platform [accepted it with](/docs/platform-checks#versions-accepted-together). `bell pack` and `bell publish` pack `rattlebell.json` without `overrides`. Defaults to `{}`. See [Dependencies](/docs/dependencies).
+
+## Rattle.json
+
+`Rattle.json` is the manifest the tools of the Rattle Foundation read, such as the language server of an editor. You write `rattlebell.json` alone: each install writes `Rattle.json` beside it, with the project and every package of its graph. No command of `bell` reads it to build, check, or prove, and a published package never carries it.
+
+The tools take no package outside the folder of the project, so each install also copies the sources of every package into `.rattlebell/rattle/<name>`. After an edit of a path dependency, run `bell install` for the editor to see it. Edit nothing in that folder: the next install replaces it.
+
+You may commit `Rattle.json` or ignore it, since an install of the same graph writes the same file.
+
+To take the file over, make one of these edits:
+
+- add a setting of the tools that `bell` does not write;
+- give a crate another folder;
+- add or remove a library crate in the `deps` of a crate;
+- lay the text out in another way.
+
+The file is then yours, as is a link in its place: an install writes neither the file nor the copies, and says so. A changed version or a changed package alone does not make it yours, and the next install writes over it. To hand the file back, delete `Rattle.json` and run `bell install`.
