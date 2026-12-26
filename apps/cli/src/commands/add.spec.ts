@@ -6,7 +6,7 @@ import type { PackageVersion, VersionYank } from '@rattlebell/contract/package-d
 import { checkRunSchema } from '@rattlebell/contract/checks';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 
-import type { SpecPlatform } from '../testing/index-versions.ts';
+import type { SpecPlatform } from '../testing/package-documents.ts';
 import type { AddResult } from './add.ts';
 
 import '../testing/dependency-command-mocks.ts';
@@ -27,12 +27,12 @@ import {
   specWorld,
 } from '../testing/dependency-commands.ts';
 import {
-  buildSpecIndexDocumentFromVersions,
-  buildSpecIndexVersion,
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
   specAcceptedElsewhere,
   specCompiler,
   specOtherCompiler,
-} from '../testing/index-versions.ts';
+} from '../testing/package-documents.ts';
 import { addCommand } from './add.ts';
 import { formatInstallSummary } from './install.ts';
 
@@ -318,7 +318,7 @@ ${formatInstallSummary(added.install)}`);
   it('installs for a pin and a dependency written by hand while it resolves', async () =>
   {
     publishSpecPackage('yaml', ['0.3.0']);
-    specWorld.editDuringIndexRead = () =>
+    specWorld.editDuringDocumentRead = () =>
     {
       specWorld.manifest = buildSpecPinnedManifest({ json: '^1.0.0', yaml: '^0.3.0' });
     };
@@ -361,7 +361,7 @@ ${formatInstallSummary(added.install)}`);
     },
   ])('writes neither file after an edit that $title while it resolves', async ({ editProject, code }) =>
   {
-    specWorld.editDuringIndexRead = editProject;
+    specWorld.editDuringDocumentRead = editProject;
 
     const added = await runAdd(['acme__file_path']);
 
@@ -375,7 +375,7 @@ ${formatInstallSummary(added.install)}`);
     const added = await runAdd(['acme__file_path'], { CI: 'true' });
 
     expect(added).toMatchObject({ success: true });
-    expect(specWorld.indexReads).toContain('acme__file_path');
+    expect(specWorld.documentReads).toContain('acme__file_path');
   });
 });
 
@@ -405,7 +405,7 @@ const editMoments: {
     title: 'while it resolves after the answer',
     arrangeEdit: (edit) =>
     {
-      specWorld.editDuringIndexRead = edit;
+      specWorld.editDuringDocumentRead = edit;
     },
   },
 ];
@@ -648,7 +648,7 @@ describe('addCommand with --allow-failed-proof', () =>
     {
       title: 'unpublished',
       versions: [
-        buildSpecIndexVersion({
+        buildSpecPackageVersion({
           name: 'acme__file_path',
           version: '1.4.0',
           integrity: buildSpecIntegrity('acme__file_path', '1.4.0'),
@@ -661,7 +661,7 @@ describe('addCommand with --allow-failed-proof', () =>
     },
   ])('answers version-unsatisfied for a version that is $title', async ({ versions, message }) =>
   {
-    specWorld.documents.push(buildSpecIndexDocumentFromVersions({ name: 'acme__file_path', versions: versions }));
+    specWorld.documents.push(buildSpecPackageDocumentFromVersions({ name: 'acme__file_path', versions: versions }));
 
     const { added } = await runFailedProofAdd();
 

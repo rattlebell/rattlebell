@@ -5,15 +5,15 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import type { SpecPlatform } from '../testing/index-versions.ts';
+import type { SpecPlatform } from '../testing/package-documents.ts';
 import type { RefusedVersion, VersionRefusalNotAccepted } from './version-refusals.ts';
 
 import {
-  buildSpecIndexVersion,
+  buildSpecPackageVersion,
   specAcceptedElsewhere,
   specAcceptedElsewhereRefusal,
   specCompiler,
-} from '../testing/index-versions.ts';
+} from '../testing/package-documents.ts';
 import { formatRefusedVersion, formatUnprovedVersion, getHelpingList, isVersionWaived } from './version-refusals.ts';
 
 type NotAcceptedState = Exclude<VersionRefusalNotAccepted['state'], 'accepted-elsewhere'>;
@@ -74,7 +74,7 @@ describe('isVersionWaived', () =>
     });
     const waivedStates = Object.entries(platforms).flatMap(([state, platform]) =>
     {
-      const version = buildSpecIndexVersion({
+      const version = buildSpecPackageVersion({
         name: 'file_path',
         version: '1.5.0',
         integrity: `sha256-${'A'.repeat(43)}=`,

@@ -7,9 +7,9 @@ import type { AnsweredLockedVersion, LockedVersionReport } from './locked-versio
 
 import {
   buildSpecHttpDocument,
-  buildSpecIndexDocument,
   buildSpecIntegrity,
   buildSpecManifest,
+  buildSpecPackageDocument,
   emptyLockedPlatformReport,
   emptyLockfileYankReport,
   specJsonDocument,
@@ -18,13 +18,13 @@ import {
 } from '../testing/dependency-commands.ts';
 import {
   buildSpecAcceptedCheck,
-  buildSpecIndexDocumentFromVersions,
-  buildSpecIndexVersion,
+  buildSpecPackageDocumentFromVersions,
+  buildSpecPackageVersion,
   specAcceptedElsewhere,
   specAcceptedElsewhereRefusal,
   specCompiler,
   specOtherCompiler,
-} from '../testing/index-versions.ts';
+} from '../testing/package-documents.ts';
 import { buildLockedVersionReport, listUnprovedLockedVersions } from './locked-versions.ts';
 
 const yank: VersionYank = {
@@ -77,16 +77,16 @@ describe('listUnprovedLockedVersions', () =>
   {
     const listed = listUnprovedLockedVersions({
       locked: [
-        buildAnsweredVersion('json', '1.2.0', buildSpecIndexDocument('json', ['1.2.0'])),
+        buildAnsweredVersion('json', '1.2.0', buildSpecPackageDocument('json', ['1.2.0'])),
         buildAnsweredVersion(
           'yaml',
           '0.3.0',
-          buildSpecIndexDocument('yaml', ['0.3.0'], { platforms: { '0.3.0': specAcceptedElsewhere } }),
+          buildSpecPackageDocument('yaml', ['0.3.0'], { platforms: { '0.3.0': specAcceptedElsewhere } }),
         ),
         buildAnsweredVersion(
           'toml',
           '2.0.0',
-          buildSpecIndexDocument('toml', ['2.0.0'], { platforms: { '2.0.0': 'refused' } }),
+          buildSpecPackageDocument('toml', ['2.0.0'], { platforms: { '2.0.0': 'refused' } }),
         ),
         buildAnsweredVersion('csv', '3.0.0', notFound),
       ],
@@ -125,12 +125,12 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecIndexDocument('json', ['1.2.0'], { yanks: { '1.2.0': yank } }),
+          buildSpecPackageDocument('json', ['1.2.0'], { yanks: { '1.2.0': yank } }),
         ),
         buildAnsweredVersion(
           'yaml',
           '0.3.0',
-          buildSpecIndexDocument('yaml', ['0.2.0', '0.3.0'], { yanks: { '0.2.0': yank } }),
+          buildSpecPackageDocument('yaml', ['0.2.0', '0.3.0'], { yanks: { '0.2.0': yank } }),
         ),
       ],
       unsafeDependencies: {},
@@ -157,7 +157,7 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecIndexDocument('json', ['1.2.0'], { platforms: { '1.2.0': 'refused' } }),
+          buildSpecPackageDocument('json', ['1.2.0'], { platforms: { '1.2.0': 'refused' } }),
         ),
         buildAnsweredVersion('yaml', '0.3.0', registryFailed),
       ],
@@ -179,7 +179,7 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecIndexDocument('json', ['1.3.0'], {
+          buildSpecPackageDocument('json', ['1.3.0'], {
             yanks: { '1.3.0': yank },
             platforms: { '1.3.0': 'refused' },
           }),
@@ -190,7 +190,7 @@ describe('buildLockedVersionReport', () =>
     },
     {
       title: 'fails on a locked version its document does not list for a name the root does not waive',
-      locked: [buildAnsweredVersion('json', '1.2.0', buildSpecIndexDocument('json', ['1.3.0']))],
+      locked: [buildAnsweredVersion('json', '1.2.0', buildSpecPackageDocument('json', ['1.3.0']))],
       unsafeDependencies: {},
       expected: {
         success: false,
@@ -209,10 +209,10 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecIndexDocumentFromVersions({
+          buildSpecPackageDocumentFromVersions({
             name: 'json',
             versions: [
-              buildSpecIndexVersion({
+              buildSpecPackageVersion({
                 name: 'json',
                 version: '1.2.0',
                 integrity: buildSpecIntegrity('json', '1.2.0'),
@@ -241,34 +241,34 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecIndexDocument('json', ['1.2.0'], { platforms: { '1.2.0': 'pending' } }),
+          buildSpecPackageDocument('json', ['1.2.0'], { platforms: { '1.2.0': 'pending' } }),
         ),
         buildAnsweredVersion(
           'yaml',
           '0.3.0',
-          buildSpecIndexDocument('yaml', ['0.3.0'], { platforms: { '0.3.0': 'refused' } }),
+          buildSpecPackageDocument('yaml', ['0.3.0'], { platforms: { '0.3.0': 'refused' } }),
         ),
         buildAnsweredVersion(
           'toml',
           '2.0.0',
-          buildSpecIndexDocument('toml', ['2.0.0'], { platforms: { '2.0.0': 'accepted' } }),
+          buildSpecPackageDocument('toml', ['2.0.0'], { platforms: { '2.0.0': 'accepted' } }),
         ),
         buildAnsweredVersion(
           'zip',
           '1.0.0',
-          buildSpecIndexDocument('zip', ['1.0.0'], { platforms: { '1.0.0': 'not-checked' } }),
+          buildSpecPackageDocument('zip', ['1.0.0'], { platforms: { '1.0.0': 'not-checked' } }),
         ),
         buildAnsweredVersion(
           'ini',
           '5.0.0',
-          buildSpecIndexDocument('ini', ['5.0.0'], { platforms: { '5.0.0': 'uncheckable' } }),
+          buildSpecPackageDocument('ini', ['5.0.0'], { platforms: { '5.0.0': 'uncheckable' } }),
         ),
         buildAnsweredVersion(
           'csv',
           '3.0.0',
-          buildSpecIndexDocument('csv', ['3.0.0'], { platforms: { '3.0.0': 'undecided' } }),
+          buildSpecPackageDocument('csv', ['3.0.0'], { platforms: { '3.0.0': 'undecided' } }),
         ),
-        buildAnsweredVersion('acme__xml', '4.0.0', buildSpecIndexDocument('acme__xml', ['4.1.0'])),
+        buildAnsweredVersion('acme__xml', '4.0.0', buildSpecPackageDocument('acme__xml', ['4.1.0'])),
       ],
       unsafeDependencies: {},
       expected: {
@@ -288,10 +288,10 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecIndexDocumentFromVersions({
+          buildSpecPackageDocumentFromVersions({
             name: 'json',
             versions: [
-              buildSpecIndexVersion({
+              buildSpecPackageVersion({
                 name: 'json',
                 version: '1.2.0',
                 integrity: buildSpecIntegrity('json', '1.2.0'),
@@ -322,17 +322,17 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecIndexDocument('json', ['1.2.0'], { platforms: { '1.2.0': 'undecided' } }),
+          buildSpecPackageDocument('json', ['1.2.0'], { platforms: { '1.2.0': 'undecided' } }),
         ),
         buildAnsweredVersion(
           'yaml',
           '0.3.0',
-          buildSpecIndexDocument('yaml', ['0.3.0'], { platforms: { '0.3.0': 'accepted' } }),
+          buildSpecPackageDocument('yaml', ['0.3.0'], { platforms: { '0.3.0': 'accepted' } }),
         ),
         buildAnsweredVersion(
           'toml',
           '2.0.0',
-          buildSpecIndexDocument('toml', ['2.0.0'], { platforms: { '2.0.0': 'not-checked' } }),
+          buildSpecPackageDocument('toml', ['2.0.0'], { platforms: { '2.0.0': 'not-checked' } }),
         ),
       ],
       unsafeDependencies: { json: '^1.0.0', yaml: '^0.3.0', toml: '^2.0.0' },
@@ -408,7 +408,7 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'http',
           '1.0.0',
-          buildSpecIndexDocument('http', ['1.0.0'], {
+          buildSpecPackageDocument('http', ['1.0.0'], {
             dependencies: { '1.0.0': { json: '^1.0.0' } },
             platforms: { '1.0.0': [buildSpecAcceptedCheck([])] },
           }),
@@ -480,7 +480,7 @@ describe('buildLockedVersionReport', () =>
           buildAnsweredVersion(
             'json',
             '1.2.0',
-            buildSpecIndexDocument('json', ['1.1.0', '1.2.0'], { platforms: { '1.2.0': 'refused' } }),
+            buildSpecPackageDocument('json', ['1.1.0', '1.2.0'], { platforms: { '1.2.0': 'refused' } }),
           ),
         ],
         root: buildSpecManifest({}, { failedProofDependencies: { json: entryVersion } }),
@@ -512,7 +512,7 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecIndexDocument('json', ['1.2.0'], { platforms: { '1.2.0': 'uncheckable' } }),
+          buildSpecPackageDocument('json', ['1.2.0'], { platforms: { '1.2.0': 'uncheckable' } }),
         ),
       ],
       root: buildSpecManifest({}, { failedProofDependencies: { json: '1.2.0' } }),
@@ -538,7 +538,7 @@ describe('buildLockedVersionReport', () =>
         buildAnsweredVersion(
           'json',
           '1.2.0',
-          buildSpecIndexDocument('json', ['1.2.0'], { platforms: { '1.2.0': specAcceptedElsewhere } }),
+          buildSpecPackageDocument('json', ['1.2.0'], { platforms: { '1.2.0': specAcceptedElsewhere } }),
         ),
       ],
       root: buildSpecManifest({}, { unsafeDependencies: { json: '^1.0.0' } }),
@@ -563,7 +563,7 @@ describe('buildLockedVersionReport', () =>
 
   it('holds the locked graph against the combinations of the compiler of the project, not those of another', () =>
   {
-    const httpDocument = buildSpecIndexDocument('http', ['1.0.0'], {
+    const httpDocument = buildSpecPackageDocument('http', ['1.0.0'], {
       dependencies: { '1.0.0': { json: '^1.0.0' } },
       platforms: {
         '1.0.0': [

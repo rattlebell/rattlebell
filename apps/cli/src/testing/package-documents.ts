@@ -22,7 +22,7 @@ export type SpecPackageCheck = z.input<typeof packageCheckSchema>;
 // What the platform says of a version: a state for the one check that reads as it, or the checks themselves.
 export type SpecPlatform = VersionCheckState | SpecPackageCheck[];
 
-export type SpecIndexVersionParams = {
+export type SpecPackageVersionParams = {
   name: string;
   version: string;
   integrity: string;
@@ -37,7 +37,7 @@ export type SpecIndexVersionParams = {
   platform?: SpecPlatform;
 };
 
-export type SpecIndexDocumentParams = {
+export type SpecPackageDocumentParams = {
   name: string;
   versions: PackageVersion[];
 };
@@ -87,7 +87,7 @@ const buildPackageChecks = (platform: SpecPlatform): SpecPackageCheck[] =>
 
 // One version of a package document of a spec: each field a case leaves out takes a fixed value, and the schema
 // brands the rest.
-export const buildSpecIndexVersion = (params: SpecIndexVersionParams): PackageVersion =>
+export const buildSpecPackageVersion = (params: SpecPackageVersionParams): PackageVersion =>
 {
   return packageVersionSchema.parse({
     version: params.version,
@@ -110,7 +110,7 @@ export const buildSpecIndexVersion = (params: SpecIndexVersionParams): PackageVe
 };
 
 // The package document of a spec, owned by acme.
-export const buildSpecIndexDocumentFromVersions = (params: SpecIndexDocumentParams): PackageDocument =>
+export const buildSpecPackageDocumentFromVersions = (params: SpecPackageDocumentParams): PackageDocument =>
 {
   return packageDocumentSchema.parse({ name: params.name, owner: 'acme', versions: params.versions });
 };
