@@ -1,7 +1,7 @@
 import type { RegistryClient } from '@rattlebell/contract/client';
+import type { Result } from '@rattlebell/contract/errors';
 import type { ListedCompilerArchive } from '@rattlebell/contract/listed-toolchains';
-
-import type { RegistryObjectLoad } from './platform-check-storage.ts';
+import type { Readable } from 'node:stream';
 
 import { toArchiveStream } from '@rattlebell/archive/archive-stream';
 import { compilerArchiveNames } from '@rattlebell/archive/compiler-archive-rules';
@@ -9,20 +9,20 @@ import { createRegistryClient } from '@rattlebell/contract/client';
 import { compilerKeySchema, compilerKeyToIdentity } from '@rattlebell/contract/compilers';
 import { PRODUCTION_ORIGIN } from '@rattlebell/contract/site';
 
-import { findProvingToolchain } from './proving-toolchain.ts';
+import { loadProvingToolchain } from './load-proving-toolchain.ts';
 import { createStdoutLog } from './stdout-log.ts';
 import { prepareToolchainFolder, TOOLCHAINS_FOLDER_PATH } from './toolchain-folder.ts';
 
 const loadPublicArchive = async (
   registryClient: RegistryClient,
   archive: ListedCompilerArchive,
-): Promise<RegistryObjectLoad> =>
+): Promise<Result<Readable, string>> =>
 {
   const answered = await registryClient.fetchCompilerArchive(archive);
 
   if (!answered.success)
   {
-    return { kind: 'failed', reason: answered.error.message };
+    return { success: false, error: answered.error.message };
   }
 
   const stream = toArchiveStream({
@@ -30,7 +30,7 @@ const loadPublicArchive = async (
     archiveText: `the archive of the ${compilerArchiveNames[archive.kind]}`,
   });
 
-  return stream.success ? { kind: 'found', body: stream.value } : { kind: 'failed', reason: stream.error.message };
+  return stream.success ? stream : { success: false, error: stream.error.message };
 };
 
 // Puts the toolchain of a compiler into the image while the image is built, so no check with it downloads one. It takes
@@ -48,28 +48,17 @@ export const prepareToolchain = async (compilerKeyText: string): Promise<number>
   }
 
   const registryClient = createRegistryClient({ baseUrl: PRODUCTION_ORIGIN, fetch: fetch, token: null });
-  const listed = await registryClient.toolchains.getToolchainList({});
+  const toolchain = await loadProvingToolchain(registryClient, compilerKeyToIdentity(compilerKey.data));
 
-  if (!listed.success)
+  if (!toolchain.success)
   {
-    log('toolchain-not-prepared', { reason: listed.error.message });
+    log('toolchain-not-prepared', { reason: toolchain.error });
 
     return 1;
   }
 
-  const toolchain = findProvingToolchain(listed.value.toolchains, compilerKeyToIdentity(compilerKey.data));
-
-  if (toolchain === null)
-  {
-    log('toolchain-not-prepared', {
-      reason: `the registry lists no toolchain with a proof kit for ${compilerKey.data}`,
-    });
-
-    return 1;
-  }
-
-  const folder = await prepareToolchainFolder({
-    toolchain: toolchain,
+  const folderPath = await prepareToolchainFolder({
+    toolchain: toolchain.value,
     toolchainsFolderPath: TOOLCHAINS_FOLDER_PATH,
     loadArchive: (archive) =>
     {
@@ -77,14 +66,14 @@ export const prepareToolchain = async (compilerKeyText: string): Promise<number>
     },
   });
 
-  if (folder.kind === 'failed')
+  if (!folderPath.success)
   {
-    log('toolchain-not-prepared', { reason: folder.reason });
+    log('toolchain-not-prepared', { reason: folderPath.error });
 
     return 1;
   }
 
-  log('toolchain-prepared', { folderPath: folder.folderPath });
+  log('toolchain-prepared', { folderPath: folderPath.value });
 
   return 0;
 };

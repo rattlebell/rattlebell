@@ -1,46 +1,39 @@
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 import { describe, expect, it } from 'vitest';
 
-import { parseCheckerEnvironment } from './checker-environment.ts';
-
-const validEnv: Record<string, string> = {
-  PLATFORM_CHECK_RUN_ID: 'run-7f3a',
-  PLATFORM_CHECK_NAME: 'acme__parser',
-  PLATFORM_CHECK_VERSION: '1.4.0',
-  PLATFORM_CHECK_COMPILER: 'rattle-foundation@0.1.0-preview.3@5e4eded2ac5599c3f13a62d70219694c4853e85e@x86_64-linux',
-  PLATFORM_CHECK_TIMEOUT_SECONDS: '3600',
-  PLATFORM_CHECK_REGISTRY_URL: 'https://registry.example.com',
-  PLATFORM_CHECK_REGISTRY_BUCKET_NAME: 'registry-objects',
-  PLATFORM_CHECK_RESULTS_BUCKET_NAME: 'platform-check-results',
-  PLATFORM_CHECK_RESULT_FOLDER: 'runs/2026-12-21',
-  AWS_REGION: 'eu-central-1',
-};
+import { checkerEnvironmentVariables } from '../checked-packages.fixtures.ts';
+import { parseCheckerEnvironment } from './environment.ts';
 
 describe('parseCheckerEnvironment', () =>
 {
   it('parses a valid env, and ignores every other variable', () =>
   {
-    expect(parseCheckerEnvironment({ ...validEnv, HOME: '/root', AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: '/v2/x' }))
-      .toEqual({
-        success: true,
-        value: {
-          runId: 'run-7f3a',
-          name: 'acme__parser',
-          version: '1.4.0',
-          compiler: buildSpecFoundationCompiler(),
-          timeoutSeconds: 3600,
-          registryUrl: 'https://registry.example.com',
-          registryBucketName: 'registry-objects',
-          resultsBucketName: 'platform-check-results',
-          resultFolder: 'runs/2026-12-21',
-          awsRegion: 'eu-central-1',
-        },
-      });
+    const environment = parseCheckerEnvironment({
+      ...checkerEnvironmentVariables,
+      HOME: '/root',
+      AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: '/v2/x',
+    });
+
+    expect(environment).toEqual({
+      success: true,
+      value: {
+        runId: 'run-7f3a',
+        name: 'acme__parser',
+        version: '1.4.0',
+        compiler: buildSpecFoundationCompiler(),
+        timeoutSeconds: 3600,
+        registryUrl: 'https://registry.example.com',
+        registryBucketName: 'registry-objects',
+        resultsBucketName: 'platform-check-results',
+        resultFolder: 'runs/2026-12-21',
+        awsRegion: 'eu-central-1',
+      },
+    });
   });
 
-  it.each(Object.keys(validEnv))('names %s when it is missing', (variableName) =>
+  it.each(Object.keys(checkerEnvironmentVariables))('names %s when it is missing', (variableName) =>
   {
-    const env: Record<string, string | undefined> = { ...validEnv, [variableName]: undefined };
+    const env: Record<string, string | undefined> = { ...checkerEnvironmentVariables, [variableName]: undefined };
 
     expect(parseCheckerEnvironment(env)).toEqual({ success: false, variableNames: [variableName] });
   });
@@ -67,17 +60,15 @@ describe('parseCheckerEnvironment', () =>
     { variableName: 'AWS_REGION', value: 'Frankfurt' },
   ])('names $variableName for the malformed value "$value"', (testCase) =>
   {
-    expect(parseCheckerEnvironment({ ...validEnv, [testCase.variableName]: testCase.value })).toEqual({
-      success: false,
-      variableNames: [testCase.variableName],
-    });
+    const env = { ...checkerEnvironmentVariables, [testCase.variableName]: testCase.value };
+
+    expect(parseCheckerEnvironment(env)).toEqual({ success: false, variableNames: [testCase.variableName] });
   });
 
   it('takes the longest timeout a timer of node holds', () =>
   {
-    expect(parseCheckerEnvironment({ ...validEnv, PLATFORM_CHECK_TIMEOUT_SECONDS: '2147483' })).toMatchObject({
-      success: true,
-      value: { timeoutSeconds: 2_147_483 },
-    });
+    const env = { ...checkerEnvironmentVariables, PLATFORM_CHECK_TIMEOUT_SECONDS: '2147483' };
+
+    expect(parseCheckerEnvironment(env)).toMatchObject({ success: true, value: { timeoutSeconds: 2_147_483 } });
   });
 });

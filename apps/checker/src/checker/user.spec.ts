@@ -1,4 +1,6 @@
-import type { CheckerCommandRun, CheckerUser } from './checker-user.ts';
+import type { ChildProcessTimeout } from '@rattlebell/child-process/child-process';
+
+import type { CheckerCommandRun, CheckerUser } from './user.ts';
 
 import { chown, mkdir, readdir, readFile, stat } from 'node:fs/promises';
 
@@ -6,7 +8,7 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { describe, expect, it, vi } from 'vitest';
 
-import { buildCheckerHomePaths, endCheckerUserProcesses, runAsCheckerUser } from './checker-user.ts';
+import { buildCheckerHomePaths, endCheckerUserProcesses, runAsCheckerUser } from './user.ts';
 
 const isRoot = process.getuid?.() === 0;
 
@@ -29,13 +31,17 @@ const buildSpecUser = async (): Promise<CheckerUser> =>
   return { name: 'checker', uid: SPEC_UID, gid: SPEC_GID, home: home };
 };
 
-const runSpecScript = (user: CheckerUser, script: string): Promise<CheckerCommandRun> =>
+const runSpecScript = (
+  user: CheckerUser,
+  script: string,
+  timeout: ChildProcessTimeout = { afterMs: 10_000, graceMs: 1000 },
+): Promise<CheckerCommandRun> =>
 {
   return runAsCheckerUser({
     user: user,
     pathVariable: '/usr/bin:/bin',
     command: ['/bin/sh', '-c', script],
-    timeout: { afterMs: 10_000, graceMs: 1000 },
+    timeout: timeout,
     onStderrLine: () =>
     {
       // The scripts write no line there.
@@ -86,16 +92,7 @@ describe.runIf(isRoot)('endCheckerUserProcesses, started by root', () =>
   it('ends what a command stopped by its timeout left running outside its group', async () =>
   {
     const user = await buildSpecUser();
-    const run = await runAsCheckerUser({
-      user: user,
-      pathVariable: '/usr/bin:/bin',
-      command: ['/bin/sh', '-c', 'setsid sleep 61 & sleep 62'],
-      timeout: { afterMs: 500, graceMs: 100 },
-      onStderrLine: () =>
-      {
-        // The script writes no line there.
-      },
-    });
+    const run = await runSpecScript(user, 'setsid sleep 61 & sleep 62', { afterMs: 500, graceMs: 100 });
 
     expect(run.end.kind).toBe('timed-out');
     expect(await listSpecCommandLines()).toEqual(['sleep 61']);

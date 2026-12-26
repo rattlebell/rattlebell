@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getCheckDeadlines, getProverTimeout } from './check-deadline.ts';
+import { getCheckDeadlines, getProverTimeout } from './deadline.ts';
 
 const STARTED_AT_MS = 1_800_000_000_000;
 

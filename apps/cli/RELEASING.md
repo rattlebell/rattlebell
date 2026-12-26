@@ -26,18 +26,19 @@ Set `version` in `apps/cli/package.json` to the new version, and merge it into m
 
 When a command was added, removed, or its summary changed, the table of `README.md` follows `bell --help` in the same pull request, since npm shows the README and cannot run the CLI.
 
-In the same pull request, renew the digest of each image in the table below. Renew the checker image when a newer version of the [platform checker](../../docs/platform-checker.md) is published. Run this command with the image and tag of a row. It names a digest beside `Platform: linux/amd64`; take that digest, never the digest of the index above it:
+In the same pull request, renew the digest of each image in the table below. Run this command with the image and tag of a row. It names a digest beside `Platform: linux/amd64`; take that digest, never the digest of the index above it:
 
 ```sh
 docker buildx imagetools inspect <image>:<tag>
 ```
 
-| Serves                                                    | Constant                                                            | Image and tag                                                        | Run on a Mac before the release, when the digest changed |
-| --------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------- |
-| [Build in Docker](../../docs/building.md#build-in-docker) | `COMPILER_CONTAINER_IMAGE` in `src/toolchain/compiler/container.ts` | `gcr.io/distroless/static-debian13:latest`                           | `bell build` of an example                               |
-| [Check in Docker](../../docs/checking.md#check-in-docker) | `BAZEL_CONTAINER_IMAGE` in `src/toolchain/bazel/container-plan.ts`  | `ghcr.io/rattlebell/checker:<version>`, the newest published version | `bell check` of an example                               |
+| Serves                                                    | Constant                                                            | Image and tag                              | Run on a Mac before the release, when the digest changed |
+| --------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------- |
+| [Build in Docker](../../docs/building.md#build-in-docker) | `COMPILER_CONTAINER_IMAGE` in `src/toolchain/compiler/container.ts` | `gcr.io/distroless/static-debian13:latest` | `bell build` of an example                               |
 
-When a digest differs from the pinned one, replace the constant of its row, then run the command of its row on a Mac before the release. Never delete a version of the checker image a released CLI pins: every `bell check` in Docker of that CLI would fail.
+When a digest differs from the pinned one, replace the constant of its row, then run the command of its row on a Mac before the release.
+
+The [check in Docker](../../docs/checking.md#check-in-docker) keeps its digest, `BAZEL_CONTAINER_IMAGE` in `src/toolchain/bazel/container-plan.ts`: it is that of `ghcr.io/rattlebell/checker:0.1.4`, the last version published. Never delete a version of that image a released CLI pins: every `bell check` in Docker of that CLI would fail.
 
 Last in that pull request, write the section of the version into `CHANGELOG.md`, from the root of the repository:
 

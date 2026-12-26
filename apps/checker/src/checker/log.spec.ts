@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createCheckerLog, formatCheckerLogLine } from './checker-log.ts';
+import { formatCheckerLogLine } from './log.ts';
 
 describe('formatCheckerLogLine', () =>
 {
@@ -17,26 +17,18 @@ describe('formatCheckerLogLine', () =>
       '{"time":"2026-12-21T09:30:00.000Z","runId":"run-7f3a","event":"prover-stderr","line":"first\\nsecond"}\n',
     );
   });
-});
 
-describe('createCheckerLog', () =>
-{
-  it('writes each entry with the clock and the run it was created with', () =>
+  it('writes a runId of null outside a check', () =>
   {
-    const lines: string[] = [];
-    const log = createCheckerLog({
+    const line = formatCheckerLogLine({
+      timeMs: 0,
       runId: null,
-      now: () => 0,
-      writeLine: (line) =>
-      {
-        lines.push(line);
-      },
+      event: 'environment-invalid',
+      facts: { variableNames: ['AWS_REGION'] },
     });
 
-    log('environment-invalid', { variableNames: ['AWS_REGION'] });
-
-    expect(lines).toEqual([
+    expect(line).toBe(
       '{"time":"1970-01-01T00:00:00.000Z","runId":null,"event":"environment-invalid","variableNames":["AWS_REGION"]}\n',
-    ]);
+    );
   });
 });

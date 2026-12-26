@@ -1,28 +1,25 @@
+import type { CheckAnswer } from '@rattlebell/contract/checks';
+
 import { describe, expect, it } from 'vitest';
 
-import { parseProverOutput } from './prover-job.ts';
+import { acceptedAnswer } from './checked-packages.fixtures.ts';
+import { parseProverAnswer } from './prover-job.ts';
 
-const acceptedAnswer = {
-  state: 'accepted',
-  cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
-};
-
-describe('parseProverOutput', () =>
+describe('parseProverAnswer', () =>
 {
-  it.each([
-    { kind: 'answered', answer: acceptedAnswer },
-    { kind: 'timed-out' },
-    { kind: 'failed', reason: 'the tarball of acme__parser 1.4.0 holds no valid rattlebell.json' },
-  ])('reads the one line of an output that is $kind', (output) =>
+  it.each<CheckAnswer>([
+    acceptedAnswer,
+    { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 3600 } },
+  ])('reads the one line of an answer that is $state', (answer) =>
   {
-    expect(parseProverOutput([JSON.stringify(output)])).toEqual(output);
+    expect(parseProverAnswer([JSON.stringify(answer)])).toEqual(answer);
   });
 
   it('drops what a line says beside the answer, such as a provenance', () =>
   {
-    const line = JSON.stringify({ kind: 'answered', answer: acceptedAnswer, provenance: { bellVersion: '9.9.9' } });
+    const line = JSON.stringify({ ...acceptedAnswer, provenance: { bellVersion: '9.9.9' } });
 
-    expect(parseProverOutput([line])).toEqual({ kind: 'answered', answer: acceptedAnswer });
+    expect(parseProverAnswer([line])).toEqual(acceptedAnswer);
   });
 
   it.each([
@@ -30,25 +27,25 @@ describe('parseProverOutput', () =>
     { title: 'nothing', stdoutLines: [], reason: 'printed 0 lines, not one' },
     {
       title: 'a line of a package beside the answer',
-      stdoutLines: [JSON.stringify({ kind: 'answered', answer: acceptedAnswer }), 'hello'],
+      stdoutLines: [JSON.stringify(acceptedAnswer), 'hello'],
       reason: 'printed 2 lines, not one',
     },
     { title: 'no JSON', stdoutLines: ['accepted'], reason: 'printed no answer' },
     {
-      title: 'a failure with an empty reason',
-      stdoutLines: [JSON.stringify({ kind: 'failed', reason: '' })],
+      title: 'no verdict with an empty reason',
+      stdoutLines: [JSON.stringify({ state: 'undecided', cause: { kind: 'no-verdict', message: '' } })],
       reason: 'printed no answer',
     },
     {
       title: 'an answer the contract does not know',
-      stdoutLines: [JSON.stringify({ kind: 'answered', answer: { state: 'accepted', cause: { kind: 'trusted' } } })],
+      stdoutLines: [JSON.stringify({ state: 'accepted', cause: { kind: 'trusted' } })],
       reason: 'printed no answer',
     },
-  ])('fails for $title', (testCase) =>
+  ])('answers no verdict for $title', (testCase) =>
   {
-    expect(parseProverOutput(testCase.stdoutLines)).toEqual({
-      kind: 'failed',
-      reason: `the prover process ${testCase.reason}`,
+    expect(parseProverAnswer(testCase.stdoutLines)).toEqual({
+      state: 'undecided',
+      cause: { kind: 'no-verdict', message: `the prover process ${testCase.reason}` },
     });
   });
 });

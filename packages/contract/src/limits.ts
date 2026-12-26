@@ -61,7 +61,7 @@ export const PLATFORM_CHECK_RESULT_MAX_BYTES = 65_536;
 // the bound, since a released bell would refuse the whole document once it rises.
 export const ACCEPTED_COMBINATION_MAX_COUNT = 16;
 // How long `bell check` waits after its timeout for Bazel to cancel its actions and close its files on SIGINT before it
-// kills Bazel; the platform checker counts it into the time a check takes.
+// kills Bazel.
 /** @deprecated It ends without a successor: no proof runs through Bazel. */
 export const CHECK_BAZEL_STOP_GRACE_SECONDS = 10;
 

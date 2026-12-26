@@ -8,7 +8,7 @@ import {
   PLATFORM_CHECK_GOAL_MAX_LENGTH,
 } from './limits.ts';
 
-// Brings what a tool says into the bounds of a check answer.
+// Brings what a tool says into the bounds of a check answer, and builds the answers that hold no verdict.
 
 // Cuts between two characters, never inside one.
 const cutText = (text: string, maxLength: number): string =>
@@ -61,4 +61,9 @@ export const toReportedNames = (names: string[]): ReportedNames =>
 export const buildNoVerdictAnswer = (message: string): CheckAnswer =>
 {
   return { state: 'undecided', cause: { kind: 'no-verdict', message: cutMessage(message) } };
+};
+
+export const buildTimedOutAnswer = (timeoutSeconds: number): CheckAnswer =>
+{
+  return { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: timeoutSeconds } };
 };

@@ -1,6 +1,6 @@
 import type { ChildProcessOutcome, ChildProcessTimeout } from '@rattlebell/child-process/child-process';
 
-import type { PasswdEntry } from './passwd-entry.ts';
+import type { PasswdEntry } from '../passwd-entry.ts';
 
 import { runChildProcess } from '@rattlebell/child-process/child-process';
 

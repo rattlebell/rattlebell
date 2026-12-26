@@ -1,8 +1,7 @@
+import type { Result } from '@rattlebell/contract/errors';
 import type { ListedCompilerArchive } from '@rattlebell/contract/listed-toolchains';
 
-import type { RegistryObjectLoad } from './platform-check-storage.ts';
 import type { ProvingToolchain } from './proving-toolchain.ts';
-import type { ToolchainFolder } from './toolchain-folder.ts';
 
 import { access, constants, lstat, readdir, readFile, rename, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -28,9 +27,9 @@ const getSpecToolchain = (): ProvingToolchain =>
   return toolchain;
 };
 
-const loadSpecArchive = (archive: ListedCompilerArchive): Promise<RegistryObjectLoad> =>
+const loadSpecArchive = (archive: ListedCompilerArchive): Promise<Result<Readable, string>> =>
 {
-  return Promise.resolve({ kind: 'found', body: Readable.from([toolchainArchives[archive.kind]]) });
+  return Promise.resolve({ success: true, value: Readable.from([toolchainArchives[archive.kind]]) });
 };
 
 const refuseLoad = (): never =>
@@ -40,8 +39,8 @@ const refuseLoad = (): never =>
 
 const prepareSpecToolchain = (
   toolchainsFolderPath: string,
-  loadArchive: (archive: ListedCompilerArchive) => Promise<RegistryObjectLoad> = loadSpecArchive,
-): Promise<ToolchainFolder> =>
+  loadArchive: typeof loadSpecArchive = loadSpecArchive,
+): Promise<Result<string, string>> =>
 {
   return prepareToolchainFolder({
     toolchain: getSpecToolchain(),
@@ -50,14 +49,14 @@ const prepareSpecToolchain = (
   });
 };
 
-const getReadyFolderPath = (folder: ToolchainFolder): string =>
+const getReadyFolderPath = (folderPath: Result<string, string>): string =>
 {
-  if (folder.kind === 'failed')
+  if (!folderPath.success)
   {
-    throw new Error(`The toolchain was not prepared: ${folder.reason}.`);
+    throw new Error(`The toolchain was not prepared: ${folderPath.error}.`);
   }
 
-  return folder.folderPath;
+  return folderPath.value;
 };
 
 describe('prepareToolchainFolder', () =>
@@ -106,8 +105,8 @@ describe('prepareToolchainFolder', () =>
     await symlink(otherFolderPath, folderPath);
 
     expect(await prepareSpecToolchain(toolchainsFolderPath, refuseLoad)).toEqual({
-      kind: 'failed',
-      reason: `${folderPath}, where the toolchain belongs, is no folder`,
+      success: false,
+      error: `${folderPath}, where the toolchain belongs, is no folder`,
     });
   });
 
@@ -118,8 +117,8 @@ describe('prepareToolchainFolder', () =>
     await writeFile(filePath, '');
 
     expect(await prepareSpecToolchain(filePath, refuseLoad)).toEqual({
-      kind: 'failed',
-      reason: 'the folder of the toolchain could not be read: ENOTDIR',
+      success: false,
+      error: 'the folder of the toolchain could not be read: ENOTDIR',
     });
   });
 
@@ -130,7 +129,7 @@ describe('prepareToolchainFolder', () =>
       {
         return archive.kind === 'build'
           ? loadSpecArchive(archive)
-          : Promise.resolve({ kind: 'failed', reason: 'NoSuchKey' });
+          : Promise.resolve({ success: false, error: 'NoSuchKey' });
       },
       reason: /^the archive of the proof kit could not be loaded: NoSuchKey$/u,
     },
@@ -142,9 +141,9 @@ describe('prepareToolchainFolder', () =>
   ])('fails for an archive that $title, and leaves no folder a later check would take', async (testCase) =>
   {
     const toolchainsFolderPath = await createTemporaryFolder();
-    const folder = await prepareSpecToolchain(toolchainsFolderPath, testCase.loadArchive);
+    const folderPath = await prepareSpecToolchain(toolchainsFolderPath, testCase.loadArchive);
 
-    expect(folder).toEqual({ kind: 'failed', reason: expect.stringMatching(testCase.reason) as unknown });
+    expect(folderPath).toEqual({ success: false, error: expect.stringMatching(testCase.reason) as unknown });
     expect(await readdir(toolchainsFolderPath)).toEqual([]);
   });
 });

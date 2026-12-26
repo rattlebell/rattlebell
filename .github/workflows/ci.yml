@@ -105,15 +105,9 @@ jobs:
           toolchain=/opt/rattlebell/toolchains/prepared
           mkdir -p "$toolchain"
           echo compiler > "$toolchain/rattle"
-          # checker reads each of them, so a refusal below is the boundary and nothing else.
+          # checker reads each of them, since the list below passes over a folder it cannot read.
           as_checker ls "$toolchain" > /dev/null
           as_checker cat "$toolchain/rattle" "$bundle" > /dev/null
-          for path in "$toolchain/added" "$toolchain/rattle" "$bundle"; do
-            if as_checker sh -c 'echo changed >> "$1"' sh "$path"; then
-              echo "::error::checker wrote $path."
-              exit 1
-            fi
-          done
           # Every file and folder checker can change, such as the interpreter, a library of it, or the list of users. Its
           # home and the shared folders for temporary files are all there may be.
           changeable="$(as_checker find / -xdev -path /home/checker -prune \

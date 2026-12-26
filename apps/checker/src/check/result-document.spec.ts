@@ -1,24 +1,16 @@
 import type { CheckAnswer, CheckProvenance, UnprovedGoal } from '@rattlebell/contract/checks';
 
 import { checkResultDocumentSchema, unprovedGoalSchema } from '@rattlebell/contract/checks';
-import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtures';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { buildResultDocument, proverOutputToCheckAnswer } from './check-answer.ts';
-import { checkIdentity } from './checked-packages.fixtures.ts';
+import { acceptedAnswer, checkIdentity, specIntegrities } from '../checked-packages.fixtures.ts';
+import { buildResultDocument } from './result-document.ts';
 
 const provenance: CheckProvenance = {
-  compilerIntegrity: buildSpecIntegrity('c'),
-  buildIntegrity: buildSpecIntegrity('b'),
-  proofKitIntegrity: buildSpecIntegrity('p'),
+  ...specIntegrities,
   proofSystem: { name: 'cargo-rattle', methodVersion: 1 },
   bellVersion: versionSchema.parse('0.9.0'),
-};
-
-const acceptedAnswer: CheckAnswer = {
-  state: 'accepted',
-  cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
 };
 
 const buildGoals = (count: number, message: string): UnprovedGoal[] =>
@@ -37,30 +29,6 @@ const buildGoalsAnswer = (goals: UnprovedGoal[], goalCount: number): CheckAnswer
 {
   return { state: 'refused', cause: { kind: 'goals-unproved', goals: goals, goalCount: goalCount } };
 };
-
-describe('proverOutputToCheckAnswer', () =>
-{
-  it('takes an answer as it is', () =>
-  {
-    expect(proverOutputToCheckAnswer({ kind: 'answered', answer: acceptedAnswer }, 3600)).toEqual(acceptedAnswer);
-  });
-
-  it('names the timeout of the check', () =>
-  {
-    expect(proverOutputToCheckAnswer({ kind: 'timed-out' }, 3600)).toEqual({
-      state: 'undecided',
-      cause: { kind: 'timed-out', timeoutSeconds: 3600 },
-    });
-  });
-
-  it('answers a failure with its reason', () =>
-  {
-    expect(proverOutputToCheckAnswer({ kind: 'failed', reason: 'the disk is full' }, 3600)).toEqual({
-      state: 'undecided',
-      cause: { kind: 'no-verdict', message: 'the disk is full' },
-    });
-  });
-});
 
 describe('buildResultDocument', () =>
 {

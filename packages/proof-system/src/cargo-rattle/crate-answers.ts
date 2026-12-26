@@ -10,7 +10,12 @@ import type { CrateFindings, ProveEnd, ProveReportRun } from './prove-report.ts'
 import type { ToolProject, UnsupportedSettingName } from './tool-project.ts';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
-import { buildNoVerdictAnswer, cutMessage, toReportedNames } from '@rattlebell/contract/reported-text';
+import {
+  buildNoVerdictAnswer,
+  buildTimedOutAnswer,
+  cutMessage,
+  toReportedNames,
+} from '@rattlebell/contract/reported-text';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { readCheckErrors } from './check-report.ts';
@@ -20,11 +25,6 @@ import { getProvedProgramName, listUnsupportedSettings } from './tool-project.ts
 const buildUnsupportedAnswer = (settings: UnsupportedSettingName[]): CheckAnswer =>
 {
   return { state: 'uncheckable', cause: { kind: 'setting-unsupported', settings: settings } };
-};
-
-const buildTimedOutAnswer = (timeoutSeconds: number): CheckAnswer =>
-{
-  return { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: timeoutSeconds } };
 };
 
 const buildSourceRejectedAnswer = (error: Pick<SourceError, 'message' | 'place'>): CheckAnswer =>

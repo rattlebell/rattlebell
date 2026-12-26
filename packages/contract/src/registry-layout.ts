@@ -78,24 +78,20 @@ export const buildTarballPath = (name: PackageName, version: Version): string =>
   return buildArchivePath('tarball', [name, version]);
 };
 
-// The segments of a decoded path below the folder of the form that ends in its extension, the extension cut from the
-// last segment; null for a path below another folder or with another extension.
-const splitArchivePath = (path: string, form: ArchivePathForm): string[] | null =>
+// The inverse of buildTarballPath on a decoded path; null for every path it does not build.
+export const parseTarballPath = (path: string): { name: PackageName; version: Version; } | null =>
 {
-  const folderPath = `${REGISTRY_BASE_PATH}/${form.folder}/`;
+  const { folder, extension, segmentsSchema } = archivePathForms.tarball;
+  const folderPath = `${REGISTRY_BASE_PATH}/${folder}/`;
 
-  if (!path.startsWith(folderPath) || !path.endsWith(form.extension))
+  if (!path.startsWith(folderPath) || !path.endsWith(extension))
   {
     return null;
   }
 
-  return path.slice(folderPath.length, path.length - form.extension.length).split('/');
-};
-
-// The inverse of buildTarballPath on a decoded path; null for every path it does not build.
-export const parseTarballPath = (path: string): { name: PackageName; version: Version; } | null =>
-{
-  const segments = archivePathForms.tarball.segmentsSchema.safeParse(splitArchivePath(path, archivePathForms.tarball));
+  const segments = segmentsSchema.safeParse(
+    path.slice(folderPath.length, path.length - extension.length).split('/'),
+  );
 
   if (!segments.success)
   {
@@ -254,21 +250,4 @@ export const isProofKitReleaseAsset = (kit: ListedProofKit, asset: ReleaseAsset)
     sizeBytes: kit.sizeBytes,
     integrity: kit.proofKitIntegrity,
   });
-};
-
-// The inverse of every archive path above on a decoded path: the key of its archive in the registry bucket, or null for
-// every path none of them builds. No segment schema rewrites its text, so the key is the path below the registry.
-export const parseRegistryArchivePath = (path: string): string | null =>
-{
-  const isArchivePath = Object.values(archivePathForms).some((form) =>
-  {
-    return form.segmentsSchema.safeParse(splitArchivePath(path, form)).success;
-  });
-
-  if (!isArchivePath)
-  {
-    return null;
-  }
-
-  return path.slice(`${REGISTRY_BASE_PATH}/`.length);
 };

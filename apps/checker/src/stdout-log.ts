@@ -1,6 +1,6 @@
-import type { CheckerLog } from './checker-log.ts';
+import type { CheckerLog } from './checker/log.ts';
 
-import { createCheckerLog } from './checker-log.ts';
+import { formatCheckerLogLine } from './checker/log.ts';
 
 export const readClock = (): number =>
 {
@@ -9,12 +9,8 @@ export const readClock = (): number =>
 
 export const createStdoutLog = (runId: string | null): CheckerLog =>
 {
-  return createCheckerLog({
-    runId: runId,
-    now: readClock,
-    writeLine: (line) =>
-    {
-      process.stdout.write(line);
-    },
-  });
+  return (event, facts) =>
+  {
+    process.stdout.write(formatCheckerLogLine({ timeMs: readClock(), runId: runId, event: event, facts: facts }));
+  };
 };

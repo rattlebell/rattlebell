@@ -1,6 +1,7 @@
+import type { Result } from '@rattlebell/contract/errors';
 import type { ListedCompilerArchive } from '@rattlebell/contract/listed-toolchains';
+import type { Readable } from 'node:stream';
 
-import type { RegistryObjectLoad } from './platform-check-storage.ts';
 import type { ProvingToolchain } from './proving-toolchain.ts';
 
 import { lstat, mkdir, rename, rm } from 'node:fs/promises';
@@ -14,36 +15,23 @@ import { integrityToHexDigest } from '@rattlebell/contract/versions';
 // Where the image holds the toolchains it was built with, and where a check puts one it lacks.
 export const TOOLCHAINS_FOLDER_PATH = '/opt/rattlebell/toolchains';
 
-type ToolchainFolderReady = {
-  kind: 'ready';
-  // Both archives of the toolchain, unpacked into this one folder.
-  folderPath: string;
-};
-
-type ToolchainFolderFailed = {
-  kind: 'failed';
-  reason: string;
-};
-
-export type ToolchainFolder = ToolchainFolderReady | ToolchainFolderFailed;
-
-type LoadToolchainArchive = (archive: ListedCompilerArchive) => Promise<RegistryObjectLoad>;
+type LoadToolchainArchive = (archive: ListedCompilerArchive) => Promise<Result<Readable, string>>;
 
 // null where nothing stands at the path.
-const findPreparedFolder = async (folderPath: string): Promise<ToolchainFolder | null> =>
+const findPreparedFolder = async (folderPath: string): Promise<Result<string, string> | null> =>
 {
   const entry = await attemptSystemCall(() => lstat(folderPath));
 
   if (entry.success)
   {
     return entry.value.isDirectory()
-      ? { kind: 'ready', folderPath: folderPath }
-      : { kind: 'failed', reason: `${folderPath}, where the toolchain belongs, is no folder` };
+      ? { success: true, value: folderPath }
+      : { success: false, error: `${folderPath}, where the toolchain belongs, is no folder` };
   }
 
   return entry.error.code === 'ENOENT'
     ? null
-    : { kind: 'failed', reason: `the folder of the toolchain could not be read: ${entry.error.code}` };
+    : { success: false, error: `the folder of the toolchain could not be read: ${entry.error.code}` };
 };
 
 const installArchive = async (params: {
@@ -56,13 +44,13 @@ const installArchive = async (params: {
   const archiveText = `the archive of the ${compilerArchiveNames[params.archive.kind]}`;
   const loaded = await params.loadArchive(params.archive);
 
-  if (loaded.kind === 'failed')
+  if (!loaded.success)
   {
-    return `${archiveText} could not be loaded: ${loaded.reason}`;
+    return `${archiveText} could not be loaded: ${loaded.error}`;
   }
 
   const unpacked = await unpackArchive({
-    stream: loaded.body,
+    stream: loaded.value,
     archiveFilePath: join(params.partialFolderPath, `${params.archive.kind}.tar.zst`),
     expectedIntegrity: params.archive.integrity,
     expectedSizeBytes: params.archive.sizeBytes,
@@ -79,7 +67,7 @@ const installToolchain = async (params: {
   toolchain: ProvingToolchain;
   loadArchive: LoadToolchainArchive;
   folderPath: string;
-}): Promise<ToolchainFolder> =>
+}): Promise<Result<string, string>> =>
 {
   const partialFolderPath = `${params.folderPath}.partial`;
   const releaseFolderPath = join(partialFolderPath, 'release');
@@ -104,12 +92,12 @@ const installToolchain = async (params: {
 
     if (fault !== undefined)
     {
-      return { kind: 'failed', reason: fault };
+      return { success: false, error: fault };
     }
 
     await rename(releaseFolderPath, params.folderPath);
 
-    return { kind: 'ready', folderPath: params.folderPath };
+    return { success: true, value: params.folderPath };
   }
   finally
   {
@@ -126,13 +114,13 @@ const buildToolchainFolderName = (toolchain: ProvingToolchain): string =>
   return `${buildDigest}-${proofKitDigest}`;
 };
 
-// The folder of the toolchain, filled from both of its archives where it does not stand yet. This process owns every
-// file of it, and another user can only read it.
+// Answers the path of the folder of the toolchain, filled from both of its archives where it does not stand yet, or why
+// there is none. This process owns every file of it, and another user can only read it.
 export const prepareToolchainFolder = async (params: {
   toolchain: ProvingToolchain;
   toolchainsFolderPath: string;
   loadArchive: LoadToolchainArchive;
-}): Promise<ToolchainFolder> =>
+}): Promise<Result<string, string>> =>
 {
   const folderPath = join(params.toolchainsFolderPath, buildToolchainFolderName(params.toolchain));
   const prepared = await findPreparedFolder(folderPath);
@@ -148,5 +136,5 @@ export const prepareToolchainFolder = async (params: {
 
   return installed.success
     ? installed.value
-    : { kind: 'failed', reason: `the toolchain could not be put in place: ${installed.error.code}` };
+    : { success: false, error: `the toolchain could not be put in place: ${installed.error.code}` };
 };

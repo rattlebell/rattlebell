@@ -1,7 +1,9 @@
+import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { Result } from '@rattlebell/contract/errors';
 import type { ProofPackage, ProofProjectResult } from '@rattlebell/proof-system/proof-project';
 import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
-import type { ProverJob, ProverOutput } from './prover-job.ts';
+import type { ProverJob } from './prover-job.ts';
 
 import { createReadStream } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -12,6 +14,7 @@ import { unpackArchive } from '@rattlebell/archive/unpack';
 import { runChildProcess } from '@rattlebell/child-process/child-process';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { installedManifestSchema, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+import { buildNoVerdictAnswer, buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { createCargoRattle } from '@rattlebell/proof-system/cargo-rattle';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
@@ -23,19 +26,10 @@ const PYTHON_PATH = '/usr/bin/python3';
 
 type JobPackage = ProverJob['packages'][number];
 
-type PackageUnpackUnpacked = {
-  kind: 'unpacked';
-  proofPackage: ProofPackage;
-};
-
-type PackageUnpackFailed = {
-  kind: 'failed';
-  reason: string;
-};
-
-type PackageUnpack = PackageUnpackUnpacked | PackageUnpackFailed;
-
-const unpackPackage = async (jobPackage: JobPackage, workFolderPath: string): Promise<PackageUnpack> =>
+const unpackPackage = async (
+  jobPackage: JobPackage,
+  workFolderPath: string,
+): Promise<Result<ProofPackage, string>> =>
 {
   const tarballText = `the tarball of ${jobPackage.name} ${jobPackage.version}`;
   const packageFolderPath = join(workFolderPath, 'packages', jobPackage.name);
@@ -51,7 +45,7 @@ const unpackPackage = async (jobPackage: JobPackage, workFolderPath: string): Pr
 
   if (!unpacked.success)
   {
-    return { kind: 'failed', reason: `${tarballText} was not unpacked: ${unpacked.error.message}` };
+    return { success: false, error: `${tarballText} was not unpacked: ${unpacked.error.message}` };
   }
 
   const manifestText = await attemptSystemCall(() => readFile(join(packageFolderPath, MANIFEST_FILE_NAME), 'utf8'));
@@ -59,8 +53,8 @@ const unpackPackage = async (jobPackage: JobPackage, workFolderPath: string): Pr
   if (!manifestText.success)
   {
     return {
-      kind: 'failed',
-      reason: `the ${MANIFEST_FILE_NAME} of ${tarballText} could not be read: ${manifestText.error.code}`,
+      success: false,
+      error: `the ${MANIFEST_FILE_NAME} of ${tarballText} could not be read: ${manifestText.error.code}`,
     };
   }
 
@@ -68,15 +62,15 @@ const unpackPackage = async (jobPackage: JobPackage, workFolderPath: string): Pr
 
   if (!manifest.success)
   {
-    return { kind: 'failed', reason: `${tarballText} holds no valid ${MANIFEST_FILE_NAME}` };
+    return { success: false, error: `${tarballText} holds no valid ${MANIFEST_FILE_NAME}` };
   }
 
   if (manifest.data.name !== jobPackage.name || manifest.data.version !== jobPackage.version)
   {
-    return { kind: 'failed', reason: `${tarballText} holds ${manifest.data.name} ${manifest.data.version}` };
+    return { success: false, error: `${tarballText} holds ${manifest.data.name} ${manifest.data.version}` };
   }
 
-  return { kind: 'unpacked', proofPackage: { manifest: manifest.data, folderPath: packageFolderPath } };
+  return { success: true, value: { manifest: manifest.data, folderPath: packageFolderPath } };
 };
 
 const formatProjectFault = (fault: Exclude<ProofProjectResult, { kind: 'built'; }>): string =>
@@ -97,76 +91,73 @@ export const proveJob = async (params: {
   proofSystem: ProofSystem;
   now: () => number;
   reportLine: (line: string) => void;
-}): Promise<ProverOutput> =>
+}): Promise<CheckAnswer> =>
 {
-  const job = params.job;
   const proofPackages: ProofPackage[] = [];
 
-  for (const jobPackage of job.packages)
+  for (const jobPackage of params.job.packages)
   {
-    const unpack = await unpackPackage(jobPackage, job.workFolderPath);
+    const unpacked = await unpackPackage(jobPackage, params.job.workFolderPath);
 
-    if (unpack.kind === 'failed')
+    if (!unpacked.success)
     {
-      return unpack;
+      return buildNoVerdictAnswer(unpacked.error);
     }
 
-    proofPackages.push(unpack.proofPackage);
+    proofPackages.push(unpacked.value);
   }
 
-  const built = buildProofProject({ rootName: job.rootName, packages: proofPackages });
+  const built = buildProofProject({ rootName: params.job.rootName, packages: proofPackages });
 
   if (built.kind !== 'built')
   {
-    return { kind: 'failed', reason: formatProjectFault(built) };
+    return buildNoVerdictAnswer(formatProjectFault(built));
   }
 
-  const timeoutSeconds = Math.floor((job.proofDeadlineMs - params.now()) / 1000);
+  const secondsLeft = Math.floor((params.job.proofDeadlineMs - params.now()) / 1000);
 
-  if (timeoutSeconds < 1)
+  if (secondsLeft < 1)
   {
-    return { kind: 'timed-out' };
+    return buildTimedOutAnswer(params.job.timeoutSeconds);
   }
 
-  const proofFolderPath = join(job.workFolderPath, 'proof');
+  const proofFolderPath = join(params.job.workFolderPath, 'proof');
 
   await mkdir(proofFolderPath);
 
   const outcome = await params.proofSystem.proveProject({
     project: built.project,
-    toolchain: job.toolchain,
+    toolchain: params.job.toolchain,
     workFolderPath: proofFolderPath,
-    timeoutSeconds: timeoutSeconds,
+    timeoutSeconds: secondsLeft,
     reportLine: params.reportLine,
   });
 
   if (!outcome.success)
   {
-    return { kind: 'failed', reason: outcome.error.message };
+    return buildNoVerdictAnswer(outcome.error.message);
   }
 
-  const rootAnswer = outcome.value.crates.find((crate) => crate.name === job.rootName);
+  const root = outcome.value.crates.find((crate) => crate.name === params.job.rootName);
 
-  if (rootAnswer === undefined)
+  if (root === undefined)
   {
-    throw new Error(`The proof system answered nothing for the root ${job.rootName}.`);
+    throw new Error(`The proof system answered nothing for the root ${params.job.rootName}.`);
   }
 
-  const answer = rootAnswer.answer;
-
-  if (answer.state === 'undecided' && answer.cause.kind === 'timed-out')
+  if (root.answer.state === 'undecided' && root.answer.cause.kind === 'timed-out')
   {
-    return { kind: 'timed-out' };
+    return buildTimedOutAnswer(params.job.timeoutSeconds);
   }
 
-  return { kind: 'answered', answer: answer };
+  return root.answer;
 };
 
-// The prover process: it reads its job from the file, prints one ProverOutput to stdout, and answers the exit code.
+// The prover process: it reads its job from the file, prints one CheckAnswer to stdout, and answers the exit code.
 export const provePackage = async (jobFilePath: string): Promise<number> =>
 {
   const job = proverJobSchema.parse(JSON.parse(await readFile(jobFilePath, 'utf8')));
-  const output = await proveJob({
+  const answer = await proveJob({
     job: job,
     proofSystem: createCargoRattle({
       pythonPath: PYTHON_PATH,
@@ -180,7 +171,7 @@ export const provePackage = async (jobFilePath: string): Promise<number> =>
     },
   });
 
-  process.stdout.write(`${JSON.stringify(output)}\n`);
+  process.stdout.write(`${JSON.stringify(answer)}\n`);
 
   return 0;
 };

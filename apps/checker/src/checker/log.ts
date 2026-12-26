@@ -35,15 +35,3 @@ export const formatCheckerLogLine = (params: {
 
   return `${JSON.stringify(entry)}\n`;
 };
-
-export const createCheckerLog = (params: {
-  runId: string | null;
-  now: () => number;
-  writeLine: (line: string) => void;
-}): CheckerLog =>
-{
-  return (event, facts) =>
-  {
-    params.writeLine(formatCheckerLogLine({ timeMs: params.now(), runId: params.runId, event: event, facts: facts }));
-  };
-};

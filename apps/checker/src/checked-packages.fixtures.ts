@@ -1,10 +1,17 @@
+import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import { buildGzipTarball } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import {
+  SPEC_BUILD_ARCHIVE,
+  SPEC_COMPILER_INTEGRITY,
+  SPEC_PROOF_KIT_ARCHIVE,
+} from '@rattlebell/contract/listed-toolchains.fixtures';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { packageDocumentSchema } from '@rattlebell/contract/package-document';
 import { buildSpecVersionEntry } from '@rattlebell/contract/package-document.fixtures';
@@ -19,6 +26,30 @@ export const checkIdentity = {
   name: parserName,
   version: parserVersion,
   compiler: buildSpecFoundationCompiler(),
+};
+
+export const checkerEnvironmentVariables: Record<string, string> = {
+  PLATFORM_CHECK_RUN_ID: 'run-7f3a',
+  PLATFORM_CHECK_NAME: checkIdentity.name,
+  PLATFORM_CHECK_VERSION: checkIdentity.version,
+  PLATFORM_CHECK_COMPILER: formatCompilerKey(checkIdentity.compiler),
+  PLATFORM_CHECK_TIMEOUT_SECONDS: '3600',
+  PLATFORM_CHECK_REGISTRY_URL: 'https://registry.example.com',
+  PLATFORM_CHECK_REGISTRY_BUCKET_NAME: 'registry-objects',
+  PLATFORM_CHECK_RESULTS_BUCKET_NAME: 'platform-check-results',
+  PLATFORM_CHECK_RESULT_FOLDER: 'runs/2026-12-21',
+  AWS_REGION: 'eu-central-1',
+};
+
+export const specIntegrities = {
+  compilerIntegrity: SPEC_COMPILER_INTEGRITY,
+  buildIntegrity: SPEC_BUILD_ARCHIVE.integrity,
+  proofKitIntegrity: SPEC_PROOF_KIT_ARCHIVE.integrity,
+};
+
+export const acceptedAnswer: CheckAnswer = {
+  state: 'accepted',
+  cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
 };
 
 export type CheckedPackage = {

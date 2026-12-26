@@ -3,6 +3,7 @@ import type {
   PlatformCheckCallerId,
   PlatformCheckResultFolder,
 } from '@rattlebell/contract/checks';
+import type { Result } from '@rattlebell/contract/errors';
 
 import { addAbortSignal, Readable } from 'node:stream';
 
@@ -10,29 +11,22 @@ import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
 import { buildPlatformCheckResultKey, platformCheckCallerIdSchema } from '@rattlebell/contract/checks';
 
-import type { CheckResultSave, PlatformCheckStorage, RegistryObjectLoad } from './platform-check-storage.ts';
+import type { PlatformCheckStorage } from './platform-check-storage.ts';
 
 import { formatErrorCause } from './error-cause.ts';
 
-type AwsPlatformCheckStorageCreationCreated = {
-  kind: 'created';
-  storage: PlatformCheckStorage;
-};
-
-type AwsPlatformCheckStorageCreationCallerUnknown = {
+type AwsPlatformCheckStorageFailureCallerUnknown = {
   kind: 'caller-unknown';
   reason: string;
 };
 
-type AwsPlatformCheckStorageCreationCallerIdInvalid = {
+type AwsPlatformCheckStorageFailureCallerIdInvalid = {
   kind: 'caller-id-invalid';
 };
 
 export type AwsPlatformCheckStorageFailure =
-  | AwsPlatformCheckStorageCreationCallerUnknown
-  | AwsPlatformCheckStorageCreationCallerIdInvalid;
-
-export type AwsPlatformCheckStorageCreation = AwsPlatformCheckStorageCreationCreated | AwsPlatformCheckStorageFailure;
+  | AwsPlatformCheckStorageFailureCallerUnknown
+  | AwsPlatformCheckStorageFailureCallerIdInvalid;
 
 // null for a UserId that is missing or no caller id of the contract.
 export const parsePlatformCheckCallerId = (userId: string | undefined): PlatformCheckCallerId | null =>
@@ -42,14 +36,7 @@ export const parsePlatformCheckCallerId = (userId: string | undefined): Platform
   return callerId.success ? callerId.data : null;
 };
 
-type CallerIdLoadLoaded = {
-  kind: 'loaded';
-  callerId: PlatformCheckCallerId;
-};
-
-type CallerIdLoad = CallerIdLoadLoaded | AwsPlatformCheckStorageFailure;
-
-const loadCallerId = async (region: string): Promise<CallerIdLoad> =>
+const loadCallerId = async (region: string): Promise<Result<PlatformCheckCallerId, AwsPlatformCheckStorageFailure>> =>
 {
   const sts = new STSClient({ region: region });
 
@@ -60,14 +47,14 @@ const loadCallerId = async (region: string): Promise<CallerIdLoad> =>
 
     if (callerId === null)
     {
-      return { kind: 'caller-id-invalid' };
+      return { success: false, error: { kind: 'caller-id-invalid' } };
     }
 
-    return { kind: 'loaded', callerId: callerId };
+    return { success: true, value: callerId };
   }
   catch (e)
   {
-    return { kind: 'caller-unknown', reason: formatErrorCause(e) };
+    return { success: false, error: { kind: 'caller-unknown', reason: formatErrorCause(e) } };
   }
   finally
   {
@@ -80,7 +67,7 @@ const loadS3Object = async (params: {
   bucketName: string;
   key: string;
   signal: AbortSignal;
-}): Promise<RegistryObjectLoad> =>
+}): Promise<Result<Readable, string>> =>
 {
   try
   {
@@ -91,14 +78,14 @@ const loadS3Object = async (params: {
 
     if (!(object.Body instanceof Readable))
     {
-      return { kind: 'failed', reason: 'the body of the object is no stream of node' };
+      return { success: false, error: 'the body of the object is no stream of node' };
     }
 
-    return { kind: 'found', body: addAbortSignal(params.signal, object.Body) };
+    return { success: true, value: addAbortSignal(params.signal, object.Body) };
   }
   catch (e)
   {
-    return { kind: 'failed', reason: formatErrorCause(e) };
+    return { success: false, error: formatErrorCause(e) };
   }
 };
 
@@ -107,7 +94,7 @@ const saveS3ResultDocument = async (params: {
   bucketName: string;
   key: string;
   document: CheckResultDocument;
-}): Promise<CheckResultSave> =>
+}): Promise<Result<null, string>> =>
 {
   try
   {
@@ -120,11 +107,11 @@ const saveS3ResultDocument = async (params: {
       }),
     );
 
-    return { kind: 'saved' };
+    return { success: true, value: null };
   }
   catch (e)
   {
-    return { kind: 'failed', reason: formatErrorCause(e) };
+    return { success: false, error: formatErrorCause(e) };
   }
 };
 
@@ -135,21 +122,21 @@ export const createAwsPlatformCheckStorage = async (params: {
   registryBucketName: string;
   resultsBucketName: string;
   resultFolder: PlatformCheckResultFolder;
-}): Promise<AwsPlatformCheckStorageCreation> =>
+}): Promise<Result<PlatformCheckStorage, AwsPlatformCheckStorageFailure>> =>
 {
   const callerId = await loadCallerId(params.region);
 
-  if (callerId.kind !== 'loaded')
+  if (!callerId.success)
   {
     return callerId;
   }
 
   const s3 = new S3Client({ region: params.region });
-  const resultKey = buildPlatformCheckResultKey({ resultFolder: params.resultFolder, callerId: callerId.callerId });
+  const resultKey = buildPlatformCheckResultKey({ resultFolder: params.resultFolder, callerId: callerId.value });
 
   return {
-    kind: 'created',
-    storage: {
+    success: true,
+    value: {
       loadRegistryObject: (key, signal) =>
       {
         return loadS3Object({ s3: s3, bucketName: params.registryBucketName, key: key, signal: signal });

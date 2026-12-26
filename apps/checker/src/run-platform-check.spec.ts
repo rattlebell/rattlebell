@@ -1,11 +1,11 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
-import type { CheckAnswer, CheckResultDocument } from '@rattlebell/contract/checks';
+import type { CheckResultDocument } from '@rattlebell/contract/checks';
 import type { FakeRegistryAnswer } from '@rattlebell/contract/client.fixtures';
+import type { Result } from '@rattlebell/contract/errors';
 
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
-import type { CheckerEnvironment } from './checker-environment.ts';
-import type { CheckerLogEvent, CheckerLogFacts } from './checker-log.ts';
-import type { CheckResultSave, RegistryObjectLoad } from './platform-check-storage.ts';
+import type { CheckerEnvironment } from './checker/environment.ts';
+import type { CheckerLogEvent, CheckerLogFacts } from './checker/log.ts';
 import type { ProverJob } from './prover-job.ts';
 import type { PlatformCheckRunEnd } from './run-platform-check.ts';
 
@@ -24,13 +24,15 @@ import { versionSchema } from '@rattlebell/contract/versions';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  acceptedAnswer,
   buildParserPackages,
   buildSpecPackageDocument,
+  checkerEnvironmentVariables,
   checkIdentity,
   parserName,
   textName,
 } from './checked-packages.fixtures.ts';
-import { parseCheckerEnvironment } from './checker-environment.ts';
+import { parseCheckerEnvironment } from './checker/environment.ts';
 import { proverJobSchema } from './prover-job.ts';
 import { runPlatformCheck } from './run-platform-check.ts';
 import { listedToolchain, toolchainArchives } from './spec-toolchain.fixtures.ts';
@@ -49,11 +51,6 @@ echo 'a line of the tool' >&2
 cat "$spec_folder/output"
 exit "$(cat "$spec_folder/exit")"
 `;
-
-const acceptedAnswer: CheckAnswer = {
-  state: 'accepted',
-  cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
-};
 
 const runningCheck = {
   ...checkIdentity,
@@ -92,16 +89,8 @@ type SpecRun = {
 const buildSpecEnvironment = (timeoutSeconds: number): CheckerEnvironment =>
 {
   const environment = parseCheckerEnvironment({
-    PLATFORM_CHECK_RUN_ID: 'run-spec',
-    PLATFORM_CHECK_NAME: checkIdentity.name,
-    PLATFORM_CHECK_VERSION: checkIdentity.version,
-    PLATFORM_CHECK_COMPILER: COMPILER_KEY,
+    ...checkerEnvironmentVariables,
     PLATFORM_CHECK_TIMEOUT_SECONDS: String(timeoutSeconds),
-    PLATFORM_CHECK_REGISTRY_URL: 'https://registry.example.com',
-    PLATFORM_CHECK_REGISTRY_BUCKET_NAME: 'registry-objects',
-    PLATFORM_CHECK_RESULTS_BUCKET_NAME: 'platform-check-results',
-    PLATFORM_CHECK_RESULT_FOLDER: 'runs',
-    AWS_REGION: 'eu-central-1',
   });
 
   if (!environment.success)
@@ -158,9 +147,9 @@ const runSpecCheck = async (params: {
   checkAnswer?: FakeRegistryAnswer;
   documentAnswer?: FakeRegistryAnswer;
   // Stands before the bucket of the registry.
-  loadRegistryObject?: (key: string, signal: AbortSignal) => Promise<RegistryObjectLoad> | null;
+  loadRegistryObject?: (key: string, signal: AbortSignal) => Promise<Result<Readable, string>> | null;
   timeoutSeconds?: number;
-  save?: CheckResultSave;
+  save?: Result<null, string>;
   processesEnd?: ChildProcessOutcome;
 }): Promise<SpecRun> =>
 {
@@ -174,10 +163,7 @@ const runSpecCheck = async (params: {
   const programPath = join(programFolderPath, 'program.sh');
 
   await writeFile(programPath, FAKE_PROGRAM_SCRIPT);
-  await writeFile(
-    join(programFolderPath, 'output'),
-    `${JSON.stringify(params.output ?? { kind: 'answered', answer: acceptedAnswer })}\n`,
-  );
+  await writeFile(join(programFolderPath, 'output'), `${JSON.stringify(params.output ?? acceptedAnswer)}\n`);
   await writeFile(join(programFolderPath, 'exit'), String(params.exitCode ?? 0));
 
   const packages = await buildParserPackages();
@@ -213,9 +199,9 @@ const runSpecCheck = async (params: {
       loadRegistryObject: (key, signal) =>
       {
         const bytes = registryObjects.get(key);
-        const load: RegistryObjectLoad = bytes === undefined
-          ? { kind: 'failed', reason: 'NoSuchKey' }
-          : { kind: 'found', body: Readable.from([bytes]) };
+        const load: Result<Readable, string> = bytes === undefined
+          ? { success: false, error: 'NoSuchKey' }
+          : { success: true, value: Readable.from([bytes]) };
 
         return params.loadRegistryObject?.(key, signal) ?? Promise.resolve(load);
       },
@@ -223,7 +209,7 @@ const runSpecCheck = async (params: {
       {
         savedDocuments.push(document);
 
-        return Promise.resolve(params.save ?? { kind: 'saved' });
+        return Promise.resolve(params.save ?? { success: true, value: null });
       },
     },
     fetch: registry.fetch,
@@ -291,6 +277,7 @@ describe('runPlatformCheck', () =>
     expect(job?.toolchain.integrities).toEqual(integrities);
     expect(await readFile(join(job?.toolchain.folderPath ?? '', 'VERSION'), 'utf8')).toBe('version 0.1.0-preview.3\n');
     expect(job?.proofDeadlineMs).toBe(STARTED_AT_MS + 3_560_000);
+    expect(job?.timeoutSeconds).toBe(3600);
     expect(await readdir(run.homeFolderPath)).toEqual(['job.json', 'tarballs', 'tmp', 'work']);
   });
 
@@ -339,26 +326,36 @@ describe('runPlatformCheck', () =>
   it('takes no provenance from the prover process', async () =>
   {
     const run = await runSpecCheck({
-      output: { kind: 'answered', answer: acceptedAnswer, provenance: { ...provenance, bellVersion: '9.9.9' } },
+      output: { ...acceptedAnswer, provenance: { ...provenance, bellVersion: '9.9.9' } },
     });
 
     expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
   });
 
-  it('names the timeout of the check where the prover process ran out of time', async () =>
+  it('saves timed-out, and starts no prover process, where the hard stop leaves it no time', async () =>
   {
-    const run = await runSpecCheck({ output: { kind: 'timed-out' } });
+    // The hard stop stands 30 s before the timeout, and the prover process needs 2 s to stop.
+    const run = await runSpecCheck({ timeoutSeconds: 32 });
 
     expect(run.savedDocuments).toEqual([
-      buildSavedDocument({ state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 3600 } }),
+      buildSavedDocument({ state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 32 } }),
     ]);
+    expect(run.job).toBeNull();
   });
 
   it.each<{ title: string; run: Parameters<typeof runSpecCheck>[0]; reason: string; }>([
     {
-      title: 'the prover process names a fault',
-      run: { output: { kind: 'failed', reason: 'the disk is full' } },
-      reason: 'the disk is full',
+      title: 'the prover process answers no verdict',
+      run: {
+        output: {
+          state: 'undecided',
+          cause: {
+            kind: 'no-verdict',
+            message: 'cargo-rattle was killed by the signal SIGKILL without a verdict',
+          },
+        },
+      },
+      reason: 'cargo-rattle was killed by the signal SIGKILL without a verdict',
     },
     {
       title: 'the prover process fails, whatever it printed',
@@ -370,13 +367,15 @@ describe('runPlatformCheck', () =>
       run: { processesEnd: { kind: 'timed-out', exitCode: null } },
       reason: 'the end of the processes of the checker user was stopped by its timeout',
     },
-  ])('saves undecided with its reason where $title', async (testCase) =>
+  ])('saves undecided with its reason, and logs that once, where $title', async (testCase) =>
   {
     const run = await runSpecCheck(testCase.run);
 
     expect(run.end).toBe('result-saved');
     expect(run.savedDocuments).toEqual([buildNoVerdictDocument(testCase.reason)]);
-    expect(run.logEntries).toContainEqual({ event: 'check-undecided', facts: { reason: testCase.reason } });
+    expect(run.logEntries.filter((entry) => entry.event === 'check-undecided')).toEqual([
+      { event: 'check-undecided', facts: { reason: testCase.reason } },
+    ]);
   });
 
   it.each<{ title: string; run: Parameters<typeof runSpecCheck>[0]; reason: RegExp; }>([
@@ -384,11 +383,6 @@ describe('runPlatformCheck', () =>
       title: 'the registry does not know the check',
       run: { checkAnswer: buildJsonAnswer(404, { code: 'not-found', message: 'No such check.', fix: 'Queue it.' }) },
       reason: /^the registry answered the check with the error not-found$/u,
-    },
-    {
-      title: 'the check is of another version',
-      run: { checkAnswer: buildJsonAnswer(200, { ...runningCheck, version: '1.5.0' }) },
-      reason: /^the registry answered a check of another version or compiler$/u,
     },
     {
       title: 'the check does not run',
@@ -410,7 +404,7 @@ describe('runPlatformCheck', () =>
       run: {
         loadRegistryObject: (key) =>
         {
-          return key.startsWith('compilers/') ? Promise.resolve({ kind: 'failed', reason: 'AccessDenied' }) : null;
+          return key.startsWith('compilers/') ? Promise.resolve({ success: false, error: 'AccessDenied' }) : null;
         },
       },
       reason: /^the archive of the toolchain could not be loaded: AccessDenied$/u,
@@ -420,7 +414,7 @@ describe('runPlatformCheck', () =>
       run: {
         loadRegistryObject: (key) =>
         {
-          return key.startsWith('tarballs/') ? Promise.resolve({ kind: 'failed', reason: 'NoSuchKey' }) : null;
+          return key.startsWith('tarballs/') ? Promise.resolve({ success: false, error: 'NoSuchKey' }) : null;
         },
       },
       reason: /^the tarball of core_text 2\.0\.1 could not be loaded: NoSuchKey$/u,
@@ -431,7 +425,7 @@ describe('runPlatformCheck', () =>
         loadRegistryObject: (key) =>
         {
           return key.startsWith('tarballs/')
-            ? Promise.resolve({ kind: 'found', body: Readable.from([Buffer.from('another tarball')]) })
+            ? Promise.resolve({ success: true, value: Readable.from([Buffer.from('another tarball')]) })
             : null;
         },
       },
@@ -462,7 +456,7 @@ describe('runPlatformCheck', () =>
         {
           signal.addEventListener('abort', () =>
           {
-            resolve({ kind: 'failed', reason: 'AbortError' });
+            resolve({ success: false, error: 'AbortError' });
           });
         });
       },
@@ -474,13 +468,17 @@ describe('runPlatformCheck', () =>
   });
 
   it.each([
-    { title: 'does not answer the list', answer: UNREACHABLE_ANSWER, reason: 'registry-unreachable' },
+    {
+      title: 'does not answer the list',
+      answer: UNREACHABLE_ANSWER,
+      reason: 'The registry did not answer at https://registry.example.com/api/v1/toolchain-list.',
+    },
     {
       title: 'lists the compiler without a proof kit',
       answer: buildJsonAnswer(200, {
         toolchains: [{ ...listedToolchain, archives: { ...listedToolchain.archives, proofKit: null } }],
       }),
-      reason: 'the registry lists no toolchain with a proof kit for the compiler',
+      reason: `the registry lists no toolchain with a proof kit for ${COMPILER_KEY}`,
     },
   ])('saves nothing where the registry $title, since no answer has a provenance', async (testCase) =>
   {
@@ -493,7 +491,7 @@ describe('runPlatformCheck', () =>
 
   it('ends with result-not-saved for a failed save, and logs it', async () =>
   {
-    const run = await runSpecCheck({ save: { kind: 'failed', reason: 'AccessDenied' } });
+    const run = await runSpecCheck({ save: { success: false, error: 'AccessDenied' } });
 
     expect(run.end).toBe('result-not-saved');
     expect(run.logEntries.at(-1)).toEqual({ event: 'result-not-saved', facts: { reason: 'AccessDenied' } });

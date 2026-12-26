@@ -18,18 +18,18 @@ const commands = new Map<string, Command>([
 
 // Without a command this program is the runner, which is root and holds the credentials of the task. It starts itself
 // again as the checker user with the command prove.
-const runCommand = async (commandName: string | undefined, argument: string | undefined): Promise<number> =>
+const runCommand = async (commandName: string | null, argument: string | null): Promise<number> =>
 {
-  if (commandName === undefined)
+  if (commandName === null)
   {
-    const { runCheckCommand } = await import('./check-command.ts');
+    const { runCheckCommand } = await import('./check/command.ts');
 
     return runCheckCommand([process.execPath, import.meta.filename]);
   }
 
   const command = commands.get(commandName);
 
-  if (command === undefined || argument === undefined)
+  if (command === undefined || argument === null)
   {
     process.stderr.write('Usage: checker.mjs [prove <job file> | prepare-toolchain <compiler key>]\n');
 
@@ -42,4 +42,4 @@ const runCommand = async (commandName: string | undefined, argument: string | un
 // The checker user reads what root writes, such as the toolchain, and changes none of it, whatever umask the container
 // starts with.
 process.umask(0o022);
-process.exitCode = await runCommand(process.argv[2], process.argv[3]);
+process.exitCode = await runCommand(process.argv[2] ?? null, process.argv[3] ?? null);

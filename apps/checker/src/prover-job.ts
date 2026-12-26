@@ -1,7 +1,10 @@
+import type { CheckAnswer } from '@rattlebell/contract/checks';
+
 import { checkAnswerSchema, checkProvenanceSchema } from '@rattlebell/contract/checks';
 import { compilerIdentitySchema } from '@rattlebell/contract/compilers';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { buildNoVerdictAnswer } from '@rattlebell/contract/reported-text';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
@@ -28,36 +31,29 @@ export const proverJobSchema = z.object({
   // An empty folder that belongs to the checker user.
   workFolderPath: z.string(),
   proofDeadlineMs: z.number(),
+  // The timeout of the check, which an answer timed-out names, since the proof had only what the steps before it left
+  // of that.
+  timeoutSeconds: z.number(),
 });
 
 export type ProverJob = z.infer<typeof proverJobSchema>;
 
-const proverOutputSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('answered'), answer: checkAnswerSchema }),
-  // The runner names the timeout of the check, since the proof had only what the steps before it left of that.
-  z.object({ kind: z.literal('timed-out') }),
-  // Why there is no answer.
-  z.object({ kind: z.literal('failed'), reason: z.string().min(1) }),
-]);
-
-export type ProverOutput = z.infer<typeof proverOutputSchema>;
-
-// The one line the prover process prints. A package it read may have written it, so what is no such line fails.
-export const parseProverOutput = (stdoutLines: string[] | null): ProverOutput =>
+// The one line the prover process prints. A package it read may have written it, so what is no such line is no verdict.
+export const parseProverAnswer = (stdoutLines: string[] | null): CheckAnswer =>
 {
   if (stdoutLines === null)
   {
-    return { kind: 'failed', reason: 'the prover process printed more than the runner reads' };
+    return buildNoVerdictAnswer('the prover process printed more than the runner reads');
   }
 
   const [line] = stdoutLines;
 
   if (line === undefined || stdoutLines.length !== 1)
   {
-    return { kind: 'failed', reason: `the prover process printed ${stdoutLines.length} lines, not one` };
+    return buildNoVerdictAnswer(`the prover process printed ${stdoutLines.length} lines, not one`);
   }
 
-  const output = proverOutputSchema.safeParse(parseJsonText(line));
+  const answer = checkAnswerSchema.safeParse(parseJsonText(line));
 
-  return output.success ? output.data : { kind: 'failed', reason: 'the prover process printed no answer' };
+  return answer.success ? answer.data : buildNoVerdictAnswer('the prover process printed no answer');
 };

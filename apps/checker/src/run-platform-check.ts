@@ -1,15 +1,16 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
-import type { CheckProvenance, CheckRun } from '@rattlebell/contract/checks';
+import type { CheckAnswer, CheckProvenance } from '@rattlebell/contract/checks';
 import type { RegistryClient } from '@rattlebell/contract/client';
+import type { Result } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
 
-import type { CheckDeadlines } from './check-deadline.ts';
-import type { CheckedVersion, CheckGraph } from './check-graph.ts';
-import type { CheckerEnvironment } from './checker-environment.ts';
-import type { CheckerLog } from './checker-log.ts';
-import type { CheckerUser } from './checker-user.ts';
+import type { CheckDeadlines } from './check/deadline.ts';
+import type { CheckedVersion } from './check/graph.ts';
+import type { CheckerEnvironment } from './checker/environment.ts';
+import type { CheckerLog } from './checker/log.ts';
+import type { CheckerUser } from './checker/user.ts';
 import type { PlatformCheckStorage } from './platform-check-storage.ts';
-import type { ProverJob, ProverOutput } from './prover-job.ts';
+import type { ProverJob } from './prover-job.ts';
 import type { ProvingToolchain } from './proving-toolchain.ts';
 
 import { chown, mkdir, writeFile } from 'node:fs/promises';
@@ -19,18 +20,20 @@ import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { spoolVerifiedArchive } from '@rattlebell/archive/unpack';
 import { formatChildProcessOutcome, hasSucceeded } from '@rattlebell/child-process/child-process';
 import { createRegistryClient } from '@rattlebell/contract/client';
-import { formatCompilerKey, isSameCompiler } from '@rattlebell/contract/compilers';
+import { formatCompilerKey } from '@rattlebell/contract/compilers';
+import { collectResults } from '@rattlebell/contract/errors';
 import { listPackageNames } from '@rattlebell/contract/names';
 import { buildCompilerArchiveKey, buildTarballKey } from '@rattlebell/contract/registry-layout';
+import { buildNoVerdictAnswer, buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { cargoRattleIdentity } from '@rattlebell/proof-system/cargo-rattle';
 
-import { buildResultDocument, proverOutputToCheckAnswer } from './check-answer.ts';
-import { getCheckDeadlines, getProverTimeout } from './check-deadline.ts';
-import { buildCheckCombination, buildCheckGraph } from './check-graph.ts';
-import { buildCheckerHomePaths, runAsCheckerUser } from './checker-user.ts';
-import { parseProverOutput } from './prover-job.ts';
-import { findProvingToolchain } from './proving-toolchain.ts';
+import { getCheckDeadlines, getProverTimeout } from './check/deadline.ts';
+import { buildCheckCombination, buildCheckGraph } from './check/graph.ts';
+import { buildResultDocument } from './check/result-document.ts';
+import { buildCheckerHomePaths, runAsCheckerUser } from './checker/user.ts';
+import { loadProvingToolchain } from './load-proving-toolchain.ts';
+import { parseProverAnswer } from './prover-job.ts';
 import { prepareToolchainFolder } from './toolchain-folder.ts';
 
 export type PlatformCheckRunEnd = 'result-saved' | 'result-not-saved' | 'toolchain-not-listed';
@@ -74,58 +77,44 @@ const measureStep = async <T>(run: PlatformCheckRunParams, step: CheckStep, call
   return value;
 };
 
-const isRunOfCheck = (checkRun: CheckRun, environment: CheckerEnvironment): boolean =>
+const loadCheckGraph = async (check: ListedCheck): Promise<Result<CheckedVersion[], string>> =>
 {
-  return checkRun.name === environment.name
-    && checkRun.version === environment.version
-    && isSameCompiler(checkRun.compiler, environment.compiler);
-};
-
-const loadCheckGraph = async (check: ListedCheck): Promise<CheckGraph> =>
-{
-  const environment = check.run.environment;
   const checkRun = await check.registryClient.packages.getCheckRun({
-    name: environment.name,
-    version: environment.version,
-    compiler: formatCompilerKey(environment.compiler),
+    name: check.run.environment.name,
+    version: check.run.environment.version,
+    compiler: formatCompilerKey(check.run.environment.compiler),
   });
 
   if (!checkRun.success)
   {
-    return { kind: 'broken', reason: `the registry answered the check with the error ${checkRun.error.code}` };
+    return { success: false, error: `the registry answered the check with the error ${checkRun.error.code}` };
   }
 
-  if (!isRunOfCheck(checkRun.value, environment))
+  const combination = buildCheckCombination(check.run.environment, checkRun.value);
+
+  if (!combination.success)
   {
-    return { kind: 'broken', reason: 'the registry answered a check of another version or compiler' };
+    return combination;
   }
 
-  if (checkRun.value.progress !== 'running')
-  {
-    return { kind: 'broken', reason: `the check is ${checkRun.value.progress}, not running` };
-  }
-
-  const combination = buildCheckCombination(environment, checkRun.value.dependencies);
-  const documents = await Promise.all(
-    listPackageNames(combination).map((name) =>
-    {
-      return check.registryClient.packages.getPackageDocument({ name: name });
-    }),
+  const documents = collectResults(
+    await Promise.all(
+      listPackageNames(combination.value).map((name) =>
+      {
+        return check.registryClient.packages.getPackageDocument({ name: name });
+      }),
+    ),
   );
-  const failedDocument = documents.find((document) => !document.success);
 
-  if (failedDocument !== undefined)
+  if (!documents.success)
   {
     return {
-      kind: 'broken',
-      reason: `the registry answered a package of the check with the error ${failedDocument.error.code}`,
+      success: false,
+      error: `the registry answered a package of the check with the error ${documents.error.code}`,
     };
   }
 
-  return buildCheckGraph({
-    combination: combination,
-    documents: documents.flatMap((document) => document.success ? [document.value] : []),
-  });
+  return buildCheckGraph({ combination: combination.value, documents: documents.value });
 };
 
 // The runner compares each tarball with its integrity and reads no entry of it.
@@ -141,13 +130,13 @@ const spoolTarball = async (params: {
     params.check.signal,
   );
 
-  if (loaded.kind === 'failed')
+  if (!loaded.success)
   {
-    return `${tarballText} could not be loaded: ${loaded.reason}`;
+    return `${tarballText} could not be loaded: ${loaded.error}`;
   }
 
   const spooled = await spoolVerifiedArchive({
-    stream: loaded.body,
+    stream: loaded.value,
     archiveFilePath: params.tarballFilePath,
     expectedIntegrity: params.version.integrity,
     expectedSizeBytes: params.version.sizeBytes,
@@ -157,30 +146,22 @@ const spoolTarball = async (params: {
   return spooled.success ? null : `${tarballText} is not the listed one: ${spooled.error.message}`;
 };
 
-type ProverJobParams = {
+const spoolTarballs = async (params: {
   check: ListedCheck;
   versions: CheckedVersion[];
-  toolchainFolderPath: string;
-};
-
-// The tarballs and the job belong to root, and the two folders the prover process writes to belong to its user. Answers
-// why there is no job, and throws an error of the system.
-const writeProverJob = async (params: ProverJobParams): Promise<string | null> =>
+  tarballsFolderPath: string;
+}): Promise<Result<ProverJob['packages'], string>> =>
 {
-  const user = params.check.run.checkerUser;
-  const paths = buildCheckerHomePaths(user.home);
   const packages: ProverJob['packages'] = [];
-
-  await mkdir(paths.tarballsFolderPath);
 
   for (const version of params.versions)
   {
-    const tarballFilePath = join(paths.tarballsFolderPath, `${version.name}.tgz`);
+    const tarballFilePath = join(params.tarballsFolderPath, `${version.name}.tgz`);
     const fault = await spoolTarball({ check: params.check, version: version, tarballFilePath: tarballFilePath });
 
     if (fault !== null)
     {
-      return fault;
+      return { success: false, error: fault };
     }
 
     packages.push({
@@ -191,45 +172,68 @@ const writeProverJob = async (params: ProverJobParams): Promise<string | null> =
     });
   }
 
-  const job: ProverJob = {
-    rootName: params.check.run.environment.name,
-    packages: packages,
-    toolchain: {
-      compiler: params.check.toolchain.compiler,
-      integrities: params.check.toolchain.integrities,
-      folderPath: params.toolchainFolderPath,
-    },
-    workFolderPath: paths.workFolderPath,
-    proofDeadlineMs: params.check.deadlines.proofDeadlineMs,
-  };
-
-  await writeFile(paths.jobFilePath, JSON.stringify(job));
-
-  for (const folderPath of [paths.workFolderPath, paths.temporaryFolderPath])
-  {
-    await mkdir(folderPath);
-    await chown(folderPath, user.uid, user.gid);
-  }
-
-  return null;
+  return { success: true, value: packages };
 };
 
-const findProverJobFault = async (params: ProverJobParams): Promise<string | null> =>
+// The tarballs and the job belong to root, and the two folders the prover process writes to belong to its user.
+const createProverJob = async (params: {
+  check: ListedCheck;
+  versions: CheckedVersion[];
+  toolchainFolderPath: string;
+}): Promise<Result<null, string>> =>
 {
-  const written = await attemptSystemCall(() => writeProverJob(params));
+  const paths = buildCheckerHomePaths(params.check.run.checkerUser.home);
+  const created = await attemptSystemCall(async (): Promise<Result<null, string>> =>
+  {
+    await mkdir(paths.tarballsFolderPath);
 
-  return written.success
-    ? written.value
-    : `the job of the prover process could not be written: ${written.error.code}`;
+    const packages = await spoolTarballs({
+      check: params.check,
+      versions: params.versions,
+      tarballsFolderPath: paths.tarballsFolderPath,
+    });
+
+    if (!packages.success)
+    {
+      return packages;
+    }
+
+    const job: ProverJob = {
+      rootName: params.check.run.environment.name,
+      packages: packages.value,
+      toolchain: {
+        compiler: params.check.toolchain.compiler,
+        integrities: params.check.toolchain.integrities,
+        folderPath: params.toolchainFolderPath,
+      },
+      workFolderPath: paths.workFolderPath,
+      proofDeadlineMs: params.check.deadlines.proofDeadlineMs,
+      timeoutSeconds: params.check.run.environment.timeoutSeconds,
+    };
+
+    await writeFile(paths.jobFilePath, JSON.stringify(job));
+
+    for (const folderPath of [paths.workFolderPath, paths.temporaryFolderPath])
+    {
+      await mkdir(folderPath);
+      await chown(folderPath, params.check.run.checkerUser.uid, params.check.run.checkerUser.gid);
+    }
+
+    return { success: true, value: null };
+  });
+
+  return created.success
+    ? created.value
+    : { success: false, error: `the job of the prover process could not be written: ${created.error.code}` };
 };
 
-const runProver = async (check: ListedCheck): Promise<ProverOutput> =>
+const runProver = async (check: ListedCheck): Promise<CheckAnswer> =>
 {
   const timeout = getProverTimeout({ hardStopMs: check.deadlines.hardStopMs, nowMs: check.run.now() });
 
   if (timeout === null)
   {
-    return { kind: 'timed-out' };
+    return buildTimedOutAnswer(check.run.environment.timeoutSeconds);
   }
 
   const prover = await runAsCheckerUser({
@@ -251,35 +255,34 @@ const runProver = async (check: ListedCheck): Promise<ProverOutput> =>
 
   if (!hasSucceeded(processesEnd))
   {
-    return {
-      kind: 'failed',
-      reason: `the end of the processes of the checker user ${formatChildProcessOutcome(processesEnd)}`,
-    };
+    return buildNoVerdictAnswer(
+      `the end of the processes of the checker user ${formatChildProcessOutcome(processesEnd)}`,
+    );
   }
 
   if (prover.end.kind === 'timed-out')
   {
-    return { kind: 'timed-out' };
+    return buildTimedOutAnswer(check.run.environment.timeoutSeconds);
   }
 
   if (!hasSucceeded(prover.end))
   {
-    return { kind: 'failed', reason: `the prover process ${formatChildProcessOutcome(prover.end)}` };
+    return buildNoVerdictAnswer(`the prover process ${formatChildProcessOutcome(prover.end)}`);
   }
 
-  return parseProverOutput(prover.stdoutLines);
+  return parseProverAnswer(prover.stdoutLines);
 };
 
-const proveCheck = async (check: ListedCheck): Promise<ProverOutput> =>
+const proveCheck = async (check: ListedCheck): Promise<CheckAnswer> =>
 {
-  const graph = await loadCheckGraph(check);
+  const versions = await loadCheckGraph(check);
 
-  if (graph.kind === 'broken')
+  if (!versions.success)
   {
-    return { kind: 'failed', reason: graph.reason };
+    return buildNoVerdictAnswer(versions.error);
   }
 
-  const toolchainFolder = await measureStep(check.run, 'toolchain', () =>
+  const toolchainFolderPath = await measureStep(check.run, 'toolchain', () =>
   {
     return prepareToolchainFolder({
       toolchain: check.toolchain,
@@ -291,23 +294,23 @@ const proveCheck = async (check: ListedCheck): Promise<ProverOutput> =>
     });
   });
 
-  if (toolchainFolder.kind === 'failed')
+  if (!toolchainFolderPath.success)
   {
-    return toolchainFolder;
+    return buildNoVerdictAnswer(toolchainFolderPath.error);
   }
 
-  const jobFault = await measureStep(check.run, 'tarballs', () =>
+  const job = await measureStep(check.run, 'tarballs', () =>
   {
-    return findProverJobFault({
+    return createProverJob({
       check: check,
-      versions: graph.versions,
-      toolchainFolderPath: toolchainFolder.folderPath,
+      versions: versions.value,
+      toolchainFolderPath: toolchainFolderPath.value,
     });
   });
 
-  if (jobFault !== null)
+  if (!job.success)
   {
-    return { kind: 'failed', reason: jobFault };
+    return buildNoVerdictAnswer(job.error);
   }
 
   return measureStep(check.run, 'proof', () =>
@@ -316,81 +319,70 @@ const proveCheck = async (check: ListedCheck): Promise<ProverOutput> =>
   });
 };
 
-const decideProverOutput = async (check: ListedCheck): Promise<ProverOutput> =>
+const decideCheckAnswer = async (check: ListedCheck): Promise<CheckAnswer> =>
 {
-  const output = await proveCheck(check);
+  const answer = await proveCheck(check);
 
-  if (output.kind !== 'failed')
+  if (answer.state !== 'undecided' || answer.cause.kind !== 'no-verdict')
   {
-    return output;
+    return answer;
   }
 
-  check.run.log('check-undecided', { reason: output.reason });
+  check.run.log('check-undecided', { reason: answer.cause.message });
 
   // A load the hard stop aborted fails with a cause of its own.
-  return check.signal.aborted ? { kind: 'timed-out' } : output;
+  return check.signal.aborted ? buildTimedOutAnswer(check.run.environment.timeoutSeconds) : answer;
 };
 
 // Decides the answer of the check and saves it. Without a listed toolchain there is no provenance, so no document
 // either; that and a failed save are the ends that exit 1.
 export const runPlatformCheck = async (params: PlatformCheckRunParams): Promise<PlatformCheckRunEnd> =>
 {
-  const environment = params.environment;
   const deadlines = getCheckDeadlines({
     startedAtMs: params.startedAtMs,
-    timeoutSeconds: environment.timeoutSeconds,
+    timeoutSeconds: params.environment.timeoutSeconds,
   });
   const signal = AbortSignal.timeout(Math.max(0, deadlines.hardStopMs - params.now()));
   const registryClient = createRegistryClient({
-    baseUrl: environment.registryUrl,
+    baseUrl: params.environment.registryUrl,
     fetch: (input, init) =>
     {
       return params.fetch(input, { ...init, signal: signal });
     },
     token: null,
   });
-  const listed = await registryClient.toolchains.getToolchainList({});
+  const toolchain = await loadProvingToolchain(registryClient, params.environment.compiler);
 
-  if (!listed.success)
+  if (!toolchain.success)
   {
-    params.log('toolchain-not-listed', { reason: listed.error.code });
+    params.log('toolchain-not-listed', { reason: toolchain.error });
 
     return 'toolchain-not-listed';
   }
 
-  const toolchain = findProvingToolchain(listed.value.toolchains, environment.compiler);
-
-  if (toolchain === null)
-  {
-    params.log('toolchain-not-listed', { reason: 'the registry lists no toolchain with a proof kit for the compiler' });
-
-    return 'toolchain-not-listed';
-  }
-
-  const output = await decideProverOutput({
+  const answer = await decideCheckAnswer({
     run: params,
-    toolchain: toolchain,
+    toolchain: toolchain.value,
     registryClient: registryClient,
     deadlines: deadlines,
     signal: signal,
   });
-  const answer = proverOutputToCheckAnswer(output, environment.timeoutSeconds);
 
   params.log('check-answered', { state: answer.state, cause: answer.cause.kind });
 
   // Of what the runner knows itself: a package under check could have written what the prover process prints.
   const provenance: CheckProvenance = {
-    ...toolchain.integrities,
+    ...toolchain.value.integrities,
     proofSystem: cargoRattleIdentity,
     bellVersion: params.bellVersion,
   };
   const saved = await params.storage.saveResultDocument(
-    buildResultDocument({ identity: environment, provenance: provenance, answer: answer }),
+    buildResultDocument({ identity: params.environment, provenance: provenance, answer: answer }),
   );
 
-  if (saved.kind === 'failed')
+  if (!saved.success)
   {
-    params.log('result-not-saved', { reason: saved.reason });
+    params.log('result-not-saved', { reason: saved.error });
 
     return 'result-not-saved';
   }

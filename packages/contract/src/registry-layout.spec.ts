@@ -33,7 +33,6 @@ import {
   isCompilerProofKitReleaseAsset,
   isCompilerProofKitReleaseTag,
   isProofKitReleaseAsset,
-  parseRegistryArchivePath,
   parseTarballPath,
 } from './registry-layout.ts';
 import { rattleRevisionSchema } from './toolchains.ts';
@@ -256,7 +255,7 @@ describe('the release of the proof kit of a compiler', () =>
   });
 });
 
-describe('parseRegistryArchivePath', () =>
+describe('the key and the path of an archive', () =>
 {
   const name = packageNameSchema.parse('acme__file_path');
   const prerelease = versionSchema.parse('2.0.0-rc.1');
@@ -277,25 +276,25 @@ describe('parseRegistryArchivePath', () =>
       archive: 'a tarball',
       path: buildTarballPath(name, prerelease),
       key: buildTarballKey(name, prerelease),
-      pathText: '/registry/tarballs/acme__file_path/2.0.0-rc.1.tgz',
+      keyText: 'tarballs/acme__file_path/2.0.0-rc.1.tgz',
     },
     {
       archive: 'an archive for cargo-rattle',
       path: buildArchivePath('cargoArchive', [name, release]),
       key: buildArchiveKey('cargoArchive', [name, release]),
-      pathText: '/registry/cargo-archives/acme__file_path/1.2.0.zip',
+      keyText: 'cargo-archives/acme__file_path/1.2.0.zip',
     },
     {
       archive: 'a toolchain archive',
       path: buildToolchainArchivePath('x86_64-linux', RATTLE_REVISION),
       key: buildToolchainArchiveKey('x86_64-linux', RATTLE_REVISION),
-      pathText: `/registry/toolchains/x86_64-linux/${RATTLE_REVISION}.tgz`,
+      keyText: `toolchains/x86_64-linux/${RATTLE_REVISION}.tgz`,
     },
     {
       archive: 'a proof kit archive',
       path: buildProofKitArchivePath(proofKit),
       key: buildProofKitArchiveKey(proofKit),
-      pathText: `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
+      keyText: `proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
     },
     ...compilerArchives.map((archive) =>
     {
@@ -305,41 +304,12 @@ describe('parseRegistryArchivePath', () =>
         archive: `the archive ${archive.kind} of ${compilerKey}`,
         path: buildCompilerArchivePath(archive),
         key: buildCompilerArchiveKey(archive),
-        pathText: `/registry/compilers/${compilerKey}/${archive.kind}/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
+        keyText: `compilers/${compilerKey}/${archive.kind}/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
       };
     }),
-  ])('takes back the key of $archive', (testCase) =>
+  ])('are built for $archive, the path below the registry', (testCase) =>
   {
-    expect(testCase.path).toBe(testCase.pathText);
-    expect(parseRegistryArchivePath(testCase.path)).toBe(testCase.key);
-  });
-
-  it.each([
-    '/registry/tarballs/file_path/1.2.3.tar.gz',
-    '/registry/tarballs/file_path/extra/1.2.3.tgz',
-    '/registry/tarballs/../file_path/1.2.3.tgz',
-    `/registry/toolchains/aarch64-linux/${RATTLE_REVISION}.tgz`,
-    `/registry/toolchains/x86_64-linux/${RATTLE_REVISION.toUpperCase()}.tgz`,
-    `/registry/toolchains/x86_64-linux/${RATTLE_REVISION.slice(1)}.tgz`,
-    `/registry/toolchains/x86_64-linux/${RATTLE_REVISION}.tar.zst`,
-    `/registry/toolchains/x86_64-linux/extra/${RATTLE_REVISION}.tgz`,
-    `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST.toUpperCase()}.tar.zst`,
-    `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST.slice(2)}.tar.zst`,
-    `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}.tgz`,
-    `/registry/proof-kits/x86_64-linux/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
-    `/registry/proof-kits/x86_64-linux/${RATTLE_REVISION}/${PROOF_KIT_HEX_DIGEST}/extra.tar.zst`,
-    `/registry/compilers/${FOUNDATION_KEY}/sources/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
-    `/registry/compilers/${FOUNDATION_KEY}/build/${PROOF_KIT_HEX_DIGEST}.tgz`,
-    `/registry/compilers/${FOUNDATION_KEY}/build/${PROOF_KIT_HEX_DIGEST.toUpperCase()}.tar.zst`,
-    `/registry/compilers/${FOUNDATION_KEY}/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
-    `/registry/compilers/${FOUNDATION_KEY}/../build/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
-    `/registry/compilers/${SPEC_ANTHROPIC_COMMIT}/build/${PROOF_KIT_HEX_DIGEST}.tar.zst`,
-    '/registry/toolchains.json',
-    '/api/v1/packages/file_path/index',
-    '/registry/',
-    '',
-  ])('answers null for %j, which no archive path builds', (path) =>
-  {
-    expect(parseRegistryArchivePath(path)).toBeNull();
+    expect(testCase.key).toBe(testCase.keyText);
+    expect(testCase.path).toBe(`/registry/${testCase.keyText}`);
   });
 });
