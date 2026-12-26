@@ -224,7 +224,7 @@ describe('proveProject', () =>
         '{"reason":"prove-finished","version":1,"verdict":"proved","exit_status":0,"goals":0,"errors":0,"message":null}',
       );
 
-      return Promise.resolve({ kind: 'exited', exitCode: 0 });
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
     };
     const result = await createSpecProofSystem(startTool).proveProject(run);
 
@@ -307,7 +307,7 @@ describe('buildProject', () =>
 
     const result = await createSpecProofSystem(() =>
     {
-      return Promise.resolve({ kind: 'killed', signal: 'SIGKILL' });
+      return Promise.resolve({ success: true, value: { kind: 'killed', signal: 'SIGKILL' } });
     }).buildProject(run);
 
     expect(result).toMatchObject({ success: false, error: { code: 'build-failed' } });
@@ -318,11 +318,12 @@ describe('buildProject', () =>
     const run = await createSpecRun([greetingPackage]);
     const startTool: StartTool = (params) =>
     {
-      return Promise.resolve(
-        params.command.includes(slowCommandName)
+      return Promise.resolve({
+        success: true,
+        value: params.command.includes(slowCommandName)
           ? { kind: 'timed-out', exitCode: null }
           : { kind: 'exited', exitCode: 101 },
-      );
+      });
     };
 
     const result = await createSpecProofSystem(startTool).buildProject(run);
@@ -339,7 +340,7 @@ describe('loadContracts', () =>
 
     const result = await createSpecProofSystem(() =>
     {
-      return Promise.resolve({ kind: 'timed-out', exitCode: null });
+      return Promise.resolve({ success: true, value: { kind: 'timed-out', exitCode: null } });
     }).loadContracts(run);
 
     expect(result).toEqual({ success: true, value: { kind: 'timed-out', timeoutSeconds: 60 } });
@@ -351,7 +352,7 @@ describe('loadContracts', () =>
 
     const result = await createSpecProofSystem(() =>
     {
-      return Promise.resolve({ kind: 'exited', exitCode: 0 });
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
     }).loadContracts(run);
 
     expect(result).toMatchObject({ success: false, error: { code: 'build-failed' } });
