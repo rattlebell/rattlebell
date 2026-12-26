@@ -37,16 +37,14 @@ export type ProofProject = {
 export type InstalledToolchain = {
   compiler: CompilerIdentity;
   integrities: ToolchainIntegrities;
-  // Absolute. What the build archive holds.
-  buildFolderPath: string;
+  // Absolute. Every archive of the toolchain is unpacked into it.
+  folderPath: string;
 };
 
 // A toolchain with its proof kit, which a proof needs. With the identity of the proof system and the version of bell,
 // its integrities are the provenance of an answer.
 export type InstalledProofToolchain = InstalledToolchain & {
   integrities: Pick<CheckProvenance, keyof ToolchainIntegrities>;
-  // Absolute. What the proof kit holds.
-  proofKitFolderPath: string;
 };
 
 export type ProjectRun = {
@@ -85,13 +83,13 @@ export type SourceError = {
 };
 
 // The compiler rejects the sources of the project, and will on each run.
-type SourcesRejected = {
+export type SourcesRejected = {
   kind: 'sources-rejected';
   errors: [SourceError, ...SourceError[]];
 };
 
 // The run ended at its timeout, which says nothing about the sources. A proof answers its timeout per crate instead.
-type ProjectRunTimedOut = {
+export type ProjectRunTimedOut = {
   kind: 'timed-out';
   timeoutSeconds: number;
 };
@@ -127,7 +125,7 @@ export type ContractClause = {
   text: string;
   // True for a clause on the raw memory a function takes and gives back, whose text is no fact about its arguments.
   isAboutRawMemory: boolean;
-  // null for one inherited from a trait outside the project.
+  // null for one inherited from a trait of another crate, in the project or outside it.
   place: SourcePlace | null;
 };
 

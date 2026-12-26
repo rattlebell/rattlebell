@@ -111,13 +111,13 @@ describe('installBuildToolchain', () =>
         buildIntegrity: specLockedRelease.buildIntegrity,
         proofKitIntegrity: null,
       },
-      buildFolderPath: world.compilers.getFolderPath(lockedBuild),
+      folderPath: world.compilers.getFolderPath(lockedBuild),
     };
 
     const installed = await installBuildToolchain({ ...world, toolchain: specLockedRelease });
 
     expect(installed).toEqual({ success: true, value: { toolchain: toolchain, isBuildDownloaded: true } });
-    expect((await stat(join(toolchain.buildFolderPath, 'rattle'))).isFile()).toBe(true);
+    expect((await stat(join(toolchain.folderPath, 'rattle'))).isFile()).toBe(true);
     expect(world.log).toEqual([LIST_REQUEST, ...buildLog]);
 
     world.log.splice(0);
@@ -201,8 +201,7 @@ describe('installProofToolchain', () =>
         buildIntegrity: specLockedRelease.buildIntegrity,
         proofKitIntegrity: specLockedRelease.proofKitIntegrity,
       },
-      buildFolderPath: releaseFolderPath,
-      proofKitFolderPath: releaseFolderPath,
+      folderPath: releaseFolderPath,
     };
 
     const installed = await installProofToolchain({ ...world, toolchain: specLockedRelease });

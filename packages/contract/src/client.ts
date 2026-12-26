@@ -10,6 +10,7 @@ import type { Version } from './versions.ts';
 
 import { formatCompilerText } from './compilers.ts';
 import { bellErrorSchema } from './errors.ts';
+import { parseJsonText } from './json-text.ts';
 import {
   buildCompilerArchivePath,
   buildProofKitArchivePath,
@@ -117,19 +118,6 @@ const buildQueryString = (fields: Record<string, unknown>): string =>
   const text = query.toString();
 
   return text === '' ? '' : `?${text}`;
-};
-
-// Null for a text that is no JSON, which no schema of a response takes.
-const parseJsonText = (text: string): unknown =>
-{
-  try
-  {
-    return JSON.parse(text);
-  }
-  catch
-  {
-    return null;
-  }
 };
 
 const readAnswer = async (params: {

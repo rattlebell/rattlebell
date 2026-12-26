@@ -1,0 +1,226 @@
+import type { ProveReport } from './prove-report.ts';
+import type { SpecLine } from './spec-project.fixtures.ts';
+
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { describe, expect, it } from 'vitest';
+
+import { buildProveReportReader, emptyCrateFindings, lacksIncludedFile } from './prove-report.ts';
+import {
+  compilerBugMessages,
+  machineFaultMessages,
+  readSpecLines,
+  specErrorLine,
+  specProject,
+} from './spec-project.fixtures.ts';
+import { buildProofToolProject } from './tool-project.ts';
+
+const baseName = packageNameSchema.parse('acme__base');
+const topName = packageNameSchema.parse('acme__top');
+
+const goalLine = {
+  reason: 'goal',
+  crate: 'acme__base',
+  declaration: 'volume',
+  name: 'returns',
+  message: '⟦result ≡ 2⟧ where result = 1',
+  file: 'acme__base/src/lib.rt',
+  line: 4,
+  column: 5,
+};
+
+const errorLine = { ...specErrorLine, crate: 'acme__base' };
+
+const finishedLine = {
+  reason: 'prove-finished',
+  verdict: 'proved',
+  exit_status: 0,
+  goals: 0,
+  errors: 0,
+  message: null,
+};
+
+const readSpecReport = (lines: SpecLine[]): ProveReport =>
+{
+  return readSpecLines(buildProveReportReader(buildProofToolProject(specProject)), lines);
+};
+
+describe('buildProveReportReader', () =>
+{
+  it('skips a line whose reason it does not know, and keys it does not know', () =>
+  {
+    const report = readSpecReport([{ reason: 'timing', seconds: 3 }, { ...finishedLine, seconds: 3 }]);
+
+    expect(report).toMatchObject({ unreadableCause: null, end: { verdict: 'proved', exit_status: 0 } });
+  });
+
+  it.each([
+    { title: 'a text that is no JSON', line: 'Traceback (most recent call last):' },
+    { title: 'JSON that is no object with a reason', line: '[]' },
+    { title: 'a version of the form it does not know', line: { ...finishedLine, version: 2 } },
+    { title: 'a known reason in a form it does not know', line: { ...goalLine, declaration: null } },
+    { title: 'a goal of a crate the project does not hold', line: { ...goalLine, crate: 'std' } },
+    { title: 'a goal outside the sources of its crate', line: { ...goalLine, file: 'acme__top/src/lib.rt' } },
+    { title: 'an error of a crate the project does not hold', line: { ...errorLine, crate: 'std' } },
+  ])('finds the output unreadable for $title, whatever follows', (testCase) =>
+  {
+    const report = readSpecReport([testCase.line, finishedLine]);
+
+    expect(report.unreadableCause).not.toBeNull();
+    expect(report.end).toBeNull();
+  });
+
+  it('finds the output unreadable for a line that follows the last one', () =>
+  {
+    expect(readSpecReport([finishedLine, goalLine]).unreadableCause).toBe(
+      'the output of cargo-rattle cannot be read: a line of it follows the one that ends it',
+    );
+  });
+
+  it('keeps the first goals of a crate up to the bound of the contract, and counts each', () =>
+  {
+    const report = readSpecReport(Array.from({ length: 101 }, (_, i) => ({ ...goalLine, line: i + 1 })));
+    const findings = report.findings.crates.get(baseName);
+
+    expect(findings?.goals).toHaveLength(100);
+    expect(findings?.goals.at(-1)?.place.line).toBe(100);
+    expect(findings?.goalCount).toBe(101);
+    expect(report.findings.goalLineCount).toBe(101);
+  });
+
+  it('counts a warning and holds it against no crate', () =>
+  {
+    const report = readSpecReport([{ ...errorLine, severity: 'warning' }]);
+
+    expect(report.findings).toEqual({ crates: new Map(), goalLineCount: 0, errorLineCount: 1 });
+  });
+
+  it('keeps the first rejection of a crate, and a fault the compiler calls its own apart from it', () =>
+  {
+    const report = readSpecReport([
+      { ...errorLine, message: 'compiler bug: no such block' },
+      errorLine,
+      { ...errorLine, message: 'a later error' },
+    ]);
+
+    expect(report.findings.crates.get(baseName)).toMatchObject({
+      undecidedCause: 'compiler bug: no such block',
+      rejection: {
+        message: 'nothing named `missing` is in scope',
+        place: { path: 'src/lib.rt', line: 2, column: 1 },
+      },
+    });
+  });
+
+  it.each([
+    ...compilerBugMessages,
+    ...machineFaultMessages,
+    'interpreting this needs a type that is made from more types than `--max-type-depth` allows',
+    "proofs don't support a copy of a type that is too large for `--search-depth`",
+  ])('holds a bug or a limit of the compiler, and a fault of the machine, against no source: %s', (message) =>
+  {
+    const report = readSpecReport([{ ...errorLine, message: message }]);
+
+    expect(report.findings.crates.get(baseName)).toEqual({ ...emptyCrateFindings, undecidedCause: message });
+  });
+
+  it.each([
+    "proofs don't support an associated type that takes both a lifetime and a type, or a type with associated types, yet",
+    "this needs `acme__base::Lender`, which proofs don't support yet",
+    "proofs don't yet support a `dyn` of a trait that bounds a type other than `Self` and has clauses or ghost members",
+    "proofs can't yet recur through `Cell`; recur through `Box`",
+    "`pong-future` can't be proved yet, since it and another future or `impl Trait` use each other",
+    "proved code can't use `acme__greeting::Greeter::GREET` here yet; a trait's constant can't have a function pointer, a `dyn`, an associated type or its impl's lifetime in its type",
+    "the compiler can't yet check this item's statement against its source",
+    "a generic type or future can't yet hold, at its own parameters, a type whose model has `given`",
+    "a model with `given` needs a type that has a const parameter or is keyed by a bound, and can't yet be part of a recursion, take levels or state `facts`",
+    "a ghost field can't yet cite a bound that has a generic associated type, or an open one under `for<..>`",
+    "a type with further levels can't state `facts` yet",
+    "a clause can't name an `isize` const parameter yet",
+    "a trait's method with no body can't have a clause yet if it, or an impl of it, is `async`",
+    "a `spec` can't name the other clauses yet on an unconfined `main`, an `async fn`, a trait's method, `drops_nothing`, or a function with no Rattle body",
+    "a function of `acme__base` is too large for the check of its MIR's types",
+  ])('keeps valid code the proofs do not support apart from a rejection: %s', (message) =>
+  {
+    const report = readSpecReport([{ ...errorLine, message: message }, { ...errorLine, message: message }]);
+
+    expect(report.findings.crates.get(baseName)).toEqual({
+      ...emptyCrateFindings,
+      unsupportedSettings: ['language-feature'],
+    });
+  });
+
+  it.each([
+    'no proof can be generated yet for a loop whose invariant is missing',
+    "proofs can't find the bound that this needs",
+    'proofs support only an array of a known length',
+    'not supported yet: a `union` with a destructor',
+    "inline modules aren't supported yet",
+    "nothing named `proofs don't support this yet` is in scope",
+    'nothing named `compiler bug` is in scope',
+  ])('takes an error of the sources for a rejection: %s', (message) =>
+  {
+    const report = readSpecReport([{ ...errorLine, message: message }]);
+
+    expect(report.findings.crates.get(baseName)).toEqual({
+      ...emptyCrateFindings,
+      rejection: { message: message, place: { path: 'src/lib.rt', line: 2, column: 1 } },
+    });
+  });
+
+  it('keeps an included file the proof cannot read apart from a rejection', () =>
+  {
+    const report = readSpecReport([{
+      ...errorLine,
+      message:
+        "`include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro",
+    }]);
+
+    expect(report.findings.crates.get(baseName)).toMatchObject({ lacksIncludedFile: true, rejection: null });
+    expect(lacksIncludedFile(report)).toBe(true);
+    expect(lacksIncludedFile(readSpecReport([errorLine]))).toBe(false);
+  });
+
+  it('holds an error of the program above a library against the library', () =>
+  {
+    const report = readSpecReport([{ ...errorLine, crate: 'proof_root', file: null, line: null, column: null }]);
+
+    expect(report.findings.crates.get(topName)?.rejection).toEqual({
+      message: 'nothing named `missing` is in scope',
+      place: null,
+    });
+  });
+
+  it.each([
+    {
+      title: 'the crate that calls it, where the compiler names one',
+      functionName: 'acme__base::getpid',
+      rendered: "error: …\n    `acme__top` uses it, and isn't sliced, so all of it counts\n",
+      crateName: topName,
+    },
+    {
+      title: 'the crate that declares it, where the compiler names no caller',
+      functionName: 'acme__base::getpid',
+      rendered: 'error: …\n',
+      crateName: baseName,
+    },
+    {
+      title: 'the root, where neither is a crate of the project',
+      functionName: 'std::getpid',
+      rendered: "error: …\n    `core` uses it, and isn't sliced, so all of it counts\n",
+      crateName: topName,
+    },
+  ])('holds a foreign function against $title', (testCase) =>
+  {
+    const report = readSpecReport([{
+      ...errorLine,
+      crate: 'proof_root',
+      message:
+        `the program needs \`${testCase.functionName}\`, which is foreign or which its crate's theorem leaves out`,
+      rendered: testCase.rendered,
+    }]);
+
+    expect([...report.findings.crates]).toEqual([
+      [testCase.crateName, expect.objectContaining({ foreignFunctionNames: [testCase.functionName], rejection: null })],
+    ]);
+  });
+});

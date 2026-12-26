@@ -1,0 +1,37 @@
+{
+  "commands": [
+    {
+      "name": "prove",
+      "end": {
+        "kind": "exited",
+        "exitCode": 101
+      },
+      "stdout": [
+        "{\"reason\":\"error\",\"version\":1,\"id\":0,\"kind\":\"error\",\"severity\":\"error\",\"code\":null,\"crate\":\"acme__greeting\",\"message\":\"`include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro\",\"file\":\"acme__greeting/src/lib.rt\",\"line\":2,\"column\":5,\"rendered\":\"error: `include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro\\n --> acme__greeting/src/lib.rt:2:5\\n  |\\n2 |     include_str!(\\\"greeting.txt\\\")\\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n\"}",
+        "{\"reason\":\"prove-finished\",\"version\":1,\"verdict\":\"refused\",\"exit_status\":101,\"goals\":0,\"errors\":1,\"message\":null}"
+      ],
+      "stderr": [
+        "    Checking the proof kit of /tmp/rattle-release",
+        "     Proving acme__greeting v1.2.0 (acme__greeting)",
+        "found 1 error",
+        "error: the interface of `acme__greeting` failed, so nothing is proved"
+      ],
+      "proofRecord": null
+    },
+    {
+      "name": "check",
+      "end": {
+        "kind": "exited",
+        "exitCode": 101
+      },
+      "stdout": [
+        "{\"reason\":\"error\",\"version\":1,\"id\":0,\"kind\":\"error\",\"severity\":\"error\",\"code\":null,\"crate\":null,\"message\":\"`include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro\",\"file\":\"acme__greeting/src/lib.rt\",\"line\":2,\"column\":5,\"rendered\":\"error: `include_str!` needs a UTF-8 file, and `include_bytes!` any file, inside the folder of the crate's root; neither can get its path from a macro\\n --> acme__greeting/src/lib.rt:2:5\\n  |\\n2 |     include_str!(\\\"greeting.txt\\\")\\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\n\"}",
+        "{\"reason\":\"check-finished\",\"version\":1,\"verdict\":\"refused\",\"proved\":false,\"exit_status\":101,\"errors\":1,\"warnings\":0,\"seconds\":0.139,\"message\":null}"
+      ],
+      "stderr": [
+        "note: nothing was proved: this read the code and checked its types, not its contracts; `cargo rattle prove` proves them."
+      ],
+      "proofRecord": null
+    }
+  ]
+}

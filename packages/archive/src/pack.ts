@@ -7,6 +7,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PublishedManifest } from '@rattlebell/contract/manifest';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 import type { WriteEntry } from 'tar';
 import { Header, Pack, ReadEntry } from 'tar';
@@ -38,33 +39,28 @@ const GZIP_OS_BYTE_OFFSET = 9;
 const GZIP_OS_UNKNOWN = 255;
 
 // Runs one read of the package folder. The error itself names the path that failed, since tar reads many files in one
-// call; only the read of a file that is already open names none. An error without a system code is a bug and stays
-// thrown.
+// call; only the read of a file that is already open names none.
 const attemptPackageRead = async <T>(folderPath: string, read: () => Promise<T>): Promise<BellResult<T>> =>
 {
-  try
-  {
-    return { success: true, value: await read() };
-  }
-  catch (e)
-  {
-    if (!(e instanceof Error && 'code' in e && typeof e.code === 'string'))
-    {
-      throw e;
-    }
+  const outcome = await attemptSystemCall(read);
 
-    const failedPath = 'path' in e && typeof e.path === 'string' ? e.path : folderPath;
-
-    return {
-      success: false,
-      error: {
-        code: 'file-system-failed',
-        message: `rattlebell could not read "${failedPath}" for the pack: the file system answered ${e.code}.`,
-        fix:
-          `Find why the file system answered ${e.code} for "${failedPath}", such as a folder of another user or a file a running build deleted. Fix that cause, or move "${failedPath}" out of the package folder, then run the same bell command again.`,
-      },
-    };
+  if (outcome.success)
+  {
+    return outcome;
   }
+
+  const { error } = outcome;
+  const failedPath = 'path' in error && typeof error.path === 'string' ? error.path : folderPath;
+
+  return {
+    success: false,
+    error: {
+      code: 'file-system-failed',
+      message: `rattlebell could not read "${failedPath}" for the pack: the file system answered ${error.code}.`,
+      fix:
+        `Find why the file system answered ${error.code} for "${failedPath}", such as a folder of another user or a file a running build deleted. Fix that cause, or move "${failedPath}" out of the package folder, then run the same bell command again.`,
+    },
+  };
 };
 
 const loadPackedManifest = async (folderPath: string): Promise<BellResult<PackedManifest>> =>

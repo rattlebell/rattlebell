@@ -109,6 +109,12 @@ const proofSystemPortPatterns: ImportPattern[] = [
   forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-system.ts'),
 ];
 
+// What makes a project out of packages serves every proof system, so it knows the interface and no adapter.
+const proofProjectPatterns: ImportPattern[] = [
+  { regex: '^\\.(?!/proof-system\\.ts$)', message: 'proof-project.ts imports of its package only ./proof-system.ts.' },
+  forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-project.ts'),
+];
+
 // The workflow Pull request title runs its script on a checkout without an install, so the script loads
 // ./pull-request-title.ts alone, and that module imports nothing.
 const installFreeTitleCheckPattern: ImportPattern = {
@@ -245,6 +251,9 @@ const pureFiles: PureFile[] = [
   { file: 'packages/release/src/third-party-notices.ts' },
   { file: 'packages/resolver/src/**' },
   { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
+  { file: 'packages/proof-system/src/proof-project.ts', patterns: proofProjectPatterns },
+  // Every file of the folder but the two that touch the file system or start the tool, and those of the specs.
+  { file: 'packages/proof-system/src/cargo-rattle/!(project-folder|tool-run|*.spec|*.fixtures).ts' },
   { file: 'apps/cli/src/resolve/**' },
   // After the folder that holds it, whose patterns would else stand.
   { file: RATTLE_MANIFEST_DECISION_FILES },

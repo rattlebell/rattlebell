@@ -1,0 +1,22 @@
+{
+  "commands": [
+    {
+      "name": "build",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [],
+      "stderr": [
+        "   Compiling acme__greeting v1.2.0 (/tmp/rattlebell-spec-5gXn4e/work/project)",
+        "    Finished `dev` profile target(s) in 0.24s",
+        "note: nothing was proved, so the program comes with no guarantee.",
+        "note: of 1 function: 0 proved by `cargo rattle prove`, 0 with a contract that no proof covers, 1 with no contract, 0 foreign",
+        "note: assumed and not proved: no foreign function, and the compiler, the proof checker and the standard library's contracts (rattle/docs/THREAT_MODEL.md)",
+        "note: `cargo rattle status` lists every function; `--json` gives the same for tools",
+        "note: this is plain Rattle: a build with no proof checks each index, sum, division and shift as the program runs, as Rust's debug build does. To show that none of them can fail, run `cargo rattle prove`; to leave the checks out of a build, add `--unchecked`. Code of the standard library is never checked here."
+      ],
+      "proofRecord": null
+    }
+  ]
+}
