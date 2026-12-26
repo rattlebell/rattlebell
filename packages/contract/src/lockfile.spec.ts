@@ -29,13 +29,27 @@ const LOCKED_COMPILER_TOOLCHAIN = {
   proofKitIntegrity: SPEC_PROOF_KIT_ARCHIVE.integrity,
 };
 
+const LOCKED_MAC_TOOLCHAIN = {
+  ...LOCKED_COMPILER_TOOLCHAIN,
+  compiler: { ...LOCKED_COMPILER_TOOLCHAIN.compiler, target: 'aarch64-darwin' },
+  proofKitIntegrity: null,
+};
+
 const LOCKFILE_OF_FORMAT_2 = { formatVersion: 2, toolchain: LOCKED_COMPILER_TOOLCHAIN, packages: LOCKFILE.packages };
+
+const LOCKFILE_OF_FORMAT_3 = {
+  formatVersion: 3,
+  toolchain: LOCKED_COMPILER_TOOLCHAIN,
+  macToolchain: LOCKED_MAC_TOOLCHAIN,
+  packages: LOCKFILE.packages,
+};
 
 describe('lockfileFormat2Schema', () =>
 {
   it.each([
     { case: 'with its toolchain', lockfile: LOCKFILE_OF_FORMAT_2 },
     { case: 'without a pin', lockfile: { formatVersion: 2, packages: LOCKFILE.packages } },
+    { case: 'with the same compiler for a Mac', lockfile: LOCKFILE_OF_FORMAT_3 },
     {
       case: 'with a toolchain without a kit, and with overrides',
       lockfile: {
@@ -53,6 +67,13 @@ describe('lockfileFormat2Schema', () =>
   });
 
   it.each([
+    // A bell that reads format 2 alone calls the first of them damaged, so none is to write it.
+    { case: 'a toolchain for a Mac in format 2', lockfile: { ...LOCKFILE_OF_FORMAT_3, formatVersion: 2 } },
+    { case: 'format 3 without a toolchain for a Mac', lockfile: { ...LOCKFILE_OF_FORMAT_2, formatVersion: 3 } },
+    {
+      case: 'format 3 with a toolchain for a Mac alone',
+      lockfile: { formatVersion: 3, macToolchain: LOCKED_MAC_TOOLCHAIN, packages: LOCKFILE.packages },
+    },
     { case: 'the format of an older bell', lockfile: LOCKFILE },
     { case: 'a toolchain of an older bell', lockfile: { ...LOCKFILE_OF_FORMAT_2, toolchain: LOCKED_TOOLCHAIN } },
     { case: 'a toolchain of null', lockfile: { ...LOCKFILE_OF_FORMAT_2, toolchain: null } },
@@ -96,15 +117,23 @@ describe('findLockfileFormatError', () =>
 
   it('says to update bell for the format of a newer one, whatever else the lockfile holds', () =>
   {
-    expect(findLockfileFormatError({ json: { formatVersion: 3, crates: [] }, filePath: filePath })).toEqual({
+    expect(findLockfileFormatError({ json: { formatVersion: 4, crates: [] }, filePath: filePath })).toEqual({
       code: 'invalid-lockfile',
       message:
-        'demo/rattlebell.lock has the format 3, written by a newer bell than this one, which reads the format 2.',
+        'demo/rattlebell.lock has the format 4, written by a newer bell than this one, which reads the formats 2 and 3.',
       fix: 'Update the CLI as https://rattlebell.com/docs/install-the-cli#update shows, and run the command again.',
     });
   });
 
-  it.each([LOCKFILE_OF_FORMAT_2, { formatVersion: 2 }, { packages: {} }, { formatVersion: 'two' }, null, 'text'])(
+  it.each([
+    LOCKFILE_OF_FORMAT_2,
+    { formatVersion: 2 },
+    { formatVersion: 3 },
+    { packages: {} },
+    { formatVersion: 'two' },
+    null,
+    'text',
+  ])(
     'leaves %j to the schema',
     (json) =>
     {
@@ -125,6 +154,11 @@ describe('lockfileSchema', () =>
   it('reads the toolchain the project pins', () =>
   {
     expect(lockfileSchema.parse({ ...LOCKFILE, toolchain: LOCKED_TOOLCHAIN }).toolchain).toEqual(LOCKED_TOOLCHAIN);
+  });
+
+  it('refuses a toolchain for a Mac, which no bell before 0.9.0 locked', () =>
+  {
+    expect(lockfileSchema.safeParse({ ...LOCKFILE, macToolchain: LOCKED_MAC_TOOLCHAIN }).success).toBe(false);
   });
 
   it('reads the overrides the packages were resolved under, and refuses an override that is no range', () =>

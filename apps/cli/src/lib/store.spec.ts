@@ -654,6 +654,27 @@ describe('the work folders of a project', () =>
     );
   });
 
+  it('names the command whose build for a Mac works on the project', async () =>
+  {
+    const store = createPackageStore(join(testFolderPath, 'store'));
+    const params = { projectFolderPath: await createProjectFolder('project'), name: 'build-aarch64-darwin' } as const;
+
+    const outcome = await store.runInProjectWorkFolder({
+      ...params,
+      run: () =>
+      {
+        return store.runInProjectWorkFolder({
+          ...params,
+          run: () => Promise.resolve({ success: true, value: null }),
+        });
+      },
+    });
+
+    expect(getSpecError(outcome).message).toContain(
+      'Another `bell build --target aarch64-darwin` works on this project',
+    );
+  });
+
   it('runs two commands of one project side by side', async () =>
   {
     const store = createPackageStore(join(testFolderPath, 'store'));

@@ -80,7 +80,7 @@ export type LinkedProjectGone = {
 export type LinkedProject = LinkedProjectPresent | LinkedProjectGone;
 
 // The commands that keep a work folder between their runs.
-export type ProjectWorkFolderName = 'build' | 'prove';
+export type ProjectWorkFolderName = 'build' | 'build-aarch64-darwin' | 'prove';
 
 // The global store of unpacked packages, one folder per version and archive integrity, shared by every project of the
 // user. The integrity is part of the place, so a folder is only ever read under the integrity its archive was checked
@@ -341,6 +341,12 @@ const loadLinkedProject = async (
   };
 };
 
+const workFolderCommandTexts = {
+  'build': 'bell build',
+  'build-aarch64-darwin': 'bell build --target aarch64-darwin',
+  'prove': 'bell prove',
+} as const satisfies Record<ProjectWorkFolderName, string>;
+
 const buildProjectBusyError = (params: {
   name: ProjectWorkFolderName;
   claimFilePath: string;
@@ -348,7 +354,7 @@ const buildProjectBusyError = (params: {
   pid: number | null;
 }): BellError =>
 {
-  const commandText = `bell ${params.name}`;
+  const commandText = workFolderCommandTexts[params.name];
   const holderText = params.pid === null ? 'on another host or in another container' : `the process ${params.pid}`;
 
   return {

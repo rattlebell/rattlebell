@@ -26,7 +26,13 @@ import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { getSpecValue } from './bell-result.ts';
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
-import { specBuildBytes, specLockedRelease, specProofKitBytes } from './compiler-release.ts';
+import {
+  specBuildBytes,
+  specLockedMacBuild,
+  specLockedRelease,
+  specMacBuildBytes,
+  specProofKitBytes,
+} from './compiler-release.ts';
 import { arrangeSpecInstalledProject, specAppLockfile, specAppManifest } from './project-crates.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
 
@@ -151,7 +157,7 @@ export const buildSpecProgram = (run: ProjectRun, content: string): Promise<Bell
   return buildSpecPrograms(run, { app: content });
 };
 
-const addSpecRelease = async (compilers: CompilerStore): Promise<void> =>
+const addSpecToolchains = async (compilers: CompilerStore): Promise<void> =>
 {
   const build = await compilers.addBuild({
     key: toLockedBuild(specLockedRelease),
@@ -166,6 +172,13 @@ const addSpecRelease = async (compilers: CompilerStore): Promise<void> =>
     expectedSizeBytes: specProofKitBytes.length,
   });
   getSpecValue(proofKit);
+
+  const macBuild = await compilers.addBuild({
+    key: specLockedMacBuild,
+    archive: Readable.from([specMacBuildBytes]),
+    expectedSizeBytes: specMacBuildBytes.length,
+  });
+  getSpecValue(macBuild);
 };
 
 export type SpecCompilerProject = {
@@ -191,7 +204,8 @@ export const setUpSpecCompilerProject = async (params: {
   lockfile?: LockfileFormat2;
   host?: CommandContext['host'];
   env?: Record<string, string>;
-  // For a spec whose store lacks the toolchain; left out, the store holds it and no request may go out.
+  // For a spec whose store lacks the toolchains; left out, the store holds specLockedRelease and specLockedMacBuild, and
+  // no request may go out.
   fetch?: typeof fetch;
 }): Promise<SpecCompilerProject> =>
 {
@@ -201,7 +215,7 @@ export const setUpSpecCompilerProject = async (params: {
 
   if (params.fetch === undefined)
   {
-    await addSpecRelease(compilers);
+    await addSpecToolchains(compilers);
   }
 
   arrangeSpecInstalledProject({

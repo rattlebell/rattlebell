@@ -1,8 +1,10 @@
+import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
 import type { BuiltProgram, FunctionCounts, SourceError, SourcesRejected } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
+import type { ProjectWorkFolderName } from '../lib/store.ts';
 import type { CompilerCommandText } from './host.ts';
 import type { OpenedBuildRun } from './project-run.ts';
 
@@ -27,12 +29,26 @@ export type ProjectBuild = {
   functions: FunctionCounts | null;
 };
 
-const OUTPUT_FOLDER_PATH = '.rattlebell/build';
+type BuildFolders = {
+  // Of the programs, relative to the folder of the project.
+  outputFolderPath: string;
+  workFolderName: ProjectWorkFolderName;
+};
+
+// Each target has its own, so a build for one leaves the programs of the other. No program is named like the folder for
+// a Mac, since the name of a program holds no hyphen.
+const buildFoldersByTarget = {
+  'x86_64-linux': { outputFolderPath: '.rattlebell/build', workFolderName: 'build' },
+  'aarch64-darwin': {
+    outputFolderPath: '.rattlebell/build/aarch64-darwin',
+    workFolderName: 'build-aarch64-darwin',
+  },
+} as const satisfies Record<CompilerTarget, BuildFolders>;
 
 // The path of a program of a build relative to the folder of the project.
-export const getProgramRelativePath = (programPath: string): string =>
+export const getProgramRelativePath = (programPath: string, target: CompilerTarget): string =>
 {
-  return `${OUTPUT_FOLDER_PATH}/${basename(programPath)}`;
+  return `${buildFoldersByTarget[target].outputFolderPath}/${basename(programPath)}`;
 };
 
 const PROGRAM_FILE_MODE = 0o755;
@@ -152,8 +168,9 @@ export const buildOpenedProject = async (params: {
   commandText: CompilerCommandText;
 }): Promise<BellResult<ProjectBuild>> =>
 {
-  const { project } = params.opened;
-  const outputFolderPath = `${project.folderPath}/${OUTPUT_FOLDER_PATH}`;
+  const { project, run } = params.opened;
+  const buildFolders = buildFoldersByTarget[run.toolchain.compiler.target];
+  const outputFolderPath = `${project.folderPath}/${buildFolders.outputFolderPath}`;
   const outputFolder = await createProjectFolder({
     projectFolderPath: project.folderPath,
     folderPath: outputFolderPath,
@@ -166,7 +183,7 @@ export const buildOpenedProject = async (params: {
 
   return params.context.store.runInProjectWorkFolder({
     projectFolderPath: project.folderPath,
-    name: 'build',
+    name: buildFolders.workFolderName,
     run: (workFolderPath) =>
     {
       params.context.report({

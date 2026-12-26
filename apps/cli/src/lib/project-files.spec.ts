@@ -176,7 +176,7 @@ describe('loadProjectFilesToMove', () =>
     {
       title: 'a lockfile of a newer bell',
       manifestText: oldManifestText,
-      lockfileText: JSON.stringify({ formatVersion: 3, packages: {} }),
+      lockfileText: JSON.stringify({ formatVersion: 4, packages: {} }),
       code: 'invalid-lockfile',
       messagePart: 'written by a newer bell',
     },

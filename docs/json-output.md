@@ -243,9 +243,9 @@ The result of `bell toolchain install` lists what a [change of the pin](/docs/to
 - `unproved`: each locked package that is not proved with the new release, with its `name`, its `version`, and a `reason` of a kind above, or of the kind `not-listed` or `unpublished` for a version its registry does not offer any more.
 - `unchecked`: each locked package whose document did not load, with its `name` and the `error` of that load.
 
-Beside them it names the `toolchain` as the lockfile holds it, with its `compiler` and its integrities. `installed` is `false` when the store held it already, and `proofKit` is `null` without `--proof-kit`, else an object with an `installed` of its own. `writtenFileNames` lists the files of the project the command wrote, `rattlebell.json` and `rattlebell.lock` or none.
+Beside them it names the `toolchain` it installed as the lockfile holds it, with its `compiler` and its integrities: with `--target aarch64-darwin` the one [for a Mac](/docs/lockfile#mactoolchain). `installed` is `false` when the store held it already, and `proofKit` is `null` without `--proof-kit`, else an object with an `installed` of its own. `writtenFileNames` lists the files of the project the command wrote, `rattlebell.json` and `rattlebell.lock` or none.
 
-Each entry of `toolchains` in the result of `bell toolchain ls` holds the `pin`, the `compiler`, `installed`, the state of the `proofKit` as `none`, `not-installed`, or `installed`, and `pinned`, which is `null` outside a project.
+Each entry of `toolchains` in the result of `bell toolchain ls` holds the `pin`, the `compiler`, `installed`, the state of the `proofKit` as `none`, `not-installed`, or `installed`, the state of the `macToolchain`, the one of the same release [for a Mac](/docs/toolchains#toolchains-for-a-mac), in the same words, and `pinned`, which is `null` outside a project.
 
 ## What a build leaves
 
@@ -253,7 +253,9 @@ The result of `bell build` holds:
 
 - `programs`: each program of the project with its `name` and its `outputPath`, the path of its file; empty for a library without a program.
 - `outputPath`: the path of the program `bell run` starts [without `--bin`](/docs/running#several-programs). It is `null` where `bell run` would ask for a name, and where the project has no program.
+- `target`: the target of the build, `x86_64-linux` or `aarch64-darwin`.
 - `isRunnableOnHost`: whether this machine runs the programs; absent where there is none.
+- `assurance`: `tested-not-proved` for programs [for a Mac](/docs/building#build-natively-on-a-mac), which no proof covers, and `null` for those for x86-64 Linux, on which `bell check` gives the verdict; absent where there is no program.
 - `name`: the name of the project.
 - `durationMs`: how long the compiler worked, in milliseconds, without a download of the toolchain before it.
 - `functions`: the `total` of the functions of the build, and how many of them are `proved`, have a contract that no proof of this build covers (`contractWithoutProof`), have no contract (`withoutContract`), or are of another language (`foreign`). It is `null` when the compiler does not say so. `bell build` proves nothing, so `proved` is 0 also after a `bell check` that accepted every package.

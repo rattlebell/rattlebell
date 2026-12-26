@@ -7,11 +7,11 @@ import type { CommandContext } from '../command.ts';
 import type { SpecCompilerProject } from '../testing/proof-system.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { SPEC_CONTAINER_HOST } from '../testing/command-context.ts';
+import { SPEC_CONTAINER_HOST, SPEC_MAC_HOST } from '../testing/command-context.ts';
 import { createSpecDocker } from '../testing/docker.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
-import { buildSpecCrateManifest, specAppManifest } from '../testing/project-crates.ts';
+import { buildSpecCrateManifest, specAppMacLockfile, specAppManifest } from '../testing/project-crates.ts';
 import {
   buildSpecProgram,
   buildSpecPrograms,
@@ -23,7 +23,7 @@ import { runCommand } from './run.ts';
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
-const INPUT = { options: { bin: null }, positionals: [] };
+const INPUT = { options: { bin: null, target: null }, positionals: [] };
 
 // A project whose build leaves the shell script as its program.
 const setUpSpecProgram = (
@@ -149,6 +149,42 @@ exit 3`);
     expect(calls).not.toContain('--interactive');
   });
 
+  it('runs the program of a Mac on the Mac itself, without Docker', async () =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({ buildProject: (run) => buildSpecProgram(run, '#!/bin/sh\nexit 6') }),
+      lockfile: specAppMacLockfile,
+      host: SPEC_MAC_HOST,
+      env: { PATH: '/nowhere' },
+    });
+
+    const result = getSpecValue(
+      await runCommand.run({ ...INPUT, options: { bin: null, target: 'aarch64-darwin' } }, project.context),
+    );
+
+    expect(result).toEqual({
+      outputPath: join(project.projectFolderPath, '.rattlebell/build/aarch64-darwin/app'),
+      exitStatus: 6,
+    });
+  });
+
+  it('names the machine a program for a Mac needs where the system does not start it', async () =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({ buildProject: (run) => buildSpecProgram(run, '#!/nowhere/sh') }),
+      lockfile: specAppMacLockfile,
+      host: SPEC_MAC_HOST,
+    });
+
+    const error = getSpecError(
+      await runCommand.run({ ...INPUT, options: { bin: null, target: 'aarch64-darwin' } }, project.context),
+    );
+
+    expect(error.code).toBe('host-unsupported');
+    expect(error.fix).toContain('Run the program on macOS 15 or later on Apple silicon');
+    expect(error.fix).toContain('run `bell run --target aarch64-darwin` again');
+  });
+
   it('starts nothing where the compiler rejects the sources, and names bell run in the fix', async () =>
   {
     const project = await setUpSpecCompilerProject({
@@ -184,10 +220,11 @@ exit 3`);
     await writeSpecPrograms(project.projectFolderPath, ['bins/serve/src/main.rt']);
 
     expect(getSpecValue(await runCommand.run(INPUT, project.context)).exitStatus).toBe(3);
-    expect(getSpecValue(await runCommand.run({ ...INPUT, options: { bin: 'serve' } }, project.context))).toEqual({
-      outputPath: join(project.projectFolderPath, '.rattlebell/build/serve'),
-      exitStatus: 4,
-    });
+    expect(getSpecValue(await runCommand.run({ ...INPUT, options: { bin: 'serve', target: null } }, project.context)))
+      .toEqual({
+        outputPath: join(project.projectFolderPath, '.rattlebell/build/serve'),
+        exitStatus: 4,
+      });
   });
 
   it('refuses a program the project does not have before it builds', async () =>
@@ -195,11 +232,29 @@ exit 3`);
     const proofSystem = createSpecProofSystem({});
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
 
-    const error = getSpecError(await runCommand.run({ ...INPUT, options: { bin: 'serve' } }, project.context));
+    const error = getSpecError(
+      await runCommand.run({ ...INPUT, options: { bin: 'serve', target: null } }, project.context),
+    );
 
     expect(error).toMatchObject({ code: 'invalid-request', message: 'app has no program "serve". It has app.' });
     expect(proofSystem.buildRuns).toEqual([]);
   });
+
+  it.each([{ target: 'arm64-macos', code: 'invalid-request' }, { target: 'aarch64-darwin', code: 'host-unsupported' }])(
+    'refuses the target $target on a machine that is no Mac before it builds',
+    async (testCase) =>
+    {
+      const proofSystem = createSpecProofSystem({});
+      const project = await setUpSpecCompilerProject({ proofSystem: proofSystem, lockfile: specAppMacLockfile });
+
+      const error = getSpecError(
+        await runCommand.run({ ...INPUT, options: { bin: null, target: testCase.target } }, project.context),
+      );
+
+      expect(error.code).toBe(testCase.code);
+      expect(proofSystem.buildRuns).toEqual([]);
+    },
+  );
 
   it('lets the build say what is wrong with a folder that holds no program', async () =>
   {
@@ -222,7 +277,9 @@ exit 3`);
 
     await writeSpecPrograms(project.projectFolderPath, ['bins/serve/main.rt']);
 
-    const error = getSpecError(await runCommand.run({ ...INPUT, options: { bin: 'serve' } }, project.context));
+    const error = getSpecError(
+      await runCommand.run({ ...INPUT, options: { bin: 'serve', target: null } }, project.context),
+    );
 
     expect(error.code).toBe('build-failed');
     expect(error.message).toContain('the folder "bins/serve" holds no regular file at src/main.rt');

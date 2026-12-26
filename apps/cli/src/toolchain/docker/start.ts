@@ -21,7 +21,9 @@ export type DockerMachine = {
 
 const commandNouns: Record<CompilerCommandText, string> = {
   'bell build': 'build',
+  'bell build --target aarch64-darwin': 'build',
   'bell run': 'run',
+  'bell run --target aarch64-darwin': 'run',
   'bell check': 'check',
   'bell prove': 'proof',
 };

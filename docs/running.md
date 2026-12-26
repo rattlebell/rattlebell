@@ -5,7 +5,7 @@ This page explains how `bell run` builds and starts a program of the project, wh
 ## bell run
 
 ```sh
-bell run [--bin <program>]
+bell run [--bin <program>] [--target <target>]
 ```
 
 Run it in a project after `bell install`. `bell run` first builds the project as [bell build](/docs/building) does, then starts the program in the folder of the project. A build that fails starts nothing. A library without a program has nothing to run: `bell run` then ends with `invalid-request`.
@@ -49,6 +49,8 @@ The program gets the environment of your shell, without the variables of `bell`,
 ## Where the program runs
 
 The program is one for x86-64 Linux. On such a machine it runs directly, with the rights of your user, also where [the compiler runs in Docker](/docs/building#where-the-compiler-runs) for want of a Python. On macOS and on Linux on any other processor, it runs in Docker, in the image that also runs the compiler.
+
+On a Mac with Apple silicon, `bell run --target aarch64-darwin` builds the program for the Mac and starts it there without Docker, with the rights of your user. Such a program is tested, not proved; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac) for what the Mac needs.
 
 In Docker, the program differs from one on your machine in this:
 

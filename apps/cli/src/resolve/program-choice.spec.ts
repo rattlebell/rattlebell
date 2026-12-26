@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 
+import { getSpecError } from '../testing/bell-result.ts';
 import { chooseProgram, findDefaultProgramName } from './program-choice.ts';
 
 const packageName = packageNameSchema.parse('acme__http');
@@ -29,12 +30,14 @@ describe('chooseProgram', () =>
 {
   it('takes the program a person named before the one named like the package', () =>
   {
-    const programNames = toProgramNames(['http', 'serve']);
+    const run = {
+      packageName: packageName,
+      programNames: toProgramNames(['http', 'serve']),
+      targetOption: '',
+    } as const;
 
-    expect(chooseProgram({ packageName: packageName, programNames: programNames, wantedName: 'serve' }))
-      .toEqual({ success: true, value: 'serve' });
-    expect(chooseProgram({ packageName: packageName, programNames: programNames, wantedName: null }))
-      .toEqual({ success: true, value: 'http' });
+    expect(chooseProgram({ ...run, wantedName: 'serve' })).toEqual({ success: true, value: 'serve' });
+    expect(chooseProgram({ ...run, wantedName: null })).toEqual({ success: true, value: 'http' });
   });
 
   it.each([
@@ -64,6 +67,24 @@ describe('chooseProgram', () =>
       packageName: packageName,
       programNames: toProgramNames(testCase.names),
       wantedName: testCase.wantedName,
+      targetOption: '',
     })).toEqual({ success: false, error: testCase.error });
+  });
+
+  it.each([
+    { title: 'a package without a program', names: [], wantedName: null },
+    { title: 'a name no program has', names: ['http', 'serve'], wantedName: 'server' },
+    { title: 'several programs', names: ['migrate', 'serve'], wantedName: null },
+  ])('names the target in each command of the fix for $title', (testCase) =>
+  {
+    const { fix } = getSpecError(chooseProgram({
+      packageName: packageName,
+      programNames: toProgramNames(testCase.names),
+      wantedName: testCase.wantedName,
+      targetOption: ' --target aarch64-darwin',
+    }));
+
+    expect(fix).toContain('`bell run --target aarch64-darwin');
+    expect(fix).not.toMatch(/`bell (?:build|run)(?! --target aarch64-darwin)/u);
   });
 });

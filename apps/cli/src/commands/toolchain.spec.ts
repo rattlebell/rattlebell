@@ -37,8 +37,11 @@ import { buildSpecCommandContextFromFetch, buildSpecPerson, listSpecNoticeTexts 
 import {
   SPEC_PIN,
   specBuildBytes,
+  specListedMacBuild,
   specListedRelease,
+  specLockedMacBuild,
   specLockedRelease,
+  specMacBuildBytes,
   specProofKitBytes,
 } from '../testing/compiler-release.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
@@ -72,6 +75,12 @@ const OLDER: ImportedToolchain = {
 const NEWEST_LOCKED: LockedCompilerToolchain = specLockedRelease;
 const OLDER_LOCKED: LockedCompilerToolchain = { ...specLockedRelease, compiler: OLDER.compiler };
 
+const MAC_TARGET = 'aarch64-darwin';
+const NEWEST_MAC = specListedMacBuild;
+const OLDER_MAC: ImportedToolchain = { ...NEWEST_MAC, compiler: { ...OLDER.compiler, target: MAC_TARGET } };
+const NEWEST_MAC_LOCKED: LockedCompilerToolchain = specLockedMacBuild;
+const OLDER_MAC_LOCKED: LockedCompilerToolchain = { ...specLockedMacBuild, compiler: OLDER_MAC.compiler };
+
 const NOTHING_UNPROVED: UnprovedLockedVersions = { unproved: [], unchecked: [] };
 const GEOMETRY = packageNameSchema.parse('geometry');
 const GEOMETRY_UNPROVED: UnprovedLockedVersions = {
@@ -102,7 +111,9 @@ const answerArchives = (toolchain: ImportedToolchain): void =>
 {
   const { build, proofKit } = getCompilerArchives(toolchain);
 
-  fakeRegistry.answerRoute(`GET ${buildCompilerArchivePath(build)}`, [buildBytesAnswer(200, specBuildBytes)]);
+  const buildBytes = toolchain.compiler.target === MAC_TARGET ? specMacBuildBytes : specBuildBytes;
+
+  fakeRegistry.answerRoute(`GET ${buildCompilerArchivePath(build)}`, [buildBytesAnswer(200, buildBytes)]);
 
   if (proofKit !== null)
   {
@@ -153,16 +164,22 @@ const writeLockfile = async (
   world: SpecWorld,
   toolchain: LockedCompilerToolchain | null,
   packageNames: string[] = [GEOMETRY],
+  macToolchain: LockedCompilerToolchain | null = null,
 ): Promise<void> =>
 {
   const fields: Record<string, unknown> = {
-    formatVersion: 2,
+    formatVersion: macToolchain === null ? 2 : 3,
     packages: Object.fromEntries(packageNames.map((name) => [name, buildSpecRegistryEntry([])])),
   };
 
   if (toolchain !== null)
   {
     fields['toolchain'] = toolchain;
+  }
+
+  if (macToolchain !== null)
+  {
+    fields['macToolchain'] = macToolchain;
   }
 
   getSpecValue(
@@ -174,6 +191,8 @@ const setUpProject = async (params: {
   pin: CompilerPin | null;
   // Left out, the project has no lockfile; null for one that locks no toolchain.
   locked?: LockedCompilerToolchain | null;
+  // Counts beside a locked toolchain alone.
+  lockedForMac?: LockedCompilerToolchain;
 }): Promise<SpecWorld> =>
 {
   const world = await setUpSpecWorld();
@@ -181,7 +200,7 @@ const setUpProject = async (params: {
 
   if (params.locked !== undefined)
   {
-    await writeLockfile(world, params.locked);
+    await writeLockfile(world, params.locked, [GEOMETRY], params.lockedForMac ?? null);
   }
 
   return world;
@@ -203,6 +222,7 @@ const buildSpecContext = (world: SpecWorld, env: Record<string, string> = {}): C
 
 const runInstall = (world: SpecWorld, params: {
   positionals?: string[];
+  target?: string;
   isProofKitWanted?: boolean;
   frozen?: boolean | null;
   env?: Record<string, string>;
@@ -211,7 +231,11 @@ const runInstall = (world: SpecWorld, params: {
 {
   return toolchainInstallCommand.run(
     {
-      options: { 'proof-kit': params.isProofKitWanted ?? false, 'frozen-lockfile': params.frozen ?? null },
+      options: {
+        'target': params.target ?? null,
+        'proof-kit': params.isProofKitWanted ?? false,
+        'frozen-lockfile': params.frozen ?? null,
+      },
       positionals: params.positionals ?? [],
     },
     { ...buildSpecContext(world, params.env), askPerson: params.askPerson ?? null },
@@ -238,8 +262,7 @@ beforeEach(() =>
   fakeRegistry.reset();
   answerList([specBuiltToolchain, NEWEST, OLDER]);
 
-  answerArchives(NEWEST);
-  answerArchives(OLDER);
+  [NEWEST, OLDER, NEWEST_MAC, OLDER_MAC].forEach(answerArchives);
 
   vi.mocked(listUnprovedLockedVersions).mockReset().mockReturnValue(NOTHING_UNPROVED);
 });
@@ -490,6 +513,175 @@ rattlebell.lock                    written
   });
 });
 
+describe('toolchainInstallCommand --target aarch64-darwin', () =>
+{
+  beforeEach(() =>
+  {
+    answerList([specBuiltToolchain, NEWEST_MAC, NEWEST, OLDER]);
+  });
+
+  it('locks the toolchain of a Mac beside the one of the pin, and downloads it alone', async () =>
+  {
+    const world = await setUpProject({ pin: SPEC_PIN, locked: NEWEST_LOCKED });
+
+    const result = getSpecValue(await runInstall(world, { target: MAC_TARGET }));
+
+    expect(result).toEqual({
+      toolchain: NEWEST_MAC_LOCKED,
+      installed: true,
+      proofKit: null,
+      writtenFileNames: [LOCKFILE_FILE_NAME],
+      ...NOTHING_UNPROVED,
+    });
+    expect(await readProjectFile(world, LOCKFILE_FILE_NAME)).toMatchObject({
+      formatVersion: 3,
+      toolchain: NEWEST_LOCKED,
+      macToolchain: NEWEST_MAC_LOCKED,
+      packages: { geometry: { version: '1.0.0' } },
+    });
+    expect(await world.compilers.has(toLockedBuild(NEWEST_MAC_LOCKED))).toBe(true);
+    expect(await world.compilers.has(toLockedBuild(NEWEST_LOCKED))).toBe(false);
+    expect(drawSpecResult(toolchainInstallCommand, result)).toEqual({
+      person: `
+  ✓ ${NEWEST_TEXT} for macOS on Apple silicon   downloaded
+  ✓ rattlebell.lock                                                written
+
+  What it builds is tested, not proved
+`,
+      plain: `${NEWEST_TEXT} for macOS on Apple silicon  downloaded
+rattlebell.lock                                               written
+What it builds is tested, not proved
+`,
+    });
+  });
+
+  it('pins the newest release that has one in a project without a pin', async () =>
+  {
+    const world = await setUpProject({ pin: null });
+    answerList([NEWEST, OLDER, OLDER_MAC]);
+
+    getSpecValue(await runInstall(world, { target: MAC_TARGET }));
+
+    expect(await readProjectFile(world, MANIFEST_FILE_NAME)).toMatchObject({ rattle: OLDER_PIN });
+    expect(await readProjectFile(world, LOCKFILE_FILE_NAME)).toMatchObject({
+      toolchain: OLDER_LOCKED,
+      macToolchain: OLDER_MAC_LOCKED,
+    });
+  });
+
+  it.each([
+    { title: 'for the pin', pin: OLDER_PIN, toolchains: [NEWEST_MAC, NEWEST, OLDER], otherPin: SPEC_PIN },
+    { title: 'at all', pin: null, toolchains: [NEWEST, OLDER], otherPin: null },
+  ])('changes nothing while the registry lists none $title', async (testCase) =>
+  {
+    const world = await setUpProject({ pin: testCase.pin });
+    answerList(testCase.toolchains);
+    const before = await readProjectTexts(world);
+
+    const error = getSpecError(await runInstall(world, { target: MAC_TARGET }));
+
+    expect(error.code).toBe('toolchain-not-found');
+    expect(error.fix.includes(`--target aarch64-darwin ${testCase.otherPin}`)).toBe(testCase.otherPin !== null);
+    expect(await readProjectTexts(world)).toEqual(before);
+    expect(listRequestPaths()).toEqual([LIST_PATH]);
+  });
+
+  it.each([
+    { title: 'a proof kit, which no Mac uses', target: MAC_TARGET, isProofKitWanted: true },
+    { title: 'a target bell does not know', target: 'arm64-macos', isProofKitWanted: false },
+  ])('refuses $title, without a request', async (testCase) =>
+  {
+    const world = await setUpProject({ pin: SPEC_PIN });
+
+    expect(getSpecError(await runInstall(world, testCase)).code).toBe('invalid-request');
+    expect(listRequestPaths()).toEqual([]);
+  });
+
+  it('repeats the target in the command that asks once more', async () =>
+  {
+    vi.mocked(listUnprovedLockedVersions).mockReturnValue(GEOMETRY_UNPROVED);
+    const world = await setUpProject({ pin: OLDER_PIN, locked: OLDER_LOCKED });
+
+    const error = getSpecError(
+      await runInstall(world, {
+        positionals: [SPEC_PIN],
+        target: MAC_TARGET,
+        askPerson: buildSpecPerson('n').askPerson,
+      }),
+    );
+
+    expect(error.fix).toContain(`\`bell toolchain install --target aarch64-darwin ${SPEC_PIN}\``);
+  });
+
+  it('installs what the lockfile locks for a Mac where it is frozen', async () =>
+  {
+    const world = await setUpProject({ pin: OLDER_PIN, locked: OLDER_LOCKED, lockedForMac: OLDER_MAC_LOCKED });
+    answerList([OLDER_MAC, OLDER]);
+    const before = await readProjectTexts(world);
+
+    expect(getSpecValue(await runInstall(world, { target: MAC_TARGET, frozen: true })).toolchain)
+      .toEqual(OLDER_MAC_LOCKED);
+    expect(await readProjectTexts(world)).toEqual(before);
+  });
+
+  it('answers lockfile-frozen where the lockfile locks none for a Mac', async () =>
+  {
+    const world = await setUpProject({ pin: SPEC_PIN, locked: NEWEST_LOCKED });
+
+    expect(getSpecError(await runInstall(world, { target: MAC_TARGET, frozen: true }))).toEqual({
+      code: 'lockfile-frozen',
+      message:
+        `rattlebell.lock locks no toolchain ${SPEC_PIN} for macOS on Apple silicon, and a frozen install never writes one.`,
+      fix:
+        'Run `bell toolchain install --target aarch64-darwin --no-frozen-lockfile` outside CI to write rattlebell.lock, then commit rattlebell.json and the new rattlebell.lock.',
+    });
+    expect(listRequestPaths()).toEqual([]);
+  });
+});
+
+describe('toolchainInstallCommand in a project that locks a toolchain for a Mac', () =>
+{
+  it('locks the one of the new pin too, and downloads the other alone', async () =>
+  {
+    const world = await setUpProject({ pin: OLDER_PIN, locked: OLDER_LOCKED, lockedForMac: OLDER_MAC_LOCKED });
+    answerList([NEWEST_MAC, NEWEST, OLDER]);
+
+    getSpecValue(await runInstall(world, { positionals: [SPEC_PIN] }));
+
+    expect(await readProjectFile(world, LOCKFILE_FILE_NAME)).toMatchObject({
+      toolchain: NEWEST_LOCKED,
+      macToolchain: NEWEST_MAC_LOCKED,
+    });
+    expect(await world.compilers.has(toLockedBuild(NEWEST_MAC_LOCKED))).toBe(false);
+    expect(listSpecNoticeTexts(world.events)).toEqual([]);
+  });
+
+  it('gives it up where the registry lists none for the new pin, and says so', async () =>
+  {
+    const world = await setUpProject({ pin: OLDER_PIN, locked: OLDER_LOCKED, lockedForMac: OLDER_MAC_LOCKED });
+
+    getSpecValue(await runInstall(world, { positionals: [SPEC_PIN] }));
+
+    expect(await readProjectFile(world, LOCKFILE_FILE_NAME)).toEqual({
+      formatVersion: 2,
+      toolchain: NEWEST_LOCKED,
+      packages: { geometry: buildSpecRegistryEntry([]) },
+    });
+    expect(listSpecNoticeTexts(world.events)).toEqual([
+      `The registry lists no toolchain of ${NEWEST_TEXT} for macOS on Apple silicon, so rattlebell.lock locks none any more.`,
+    ]);
+  });
+
+  it('keeps it when the manifest lost its pin meanwhile', async () =>
+  {
+    const world = await setUpProject({ pin: null, locked: NEWEST_LOCKED, lockedForMac: NEWEST_MAC_LOCKED });
+
+    getSpecValue(await runInstall(world));
+
+    expect(await readProjectFile(world, LOCKFILE_FILE_NAME)).toMatchObject({ macToolchain: NEWEST_MAC_LOCKED });
+  });
+});
+
 describe('toolchainInstallCommand with a frozen lockfile', () =>
 {
   it.each(FROZEN_MODES)('installs what the lockfile locks with $label and changes no file', async (mode) =>
@@ -652,6 +844,11 @@ The next \`bell install\` moves them to versions proved with it and fails where 
       change: 'rattlebell.lock locks another toolchain',
     },
     {
+      title: 'the locked toolchain of a Mac',
+      edit: (world: SpecWorld) => writeLockfile(world, OLDER_LOCKED, [GEOMETRY], OLDER_MAC_LOCKED),
+      change: 'rattlebell.lock locks another toolchain',
+    },
+    {
       title: 'the locked packages',
       edit: (world: SpecWorld) => writeLockfile(world, OLDER_LOCKED, ['geometry', 'shapes']),
       change: 'rattlebell.lock locks other packages',
@@ -719,8 +916,22 @@ describe('toolchainLsCommand', () =>
 
     expect(result).toEqual({
       toolchains: [
-        { pin: SPEC_PIN, compiler: NEWEST.compiler, installed: false, proofKit: 'not-installed', pinned: false },
-        { pin: OLDER_PIN, compiler: OLDER.compiler, installed: true, proofKit: 'installed', pinned: true },
+        {
+          pin: SPEC_PIN,
+          compiler: NEWEST.compiler,
+          installed: false,
+          proofKit: 'not-installed',
+          macToolchain: 'none',
+          pinned: false,
+        },
+        {
+          pin: OLDER_PIN,
+          compiler: OLDER.compiler,
+          installed: true,
+          proofKit: 'installed',
+          macToolchain: 'none',
+          pinned: true,
+        },
       ],
     });
     expect(drawSpecResult(toolchainLsCommand, result)).toEqual({
@@ -747,6 +958,27 @@ ${OLDER_PIN}  installed      installed      pinned by this project
     expect(drawSpecResult(toolchainLsCommand, result).plain).toBe(
       `Toolchain                          State          Proof kit
 ${SPEC_PIN}  not installed  none
+`,
+    );
+  });
+
+  it('says which releases have a toolchain for a Mac once one does, and what the store holds of it', async () =>
+  {
+    const world = await setUpProject({ pin: SPEC_PIN });
+    answerList([NEWEST_MAC, NEWEST, OLDER]);
+    getSpecValue(await runInstall(world, { target: MAC_TARGET }));
+    answerList([NEWEST_MAC, NEWEST, OLDER]);
+
+    const result = getSpecValue(await runLs(world));
+
+    expect(result.toolchains).toMatchObject([
+      { pin: SPEC_PIN, installed: false, macToolchain: 'installed' },
+      { pin: OLDER_PIN, installed: false, macToolchain: 'none' },
+    ]);
+    expect(drawSpecResult(toolchainLsCommand, result).plain).toBe(
+      `Toolchain                          State          Proof kit      For a Mac
+${SPEC_PIN}  not installed  not installed  installed  pinned by this project
+${OLDER_PIN}  not installed  not installed  none
 `,
     );
   });
@@ -800,13 +1032,27 @@ ${SPEC_PIN}  not installed  none
     answerList([otherCommit, NEWEST]);
 
     expect(getSpecValue(await runLs(world)).toolchains).toEqual([
-      { pin: SPEC_PIN, compiler: NEWEST.compiler, installed: true, proofKit: 'not-installed', pinned: true },
+      {
+        pin: SPEC_PIN,
+        compiler: NEWEST.compiler,
+        installed: true,
+        proofKit: 'not-installed',
+        macToolchain: 'none',
+        pinned: true,
+      },
     ]);
 
     await writeLockfile(world, null);
 
     expect(getSpecValue(await runLs(world)).toolchains).toEqual([
-      { pin: SPEC_PIN, compiler: otherCommit.compiler, installed: false, proofKit: 'none', pinned: true },
+      {
+        pin: SPEC_PIN,
+        compiler: otherCommit.compiler,
+        installed: false,
+        proofKit: 'none',
+        macToolchain: 'none',
+        pinned: true,
+      },
     ]);
   });
 });

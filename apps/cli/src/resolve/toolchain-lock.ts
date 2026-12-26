@@ -1,30 +1,29 @@
-import type { CompilerIdentity, CompilerPin, CompilerTarget } from '@rattlebell/contract/compilers';
+import type { CompilerIdentity, CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { CompilerArchiveKind, ImportedToolchain, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
-import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
+import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import { compilerArchiveNames } from '@rattlebell/archive/compiler-archive-rules';
 import {
   compilerPinToRelease,
+  compilerTargetTexts,
   DEFAULT_COMPILER_DISTRIBUTION,
   formatCompilerPin,
   formatCompilerText,
   isCompilerOfRelease,
   isSameCompiler,
+  PROVING_COMPILER_TARGET,
 } from '@rattlebell/contract/compilers';
 import { findNewestInstallableToolchain, getToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
-
-// The one target Rattle builds for, so the target of every toolchain bell installs.
-const HOST_COMPILER_TARGET: CompilerTarget = 'x86_64-linux';
 
 export const NO_TOOLCHAIN_LISTED_TEXT = 'The registry lists no toolchain that bell can install yet.';
 
 const isToolchainOfPin = (toolchain: Pick<LockedCompilerToolchain, 'compiler'>, pin: CompilerPin): boolean =>
 {
   return isCompilerOfRelease(toolchain.compiler, compilerPinToRelease(pin))
-    && toolchain.compiler.target === HOST_COMPILER_TARGET;
+    && toolchain.compiler.target === PROVING_COMPILER_TARGET;
 };
 
 // A toolchain the registry built itself has no archive bell installs, so the list counts as if it held none.
@@ -54,9 +53,45 @@ const findCompilerPin = (compiler: CompilerIdentity): CompilerPin | null =>
 // null when the list holds none bell can install.
 export const findNewestToolchainPin = (toolchains: ListedToolchain[]): CompilerPin | null =>
 {
-  const toolchain = findNewestInstallableToolchain(toolchains, HOST_COMPILER_TARGET);
+  const toolchain = findNewestInstallableToolchain(toolchains, PROVING_COMPILER_TARGET);
 
   return toolchain === null ? null : findCompilerPin(toolchain.compiler);
+};
+
+const toMacCompiler = (compiler: CompilerIdentity): CompilerIdentity =>
+{
+  return { ...compiler, target: 'aarch64-darwin' };
+};
+
+// The locked entry for a Mac while it is of the very compiler the project pins.
+export const findLockedMacToolchain = (
+  lockfile: Pick<LockfileFormat2, 'macToolchain'> | null,
+  compiler: CompilerIdentity,
+): LockedCompilerToolchain | null =>
+{
+  const locked = lockfile?.macToolchain;
+
+  return locked !== undefined && isSameCompiler(locked.compiler, toMacCompiler(compiler)) ? locked : null;
+};
+
+// What the registry lists of the very compiler for a Mac; null while it lists none.
+export const findListedMacToolchain = (
+  toolchains: ListedToolchain[],
+  compiler: CompilerIdentity,
+): ImportedToolchain | null =>
+{
+  const macCompiler = toMacCompiler(compiler);
+
+  return listImportedToolchains(toolchains)
+    .find((toolchain) => isSameCompiler(toolchain.compiler, macCompiler)) ?? null;
+};
+
+// The newest release the list holds for a Mac and for x86-64 Linux alike, since a project locks the second in any case.
+export const findNewestMacToolchainPin = (toolchains: ListedToolchain[]): CompilerPin | null =>
+{
+  return findNewestToolchainPin(
+    toolchains.filter((toolchain) => findListedMacToolchain(toolchains, toolchain.compiler) !== null),
+  );
 };
 
 // The fix of an error for a toolchain the registry does not list.
@@ -70,6 +105,64 @@ export const formatToolchainChoiceFix = (toolchains: ListedToolchain[]): string 
   }
 
   return `Install the newest toolchain with \`bell toolchain install ${newestPin}\`, or pick another from \`bell toolchain ls\`.`;
+};
+
+// For a compiler the registry lists none of for a Mac; null where it lists no toolchain for a Mac at all.
+export const buildMacToolchainNotListedError = (
+  toolchains: ListedToolchain[],
+  compiler: CompilerIdentity | null,
+): BellError =>
+{
+  const newestPin = findNewestMacToolchainPin(toolchains);
+  const pinText = compiler === null ? '' : ` of ${formatCompilerText(compiler)}`;
+  const otherReleaseText = newestPin === null
+    ? ''
+    : ` The newest release with one is ${newestPin}: \`bell toolchain install --target aarch64-darwin ${newestPin}\` pins it.`;
+
+  return {
+    code: 'toolchain-not-found',
+    message: `The registry lists no toolchain${pinText} for ${compilerTargetTexts['aarch64-darwin']}.`,
+    fix: `Leave out --target to build for x86-64 Linux, which a Mac does in Docker.${otherReleaseText}`,
+  };
+};
+
+// What a command says once it saved a lockfile without the toolchain for a Mac that the one before held, although the
+// project still pins a compiler; else null.
+export const formatLostMacToolchain = (previous: LockfileFormat2 | null, saved: LockfileFormat2): string | null =>
+{
+  if (previous?.macToolchain === undefined || saved.macToolchain !== undefined || saved.toolchain === undefined)
+  {
+    return null;
+  }
+
+  return `The registry lists no toolchain of ${formatCompilerText(saved.toolchain.compiler)} for ${
+    compilerTargetTexts['aarch64-darwin']
+  }, so ${LOCKFILE_FILE_NAME} locks none any more.`;
+};
+
+// The lockfile with these toolchains in place of its own, in the format that goes with them. Without a toolchain of the
+// pin it takes none for a Mac either.
+export const lockToolchains = (
+  lockfile: LockfileFormat2,
+  toolchains: { toolchain: LockedCompilerToolchain | null; macToolchain: LockedCompilerToolchain | null; },
+): LockfileFormat2 =>
+{
+  const { toolchain, macToolchain } = toolchains;
+  const graph: Pick<LockfileFormat2, 'overrides' | 'packages'> = { packages: lockfile.packages };
+
+  if (lockfile.overrides !== undefined)
+  {
+    graph.overrides = lockfile.overrides;
+  }
+
+  if (toolchain === null)
+  {
+    return { formatVersion: 2, ...graph };
+  }
+
+  return macToolchain === null
+    ? { formatVersion: 2, toolchain: toolchain, ...graph }
+    : { formatVersion: 3, toolchain: toolchain, macToolchain: macToolchain, ...graph };
 };
 
 export const toLockedToolchain = (toolchain: ImportedToolchain): LockedCompilerToolchain =>
@@ -91,7 +184,7 @@ export const lockListedToolchain = (
       success: false,
       error: {
         code: 'toolchain-not-found',
-        message: `The registry lists no toolchain ${pin} that bell can install for ${HOST_COMPILER_TARGET}.`,
+        message: `The registry lists no toolchain ${pin} that bell can install for ${PROVING_COMPILER_TARGET}.`,
         fix: formatToolchainChoiceFix(toolchains),
       },
     };
@@ -103,6 +196,8 @@ export const lockListedToolchain = (
 export type PinnableToolchain = {
   pin: CompilerPin;
   toolchain: ImportedToolchain;
+  // Of the same compiler; null while the registry lists none.
+  macToolchain: ImportedToolchain | null;
 };
 
 // Each pin once, in the order of the list. Of two commits of one version it stands for the one the project locks, else
@@ -115,7 +210,10 @@ export const listPinnableToolchains = (
 {
   const toolchainByPin = new Map<CompilerPin, ImportedToolchain>();
 
-  for (const toolchain of listImportedToolchains(toolchains))
+  const provingToolchains = listImportedToolchains(toolchains)
+    .filter((toolchain) => toolchain.compiler.target === PROVING_COMPILER_TARGET);
+
+  for (const toolchain of provingToolchains)
   {
     const pin = findCompilerPin(toolchain.compiler);
     const isLocked = locked !== null && isSameCompiler(toolchain.compiler, locked.compiler);
@@ -126,12 +224,27 @@ export const listPinnableToolchains = (
     }
   }
 
-  return [...toolchainByPin].map(([pin, toolchain]) => ({ pin: pin, toolchain: toolchain }));
+  return [...toolchainByPin].map(([pin, toolchain]) =>
+  {
+    return {
+      pin: pin,
+      toolchain: toolchain,
+      macToolchain: findListedMacToolchain(toolchains, toolchain.compiler),
+    };
+  });
+};
+
+// For a person. It names the target of a toolchain for a Mac alone, since the other one goes without saying.
+export const formatToolchainText = (compiler: CompilerIdentity): string =>
+{
+  return compiler.target === PROVING_COMPILER_TARGET
+    ? formatCompilerText(compiler)
+    : `${formatCompilerText(compiler)} for ${compilerTargetTexts[compiler.target]}`;
 };
 
 export const formatArchiveText = (kind: CompilerArchiveKind, compiler: CompilerIdentity): string =>
 {
-  return `the ${compilerArchiveNames[kind]} of ${formatCompilerText(compiler)}`;
+  return `the ${compilerArchiveNames[kind]} of ${formatToolchainText(compiler)}`;
 };
 
 // null when the registry lists the integrity the lockfile locks.
@@ -176,7 +289,7 @@ export const findListedToolchain = (
     lockedIntegrity: locked.buildIntegrity,
     listedIntegrity: listed.archives.build.integrity,
   }) ?? findToolchainIntegrityError({
-    lockedText: `the compiler ${formatCompilerText(locked.compiler)}`,
+    lockedText: `the compiler ${formatToolchainText(locked.compiler)}`,
     lockedIntegrity: locked.compilerIntegrity,
     listedIntegrity: listed.compilerIntegrity,
   });

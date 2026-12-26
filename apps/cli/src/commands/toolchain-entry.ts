@@ -1,4 +1,4 @@
-import type { CompilerPin } from '@rattlebell/contract/compilers';
+import type { CompilerIdentity, CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
@@ -7,11 +7,16 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { CommandContext } from '../command.ts';
 
 import {
+  buildMacToolchainNotListedError,
+  findListedMacToolchain,
+  findLockedMacToolchain,
   findLockedToolchain,
+  findNewestMacToolchainPin,
   findNewestToolchainPin,
   formatToolchainChoiceFix,
   lockListedToolchain,
   NO_TOOLCHAIN_LISTED_TEXT,
+  toLockedToolchain,
 } from '../resolve/toolchain-lock.ts';
 
 export type LoadToolchains = () => Promise<BellResult<ListedToolchain[]>>;
@@ -78,7 +83,58 @@ export const loadProjectToolchainEntry = async (params: {
   });
 };
 
-// The pin of a project that names no release.
+type MacToolchainEntryParams = {
+  // The one the project pins.
+  compiler: CompilerIdentity;
+  lockfile: LockfileFormat2 | null;
+  loadToolchains: LoadToolchains;
+};
+
+// The entry a lockfile takes for a Mac beside the one of the pin: the locked one while it is of the same compiler, else
+// the one the registry lists.
+export const loadMacToolchainEntry = async (
+  params: MacToolchainEntryParams,
+): Promise<BellResult<LockedCompilerToolchain>> =>
+{
+  const locked = findLockedMacToolchain(params.lockfile, params.compiler);
+
+  if (locked !== null)
+  {
+    return { success: true, value: locked };
+  }
+
+  const toolchains = await params.loadToolchains();
+
+  if (!toolchains.success)
+  {
+    return toolchains;
+  }
+
+  const listed = findListedMacToolchain(toolchains.value, params.compiler);
+
+  return listed === null
+    ? { success: false, error: buildMacToolchainNotListedError(toolchains.value, params.compiler) }
+    : { success: true, value: toLockedToolchain(listed) };
+};
+
+// The same for a command that does not ask for a Mac: a project that locks a toolchain for one keeps one, also after a
+// change of its pin, unless the registry lists none for the new release. null for every other project. The command that
+// saves the lockfile says what it lost, with formatLostMacToolchain.
+export const loadKeptMacToolchainEntry = async (
+  params: MacToolchainEntryParams,
+): Promise<BellResult<LockedCompilerToolchain | null>> =>
+{
+  if (params.lockfile?.macToolchain === undefined)
+  {
+    return { success: true, value: null };
+  }
+
+  const entry = await loadMacToolchainEntry(params);
+
+  return !entry.success && entry.error.code === 'toolchain-not-found' ? { success: true, value: null } : entry;
+};
+
+// The pin of a project that names no release: the newest one the registry lists.
 export const loadNewestPin = async (loadToolchains: LoadToolchains): Promise<BellResult<CompilerPin>> =>
 {
   const toolchains = await loadToolchains();
@@ -103,4 +159,21 @@ export const loadNewestPin = async (loadToolchains: LoadToolchains): Promise<Bel
   }
 
   return { success: true, value: pin };
+};
+
+// The same for a project that asks for the toolchain of a Mac.
+export const loadNewestMacPin = async (loadToolchains: LoadToolchains): Promise<BellResult<CompilerPin>> =>
+{
+  const toolchains = await loadToolchains();
+
+  if (!toolchains.success)
+  {
+    return toolchains;
+  }
+
+  const pin = findNewestMacToolchainPin(toolchains.value);
+
+  return pin === null
+    ? { success: false, error: buildMacToolchainNotListedError(toolchains.value, null) }
+    : { success: true, value: pin };
 };
