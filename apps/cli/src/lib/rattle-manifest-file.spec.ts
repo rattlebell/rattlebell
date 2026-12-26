@@ -1,3 +1,5 @@
+import type * as FileSystem from 'node:fs/promises';
+
 import { chmod, lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -5,7 +7,7 @@ import type { ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { buildSpecCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { InstalledProjectFiles } from './project-files.ts';
 
@@ -13,6 +15,21 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { specAppLockfile, specAppManifest, specGeometryManifest } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { saveRattleManifestFile, updateRattleManifest } from './rattle-manifest-file.ts';
+
+// Every call stays real; a spec may make readdir meet a folder gone since the listing of the one that holds it.
+vi.mock('node:fs/promises', async (importOriginal) =>
+{
+  const actual = await importOriginal<typeof FileSystem>();
+
+  return { ...actual, readdir: vi.fn(actual.readdir) };
+});
+
+const actualFileSystem = await vi.importActual<typeof FileSystem>('node:fs/promises');
+
+beforeEach(() =>
+{
+  vi.mocked(readdir).mockReset();
+});
 
 type SpecProject = {
   // Holds the project and, beside it, the packages.
@@ -56,6 +73,25 @@ const saveSpecFile = (spec: SpecProject, packageNames: string[]): ReturnType<typ
     projectFolderPath: spec.projectFolderPath,
     project: buildSpecProject(spec, packageNames),
   });
+};
+
+// The project app within the sources of geometry, on which it depends.
+const createNestedSpecProject = async (): Promise<{ projectFolderPath: string; project: ProofProject; }> =>
+{
+  const folderPath = await createTemporaryFolder();
+  const projectFolderPath = join(folderPath, 'src/app');
+
+  await writeFolderFiles(folderPath, { 'src/lib.rt': 'geometry', 'src/app/src/lib.rt': 'app' });
+
+  return {
+    projectFolderPath: projectFolderPath,
+    project: {
+      crates: [
+        buildSpecCrate('geometry', { folderPath: folderPath }),
+        buildSpecCrate('app', { folderPath: projectFolderPath, dependencyNames: ['geometry'] }),
+      ],
+    },
+  };
 };
 
 const readProjectFile = (spec: SpecProject, relativePath: string): Promise<string> =>
@@ -139,24 +175,36 @@ describe('saveRattleManifestFile', () =>
 
   it('copies no copy of its own for a project below the sources of its dependency', async () =>
   {
-    const folderPath = await createTemporaryFolder();
-    const projectFolderPath = join(folderPath, 'src/app');
-    const project: ProofProject = {
-      crates: [
-        buildSpecCrate('geometry', { folderPath: folderPath }),
-        buildSpecCrate('app', { folderPath: projectFolderPath, dependencyNames: ['geometry'] }),
-      ],
-    };
+    const spec = await createNestedSpecProject();
 
-    await writeFolderFiles(folderPath, { 'src/lib.rt': 'geometry', 'src/app/src/lib.rt': 'app' });
+    getSpecValue(await saveRattleManifestFile(spec));
+    getSpecValue(await saveRattleManifestFile(spec));
 
-    getSpecValue(await saveRattleManifestFile({ projectFolderPath: projectFolderPath, project: project }));
-    getSpecValue(await saveRattleManifestFile({ projectFolderPath: projectFolderPath, project: project }));
-
-    const copiedPaths = await readdir(join(projectFolderPath, '.rattlebell/rattle'), { recursive: true });
+    const copiedPaths = await readdir(join(spec.projectFolderPath, '.rattlebell/rattle'), { recursive: true });
 
     expect(copiedPaths).toContain('geometry/src/app/src/lib.rt');
     expect(copiedPaths.filter((path) => path.includes('.rattlebell'))).toEqual([]);
+  });
+
+  it('writes the file while a check of that project deletes its folder', async () =>
+  {
+    const spec = await createNestedSpecProject();
+    const checkFolderPath = join(spec.projectFolderPath, '.rattlebell/check-a1b2c3');
+
+    await writeFolderFiles(checkFolderPath, { 'project/Rattle.json': '{}' });
+    vi.mocked(readdir).mockImplementation(async (folderPath, options) =>
+    {
+      const entries = await actualFileSystem.readdir(folderPath, options);
+
+      if (entries.some((entry) => entry.parentPath.startsWith(checkFolderPath)))
+      {
+        throw Object.assign(new Error('The folder is gone.'), { code: 'ENOENT' });
+      }
+
+      return entries;
+    });
+
+    expect(getSpecValue(await saveRattleManifestFile(spec))).toEqual({ kind: 'written' });
   });
 
   it('leaves the manifest and the folders as they were when the sources of a package cannot be read', async () =>

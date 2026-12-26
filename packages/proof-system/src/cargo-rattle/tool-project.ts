@@ -133,9 +133,14 @@ const toolRootFilePaths = ['src/lib.rt', 'src/lib.rs', 'src/main.rt', 'src/main.
 
 const bazelFileNames = ['build', 'build.bazel', 'module.bazel', 'repo.bazel', 'workspace', 'workspace.bazel'];
 
+const getFileName = (relativePath: string): string =>
+{
+  return relativePath.slice(relativePath.lastIndexOf('/') + 1);
+};
+
 const isBazelFilePath = (relativePath: string): boolean =>
 {
-  const fileName = relativePath.slice(relativePath.lastIndexOf('/') + 1).toLowerCase();
+  const fileName = getFileName(relativePath).toLowerCase();
 
   return bazelFileNames.includes(fileName) || fileName.endsWith('.bzl');
 };
@@ -143,20 +148,11 @@ const isBazelFilePath = (relativePath: string): boolean =>
 // Says whether a file of the package, by its path relative to it, belongs in the folder of its crate.
 export type SourcePathPredicate = (crate: Pick<ProofCrate, 'rootFilePath'>, relativePath: string) => boolean;
 
-const hasDotEntry = (relativePath: string): boolean =>
-{
-  return relativePath.split('/').some((entryName) => entryName.startsWith('.'));
-};
-
-// Beside the code stands any file, since the code can include it, but none a pack leaves out, which are those with a
-// name or a folder that starts with a dot. No second root file belongs there, since a package is one crate.
+// Beside the code stands any file, since the code can include it, but no second root file, since a package is one crate.
+// Of the other folders the tool takes each file unasked, so one whose name starts with a dot, such as a draft, stays out
+// there, as a pack leaves it out.
 export const isCrateSourcePath: SourcePathPredicate = (crate, relativePath) =>
 {
-  if (hasDotEntry(relativePath))
-  {
-    return false;
-  }
-
   if (toolRootFilePaths.includes(relativePath))
   {
     return relativePath === crate.rootFilePath;
@@ -168,6 +164,7 @@ export const isCrateSourcePath: SourcePathPredicate = (crate, relativePath) =>
   }
 
   return relativePath.endsWith('.antt')
+    && !getFileName(relativePath).startsWith('.')
     && logicFolderNames.some((folderName) => relativePath.startsWith(`${folderName}/`));
 };
 
