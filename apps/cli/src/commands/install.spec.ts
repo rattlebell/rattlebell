@@ -10,6 +10,8 @@ import type { CombinationRefusal } from '../resolve/version-refusals.ts';
 import type { AddResult } from './add.ts';
 import type { InstallCommandResult, InstallResult } from './install.ts';
 
+import '../testing/dependency-command-mocks.ts';
+
 import { countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
 import {
@@ -42,35 +44,11 @@ import { formatInstallSummary, installCommand } from './install.ts';
 import { removeCommand } from './remove.ts';
 import { updateCommand } from './update.ts';
 
-vi.mock('../lib/project.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeProjectModule;
-});
-vi.mock('../lib/lockfile.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLockfileModule;
-});
 vi.mock('../resolve/resolve.ts', async () =>
 {
   const kit = await import('../testing/dependency-commands.ts');
 
   return kit.fakeResolveModule;
-});
-vi.mock('../lib/links.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLinksModule;
-});
-vi.mock('../lib/rattle-manifest-file.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeRattleManifestFileModule;
 });
 
 const runInstall = (frozenLockfile: boolean | null, env: Record<string, string> = {}): Promise<

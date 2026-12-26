@@ -5,25 +5,27 @@ import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type {
   CompilerArchive,
-  CompilerArchiveKind,
   ImportedToolchain,
   ListedArchive,
   ListedToolchain,
 } from '@rattlebell/contract/listed-toolchains';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
-import type { Integrity } from '@rattlebell/contract/versions';
 import type { InstalledProofToolchain, InstalledToolchain } from '@rattlebell/proof-system/proof-system';
 
 import type { ReportCommandEvent } from '../command.ts';
 import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
 
 import { toArchiveStream } from '@rattlebell/archive/archive-stream';
-import { compilerArchiveNames } from '@rattlebell/archive/compiler-archive-rules';
-import { formatCompilerText, isSameCompiler } from '@rattlebell/contract/compilers';
+import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
-import { formatToolchainChoiceFix } from '../resolve/toolchain-lock.ts';
+import {
+  findIntegrityMismatchError,
+  findListedToolchain,
+  formatArchiveText,
+  formatToolchainChoiceFix,
+} from '../resolve/toolchain-lock.ts';
 
 export type ToolchainRegistry = Pick<RegistryClient, 'fetchCompilerArchive'> & {
   toolchains: Pick<RegistryClient['toolchains'], 'getToolchainList'>;
@@ -49,11 +51,6 @@ export type ProofToolchainInstall = {
   isProofKitDownloaded: boolean;
 };
 
-const formatArchiveText = (kind: CompilerArchiveKind, compiler: CompilerIdentity): string =>
-{
-  return `the ${compilerArchiveNames[kind]} of ${formatCompilerText(compiler)}`;
-};
-
 const buildToolchainNotListedError = (compiler: CompilerIdentity, listed: ListedToolchain[]): BellError =>
 {
   return {
@@ -61,29 +58,7 @@ const buildToolchainNotListedError = (compiler: CompilerIdentity, listed: Listed
     message: `The registry lists no toolchain of ${
       formatCompilerText(compiler)
     } at the commit ${compiler.commit} for ${compiler.target}, which ${LOCKFILE_FILE_NAME} locks.`,
-    fix: formatToolchainChoiceFix(listed, compiler.target),
-  };
-};
-
-// null when the registry lists the integrity the lockfile locks.
-const findIntegrityMismatchError = (params: {
-  // What the integrity is of, as the message names it.
-  lockedText: string;
-  lockedIntegrity: Integrity;
-  listedIntegrity: Integrity;
-}): BellError | null =>
-{
-  if (params.lockedIntegrity === params.listedIntegrity)
-  {
-    return null;
-  }
-
-  return {
-    code: 'integrity-mismatch',
-    message:
-      `${LOCKFILE_FILE_NAME} locks ${params.lockedText} with the integrity ${params.lockedIntegrity}, but the registry lists ${params.listedIntegrity}.`,
-    fix:
-      `Check where ${LOCKFILE_FILE_NAME} got its integrity; remove its toolchain entry only once you trust the registry, then run the command again.`,
+    fix: formatToolchainChoiceFix(listed),
   };
 };
 
@@ -122,26 +97,16 @@ const loadListedToolchain = async (
     return list;
   }
 
-  const listed = list.value.toolchains
-    .filter((toolchain) => toolchain.kind === 'imported')
-    .find((toolchain) => isSameCompiler(toolchain.compiler, locked.compiler));
+  const listed = findListedToolchain(list.value.toolchains, locked);
 
-  if (listed === undefined)
+  if (!listed.success)
   {
-    return { success: false, error: buildToolchainNotListedError(locked.compiler, list.value.toolchains) };
+    return listed;
   }
 
-  const mismatch = findIntegrityMismatchError({
-    lockedText: formatArchiveText('build', locked.compiler),
-    lockedIntegrity: locked.buildIntegrity,
-    listedIntegrity: listed.archives.build.integrity,
-  }) ?? findIntegrityMismatchError({
-    lockedText: `the compiler ${formatCompilerText(locked.compiler)}`,
-    lockedIntegrity: locked.compilerIntegrity,
-    listedIntegrity: listed.compilerIntegrity,
-  });
-
-  return mismatch === null ? { success: true, value: listed } : { success: false, error: mismatch };
+  return listed.value === null
+    ? { success: false, error: buildToolchainNotListedError(locked.compiler, list.value.toolchains) }
+    : { success: true, value: listed.value };
 };
 
 const getListedProofKit = (listed: ImportedToolchain, locked: LockedRelease): BellResult<ListedArchive> =>

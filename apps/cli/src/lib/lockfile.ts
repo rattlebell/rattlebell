@@ -1,13 +1,17 @@
 import { join } from 'node:path';
 
-import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain, LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { Overrides, ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import { compilerIdentitySchema, formatCompilerText } from '@rattlebell/contract/compilers';
-import { findLockfileFormatError, LOCKFILE_FILE_NAME, lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
+import { formatCompilerText } from '@rattlebell/contract/compilers';
+import {
+  findLockfileFormatError,
+  lockedCompilerToolchainSchema,
+  LOCKFILE_FILE_NAME,
+  lockfileFormat2Schema,
+} from '@rattlebell/contract/lockfile';
 import { getDirectDependencies, getEffectiveRange, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { listPackageEntries } from '@rattlebell/contract/names';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
@@ -96,17 +100,6 @@ const toCanonicalLockedPackage = (lockedPackage: LockedPackage): LockedPackage =
   }
 };
 
-const toCanonicalToolchain = (toolchain: LockedCompilerToolchain): LockedCompilerToolchain =>
-{
-  return {
-    // The schema answers the keys in its own order.
-    compiler: compilerIdentitySchema.parse(toolchain.compiler),
-    compilerIntegrity: toolchain.compilerIntegrity,
-    buildIntegrity: toolchain.buildIntegrity,
-    proofKitIntegrity: toolchain.proofKitIntegrity,
-  };
-};
-
 export const saveLockfile = (params: {
   projectFolderPath: string;
   lockfile: LockfileFormat2;
@@ -125,7 +118,8 @@ export const saveLockfile = (params: {
 
   if (params.lockfile.toolchain !== undefined)
   {
-    canonicalLockfile['toolchain'] = toCanonicalToolchain(params.lockfile.toolchain);
+    // The schema answers the keys in its own order.
+    canonicalLockfile['toolchain'] = lockedCompilerToolchainSchema.parse(params.lockfile.toolchain);
   }
 
   return saveJsonFile({
@@ -163,7 +157,6 @@ const findOverridesMismatch = (params: {
 const findToolchainMismatch = (params: {
   locked: LockedCompilerToolchain | null;
   pin: ProjectManifest['rattle'];
-  target: CompilerTarget;
 }): string | null =>
 {
   if (params.pin === null)
@@ -173,7 +166,7 @@ const findToolchainMismatch = (params: {
       : `it locks ${formatCompilerText(params.locked.compiler)}, but ${MANIFEST_FILE_NAME} pins no toolchain`;
   }
 
-  if (findLockedToolchain(params.locked, { pin: params.pin, target: params.target }) !== null)
+  if (findLockedToolchain(params.locked, params.pin) !== null)
   {
     return null;
   }
@@ -335,8 +328,6 @@ export const validateFrozenLockfile = (params: {
   lockfile: LockfileFormat2 | null;
   rootManifest: ProjectManifest;
   locals: Record<PackageName, LocalPackage>;
-  // What the toolchain of the project has to run on.
-  target: CompilerTarget;
 }): BellError | null =>
 {
   if (params.lockfile === null)
@@ -358,7 +349,6 @@ export const validateFrozenLockfile = (params: {
   const toolchainMismatch = findToolchainMismatch({
     locked: params.lockfile.toolchain ?? null,
     pin: params.rootManifest.rattle,
-    target: params.target,
   });
   const mismatches = [
     ...[toolchainMismatch, overridesMismatch].filter((mismatch) => mismatch !== null),

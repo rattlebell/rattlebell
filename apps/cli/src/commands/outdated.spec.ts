@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageVersion } from '@rattlebell/contract/package-document';
 
 import { rangeSchema } from '@rattlebell/contract/versions';
+
+import '../testing/dependency-command-mocks.ts';
 
 import type { OutdatedResult } from './outdated.ts';
 
@@ -30,25 +32,6 @@ import {
 } from '../testing/index-versions.ts';
 import { outdatedCommand } from './outdated.ts';
 import { updateCommand } from './update.ts';
-
-vi.mock('../lib/project.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeProjectModule;
-});
-vi.mock('../lib/lockfile.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLockfileModule;
-});
-vi.mock('../lib/links.ts', async () =>
-{
-  const kit = await import('../testing/dependency-commands.ts');
-
-  return kit.fakeLinksModule;
-});
 
 const runOutdated = (positionals: string[], env: Record<string, string> = {}): Promise<BellResult<OutdatedResult>> =>
 {
@@ -156,7 +139,7 @@ describe('outdatedCommand', () =>
     );
   });
 
-  it('writes nothing, also with CI set, and reads each index document once', async () =>
+  it('writes nothing, also with CI set, and reads each document once', async () =>
   {
     setUpMixedProject();
 

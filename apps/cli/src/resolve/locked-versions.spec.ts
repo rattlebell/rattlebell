@@ -73,7 +73,7 @@ const buildRefusedHttpError = (reasonText: string): BellError =>
 
 describe('listUnprovedLockedVersions', () =>
 {
-  it('lists each version the asked compiler did not prove,and each package whose document did not load', () =>
+  it('lists each version the asked compiler did not prove, and each package whose document did not load', () =>
   {
     const listed = listUnprovedLockedVersions({
       locked: [

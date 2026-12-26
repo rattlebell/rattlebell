@@ -15,7 +15,7 @@ import { UPDATE_FIX } from '@rattlebell/contract/site';
 import type { LocalPackage } from '../resolve/resolve.ts';
 
 import { getSpecError } from '../testing/bell-result.ts';
-import { SPEC_LOCKED_TOOLCHAIN, SPEC_PIN } from '../testing/project-crates.ts';
+import { SPEC_PIN, specLockedRelease } from '../testing/compiler-release.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadLockfile, saveLockfile, validateFrozenLockfile } from './lockfile.ts';
 
@@ -65,7 +65,6 @@ const validateFittingProjectWith = (params: {
     }),
     rootManifest: params.rootManifest ?? rootManifest,
     locals: Object.fromEntries(Object.entries(locals).map(([name, local]) => [packageNameSchema.parse(name), local])),
-    target: SPEC_LOCKED_TOOLCHAIN.compiler.target,
   });
 
   if (error === null)
@@ -217,7 +216,7 @@ describe('saveLockfile', () =>
   it('writes the toolchain last, its fields in the order of the schema, whatever the order it was given', async () =>
   {
     const folderPath = await createTemporaryFolder();
-    const { compiler, compilerIntegrity, buildIntegrity, proofKitIntegrity } = SPEC_LOCKED_TOOLCHAIN;
+    const { compiler, compilerIntegrity, buildIntegrity, proofKitIntegrity } = specLockedRelease;
     const shuffledToolchain: LockedCompilerToolchain = {
       proofKitIntegrity: proofKitIntegrity,
       buildIntegrity: buildIntegrity,
@@ -262,7 +261,6 @@ describe('validateFrozenLockfile', () =>
       lockfile: null,
       rootManifest: rootManifest,
       locals: {},
-      target: SPEC_LOCKED_TOOLCHAIN.compiler.target,
     });
 
     expect(error?.code).toBe('lockfile-frozen');
@@ -371,11 +369,11 @@ describe('validateFrozenLockfile', () =>
 describe('validateFrozenLockfile with a pinned compiler', () =>
 {
   const pinnedRootManifest = { ...rootManifest, rattle: SPEC_PIN };
-  const olderToolchain = { ...SPEC_LOCKED_TOOLCHAIN, compiler: buildSpecFoundationCompiler('0.1.0-preview.2') };
+  const olderToolchain = { ...specLockedRelease, compiler: buildSpecFoundationCompiler('0.1.0-preview.2') };
 
   it.each([
-    { title: 'the toolchain of the pin', toolchain: SPEC_LOCKED_TOOLCHAIN },
-    { title: 'a toolchain without a proof kit', toolchain: { ...SPEC_LOCKED_TOOLCHAIN, proofKitIntegrity: null } },
+    { title: 'the toolchain of the pin', toolchain: specLockedRelease },
+    { title: 'a toolchain without a proof kit', toolchain: { ...specLockedRelease, proofKitIntegrity: null } },
   ])('answers null for a lockfile that holds $title', (testCase) =>
   {
     expect(validateFittingProjectWith({ rootManifest: pinnedRootManifest, toolchain: testCase.toolchain })).toBeNull();

@@ -115,7 +115,7 @@ export const setUpSpecCompilerProject = async (params: {
   proofSystem: SpecProofSystem;
   // Left out, specAppManifest.
   projectManifest?: ProjectManifest;
-  // Left out, specAppLockfile with specLockedRelease.
+  // Left out, specAppLockfile.
   lockfile?: LockfileFormat2;
   host?: CommandContext['host'];
   env?: Record<string, string>;
@@ -134,7 +134,7 @@ export const setUpSpecCompilerProject = async (params: {
 
   arrangeSpecInstalledProject({
     projectFolderPath: projectFolderPath,
-    lockfile: params.lockfile ?? { ...specAppLockfile, toolchain: specLockedRelease },
+    lockfile: params.lockfile ?? specAppLockfile,
     ...(params.projectManifest === undefined ? {} : { projectManifest: params.projectManifest }),
   });
 

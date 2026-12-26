@@ -1,7 +1,7 @@
 import type { CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
-import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 
 import type { CommandContext } from '../command.ts';
 
@@ -10,8 +10,8 @@ import {
   findNewestToolchainPin,
   formatToolchainChoiceFix,
   lockListedToolchain,
+  NO_TOOLCHAIN_LISTED_TEXT,
 } from '../resolve/toolchain-lock.ts';
-import { HOST_COMPILER_TARGET } from '../toolchain/host.ts';
 
 export type LoadToolchains = () => Promise<BellResult<ListedToolchain[]>>;
 
@@ -38,20 +38,15 @@ export const buildRunToolchainLoader = (context: CommandContext): LoadToolchains
 };
 
 // The toolchain entry a lockfile takes for the pin: the locked one while the pin picks it, else the one the registry
-// lists, which is read only then. null for a project without a pin. It downloads no archive.
+// lists, which is read only then. It downloads no archive.
 export const loadToolchainEntry = async (params: {
-  pin: CompilerPin | null;
-  lockfile: LockfileFormat2 | null;
+  pin: CompilerPin;
+  // Of the project, for whichever pin.
+  locked: LockedCompilerToolchain | null;
   loadToolchains: LoadToolchains;
-}): Promise<BellResult<LockedCompilerToolchain | null>> =>
+}): Promise<BellResult<LockedCompilerToolchain>> =>
 {
-  if (params.pin === null)
-  {
-    return { success: true, value: null };
-  }
-
-  const wanted = { pin: params.pin, target: HOST_COMPILER_TARGET };
-  const locked = findLockedToolchain(params.lockfile?.toolchain ?? null, wanted);
+  const locked = findLockedToolchain(params.locked, params.pin);
 
   if (locked !== null)
   {
@@ -60,10 +55,10 @@ export const loadToolchainEntry = async (params: {
 
   const toolchains = await params.loadToolchains();
 
-  return toolchains.success ? lockListedToolchain(toolchains.value, wanted) : toolchains;
+  return toolchains.success ? lockListedToolchain(toolchains.value, params.pin) : toolchains;
 };
 
-// The pin a project takes in place of a commit alone, which names no release.
+// The pin of a project that names no release.
 export const loadNewestPin = async (loadToolchains: LoadToolchains): Promise<BellResult<CompilerPin>> =>
 {
   const toolchains = await loadToolchains();
@@ -73,7 +68,7 @@ export const loadNewestPin = async (loadToolchains: LoadToolchains): Promise<Bel
     return toolchains;
   }
 
-  const pin = findNewestToolchainPin(toolchains.value, HOST_COMPILER_TARGET);
+  const pin = findNewestToolchainPin(toolchains.value);
 
   if (pin === null)
   {
@@ -81,8 +76,8 @@ export const loadNewestPin = async (loadToolchains: LoadToolchains): Promise<Bel
       success: false,
       error: {
         code: 'toolchain-not-found',
-        message: `The registry lists no toolchain that bell can install for ${HOST_COMPILER_TARGET}.`,
-        fix: formatToolchainChoiceFix(toolchains.value, HOST_COMPILER_TARGET),
+        message: NO_TOOLCHAIN_LISTED_TEXT,
+        fix: formatToolchainChoiceFix(toolchains.value),
       },
     };
   }

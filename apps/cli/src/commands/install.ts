@@ -1,6 +1,6 @@
 import type { CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { LockedCompilerToolchain, LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
@@ -48,7 +48,6 @@ import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
 import { resolveDependencies } from '../resolve/resolve.ts';
 import { formatRefusedVersions, formatVersionRefusal, isCombinationRefusal } from '../resolve/version-refusals.ts';
-import { HOST_COMPILER_TARGET } from '../toolchain/host.ts';
 import { buildRunToolchainLoader, loadNewestPin, loadToolchainEntry } from './toolchain-entry.ts';
 
 // What the lockfile cannot say of an install stands beside its packages: a registry package outside downloaded was
@@ -92,16 +91,12 @@ type InstallPlan = ProjectFilesPlan & {
 
 const TARBALL_FETCH_CONCURRENCY = 8;
 
-// Of files that count as they stand.
-export const emptyProjectMove: ProjectMove = { oldPin: null, hasOldLockfile: false };
-
 const planFrozenInstall = (inputs: InstallInputs): BellResult<InstallPlan> =>
 {
   const error = validateFrozenLockfile({
     lockfile: inputs.lockfile,
     rootManifest: inputs.draft,
     locals: inputs.locals,
-    target: HOST_COMPILER_TARGET,
   });
 
   if (error !== null)
@@ -146,24 +141,24 @@ export const planResolvedInstall = async (params: {
   context: CommandContext;
   loadDocument: LoadDocument;
   loadToolchains: LoadToolchains;
-  inputs: InstallInputs;
+  // The manifest the install writes, which may differ from the one of the project.
+  manifest: ProjectManifest;
+  lockfile: LockfileFormat2 | null;
+  // The path dependencies of the manifest.
+  locals: Record<PackageName, LocalPackage>;
   // The names that may move off their locks.
   released: Set<PackageName>;
 }): Promise<BellResult<InstallPlan>> =>
 {
-  const manifest = await loadMovedDraft(params.inputs, params.loadToolchains);
-
-  if (!manifest.success)
-  {
-    return manifest;
-  }
-
+  const pin = params.manifest.rattle;
   // Settled before the resolution, because its compiler judges the versions.
-  const toolchain = await loadToolchainEntry({
-    pin: manifest.value.rattle,
-    lockfile: params.inputs.lockfile,
-    loadToolchains: params.loadToolchains,
-  });
+  const toolchain: BellResult<LockedCompilerToolchain | null> = pin === null
+    ? { success: true, value: null }
+    : await loadToolchainEntry({
+      pin: pin,
+      locked: params.lockfile?.toolchain ?? null,
+      loadToolchains: params.loadToolchains,
+    });
 
   if (!toolchain.success)
   {
@@ -173,12 +168,12 @@ export const planResolvedInstall = async (params: {
   params.context.report({ kind: 'activity', label: 'Resolving dependencies', progress: null });
 
   const resolution = await resolveDependencies({
-    root: manifest.value,
+    root: params.manifest,
     compiler: toolchain.value?.compiler ?? null,
-    locals: params.inputs.locals,
+    locals: params.locals,
     loadDocument: params.loadDocument,
     now: params.context.now(),
-    locked: params.inputs.lockfile,
+    locked: params.lockfile,
     released: params.released,
   });
 
@@ -194,7 +189,7 @@ export const planResolvedInstall = async (params: {
     lockfile.toolchain = toolchain.value;
   }
 
-  const previousPackages = params.inputs.lockfile?.packages ?? {};
+  const previousPackages = params.lockfile?.packages ?? {};
   const isNewRegistryLock = (name: PackageName): boolean =>
   {
     const tookVersion = findRegistryVersion(findPackageEntry(lockfile.packages, name));
@@ -222,7 +217,7 @@ export const planResolvedInstall = async (params: {
   return {
     success: true,
     value: {
-      manifest: manifest.value,
+      manifest: params.manifest,
       lockfile: lockfile,
       passedOver: passedOver,
     },
@@ -396,13 +391,15 @@ const loadLockedVersionReport = async (params: {
 {
   params.context.report({ kind: 'activity', label: 'Checking the locked versions', progress: null });
 
-  const { manifest, lockfile } = params.plan;
-  const answered = await loadAnsweredLockedVersions({ loadDocument: params.loadDocument, lockfile: lockfile });
+  const answered = await loadAnsweredLockedVersions({
+    loadDocument: params.loadDocument,
+    lockfile: params.plan.lockfile,
+  });
 
   return buildLockedVersionReport({
     locked: answered,
-    root: manifest,
-    compiler: lockfile.toolchain?.compiler ?? null,
+    root: params.plan.manifest,
+    compiler: params.plan.lockfile.toolchain?.compiler ?? null,
   });
 };
 
@@ -412,7 +409,9 @@ const loadUnmovedProjectFiles: LoadInstallFiles = async (projectFolderPath) =>
 {
   const files = await loadProjectFiles(projectFolderPath);
 
-  return files.success ? { success: true, value: { ...files.value, move: emptyProjectMove } } : files;
+  return files.success
+    ? { success: true, value: { ...files.value, move: { oldPin: null, hasOldLockfile: false } } }
+    : files;
 };
 
 const loadInstallInputs = async (params: {
@@ -481,13 +480,22 @@ export const installProject = async (params: {
     },
     prepareUpdate: async (inputs): Promise<BellResult<CheckedInstallPlan>> =>
     {
-      const plan = await params.planInstall(inputs, (released) =>
+      const plan = await params.planInstall(inputs, async (released) =>
       {
+        const manifest = await loadMovedDraft(inputs, loadToolchains);
+
+        if (!manifest.success)
+        {
+          return manifest;
+        }
+
         return planResolvedInstall({
           context: params.context,
           loadDocument: loadDocument,
           loadToolchains: loadToolchains,
-          inputs: inputs,
+          manifest: manifest.value,
+          lockfile: inputs.lockfile,
+          locals: inputs.locals,
           released: released,
         });
       });

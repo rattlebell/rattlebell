@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CompilerIdentity } from '@rattlebell/contract/compilers';
+import type { CompilerIdentity, CompilerPin } from '@rattlebell/contract/compilers';
 import type { ListedArchive, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 
@@ -8,21 +8,27 @@ import { compilerPinSchema } from '@rattlebell/contract/compilers';
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 import {
   buildSpecImportedToolchain,
-  buildSpecToolchainBuild,
+  buildSpecIntegrity,
   SPEC_BUILD_ARCHIVE,
   SPEC_COMPILER_INTEGRITY,
   SPEC_PROOF_KIT_ARCHIVE,
+  specBuiltToolchain,
 } from '@rattlebell/contract/listed-toolchains.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { findLockedToolchain, lockListedToolchain } from './toolchain-lock.ts';
+import {
+  addListedProofKit,
+  findLockedToolchain,
+  listPinnableToolchains,
+  lockListedToolchain,
+} from './toolchain-lock.ts';
 
 const olderCompiler = buildSpecFoundationCompiler('0.1.0-preview.2', 'a'.repeat(40));
 const newerCompiler = buildSpecFoundationCompiler();
 
-const buildSpecWanted = (version: string): Parameters<typeof findLockedToolchain>[1] =>
+const buildSpecPin = (version: string): CompilerPin =>
 {
-  return { pin: compilerPinSchema.parse(`rattle-foundation@${version}`), target: 'x86_64-linux' };
+  return compilerPinSchema.parse(`rattle-foundation@${version}`);
 };
 
 const buildSpecLocked = (compiler: CompilerIdentity): LockedCompilerToolchain =>
@@ -49,13 +55,7 @@ const buildSpecListed = (
 
 const buildSpecBuilt = (compiler: CompilerIdentity): ListedToolchain =>
 {
-  return {
-    kind: 'built',
-    compiler: compiler,
-    archive: SPEC_BUILD_ARCHIVE,
-    builds: [buildSpecToolchainBuild('first'), buildSpecToolchainBuild('second')],
-    verifiedAt: '2026-12-21T10:00:00.000Z',
-  };
+  return { ...specBuiltToolchain, compiler: compiler };
 };
 
 describe('findLockedToolchain', () =>
@@ -68,7 +68,7 @@ describe('findLockedToolchain', () =>
     { title: 'none without a locked entry', locked: null, version: '0.1.0-preview.2', expected: null },
   ])('answers $title', (testCase) =>
   {
-    expect(findLockedToolchain(testCase.locked, buildSpecWanted(testCase.version))).toBe(testCase.expected);
+    expect(findLockedToolchain(testCase.locked, buildSpecPin(testCase.version))).toBe(testCase.expected);
   });
 });
 
@@ -78,7 +78,7 @@ describe('lockListedToolchain', () =>
   {
     const toolchains = [buildSpecListed(newerCompiler), buildSpecListed(olderCompiler)];
 
-    expect(getSpecValue(lockListedToolchain(toolchains, buildSpecWanted('0.1.0-preview.2')))).toEqual(
+    expect(getSpecValue(lockListedToolchain(toolchains, buildSpecPin('0.1.0-preview.2')))).toEqual(
       buildSpecLocked(olderCompiler),
     );
   });
@@ -87,7 +87,7 @@ describe('lockListedToolchain', () =>
   {
     const toolchains = [buildSpecListed(newerCompiler, null)];
 
-    expect(getSpecValue(lockListedToolchain(toolchains, buildSpecWanted('0.1.0-preview.3')))).toEqual({
+    expect(getSpecValue(lockListedToolchain(toolchains, buildSpecPin('0.1.0-preview.3')))).toEqual({
       ...buildSpecLocked(newerCompiler),
       proofKitIntegrity: null,
     });
@@ -105,7 +105,7 @@ describe('lockListedToolchain', () =>
     },
   ])('names the newest installable release for a pin that $title', (testCase) =>
   {
-    expect(getSpecError(lockListedToolchain(testCase.toolchains, buildSpecWanted('0.1.0-preview.9')))).toEqual({
+    expect(getSpecError(lockListedToolchain(testCase.toolchains, buildSpecPin('0.1.0-preview.9')))).toEqual({
       code: 'toolchain-not-found',
       message:
         'The registry lists no toolchain rattle-foundation@0.1.0-preview.9 that bell can install for x86_64-linux.',
@@ -118,11 +118,77 @@ describe('lockListedToolchain', () =>
   {
     const toolchains = [buildSpecBuilt(newerCompiler)];
 
-    expect(getSpecError(lockListedToolchain(toolchains, buildSpecWanted('0.1.0-preview.3')))).toEqual({
+    expect(getSpecError(lockListedToolchain(toolchains, buildSpecPin('0.1.0-preview.3')))).toEqual({
       code: 'toolchain-not-found',
       message:
         'The registry lists no toolchain rattle-foundation@0.1.0-preview.3 that bell can install for x86_64-linux.',
       fix: 'Run the command again once `bell toolchain ls` lists a toolchain.',
     });
+  });
+});
+
+describe('listPinnableToolchains', () =>
+{
+  const otherCommit = buildSpecListed(buildSpecFoundationCompiler('0.1.0-preview.3', 'b'.repeat(40)));
+  const toolchains = [
+    buildSpecBuilt(buildSpecFoundationCompiler('0.1.0-preview.9')),
+    otherCommit,
+    buildSpecListed(newerCompiler),
+    buildSpecListed(olderCompiler),
+  ];
+
+  it.each([
+    { title: 'the first commit of a version', locked: null, first: otherCommit.compiler },
+    { title: 'the commit the project locks', locked: buildSpecLocked(newerCompiler), first: newerCompiler },
+    {
+      title: 'the first commit where the project locks another version',
+      locked: buildSpecLocked(olderCompiler),
+      first: otherCommit.compiler,
+    },
+  ])('lists each pin once, in the order of the list, by $title', (testCase) =>
+  {
+    const listed = listPinnableToolchains(toolchains, testCase.locked);
+
+    expect(listed.map((entry) => [entry.pin, entry.toolchain.compiler])).toEqual([
+      ['rattle-foundation@0.1.0-preview.3', testCase.first],
+      ['rattle-foundation@0.1.0-preview.2', olderCompiler],
+    ]);
+  });
+});
+
+describe('addListedProofKit', () =>
+{
+  const locked: LockedCompilerToolchain = { ...buildSpecLocked(newerCompiler), proofKitIntegrity: null };
+
+  it.each([
+    {
+      title: 'takes the kit listed for the locked build',
+      toolchains: [buildSpecListed(newerCompiler)],
+      expected: buildSpecLocked(newerCompiler),
+    },
+    {
+      title: 'keeps the entry while no kit is listed',
+      toolchains: [buildSpecListed(newerCompiler, null)],
+      expected: locked,
+    },
+    {
+      title: 'keeps the entry when the list holds another compiler alone',
+      toolchains: [buildSpecListed(olderCompiler)],
+      expected: locked,
+    },
+  ])('$title', (testCase) =>
+  {
+    expect(getSpecValue(addListedProofKit(locked, testCase.toolchains))).toEqual(testCase.expected);
+  });
+
+  it.each([
+    { title: 'build', changed: { ...locked, buildIntegrity: buildSpecIntegrity('x') } },
+    { title: 'compiler', changed: { ...locked, compilerIntegrity: buildSpecIntegrity('x') } },
+  ])('answers integrity-mismatch for a locked $title the registry lists with another integrity', (testCase) =>
+  {
+    const error = getSpecError(addListedProofKit(testCase.changed, [buildSpecListed(newerCompiler)]));
+
+    expect(error.code).toBe('integrity-mismatch');
+    expect(error.message).toContain(buildSpecIntegrity('x'));
   });
 });

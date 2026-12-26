@@ -8,8 +8,6 @@ import type { Integrity, Range, Version } from '@rattlebell/contract/versions';
 
 import { createHash } from 'node:crypto';
 
-import { compilerPinSchema } from '@rattlebell/contract/compilers';
-import { SPEC_FOUNDATION_VERSION } from '@rattlebell/contract/compilers.fixtures';
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { getDirectDependencies, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -41,7 +39,7 @@ import { createPackageStore } from '../lib/store.ts';
 import { parseJsonValue } from '../resolve/json-text.ts';
 import { findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
-import { specListedRelease, specLockedRelease } from './compiler-release.ts';
+import { SPEC_PIN, specListedRelease, specLockedRelease } from './compiler-release.ts';
 import { buildSpecAcceptedCheck, buildSpecIndexDocumentFromVersions, buildSpecIndexVersion } from './index-versions.ts';
 
 type SpecWrite = 'record' | 'manifest' | 'lockfile' | 'package' | 'links' | 'rattle-manifest';
@@ -140,7 +138,7 @@ export const buildSpecPinnedManifest = (
 {
   return {
     ...buildSpecManifest(dependencies, waivingLists),
-    rattle: compilerPinSchema.parse(`rattle-foundation@${SPEC_FOUNDATION_VERSION}`),
+    rattle: SPEC_PIN,
   };
 };
 
@@ -530,10 +528,7 @@ export const fakeLockfileModule: typeof LockfileModule = {
 
     const pin = params.rootManifest.rattle;
 
-    if (
-      pin !== null
-      && findLockedToolchain(params.lockfile.toolchain ?? null, { pin: pin, target: params.target }) === null
-    )
+    if (pin !== null && findLockedToolchain(params.lockfile.toolchain ?? null, pin) === null)
     {
       return buildFrozenError('The lockfile holds no toolchain of the pin.');
     }
