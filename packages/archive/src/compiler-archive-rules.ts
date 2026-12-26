@@ -43,19 +43,21 @@ export const buildServedArchiveFixFormatter = (params: {
   };
 };
 
-const isProofKitPath = (entryPath: string): boolean =>
+const isAtOrBelowPath = (entryPath: string, path: string): boolean =>
 {
-  return `${entryPath}/`.startsWith(`${RELEASE_PROOF_KIT_FOLDER_PATH}/`);
+  return `${entryPath}/`.startsWith(`${path}/`);
 };
 
 const findBuildEntryFault = (entry: ArchiveEntry): string | null =>
 {
-  if (isProofKitPath(entry.path))
+  if (isAtOrBelowPath(entry.path, RELEASE_PROOF_KIT_FOLDER_PATH))
   {
     return `it stands in ${RELEASE_PROOF_KIT_FOLDER_PATH}/, which the proof kit alone holds`;
   }
 
-  if (entry.path === RELEASE_COMPILER_PATH && (entry.kind !== 'file' || !entry.isExecutable))
+  const isCompiler = entry.path === RELEASE_COMPILER_PATH && entry.kind === 'file' && entry.isExecutable;
+
+  if (isAtOrBelowPath(entry.path, RELEASE_COMPILER_PATH) && !isCompiler)
   {
     return `the compiler ${RELEASE_COMPILER_PATH} is no executable file`;
   }
@@ -65,14 +67,24 @@ const findBuildEntryFault = (entry: ArchiveEntry): string | null =>
 
 const findProofKitEntryFault = (entry: ArchiveEntry): string | null =>
 {
-  return isProofKitPath(entry.path)
-    ? null
-    : `it stands outside ${RELEASE_PROOF_KIT_FOLDER_PATH}/, the one folder a proof kit holds`;
+  if (!isAtOrBelowPath(entry.path, RELEASE_PROOF_KIT_FOLDER_PATH))
+  {
+    return `it stands outside ${RELEASE_PROOF_KIT_FOLDER_PATH}/, the one folder a proof kit holds`;
+  }
+
+  if (entry.path === RELEASE_PROOF_KIT_FOLDER_PATH && entry.kind !== 'directory')
+  {
+    return `${RELEASE_PROOF_KIT_FOLDER_PATH} is no folder`;
+  }
+
+  return null;
 };
 
-// The two archives of a compiler release, by the kind the registry names each. Both unpack into one folder, which is
-// then the release as its publisher packed it, so no path may stand in both; the integrity a project locks decides
-// everything else, since the next release may hold other files.
+type CompilerArchiveKind = 'build' | 'proof-kit';
+
+// The two archives of a compiler release. Both unpack into one folder, which is then the release as its publisher
+// packed it, so no path may stand in both; the integrity a project locks decides everything else, since the next
+// release may hold other files.
 export const compilerArchiveRules = {
   build: {
     compression: 'zstd',
@@ -96,4 +108,4 @@ export const compilerArchiveRules = {
     },
     formatFix: buildServedArchiveFixFormatter({ archiveKind: 'proof kit', fallback: OTHER_RELEASE_FALLBACK }),
   },
-} as const satisfies Record<string, ArchiveRules>;
+} as const satisfies Record<CompilerArchiveKind, ArchiveRules>;

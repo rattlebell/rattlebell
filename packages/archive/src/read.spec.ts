@@ -7,7 +7,7 @@ import { ARCHIVE_COMPRESSED_MAX_BYTES } from '@rattlebell/contract/limits';
 
 import {
   buildCountingSource,
-  buildFileEntryBlocks,
+  buildFixtureEntryBlocks,
   buildGzipTarball,
   buildPaxSizeBlock,
   buildRawGzipTarball,
@@ -342,7 +342,7 @@ describe('readArchiveFile', () =>
       blocks: [
         buildPaxSizeBlock({ sizeBytes: 1, isGlobal: true }),
         buildPaxSizeBlock({ sizeBytes: 64 * 1024, isGlobal: false }),
-        ...buildFileEntryBlocks({ path: 'big.md', body: Buffer.alloc(64 * 1024, 'a') }),
+        ...buildFixtureEntryBlocks({ path: 'big.md', type: 'File', mode: 0o644, body: 'a'.repeat(64 * 1024) }),
       ],
     });
 

@@ -291,41 +291,123 @@ describe('checkCompressedArchiveSize', () =>
   });
 });
 
-describe('compilerArchiveRules', () =>
+type EntryCase = [entryPath: string, kind: ArchiveEntryKind, isExecutable: boolean];
+
+type ServedArchive = {
+  name: string;
+  rules: ArchiveRules;
+  held: EntryCase[];
+  refused: EntryCase[];
+  // What the fix of every refused entry holds.
+  fixTexts: string[];
+};
+
+const servedArchives: ServedArchive[] = [
+  {
+    name: 'toolchainArchiveRules',
+    rules: toolchainArchiveRules,
+    held: [
+      ['build/rattle', 'file', true],
+      ['LICENSE', 'file', false],
+      ['NOTICE', 'file', false],
+      ['library/core/lib.rt', 'file', false],
+      ['build/', 'directory', false],
+      ['library/', 'directory', false],
+      ['library/core/', 'directory', false],
+    ],
+    refused: [
+      ['build/rattle', 'link', true],
+      ['build/rattle', 'file', false],
+      ['library/run.sh', 'file', true],
+      ['LICENSE', 'file', true],
+      ['README.md', 'file', false],
+      ['build/other', 'file', true],
+      ['bin/', 'directory', false],
+      ['library/../x', 'file', false],
+    ],
+    fixTexts: ['report the toolchain', 'RATTLE_HOME'],
+  },
+  {
+    name: 'proofKitArchiveRules',
+    rules: proofKitArchiveRules,
+    held: [
+      ['build/', 'directory', false],
+      ['build/checked/', 'directory', false],
+      ['build/checked/core/proof.json', 'file', false],
+      ['build/checked/core/proof.json', 'file', true],
+      ['tools/run.sh', 'file', true],
+      ['MODULE.bazel', 'file', false],
+    ],
+    refused: [
+      ['build/rattle', 'file', true],
+      ['build/rattle', 'file', false],
+      ['build/out.o', 'file', false],
+      ['build/cache/', 'directory', false],
+    ],
+    fixTexts: ['report the proof kit', 'bell check runs with RATTLE_HOME set to a checkout'],
+  },
+  {
+    name: 'compilerArchiveRules.build',
+    rules: compilerArchiveRules.build,
+    held: [
+      ['rattle', 'file', true],
+      ['cargo-rattle', 'file', true],
+      ['VERSION', 'file', false],
+      ['std/', 'directory', false],
+      ['std/core.rts', 'sibling-link', true],
+      ['provenance.json', 'file', false],
+    ],
+    refused: [
+      ['rattle', 'file', false],
+      ['rattle', 'sibling-link', true],
+      ['rattle/', 'directory', false],
+      ['rattle/x', 'file', false],
+      ['prove/', 'directory', false],
+      ['prove/linux_logic.hashes', 'file', false],
+      ['std/core.rts', 'link', true],
+    ],
+    fixTexts: ['report the toolchain', 'meanwhile, pin another release that `bell toolchain ls` lists.'],
+  },
+  {
+    name: "compilerArchiveRules['proof-kit']",
+    rules: compilerArchiveRules['proof-kit'],
+    held: [
+      ['prove/', 'directory', false],
+      ['prove', 'directory', false],
+      ['prove/linux_logic.hashes', 'file', false],
+    ],
+    refused: [
+      ['rattle', 'file', true],
+      ['provenance.json', 'file', false],
+      ['prove', 'file', false],
+      ['prove/core.rts', 'sibling-link', true],
+    ],
+    fixTexts: ['report the proof kit', 'meanwhile, pin another release that `bell toolchain ls` lists.'],
+  },
+];
+
+describe.each(servedArchives)('$name', (archive) =>
 {
-  it.each<['build' | 'proof-kit', string, ArchiveEntryKind, boolean]>([
-    ['build', 'rattle', 'file', true],
-    ['build', 'cargo-rattle', 'file', true],
-    ['build', 'VERSION', 'file', false],
-    ['build', 'std/', 'directory', false],
-    ['build', 'std/core.rts', 'sibling-link', true],
-    ['build', 'provenance.json', 'file', false],
-    ['proof-kit', 'prove/', 'directory', false],
-    ['proof-kit', 'prove', 'directory', false],
-    ['proof-kit', 'prove/linux_logic.hashes', 'file', false],
-  ])('passes in a %s archive "%s" of kind %s, executable %s', (archiveKind, entryPath, kind, isExecutable) =>
+  it.each(archive.held)('passes "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
   {
     const entry = buildEntry(entryPath, kind, isExecutable);
 
-    expect(checkArchiveEntry(entry, emptyTotals, compilerArchiveRules[archiveKind])).toBeNull();
+    expect(checkArchiveEntry(entry, emptyTotals, archive.rules)).toBeNull();
   });
 
-  it.each<['build' | 'proof-kit', string, ArchiveEntryKind, boolean]>([
-    ['build', 'rattle', 'file', false],
-    ['build', 'rattle', 'sibling-link', true],
-    ['build', 'prove/', 'directory', false],
-    ['build', 'prove/linux_logic.hashes', 'file', false],
-    ['build', 'std/core.rts', 'link', true],
-    ['proof-kit', 'rattle', 'file', true],
-    ['proof-kit', 'provenance.json', 'file', false],
-    ['proof-kit', 'prove/core.rts', 'sibling-link', true],
-  ])('refuses in a %s archive "%s" of kind %s, executable %s', (archiveKind, entryPath, kind, isExecutable) =>
+  it.each(archive.refused)('refuses "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
   {
     const entry = buildEntry(entryPath, kind, isExecutable);
-    const error = checkArchiveEntry(entry, emptyTotals, compilerArchiveRules[archiveKind]);
+    const error = checkArchiveEntry(entry, emptyTotals, archive.rules);
 
     expect(error?.code).toBe('archive-entry-refused');
-    expect(error?.fix).toContain('meanwhile, pin another release that `bell toolchain ls` lists.');
+
+    for (const fixText of archive.fixTexts)
+    {
+      expect(error?.fix).toContain(fixText);
+    }
+
+    expect(error?.fix).not.toContain('repack');
   });
 });
 
@@ -335,41 +417,6 @@ describe('toolchainArchiveRules', () =>
     ...toolchainArchiveRules,
     limits: { compressedMaxBytes: 10, unpackedMaxBytes: 4, entryMaxCount: 1 },
   };
-
-  it.each<[string, ArchiveEntryKind, boolean]>([
-    ['build/rattle', 'file', true],
-    ['LICENSE', 'file', false],
-    ['NOTICE', 'file', false],
-    ['library/core/lib.rt', 'file', false],
-    ['build/', 'directory', false],
-    ['library/', 'directory', false],
-    ['library/core/', 'directory', false],
-  ])('passes "%s" of kind %s', (entryPath, kind, isExecutable) =>
-  {
-    const entry = buildEntry(entryPath, kind, isExecutable);
-
-    expect(checkArchiveEntry(entry, emptyTotals, toolchainArchiveRules)).toBeNull();
-  });
-
-  it.each<[string, ArchiveEntryKind, boolean]>([
-    ['build/rattle', 'link', true],
-    ['build/rattle', 'file', false],
-    ['library/run.sh', 'file', true],
-    ['LICENSE', 'file', true],
-    ['README.md', 'file', false],
-    ['build/other', 'file', true],
-    ['bin/', 'directory', false],
-    ['library/../x', 'file', false],
-  ])('refuses "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
-  {
-    const entry = buildEntry(entryPath, kind, isExecutable);
-    const error = checkArchiveEntry(entry, emptyTotals, toolchainArchiveRules);
-
-    expect(error?.code).toBe('archive-entry-refused');
-    expect(error?.fix).toContain('report the toolchain');
-    expect(error?.fix).toContain('RATTLE_HOME');
-    expect(error?.fix).not.toContain('repack');
-  });
 
   it('refuses by the entry count, the unpacked size, and the compressed size of its limits', () =>
   {
@@ -386,35 +433,6 @@ describe('toolchainArchiveRules', () =>
 
 describe('proofKitArchiveRules', () =>
 {
-  it.each<[string, ArchiveEntryKind, boolean]>([
-    ['build/', 'directory', false],
-    ['build/checked/', 'directory', false],
-    ['build/checked/core/proof.json', 'file', false],
-    ['build/checked/core/proof.json', 'file', true],
-    ['tools/run.sh', 'file', true],
-    ['MODULE.bazel', 'file', false],
-  ])('passes "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
-  {
-    const entry = buildEntry(entryPath, kind, isExecutable);
-
-    expect(checkArchiveEntry(entry, emptyTotals, proofKitArchiveRules)).toBeNull();
-  });
-
-  it.each<[string, ArchiveEntryKind, boolean]>([
-    ['build/rattle', 'file', true],
-    ['build/rattle', 'file', false],
-    ['build/out.o', 'file', false],
-    ['build/cache/', 'directory', false],
-  ])('refuses "%s" of kind %s, executable %s', (entryPath, kind, isExecutable) =>
-  {
-    const entry = buildEntry(entryPath, kind, isExecutable);
-    const error = checkArchiveEntry(entry, emptyTotals, proofKitArchiveRules);
-
-    expect(error?.code).toBe('archive-entry-refused');
-    expect(error?.fix).toContain('report the proof kit');
-    expect(error?.fix).toContain('bell check runs with RATTLE_HOME set to a checkout');
-  });
-
   it('writes the fix of a kit that lacks paths a verified build needs', () =>
   {
     expect(proofKitArchiveRules.formatFix({ kind: 'entries-missing', entryPaths: ['MODULE.bazel'] })).toBe(

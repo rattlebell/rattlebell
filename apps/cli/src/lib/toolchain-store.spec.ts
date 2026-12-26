@@ -15,8 +15,8 @@ import type { Integrity } from '@rattlebell/contract/versions';
 import type { FreeDiskBytesLoader } from './unpacked-archive-store.ts';
 
 import {
-  buildProofKitArchive,
   buildToolchainTarball,
+  buildZstdArchive,
   PROOF_KIT_FIXTURE_ENTRIES,
   sumFixtureFileBodyBytes,
   TOOLCHAIN_FIXTURE_ENTRIES,
@@ -134,18 +134,21 @@ describe('createToolchainStore', () =>
     expect(await readdir(join(rootFolderPath, 'x86_64-linux', TOOLCHAIN_KEY.rattle))).toEqual([]);
   });
 
-  it.each<{ title: string; extraEntry: ArchiveFixtureEntry; }>([
+  it.each<{ title: string; extraEntry: ArchiveFixtureEntry; cause: string; }>([
     {
       title: 'an executable file under library/',
       extraEntry: { path: 'library/core/tool.rt', type: 'File', mode: 0o755, body: 'fn tool() {}' },
+      cause: 'only the compiler of a toolchain may be executable',
     },
     {
       title: 'a link',
-      extraEntry: { path: 'library/core/link.rt', type: 'SymbolicLink', mode: 0o777, body: '' },
+      extraEntry: { path: 'library/core/link.rt', type: 'SymbolicLink', mode: 0o777, body: 'lib.rt' },
+      cause: 'it is neither a regular file nor a directory',
     },
     {
       title: 'a path outside the allowlist',
       extraEntry: { path: 'share/doc.txt', type: 'File', mode: 0o644, body: 'doc' },
+      cause: 'its path is outside the allowlist of a toolchain',
     },
   ])('refuses an archive with $title and leaves no folder', async (testCase) =>
   {
@@ -160,13 +163,14 @@ describe('createToolchainStore', () =>
     });
 
     expect(outcome.success ? '' : outcome.error.code).toBe('archive-entry-refused');
+    expect(outcome.success ? '' : outcome.error.message).toContain(testCase.cause);
     expect(await store.has(TOOLCHAIN_KEY)).toBe(false);
     expect(await readdir(join(rootFolderPath, 'x86_64-linux', TOOLCHAIN_KEY.rattle))).toEqual([]);
   });
 });
 
-const KIT_BYTES = buildProofKitArchive(PROOF_KIT_FIXTURE_ENTRIES);
-const OTHER_KIT_BYTES = buildProofKitArchive(
+const KIT_BYTES = buildZstdArchive(PROOF_KIT_FIXTURE_ENTRIES);
+const OTHER_KIT_BYTES = buildZstdArchive(
   PROOF_KIT_FIXTURE_ENTRIES.map((entry) =>
   {
     return entry.path === 'build/checked/logic.tar' ? { ...entry, body: 'other recorded results' } : entry;

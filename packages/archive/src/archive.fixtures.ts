@@ -68,21 +68,15 @@ export const buildGzipTarball = async (params: {
 
 const TAR_BLOCK_BYTE_COUNT = 512;
 
+const getTarPaddingByteCount = (byteCount: number): number =>
+{
+  return (TAR_BLOCK_BYTE_COUNT - (byteCount % TAR_BLOCK_BYTE_COUNT)) % TAR_BLOCK_BYTE_COUNT;
+};
+
 // A pax header that sets the size of the entry after it (local), or of every entry after it (global).
 export const buildPaxSizeBlock = (params: { sizeBytes: number; isGlobal: boolean; }): Buffer =>
 {
   return new Pax({ size: params.sizeBytes }, params.isGlobal).encode();
-};
-
-// The header block of a regular file, then its body padded to whole blocks, as tar writes them.
-export const buildFileEntryBlocks = (params: { path: string; body: Buffer; }): Buffer[] =>
-{
-  const headerBlock = Buffer.alloc(TAR_BLOCK_BYTE_COUNT);
-  const header = new Header({ path: params.path, mode: 0o644, size: params.body.length, type: 'File' });
-  header.encode(headerBlock);
-  const paddingByteCount = (TAR_BLOCK_BYTE_COUNT - (params.body.length % TAR_BLOCK_BYTE_COUNT)) % TAR_BLOCK_BYTE_COUNT;
-
-  return [headerBlock, Buffer.concat([params.body, Buffer.alloc(paddingByteCount)])];
 };
 
 export type ArchiveFixtureEntry = {
@@ -93,7 +87,7 @@ export type ArchiveFixtureEntry = {
   body: string;
 };
 
-export const COMPILER_BUILD_FIXTURE_ENTRIES: ArchiveFixtureEntry[] = [
+export const compilerBuildFixtureEntries: ArchiveFixtureEntry[] = [
   { path: 'VERSION', type: 'File', mode: 0o644, body: 'version 0.1.0-preview.3\n' },
   { path: 'rattle', type: 'File', mode: 0o755, body: '#!/bin/sh\necho rattle\n' },
   { path: 'std/', type: 'Directory', mode: 0o755, body: '' },
@@ -102,7 +96,7 @@ export const COMPILER_BUILD_FIXTURE_ENTRIES: ArchiveFixtureEntry[] = [
   { path: 'std/core.rto', type: 'File', mode: 0o644, body: 'the object of core' },
 ];
 
-export const COMPILER_PROOF_KIT_FIXTURE_ENTRIES: ArchiveFixtureEntry[] = [
+export const compilerProofKitFixtureEntries: ArchiveFixtureEntry[] = [
   { path: 'prove/', type: 'Directory', mode: 0o755, body: '' },
   { path: 'prove/linux_logic.hashes', type: 'File', mode: 0o644, body: 'hashes' },
   { path: 'prove/source/library/core/lib.rt', type: 'File', mode: 0o644, body: 'fn main() {}' },
@@ -142,33 +136,32 @@ const concatTarBlocks = (blocks: Buffer[]): Buffer =>
   return Buffer.concat([...blocks, Buffer.alloc(2 * TAR_BLOCK_BYTE_COUNT)]);
 };
 
+// The header block of an entry, then the body of a file padded to whole blocks, as tar writes them.
+export const buildFixtureEntryBlocks = (entry: ArchiveFixtureEntry): Buffer[] =>
+{
+  const body = Buffer.from(entry.body);
+  const headerBlock = Buffer.alloc(TAR_BLOCK_BYTE_COUNT);
+  const header = new Header({
+    path: entry.path,
+    mode: entry.mode,
+    size: entry.type === 'File' ? body.length : 0,
+    type: entry.type,
+    linkpath: entry.type === 'SymbolicLink' ? entry.body : '',
+  });
+  header.encode(headerBlock);
+
+  if (entry.type !== 'File')
+  {
+    return [headerBlock];
+  }
+
+  return [headerBlock, body, Buffer.alloc(getTarPaddingByteCount(body.length))];
+};
+
 // The tar of the entries with the mode and the type of each as given.
 const buildFixtureTarBytes = (entries: ArchiveFixtureEntry[]): Buffer =>
 {
-  const blocks = entries.flatMap((entry) =>
-  {
-    const body = Buffer.from(entry.body);
-    const headerBlock = Buffer.alloc(TAR_BLOCK_BYTE_COUNT);
-    const header = new Header({
-      path: entry.path,
-      mode: entry.mode,
-      size: entry.type === 'File' ? body.length : 0,
-      type: entry.type,
-      linkpath: entry.type === 'SymbolicLink' ? entry.body : '',
-    });
-    header.encode(headerBlock);
-
-    if (entry.type !== 'File')
-    {
-      return [headerBlock];
-    }
-
-    const paddingByteCount = (TAR_BLOCK_BYTE_COUNT - (body.length % TAR_BLOCK_BYTE_COUNT)) % TAR_BLOCK_BYTE_COUNT;
-
-    return [headerBlock, body, Buffer.alloc(paddingByteCount)];
-  });
-
-  return concatTarBlocks(blocks);
+  return concatTarBlocks(entries.flatMap(buildFixtureEntryBlocks));
 };
 
 // A gzip tar of a toolchain with the mode and the type of each entry as given.
@@ -177,8 +170,7 @@ export const buildToolchainTarball = (entries: ArchiveFixtureEntry[]): Buffer =>
   return gzipSync(buildFixtureTarBytes(entries));
 };
 
-// A zstd tar of a proof kit, or of either part of a compiler release, with the mode and the type of each entry as given.
-export const buildProofKitArchive = (entries: ArchiveFixtureEntry[]): Buffer =>
+export const buildZstdArchive = (entries: ArchiveFixtureEntry[]): Buffer =>
 {
   return zstdCompressSync(buildFixtureTarBytes(entries));
 };
@@ -214,7 +206,7 @@ const buildRawFileBlocks = (name: string, body: Buffer, mode = 0o644): Buffer =>
   return Buffer.concat([
     buildRawTarHeader({ rawName: Buffer.from(name), type: '0', mode: mode, sizeBytes: body.length }),
     Buffer.from(body),
-    Buffer.alloc((TAR_BLOCK_BYTE_COUNT - (body.length % TAR_BLOCK_BYTE_COUNT)) % TAR_BLOCK_BYTE_COUNT),
+    Buffer.alloc(getTarPaddingByteCount(body.length)),
   ]);
 };
 
@@ -259,8 +251,7 @@ export const buildZstdPolyglotTarball = (): ZstdPolyglotTarball =>
   {
     const skippableHeader = Buffer.alloc(8);
     skippableHeader.writeUInt32LE(ZSTD_SKIPPABLE_FRAME_MAGIC, 0);
-    const paddingAfterInner = (TAR_BLOCK_BYTE_COUNT - ((innerFrame.length + 8) % TAR_BLOCK_BYTE_COUNT))
-      % TAR_BLOCK_BYTE_COUNT;
+    const paddingAfterInner = getTarPaddingByteCount(innerFrame.length + skippableHeader.length);
     // The skippable frame runs over the padding after the carrier body and the two zero blocks that end the tar.
     skippableHeader.writeUInt32LE(paddingAfterInner + 2 * TAR_BLOCK_BYTE_COUNT, 4);
 
@@ -276,12 +267,11 @@ export const buildZstdPolyglotTarball = (): ZstdPolyglotTarball =>
   rawName.writeUInt32LE(carrierBodyOffset - 17, 13);
   const firstBlock = buildRawTarHeader({ rawName: rawName, type: '5', mode: 0o755, sizeBytes: 0 });
 
-  const outerTar = Buffer.concat([
+  const outerTar = concatTarBlocks([
     firstBlock,
     manifestBlocks,
     sourceBlocks,
     buildRawFileBlocks('README.md', carrierBody),
-    Buffer.alloc(2 * TAR_BLOCK_BYTE_COUNT),
   ]);
 
   return {
