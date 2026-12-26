@@ -16,6 +16,8 @@ When the lockfile holds a version that its owner [yanked](/docs/unpublishing#yan
 
 For a project that pins a compiler with the key [rattle](/docs/manifest#rattle), `bell install`, `bell add`, `bell update`, and `bell remove` write the toolchain of the pin into `rattlebell.lock`. They keep the entry the lockfile holds while the pin names its release, and take it from the list of the registry otherwise. A pin the registry does not list ends the command with `toolchain-not-found`, and nothing is written. None of these commands downloads the toolchain itself; [bell toolchain install](/docs/toolchains) does. A project without a pin has no such entry.
 
+Where the lockfile also holds a [toolchain for a Mac](/docs/lockfile#mactoolchain), these commands keep that in step with the pin.
+
 A frozen install writes no entry, so it fails with `lockfile-frozen` when the lockfile holds none for the pin. Run `bell install --no-frozen-lockfile` and commit `rattlebell.lock`.
 
 ### Moving a project of bell before 0.9.0

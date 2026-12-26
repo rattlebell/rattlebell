@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
-import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import { buildSpecFoundationCompiler, SPEC_FOUNDATION_VERSION } from '@rattlebell/contract/compilers.fixtures';
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -15,7 +15,7 @@ import { UPDATE_FIX } from '@rattlebell/contract/site';
 import type { LocalPackage } from '../resolve/resolve.ts';
 
 import { getSpecError } from '../testing/bell-result.ts';
-import { SPEC_PIN, specLockedRelease } from '../testing/compiler-release.ts';
+import { SPEC_PIN, specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { loadLockfile, saveLockfile, validateFrozenLockfile } from './lockfile.ts';
 
@@ -51,6 +51,7 @@ const validateFittingProjectWith = (params: {
   packages?: Record<string, unknown>;
   lockedOverrides?: Record<string, string>;
   toolchain?: LockedCompilerToolchain | undefined;
+  macToolchain?: LockedCompilerToolchain;
   rootManifest?: ProjectManifest;
   locals?: Record<string, LocalPackage>;
 }): string | null =>
@@ -58,8 +59,9 @@ const validateFittingProjectWith = (params: {
   const locals = params.locals ?? fittingLocals;
   const error = validateFrozenLockfile({
     lockfile: lockfileFormat2Schema.parse({
-      formatVersion: 2,
+      formatVersion: params.macToolchain === undefined ? 2 : 3,
       toolchain: params.toolchain,
+      macToolchain: params.macToolchain,
       overrides: params.lockedOverrides,
       packages: params.packages ?? fittingPackages,
     }),
@@ -139,8 +141,8 @@ describe('loadLockfile', () =>
     },
     {
       title: 'the format of a newer bell',
-      formatVersion: 3,
-      messagePart: 'has the format 3, written by a newer bell',
+      formatVersion: 4,
+      messagePart: 'has the format 4, written by a newer bell',
       fixPart: UPDATE_FIX,
     },
   ])('answers invalid-lockfile with what to run for $title', async (testCase) =>
@@ -245,6 +247,24 @@ describe('saveLockfile', () =>
   }
 }
 `);
+  });
+
+  it('writes the toolchain of a Mac behind the one of the pin, and reads it back', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const lockfile = lockfileFormat2Schema.parse({
+      macToolchain: specLockedMacBuild,
+      toolchain: specLockedRelease,
+      packages: {},
+      formatVersion: 3,
+    });
+
+    await saveLockfile({ projectFolderPath: folderPath, lockfile: lockfile });
+
+    const text = await readFile(join(folderPath, 'rattlebell.lock'), 'utf8');
+
+    expect(Object.keys(JSON.parse(text) as object)).toEqual(['formatVersion', 'packages', 'toolchain', 'macToolchain']);
+    expect(await loadLockfile(folderPath)).toEqual({ success: true, value: lockfile });
   });
 });
 
@@ -402,6 +422,19 @@ describe('validateFrozenLockfile with a pinned compiler', () =>
   {
     expect(validateFittingProjectWith({ rootManifest: testCase.manifest, toolchain: testCase.toolchain })).toContain(
       testCase.mismatch,
+    );
+  });
+
+  it('takes a toolchain of a Mac of the same compiler alone', () =>
+  {
+    const otherCommit = buildSpecFoundationCompiler(SPEC_FOUNDATION_VERSION, 'b'.repeat(40));
+    const lockedForMac = { rootManifest: pinnedRootManifest, macToolchain: specLockedMacBuild };
+
+    expect(validateFittingProjectWith({ ...lockedForMac, toolchain: specLockedRelease })).toBeNull();
+    expect(
+      validateFittingProjectWith({ ...lockedForMac, toolchain: { ...specLockedRelease, compiler: otherCommit } }),
+    ).toContain(
+      'it locks Rattle Foundation 0.1.0-preview.3 for macOS on Apple silicon, which is not the compiler its toolchain names',
     );
   });
 });

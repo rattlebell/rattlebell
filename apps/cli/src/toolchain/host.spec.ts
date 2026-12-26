@@ -6,9 +6,11 @@ import { SPEC_AVX2_CPU_INFO_TEXT, SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/
 import {
   buildPythonUnusableError,
   findAvx2Fault,
+  findMacHostFault,
   formatPythonNotice,
   hostToCompilerRoute,
   isNativeCompilerHost,
+  pythonToMacRoute,
 } from './host.ts';
 
 const USER = { userId: 1000, groupId: 1000 };
@@ -89,6 +91,64 @@ describe('hostToCompilerRoute', () =>
         code: 'host-unsupported',
         message: `bell check cannot run the Rattle compiler on this machine, which is ${testCase.machine}.`,
         fix: 'Run `bell check` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.',
+      },
+    });
+  });
+});
+
+describe('findMacHostFault', () =>
+{
+  const commandText = 'bell build --target aarch64-darwin';
+
+  it('finds no fault on a Mac with Apple silicon', () =>
+  {
+    expect(findMacHostFault({ platform: 'darwin', arch: 'arm64' }, commandText)).toBeNull();
+  });
+
+  it('sends any other machine to the build for x86-64 Linux', () =>
+  {
+    expect(findMacHostFault({ platform: 'linux', arch: 'x64' }, commandText)).toEqual({
+      code: 'host-unsupported',
+      message:
+        'bell build --target aarch64-darwin runs on a Mac with Apple silicon alone, and this machine is linux/x64.',
+      fix: 'Leave out --target to build for x86-64 Linux, or run the command on a Mac with Apple silicon.',
+    });
+  });
+
+  it('names the Node.js for Intel, which hides the processor of a Mac', () =>
+  {
+    const fault = findMacHostFault({ platform: 'darwin', arch: 'x64' }, commandText);
+
+    expect(fault?.message).toContain('this machine is darwin/x64');
+    expect(fault?.fix).toContain('run `bell` with a Node.js for arm64');
+  });
+});
+
+describe('pythonToMacRoute', () =>
+{
+  const commandText = 'bell run --target aarch64-darwin';
+
+  it('takes the Python found', () =>
+  {
+    expect(pythonToMacRoute(foundPython, commandText)).toEqual({
+      success: true,
+      value: { kind: 'native', pythonPath: '/opt/python/bin/python3.13' },
+    });
+  });
+
+  it.each([
+    { python: tooOldPython, fault: 'the `python3` on the PATH is Python 3.10.12' },
+    { python: missingPython, fault: 'the PATH holds no `python3` that answers' },
+  ])('refuses a Python $python.kind, since no container stands in for it', (testCase) =>
+  {
+    expect(pythonToMacRoute(testCase.python, commandText)).toEqual({
+      success: false,
+      error: {
+        code: 'host-unsupported',
+        message:
+          `bell run --target aarch64-darwin runs the Rattle compiler with Python 3.11 or later, and ${testCase.fault}.`,
+        fix:
+          'Install Python 3.11 or later as `python3`, then run `bell run --target aarch64-darwin` again. Without --target, `bell` builds for x86-64 Linux in Docker and needs no Python.',
       },
     });
   });

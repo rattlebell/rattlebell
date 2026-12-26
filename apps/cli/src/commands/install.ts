@@ -39,9 +39,15 @@ import { formatLockfileState, listInstallBlocks } from '../output/install-report
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
 import { buildReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import { resolveDependencies } from '../resolve/resolve.ts';
+import { formatLostMacToolchain, lockToolchains } from '../resolve/toolchain-lock.ts';
 import { isCombinationRefusal } from '../resolve/version-refusals.ts';
 import { confirmProjectMove, findChangedMoveError, formatShortCommit } from './project-move-question.ts';
-import { buildRunToolchainLoader, loadNewestPin, loadProjectToolchainEntry } from './toolchain-entry.ts';
+import {
+  buildRunToolchainLoader,
+  loadKeptMacToolchainEntry,
+  loadNewestPin,
+  loadProjectToolchainEntry,
+} from './toolchain-entry.ts';
 
 // What the lockfile cannot say of an install stands beside its packages: a registry package outside downloaded was
 // reused from the store, and a package the links name in neither list was linked already.
@@ -178,12 +184,21 @@ export const planResolvedInstall = async (params: {
     return resolution;
   }
 
-  const lockfile: LockfileFormat2 = { ...resolution.value.lockfile };
+  const macToolchain = toolchain.value === null ? null : await loadKeptMacToolchainEntry({
+    compiler: toolchain.value.compiler,
+    lockfile: params.lockfile,
+    loadToolchains: params.loadToolchains,
+  });
 
-  if (toolchain.value !== null)
+  if (macToolchain?.success === false)
   {
-    lockfile.toolchain = toolchain.value;
+    return macToolchain;
   }
+
+  const lockfile = lockToolchains(resolution.value.lockfile, {
+    toolchain: toolchain.value,
+    macToolchain: macToolchain?.value ?? null,
+  });
 
   const previousPackages = params.lockfile?.packages ?? {};
   const isNewRegistryLock = (name: PackageName): boolean =>
@@ -521,6 +536,13 @@ export const installProject = async (params: {
   }
 
   const { previous, plan, lockfileChanged } = updated.value;
+  const lostMacToolchain = formatLostMacToolchain(previous.lockfile, plan.lockfile);
+
+  if (lostMacToolchain !== null)
+  {
+    params.context.report({ kind: 'notice', text: lostMacToolchain });
+  }
+
   const missingTarballs = await findMissingTarballs({ store: params.context.store, lockfile: plan.lockfile });
   const countDownloadedTarball = startCountedActivity({
     report: params.context.report,

@@ -6,7 +6,7 @@ A toolchain is one release of the Rattle compiler with all it needs to build and
 
 ## What a toolchain is
 
-The toolchains are the releases of the [Rattle Foundation](https://github.com/rattle-foundation/rattle), for x86-64 Linux. The registry serves each in two archives, so that a build does not wait for what only a proof needs:
+The toolchains are the releases of the [Rattle Foundation](https://github.com/rattle-foundation/rattle), for x86-64 Linux, and where a release has one also [for a Mac](#toolchains-for-a-mac). The registry serves each in two archives, so that a build does not wait for what only a proof needs:
 
 - the **build archive**: the compiler, the library of Rattle, and the tool `cargo-rattle`, which drives both;
 - the [proof kit](#proof-kits): what proves a project.
@@ -23,6 +23,14 @@ A release can stand in the registry without a proof kit for a while. It builds p
 
 The registry may send the download of an archive on to another host. `bell` checks the bytes against the integrity either way.
 
+## Toolchains for a Mac
+
+Where a release of the Rattle Foundation has a compiler for macOS on Apple silicon, the registry can list a second toolchain of that release, for the target `aarch64-darwin`. With it, `bell build` and `bell run` work natively on such a Mac; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac). No release up to 0.1.0-preview.3 has one. [bell toolchain ls](#bell-toolchain-ls) shows which do.
+
+Such a toolchain proves nothing, so it has no proof kit, and what it builds is tested, not proved. It stands beside the toolchain for x86-64 Linux and never in its place: `bell check`, `bell prove`, and the platform take that one on every machine.
+
+A project pins one release for both. It uses the toolchain for a Mac once somebody [installs it](#install-one-for-a-mac) in the project.
+
 ## The pin
 
 The key `rattle` of [rattlebell.json](/docs/manifest#rattle) names the release, by its distribution and its version:
@@ -38,7 +46,7 @@ The pin also decides which versions of a package an install takes; see [Installi
 ## bell toolchain install
 
 ```sh
-bell toolchain install [<pin>] [--proof-kit]
+bell toolchain install [<pin>] [--target <target>] [--proof-kit]
 ```
 
 `bell toolchain install` installs a toolchain into the store and pins it in the project. It takes the pin you name; without one, the pin of `rattlebell.json`; without that, the newest release the registry lists. Outside a project it only fills the store.
@@ -50,6 +58,18 @@ A toolchain the store holds under the hashes of the lockfile is taken as it stan
 With `--proof-kit` it installs the proof kit too. For a toolchain the registry lists without one, it ends with `proof-kit-not-found` before it downloads or writes anything.
 
 With a frozen lockfile, as in CI, it changes no file and installs what the lockfile names. It ends with `lockfile-frozen` where the project pins no toolchain, or the lockfile holds none or another one.
+
+### Install one for a Mac
+
+```sh
+bell toolchain install --target aarch64-darwin
+```
+
+With `--target aarch64-darwin`, the command installs the toolchain for a Mac of the release it would else take, and without a pin of the project the newest release that has one. It locks both toolchains of that release in `rattlebell.lock`, the one for a Mac as [macToolchain](/docs/lockfile#mactoolchain), and downloads that one alone. It works on every machine, so somebody on Linux can lock it for the project too. For a release without one it ends with `toolchain-not-found`. `--proof-kit` does not go with it.
+
+From then on the project keeps one. When the pin changes, `bell toolchain install`, `bell install`, `bell add`, `bell update`, and `bell remove` lock that of the new release. Where the registry lists none for it, they drop the entry and say so.
+
+The entry gives the lockfile another [format](/docs/lockfile#the-format), which an older `bell` refuses with the advice to update. So everyone who works on the project needs a `bell` that knows it, and so does its CI.
 
 ### A change of the pin
 
@@ -82,6 +102,8 @@ The state of the proof kit is one of:
 - `none`: the registry lists none.
 - `not installed`: the registry lists one, and the store lacks it.
 - `installed`: the store holds it.
+
+Once the registry lists a toolchain [for a Mac](#toolchains-for-a-mac), a column `For a Mac` shows its state in the same words.
 
 ## The store
 

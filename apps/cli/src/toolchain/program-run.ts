@@ -1,4 +1,5 @@
 import type { UnboundedProcessEnd } from '@rattlebell/child-process/foreground-process';
+import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
@@ -47,8 +48,14 @@ const createReportedStart = (report: CommandContext['report']): StartProgram =>
   };
 };
 
+const programMachineTexts = {
+  'x86_64-linux': 'an x86-64 Linux with glibc',
+  'aarch64-darwin': 'macOS 15 or later on Apple silicon',
+} as const satisfies Record<CompilerTarget, string>;
+
 const runNativeProgram = async (params: {
   command: string[];
+  target: CompilerTarget;
   folderPath: string;
   env: Record<string, string>;
   startProgram: StartProgram;
@@ -64,8 +71,9 @@ const runNativeProgram = async (params: {
       error: {
         code: 'host-unsupported',
         message: `The system refused to start ${params.command[0] ?? ''}: ${outcome.errorCode}.`,
-        fix:
-          `Run the program on an x86-64 Linux with glibc, from a folder whose file system lets programs run, then run \`${params.commandText}\` again.`,
+        fix: `Run the program on ${
+          programMachineTexts[params.target]
+        }, from a folder whose file system lets programs run, then run \`${params.commandText}\` again.`,
       },
     };
   }
@@ -88,6 +96,8 @@ export const runBuiltProgram = async (params: {
   commandText: CompilerCommandText;
   route: ProgramRoute;
   project: { folderPath: string; name: PackageName; };
+  // Of the build that left the program.
+  target: CompilerTarget;
   programPath: string;
   programArguments: string[];
 }): Promise<BellResult<UnboundedProcessEnd>> =>
@@ -101,6 +111,7 @@ export const runBuiltProgram = async (params: {
   {
     return runNativeProgram({
       command: [params.programPath, ...params.programArguments],
+      target: params.target,
       folderPath: project.folderPath,
       env: env,
       startProgram: startProgram,

@@ -1,6 +1,6 @@
 import type { ImportedToolchain } from '@rattlebell/contract/listed-toolchains';
 
-import type { LockedRelease } from '../lib/compiler-store.ts';
+import type { LockedBuild, LockedRelease } from '../lib/compiler-store.ts';
 
 import {
   buildZstdArchive,
@@ -10,10 +10,18 @@ import {
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { compilerPinSchema } from '@rattlebell/contract/compilers';
 import { buildSpecFoundationCompiler, SPEC_FOUNDATION_VERSION } from '@rattlebell/contract/compilers.fixtures';
-import { buildSpecImportedToolchain, SPEC_COMPILER_INTEGRITY } from '@rattlebell/contract/listed-toolchains.fixtures';
+import {
+  buildSpecImportedToolchain,
+  buildSpecIntegrity,
+  SPEC_COMPILER_INTEGRITY,
+} from '@rattlebell/contract/listed-toolchains.fixtures';
 
 export const specBuildBytes = buildZstdArchive(compilerBuildFixtureEntries);
 export const specProofKitBytes = buildZstdArchive(compilerProofKitFixtureEntries);
+export const specMacBuildBytes = buildZstdArchive([
+  ...compilerBuildFixtureEntries,
+  { path: 'README-macos.txt', type: 'File', mode: 0o644, body: 'builds programs alone\n' },
+]);
 
 export const SPEC_PIN = compilerPinSchema.parse(`rattle-foundation@${SPEC_FOUNDATION_VERSION}`);
 
@@ -38,4 +46,23 @@ export const specListedRelease: ImportedToolchain = {
     proofKit: listedArchives.proofKit,
   }),
   archives: listedArchives,
+};
+
+// The same compiler for a Mac, which has no proof kit, as a lockfile locks it beside specLockedRelease.
+export const specLockedMacBuild: LockedBuild = {
+  compiler: { ...specLockedRelease.compiler, target: 'aarch64-darwin' },
+  compilerIntegrity: buildSpecIntegrity('m'),
+  buildIntegrity: computeIntegrity(specMacBuildBytes),
+  proofKitIntegrity: null,
+};
+
+// And as the registry lists it.
+export const specListedMacBuild: ImportedToolchain = {
+  ...specListedRelease,
+  compiler: specLockedMacBuild.compiler,
+  compilerIntegrity: specLockedMacBuild.compilerIntegrity,
+  archives: {
+    build: { integrity: specLockedMacBuild.buildIntegrity, sizeBytes: specMacBuildBytes.length },
+    proofKit: null,
+  },
 };

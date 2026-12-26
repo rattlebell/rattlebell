@@ -10,6 +10,8 @@ import '../testing/dependency-command-mocks.ts';
 import type { OutdatedResult } from './outdated.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
+import { listSpecNoticeTexts } from '../testing/command-context.ts';
+import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -30,6 +32,7 @@ import {
   buildSpecPackageVersion,
   specAcceptedElsewhere,
   specAcceptedElsewhereRefusal,
+  specOtherCompiler,
 } from '../testing/package-documents.ts';
 import { outdatedCommand } from './outdated.ts';
 import { updateCommand } from './update.ts';
@@ -156,6 +159,23 @@ json             direct      1.0.0   1.2.0   2.0.0
 
     expect(specWorld.writes).toEqual([]);
     expect(specWorld.documentReads.toSorted()).toEqual(['acme__file_path', 'http', 'json', 'yaml']);
+  });
+
+  it('says nothing of a toolchain for a Mac the next install would give up, since it writes nothing', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0']);
+    specWorld.manifest = buildSpecPinnedManifest({ json: '^1.0.0' });
+    specWorld.lockfile = {
+      formatVersion: 3,
+      toolchain: { ...specLockedRelease, compiler: specOtherCompiler },
+      macToolchain: { ...specLockedMacBuild, compiler: { ...specOtherCompiler, target: 'aarch64-darwin' } },
+      packages: { [toSpecName('json')]: buildLockedRegistryPackage('json', '1.0.0') },
+    };
+
+    getSpecValue(await runOutdated([]));
+
+    expect(listSpecNoticeTexts(specWorld.events)).toEqual([]);
+    expect(specWorld.writes).toEqual([]);
   });
 
   it('names in the Update column what bell update locks on the same project', async () =>

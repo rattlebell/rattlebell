@@ -1,3 +1,4 @@
+import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 import type {
@@ -17,27 +18,35 @@ import type { ToolchainInstallParams } from './project-toolchain.ts';
 import { setTimeout as waitFor } from 'node:timers/promises';
 
 import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
+import { compilerTargetTexts, PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
+import { formatTargetOption } from '../resolve/build-target.ts';
 import { buildInstalledProofProject } from '../resolve/proof-project.ts';
-import { findLockedToolchain } from '../resolve/toolchain-lock.ts';
+import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { DOCKER_PROBE_TIMEOUT_MS, findDockerFault, openDockerDesktop } from './docker/client.ts';
 import { offerDockerStart } from './docker/start.ts';
 import {
   buildPythonUnusableError,
   compilerRouteToProgramRoute,
   findAvx2Fault,
+  findMacHostFault,
   formatPythonNotice,
   hostToCompilerRoute,
   isNativeCompilerHost,
+  pythonToMacRoute,
 } from './host.ts';
 import { installBuildToolchain, installProofToolchain } from './project-toolchain.ts';
 
 type RunParams = {
   context: CommandContext;
   commandText: CompilerCommandText;
+};
+
+type TargetedRunParams = RunParams & {
+  target: CompilerTarget;
 };
 
 // What a command calls the proof system with, beside the work folder and the timeout, which are its own.
@@ -56,11 +65,12 @@ export type OpenedProofRun = OpenedRun<InstalledProofToolchain>;
 
 const findPinnedToolchain = (
   files: InstalledProjectFiles,
-  commandText: CompilerCommandText,
+  { commandText, target }: TargetedRunParams,
 ): BellResult<LockedCompilerToolchain> =>
 {
   const { project, lockfile } = files;
   const pin = project.manifest.rattle;
+  const installCommandText = `bell toolchain install${formatTargetOption(target)}`;
 
   if (pin === null)
   {
@@ -70,7 +80,7 @@ const findPinnedToolchain = (
         code: 'toolchain-not-pinned',
         message: `${MANIFEST_FILE_NAME} of ${project.manifest.name} pins no toolchain, and ${commandText} needs one.`,
         fix:
-          `Run \`bell toolchain install\` in ${project.folderPath}, which pins the newest toolchain, then run \`${commandText}\` again.`,
+          `Run \`${installCommandText}\` in ${project.folderPath}, which pins the newest toolchain, then run \`${commandText}\` again.`,
       },
     };
   }
@@ -89,7 +99,26 @@ const findPinnedToolchain = (
     };
   }
 
-  return { success: true, value: locked };
+  if (target === PROVING_COMPILER_TARGET)
+  {
+    return { success: true, value: locked };
+  }
+
+  const lockedForMac = findLockedMacToolchain(lockfile, locked.compiler);
+
+  if (lockedForMac === null)
+  {
+    return {
+      success: false,
+      error: {
+        code: 'toolchain-not-installed',
+        message: `${LOCKFILE_FILE_NAME} locks no toolchain ${pin} for ${compilerTargetTexts[target]}.`,
+        fix: `Run \`${installCommandText}\` in ${project.folderPath}, then run \`${commandText}\` again.`,
+      },
+    };
+  }
+
+  return { success: true, value: lockedForMac };
 };
 
 // Null once Docker answers, also where a person had bell open it.
@@ -130,8 +159,16 @@ const prepareDocker = async (params: RunParams, folderPath: string): Promise<Bel
 };
 
 // The route of this machine, once everything it needs of the machine answers.
-const loadCompilerRoute = async (params: RunParams, folderPath: string): Promise<BellResult<CompilerRoute>> =>
+const loadCompilerRoute = async (
+  params: TargetedRunParams,
+  folderPath: string,
+): Promise<BellResult<CompilerRoute>> =>
 {
+  if (params.target === 'aarch64-darwin')
+  {
+    return pythonToMacRoute(await params.context.host.loadPythonProbe(), params.commandText);
+  }
+
   const isNative = isNativeCompilerHost(params.context.host);
   const route = hostToCompilerRoute({
     host: params.context.host,
@@ -237,11 +274,21 @@ const reportHeldLinesOnFailure = (proofSystem: ProofSystem, reportHeldLines: () 
 // One order for every command that runs the compiler, so the same fault comes first in each, and nothing is downloaded
 // before every refusal the project and the machine decide alone.
 const openRun = async <TToolchain extends InstalledToolchain>(
-  params: RunParams & {
+  params: TargetedRunParams & {
     installToolchain: (install: ToolchainInstallParams) => Promise<BellResult<{ toolchain: TToolchain; }>>;
   },
 ): Promise<BellResult<OpenedRun<TToolchain>>> =>
 {
+  // Before the project, since nothing in it helps a machine that is no Mac.
+  const macHostFault = params.target === 'aarch64-darwin'
+    ? findMacHostFault(params.context.host, params.commandText)
+    : null;
+
+  if (macHostFault !== null)
+  {
+    return { success: false, error: macHostFault };
+  }
+
   const installed = await loadInstalledCrates(params.context.cwd, params.commandText);
 
   if (!installed.success)
@@ -257,7 +304,7 @@ const openRun = async <TToolchain extends InstalledToolchain>(
     return proofProject;
   }
 
-  const locked = findPinnedToolchain(installed.value, params.commandText);
+  const locked = findPinnedToolchain(installed.value, params);
 
   if (!locked.success)
   {
@@ -301,12 +348,12 @@ const openRun = async <TToolchain extends InstalledToolchain>(
   };
 };
 
-export const openBuildRun = async (params: RunParams): Promise<BellResult<OpenedBuildRun>> =>
+export const openBuildRun = async (params: TargetedRunParams): Promise<BellResult<OpenedBuildRun>> =>
 {
   return openRun({ ...params, installToolchain: installBuildToolchain });
 };
 
 export const openProofRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>
 {
-  return openRun({ ...params, installToolchain: installProofToolchain });
+  return openRun({ ...params, target: PROVING_COMPILER_TARGET, installToolchain: installProofToolchain });
 };

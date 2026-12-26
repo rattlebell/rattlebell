@@ -19,7 +19,7 @@ import { isVersionSatisfying } from '@rattlebell/contract/versions';
 import type { LocalPackage } from '../resolve/resolve.ts';
 import type { JsonFileOutcome } from './json-file.ts';
 
-import { findLockedToolchain } from '../resolve/toolchain-lock.ts';
+import { findLockedMacToolchain, findLockedToolchain, formatToolchainText } from '../resolve/toolchain-lock.ts';
 import { loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
 import { collectReachableNames } from './locked-packages.ts';
 
@@ -122,6 +122,11 @@ export const saveLockfile = (params: {
     canonicalLockfile['toolchain'] = lockedCompilerToolchainSchema.parse(params.lockfile.toolchain);
   }
 
+  if (params.lockfile.macToolchain !== undefined)
+  {
+    canonicalLockfile['macToolchain'] = lockedCompilerToolchainSchema.parse(params.lockfile.macToolchain);
+  }
+
   return saveJsonFile({
     filePath: join(params.projectFolderPath, LOCKFILE_FILE_NAME),
     value: canonicalLockfile,
@@ -174,6 +179,20 @@ const findToolchainMismatch = (params: {
   const lockedText = params.locked === null ? 'no toolchain' : formatCompilerText(params.locked.compiler);
 
   return `it locks ${lockedText}, but ${MANIFEST_FILE_NAME} pins ${params.pin}`;
+};
+
+const findMacToolchainMismatch = (lockfile: LockfileFormat2): string | null =>
+{
+  const { toolchain, macToolchain } = lockfile;
+
+  if (macToolchain === undefined)
+  {
+    return null;
+  }
+
+  return toolchain !== undefined && findLockedMacToolchain(lockfile, toolchain.compiler) !== null
+    ? null
+    : `it locks ${formatToolchainText(macToolchain.compiler)}, which is not the compiler its toolchain names`;
 };
 
 const findDependencyMismatch = (params: {
@@ -351,7 +370,8 @@ export const validateFrozenLockfile = (params: {
     pin: params.rootManifest.rattle,
   });
   const mismatches = [
-    ...[toolchainMismatch, overridesMismatch].filter((mismatch) => mismatch !== null),
+    ...[toolchainMismatch, findMacToolchainMismatch(params.lockfile), overridesMismatch]
+      .filter((mismatch) => mismatch !== null),
     ...[params.rootManifest, ...localManifests].flatMap((manifest) =>
       findManifestMismatches({
         manifest: manifest,
