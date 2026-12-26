@@ -46,6 +46,12 @@ vi.mock('../lib/links.ts', async () =>
 
   return kit.fakeLinksModule;
 });
+vi.mock('../lib/rattle-manifest-file.ts', async () =>
+{
+  const kit = await import('../testing/dependency-commands.ts');
+
+  return kit.fakeRattleManifestFileModule;
+});
 
 const runRemove = (positionals: string[]): Promise<BellResult<RemoveResult>> =>
 {

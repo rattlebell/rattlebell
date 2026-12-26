@@ -10,7 +10,7 @@ import type { CombinationRefusal } from '../resolve/version-refusals.ts';
 import type { AddResult } from './add.ts';
 import type { InstallCommandResult, InstallResult } from './install.ts';
 
-import { countTerminalWrites } from '../testing/command-context.ts';
+import { countTerminalWrites, listSpecNoticeTexts } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
 import {
   addSpecStoredPackage,
@@ -65,6 +65,12 @@ vi.mock('../lib/links.ts', async () =>
   const kit = await import('../testing/dependency-commands.ts');
 
   return kit.fakeLinksModule;
+});
+vi.mock('../lib/rattle-manifest-file.ts', async () =>
+{
+  const kit = await import('../testing/dependency-commands.ts');
+
+  return kit.fakeRattleManifestFileModule;
 });
 
 const runInstall = (frozenLockfile: boolean | null, env: Record<string, string> = {}): Promise<
@@ -255,8 +261,21 @@ describe('installCommand', () =>
       json: getSpecStoreFolderPath('json', '1.2.0'),
       acme__file_path: getSpecStoreFolderPath('acme__file_path', '2.1.0'),
     }]);
-    expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links']);
+    expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links', 'rattle-manifest']);
     expect(specWorld.linkedProjectFolderPaths).toEqual([SPEC_PROJECT_FOLDER_PATH]);
+  });
+
+  it('writes Rattle.json from the files it saved, and reports what keeps it from being up to date', async () =>
+  {
+    setUpTwoRegistryDependencies();
+    specWorld.rattleManifestNotice = 'Rattle.json is not one bell wrote.';
+
+    expect(await runInstall(null)).toMatchObject({ success: true });
+    expect(specWorld.rattleManifestFiles).toEqual([{
+      project: { folderPath: SPEC_PROJECT_FOLDER_PATH, manifest: specWorld.manifest },
+      lockfile: lockedTwoRegistryDependencies,
+    }]);
+    expect(listSpecNoticeTexts(specWorld.events)).toEqual([specWorld.rattleManifestNotice]);
   });
 
   it('keeps the toolchain entry the pin picks when it writes the lockfile, and reads no list for it', async () =>
