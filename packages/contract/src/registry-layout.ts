@@ -224,8 +224,6 @@ export const isCompilerProofKitReleaseAsset = (archive: ListedCompilerArchive, a
   });
 };
 
-const PROOF_KIT_RELEASE_TAG_PREFIX = 'proof-kit-';
-
 // The tag of the release that holds the archive of the kit as its one asset. The SHA-256 of the kit stands in it, so a
 // rebuilt kit takes a new release, and the bytes behind a tag never change.
 /** @deprecated Replaced by buildCompilerProofKitReleaseTag. */
@@ -233,24 +231,7 @@ export const buildProofKitReleaseTag = (proofKit: ProofKitIdentity): string =>
 {
   const digest = integrityToHexDigest(proofKit.proofKitIntegrity);
 
-  return `${PROOF_KIT_RELEASE_TAG_PREFIX}${proofKit.target}-${proofKit.rattle}-${digest}`;
-};
-
-// Whether buildProofKitReleaseTag builds the tag for some kit. The publisher of the kits deletes a release of such a tag
-// once the registry lists no kit of it, and touches no other release. A tag of a target or a commit form this code does
-// not know is no such tag, since the list of the toolchains drops the entries this code does not know too.
-/** @deprecated Replaced by isCompilerProofKitReleaseTag. */
-export const isProofKitReleaseTag = (tag: string): boolean =>
-{
-  if (!tag.startsWith(PROOF_KIT_RELEASE_TAG_PREFIX))
-  {
-    return false;
-  }
-
-  // A target may hold a hyphen itself, the commit and the SHA-256 never do.
-  const match = /^(.+)-([^-]+)-([^-]+)$/u.exec(tag.slice(PROOF_KIT_RELEASE_TAG_PREFIX.length));
-
-  return match !== null && archivePathForms.proofKit.segmentsSchema.safeParse(match.slice(1)).success;
+  return `proof-kit-${proofKit.target}-${proofKit.rattle}-${digest}`;
 };
 
 /** @deprecated Replaced by buildCompilerProofKitReleaseAssetName. */

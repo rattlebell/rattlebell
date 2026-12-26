@@ -11,6 +11,7 @@ import {
   SPEC_FOUNDATION_VERSION,
 } from './compilers.fixtures.ts';
 import { formatCompilerKey } from './compilers.ts';
+import { compilerArchiveKinds } from './listed-toolchains.ts';
 import { packageNameSchema } from './names.ts';
 import {
   buildArchiveKey,
@@ -32,7 +33,6 @@ import {
   isCompilerProofKitReleaseAsset,
   isCompilerProofKitReleaseTag,
   isProofKitReleaseAsset,
-  isProofKitReleaseTag,
   parseRegistryArchivePath,
   parseTarballPath,
 } from './registry-layout.ts';
@@ -145,24 +145,6 @@ describe('the release of a proof kit', () =>
   it('is tagged by the target and the commit of the toolchain and by the SHA-256 of the kit', () =>
   {
     expect(buildProofKitReleaseTag(kit)).toBe(tag);
-    expect(isProofKitReleaseTag(tag)).toBe(true);
-  });
-
-  it.each([
-    'cli-v0.7.0',
-    `v1-${tag}`,
-    `${tag}\n`,
-    `${tag}-1`,
-    'proof-kit-',
-    `proof-kit-${RATTLE_REVISION}-${PROOF_KIT_HEX_DIGEST}`,
-    `proof-kit-aarch64-linux-${RATTLE_REVISION}-${PROOF_KIT_HEX_DIGEST}`,
-    `proof-kit-x86_64-linux-1.0.0-${PROOF_KIT_HEX_DIGEST}`,
-    `proof-kit-x86_64-linux-${RATTLE_REVISION.slice(1)}-${PROOF_KIT_HEX_DIGEST}`,
-    `proof-kit-x86_64-linux-${RATTLE_REVISION}-${PROOF_KIT_HEX_DIGEST.toUpperCase()}`,
-    `proof-kit-x86_64-linux-${RATTLE_REVISION}-${PROOF_KIT_HEX_DIGEST.slice(1)}`,
-  ])('has no tag of the form %j', (otherTag) =>
-  {
-    expect(isProofKitReleaseTag(otherTag)).toBe(false);
   });
 
   it('holds one asset named as the tag, at the download address of the public repository', () =>
@@ -192,7 +174,7 @@ describe('the release of a proof kit', () =>
 
 describe('buildCompilerArchiveKey', () =>
 {
-  it.each(['build', 'proof-kit'] as const)('keys the archive %s by its compiler and its own SHA-256 in hex', (kind) =>
+  it.each(compilerArchiveKinds)('keys the archive %s by its compiler and its own SHA-256 in hex', (kind) =>
   {
     const archive = { compiler: buildSpecFoundationCompiler(), kind: kind, integrity: PROOF_KIT_INTEGRITY };
 

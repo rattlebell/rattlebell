@@ -1,8 +1,9 @@
+import type { Result } from '@rattlebell/contract/errors';
 import type { ImportedToolchain, ListedCompilerArchive, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 
 import type { RepositoryRelease } from './gh.ts';
 
-import { listProofKitArchives } from '@rattlebell/contract/listed-toolchains';
+import { getCompilerArchives } from '@rattlebell/contract/listed-toolchains';
 import {
   buildCompilerProofKitReleaseTag,
   isCompilerProofKitReleaseAsset,
@@ -19,8 +20,7 @@ export type ProofKitRelease = {
   archives: ListedCompilerArchive[];
 };
 
-type ProofKitReleasePlanChanges = {
-  kind: 'changes';
+export type ProofKitReleasePlan = {
   // The tag of each draft, once per draft, so a tag two drafts share stands twice.
   draftTagsToDiscard: string[];
   releasesToPublish: ProofKitRelease[];
@@ -31,40 +31,33 @@ type ProofKitReleasePlanChanges = {
   releaseTagsToWithdraw: string[];
 };
 
-// The registry lists no imported toolchain, and no release says it ever did.
-type ProofKitReleasePlanBeforeFirstImport = { kind: 'before-first-import'; };
+// Why a list without an imported toolchain gives no plan.
+export type ProofKitReleasePlanFailure =
+  // No release says the registry ever listed one.
+  | 'before-first-import'
+  // A release of a kit exists, so the list is at fault.
+  | 'untrusted-list';
 
-// The registry lists no imported toolchain, yet a release of a kit exists, so the list is at fault.
-type ProofKitReleasePlanUntrustedList = { kind: 'untrusted-list'; };
-
-export type ProofKitReleasePlan =
-  | ProofKitReleasePlanChanges
-  | ProofKitReleasePlanBeforeFirstImport
-  | ProofKitReleasePlanUntrustedList;
-
-// The build archive stands first: it is the small one, so a fault of it shows before the download of the kit.
 export const listProofKitReleases = (toolchains: ListedToolchain[]): ProofKitRelease[] =>
 {
-  return toolchains
-    .filter((toolchain) => toolchain.kind === 'imported')
-    .flatMap((toolchain) =>
-    {
-      return listProofKitArchives([toolchain]).map((kit): ProofKitRelease =>
-      {
-        const buildArchive: ListedCompilerArchive = {
-          compiler: toolchain.compiler,
-          kind: 'build',
-          integrity: toolchain.archives.build.integrity,
-          sizeBytes: toolchain.archives.build.sizeBytes,
-        };
+  const releases: ProofKitRelease[] = [];
 
-        return {
-          tag: buildCompilerProofKitReleaseTag(kit),
-          toolchain: toolchain,
-          archives: [buildArchive, kit],
-        };
+  for (const toolchain of toolchains.filter((candidate) => candidate.kind === 'imported'))
+  {
+    const { build, proofKit } = getCompilerArchives(toolchain);
+
+    if (proofKit !== null)
+    {
+      releases.push({
+        tag: buildCompilerProofKitReleaseTag(proofKit),
+        toolchain: toolchain,
+        // The build archive stands first: it is the small one, so a fault of it shows before the download of the kit.
+        archives: [build, proofKit],
       });
-    });
+    }
+  }
+
+  return releases;
 };
 
 export const hasEveryArchive = (
@@ -86,7 +79,7 @@ export const listTooLargeArchives = (release: ProofKitRelease): ListedCompilerAr
 const planReleaseChanges = (
   releases: ProofKitRelease[],
   kitReleases: RepositoryRelease[],
-): ProofKitReleasePlanChanges =>
+): ProofKitReleasePlan =>
 {
   const drafts = kitReleases.filter((release) => release.isDraft);
   const publishedReleases = kitReleases.filter((release) => !release.isDraft);
@@ -102,7 +95,6 @@ const planReleaseChanges = (
   });
 
   return {
-    kind: 'changes',
     // gh names a release by its tag alone, so a delete of a draft beside a published release of its tag could take the
     // published one: such a draft stays.
     draftTagsToDiscard: drafts.map((release) => release.tag).filter((tag) => !publishedTags.has(tag)),
@@ -116,7 +108,7 @@ const planReleaseChanges = (
 export const planProofKitReleases = (params: {
   toolchains: ListedToolchain[];
   releases: RepositoryRelease[];
-}): ProofKitReleasePlan =>
+}): Result<ProofKitReleasePlan, ProofKitReleasePlanFailure> =>
 {
   const kitReleases = params.releases.filter((release) => isCompilerProofKitReleaseTag(release.tag));
 
@@ -124,8 +116,8 @@ export const planProofKitReleases = (params: {
   // evidence, ask for no release. An imported one without a kit is enough to trust the list.
   if (!params.toolchains.some((toolchain) => toolchain.kind === 'imported'))
   {
-    return { kind: kitReleases.length === 0 ? 'before-first-import' : 'untrusted-list' };
+    return { success: false, error: kitReleases.length === 0 ? 'before-first-import' : 'untrusted-list' };
   }
 
-  return planReleaseChanges(listProofKitReleases(params.toolchains), kitReleases);
+  return { success: true, value: planReleaseChanges(listProofKitReleases(params.toolchains), kitReleases) };
 };

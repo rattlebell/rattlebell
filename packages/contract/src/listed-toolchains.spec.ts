@@ -6,12 +6,13 @@ import {
   buildSpecIntegrity,
   buildSpecToolchainBuild,
   SPEC_BUILD_ARCHIVE,
-  SPEC_BUILT_TOOLCHAIN,
   SPEC_COMPILER_INTEGRITY,
   SPEC_PROOF_KIT_ARCHIVE,
+  specBuiltToolchain,
 } from './listed-toolchains.fixtures.ts';
 import {
   findNewestInstallableToolchain,
+  getCompilerArchives,
   getRebuildState,
   getToolchainIntegrities,
   listProofKitArchives,
@@ -42,7 +43,7 @@ describe('toolchainListSchema', () =>
         { ...importedToolchain, rebuild: rebuild },
         importedToolchain,
         toolchainWithoutKit,
-        SPEC_BUILT_TOOLCHAIN,
+        specBuiltToolchain,
       ],
     };
 
@@ -98,11 +99,11 @@ describe('toolchainListSchema', () =>
     { case: 'no word on its rebuild', toolchain: { ...importedToolchain, rebuild: undefined } },
     {
       case: 'a single build of the registry',
-      toolchain: { ...SPEC_BUILT_TOOLCHAIN, builds: [buildSpecToolchainBuild('run-1')] },
+      toolchain: { ...specBuiltToolchain, builds: [buildSpecToolchainBuild('run-1')] },
     },
     {
       case: 'an archive of no bytes',
-      toolchain: { ...SPEC_BUILT_TOOLCHAIN, archive: { ...SPEC_BUILD_ARCHIVE, sizeBytes: 0 } },
+      toolchain: { ...specBuiltToolchain, archive: { ...SPEC_BUILD_ARCHIVE, sizeBytes: 0 } },
     },
   ])('refuses a toolchain of a kind it knows with $case', (testCase) =>
   {
@@ -152,10 +153,25 @@ describe('findNewestInstallableToolchain', () =>
     const importedElsewhere = { ...importedToolchain, compiler: buildSpecAnthropicCompiler() };
 
     expect(
-      findNewestInstallableToolchain([SPEC_BUILT_TOOLCHAIN, importedElsewhere, toolchainWithoutKit], 'x86_64-linux'),
+      findNewestInstallableToolchain([specBuiltToolchain, importedElsewhere, toolchainWithoutKit], 'x86_64-linux'),
     )
       .toBe(toolchainWithoutKit);
-    expect(findNewestInstallableToolchain([SPEC_BUILT_TOOLCHAIN, importedElsewhere], 'x86_64-linux')).toBeNull();
+    expect(findNewestInstallableToolchain([specBuiltToolchain, importedElsewhere], 'x86_64-linux')).toBeNull();
+  });
+});
+
+describe('getCompilerArchives', () =>
+{
+  it('names each archive by the compiler and its kind, and gives null for a kit the registry does not hold', () =>
+  {
+    expect(getCompilerArchives(importedToolchain)).toEqual({
+      build: { compiler: importedToolchain.compiler, kind: 'build', ...SPEC_BUILD_ARCHIVE },
+      proofKit: { compiler: importedToolchain.compiler, kind: 'proof-kit', ...SPEC_PROOF_KIT_ARCHIVE },
+    });
+    expect(getCompilerArchives(toolchainWithoutKit)).toEqual({
+      build: { compiler: toolchainWithoutKit.compiler, kind: 'build', ...SPEC_BUILD_ARCHIVE },
+      proofKit: null,
+    });
   });
 });
 
@@ -169,7 +185,7 @@ describe('listProofKitArchives', () =>
       proofKit: { integrity: buildSpecIntegrity('q'), sizeBytes: 7 },
     });
 
-    expect(listProofKitArchives([newerToolchain, SPEC_BUILT_TOOLCHAIN, toolchainWithoutKit, importedToolchain]))
+    expect(listProofKitArchives([newerToolchain, specBuiltToolchain, toolchainWithoutKit, importedToolchain]))
       .toEqual([
         { compiler: newerToolchain.compiler, kind: 'proof-kit', integrity: buildSpecIntegrity('q'), sizeBytes: 7 },
         { compiler: importedToolchain.compiler, kind: 'proof-kit', ...SPEC_PROOF_KIT_ARCHIVE },
