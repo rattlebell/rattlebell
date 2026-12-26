@@ -7,12 +7,14 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { PACKAGE_MANIFEST } from './archive.fixtures.ts';
+import { compilerArchiveRules } from './compiler-archive-rules.ts';
 import { proofKitArchiveRules } from './proof-kit-rules.ts';
 import type { ArchiveEntry, ArchiveEntryKind, ArchivePathIndex, ArchiveRules } from './rules.ts';
 import {
   admitArchiveEntry,
   checkArchiveEntry,
   checkCompressedArchiveSize,
+  checkSiblingLinkTargets,
   claimArchivePath,
   createArchiveLedger,
   packageArchiveRules,
@@ -23,9 +25,14 @@ import { toolchainArchiveRules } from './toolchain-rules.ts';
 
 const emptyTotals = { entryCount: 0, unpackedBytes: 0 };
 
+// A sibling link points at `<path>.target`.
 const buildEntry = (entryPath: string, kind: ArchiveEntryKind, isExecutable = false): ArchiveEntry =>
 {
-  return { path: entryPath, kind: kind, sizeBytes: 1, isExecutable: isExecutable };
+  const header = { path: entryPath, sizeBytes: 1, isExecutable: isExecutable };
+
+  return kind === 'sibling-link'
+    ? { ...header, kind: kind, targetPath: `${entryPath}.target` }
+    : { ...header, kind: kind };
 };
 
 describe('checkArchiveEntry', () =>
@@ -58,6 +65,7 @@ describe('checkArchiveEntry', () =>
   it.each<[string, ArchiveEntryKind]>([
     ['symlink.rt', 'link'],
     ['hardlink.rt', 'link'],
+    ['sibling.rt', 'sibling-link'],
     ['device.rt', 'other'],
     ['/abs/lib.rt', 'file'],
     ['../lib.rt', 'file'],
@@ -177,6 +185,10 @@ describe('claimArchivePath', () =>
     ],
     ['a file below a file', buildEntry('a.md', 'file'), buildEntry('a.md/b.md', 'file')],
     ['a file where a directory was implied', buildEntry('a/b.md', 'file'), buildEntry('a', 'file')],
+    ['a file at a link', buildEntry('a', 'sibling-link'), buildEntry('a', 'file')],
+    ['a file below a link', buildEntry('a', 'sibling-link'), buildEntry('a/b.md', 'file')],
+    ['a directory at a link', buildEntry('a', 'sibling-link'), buildEntry('a/', 'directory')],
+    ['a link where a directory was implied', buildEntry('a/b.md', 'file'), buildEntry('a', 'sibling-link')],
   ])('refuses %s', (_, first, second) =>
   {
     const index: ArchivePathIndex = new Map();
@@ -238,6 +250,36 @@ describe('admitArchiveEntry', () =>
   });
 });
 
+describe('checkSiblingLinkTargets', () =>
+{
+  it.each<[string, ArchiveEntry[], string | null]>([
+    ['a file after the link', [buildEntry('a', 'sibling-link'), buildEntry('a.target', 'file')], null],
+    ['a file before the link', [buildEntry('a.target', 'file'), buildEntry('a', 'sibling-link')], null],
+    ['no entry', [buildEntry('a', 'sibling-link')], 'archive-entry-refused'],
+    ['a folder', [buildEntry('a', 'sibling-link'), buildEntry('a.target/', 'directory')], 'archive-entry-refused'],
+    [
+      'another link',
+      [buildEntry('a', 'sibling-link'), buildEntry('a.target', 'sibling-link'), buildEntry('a.target.target', 'file')],
+      'archive-entry-refused',
+    ],
+    [
+      'a file in another case',
+      [buildEntry('a', 'sibling-link'), buildEntry('A.target', 'file')],
+      'archive-entry-refused',
+    ],
+  ])('answers for a link whose target is %s', (_, entries, code) =>
+  {
+    const ledger = createArchiveLedger();
+
+    for (const entry of entries)
+    {
+      expect(admitArchiveEntry(entry, ledger, compilerArchiveRules.build)).toBeNull();
+    }
+
+    expect(checkSiblingLinkTargets(ledger, compilerArchiveRules.build)?.code ?? null).toBe(code);
+  });
+});
+
 describe('checkCompressedArchiveSize', () =>
 {
   it('passes the limit itself and refuses one byte more', () =>
@@ -246,6 +288,44 @@ describe('checkCompressedArchiveSize', () =>
     expect(checkCompressedArchiveSize(ARCHIVE_COMPRESSED_MAX_BYTES + 1, packageArchiveRules)?.code).toBe(
       'archive-too-large',
     );
+  });
+});
+
+describe('compilerArchiveRules', () =>
+{
+  it.each<['build' | 'proof-kit', string, ArchiveEntryKind, boolean]>([
+    ['build', 'rattle', 'file', true],
+    ['build', 'cargo-rattle', 'file', true],
+    ['build', 'VERSION', 'file', false],
+    ['build', 'std/', 'directory', false],
+    ['build', 'std/core.rts', 'sibling-link', true],
+    ['build', 'provenance.json', 'file', false],
+    ['proof-kit', 'prove/', 'directory', false],
+    ['proof-kit', 'prove', 'directory', false],
+    ['proof-kit', 'prove/linux_logic.hashes', 'file', false],
+  ])('passes in a %s archive "%s" of kind %s, executable %s', (archiveKind, entryPath, kind, isExecutable) =>
+  {
+    const entry = buildEntry(entryPath, kind, isExecutable);
+
+    expect(checkArchiveEntry(entry, emptyTotals, compilerArchiveRules[archiveKind])).toBeNull();
+  });
+
+  it.each<['build' | 'proof-kit', string, ArchiveEntryKind, boolean]>([
+    ['build', 'rattle', 'file', false],
+    ['build', 'rattle', 'sibling-link', true],
+    ['build', 'prove/', 'directory', false],
+    ['build', 'prove/linux_logic.hashes', 'file', false],
+    ['build', 'std/core.rts', 'link', true],
+    ['proof-kit', 'rattle', 'file', true],
+    ['proof-kit', 'provenance.json', 'file', false],
+    ['proof-kit', 'prove/core.rts', 'sibling-link', true],
+  ])('refuses in a %s archive "%s" of kind %s, executable %s', (archiveKind, entryPath, kind, isExecutable) =>
+  {
+    const entry = buildEntry(entryPath, kind, isExecutable);
+    const error = checkArchiveEntry(entry, emptyTotals, compilerArchiveRules[archiveKind]);
+
+    expect(error?.code).toBe('archive-entry-refused');
+    expect(error?.fix).toContain('meanwhile, pin another release that `bell toolchain ls` lists.');
   });
 });
 

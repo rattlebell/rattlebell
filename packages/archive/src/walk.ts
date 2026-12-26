@@ -4,7 +4,7 @@ import { Parser } from 'tar';
 import type { ReadEntry } from 'tar';
 
 import type { ArchiveCompression } from './decompress.ts';
-import type { ArchiveEntry, ArchiveEntryKind } from './rules.ts';
+import type { ArchiveEntry } from './rules.ts';
 
 import { createArchiveDecompressor } from './decompress.ts';
 
@@ -40,21 +40,36 @@ export type ArchiveVisitor<TValue, TRefusal> = {
 
 const GZIP_MAGIC_BYTES = Buffer.from([0x1f, 0x8b]);
 
-const toArchiveEntryKind = (type: ReadEntry['type']): ArchiveEntryKind =>
+const toArchiveEntry = (readEntry: ReadEntry, sizeBytes: number): ArchiveEntry =>
 {
-  switch (type)
+  const header = {
+    path: readEntry.path,
+    sizeBytes: sizeBytes,
+    isExecutable: ((readEntry.header.mode ?? 0) & 0o111) !== 0,
+  };
+
+  switch (readEntry.type)
   {
     case 'File':
     case 'OldFile':
     case 'ContiguousFile':
-      return 'file';
+      return { ...header, kind: 'file' };
     case 'Directory':
-      return 'directory';
+      return { ...header, kind: 'directory' };
     case 'SymbolicLink':
+    {
+      // The parser refuses a link without a target before it hands the entry over.
+      const targetName = readEntry.linkpath ?? '';
+      const folderPrefix = readEntry.path.slice(0, readEntry.path.lastIndexOf('/') + 1);
+
+      return targetName.includes('/')
+        ? { ...header, kind: 'link' }
+        : { ...header, kind: 'sibling-link', targetPath: `${folderPrefix}${targetName}` };
+    }
     case 'Link':
-      return 'link';
+      return { ...header, kind: 'link' };
     default:
-      return 'other';
+      return { ...header, kind: 'other' };
   }
 };
 
@@ -180,12 +195,7 @@ export const walkArchive = <TValue, TRefusal>(params: {
         return;
       }
 
-      const entry: ArchiveEntry = {
-        path: readEntry.path,
-        kind: toArchiveEntryKind(readEntry.type),
-        sizeBytes: bodySizeBytes,
-        isExecutable: ((readEntry.header.mode ?? 0) & 0o111) !== 0,
-      };
+      const entry = toArchiveEntry(readEntry, bodySizeBytes);
       const decision = params.visitor.decideEntry(entry);
 
       switch (decision.kind)

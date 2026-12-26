@@ -5,14 +5,12 @@ export const ARCHIVE_FILE_MAX_COUNT = 20_000;
 // admission refuse a longer one, and the reads of a stored version list and read none.
 export const ARCHIVE_PATH_MAX_LENGTH = 4096;
 
-// Provisional until the first real build of a toolchain is measured: the folder library of the Rattle repository holds
-// 3473 files in about 35 MiB, and the size of the compiler is not known yet.
+// Above the build archive of rattle-foundation@0.1.0-preview.3: 73 MB, unpacked 236 MB in 1885 files and folders.
 export const TOOLCHAIN_ARCHIVE_COMPRESSED_MAX_BYTES = 512 * 1024 * 1024;
 export const TOOLCHAIN_ARCHIVE_UNPACKED_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 export const TOOLCHAIN_ARCHIVE_FILE_MAX_COUNT = 50_000;
 
-// Provisional until the first proof kit is built: its records were 30 files of 3.0 GB together, and a shallow checkout
-// of the Rattle repository 1.1 GB; how well the records compress is not measured.
+// Above the proof kit of rattle-foundation@0.1.0-preview.3: 463 MB, unpacked 3.3 GB in 11520 files and folders.
 export const PROOF_KIT_ARCHIVE_COMPRESSED_MAX_BYTES = 8 * 1024 * 1024 * 1024;
 export const PROOF_KIT_ARCHIVE_UNPACKED_MAX_BYTES = 16 * 1024 * 1024 * 1024;
 export const PROOF_KIT_ARCHIVE_FILE_MAX_COUNT = 100_000;

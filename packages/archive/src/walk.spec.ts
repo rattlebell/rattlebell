@@ -102,6 +102,30 @@ describe('walkArchive', () =>
     ]);
   });
 
+  it('tells a link to its own folder, with its target, from every other link', async () =>
+  {
+    const walked = await walkArchive({
+      source: Readable.from([
+        buildToolchainTarball([
+          { path: 'std/core.rts', type: 'SymbolicLink', mode: 0o777, body: 'core.rto' },
+          { path: 'core', type: 'SymbolicLink', mode: 0o777, body: 'core.rto' },
+          { path: 'std/up', type: 'SymbolicLink', mode: 0o777, body: '../core.rto' },
+          { path: 'std/root', type: 'SymbolicLink', mode: 0o777, body: '/etc/passwd' },
+        ]),
+      ]),
+      limits: ROOMY_LIMITS,
+      compression: 'gzip',
+      visitor: buildSkippingVisitor(),
+    });
+
+    expect(walked.success ? walked.value.entries : walked.failure).toEqual([
+      { path: 'std/core.rts', kind: 'sibling-link', sizeBytes: 0, isExecutable: true, targetPath: 'std/core.rto' },
+      { path: 'core', kind: 'sibling-link', sizeBytes: 0, isExecutable: true, targetPath: 'core.rto' },
+      { path: 'std/up', kind: 'link', sizeBytes: 0, isExecutable: true },
+      { path: 'std/root', kind: 'link', sizeBytes: 0, isExecutable: true },
+    ]);
+  });
+
   it('reads isExecutable from any execute bit of the header mode', async () =>
   {
     const walked = await walkArchive({
