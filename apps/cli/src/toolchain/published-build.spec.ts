@@ -109,6 +109,7 @@ type SpecMac = {
 // A Mac that holds its toolchain, with the stores of one home folder.
 const createSpecMac = async (
   buildProject: (run: BuildRun) => Promise<BellResult<BuildOutcome>>,
+  commandText: 'bell x' | 'bell update -g' = 'bell x',
 ): Promise<SpecMac> =>
 {
   const homeFolderPath = await createTemporaryFolder();
@@ -142,7 +143,7 @@ const createSpecMac = async (
           route: { kind: 'native', pythonPath: '/opt/homebrew/bin/python3' },
           toolchain: specLockedMacBuild,
         },
-        commandText: 'bell x',
+        commandText: commandText,
       });
     },
   };
@@ -283,6 +284,15 @@ describe('buildPublishedPrograms', () =>
       fix: OTHER_VERSION_FIX,
     });
     expect(mac.proofSystem.starts).toEqual([]);
+  });
+
+  it('sends the user of bell update -g to bell add -g for another version, since the update takes names alone', async () =>
+  {
+    const mac = await createSpecMac(buildSpecHttpPrograms, 'bell update -g');
+
+    expect(getSpecError(await mac.build(serveSpecHttp(), ['worker'])).fix).toBe(
+      'Run `bell add -g` with another version of @acme/http, written as <name>@<version>.',
+    );
   });
 
   it('throws where the build leaves out a program of the source', async () =>

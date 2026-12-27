@@ -80,6 +80,9 @@ export const integrityToBase64Digest = (integrity: Integrity): string =>
   return integrity.slice('sha256-'.length);
 };
 
+// The whole text integrityToHexDigest gives, as sha256sum prints a digest too.
+export const sha256HexDigestExpression = /^[0-9a-f]{64}$/u;
+
 // atob keeps the contract free of Node, since the browser shares it.
 export const integrityToHexDigest = (integrity: Integrity): string =>
 {

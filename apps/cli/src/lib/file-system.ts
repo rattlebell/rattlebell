@@ -1,4 +1,4 @@
-import type { Stats } from 'node:fs';
+import type { Dirent, Stats } from 'node:fs';
 
 import { randomUUID } from 'node:crypto';
 import {
@@ -9,11 +9,13 @@ import {
   lstat,
   mkdir,
   readdir,
+  readlink,
   realpath,
   rename,
   rm,
   statfs,
   symlink,
+  unlink,
   writeFile,
 } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
@@ -455,18 +457,73 @@ export const linkFileOrCopy = async (params: {
   });
 };
 
+// The target as the link holds it; null for a missing entry (ENOENT) and for one that is no link (EINVAL).
+export const loadLinkTarget = async (path: string): Promise<BellResult<string | null>> =>
+{
+  return attemptFileSystemCallTolerating({
+    action: 'read the link',
+    path: path,
+    toleratedSystemCodes: ['ENOENT', 'EINVAL'],
+    call: () => readlink(path),
+  });
+};
+
+// Empty for a missing folder.
+export const listFolderEntries = async (folderPath: string): Promise<BellResult<Dirent[]>> =>
+{
+  const entries = await attemptFileSystemCallTolerating({
+    action: 'list the folder',
+    path: folderPath,
+    toleratedSystemCodes: ['ENOENT'],
+    call: () => readdir(folderPath, { withFileTypes: true }),
+  });
+
+  return entries.success ? { success: true, value: entries.value ?? [] } : entries;
+};
+
+// Of the entry itself: a link is not followed. Null for a missing entry.
+export const loadEntryStats = async (path: string): Promise<BellResult<Stats | null>> =>
+{
+  return attemptFileSystemCallTolerating({
+    action: 'read the type of',
+    path: path,
+    toleratedSystemCodes: ['ENOENT'],
+    call: () => lstat(path),
+  });
+};
+
+// Deletes a file or a link, never a folder; a missing entry counts as deleted.
+export const deleteEntry = async (params: {
+  action: string;
+  path: string;
+}): Promise<BellResult<null>> =>
+{
+  return attemptFileSystemCallTolerating({
+    action: params.action,
+    path: params.path,
+    toleratedSystemCodes: ['ENOENT'],
+    call: async () =>
+    {
+      await unlink(params.path);
+
+      return null;
+    },
+  });
+};
+
 // A link written beside its place and renamed onto it replaces a link or a file in one step.
 export const saveLinkAtomically = async (params: {
   linkPath: string;
   temporaryLinkPath: string;
-  targetFolderPath: string;
+  targetPath: string;
 }): Promise<BellResult<null>> =>
 {
   const linked = await attemptFileSystemCall({
     action: 'create the link',
     path: params.temporaryLinkPath,
-    // A junction on Windows needs no privilege and an absolute target; elsewhere the type is ignored.
-    call: () => symlink(params.targetFolderPath, params.temporaryLinkPath, 'junction'),
+    // A junction on Windows needs no privilege and an absolute target, and leads to a folder alone, as every link bell
+    // saves there does; elsewhere the type is ignored.
+    call: () => symlink(params.targetPath, params.temporaryLinkPath, 'junction'),
   });
 
   if (!linked.success)
@@ -474,7 +531,7 @@ export const saveLinkAtomically = async (params: {
     return linked;
   }
 
-  return attemptFileSystemCall({
+  const moved = await attemptFileSystemCall({
     action: `move the link ${params.temporaryLinkPath} to`,
     path: params.linkPath,
     call: async () =>
@@ -484,4 +541,11 @@ export const saveLinkAtomically = async (params: {
       return null;
     },
   });
+
+  if (!moved.success)
+  {
+    await deleteLeftoverFile(params.temporaryLinkPath);
+  }
+
+  return moved;
 };

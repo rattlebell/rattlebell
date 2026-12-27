@@ -8,6 +8,8 @@ import { PRODUCTION_ORIGIN } from './site.ts';
 export type CommandOptionFlag = {
   type: 'boolean';
   default: boolean;
+  // One letter, such as g for -g beside --global.
+  short?: string;
   description: string;
 };
 
@@ -52,8 +54,8 @@ export type CommandGroup = keyof typeof commandGroupTitles;
 
 export type CommandDescription<TOptions extends CommandOptions = CommandOptions> = {
   group: CommandGroup;
-  // Another name of one word for a command of one word, such as i for install; it equals no name of the catalogue,
-  // no first word of a name, and no other alias.
+  // Another name of as many words as the name, such as i for install; it equals no name of the catalogue, no first word
+  // of a name, and no other alias.
   alias: string | null;
   summary: string;
   // The whole line, such as `bell add <name>[@<range>]...`.
@@ -68,6 +70,17 @@ export type CommandDescription<TOptions extends CommandOptions = CommandOptions>
   // What the reference says beyond the summary and the options.
   note: string | null;
 };
+
+// The flag that leads from a command of the project to the one of the same word for the whole machine, a command of its
+// own that is named with the short form, such as add -g, and that lists the flag as its first option.
+export const machineFormOptions = {
+  global: {
+    type: 'boolean',
+    default: false,
+    short: 'g',
+    description: 'Work on the commands of your user, not on the project.',
+  },
+} as const satisfies CommandOptions;
 
 export const DEFAULT_REGISTRY_URL = PRODUCTION_ORIGIN;
 
@@ -88,7 +101,17 @@ export type CommandOptionRow = {
 
 const formatCommandOptionFlag = (name: string, option: CommandOption): string =>
 {
-  return option.type === 'string' ? `--${name} <${option.valueName}>` : `--${name}`;
+  if (option.type === 'string')
+  {
+    return `--${name} <${option.valueName}>`;
+  }
+
+  if (option.default === null || option.short === undefined)
+  {
+    return `--${name}`;
+  }
+
+  return `-${option.short}, --${name}`;
 };
 
 const formatCommandOptionDescription = (option: CommandOption): string =>
@@ -563,6 +586,71 @@ export const commandCatalogue = {
     allowPositionals: false,
     guide: loggingInGuide,
     note: null,
+  },
+  'add -g': {
+    group: 'machine',
+    alias: 'install -g',
+    summary: 'Keep the programs of a published package as commands of your user.',
+    usage: 'bell add -g [--bin <program>] [--yes] <name>[@<version>]',
+    options: {
+      ...machineFormOptions,
+      bin: {
+        type: 'string',
+        default: null,
+        valueName: 'program',
+        description:
+          'Keep this program of the package, beside those it is kept with already. Without it, every program of the package becomes a command.',
+      },
+      yes: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Keep the programs without the question whether to allow code of the version. The answer counts for this run alone.',
+      },
+    },
+    allowPositionals: true,
+    guide: publishedProgramsGuide,
+    note:
+      'The commands stand in ~/.local/bin, or the folder RATTLEBELL_BIN_DIR names, and a command of others is never replaced. The version stays until bell update -g.',
+  },
+  'ls -g': {
+    group: 'machine',
+    alias: null,
+    summary: 'List the kept packages with their versions and the commands of each.',
+    usage: 'bell ls -g',
+    options: machineFormOptions,
+    allowPositionals: false,
+    guide: publishedProgramsGuide,
+    note: 'It asks no registry.',
+  },
+  'update -g': {
+    group: 'machine',
+    alias: null,
+    summary: 'Move the kept packages to the newest version bell takes now.',
+    usage: 'bell update -g [--yes] [<name>...]',
+    options: {
+      ...machineFormOptions,
+      yes: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Update without the question whether to allow code of each new version. The answer counts for this run alone.',
+      },
+    },
+    allowPositionals: true,
+    guide: publishedProgramsGuide,
+    note:
+      'Without a name, every kept package is updated, also one added with an exact version. It exits with 1 when one of them failed; the others are updated all the same.',
+  },
+  'remove -g': {
+    group: 'machine',
+    alias: null,
+    summary: 'Take the commands of kept packages away.',
+    usage: 'bell remove -g <name>...',
+    options: machineFormOptions,
+    allowPositionals: true,
+    guide: publishedProgramsGuide,
+    note: 'It takes away only links bell made, and asks no registry.',
   },
   'store prune': {
     group: 'machine',

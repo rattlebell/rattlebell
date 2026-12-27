@@ -1,6 +1,6 @@
 # Published programs
 
-This page explains how `bell x` runs a program of a published package without a Rattle compiler, what bell checks before it starts, and what "proved" says about the program.
+This page explains how `bell x` runs a program of a published package without a Rattle compiler, how `bell add -g` keeps such programs as commands, what bell checks, and what "proved" says about a program.
 
 ## bell x
 
@@ -52,6 +52,100 @@ Without a person at a terminal, as in a script, in CI, or with `--json`, nobody 
 
 The program reads your stdin and writes your stdout and stderr itself, and `bell` writes its own lines to stderr alone. `bell x` exits with the status of the program, or with 128 plus the number of the signal that ended it. Where the program did not start, it exits with 1 and names the error. The program gets the variables of your shell, without those of `bell`. All this is as for [bell run](/docs/running#streams-signals-and-the-exit-status), with `--json` too.
 
+## Keep a program as a command
+
+`bell add -g` keeps the programs of a published package as commands of your user, which you then call by their names in any folder:
+
+```sh
+bell add -g ratwc
+ratwc notes.txt
+```
+
+Four commands work on what is kept. They read and change no project:
+
+```sh
+bell add -g [--bin <program>] [--yes] <name>[@<version>]
+bell update -g [--yes] [<name>...]
+bell remove -g <name>...
+bell ls -g
+```
+
+`--global` is the long form of `-g`, and `bell install -g` is the same command as `bell add -g`.
+
+### bell add -g
+
+`bell add -g` takes one package and keeps every program of it, each as a command with the name of the program. `--bin` keeps one program alone:
+
+```sh
+bell add -g --bin serve @acme/http
+```
+
+Without `--bin`, one program [without a file](#when-there-is-no-file) stops the whole call, and the error names the programs `--bin` can keep.
+
+The [version](#which-version-it-takes) follows the rules of `bell x`, and so does [the question](#the-question): a yes to a version counts for both commands. A program that is kept already at the version is not asked about again, but one you add to it later is, where nobody said yes to the version before.
+
+The version stays until you move it, also when a newer one is out or its owner yanks it. So for a package that is kept already, `bell add -g` changes only what you name:
+
+- **Without a version** it takes the version that is kept, and says so where a newer one is out. Where `bell` does not take that version any more, such as after a yank, the call ends with the reason, and the commands stay as they are until `bell update -g`.
+- **With another version** it moves the whole package there.
+- **With `--bin`** it adds that program to those that are kept.
+- **Without `--bin`** it keeps every program of the package from then on.
+
+Where nothing is left to do, it says so, asks nothing, and downloads nothing.
+
+### Where the commands stand
+
+Each command is a link in `~/.local/bin`, or in the folder [RATTLEBELL_BIN_DIR](/docs/environment-variables#rattlebell_bin_dir) names. When that folder is not in your `PATH`, `bell add -g` prints the line that adds it. A link leads straight to the file of the program in `<RATTLEBELL_HOME>/programs/`. What is kept, `bell` records in `<RATTLEBELL_HOME>/kept-programs/`, one file per package. While `bell` cannot read one of these files, `bell add -g` adds nothing, since the file may hold the name of the new command; the error says what to do with it.
+
+### When a name is taken
+
+`bell` never replaces a command of others. It ends with `command-taken`, before the question, when the name of a new command is taken:
+
+- something else stands under the name in the folder of the commands;
+- your `PATH` finds another command of that name;
+- another kept package holds the name;
+- it is `bell`, `b`, or `rattlebell`.
+
+The error names every name that is taken and what holds it. Remove or rename the other command, or keep another program of the package with `--bin`.
+
+For a command that is kept already, only its own path counts: another command of that name elsewhere on your `PATH` stops no update.
+
+A package is kept from one registry at a time. `bell add -g` for a package kept from another registry ends with `registry-mismatch`: run `bell remove -g <name>` first.
+
+### bell update -g
+
+`bell update -g` moves the packages you name, or every kept package, to the version a first `bell add -g` would take now, also a package you added with an exact version. A package you added at a prerelease stays there until a newer version is out that `bell` takes without its name, such as the release after it. Only where `bell` does not take the kept version any more, such as after a yank, and no newer one is out, does the package move to an older version. The command takes no version; `bell add -g <name>@<version>` moves a package to the one you name.
+
+It asks [the question](#the-question) for each new version, unless the call holds `--yes`. The same version proved with newer versions of its dependencies brings new files of the kept programs without a question.
+
+- **A package kept with every program** gets a command for each program the new version brings, and loses those of the programs it no longer has.
+- **A package kept with `--bin`** keeps the programs you named that the new version still has. One it dropped comes back with a later version that has it again. Where the new version has none of them, the package fails and nothing of it changes.
+
+Each package is updated on its own. One that fails, such as for a name that is taken or for a download that broke off, stops no other, and the command then exits with 1. A name that is not kept ends the command with `not-found` before anything starts.
+
+### bell remove -g
+
+`bell remove -g` deletes the commands of the packages you name and forgets the packages. It deletes only links `bell` made. Where something else stands in the place of one by now, `bell` leaves it alone and names it. The files in `<RATTLEBELL_HOME>/programs/` stay too. The command asks no registry, so it works offline.
+
+### bell ls -g
+
+`bell ls -g` lists each kept package with its version, its commands, and its registry, where that is not `https://rattlebell.com`. It asks no registry. For each command it says how its link stands:
+
+- `linked`: the link leads to the file that is kept.
+- `outdated`: the link leads to another file, left by a call that was stopped.
+- `missing`: the link is gone, or the file it leads to.
+- `replaced`: something else stands in its place, or somebody changed the file it leads to.
+
+For `outdated` and `missing` it names `bell update -g <name>`, which brings the commands back in order. An update replaces nothing of others and no changed file, so for `replaced` it first names the path to look at: remove what stands there, or the changed file it leads to, then run the update.
+
+### What a start does not check
+
+A kept command starts without `bell`. That differs from `bell x`:
+
+- `bell` compares the SHA-256 of the file when it makes the link, not at each start. A file changed after that runs as it is.
+- No start asks a question, or looks for a yank or a newer version.
+- The program gets all variables of your shell, those of `bell` such as `RATTLEBELL_TOKEN` included.
+
 ## What "proved" says
 
 A proved program has no undefined behaviour: it reads and writes no memory that is not its own, whatever its input is. The registry serves the files of proved programs alone.
@@ -61,10 +155,10 @@ It is no judgment of what the program does. A proved program can still crash, gi
 ## What bell checks
 
 - The document of the package lists the size and the SHA-256 of each file. `bell` stops a download that grows past that size, compares the SHA-256 before the file can be executed, and moves it into place in one step. A file that differs ends the command with `integrity-mismatch` and leaves nothing behind.
-- Before each start, `bell x` reads the stored file again and compares its SHA-256. A changed file is refused with `integrity-mismatch`, and the fix names the file to delete.
+- Before each start, `bell x` reads the stored file again and compares its SHA-256. A changed file is refused with `integrity-mismatch`, and the fix names the file to delete. A command `bell add -g` keeps [has no such check at its start](#what-a-start-does-not-check).
 - The download carries no token, neither to the registry nor to another host the registry sends it on to.
 
-The files stand in `<RATTLEBELL_HOME>/programs/`, by default `~/.rattlebell/programs/`, each in a folder named by its SHA-256, so a second run downloads nothing. No command removes them. You can delete the folder at any time; the next run downloads what it needs again.
+The files stand in `<RATTLEBELL_HOME>/programs/`, by default `~/.rattlebell/programs/`, each in a folder named by its SHA-256, so a second run downloads nothing. The files of kept commands stand there too. No command removes any of them, so the file of an older version stays after an update. You can delete the folder at any time where you use `bell x` alone; the next run downloads what it needs again. The commands `bell add -g` keeps are broken without it, until `bell update -g` brings their files back.
 
 ## Where a program runs
 
@@ -73,9 +167,11 @@ The registry serves programs for `x86_64-linux`, which run on x86-64 Linux on a 
 - **On x86-64 Linux without AVX2, on Linux on any other processor, on a Mac with an Intel processor, and on Windows**, it ends with `host-unsupported` before the question and before any download of a file, and its fix links the source. A program [without a file for any target](#when-there-is-no-file) ends with that reason instead. To run the program there, [build it](/docs/building) from that source. Such a program is not the proved file.
 - **On a Mac with Apple silicon**, `bell x` builds the program from its source with a [toolchain for a Mac](/docs/toolchains#toolchains-for-a-mac), and `--target aarch64-darwin` names the same. **Such a program is tested, not proved**, and `bell` says so in the question and on each run. It needs what [a native build](/docs/building#build-natively-on-a-mac) needs. Where no release has a toolchain for a Mac, it ends with `toolchain-not-found` before the question. It builds anew on each run.
 
+The same holds for `bell add -g` and `bell update -g`, which take no `--target`. On a Mac with Apple silicon they build a program when they bring it, not when you start it. They and `bell ls -g` name such a program "tested, not proved" each time.
+
 ## When there is no file
 
-Only a program with a file can run. Otherwise `bell x` ends with `program-not-found` and says why:
+Only a program with a file can run. Otherwise `bell x`, `bell add -g`, and `bell update -g` end with `program-not-found` and say why:
 
 - **The registry lists no program of the version.** It is a library, or it was proved before the registry kept programs. A later version, or a new check of this one, can bring them.
 - **The license is not open.** The registry passes on a program only when the package and every package below it have [an open license](/docs/platform-checks#the-programs-of-an-accepted-version). The message names the package and its license.
@@ -86,6 +182,6 @@ Only a program with a file can run. Otherwise `bell x` ends with `program-not-fo
 - **There is no program for the target you named.** The message lists the targets that have one: those the registry serves a file for, and `aarch64-darwin` on a Mac that would build the program.
 - **There is no program for this machine.** The machine could run a program for its target, and the version has none for it. The message lists the targets that have one, and the fix links the source.
 
-Where no target has a program, `bell x` names the reason the registry gives, whatever `--target` says and whatever machine it runs on.
+Where no target has a program, `bell` names the reason the registry gives, whatever `--target` says and whatever machine it runs on.
 
 A file the registry lists and cannot send at the moment is `program-unavailable`: try again later.

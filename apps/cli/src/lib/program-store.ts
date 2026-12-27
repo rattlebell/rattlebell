@@ -1,20 +1,21 @@
 import type { Readable } from 'node:stream';
 
-import { chmod, constants, lstat, open, rename } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { chmod, constants, open, rename } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 
 import type { CheckedProgram } from '@rattlebell/contract/checks';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { ProgramName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import { buildStreamIntegrityHasher } from '@rattlebell/archive/integrity';
 import { spoolVerifiedFile } from '@rattlebell/archive/served-file';
-import { integrityToHexDigest } from '@rattlebell/contract/versions';
+import { integrityToHexDigest, sha256HexDigestExpression } from '@rattlebell/contract/versions';
 
 import {
   attemptFileSystemCall,
-  attemptFileSystemCallTolerating,
   createFolder,
+  loadEntryStats,
   loadFreeDiskBytes,
   validateFreeDiskBytes,
 } from './file-system.ts';
@@ -36,6 +37,9 @@ export type ProgramStore = {
   loadProgram: (program: ProgramKey) => Promise<BellResult<string | null>>;
   // The path of the file, which appears executable and whole, or not at all.
   addProgram: (addition: ProgramAddition) => Promise<BellResult<string>>;
+  // Whether the path is the place of a program of this name, under any SHA-256 and also while the store holds no such
+  // file. It compares texts and follows no link.
+  isProgramFilePath: (path: string, name: ProgramName) => boolean;
 };
 
 export const PROGRAMS_FOLDER_NAME = 'programs';
@@ -85,12 +89,7 @@ const loadFileIntegrity = async (filePath: string): Promise<BellResult<Integrity
 
 const loadVerifiedProgram = async (filePath: string, integrity: Integrity): Promise<BellResult<string | null>> =>
 {
-  const stats = await attemptFileSystemCallTolerating({
-    action: 'read the type of',
-    path: filePath,
-    toleratedSystemCodes: ['ENOENT'],
-    call: () => lstat(filePath),
-  });
+  const stats = await loadEntryStats(filePath);
 
   if (!stats.success)
   {
@@ -186,12 +185,23 @@ const spoolAndPlaceProgram = async (params: {
 
 export const createProgramStore = (rootFolderPath: string): ProgramStore =>
 {
+  const buildFilePath = (hexDigest: string, name: ProgramName): string =>
+  {
+    return join(rootFolderPath, hexDigest, name);
+  };
+
   const getFilePath = (program: ProgramKey): string =>
   {
-    return join(rootFolderPath, integrityToHexDigest(program.integrity), program.name);
+    return buildFilePath(integrityToHexDigest(program.integrity), program.name);
   };
 
   return {
+    isProgramFilePath: (path, name) =>
+    {
+      const hexDigest = basename(dirname(path));
+
+      return sha256HexDigestExpression.test(hexDigest) && path === buildFilePath(hexDigest, name);
+    },
     loadProgram: (program) => loadVerifiedProgram(getFilePath(program), program.integrity),
     addProgram: async (addition) =>
     {

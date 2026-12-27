@@ -58,8 +58,15 @@ type ProgramRouteContainer = {
 // Python, runs in a container.
 export type ProgramRoute = ProgramRouteNative | ProgramRouteContainer;
 
-// The commands that run the Rattle compiler on this machine, bell x on a Mac alone.
-export type CompilerCommandText = BuildCommand['text'] | 'bell check' | 'bell prove' | 'bell x';
+// They run the Rattle compiler on a Mac alone.
+type PublishedProgramCommandText = 'bell x' | 'bell add -g' | 'bell update -g';
+
+// The commands that run the Rattle compiler on this machine.
+export type CompilerCommandText =
+  | BuildCommand['text']
+  | 'bell check'
+  | 'bell prove'
+  | PublishedProgramCommandText;
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 
@@ -213,7 +220,8 @@ export const findAvx2Fault = (cpuInfoText: string | null, commandText: CompilerC
   };
 };
 
-// Which published programs this machine runs. No container takes part, so an x86-64 one on another machine is no way.
+// Which published programs this machine runs. bell starts them without a container, so a machine that could run an x86-64
+// one in Docker alone runs none.
 export const findProgramMachine = (host: CompilerHost, cpuInfoText: string | null): ProgramMachine =>
 {
   if (isNativeCompilerHost(host))

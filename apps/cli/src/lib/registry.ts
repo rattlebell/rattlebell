@@ -32,10 +32,12 @@ export const parseRegistryUrl = (text: string): BellResult<string> =>
   return { success: true, value: url.origin };
 };
 
-// What a call needs to reach this registry; no word for the default one.
-export const listRegistryOptionWords = (registryUrl: string): string[] =>
+// What a further call needs to reach the registry of this one; no word where it takes the default one by itself.
+export const listRegistryOptionWords = (context: Pick<CommandContext, 'registryUrl' | 'env'>): string[] =>
 {
-  return registryUrl === DEFAULT_REGISTRY_URL ? [] : ['--registry', registryUrl];
+  return context.registryUrl === DEFAULT_REGISTRY_URL && context.env['RATTLEBELL_REGISTRY'] === undefined
+    ? []
+    : ['--registry', context.registryUrl];
 };
 
 export const buildRegistryClient = (

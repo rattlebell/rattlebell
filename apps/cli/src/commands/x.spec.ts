@@ -7,29 +7,18 @@ import type { CommandJsonDocument } from '@rattlebell/contract/command-json';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
-import { buildCompilerArchivePath, buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
-import type { SpecBellRun } from '../testing/bell-run.ts';
 import type { SpecProgramFile } from '../testing/published-programs.ts';
 
-import { createCompilerStore } from '../lib/compiler-store.ts';
-import { createPackageStore } from '../lib/store.ts';
-import { runSpecBell } from '../testing/bell-run.ts';
-import { SPEC_MAC_HOST } from '../testing/command-context.ts';
-import { specListedMacBuild, specLockedMacBuild, specMacBuildBytes } from '../testing/compiler-release.ts';
-import { buildSpecCrateManifest } from '../testing/project-crates.ts';
-import { buildSpecPrograms, createSpecProofSystem } from '../testing/proof-system.ts';
+import { runSpecBellInContext } from '../testing/command-run.ts';
+import { setUpSpecMacPackage } from '../testing/mac-build.ts';
 import {
-  answerBytes,
   buildSpecProgramFile,
   listSpecFileRequests,
   setUpSpecPublishedPackage,
 } from '../testing/published-programs.ts';
-import { buildSpecTarball } from '../testing/tarballs.ts';
-import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { commands } from './index.ts';
 
 const buildScriptFile = (name: string, script: string): SpecProgramFile =>
 {
@@ -40,27 +29,6 @@ const buildScriptFile = (name: string, script: string): SpecProgramFile =>
 const atDefaultRegistry = (context: CommandContext): CommandContext =>
 {
   return { ...context, registryUrl: DEFAULT_REGISTRY_URL };
-};
-
-// A run of the real commands in the context of the package.
-const runInContext = (context: CommandContext, argv: string[]): Promise<SpecBellRun> =>
-{
-  return runSpecBell({
-    argv: argv,
-    commandEntries: commands,
-    buildContext: (params) =>
-    {
-      return Promise.resolve({
-        success: true,
-        value: {
-          ...context,
-          report: params.report,
-          askPerson: params.askPerson,
-          programTerminal: params.programTerminal,
-        },
-      });
-    },
-  });
 };
 
 type SpecJsonRun = {
@@ -78,7 +46,7 @@ const parseJsonLines = (text: string): unknown[] =>
 
 const runJsonX = async (context: CommandContext, xArguments: string[]): Promise<SpecJsonRun> =>
 {
-  const run = await runInContext(context, ['--json', 'x', ...xArguments]);
+  const run = await runSpecBellInContext(context, ['--json', 'x', ...xArguments]);
   // bell writes each event as it stands, and its outcome as the one line of stdout.
   const events = parseJsonLines(run.stderr) as CommandEvent[];
   const [document, ...furtherLines] = parseJsonLines(run.stdout) as CommandJsonDocument[];
@@ -291,7 +259,7 @@ describe('bell x', () =>
       env: { PATH: '/usr/bin:/bin', PORT: '8000', RATTLEBELL_TOKEN: 'bell_ci_spec' },
     });
 
-    const run = await runInContext(published.context, ['x', '--yes', 'acme__http']);
+    const run = await runSpecBellInContext(published.context, ['x', '--yes', 'acme__http']);
     const seenText = await readFile(join(published.context.cwd, 'seen'), 'utf8');
 
     expect(run).toMatchObject({ exitStatus: 0, stdout: '' });
@@ -305,32 +273,10 @@ describe('bell x', () =>
   {
     const builtText = '#!/bin/sh\necho built\n';
     const builtIntegrity = computeIntegrity(Buffer.from(builtText));
-    const tarball = buildSpecTarball({
-      manifest: buildSpecCrateManifest({ name: 'acme__http', version: '1.2.0', root: 'src/main.rt' }),
-      files: { 'src/main.rt': 'fn main() {}\n' },
+    const { published, context } = await setUpSpecMacPackage({
+      file: buildScriptFile('http', 'echo served'),
+      builtText: builtText,
     });
-    const toolchainPath = buildCompilerArchivePath({
-      compiler: specLockedMacBuild.compiler,
-      kind: 'build',
-      integrity: specLockedMacBuild.buildIntegrity,
-    });
-    const published = await setUpSpecPublishedPackage({
-      files: [buildScriptFile('http', 'echo served')],
-      host: SPEC_MAC_HOST,
-      toolchains: [specListedMacBuild],
-      tarballIntegrity: tarball.version.integrity,
-      answers: {
-        [buildTarballPath(tarball.version.name, tarball.version.version)]: answerBytes(tarball.bytes),
-        [toolchainPath]: answerBytes(specMacBuildBytes),
-      },
-    });
-    const proofSystem = createSpecProofSystem({ buildProject: (run) => buildSpecPrograms(run, { http: builtText }) });
-    const context = {
-      ...published.context,
-      store: createPackageStore(await createTemporaryFolder()),
-      compilers: createCompilerStore(await createTemporaryFolder()),
-      buildProofSystem: proofSystem.buildProofSystem,
-    };
 
     const firstRun = await runJsonX(context, ['--yes', 'acme__http']);
     const secondRun = await runJsonX(context, ['--yes', 'acme__http']);

@@ -1,4 +1,5 @@
 import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
+import type { PackageVersion } from '@rattlebell/contract/package-document';
 import type { Integrity } from '@rattlebell/contract/versions';
 import type { RequestListener } from 'node:http';
 
@@ -11,6 +12,7 @@ import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.f
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { SpecPackageVersionParams, SpecProgramSet } from './package-documents.ts';
 
+import { createKeptPrograms, KEPT_PROGRAMS_FOLDER_NAME } from '../lib/kept-programs.ts';
 import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from '../lib/program-approvals.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from '../lib/program-store.ts';
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
@@ -107,14 +109,6 @@ const answerProgramFiles = (files: SpecProgramFile[]): Record<string, RequestLis
   return Object.fromEntries(files.map((file) => [file.program.path, answerBytes(file.bytes)]));
 };
 
-export type SpecPublishedPackage = {
-  context: CommandContext;
-  registry: SpecRegistry;
-  reportedEvents: CommandEvent[];
-  // Of the programs in the store.
-  programsFolderPath: string;
-};
-
 export const SPEC_PACKAGE_VERSION = {
   name: 'acme__http',
   version: '1.2.0',
@@ -122,46 +116,88 @@ export const SPEC_PACKAGE_VERSION = {
   publishedAt: '2025-12-01T00:00:00.000Z',
 } as const satisfies SpecPackageVersionParams;
 
-// The registry with @acme/http 1.2.0 and a bell with an empty home that takes programs from it.
-export const setUpSpecPublishedPackage = async (params: {
+// Each as SPEC_PACKAGE_VERSION but for what it states.
+type SpecOtherVersion = Partial<SpecPackageVersionParams> & Pick<SpecPackageVersionParams, 'version'>;
+
+const answerDocument = (name: string, versions: PackageVersion[]): RequestListener =>
+{
+  const document = buildSpecPackageDocumentFromVersions({ name: name, versions: versions });
+
+  // The document of a spec holds null where this bell knows no cause, and the registry names one all the same.
+  return answerJson(200, JSON.stringify(document).replaceAll('"cause":null', '"cause":{"kind":"quarantined"}'));
+};
+
+// The answers of the registry for a further package.
+export const answerSpecPackage = (name: string, versions: SpecOtherVersion[]): Record<string, RequestListener> =>
+{
+  const packageVersions = versions.map((version) =>
+  {
+    return buildSpecPackageVersion({ ...SPEC_PACKAGE_VERSION, name: name, ...version });
+  });
+
+  return { [`/api/v1/packages/${name}/document`]: answerDocument(name, packageVersions) };
+};
+
+type SpecPublishedContent = {
   // Each served at the path of its program.
   files: SpecProgramFile[];
   // Left out, those of the files.
   programs?: SpecProgramSet['programs'];
+  // Of 1.2.0, in the place of what it has else.
+  versionFields?: Partial<SpecPackageVersionParams>;
   // Of further paths, or in the place of an answer the registry has for a path.
   answers?: Record<string, RequestListener>;
   // Of the tarball among the answers; left out, one no spec serves.
   tarballIntegrity?: Integrity;
-  // The further versions of the package, each as SPEC_PACKAGE_VERSION but for what it states.
-  otherVersions?: (Partial<SpecPackageVersionParams> & Pick<SpecPackageVersionParams, 'version'>)[];
+  // The further versions of the package.
+  otherVersions?: SpecOtherVersion[];
   license?: string;
   toolchains?: ListedToolchain[];
-  host?: CommandContext['host'];
-  token?: string;
-  env?: Record<string, string>;
-}): Promise<SpecPublishedPackage> =>
+};
+
+const answerPublishedContent = (content: SpecPublishedContent): Record<string, RequestListener> =>
 {
-  const programs = params.programs ?? params.files.map((file) => file.program);
+  const programs = content.programs ?? content.files.map((file) => file.program);
   const version = buildSpecPackageVersion({
     ...SPEC_PACKAGE_VERSION,
-    integrity: params.tarballIntegrity ?? SPEC_PACKAGE_VERSION.integrity,
+    integrity: content.tarballIntegrity ?? SPEC_PACKAGE_VERSION.integrity,
     platform: [buildSpecProgramCheck([{ dependencies: {}, programs: programs }])],
+    ...content.versionFields,
   });
-  const document = buildSpecPackageDocumentFromVersions({
-    name: SPEC_PACKAGE_VERSION.name,
-    versions: [
-      { ...version, license: params.license ?? version.license },
-      ...(params.otherVersions ?? []).map((other) => buildSpecPackageVersion({ ...SPEC_PACKAGE_VERSION, ...other })),
-    ],
-  });
-  // The document of a spec holds null where this bell knows no cause, and the registry names one all the same.
-  const documentText = JSON.stringify(document).replaceAll('"cause":null', '"cause":{"kind":"quarantined"}');
-  const registry = await startSpecRegistry({
-    [SPEC_DOCUMENT_PATH]: answerJson(200, documentText),
-    '/api/v1/toolchain-list': answerJson(200, JSON.stringify({ toolchains: params.toolchains ?? [] })),
-    ...answerProgramFiles(params.files),
-    ...params.answers,
-  });
+
+  return {
+    [SPEC_DOCUMENT_PATH]: answerDocument(SPEC_PACKAGE_VERSION.name, [
+      { ...version, license: content.license ?? version.license },
+      ...(content.otherVersions ?? []).map((other) => buildSpecPackageVersion({ ...SPEC_PACKAGE_VERSION, ...other })),
+    ]),
+    '/api/v1/toolchain-list': answerJson(200, JSON.stringify({ toolchains: content.toolchains ?? [] })),
+    ...answerProgramFiles(content.files),
+    ...content.answers,
+  };
+};
+
+export type SpecPublishedPackage = {
+  context: CommandContext;
+  registry: SpecRegistry;
+  reportedEvents: CommandEvent[];
+  // Of the programs in the store.
+  programsFolderPath: string;
+  // Puts the content in the place of the one before, on the same registry.
+  republish: (content: SpecPublishedContent) => void;
+};
+
+// The registry with @acme/http 1.2.0 and a bell with an empty home that takes programs from it.
+export const setUpSpecPublishedPackage = async (
+  params: SpecPublishedContent & {
+    host?: CommandContext['host'];
+    token?: string;
+    env?: Record<string, string>;
+  },
+): Promise<SpecPublishedPackage> =>
+{
+  // startSpecRegistry looks each path up anew at a request.
+  const answers = answerPublishedContent(params);
+  const registry = await startSpecRegistry(answers);
   const homeFolderPath = await createTemporaryFolder();
   const programsFolderPath = join(homeFolderPath, PROGRAMS_FOLDER_NAME);
   const workingFolderPath = join(homeFolderPath, 'work');
@@ -177,6 +213,8 @@ export const setUpSpecPublishedPackage = async (params: {
       fetch: fetch,
       programs: createProgramStore(programsFolderPath),
       approvals: createProgramApprovals(join(homeFolderPath, PROGRAM_APPROVALS_FILE_NAME)),
+      keptPrograms: createKeptPrograms(join(homeFolderPath, KEPT_PROGRAMS_FOLDER_NAME)),
+      commandFolderPath: join(homeFolderPath, 'bin'),
       host: params.host,
       token: params.token ?? null,
       report: (event) =>
@@ -187,6 +225,10 @@ export const setUpSpecPublishedPackage = async (params: {
     registry: registry,
     reportedEvents: reportedEvents,
     programsFolderPath: programsFolderPath,
+    republish: (content) =>
+    {
+      Object.assign(answers, answerPublishedContent(content));
+    },
   };
 };
 

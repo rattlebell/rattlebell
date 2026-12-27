@@ -10,6 +10,7 @@ import {
   isVersionSatisfying,
   raiseVersion,
   rangeSchema,
+  sha256HexDigestExpression,
   sortVersionsNewestFirst,
   VERSION_PART_MAX,
   versionSchema,
@@ -151,6 +152,29 @@ describe('integritySchema', () =>
     expect(integritySchema.safeParse('sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=').success).toBe(true);
     expect(integritySchema.safeParse('sha512-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=').success).toBe(false);
     expect(integritySchema.safeParse('sha256-47DEQpj8HBSa').success).toBe(false);
+  });
+});
+
+describe('sha256HexDigestExpression', () =>
+{
+  const integrity = integritySchema.parse('sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=');
+  const hexDigest = integrityToHexDigest(integrity);
+
+  it('matches what integrityToHexDigest gives', () =>
+  {
+    expect(sha256HexDigestExpression.test(hexDigest)).toBe(true);
+  });
+
+  it.each([
+    hexDigest.toUpperCase(),
+    hexDigest.slice(1),
+    `${hexDigest}0`,
+    `${hexDigest}\n`,
+    `sha256:${hexDigest}`,
+    '',
+  ])('refuses %j', (text) =>
+  {
+    expect(sha256HexDigestExpression.test(text)).toBe(false);
   });
 });
 

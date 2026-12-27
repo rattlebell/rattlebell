@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import type { BellError } from '@rattlebell/contract/errors';
+import type { PackageName } from '@rattlebell/contract/names';
+
+import { packageNameSchema } from '@rattlebell/contract/names';
+
 import {
+  findAbsentPackagesError,
   parseDependencyArguments,
   parsePackageArgument,
   parsePackageNameArgument,
@@ -92,6 +98,47 @@ describe('parsePackageNameArguments', () =>
     expect(parsePackageNameArguments(['std'], 'bell remove <name>...')).toMatchObject({
       success: false,
       error: { code: 'invalid-package-name' },
+    });
+  });
+});
+
+describe('findAbsentPackagesError', () =>
+{
+  const JSON_NAME = packageNameSchema.parse('json');
+  const HTTP_NAME = packageNameSchema.parse('acme__http');
+  const SERDE_NAME = packageNameSchema.parse('serde');
+
+  const findError = (names: PackageName[], heldNames: PackageName[]): BellError | null =>
+  {
+    return findAbsentPackagesError({
+      names: names,
+      heldNames: heldNames,
+      usage: 'bell remove <name>...',
+      heldText: 'the dependencies',
+      formatMessage: (absentList, heldList) => `No dependency ${absentList}; there are: ${heldList}.`,
+    });
+  };
+
+  it('answers null when every name is held', () =>
+  {
+    expect(findError([JSON_NAME], [HTTP_NAME, JSON_NAME])).toBeNull();
+  });
+
+  it('names the absent ones alone, and the held ones in the message and the fix', () =>
+  {
+    expect(findError([JSON_NAME, HTTP_NAME, SERDE_NAME], [HTTP_NAME])).toEqual({
+      code: 'not-found',
+      message: 'No dependency json, serde; there are: @acme/http.',
+      fix: 'Run `bell remove <name>...` again with only names of the dependencies: @acme/http.',
+    });
+  });
+
+  it('says none where nothing is held', () =>
+  {
+    expect(findError([HTTP_NAME], [])).toEqual({
+      code: 'not-found',
+      message: 'No dependency @acme/http; there are: none.',
+      fix: 'Run `bell remove <name>...` again with only names of the dependencies: none.',
     });
   });
 });

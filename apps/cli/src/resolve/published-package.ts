@@ -1,6 +1,6 @@
 import type { DependencyCombination, ProgramSet } from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellErrorCode, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, Scope } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Range, Version } from '@rattlebell/contract/versions';
@@ -71,8 +71,29 @@ type PublishedPackageRequest = {
   name: PackageName;
   // null takes the newest one an install would take.
   version: Version | null;
+  // The sentence that names the way to another version; null where a call without a version takes the newest one.
+  otherVersionFix: string | null;
   loadDocument: LoadDocument;
   now: Date;
+};
+
+const versionRefusalCodes = [
+  'version-unsatisfied',
+  'version-yanked',
+  'version-not-accepted',
+  'release-age-unmet',
+  'resolution-conflict',
+  'resolution-gave-up',
+] as const satisfies BellErrorCode[];
+
+type VersionRefusalError = BellError & {
+  code: (typeof versionRefusalCodes)[number];
+};
+
+// Whether the error speaks of the versions, so that another version can still be taken; one of the registry does not.
+export const isVersionRefusalError = (error: BellError): boolean =>
+{
+  return versionRefusalCodes.some((code) => code === error.code);
 };
 
 export const formatResolvedPackage = (resolved: ResolvedPackage): string =>
@@ -85,7 +106,10 @@ const getRequestedRange = (version: Version | null): Range =>
   return version === null ? anyVersionRange : buildExactRange(version);
 };
 
-const isSameCombination = (combination: DependencyCombination, dependencies: LockedRegistryVersion[]): boolean =>
+export const isSameCombination = (
+  combination: DependencyCombination,
+  dependencies: LockedRegistryVersion[],
+): boolean =>
 {
   return listPackageNames(combination).length === dependencies.length
     && dependencies.every((dependency) => findPackageEntry(combination, dependency.name) === dependency.version);
@@ -135,16 +159,18 @@ const formatInfoCommand = (name: PackageName): string =>
 };
 
 // The way out where the person named the version that is not taken.
-const formatOtherVersionFix = (name: PackageName): string =>
+const formatOtherVersionFix = (request: Pick<PublishedPackageRequest, 'name' | 'otherVersionFix'>): string =>
 {
-  return `Name another version, or none to take the newest one that fits; ${formatInfoCommand(name)} lists them.`;
+  return request.otherVersionFix
+    ?? `Name another version, or none to take the newest one that fits; ${formatInfoCommand(request.name)} lists them.`;
 };
 
 const buildNamedVersionMissingError = (params: {
   name: PackageName;
   version: Version;
+  otherVersionFix: string | null;
   document: PackageDocument;
-}): BellError =>
+}): VersionRefusalError =>
 {
   const isUnpublished = findListedVersion(params.document, params.version) !== null;
 
@@ -153,13 +179,16 @@ const buildNamedVersionMissingError = (params: {
     message: isUnpublished
       ? `${formatPackageVersionDisplayName(params.name, params.version)} was unpublished, so bell takes it no more.`
       : `The registry lists no version ${params.version} of ${formatPackageDisplayName(params.name)}.`,
-    fix: formatOtherVersionFix(params.name),
+    fix: formatOtherVersionFix(params),
   };
 };
 
-const buildNoReleaseError = (name: PackageName, published: PackageVersion[]): BellError =>
+const buildNoReleaseError = (
+  request: Pick<PublishedPackageRequest, 'name' | 'otherVersionFix'>,
+  published: PackageVersion[],
+): VersionRefusalError =>
 {
-  const packageText = formatPackageDisplayName(name);
+  const packageText = formatPackageDisplayName(request.name);
   const newestPrerelease = findNewestVersion(published);
 
   if (newestPrerelease === null)
@@ -175,7 +204,8 @@ const buildNoReleaseError = (name: PackageName, published: PackageVersion[]): Be
     code: 'version-unsatisfied',
     message:
       `Every published version of ${packageText} is a prerelease, and bell takes a prerelease only where its version is named.`,
-    fix: `Name the version to take, such as ${formatPackageArgument(name, newestPrerelease.version)}.`,
+    fix: request.otherVersionFix
+      ?? `Name the version to take, such as ${formatPackageArgument(request.name, newestPrerelease.version)}.`,
   };
 };
 
@@ -213,9 +243,10 @@ const formatRefusals = (versions: RefusedVersion<CandidateRefusal>[], isVersionN
 const buildHeldBackError = (params: {
   name: PackageName;
   version: Version | null;
+  otherVersionFix: string | null;
   heldBack: HeldBackVersions;
   hasPrereleases: boolean;
-}): BellError =>
+}): VersionRefusalError =>
 {
   const versionsText = params.version === null
     ? `Every published version of ${formatPackageDisplayName(params.name)}${
@@ -223,7 +254,7 @@ const buildHeldBackError = (params: {
     }`
     : formatPackageVersionDisplayName(params.name, params.version);
   const isVersionNamed = params.version !== null;
-  const otherVersionFix = isVersionNamed ? formatOtherVersionFix(params.name) : null;
+  const namedVersionFix = isVersionNamed ? formatOtherVersionFix(params) : null;
 
   switch (params.heldBack.kind)
   {
@@ -233,7 +264,7 @@ const buildHeldBackError = (params: {
         message: `${versionsText} is yanked${
           formatYanks(params.heldBack.versions, isVersionNamed)
         }. A publisher yanks a version that should not be used, so bell does not take it.`,
-        fix: otherVersionFix
+        fix: namedVersionFix
           ?? `Run the command again once there is a version that is not yanked; ${
             formatInfoCommand(params.name)
           } lists them.`,
@@ -244,7 +275,7 @@ const buildHeldBackError = (params: {
         message: `${versionsText} is held back${
           formatRefusals(params.heldBack.versions, isVersionNamed)
         }. bell takes only a version the platform proved.`,
-        fix: otherVersionFix
+        fix: namedVersionFix
           ?? `Run the command again once the platform proved a version; ${
             formatInfoCommand(params.name)
           } shows the check of each.`,
@@ -265,9 +296,9 @@ const buildHeldBackError = (params: {
         message: `${versionsText} is held back${
           formatRefusals(params.heldBack.versions, isVersionNamed)
         }. bell takes no version younger than ${projectlessRoot.minimumReleaseAgeHours} hours.`,
-        fix: otherVersionFix === null
+        fix: namedVersionFix === null
           ? `Run the command again after ${endText}.`
-          : `Run the command again after ${endText}, to take this version. ${otherVersionFix}`,
+          : `Run the command again after ${endText}, to take this version. ${namedVersionFix}`,
       };
     }
   }
@@ -306,6 +337,39 @@ const listHeldBackBelow = (params: {
   });
 };
 
+const buildCombinationsError = (params: {
+  request: PublishedPackageRequest;
+  version: PackageVersion;
+  // As listHeldBackBelow answers them.
+  heldBackTexts: string[];
+}): VersionRefusalError =>
+{
+  const packageText = formatPackageDisplayName(params.request.name);
+  const messageTexts = [
+    `The platform proved ${
+      formatPackageVersionDisplayName(params.request.name, params.version.version)
+    } only together with exact versions of the packages below it, and none of these sets fits now.`,
+  ];
+
+  if (params.request.version === null)
+  {
+    messageTexts.unshift(`bell can take no version of ${packageText}.`);
+  }
+
+  if (params.heldBackTexts.length > 0)
+  {
+    messageTexts.push(`Held back: ${formatVersionList(params.heldBackTexts)}.`);
+  }
+
+  return {
+    code: 'resolution-conflict',
+    message: messageTexts.join(' '),
+    fix: params.request.version === null
+      ? `Run the command again later: a new version of ${packageText}, or a new check of this one, can bring a set that fits.`
+      : formatOtherVersionFix(params.request),
+  };
+};
+
 // For a version that could be taken itself, but with none of the versions below it that the platform proved it with.
 const loadCombinationsError = async (params: {
   request: PublishedPackageRequest;
@@ -313,7 +377,6 @@ const loadCombinationsError = async (params: {
   version: PackageVersion;
 }): Promise<BellError> =>
 {
-  const { name } = params.request;
   const combinations = listCountingCombinations(params.version, null);
   const combinedNames = [...new Set(combinations.flatMap(listPackageNames))].toSorted(compareCodeUnits);
   const documents = collectResults(
@@ -325,36 +388,13 @@ const loadCombinationsError = async (params: {
     return documents.error;
   }
 
-  const heldBack = listHeldBackBelow({
+  const heldBackTexts = listHeldBackBelow({
     context: params.context,
     combinations: combinations,
     documents: documents.value,
   });
-  const messageTexts = [
-    `The platform proved ${
-      formatPackageVersionDisplayName(name, params.version.version)
-    } only together with exact versions of the packages below it, and none of these sets fits now.`,
-  ];
 
-  if (params.request.version === null)
-  {
-    messageTexts.unshift(`bell can take no version of ${formatPackageDisplayName(name)}.`);
-  }
-
-  if (heldBack.length > 0)
-  {
-    messageTexts.push(`Held back: ${formatVersionList(heldBack)}.`);
-  }
-
-  return {
-    code: 'resolution-conflict',
-    message: messageTexts.join(' '),
-    fix: params.request.version === null
-      ? `Run the command again later: a new version of ${
-        formatPackageDisplayName(name)
-      }, or a new check of this one, can bring a set that fits.`
-      : formatOtherVersionFix(name),
-  };
+  return buildCombinationsError({ request: params.request, version: params.version, heldBackTexts: heldBackTexts });
 };
 
 const loadNotTakenError = async (request: PublishedPackageRequest): Promise<BellError> =>
@@ -373,10 +413,11 @@ const loadNotTakenError = async (request: PublishedPackageRequest): Promise<Bell
   if (versions.length === 0)
   {
     return request.version === null
-      ? buildNoReleaseError(request.name, published)
+      ? buildNoReleaseError(request, published)
       : buildNamedVersionMissingError({
         name: request.name,
         version: request.version,
+        otherVersionFix: request.otherVersionFix,
         document: document.value,
       });
   }
@@ -393,6 +434,7 @@ const loadNotTakenError = async (request: PublishedPackageRequest): Promise<Bell
     return buildHeldBackError({
       name: request.name,
       version: request.version,
+      otherVersionFix: request.otherVersionFix,
       heldBack: heldBack,
       hasPrereleases: versions.length < published.length,
     });
@@ -408,16 +450,17 @@ const loadNotTakenError = async (request: PublishedPackageRequest): Promise<Bell
   return await loadCombinationsError({ request: request, context: context, version: newestCandidate });
 };
 
-const buildSearchGaveUpError = (name: PackageName): BellError =>
+const buildSearchGaveUpError = (request: PublishedPackageRequest): VersionRefusalError =>
 {
-  const packageText = formatPackageDisplayName(name);
+  const packageText = formatPackageDisplayName(request.name);
 
   return {
     code: 'resolution-gave-up',
     message: `The search for versions below ${packageText} that fit together gave up after ${
       formatNumber(VERSION_TRY_MAX_COUNT)
     } versions. It found none, and it did not prove that there are none.`,
-    fix: `Name another version of ${packageText}; ${formatInfoCommand(name)} lists them.`,
+    fix: request.otherVersionFix
+      ?? `Name another version of ${packageText}; ${formatInfoCommand(request.name)} lists them.`,
   };
 };
 
@@ -440,7 +483,7 @@ export const resolvePublishedPackage = async (
     case 'aborted':
       return { success: false, error: search.error };
     case 'gave-up':
-      return { success: false, error: buildSearchGaveUpError(params.name) };
+      return { success: false, error: buildSearchGaveUpError(params) };
     case 'conflict':
       return { success: false, error: await loadNotTakenError(params) };
   }

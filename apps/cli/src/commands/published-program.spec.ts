@@ -34,6 +34,7 @@ import {
   startSpecRegistry,
 } from '../testing/published-programs.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
+import { buildRunDocumentLoader } from './install.ts';
 import { bringPublishedPrograms, loadPublishedPackage } from './published-program.ts';
 
 vi.mock('../toolchain/published-build.ts', () => ({ buildPublishedPrograms: vi.fn() }));
@@ -56,8 +57,10 @@ const bring = async (context: CommandContext, options: BringOptions = {}): Promi
 {
   const loaded = await loadPublishedPackage({
     context: context,
+    loadDocument: buildRunDocumentLoader(context),
     name: packageNameSchema.parse('acme__http'),
     version: options.version === undefined ? null : versionSchema.parse(options.version),
+    otherVersionFix: null,
   });
 
   if (!loaded.success)

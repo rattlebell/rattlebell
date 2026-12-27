@@ -126,6 +126,85 @@ const formatBashScriptOf = (table: CommandEntry[]): string =>
   return formatCompletionScript({ shell: 'bash', commands: table, globalOptions: globalCommandOptions });
 };
 
+const isShellInstalled = (shell: string): boolean =>
+{
+  return spawnSync(shell, ['-c', 'exit 0']).status === 0;
+};
+
+// Answers what a shell prints for the line up to the cursor, by a driver that reads both from its environment.
+const runShellDriver = (params: {
+  shell: 'zsh' | 'fish';
+  shellArguments: string[];
+  driver: string;
+  line: string;
+}): string =>
+{
+  const run = spawnSync(params.shell, [...params.shellArguments, '-c', params.driver], {
+    encoding: 'utf8',
+    env: {
+      PATH: process.env['PATH'] ?? '',
+      TERM: 'xterm',
+      BEL_COMPLETION_SCRIPT: formatCompletionScript({
+        shell: params.shell,
+        commands: commands,
+        globalOptions: globalCommandOptions,
+      }),
+      BEL_COMPLETION_LINE: params.line,
+    },
+    timeout: 20_000,
+  });
+
+  if (run.status !== 0)
+  {
+    throw new Error(`${params.shell} ended with ${String(run.status)}: ${run.stderr}`);
+  }
+
+  return run.stdout;
+};
+
+const completeInFish = (line: string): string[] =>
+{
+  const output = runShellDriver({
+    shell: 'fish',
+    shellArguments: ['--no-config'],
+    driver: 'printf %s $BEL_COMPLETION_SCRIPT | source; complete -C $BEL_COMPLETION_LINE',
+    line: line,
+  });
+
+  // Behind a tab stands the description.
+  return output.split('\n').flatMap((row) => row === '' ? [] : [row.split('\t')[0] ?? row]);
+};
+
+// The completion of zsh runs only in its line editor, so an interactive zsh in a pseudo terminal lists the choices. The
+// first marker is its prompt, since the terminal itself would take ^U of a line sent before the editor runs. The quotes
+// in a marker keep the echo of its command from matching it.
+const completeInZsh = (line: string): string[] =>
+{
+  const output = runShellDriver({
+    shell: 'zsh',
+    shellArguments: ['-f'],
+    driver: `zmodload zsh/zpty
+zpty bell zsh -f -i
+zpty -w bell 'autoload -Uz compinit; compinit -u -D; eval "$BEL_COMPLETION_SCRIPT"; LISTMAX=1000; bindkey "^I" list-choices; PROMPT=REA""DY'
+zpty -r -m bell output '*READY*'
+zpty -w bell "$BEL_COMPLETION_LINE"$'\\t\\x15print LIS""TED'
+zpty -r -m bell output '*LISTED*'
+print -r -- "$output"
+zpty -d bell`,
+    line: line,
+  });
+  // The list stands between the code that clears the screen below the line and the next code.
+  const list = output.split('\r\n\x1b[J')[1]?.split('\x1b')[0] ?? '';
+
+  return list.split(/\s+/u).filter((word) => word !== '');
+};
+
+const completersByShell = {
+  bash: (line: string) => completeInBash(formatBashScriptOf(commands), line.split(' ')),
+  zsh: completeInZsh,
+  fish: completeInFish,
+};
+
 describe('formatCompletionScript', () =>
 {
   it.each(COMPLETION_SHELLS)('names every command of bell and every option of each in the %s script', (shell) =>
@@ -226,7 +305,10 @@ describe('formatCompletionScript', () =>
 
     expect(zshScript).toContain(`        install|i)
           command_flags=(
-            '--frozen-lockfile'`);
+            '--frozen-lockfile'
+            '--no-frozen-lockfile'
+            '(-g --global)-g'
+            '(-g --global)--global'`);
     expect(zshScript).not.toContain(`'i:`);
     expect(fishScript).toContain(`--condition '__bell_command_is install i' --long-option frozen-lockfile`);
     expect(fishScript).not.toContain('--arguments i ');
@@ -294,6 +376,34 @@ end`);
 `);
     expect(fishScript.match(/; and return 1$/gmu)).toHaveLength(handingCommands.length);
     expect(fishScript).toContain('--condition __bell_takes_flags --long-option json');
+  });
+
+  describe.each(COMPLETION_SHELLS)('in a real %s', (shell) =>
+  {
+    it.skipIf(!isShellInstalled(shell)).each([
+      { line: 'bell add -', offered: ['-g', '--global', '--unsafe', '--bin', '--yes'], left: [] },
+      { line: 'bell add -g --', offered: ['--unsafe', '--bin', '--yes'], left: [] },
+      { line: 'bell -g add --', offered: ['--unsafe', '--bin', '--yes'], left: [] },
+      { line: 'bell install -', offered: ['-g', '--global', '--frozen-lockfile', '--bin'], left: ['--unsafe'] },
+      { line: 'bell i --global --', offered: ['--frozen-lockfile', '--bin', '--yes'], left: ['--unsafe'] },
+      { line: 'bell ls -', offered: ['-g', '--global', '--json'], left: ['--bin', '--yes'] },
+      { line: 'bell build -', offered: ['--release', '--json'], left: ['-g', '--global'] },
+    ])('offers $offered and not $left for $line', (testCase) =>
+    {
+      const offered = completersByShell[shell](testCase.line);
+
+      expect(offered).toEqual(expect.arrayContaining(testCase.offered));
+      expect(offered.filter((word) => testCase.left.includes(word))).toEqual([]);
+    });
+  });
+
+  it('offers a command under the first word of each of its names once, and no form with the flag', () =>
+  {
+    const script = formatBashScriptOf(commands);
+
+    expect(completeInBash(script, ['bell', 'add'])).toEqual(['add']);
+    expect(completeInBash(script, ['bell', 'ins'])).toEqual(['install']);
+    expect(completeInBash(script, ['bell', 'ls'])).toEqual(['ls']);
   });
 
   it('registers the bash completion for every name of the program', () =>

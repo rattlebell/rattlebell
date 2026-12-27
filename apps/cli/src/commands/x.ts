@@ -8,11 +8,16 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import type { Command } from '../command.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 
-import { formatPackageArgument, parsePackageArgument } from '../lib/package-arguments.ts';
-import { listRegistryOptionWords } from '../lib/registry.ts';
+import { parsePackageArgument } from '../lib/package-arguments.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
-import { bringPublishedPrograms, loadPublishedPackage, proofTexts } from './published-program.ts';
+import { buildRunDocumentLoader } from './install.ts';
+import {
+  bringPublishedPrograms,
+  formatPackageCall,
+  formatProofState,
+  loadPublishedPackage,
+} from './published-program.ts';
 
 const COMMAND_TEXT = 'bell x';
 
@@ -39,7 +44,12 @@ export const xCommand: Command<'x', XResult> = {
       return argument;
     }
 
-    const loaded = await loadPublishedPackage({ context: context, ...argument.value });
+    const loaded = await loadPublishedPackage({
+      context: context,
+      loadDocument: buildRunDocumentLoader(context),
+      otherVersionFix: null,
+      ...argument.value,
+    });
 
     if (!loaded.success)
     {
@@ -47,15 +57,14 @@ export const xCommand: Command<'x', XResult> = {
     }
 
     const { resolved } = loaded.value;
-    // A call bell suggests takes the same package of the same registry as this one.
-    const formatCall = (options: string[]): string =>
+    const formatCall = (optionWords: string[]): string =>
     {
-      return [
-        COMMAND_TEXT,
-        ...options,
-        ...listRegistryOptionWords(context.registryUrl),
-        formatPackageArgument(argument.value.name, argument.value.version),
-      ].join(' ');
+      return formatPackageCall({
+        context: context,
+        commandText: COMMAND_TEXT,
+        optionWords: optionWords,
+        ...argument.value,
+      });
     };
     const programName = choosePublishedProgram({
       resolved: resolved,
@@ -95,7 +104,7 @@ export const xCommand: Command<'x', XResult> = {
     {
       context.report({
         kind: 'notice',
-        text: `${program.name} is ${proofTexts.built.state}: this machine built it from its source`,
+        text: `${program.name} is ${formatProofState(program.origin)}: this machine built it from its source`,
       });
     }
 

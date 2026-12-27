@@ -3,11 +3,17 @@ import { parseArgs } from 'node:util';
 import type { CommandOptions } from '@rattlebell/contract/commands';
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { globalCommandOptions } from '@rattlebell/contract/commands';
+import { globalCommandOptions, machineFormOptions } from '@rattlebell/contract/commands';
 
 import type { CommandEntry, CommandInput } from './command.ts';
 
-import { buildInvalidArgumentsError, buildParseArgsOptions, listCommandNames } from './command.ts';
+import {
+  buildInvalidArgumentsError,
+  buildParseArgsOptions,
+  findMachineForm,
+  isMachineForm,
+  listCommandNames,
+} from './command.ts';
 
 export type CommandLine = {
   globals: {
@@ -41,14 +47,19 @@ const ARGUMENT_SEPARATOR = '--';
 
 const globalParseArgsOptions = buildParseArgsOptions(globalCommandOptions);
 
+const leadingParseArgsOptions = { ...globalParseArgsOptions, ...buildParseArgsOptions(machineFormOptions) };
+
 const buildEntryParseArgsOptions = (entry: CommandEntry): ReturnType<typeof buildParseArgsOptions> =>
 {
   return { ...buildParseArgsOptions(entry.description.options), ...globalParseArgsOptions };
 };
 
+// The words of the name that parseArgs answers as positionals, so without the flag of a machine form.
 const countNameWords = (entry: CommandEntry): number =>
 {
-  return entry.name.split(' ').length;
+  const wordCount = entry.name.split(' ').length;
+
+  return isMachineForm(entry) ? wordCount - 1 : wordCount;
 };
 
 const splitAtSeparator = (argv: string[]): SplitArguments =>
@@ -84,14 +95,14 @@ const splitBehindFirstArgument = (params: {
     };
 };
 
-// Knows only the global options, so it reads a line whose command is not known yet.
-const readGlobalOptions = (
+// Knows only the global options and the flag of a machine form, so it reads a line whose command is not known yet.
+const readLeadingOptions = (
   ownArguments: string[],
-): Pick<CommandLine, 'globals' | 'commandWords'> & { hasHelpWord: boolean; } =>
+): Pick<CommandLine, 'globals' | 'commandWords'> & { hasHelpWord: boolean; hasMachineFormFlag: boolean; } =>
 {
   const parsed = parseArgs({
     args: ownArguments,
-    options: globalParseArgsOptions,
+    options: leadingParseArgsOptions,
     allowPositionals: true,
     strict: false,
   });
@@ -107,6 +118,7 @@ const readGlobalOptions = (
     },
     commandWords: commandWords.slice(0, 2),
     hasHelpWord: hasHelpWord,
+    hasMachineFormFlag: parsed.values['global'] === true,
   };
 };
 
@@ -130,23 +142,26 @@ const findCommandEntry = (commandEntries: CommandEntry[], commandWords: string[]
 export const readCommandLine = (argv: string[], commandEntries: CommandEntry[]): CommandLine =>
 {
   const separated = splitAtSeparator(argv);
-  const { globals, commandWords, hasHelpWord } = readGlobalOptions(separated.ownArguments);
+  const { globals, commandWords, hasHelpWord, hasMachineFormFlag } = readLeadingOptions(separated.ownArguments);
   const entry = findCommandEntry(commandEntries, commandWords);
 
-  if (entry?.description.programArgumentsStart !== 'first-argument')
+  if (entry?.description.programArgumentsStart === 'first-argument')
   {
-    return { globals: globals, commandWords: commandWords, entry: entry, ...separated };
+    const split = splitBehindFirstArgument({ argv: argv, entry: entry, hasHelpWord: hasHelpWord });
+
+    return {
+      // Read anew, because the first reading took the options of the program for global ones.
+      globals: readLeadingOptions(split.ownArguments).globals,
+      commandWords: commandWords,
+      entry: entry,
+      ...split,
+    };
   }
 
-  const split = splitBehindFirstArgument({ argv: argv, entry: entry, hasHelpWord: hasHelpWord });
+  // Without a machine form the entry stays, and its strict parse refuses the flag.
+  const machineForm = entry !== null && hasMachineFormFlag ? findMachineForm(entry, commandEntries) : null;
 
-  return {
-    // Read anew, because the first reading took the options of the program for global ones.
-    globals: readGlobalOptions(split.ownArguments).globals,
-    commandWords: commandWords,
-    entry: entry,
-    ...split,
-  };
+  return { globals: globals, commandWords: commandWords, entry: machineForm ?? entry, ...separated };
 };
 
 const isParseArgsError = (error: unknown): error is TypeError =>
@@ -194,7 +209,7 @@ export const parseCommandArguments = (entry: CommandEntry, line: CommandLine): B
   }
 
   // The first positionals are the words the command was called by, its name or its alias, which by the rule of an
-  // alias in the catalogue has as many words as the name: one.
+  // alias in the catalogue has as many words as the name.
   const ownPositionals = parsed.value.positionals.slice(countNameWords(entry));
 
   if (entry.description.programArgumentsStart === 'separator' && ownPositionals.length > 0)

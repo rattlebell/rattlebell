@@ -20,7 +20,7 @@ import {
   specCompiler,
   specOtherCompiler,
 } from '../testing/package-documents.ts';
-import { resolvePublishedPackage } from './published-package.ts';
+import { isVersionRefusalError, resolvePublishedPackage } from './published-package.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
 
@@ -34,17 +34,19 @@ const buildDocument = (name: string, versions: SpecAgedVersion[]): PackageDocume
   return buildSpecAgedPackageDocument({ name: name, now: NOW, versions: versions });
 };
 
-const resolve = (
-  documents: PackageDocument[],
-  version: string | null = null,
-): Promise<BellResult<ResolvedPackage>> =>
+const resolveWithFix = (params: {
+  documents: PackageDocument[];
+  version: string | null;
+  otherVersionFix: string | null;
+}): Promise<BellResult<ResolvedPackage>> =>
 {
   return resolvePublishedPackage({
     name: packageNameSchema.parse('acme__http'),
-    version: version === null ? null : versionSchema.parse(version),
+    version: params.version === null ? null : versionSchema.parse(params.version),
+    otherVersionFix: params.otherVersionFix,
     loadDocument: (name) =>
     {
-      const document = documents.find((candidate) => candidate.name === name);
+      const document = params.documents.find((candidate) => candidate.name === name);
 
       return Promise.resolve(
         document === undefined
@@ -54,6 +56,14 @@ const resolve = (
     },
     now: NOW,
   });
+};
+
+const resolve = (
+  documents: PackageDocument[],
+  version: string | null = null,
+): Promise<BellResult<ResolvedPackage>> =>
+{
+  return resolveWithFix({ documents: documents, version: version, otherVersionFix: null });
 };
 
 // Proved with json 1.1.0 and text 1.0.0, and before that with json 1.0.0 and text 1.0.0, each with a file of its own.
@@ -191,11 +201,14 @@ describe('resolvePublishedPackage', () =>
 
   it('passes the error of a document on that does not load', async () =>
   {
-    expect(getSpecError(await resolve([]))).toEqual({
+    const error = getSpecError(await resolve([]));
+
+    expect(error).toEqual({
       code: 'not-found',
       message: 'There is no acme__http.',
       fix: 'Check it.',
     });
+    expect(isVersionRefusalError(error)).toBe(false);
   });
 });
 
@@ -324,6 +337,33 @@ describe('resolvePublishedPackage where nothing is taken', () =>
     const error = getSpecError(await resolve([buildDocument('acme__http', example.versions)], example.version));
 
     expect(error).toEqual(example.error);
+    expect(isVersionRefusalError(error)).toBe(true);
+  });
+
+  it.each([
+    {
+      title: 'a named version that is too young',
+      versions: [{ version: '1.2.0', hoursAgo: 60 }],
+      version: '1.2.0',
+      fix: 'Run the command again after 2026-06-01T12:00:00.000Z, in 12 hours, to take this version. Take another way.',
+    },
+    {
+      title: 'a package of prereleases alone',
+      versions: [{ version: '1.0.0-rc.1' }],
+      version: null,
+      fix: 'Take another way.',
+    },
+  ])('sends the person to another version as the command says for $title', async (example) =>
+  {
+    const error = getSpecError(
+      await resolveWithFix({
+        documents: [buildDocument('acme__http', example.versions)],
+        version: example.version,
+        otherVersionFix: 'Take another way.',
+      }),
+    );
+
+    expect(error.fix).toBe(example.fix);
   });
 
   it.each([

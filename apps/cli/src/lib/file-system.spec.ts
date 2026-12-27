@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { getSpecError } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
@@ -13,9 +13,13 @@ import {
   createFileWhole,
   createFolder,
   createProjectFolder,
+  deleteEntry,
   deleteFolder,
   deleteFolderTree,
   deleteLeftoverFile,
+  listFolderEntries,
+  loadEntryStats,
+  loadLinkTarget,
   loadRealPath,
   replaceFileWhole,
   saveLinkAtomically,
@@ -365,7 +369,7 @@ describe('saveLinkAtomically', () =>
     const created = await saveLinkAtomically({
       linkPath: linkPath,
       temporaryLinkPath: join(testFolderPath, '.link.1'),
-      targetFolderPath: firstTargetFolderPath,
+      targetPath: firstTargetFolderPath,
     });
 
     expect(created).toEqual({ success: true, value: null });
@@ -374,12 +378,145 @@ describe('saveLinkAtomically', () =>
     const replaced = await saveLinkAtomically({
       linkPath: linkPath,
       temporaryLinkPath: join(testFolderPath, '.link.2'),
-      targetFolderPath: secondTargetFolderPath,
+      targetPath: secondTargetFolderPath,
     });
 
     expect(replaced).toEqual({ success: true, value: null });
     expect(await readlink(linkPath)).toBe(secondTargetFolderPath);
     expect(await readdir(testFolderPath)).toEqual(['link']);
+  });
+
+  it('leaves a folder at the place of the link as it is, and no temporary link', async () =>
+  {
+    const folderPath = join(testFolderPath, 'folder');
+
+    await mkdir(folderPath);
+
+    const saved = await saveLinkAtomically({
+      linkPath: folderPath,
+      temporaryLinkPath: join(testFolderPath, '.folder.1'),
+      targetPath: join(testFolderPath, 'target'),
+    });
+
+    expect(getSpecError(saved).code).toBe('file-system-failed');
+    expect(await readdir(testFolderPath)).toEqual(['folder']);
+    expect(await readdir(folderPath)).toEqual([]);
+  });
+});
+
+describe('loadLinkTarget', () =>
+{
+  it('answers the text of a link, also of a relative one and of one that reaches nothing', async () =>
+  {
+    const linkPath = join(testFolderPath, 'link');
+
+    await symlink('../nowhere', linkPath);
+
+    expect(await loadLinkTarget(linkPath)).toEqual({ success: true, value: '../nowhere' });
+  });
+
+  it('answers null for a missing entry, a file, and a folder', async () =>
+  {
+    const filePath = join(testFolderPath, 'file.txt');
+
+    await writeFile(filePath, 'content');
+
+    expect(await loadLinkTarget(join(testFolderPath, 'missing'))).toEqual({ success: true, value: null });
+    expect(await loadLinkTarget(filePath)).toEqual({ success: true, value: null });
+    expect(await loadLinkTarget(testFolderPath)).toEqual({ success: true, value: null });
+  });
+
+  it('answers file-system-failed for a path below a file', async () =>
+  {
+    const filePath = join(testFolderPath, 'file.txt');
+
+    await writeFile(filePath, 'content');
+
+    const error = getSpecError(await loadLinkTarget(join(filePath, 'link')));
+
+    expect(error.code).toBe('file-system-failed');
+    expect(error.message).toContain(`could not read the link ${join(filePath, 'link')}`);
+  });
+});
+
+describe('listFolderEntries', () =>
+{
+  it('lists each entry with its own type, and nothing for a missing folder', async () =>
+  {
+    await mkdir(join(testFolderPath, 'folder'));
+    await symlink('folder', join(testFolderPath, 'link'));
+
+    const entries = getSpecValue(await listFolderEntries(testFolderPath));
+
+    expect(entries.map((entry) => `${entry.name} link=${entry.isSymbolicLink()}`).toSorted()).toEqual([
+      'folder link=false',
+      'link link=true',
+    ]);
+    expect(await listFolderEntries(join(testFolderPath, 'missing'))).toEqual({ success: true, value: [] });
+  });
+
+  it('answers file-system-failed for a file in the place of the folder', async () =>
+  {
+    const filePath = join(testFolderPath, 'file.txt');
+
+    await writeFile(filePath, 'content');
+
+    expect(getSpecError(await listFolderEntries(filePath)).message).toBe(
+      `rattlebell could not list the folder ${filePath}: the file system answered ENOTDIR.`,
+    );
+  });
+});
+
+describe('loadEntryStats', () =>
+{
+  it('answers the stats of a link itself, and null for a missing entry', async () =>
+  {
+    const linkPath = join(testFolderPath, 'link');
+
+    await symlink('nowhere', linkPath);
+
+    expect(getSpecValue(await loadEntryStats(linkPath))?.isSymbolicLink()).toBe(true);
+    expect(await loadEntryStats(join(testFolderPath, 'missing'))).toEqual({ success: true, value: null });
+  });
+
+  it('answers file-system-failed for a path below a file', async () =>
+  {
+    const filePath = join(testFolderPath, 'file.txt');
+
+    await writeFile(filePath, 'content');
+
+    expect(getSpecError(await loadEntryStats(join(filePath, 'entry'))).message).toBe(
+      `rattlebell could not read the type of ${join(filePath, 'entry')}: the file system answered ENOTDIR.`,
+    );
+  });
+});
+
+describe('deleteEntry', () =>
+{
+  it('deletes a link and keeps what it leads to, and counts a missing entry as deleted', async () =>
+  {
+    const filePath = join(testFolderPath, 'file.txt');
+    const linkPath = join(testFolderPath, 'link');
+
+    await writeFile(filePath, 'content');
+    await symlink(filePath, linkPath);
+
+    expect(await deleteEntry({ action: 'delete the link', path: linkPath })).toEqual({ success: true, value: null });
+    expect(await readdir(testFolderPath)).toEqual(['file.txt']);
+    expect(await deleteEntry({ action: 'delete the link', path: linkPath })).toEqual({ success: true, value: null });
+  });
+
+  it('answers file-system-failed naming the action for a path below a file', async () =>
+  {
+    const filePath = join(testFolderPath, 'file.txt');
+
+    await writeFile(filePath, 'content');
+
+    const deleted = await deleteEntry({ action: 'delete the record', path: join(filePath, 'entry') });
+
+    expect(getSpecError(deleted).message).toBe(
+      `rattlebell could not delete the record ${join(filePath, 'entry')}: the file system answered ENOTDIR.`,
+    );
   });
 });
 
