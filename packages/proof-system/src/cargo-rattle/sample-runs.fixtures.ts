@@ -20,6 +20,7 @@ import type {
 import type { SamplePackage } from './sample-packages.fixtures.ts';
 import type { StartTool } from './tool-run.ts';
 
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
@@ -48,6 +49,7 @@ import {
   shapesPackage,
   shoutName,
   shoutPackage,
+  shoutWithLeftOutFilesPackage,
   shoutWithProgramsPackage,
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
@@ -258,6 +260,13 @@ const proofRuns: SampleRun[] = [
     title: 'accepts each crate of a library, which it proves below a program of its own',
     recordingName: 'library-proved',
     packages: [greetingPackage, shoutPackage],
+    answers: [buildProvedAnswer([]), buildProvedAnswer([])],
+  }),
+  buildProofSample({
+    title: 'accepts a library whose package holds files the tool never gets',
+    // The tool gets the bytes of that run.
+    recordingName: 'library-proved',
+    packages: [greetingPackage, shoutWithLeftOutFilesPackage],
     answers: [buildProvedAnswer([]), buildProvedAnswer([])],
   }),
   buildProofSample({
@@ -903,6 +912,16 @@ export const sampleRuns: SampleRun[] = [...proofRuns, ...buildRuns, ...contracts
 
 // The SHA-256 of the compiler of the release every recording was made with, the preview 3 of the Rattle Foundation.
 export const recordedCompilerIntegrity = integritySchema.parse('sha256-M1Jbpl23hklOGxNb0G1pN9/n0iJnJH5o9sCZgKZnbMU=');
+
+// The folder of a release as the adapter looks at it, which is its proof kit alone.
+export const createReleaseFolder = async (): Promise<string> =>
+{
+  const releaseFolderPath = await createTemporaryFolder();
+
+  await mkdir(join(releaseFolderPath, 'prove'));
+
+  return releaseFolderPath;
+};
 
 export const buildSampleToolchain = (releaseFolderPath: string): InstalledProofToolchain =>
 {
