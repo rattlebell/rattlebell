@@ -18,7 +18,7 @@ Run it in a project after `bell install`. `bell check`:
 4. Copies the sources of each package into a new, empty folder below `.rattlebell/` of the project, and runs the proof there.
 5. Answers for each package, and removes the folder.
 
-The folder is new on each run, so nothing an earlier run left can change an answer, and every check does the whole work. A `bell check` that something killed can leave its folder `.rattlebell/check-XXXXXX` behind; you can remove it.
+The folder is new on each run, so nothing an earlier run left can change an answer, and every check does the whole work. A `bell check` that something killed can leave its folder behind, `.rattlebell/check-` and more characters; the next `bell check` removes it, or, where the killed one ran on another machine or in another container, the first `bell check` after 7 days.
 
 Any number of checks of one project can run side by side, also beside a `bell build` and a `bell prove`, and you can go on to edit while one runs: it judges the sources it copied.
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import type { ServedProgram } from './checks.ts';
 import type { RegistryClient } from './client.ts';
 import type { BellError, BellResult } from './errors.ts';
 import type { CompilerArchive } from './listed-toolchains.ts';
@@ -7,9 +8,9 @@ import type { PackageName } from './names.ts';
 
 import { createRegistryClient, loadEveryCursorPage } from './client.ts';
 import { buildSpecFoundationCompiler } from './compilers.fixtures.ts';
-import { formatCompilerKey } from './compilers.ts';
+import { compilerTargetSchema, formatCompilerKey } from './compilers.ts';
 import { bellErrorStatus } from './errors.ts';
-import { parsePackageName } from './names.ts';
+import { parsePackageName, programNameSchema } from './names.ts';
 import { routeGroups } from './routes/groups.ts';
 import { rattleRevisionSchema, toolchainTargetSchema } from './toolchains.ts';
 import { integritySchema, versionSchema } from './versions.ts';
@@ -80,6 +81,17 @@ const compilerArchive: CompilerArchive = {
 };
 const compilerKey = formatCompilerKey(compilerArchive.compiler);
 const COMPILER_ARCHIVE_URL = `https://r.test/registry/compilers/${compilerKey}/proof-kit/${'ab'.repeat(32)}.tar.zst`;
+
+const servedProgram: ServedProgram = {
+  state: 'served',
+  name: programNameSchema.parse('serve'),
+  target: compilerTargetSchema.parse('x86_64-linux'),
+  integrity: proofKit.proofKitIntegrity,
+  sizeBytes: 7,
+  path: '/registry/programs/serve?generation=2&part=a',
+  licensesPath: '/registry/program-licenses/serve.txt',
+};
+const PROGRAM_TEXT = 'program serve of acme__http 1.2.0';
 
 // The error the client answers for the refusal of an archive of a compiler; null when it takes the answer for the
 // archive.
@@ -176,6 +188,7 @@ describe('createRegistryClient', () =>
       ...Object.keys(routeGroups),
       'fetchTarball',
       'fetchCompilerArchive',
+      'fetchProgram',
       'fetchToolchainArchive',
       'fetchProofKitArchive',
     ].toSorted());
@@ -381,6 +394,42 @@ describe('createRegistryClient', () =>
 
     expect(refused?.code).toBe('toolchain-not-found');
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  // The fetch follows a redirect with the options of the request, so options without a token send none there either.
+  it('reads a program at the path of its entry, query included, and gives the fetch no token to send', async () =>
+  {
+    const recording = createRecordingFetch([new Response('program')]);
+    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: 'bell_cli_x' });
+
+    const found = await client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT });
+
+    expect(found.success ? await found.value.text() : '').toBe('program');
+    expect(recording.seen).toEqual([{ url: `https://r.test${servedProgram.path}`, init: {} }]);
+  });
+
+  it('passes on the refusal of the registry for a program, and words that of another host itself', async () =>
+  {
+    const error = { code: 'program-not-found', message: 'The file is gone.', fix: 'Pick another version.' };
+    const redirectedRefusal = Response.json(error, { status: 404 });
+    Object.defineProperty(redirectedRefusal, 'url', { value: 'https://assets.test/serve?sig=secret' });
+    Object.defineProperty(redirectedRefusal, 'redirected', { value: true });
+    const recording = createRecordingFetch([Response.json(error, { status: 404 }), redirectedRefusal]);
+    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+
+    const refused = await client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT });
+    const refusedElsewhere = await client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT });
+
+    expect(refused).toEqual({ success: false, error: error });
+    expect(refusedElsewhere).toEqual({
+      success: false,
+      error: {
+        code: 'program-unavailable',
+        message:
+          `The ${PROGRAM_TEXT} is not available at the moment: https://assets.test/serve answered with the status 404.`,
+        fix: 'Run the command again later; if it keeps failing, report this message to the maintainers of rattlebell.',
+      },
+    });
   });
 
   // An open body nobody reads holds the process of the client until its connection ends.

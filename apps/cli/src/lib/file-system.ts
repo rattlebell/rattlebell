@@ -18,8 +18,10 @@ import {
 } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { attemptSystemCall, isSystemError } from '@rattlebell/contract/system-call';
+
+import { formatByteSize } from './format-byte-size.ts';
 
 // Every failure of node:fs carries the code of the system; an error without one is a bug and stays thrown.
 export const getSystemErrorCode = (error: unknown): string =>
@@ -383,6 +385,43 @@ export const loadFreeDiskBytes = async (folderPath: string): Promise<BellResult<
       return stats.bavail * stats.bsize;
     },
   });
+};
+
+export type FreeDiskBytesLoader = (folderPath: string) => Promise<BellResult<number>>;
+
+// The error for a file system without room for the content, or null.
+export const validateFreeDiskBytes = async (params: {
+  // loadFreeDiskBytes, which a spec replaces, since it cannot fill a disk.
+  loadFreeDiskBytes: FreeDiskBytesLoader;
+  // Below RATTLEBELL_HOME, which the fix names.
+  folderPath: string;
+  neededBytes: number;
+  contentLabel: string;
+}): Promise<BellError | null> =>
+{
+  const freeBytes = await params.loadFreeDiskBytes(params.folderPath);
+
+  if (!freeBytes.success)
+  {
+    return freeBytes.error;
+  }
+
+  if (freeBytes.value >= params.neededBytes)
+  {
+    return null;
+  }
+
+  return {
+    code: 'disk-space-insufficient',
+    message: `rattlebell needs ${
+      formatByteSize(params.neededBytes)
+    } free in ${params.folderPath} for ${params.contentLabel}, but its file system has ${
+      formatByteSize(freeBytes.value)
+    } free.`,
+    fix: `Free at least ${
+      formatByteSize(params.neededBytes - freeBytes.value)
+    } more on the file system of ${params.folderPath}, or set RATTLEBELL_HOME to a folder on a disk with room, then run the same command again.`,
+  };
 };
 
 // A hard link shares the bytes of the source; a file system that refuses one, across file systems (EXDEV) or where

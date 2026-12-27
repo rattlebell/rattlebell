@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { mkdir, open, symlink } from 'node:fs/promises';
+import { mkdir, symlink } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { Readable } from 'node:stream';
 
@@ -13,31 +13,16 @@ import type { StreamIntegrity } from './integrity.ts';
 import type { ArchiveEntrySiblingLink, ArchiveRefusal, ArchiveRules } from './rules.ts';
 
 import { createArchiveDecompressor } from './decompress.ts';
-import { toErrorMessage } from './error-message.ts';
 import { drainArchiveStream, readArchiveEntries } from './inspect.ts';
 import { buildArchiveRefusalError } from './rules.ts';
+import { attemptFileWrite, drainIntoSpoolFile, openSpoolFile } from './served-file.ts';
 import { toArchiveEntry } from './walk.ts';
 
-const buildWriteFailure = (cause: string): BellError =>
-{
-  return {
-    code: 'internal',
-    message: `Writing the unpacked archive failed: ${cause}.`,
-    fix:
-      'Make sure the target folder is writable and the disk has space, then run the same command again; if it keeps failing, report the command and this message to the maintainers of rattlebell.',
-  };
-};
+const UNPACKED_ARCHIVE_TEXT = 'the unpacked archive';
 
-const attemptArchiveWrite = async <T>(call: () => Promise<T>): Promise<BellResult<T>> =>
+const attemptArchiveWrite = <T>(call: () => Promise<T>): Promise<BellResult<T>> =>
 {
-  try
-  {
-    return { success: true, value: await call() };
-  }
-  catch (e)
-  {
-    return { success: false, error: buildWriteFailure(toErrorMessage(e)) };
-  }
+  return attemptFileWrite(UNPACKED_ARCHIVE_TEXT, call);
 };
 
 // Writes the archive stream into a new file as it arrives, so an archive of any size takes the memory of one chunk.
@@ -48,42 +33,30 @@ const spoolArchiveStream = async (params: {
   rules: ArchiveRules;
 }): Promise<BellResult<StreamIntegrity>> =>
 {
-  const opened = await attemptArchiveWrite(() => open(params.archiveFilePath, 'wx'));
+  const opened = await openSpoolFile({
+    stream: params.stream,
+    filePath: params.archiveFilePath,
+    fileText: UNPACKED_ARCHIVE_TEXT,
+  });
 
   if (!opened.success)
   {
-    params.stream.destroy();
-
     return opened;
   }
 
-  const drained = await drainArchiveStream({
-    stream: params.stream,
-    rules: params.rules,
-    expectedSizeBytes: params.expectedSizeBytes,
-    writeChunk: (chunk) =>
+  return drainIntoSpoolFile({
+    file: opened.value,
+    fileText: UNPACKED_ARCHIVE_TEXT,
+    drain: (writeChunk) =>
     {
-      return attemptArchiveWrite(async () =>
-      {
-        await opened.value.writeFile(chunk);
-
-        return null;
+      return drainArchiveStream({
+        stream: params.stream,
+        rules: params.rules,
+        expectedSizeBytes: params.expectedSizeBytes,
+        writeChunk: writeChunk,
       });
     },
   });
-  const closed = await attemptArchiveWrite(() => opened.value.close());
-
-  if (!drained.success)
-  {
-    return drained;
-  }
-
-  if (!closed.success)
-  {
-    return closed;
-  }
-
-  return drained;
 };
 
 const isFileOrDirectory = (readEntry: ReadEntry): boolean =>
