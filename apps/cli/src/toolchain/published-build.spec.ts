@@ -15,6 +15,7 @@ import type { SpecProofSystem } from '../testing/proof-system.ts';
 
 import { buildGzipArchive } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { programSetSchema } from '@rattlebell/contract/checks';
 import { buildBytesAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { programNameSchema, scopeSchema } from '@rattlebell/contract/names';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
@@ -26,13 +27,15 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, SPEC_MAC_HOST } from '../testing/command-context.ts';
 import { specLockedMacBuild, specMacBuildBytes } from '../testing/compiler-release.ts';
 import { toSpecName, toSpecVersion } from '../testing/dependency-commands.ts';
-import { buildSpecPackageVersion, specCompiler } from '../testing/package-documents.ts';
+import { buildSpecPackageVersion, buildSpecServedProgram, specCompiler } from '../testing/package-documents.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { buildSpecPrograms, createSpecProofSystem } from '../testing/proof-system.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildPublishedPrograms } from './published-build.ts';
 
 const PROVED_FILE_FIX = 'Run `bell x` on x86-64 Linux with AVX2, where the file runs that the platform proved.';
+
+const OTHER_VERSION_FIX = 'Run `bell x` with another version of @acme/http, written as <name>@<version>.';
 
 // Serves the tarball of version 1.0.0 of a package, and answers it as the registry lists it.
 const serveSpecVersion = (params: {
@@ -67,6 +70,7 @@ const serveSpecVersion = (params: {
   return { ...version, integrity: computeIntegrity(archiveBytes) };
 };
 
+// The registry serves the programs named http and admin of every package here.
 const buildSpecResolvedPackage = (
   root: LockedRegistryVersion,
   dependencies: LockedRegistryVersion[],
@@ -82,7 +86,10 @@ const buildSpecResolvedPackage = (
       publishedAt: '2025-12-01T00:00:00.000Z',
     }),
     dependencies: dependencies,
-    programSet: null,
+    programSet: programSetSchema.parse({
+      dependencies: Object.fromEntries(dependencies.map((version) => [version.name, version.version])),
+      programs: [buildSpecServedProgram({ name: 'admin' }), buildSpecServedProgram({ name: 'http' })],
+    }),
     provedWith: specCompiler,
     passedOver: [],
   };
@@ -281,7 +288,8 @@ describe('buildPublishedPrograms', () =>
     expect(getSpecError(await mac.build(serveSpecHttp(), ['http', 'worker']))).toEqual({
       code: 'program-not-found',
       message: 'The source of @acme/http 1.0.0 holds no program worker.',
-      fix: PROVED_FILE_FIX,
+      // No file of worker is served either.
+      fix: OTHER_VERSION_FIX,
     });
     expect(mac.proofSystem.starts).toEqual([]);
   });

@@ -11,7 +11,6 @@ import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { compilerTargetTexts } from '@rattlebell/contract/compilers';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
-import { loadPackagePrograms } from '@rattlebell/proof-system/package-programs';
 import { buildProofProject, listProgramNames } from '@rattlebell/proof-system/proof-project';
 
 import type { CommandContext } from '../command.ts';
@@ -20,6 +19,7 @@ import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 import type { CompilerCommandText, CompilerRouteNative } from './host.ts';
 
+import { loadFolderPrograms } from '../lib/crate-manifests.ts';
 import { attemptFileSystemCall } from '../lib/file-system.ts';
 import { downloadMissingTarballs } from '../lib/package-downloads.ts';
 import { loadInstalledManifest } from '../lib/project.ts';
@@ -51,9 +51,21 @@ const formatResolvedPackage = (resolved: ResolvedPackage): string =>
   return formatPackageVersionDisplayName(resolved.name, resolved.version.version);
 };
 
-const formatProvedFileFix = (commandText: CompilerCommandText): string =>
+// The user cannot mend the source of others. Where the registry serves no file either, another version is the one way
+// left.
+const formatSourceFix = (params: PublishedBuildParams): string =>
 {
-  return `Run \`${commandText}\` on x86-64 Linux with AVX2, where the file runs that the platform proved.`;
+  const programs = params.resolved.programSet?.programs ?? [];
+  const isEachServed = params.names.every((name) =>
+  {
+    return programs.some((program) => program.name === name && program.state === 'served');
+  });
+
+  return isEachServed
+    ? `Run \`${params.commandText}\` on x86-64 Linux with AVX2, where the file runs that the platform proved.`
+    : `Run \`${params.commandText}\` with another version of ${
+      formatPackageDisplayName(params.resolved.name)
+    }, written as <name>@<version>.`;
 };
 
 const buildSourceMismatchError = (params: PublishedBuildParams, fault: string): BellError =>
@@ -63,7 +75,7 @@ const buildSourceMismatchError = (params: PublishedBuildParams, fault: string): 
     message: `The source of ${
       formatResolvedPackage(params.resolved)
     } does not fit what the registry says of it: ${fault}.`,
-    fix: formatProvedFileFix(params.commandText),
+    fix: formatSourceFix(params),
   };
 };
 
@@ -137,11 +149,7 @@ const loadPublishedProject = async (
   }
 
   const rootFolderPath = params.context.store.getPackageFolderPath(root);
-  const programs = await attemptFileSystemCall({
-    action: 'read the programs of',
-    path: rootFolderPath,
-    call: () => loadPackagePrograms(rootFolderPath),
-  });
+  const programs = await loadFolderPrograms(rootFolderPath);
 
   if (!programs.success)
   {
@@ -168,7 +176,7 @@ const findMissingProgramError = (params: PublishedBuildParams, project: ProofPro
   return {
     code: 'program-not-found',
     message: `The source of ${formatResolvedPackage(params.resolved)} holds no program ${missingName}.`,
-    fix: formatProvedFileFix(params.commandText),
+    fix: formatSourceFix(params),
   };
 };
 
@@ -292,7 +300,7 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
         sourcesText: `the source of ${formatResolvedPackage(params.resolved)} with the toolchain for ${
           compilerTargetTexts[params.prepared.toolchain.compiler.target]
         }`,
-        rejectedFix: formatProvedFileFix(params.commandText),
+        rejectedFix: formatSourceFix(params),
         failedBuildFix: null,
       });
 

@@ -20,6 +20,15 @@ export type InstalledCrates = InstalledProjectFiles & {
   programs: PackagePrograms;
 };
 
+export const loadFolderPrograms = (folderPath: string): Promise<BellResult<PackagePrograms>> =>
+{
+  return attemptFileSystemCall({
+    action: 'read the programs of',
+    path: folderPath,
+    call: () => loadPackagePrograms(folderPath),
+  });
+};
+
 // The files and the programs of the nearest project upward and the manifest of each crate its lockfile locks, read
 // through its link in the project; commandText is the command a fix runs again.
 export const loadInstalledCrates = async (
@@ -64,11 +73,7 @@ export const loadInstalledCrates = async (
     crateManifests[name] = manifest.value;
   }
 
-  const programs = await attemptFileSystemCall({
-    action: 'read the programs of',
-    path: project.folderPath,
-    call: () => loadPackagePrograms(project.folderPath),
-  });
+  const programs = await loadFolderPrograms(project.folderPath);
 
   if (!programs.success)
   {
