@@ -14,6 +14,9 @@ export const rangeSchema = z.string().min(1)
 
 export type Range = z.infer<typeof rangeSchema>;
 
+// For a package nobody named a range of. As in every range, a prerelease satisfies it only by its own name.
+export const anyVersionRange: Range = rangeSchema.parse('*');
+
 // A version spelled as a range is satisfied by that one version alone.
 export const buildExactRange = (version: Version): Range =>
 {

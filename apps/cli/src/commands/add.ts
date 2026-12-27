@@ -13,7 +13,7 @@ import {
   formatPackageDisplayName,
   formatPackageVersionDisplayName,
 } from '@rattlebell/contract/names';
-import { buildExactRange, rangeSchema } from '@rattlebell/contract/versions';
+import { anyVersionRange, buildExactRange, rangeSchema } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { DependencyArgument, PackageVersionArgument } from '../lib/package-arguments.ts';
@@ -68,9 +68,6 @@ type ManifestAdditionFailedProofs = {
 // What the command writes into one list of the manifest, each name once.
 type ManifestAddition = ManifestAdditionRanges | ManifestAdditionFailedProofs;
 
-// What a dependency without a typed range resolves against, before its picked version settles it.
-const anyVersionRange = rangeSchema.parse('*');
-
 // A name stands in one of the lists only, so an added dependency leaves the list it stood in.
 const setManifestDependencies = (manifest: ProjectManifest, addition: ManifestAddition): ProjectManifest =>
 {
@@ -96,6 +93,7 @@ const setManifestDependencies = (manifest: ProjectManifest, addition: ManifestAd
   }
 };
 
+// A dependency without a typed range resolves against any version, before its picked one settles the range.
 const buildDraftEntries = (dependencyArguments: DependencyArgument[]): RangeEntry[] =>
 {
   return dependencyArguments.map((argument) => [argument.name, argument.range ?? anyVersionRange]);

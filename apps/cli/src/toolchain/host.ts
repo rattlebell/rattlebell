@@ -58,8 +58,8 @@ type ProgramRouteContainer = {
 // Python, runs in a container.
 export type ProgramRoute = ProgramRouteNative | ProgramRouteContainer;
 
-// The commands that run the Rattle compiler on this machine.
-export type CompilerCommandText = BuildCommand['text'] | 'bell check' | 'bell prove';
+// The commands that run the Rattle compiler on this machine, bell x on a Mac alone.
+export type CompilerCommandText = BuildCommand['text'] | 'bell check' | 'bell prove' | 'bell x';
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 

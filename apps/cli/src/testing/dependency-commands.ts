@@ -397,7 +397,7 @@ const resolveSpecDependency = async (params: {
 };
 
 // A resolver of the direct dependencies alone: a locked version that still fits stands, else the newest that fits.
-export const fakeResolveModule: typeof ResolveModule = {
+export const fakeResolveModule: Pick<typeof ResolveModule, 'resolveDependencies'> = {
   resolveDependencies: async (params) =>
   {
     if (specWorld.resolutionError !== null)

@@ -15,10 +15,10 @@ import {
 } from '@rattlebell/contract/names';
 import { findCountingCheck, listCountingCombinations } from '@rattlebell/contract/package-document';
 import {
+  anyVersionRange,
   buildExactRange,
   findNewestVersion,
   isVersionSatisfying,
-  rangeSchema,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
 import { VERSION_TRY_MAX_COUNT } from '@rattlebell/resolver/search';
@@ -73,9 +73,6 @@ type PublishedPackageRequest = {
 };
 
 const LISTED_VERSION_MAX_COUNT = 5;
-
-// As for every range, a prerelease satisfies it only by its own name.
-const anyVersionRange = rangeSchema.parse('*');
 
 const getRequestedRange = (version: Version | null): Range =>
 {
