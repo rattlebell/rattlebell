@@ -9,6 +9,7 @@ import {
   lstat,
   mkdir,
   readdir,
+  readlink,
   realpath,
   rename,
   rm,
@@ -455,18 +456,30 @@ export const linkFileOrCopy = async (params: {
   });
 };
 
+// The target as the link holds it; null for a missing entry (ENOENT) and for one that is no link (EINVAL).
+export const loadLinkTarget = async (path: string): Promise<BellResult<string | null>> =>
+{
+  return attemptFileSystemCallTolerating({
+    action: 'read the link',
+    path: path,
+    toleratedSystemCodes: ['ENOENT', 'EINVAL'],
+    call: () => readlink(path),
+  });
+};
+
 // A link written beside its place and renamed onto it replaces a link or a file in one step.
 export const saveLinkAtomically = async (params: {
   linkPath: string;
   temporaryLinkPath: string;
-  targetFolderPath: string;
+  targetPath: string;
 }): Promise<BellResult<null>> =>
 {
   const linked = await attemptFileSystemCall({
     action: 'create the link',
     path: params.temporaryLinkPath,
-    // A junction on Windows needs no privilege and an absolute target; elsewhere the type is ignored.
-    call: () => symlink(params.targetFolderPath, params.temporaryLinkPath, 'junction'),
+    // A junction on Windows needs no privilege and an absolute target, and leads to a folder alone, as every link bell
+    // saves there does; elsewhere the type is ignored.
+    call: () => symlink(params.targetPath, params.temporaryLinkPath, 'junction'),
   });
 
   if (!linked.success)
@@ -474,7 +487,7 @@ export const saveLinkAtomically = async (params: {
     return linked;
   }
 
-  return attemptFileSystemCall({
+  const moved = await attemptFileSystemCall({
     action: `move the link ${params.temporaryLinkPath} to`,
     path: params.linkPath,
     call: async () =>
@@ -484,4 +497,11 @@ export const saveLinkAtomically = async (params: {
       return null;
     },
   });
+
+  if (!moved.success)
+  {
+    await deleteLeftoverFile(params.temporaryLinkPath);
+  }
+
+  return moved;
 };
