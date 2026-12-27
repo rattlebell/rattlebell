@@ -8,6 +8,7 @@ import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type {
   BuildOutcome,
+  BuiltProgram,
   CrateAnswer,
   FunctionCounts,
   ProjectRun,
@@ -18,7 +19,7 @@ import type {
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { CompilerStore } from '../lib/compiler-store.ts';
 
-import { packageNameSchema } from '@rattlebell/contract/names';
+import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
@@ -85,11 +86,14 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
 
   const proofSystem: ProofSystem = {
     identity: specProofSystemIdentity,
-    proveProject: (run) =>
+    proveProject: async (run) =>
     {
       proofRuns.push(run);
 
-      return (answers.proveProject ?? refuseSpecRun)(run);
+      const outcome = await (answers.proveProject ?? refuseSpecRun)(run);
+
+      // No command reads the proved programs.
+      return outcome.success ? { success: true, value: { ...outcome.value, programs: [] } } : outcome;
     },
     buildProject: (run) =>
     {
@@ -121,17 +125,30 @@ export const specFunctionCounts: FunctionCounts = {
   foreign: 0,
 };
 
-// Leaves the program where the proof system does, below its work folder.
-export const buildSpecProgram = async (run: ProjectRun, content: string): Promise<BellResult<BuildOutcome>> =>
+// Leaves each program where the proof system does, below its work folder.
+export const buildSpecPrograms = async (
+  run: ProjectRun,
+  contentsByName: Record<string, string>,
+): Promise<BellResult<BuildOutcome>> =>
 {
-  const programFilePath = join(run.workFolderPath, 'program');
-  await writeFile(programFilePath, content);
-  await chmod(programFilePath, 0o755);
+  const programs: BuiltProgram[] = [];
 
-  return {
-    success: true,
-    value: { kind: 'built', programFilePath: programFilePath, functionCounts: specFunctionCounts },
-  };
+  for (const [name, content] of Object.entries(contentsByName))
+  {
+    const filePath = join(run.workFolderPath, `program-${name}`);
+
+    await writeFile(filePath, content);
+    await chmod(filePath, 0o755);
+    programs.push({ name: programNameSchema.parse(name), filePath: filePath });
+  }
+
+  return { success: true, value: { kind: 'built', programs: programs, functionCounts: specFunctionCounts } };
+};
+
+// The one program of app, which its root file is.
+export const buildSpecProgram = (run: ProjectRun, content: string): Promise<BellResult<BuildOutcome>> =>
+{
+  return buildSpecPrograms(run, { app: content });
 };
 
 const addSpecRelease = async (compilers: CompilerStore): Promise<void> =>

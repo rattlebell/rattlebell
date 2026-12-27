@@ -8,19 +8,19 @@ const recordFields = {
   format: 1,
   compiler_sha256: digest,
   kit_sha256: digest,
-  programs: { proof_root: { crates: ['acme__base', 'proof_root'], files: {} } },
+  programs: { proof_root: { crates: ['acme__base', 'proof_root'], files: {}, verdict: digest } },
 };
 
 describe('parseProofRecord', () =>
 {
-  it('reads the compiler and the crates of each program', () =>
+  it('reads the compiler, and the crates and the verdict of each program', () =>
   {
     expect(parseProofRecord(JSON.stringify(recordFields))).toEqual({
       success: true,
       value: {
         format: 1,
         compiler_sha256: digest,
-        programs: { proof_root: { crates: ['acme__base', 'proof_root'] } },
+        programs: { proof_root: { crates: ['acme__base', 'proof_root'], verdict: digest } },
       },
     });
   });
@@ -34,7 +34,14 @@ describe('parseProofRecord', () =>
     { title: 'no JSON', text: '{' },
     { title: 'of another format', text: JSON.stringify({ ...recordFields, format: 2 }) },
     { title: 'without a compiler', text: JSON.stringify({ ...recordFields, compiler_sha256: null }) },
-    { title: 'without the crates of a program', text: JSON.stringify({ ...recordFields, programs: { app: {} } }) },
+    {
+      title: 'without the crates of a program',
+      text: JSON.stringify({ ...recordFields, programs: { app: { verdict: digest } } }),
+    },
+    {
+      title: 'with a verdict that is no SHA-256',
+      text: JSON.stringify({ ...recordFields, programs: { app: { crates: ['app'], verdict: 'proved' } } }),
+    },
   ])('fails where the text is $title', (testCase) =>
   {
     expect(parseProofRecord(testCase.text)).toEqual({

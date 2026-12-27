@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildPlatformCheckProgramKey,
   buildPlatformCheckResultKey,
   checkAnswerSchema,
   checkResultDocumentSchema,
@@ -15,12 +16,16 @@ import {
   ARCHIVE_PATH_MAX_LENGTH,
   CHECK_GOAL_MAX_COUNT,
   CHECK_SOURCE_MESSAGE_MAX_LENGTH,
+  PACKAGE_LOCAL_NAME_MAX_LENGTH,
+  PACKAGE_PROGRAM_MAX_BYTES,
+  PACKAGE_PROGRAM_MAX_COUNT,
   PLATFORM_CHECK_ASSUMPTION_MAX_COUNT,
   PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH,
   PLATFORM_CHECK_GOAL_MAX_LENGTH,
   PLATFORM_CHECK_RESULT_MAX_BYTES,
 } from './limits.ts';
 import { SPEC_BUILD_ARCHIVE, SPEC_COMPILER_INTEGRITY, SPEC_PROOF_KIT_ARCHIVE } from './listed-toolchains.fixtures.ts';
+import { programNameSchema } from './names.ts';
 
 const checkIdentity = { name: 'file_path', version: '1.2.0', compiler: buildSpecFoundationCompiler() };
 
@@ -258,6 +263,7 @@ describe('latestChecksSchema', () =>
 describe('checkResultDocumentSchema', () =>
 {
   const document = { ...checkIdentity, formatVersion: 2, provenance: provenance, answer: acceptedAnswer };
+  const program = { name: 'serve', integrity: SPEC_COMPILER_INTEGRITY, sizeBytes: 79_720 };
 
   it.each([acceptedAnswer, refusedAnswer, undecidedAnswer, uncheckableAnswer])(
     'keeps a document of the answer $state',
@@ -267,7 +273,30 @@ describe('checkResultDocumentSchema', () =>
     },
   );
 
+  it('keeps the programs of an accepted version', () =>
+  {
+    const documentWithPrograms = { ...document, programs: [{ ...program, name: '2048' }, program] };
+
+    expect(checkResultDocumentSchema.parse(documentWithPrograms)).toEqual(documentWithPrograms);
+  });
+
   it.each([
+    { case: 'a program beside a refusal', document: { ...document, answer: refusedAnswer, programs: [program] } },
+    { case: 'an empty list of programs', document: { ...document, programs: [] } },
+    { case: 'two programs of one name', document: { ...document, programs: [program, program] } },
+    {
+      case: 'more programs than a package has',
+      document: {
+        ...document,
+        programs: Array.from({ length: PACKAGE_PROGRAM_MAX_COUNT + 1 }, (_, i) => ({ ...program, name: `p${i}` })),
+      },
+    },
+    { case: 'a program without a byte', document: { ...document, programs: [{ ...program, sizeBytes: 0 }] } },
+    {
+      case: 'a program above its bound',
+      document: { ...document, programs: [{ ...program, sizeBytes: PACKAGE_PROGRAM_MAX_BYTES + 1 }] },
+    },
+    { case: 'a field of a program it does not know', document: { ...document, programs: [{ ...program, mode: 493 }] } },
     { case: 'the format of an older checker', document: { ...document, formatVersion: 1 } },
     { case: 'a field it does not know', document: { ...document, durationSeconds: 27 } },
     {
@@ -331,7 +360,16 @@ describe('checkResultDocumentSchema', () =>
     message: escapedCharacter.repeat(PLATFORM_CHECK_GOAL_MAX_LENGTH),
   };
 
-  const countLargestDocumentBytes = (answer: object): number =>
+  const longestPrograms = Array.from({ length: PACKAGE_PROGRAM_MAX_COUNT }, (_, i) =>
+  {
+    return {
+      ...program,
+      name: String(i).padStart(PACKAGE_LOCAL_NAME_MAX_LENGTH, '0'),
+      sizeBytes: PACKAGE_PROGRAM_MAX_BYTES,
+    };
+  });
+
+  const countLargestDocumentBytes = (answer: object, fields: object = {}): number =>
   {
     const longestVersion = `1.0.0-${'a'.repeat(250)}`;
     const largestDocument = checkResultDocumentSchema.parse({
@@ -344,6 +382,7 @@ describe('checkResultDocumentSchema', () =>
         bellVersion: longestVersion,
       },
       answer: answer,
+      ...fields,
     });
 
     return new TextEncoder().encode(JSON.stringify(largestDocument)).length;
@@ -369,11 +408,12 @@ describe('checkResultDocumentSchema', () =>
       },
     },
     {
-      case: 'assumed functions',
+      case: 'assumed functions and programs',
       answer: {
         state: 'accepted',
         cause: { kind: 'proved', assumed: { functionNames: longestNames, isComplete: false } },
       },
+      fields: { programs: longestPrograms },
     },
     {
       case: 'unsupported settings',
@@ -384,7 +424,9 @@ describe('checkResultDocumentSchema', () =>
     },
   ])('holds its largest document of $case within the size limit', (testCase) =>
   {
-    expect(countLargestDocumentBytes(testCase.answer)).toBeLessThanOrEqual(PLATFORM_CHECK_RESULT_MAX_BYTES);
+    expect(countLargestDocumentBytes(testCase.answer, testCase.fields)).toBeLessThanOrEqual(
+      PLATFORM_CHECK_RESULT_MAX_BYTES,
+    );
   });
 
   it('takes a list of goals past the size limit, which a checker has to shorten', () =>
@@ -420,6 +462,20 @@ describe('buildPlatformCheckResultKey', () =>
       expect(platformCheckResultFolderSchema.safeParse(resultFolder).success).toBe(false);
     },
   );
+});
+
+describe('buildPlatformCheckProgramKey', () =>
+{
+  it('keys a program by its name, below the folder of the result', () =>
+  {
+    const key = buildPlatformCheckProgramKey({
+      resultFolder: platformCheckResultFolderSchema.parse('platform-checks/results'),
+      callerId: platformCheckCallerIdSchema.parse('AROAEXAMPLEROLEID:4f6b2c1d9e8a4b7c'),
+      programName: programNameSchema.parse('serve'),
+    });
+
+    expect(key).toBe('platform-checks/results/AROAEXAMPLEROLEID:4f6b2c1d9e8a4b7c/programs/serve');
+  });
 });
 
 describe('packageCheckSchema', () =>

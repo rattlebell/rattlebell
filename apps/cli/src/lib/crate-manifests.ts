@@ -1,22 +1,27 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+import type { PackagePrograms } from '@rattlebell/proof-system/proof-system';
 
 import { listSortedPackageEntries } from '@rattlebell/contract/names';
+import { loadPackagePrograms } from '@rattlebell/proof-system/package-programs';
 
 import type { CompilerCommandText } from '../toolchain/host.ts';
 import type { InstalledProjectFiles } from './project-files.ts';
 
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
+import { attemptFileSystemCall } from './file-system.ts';
 import { loadInstalledProjectFiles } from './project-files.ts';
 import { loadInstalledManifest, loadPathManifest } from './project.ts';
 
 export type InstalledCrates = InstalledProjectFiles & {
   crateManifests: Record<PackageName, ProjectManifest>;
+  // Of the project itself; those of a crate below it are no part of the project.
+  programs: PackagePrograms;
 };
 
-// The files of the nearest project upward and the manifest of each crate its lockfile locks, read through its link in
-// the project; commandText is the command a fix runs again.
+// The files and the programs of the nearest project upward and the manifest of each crate its lockfile locks, read
+// through its link in the project; commandText is the command a fix runs again.
 export const loadInstalledCrates = async (
   startFolderPath: string,
   commandText: CompilerCommandText,
@@ -59,5 +64,19 @@ export const loadInstalledCrates = async (
     crateManifests[name] = manifest.value;
   }
 
-  return { success: true, value: { project: project, lockfile: lockfile, crateManifests: crateManifests } };
+  const programs = await attemptFileSystemCall({
+    action: 'read the programs of',
+    path: project.folderPath,
+    call: () => loadPackagePrograms(project.folderPath),
+  });
+
+  if (!programs.success)
+  {
+    return programs;
+  }
+
+  return {
+    success: true,
+    value: { project: project, lockfile: lockfile, crateManifests: crateManifests, programs: programs.value },
+  };
 };

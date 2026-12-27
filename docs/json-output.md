@@ -249,8 +249,11 @@ Each entry of `toolchains` in the result of `bell toolchain ls` holds the `pin`,
 
 ## What a build leaves
 
-The result of `bell build` holds in `outputPath` the path of the program and in `isRunnableOnHost` whether this machine runs it. For a project whose root is a library, `outputPath` is `null` and the other field is absent. Beside them stand:
+The result of `bell build` holds:
 
+- `programs`: each program of the project with its `name` and its `outputPath`, the path of its file; empty for a library without a program.
+- `outputPath`: the path of the program `bell run` starts [without `--bin`](/docs/running#several-programs). It is `null` where `bell run` would ask for a name, and where the project has no program.
+- `isRunnableOnHost`: whether this machine runs the programs; absent where there is none.
 - `name`: the name of the project.
 - `durationMs`: how long the compiler worked, in milliseconds, without a download of the toolchain before it.
 - `functions`: the `total` of the functions of the build, and how many of them are `proved`, have a contract that no proof of this build covers (`contractWithoutProof`), have no contract (`withoutContract`), or are of another language (`foreign`). It is `null` when the compiler does not say so. `bell build` proves nothing, so `proved` is 0 also after a `bell check` that accepted every package.

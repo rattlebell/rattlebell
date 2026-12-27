@@ -43,7 +43,7 @@ const buildUnreachedError = (name: PackageName): BellError =>
 // The project as the proof system takes it, each crate of the lockfile in the folder of its link.
 export const buildInstalledProofProject = (installed: InstalledCrates): BellResult<ProofProject> =>
 {
-  const { project, crateManifests } = installed;
+  const { project, crateManifests, programs } = installed;
   const lockedPackages = listSortedPackageEntries(crateManifests).map(([name, manifest]) =>
   {
     return { manifest: manifest, folderPath: buildCrateLinkFolderPath(project.folderPath, name) };
@@ -51,6 +51,7 @@ export const buildInstalledProofProject = (installed: InstalledCrates): BellResu
   const result = buildProofProject({
     rootName: project.manifest.name,
     packages: [...lockedPackages, { manifest: project.manifest, folderPath: project.folderPath }],
+    programs: programs,
   });
 
   switch (result.kind)

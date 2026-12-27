@@ -1,5 +1,5 @@
-import { readFile, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -12,13 +12,18 @@ import { createSpecDocker } from '../testing/docker.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { buildSpecCrateManifest, specAppManifest } from '../testing/project-crates.ts';
-import { buildSpecProgram, createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import {
+  buildSpecProgram,
+  buildSpecPrograms,
+  createSpecProofSystem,
+  setUpSpecCompilerProject,
+} from '../testing/proof-system.ts';
 import { runCommand } from './run.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
-const INPUT = { options: {}, positionals: [] };
+const INPUT = { options: { bin: null }, positionals: [] };
 
 // A project whose build leaves the shell script as its program.
 const setUpSpecProgram = (
@@ -41,6 +46,15 @@ ${script}`,
   });
 };
 
+const writeSpecPrograms = async (projectFolderPath: string, relativePaths: string[]): Promise<void> =>
+{
+  for (const relativePath of relativePaths)
+  {
+    await mkdir(dirname(join(projectFolderPath, relativePath)), { recursive: true });
+    await writeFile(join(projectFolderPath, relativePath), '');
+  }
+};
+
 describe('runCommand', () =>
 {
   it('builds the program, runs it in the folder of the project, and reports each of its lines under --json', async () =>
@@ -52,7 +66,7 @@ exit 3`);
     const outputPath = join(project.projectFolderPath, '.rattlebell/build/app');
 
     const result = getSpecValue(
-      await runCommand.run({ options: {}, positionals: ['a b', '--help'] }, project.context),
+      await runCommand.run({ ...INPUT, positionals: ['a b', '--help'] }, project.context),
     );
 
     expect(result).toEqual({ outputPath: outputPath, exitStatus: 3 });
@@ -95,7 +109,7 @@ exit 3`);
     const calls: string[] = [];
 
     const result = getSpecValue(
-      await runCommand.run({ options: {}, positionals: ['ada'] }, {
+      await runCommand.run({ ...INPUT, positionals: ['ada'] }, {
         ...project.context,
         programTerminal: {
           isInteractive: false,
@@ -126,7 +140,7 @@ exit 3`);
       env: { PATH: `${docker.folderPath}:/usr/bin:/bin`, PORT: '8000' },
     });
 
-    const result = getSpecValue(await runCommand.run({ options: {}, positionals: ['ada'] }, project.context));
+    const result = getSpecValue(await runCommand.run({ ...INPUT, positionals: ['ada'] }, project.context));
     const calls = await readFile(docker.callsPath, 'utf8');
 
     expect(result.exitStatus).toBe(5);
@@ -159,6 +173,61 @@ exit 3`);
     expect(project.reportedEvents).toEqual([{ kind: 'activity', label: 'Compiling app', progress: null }]);
   });
 
+  it('runs the program --bin names, and without it the one named like the package', async () =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        buildProject: (run) => buildSpecPrograms(run, { app: '#!/bin/sh\nexit 3', serve: '#!/bin/sh\nexit 4' }),
+      }),
+    });
+
+    await writeSpecPrograms(project.projectFolderPath, ['bins/serve/src/main.rt']);
+
+    expect(getSpecValue(await runCommand.run(INPUT, project.context)).exitStatus).toBe(3);
+    expect(getSpecValue(await runCommand.run({ ...INPUT, options: { bin: 'serve' } }, project.context))).toEqual({
+      outputPath: join(project.projectFolderPath, '.rattlebell/build/serve'),
+      exitStatus: 4,
+    });
+  });
+
+  it('refuses a program the project does not have before it builds', async () =>
+  {
+    const proofSystem = createSpecProofSystem({});
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+
+    const error = getSpecError(await runCommand.run({ ...INPUT, options: { bin: 'serve' } }, project.context));
+
+    expect(error).toMatchObject({ code: 'invalid-request', message: 'app has no program "serve". It has app.' });
+    expect(proofSystem.buildRuns).toEqual([]);
+  });
+
+  it('lets the build say what is wrong with a folder that holds no program', async () =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        buildProject: (run) =>
+        {
+          const [fault] = run.project.programs.faults;
+
+          return Promise.resolve({
+            success: true,
+            value: {
+              kind: 'sources-rejected',
+              errors: [{ crateName: specAppManifest.name, message: fault ?? 'no fault', place: null }],
+            },
+          });
+        },
+      }),
+    });
+
+    await writeSpecPrograms(project.projectFolderPath, ['bins/serve/main.rt']);
+
+    const error = getSpecError(await runCommand.run({ ...INPUT, options: { bin: 'serve' } }, project.context));
+
+    expect(error.code).toBe('build-failed');
+    expect(error.message).toContain('the folder "bins/serve" holds no regular file at src/main.rt');
+  });
+
   it('refuses a project whose root is a library before it builds', async () =>
   {
     const proofSystem = createSpecProofSystem({});
@@ -176,7 +245,7 @@ exit 3`);
       code: 'invalid-request',
       message: 'app is a library, so there is no program to run.',
       fix:
-        'Run `bell build` to compile the library, or `bell run` in a project whose root is a program, such as src/main.rt.',
+        'Run `bell build` to compile the library, or `bell run` in a project that has a program: at its root, such as src/main.rt, or beside it, such as bins/serve/src/main.rt.',
     });
     expect(proofSystem.buildRuns).toEqual([]);
     expect(await isPathPresent(join(project.projectFolderPath, '.rattlebell'))).toBe(false);

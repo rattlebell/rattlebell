@@ -1,5 +1,5 @@
 import type { ChildProcessOutcome } from '@rattlebell/child-process/child-process';
-import type { CheckAnswer, CheckProvenance } from '@rattlebell/contract/checks';
+import type { CheckedProgram, CheckProvenance } from '@rattlebell/contract/checks';
 import type { RegistryClient } from '@rattlebell/contract/client';
 import type { Result } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
@@ -10,7 +10,7 @@ import type { CheckerEnvironment } from './checker/environment.ts';
 import type { CheckerLog } from './checker/log.ts';
 import type { CheckerUser } from './checker/user.ts';
 import type { PlatformCheckStorage } from './platform-check-storage.ts';
-import type { ProverJob } from './prover-job.ts';
+import type { ProverJob, ProverReport } from './prover-job.ts';
 import type { ProvingToolchain } from './proving-toolchain.ts';
 
 import { chown, mkdir, writeFile } from 'node:fs/promises';
@@ -24,7 +24,7 @@ import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { collectResults } from '@rattlebell/contract/errors';
 import { listPackageNames } from '@rattlebell/contract/names';
 import { buildCompilerArchiveKey, buildTarballKey } from '@rattlebell/contract/registry-layout';
-import { buildNoVerdictAnswer, buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
+import { buildTimedOutAnswer } from '@rattlebell/contract/reported-text';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 import { cargoRattleIdentity } from '@rattlebell/proof-system/cargo-rattle';
 
@@ -33,7 +33,8 @@ import { buildResultDocument } from './check/result-document.ts';
 import { buildCheckCombination, listCheckedVersions } from './check/versions.ts';
 import { buildCheckerHomePaths, runAsCheckerUser } from './checker/user.ts';
 import { loadProvingToolchain } from './load-proving-toolchain.ts';
-import { parseProverAnswer } from './prover-job.ts';
+import { loadProvedProgram } from './proved-program.ts';
+import { buildAnswerReport, buildNoVerdictReport, buildProvedProgramPath, parseProverReport } from './prover-job.ts';
 import { prepareToolchainFolder } from './toolchain-folder.ts';
 
 export type PlatformCheckRunEnd = 'result-saved' | 'result-not-saved' | 'toolchain-not-listed';
@@ -65,7 +66,7 @@ type ListedCheck = {
   signal: AbortSignal;
 };
 
-type CheckStep = 'toolchain' | 'tarballs' | 'proof';
+type CheckStep = 'toolchain' | 'tarballs' | 'proof' | 'programs';
 
 const measureStep = async <T>(run: PlatformCheckRunParams, step: CheckStep, call: () => Promise<T>): Promise<T> =>
 {
@@ -228,13 +229,13 @@ const prepareProverInput = async (params: {
     : { success: false, error: `the input of the prover process could not be written: ${prepared.error.code}` };
 };
 
-const runProver = async (check: ListedCheck): Promise<CheckAnswer> =>
+const runProver = async (check: ListedCheck): Promise<ProverReport> =>
 {
   const timeout = getProverTimeout({ hardStopMs: check.deadlines.hardStopMs, nowMs: check.run.now() });
 
   if (timeout === null)
   {
-    return buildTimedOutAnswer(check.run.environment.timeoutSeconds);
+    return buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds));
   }
 
   const prover = await runAsCheckerUser({
@@ -256,31 +257,31 @@ const runProver = async (check: ListedCheck): Promise<CheckAnswer> =>
 
   if (!hasSucceeded(processesEnd))
   {
-    return buildNoVerdictAnswer(
+    return buildNoVerdictReport(
       `the end of the processes of the checker user ${formatChildProcessOutcome(processesEnd)}`,
     );
   }
 
   if (prover.end.kind === 'timed-out')
   {
-    return buildTimedOutAnswer(check.run.environment.timeoutSeconds);
+    return buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds));
   }
 
   if (!hasSucceeded(prover.end))
   {
-    return buildNoVerdictAnswer(`the prover process ${formatChildProcessOutcome(prover.end)}`);
+    return buildNoVerdictReport(`the prover process ${formatChildProcessOutcome(prover.end)}`);
   }
 
-  return parseProverAnswer(prover.stdoutLines);
+  return parseProverReport(prover.stdoutLines);
 };
 
-const proveCheck = async (check: ListedCheck): Promise<CheckAnswer> =>
+const proveCheck = async (check: ListedCheck): Promise<ProverReport> =>
 {
   const versions = await loadCheckedVersions(check);
 
   if (!versions.success)
   {
-    return buildNoVerdictAnswer(versions.error);
+    return buildNoVerdictReport(versions.error);
   }
 
   const toolchainFolderPath = await measureStep(check.run, 'toolchain', () =>
@@ -297,7 +298,7 @@ const proveCheck = async (check: ListedCheck): Promise<CheckAnswer> =>
 
   if (!toolchainFolderPath.success)
   {
-    return buildNoVerdictAnswer(toolchainFolderPath.error);
+    return buildNoVerdictReport(toolchainFolderPath.error);
   }
 
   const proverInput = await measureStep(check.run, 'tarballs', () =>
@@ -311,7 +312,7 @@ const proveCheck = async (check: ListedCheck): Promise<CheckAnswer> =>
 
   if (!proverInput.success)
   {
-    return buildNoVerdictAnswer(proverInput.error);
+    return buildNoVerdictReport(proverInput.error);
   }
 
   return measureStep(check.run, 'proof', () =>
@@ -320,19 +321,69 @@ const proveCheck = async (check: ListedCheck): Promise<CheckAnswer> =>
   });
 };
 
-const decideCheckAnswer = async (check: ListedCheck): Promise<CheckAnswer> =>
+const decideCheck = async (check: ListedCheck): Promise<ProverReport> =>
 {
-  const answer = await proveCheck(check);
+  const report = await proveCheck(check);
+  const { answer } = report;
 
   if (answer.state !== 'undecided' || answer.cause.kind !== 'no-verdict')
   {
-    return answer;
+    return report;
   }
 
   check.run.log('check-undecided', { reason: answer.cause.message });
 
   // A load the hard stop aborted fails with a cause of its own.
-  return check.signal.aborted ? buildTimedOutAnswer(check.run.environment.timeoutSeconds) : answer;
+  return check.signal.aborted
+    ? buildAnswerReport(buildTimedOutAnswer(check.run.environment.timeoutSeconds))
+    : report;
+};
+
+const saveProgram = async (
+  check: ListedCheck,
+  program: ProverReport['programs'][number],
+): Promise<Result<CheckedProgram, string>> =>
+{
+  const { home, uid } = check.run.checkerUser;
+  const loaded = await loadProvedProgram({
+    filePath: buildProvedProgramPath(buildCheckerHomePaths(home), program.name),
+    ownerUid: uid,
+    integrity: program.integrity,
+  });
+
+  if (!loaded.success)
+  {
+    return loaded;
+  }
+
+  const saved = await check.run.storage.saveProgram({ name: program.name, bytes: loaded.value }, check.signal);
+
+  return saved.success
+    ? { success: true, value: { ...program, sizeBytes: loaded.value.length } }
+    : { success: false, error: `its file could not be saved: ${saved.error}` };
+};
+
+// Answers the saved ones. The proof holds without a file, so one that is not saved leaves the answer as it is.
+const savePrograms = async (check: ListedCheck, programs: ProverReport['programs']): Promise<CheckedProgram[]> =>
+{
+  const savedPrograms: CheckedProgram[] = [];
+
+  // One after the other, so the runner holds the bytes of one alone.
+  for (const program of programs)
+  {
+    const saved = await saveProgram(check, program);
+
+    if (!saved.success)
+    {
+      check.run.log('program-not-saved', { name: program.name, reason: saved.error });
+
+      continue;
+    }
+
+    savedPrograms.push(saved.value);
+  }
+
+  return savedPrograms;
 };
 
 // Decides the answer of the check and saves it. Without a listed toolchain there is no provenance, so no document
@@ -361,15 +412,20 @@ export const runPlatformCheck = async (params: PlatformCheckRunParams): Promise<
     return 'toolchain-not-listed';
   }
 
-  const answer = await decideCheckAnswer({
+  const check: ListedCheck = {
     run: params,
     toolchain: toolchain.value,
     registryClient: registryClient,
     deadlines: deadlines,
     signal: signal,
-  });
+  };
+  const { answer, programs } = await decideCheck(check);
 
   params.log('check-answered', { state: answer.state, cause: answer.cause.kind });
+
+  const savedPrograms = programs.length === 0
+    ? []
+    : await measureStep(params, 'programs', () => savePrograms(check, programs));
 
   // Of what the runner knows itself: a package under check could have written what the prover process prints.
   const provenance: CheckProvenance = {
@@ -378,7 +434,12 @@ export const runPlatformCheck = async (params: PlatformCheckRunParams): Promise<
     bellVersion: params.bellVersion,
   };
   const saved = await params.storage.saveResultDocument(
-    buildResultDocument({ identity: params.environment, provenance: provenance, answer: answer }),
+    buildResultDocument({
+      identity: params.environment,
+      provenance: provenance,
+      answer: answer,
+      programs: savedPrograms,
+    }),
   );
 
   if (!saved.success)

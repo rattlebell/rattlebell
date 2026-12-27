@@ -144,6 +144,15 @@ export const writeToolProject = async (
       }
     }
 
+    for (const { crate } of toolProject.programs)
+    {
+      await copyCrateSources({
+        crate: crate,
+        crateFolderPath: join(projectFolderPath, crate.name),
+        isSourcePath: toolProject.isSourcePath,
+      });
+    }
+
     return { rootlessCrateNames: rootlessCrateNames };
   });
 

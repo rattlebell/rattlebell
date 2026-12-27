@@ -8,6 +8,7 @@ export type CheckerLogEvent =
   | 'prover-stderr'
   | 'check-answered'
   | 'check-undecided'
+  | 'program-not-saved'
   | 'result-saved'
   | 'result-not-saved'
   | 'toolchain-prepared'

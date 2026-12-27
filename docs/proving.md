@@ -80,6 +80,8 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 A `proofs/Lib.antt` that exists stays as it is, and a line on stderr says so; add the last line to it yourself. The file is part of your sources, so commit it.
 
+The default tactic holds for the crate of the root alone. A [program below `bins/`](/docs/manifest#programs) takes one of its own: copy the file to `bins/<program>/proofs/Lib.antt`.
+
 `bell` reads no link. When `proofs/Lib.antt` or the folder `proofs/` is a link, a line on stderr says so, no proof behind it counts, and `--default-tactic` writes nothing. Put the files themselves in its place.
 
 ## Exit status

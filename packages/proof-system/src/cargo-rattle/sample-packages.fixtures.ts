@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
 
+import { loadPackagePrograms } from '../package-programs.ts';
 import { buildSpecManifest } from '../project-manifest.fixtures.ts';
 import { buildProofProject } from '../proof-project.ts';
 
@@ -126,6 +127,37 @@ export const buildShoutPackageWith = (addedText: string): SamplePackage =>
   return buildShoutPackage(`${SHOUT_TEXT}\n${addedText}`);
 };
 
+// The package with the programs, by their names, each with the text of its root file.
+export const addPrograms = (samplePackage: SamplePackage, rootTexts: Record<string, string>): SamplePackage =>
+{
+  const programFiles = Object.entries(rootTexts).flatMap(([name, rootText]): [string, string][] =>
+  {
+    return [
+      [`bins/${name}/src/main.rt`, rootText],
+      [`bins/${name}/proofs/Lib.antt`, DEFAULT_TACTIC_TEXT],
+    ];
+  });
+
+  return { ...samplePackage, files: { ...samplePackage.files, ...Object.fromEntries(programFiles) } };
+};
+
+// The second uses the dependency of its package too, and its name is no name of a crate.
+export const shoutWithProgramsPackage = addPrograms(shoutPackage, {
+  serve: `use acme__shout::shout_volume;
+
+fn main() -> u8 {
+    shout_volume()
+}
+`,
+  2048: `use acme__greeting::greeting_volume;
+use acme__shout::shout_volume;
+
+fn main() -> u8 {
+    shout_volume() + greeting_volume()
+}
+`,
+});
+
 export const buildAppPackage = (rootText: string): SamplePackage =>
 {
   return buildSamplePackage({
@@ -212,7 +244,11 @@ export const writeSampleProject = async (folderPath: string, samplePackages: Sam
     throw new Error('A sample project holds no package.');
   }
 
-  const result = buildProofProject({ rootName: rootName, packages: packages });
+  const result = buildProofProject({
+    rootName: rootName,
+    packages: packages,
+    programs: await loadPackagePrograms(join(folderPath, rootName)),
+  });
 
   if (result.kind !== 'built')
   {

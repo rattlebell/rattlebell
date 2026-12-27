@@ -1,15 +1,22 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { CrateAnswer, ProofOutcome, ProofRun, ProofSystem } from '@rattlebell/proof-system/proof-system';
+import type {
+  CrateAnswer,
+  ProofOutcome,
+  ProofRun,
+  ProofSystem,
+  ProvedProgram,
+} from '@rattlebell/proof-system/proof-system';
 
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
-import type { ProverJob } from './prover-job.ts';
+import type { ProverJob, ProverReport } from './prover-job.ts';
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { removeTemporaryFolders } from '@rattlebell/archive/archive.fixtures';
 import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
+import { programNameSchema } from '@rattlebell/contract/names';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -24,16 +31,20 @@ import {
   textVersion,
 } from './checked-packages.fixtures.ts';
 import { proveJob } from './prove-package.ts';
+import { buildProvedProgramPath } from './prover-job.ts';
 
 const NOW_MS = Date.UTC(2026, 11, 21, 9, 0);
 
-type SpecProof = {
-  answer: CheckAnswer;
+type SpecProof = ProverReport & {
   runs: ProofRun[];
   job: ProverJob;
+  reportedLines: string[];
 };
 
-const buildSpecProofSystem = (runs: ProofRun[], outcome: BellResult<ProofOutcome>): ProofSystem =>
+// The proof system leaves its programs below the work folder of a run.
+type AnswerSpecRun = (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
+
+const buildSpecProofSystem = (runs: ProofRun[], answerRun: AnswerSpecRun): ProofSystem =>
 {
   const refuseRun = (): never =>
   {
@@ -46,7 +57,7 @@ const buildSpecProofSystem = (runs: ProofRun[], outcome: BellResult<ProofOutcome
     {
       runs.push(run);
 
-      return Promise.resolve(outcome);
+      return answerRun(run);
     },
     buildProject: refuseRun,
     loadContracts: refuseRun,
@@ -57,6 +68,7 @@ const proveSpecPackages = async (params: {
   packages: CheckedPackage[];
   rootAnswer?: CheckAnswer;
   outcome?: BellResult<ProofOutcome>;
+  proveSpecPrograms?: (run: ProofRun) => Promise<ProvedProgram[]>;
   msLeft?: number;
 }): Promise<SpecProof> =>
 {
@@ -92,17 +104,23 @@ const proveSpecPackages = async (params: {
     { name: parserName, version: parserVersion, answer: params.rootAnswer ?? acceptedAnswer },
   ];
   const runs: ProofRun[] = [];
-  const answer = await proveJob({
+  const reportedLines: string[] = [];
+  const report = await proveJob({
     job: job,
-    proofSystem: buildSpecProofSystem(runs, params.outcome ?? { success: true, value: { crates: crates } }),
-    now: () => NOW_MS,
-    reportLine: () =>
+    proofSystem: buildSpecProofSystem(runs, async (run) =>
     {
-      // The specs read no line.
+      const programs = await params.proveSpecPrograms?.(run) ?? [];
+
+      return params.outcome ?? { success: true, value: { crates: crates, programs: programs } };
+    }),
+    now: () => NOW_MS,
+    reportLine: (line) =>
+    {
+      reportedLines.push(line);
     },
   });
 
-  return { answer: answer, runs: runs, job: job };
+  return { ...report, runs: runs, job: job, reportedLines: reportedLines };
 };
 
 const buildExpectedNoVerdict = (reason: unknown): unknown =>
@@ -135,6 +153,48 @@ describe('proveJob', () =>
     expect(await readFile(join(run?.project.crates[0]?.folderPath ?? '', 'src', 'lib.rt'), 'utf8')).toBe(
       '// The root of core_text.\n',
     );
+  });
+
+  it('proves the programs of the version under check with it, and leaves their files where the runner looks', async () =>
+  {
+    const dependency = await buildCheckedPackage({
+      name: textName,
+      version: textVersion,
+      dependencies: {},
+      extraFiles: { 'bins/read/src/main.rt': 'fn main() {}\n' },
+    });
+    const parser = await buildCheckedPackage({
+      name: parserName,
+      version: parserVersion,
+      dependencies: { [textName]: '^2.0.0' },
+      extraFiles: { 'bins/serve/src/main.rt': 'fn main() {}\n', 'bins/tool.rt': 'fn main() {}\n' },
+    });
+    const serveName = programNameSchema.parse('serve');
+    const proof = await proveSpecPackages({
+      packages: [parser, dependency],
+      proveSpecPrograms: async (run) =>
+      {
+        const filePath = join(run.workFolderPath, 'serve');
+        await writeFile(filePath, 'the program');
+
+        return [
+          { name: serveName, filePath: filePath, integrity: specIntegrities.compilerIntegrity },
+          {
+            name: programNameSchema.parse('gone'),
+            filePath: join(run.workFolderPath, 'gone'),
+            integrity: specIntegrities.compilerIntegrity,
+          },
+        ];
+      },
+    });
+
+    expect(proof.runs[0]?.project.programs).toEqual({
+      found: [{ name: 'serve', folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
+      faults: [expect.stringMatching(/^"bins\/tool\.rt" belongs to no program/u)],
+    });
+    expect(proof.programs).toEqual([{ name: 'serve', integrity: specIntegrities.compilerIntegrity }]);
+    expect(await readFile(buildProvedProgramPath(proof.job, serveName), 'utf8')).toBe('the program');
+    expect(proof.reportedLines).toEqual(['the file of the program gone could not be moved: ENOENT']);
   });
 
   it('names the timeout of the check for a proof that ran out of its own', async () =>

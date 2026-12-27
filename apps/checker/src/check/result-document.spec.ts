@@ -1,6 +1,7 @@
 import type { CheckAnswer, CheckProvenance, UnprovedGoal } from '@rattlebell/contract/checks';
 
 import { checkResultDocumentSchema, unprovedGoalSchema } from '@rattlebell/contract/checks';
+import { programNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
@@ -9,7 +10,7 @@ import { buildResultDocument } from './result-document.ts';
 
 const provenance: CheckProvenance = {
   ...specIntegrities,
-  proofSystem: { name: 'cargo-rattle', methodVersion: 1 },
+  proofSystem: { name: 'cargo-rattle', methodVersion: 2 },
   bellVersion: versionSchema.parse('0.9.0'),
 };
 
@@ -46,6 +47,7 @@ describe('buildResultDocument', () =>
       identity: { ...checkIdentity, ...{ runId: 'run-7f3a' } },
       provenance: provenance,
       answer: testCase.answer,
+      programs: [],
     });
 
     expect(document).toEqual({
@@ -56,6 +58,21 @@ describe('buildResultDocument', () =>
     });
   });
 
+  it('lists the saved programs of an accepted version', () =>
+  {
+    const programs = [
+      { name: programNameSchema.parse('serve'), integrity: specIntegrities.compilerIntegrity, sizeBytes: 79_720 },
+    ];
+    const document = buildResultDocument({
+      identity: checkIdentity,
+      provenance: provenance,
+      answer: acceptedAnswer,
+      programs: programs,
+    });
+
+    expect(document.programs).toEqual(programs);
+  });
+
   it('lists as many goals as the bound of a result holds, and keeps their count', () =>
   {
     const goals = buildGoals(100, 'ä'.repeat(2000));
@@ -63,6 +80,7 @@ describe('buildResultDocument', () =>
       identity: checkIdentity,
       provenance: provenance,
       answer: buildGoalsAnswer(goals, 130),
+      programs: [],
     });
     const listed = document.answer.state === 'refused' && document.answer.cause.kind === 'goals-unproved'
       ? document.answer.cause.goals
@@ -84,6 +102,7 @@ describe('buildResultDocument', () =>
       identity: checkIdentity,
       provenance: provenance,
       answer: buildGoalsAnswer(goals, 3),
+      programs: [],
     });
 
     expect(document.answer).toEqual(buildGoalsAnswer(goals.slice(0, 2), 3));

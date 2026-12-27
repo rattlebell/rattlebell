@@ -1,5 +1,6 @@
 import type {
   CheckAnswer,
+  CheckedProgram,
   CheckIdentity,
   CheckProvenance,
   CheckResultDocument,
@@ -33,6 +34,8 @@ export const buildResultDocument = (params: {
   identity: CheckIdentity;
   provenance: CheckProvenance;
   answer: CheckAnswer;
+  // The saved ones.
+  programs: CheckedProgram[];
 }): CheckResultDocument =>
 {
   const document: CheckResultDocument = {
@@ -42,6 +45,7 @@ export const buildResultDocument = (params: {
     compiler: params.identity.compiler,
     provenance: params.provenance,
     answer: params.answer,
+    ...(params.programs.length === 0 ? {} : { programs: params.programs }),
   };
 
   if (params.answer.state !== 'refused' || params.answer.cause.kind !== 'goals-unproved')

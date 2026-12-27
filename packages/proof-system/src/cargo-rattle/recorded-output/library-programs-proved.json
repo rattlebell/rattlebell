@@ -1,0 +1,117 @@
+{
+  "commands": [
+    {
+      "name": "prove",
+      "end": {
+        "kind": "exited",
+        "exitCode": 0
+      },
+      "stdout": [
+        "{\"reason\":\"prove-finished\",\"version\":1,\"verdict\":\"proved\",\"exit_status\":0,\"goals\":0,\"errors\":0,\"message\":null}"
+      ],
+      "stderr": [
+        "    Checking the proof kit of /srv/agents/t3code/scratch/rattle-release/unpacked/rattle-x86_64-linux",
+        "     Proving acme__greeting v1.2.0 (acme__greeting)",
+        "     Proving acme__shout v1.2.0 (acme__shout)",
+        "     Proving program v1.2.0 (program)",
+        "     Proving serve v1.2.0 (serve)",
+        "     Proving the program `program` as a whole",
+        "     Proving the program `serve` as a whole",
+        "      Proved `acme__greeting`, `acme__shout`, `program`, `serve` (22 steps, 22.6s)",
+        "        Made the proved program /tmp/rattlebell-spec-tYUuS4/work/target/prove/bin/program",
+        "        Made the proved program /tmp/rattlebell-spec-tYUuS4/work/target/prove/bin/serve",
+        "note: this proof is for no features (another feature set is another program).",
+        "note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (specs/), and nothing about whether they say enough: read them."
+      ],
+      "proofRecord": {
+        "compiler_sha256": "33525ba65db786494e1b135bd06d6937dfe7d22267247e68f6c09980a6676cc5",
+        "format": 1,
+        "kit_sha256": "7930bc83b5c664f076a9bb2b45c2754e910ca9b010109669d1dd5bf674d61765",
+        "programs": {
+          "program": {
+            "crates": [
+              "acme__greeting",
+              "acme__shout",
+              "program"
+            ],
+            "features": {
+              "acme__greeting": [],
+              "acme__shout": [],
+              "program": []
+            },
+            "files": {
+              "acme__greeting:proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+              "acme__greeting:src/lib.rt": "1a2b0f9e71d59fd18c080b2b2cdec9e4d4f6b2cae730f1eab5aad70c055b2455",
+              "acme__shout:proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+              "acme__shout:src/lib.rt": "0334666ffee65b4c1db74298ff00aae0fb302eecdaf193bb94e50d1dd8abdc27",
+              "program:proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+              "program:src/main.rt": "0fd0d50effab34d4fb1dcb659726603756e6002c4d6b03e7b852718e69f4d93e"
+            },
+            "manifests": {
+              "manifest:Rattle.json": "aeaf38b59a1c92393ca4d103f555dc22a8ebe8351d58a7a517fc8e916773cda6"
+            },
+            "named": {
+              "acme__greeting": [
+                "greeting_volume"
+              ],
+              "acme__shout": [
+                "shout_volume"
+              ],
+              "program": [
+                "__default_allocator-HEAP",
+                "global-extern-Held",
+                "global-extern-allocate",
+                "global-extern-allocate_zeroed",
+                "global-extern-deallocate",
+                "global-extern-reallocate",
+                "main"
+              ]
+            },
+            "verdict": "463253f42f1a5a7fab16883b0dc33749b7ba3f4843bc738d7d039b29b03d646d"
+          },
+          "serve": {
+            "crates": [
+              "acme__greeting",
+              "acme__shout",
+              "serve"
+            ],
+            "features": {
+              "acme__greeting": [],
+              "acme__shout": [],
+              "serve": []
+            },
+            "files": {
+              "acme__greeting:proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+              "acme__greeting:src/lib.rt": "1a2b0f9e71d59fd18c080b2b2cdec9e4d4f6b2cae730f1eab5aad70c055b2455",
+              "acme__shout:proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+              "acme__shout:src/lib.rt": "0334666ffee65b4c1db74298ff00aae0fb302eecdaf193bb94e50d1dd8abdc27",
+              "serve:proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+              "serve:src/main.rt": "fafb0fbb67c22a02b78af33ee46334b15e5cc2887bed7aef94ce1265a61bd64f"
+            },
+            "manifests": {
+              "manifest:Rattle.json": "aeaf38b59a1c92393ca4d103f555dc22a8ebe8351d58a7a517fc8e916773cda6"
+            },
+            "named": {
+              "acme__greeting": [
+                "greeting_volume"
+              ],
+              "acme__shout": [
+                "shout_volume"
+              ],
+              "serve": [
+                "__default_allocator-HEAP",
+                "global-extern-Held",
+                "global-extern-allocate",
+                "global-extern-allocate_zeroed",
+                "global-extern-deallocate",
+                "global-extern-reallocate",
+                "main"
+              ]
+            },
+            "verdict": "75bfad5900097753044395a5d3a5f55cc372283841cfcf278a2ebacd0638c56c"
+          }
+        }
+      }
+    }
+  ]
+}

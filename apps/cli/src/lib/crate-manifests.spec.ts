@@ -52,7 +52,28 @@ describe('loadInstalledCrates', () =>
         project: { folderPath: projectFolderPath, manifest: manifest },
         lockfile: lockfile,
         crateManifests: { geometry: geometryManifest },
+        programs: { found: [], faults: [] },
       },
+    });
+  });
+
+  it('loads the programs of the project, and none of a crate it depends on', async () =>
+  {
+    const projectFolderPath = await createSpecProjectFolder();
+    const crateFolderPath = join(projectFolderPath, '.rattlebell', 'crates', 'geometry');
+    await writeSpecCrateManifest(projectFolderPath, JSON.stringify(geometryManifest));
+
+    for (const programFolderPath of [join(projectFolderPath, 'bins/serve'), join(crateFolderPath, 'bins/draw')])
+    {
+      await mkdir(join(programFolderPath, 'src'), { recursive: true });
+      await writeFile(join(programFolderPath, 'src/main.rt'), 'fn main() {}\n');
+    }
+
+    const installed = getSpecValue(await loadInstalledCrates(projectFolderPath, 'bell build'));
+
+    expect(installed.programs).toEqual({
+      found: [{ name: 'serve', folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
+      faults: [],
     });
   });
 

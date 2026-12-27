@@ -1,7 +1,5 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
-import type { Result } from '@rattlebell/contract/errors';
-
-import type { CrateAnswer, ProofProject } from '../proof-system.ts';
+import type { ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { FinishedProof } from './crate-answers.ts';
 import type { ToolRunEnd } from './diagnostic-lines.ts';
@@ -13,7 +11,7 @@ import { integrityToHexDigest } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
 import { buildSpecCrate } from '../proof-crate.fixtures.ts';
-import { findUnsupportedCrateAnswers, readCrateAnswers } from './crate-answers.ts';
+import { findUnsupportedCrateAnswers, readProofAnswers } from './crate-answers.ts';
 import { buildProveReportReader, emptyCrateFindings } from './prove-report.ts';
 import { recordedCompilerIntegrity } from './sample-runs.fixtures.ts';
 import {
@@ -25,6 +23,7 @@ import {
   specErrorLine,
   specProgramProject,
   specProject,
+  specProjectWithPrograms,
 } from './spec-project.fixtures.ts';
 import { buildProofToolProject } from './tool-project.ts';
 
@@ -42,14 +41,23 @@ const provedEnd: ProveEnd = {
   alone: [],
 };
 
-const buildSpecRecord = (crateNames: string[], programName = 'proof_root'): FinishedProof['record'] =>
+const specVerdict = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+const specVerdictIntegrity = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
+
+// The crates of each program, by the name of its crate.
+const buildSpecRecord = (crateNamesByProgram: Record<string, string[]>): FinishedProof['record'] =>
 {
+  const programs = Object.entries(crateNamesByProgram).map(([programName, crateNames]) =>
+  {
+    return [programName, { crates: crateNames, verdict: specVerdict }] as const;
+  });
+
   return {
     success: true,
     value: {
       format: 1,
       compiler_sha256: integrityToHexDigest(recordedCompilerIntegrity),
-      programs: { [programName]: { crates: crateNames } },
+      programs: Object.fromEntries(programs),
     },
   };
 };
@@ -59,7 +67,9 @@ const middleErrorLine = { ...specErrorLine, file: 'acme__middle/src/lib.rt' };
 // An error of a whole crate, which has no place.
 const crateErrorLine = { ...specErrorLine, file: null, line: null, column: null };
 
-const wholeRecord = buildSpecRecord(['acme__base', 'acme__middle', 'acme__top', 'proof_root']);
+const packageNames = ['acme__base', 'acme__middle', 'acme__top'];
+
+const wholeRecord = buildSpecRecord({ proof_root: [...packageNames, 'proof_root'] });
 
 const buildSpecRun = (params: {
   processEnd?: ToolRunEnd;
@@ -94,20 +104,25 @@ const buildSpecRun = (params: {
   };
 };
 
-const getAnswers = (result: Result<CrateAnswer[], string>): CheckAnswer[] =>
+const readSpecAnswers = (proof: FinishedProof): CheckAnswer[] =>
 {
+  const result = readProofAnswers(proof, recordedCompilerIntegrity);
+
   if (!result.success)
   {
     throw new Error(`No answer: ${result.error}`);
   }
 
-  return result.value.map((crate) => crate.answer);
+  return result.value.crates.map((crate) => crate.answer);
 };
 
-const readSpecAnswers = (proof: FinishedProof): CheckAnswer[] =>
-{
-  return getAnswers(readCrateAnswers(proof, recordedCompilerIntegrity));
-};
+const toolProjectWithPrograms = buildProofToolProject(specProjectWithPrograms);
+
+// The crate of 2048 has the name program.
+const programsRecord = buildSpecRecord({
+  serve: [...packageNames, 'serve'],
+  program: [...packageNames, 'program'],
+});
 
 const refusedEnd: Partial<ProveEnd> = { verdict: 'refused', exit_status: 101 };
 
@@ -124,7 +139,7 @@ const readRefusedAnswers = (project: ProofProject, errorLines: SpecLine[]): Chec
   return readSpecAnswers({ ...buildSpecRun({}), ...run, toolProject: refusedProject });
 };
 
-describe('readCrateAnswers', () =>
+describe('readProofAnswers', () =>
 {
   it('names an assumed function for its crate and those above it, and one of the library of the compiler for each', () =>
   {
@@ -200,7 +215,7 @@ describe('readCrateAnswers', () =>
     {
       title: 'the tool proved a library as a part of no program',
       run: { end: { alone: ['acme__top'] } },
-      message: 'cargo-rattle proved acme__top alone, not as a part of the program proof_root',
+      message: 'cargo-rattle proved acme__top alone, as a part of no program',
     },
     {
       title: 'the record of the proof cannot be read',
@@ -209,17 +224,19 @@ describe('readCrateAnswers', () =>
     },
     {
       title: 'the record of the proof is of another program',
-      run: { record: buildSpecRecord(['acme__base', 'acme__middle', 'acme__top', 'proof_root'], 'acme__top') },
-      message: 'cargo-rattle says proved, but the record of the proof is not of the one program proof_root',
+      run: { record: buildSpecRecord({ acme__top: [...packageNames, 'proof_root'] }) },
+      message: 'cargo-rattle says proved, but the record of the proof names acme__top, not proof_root',
     },
     {
       title: 'the record of the proof lacks a crate',
-      run: { record: buildSpecRecord(['acme__base', 'acme__top', 'proof_root']) },
+      run: { record: buildSpecRecord({ proof_root: ['acme__base', 'acme__top', 'proof_root'] }) },
       message: 'cargo-rattle says proved, but the record of the proof lacks acme__middle',
     },
     {
       title: 'the record of the proof holds a crate of no package',
-      run: { record: buildSpecRecord(['acme__base', 'acme__middle', 'acme__top', 'proof_root', 'other']) },
+      run: {
+        record: buildSpecRecord({ proof_root: ['acme__base', 'acme__middle', 'acme__top', 'proof_root', 'other'] }),
+      },
       message: 'cargo-rattle says proved, but the record of the proof holds other, none of the project',
     },
   ])('leaves each crate undecided where $title', (testCase) =>
@@ -479,7 +496,74 @@ describe('readCrateAnswers', () =>
       record: { success: true, value: { format: 1, compiler_sha256: 'f'.repeat(64), programs: {} } },
     });
 
-    expect(readCrateAnswers(proof, recordedCompilerIntegrity)).toMatchObject({ success: false });
+    expect(readProofAnswers(proof, recordedCompilerIntegrity)).toMatchObject({ success: false });
+  });
+
+  it('answers each program of the package with the file its verdict is of, and never the generated one', () =>
+  {
+    const proof = { ...buildSpecRun({ record: programsRecord }), toolProject: toolProjectWithPrograms };
+
+    expect(readProofAnswers(proof, recordedCompilerIntegrity)).toMatchObject({
+      success: true,
+      value: {
+        programs: [
+          { name: 'serve', crateName: 'serve', integrity: specVerdictIntegrity },
+          { name: '2048', crateName: 'program', integrity: specVerdictIntegrity },
+        ],
+      },
+    });
+    expect(readProofAnswers(buildSpecRun({}), recordedCompilerIntegrity)).toMatchObject({
+      success: true,
+      value: { programs: [] },
+    });
+  });
+
+  it('answers no program where the tool refuses the project', () =>
+  {
+    const proof = {
+      ...buildSpecRun({ end: refusedEnd, findings: { acme__top: { goalCount: 1 } }, record: programsRecord }),
+      toolProject: toolProjectWithPrograms,
+    };
+
+    expect(readProofAnswers(proof, recordedCompilerIntegrity)).toMatchObject({
+      success: true,
+      value: { programs: [] },
+    });
+  });
+
+  it.each([
+    {
+      title: 'lacks a program of the package',
+      record: buildSpecRecord({ serve: [...packageNames, 'serve'] }),
+      message: 'cargo-rattle says proved, but the record of the proof names serve, not serve, program',
+    },
+    {
+      title: 'lacks a crate below one of the programs',
+      record: buildSpecRecord({ serve: [...packageNames, 'serve'], program: ['acme__top', 'program'] }),
+      message: 'cargo-rattle says proved, but the record of the proof lacks acme__base, acme__middle',
+    },
+  ])('accepts nothing where the record $title', (testCase) =>
+  {
+    const answer: CheckAnswer = { state: 'undecided', cause: { kind: 'no-verdict', message: testCase.message } };
+
+    expect(readSpecAnswers({
+      ...buildSpecRun({ record: testCase.record }),
+      toolProject: toolProjectWithPrograms,
+    })).toEqual([answer, answer, answer]);
+  });
+
+  it('names a foreign function a program declares as assumed for the root alone', () =>
+  {
+    const answers = readSpecAnswers({
+      ...buildSpecRun({ end: { assumed: ['program::getpid'] }, record: programsRecord }),
+      toolProject: toolProjectWithPrograms,
+    });
+
+    expect(answers.map((answer) => answer.state === 'accepted' ? answer.cause.assumed.functionNames : null)).toEqual([
+      [],
+      [],
+      ['program::getpid'],
+    ]);
   });
 });
 

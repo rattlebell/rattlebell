@@ -1,31 +1,38 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { PackageName } from '@rattlebell/contract/names';
-import type { FunctionCounts, SourceError, SourcesRejected } from '@rattlebell/proof-system/proof-system';
+import type { ProgramName } from '@rattlebell/contract/names';
+import type { BuiltProgram, FunctionCounts, SourceError, SourcesRejected } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
 import type { CompilerCommandText } from './host.ts';
 import type { OpenedBuildRun } from './project-run.ts';
 
 import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, getRootProgramName } from '@rattlebell/contract/names';
 
 import { attemptFileSystemCall, createProjectFolder, replaceFileWhole } from '../lib/file-system.ts';
 import { formatSourcePlace, indentFurtherLines } from '../resolve/answer-text.ts';
 
+type ProjectProgram = {
+  name: ProgramName;
+  // Absolute, in the project.
+  path: string;
+};
+
 export type ProjectBuild = {
-  // Absolute, in the project; null where its root is a library, which leaves no program.
-  programPath: string | null;
+  // The one of the root file first; none for a library without a program.
+  programs: ProjectProgram[];
   // null where the compiler did not say them in a form bell knows.
   functions: FunctionCounts | null;
 };
 
 const OUTPUT_FOLDER_PATH = '.rattlebell/build';
 
-// Relative to the folder of the project.
-export const getProgramRelativePath = (name: PackageName): string =>
+// The path of a program of a build relative to the folder of the project.
+export const getProgramRelativePath = (programPath: string): string =>
 {
-  return `${OUTPUT_FOLDER_PATH}/${name}`;
+  return `${OUTPUT_FOLDER_PATH}/${basename(programPath)}`;
 };
 
 const PROGRAM_FILE_MODE = 0o755;
@@ -48,6 +55,16 @@ ${rejected.errors.map(formatSourceError).join('\n')}`,
   };
 };
 
+// The program of the root file keeps the whole name of its package, so no program below bins/ can take its place.
+const getProgramFileName = (opened: OpenedBuildRun, programName: ProgramName): string =>
+{
+  const packageName = opened.project.manifest.name;
+  const isRootProgram = opened.run.project.crates.at(-1)?.kind === 'program'
+    && programName === getRootProgramName(packageName);
+
+  return isRootProgram ? packageName : programName;
+};
+
 // Copies the program out of the work folder, where the next build writes it anew.
 const saveProgram = async (builtFilePath: string, programPath: string): Promise<BellResult<null>> =>
 {
@@ -62,20 +79,38 @@ const saveProgram = async (builtFilePath: string, programPath: string): Promise<
     return program;
   }
 
-  const placed = await replaceFileWhole({
-    filePath: programPath,
-    content: program.value,
-    fileMode: PROGRAM_FILE_MODE,
-  });
+  return replaceFileWhole({ filePath: programPath, content: program.value, fileMode: PROGRAM_FILE_MODE });
+};
 
-  return placed.success ? { success: true, value: null } : placed;
+const savePrograms = async (params: {
+  opened: OpenedBuildRun;
+  builtPrograms: BuiltProgram[];
+  outputFolderPath: string;
+}): Promise<BellResult<ProjectProgram[]>> =>
+{
+  const programs: ProjectProgram[] = [];
+
+  for (const { name, filePath } of params.builtPrograms)
+  {
+    const programPath = `${params.outputFolderPath}/${getProgramFileName(params.opened, name)}`;
+    const saved = await saveProgram(filePath, programPath);
+
+    if (!saved.success)
+    {
+      return saved;
+    }
+
+    programs.push({ name: name, path: programPath });
+  }
+
+  return { success: true, value: programs };
 };
 
 const buildInWorkFolder = async (params: {
   opened: OpenedBuildRun;
   commandText: CompilerCommandText;
   workFolderPath: string;
-  programPath: string;
+  outputFolderPath: string;
 }): Promise<BellResult<ProjectBuild>> =>
 {
   const outcome = await params.opened.proofSystem.buildProject({
@@ -97,23 +132,20 @@ const buildInWorkFolder = async (params: {
       throw new Error('A build without a timeout was stopped by one.');
     case 'built':
     {
-      const { programFilePath, functionCounts } = outcome.value;
+      const programs = await savePrograms({
+        opened: params.opened,
+        builtPrograms: outcome.value.programs,
+        outputFolderPath: params.outputFolderPath,
+      });
 
-      if (programFilePath === null)
-      {
-        return { success: true, value: { programPath: null, functions: functionCounts } };
-      }
-
-      const saved = await saveProgram(programFilePath, params.programPath);
-
-      return saved.success
-        ? { success: true, value: { programPath: params.programPath, functions: functionCounts } }
-        : saved;
+      return programs.success
+        ? { success: true, value: { programs: programs.value, functions: outcome.value.functionCounts } }
+        : programs;
     }
   }
 };
 
-// Builds the project of the run in the work folder the store keeps for it, and puts the program into the project.
+// Builds the project of the run in the work folder the store keeps for it, and puts its programs into the project.
 export const buildOpenedProject = async (params: {
   opened: OpenedBuildRun;
   context: CommandContext;
@@ -147,7 +179,7 @@ export const buildOpenedProject = async (params: {
         opened: params.opened,
         commandText: params.commandText,
         workFolderPath: workFolderPath,
-        programPath: `${project.folderPath}/${getProgramRelativePath(project.manifest.name)}`,
+        outputFolderPath: outputFolderPath,
       });
     },
   });

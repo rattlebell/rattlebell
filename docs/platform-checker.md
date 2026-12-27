@@ -12,15 +12,17 @@ The checker starts as root and makes the proof as the user `checker`. One check 
 2. It loads the check from the registry, which must be running and name the same package, version, and compiler, and then what the registry lists of the version and of every version below it. The versions below are part of the check, each one exact.
 3. It puts the toolchain in place: the build archive and the proof kit, unpacked into one folder that belongs to root. A folder the image was built with serves as it stands; otherwise both archives come from the storage of the registry, each compared with the integrity the registry lists.
 4. It loads the tarball of every version from that storage and compares it with its integrity. As root, it opens none of them.
-5. It starts itself again as `checker`. This second process unpacks the tarballs, reads each `rattlebell.json`, writes one project in which every package is a crate with its dependencies by path, and runs `cargo-rattle prove` on it, with a deadline that leaves room for the steps after it. The tool gives its full verdict to a program alone, so a library is proved below a small generated program that depends on it and does nothing else.
+5. It starts itself again as `checker`. This second process unpacks the tarballs, reads each `rattlebell.json`, writes one project in which every package is a crate with its dependencies by path, and so is each [program](/docs/manifest#programs) of the version under check, and runs `cargo-rattle prove` on it, with a deadline that leaves room for the steps after it. The tool gives its full verdict to a program alone, so a library without a program is proved below a small generated one that depends on it and does nothing else.
 6. As root again, it kills every process of `checker`.
-7. It reads the one line the second process printed as text nobody vouches for, and stores one answer for the check.
+7. It reads the one line the second process printed as text nobody vouches for.
+8. Where that line accepts the version, it stores the file the proof left of each program. It takes a regular file of the user `checker` alone, of at most 50 MB, and only one whose SHA-256 is that of the proof.
+9. It stores one answer for the check, which lists the stored programs. A program it could not store is missing there and changes no answer.
 
 ## The answers
 
 The checker reads the verdict of the tool, its exit status, and the record of what it proved. An output it does not know is never taken for an acceptance.
 
-- `accepted`: the verdict is `proved`, and the crates the tool recorded as proved are exactly the crates of the project. The answer names each function of another language the packages declare, since the proof takes its contract on trust, and says where there may be more than it names.
+- `accepted`: the verdict is `proved`, and the programs and crates the tool recorded as proved are exactly those of the project. The answer names each function of another language the packages declare, since the proof takes its contract on trust, and says where there may be more than it names.
 - `refused`: a goal of the version stayed open, the compiler rejects its source, or a package below it was refused. The answer lists the first open goals, each with its function and its place, and counts all of them, or names the error or the package.
 - `uncheckable`: the tool cannot judge the version, which is no fault found in it. The answer names the cause:
   - `setting-unsupported`, with the names of the settings: `axioms` and `unproved` for what the [proof](/docs/manifest#proof) of its `rattlebell.json` declares, `root` for a root file the tool does not know, `include` for a file the code includes and the proof cannot read, `language-feature` for valid code the proofs of the compiler do not support yet, and `global-allocator` for a library that sets an allocator of its own, since the program above it sets one too.
@@ -38,10 +40,11 @@ Every answer carries its provenance: the integrity of the compiler and of both a
 
 The checker prints its log to stdout, one JSON object per line, each with its `time`, the `runId` of the check, and its `event`. These tell how a check went:
 
-- `step-ended` follows each step, `toolchain`, `tarballs`, and `proof`, with its `durationMs`.
+- `step-ended` follows each step, `toolchain`, `tarballs`, `proof`, and, for an accepted version with programs, `programs`, with its `durationMs`.
 - `prover-stderr` carries each line the process of the proof printed to stderr.
 - `check-undecided` names the reason of an answer without a verdict.
 - `check-answered` names the state and the kind of its cause.
+- `program-not-saved` names a proved program whose file the checker did not store, and why.
 
 ```json
 {
@@ -58,13 +61,13 @@ The checker prints its log to stdout, one JSON object per line, each with its `t
 The boundary between the checker and the package is the user ID. The checker runs as root; what unpacks a tarball, `cargo-rattle`, the compiler, and the prover run as `checker`, with the user ID 10001. It holds four things:
 
 - **The credentials of the task.** They live in the environment of the checker alone. The kernel lets no other user read the environment of a root process, and `checker` starts with a short list of variables: `PATH`, `HOME`, `USER`, `TMPDIR`, and `LANG`. No credential is written to a file or passed as an argument.
-- **The place of the answer.** Only root writes the answer, and only after every process of `checker` is dead.
+- **The place of the answer and of the programs.** Only root writes them, and only after every process of `checker` is dead.
 - **What root runs, and the toolchain.** The checker, Node.js, Python, and the toolchain belong to root, so nothing a check starts can change the compiler or the prover that judges it. In the image, `checker` can write to its home and the folders for temporary files alone.
 - **The other checks.** Each check has a container of its own, so nothing one check leaves behind reaches another.
 
 ## What the container cannot rely on
 
-A proof reads what the publisher wrote, and the authors of `cargo-rattle` leave sources written to deceive the tool [outside of what it defends against](https://github.com/rattle-foundation/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#the-adversary). The process that unpacks a package also reports its answer, and the container reaches the network. So the isolation above is made to hold on its own: whatever a package gets the tool to do can touch the answer of that one check, but not the credentials of the task, the place of the answer, or the toolchain.
+A proof reads what the publisher wrote, and the authors of `cargo-rattle` leave sources written to deceive the tool [outside of what it defends against](https://github.com/rattle-foundation/rattle/blob/main/rattle/docs/THREAT_MODEL_DETAILS.md#the-adversary). The process that unpacks a package also reports its answer, and the container reaches the network. So the isolation above is made to hold on its own: whatever a package gets the tool to do can touch the answer and the programs of that one check, but not the credentials of the task, the place of the answer, or the toolchain.
 
 An accepted version proves what its contracts say, and says nothing on whether they say enough. Read the contracts of a package before you rely on them.
 
@@ -122,7 +125,7 @@ Write `project/Rattle.json`, which names every crate with its folder and what it
 }
 ```
 
-A package whose root file is `src/main.rt` is a program itself, so leave `proof_root` out for it. Then prove the project, with the options the checker passes:
+A package whose root file is `src/main.rt` is a program itself, so leave `proof_root` out for it. Leave it out for a package with programs below `bins/` too, and add each of those as a crate, such as `serve` with the path `<package>/bins/serve`. Its `deps` are those of the package and, where that is a library, the package itself. Then prove the project, with the options the checker passes:
 
 ```sh
 cd project
@@ -136,6 +139,6 @@ The proof of this example takes about half a minute. Its last line on stdout giv
 {"reason":"prove-finished","version":1,"verdict":"proved","exit_status":0,"goals":0,"errors":0,"message":null}
 ```
 
-The tool names each open goal and each error in a line of its own before that one. The file `target/prove/record.json` lists the crates the verdict covers under `programs`, and `compiler_sha256`, the SHA-256 of the compiler, which the provenance of a check names as the integrity of the compiler. For an `accepted`, the crates must be all of your `Rattle.json`.
+The tool names each open goal and each error in a line of its own before that one. The file `target/prove/record.json` lists under `programs` each program with the crates the verdict covers and, as `verdict`, the SHA-256 of its file in `target/prove/bin/`. It also holds `compiler_sha256`, the SHA-256 of the compiler, which the provenance of a check names as the integrity of the compiler. For an `accepted`, the crates must be all of your `Rattle.json`.
 
 The checker hands the tool less of a package than its tarball holds: the folder `src`, and the `.antt` files of `specs`, `lemmas`, and `proofs`, without any file of Bazel. When the tool stops on another file of a package, delete that file and prove again.

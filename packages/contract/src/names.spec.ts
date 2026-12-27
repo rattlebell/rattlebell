@@ -7,6 +7,7 @@ import {
   formatPackageDisplayNames,
   formatPackageVersionDisplayName,
   getPackageScope,
+  getRootProgramName,
   githubLoginToScope,
   libraryCrateNameSchema,
   listPackageEntries,
@@ -16,6 +17,7 @@ import {
   packageNameSchema,
   parsePackageDisplayName,
   parsePackageName,
+  programNameSchema,
   removePackageScope,
   toPackageNamePrefix,
 } from './names.ts';
@@ -242,6 +244,34 @@ describe('githubLoginToScope', () =>
   it.each(['0xabc', '', 'a'.repeat(40)])('has no scope for %s', (githubLogin) =>
   {
     expect(githubLoginToScope(githubLogin)).toBeNull();
+  });
+});
+
+describe('programNameSchema', () =>
+{
+  it.each(['serve', '2048', 'std', 'file_path', 'a'.repeat(64)])('accepts %s', (text) =>
+  {
+    expect(programNameSchema.safeParse(text).success).toBe(true);
+  });
+
+  it.each(['', 'Serve', 'acme__serve', '_serve', 'serve_', 'my-tool', '.', '../serve', 'bins/serve', 'a'.repeat(65)])(
+    'refuses %j',
+    (text) =>
+    {
+      expect(programNameSchema.safeParse(text).success).toBe(false);
+    },
+  );
+});
+
+describe('getRootProgramName', () =>
+{
+  it.each([
+    { name: 'ratgrep', programName: 'ratgrep' },
+    { name: 'acme__http', programName: 'http' },
+    { name: `acme__${'a'.repeat(64)}`, programName: 'a'.repeat(64) },
+  ])('is the name of $name within its scope', (testCase) =>
+  {
+    expect(getRootProgramName(packageNameSchema.parse(testCase.name))).toBe(testCase.programName);
   });
 });
 

@@ -8,6 +8,7 @@ import type { ProjectRun, ProofRun, ProofSystem } from '@rattlebell/proof-system
 import type { CompilerCommandText, CompilerRoute } from './host.ts';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
+import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
 import { buildSpecCrate } from '@rattlebell/proof-system/proof-crate.fixtures';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -42,6 +43,7 @@ const setUpRun = async (): Promise<SpecRun> =>
     run: {
       project: {
         crates: [buildSpecCrate('app', { folderPath: crateFolderPath })],
+        programs: noPackagePrograms,
       },
       toolchain: {
         compiler: specLockedRelease.compiler,
@@ -72,6 +74,7 @@ const setUpProofRun = async (): Promise<ProofRun> =>
   return {
     ...run,
     project: {
+      ...run.project,
       crates: run.project.crates.flatMap((app) =>
       {
         return [
@@ -288,7 +291,7 @@ env > "\${0%/*}/env"`,
     {
       return crate.name === 'geometry' ? { ...crate, rootFilePath: 'src/geometry.rt' } : crate;
     });
-    const runWithOtherRoot = { ...run, project: { crates: crates } };
+    const runWithOtherRoot = { ...run, project: { ...run.project, crates: crates } };
 
     expect(getSpecValue(await proofSystem.buildProject(runWithOtherRoot))).toMatchObject({
       kind: 'sources-rejected',

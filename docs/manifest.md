@@ -67,7 +67,7 @@ A reader finds the package by an indexed keyword on the search page, `/packages?
 
 ### root
 
-The root file of the crate. Defaults to `src/lib.rt`. One package is one crate. The tools of Rattle take four paths:
+The root file of the crate. Defaults to `src/lib.rt`. One package is one crate, beside which it can bring [programs](#programs). The tools of Rattle take four paths:
 
 - `src/lib.rt` and `src/lib.rs` make a library;
 - `src/main.rt` and `src/main.rs` make a program.
@@ -129,3 +129,25 @@ The dependencies the project builds with although the platform refused their pro
 ### overrides
 
 Ranges that replace the ranges of the graph. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`. For a name it holds, the resolver takes this range in place of every range the graph declares on that name, the dependencies of the project itself included. Only the manifest of the project counts: an override in the manifest of a dependency has no effect. An override is always a range of the registry, never a path. It waives no platform check: a version inside its range is still bound to the versions the platform [accepted it with](/docs/platform-checks#versions-accepted-together). `bell pack` and `bell publish` pack `rattlebell.json` without `overrides`. Defaults to `{}`. See [Dependencies](/docs/dependencies).
+
+## Programs
+
+A package can bring programs beside its root, such as the command line tool of a library. Each folder below `bins/` is one, with `src/main.rt` or `src/main.rs` as its root file. The folder names the program, and no key of the manifest does:
+
+```text
+rattlebell.json
+src/lib.rt
+bins/migrate/src/main.rt
+bins/serve/src/main.rt
+bins/serve/proofs/Lib.antt
+```
+
+- A program uses the `dependencies` of the package. Where the root is a library, it uses that too, by the name of its crate, such as `use acme__http::listen;`.
+- Its contracts and proofs stand in its own folder, in `specs/`, `lemmas/`, and `proofs/`, as those of the root stand beside `src/`.
+- A name has up to 64 characters: lower-case letters and digits, in segments joined by single underscores.
+- A package whose root file is `src/main.rt` is a program too, named like the package without its scope, so `http` for `@acme/http`. No folder below `bins/` can take that name.
+- A package has at most 32 programs, the one of its root file included.
+
+`bell build`, `bell check`, `bell prove`, and the platform take every program of the package, and [bell run](/docs/running#several-programs) starts one of them. So what looks like a program and is none is an error of the package: a folder without a root file, a `.rt` or `.rs` file right in `bins/`, a name no program can have, or a link. Any other file, such as a `README.md`, and a name that starts with a dot are left alone.
+
+The programs of a package you depend on are no part of your project: nothing builds or proves them there.

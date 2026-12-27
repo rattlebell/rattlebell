@@ -67,7 +67,7 @@ export const raiseVersion = (version: Version, level: VersionRaiseLevel): Versio
   return raised.success ? raised.data : null;
 };
 
-// The SHA-256 of a tarball in base64, the value S3 verifies at the upload.
+// The SHA-256 of a file in base64, the value S3 verifies at the upload of a tarball.
 export const integritySchema = z.string().regex(/^sha256-[A-Za-z0-9+/]{43}=$/u).brand<'Integrity'>();
 
 export type Integrity = z.infer<typeof integritySchema>;

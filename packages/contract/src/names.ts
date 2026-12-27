@@ -56,6 +56,17 @@ export const removePackageScope = (text: string): string =>
   return splitPackageScope(text).local;
 };
 
+const programNameExpression = new RegExp(`^${SEGMENTS_PATTERN}$`, 'u');
+
+// A program of a package, as a person types it: serve for bins/serve, and for a package whose root is a program the
+// name of the package within its scope. It is safe as the name of a file.
+export const programNameSchema = z.string()
+  .max(PACKAGE_LOCAL_NAME_MAX_LENGTH)
+  .regex(programNameExpression)
+  .brand<'ProgramName'>();
+
+export type ProgramName = z.infer<typeof programNameSchema>;
+
 const findPackageNameFault = (text: string): PackageNameFault | null =>
 {
   if (text !== text.toLowerCase())
@@ -118,6 +129,12 @@ export const packageNameSchema = z.string()
   .brand<'PackageName'>();
 
 export type PackageName = z.infer<typeof packageNameSchema>;
+
+// The program of a package whose root is one: http for acme__http.
+export const getRootProgramName = (packageName: PackageName): ProgramName =>
+{
+  return programNameSchema.parse(removePackageScope(packageName));
+};
 
 export const listPackageNames = (record: Record<PackageName, unknown>): PackageName[] =>
 {

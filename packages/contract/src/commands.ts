@@ -267,9 +267,17 @@ export const commandCatalogue = {
   run: {
     group: 'project',
     alias: null,
-    summary: 'Build the project and run its program.',
-    usage: 'bell run [-- <argument>...]',
-    options: {},
+    summary: 'Build the project and run one of its programs.',
+    usage: 'bell run [--bin <program>] [-- <argument>...]',
+    options: {
+      bin: {
+        type: 'string',
+        default: null,
+        valueName: 'program',
+        description:
+          'Run this program of the project, by the name of its folder below bins/. Without it, bell run starts the only program, or among several the one named like the package.',
+      },
+    },
     allowPositionals: true,
     takesProgramArguments: true,
     guide: runningGuide,

@@ -7,14 +7,24 @@ import { z } from 'zod';
 // by itself; it alone names the crates the verdict of the run covers.
 export const PROOF_RECORD_PATH = 'prove/record.json';
 
+// Relative to the target folder too, where the tool leaves each program it proved, by the name of its crate.
+export const PROVED_PROGRAMS_PATH = 'prove/bin';
+
 const PROOF_RECORD_FORMAT = 1;
 
 const proofRecordSchema = z.object({
   format: z.literal(PROOF_RECORD_FORMAT),
   // Of the executable of the compiler, in hex.
   compiler_sha256: z.string().regex(/^[0-9a-f]{64}$/u),
-  // The crates of each program it proved, by the name of the program.
-  programs: z.record(z.string(), z.object({ crates: z.array(z.string()) })),
+  // By the name of its crate, each program it proved.
+  programs: z.record(
+    z.string(),
+    z.object({
+      crates: z.array(z.string()),
+      // The SHA-256 of the file of the program, in hex.
+      verdict: z.string().regex(/^[0-9a-f]{64}$/u),
+    }),
+  ),
 });
 
 export type ProofRecord = z.output<typeof proofRecordSchema>;

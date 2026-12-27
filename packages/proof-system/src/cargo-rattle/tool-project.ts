@@ -1,10 +1,15 @@
 import type { SourcePlace } from '@rattlebell/contract/checks';
-import type { PackageName } from '@rattlebell/contract/names';
+import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { RattleManifest } from '@rattlebell/contract/rattle-manifest';
 
-import type { ProofCrate, ProofProject, SourceError } from '../proof-system.ts';
+import type { ProofCrate, ProofProgram, ProofProject, SourceError } from '../proof-system.ts';
 
-import { findFreeCrateName, libraryCrateNameSchema, packageNameSchema } from '@rattlebell/contract/names';
+import {
+  findFreeCrateName,
+  getRootProgramName,
+  libraryCrateNameSchema,
+  packageNameSchema,
+} from '@rattlebell/contract/names';
 import { RATTLE_MANIFEST_FILE_NAME } from '@rattlebell/contract/rattle-manifest';
 
 type ToolProjectFile = {
@@ -13,12 +18,21 @@ type ToolProjectFile = {
   text: string;
 };
 
+// A program of the root beside its crate, which is a crate of its own for the tool.
+export type ToolProgram = ProofProgram & {
+  // No package of the project has its name.
+  crate: ProofCrate;
+};
+
 // A project as cargo-rattle reads it: one manifest names every crate, and each crate has a folder of its name.
 export type ToolProject = {
-  // Each after those it depends on, the root last.
+  // The packages, each after those it depends on, the root last.
   crates: ProofCrate[];
   rootCrate: ProofCrate;
-  // The program a proof puts above a root that is a library; null where the crates stand alone.
+  programs: ToolProgram[];
+  // Of the project as it was handed in, for listProjectErrors.
+  programFaults: string[];
+  // The program a proof puts above a root that is a library without a program; null for every other project.
   generatedProgramName: PackageName | null;
   generatedFiles: ToolProjectFile[];
   // The files of each package that belong in it.
@@ -58,28 +72,78 @@ const getRootCrate = (project: ProofProject): ProofCrate =>
   return rootCrate;
 };
 
-// The project of every command but a proof: its crates alone.
+// The tool takes no crate of such a name.
+const windowsDeviceNameExpression = /^(?:con|prn|aux|nul|com\d|lpt\d)$/u;
+const PROGRAM_CRATE_NAME_BASE = 'program';
+
+// The crate of a program below bins/: its own name where a crate can have it and no other one does, else the first free
+// one of program, program_1, …, as for 2048, std, and aux.
+const findProgramCrateName = (programName: ProgramName, takenNames: ReadonlySet<string>): PackageName =>
+{
+  const ownName = packageNameSchema.safeParse(programName);
+
+  return ownName.success && !takenNames.has(ownName.data) && !windowsDeviceNameExpression.test(ownName.data)
+    ? ownName.data
+    : packageNameSchema.parse(findFreeCrateName(PROGRAM_CRATE_NAME_BASE, takenNames));
+};
+
+// Every program can use what its package uses, and the package itself unless that is a program, on which no crate can
+// depend.
+const buildToolPrograms = (project: ProofProject): ToolProgram[] =>
+{
+  const rootCrate = getRootCrate(project);
+  const dependencyNames = rootCrate.kind === 'library'
+    ? [...rootCrate.dependencyNames, rootCrate.name]
+    : rootCrate.dependencyNames;
+  const takenNames = new Set<string>(project.crates.map((crate) => crate.name));
+
+  return project.programs.found.map((program) =>
+  {
+    const crateName = findProgramCrateName(program.name, takenNames);
+
+    takenNames.add(crateName);
+
+    return {
+      ...program,
+      crate: {
+        name: crateName,
+        version: rootCrate.version,
+        kind: 'program',
+        folderPath: `${rootCrate.folderPath}/${program.folderPath}`,
+        rootFilePath: program.rootFilePath,
+        dependencyNames: dependencyNames,
+        unprovedModules: [],
+        axioms: [],
+      },
+    };
+  });
+};
+
+// The project of every command but a proof: its packages and the programs of its root alone.
 export const buildToolProject = (project: ProofProject): ToolProject =>
 {
   const rootCrate = getRootCrate(project);
+  const programs = buildToolPrograms(project);
 
   return {
     crates: project.crates,
     rootCrate: rootCrate,
+    programs: programs,
+    programFaults: project.programs.faults,
     generatedProgramName: null,
-    generatedFiles: [buildManifestFile(rootCrate, project.crates)],
+    generatedFiles: [buildManifestFile(rootCrate, [...project.crates, ...programs.map((program) => program.crate)])],
     isSourcePath: isCrateSourcePath,
   };
 };
 
-// The project of a proof, with a program above a root that is a library, since the tool says less of a library no
-// program uses.
+// The project of a proof, with a program above a root that is a library without one, since the tool says less of a
+// library no program uses.
 export const buildProofToolProject = (project: ProofProject): ToolProject =>
 {
   const toolProject: ToolProject = { ...buildToolProject(project), isSourcePath: isProofSourcePath };
   const rootCrate = toolProject.rootCrate;
 
-  if (rootCrate.kind === 'program')
+  if (rootCrate.kind === 'program' || toolProject.programs.length > 0)
   {
     return toolProject;
   }
@@ -97,10 +161,26 @@ export const buildProofToolProject = (project: ProofProject): ToolProject =>
   };
 };
 
-// The program whose verdict covers the project of a proof.
-export const getProvedProgramName = (toolProject: ToolProject): PackageName =>
+type LinkedProgram = {
+  crateName: PackageName;
+  // null for the generated program, which is none of the package.
+  name: ProgramName | null;
+};
+
+// Every program the tool links, each with a verdict of its own in a proof.
+export const listLinkedPrograms = (toolProject: ToolProject): LinkedProgram[] =>
 {
-  return toolProject.generatedProgramName ?? toolProject.rootCrate.name;
+  const { rootCrate, generatedProgramName } = toolProject;
+  const rootPrograms = rootCrate.kind === 'program'
+    ? [{ crateName: rootCrate.name, name: getRootProgramName(rootCrate.name) }]
+    : [];
+  const generatedPrograms = generatedProgramName === null ? [] : [{ crateName: generatedProgramName, name: null }];
+
+  return [
+    ...rootPrograms,
+    ...toolProject.programs.map((program) => ({ crateName: program.crate.name, name: program.name })),
+    ...generatedPrograms,
+  ];
 };
 
 const CODE_FOLDER_NAME = 'src';
@@ -129,7 +209,7 @@ const isBazelFilePath = (relativePath: string): boolean =>
 // Says whether a file of the package, by its path relative to it, belongs in the folder of its crate.
 export type SourcePathPredicate = (crate: Pick<ProofCrate, 'rootFilePath'>, relativePath: string) => boolean;
 
-// Beside the code stands any file, since the code can include it, but no second root file, since a package is one crate.
+// Beside the code stands any file, since the code can include it, but no second root file, since a folder is one crate.
 // Of the other folders the tool takes each file unasked, so one whose name starts with a dot, such as a draft, stays out
 // there, as a pack leaves it out.
 export const isCrateSourcePath: SourcePathPredicate = (crate, relativePath) =>
@@ -211,8 +291,12 @@ export const listProjectErrors = (params: {
   const programNames = params.toolProject.crates
     .filter((crate) => crate.kind === 'program')
     .map((crate) => crate.name);
+  const programErrors = params.toolProject.programFaults.map((fault) =>
+  {
+    return { crateName: params.toolProject.rootCrate.name, message: fault, place: null };
+  });
 
-  return params.toolProject.crates.flatMap((crate) =>
+  const crateErrors = params.toolProject.crates.flatMap((crate) =>
   {
     const dependencyFaults = crate.dependencyNames
       .filter((dependencyName) => programNames.includes(dependencyName))
@@ -226,13 +310,18 @@ export const listProjectErrors = (params: {
       return { crateName: crate.name, message: fault, place: null };
     });
   });
+
+  return [...crateErrors, ...programErrors];
 };
 
-// The crate of the project that answers for a crate the tool names: the root for the generated program. Null for a crate
-// that is neither.
+// The package of the project that answers for a crate the tool names: the root for each of its programs and for the
+// generated one. Null for a crate that is none of them.
 export const findAnsweringCrateName = (toolProject: ToolProject, toolCrateName: string): PackageName | null =>
 {
-  if (toolCrateName === toolProject.generatedProgramName)
+  if (
+    toolCrateName === toolProject.generatedProgramName
+    || toolProject.programs.some((program) => program.crate.name === toolCrateName)
+  )
   {
     return toolProject.rootCrate.name;
   }
@@ -269,19 +358,36 @@ export type ToolPlace = {
   column: number | null;
 };
 
-// The place within the crate; null where the tool names none, or one outside the sources of the crate.
-export const findSourcePlace = (crateName: PackageName, toolPlace: ToolPlace): SourcePlace | null =>
+// The path of a file of the tool within the package that answers for it; null for a file of no source of the package.
+const findPackagePath = (toolProject: ToolProject, crateName: PackageName, toolFilePath: string): string | null =>
 {
-  const crateFolderPrefix = `${crateName}/`;
+  const packageFolderPrefix = `${crateName}/`;
 
-  if (toolPlace.file === null || toolPlace.line === null || !toolPlace.file.startsWith(crateFolderPrefix))
+  if (toolFilePath.startsWith(packageFolderPrefix))
   {
-    return null;
+    return toolFilePath.slice(packageFolderPrefix.length);
   }
 
-  return {
-    path: toolPlace.file.slice(crateFolderPrefix.length),
-    line: toolPlace.line,
-    column: toolPlace.column ?? 1,
-  };
+  const program = crateName === toolProject.rootCrate.name
+    ? toolProject.programs.find((entry) => toolFilePath.startsWith(`${entry.crate.name}/`))
+    : undefined;
+
+  return program === undefined
+    ? null
+    : `${program.folderPath}/${toolFilePath.slice(program.crate.name.length + 1)}`;
+};
+
+// The place within the package that answers for it; null where the tool names none, or one outside its sources.
+export const findSourcePlace = (params: {
+  toolProject: ToolProject;
+  crateName: PackageName;
+  toolPlace: ToolPlace;
+}): SourcePlace | null =>
+{
+  const toolPlace = params.toolPlace;
+  const path = toolPlace.file === null ? null : findPackagePath(params.toolProject, params.crateName, toolPlace.file);
+
+  return path === null || toolPlace.line === null
+    ? null
+    : { path: path, line: toolPlace.line, column: toolPlace.column ?? 1 };
 };

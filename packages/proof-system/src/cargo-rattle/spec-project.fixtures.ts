@@ -1,7 +1,10 @@
-import type { ProofProject } from '../proof-system.ts';
+import type { ProofProgram, ProofProject } from '../proof-system.ts';
 import type { CheckRun } from './check-report.ts';
 import type { ToolReport, ToolReportReader, ToolReportRun, ToolRunEnd } from './diagnostic-lines.ts';
 
+import { programNameSchema } from '@rattlebell/contract/names';
+
+import { noPackagePrograms } from '../package-programs.ts';
 import { buildSpecCrate } from '../proof-crate.fixtures.ts';
 import { buildCheckReportReader } from './check-report.ts';
 import { buildToolProject } from './tool-project.ts';
@@ -13,6 +16,18 @@ export const specProject: ProofProject = {
     buildSpecCrate('acme__middle', { dependencyNames: ['acme__base'] }),
     buildSpecCrate('acme__top', { dependencyNames: ['acme__middle'] }),
   ],
+  programs: noPackagePrograms,
+};
+
+export const buildSpecProgram = (name: string): ProofProgram =>
+{
+  return { name: programNameSchema.parse(name), folderPath: `bins/${name}`, rootFilePath: 'src/main.rt' };
+};
+
+// The library of specProject with two programs, of which the name of the second is no name of a crate.
+export const specProjectWithPrograms: ProofProject = {
+  ...specProject,
+  programs: { found: [buildSpecProgram('serve'), buildSpecProgram('2048')], faults: [] },
 };
 
 // The program acme__app, which depends on acme__top and the libraries below it.
@@ -21,6 +36,7 @@ export const specProgramProject: ProofProject = {
     ...specProject.crates,
     buildSpecCrate('acme__app', { kind: 'program', rootFilePath: 'src/main.rt', dependencyNames: ['acme__top'] }),
   ],
+  programs: noPackagePrograms,
 };
 
 // A line of the tool as it writes it, or the fields of its JSON.

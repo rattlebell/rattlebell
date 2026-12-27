@@ -3,14 +3,14 @@ import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import type { ProofDeclaration } from '@rattlebell/contract/manifest';
-import type { PackageName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
+import type { PackageName, ProgramName } from '@rattlebell/contract/names';
+import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 // What proves, builds, and reads a project, for bell, for the platform checker, and for any other program. It speaks in
 // the terms of rattlebell alone: which tool stands behind it, how that one is called, and which files it wants is known
 // to its adapter only.
 
-// One package of a project; a package is one crate of the same name.
+// One package of a project, which is one crate of the same name, without the programs beside it.
 export type ProofCrate = {
   name: PackageName;
   version: Version;
@@ -28,9 +28,28 @@ export type ProofCrate = {
   axioms: ProofDeclaration['axioms'];
 };
 
+// A program of the root package beside its crate, in a folder of its own.
+export type ProofProgram = {
+  name: ProgramName;
+  // Relative to the folder of the root, such as bins/serve. Its sources stand below it.
+  folderPath: string;
+  // Relative to folderPath, such as src/main.rt.
+  rootFilePath: string;
+};
+
+export type PackagePrograms = {
+  // In the order of their names.
+  found: ProofProgram[];
+  // Why something in the folder of the programs is none, each a sentence without its full stop. A project with one is
+  // rejected, since a program left out in silence would read as proved.
+  faults: string[];
+};
+
 export type ProofProject = {
   // Each crate after every crate it depends on, so the last one is the root.
   crates: ProofCrate[];
+  // Of the root alone. Each may use what the root depends on, and the root itself where that is a library.
+  programs: PackagePrograms;
 };
 
 // A toolchain as it stands unpacked on this machine, enough to build and to read contracts.
@@ -69,7 +88,18 @@ export type CrateAnswer = {
   answer: CheckAnswer;
 };
 
+// A program of the root whose proof a run made.
+export type ProvedProgram = {
+  name: ProgramName;
+  // Absolute, below the work folder. The proof system does not read the file, so what is no file of this integrity is
+  // not the program it proved.
+  filePath: string;
+  integrity: Integrity;
+};
+
 export type ProofOutcome = {
+  // Every program of the root where the run accepted each crate, else none.
+  programs: ProvedProgram[];
   // One per crate, in the order of the project. A run that ended without a verdict, or at its timeout, answers
   // undecided for every crate, also one it had found an open goal of; a run that ended at what it found in one crate
   // answers undecided with the cause not-reached for each crate it did not decide.
@@ -106,11 +136,17 @@ export type FunctionCounts = {
   foreign: number;
 };
 
+export type BuiltProgram = {
+  name: ProgramName;
+  // Absolute, below the work folder.
+  filePath: string;
+};
+
 type BuildOutcomeBuilt = {
   kind: 'built';
-  // Absolute, below the work folder; null where the root is a library.
-  programFilePath: string | null;
-  // null where the proof system did not say it in a form its adapter knows.
+  // Every program of the root; none for a library without one.
+  programs: BuiltProgram[];
+  // Of the build as a whole; null where the proof system did not say it in a form its adapter knows.
   functionCounts: FunctionCounts | null;
 };
 
@@ -180,7 +216,8 @@ export type ContractsOutcome = ContractsOutcomeLoaded | SourcesRejected | Projec
 export type ProofSystem = {
   identity: ProofSystemIdentity;
   // Every crate it accepts was proved as a part of a program, which says more than a library proved alone: where the
-  // root is a library, the proof system puts a program above it itself.
+  // root is a library without a program, the proof system puts one above it itself. The answer of the root covers its
+  // programs, so what refuses one of them refuses the root, at a place such as bins/serve/src/main.rt.
   proveProject: (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
   // Builds without a proof.
   buildProject: (run: ProjectRun) => Promise<BellResult<BuildOutcome>>;

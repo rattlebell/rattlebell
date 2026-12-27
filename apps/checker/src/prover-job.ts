@@ -1,8 +1,15 @@
 import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { ProgramName } from '@rattlebell/contract/names';
 
-import { checkAnswerSchema, checkProvenanceSchema } from '@rattlebell/contract/checks';
+import {
+  checkAnswerSchema,
+  checkedProgramSchema,
+  checkProvenanceSchema,
+  hasUniqueProgramNames,
+} from '@rattlebell/contract/checks';
 import { compilerIdentitySchema } from '@rattlebell/contract/compilers';
 import { parseJsonText } from '@rattlebell/contract/json-text';
+import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildNoVerdictAnswer } from '@rattlebell/contract/reported-text';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
@@ -38,22 +45,55 @@ export const proverJobSchema = z.object({
 
 export type ProverJob = z.infer<typeof proverJobSchema>;
 
+// Where the prover process leaves the file of a proved program. The runner builds the path itself and takes none from
+// the prover process.
+export const buildProvedProgramPath = (job: Pick<ProverJob, 'workFolderPath'>, programName: ProgramName): string =>
+{
+  return `${job.workFolderPath}/programs/${programName}`;
+};
+
+const proverReportSchema = z.object({
+  answer: checkAnswerSchema,
+  // The proved programs of an accepted version, with the integrity the proof says of each. The count comes before the
+  // entries, since zod keeps an issue for each faulty one, and a line of a package can hold millions.
+  programs: z.array(z.unknown())
+    .max(PACKAGE_PROGRAM_MAX_COUNT)
+    .pipe(z.array(checkedProgramSchema.pick({ name: true, integrity: true })))
+    .refine(hasUniqueProgramNames, 'two programs have one name'),
+}).refine(
+  (report) => report.programs.length === 0 || report.answer.state === 'accepted',
+  'programs stand beside an answer that is not accepted',
+);
+
+export type ProverReport = z.infer<typeof proverReportSchema>;
+
+// The report of a check that ends without a program.
+export const buildAnswerReport = (answer: CheckAnswer): ProverReport =>
+{
+  return { answer: answer, programs: [] };
+};
+
+export const buildNoVerdictReport = (reason: string): ProverReport =>
+{
+  return buildAnswerReport(buildNoVerdictAnswer(reason));
+};
+
 // The one line the prover process prints. A package it read may have written it, so what is no such line is no verdict.
-export const parseProverAnswer = (stdoutLines: string[] | null): CheckAnswer =>
+export const parseProverReport = (stdoutLines: string[] | null): ProverReport =>
 {
   if (stdoutLines === null)
   {
-    return buildNoVerdictAnswer('the prover process printed more than the runner reads');
+    return buildNoVerdictReport('the prover process printed more than the runner reads');
   }
 
   const [line] = stdoutLines;
 
   if (line === undefined || stdoutLines.length !== 1)
   {
-    return buildNoVerdictAnswer(`the prover process printed ${stdoutLines.length} lines, not one`);
+    return buildNoVerdictReport(`the prover process printed ${stdoutLines.length} lines, not one`);
   }
 
-  const answer = checkAnswerSchema.safeParse(parseJsonText(line));
+  const report = proverReportSchema.safeParse(parseJsonText(line));
 
-  return answer.success ? answer.data : buildNoVerdictAnswer('the prover process printed no answer');
+  return report.success ? report.data : buildNoVerdictReport('the prover process printed no answer');
 };

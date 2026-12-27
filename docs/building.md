@@ -8,9 +8,14 @@ This page explains how `bell build` builds the project and its dependencies with
 bell build
 ```
 
-Run it in a project after `bell install`. `bell build` compiles the project and every package it depends on with the toolchain the project pins, and puts the program at `.rattlebell/build/<name>` in the project, with `<name>` the name of the package. A project whose root is a library leaves no program: `bell build` then says that it compiled.
+Run it in a project after `bell install`. `bell build` compiles the project and every package it depends on with the toolchain the project pins, and puts each program of the project into `.rattlebell/build/`:
 
-[bell run](/docs/running) builds in the same way and then starts the program, on a machine that does not run it itself in Docker.
+- the program of a root file such as `src/main.rt` under the name of the package, such as `acme__http`;
+- each [program below `bins/`](/docs/manifest#programs) under its own name, such as `serve`.
+
+A library without a program leaves none: `bell build` then says that it compiled.
+
+[bell run](/docs/running) builds in the same way and then starts one program, on a machine that does not run it itself in Docker.
 
 It proves nothing. [bell prove](/docs/proving) shows the goals that stay open while you write, and [bell check](/docs/checking) gives the verdict.
 
@@ -55,7 +60,7 @@ For the compiler in Docker, under `bell build`, `bell run`, `bell check`, and `b
 
 The container runs as `linux/amd64`, so on Apple silicon and on Arm Linux the compiler runs under the x86-64 emulation of Docker. The toolchain has built, proved, and refused in this image on x86-64 Linux; no run has shown it under emulation.
 
-The program `bell build` leaves is one for x86-64 Linux on every machine. Where the machine does not run it, `bell build` says so, and [bell run](/docs/running#where-the-program-runs) runs it in a container of its own, which has a network.
+A program `bell build` leaves is one for x86-64 Linux on every machine. Where the machine does not run it, `bell build` says so, and [bell run](/docs/running#where-the-program-runs) runs it in a container of its own, which has a network.
 
 ### Faults of the emulation
 
@@ -72,7 +77,7 @@ The compiler still reads the source of every package. What that means for a pack
 
 ## Where it keeps its files
 
-The project holds the program alone, in `.rattlebell/build/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build only compiles what changed. A clone or a pull can therefore not bring files into it. You can remove `.work/` while no `bell build` and no `bell prove` runs; the next one then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
+The project holds the programs alone, in `.rattlebell/build/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build only compiles what changed. A clone or a pull can therefore not bring files into it. You can remove `.work/` while no `bell build` and no `bell prove` runs; the next one then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
 
 [bell prove](/docs/proving#where-it-keeps-its-files) keeps a folder of its own beside it, and [bell check](/docs/checking#bell-check) works in a new one below `.rattlebell/` of the project on each run. So the three run side by side. Only one `bell build` at a time works on a project: a second one ends with [project-busy](/docs/errors#work-folder-errors) and leaves the work of the first alone.
 

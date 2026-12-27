@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
+import { programNameSchema } from '@rattlebell/contract/names';
+import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
+
 import type { InstalledCrates } from '../lib/crate-manifests.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
@@ -14,6 +17,7 @@ const buildInstalled = (rootManifest: ProjectManifest, lockedManifests: ProjectM
     project: { folderPath: '/work/app', manifest: rootManifest },
     lockfile: specAppLockfile,
     crateManifests: Object.fromEntries(lockedManifests.map((manifest) => [manifest.name, manifest])),
+    programs: noPackagePrograms,
   };
 };
 
@@ -39,6 +43,17 @@ describe('buildInstalledProofProject', () =>
       ['algebra', 'library', '/work/app/.rattlebell/crates/algebra'],
       ['app', 'program', '/work/app'],
     ]);
+  });
+
+  it('takes the programs beside the root', () =>
+  {
+    const programs = {
+      found: [{ name: programNameSchema.parse('serve'), folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
+      faults: [],
+    };
+    const installed = { ...buildInstalled(buildApp({}), []), programs: programs };
+
+    expect(getSpecValue(buildInstalledProofProject(installed)).programs).toEqual(programs);
   });
 
   it('names a dependency the lockfile does not hold', () =>

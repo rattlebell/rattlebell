@@ -290,11 +290,13 @@ export const readSourceError = (toolProject: ToolProject, line: ToolErrorLine): 
     return crateName;
   }
 
+  const place = findSourcePlace({ toolProject: toolProject, crateName: crateName.value, toolPlace: line });
+
   return {
     success: true,
     value: {
       ground: readErrorGround(line.message),
-      error: { crateName: crateName.value, message: line.message, place: findSourcePlace(crateName.value, line) },
+      error: { crateName: crateName.value, message: line.message, place: place },
     },
   };
 };

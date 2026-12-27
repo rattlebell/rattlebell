@@ -1,17 +1,17 @@
-import type {
-  CheckResultDocument,
-  PlatformCheckCallerId,
-  PlatformCheckResultFolder,
-} from '@rattlebell/contract/checks';
+import type { PlatformCheckCallerId, PlatformCheckResultFolder } from '@rattlebell/contract/checks';
 import type { Result } from '@rattlebell/contract/errors';
 
 import { addAbortSignal, Readable } from 'node:stream';
 
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
-import { buildPlatformCheckResultKey, platformCheckCallerIdSchema } from '@rattlebell/contract/checks';
+import {
+  buildPlatformCheckProgramKey,
+  buildPlatformCheckResultKey,
+  platformCheckCallerIdSchema,
+} from '@rattlebell/contract/checks';
 
-import type { CheckResultSave, PlatformCheckStorage, RegistryObjectLoad } from './platform-check-storage.ts';
+import type { CheckObjectSave, PlatformCheckStorage, RegistryObjectLoad } from './platform-check-storage.ts';
 
 import { formatErrorCause } from './error-cause.ts';
 
@@ -89,12 +89,15 @@ const loadS3Object = async (params: {
   }
 };
 
-const saveS3ResultDocument = async (params: {
+const saveS3Object = async (params: {
   s3: S3Client;
   bucketName: string;
   key: string;
-  document: CheckResultDocument;
-}): Promise<CheckResultSave> =>
+  body: string | Buffer;
+  contentType: string;
+  // null for a save nothing ends early.
+  signal: AbortSignal | null;
+}): Promise<CheckObjectSave> =>
 {
   try
   {
@@ -102,9 +105,10 @@ const saveS3ResultDocument = async (params: {
       new PutObjectCommand({
         Bucket: params.bucketName,
         Key: params.key,
-        Body: JSON.stringify(params.document),
-        ContentType: 'application/json',
+        Body: params.body,
+        ContentType: params.contentType,
       }),
+      params.signal === null ? {} : { abortSignal: params.signal },
     );
 
     return { success: true, value: null };
@@ -132,7 +136,7 @@ export const createAwsPlatformCheckStorage = async (params: {
   }
 
   const s3 = new S3Client({ region: params.region });
-  const resultKey = buildPlatformCheckResultKey({ resultFolder: params.resultFolder, callerId: callerId.value });
+  const keyParts = { resultFolder: params.resultFolder, callerId: callerId.value };
 
   return {
     success: true,
@@ -141,13 +145,26 @@ export const createAwsPlatformCheckStorage = async (params: {
       {
         return loadS3Object({ s3: s3, bucketName: params.registryBucketName, key: key, signal: signal });
       },
-      saveResultDocument: (document) =>
+      saveProgram: (program, signal) =>
       {
-        return saveS3ResultDocument({
+        return saveS3Object({
           s3: s3,
           bucketName: params.resultsBucketName,
-          key: resultKey,
-          document: document,
+          key: buildPlatformCheckProgramKey({ ...keyParts, programName: program.name }),
+          body: program.bytes,
+          contentType: 'application/octet-stream',
+          signal: signal,
+        });
+      },
+      saveResultDocument: (document) =>
+      {
+        return saveS3Object({
+          s3: s3,
+          bucketName: params.resultsBucketName,
+          key: buildPlatformCheckResultKey(keyParts),
+          body: JSON.stringify(document),
+          contentType: 'application/json',
+          signal: null,
         });
       },
     },
