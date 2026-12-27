@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
@@ -961,5 +962,25 @@ describe('buildProcessContext', () =>
 
     expect(context.store.rootFolderPath).toBe(join(homePath, 'store'));
     expect(context.compilers.getFolderPath(specLockedRelease).startsWith(join(homePath, 'compilers'))).toBe(true);
+  });
+
+  it.each([
+    { title: 'without RATTLEBELL_BIN_DIR', env: {}, folderPath: join(homedir(), '.local', 'bin') },
+    { title: 'for an empty one', env: { RATTLEBELL_BIN_DIR: '' }, folderPath: join(homedir(), '.local', 'bin') },
+    { title: 'for a relative one', env: { RATTLEBELL_BIN_DIR: './tools' }, folderPath: join(process.cwd(), 'tools') },
+  ])('puts the commands of kept programs where install.sh puts bell, $title', async (specCase) =>
+  {
+    const context = getSpecValue(
+      await buildProcessContext({
+        reportsRoutineLines: false,
+        askPerson: null,
+        programTerminal: null,
+        env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: '/nowhere/rattlebell', ...specCase.env },
+        registryUrl: 'https://r.test',
+        report: () => undefined,
+      }),
+    );
+
+    expect(context.commandFolderPath).toBe(specCase.folderPath);
   });
 });

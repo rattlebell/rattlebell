@@ -5,6 +5,7 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import type { Command, CommandEntry } from '../command.ts';
 
 import { toCommandEntry } from '../command.ts';
+import { addGlobalCommand } from './add-global.ts';
 import { addCommand } from './add.ts';
 import { buildCommand } from './build.ts';
 import { checkCommand } from './check.ts';
@@ -14,11 +15,13 @@ import { initCommand } from './init.ts';
 import { installCommand } from './install.ts';
 import { loginCommand } from './login.ts';
 import { logoutCommand } from './logout.ts';
+import { lsGlobalCommand } from './ls-global.ts';
 import { lsCommand } from './ls.ts';
 import { outdatedCommand } from './outdated.ts';
 import { packCommand } from './pack.ts';
 import { proveCommand } from './prove.ts';
 import { publishCommand } from './publish.ts';
+import { removeGlobalCommand } from './remove-global.ts';
 import { removeCommand } from './remove.ts';
 import { runCommand } from './run.ts';
 import { searchCommand } from './search.ts';
@@ -26,6 +29,7 @@ import { storePruneCommand } from './store.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
 import { unpublishCommand } from './unpublish.ts';
 import { unyankCommand } from './unyank.ts';
+import { updateGlobalCommand } from './update-global.ts';
 import { updateCommand } from './update.ts';
 import { versionCommand } from './version.ts';
 import { whoamiCommand } from './whoami.ts';
@@ -55,6 +59,10 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   prove: bindCatalogueCommand('prove', proveCommand),
   'toolchain install': bindCatalogueCommand('toolchain install', toolchainInstallCommand),
   'toolchain ls': bindCatalogueCommand('toolchain ls', toolchainLsCommand),
+  'add -g': bindCatalogueCommand('add -g', addGlobalCommand),
+  'ls -g': bindCatalogueCommand('ls -g', lsGlobalCommand),
+  'update -g': bindCatalogueCommand('update -g', updateGlobalCommand),
+  'remove -g': bindCatalogueCommand('remove -g', removeGlobalCommand),
   'store prune': bindCatalogueCommand('store prune', storePruneCommand),
   login: bindCatalogueCommand('login', loginCommand),
   logout: bindCatalogueCommand('logout', logoutCommand),
