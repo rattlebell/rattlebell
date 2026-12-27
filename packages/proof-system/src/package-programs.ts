@@ -5,6 +5,7 @@ import type { PackagePrograms, ProofProgram } from './proof-system.ts';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { formatAsciiJsonString } from '@rattlebell/archive/rules';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { PACKAGE_LOCAL_NAME_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { programNameSchema } from '@rattlebell/contract/names';
@@ -57,8 +58,7 @@ const findRootFileNames = async (programFolderPath: string): Promise<string[]> =
 const readProgramFolder = async (packageFolderPath: string, folderName: string): Promise<FoundEntry> =>
 {
   const folderPath = `${PROGRAMS_FOLDER_NAME}/${folderName}`;
-  // An author chose the name, so it is quoted as JSON writes it.
-  const folderText = JSON.stringify(folderPath);
+  const folderText = formatAsciiJsonString(folderPath);
   const name = programNameSchema.safeParse(folderName);
 
   if (!name.success)
@@ -91,7 +91,8 @@ const readProgramFolder = async (packageFolderPath: string, folderName: string):
 // null for an entry that is none and looks like none, such as a text for a person.
 const readEntry = async (packageFolderPath: string, entry: Dirent): Promise<FoundEntry | null> =>
 {
-  const pathText = JSON.stringify(`${PROGRAMS_FOLDER_NAME}/${entry.name}`);
+  // An author chose the name, so no character of it may steer the terminal that shows the fault.
+  const pathText = formatAsciiJsonString(`${PROGRAMS_FOLDER_NAME}/${entry.name}`);
 
   if (entry.isSymbolicLink())
   {
