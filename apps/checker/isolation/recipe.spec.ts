@@ -98,10 +98,24 @@ describe('buildRecipe', () =>
     expect(recipe.recipe).not.toBe(buildSpecRecipe().recipe);
   });
 
-  it('throws for a retired name that is live again', () =>
+  it.each([
+    { title: 'a retired name that is live again', recorded: specRecipe, name: 'retired-case' },
+    {
+      title: 'a runner case with the name of an image case',
+      recorded: { ...specRecipe, imageCases: [] },
+      name: 'image-case',
+    },
+    {
+      title: 'a name that changed its map',
+      recorded: { ...specRecipe, imageCases: ['image-case', 'moved-case'] },
+      name: 'moved-case',
+    },
+  ])('throws for $title', (testCase) =>
   {
-    expect(() => buildSpecRecipe({ runnerCaseNames: [...specRecipe.runnerCases, 'retired-case'] })).toThrow(
-      'A retired name of a case names no new one, so give it another: retired-case.',
+    const runnerCaseNames = [...specRecipe.runnerCases, testCase.name];
+
+    expect(() => buildSpecRecipe({ recorded: testCase.recorded, runnerCaseNames: runnerCaseNames })).toThrow(
+      `A case takes a name no other case has or had, so give it another: ${testCase.name}.`,
     );
   });
 });
@@ -114,6 +128,11 @@ describe('findDroppedCaseNames', () =>
       title: 'no live name that is retired',
       changes: { runnerCases: ['runner-case-one'], retiredCases: ['retired-case', 'runner-case-two'] },
       names: [],
+    },
+    {
+      title: 'a live name that changed its map',
+      changes: { imageCases: [], runnerCases: ['image-case', 'runner-case-one', 'runner-case-two'] },
+      names: ['image-case'],
     },
     { title: 'a retired name that is lost', changes: { retiredCases: [] }, names: ['retired-case'] },
     {

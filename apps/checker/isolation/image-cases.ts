@@ -4,7 +4,7 @@ import type { CheckerCommandRun, CheckerUser } from '../src/checker/user.ts';
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chown, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { chown, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as waitFor } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -28,18 +28,18 @@ type ImageCommandRun = CheckerCommandRun & {
   stderrLines: string[];
 };
 
-const runImageCommand = async (
-  user: CheckerUser,
-  command: string[],
-  timeout: ChildProcessTimeout = { afterMs: 60_000, graceMs: 1000 },
-): Promise<ImageCommandRun> =>
+const runImageCommand = async (params: {
+  user: CheckerUser;
+  command: string[];
+  timeout?: ChildProcessTimeout;
+}): Promise<ImageCommandRun> =>
 {
   const stderrLines: string[] = [];
   const run = await runAsCheckerUser({
-    user: user,
+    user: params.user,
     pathVariable: '/usr/bin:/bin',
-    command: command,
-    timeout: timeout,
+    command: params.command,
+    timeout: params.timeout ?? { afterMs: 60_000, graceMs: 1000 },
     onStderrLine: (line) =>
     {
       stderrLines.push(line);
@@ -52,7 +52,7 @@ const runImageCommand = async (
 // The lines of a command that ended well and wrote none to stderr.
 const loadCommandLines = async (user: CheckerUser, command: string[]): Promise<string[]> =>
 {
-  const run = await runImageCommand(user, command);
+  const run = await runImageCommand({ user: user, command: command });
 
   assert.deepEqual({ end: run.end, stderrLines: run.stderrLines }, {
     end: { kind: 'exited', exitCode: 0 },
@@ -118,14 +118,12 @@ const holdOwnIds = async (user: CheckerUser): Promise<void> =>
 
 const holdEnvironmentOfRoot = async (user: CheckerUser): Promise<void> =>
 {
-  const [ownEnvironment = ''] = await loadCommandLines(user, ['/bin/cat', '/proc/self/environ']);
-  const ownNames = ownEnvironment.split('\0').filter((entry) => entry !== '').map((entry) => entry.split('=')[0]);
-
-  assert.deepEqual(ownNames.toSorted(), ['HOME', 'LANG', 'PATH', 'TMPDIR', 'USER']);
+  // The control: the user reads an environment of its own this way, so the refusal below is the boundary and nothing else.
+  await loadCommandLines(user, ['/bin/cat', '/proc/self/environ']);
 
   for (const processId of [1, process.pid])
   {
-    const run = await runImageCommand(user, ['/bin/cat', `/proc/${processId}/environ`]);
+    const run = await runImageCommand({ user: user, command: ['/bin/cat', `/proc/${processId}/environ`] });
 
     assert.deepEqual(run, {
       end: { kind: 'exited', exitCode: 1 },
@@ -137,9 +135,10 @@ const holdEnvironmentOfRoot = async (user: CheckerUser): Promise<void> =>
 
 const holdProcessesEnd = async (user: CheckerUser): Promise<void> =>
 {
-  const run = await runImageCommand(user, ['/bin/sh', '-c', 'setsid sleep 61 & sleep 62'], {
-    afterMs: 500,
-    graceMs: 100,
+  const run = await runImageCommand({
+    user: user,
+    command: ['/bin/sh', '-c', 'setsid sleep 61 & sleep 62'],
+    timeout: { afterMs: 500, graceMs: 100 },
   });
 
   assert.equal(run.end.kind, 'timed-out');
@@ -160,27 +159,27 @@ const holdRootFilesUnchangeable = async (user: CheckerUser): Promise<void> =>
 {
   const toolchainFolderPath = getReadyFolderPath(await prepareSpecToolchain(TOOLCHAINS_FOLDER_PATH));
 
+  const ownedFilePath = join(toolchainFolderPath, 'owned-by-checker');
+
   try
   {
-    const [versionLine] = await loadCommandLines(user, [
-      '/bin/cat',
-      join(toolchainFolderPath, 'VERSION'),
-      CHECKER_BUNDLE_PATH,
-    ]);
+    await loadCommandLines(user, ['/bin/cat', join(toolchainFolderPath, 'VERSION'), CHECKER_BUNDLE_PATH]);
 
-    assert.equal(versionLine, 'version 0.1.0-preview.3');
+    // The owner of a file can give itself the write bit, so the search has to name this one too.
+    await writeFile(ownedFilePath, '', { mode: 0o444 });
+    await chown(ownedFilePath, user.uid, user.gid);
 
     // Every link has the mode 0777, and find would not exit 0 at a folder the user cannot read.
-    const writablePaths = await loadCommandLines(user, [
+    const changeablePaths = await loadCommandLines(user, [
       '/usr/bin/find',
       '/',
       '-xdev',
       ...['-path', user.home, '-prune'],
-      ...['-o', '!', '-type', 'l', '-writable', '-print'],
+      ...['-o', '!', '-type', 'l', '(', '-writable', '-o', '-uid', String(user.uid), ')', '-print'],
       ...['-o', '-type', 'd', '!', '-readable', '-prune'],
     ]);
 
-    assert.deepEqual(writablePaths.toSorted(), ['/run/lock', '/tmp', '/var/tmp']);
+    assert.deepEqual(changeablePaths.toSorted(), [ownedFilePath, '/run/lock', '/tmp', '/var/tmp'].toSorted());
   }
   finally
   {

@@ -32,17 +32,13 @@ export const recipeSchema = z.strictObject({
 
 export type Recipe = z.infer<typeof recipeSchema>;
 
-const getLiveCaseNames = (recipe: Recipe): string[] =>
-{
-  return [...recipe.imageCases, ...recipe.runnerCases];
-};
-
 const hashRecipeContent = (content: Omit<Recipe, 'recipe'> & { toolStarts: ToolStart[]; }): Integrity =>
 {
   return computeIntegrity(new TextEncoder().encode(JSON.stringify(content)));
 };
 
-// A recorded name that is live no more moves to the retired ones, so the value from before the case never comes back.
+// A case takes a name no other case has or had, and a recorded name that is live no more moves to the retired ones, so
+// the value from before a case never comes back.
 export const buildRecipe = (params: {
   recorded: Recipe;
   toolStarts: ToolStart[];
@@ -51,14 +47,26 @@ export const buildRecipe = (params: {
 }): Recipe =>
 {
   const liveNames = [...params.imageCaseNames, ...params.runnerCaseNames];
-  const revivedNames = params.recorded.retiredCases.filter((name) => liveNames.includes(name));
+  const namesNoImageCaseTakes = [
+    ...params.runnerCaseNames,
+    ...params.recorded.runnerCases,
+    ...params.recorded.retiredCases,
+  ];
+  const namesNoRunnerCaseTakes = [...params.recorded.imageCases, ...params.recorded.retiredCases];
+  const takenNames = [
+    ...params.imageCaseNames.filter((name) => namesNoImageCaseTakes.includes(name)),
+    ...params.runnerCaseNames.filter((name) => namesNoRunnerCaseTakes.includes(name)),
+  ];
 
-  if (revivedNames.length > 0)
+  if (takenNames.length > 0)
   {
-    throw new Error(`A retired name of a case names no new one, so give it another: ${revivedNames.join(', ')}.`);
+    const listedNames = [...new Set(takenNames)].join(', ');
+
+    throw new Error(`A case takes a name no other case has or had, so give it another: ${listedNames}.`);
   }
 
-  const droppedNames = getLiveCaseNames(params.recorded).filter((name) => !liveNames.includes(name));
+  const recordedNames = [...params.recorded.imageCases, ...params.recorded.runnerCases];
+  const droppedNames = recordedNames.filter((name) => !liveNames.includes(name));
   const names = {
     imageCases: params.imageCaseNames.toSorted(compareCodeUnits),
     runnerCases: params.runnerCaseNames.toSorted(compareCodeUnits),
@@ -68,14 +76,16 @@ export const buildRecipe = (params: {
   return { recipe: hashRecipeContent({ ...names, toolStarts: params.toolStarts }), ...names };
 };
 
-// The names a hand edit of recipe.json lost: a live one of the base must be live or retired in the head, and a retired
-// one still retired.
+// The names a hand edit of recipe.json lost: a live one of the base must be live in the same map of the head or retired
+// there, and a retired one still retired.
 export const findDroppedCaseNames = (base: Recipe, head: Recipe): string[] =>
 {
-  const headNames = [...getLiveCaseNames(head), ...head.retiredCases];
+  const headImageNames = [...head.imageCases, ...head.retiredCases];
+  const headRunnerNames = [...head.runnerCases, ...head.retiredCases];
 
   return [
-    ...getLiveCaseNames(base).filter((name) => !headNames.includes(name)),
+    ...base.imageCases.filter((name) => !headImageNames.includes(name)),
+    ...base.runnerCases.filter((name) => !headRunnerNames.includes(name)),
     ...base.retiredCases.filter((name) => !head.retiredCases.includes(name)),
   ];
 };
