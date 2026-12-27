@@ -123,6 +123,7 @@ const admitPackableFiles = async (params: {
 
     const stats = entryStats.value;
 
+    // A symbolic link lands here too, since lstat reports the link and not its target.
     if (!stats.isFile() && !stats.isDirectory())
     {
       return admitArchiveEntry(
