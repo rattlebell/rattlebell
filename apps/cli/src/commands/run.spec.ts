@@ -1224,10 +1224,10 @@ describe('runCommand with a program of a dependency', () =>
 
     expect(error.code).toBe('build-failed');
     expect(error.message).toContain(
-      String.raw`The compiler rejects the source of @acme/http 1.2.0:
+      String.raw`The compiler rejects the source of @acme/http 1.2.0 or of a package below it:
   @acme/http: the folder "bins/a\u009b2J\u202eb" names no program`,
     );
-    expect(error.fix).toContain('Install another version of @acme/http');
+    expect(error.fix).toContain('Install another version of the package each error names');
     expect(error.fix).toContain('run `bell run --package @acme/http serve` again');
   });
 

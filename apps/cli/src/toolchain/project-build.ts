@@ -113,10 +113,11 @@ export const buildDependencySourcesTexts = (params: {
 }): SourcesTexts =>
 {
   return {
-    sourcesText: `the source of ${formatPackageVersionDisplayName(params.name, params.version)}`,
-    rejectedFix: `Install another version of ${
-      formatPackageDisplayName(params.name)
-    }, or, where it is a path dependency, fix each error at the place it names, then run \`${params.command.text}\` again.`,
+    sourcesText: `the source of ${
+      formatPackageVersionDisplayName(params.name, params.version)
+    } or of a package below it`,
+    rejectedFix:
+      `Install another version of the package each error names, or, where that one is a path dependency, fix the error at its place, then run \`${params.command.text}\` again.`,
   };
 };
 

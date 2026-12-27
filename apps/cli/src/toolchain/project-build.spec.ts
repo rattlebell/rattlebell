@@ -14,7 +14,6 @@ import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-syst
 import type { ProjectBuild } from './project-build.ts';
 
 import { buildNamedRunCommand } from '../resolve/build-command.ts';
-import { buildDependencyProofProject } from '../resolve/proof-project.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_MAC_HOST, SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
@@ -27,7 +26,7 @@ import {
 } from '../testing/project-crates.ts';
 import { buildSpecPrograms, createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
 import { buildOpenedProject, buildPrograms } from './project-build.ts';
-import { openBuildRun } from './project-run.ts';
+import { openBuildRun, openStoredDependencyRun } from './project-run.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
@@ -126,21 +125,22 @@ describe('buildOpenedProject', () =>
   ): Promise<BellResult<ProjectBuild>> =>
   {
     const opened = getSpecValue(
-      await openBuildRun({ context: project.context, commandText: command.text, target: command.target }),
+      await openStoredDependencyRun({
+        context: project.context,
+        commandText: command.text,
+        target: command.target,
+        dependency: {
+          name: httpManifest.name,
+          version: httpManifest.version,
+          programs: {
+            found: [{ name: programNameSchema.parse('serve'), folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
+            faults: [],
+          },
+        },
+      }),
     );
-    const dependencyProject = buildDependencyProofProject(opened.run.project, {
-      name: httpManifest.name,
-      programs: {
-        found: [{ name: programNameSchema.parse('serve'), folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
-        faults: [],
-      },
-    });
 
-    return buildOpenedProject({
-      opened: { ...opened, run: { ...opened.run, project: dependencyProject } },
-      context: project.context,
-      command: command,
-    });
+    return buildOpenedProject({ opened: opened, context: project.context, command: command });
   };
 
   const buildProjectItself = async (
@@ -284,7 +284,19 @@ describe('buildOpenedProject', () =>
     expect(projectRun?.workFolderPath).not.toBe(dependencyRun?.workFolderPath);
   });
 
-  it('names the dependency with its version where the compiler rejects its source', async () =>
+  it.each([
+    {
+      title: 'the dependency itself',
+      crateName: httpManifest.name,
+      message:
+        'The compiler rejects the source of @acme/http 1.2.0 or of a package below it:\n  @acme/http: expected `;`',
+    },
+    {
+      title: 'a package below it',
+      crateName: numbersManifest.name,
+      message: 'The compiler rejects the source of @acme/http 1.2.0 or of a package below it:\n  numbers: expected `;`',
+    },
+  ])('names the dependency with its version where the compiler rejects its source, $title', async (testCase) =>
   {
     const project = await setUpHttpProject({
       proofSystem: createSpecProofSystem({
@@ -294,7 +306,7 @@ describe('buildOpenedProject', () =>
             success: true,
             value: {
               kind: 'sources-rejected',
-              errors: [{ crateName: httpManifest.name, message: 'expected `;`', place: null }],
+              errors: [{ crateName: testCase.crateName, message: 'expected `;`', place: null }],
             },
           });
         },
@@ -303,9 +315,9 @@ describe('buildOpenedProject', () =>
 
     expect(getSpecError(await buildDependency(project, developmentCommand))).toEqual({
       code: 'build-failed',
-      message: 'The compiler rejects the source of @acme/http 1.2.0:\n  @acme/http: expected `;`',
+      message: testCase.message,
       fix:
-        'Install another version of @acme/http, or, where it is a path dependency, fix each error at the place it names, then run `bell run serve` again.',
+        'Install another version of the package each error names, or, where that one is a path dependency, fix the error at its place, then run `bell run serve` again.',
     });
   });
 });
