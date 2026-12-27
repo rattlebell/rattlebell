@@ -8,9 +8,11 @@ import type { BellError } from '@rattlebell/contract/errors';
 
 import type { CheckResult } from './check.ts';
 
+import { buildOwnedNamePrefix, loadCurrentEntryOwner } from '../lib/entry-owner.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_BELL_VERSION } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
+import { DEAD_PID } from '../testing/dead-process.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   buildSpecCrateAnswer,
@@ -111,6 +113,22 @@ describe('checkCommand', () =>
 
     await expect(checkCommand.run(INPUT, project.context)).rejects.toThrow('gave no answer');
     expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual([]);
+  });
+
+  it('removes the folder a killed check left behind and nothing else of the project', async () =>
+  {
+    const proofSystem = createSpecProofSystem({
+      proveProject: () => Promise.resolve({ success: true, value: { crates: [] } }),
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const owner = getSpecValue(await loadCurrentEntryOwner());
+    const killedFolderName = `${buildOwnedNamePrefix('check-', { ...owner, pid: DEAD_PID })}aaaaaa`;
+    await mkdir(join(project.projectFolderPath, '.rattlebell', killedFolderName, 'target'), { recursive: true });
+    await mkdir(join(project.projectFolderPath, '.rattlebell', 'build'));
+
+    getSpecValue(await checkCommand.run(INPUT, project.context));
+
+    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['build']);
   });
 
   it('refuses a link in the place of .rattlebell and writes nothing behind it', async () =>

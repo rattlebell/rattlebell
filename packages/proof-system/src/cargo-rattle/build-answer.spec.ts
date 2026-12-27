@@ -14,6 +14,11 @@ import { buildToolProject } from './tool-project.ts';
 const toolProject = buildToolProject(specProject);
 const passedCheck = buildSpecCheck([{ reason: 'check-finished', verdict: 'checks', exit_status: 0 }]);
 
+const missingMainMessages = [
+  'no object defines `global::extern-allocate`; the program has no allocator, which it gets by depending on `std` directly or from `#[global_allocator]`',
+  "the linked program doesn't start at `fn serve::main() -> u8`",
+];
+
 describe('readBuildRefusal', () =>
 {
   it('takes the errors of the sources, each for the crate that holds its file, and no warning', () =>
@@ -125,11 +130,50 @@ describe('readBuildRefusal', () =>
     });
   });
 
+  it.each(missingMainMessages)('words a release build without a main as one for development: %s', (message) =>
+  {
+    const refusal = readBuildRefusal({
+      toolProject: toolProject,
+      buildErrorLines: [`error: ${message}`, 'error: could not compile `serve`'],
+      check: passedCheck,
+    });
+
+    expect(refusal).toEqual({
+      success: true,
+      value: {
+        kind: 'sources-rejected',
+        errors: [
+          {
+            crateName: 'acme__top',
+            message: "`serve::main` must be defined in the crate's root, with no parameters and no `async`",
+            place: null,
+          },
+        ],
+      },
+    });
+  });
+
+  it.each(missingMainMessages)('keeps the words of the tool where no crate stops the build: %s', (message) =>
+  {
+    const refusal = readBuildRefusal({
+      toolProject: toolProject,
+      buildErrorLines: [`error: ${message}`],
+      check: passedCheck,
+    });
+
+    expect(refusal).toEqual({
+      success: true,
+      value: { kind: 'sources-rejected', errors: [{ crateName: 'acme__top', message: message, place: null }] },
+    });
+  });
+
   it.each([
     "`acme__base::volume` can't be compiled: its MIR is ill typed",
     "`acme__base::volume` can't be compiled: the signature of a generic function that it calls is missing",
     'the program calls foreign code through `getpid`, so linking it needs a C compiler (`cc`, `gcc` or `clang`), and none is in PATH',
     'internal: `acme__base::volume` is defined twice',
+    // Of a build for release alone.
+    'O3 needs 9 GiB of address space for its tables, of which it touches little; raise the limit on it (ulimit -v), or let the system overcommit memory',
   ])('fails for what build says and the sources have no fault in: %s', (message) =>
   {
     const refusal = readBuildRefusal({
@@ -171,6 +215,14 @@ describe('readBuildRefusal', () =>
       title: 'the last line of the build where it names no error',
       buildErrorLines: ['   Compiling acme__top', 'Killed'],
       error: 'Killed',
+    },
+    {
+      title: 'the line of a tool that does not know an option of the build',
+      buildErrorLines: [
+        'usage: cargo rattle build [-h] [-v]',
+        'cargo rattle: error: unrecognized arguments: --release',
+      ],
+      error: 'cargo rattle: unrecognized arguments: --release',
     },
     { title: 'that the build says no more', buildErrorLines: [], error: 'it says no more' },
   ])('fails with $title', (testCase) =>

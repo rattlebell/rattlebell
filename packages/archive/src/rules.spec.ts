@@ -4,6 +4,7 @@ import {
   ARCHIVE_PATH_MAX_LENGTH,
   ARCHIVE_UNPACKED_MAX_BYTES,
 } from '@rattlebell/contract/limits';
+import { publishedManifestSchema } from '@rattlebell/contract/manifest';
 import { describe, expect, it } from 'vitest';
 
 import { PACKAGE_MANIFEST } from './archive.fixtures.ts';
@@ -13,6 +14,7 @@ import {
   admitArchiveEntry,
   checkArchiveEntry,
   checkCompressedArchiveSize,
+  checkReadmeFile,
   checkSiblingLinkTargets,
   claimArchivePath,
   createArchiveLedger,
@@ -287,6 +289,50 @@ describe('checkCompressedArchiveSize', () =>
     expect(checkCompressedArchiveSize(ARCHIVE_COMPRESSED_MAX_BYTES + 1, packageArchiveRules)?.code).toBe(
       'archive-too-large',
     );
+  });
+});
+
+describe('checkReadmeFile', () =>
+{
+  const composedPath = `docs/${String.fromCodePoint(0xdc)}bersicht.md`;
+  const decomposedPath = `docs/U${String.fromCodePoint(0x308)}bersicht.md`;
+  const beyondBmpPath = `docs/${String.fromCodePoint(0x1f514)}.md`;
+
+  it.each([
+    {
+      name: 'composed for a decomposed file',
+      readme: composedPath,
+      archivePath: decomposedPath,
+      shownPath: String.raw`"docs/U\u0308bersicht.md"`,
+    },
+    {
+      name: 'decomposed for a composed file',
+      readme: decomposedPath,
+      archivePath: composedPath,
+      shownPath: String.raw`"docs/\u00dcbersicht.md"`,
+    },
+    {
+      name: 'with ./ for a file whose name holds a character beyond the BMP',
+      readme: `./${beyondBmpPath}`,
+      archivePath: beyondBmpPath,
+      shownPath: String.raw`"docs/\ud83d\udd14.md"`,
+    },
+    {
+      name: 'with the extension in another case',
+      readme: 'README.MD',
+      archivePath: 'README.md',
+      shownPath: '"README.md"',
+    },
+  ])('refuses a readme $name, and names the path of the archive', (testCase) =>
+  {
+    const manifest = publishedManifestSchema.parse({ ...PACKAGE_MANIFEST, readme: testCase.readme });
+
+    expect(checkReadmeFile(manifest, new Set(['rattlebell.json', testCase.archivePath]))).toEqual({
+      code: 'invalid-manifest',
+      message:
+        `rattlebell.json of the package is invalid: readme: "${testCase.readme}" is not the path as the archive spells it.`,
+      fix: `Write "readme": ${testCase.shownPath} in rattlebell.json, then pack and publish the package again.`,
+    });
   });
 });
 

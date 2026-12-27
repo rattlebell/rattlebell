@@ -69,6 +69,9 @@ const manifestFields = {
   description: z.string().min(1).max(MANIFEST_DESCRIPTION_MAX_LENGTH),
   license: z.string().refine(isSpdxExpression, 'not an SPDX license expression'),
   repository: z.url().nullable().default(null),
+  // The Markdown file the page of the package shows as its README; null stands for README.md at the root, if the
+  // archive holds one.
+  readme: packagePathSchema.nullable().default(null),
   keywords: z.array(z.string().min(1)).default([]),
   // The root file of the crate: one package is one crate.
   root: packagePathSchema.default(MANIFEST_ROOT_DEFAULT),

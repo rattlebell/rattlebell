@@ -30,6 +30,7 @@ import { updateCommand } from './update.ts';
 import { versionCommand } from './version.ts';
 import { whoamiCommand } from './whoami.ts';
 import { whyCommand } from './why.ts';
+import { xCommand } from './x.ts';
 import { yankCommand } from './yank.ts';
 
 const bindCatalogueCommand = <TName extends CommandName, TResult>(
@@ -49,6 +50,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   outdated: bindCatalogueCommand('outdated', outdatedCommand),
   ls: bindCatalogueCommand('ls', lsCommand),
   why: bindCatalogueCommand('why', whyCommand),
+  x: bindCatalogueCommand('x', xCommand),
   build: bindCatalogueCommand('build', buildCommand),
   run: bindCatalogueCommand('run', runCommand),
   check: bindCatalogueCommand('check', checkCommand),

@@ -13,10 +13,12 @@ export const bellErrorStatus = {
   'origin-refused': 403,
   'scope-not-owned': 403,
   'github-account-mismatch': 403,
+  'organization-check-due': 403,
   'no-trusted-publisher': 403,
   'not-found': 404,
   'proof-kit-not-found': 404,
   'toolchain-not-found': 404,
+  'program-not-found': 404,
   'name-taken': 409,
   'version-exists': 409,
   'unpublish-window-closed': 409,
@@ -36,6 +38,7 @@ export const bellErrorStatus = {
   'github-unreachable': 502,
   'proof-kit-unavailable': 503,
   'toolchain-unavailable': 503,
+  'program-unavailable': 503,
   'manifest-not-found': null,
   'lockfile-frozen': null,
   'resolution-conflict': null,
@@ -118,6 +121,29 @@ export const collectResults = <TValue>(results: BellResult<TValue>[]): BellResul
 
   for (const result of results)
   {
+    if (!result.success)
+    {
+      return result;
+    }
+
+    values.push(result.value);
+  }
+
+  return { success: true, value: values };
+};
+
+// The values in the order of the items, or the first failure. Each item starts only once the one before it succeeded.
+export const collectEachResult = async <TItem, TValue>(
+  items: Iterable<TItem>,
+  loadResult: (item: TItem) => Promise<BellResult<TValue>>,
+): Promise<BellResult<TValue[]>> =>
+{
+  const values: TValue[] = [];
+
+  for (const item of items)
+  {
+    const result = await loadResult(item);
+
     if (!result.success)
     {
       return result;

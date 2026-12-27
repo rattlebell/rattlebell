@@ -1,6 +1,7 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import type { TargetOptionText } from '../resolve/build-target.ts';
+import type { BuildCommand } from '../resolve/build-command.ts';
+import type { ProgramMachine } from '../resolve/published-program.ts';
 
 import { toolPythonText } from '@rattlebell/proof-system/tool-python';
 
@@ -57,24 +58,17 @@ type ProgramRouteContainer = {
 // Python, runs in a container.
 export type ProgramRoute = ProgramRouteNative | ProgramRouteContainer;
 
-// The commands that run the Rattle compiler on this machine, with the option that picks its target, so the fix of an error
-// names the command that failed.
-export type CompilerCommandText = `bell ${'build' | 'run'}${TargetOptionText}` | 'bell check' | 'bell prove';
+// The commands that run the Rattle compiler on this machine, bell x on a Mac alone.
+export type CompilerCommandText = BuildCommand['text'] | 'bell check' | 'bell prove' | 'bell x';
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 
-const hasAvx2Flag = (cpuInfoText: string): boolean =>
+// A CPU nobody can read, null, counts as one without AVX2.
+const hasAvx2Flag = (cpuInfoText: string | null): boolean =>
 {
-  const flagsLine = cpuFlagsLineExpression.exec(cpuInfoText);
+  const flags = cpuInfoText === null ? undefined : cpuFlagsLineExpression.exec(cpuInfoText)?.[1];
 
-  const flags = flagsLine?.[1];
-
-  if (flags === undefined)
-  {
-    return false;
-  }
-
-  return flags.trim().split(/\s+/u).includes('avx2');
+  return flags !== undefined && flags.trim().split(/\s+/u).includes('avx2');
 };
 
 type CompilerHost = {
@@ -156,23 +150,28 @@ export const findMacHostFault = (host: CompilerHost, commandText: CompilerComman
 };
 
 // The one route the compiler of a Mac takes, since no container runs it.
-export const pythonToMacRoute = (
-  python: PythonProbe,
-  commandText: CompilerCommandText,
-): BellResult<CompilerRouteNative> =>
+export const pythonToMacRoute = (params: {
+  python: PythonProbe;
+  commandText: CompilerCommandText;
+  // How the command goes on without a Python, as a sentence; null for one that has no such way.
+  otherWayText: string | null;
+}): BellResult<CompilerRouteNative> =>
 {
-  if (python.kind === 'found')
+  if (params.python.kind === 'found')
   {
-    return { success: true, value: { kind: 'native', pythonPath: python.executablePath } };
+    return { success: true, value: { kind: 'native', pythonPath: params.python.executablePath } };
   }
+
+  const installFix = `Install ${toolPythonText} as \`python3\`, then run \`${params.commandText}\` again.`;
 
   return {
     success: false,
     error: {
       code: 'host-unsupported',
-      message: `${commandText} runs the Rattle compiler with ${toolPythonText}, and ${formatPythonFault(python)}.`,
-      fix:
-        `Install ${toolPythonText} as \`python3\`, then run \`${commandText}\` again. Without --target, \`bell\` builds for x86-64 Linux in Docker and needs no Python.`,
+      message: `${params.commandText} runs the Rattle compiler with ${toolPythonText}, and ${
+        formatPythonFault(params.python)
+      }.`,
+      fix: params.otherWayText === null ? installFix : `${installFix} ${params.otherWayText}`,
     },
   };
 };
@@ -200,7 +199,7 @@ export const buildPythonUnusableError = (python: PythonUnusable, commandText: Co
 // Null when the CPU of an x86-64 Linux machine runs the Rattle compiler natively, else the error that says why not.
 export const findAvx2Fault = (cpuInfoText: string | null, commandText: CompilerCommandText): BellError | null =>
 {
-  if (cpuInfoText !== null && hasAvx2Flag(cpuInfoText))
+  if (hasAvx2Flag(cpuInfoText))
   {
     return null;
   }
@@ -212,4 +211,40 @@ export const findAvx2Fault = (cpuInfoText: string | null, commandText: CompilerC
     fix:
       `Run \`${commandText}\` on an x86-64 Linux machine with AVX2: a container shares the CPU of this machine, so it does not help.`,
   };
+};
+
+// Which published programs this machine runs. No container takes part, so an x86-64 one on another machine is no way.
+export const findProgramMachine = (host: CompilerHost, cpuInfoText: string | null): ProgramMachine =>
+{
+  if (isNativeCompilerHost(host))
+  {
+    return hasAvx2Flag(cpuInfoText)
+      ? { kind: 'runs', target: 'x86_64-linux' }
+      : { kind: 'runs-none', reason: 'this machine is x86-64 Linux without AVX2, which published programs need' };
+  }
+
+  switch (host.platform)
+  {
+    case 'darwin':
+      return host.arch === 'arm64'
+        ? { kind: 'runs', target: 'aarch64-darwin' }
+        : {
+          kind: 'runs-none',
+          // A Node.js for Intel names its own processor, whatever the one of the Mac is.
+          reason:
+            'this is a Mac with an Intel processor, or one with Apple silicon whose `bell` runs on a Node.js for Intel in place of one for arm64',
+        };
+    case 'linux':
+      return {
+        kind: 'runs-none',
+        reason: `this machine is Linux on ${host.arch}, and published programs for Linux run on x86-64 alone`,
+      };
+    case 'win32':
+      return { kind: 'runs-none', reason: 'this machine is Windows, for which there are no published programs' };
+    default:
+      return {
+        kind: 'runs-none',
+        reason: `this machine is ${host.platform}/${host.arch}, for which there are no published programs`,
+      };
+  }
 };

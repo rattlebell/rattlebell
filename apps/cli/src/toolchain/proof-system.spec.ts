@@ -1,9 +1,9 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { ProjectRun, ProofRun, ProofSystem } from '@rattlebell/proof-system/proof-system';
+import type { BuildRun, ProofRun, ProofSystem } from '@rattlebell/proof-system/proof-system';
 
 import type { CompilerCommandText, CompilerRoute } from './host.ts';
 
@@ -27,7 +27,7 @@ const containerRoute: CompilerRoute = {
 const specSecretEnv = { RATTLEBELL_TOKEN: 'secret-of-the-spec' };
 
 type SpecRun = {
-  run: ProjectRun;
+  run: BuildRun;
   reportedLines: string[];
 };
 
@@ -41,6 +41,7 @@ const setUpRun = async (): Promise<SpecRun> =>
 
   return {
     run: {
+      mode: 'development',
       project: {
         crates: [buildSpecCrate('app', { folderPath: crateFolderPath })],
         programs: noPackagePrograms,
@@ -66,7 +67,7 @@ const setUpRun = async (): Promise<SpecRun> =>
 };
 
 // A proof of the crate of setUpRun above geometry, a second crate of the same sources.
-const setUpProofRun = async (): Promise<ProofRun> =>
+const setUpProofRun = async (): Promise<ProofRun & BuildRun> =>
 {
   const { run } = await setUpRun();
   await mkdir(join(run.toolchain.folderPath, 'prove'));
@@ -355,8 +356,22 @@ describe('createRouteProofSystem on the container route', () =>
     expect(call).toContain(`--entrypoint /usr/bin/python3 ${compilerImage.reference} -I `);
     expect(call).not.toContain('secret-of-the-spec');
     expect(mounts).toEqual([
-      `type=bind,source=${run.toolchain.folderPath},target=${run.toolchain.folderPath},readonly`,
-      `type=bind,source=${run.workFolderPath},target=${run.workFolderPath}`,
+      `type=bind,source=${await realpath(run.toolchain.folderPath)},target=${run.toolchain.folderPath},readonly`,
+      `type=bind,source=${await realpath(run.workFolderPath)},target=${run.workFolderPath}`,
+    ]);
+  });
+
+  it('hands the tool in the container the option of a release build', async () =>
+  {
+    const { run, proofSystem, loadRunCalls } = await setUpContainerRun({
+      runScript: 'exit 0',
+      commandText: 'bell build --release',
+    });
+
+    getSpecValue(await proofSystem.buildProject({ ...run, mode: 'release' }));
+
+    expect(await loadRunCalls()).toEqual([
+      expect.stringContaining(` ${run.toolchain.folderPath}/cargo-rattle build --release `),
     ]);
   });
 

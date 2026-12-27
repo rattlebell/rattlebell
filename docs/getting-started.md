@@ -10,6 +10,8 @@ The commands that manage packages run wherever `bell` does. `bell build`, `bell 
 
 You install no compiler yourself: `bell` downloads the release your project pins when a command first needs it.
 
+To run a program someone published, such as `ratwc`, you need neither a project nor a compiler: `bell x ratwc notes.txt` downloads the file the platform proved and starts it. See [Published programs](/docs/published-programs).
+
 ## A first project
 
 1. [Install the CLI](/docs/install-the-cli), which gives you the command `bell`.
@@ -26,7 +28,7 @@ You install no compiler yourself: `bell` downloads the release your project pins
 
 4. Add a dependency with `bell add <name>`, which writes it to `rattlebell.json` and installs it. See [Dependencies](/docs/dependencies).
 5. Resolve all dependencies, write `rattlebell.lock`, and link each package into the project with `bell install`. A project without a dependency needs it too, since the lockfile holds the hashes of the compiler. See [Installing](/docs/installing) and [Lockfile](/docs/lockfile).
-6. Build the project and its dependencies with `bell build`. See [Building](/docs/building). In a project whose root file is `src/main.rt`, `bell run` also starts the program; see [Running](/docs/running).
+6. Build the project and its dependencies with `bell build`, and a program for production with `bell build --release`. See [Building](/docs/building). In a project whose root file is `src/main.rt`, `bell run` also starts the program; see [Running](/docs/running).
 7. Prove the contract with `bell prove --default-tactic`. It writes `proofs/Lib.antt`, which sets a tactic that tries every goal; without it, the goal of the contract above stays open. The first proof downloads the proof kit of the compiler and names its size before it starts. See [Proving](/docs/proving).
 8. Get the verdict on the project and its dependencies with `bell check`, which now accepts each package. See [Checking](/docs/checking).
 9. Log in to the registry with `bell login`. See [Logging in](/docs/logging-in).

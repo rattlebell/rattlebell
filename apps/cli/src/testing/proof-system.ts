@@ -8,10 +8,10 @@ import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type {
   BuildOutcome,
+  BuildRun,
   BuiltProgram,
   CrateAnswer,
   FunctionCounts,
-  ProjectRun,
   ProofRun,
   ProofSystem,
 } from '@rattlebell/proof-system/proof-system';
@@ -70,12 +70,12 @@ export type SpecProofSystem = {
   // What each command asked for, in order.
   starts: SpecProofSystemStart[];
   proofRuns: ProofRun[];
-  buildRuns: ProjectRun[];
+  buildRuns: BuildRun[];
 };
 
 type SpecProofSystemAnswers = {
   proveProject?: (run: ProofRun) => Promise<BellResult<{ crates: CrateAnswer[]; }>>;
-  buildProject?: (run: ProjectRun) => Promise<BellResult<BuildOutcome>>;
+  buildProject?: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
 };
 
 const refuseSpecRun = (): Promise<never> =>
@@ -88,7 +88,7 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
 {
   const starts: SpecProofSystemStart[] = [];
   const proofRuns: ProofRun[] = [];
-  const buildRuns: ProjectRun[] = [];
+  const buildRuns: BuildRun[] = [];
 
   const proofSystem: ProofSystem = {
     identity: specProofSystemIdentity,
@@ -133,7 +133,7 @@ export const specFunctionCounts: FunctionCounts = {
 
 // Leaves each program where the proof system does, below its work folder.
 export const buildSpecPrograms = async (
-  run: ProjectRun,
+  run: BuildRun,
   contentsByName: Record<string, string>,
 ): Promise<BellResult<BuildOutcome>> =>
 {
@@ -152,7 +152,7 @@ export const buildSpecPrograms = async (
 };
 
 // The one program of app, which its root file is.
-export const buildSpecProgram = (run: ProjectRun, content: string): Promise<BellResult<BuildOutcome>> =>
+export const buildSpecProgram = (run: BuildRun, content: string): Promise<BellResult<BuildOutcome>> =>
 {
   return buildSpecPrograms(run, { app: content });
 };

@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { PythonProbe } from './host.ts';
 
+import { getSpecError } from '../testing/bell-result.ts';
 import { SPEC_AVX2_CPU_INFO_TEXT, SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
 import {
   buildPythonUnusableError,
   findAvx2Fault,
   findMacHostFault,
+  findProgramMachine,
   formatPythonNotice,
   hostToCompilerRoute,
   isNativeCompilerHost,
@@ -130,10 +132,23 @@ describe('pythonToMacRoute', () =>
 
   it('takes the Python found', () =>
   {
-    expect(pythonToMacRoute(foundPython, commandText)).toEqual({
+    expect(pythonToMacRoute({ python: foundPython, commandText: commandText, otherWayText: null })).toEqual({
       success: true,
       value: { kind: 'native', pythonPath: '/opt/python/bin/python3.13' },
     });
+  });
+
+  it('names the way of the command without a Python behind the install, where it has one', () =>
+  {
+    const route = pythonToMacRoute({
+      python: missingPython,
+      commandText: commandText,
+      otherWayText: 'Leave out --target.',
+    });
+
+    expect(getSpecError(route).fix).toBe(
+      'Install Python 3.11 or later as `python3`, then run `bell run --target aarch64-darwin` again. Leave out --target.',
+    );
   });
 
   it.each([
@@ -141,14 +156,13 @@ describe('pythonToMacRoute', () =>
     { python: missingPython, fault: 'the PATH holds no `python3` that answers' },
   ])('refuses a Python $python.kind, since no container stands in for it', (testCase) =>
   {
-    expect(pythonToMacRoute(testCase.python, commandText)).toEqual({
+    expect(pythonToMacRoute({ python: testCase.python, commandText: commandText, otherWayText: null })).toEqual({
       success: false,
       error: {
         code: 'host-unsupported',
         message:
           `bell run --target aarch64-darwin runs the Rattle compiler with Python 3.11 or later, and ${testCase.fault}.`,
-        fix:
-          'Install Python 3.11 or later as `python3`, then run `bell run --target aarch64-darwin` again. Without --target, `bell` builds for x86-64 Linux in Docker and needs no Python.',
+        fix: 'Install Python 3.11 or later as `python3`, then run `bell run --target aarch64-darwin` again.',
       },
     });
   });
@@ -171,6 +185,63 @@ describe('a machine without a Python for the compiler', () =>
         'bell prove runs the Rattle compiler with Python 3.11 or later, or in Docker; the PATH holds no `python3` that answers, and Docker does not answer.',
       fix: 'Install Python 3.11 or later as `python3`, or install and start Docker, then run `bell prove` again.',
     });
+  });
+});
+
+describe('findProgramMachine', () =>
+{
+  it('runs the programs for x86-64 Linux on x86-64 Linux with AVX2', () =>
+  {
+    expect(findProgramMachine({ platform: 'linux', arch: 'x64' }, SPEC_AVX2_CPU_INFO_TEXT)).toEqual({
+      kind: 'runs',
+      target: 'x86_64-linux',
+    });
+  });
+
+  it('runs the programs for a Mac on Apple silicon, whose CPU nobody reads', () =>
+  {
+    expect(findProgramMachine({ platform: 'darwin', arch: 'arm64' }, null)).toEqual({
+      kind: 'runs',
+      target: 'aarch64-darwin',
+    });
+  });
+
+  it.each([
+    { title: 'x86-64 Linux without AVX2', cpuInfoText: SPEC_NO_AVX2_CPU_INFO_TEXT },
+    { title: 'x86-64 Linux whose CPU cannot be read', cpuInfoText: null },
+  ])('runs none on $title', (testCase) =>
+  {
+    expect(findProgramMachine({ platform: 'linux', arch: 'x64' }, testCase.cpuInfoText)).toEqual({
+      kind: 'runs-none',
+      reason: 'this machine is x86-64 Linux without AVX2, which published programs need',
+    });
+  });
+
+  it.each([
+    {
+      platform: 'linux',
+      arch: 'arm64',
+      reason: 'this machine is Linux on arm64, and published programs for Linux run on x86-64 alone',
+    },
+    {
+      platform: 'darwin',
+      arch: 'x64',
+      reason:
+        'this is a Mac with an Intel processor, or one with Apple silicon whose `bell` runs on a Node.js for Intel in place of one for arm64',
+    },
+    {
+      platform: 'win32',
+      arch: 'x64',
+      reason: 'this machine is Windows, for which there are no published programs',
+    },
+    {
+      platform: 'freebsd',
+      arch: 'x64',
+      reason: 'this machine is freebsd/x64, for which there are no published programs',
+    },
+  ])('runs none on $platform/$arch and says why', (testCase) =>
+  {
+    expect(findProgramMachine(testCase, null)).toEqual({ kind: 'runs-none', reason: testCase.reason });
   });
 });
 

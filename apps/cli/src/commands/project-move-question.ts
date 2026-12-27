@@ -14,12 +14,7 @@ import { loadProjectFilesToMove } from '../lib/project-files.ts';
 import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
 import { hasOldProjectFile } from '../resolve/project-move.ts';
 import { loadNewestPin } from './toolchain-entry.ts';
-import {
-  buildChangedProjectError,
-  buildUnconfirmedStepError,
-  formatUnconfirmingAnswer,
-  isYesAnswer,
-} from './unconfirmed-step.ts';
+import { buildChangedProjectError, confirmStep, isYesAnswer } from './unconfirmed-step.ts';
 
 const SHORT_COMMIT_LENGTH = 7;
 
@@ -114,21 +109,16 @@ export const confirmProjectMove = async (params: {
     return question;
   }
 
-  const answer = await params.askPerson(question.value);
+  const confirmed = await confirmStep({
+    askPerson: params.askPerson,
+    question: question.value,
+    isConfirming: (answer) => answer.trim() === '' || isYesAnswer(answer),
+    expectedAnswer: 'yes',
+    step: `the update of ${move.oldPin === null ? LOCKFILE_FILE_NAME : MANIFEST_FILE_NAME}`,
+    confirmation: 'Run `bell install` again at a terminal and answer the question with y.',
+  });
 
-  if (answer !== null && (answer.trim() === '' || isYesAnswer(answer)))
-  {
-    return { success: true, value: move };
-  }
-
-  return {
-    success: false,
-    error: buildUnconfirmedStepError({
-      step: `the update of ${move.oldPin === null ? LOCKFILE_FILE_NAME : MANIFEST_FILE_NAME}`,
-      cause: formatUnconfirmingAnswer(answer, 'yes'),
-      confirmation: 'Run `bell install` again at a terminal and answer the question with y.',
-    }),
-  };
+  return confirmed.success ? { success: true, value: move } : confirmed;
 };
 
 // null while the files still hold what the person confirmed the move of.

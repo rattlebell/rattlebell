@@ -17,7 +17,6 @@ import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
   buildSpecHttpDocument,
-  buildSpecIntegrity,
   buildSpecLockedHttpWithJson,
   buildSpecLockfile,
   buildSpecManifest,
@@ -39,6 +38,7 @@ import {
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { installingCommands, specTwoDependenciesManifest } from '../testing/installing-commands.ts';
+import { buildSpecIntegrity } from '../testing/package-documents.ts';
 import { installCommand } from './install.ts';
 
 vi.mock('../resolve/resolve.ts', async () =>

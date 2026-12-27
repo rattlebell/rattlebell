@@ -5,6 +5,7 @@ import { packageNameSchema } from '../names.ts';
 
 import type { RouteGroup } from './entry.ts';
 
+import { buildAccountBatchResultsSchema, buildAccountBatchSchema } from './account-batch.ts';
 import { issuedTokenSchema } from './tokens.ts';
 
 const WORKFLOW_FILE_MAX_LENGTH = 255;
@@ -35,7 +36,51 @@ export const trustedPublisherViewSchema = z.object({
 
 export type TrustedPublisherView = z.infer<typeof trustedPublisherViewSchema>;
 
+const accountTrustedPublisherSchema = trustedPublisherViewSchema.extend({
+  // A package nobody published yet can have trusted publishers too.
+  packageName: packageNameSchema,
+  // The last add of an equal publisher, which refreshed its names; createdAt while there was only one.
+  refreshedAt: z.iso.datetime(),
+});
+
+export type AccountTrustedPublisher = z.infer<typeof accountTrustedPublisherSchema>;
+
+// What an add trusts to publish, whatever the packages.
+const trustedPublisherTrustSchema = z.object({
+  repository: z.string().regex(repositoryExpression),
+  workflow: workflowFileSchema,
+  environment: z.string().trim().min(1).max(ENVIRONMENT_MAX_LENGTH).nullable().default(null),
+});
+
 export const trustedPublishingRoutes = {
+  // Every trusted publisher that acts for a scope the account manages. isComplete is false while the registry still
+  // prepares the list, which can then miss publishers.
+  listAccountTrustedPublishers: {
+    kind: 'json',
+    method: 'GET',
+    path: '/account/trusted-publishers',
+    accepts: ['session'],
+    request: z.object({}),
+    response: z.object({
+      isComplete: z.boolean(),
+      trustedPublishers: z.array(accountTrustedPublisherSchema),
+    }),
+  },
+  // Adds one trusted publisher to several packages, each as addTrustedPublisher adds it to one. A refusal that stands
+  // for all of them, such as organization-check-due or a repository GitHub does not show, fails the whole request.
+  addTrustedPublisherToPackages: {
+    kind: 'json',
+    method: 'POST',
+    path: '/account/trusted-publishers',
+    accepts: ['session'],
+    request: trustedPublisherTrustSchema.extend({ names: buildAccountBatchSchema(packageNameSchema) }),
+    response: z.object({
+      results: buildAccountBatchResultsSchema({
+        itemShape: { name: packageNameSchema },
+        addedShape: { trustedPublisher: trustedPublisherViewSchema },
+      }),
+    }),
+  },
   // The trusted publishers of the package that act for a scope of the session's account.
   listTrustedPublishers: {
     kind: 'json',
@@ -45,18 +90,14 @@ export const trustedPublishingRoutes = {
     request: z.object({ name: packageNameSchema }),
     response: z.object({ trustedPublishers: z.array(trustedPublisherViewSchema) }),
   },
-  // Adding an equal publisher again, of the same repository id, workflow, and environment, refreshes its names.
+  // Adding an equal publisher again, of the same repository id, workflow, and environment, refreshes its names. Every
+  // add needs a check of the organizations within ORGANIZATION_CHECK_LIFETIME_HOURS, else organization-check-due.
   addTrustedPublisher: {
     kind: 'json',
     method: 'POST',
     path: '/packages/:name/trusted-publishers',
     accepts: ['session'],
-    request: z.object({
-      name: packageNameSchema,
-      repository: z.string().regex(repositoryExpression),
-      workflow: workflowFileSchema,
-      environment: z.string().trim().min(1).max(ENVIRONMENT_MAX_LENGTH).nullable().default(null),
-    }),
+    request: trustedPublisherTrustSchema.extend({ name: packageNameSchema }),
     response: z.object({ trustedPublisher: trustedPublisherViewSchema }),
   },
   removeTrustedPublisher: {

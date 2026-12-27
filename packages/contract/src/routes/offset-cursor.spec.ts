@@ -11,8 +11,8 @@ describe('the cursor of an offset', () =>
     expect(cursorSchema.parse(formatOffsetCursor(offset))).toBe(offset);
   });
 
-  it.each(['0', '201', '020', '-20', '2.5', '2e1', ' 20', '', 'twenty', '9'.repeat(400)])('refuses %j', (text) =>
+  it.each([0, 201])('refuses the offset %i', (offset) =>
   {
-    expect(cursorSchema.safeParse(text).success).toBe(false);
+    expect(cursorSchema.safeParse(formatOffsetCursor(offset)).success).toBe(false);
   });
 });

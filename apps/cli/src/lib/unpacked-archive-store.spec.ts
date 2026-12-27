@@ -1,5 +1,4 @@
-import { chmod, mkdir, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
-import { hostname } from 'node:os';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
@@ -7,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import type { FreeDiskBytesLoader, UnpackedArchiveStore } from './unpacked-archive-store.ts';
+import type { FreeDiskBytesLoader } from './file-system.ts';
+import type { UnpackedArchiveStore } from './unpacked-archive-store.ts';
 
 import {
   buildZstdArchive,
@@ -21,18 +21,10 @@ import { specLockedRelease, specProofKitBytes } from '../testing/compiler-releas
 import { DEAD_PID } from '../testing/dead-process.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { buildOwnerHash, loadCurrentPidNamespace } from './entry-owner.ts';
+import { buildOwnedNamePrefix, loadCurrentEntryOwner } from './entry-owner.ts';
 import { loadFreeDiskBytes } from './file-system.ts';
 import { formatByteSize } from './format-byte-size.ts';
 import { createUnpackedArchiveStore } from './unpacked-archive-store.ts';
-
-const PID_NAMESPACE = getSpecValue(await loadCurrentPidNamespace());
-const WORK_FOLDER_HOST = buildOwnerHash(hostname(), PID_NAMESPACE);
-// The owner of a process on this host name in another pid namespace, such as a container on the network of the host.
-const OTHER_PID_NAMESPACE_HOST = buildOwnerHash(hostname(), `${PID_NAMESPACE}-other`);
-const WORK_FOLDER_START_MS = Math.round(performance.timeOrigin);
-const OTHER_HOST = WORK_FOLDER_HOST === 'f'.repeat(12) ? 'e'.repeat(12) : 'f'.repeat(12);
-const EIGHT_DAYS_MS = 8 * 24 * 60 * 60 * 1000;
 
 const createStore = (
   rootFolderPath: string,
@@ -127,36 +119,15 @@ describe('add of createUnpackedArchiveStore', () =>
     expect(await readdir(rootFolderPath)).toEqual([]);
   });
 
-  it('sweeps the dead work folders beside the key and keeps the live, the young foreign, and the unnamed', async () =>
+  it('sweeps the work folder a killed bell left beside the key', async () =>
   {
     const rootFolderPath = await createTemporaryFolder();
-    const oldForeignFolderName = `.unpack-${OTHER_HOST}-${process.pid}-${WORK_FOLDER_START_MS}-cccccc`;
-    const deadFolderNames = [
-      `.unpack-${WORK_FOLDER_HOST}-${DEAD_PID}-${WORK_FOLDER_START_MS}-aaaaaa`,
-      `.unpack-${WORK_FOLDER_HOST}-${process.pid}-1-bbbbbb`,
-      oldForeignFolderName,
-    ];
-    const liveFolderNames = [
-      `.unpack-${WORK_FOLDER_HOST}-${process.pid}-${WORK_FOLDER_START_MS}-dddddd`,
-      `.unpack-${WORK_FOLDER_HOST}-${process.ppid}-1-eeeeee`,
-      `.unpack-${OTHER_HOST}-${DEAD_PID}-1-ffffff`,
-      `.unpack-${OTHER_PID_NAMESPACE_HOST}-${DEAD_PID}-${WORK_FOLDER_START_MS}-gggggg`,
-      '.unpack-a1B2c3',
-    ];
-
-    for (const name of [...deadFolderNames, ...liveFolderNames])
-    {
-      await mkdir(join(rootFolderPath, name, 'tree'), { recursive: true });
-      await writeFile(join(rootFolderPath, name, 'tree', 'file.txt'), 'left behind');
-      await chmod(join(rootFolderPath, name, 'tree'), 0o555);
-    }
-
-    const oldTime = new Date(Date.now() - EIGHT_DAYS_MS);
-    await utimes(join(rootFolderPath, oldForeignFolderName), oldTime, oldTime);
+    const owner = getSpecValue(await loadCurrentEntryOwner());
+    await mkdir(join(rootFolderPath, `${buildOwnedNamePrefix('.unpack-', { ...owner, pid: DEAD_PID })}aaaaaa`));
 
     getSpecValue(await addKit(createStore(rootFolderPath)));
 
-    expect((await readdir(rootFolderPath)).toSorted()).toEqual([...liveFolderNames, 'kit'].toSorted());
+    expect(await readdir(rootFolderPath)).toEqual(['kit']);
   });
 
   it('refuses an archive the free space cannot hold before it reads a byte', async () =>

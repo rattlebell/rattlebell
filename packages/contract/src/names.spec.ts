@@ -8,6 +8,7 @@ import {
   formatPackageVersionDisplayName,
   getPackageScope,
   getRootProgramName,
+  getUnpublishedPackageScope,
   githubLoginToScope,
   libraryCrateNameSchema,
   listPackageEntries,
@@ -226,6 +227,21 @@ describe('findFreeCrateName', () =>
   ])('answers %s', (_title, takenNames, name) =>
   {
     expect(findFreeCrateName('verdict', new Set(takenNames))).toBe(name);
+  });
+});
+
+describe('getUnpublishedPackageScope', () =>
+{
+  it.each([
+    { name: 'acme__http', repositoryOwnerLogin: 'my-org', scope: 'acme' },
+    { name: 'acme__http', repositoryOwnerLogin: '0xabc', scope: 'acme' },
+    { name: 'ratgrep', repositoryOwnerLogin: 'my-org', scope: 'my_org' },
+    { name: 'ratgrep', repositoryOwnerLogin: '0xabc', scope: null },
+  ])('is $scope for $name in a repository of $repositoryOwnerLogin', (testCase) =>
+  {
+    const name = packageNameSchema.parse(testCase.name);
+
+    expect(getUnpublishedPackageScope(name, testCase.repositoryOwnerLogin)).toBe(testCase.scope);
   });
 });
 

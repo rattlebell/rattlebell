@@ -20,15 +20,16 @@ import { rangeSchema } from '@rattlebell/contract/versions';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   addListedProofKit,
-  buildMacToolchainNotListedError,
   findListedMacToolchain,
   findLockedMacToolchain,
   findLockedToolchain,
+  findMacBuildToolchain,
   findNewestMacToolchainPin,
   formatArchiveText,
   listPinnableToolchains,
   lockListedToolchain,
   lockToolchains,
+  toLockedToolchain,
 } from './toolchain-lock.ts';
 
 const olderCompiler = buildSpecFoundationCompiler('0.1.0-preview.2', 'a'.repeat(40));
@@ -259,21 +260,31 @@ describe('the toolchain of a Mac', () =>
     expect(findNewestMacToolchainPin(testCase.toolchains)).toBe(testCase.newestPin);
   });
 
-  it('names the newest release that has one where the pinned one has none', () =>
+  it.each([
+    {
+      title: 'the one of the very release that proved the version, also beside a newer one',
+      toolchains: [newerMac, olderMac],
+      chosen: olderMac,
+    },
+    {
+      title: 'the newest one where that release has none, also without its toolchain for x86-64 Linux',
+      toolchains: [
+        buildSpecListed(olderCompiler),
+        buildSpecListed(toMac(buildSpecFoundationCompiler('0.1.0-preview.1')), null),
+        newerMac,
+      ],
+      chosen: newerMac,
+    },
+  ])('builds a published version with $title', (testCase) =>
   {
-    const toolchains = [buildSpecListed(newerCompiler), buildSpecListed(olderCompiler), olderMac];
+    expect(findMacBuildToolchain(testCase.toolchains, olderCompiler)).toEqual(toLockedToolchain(testCase.chosen));
+  });
 
-    expect(buildMacToolchainNotListedError(toolchains, newerCompiler)).toEqual({
-      code: 'toolchain-not-found',
-      message: 'The registry lists no toolchain of Rattle Foundation 0.1.0-preview.3 for macOS on Apple silicon.',
-      fix:
-        'Leave out --target to build for x86-64 Linux, which a Mac does in Docker. The newest release with one is rattle-foundation@0.1.0-preview.2: `bell toolchain install --target aarch64-darwin rattle-foundation@0.1.0-preview.2` pins it.',
-    });
-    expect(buildMacToolchainNotListedError([buildSpecListed(newerCompiler)], null)).toEqual({
-      code: 'toolchain-not-found',
-      message: 'The registry lists no toolchain for macOS on Apple silicon.',
-      fix: 'Leave out --target to build for x86-64 Linux, which a Mac does in Docker.',
-    });
+  it('builds no published version while none is listed', () =>
+  {
+    const toolchains = [buildSpecListed(olderCompiler), buildSpecBuilt(toMac(olderCompiler))];
+
+    expect(findMacBuildToolchain(toolchains, olderCompiler)).toBeNull();
   });
 
   it('is named with its target, unlike the one of every proof', () =>

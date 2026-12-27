@@ -14,6 +14,8 @@ import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
 import type { CompilerStore } from './lib/compiler-store.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
+import type { ProgramApprovals } from './lib/program-approvals.ts';
+import type { ProgramStore } from './lib/program-store.ts';
 import type { PackageStore } from './lib/store.ts';
 import type { Block, OutputReader } from './output/blocks.ts';
 import type { ErrorView } from './output/error-view.ts';
@@ -45,7 +47,7 @@ export type CommandEventCompilerOutput = {
   line: string;
 };
 
-// A line of the program bell run started, under --json alone: else the program writes to the streams of bell itself.
+// A line of the program bell run or bell x started, under --json alone: else the program writes to the streams of bell itself.
 type CommandEventProgramOutput = {
   kind: 'program-output';
   stream: 'stdout' | 'stderr';
@@ -102,6 +104,8 @@ export type CommandContext = {
   credentials: CredentialsStore;
   store: PackageStore;
   compilers: CompilerStore;
+  programs: ProgramStore;
+  approvals: ProgramApprovals;
   // The proof system as it runs on the route; commandText is the command an error of the route runs again.
   buildProofSystem: (params: { route: CompilerRoute; commandText: CompilerCommandText; }) => ProofSystem;
   // The machine bell runs on, for the check whether it runs the Rattle compiler.
@@ -197,7 +201,7 @@ export const listCommandNames = (entry: { name: string; description: { alias: st
   return [entry.name, ...listCommandAliases(entry)];
 };
 
-// The answer to every argument error of bell, from the parse of main.ts and from a command that reads its positionals.
+// The answer to every argument error of bell, from command-line.ts and from a command that reads its positionals.
 export const buildInvalidArgumentsError = (
   command: { name: string; description: { usage: string; }; },
   message: string,
@@ -222,7 +226,7 @@ export const toCommandEntry = <TName extends string, TOptions extends CommandOpt
     context: CommandContext,
   ): Promise<BellResult<CommandOutput>> =>
   {
-    // main.ts parsed the values with the options of params.description, the options TOptions describes.
+    // command-line.ts parsed the values with the options of params.description, the options TOptions describes.
     const options = input.options as CommandOptionValues<TOptions>;
     const outcome = await params.implementation.run({ options: options, positionals: input.positionals }, context);
 

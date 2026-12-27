@@ -1,18 +1,16 @@
 import type { CompilerPin } from '@rattlebell/contract/compilers';
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import path from 'node:path';
 
-import { toArchiveStream } from '@rattlebell/archive/archive-stream';
-import { findPackageEntry, formatPackageDisplayName, listPackageEntries } from '@rattlebell/contract/names';
+import { findPackageEntry, listPackageEntries } from '@rattlebell/contract/names';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
-import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { PackageStore } from '../lib/store.ts';
 import type { OutputReader, StatusRow } from '../output/blocks.ts';
@@ -27,11 +25,11 @@ import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from '../resolve/resolve.ts';
 import type { LoadToolchains } from './toolchain-entry.ts';
 
-import { startCountedActivity } from '../lib/counted-activity.ts';
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
 import { saveCrateLinks } from '../lib/links.ts';
 import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { validateFrozenLockfile } from '../lib/lockfile.ts';
+import { downloadMissingTarballs } from '../lib/package-downloads.ts';
 import { loadProjectFiles, loadProjectFilesToMove, updateProjectFiles } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadLocalPackages } from '../lib/project.ts';
 import { buildNext, buildStatusRow } from '../output/blocks.ts';
@@ -94,8 +92,6 @@ type InstallInputs = InstallFiles & {
 };
 
 type InstallPlan = ProjectFilesPlan & Pick<Resolution, 'passedOver' | 'releaseAgeHold'>;
-
-const TARBALL_FETCH_CONCURRENCY = 8;
 
 const planFrozenInstall = (inputs: InstallInputs): BellResult<InstallPlan> =>
 {
@@ -234,105 +230,6 @@ export const planResolvedInstall = async (params: {
       releaseAgeHold: resolution.value.releaseAgeHold,
     },
   };
-};
-
-// A version the store holds under another integrity counts as missing: its archive is not the one the lockfile pins.
-const findMissingTarballs = async (params: {
-  store: PackageStore;
-  lockfile: LockfileFormat2;
-}): Promise<LockedRegistryVersion[]> =>
-{
-  const references = listLockedRegistryVersions(params.lockfile);
-
-  const stored = await Promise.all(references.map((reference) =>
-  {
-    return params.store.has(reference);
-  }));
-
-  return references.filter((_, index) =>
-  {
-    return stored[index] !== true;
-  });
-};
-
-const fetchTarballIntoStore = async (params: {
-  context: CommandContext;
-  tarball: LockedRegistryVersion;
-}): Promise<BellResult<null>> =>
-{
-  const answer = await params.context.registry.fetchTarball({
-    name: params.tarball.name,
-    version: params.tarball.version,
-  });
-
-  if (!answer.success)
-  {
-    return answer;
-  }
-
-  const archive = toArchiveStream({
-    response: answer.value,
-    archiveText: `the tarball of ${formatPackageDisplayName(params.tarball.name)}@${params.tarball.version}`,
-  });
-
-  if (!archive.success)
-  {
-    return archive;
-  }
-
-  const added = await params.context.store.add({
-    name: params.tarball.name,
-    version: params.tarball.version,
-    archive: archive.value,
-    expectedIntegrity: params.tarball.integrity,
-  });
-
-  if (!added.success)
-  {
-    return added;
-  }
-
-  return { success: true, value: null };
-};
-
-// After the first failure no item starts; the running ones are awaited, and the first failure is the answer.
-const runEachUntilFirstFailure = async <TItem>(params: {
-  items: TItem[];
-  concurrency: number;
-  runItem: (item: TItem) => Promise<BellResult<null>>;
-}): Promise<BellResult<null>> =>
-{
-  const pending = params.items.values();
-  const outcome: { firstFailure: BellError | null; } = { firstFailure: null };
-
-  const runWorker = async (): Promise<void> =>
-  {
-    for (const item of pending)
-    {
-      if (outcome.firstFailure !== null)
-      {
-        return;
-      }
-
-      const itemOutcome = await params.runItem(item);
-
-      if (!itemOutcome.success && outcome.firstFailure === null)
-      {
-        outcome.firstFailure = itemOutcome.error;
-      }
-    }
-  };
-
-  const workerCount = Math.min(params.concurrency, params.items.length);
-
-  await Promise.all(Array.from({ length: workerCount }, runWorker));
-
-  if (outcome.firstFailure !== null)
-  {
-    return { success: false, error: outcome.firstFailure };
-  }
-
-  return { success: true, value: null };
 };
 
 const getLinkTargetFolderPath = (params: {
@@ -543,32 +440,14 @@ export const installProject = async (params: {
     params.context.report({ kind: 'notice', text: lostMacToolchain });
   }
 
-  const missingTarballs = await findMissingTarballs({ store: params.context.store, lockfile: plan.lockfile });
-  const countDownloadedTarball = startCountedActivity({
-    report: params.context.report,
-    label: 'Downloading',
-    total: missingTarballs.length,
+  const downloaded = await downloadMissingTarballs({
+    context: params.context,
+    versions: listLockedRegistryVersions(plan.lockfile),
   });
 
-  const fetched = await runEachUntilFirstFailure({
-    items: missingTarballs,
-    concurrency: TARBALL_FETCH_CONCURRENCY,
-    runItem: async (tarball) =>
-    {
-      const added = await fetchTarballIntoStore({ context: params.context, tarball: tarball });
-
-      if (added.success)
-      {
-        countDownloadedTarball();
-      }
-
-      return added;
-    },
-  });
-
-  if (!fetched.success)
+  if (!downloaded.success)
   {
-    return fetched;
+    return downloaded;
   }
 
   params.context.report({ kind: 'activity', label: 'Linking packages', progress: null });
@@ -596,7 +475,7 @@ export const installProject = async (params: {
       result: {
         packages: plan.lockfile.packages,
         lockfileChanged: lockfileChanged,
-        downloaded: missingTarballs.map((tarball) => tarball.name),
+        downloaded: downloaded.value.map((tarball) => tarball.name),
         links: linked.value,
         yanks: { yanked: plan.report.yanked, unchecked: plan.report.unchecked },
         platform: { unsafe: plan.report.unsafe },

@@ -83,6 +83,17 @@ export const loadProjectToolchainEntry = async (params: {
   });
 };
 
+// The fix of a command with --target where the registry lists no toolchain for a Mac.
+const formatMacToolchainFix = (toolchains: ListedToolchain[]): string =>
+{
+  const dockerFix = 'Leave out --target to build for x86-64 Linux, which a Mac does in Docker.';
+  const newestPin = findNewestMacToolchainPin(toolchains);
+
+  return newestPin === null
+    ? dockerFix
+    : `${dockerFix} The newest release with one is ${newestPin}: \`bell toolchain install --target aarch64-darwin ${newestPin}\` pins it.`;
+};
+
 type MacToolchainEntryParams = {
   // The one the project pins.
   compiler: CompilerIdentity;
@@ -113,7 +124,10 @@ export const loadMacToolchainEntry = async (
   const listed = findListedMacToolchain(toolchains.value, params.compiler);
 
   return listed === null
-    ? { success: false, error: buildMacToolchainNotListedError(toolchains.value, params.compiler) }
+    ? {
+      success: false,
+      error: buildMacToolchainNotListedError(params.compiler, formatMacToolchainFix(toolchains.value)),
+    }
     : { success: true, value: toLockedToolchain(listed) };
 };
 
@@ -174,6 +188,6 @@ export const loadNewestMacPin = async (loadToolchains: LoadToolchains): Promise<
   const pin = findNewestMacToolchainPin(toolchains.value);
 
   return pin === null
-    ? { success: false, error: buildMacToolchainNotListedError(toolchains.value, null) }
+    ? { success: false, error: buildMacToolchainNotListedError(null, formatMacToolchainFix(toolchains.value)) }
     : { success: true, value: pin };
 };

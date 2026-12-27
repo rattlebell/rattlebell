@@ -6,7 +6,11 @@ export const WEB_LOGIN_PATH = '/login';
 
 export const WEB_ACCOUNT_PATH = '/account';
 
-// A refused claim redirects to this path, with the error parameter holding a BellError code.
+// The page of the organizations of an account, which leads to GitHub for a check of them.
+export const WEB_ORGANIZATIONS_PATH = '/account/organizations';
+
+// The page a check started by startOrganizationClaim returns to; the website leads it on to WEB_ORGANIZATIONS_PATH.
+/** @deprecated Replaced by WEB_ORGANIZATIONS_PATH. */
 export const WEB_CLAIM_PATH = '/account/claim';
 
 // The verification URL of a device login is the public origin, this path, and the user code parameter.

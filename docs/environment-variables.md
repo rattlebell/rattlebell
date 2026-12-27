@@ -20,7 +20,7 @@ The registry, when `--registry` is left out. With neither set, `bell` uses `http
 
 ## RATTLEBELL_HOME
 
-The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. A relative path counts from the folder the command runs in. Installed toolchains live under `<RATTLEBELL_HOME>/compilers/`, and the [install with curl](/docs/install-the-cli#curl) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
+The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. A relative path counts from the folder the command runs in. Installed toolchains live under `<RATTLEBELL_HOME>/compilers/`, the programs of [bell x](/docs/published-programs) under `<RATTLEBELL_HOME>/programs/`, and the [install with curl](/docs/install-the-cli#curl) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
 
 ## RATTLEBELL_ANIMATION
 
@@ -44,7 +44,7 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 | `NO_COLOR` | Takes every color `bell` prints; each state keeps its sign, such as `✓` or `✗`.                                                                        |
 | `TERM`     | Set to `dumb`: a terminal gets plain lines.                                                                                                            |
 
-`bell build`, `bell run`, `bell check`, and `bell prove` look for `python3` and `docker` on the `PATH`. The compiler they start gets the `PATH` and no other variable of your shell; see [Where the compiler runs](/docs/building#where-the-compiler-runs). The program `bell run` starts gets the variables of your shell, but none whose name starts with `RATTLEBELL_`; see [Running](/docs/running#variables-of-the-program).
+`bell build`, `bell run`, `bell check`, and `bell prove` look for `python3` and `docker` on the `PATH`. The compiler they start gets the `PATH` and no other variable of your shell; see [Where the compiler runs](/docs/building#where-the-compiler-runs). The program `bell run` or `bell x` starts gets the variables of your shell, but none whose name starts with `RATTLEBELL_`; see [Running](/docs/running#variables-of-the-program).
 
 ## Variables of GitHub Actions
 

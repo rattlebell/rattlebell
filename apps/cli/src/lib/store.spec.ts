@@ -566,6 +566,7 @@ describe('the work folders of a project', () =>
     const workFolderPath = await store.runInProjectWorkFolder({
       projectFolderPath: projectFolderPath,
       name: name,
+      commandText: `bell ${name}`,
       run: (folderPath) => Promise.resolve({ success: true, value: folderPath }),
     });
 
@@ -598,7 +599,7 @@ describe('the work folders of a project', () =>
     expect(await loadPermissionBits(join(testFolderPath, 'store', '.work'))).toBe(0o700);
   });
 
-  it('refuses a second run of the command in the project, and names the process and the claim of the first', async () =>
+  it('refuses a second run in the work folder, and names the process, the claim, and the refused command', async () =>
   {
     const store = createPackageStore(join(testFolderPath, 'store'));
     const projectFolderPath = await createProjectFolder('project');
@@ -607,6 +608,7 @@ describe('the work folders of a project', () =>
     const outcome = await store.runInProjectWorkFolder({
       projectFolderPath: projectFolderPath,
       name: 'build',
+      commandText: 'bell build',
       run: async (workFolderPath) =>
       {
         const names = await readdir(dirname(workFolderPath));
@@ -615,6 +617,7 @@ describe('the work folders of a project', () =>
           await store.runInProjectWorkFolder({
             projectFolderPath: projectFolderPath,
             name: 'build',
+            commandText: 'bell run --release',
             run: secondRun,
           }),
         );
@@ -622,9 +625,10 @@ describe('the work folders of a project', () =>
         expect(error).toEqual({
           code: 'project-busy',
           message: `Another \`bell build\` works on this project, the process ${process.pid}.`,
-          fix: `Wait until it has ended, then run \`bell build\` again. If no such run exists any more, delete ${
-            join(dirname(workFolderPath), claimFileName)
-          }, then run it again.`,
+          fix:
+            `Wait until it has ended, then run \`bell run --release\` again. If no such run exists any more, delete ${
+              join(dirname(workFolderPath), claimFileName)
+            }, then run it again.`,
         });
         expect(await readdir(dirname(workFolderPath))).toEqual(names);
 
@@ -646,6 +650,7 @@ describe('the work folders of a project', () =>
     const outcome = await store.runInProjectWorkFolder({
       projectFolderPath: join(testFolderPath, 'project'),
       name: 'prove',
+      commandText: 'bell prove',
       run: () => Promise.resolve({ success: true, value: null }),
     });
 
@@ -657,7 +662,11 @@ describe('the work folders of a project', () =>
   it('names the command whose build for a Mac works on the project', async () =>
   {
     const store = createPackageStore(join(testFolderPath, 'store'));
-    const params = { projectFolderPath: await createProjectFolder('project'), name: 'build-aarch64-darwin' } as const;
+    const params = {
+      projectFolderPath: await createProjectFolder('project'),
+      name: 'build-aarch64-darwin',
+      commandText: 'bell run --target aarch64-darwin',
+    } as const;
 
     const outcome = await store.runInProjectWorkFolder({
       ...params,
@@ -683,11 +692,13 @@ describe('the work folders of a project', () =>
     const outcome = await store.runInProjectWorkFolder({
       projectFolderPath: projectFolderPath,
       name: 'build',
+      commandText: 'bell build',
       run: () =>
       {
         return store.runInProjectWorkFolder({
           projectFolderPath: projectFolderPath,
           name: 'prove',
+          commandText: 'bell prove',
           run: () => Promise.resolve({ success: true, value: 'proved beside the build' }),
         });
       },
@@ -706,6 +717,7 @@ describe('the work folders of a project', () =>
       await store.runInProjectWorkFolder({
         projectFolderPath: projectFolderPath,
         name: 'build',
+        commandText: 'bell build',
         run: () => Promise.resolve({ success: false, error: failure }),
       }),
     ).toEqual({ success: false, error: failure });
@@ -713,6 +725,7 @@ describe('the work folders of a project', () =>
       store.runInProjectWorkFolder({
         projectFolderPath: projectFolderPath,
         name: 'build',
+        commandText: 'bell build',
         run: () => Promise.reject(new Error('a bug')),
       }),
     ).rejects.toThrow('a bug');

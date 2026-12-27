@@ -368,6 +368,9 @@ describe('openBuildRun for a Mac', () =>
 
     expect(error.code).toBe('host-unsupported');
     expect(error.message).toContain('is Python 3.10.12');
+    expect(error.fix).toBe(
+      'Install Python 3.11 or later as `python3`, then run `bell build --target aarch64-darwin` again. Without --target, `bell` builds for x86-64 Linux in Docker and needs no Python.',
+    );
     expect(fakeRegistry.requests).toEqual([]);
   });
 });

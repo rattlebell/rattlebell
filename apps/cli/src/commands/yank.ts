@@ -1,10 +1,11 @@
 import type { YankedVersion } from '@rattlebell/contract/package-document';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
+import { formatPackageArgument } from '../lib/package-arguments.ts';
 import { runPublishedVersionCommand } from '../lib/published-version-command.ts';
 import { buildAside, buildStatus } from '../output/blocks.ts';
 
@@ -34,7 +35,7 @@ export const yankCommand: Command<'yank', YankResult> = {
       usage: commandCatalogue.yank.usage,
       formatCommandLine: (argument) =>
       {
-        return `bell yank ${formatPackageDisplayName(argument.name)}@${argument.version} --message <message>`;
+        return `bell yank ${formatPackageArgument(argument.name, argument.version)} --message <message>`;
       },
       context: context,
       callRegistry: (argument) =>

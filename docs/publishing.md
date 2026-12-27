@@ -69,6 +69,7 @@ A package is at most 50 MB compressed, at most 250 MB unpacked, and holds at mos
 
 - A project with an entry in `failedProofDependencies` is refused with `version-not-accepted`; see [Platform checks](/docs/platform-checks#publishing-with-unsafe-dependencies).
 - A manifest with `"private": true` is refused: a private package is never published. One with `"private": false` publishes, and the packed `rattlebell.json` leaves the key out. See [Manifest](/docs/manifest#private).
+- A `readme` that names a file the package does not carry, or one that is no Markdown file, is refused with `invalid-manifest`. See [Manifest](/docs/manifest#readme).
 - A path dependency without a range is refused. One that names a range, such as `{ "path": "../strings", "version": "^2.1.0" }`, is published as that range, once its folder holds a version the range takes; see [Dependencies](/docs/dependencies). `--dry-run` packs the same bytes a publish sends.
 - Each dependency must have a published version that satisfies its range and is not [yanked](/docs/unpublishing#yanking).
 - A version number is never used again, even after the version was [unpublished](/docs/unpublishing). To publish a change, raise `version` in [rattlebell.json](/docs/manifest) with `bell version`.

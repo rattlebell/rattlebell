@@ -90,13 +90,14 @@ const formatListeningLine = (name: PackageName, port: RelayedPort): string =>
   return `${formatPackageDisplayName(name)} listens on http://127.0.0.1:${port.hostPort}${takenText}`;
 };
 
-// Runs the program in the folder of its project to its end, with the environment of the shell but no variable of bell.
+// Runs the program to its end, in the folder of its project or, for a published program, the one the person stands in.
+// It gets the environment of the shell but no variable of bell.
 export const runBuiltProgram = async (params: {
   context: CommandContext;
   commandText: CompilerCommandText;
   route: ProgramRoute;
   project: { folderPath: string; name: PackageName; };
-  // Of the build that left the program.
+  // The one the program was built for, on this machine or by the registry.
   target: CompilerTarget;
   programPath: string;
   programArguments: string[];

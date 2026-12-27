@@ -108,21 +108,14 @@ export const formatToolchainChoiceFix = (toolchains: ListedToolchain[]): string 
 };
 
 // For a compiler the registry lists none of for a Mac; null where it lists no toolchain for a Mac at all.
-export const buildMacToolchainNotListedError = (
-  toolchains: ListedToolchain[],
-  compiler: CompilerIdentity | null,
-): BellError =>
+export const buildMacToolchainNotListedError = (compiler: CompilerIdentity | null, fix: string): BellError =>
 {
-  const newestPin = findNewestMacToolchainPin(toolchains);
   const pinText = compiler === null ? '' : ` of ${formatCompilerText(compiler)}`;
-  const otherReleaseText = newestPin === null
-    ? ''
-    : ` The newest release with one is ${newestPin}: \`bell toolchain install --target aarch64-darwin ${newestPin}\` pins it.`;
 
   return {
     code: 'toolchain-not-found',
     message: `The registry lists no toolchain${pinText} for ${compilerTargetTexts['aarch64-darwin']}.`,
-    fix: `Leave out --target to build for x86-64 Linux, which a Mac does in Docker.${otherReleaseText}`,
+    fix: fix,
   };
 };
 
@@ -168,6 +161,20 @@ export const lockToolchains = (
 export const toLockedToolchain = (toolchain: ImportedToolchain): LockedCompilerToolchain =>
 {
   return { compiler: toolchain.compiler, ...getToolchainIntegrities(toolchain) };
+};
+
+// The toolchain that builds a published version on a Mac. The very release that proved it is known to accept its source,
+// so a newer one stands in only where that one has none for a Mac.
+export const findMacBuildToolchain = (
+  toolchains: ListedToolchain[],
+  provedWith: CompilerIdentity,
+): LockedCompilerToolchain | null =>
+{
+  // Not findNewestMacToolchainPin: nothing here locks a toolchain of x86-64 Linux beside it.
+  const toolchain = findListedMacToolchain(toolchains, provedWith)
+    ?? findNewestInstallableToolchain(toolchains, 'aarch64-darwin');
+
+  return toolchain === null ? null : toLockedToolchain(toolchain);
 };
 
 // The entry a lockfile takes for the pin from the list of the registry.

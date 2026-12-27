@@ -97,7 +97,7 @@ export const buildRunRefusedError = (params: {
 {
   return {
     // docs/errors.md names a container Docker did not start for bell build as build-failed.
-    code: params.commandText === 'bell build' ? 'build-failed' : 'docker-run-failed',
+    code: params.commandText.startsWith('bell build') ? 'build-failed' : 'docker-run-failed',
     message:
       `Docker could not run ${params.subject} in the container: docker run exited with the code ${params.exitCode}.`,
     fix:

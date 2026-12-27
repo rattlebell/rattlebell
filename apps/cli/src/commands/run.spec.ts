@@ -23,7 +23,10 @@ import { runCommand } from './run.ts';
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
-const INPUT = { options: { bin: null, target: null }, positionals: [] };
+const INPUT = { options: { release: false, bin: null, target: null }, positionals: [] };
+const RELEASE_INPUT = { options: { release: true, bin: null, target: null }, positionals: [] };
+const SERVE_INPUT = { options: { release: false, bin: 'serve', target: null }, positionals: [] };
+const MAC_INPUT = { options: { release: false, bin: null, target: 'aarch64-darwin' }, positionals: [] };
 
 // A project whose build leaves the shell script as its program.
 const setUpSpecProgram = (
@@ -69,10 +72,14 @@ exit 3`);
       await runCommand.run({ ...INPUT, positionals: ['a b', '--help'] }, project.context),
     );
 
-    expect(result).toEqual({ outputPath: outputPath, exitStatus: 3 });
+    expect(result).toEqual({ mode: 'development', outputPath: outputPath, exitStatus: 3 });
     expect(runCommand.exitStatus?.(result)).toBe(3);
     expect(drawSpecResult(runCommand, result)).toEqual({ person: '', plain: '' });
-    expect(project.reportedEvents[0]).toEqual({ kind: 'activity', label: 'Compiling app', progress: null });
+    expect(project.reportedEvents[0]).toEqual({
+      kind: 'activity',
+      label: 'Compiling app for development',
+      progress: null,
+    });
     expect(project.reportedEvents.slice(1)).toHaveLength(2);
     expect(project.reportedEvents).toContainEqual({
       kind: 'program-output',
@@ -80,6 +87,33 @@ exit 3`);
       line: `a b|--help|${await realpath(project.projectFolderPath)}`,
     });
     expect(project.reportedEvents).toContainEqual({ kind: 'program-output', stream: 'stderr', line: 'loud' });
+  });
+
+  it('builds for release and runs the program of that build', async () =>
+  {
+    const proofSystem = createSpecProofSystem({
+      buildProject: (run) =>
+      {
+        return buildSpecProgram(
+          run,
+          `#!/bin/sh
+echo "${run.mode} $1"`,
+        );
+      },
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+
+    getSpecValue(await runCommand.run(INPUT, project.context));
+
+    const result = getSpecValue(await runCommand.run({ ...RELEASE_INPUT, positionals: ['ada'] }, project.context));
+
+    expect(result).toEqual({
+      mode: 'release',
+      outputPath: join(project.projectFolderPath, '.rattlebell/release/app'),
+      exitStatus: 0,
+    });
+    expect(proofSystem.starts.map((start) => start.commandText)).toEqual(['bell run', 'bell run --release']);
+    expect(project.reportedEvents.at(-1)).toEqual({ kind: 'program-output', stream: 'stdout', line: 'release ada' });
   });
 
   it('answers 128 plus the signal that ended the program', async () =>
@@ -158,11 +192,10 @@ exit 3`);
       env: { PATH: '/nowhere' },
     });
 
-    const result = getSpecValue(
-      await runCommand.run({ ...INPUT, options: { bin: null, target: 'aarch64-darwin' } }, project.context),
-    );
+    const result = getSpecValue(await runCommand.run(MAC_INPUT, project.context));
 
     expect(result).toEqual({
+      mode: 'development',
       outputPath: join(project.projectFolderPath, '.rattlebell/build/aarch64-darwin/app'),
       exitStatus: 6,
     });
@@ -176,16 +209,17 @@ exit 3`);
       host: SPEC_MAC_HOST,
     });
 
-    const error = getSpecError(
-      await runCommand.run({ ...INPUT, options: { bin: null, target: 'aarch64-darwin' } }, project.context),
-    );
+    const error = getSpecError(await runCommand.run(MAC_INPUT, project.context));
 
     expect(error.code).toBe('host-unsupported');
     expect(error.fix).toContain('Run the program on macOS 15 or later on Apple silicon');
     expect(error.fix).toContain('run `bell run --target aarch64-darwin` again');
   });
 
-  it('starts nothing where the compiler rejects the sources, and names bell run in the fix', async () =>
+  it.each([
+    { input: INPUT, commandText: 'bell run', mode: 'development' },
+    { input: RELEASE_INPUT, commandText: 'bell run --release', mode: 'release' },
+  ])('starts nothing where the compiler rejects the sources, and names $commandText in the fix', async (testCase) =>
   {
     const project = await setUpSpecCompilerProject({
       proofSystem: createSpecProofSystem({
@@ -202,29 +236,44 @@ exit 3`);
       }),
     });
 
-    const error = getSpecError(await runCommand.run(INPUT, project.context));
+    const error = getSpecError(await runCommand.run(testCase.input, project.context));
 
     expect(error.code).toBe('build-failed');
-    expect(error.fix).toContain('run `bell run` again');
-    expect(project.reportedEvents).toEqual([{ kind: 'activity', label: 'Compiling app', progress: null }]);
+    expect(error.fix).toContain(`run \`${testCase.commandText}\` again`);
+    expect(project.reportedEvents).toEqual([
+      { kind: 'activity', label: `Compiling app for ${testCase.mode}`, progress: null },
+    ]);
   });
 
-  it('runs the program --bin names, and without it the one named like the package', async () =>
+  it('runs the program --bin names, of the mode it is called with, and without it the one named like the package', async () =>
   {
     const project = await setUpSpecCompilerProject({
       proofSystem: createSpecProofSystem({
-        buildProject: (run) => buildSpecPrograms(run, { app: '#!/bin/sh\nexit 3', serve: '#!/bin/sh\nexit 4' }),
+        buildProject: (run) =>
+        {
+          const serveStatus = run.mode === 'release' ? 5 : 4;
+
+          return buildSpecPrograms(run, { app: '#!/bin/sh\nexit 3', serve: `#!/bin/sh\nexit ${serveStatus}` });
+        },
       }),
     });
 
     await writeSpecPrograms(project.projectFolderPath, ['bins/serve/src/main.rt']);
 
     expect(getSpecValue(await runCommand.run(INPUT, project.context)).exitStatus).toBe(3);
-    expect(getSpecValue(await runCommand.run({ ...INPUT, options: { bin: 'serve', target: null } }, project.context)))
-      .toEqual({
-        outputPath: join(project.projectFolderPath, '.rattlebell/build/serve'),
-        exitStatus: 4,
-      });
+    expect(getSpecValue(await runCommand.run(SERVE_INPUT, project.context))).toEqual({
+      mode: 'development',
+      outputPath: join(project.projectFolderPath, '.rattlebell/build/serve'),
+      exitStatus: 4,
+    });
+
+    const releaseServeInput = { ...SERVE_INPUT, options: { ...SERVE_INPUT.options, release: true } };
+
+    expect(getSpecValue(await runCommand.run(releaseServeInput, project.context))).toEqual({
+      mode: 'release',
+      outputPath: join(project.projectFolderPath, '.rattlebell/release/serve'),
+      exitStatus: 5,
+    });
   });
 
   it('refuses a program the project does not have before it builds', async () =>
@@ -232,9 +281,7 @@ exit 3`);
     const proofSystem = createSpecProofSystem({});
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
 
-    const error = getSpecError(
-      await runCommand.run({ ...INPUT, options: { bin: 'serve', target: null } }, project.context),
-    );
+    const error = getSpecError(await runCommand.run(SERVE_INPUT, project.context));
 
     expect(error).toMatchObject({ code: 'invalid-request', message: 'app has no program "serve". It has app.' });
     expect(proofSystem.buildRuns).toEqual([]);
@@ -248,7 +295,7 @@ exit 3`);
       const project = await setUpSpecCompilerProject({ proofSystem: proofSystem, lockfile: specAppMacLockfile });
 
       const error = getSpecError(
-        await runCommand.run({ ...INPUT, options: { bin: null, target: testCase.target } }, project.context),
+        await runCommand.run({ ...INPUT, options: { ...INPUT.options, target: testCase.target } }, project.context),
       );
 
       expect(error.code).toBe(testCase.code);
@@ -277,12 +324,67 @@ exit 3`);
 
     await writeSpecPrograms(project.projectFolderPath, ['bins/serve/main.rt']);
 
-    const error = getSpecError(
-      await runCommand.run({ ...INPUT, options: { bin: 'serve', target: null } }, project.context),
-    );
+    const error = getSpecError(await runCommand.run(SERVE_INPUT, project.context));
 
     expect(error.code).toBe('build-failed');
     expect(error.message).toContain('the folder "bins/serve" holds no regular file at src/main.rt');
+  });
+
+  it.each([
+    {
+      title: 'a name no program has',
+      machine: {},
+      root: 'src/main.rt',
+      programFiles: ['bins/serve/src/main.rt'],
+      options: { release: true, bin: 'server', target: null },
+      message: 'app has no program "server". It has app, serve.',
+      fix: 'Name one of them, such as `bell run --release --bin app`.',
+    },
+    {
+      title: 'several programs of which none is named like the project',
+      machine: {},
+      root: 'src/lib.rt',
+      programFiles: ['bins/migrate/src/main.rt', 'bins/serve/src/main.rt'],
+      options: { release: true, bin: null, target: null },
+      message: 'app has several programs, and none is named like it: migrate, serve.',
+      fix: 'Name the one to run, such as `bell run --release --bin migrate`.',
+    },
+    {
+      title: 'several programs for a Mac',
+      machine: { lockfile: specAppMacLockfile, host: SPEC_MAC_HOST },
+      root: 'src/lib.rt',
+      programFiles: ['bins/migrate/src/main.rt', 'bins/serve/src/main.rt'],
+      options: { release: false, bin: null, target: 'aarch64-darwin' },
+      message: 'app has several programs, and none is named like it: migrate, serve.',
+      fix: 'Name the one to run, such as `bell run --target aarch64-darwin --bin migrate`.',
+    },
+    {
+      title: 'a library for a Mac',
+      machine: { lockfile: specAppMacLockfile, host: SPEC_MAC_HOST },
+      root: 'src/lib.rt',
+      programFiles: [],
+      options: { release: true, bin: null, target: 'aarch64-darwin' },
+      message: 'app is a library, so there is no program to run.',
+      fix:
+        'Run `bell build --release --target aarch64-darwin` to compile the library, or `bell run --release --target aarch64-darwin` in a project that has a program: at its root, such as src/main.rt, or beside it, such as bins/serve/src/main.rt.',
+    },
+  ])('names the command as it was called in the fix for $title', async (testCase) =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({}),
+      projectManifest: buildSpecCrateManifest({
+        name: 'app',
+        root: testCase.root,
+        dependencies: { geometry: '^1.0.0' },
+        rattle: specAppManifest.rattle ?? null,
+      }),
+      ...testCase.machine,
+    });
+
+    await writeSpecPrograms(project.projectFolderPath, testCase.programFiles);
+
+    expect(getSpecError(await runCommand.run({ options: testCase.options, positionals: [] }, project.context)))
+      .toEqual({ code: 'invalid-request', message: testCase.message, fix: testCase.fix });
   });
 
   it('refuses a project whose root is a library before it builds', async () =>

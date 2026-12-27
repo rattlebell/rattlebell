@@ -47,6 +47,8 @@ Where `CHANGELOG.md` already holds the section of the version, the script writes
 
 ## 2. The publish
 
+Push no tag for a `bell` that takes a key of a published `rattlebell.json` the registry in production does not know yet, such as `readme`. That registry refuses a manifest with a key it does not know, so every publish of a package that names the key would fail.
+
 On main, at the merged commit of the version, from the root of the repository:
 
 ```sh

@@ -5,44 +5,37 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
 
-import { buildGzipArchive } from '@rattlebell/archive/archive.fixtures';
-import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { buildBytesAnswer, buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
-import { buildTarballPath } from '@rattlebell/contract/registry-layout';
+import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 
 import { saveManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, listSpecNoticeTexts } from '../testing/command-context.ts';
-import { toSpecName, toSpecVersion } from '../testing/dependency-commands.ts';
 import { installingCommands, specTwoDependenciesManifest } from '../testing/installing-commands.ts';
 import { buildSpecPackageDocumentFromVersions, buildSpecPackageVersion } from '../testing/package-documents.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
+import { serveSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 
 const answerPackage = (name: string, version: string): void =>
 {
-  const manifestText = JSON.stringify(buildSpecCrateManifest({ name: name, version: version }));
-  const archiveBytes = buildGzipArchive([
-    { path: 'rattlebell.json', type: 'File', mode: 0o644, body: manifestText },
-    { path: 'src/lib.rt', type: 'File', mode: 0o644, body: 'pub fn read() {}\n' },
-  ]);
+  const { integrity } = serveSpecTarball({
+    manifest: buildSpecCrateManifest({ name: name, version: version }),
+    files: { 'src/lib.rt': 'pub fn read() {}\n' },
+  });
   const document = buildSpecPackageDocumentFromVersions({
     name: name,
     versions: [
       buildSpecPackageVersion({
         name: name,
         version: version,
-        integrity: computeIntegrity(archiveBytes),
+        integrity: integrity,
         publishedAt: '2025-01-01T00:00:00.000Z',
       }),
     ],
   });
 
   fakeRegistry.answerRoute(`GET /api/v1/packages/${name}/document`, [buildJsonAnswer(200, document)]);
-  fakeRegistry.answerRoute(`GET ${buildTarballPath(toSpecName(name), toSpecVersion(version))}`, [
-    buildBytesAnswer(200, archiveBytes),
-  ]);
 };
 
 type SpecProject = FakeRegistrySpecContext & {

@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
+import type { BellResult } from '@rattlebell/contract/errors';
+import type { ProgramName } from '@rattlebell/contract/names';
+
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 
-import { getSpecError } from '../testing/bell-result.ts';
 import { chooseProgram, findDefaultProgramName } from './program-choice.ts';
 
 const packageName = packageNameSchema.parse('acme__http');
 
-const toProgramNames = (names: string[]): Parameters<typeof findDefaultProgramName>[0]['programNames'] =>
+const toProgramNames = (names: string[]): ProgramName[] =>
 {
   return names.map((name) => programNameSchema.parse(name));
 };
@@ -28,63 +30,51 @@ describe('findDefaultProgramName', () =>
 
 describe('chooseProgram', () =>
 {
+  const choose = (names: [string, ...string[]], wantedName: string | null): BellResult<ProgramName> =>
+  {
+    const [firstName, ...otherNames] = names;
+
+    return chooseProgram({
+      packageName: packageName,
+      programNames: [programNameSchema.parse(firstName), ...toProgramNames(otherNames)],
+      wantedName: wantedName,
+      packageText: '@acme/http 1.2.0',
+      formatCall: (programName) => `bell spec ${programName}`,
+      unknownNameCode: 'program-not-found',
+    });
+  };
+
   it('takes the program a person named before the one named like the package', () =>
   {
-    const run = {
-      packageName: packageName,
-      programNames: toProgramNames(['http', 'serve']),
-      targetOption: '',
-    } as const;
-
-    expect(chooseProgram({ ...run, wantedName: 'serve' })).toEqual({ success: true, value: 'serve' });
-    expect(chooseProgram({ ...run, wantedName: null })).toEqual({ success: true, value: 'http' });
+    expect(choose(['http', 'serve'], 'serve')).toEqual({ success: true, value: 'serve' });
   });
 
-  it.each([
-    {
-      title: 'names the programs where the wanted one is none of them',
-      names: ['http', 'serve'],
-      wantedName: 'server',
-      error: {
-        code: 'invalid-request',
-        message: '@acme/http has no program "server". It has http, serve.',
-        fix: 'Name one of them, such as `bell run --bin http`.',
-      },
-    },
-    {
-      title: 'asks which one where none is named like the package',
-      names: ['migrate', 'serve'],
-      wantedName: null,
-      error: {
-        code: 'invalid-request',
-        message: '@acme/http has several programs, and none is named like it: migrate, serve.',
-        fix: 'Name the one to run, such as `bell run --bin migrate`.',
-      },
-    },
-  ])('$title', (testCase) =>
+  it('takes the one named like the package where nobody named one', () =>
   {
-    expect(chooseProgram({
-      packageName: packageName,
-      programNames: toProgramNames(testCase.names),
-      wantedName: testCase.wantedName,
-      targetOption: '',
-    })).toEqual({ success: false, error: testCase.error });
+    expect(choose(['http', 'serve'], null)).toEqual({ success: true, value: 'http' });
   });
 
-  it.each([
-    { title: 'a package without a program', names: [], wantedName: null },
-    { title: 'a name no program has', names: ['http', 'serve'], wantedName: 'server' },
-    { title: 'several programs', names: ['migrate', 'serve'], wantedName: null },
-  ])('names the target in each command of the fix for $title', (testCase) =>
+  it('refuses a name no program has with the code of the command, also beside the only program', () =>
   {
-    const { fix } = getSpecError(chooseProgram({
-      packageName: packageName,
-      programNames: toProgramNames(testCase.names),
-      wantedName: testCase.wantedName,
-      targetOption: ' --target aarch64-darwin',
-    }));
+    expect(choose(['http'], 'server')).toEqual({
+      success: false,
+      error: {
+        code: 'program-not-found',
+        message: '@acme/http 1.2.0 has no program "server". It has http.',
+        fix: 'Name one of them, such as `bell spec http`.',
+      },
+    });
+  });
 
-    expect(fix).toContain('`bell run --target aarch64-darwin');
-    expect(fix).not.toMatch(/`bell (?:build|run)(?! --target aarch64-darwin)/u);
+  it('asks for a name among several of which none is named like the package', () =>
+  {
+    expect(choose(['migrate', 'serve'], null)).toEqual({
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: '@acme/http 1.2.0 has several programs, and none is named like it: migrate, serve.',
+        fix: 'Name the one to run, such as `bell spec migrate`.',
+      },
+    });
   });
 });

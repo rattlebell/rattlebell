@@ -6,15 +6,12 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
 import type { Integrity, Range, Version } from '@rattlebell/contract/versions';
 
-import { createHash } from 'node:crypto';
-
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { getDirectDependencies, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import {
   findNewestSatisfyingVersion,
-  integritySchema,
   integrityToHexDigest,
   isVersionSatisfying,
   versionSchema,
@@ -40,6 +37,7 @@ import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-c
 import { SPEC_PIN, specListedRelease, specLockedRelease } from './compiler-release.ts';
 import {
   buildSpecAcceptedCheck,
+  buildSpecIntegrity,
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
 } from './package-documents.ts';
@@ -201,13 +199,6 @@ const toPackageKey = (name: string, version: string): string =>
 const toStoredPackageKey = (name: string, version: string, integrity: Integrity): string =>
 {
   return `${toPackageKey(name, version)} ${integrity}`;
-};
-
-export const buildSpecIntegrity = (name: string, version: string): Integrity =>
-{
-  const digest = createHash('sha256').update(toPackageKey(name, version)).digest('base64');
-
-  return integritySchema.parse(`sha256-${digest}`);
 };
 
 export const buildSpecLockfile = (packages: Record<string, LockedPackage>): LockfileFormat2 =>
@@ -397,7 +388,7 @@ const resolveSpecDependency = async (params: {
 };
 
 // A resolver of the direct dependencies alone: a locked version that still fits stands, else the newest that fits.
-export const fakeResolveModule: typeof ResolveModule = {
+export const fakeResolveModule: Pick<typeof ResolveModule, 'resolveDependencies'> = {
   resolveDependencies: async (params) =>
   {
     if (specWorld.resolutionError !== null)

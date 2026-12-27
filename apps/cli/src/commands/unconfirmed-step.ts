@@ -1,32 +1,63 @@
-import type { BellError } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
+
+import type { AskPerson, PersonQuestion } from '../command.ts';
 
 export const isYesAnswer = (answer: string): boolean =>
 {
   return ['y', 'yes'].includes(answer.trim().toLowerCase());
 };
 
-// The cause of an unconfirmed step whose question was answered; null for a person who ended the input.
-export const formatUnconfirmingAnswer = (answer: string | null, expected: string): string =>
-{
-  return answer === null ? 'the input ended without an answer' : `the answer was not ${expected}`;
-};
-
-// The end of a command that asks a person and got no confirmation, before it changed anything.
-export const buildUnconfirmedStepError = (params: {
-  // What nobody confirmed, such as "the change of the pin".
+type ConfirmStepParams = {
+  // null where no person reads and answers, so nobody confirms.
+  askPerson: AskPerson | null;
+  question: PersonQuestion;
+  isConfirming: (answer: string) => boolean;
+  // The answer that confirms, as the error names it, such as "yes".
+  expectedAnswer: string;
+  // What the person confirms, such as "the change of the pin".
   step: string;
-  cause: string;
   // How a person confirms it, as a sentence.
   confirmation: string;
-}): BellError =>
+};
+
+// null once a person confirmed the step.
+const loadUnconfirmedCause = async (params: ConfirmStepParams): Promise<string | null> =>
 {
+  if (params.askPerson === null)
+  {
+    return 'the command runs without a person at a terminal';
+  }
+
+  const answer = await params.askPerson(params.question);
+
+  if (answer === null)
+  {
+    return 'the input ended without an answer';
+  }
+
+  return params.isConfirming(answer) ? null : `the answer was not ${params.expectedAnswer}`;
+};
+
+// Asks a person for a step before the command changes anything, and ends the command where nobody confirms it.
+export const confirmStep = async (params: ConfirmStepParams): Promise<BellResult<null>> =>
+{
+  const cause = await loadUnconfirmedCause(params);
+
+  if (cause === null)
+  {
+    return { success: true, value: null };
+  }
+
   return {
-    code: 'confirmation-required',
-    message: `Nobody confirmed ${params.step}, because ${params.cause}. Nothing was changed.`,
-    fix: `${params.confirmation} An AI agent stops here and leaves the answer to its user.`,
+    success: false,
+    error: {
+      code: 'confirmation-required',
+      message: `Nobody confirmed ${params.step}, because ${cause}. Nothing was changed.`,
+      fix: `${params.confirmation} An AI agent stops here and leaves the answer to its user.`,
+    },
   };
 };
 
