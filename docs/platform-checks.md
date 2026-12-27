@@ -43,6 +43,19 @@ What holds a version back decides how you can take it anyway:
 | `uncheckable`        | the platform cannot check it, which is no fault found in it            | `--unsafe`             |
 | `refused`            | the platform refused its proof                                         | `--allow-failed-proof` |
 
+## The programs of an accepted version
+
+A proof ends with the finished file of each [program](/docs/manifest#programs) of the version. The registry keeps each of these files it could save. The document of the package lists every program below the check, once for each combination of versions it was proved with, and names the target, the size, and the SHA-256 of each file it serves.
+
+The registry serves a file only when it may pass it on:
+
+- The license of the package and of every package below it is open: `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, or `ISC`. Of a choice, such as `MIT OR GPL-3.0-only`, one open license is enough.
+- Each of these packages carries the text of its license in a file at its root, such as `LICENSE` or `LICENSE.md`. The registry serves these texts beside the program, with those of the Rattle library.
+
+For any other program the document names the reason instead of an address. The version stays accepted, since this says nothing about its proof. The registry can also take back the files of one program, which yanks no version.
+
+No command of `bell` downloads these files yet.
+
 ## What an install takes
 
 A range resolves only to a version the platform accepted, with [the Rattle that counts](/docs/installing#the-rattle-that-counts) for the project. `bell install`, `bell add`, `bell remove`, and `bell update` take the newest accepted version of the range that is not [yanked](/docs/unpublishing#yanking) and old enough for the [minimum release age](/docs/dependencies#minimum-release-age), and that the platform accepted together with the other versions of the graph; see [Versions accepted together](#versions-accepted-together). A version without a check is no exception; see [Until the registry checks a package](#until-the-registry-checks-a-package). Each install names the newer versions it passed over for each package it added or moved, with the reason, such as `(its check at the platform still runs)`.

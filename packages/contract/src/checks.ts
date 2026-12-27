@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { ProgramName } from './names.ts';
 
 import { archivePathSchema } from './archive-paths.ts';
-import { compilerIdentitySchema, knownCompilerMarkerSchema } from './compilers.ts';
+import { compilerIdentitySchema, compilerTargetSchema, knownCompilerMarkerSchema } from './compilers.ts';
 import { buildClosedSchema, buildKnownKindSchema, buildKnownListSchema } from './known-values.ts';
 import {
   CHECK_GOAL_MAX_COUNT,
@@ -14,7 +14,7 @@ import {
   PLATFORM_CHECK_ASSUMPTION_NAME_MAX_LENGTH,
   PLATFORM_CHECK_GOAL_MAX_LENGTH,
 } from './limits.ts';
-import { toolchainIntegritiesSchema } from './listed-toolchains.ts';
+import { listedArchiveSchema, toolchainIntegritiesSchema } from './listed-toolchains.ts';
 import { packageNameSchema, programNameSchema } from './names.ts';
 import { integritySchema, versionSchema } from './versions.ts';
 
@@ -264,15 +264,29 @@ export const checkResultDocumentSchema = buildClosedSchema(
     provenance: checkProvenanceSchema,
     answer: checkAnswerSchema,
     // The proved programs of an accepted version whose files the checker saved beside this document, each at the key of
-    // buildPlatformCheckProgramKey. Absent where it saved none, also where the save of a program failed.
-    programs: z.array(checkedProgramSchema).min(1).max(PACKAGE_PROGRAM_MAX_COUNT)
-      .refine(hasUniqueProgramNames, 'two programs have one name')
-      .optional(),
+    // buildPlatformCheckProgramKey. Absent where it saved none.
+    programs: z.array(checkedProgramSchema).min(1).max(PACKAGE_PROGRAM_MAX_COUNT).optional(),
+    // The other proved programs of the version, whose files the checker could not save, such as one above
+    // PACKAGE_PROGRAM_MAX_BYTES. Absent where it saved each.
+    unsavedPrograms: z.array(programNameSchema).min(1).max(PACKAGE_PROGRAM_MAX_COUNT).optional(),
   }),
-).refine(
-  (document) => document.programs === undefined || document.answer.state === 'accepted',
-  'programs stand beside an answer that is not accepted',
-);
+).superRefine((document, context) =>
+{
+  const programs = [
+    ...document.programs ?? [],
+    ...(document.unsavedPrograms ?? []).map((name) => ({ name: name })),
+  ];
+
+  if (programs.length > 0 && document.answer.state !== 'accepted')
+  {
+    context.addIssue('programs stand beside an answer that is not accepted');
+  }
+
+  if (!hasUniqueProgramNames(programs))
+  {
+    context.addIssue('two programs have one name');
+  }
+});
 
 export type CheckResultDocument = z.infer<typeof checkResultDocumentSchema>;
 
@@ -312,6 +326,70 @@ export const buildPlatformCheckProgramKey = (params: {
   return `${params.resultFolder}/${params.callerId}/programs/${params.programName}`;
 };
 
+// A path below the origin of the registry, never one that names another host. A query may follow it. A released bell
+// refuses the whole document for any other form.
+const registryPathSchema = z.string().regex(/^\/(?!\/)[\w./@+~%-]*(?:\?[\w./@+~%=&-]*)?$/u);
+
+// Why the registry serves no file of a proved program. The package it names is the one of the program or one below it.
+export const withheldProgramCauseSchema = z.discriminatedUnion('kind', [
+  // The license, an SPDX expression, does not by itself let the registry pass on a program built from the package.
+  z.object({ kind: z.literal('license-not-open'), ...packageBelowSchema.shape, license: z.string() }),
+  // The package carries no license text that the registry can pass on with the program.
+  z.object({ kind: z.literal('license-text-missing'), ...packageBelowSchema.shape }),
+  // The registry took the file back; the version stays published.
+  z.object({ kind: z.literal('blocked'), message: z.string().min(1) }),
+  // The registry holds no file of the bytes the proof ended with, such as one the checker could not save.
+  z.object({ kind: z.literal('file-missing') }),
+]);
+
+export type WithheldProgramCause = z.infer<typeof withheldProgramCauseSchema>;
+
+const listedProgramFieldsSchema = z.object({
+  name: programNameSchema,
+  // The machine the program runs on.
+  target: compilerTargetSchema,
+});
+
+const servedProgramSchema = listedProgramFieldsSchema.extend({
+  state: z.literal('served'),
+  // Of the file. Without the bound of checkedProgramSchema, since a released bell would refuse the whole document once
+  // it rises.
+  ...listedArchiveSchema.shape,
+  // Where the file is. A reader takes it from here and never builds it, so the registry can move a file.
+  path: registryPathSchema,
+  // The license texts of everything the program is built from, as one text.
+  licensesPath: registryPathSchema,
+});
+
+const withheldProgramSchema = listedProgramFieldsSchema.extend({
+  state: z.literal('withheld'),
+  // null for a kind this reader does not know.
+  cause: buildKnownKindSchema(withheldProgramCauseSchema),
+});
+
+// Closed: a released bell drops a program whose state it does not know, and could take another one for the only program
+// of the version. So a new reason to serve no file adds a cause, never a state.
+export const listedProgramSchema = z.discriminatedUnion('state', [servedProgramSchema, withheldProgramSchema]);
+
+export type ListedProgram = z.infer<typeof listedProgramSchema>;
+
+// The programs of a version from its proof with one combination. Another combination gives other files.
+export const programSetSchema = z.object({
+  // One of acceptedCombinations.
+  dependencies: dependencyCombinationSchema,
+  // Every program the proof ended with, by name, once per target, without the ones whose target or state this reader
+  // does not know.
+  programs: buildKnownListSchema({
+    entry: listedProgramSchema,
+    marker: z.object({
+      target: compilerTargetSchema,
+      state: z.enum(listedProgramSchema.options.map((option) => option.shape.state.value)),
+    }),
+  }),
+});
+
+export type ProgramSet = z.infer<typeof programSetSchema>;
+
 // A check as the package document lists it beside its version; the detail stays on its route.
 export const packageCheckSchema = z.discriminatedUnion('state', [
   z.object({
@@ -322,6 +400,9 @@ export const packageCheckSchema = z.discriminatedUnion('state', [
     acceptedCombinations: z.array(dependencyCombinationSchema),
     // Of the run that accepted the version, never of a later one. Absent where the registry holds none.
     proofSystem: proofSystemIdentitySchema.optional(),
+    // At most one per combination; a reader finds it by its dependencies, never by its place. A combination without one
+    // has no program, or was proved before the registry kept them. Absent where no combination has one.
+    programSets: z.array(programSetSchema).optional(),
   }),
   z.object({ compiler: compilerIdentitySchema, state: checkStateSchema.exclude(['accepted']) }),
 ]);

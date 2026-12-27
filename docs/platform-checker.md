@@ -16,7 +16,7 @@ The checker starts as root and makes the proof as the user `checker`. One check 
 6. As root again, it kills every process of `checker`.
 7. It reads the one line the second process printed as text nobody vouches for.
 8. Where that line accepts the version, it stores the file the proof left of each program. It takes a regular file of the user `checker` alone, of at most 50 MB, and only one whose SHA-256 is that of the proof.
-9. It stores one answer for the check, which lists the stored programs. A program it could not store is missing there and changes no answer.
+9. It stores one answer for the check, which lists the stored programs and names each one it could not store. Such a program changes no answer.
 
 ## The answers
 

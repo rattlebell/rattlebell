@@ -100,8 +100,8 @@ const getRootAnswer = (job: ProverJob, answers: CrateAnswer[]): CheckAnswer =>
     : root.answer;
 };
 
-// Moves the file of each program to where the runner looks for it. One that does not move is reported and left out,
-// since its proof holds without the file.
+// Moves the file of each program to where the runner looks for it. The proof of a program holds without its file, so one
+// that does not move is named all the same, and the runner finds it missing.
 const collectPrograms = async (params: {
   job: ProverJob;
   provedPrograms: ProvedProgram[];
@@ -122,8 +122,6 @@ const collectPrograms = async (params: {
     if (!moved.success)
     {
       params.reportLine(`the file of the program ${name} could not be moved: ${moved.error.code}`);
-
-      continue;
     }
 
     programs.push({ name: name, integrity: integrity });

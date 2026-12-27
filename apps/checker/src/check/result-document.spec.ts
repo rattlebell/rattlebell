@@ -48,6 +48,7 @@ describe('buildResultDocument', () =>
       provenance: provenance,
       answer: testCase.answer,
       programs: [],
+      unsavedPrograms: [],
     });
 
     expect(document).toEqual({
@@ -58,7 +59,7 @@ describe('buildResultDocument', () =>
     });
   });
 
-  it('lists the saved programs of an accepted version', () =>
+  it('lists the saved and the unsaved programs of an accepted version', () =>
   {
     const programs = [
       { name: programNameSchema.parse('serve'), integrity: specIntegrities.compilerIntegrity, sizeBytes: 79_720 },
@@ -68,9 +69,11 @@ describe('buildResultDocument', () =>
       provenance: provenance,
       answer: acceptedAnswer,
       programs: programs,
+      unsavedPrograms: [programNameSchema.parse('fetch')],
     });
 
     expect(document.programs).toEqual(programs);
+    expect(document.unsavedPrograms).toEqual(['fetch']);
   });
 
   it('lists as many goals as the bound of a result holds, and keeps their count', () =>
@@ -81,6 +84,7 @@ describe('buildResultDocument', () =>
       provenance: provenance,
       answer: buildGoalsAnswer(goals, 130),
       programs: [],
+      unsavedPrograms: [],
     });
     const listed = document.answer.state === 'refused' && document.answer.cause.kind === 'goals-unproved'
       ? document.answer.cause.goals
@@ -103,6 +107,7 @@ describe('buildResultDocument', () =>
       provenance: provenance,
       answer: buildGoalsAnswer(goals, 3),
       programs: [],
+      unsavedPrograms: [],
     });
 
     expect(document.answer).toEqual(buildGoalsAnswer(goals.slice(0, 2), 3));

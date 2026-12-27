@@ -6,6 +6,7 @@ import type {
   CheckResultDocument,
   UnprovedGoal,
 } from '@rattlebell/contract/checks';
+import type { ProgramName } from '@rattlebell/contract/names';
 
 import { checkResultDocumentSchema } from '@rattlebell/contract/checks';
 import { PLATFORM_CHECK_RESULT_MAX_BYTES } from '@rattlebell/contract/limits';
@@ -36,6 +37,7 @@ export const buildResultDocument = (params: {
   answer: CheckAnswer;
   // The saved ones.
   programs: CheckedProgram[];
+  unsavedPrograms: ProgramName[];
 }): CheckResultDocument =>
 {
   const document: CheckResultDocument = {
@@ -45,8 +47,17 @@ export const buildResultDocument = (params: {
     compiler: params.identity.compiler,
     provenance: params.provenance,
     answer: params.answer,
-    ...(params.programs.length === 0 ? {} : { programs: params.programs }),
   };
+
+  if (params.programs.length > 0)
+  {
+    document.programs = params.programs;
+  }
+
+  if (params.unsavedPrograms.length > 0)
+  {
+    document.unsavedPrograms = params.unsavedPrograms;
+  }
 
   if (params.answer.state !== 'refused' || params.answer.cause.kind !== 'goals-unproved')
   {
