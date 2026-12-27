@@ -132,7 +132,24 @@ const versionFileContentSchema = z.discriminatedUnion('kind', [
 
 export type VersionFileContent = z.infer<typeof versionFileContentSchema>;
 
+const accountPackageSchema = packageListingSchema.pick({ name: true, latestVersion: true, description: true }).extend({
+  // As the manifest behind the description names it; null when it names none.
+  repository: z.string().nullable(),
+});
+
+export type AccountPackage = z.infer<typeof accountPackageSchema>;
+
 export const packagesRoutes = {
+  // The packages of every scope the account manages, by name, those with a flat name among them. isComplete is false
+  // while the registry still prepares the list, which can then miss packages.
+  listAccountPackages: {
+    kind: 'json',
+    method: 'GET',
+    path: '/account/packages',
+    accepts: ['session'],
+    request: z.object({}),
+    response: z.object({ isComplete: z.boolean(), packages: z.array(accountPackageSchema) }),
+  },
   // Every reader of a package, the CLI and the website alike, reads it here.
   getPackageDocument: {
     kind: 'json',

@@ -2,6 +2,7 @@ import type { RouteGroup } from './entry.ts';
 
 import { authRoutes } from './auth.ts';
 import { downloadsRoutes } from './downloads.ts';
+import { organizationsRoutes } from './organizations.ts';
 import { packagesRoutes } from './packages.ts';
 import { publishRoutes } from './publish.ts';
 import { searchRoutes } from './search.ts';
@@ -24,6 +25,7 @@ export const routeGroups = {
   stars: starsRoutes,
   toolchains: toolchainsRoutes,
   trustedPublishing: trustedPublishingRoutes,
+  organizations: organizationsRoutes,
 } as const satisfies Record<string, RouteGroup>;
 
 export type RouteGroups = typeof routeGroups;
