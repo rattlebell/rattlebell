@@ -6,13 +6,12 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { BellError } from '@rattlebell/contract/errors';
-import type { PackageName } from '@rattlebell/contract/names';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { buildSpecKeptCommand, buildSpecKeptPackage } from '../testing/kept-programs.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { createKeptPrograms, KEPT_PROGRAMS_FOLDER_NAME } from './kept-programs.ts';
@@ -31,25 +30,6 @@ const createKeptProgramsFixture = async (): Promise<KeptProgramsFixture> =>
   const folderPath = join(await createTemporaryFolder(), KEPT_PROGRAMS_FOLDER_NAME);
 
   return { keptPrograms: createKeptPrograms(folderPath), folderPath: folderPath };
-};
-
-const buildKeptPackage = (name: PackageName): KeptPackage =>
-{
-  const programName = programNameSchema.parse('serve');
-
-  return {
-    registryUrl: 'https://registry.example',
-    name: name,
-    version: versionSchema.parse('1.2.0'),
-    dependencies: { [packageNameSchema.parse('file_path')]: versionSchema.parse('0.3.1') },
-    requestedPrograms: { kind: 'named', names: [programName] },
-    commands: [{
-      name: programName,
-      path: '/home/user/.local/bin/serve',
-      origin: 'proved',
-      integrity: computeIntegrity(Buffer.from('serve')),
-    }],
-  };
 };
 
 const buildLoadedRecord = (keptPackage: KeptPackage): KeptPackageRecord =>
@@ -87,8 +67,12 @@ describe('createKeptPrograms', () =>
   it('keeps a scoped package beside the flat one of its name, and lists them by name', async () =>
   {
     const { keptPrograms, folderPath } = await createKeptProgramsFixture();
-    const flatPackage: KeptPackage = { ...buildKeptPackage(HTTP_NAME), requestedPrograms: { kind: 'every' } };
-    const scopedPackage = buildKeptPackage(SCOPED_NAME);
+    const flatPackage = buildSpecKeptPackage({ name: HTTP_NAME, requestedPrograms: { kind: 'every' } });
+    const scopedPackage = buildSpecKeptPackage({
+      name: SCOPED_NAME,
+      dependencies: { [packageNameSchema.parse('file_path')]: versionSchema.parse('0.3.1') },
+      requestedPrograms: { kind: 'named', names: [programNameSchema.parse('http')] },
+    });
 
     await saveKeptPackage(keptPrograms, flatPackage);
     await saveKeptPackage(keptPrograms, scopedPackage);
@@ -104,7 +88,7 @@ describe('createKeptPrograms', () =>
   {
     const { keptPrograms, folderPath } = await createKeptProgramsFixture();
 
-    await saveKeptPackage(keptPrograms, buildKeptPackage(HTTP_NAME));
+    await saveKeptPackage(keptPrograms, buildSpecKeptPackage({ name: HTTP_NAME }));
 
     expect(await loadPermissionBits(folderPath)).toBe(0o700);
   });
@@ -112,9 +96,9 @@ describe('createKeptPrograms', () =>
   it('replaces a record, and deletes it, also when it is gone already', async () =>
   {
     const { keptPrograms, folderPath } = await createKeptProgramsFixture();
-    const newerPackage = { ...buildKeptPackage(HTTP_NAME), version: versionSchema.parse('2.0.0') };
+    const newerPackage = buildSpecKeptPackage({ name: HTTP_NAME, version: versionSchema.parse('2.0.0') });
 
-    await saveKeptPackage(keptPrograms, buildKeptPackage(HTTP_NAME));
+    await saveKeptPackage(keptPrograms, buildSpecKeptPackage({ name: HTTP_NAME }));
     await saveKeptPackage(keptPrograms, newerPackage);
 
     expect(await keptPrograms.loadKeptPackages()).toEqual({ success: true, value: [buildLoadedRecord(newerPackage)] });
@@ -135,15 +119,17 @@ describe('createKeptPrograms', () =>
     { case: 'lacks its fields', content: '{"name": "acme__http"}', fault: 'version: ' },
     {
       case: 'names a relative link',
-      content: JSON.stringify({
-        ...buildKeptPackage(SCOPED_NAME),
-        commands: [{ ...buildKeptPackage(SCOPED_NAME).commands[0], path: 'bin/serve' }],
-      }),
+      content: JSON.stringify(
+        buildSpecKeptPackage({
+          name: SCOPED_NAME,
+          commands: [{ ...buildSpecKeptCommand('serve'), path: 'bin/serve' }],
+        }),
+      ),
       fault: 'commands.0.path: not an absolute path',
     },
     {
       case: 'is the one of another package',
-      content: JSON.stringify(buildKeptPackage(HTTP_NAME)),
+      content: JSON.stringify(buildSpecKeptPackage({ name: HTTP_NAME })),
       fault: 'it names the package http',
     },
   ])('lists a good record beside one that $case, whose error names the file and the way out', async (testCase) =>
@@ -151,13 +137,13 @@ describe('createKeptPrograms', () =>
     const { keptPrograms, folderPath } = await createKeptProgramsFixture();
     const brokenFilePath = join(folderPath, 'acme__http.json');
 
-    await saveKeptPackage(keptPrograms, buildKeptPackage(HTTP_NAME));
+    await saveKeptPackage(keptPrograms, buildSpecKeptPackage({ name: HTTP_NAME }));
     await writeFile(brokenFilePath, testCase.content);
 
     const records = getSpecValue(await keptPrograms.loadKeptPackages());
 
     expect(records.map((record) => record.name)).toEqual([SCOPED_NAME, HTTP_NAME]);
-    expect(records[1]).toEqual(buildLoadedRecord(buildKeptPackage(HTTP_NAME)));
+    expect(records[1]).toEqual(buildLoadedRecord(buildSpecKeptPackage({ name: HTTP_NAME })));
 
     const error = getFirstRecordError(records);
 
@@ -185,7 +171,7 @@ describe('createKeptPrograms', () =>
   {
     const { keptPrograms, folderPath } = await createKeptProgramsFixture();
 
-    await saveKeptPackage(keptPrograms, buildKeptPackage(HTTP_NAME));
+    await saveKeptPackage(keptPrograms, buildSpecKeptPackage({ name: HTTP_NAME }));
     await writeFile(join(folderPath, 'http.json.0b27e62.tmp'), '{');
     await writeFile(join(folderPath, 'Not-A-Package.json'), '{');
     await writeFile(join(folderPath, '.DS_Store'), '');
@@ -211,7 +197,7 @@ describe('createKeptPrograms', () =>
         }, then run it again.`,
       });
 
-      return changes.saveKeptPackage(buildKeptPackage(HTTP_NAME));
+      return changes.saveKeptPackage(buildSpecKeptPackage({ name: HTTP_NAME }));
     });
 
     expect(first).toEqual({ success: true, value: null });

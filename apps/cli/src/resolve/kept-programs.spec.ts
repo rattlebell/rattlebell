@@ -1,18 +1,18 @@
-import type { CommandLook, ReadyCommand } from './kept-programs.ts';
+import type { CommandLook, PackageInError, ReadyCommand, StoredProgramState } from './kept-programs.ts';
 
 import { describe, expect, it } from 'vitest';
 
 import type { ProgramName } from '@rattlebell/contract/names';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
-import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandPlaceState } from '../lib/command-links.ts';
-import type { KeptCommand, KeptPackage } from '../lib/kept-programs.ts';
+import type { RequestedPrograms } from '../lib/kept-programs.ts';
 
+import { buildSpecKeptCommand, buildSpecKeptPackage } from '../testing/kept-programs.ts';
 import {
   buildCommandTakenError,
+  buildRefusedProgramError,
   findCommandState,
   listTakenCommands,
   planCommandLinks,
@@ -22,46 +22,25 @@ import {
 const HTTP = programNameSchema.parse('http');
 const MIGRATE = programNameSchema.parse('migrate');
 const SERVE = programNameSchema.parse('serve');
-const PACKAGE_NAME = packageNameSchema.parse('acme__http');
+const OTHER_PACKAGE_NAME = packageNameSchema.parse('acme__other');
 
-const buildCommand = (name: ProgramName): KeptCommand =>
+const buildLook = (params: {
+  name: ProgramName;
+  placeState: CommandPlaceState;
+  pathCommandPath?: string;
+}): CommandLook =>
 {
   return {
-    name: name,
-    path: `/home/user/.local/bin/${name}`,
-    origin: 'proved',
-    integrity: computeIntegrity(Buffer.from(name)),
-  };
-};
-
-const buildKeptPackage = (names: ProgramName[], packageName = 'acme__http'): KeptPackage =>
-{
-  return {
-    registryUrl: 'https://registry.example',
-    name: packageNameSchema.parse(packageName),
-    version: versionSchema.parse('1.2.0'),
-    dependencies: {},
-    requestedPrograms: { kind: 'every' },
-    commands: names.map(buildCommand),
-  };
-};
-
-const buildLook = (
-  name: ProgramName,
-  placeState: CommandPlaceState,
-  pathCommandPath: string | null = null,
-): CommandLook =>
-{
-  return {
-    name: name,
-    linkPath: buildCommand(name).path,
-    placeState: placeState,
-    pathCommandPath: pathCommandPath,
+    name: params.name,
+    linkPath: buildSpecKeptCommand(params.name).path,
+    placeState: params.placeState,
+    pathCommandPath: params.pathCommandPath ?? null,
   };
 };
 
 const free: CommandPlaceState = { kind: 'free' };
 const taken: CommandPlaceState = { kind: 'taken' };
+const whole: StoredProgramState = { kind: 'whole', path: '/store/new' };
 
 const buildOwnLink = (targetPath: string): CommandPlaceState =>
 {
@@ -71,14 +50,15 @@ const buildOwnLink = (targetPath: string): CommandPlaceState =>
 describe('findCommandState', () =>
 {
   it.each([
-    { placeState: buildOwnLink('/store/new'), programPath: '/store/new', state: 'linked' },
-    { placeState: buildOwnLink('/store/old'), programPath: '/store/new', state: 'outdated' },
-    { placeState: buildOwnLink('/store/new'), programPath: null, state: 'missing' },
-    { placeState: free, programPath: '/store/new', state: 'missing' },
-    { placeState: taken, programPath: '/store/new', state: 'replaced' },
-  ])('answers $state for $placeState.kind and the file $programPath', ({ placeState, programPath, state }) =>
+    { placeState: buildOwnLink('/store/new'), programState: whole, state: 'linked' },
+    { placeState: buildOwnLink('/store/old'), programState: whole, state: 'outdated' },
+    { placeState: buildOwnLink('/store/new'), programState: { kind: 'missing' as const }, state: 'missing' },
+    { placeState: buildOwnLink('/store/new'), programState: { kind: 'changed' as const }, state: 'replaced' },
+    { placeState: free, programState: whole, state: 'missing' },
+    { placeState: taken, programState: whole, state: 'replaced' },
+  ])('answers $state for $placeState.kind and a $programState.kind file', ({ placeState, programState, state }) =>
   {
-    expect(findCommandState(placeState, programPath)).toBe(state);
+    expect(findCommandState(placeState, programState)).toBe(state);
   });
 });
 
@@ -97,14 +77,18 @@ describe('listTakenCommands', () =>
   it('counts for a name the package holds only what stands at its own path', () =>
   {
     const params = {
-      keptPackage: buildKeptPackage([HTTP]),
+      keptPackage: buildSpecKeptPackage({ commands: [buildSpecKeptCommand(HTTP)] }),
       // Two records with one name come from a hand alone; the own one counts.
-      otherPackages: [buildKeptPackage([HTTP], 'acme__other')],
+      otherPackages: [buildSpecKeptPackage({ name: OTHER_PACKAGE_NAME, commands: [buildSpecKeptCommand(HTTP)] })],
+    };
+    const listTakenAt = (placeState: CommandPlaceState): ReturnType<typeof listTakenCommands> =>
+    {
+      return listTakenCommands({ ...params, looks: [buildLook({ name: HTTP, placeState: placeState })] });
     };
 
-    expect(listTakenCommands({ ...params, looks: [buildLook(HTTP, buildOwnLink('/store/old'))] })).toEqual([]);
-    expect(listTakenCommands({ ...params, looks: [buildLook(HTTP, free)] })).toEqual([]);
-    expect(listTakenCommands({ ...params, looks: [buildLook(HTTP, taken)] })).toEqual([
+    expect(listTakenAt(buildOwnLink('/store/old'))).toEqual([]);
+    expect(listTakenAt(free)).toEqual([]);
+    expect(listTakenAt(taken)).toEqual([
       { name: HTTP, holder: { kind: 'entry', path: '/home/user/.local/bin/http' } },
     ]);
   });
@@ -112,26 +96,34 @@ describe('listTakenCommands', () =>
   it.each([
     {
       title: 'a link of bell that no record names',
-      look: buildLook(HTTP, buildOwnLink('/store/http')),
+      look: buildLook({ name: HTTP, placeState: buildOwnLink('/store/http') }),
       holder: { kind: 'entry', path: '/home/user/.local/bin/http' },
     },
     {
       title: 'a command the PATH finds',
-      look: buildLook(HTTP, free, '/usr/bin/http'),
+      look: buildLook({ name: HTTP, placeState: free, pathCommandPath: '/usr/bin/http' }),
       holder: { kind: 'path-command', path: '/usr/bin/http' },
     },
     {
       title: 'another package, whose link the PATH finds too',
-      look: buildLook(MIGRATE, buildOwnLink('/store/migrate'), '/home/user/.local/bin/migrate'),
+      look: buildLook({
+        name: MIGRATE,
+        placeState: buildOwnLink('/store/migrate'),
+        pathCommandPath: '/home/user/.local/bin/migrate',
+      }),
       holder: { kind: 'kept-package', name: 'acme__other' },
     },
-    { title: 'bell', look: buildLook(programNameSchema.parse('b'), free), holder: { kind: 'bell' } },
+    {
+      title: 'bell',
+      look: buildLook({ name: programNameSchema.parse('b'), placeState: free }),
+      holder: { kind: 'bell' },
+    },
   ])('answers $title for a new name', ({ look, holder }) =>
   {
     const takenCommands = listTakenCommands({
       keptPackage: null,
-      otherPackages: [buildKeptPackage([MIGRATE], 'acme__other')],
-      looks: [look, buildLook(SERVE, free)],
+      otherPackages: [buildSpecKeptPackage({ name: OTHER_PACKAGE_NAME, commands: [buildSpecKeptCommand(MIGRATE)] })],
+      looks: [look, buildLook({ name: SERVE, placeState: free })],
     });
 
     expect(takenCommands).toEqual([{ name: look.name, holder: holder }]);
@@ -145,54 +137,127 @@ describe('planCommandLinks', () =>
     const linked = programNameSchema.parse('linked');
     const readyCommands = [HTTP, SERVE, linked].map((name): ReadyCommand =>
     {
-      return { command: buildCommand(name), programPath: `/store/new/${name}` };
+      return { command: buildSpecKeptCommand(name), programPath: `/store/new/${name}` };
     });
     const [http, serve] = readyCommands;
 
     expect(planCommandLinks({
-      keptPackage: buildKeptPackage([HTTP, MIGRATE, linked]),
+      keptPackage: buildSpecKeptPackage({ commands: [HTTP, MIGRATE, linked].map(buildSpecKeptCommand) }),
       readyCommands: readyCommands,
       looks: [
-        buildLook(HTTP, buildOwnLink('/store/old/http')),
-        buildLook(SERVE, free),
-        buildLook(linked, buildOwnLink('/store/new/linked')),
+        buildLook({ name: HTTP, placeState: buildOwnLink('/store/old/http') }),
+        buildLook({ name: SERVE, placeState: free }),
+        buildLook({ name: linked, placeState: buildOwnLink('/store/new/linked') }),
       ],
     })).toEqual({
-      linksToDelete: [buildCommand(MIGRATE)],
+      linksToDelete: [buildSpecKeptCommand(MIGRATE)],
       linksToPlace: [serve, http],
     });
   });
 });
 
+const every: RequestedPrograms = { kind: 'every' };
+
+const nameRequested = (...names: ProgramName[]): RequestedPrograms =>
+{
+  return { kind: 'named', names: names };
+};
+
+// Every other program of @acme/http in the place of the one that fails, serve.
+const packageInError: PackageInError = {
+  name: packageNameSchema.parse('acme__http'),
+  packageText: '@acme/http 1.2.0',
+  keptPackage: null,
+  requestedPrograms: every,
+  availableNames: [HTTP, MIGRATE, SERVE],
+  calls: {
+    formatKeepCall: (name) => `keep ${name}`,
+    formatRunCall: (name) => `run ${name}`,
+  },
+};
+
 describe('buildCommandTakenError', () =>
 {
-  const params = {
-    name: PACKAGE_NAME,
-    packageText: '@acme/http 1.2.0',
-    availableNames: [HTTP, SERVE],
-    calls: {
-      formatKeepCall: (name: ProgramName) => `keep ${name}`,
-      formatRunCall: (name: ProgramName) => `run ${name}`,
+  it.each([
+    {
+      title: 'any other program with --bin where nothing is kept',
+      keptPackage: null,
+      requestedPrograms: every,
+      fix: ' Or keep http or migrate with --bin, as in `keep http`.',
     },
-    takenCommands: [{ name: SERVE, holder: { kind: 'path-command' as const, path: '/usr/bin/serve' } }],
-  };
-
-  it('sends a package kept with every program through a remove, since --bin adds nothing to it', () =>
+    {
+      title: 'only programs that are not kept yet beside kept ones that did not fail',
+      keptPackage: buildSpecKeptPackage({ requestedPrograms: nameRequested(HTTP) }),
+      requestedPrograms: nameRequested(HTTP, SERVE),
+      fix: ' Or keep migrate with --bin, as in `keep migrate`.',
+    },
+    {
+      title: 'a remove first where every program is kept, since --bin adds nothing to it',
+      keptPackage: buildSpecKeptPackage({ requestedPrograms: every }),
+      requestedPrograms: every,
+      fix: ' Or keep http or migrate alone: run `bell remove -g @acme/http`, then `keep http`.',
+    },
+    {
+      title: 'a remove first where the failed program is a kept one, since --bin asks for it again',
+      keptPackage: buildSpecKeptPackage({ requestedPrograms: nameRequested(SERVE) }),
+      requestedPrograms: nameRequested(SERVE, HTTP),
+      fix: ' Or keep http alone: run `bell remove -g @acme/http`, then `keep http`.',
+    },
+    {
+      title: 'a call after the remove for each kept program it takes away and for the new one',
+      keptPackage: buildSpecKeptPackage({ requestedPrograms: nameRequested(HTTP, SERVE) }),
+      requestedPrograms: nameRequested(HTTP, SERVE, MIGRATE),
+      fix: ' Or keep http and migrate alone: run `bell remove -g @acme/http`, then `keep http`, then `keep migrate`.',
+    },
+    {
+      title: 'the kept programs after the remove where a call asked for every one',
+      keptPackage: buildSpecKeptPackage({ requestedPrograms: nameRequested(HTTP, SERVE) }),
+      requestedPrograms: every,
+      fix: ' Or keep http alone: run `bell remove -g @acme/http`, then `keep http`.',
+    },
+  ])('names $title', ({ keptPackage, requestedPrograms, fix }) =>
   {
-    expect(buildCommandTakenError({ ...params, keptPackage: buildKeptPackage([HTTP]) }).fix).toBe(
-      'Remove or rename the other command, then run the same command again. Or keep http alone: run `bell remove -g @acme/http`, then `keep http`.',
-    );
+    const error = buildCommandTakenError({
+      ...packageInError,
+      keptPackage: keptPackage,
+      requestedPrograms: requestedPrograms,
+      takenCommands: [{ name: SERVE, holder: { kind: 'path-command', path: '/usr/bin/serve' } }],
+    });
+
+    expect(error.fix).toBe(`Remove or rename the other command, then run the same command again.${fix}`);
   });
 
-  it('names no program that the package holds already as the other one to keep', () =>
+  it('names no other program where the package has none', () =>
   {
-    const keptPackage: KeptPackage = {
-      ...buildKeptPackage([HTTP]),
-      requestedPrograms: { kind: 'named', names: [HTTP] },
-    };
+    const error = buildCommandTakenError({
+      ...packageInError,
+      keptPackage: buildSpecKeptPackage({ requestedPrograms: nameRequested(SERVE) }),
+      requestedPrograms: nameRequested(SERVE),
+      availableNames: [SERVE],
+      takenCommands: [{ name: SERVE, holder: { kind: 'path-command', path: '/usr/bin/serve' } }],
+    });
 
-    expect(buildCommandTakenError({ ...params, keptPackage: keptPackage }).fix).toBe(
-      'Remove or rename the other command, then run the same command again.',
+    expect(error.fix).toBe('Remove or rename the other command, then run the same command again.');
+  });
+});
+
+describe('buildRefusedProgramError', () =>
+{
+  it('sends a package kept with the refused program through a remove when a call asks for every one', () =>
+  {
+    const error = buildRefusedProgramError({
+      ...packageInError,
+      keptPackage: buildSpecKeptPackage({
+        requestedPrograms: nameRequested(SERVE),
+        commands: [buildSpecKeptCommand(SERVE)],
+      }),
+      availableNames: [HTTP],
+      refusedName: SERVE,
+      error: { code: 'program-not-found', message: 'It is blocked.', fix: 'Read why.' },
+    });
+
+    expect(error.fix).toBe(
+      'Read why. The command serve stays as it is until `bell remove -g @acme/http`. Or keep http alone: run `bell remove -g @acme/http`, then `keep http`.',
     );
   });
 });

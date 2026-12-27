@@ -47,6 +47,7 @@ export const xCommand: Command<'x', XResult> = {
     const loaded = await loadPublishedPackage({
       context: context,
       loadDocument: buildRunDocumentLoader(context),
+      otherVersionFix: null,
       ...argument.value,
     });
 

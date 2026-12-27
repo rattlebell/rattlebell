@@ -4,23 +4,25 @@ import type { Version } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { compareVersions } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { KeptCommand, KeptPackage, KeptPackageChanges, KeptPackageRecord } from '../lib/kept-programs.ts';
 import type { Block } from '../output/blocks.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
+import type { LoadedPackage } from './published-program.ts';
 
 import { buildStatus } from '../output/blocks.ts';
+import { isVersionRefusalError } from '../resolve/published-package.ts';
 import { buildRunDocumentLoader } from './install.ts';
+import { keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
 import {
   buildCommandTable,
   buildFailedPackageBlock,
-  findKeptRecords,
-  keepPackagePrograms,
   listRemovedLines,
-  loadPackageToKeep,
   nothingKeptBlock,
-} from './keep-programs.ts';
+} from './kept-command-blocks.ts';
+import { findKeptRecords } from './kept-package-search.ts';
 import { formatPackageCall } from './published-program.ts';
 import { parseReleasedNames } from './update.ts';
 
@@ -61,36 +63,61 @@ type UpdateRun = {
   isConfirmed: boolean;
 };
 
+// The newest version bell takes, or the kept one while that is newer: a prerelease is taken by its name alone, so it is
+// not among the versions the newest one comes from.
+const loadUpdatedPackage = async (run: UpdateRun, keptPackage: KeptPackage): Promise<BellResult<LoadedPackage>> =>
+{
+  const addCall = formatPackageCall({
+    commandText: 'bell add -g',
+    optionWords: [],
+    registryUrl: run.context.registryUrl,
+    name: keptPackage.name,
+    version: null,
+  });
+  const loadVersion = (version: Version | null): Promise<BellResult<LoadedPackage>> =>
+  {
+    return loadPackageToKeep({
+      context: run.context,
+      loadDocument: run.loadDocument,
+      keptPackage: keptPackage,
+      name: keptPackage.name,
+      version: version,
+      // This command takes names alone.
+      otherVersionFix: `Run \`${addCall}@<version>\` to take another version; \`bell info ${
+        formatPackageDisplayName(keptPackage.name)
+      }\` lists them.`,
+      retryText: `\`${addCall}\``,
+    });
+  };
+  const newest = await loadVersion(null);
+  const isNewestTheAnswer = newest.success
+    ? compareVersions(newest.value.resolved.version.version, keptPackage.version) >= 0
+    : !isVersionRefusalError(newest.error);
+
+  if (isNewestTheAnswer)
+  {
+    return newest;
+  }
+
+  const kept = await loadVersion(keptPackage.version);
+
+  return !kept.success && isVersionRefusalError(kept.error) ? newest : kept;
+};
+
 const updateKeptPackage = async (
   run: UpdateRun,
   keptPackage: KeptPackage,
 ): Promise<BellResult<GlobalUpdateUpdated | GlobalUpdateUnchanged>> =>
 {
-  const { context } = run;
-  const { name } = keptPackage;
   // Anew for each package, since the update of the one before may have given a command name away.
-  const records = await context.keptPrograms.loadKeptPackages();
+  const records = await run.context.keptPrograms.loadKeptPackages();
 
   if (!records.success)
   {
     return records;
   }
 
-  const addCall = formatPackageCall({
-    commandText: 'bell add -g',
-    optionWords: [],
-    registryUrl: context.registryUrl,
-    name: name,
-    version: null,
-  });
-  const loaded = await loadPackageToKeep({
-    context: context,
-    loadDocument: run.loadDocument,
-    keptPackage: keptPackage,
-    name: name,
-    version: null,
-    retryText: `\`${addCall}\``,
-  });
+  const loaded = await loadUpdatedPackage(run, keptPackage);
 
   if (!loaded.success)
   {
@@ -98,7 +125,7 @@ const updateKeptPackage = async (
   }
 
   const outcome = await keepPackagePrograms({
-    context: context,
+    context: run.context,
     changes: run.changes,
     records: records.value,
     keptPackage: keptPackage,
@@ -111,8 +138,8 @@ const updateKeptPackage = async (
     confirmedCallText: formatPackageCall({
       commandText: COMMAND_TEXT,
       optionWords: ['--yes'],
-      registryUrl: context.registryUrl,
-      name: name,
+      registryUrl: run.context.registryUrl,
+      name: keptPackage.name,
       version: null,
     }),
   });
@@ -122,7 +149,7 @@ const updateKeptPackage = async (
     return outcome;
   }
 
-  const { version, commands } = outcome.value.keptPackage;
+  const { name, version, commands } = outcome.value.keptPackage;
 
   return {
     success: true,

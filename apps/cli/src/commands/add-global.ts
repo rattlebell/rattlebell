@@ -1,6 +1,6 @@
 import { dirname } from 'node:path';
 
-import type { BellError, BellErrorCode, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
@@ -22,14 +22,9 @@ import { buildNote, buildStatus } from '../output/blocks.ts';
 import { resolvePublishedPackage } from '../resolve/published-package.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
 import { buildRunDocumentLoader } from './install.ts';
-import {
-  buildCommandTable,
-  formatUpdateCall,
-  keepPackagePrograms,
-  listRemovedLines,
-  loadPackageToKeep,
-} from './keep-programs.ts';
-import { formatPackageCall } from './published-program.ts';
+import { keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
+import { buildCommandTable, listRemovedLines } from './kept-command-blocks.ts';
+import { formatPackageCall, formatUpdateCall } from './published-program.ts';
 
 const COMMAND_TEXT = 'bell add -g';
 
@@ -61,28 +56,12 @@ const parseAddArgument = (positionals: string[]): BellResult<PackageArgument> =>
   };
 };
 
-// What an install answers for a version it does not take.
-const versionRefusalCodes: BellErrorCode[] = [
-  'version-unsatisfied',
-  'version-yanked',
-  'version-not-accepted',
-  'release-age-unmet',
-  'resolution-conflict',
-  'resolution-gave-up',
-];
-
-// The call named no version, so the fix to leave it out would lead nowhere.
-const buildKeptVersionError = (context: CommandContext, name: PackageName, error: BellError): BellError =>
+// A call without a version takes the kept one, so that is no way to another version of a kept package.
+const formatKeptVersionFix = (registryUrl: string, name: PackageName): string =>
 {
-  return versionRefusalCodes.includes(error.code)
-    ? {
-      code: error.code,
-      message: error.message,
-      fix: `Run \`${
-        formatUpdateCall(context.registryUrl, name)
-      }\` to move the package to the newest version bell takes, or name a version behind an @. The commands stay as they are until then.`,
-    }
-    : error;
+  return `Run \`${
+    formatUpdateCall(registryUrl, name)
+  }\` to move the package to the newest version bell takes, or name another version behind an @. The commands stay as they are until then.`;
 };
 
 const reportNewerVersion = async (params: {
@@ -91,20 +70,22 @@ const reportNewerVersion = async (params: {
   keptPackage: KeptPackage;
 }): Promise<void> =>
 {
-  const { context, keptPackage } = params;
   const newest = await resolvePublishedPackage({
-    name: keptPackage.name,
+    name: params.keptPackage.name,
     version: null,
+    otherVersionFix: null,
     loadDocument: params.loadDocument,
-    now: context.now(),
+    now: params.context.now(),
   });
 
-  if (newest.success && compareVersions(newest.value.version.version, keptPackage.version) > 0)
+  if (newest.success && compareVersions(newest.value.version.version, params.keptPackage.version) > 0)
   {
-    context.report({
+    params.context.report({
       kind: 'notice',
-      text: `${formatPackageDisplayName(keptPackage.name)} stays at the kept version ${keptPackage.version}; \`${
-        formatUpdateCall(context.registryUrl, keptPackage.name)
+      text: `${
+        formatPackageDisplayName(params.keptPackage.name)
+      } stays at the kept version ${params.keptPackage.version}; \`${
+        formatUpdateCall(params.context.registryUrl, params.keptPackage.name)
       }\` moves it to ${newest.value.version.version}`,
     });
   }
@@ -145,16 +126,14 @@ const addPackagePrograms = async (params: {
   isConfirmed: boolean;
 }): Promise<BellResult<AddGlobalResult>> =>
 {
-  const { context } = params;
-  const { name, version } = params.argument;
-  const records = await context.keptPrograms.loadKeptPackages();
+  const records = await params.context.keptPrograms.loadKeptPackages();
 
   if (!records.success)
   {
     return records;
   }
 
-  const own = records.value.find((record) => record.name === name);
+  const own = records.value.find((record) => record.name === params.argument.name);
 
   if (own !== undefined && !own.keptPackage.success)
   {
@@ -169,27 +148,28 @@ const addPackagePrograms = async (params: {
     return keptPackages;
   }
 
-  const keptPackage = keptPackages.value.find((candidate) => candidate.name === name) ?? null;
-  const loadDocument = buildRunDocumentLoader(context);
+  const keptPackage = keptPackages.value.find((candidate) => candidate.name === params.argument.name) ?? null;
+  const loadDocument = buildRunDocumentLoader(params.context);
   const loaded = await loadPackageToKeep({
-    context: context,
+    context: params.context,
     loadDocument: loadDocument,
     keptPackage: keptPackage,
-    name: name,
-    version: version ?? keptPackage?.version ?? null,
+    name: params.argument.name,
+    version: params.argument.version ?? keptPackage?.version ?? null,
+    otherVersionFix: keptPackage === null
+      ? null
+      : formatKeptVersionFix(params.context.registryUrl, params.argument.name),
     retryText: 'the same command again',
   });
 
   if (!loaded.success)
   {
-    return version === null && keptPackage !== null
-      ? { success: false, error: buildKeptVersionError(context, name, loaded.error) }
-      : loaded;
+    return loaded;
   }
 
-  if (version === null && keptPackage !== null)
+  if (params.argument.version === null && keptPackage !== null)
   {
-    await reportNewerVersion({ context: context, loadDocument: loadDocument, keptPackage: keptPackage });
+    await reportNewerVersion({ context: params.context, loadDocument: loadDocument, keptPackage: keptPackage });
   }
 
   const formatAddCall = (optionWords: string[]): string =>
@@ -197,9 +177,9 @@ const addPackagePrograms = async (params: {
     return formatPackageCall({
       commandText: COMMAND_TEXT,
       optionWords: optionWords,
-      registryUrl: context.registryUrl,
-      name: name,
-      version: version,
+      registryUrl: params.context.registryUrl,
+      name: params.argument.name,
+      version: params.argument.version,
     });
   };
   const requestedPrograms = settleRequestedPrograms({
@@ -215,13 +195,13 @@ const addPackagePrograms = async (params: {
   }
 
   const outcome = await keepPackagePrograms({
-    context: context,
+    context: params.context,
     changes: params.changes,
     records: records.value,
     keptPackage: keptPackage,
     loaded: loaded.value,
     requestedPrograms: requestedPrograms.value,
-    suggestedVersion: version,
+    suggestedVersion: params.argument.version,
     isConfirmed: params.isConfirmed,
     commandText: COMMAND_TEXT,
     confirmedCallText: formatAddCall(['--yes', ...(params.wantedName === null ? [] : ['--bin', params.wantedName])]),
@@ -237,13 +217,16 @@ const addPackagePrograms = async (params: {
   return {
     success: true,
     value: {
-      name: name,
+      name: params.argument.name,
       version: outcome.value.keptPackage.version,
       outcome: outcome.value.isChanged ? changedOutcome : 'unchanged',
       commands: outcome.value.keptPackage.commands,
       removedCommands: outcome.value.removedCommands,
-      commandFolder: context.commandFolderPath,
-      isCommandFolderOnPath: isCommandFolderOnPath(context.commandFolderPath, context.env['PATH'] ?? ''),
+      commandFolder: params.context.commandFolderPath,
+      isCommandFolderOnPath: isCommandFolderOnPath(
+        params.context.commandFolderPath,
+        params.context.env['PATH'] ?? '',
+      ),
     },
   };
 };

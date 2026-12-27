@@ -1,25 +1,27 @@
 import type { SpecPublishedPackage } from '../testing/published-programs.ts';
 
 import { chmod, lstat, mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
-import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
-import { integrityToHexDigest, versionSchema } from '@rattlebell/contract/versions';
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
-import { KEPT_PROGRAMS_FOLDER_NAME } from '../lib/kept-programs.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecPerson, listSpecNoticeTexts, SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   addSpecPrograms,
+  breakSpecRecord,
+  buildSpecKeptCommand,
+  buildSpecKeptPackage,
   buildSpecProgramPlatform,
   buildSpecVersionFile,
   getSpecCommandPath,
+  getSpecRecordPath,
   runSpecShell,
   stopAfterSpecRecord,
 } from '../testing/kept-programs.ts';
@@ -35,15 +37,12 @@ const newHttpFile = buildSpecVersionFile('http', '1.3.0');
 
 const newVersion = { version: '1.3.0', platform: buildSpecProgramPlatform([newHttpFile]) };
 
+const yank = { yankedAt: '2025-12-31T00:00:00.000Z', message: 'It leaks.' };
+
 const withheldMigrate = buildSpecWithheldProgram({
   name: 'migrate',
   cause: { kind: 'license-not-open', name: 'acme__http', version: '1.2.0', license: 'BUSL-1.1' },
 });
-
-const getRecordPath = (published: SpecPublishedPackage, name: string): string =>
-{
-  return join(dirname(published.programsFolderPath), KEPT_PROGRAMS_FOLDER_NAME, `${name}.json`);
-};
 
 const listRecordNames = async (published: SpecPublishedPackage): Promise<string[]> =>
 {
@@ -53,25 +52,13 @@ const listRecordNames = async (published: SpecPublishedPackage): Promise<string[
 // A record of another package, whose commands no link stands for.
 const saveOtherPackage = async (published: SpecPublishedPackage, commandName: string): Promise<void> =>
 {
-  const name = programNameSchema.parse(commandName);
+  const otherPackage = buildSpecKeptPackage({
+    name: packageNameSchema.parse('acme__other'),
+    commands: [buildSpecKeptCommand(commandName)],
+  });
 
   getSpecValue(
-    await published.context.keptPrograms.runExclusively((changes) =>
-    {
-      return changes.saveKeptPackage({
-        registryUrl: published.registry.url,
-        name: packageNameSchema.parse('acme__other'),
-        version: versionSchema.parse('1.0.0'),
-        dependencies: {},
-        requestedPrograms: { kind: 'every' },
-        commands: [{
-          name: name,
-          path: getSpecCommandPath(published.context, commandName),
-          origin: 'proved',
-          integrity: computeIntegrity(Buffer.from('other')),
-        }],
-      });
-    }),
+    await published.context.keptPrograms.runExclusively((changes) => changes.saveKeptPackage(otherPackage)),
   );
 };
 
@@ -82,7 +69,7 @@ describe('the commands bell add -g makes', () =>
     const published = await setUpSpecPublishedPackage({ files: [migrateFile, httpFile] });
     const { context } = published;
 
-    const result = getSpecValue(await addSpecPrograms(context, '@acme/http'));
+    const result = getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
     expect(result).toEqual({
       name: 'acme__http',
@@ -112,12 +99,12 @@ describe('the commands bell add -g makes', () =>
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
     const person = buildSpecPerson('y');
     const context = { ...published.context, askPerson: person.askPerson };
-    const recordPath = getRecordPath(published, 'acme__http');
+    const recordPath = getSpecRecordPath(published, 'acme__http');
 
-    getSpecValue(await addSpecPrograms(context, '@acme/http', { yes: false }));
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', yes: false }));
 
     const recordInode = (await lstat(recordPath)).ino;
-    const second = getSpecValue(await addSpecPrograms(context, '@acme/http', { yes: false }));
+    const second = getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', yes: false }));
 
     expect(second.outcome).toBe('unchanged');
     expect(person.questions).toHaveLength(1);
@@ -155,7 +142,7 @@ describe('the commands bell add -g makes', () =>
     const listNames = async (bin?: string): Promise<string[]> =>
     {
       const options = bin === undefined ? {} : { bin: bin };
-      const result = getSpecValue(await addSpecPrograms(context, '@acme/http', options));
+      const result = getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', ...options }));
 
       return result.commands.map((command) => command.name);
     };
@@ -173,10 +160,11 @@ describe('the commands bell add -g makes', () =>
   {
     const { context, registry } = await setUpSpecPublishedPackage({ files: [httpFile] });
 
-    expect(getSpecError(await addSpecPrograms(context, '@acme/http@1.2.0', { bin: 'serve' }))).toMatchObject({
-      code: 'program-not-found',
-      fix: `Name one of them, such as \`bell add -g --bin http --registry ${registry.url} @acme/http@1.2.0\`.`,
-    });
+    expect(getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http@1.2.0', bin: 'serve' })))
+      .toMatchObject({
+        code: 'program-not-found',
+        fix: `Name one of them, such as \`bell add -g --bin http --registry ${registry.url} @acme/http@1.2.0\`.`,
+      });
   });
 
   it('stops for one withheld program among several, and keeps the others with --bin', async () =>
@@ -186,7 +174,7 @@ describe('the commands bell add -g makes', () =>
       programs: [httpFile.program, withheldMigrate],
     });
 
-    const error = getSpecError(await addSpecPrograms(published.context, '@acme/http'));
+    const error = getSpecError(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
 
     expect(error.code).toBe('program-not-found');
     expect(error.message).toContain('The registry does not pass on the program migrate');
@@ -195,7 +183,7 @@ describe('the commands bell add -g makes', () =>
     );
     expect(await isPathPresent(published.context.commandFolderPath)).toBe(false);
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http', { bin: 'http' }));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', bin: 'http' }));
 
     expect(await runSpecShell(published.context, 'http')).toBe('http 1.2.0');
   });
@@ -206,7 +194,7 @@ describe('the commands bell add -g makes', () =>
       files: [httpFile, migrateFile],
       host: { ...SPEC_SUPPORTED_HOST, arch: 'arm64' },
     });
-    const error = getSpecError(await addSpecPrograms(context, '@acme/http'));
+    const error = getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
     expect(error.code).toBe('host-unsupported');
     expect(error.fix).not.toContain('--bin');
@@ -220,7 +208,9 @@ describe('the question of bell add -g', () =>
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
     const context = { ...published.context, registryUrl: DEFAULT_REGISTRY_URL };
 
-    const error = getSpecError(await addSpecPrograms(context, '@acme/http@1.2.0', { bin: 'http', yes: false }));
+    const error = getSpecError(
+      await addSpecPrograms({ context: context, argument: '@acme/http@1.2.0', bin: 'http', yes: false }),
+    );
 
     expect(error.code).toBe('confirmation-required');
     expect(error.fix).toContain('as in `bell add -g --yes --bin http @acme/http@1.2.0`.');
@@ -274,7 +264,7 @@ describe('a command name that is taken', () =>
 
     await testCase.take(published);
 
-    const error = getSpecError(await addSpecPrograms(context, '@acme/http', { yes: false }));
+    const error = getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http', yes: false }));
 
     expect(error).toEqual({
       code: 'command-taken',
@@ -299,7 +289,7 @@ describe('a command name that is taken', () =>
 
     const inode = (await lstat(commandPath)).ino;
 
-    getSpecError(await addSpecPrograms(context, '@acme/http'));
+    getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
     expect(await readFile(commandPath, 'utf8')).toBe('of the person');
     expect((await lstat(commandPath)).ino).toBe(inode);
@@ -309,7 +299,7 @@ describe('a command name that is taken', () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [buildSpecVersionFile('bell', '1.2.0')] });
 
-    expect(getSpecError(await addSpecPrograms(published.context, '@acme/http'))).toEqual({
+    expect(getSpecError(await addSpecPrograms({ context: published.context, argument: '@acme/http' }))).toEqual({
       code: 'command-taken',
       message:
         '@acme/http 1.2.0 needs command names that are taken: bell (a name of bell itself). bell replaces no command of others.',
@@ -326,7 +316,7 @@ describe('a command name that is taken', () =>
     await mkdir(published.context.commandFolderPath);
     await symlink('/usr/bin/env', getSpecCommandPath(published.context, 'http'));
 
-    const error = getSpecError(await addSpecPrograms(published.context, '@acme/http'));
+    const error = getSpecError(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
 
     expect(error.message).toContain('http (something else stands at');
     expect(error.message).toContain('migrate (a command of the kept package @acme/other)');
@@ -345,16 +335,17 @@ describe('a command name that is taken', () =>
       await writeFile(commandPath, 'of the person');
     });
 
-    const error = getSpecError(
-      await addSpecPrograms({ ...published.context, askPerson: person.askPerson }, '@acme/http', { yes: false }),
-    );
+    const context = { ...published.context, askPerson: person.askPerson };
+    const error = getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http', yes: false }));
 
     expect(error.code).toBe('command-taken');
     expect(await readFile(commandPath, 'utf8')).toBe('of the person');
 
     await rm(commandPath);
 
-    expect(getSpecValue(await addSpecPrograms(published.context, '@acme/http')).outcome).toBe('updated');
+    expect(getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' })).outcome).toBe(
+      'updated',
+    );
     expect(await runSpecShell(published.context, 'http')).toBe('http 1.2.0');
   });
 });
@@ -365,15 +356,16 @@ describe('a package that is kept already', () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile, migrateFile] });
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http', { bin: 'http' }));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', bin: 'http' }));
     published.republish({
       files: [httpFile, migrateFile, newHttpFile],
       programs: [httpFile.program, migrateFile.program],
       otherVersions: [newVersion],
     });
 
-    // The version has its answer already, so nobody has to be there.
-    const result = getSpecValue(await addSpecPrograms(published.context, '@acme/http', { bin: 'migrate', yes: false }));
+    const result = getSpecValue(
+      await addSpecPrograms({ context: published.context, argument: '@acme/http', bin: 'migrate' }),
+    );
 
     expect(result).toMatchObject({ outcome: 'updated', version: '1.2.0' });
     expect(await runSpecShell(published.context, 'http; migrate')).toBe('http 1.2.0\nmigrate 1.2.0');
@@ -382,14 +374,106 @@ describe('a package that is kept already', () =>
     ]);
   });
 
+  it('asks a person for a program that is new at the version a script kept with --yes', async () =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [httpFile, migrateFile] });
+    const person = buildSpecPerson('y');
+    const context = { ...published.context, askPerson: person.askPerson };
+
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', bin: 'http' }));
+
+    const error = getSpecError(
+      await addSpecPrograms({ context: published.context, argument: '@acme/http', bin: 'migrate', yes: false }),
+    );
+
+    expect(error.code).toBe('confirmation-required');
+    expect(await readdir(published.context.commandFolderPath)).toEqual(['http']);
+
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', bin: 'migrate', yes: false }));
+
+    expect(person.questions).toHaveLength(1);
+    expect(person.questions[0]).toContain('migrate (proved)');
+    expect(person.questions[0]).not.toContain('http (proved)');
+  });
+
+  it('adds a program without a question to a version a person said yes to', async () =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [httpFile, migrateFile] });
+    const person = buildSpecPerson('y');
+    const context = { ...published.context, askPerson: person.askPerson };
+
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', bin: 'http', yes: false }));
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', bin: 'migrate', yes: false }));
+
+    expect(person.questions).toHaveLength(1);
+  });
+
+  it.each([
+    { title: 'the registry does not list', content: { files: [httpFile] }, version: '9.9.9', start: '' },
+    {
+      title: 'that is yanked',
+      content: { files: [httpFile], otherVersions: [{ ...newVersion, yank: yank }] },
+      version: '1.3.0',
+      start: '',
+    },
+    {
+      title: 'that is too young',
+      content: {
+        files: [httpFile],
+        otherVersions: [{ ...newVersion, publishedAt: '2026-01-01T00:00:00.000Z' }],
+      },
+      version: '1.3.0',
+      start: 'Run the command again after 2026-01-04T00:00:00.000Z',
+    },
+  ])('names the update as the way to the newest version after a version $title', async (testCase) =>
+  {
+    const published = await setUpSpecPublishedPackage(testCase.content);
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http@1.2.0' }));
+
+    const argument = `@acme/http@${testCase.version}`;
+    const { fix } = getSpecError(await addSpecPrograms({ context: published.context, argument: argument }));
+
+    expect(fix.startsWith(testCase.start)).toBe(true);
+    expect(fix).toContain(
+      `Run \`bell update -g --registry ${published.registry.url} @acme/http\` to move the package to the newest version bell takes, or name another version behind an @.`,
+    );
+    expect(fix).not.toContain('or none to take the newest');
+  });
+
+  it('names the calls that go on without a kept program whose name was taken since', async () =>
+  {
+    const serveFile = buildSpecVersionFile('serve', '1.2.0');
+    const { context, registry } = await setUpSpecPublishedPackage({ files: [httpFile, migrateFile, serveFile] });
+    const commandPath = getSpecCommandPath(context, 'migrate');
+
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', bin: 'http' }));
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', bin: 'migrate' }));
+    await rm(commandPath);
+    await writeFile(commandPath, 'of the person');
+
+    const error = getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http', bin: 'serve' }));
+    const formatKeepCall = (name: string): string =>
+    {
+      return `\`bell add -g --bin ${name} --registry ${registry.url} @acme/http\``;
+    };
+
+    expect(error.code).toBe('command-taken');
+    expect(error.fix).toBe(
+      `Remove or rename the other command, then run the same command again. Or keep http and serve alone: run \`bell remove -g @acme/http\`, then ${
+        formatKeepCall('http')
+      }, then ${formatKeepCall('serve')}.`,
+    );
+  });
+
   it('moves whole to the version a call names, and loses the command that version dropped', async () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile, migrateFile] });
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     published.republish({ files: [newHttpFile], programs: [httpFile.program], otherVersions: [newVersion] });
 
-    const result = getSpecValue(await addSpecPrograms(published.context, '@acme/http@1.3.0'));
+    const result = getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http@1.3.0' }));
 
     expect(result).toMatchObject({ outcome: 'updated', version: '1.3.0', removedCommands: ['migrate'] });
     expect(await readdir(published.context.commandFolderPath)).toEqual(['http']);
@@ -400,13 +484,13 @@ describe('a package that is kept already', () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     published.republish({
       files: [httpFile],
-      versionFields: { yank: { yankedAt: '2025-12-31T00:00:00.000Z', message: 'It leaks.' } },
+      versionFields: { yank: yank },
     });
 
-    const error = getSpecError(await addSpecPrograms(published.context, '@acme/http'));
+    const error = getSpecError(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
 
     expect(error.code).toBe('version-yanked');
     expect(error.fix).toContain(`Run \`bell update -g --registry ${published.registry.url} @acme/http\``);
@@ -417,14 +501,16 @@ describe('a package that is kept already', () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     await rm(getSpecCommandPath(published.context, 'http'));
 
-    expect(getSpecValue(await addSpecPrograms(published.context, '@acme/http')).outcome).toBe('updated');
+    expect(getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' })).outcome).toBe(
+      'updated',
+    );
     expect(await runSpecShell(published.context, 'http')).toBe('http 1.2.0');
 
     await rm(published.programsFolderPath, { recursive: true });
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http', { yes: false }));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', yes: false }));
 
     expect(await runSpecShell(published.context, 'http')).toBe('http 1.2.0');
     expect(listSpecFileRequests(published.registry)).toHaveLength(2);
@@ -434,14 +520,14 @@ describe('a package that is kept already', () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
 
     const programPath = await readlink(getSpecCommandPath(published.context, 'http'));
 
     await chmod(programPath, 0o755);
     await writeFile(programPath, 'changed');
 
-    const error = getSpecError(await addSpecPrograms(published.context, '@acme/http'));
+    const error = getSpecError(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
 
     expect(error.code).toBe('integrity-mismatch');
     expect(error.fix).toContain(`Delete ${programPath}`);
@@ -451,11 +537,13 @@ describe('a package that is kept already', () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
 
-    getSpecError(await addSpecPrograms(stopAfterSpecRecord(published.context), '@acme/http'));
+    getSpecError(await addSpecPrograms({ context: stopAfterSpecRecord(published.context), argument: '@acme/http' }));
 
     expect(await listRecordNames(published)).toEqual(['acme__http']);
     expect(await isPathPresent(getSpecCommandPath(published.context, 'http'))).toBe(false);
-    expect(getSpecValue(await addSpecPrograms(published.context, '@acme/http')).outcome).toBe('updated');
+    expect(getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' })).outcome).toBe(
+      'updated',
+    );
     expect(await runSpecShell(published.context, 'http')).toBe('http 1.2.0');
   });
 
@@ -464,9 +552,11 @@ describe('a package that is kept already', () =>
     const published = await setUpSpecPublishedPackage({ files: [httpFile, migrateFile] });
     const otherContext = { ...published.context, commandFolderPath: join(published.context.cwd, 'other') };
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http', { bin: 'http' }));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', bin: 'http' }));
 
-    const result = getSpecValue(await addSpecPrograms(otherContext, '@acme/http', { bin: 'migrate' }));
+    const result = getSpecValue(
+      await addSpecPrograms({ context: otherContext, argument: '@acme/http', bin: 'migrate' }),
+    );
 
     expect(result.commands.map((command) => command.path)).toEqual([
       getSpecCommandPath(published.context, 'http'),
@@ -480,12 +570,11 @@ describe('a package that is kept already', () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
 
     const requestCount = published.registry.requests.length;
-    const error = getSpecError(
-      await addSpecPrograms({ ...published.context, registryUrl: DEFAULT_REGISTRY_URL }, '@acme/http'),
-    );
+    const context = { ...published.context, registryUrl: DEFAULT_REGISTRY_URL };
+    const error = getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
     expect(error).toEqual({
       code: 'command-taken',
@@ -503,12 +592,8 @@ describe('the records behind bell add -g', () =>
   it.each(['acme__http', 'acme__other'])('ends for the broken record of %s before any request', async (name) =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
-    const recordPath = getRecordPath(published, name);
-
-    await mkdir(dirname(recordPath));
-    await writeFile(recordPath, '{');
-
-    const error = getSpecError(await addSpecPrograms(published.context, '@acme/http'));
+    const recordPath = await breakSpecRecord(published, name);
+    const error = getSpecError(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
 
     expect(error.code).toBe('file-system-failed');
     expect(error.message).toContain(recordPath);
@@ -518,13 +603,13 @@ describe('the records behind bell add -g', () =>
   it('names the own broken record before another one that sorts first', async () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
-    const recordPath = getRecordPath(published, 'acme__http');
 
-    await mkdir(dirname(recordPath));
-    await writeFile(getRecordPath(published, 'acme__aaa'), '{');
-    await writeFile(recordPath, '{');
+    await breakSpecRecord(published, 'acme__aaa');
 
-    expect(getSpecError(await addSpecPrograms(published.context, '@acme/http')).message).toContain(recordPath);
+    const recordPath = await breakSpecRecord(published, 'acme__http');
+
+    expect(getSpecError(await addSpecPrograms({ context: published.context, argument: '@acme/http' })).message)
+      .toContain(recordPath);
   });
 
   it('lets one of two calls at once end, and takes the second one afterwards', async () =>
@@ -532,15 +617,19 @@ describe('the records behind bell add -g', () =>
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
     const person = buildSpecPerson('y', async () =>
     {
-      expect(getSpecError(await addSpecPrograms(published.context, '@acme/http')).code).toBe('kept-programs-busy');
+      expect(getSpecError(await addSpecPrograms({ context: published.context, argument: '@acme/http' })).code).toBe(
+        'kept-programs-busy',
+      );
     });
 
-    getSpecValue(
-      await addSpecPrograms({ ...published.context, askPerson: person.askPerson }, '@acme/http', { yes: false }),
-    );
+    const context = { ...published.context, askPerson: person.askPerson };
+
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', yes: false }));
 
     expect(person.questions).toHaveLength(1);
-    expect(getSpecValue(await addSpecPrograms(published.context, '@acme/http')).outcome).toBe('unchanged');
+    expect(getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' })).outcome).toBe(
+      'unchanged',
+    );
   });
 });
 
@@ -549,7 +638,7 @@ describe('what bell add -g says', () =>
   it('shows the commands, and the line for a PATH without their folder', async () =>
   {
     const { context } = await setUpSpecPublishedPackage({ files: [httpFile] });
-    const result = getSpecValue(await addSpecPrograms(context, '@acme/http'));
+    const result = getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
     expect(drawSpecResult(addGlobalCommand, result).plain.replaceAll(context.commandFolderPath, '/home/user/bin'))
       .toBe(`Added the commands of @acme/http 1.2.0
@@ -563,7 +652,7 @@ warning  /home/user/bin is not in your PATH. Add this line to the startup file o
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
     const context = { ...published.context, env: { PATH: `/usr/bin:${published.context.commandFolderPath}` } };
-    const result = getSpecValue(await addSpecPrograms(context, '@acme/http'));
+    const result = getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
     expect(result.isCommandFolderOnPath).toBe(true);
     expect(drawSpecResult(addGlobalCommand, result).plain).not.toContain('PATH');
@@ -575,8 +664,8 @@ warning  /home/user/bin is not in your PATH. Add this line to the startup file o
       file: httpFile,
       builtText: '#!/bin/sh\necho built\n',
     });
-    const first = getSpecValue(await addSpecPrograms(context, '@acme/http'));
-    const second = getSpecValue(await addSpecPrograms(context, '@acme/http'));
+    const first = getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
+    const second = getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
     expect(first.commands).toMatchObject([{ name: 'http', origin: 'built' }]);
     expect(second.outcome).toBe('unchanged');

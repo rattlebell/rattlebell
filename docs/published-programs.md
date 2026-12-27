@@ -82,7 +82,7 @@ bell add -g --bin serve @acme/http
 
 Without `--bin`, one program [without a file](#when-there-is-no-file) stops the whole call, and the error names the programs `--bin` can keep.
 
-The [version](#which-version-it-takes) follows the rules of `bell x`, and so does [the question](#the-question): a yes to a version counts for both commands. A version that is kept already is not asked about again.
+The [version](#which-version-it-takes) follows the rules of `bell x`, and so does [the question](#the-question): a yes to a version counts for both commands. A program that is kept already at the version is not asked about again, but one you add to it later is, where nobody said yes to the version before.
 
 The version stays until you move it, also when a newer one is out or its owner yanks it. So for a package that is kept already, `bell add -g` changes only what you name:
 
@@ -114,7 +114,9 @@ A package is kept from one registry at a time. `bell add -g` for a package kept 
 
 ### bell update -g
 
-`bell update -g` moves the packages you name, or every kept package, to the version a first `bell add -g` would take now, also a package you added with an exact version. That is an older version where the kept one was yanked and no newer one is out. It asks [the question](#the-question) for each new version, unless the call holds `--yes`. The same version proved with newer versions of its dependencies brings new files without a question.
+`bell update -g` moves the packages you name, or every kept package, to the version a first `bell add -g` would take now, also a package you added with an exact version. A package you added at a prerelease stays there until a newer version is out that `bell` takes without its name, such as the release after it. Only where `bell` does not take the kept version any more, such as after a yank, and no newer one is out, does the package move to an older version. The command takes no version; `bell add -g <name>@<version>` moves a package to the one you name.
+
+It asks [the question](#the-question) for each new version, unless the call holds `--yes`. The same version proved with newer versions of its dependencies brings new files of the kept programs without a question.
 
 - **A package kept with every program** gets a command for each program the new version brings, and loses those of the programs it no longer has.
 - **A package kept with `--bin`** keeps the programs you named that the new version still has. One it dropped comes back with a later version that has it again. Where the new version has none of them, the package fails and nothing of it changes.
@@ -134,7 +136,7 @@ Each package is updated on its own. One that fails, such as for a name that is t
 - `missing`: the link is gone, or the file it leads to.
 - `replaced`: something else stands in its place, or somebody changed the file it leads to.
 
-For every state but `linked` it names `bell update -g <name>`.
+For `outdated` and `missing` it names `bell update -g <name>`, which brings the commands back in order. An update replaces nothing of others and no changed file, so for `replaced` it first names the path to look at: remove what stands there, or the changed file it leads to, then run the update.
 
 ### What a start does not check
 

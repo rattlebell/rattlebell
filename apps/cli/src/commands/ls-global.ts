@@ -9,18 +9,14 @@ import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@ratt
 import type { Command, CommandContext } from '../command.ts';
 import type { KeptCommand, KeptPackageRecord } from '../lib/kept-programs.ts';
 import type { Block, RichText } from '../output/blocks.ts';
-import type { CommandState } from '../resolve/kept-programs.ts';
+import type { CommandState, StoredProgramState } from '../resolve/kept-programs.ts';
 
 import { loadCommandPlaceState } from '../lib/command-links.ts';
 import { buildNote, buildStatus, parseProse } from '../output/blocks.ts';
 import { findCommandState } from '../resolve/kept-programs.ts';
-import {
-  buildFailedPackageBlock,
-  formatUpdateCall,
-  getCommandPlace,
-  listCommandCells,
-  nothingKeptBlock,
-} from './keep-programs.ts';
+import { buildFailedPackageBlock, listCommandCells, nothingKeptBlock } from './kept-command-blocks.ts';
+import { getCommandPlace } from './kept-command-links.ts';
+import { formatUpdateCall } from './published-program.ts';
 
 type ListedCommand = KeptCommand & {
   state: CommandState;
@@ -47,6 +43,26 @@ export type LsGlobalResult = {
   packages: ListedKeptPackage[];
 };
 
+const loadStoredProgramState = async (
+  context: CommandContext,
+  command: KeptCommand,
+): Promise<BellResult<StoredProgramState>> =>
+{
+  const programPath = await context.programs.loadProgram(command);
+
+  if (programPath.success)
+  {
+    return {
+      success: true,
+      value: programPath.value === null ? { kind: 'missing' } : { kind: 'whole', path: programPath.value },
+    };
+  }
+
+  return programPath.error.code === 'integrity-mismatch'
+    ? { success: true, value: { kind: 'changed' } }
+    : programPath;
+};
+
 const loadCommandState = async (
   context: CommandContext,
   command: KeptCommand,
@@ -59,20 +75,11 @@ const loadCommandState = async (
     return placeState;
   }
 
-  if (placeState.value.kind !== 'own-link')
-  {
-    return { success: true, value: findCommandState(placeState.value, null) };
-  }
+  const programState = await loadStoredProgramState(context, command);
 
-  const programPath = await context.programs.loadProgram(command);
-
-  if (programPath.success)
-  {
-    return { success: true, value: findCommandState(placeState.value, programPath.value) };
-  }
-
-  // Somebody changed the file, so the command no longer runs the program of the record.
-  return programPath.error.code === 'integrity-mismatch' ? { success: true, value: 'replaced' } : programPath;
+  return programState.success
+    ? { success: true, value: findCommandState(placeState.value, programState.value) }
+    : programState;
 };
 
 const listKeptPackage = async (context: CommandContext, record: KeptPackageRecord): Promise<ListedKeptPackage> =>
@@ -111,6 +118,24 @@ const buildStateCell = (state: CommandState): RichText =>
   return state === 'linked' ? state : [{ role: 'attention', text: state }];
 };
 
+// The way to a package whose commands are all linked. An update replaces nothing of others and no changed file, so
+// whatever took the place of a command goes first.
+const listRepairLines = (listed: ListedKeptPackageKept): RichText[] =>
+{
+  const updateText = `\`${formatUpdateCall(listed.registryUrl, listed.name)}\` brings the commands back in order`;
+  const replacedCommands = listed.commands.filter((command) => command.state === 'replaced');
+
+  return replacedCommands.length === 0
+    ? [parseProse(updateText)]
+    : [
+      ...replacedCommands.map((command) =>
+      {
+        return `Remove what stands at ${command.path}, or, where that is still a link of bell, the changed file it leads to in the program store`;
+      }),
+      parseProse(`Then ${updateText}`),
+    ];
+};
+
 const buildPackageBlock = (listed: ListedKeptPackage): Block =>
 {
   if (listed.kind === 'broken')
@@ -122,7 +147,6 @@ const buildPackageBlock = (listed: ListedKeptPackage): Block =>
   }
 
   const isWhole = listed.commands.every((command) => command.state === 'linked');
-  const updateCall = formatUpdateCall(listed.registryUrl, listed.name);
 
   return buildStatus({
     state: isWhole ? 'done' : 'attention',
@@ -134,7 +158,7 @@ const buildPackageBlock = (listed: ListedKeptPackage): Block =>
         header: null,
         rows: listed.commands.map((command) => [...listCommandCells(command), buildStateCell(command.state)]),
       },
-      ...(isWhole ? [] : [buildNote(parseProse(`\`${updateCall}\` brings the commands back in order`))]),
+      ...(isWhole ? [] : [buildNote(...listRepairLines(listed))]),
     ],
   });
 };

@@ -50,6 +50,7 @@ const resolveWithPrograms = async (programs: SpecProgramSet['programs'] | null):
     await resolvePublishedPackage({
       name: packageNameSchema.parse('acme__http'),
       version: null,
+      otherVersionFix: null,
       loadDocument: () => Promise.resolve({ success: true, value: document }),
       now: new Date('2026-06-01T00:00:00.000Z'),
     }),

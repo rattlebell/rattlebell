@@ -1,17 +1,23 @@
 import { execFile } from 'node:child_process';
-import { join } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
+import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
+import { versionSchema } from '@rattlebell/contract/versions';
+
 import type { CommandContext } from '../command.ts';
 import type { AddGlobalResult } from '../commands/add-global.ts';
 import type { UpdateGlobalResult } from '../commands/update-global.ts';
-import type { KeptPrograms } from '../lib/kept-programs.ts';
-import type { SpecProgramFile } from './published-programs.ts';
+import type { KeptCommand, KeptPackage, KeptPrograms } from '../lib/kept-programs.ts';
+import type { SpecProgramFile, SpecPublishedPackage } from './published-programs.ts';
 
 import { addGlobalCommand } from '../commands/add-global.ts';
 import { updateGlobalCommand } from '../commands/update-global.ts';
+import { KEPT_PROGRAMS_FOLDER_NAME } from '../lib/kept-programs.ts';
 import { buildSpecProgramCheck } from './package-documents.ts';
 import { buildSpecProgramFile } from './published-programs.ts';
 
@@ -31,31 +37,76 @@ export const buildSpecProgramPlatform = (
   return [buildSpecProgramCheck([{ dependencies: {}, programs: files.map((file) => file.program) }])];
 };
 
-type AddOptions = {
+export const addSpecPrograms = (params: {
+  context: CommandContext;
+  // As a person types the package.
+  argument: string;
   bin?: string;
   // Confirmed when left out.
   yes?: boolean;
-};
-
-export const addSpecPrograms = (
-  context: CommandContext,
-  argument: string,
-  options: AddOptions = {},
-): Promise<BellResult<AddGlobalResult>> =>
+}): Promise<BellResult<AddGlobalResult>> =>
 {
   return addGlobalCommand.run({
-    options: { global: true, bin: options.bin ?? null, yes: options.yes ?? true },
-    positionals: [argument],
-  }, context);
+    options: { global: true, bin: params.bin ?? null, yes: params.yes ?? true },
+    positionals: [params.argument],
+  }, params.context);
 };
 
-export const updateSpecPrograms = (
-  context: CommandContext,
-  names: string[] = [],
-  options: Pick<AddOptions, 'yes'> = {},
-): Promise<BellResult<UpdateGlobalResult>> =>
+export const updateSpecPrograms = (params: {
+  context: CommandContext;
+  // Every kept package when left out.
+  names?: string[];
+  // Confirmed when left out.
+  yes?: boolean;
+}): Promise<BellResult<UpdateGlobalResult>> =>
 {
-  return updateGlobalCommand.run({ options: { global: true, yes: options.yes ?? true }, positionals: names }, context);
+  return updateGlobalCommand.run({
+    options: { global: true, yes: params.yes ?? true },
+    positionals: params.names ?? [],
+  }, params.context);
+};
+
+export const buildSpecKeptCommand = (name: string): KeptCommand =>
+{
+  return {
+    name: programNameSchema.parse(name),
+    path: `/home/user/.local/bin/${name}`,
+    origin: 'proved',
+    integrity: computeIntegrity(Buffer.from(name)),
+  };
+};
+
+// @acme/http 1.2.0, kept with its one program http, but for the fields a spec states.
+export const buildSpecKeptPackage = (fields: Partial<KeptPackage>): KeptPackage =>
+{
+  return {
+    registryUrl: 'https://registry.example',
+    name: packageNameSchema.parse('acme__http'),
+    version: versionSchema.parse('1.2.0'),
+    dependencies: {},
+    requestedPrograms: { kind: 'every' },
+    commands: [buildSpecKeptCommand('http')],
+    ...fields,
+  };
+};
+
+type SpecRecordHome = Pick<SpecPublishedPackage, 'programsFolderPath'>;
+
+// The name as the registry writes it, such as acme__http.
+export const getSpecRecordPath = (published: SpecRecordHome, name: string): string =>
+{
+  return join(dirname(published.programsFolderPath), KEPT_PROGRAMS_FOLDER_NAME, `${name}.json`);
+};
+
+// Leaves a record nobody can read, and answers its path.
+export const breakSpecRecord = async (published: SpecRecordHome, name: string): Promise<string> =>
+{
+  const recordPath = getSpecRecordPath(published, name);
+
+  await mkdir(dirname(recordPath), { recursive: true });
+  await writeFile(recordPath, '{');
+
+  return recordPath;
 };
 
 // What a shell prints that has the command folder in its PATH; it fails for a command it does not find.

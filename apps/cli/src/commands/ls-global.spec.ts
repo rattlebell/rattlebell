@@ -1,5 +1,4 @@
 import { chmod, readlink, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -10,11 +9,11 @@ import type { CommandState } from '../resolve/kept-programs.ts';
 import type { SpecPublishedPackage } from '../testing/published-programs.ts';
 import type { LsGlobalResult } from './ls-global.ts';
 
-import { KEPT_PROGRAMS_FOLDER_NAME } from '../lib/kept-programs.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   addSpecPrograms,
+  breakSpecRecord,
   buildSpecProgramPlatform,
   buildSpecVersionFile,
   getSpecCommandPath,
@@ -26,6 +25,7 @@ import { setUpSpecPublishedPackage } from '../testing/published-programs.ts';
 import { lsGlobalCommand } from './ls-global.ts';
 
 const httpFile = buildSpecVersionFile('http', '1.2.0');
+const migrateFile = buildSpecVersionFile('migrate', '1.2.0');
 const newHttpFile = buildSpecVersionFile('http', '1.3.0');
 
 const listPrograms = async (context: CommandContext): Promise<LsGlobalResult> =>
@@ -45,7 +45,7 @@ const setUpKeptHttp = async (): Promise<SpecPublishedPackage> =>
 {
   const published = await setUpSpecPublishedPackage({ files: [httpFile] });
 
-  getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+  getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
 
   return published;
 };
@@ -103,26 +103,6 @@ describe('bell ls -g', () =>
       change: ({ programsFolderPath }) => rm(programsFolderPath, { recursive: true }),
     },
     {
-      title: 'with a file of others in its place',
-      state: 'replaced',
-      change: async ({ context }) =>
-      {
-        await rm(getSpecCommandPath(context, 'http'));
-        await writeFile(getSpecCommandPath(context, 'http'), 'of the person');
-      },
-    },
-    {
-      title: 'whose file in the store somebody changed',
-      state: 'replaced',
-      change: async ({ context }) =>
-      {
-        const programPath = await readlink(getSpecCommandPath(context, 'http'));
-
-        await chmod(programPath, 0o755);
-        await writeFile(programPath, 'changed');
-      },
-    },
-    {
       title: 'that an update left at the old version',
       state: 'outdated',
       change: async ({ context, republish }) =>
@@ -132,7 +112,7 @@ describe('bell ls -g', () =>
           programs: [httpFile.program],
           otherVersions: [{ version: '1.3.0', platform: buildSpecProgramPlatform([newHttpFile]) }],
         });
-        getSpecValue(await updateSpecPrograms(stopAfterSpecRecord(context)));
+        getSpecValue(await updateSpecPrograms({ context: stopAfterSpecRecord(context) }));
       },
     },
   ])('shows a command $title as $state, and names the command that repairs it', async (testCase) =>
@@ -147,27 +127,77 @@ describe('bell ls -g', () =>
     expect(listStates(result)).toEqual([testCase.state]);
     expect(plain).toContain(testCase.state);
     expect(plain).toContain(
-      `\`bell update -g --registry ${published.registry.url} @acme/http\` brings the commands back in order`,
+      `\n  \`bell update -g --registry ${published.registry.url} @acme/http\` brings the commands back in order`,
     );
+    expect(plain).not.toContain('Remove');
+  });
+
+  it.each<{
+    title: string;
+    replace: (commandPath: string) => Promise<void>;
+    removeNamed: (commandPath: string) => Promise<void>;
+  }>([
+    {
+      title: 'something else in its place',
+      replace: async (commandPath) =>
+      {
+        await rm(commandPath);
+        await writeFile(commandPath, 'of the person');
+      },
+      removeNamed: (commandPath) => rm(commandPath),
+    },
+    {
+      title: 'a changed file in the program store',
+      replace: async (commandPath) =>
+      {
+        const programPath = await readlink(commandPath);
+
+        await chmod(programPath, 0o755);
+        await writeFile(programPath, 'changed');
+      },
+      removeNamed: async (commandPath) => rm(await readlink(commandPath)),
+    },
+  ])('shows a command with $title as replaced, and says what has to go before the update', async (testCase) =>
+  {
+    const { context, registry } = await setUpSpecPublishedPackage({ files: [httpFile, migrateFile] });
+
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
+    await testCase.replace(getSpecCommandPath(context, 'http'));
+    // The text has to hold beside a command that the update alone brings back.
+    await rm(getSpecCommandPath(context, 'migrate'));
+
+    const result = await listPrograms(context);
+    const { plain } = drawSpecResult(lsGlobalCommand, result);
+    const [, namedPath = ''] = /Remove what stands at (.+), or, where/u.exec(plain) ?? [];
+
+    expect(listStates(result)).toEqual(['replaced', 'missing']);
+    expect(namedPath).toBe(getSpecCommandPath(context, 'http'));
+    expect(plain).toContain(
+      `Then \`bell update -g --registry ${registry.url} @acme/http\` brings the commands back in order`,
+    );
+
+    await testCase.removeNamed(namedPath);
+    getSpecValue(await updateSpecPrograms({ context: context }));
+
+    expect(listStates(await listPrograms(context))).toEqual(['linked', 'linked']);
   });
 
   it('shows a command as missing whose first add stopped before its link', async () =>
   {
     const { context } = await setUpSpecPublishedPackage({ files: [httpFile] });
 
-    getSpecError(await addSpecPrograms(stopAfterSpecRecord(context), '@acme/http'));
+    getSpecError(await addSpecPrograms({ context: stopAfterSpecRecord(context), argument: '@acme/http' }));
 
     expect(listStates(await listPrograms(context))).toEqual(['missing']);
   });
 
   it('lists a broken record beside the others', async () =>
   {
-    const { context, programsFolderPath } = await setUpKeptHttp();
-    const recordPath = join(dirname(programsFolderPath), KEPT_PROGRAMS_FOLDER_NAME, 'acme__other.json');
+    const published = await setUpKeptHttp();
 
-    await writeFile(recordPath, '{');
+    await breakSpecRecord(published, 'acme__other');
 
-    const result = await listPrograms(context);
+    const result = await listPrograms(published.context);
 
     expect(result.packages).toMatchObject([
       { kind: 'kept', name: 'acme__http' },
@@ -180,7 +210,7 @@ describe('bell ls -g', () =>
   {
     const { context } = await setUpSpecMacPackage({ file: httpFile, builtText: '#!/bin/sh\necho built\n' });
 
-    getSpecValue(await addSpecPrograms(context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
     expect(drawSpecResult(lsGlobalCommand, await listPrograms(context)).plain).toContain(
       'http  tested, not proved  ',

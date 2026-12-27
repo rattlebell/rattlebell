@@ -60,6 +60,7 @@ const bring = async (context: CommandContext, options: BringOptions = {}): Promi
     loadDocument: buildRunDocumentLoader(context),
     name: packageNameSchema.parse('acme__http'),
     version: options.version === undefined ? null : versionSchema.parse(options.version),
+    otherVersionFix: null,
   });
 
   if (!loaded.success)

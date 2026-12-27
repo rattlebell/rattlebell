@@ -10,16 +10,28 @@ import type { ProgramSupply } from './published-program.ts';
 
 import { bellProgramNames } from '../lib/program-name.ts';
 
+type StoredProgramStateWhole = {
+  kind: 'whole';
+  path: string;
+};
+
+type StoredProgramStateMissing = {
+  kind: 'missing';
+};
+
+type StoredProgramStateChanged = {
+  kind: 'changed';
+};
+
+// How the file of a record stands in the program store.
+export type StoredProgramState = StoredProgramStateWhole | StoredProgramStateMissing | StoredProgramStateChanged;
+
 // linked: the link leads to the file of the record. outdated: an own link that leads to another file, left by a call
 // that was stopped. missing: nothing stands there, or the file it leads to is gone. replaced: something of others
-// stands there.
+// stands there, or somebody changed the file of the record.
 export type CommandState = 'linked' | 'outdated' | 'missing' | 'replaced';
 
-export const findCommandState = (
-  placeState: CommandPlaceState,
-  // Of the file of the record in the program store; null once the store lost it.
-  programPath: string | null,
-): CommandState =>
+export const findCommandState = (placeState: CommandPlaceState, programState: StoredProgramState): CommandState =>
 {
   switch (placeState.kind)
   {
@@ -28,12 +40,15 @@ export const findCommandState = (
     case 'taken':
       return 'replaced';
     case 'own-link':
-      if (programPath === null)
+      switch (programState.kind)
       {
-        return 'missing';
+        case 'missing':
+          return 'missing';
+        case 'changed':
+          return 'replaced';
+        case 'whole':
+          return placeState.targetPath === programState.path ? 'linked' : 'outdated';
       }
-
-      return placeState.targetPath === programPath ? 'linked' : 'outdated';
   }
 };
 
@@ -112,7 +127,7 @@ type CommandsToKeep = {
   looks: CommandLook[];
 };
 
-const isCommandHeld = (keptPackage: KeptPackage | null, name: ProgramName): boolean =>
+export const isCommandHeld = (keptPackage: KeptPackage | null, name: ProgramName): boolean =>
 {
   return keptPackage !== null && keptPackage.commands.some((command) => command.name === name);
 };
@@ -187,7 +202,7 @@ export const planCommandLinks = (params: {
         throw new Error(`Nobody looked at the place of the command ${ready.command.name}.`);
       }
 
-      return findCommandState(look.placeState, ready.programPath) === state;
+      return findCommandState(look.placeState, { kind: 'whole', path: ready.programPath }) === state;
     });
   };
 
@@ -210,6 +225,8 @@ export type PackageInError = {
   // With its version, such as "@acme/http 1.2.0".
   packageText: string;
   keptPackage: KeptPackage | null;
+  // Of this call, with the ones the package is kept with.
+  requestedPrograms: RequestedPrograms;
   // The programs of the version this machine gets.
   availableNames: ProgramName[];
   calls: ProgramCalls;
@@ -220,14 +237,21 @@ export const formatRemoveCall = (name: PackageName): string =>
   return `bell remove -g ${formatPackageDisplayName(name)}`;
 };
 
-// How to keep other programs of the package than those that failed; no sentence where it has none.
-const listOtherProgramSentences = (params: PackageInError, failedNames: ProgramName[]): string[] =>
+const isProgramNamed = (requestedPrograms: RequestedPrograms, name: ProgramName): boolean =>
 {
-  const isEveryKept = params.keptPackage?.requestedPrograms.kind === 'every';
-  const otherNames = params.availableNames.filter((name) =>
-  {
-    return !failedNames.includes(name) && (isEveryKept || !isCommandHeld(params.keptPackage, name));
-  });
+  return requestedPrograms.kind === 'named' && requestedPrograms.names.includes(name);
+};
+
+// Whether a call with --bin fails again, since it only adds to the programs the package is kept with.
+const isKeptWithAny = (keptPackage: KeptPackage, names: ProgramName[]): boolean =>
+{
+  return keptPackage.requestedPrograms.kind === 'every'
+    || names.some((name) => isProgramNamed(keptPackage.requestedPrograms, name));
+};
+
+// A remove takes every command of the package away, so the calls behind it bring back each named one that did not fail.
+const listKeepAnewSentences = (params: PackageInError, otherNames: ProgramName[]): string[] =>
+{
   const [exampleName] = otherNames;
 
   if (exampleName === undefined)
@@ -235,13 +259,34 @@ const listOtherProgramSentences = (params: PackageInError, failedNames: ProgramN
     return [];
   }
 
-  const namesText = otherNames.join(' or ');
-  const keepCall = params.calls.formatKeepCall(exampleName);
+  const namedNames = otherNames.filter((name) =>
+  {
+    return isProgramNamed(params.requestedPrograms, name)
+      || (params.keptPackage !== null && isProgramNamed(params.keptPackage.requestedPrograms, name));
+  });
+  const namesText = namedNames.length === 0 ? otherNames.join(' or ') : namedNames.join(' and ');
+  const namesToKeep = namedNames.length === 0 ? [exampleName] : namedNames;
+  const calls = [formatRemoveCall(params.name), ...namesToKeep.map((name) => params.calls.formatKeepCall(name))];
 
-  // A package kept with every program stays so, whatever --bin names.
-  return isEveryKept
-    ? [`Or keep ${namesText} alone: run \`${formatRemoveCall(params.name)}\`, then \`${keepCall}\`.`]
-    : [`Or keep ${namesText} with --bin, as in \`${keepCall}\`.`];
+  return [`Or keep ${namesText} alone: run ${calls.map((call) => `\`${call}\``).join(', then ')}.`];
+};
+
+// How to keep other programs of the package than those that failed; no sentence where it has none.
+const listOtherProgramSentences = (params: PackageInError, failedNames: ProgramName[]): string[] =>
+{
+  const otherNames = params.availableNames.filter((name) => !failedNames.includes(name));
+
+  if (params.keptPackage !== null && isKeptWithAny(params.keptPackage, failedNames))
+  {
+    return listKeepAnewSentences(params, otherNames);
+  }
+
+  const newNames = otherNames.filter((name) => !isCommandHeld(params.keptPackage, name));
+  const [exampleName] = newNames;
+
+  return exampleName === undefined
+    ? []
+    : [`Or keep ${newNames.join(' or ')} with --bin, as in \`${params.calls.formatKeepCall(exampleName)}\`.`];
 };
 
 const formatHolder = (holder: CommandHolder): string =>
@@ -297,7 +342,7 @@ export const buildCommandTakenError = (params: PackageInError & { takenCommands:
 
 // The refusal of one program, which stops the whole package.
 export const buildRefusedProgramError = (
-  params: PackageInError & { refusedName: ProgramName; requestedPrograms: RequestedPrograms; error: BellError; },
+  params: PackageInError & { refusedName: ProgramName; error: BellError; },
 ): BellError =>
 {
   const heldSentences = isCommandHeld(params.keptPackage, params.refusedName)

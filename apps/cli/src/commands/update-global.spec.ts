@@ -1,5 +1,4 @@
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readdir, rm, writeFile } from 'node:fs/promises';
 
 import { describe, expect, it } from 'vitest';
 
@@ -8,13 +7,13 @@ import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import type { CommandContext } from '../command.ts';
 import type { UpdateGlobalResult } from './update-global.ts';
 
-import { KEPT_PROGRAMS_FOLDER_NAME } from '../lib/kept-programs.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecPerson } from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   addSpecPrograms,
+  breakSpecRecord,
   buildSpecProgramPlatform,
   buildSpecVersionFile,
   getSpecCommandPath,
@@ -37,12 +36,18 @@ const httpFile = buildSpecVersionFile('http', '1.2.0');
 const migrateFile = buildSpecVersionFile('migrate', '1.2.0');
 const newHttpFile = buildSpecVersionFile('http', '1.3.0');
 const newServeFile = buildSpecVersionFile('serve', '1.3.0');
+const candidateFile = buildSpecVersionFile('http', '2.0.0-rc.1');
+const releaseFile = buildSpecVersionFile('http', '2.0.0');
+
+const candidateVersion = { version: '2.0.0-rc.1', platform: buildSpecProgramPlatform([candidateFile]) };
+
+const yank = { yankedAt: '2025-12-31T00:00:00.000Z', message: 'It leaks.' };
 
 type SpecUpdate = UpdateGlobalResult['packages'][number];
 
 const updateOnly = async (context: CommandContext, options: { yes?: boolean; } = {}): Promise<SpecUpdate> =>
 {
-  const [update, ...others] = getSpecValue(await updateSpecPrograms(context, [], options)).packages;
+  const [update, ...others] = getSpecValue(await updateSpecPrograms({ context: context, ...options })).packages;
 
   if (update === undefined || others.length > 0)
   {
@@ -77,7 +82,7 @@ describe('bell update -g', () =>
     const published = await setUpSpecPublishedPackage(firstContent);
     const { context } = published;
 
-    getSpecValue(await addSpecPrograms(context, '@acme/http@1.2.0'));
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http@1.2.0' }));
     published.republish(secondContent);
 
     expect(await updateOnly(context)).toEqual({
@@ -100,11 +105,119 @@ describe('bell update -g', () =>
     expect(await runSpecShell(context, 'http; serve')).toBe('http 1.3.0\nserve 1.3.0');
   });
 
+  it.each([
+    {
+      title: 'an older release',
+      content: { files: [httpFile, candidateFile], programs: [httpFile.program], otherVersions: [candidateVersion] },
+    },
+    {
+      title: 'prereleases alone',
+      content: {
+        files: [candidateFile],
+        versionFields: candidateVersion,
+        otherVersions: [{ version: '2.0.0-rc.2' }],
+      },
+    },
+  ])('leaves a package at the prerelease it was added with beside $title', async ({ content }) =>
+  {
+    const { context } = await setUpSpecPublishedPackage(content);
+
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http@2.0.0-rc.1' }));
+
+    expect(await updateOnly(context)).toMatchObject({ outcome: 'unchanged', version: '2.0.0-rc.1' });
+    expect(await runSpecShell(context, 'http')).toBe('http 2.0.0-rc.1');
+  });
+
+  it.each([
+    {
+      title: 'up to the release after it',
+      newContent: {
+        files: [httpFile, releaseFile],
+        programs: [httpFile.program],
+        otherVersions: [candidateVersion, {
+          version: '2.0.0',
+          platform: buildSpecProgramPlatform([releaseFile]),
+        }],
+      },
+      version: '2.0.0',
+    },
+    {
+      title: 'down to an older release once it is yanked',
+      newContent: {
+        files: [httpFile],
+        otherVersions: [{ ...candidateVersion, yank: yank }],
+      },
+      version: '1.2.0',
+    },
+  ])('moves a package from its prerelease $title', async ({ newContent, version }) =>
+  {
+    const published = await setUpSpecPublishedPackage({
+      files: [httpFile, candidateFile],
+      programs: [httpFile.program],
+      otherVersions: [candidateVersion],
+    });
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http@2.0.0-rc.1' }));
+    published.republish(newContent);
+
+    expect(await updateOnly(published.context)).toMatchObject({
+      outcome: 'updated',
+      previousVersion: '2.0.0-rc.1',
+      version: version,
+    });
+    expect(await runSpecShell(published.context, 'http')).toBe(`http ${version}`);
+  });
+
+  it('names the command that takes a version by its name where only prereleases and a yanked version are left', async () =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [candidateFile], versionFields: candidateVersion });
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http@2.0.0-rc.1' }));
+    published.republish({
+      files: [candidateFile],
+      versionFields: { ...candidateVersion, yank: yank },
+      otherVersions: [{ version: '2.0.0-rc.2' }],
+    });
+
+    const error = getFailure(await updateOnly(published.context));
+
+    expect(error.code).toBe('version-unsatisfied');
+    expect(error.fix).toBe(
+      `Run \`bell add -g --registry ${published.registry.url} @acme/http@<version>\` to take another version; \`bell info @acme/http\` lists them.`,
+    );
+    expect(await runSpecShell(published.context, 'http')).toBe('http 2.0.0-rc.1');
+  });
+
+  it('fails a package whose kept version it could not look up, in the place of a move to an older one', async () =>
+  {
+    const dependentVersion = {
+      version: '2.0.0-rc.1',
+      dependencies: { acme__io: '^1.0.0' },
+      platform: [buildSpecProgramCheck([{ dependencies: { acme__io: '1.0.0' }, programs: [candidateFile.program] }])],
+    };
+    const content = {
+      files: [httpFile, candidateFile],
+      programs: [httpFile.program],
+      otherVersions: [dependentVersion],
+    };
+    const ioAnswers = answerSpecPackage('acme__io', [{ version: '1.0.0' }]);
+    const published = await setUpSpecPublishedPackage({ ...content, answers: ioAnswers });
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http@2.0.0-rc.1' }));
+    published.republish({
+      ...content,
+      answers: Object.fromEntries(Object.keys(ioAnswers).map((path) => [path, answerRedirect('http://127.0.0.1:1/')])),
+    });
+
+    expect(await updateOnly(published.context)).toMatchObject({ outcome: 'failed' });
+    expect(await runSpecShell(published.context, 'http')).toBe('http 2.0.0-rc.1');
+  });
+
   it('moves a named program alone', async () =>
   {
     const published = await setUpSpecPublishedPackage(firstContent);
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http', { bin: 'http' }));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', bin: 'http' }));
     published.republish(secondContent);
 
     expect(await updateOnly(published.context)).toMatchObject({ outcome: 'updated', removedCommands: [] });
@@ -115,7 +228,7 @@ describe('bell update -g', () =>
   {
     const published = await setUpSpecPublishedPackage(firstContent);
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http', { bin: 'migrate' }));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', bin: 'migrate' }));
     published.republish(secondContent);
 
     expect(getFailure(await updateOnly(published.context))).toEqual({
@@ -133,7 +246,7 @@ describe('bell update -g', () =>
     const person = buildSpecPerson('y');
     const context = { ...published.context, askPerson: person.askPerson };
 
-    getSpecValue(await addSpecPrograms(context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
     expect(await updateOnly(context, { yes: false })).toMatchObject({ outcome: 'unchanged', version: '1.2.0' });
     expect(person.questions).toEqual([]);
@@ -149,7 +262,7 @@ describe('bell update -g', () =>
   {
     const published = await setUpSpecPublishedPackage(firstContent);
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     published.republish(secondContent);
 
     const error = getFailure(await updateOnly(published.context, { yes: false }));
@@ -171,7 +284,7 @@ describe('bell update -g', () =>
       answers: answerSpecPackage('acme__io', [{ version: '1.0.0' }]),
     });
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     published.republish({
       files: [httpFile, combinedFile],
       versionFields: { dependencies: dependencies, platform: [buildSpecProgramCheck([oldSet, newSet])] },
@@ -191,7 +304,7 @@ describe('bell update -g', () =>
   {
     const published = await setUpSpecPublishedPackage(firstContent);
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     published.republish(secondContent);
     await writeFile(getSpecCommandPath(published.context, 'serve'), 'of the person');
 
@@ -224,7 +337,7 @@ describe('bell update -g', () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     published.republish({
       files: [],
       programs: [httpFile.program],
@@ -240,7 +353,7 @@ describe('bell update -g', () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     published.republish({
       files: [],
       programs: [buildSpecWithheldProgram({ name: 'http', cause: { kind: 'blocked', message: 'It mines coins.' } })],
@@ -256,7 +369,7 @@ describe('bell update -g', () =>
   {
     const published = await setUpSpecPublishedPackage(firstContent);
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     published.republish(secondContent);
     getFailure(await updateOnly(stopAfterSpecRecord(published.context)));
 
@@ -275,13 +388,11 @@ describe('bell update -g', () =>
       answers: answerSpecPackage('acme__io', [{ version: '1.0.0', platform: buildSpecProgramPlatform([ioFile]) }]),
     });
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
-    getSpecValue(await addSpecPrograms(published.context, '@acme/io'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/io' }));
 
     // A record nobody can read touches neither its neighbour nor the run.
-    const recordPath = join(dirname(published.programsFolderPath), KEPT_PROGRAMS_FOLDER_NAME, 'acme__http.json');
-
-    await writeFile(recordPath, '{');
+    await breakSpecRecord(published, 'acme__http');
 
     const run = await runSpecBellInContext(published.context, ['update', '-g', '--yes']);
 
@@ -305,15 +416,15 @@ describe('bell update -g', () =>
       answers: answerSpecPackage('acme__io', [oldIo]),
     });
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
-    getSpecValue(await addSpecPrograms(published.context, '@acme/io'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/io' }));
     published.republish({
       ...secondContent,
       files: [...secondContent.files, newIoFile, newMigrateFile],
       answers: answerSpecPackage('acme__io', [oldIo, newIo]),
     });
 
-    const { packages } = getSpecValue(await updateSpecPrograms(published.context));
+    const { packages } = getSpecValue(await updateSpecPrograms({ context: published.context }));
 
     expect(packages.map((update) => update.outcome)).toEqual(['updated', 'updated']);
     expect(await runSpecShell(published.context, 'migrate')).toBe('migrate 1.1.0');
@@ -323,11 +434,13 @@ describe('bell update -g', () =>
   {
     const published = await setUpSpecPublishedPackage(firstContent);
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
 
     const requestCount = published.registry.requests.length;
 
-    expect(getSpecError(await updateSpecPrograms(published.context, ['@acme/http', '@acme/other']))).toEqual({
+    const names = ['@acme/http', '@acme/other'];
+
+    expect(getSpecError(await updateSpecPrograms({ context: published.context, names: names }))).toEqual({
       code: 'not-found',
       message: 'No program of @acme/other is kept; the kept packages are: @acme/http.',
       fix: 'Run `bell update -g [--yes] [<name>...]` again with only names of kept packages: @acme/http.',
@@ -338,7 +451,7 @@ describe('bell update -g', () =>
   it('succeeds where nothing is kept, and says so', async () =>
   {
     const { context } = await setUpSpecPublishedPackage(firstContent);
-    const result = getSpecValue(await updateSpecPrograms(context));
+    const result = getSpecValue(await updateSpecPrograms({ context: context }));
 
     expect(result).toEqual({ packages: [] });
     expect(drawSpecResult(updateGlobalCommand, result).plain).toBe(
@@ -350,7 +463,7 @@ describe('bell update -g', () =>
   {
     const published = await setUpSpecPublishedPackage(firstContent);
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
 
     const error = getFailure(await updateOnly({ ...published.context, registryUrl: DEFAULT_REGISTRY_URL }));
 
@@ -364,7 +477,7 @@ describe('bell update -g', () =>
   {
     const published = await setUpSpecPublishedPackage(firstContent);
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     await rm(published.programsFolderPath, { recursive: true });
 
     expect(await updateOnly(published.context, { yes: false })).toMatchObject({ outcome: 'updated' });
@@ -378,9 +491,9 @@ describe('bell update -g', () =>
       builtText: '#!/bin/sh\necho built\n',
     });
 
-    getSpecValue(await addSpecPrograms(context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
-    const result = getSpecValue(await updateSpecPrograms(context));
+    const result = getSpecValue(await updateSpecPrograms({ context: context }));
 
     expect(result.packages).toMatchObject([{ outcome: 'unchanged' }]);
     expect(proofSystem.buildRuns).toHaveLength(1);
@@ -393,14 +506,14 @@ describe('a new command name beside a broken record', () =>
   it('fails the package that needs it, since the record may hold the name', async () =>
   {
     const published = await setUpSpecPublishedPackage(firstContent);
-    const recordPath = join(dirname(published.programsFolderPath), KEPT_PROGRAMS_FOLDER_NAME, 'acme__other.json');
 
-    getSpecValue(await addSpecPrograms(published.context, '@acme/http'));
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     published.republish(secondContent);
-    await mkdir(dirname(recordPath), { recursive: true });
-    await writeFile(recordPath, '{');
 
-    const { packages } = getSpecValue(await updateSpecPrograms(published.context, ['@acme/http']));
+    const recordPath = await breakSpecRecord(published, 'acme__other');
+    const { packages } = getSpecValue(
+      await updateSpecPrograms({ context: published.context, names: ['@acme/http'] }),
+    );
 
     expect(packages).toMatchObject([{
       outcome: 'failed',

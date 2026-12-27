@@ -56,6 +56,18 @@ export const formatPackageCall = (params: {
   ].join(' ');
 };
 
+// The call that moves a kept package to the newest version.
+export const formatUpdateCall = (registryUrl: string, name: PackageName): string =>
+{
+  return formatPackageCall({
+    commandText: 'bell update -g',
+    optionWords: [],
+    registryUrl: registryUrl,
+    name: name,
+    version: null,
+  });
+};
+
 // Reads the documents of the registry alone: it asks nothing and downloads no file.
 export const loadPublishedPackage = async (params: {
   context: CommandContext;
@@ -64,6 +76,8 @@ export const loadPublishedPackage = async (params: {
   name: PackageName;
   // null takes the newest one an install would take.
   version: Version | null;
+  // The sentence that names the way to another version; null where a call without a version takes the newest one.
+  otherVersionFix: string | null;
 }): Promise<BellResult<LoadedPackage>> =>
 {
   params.context.report({
@@ -75,6 +89,7 @@ export const loadPublishedPackage = async (params: {
   const resolved = await resolvePublishedPackage({
     name: params.name,
     version: params.version,
+    otherVersionFix: params.otherVersionFix,
     loadDocument: params.loadDocument,
     now: params.context.now(),
   });

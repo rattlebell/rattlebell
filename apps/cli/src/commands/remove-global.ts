@@ -6,11 +6,13 @@ import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
-import type { DeletedCommandLinks } from './keep-programs.ts';
+import type { DeletedCommandLinks } from './kept-command-links.ts';
 
 import { parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { buildStatus } from '../output/blocks.ts';
-import { deleteCommandLinks, findKeptRecords, listRemovedLines } from './keep-programs.ts';
+import { listRemovedLines } from './kept-command-blocks.ts';
+import { deleteCommandLinks } from './kept-command-links.ts';
+import { findKeptRecords } from './kept-package-search.ts';
 
 type RemovedKeptPackage = DeletedCommandLinks & {
   name: PackageName;
