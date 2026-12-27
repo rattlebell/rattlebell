@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { readBuildRefusal } from './build-answer.ts';
+import { findRefusedForeignFunction, readBuildRefusal } from './build-answer.ts';
 import {
   buildSpecCheck,
   checkRefusedLine,
@@ -13,6 +13,33 @@ import { buildToolProject } from './tool-project.ts';
 
 const toolProject = buildToolProject(specProject);
 const passedCheck = buildSpecCheck([{ reason: 'check-finished', verdict: 'checks', exit_status: 0 }]);
+
+describe('findRefusedForeignFunction', () =>
+{
+  it.each([
+    {
+      title: 'the tool names for a program',
+      line:
+        'error: the program calls foreign code through `getpid`, so it needs an image, and `cargo rattle` makes none for macOS yet',
+    },
+    {
+      title: 'the compiler names for a library',
+      line: 'error: the program calls foreign code through `getpid`, so it needs an `--image`',
+    },
+  ])('finds the C function $title', (testCase) =>
+  {
+    expect(findRefusedForeignFunction(['   Compiling acme__top', testCase.line])).toBe('getpid');
+  });
+
+  it.each([
+    'error: expected `bool`, found `u32`',
+    'error: the program calls foreign code through `getpid`, so linking it needs a C compiler (`cc`, `gcc` or `clang`), and none is in PATH',
+    'warning: the program calls foreign code through `getpid`, so it needs an `--image`',
+  ])('finds none in another line: %s', (line) =>
+  {
+    expect(findRefusedForeignFunction([line])).toBeNull();
+  });
+});
 
 describe('readBuildRefusal', () =>
 {
