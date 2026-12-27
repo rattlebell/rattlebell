@@ -274,7 +274,12 @@ end`);
       globalOptions: globalCommandOptions,
     });
 
-    expect(zshScript.match(/flags_end=/gu)).toHaveLength(1);
+    const handingCommands = tableWithLaunch.filter((entry) =>
+    {
+      return entry.description.programArgumentsStart === 'first-argument';
+    });
+
+    expect(zshScript.match(/flags_end=/gu)).toHaveLength(handingCommands.length);
     expect(zshScript).toContain(`            '--yes'
           )
           flags_end=(-A '-*')`);
