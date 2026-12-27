@@ -106,6 +106,7 @@ This code comes from [bell build](/docs/building#a-current-install), [bell run](
   - The folder of an installed package holds no `rattlebell.json`.
   - A package depends on one that `rattlebell.lock` does not hold.
   - `rattlebell.lock` holds a package that nothing in the project depends on any more.
+  - The `rattlebell.json` of an installed package gives it another name than `rattlebell.lock`. Only a `bell run <name>` that looks into the dependencies checks this.
 
 For a package that is not the locked one, the message names what the lockfile locks and, in parentheses, what is installed. It lists five packages and counts the rest:
 
