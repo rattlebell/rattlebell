@@ -175,4 +175,28 @@ describe('createProgramStore', () =>
     expect(await addProgram(store, content)).toEqual({ success: true, value: programFilePath });
     expect(content.destroyed).toBe(true);
   });
+
+  it('knows the place of a program of a name by its path alone, under any SHA-256', async () =>
+  {
+    const { store, rootFolderPath, programFilePath } = await createStoreFixture();
+    const hexDigest = 'a'.repeat(64);
+
+    expect(store.isProgramFilePath(programFilePath, PROGRAM.name)).toBe(true);
+    expect(store.isProgramFilePath(join(rootFolderPath, hexDigest, 'serve'), PROGRAM.name)).toBe(true);
+
+    for (
+      const path of [
+        join(rootFolderPath, hexDigest, 'other'),
+        join(rootFolderPath, 'A'.repeat(64), 'serve'),
+        join(rootFolderPath, 'serve'),
+        join(rootFolderPath, hexDigest, 'inner', 'serve'),
+        join(dirname(rootFolderPath), hexDigest, 'serve'),
+        `${rootFolderPath}/../${PROGRAMS_FOLDER_NAME}/${hexDigest}/serve`,
+        join(hexDigest, 'serve'),
+      ]
+    )
+    {
+      expect(store.isProgramFilePath(path, PROGRAM.name), path).toBe(false);
+    }
+  });
 });

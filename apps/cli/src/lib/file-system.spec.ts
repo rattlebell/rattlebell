@@ -16,6 +16,7 @@ import {
   deleteFolder,
   deleteFolderTree,
   deleteLeftoverFile,
+  loadLinkTarget,
   loadRealPath,
   replaceFileWhole,
   saveLinkAtomically,
@@ -365,7 +366,7 @@ describe('saveLinkAtomically', () =>
     const created = await saveLinkAtomically({
       linkPath: linkPath,
       temporaryLinkPath: join(testFolderPath, '.link.1'),
-      targetFolderPath: firstTargetFolderPath,
+      targetPath: firstTargetFolderPath,
     });
 
     expect(created).toEqual({ success: true, value: null });
@@ -374,12 +375,64 @@ describe('saveLinkAtomically', () =>
     const replaced = await saveLinkAtomically({
       linkPath: linkPath,
       temporaryLinkPath: join(testFolderPath, '.link.2'),
-      targetFolderPath: secondTargetFolderPath,
+      targetPath: secondTargetFolderPath,
     });
 
     expect(replaced).toEqual({ success: true, value: null });
     expect(await readlink(linkPath)).toBe(secondTargetFolderPath);
     expect(await readdir(testFolderPath)).toEqual(['link']);
+  });
+
+  it('leaves a folder at the place of the link as it is, and no temporary link', async () =>
+  {
+    const folderPath = join(testFolderPath, 'folder');
+
+    await mkdir(folderPath);
+
+    const saved = await saveLinkAtomically({
+      linkPath: folderPath,
+      temporaryLinkPath: join(testFolderPath, '.folder.1'),
+      targetPath: join(testFolderPath, 'target'),
+    });
+
+    expect(getSpecError(saved).code).toBe('file-system-failed');
+    expect(await readdir(testFolderPath)).toEqual(['folder']);
+    expect(await readdir(folderPath)).toEqual([]);
+  });
+});
+
+describe('loadLinkTarget', () =>
+{
+  it('answers the text of a link, also of a relative one and of one that reaches nothing', async () =>
+  {
+    const linkPath = join(testFolderPath, 'link');
+
+    await symlink('../nowhere', linkPath);
+
+    expect(await loadLinkTarget(linkPath)).toEqual({ success: true, value: '../nowhere' });
+  });
+
+  it('answers null for a missing entry, a file, and a folder', async () =>
+  {
+    const filePath = join(testFolderPath, 'file.txt');
+
+    await writeFile(filePath, 'content');
+
+    expect(await loadLinkTarget(join(testFolderPath, 'missing'))).toEqual({ success: true, value: null });
+    expect(await loadLinkTarget(filePath)).toEqual({ success: true, value: null });
+    expect(await loadLinkTarget(testFolderPath)).toEqual({ success: true, value: null });
+  });
+
+  it('answers file-system-failed for a path below a file', async () =>
+  {
+    const filePath = join(testFolderPath, 'file.txt');
+
+    await writeFile(filePath, 'content');
+
+    const error = getSpecError(await loadLinkTarget(join(filePath, 'link')));
+
+    expect(error.code).toBe('file-system-failed');
+    expect(error.message).toContain(`could not read the link ${join(filePath, 'link')}`);
   });
 });
 
