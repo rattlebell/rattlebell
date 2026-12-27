@@ -258,8 +258,14 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Build the project and its dependencies with the pinned toolchain.',
-    usage: 'bell build [--target <target>]',
+    usage: 'bell build [--release] [--target <target>]',
     options: {
+      release: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Optimize each program, for production: the build takes longer, and the program runs faster. It stands in .rattlebell/release/, beside the one for development in .rattlebell/build/.',
+      },
       target: {
         type: 'string',
         default: null,
@@ -276,8 +282,13 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Build the project and run one of its programs.',
-    usage: 'bell run [--bin <program>] [--target <target>] [-- <argument>...]',
+    usage: 'bell run [--release] [--bin <program>] [--target <target>] [-- <argument>...]',
     options: {
+      release: {
+        type: 'boolean',
+        default: false,
+        description: 'Build and run the optimized program, the one bell build --release makes.',
+      },
       bin: {
         type: 'string',
         default: null,

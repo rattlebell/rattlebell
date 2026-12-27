@@ -4,7 +4,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { SamplePackage } from './cargo-rattle/sample-packages.fixtures.ts';
 import type { StartTool } from './cargo-rattle/tool-run.ts';
-import type { ProofOutcome, ProofRun, ProofSystem } from './proof-system.ts';
+import type { BuildMode, BuildRun, ProofOutcome, ProofRun, ProofSystem } from './proof-system.ts';
 
 import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -44,11 +44,12 @@ const createSpecProofSystem = (startTool: StartTool): ProofSystem =>
   return createCargoRattle({ pythonPath: PYTHON_PATH, pathVariable: '/usr/bin', startTool: startTool });
 };
 
-const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun> =>
+const createSpecRun = async (samplePackages: SamplePackage[]): Promise<ProofRun & BuildRun> =>
 {
   return createSampleRun({
     packages: samplePackages,
     releaseFolderPath: await createReleaseFolder(),
+    buildMode: 'development',
     timeoutSeconds: 60,
   });
 };
@@ -271,6 +272,29 @@ describe('proveProject', () =>
 
 describe('buildProject', () =>
 {
+  it.each<{ mode: BuildMode; toolArguments: string[]; }>([
+    { mode: 'development', toolArguments: ['build'] },
+    { mode: 'release', toolArguments: ['build', '--release'] },
+  ])('starts the tool with the arguments of a $mode build', async (testCase) =>
+  {
+    const run = await createSpecRun([greetingPackage, shoutPackage, appPackage]);
+    const commands: string[][] = [];
+    const startTool: StartTool = (params) =>
+    {
+      commands.push(params.command);
+
+      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 0 } });
+    };
+
+    const result = await createSpecProofSystem(startTool).buildProject({ ...run, mode: testCase.mode });
+
+    expect(result).toMatchObject({ success: true, value: { kind: 'built' } });
+    expect(commands).toHaveLength(1);
+    expect(commands[0]?.filter((argument) => ['build', '--release'].includes(argument))).toEqual(
+      testCase.toolArguments,
+    );
+  });
+
   it('tells the lines a build always prints from a warning, and answers no counts where no line holds them', async () =>
   {
     const run = await createSpecRun([greetingPackage]);
@@ -364,7 +388,7 @@ describe('buildProject', () =>
 
 describe('buildProject with a toolchain for a Mac', () =>
 {
-  const createMacRun = async (samplePackages: SamplePackage[]): Promise<ProofRun> =>
+  const createMacRun = async (samplePackages: SamplePackage[]): Promise<ProofRun & BuildRun> =>
   {
     const run = await createSpecRun(samplePackages);
     const compiler = { ...run.toolchain.compiler, target: 'aarch64-darwin' as const };
@@ -459,6 +483,32 @@ describe('buildProject with a toolchain for a Mac', () =>
     expect(watched.commands).toEqual([['check']]);
     expect(result).toEqual({ success: true, value: { kind: 'built', programs: [], functionCounts: null } });
     expect(lines).toEqual(['warning: unused variable: `volume`']);
+  });
+
+  it('hands the option of a release build to each command, and answers the programs of that mode', async () =>
+  {
+    const programsRun = await createMacRun([greetingPackage, shoutWithProgramsPackage]);
+    const libraryRun = await createMacRun([greetingPackage, shoutPackage]);
+    const watched = watchCommands(succeed);
+    const proofSystem = createSpecProofSystem(watched.startTool);
+
+    const result = await proofSystem.buildProject({ ...programsRun, mode: 'release' });
+    await proofSystem.buildProject({ ...libraryRun, mode: 'release' });
+
+    expect(watched.commands).toEqual([
+      ['build', '--release', '--bin', 'program'],
+      ['build', '--release', '--bin', 'serve'],
+      ['check', '--release'],
+    ]);
+    expect(result).toMatchObject({
+      success: true,
+      value: {
+        programs: [
+          { name: '2048', filePath: join(programsRun.workFolderPath, 'target', 'release', 'program') },
+          { name: 'serve', filePath: join(programsRun.workFolderPath, 'target', 'release', 'serve') },
+        ],
+      },
+    });
   });
 
   it('stops at the first program the compiler rejects, and names the errors of the sources', async () =>

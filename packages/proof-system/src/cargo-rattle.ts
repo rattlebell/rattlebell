@@ -1,5 +1,4 @@
 import type { ProofSystemIdentity } from '@rattlebell/contract/checks';
-import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CheckRun } from './cargo-rattle/check-report.ts';
@@ -7,7 +6,9 @@ import type { ToolFolders } from './cargo-rattle/project-folder.ts';
 import type { ToolProject } from './cargo-rattle/tool-project.ts';
 import type { RunBound, ToolHost, ToolRun } from './cargo-rattle/tool-run.ts';
 import type {
+  BuildMode,
   BuildOutcome,
+  BuildRun,
   BuiltProgram,
   ContractsOutcome,
   InstalledProofToolchain,
@@ -308,6 +309,17 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
   return { success: true, value: { crates: answers.value.crates, programs: programs } };
 };
 
+type ToolMode = {
+  options: string[];
+  // Below its target folder, of this mode alone, so the tool keeps what it compiled for each.
+  programFolderName: string;
+};
+
+const toolModes: Record<BuildMode, ToolMode> = {
+  development: { options: [], programFolderName: 'debug' },
+  release: { options: ['--release'], programFolderName: 'release' },
+};
+
 type ToolCommand = {
   name: 'build' | 'check';
   options: string[];
@@ -315,26 +327,30 @@ type ToolCommand = {
 
 // The commands of the tool that build the project, one after the other. The compiler of a Mac makes a whole program at
 // once: its tool refuses to build a library, takes one program per call, and compiles a library alone with check.
-const listBuildCommands = (toolProject: ToolProject, target: CompilerTarget): ToolCommand[] =>
+const listBuildCommands = (toolProject: ToolProject, run: BuildRun): ToolCommand[] =>
 {
-  if (target !== 'aarch64-darwin')
+  const { options } = toolModes[run.mode];
+
+  if (run.toolchain.compiler.target !== 'aarch64-darwin')
   {
-    return [{ name: 'build', options: [] }];
+    return [{ name: 'build', options: options }];
   }
 
   const programs = listLinkedPrograms(toolProject);
 
   return programs.length === 0
-    ? [{ name: 'check', options: [] }]
-    : programs.map(({ crateName }) => ({ name: 'build', options: ['--bin', crateName] }));
+    ? [{ name: 'check', options: options }]
+    : programs.map(({ crateName }) => ({ name: 'build', options: [...options, '--bin', crateName] }));
 };
 
-const listBuiltPrograms = (toolProject: ToolProject, folders: ToolFolders): BuiltProgram[] =>
+const listBuiltPrograms = (toolProject: ToolProject, folders: ToolFolders, mode: BuildMode): BuiltProgram[] =>
 {
+  const programFolderPath = join(folders.targetFolderPath, toolModes[mode].programFolderName);
+
   // A build puts no program above a library, so each has a name.
   return listLinkedPrograms(toolProject).flatMap(({ crateName, name }) =>
   {
-    return name === null ? [] : [{ name: name, filePath: join(folders.targetFolderPath, 'debug', crateName) }];
+    return name === null ? [] : [{ name: name, filePath: join(programFolderPath, crateName) }];
   });
 };
 
@@ -386,7 +402,7 @@ const explainFailedBuild = async (params: {
     : { success: false, error: buildToolError(params.commandName, refusal.error) };
 };
 
-const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult<BuildOutcome>> =>
+const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<BuildOutcome>> =>
 {
   const bound = startRunBound(run.timeoutSeconds);
   const opened = await openProject(run);
@@ -397,7 +413,7 @@ const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult
   }
 
   const { toolProject, folders } = opened.prepared;
-  const commands = listBuildCommands(toolProject, run.toolchain.compiler.target);
+  const commands = listBuildCommands(toolProject, run);
   const errorLines: string[] = [];
 
   for (const command of commands)
@@ -438,7 +454,7 @@ const buildProject = async (host: ToolHost, run: ProjectRun): Promise<BellResult
     success: true,
     value: {
       kind: 'built',
-      programs: listBuiltPrograms(toolProject, folders),
+      programs: listBuiltPrograms(toolProject, folders, run.mode),
       // Each command counts the functions of the crates it shares with the others anew, so several give no whole.
       functionCounts: commands.length === 1 ? findFunctionCounts(errorLines) : null,
     },

@@ -33,7 +33,7 @@ describe('chooseProgram', () =>
     const run = {
       packageName: packageName,
       programNames: toProgramNames(['http', 'serve']),
-      targetOption: '',
+      variant: { mode: 'development', target: 'x86_64-linux' },
     } as const;
 
     expect(chooseProgram({ ...run, wantedName: 'serve' })).toEqual({ success: true, value: 'serve' });
@@ -42,13 +42,24 @@ describe('chooseProgram', () =>
 
   it.each([
     {
+      title: 'names both commands as they were called where there is no program',
+      names: [],
+      wantedName: null,
+      error: {
+        code: 'invalid-request',
+        message: '@acme/http is a library, so there is no program to run.',
+        fix:
+          'Run `bell build --release` to compile the library, or `bell run --release` in a project that has a program: at its root, such as src/main.rt, or beside it, such as bins/serve/src/main.rt.',
+      },
+    },
+    {
       title: 'names the programs where the wanted one is none of them',
       names: ['http', 'serve'],
       wantedName: 'server',
       error: {
         code: 'invalid-request',
         message: '@acme/http has no program "server". It has http, serve.',
-        fix: 'Name one of them, such as `bell run --bin http`.',
+        fix: 'Name one of them, such as `bell run --release --bin http`.',
       },
     },
     {
@@ -58,7 +69,7 @@ describe('chooseProgram', () =>
       error: {
         code: 'invalid-request',
         message: '@acme/http has several programs, and none is named like it: migrate, serve.',
-        fix: 'Name the one to run, such as `bell run --bin migrate`.',
+        fix: 'Name the one to run, such as `bell run --release --bin migrate`.',
       },
     },
   ])('$title', (testCase) =>
@@ -67,7 +78,7 @@ describe('chooseProgram', () =>
       packageName: packageName,
       programNames: toProgramNames(testCase.names),
       wantedName: testCase.wantedName,
-      targetOption: '',
+      variant: { mode: 'release', target: 'x86_64-linux' },
     })).toEqual({ success: false, error: testCase.error });
   });
 
@@ -81,7 +92,7 @@ describe('chooseProgram', () =>
       packageName: packageName,
       programNames: toProgramNames(testCase.names),
       wantedName: testCase.wantedName,
-      targetOption: ' --target aarch64-darwin',
+      variant: { mode: 'development', target: 'aarch64-darwin' },
     }));
 
     expect(fix).toContain('`bell run --target aarch64-darwin');

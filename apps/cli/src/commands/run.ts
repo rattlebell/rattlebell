@@ -1,16 +1,19 @@
+import type { BuildMode } from '@rattlebell/proof-system/proof-system';
+
 import type { Command } from '../command.ts';
-import type { CompilerCommandText } from '../toolchain/host.ts';
 
 import { processEndToExitStatus } from '@rattlebell/child-process/foreground-process';
 import { listProgramNames } from '@rattlebell/proof-system/proof-project';
 
-import { formatTargetOption, parseTargetOption } from '../resolve/build-target.ts';
+import { parseBuildCommand } from '../resolve/build-command.ts';
 import { chooseProgram } from '../resolve/program-choice.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { buildOpenedProject } from '../toolchain/project-build.ts';
 import { openBuildRun } from '../toolchain/project-run.ts';
 
 export type RunResult = {
+  // Of the build before the run: release for bell run --release.
+  mode: BuildMode;
   outputPath: string;
   // Of the program: its exit code, or 128 plus the number of the signal that ended it.
   exitStatus: number;
@@ -19,16 +22,15 @@ export type RunResult = {
 export const runCommand: Command<'run', RunResult> = {
   run: async (input, context) =>
   {
-    const target = parseTargetOption(input.options.target);
+    const parsed = parseBuildCommand('run', input.options);
 
-    if (!target.success)
+    if (!parsed.success)
     {
-      return target;
+      return parsed;
     }
 
-    const targetOption = formatTargetOption(target.value);
-    const commandText: CompilerCommandText = `bell run${targetOption}`;
-    const opened = await openBuildRun({ context: context, commandText: commandText, target: target.value });
+    const command = parsed.value;
+    const opened = await openBuildRun({ context: context, commandText: command.text, target: command.target });
 
     if (!opened.success)
     {
@@ -41,7 +43,7 @@ export const runCommand: Command<'run', RunResult> = {
       packageName: project.manifest.name,
       programNames: listProgramNames(run.project),
       wantedName: input.options.bin,
-      targetOption: targetOption,
+      variant: command,
     });
 
     // A fault below bins/ can be why the program is missing, and the build names it.
@@ -50,7 +52,7 @@ export const runCommand: Command<'run', RunResult> = {
       return programName;
     }
 
-    const build = await buildOpenedProject({ opened: opened.value, context: context, commandText: commandText });
+    const build = await buildOpenedProject({ opened: opened.value, context: context, command: command });
 
     if (!build.success)
     {
@@ -71,10 +73,10 @@ export const runCommand: Command<'run', RunResult> = {
 
     const end = await runBuiltProgram({
       context: context,
-      commandText: commandText,
+      commandText: command.text,
       route: programRoute,
       project: { folderPath: project.folderPath, name: project.manifest.name },
-      target: target.value,
+      target: command.target,
       programPath: program.path,
       programArguments: input.positionals,
     });
@@ -86,7 +88,7 @@ export const runCommand: Command<'run', RunResult> = {
 
     return {
       success: true,
-      value: { outputPath: program.path, exitStatus: processEndToExitStatus(end.value) },
+      value: { mode: command.mode, outputPath: program.path, exitStatus: processEndToExitStatus(end.value) },
     };
   },
   // Stdout is the one of the program.
