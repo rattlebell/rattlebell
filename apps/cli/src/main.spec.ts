@@ -63,7 +63,7 @@ const greetDescription = {
 
 const teamGreetDescription = { ...greetDescription, alias: null } as const satisfies CommandDescription;
 
-const greetImplementation: CommandImplementation<typeof greetDescription.options, GreetResult> = {
+const greetImplementation: CommandImplementation<typeof greetDescription, GreetResult> = {
   run: (input, context) =>
   {
     context.report({ kind: 'notice', text: 'Greeting.' });
@@ -97,7 +97,7 @@ const pingDescription = {
   note: null,
 } as const satisfies CommandDescription;
 
-const pingImplementation: CommandImplementation<typeof pingDescription.options, null> = {
+const pingImplementation: CommandImplementation<typeof pingDescription, null> = {
   run: () =>
   {
     return Promise.resolve({ success: true, value: null });
@@ -116,7 +116,7 @@ const waitDescription = {
   note: null,
 } as const satisfies CommandDescription;
 
-const waitImplementation: CommandImplementation<typeof waitDescription.options, null> = {
+const waitImplementation: CommandImplementation<typeof waitDescription, null> = {
   run: (input, context) =>
   {
     context.report({ kind: 'activity', label: 'Waiting', progress: null });
@@ -143,7 +143,7 @@ const gradeDescription = {
   note: null,
 } as const satisfies CommandDescription;
 
-const gradeImplementation: CommandImplementation<typeof gradeDescription.options, { grade: number; }> = {
+const gradeImplementation: CommandImplementation<typeof gradeDescription, { grade: number; }> = {
   run: (input) =>
   {
     return Promise.resolve({ success: true, value: { grade: Number(input.positionals[0]) } });
@@ -166,7 +166,7 @@ const askDescription = {
   note: null,
 } as const satisfies CommandDescription;
 
-const askImplementation: CommandImplementation<typeof askDescription.options, { answer: string | null; }> = {
+const askImplementation: CommandImplementation<typeof askDescription, { answer: string | null; }> = {
   run: async (_, context) =>
   {
     const answer = context.askPerson === null
@@ -182,22 +182,23 @@ const playDescription = {
   group: 'project',
   alias: null,
   summary: 'Play a program.',
-  usage: 'bell play [--loud] [-- <argument>...]',
+  usage: 'bell play [--loud] [<name> [<argument>...] | -- <argument>...]',
   options: {
     loud: { type: 'boolean', default: false, description: 'Play loudly.' },
   },
   allowPositionals: true,
-  programArgumentsStart: 'separator',
+  programArgumentsStart: 'first-argument-or-separator',
   guide: { title: 'Greeting', slug: 'greeting' },
   note: null,
 } as const satisfies CommandDescription;
 
 type PlayResult = {
   isLoud: boolean;
+  names: string[];
   programArguments: string[];
 };
 
-const playImplementation: CommandImplementation<typeof playDescription.options, PlayResult> = {
+const playImplementation: CommandImplementation<typeof playDescription, PlayResult> = {
   run: (input, context) =>
   {
     context.report({ kind: 'activity', label: 'Building', progress: null });
@@ -206,7 +207,11 @@ const playImplementation: CommandImplementation<typeof playDescription.options, 
 
     return Promise.resolve({
       success: true,
-      value: { isLoud: input.options.loud, programArguments: input.positionals },
+      value: {
+        isLoud: input.options.loud,
+        names: input.positionals,
+        programArguments: input.programArguments,
+      },
     });
   },
   blocks: () => [],
@@ -623,7 +628,7 @@ fix    Pass a name to bell greet.
     expect(run.exitStatus).toBe(0);
     expect(parseJsonOutcome(run)).toEqual({
       ok: true,
-      result: { isLoud: false, programArguments: ['--help', '--version', '--json', 'a b', '--', '-x'] },
+      result: { isLoud: false, names: [], programArguments: ['--help', '--version', '--json', 'a b', '--', '-x'] },
     });
   });
 
@@ -639,7 +644,7 @@ fix    Pass a name to bell greet.
   {
     expect(parseJsonOutcome(await runSpecCommand(testCase.argv))).toEqual({
       ok: true,
-      result: { isLoud: testCase.isLoud, programArguments: testCase.rest },
+      result: { isLoud: testCase.isLoud, names: [], programArguments: testCase.rest },
     });
   });
 
@@ -650,17 +655,14 @@ fix    Pass a name to bell greet.
     expect(run).toEqual({ exitStatus: 0, stdout: '', stderr: 'Building\nListening on a port.\n' });
   });
 
-  it('refuses an argument of the program that stands before --', async () =>
+  it('hands the command a name before --, and everything behind the name unread', async () =>
   {
-    const run = await runSpecCommand(['play', 'loud', '--json', '--', 'quiet']);
+    const run = await runSpecCommand(['play', '--json', 'ada', '--loud', '--', '--json']);
 
-    expect(run.exitStatus).toBe(1);
-    expect(parseJsonOutcome(run)).toMatchObject({
-      ok: false,
-      error: {
-        code: 'invalid-request',
-        message: 'bell play takes the arguments of the program after --, but got before it: loud.',
-      },
+    expect(run.exitStatus).toBe(0);
+    expect(parseJsonOutcome(run)).toEqual({
+      ok: true,
+      result: { isLoud: false, names: ['ada'], programArguments: ['--loud', '--', '--json'] },
     });
   });
 

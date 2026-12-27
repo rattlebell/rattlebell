@@ -23,10 +23,10 @@ import { runCommand } from './run.ts';
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
-const INPUT = { options: { release: false, bin: null, target: null }, positionals: [] };
-const RELEASE_INPUT = { options: { release: true, bin: null, target: null }, positionals: [] };
-const SERVE_INPUT = { options: { release: false, bin: 'serve', target: null }, positionals: [] };
-const MAC_INPUT = { options: { release: false, bin: null, target: 'aarch64-darwin' }, positionals: [] };
+const INPUT = { options: { release: false, bin: null, target: null }, positionals: [], programArguments: [] };
+const RELEASE_INPUT = { ...INPUT, options: { ...INPUT.options, release: true } };
+const SERVE_INPUT = { ...INPUT, options: { ...INPUT.options, bin: 'serve' } };
+const MAC_INPUT = { ...INPUT, options: { ...INPUT.options, target: 'aarch64-darwin' } };
 
 // A project whose build leaves the shell script as its program.
 const setUpSpecProgram = (
@@ -69,7 +69,7 @@ exit 3`);
     const outputPath = join(project.projectFolderPath, '.rattlebell/build/app');
 
     const result = getSpecValue(
-      await runCommand.run({ ...INPUT, positionals: ['a b', '--help'] }, project.context),
+      await runCommand.run({ ...INPUT, programArguments: ['a b', '--help'] }, project.context),
     );
 
     expect(result).toEqual({ mode: 'development', outputPath: outputPath, exitStatus: 3 });
@@ -105,7 +105,9 @@ echo "${run.mode} $1"`,
 
     getSpecValue(await runCommand.run(INPUT, project.context));
 
-    const result = getSpecValue(await runCommand.run({ ...RELEASE_INPUT, positionals: ['ada'] }, project.context));
+    const result = getSpecValue(
+      await runCommand.run({ ...RELEASE_INPUT, programArguments: ['ada'] }, project.context),
+    );
 
     expect(result).toEqual({
       mode: 'release',
@@ -143,7 +145,7 @@ echo "${run.mode} $1"`,
     const calls: string[] = [];
 
     const result = getSpecValue(
-      await runCommand.run({ ...INPUT, positionals: ['ada'] }, {
+      await runCommand.run({ ...INPUT, programArguments: ['ada'] }, {
         ...project.context,
         programTerminal: {
           isInteractive: false,
@@ -174,7 +176,7 @@ echo "${run.mode} $1"`,
       env: { PATH: `${docker.folderPath}:/usr/bin:/bin`, PORT: '8000' },
     });
 
-    const result = getSpecValue(await runCommand.run({ ...INPUT, positionals: ['ada'] }, project.context));
+    const result = getSpecValue(await runCommand.run({ ...INPUT, programArguments: ['ada'] }, project.context));
     const calls = await readFile(docker.callsPath, 'utf8');
 
     expect(result.exitStatus).toBe(5);
@@ -383,7 +385,7 @@ echo "${run.mode} $1"`,
 
     await writeSpecPrograms(project.projectFolderPath, testCase.programFiles);
 
-    expect(getSpecError(await runCommand.run({ options: testCase.options, positionals: [] }, project.context)))
+    expect(getSpecError(await runCommand.run({ ...INPUT, options: testCase.options }, project.context)))
       .toEqual({ code: 'invalid-request', message: testCase.message, fix: testCase.fix });
   });
 

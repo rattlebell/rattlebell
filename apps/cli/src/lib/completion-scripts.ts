@@ -110,7 +110,7 @@ const buildCompletionModel = (params: {
       // The scripts take the word behind the first one for the first argument, which in a command of two words is none.
       endsFlagsAtFirstArgument: entries.some((entry) =>
       {
-        return entry.name === firstWord && entry.description.programArgumentsStart === 'first-argument';
+        return entry.name === firstWord && entry.description.programArgumentsStart !== undefined;
       }),
     };
   });

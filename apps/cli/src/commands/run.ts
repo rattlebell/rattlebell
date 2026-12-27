@@ -119,7 +119,7 @@ export const runCommand: Command<'run', RunResult> = {
       project: { folderPath: project.folderPath, name: project.manifest.name },
       target: command.target,
       programPath: program.path,
-      programArguments: input.positionals,
+      programArguments: input.programArguments,
     });
 
     if (!end.success)

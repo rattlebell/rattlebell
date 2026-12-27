@@ -342,6 +342,7 @@ end`);
     { words: ['bell', 'launch', '--', '--'], offered: [] },
     { words: ['bell', 'run', '--js'], offered: ['--json'] },
     { words: ['bell', 'run', '--', '--'], offered: [] },
+    { words: ['bell', 'run', '--release', 'serve', '--'], offered: [] },
     { words: ['bell', 'search', 'http', '--js'], offered: ['--json'] },
   ])('offers $offered in bash for $words, no option where a program reads its arguments', (testCase) =>
   {
@@ -363,7 +364,7 @@ end`);
 
     const handingCommands = tableWithLaunch.filter((entry) =>
     {
-      return entry.description.programArgumentsStart === 'first-argument';
+      return entry.description.programArgumentsStart !== undefined;
     });
 
     expect(zshScript.match(/flags_end=/gu)).toHaveLength(handingCommands.length);

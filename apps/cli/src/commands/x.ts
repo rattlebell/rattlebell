@@ -36,8 +36,7 @@ export type XResult = {
 export const xCommand: Command<'x', XResult> = {
   run: async (input, context) =>
   {
-    const [packageText, ...programArguments] = input.positionals;
-    const argument = parsePackageArgument(packageText === undefined ? [] : [packageText], commandCatalogue.x.usage);
+    const argument = parsePackageArgument(input.positionals, commandCatalogue.x.usage);
 
     if (!argument.success)
     {
@@ -115,7 +114,7 @@ export const xCommand: Command<'x', XResult> = {
       project: { folderPath: context.cwd, name: resolved.name },
       target: program.target,
       programPath: program.path,
-      programArguments: programArguments,
+      programArguments: input.programArguments,
     });
 
     if (!end.success)

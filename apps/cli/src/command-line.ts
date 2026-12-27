@@ -1,11 +1,10 @@
 import { parseArgs } from 'node:util';
 
-import type { CommandOptions } from '@rattlebell/contract/commands';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { globalCommandOptions, machineFormOptions } from '@rattlebell/contract/commands';
 
-import type { CommandEntry, CommandInput } from './command.ts';
+import type { CommandEntry, ParsedCommandInput } from './command.ts';
 
 import {
   buildInvalidArgumentsError,
@@ -29,12 +28,12 @@ export type CommandLine = {
   entry: CommandEntry | null;
   // What bell reads for the name of the command and for options.
   ownArguments: string[];
-  // What reaches the command as positionals, where nothing is an option of bell.
+  // What nothing reads an option of bell in. A command that starts no program takes it as further positionals.
   programArguments: string[];
 };
 
 type CommandArguments = {
-  input: CommandInput<CommandOptions>;
+  input: ParsedCommandInput;
   registry: string | null;
 };
 
@@ -71,7 +70,8 @@ const splitAtSeparator = (argv: string[]): SplitArguments =>
     : { ownArguments: argv.slice(0, separatorIndex), programArguments: argv.slice(separatorIndex + 1) };
 };
 
-const splitBehindFirstArgument = (params: {
+// For a command that starts a program, whose description says where its arguments start.
+const splitAtProgramArguments = (params: {
   argv: string[];
   entry: CommandEntry;
   hasHelpWord: boolean;
@@ -85,14 +85,25 @@ const splitBehindFirstArgument = (params: {
     tokens: true,
   });
   const leadingWordCount = countNameWords(params.entry) + (params.hasHelpWord ? 1 : 0);
-  const firstArgument = tokens.filter((token) => token.kind === 'positional')[leadingWordCount];
+  const firstArgumentIndex = tokens.filter((token) => token.kind === 'positional')[leadingWordCount]?.index
+    ?? params.argv.length;
+  const separatorIndex = tokens.find((token) => token.kind === 'option-terminator')?.index ?? params.argv.length;
 
-  return firstArgument === undefined
-    ? { ownArguments: params.argv, programArguments: [] }
-    : {
-      ownArguments: params.argv.slice(0, firstArgument.index + 1),
-      programArguments: params.argv.slice(firstArgument.index + 1),
+  if (
+    params.entry.description.programArgumentsStart === 'first-argument-or-separator'
+    && separatorIndex < firstArgumentIndex
+  )
+  {
+    return {
+      ownArguments: params.argv.slice(0, separatorIndex),
+      programArguments: params.argv.slice(separatorIndex + 1),
     };
+  }
+
+  return {
+    ownArguments: params.argv.slice(0, firstArgumentIndex + 1),
+    programArguments: params.argv.slice(firstArgumentIndex + 1),
+  };
 };
 
 // Knows only the global options and the flag of a machine form, so it reads a line whose command is not known yet.
@@ -145,9 +156,9 @@ export const readCommandLine = (argv: string[], commandEntries: CommandEntry[]):
   const { globals, commandWords, hasHelpWord, hasMachineFormFlag } = readLeadingOptions(separated.ownArguments);
   const entry = findCommandEntry(commandEntries, commandWords);
 
-  if (entry?.description.programArgumentsStart === 'first-argument')
+  if (entry !== null && entry.description.programArgumentsStart !== undefined)
   {
-    const split = splitBehindFirstArgument({ argv: argv, entry: entry, hasHelpWord: hasHelpWord });
+    const split = splitAtProgramArguments({ argv: argv, entry: entry, hasHelpWord: hasHelpWord });
 
     return {
       // Read anew, because the first reading took the options of the program for global ones.
@@ -212,20 +223,8 @@ export const parseCommandArguments = (entry: CommandEntry, line: CommandLine): B
   // alias in the catalogue has as many words as the name.
   const ownPositionals = parsed.value.positionals.slice(countNameWords(entry));
 
-  if (entry.description.programArgumentsStart === 'separator' && ownPositionals.length > 0)
-  {
-    return {
-      success: false,
-      error: buildInvalidArgumentsError(
-        entry,
-        `bell ${entry.name} takes the arguments of the program after --, but got before it: ${
-          ownPositionals.join(' ')
-        }.`,
-      ),
-    };
-  }
-
-  const positionals = [...ownPositionals, ...line.programArguments];
+  const startsProgram = entry.description.programArgumentsStart !== undefined;
+  const positionals = startsProgram ? ownPositionals : [...ownPositionals, ...line.programArguments];
 
   if (!entry.description.allowPositionals && positionals.length > 0)
   {
@@ -252,7 +251,11 @@ export const parseCommandArguments = (entry: CommandEntry, line: CommandLine): B
   return {
     success: true,
     value: {
-      input: { options: options, positionals: positionals },
+      input: {
+        options: options,
+        positionals: positionals,
+        programArguments: startsProgram ? line.programArguments : [],
+      },
       registry: typeof registry === 'string' ? registry : null,
     },
   };

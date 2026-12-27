@@ -62,10 +62,10 @@ export type CommandDescription<TOptions extends CommandOptions = CommandOptions>
   usage: string;
   options: TOptions;
   allowPositionals: boolean;
-  // Set for a command that starts a program: where the arguments of the program start, which reach it unread as the last
-  // positionals. 'separator' is behind the first `--`, with no positional before it, and 'first-argument' is right behind
-  // the first positional, a `--` included.
-  programArgumentsStart?: 'separator' | 'first-argument';
+  // Set for a command that starts a program: where the arguments of the program start, which reach it unread.
+  // 'first-argument' is right behind the first positional, a `--` included. 'first-argument-or-separator' is there too,
+  // or behind the first `--` where that stands before every positional.
+  programArgumentsStart?: 'first-argument' | 'first-argument-or-separator';
   guide: CommandGuide;
   // What the reference says beyond the summary and the options.
   note: string | null;
@@ -342,8 +342,8 @@ export const commandCatalogue = {
   run: {
     group: 'project',
     alias: null,
-    summary: 'Build the project and run one of its programs.',
-    usage: 'bell run [--release] [--bin <program>] [--target <target>] [-- <argument>...]',
+    summary: 'Run a script of rattlebell.json, or build the project and run one of its programs.',
+    usage: 'bell run [--release] [--bin <program>] [--target <target>] [<name> [<argument>...] | -- <argument>...]',
     options: {
       release: {
         type: 'boolean',
@@ -355,7 +355,7 @@ export const commandCatalogue = {
         default: null,
         valueName: 'program',
         description:
-          'Run this program of the project, by the name of its folder below bins/. Without it, bell run starts the only program, or among several the one named like the package.',
+          'Run this program of the project, by the name of its folder below bins/, also where a script has that name. It takes no name beside it. Without both, bell run starts the only program, or among several the one named like the package.',
       },
       target: {
         type: 'string',
@@ -366,10 +366,10 @@ export const commandCatalogue = {
       },
     },
     allowPositionals: true,
-    programArgumentsStart: 'separator',
+    programArgumentsStart: 'first-argument-or-separator',
     guide: runningGuide,
     note:
-      'Everything after -- reaches the program unread, also --help and --json. It exits with the status of the program, 128 plus the number of the signal where one ended it, and with 1 when the program did not start.',
+      'The name is a script of rattlebell.json or a program of the project, and the script comes first; it takes neither --release nor --target. Everything after the name, or after a -- in its place, reaches the script or the program unread, also --help and --json. With a name, bell run downloads nothing, so a toolchain that is not installed ends it. It exits with the status of what it started, 128 plus the number of the signal where one ended it, and with 1 when nothing started.',
   },
   check: {
     group: 'project',
