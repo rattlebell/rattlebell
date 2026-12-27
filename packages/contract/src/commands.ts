@@ -158,10 +158,6 @@ const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const sat
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
 const findingPackagesGuide = { title: 'Finding packages', slug: 'finding-packages' } as const satisfies CommandGuide;
 const installTheCliGuide = { title: 'Install the CLI', slug: 'install-the-cli' } as const satisfies CommandGuide;
-const publishedProgramsGuide = {
-  title: 'Published programs',
-  slug: 'published-programs',
-} as const satisfies CommandGuide;
 
 // In the order bell --help lists the commands.
 export const commandCatalogue = {
