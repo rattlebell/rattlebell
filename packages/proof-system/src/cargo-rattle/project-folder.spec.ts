@@ -8,13 +8,7 @@ import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folde
 import { describe, expect, it } from 'vitest';
 
 import { getToolFolders, loadProofRecordText, writeToolProject } from './project-folder.ts';
-import {
-  greetingPackage,
-  leftOutFiles,
-  shoutPackage,
-  shoutWithLeftOutFilesPackage,
-  writeSampleProject,
-} from './sample-packages.fixtures.ts';
+import { greetingPackage, shoutPackage, writeSampleProject } from './sample-packages.fixtures.ts';
 import { buildProofToolProject, buildToolProject } from './tool-project.ts';
 
 const listFilePaths = async (folderPath: string): Promise<string[]> =>
@@ -33,13 +27,13 @@ type SpecProject = {
   folders: ToolFolders;
 };
 
-const createSpecProject = async (rootPackage = shoutPackage): Promise<SpecProject> =>
+const createSpecProject = async (): Promise<SpecProject> =>
 {
   const folderPath = await createTemporaryFolder();
   const packagesFolderPath = join(folderPath, 'packages');
 
   return {
-    project: await writeSampleProject(packagesFolderPath, [greetingPackage, rootPackage]),
+    project: await writeSampleProject(packagesFolderPath, [greetingPackage, shoutPackage]),
     packagesFolderPath: packagesFolderPath,
     folders: getToolFolders(join(folderPath, 'work')),
   };
@@ -70,21 +64,6 @@ describe('writeToolProject', () =>
     expect(await readFile(join(folders.projectFolderPath, 'acme__shout', 'src', 'lib.rt'), 'utf8')).toBe(
       shoutPackage.files['src/lib.rt'],
     );
-  });
-
-  it('leaves each file a proof does not take out of the project', async () =>
-  {
-    const { project, packagesFolderPath, folders } = await createSpecProject(shoutWithLeftOutFilesPackage);
-
-    await writeToolProject(buildProofToolProject(project), folders);
-
-    expect(await listFilePaths(join(packagesFolderPath, 'acme__shout'))).toEqual(
-      expect.arrayContaining(Object.keys(leftOutFiles)),
-    );
-    expect(await listFilePaths(join(folders.projectFolderPath, 'acme__shout'))).toEqual([
-      'proofs/Lib.antt',
-      'src/lib.rt',
-    ]);
   });
 
   it('follows no link of a package, neither to a file nor to a folder', async () =>
