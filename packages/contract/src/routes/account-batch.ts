@@ -4,7 +4,9 @@ import { bellErrorSchema } from '../errors.ts';
 import { ACCOUNT_BATCH_MAX_COUNT } from '../limits.ts';
 
 // The items one submit changes for an account, each of them once.
-export const buildAccountBatchSchema = <TItem extends z.ZodType<string, string>>(itemSchema: TItem) =>
+export const buildAccountBatchSchema = <TItem extends z.ZodType<string, string>>(
+  itemSchema: TItem,
+): z.ZodType<z.output<TItem>[], z.input<TItem>[]> =>
 {
   return z
     .array(itemSchema)
@@ -21,7 +23,12 @@ export const buildAccountBatchResultsSchema = <
 >(params: {
   itemShape: TItemShape;
   addedShape: TAddedShape;
-}) =>
+}): z.ZodArray<
+  z.ZodDiscriminatedUnion<[
+    z.ZodObject<{ outcome: z.ZodLiteral<'added'>; } & TItemShape & TAddedShape>,
+    z.ZodObject<{ outcome: z.ZodLiteral<'refused'>; } & TItemShape & { error: typeof bellErrorSchema; }>,
+  ], 'outcome'>
+> =>
 {
   return z.array(z.discriminatedUnion('outcome', [
     z.object({ outcome: z.literal('added'), ...params.itemShape, ...params.addedShape }),
