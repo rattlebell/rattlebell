@@ -24,6 +24,7 @@ import { chooseProgram } from '../resolve/program-choice.ts';
 import { buildNameBesideProgramError, buildUnknownNameError, findScriptOptionError } from '../resolve/run-choice.ts';
 import { findScriptChainError, parseRunningScripts, RUNNING_SCRIPTS_VARIABLE } from '../resolve/running-scripts.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
+import { isStartInterruptShared } from '../toolchain/program-start.ts';
 import { buildOpenedProject, buildProjectSourcesTexts, buildRejectedSourcesError } from '../toolchain/project-build.ts';
 import { openBuildRun, openStoredBuildRun } from '../toolchain/project-run.ts';
 import { runScript } from '../toolchain/script-run.ts';
@@ -209,8 +210,7 @@ const runProjectScript = async (
   const runningScript: RunningScript = {
     projectFolderPath: params.project.folderPath,
     name: params.script.name,
-    // Without a terminal the script starts in a process group of its own, to which bell passes SIGINT on as a whole.
-    isInterruptShared: params.context.programTerminal === null || params.context.programTerminal.isInterruptShared,
+    isInterruptShared: isStartInterruptShared(params.context),
   };
   const chainError = findScriptChainError(outerScripts, runningScript);
 
