@@ -103,7 +103,7 @@ export const buildProjectSourcesTexts = (command: BuildCommand): SourcesTexts =>
 };
 
 // A version of the registry cannot be mended in place, and a path dependency has no other version to install.
-const buildDependencySourcesTexts = (params: {
+export const buildDependencySourcesTexts = (params: {
   name: PackageName;
   version: Version;
   command: BuildCommand;

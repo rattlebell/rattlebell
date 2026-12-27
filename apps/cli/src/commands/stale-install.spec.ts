@@ -20,6 +20,8 @@ type CompilingCommand = {
   run: (context: CommandContext) => Promise<BellResult<unknown>>;
 };
 
+const runOptions = { release: false, bin: null, package: null, target: null };
+
 const compilingCommands: CompilingCommand[] = [
   {
     commandLine: 'bell build --release',
@@ -38,7 +40,7 @@ const compilingCommands: CompilingCommand[] = [
     run: (context) =>
     {
       return runCommand.run(
-        { options: { release: false, bin: null, target: null }, positionals: [], programArguments: [] },
+        { options: runOptions, positionals: [], programArguments: [] },
         context,
       );
     },
@@ -47,10 +49,24 @@ const compilingCommands: CompilingCommand[] = [
     commandLine: 'bell run app',
     run: (context) =>
     {
-      return runCommand.run(
-        { options: { release: false, bin: null, target: null }, positionals: ['app'], programArguments: [] },
-        context,
-      );
+      return runCommand.run({ options: runOptions, positionals: ['app'], programArguments: [] }, context);
+    },
+  },
+  {
+    // Nobody has the name, so the search in the dependencies meets the package first.
+    commandLine: 'bell run migrate',
+    run: (context) =>
+    {
+      return runCommand.run({ options: runOptions, positionals: ['migrate'], programArguments: [] }, context);
+    },
+  },
+  {
+    commandLine: 'bell run --package geometry serve',
+    run: (context) =>
+    {
+      const options = { ...runOptions, package: 'geometry' };
+
+      return runCommand.run({ options: options, positionals: ['serve'], programArguments: [] }, context);
     },
   },
 ];

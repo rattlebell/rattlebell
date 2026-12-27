@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import type { PackagePrograms } from '@rattlebell/proof-system/proof-system';
 
-import { programNameSchema } from '@rattlebell/contract/names';
+import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 
 import type { DependencyPrograms } from './dependency-programs.ts';
+import type { RunCallRest } from './run-choice.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
@@ -50,16 +51,16 @@ const http = buildDependency({ name: 'acme__http', version: '1.2.0', programName
 const json = buildDependency({ name: 'json' });
 const tool = buildDependency({ name: 'tool', root: 'src/main.rt', programNames: ['serve'], faults: ['a fault'] });
 
-type SpecCall = Pick<Parameters<typeof findDependencyProgram>[0], 'variant' | 'programArguments'>;
-
-const plainCall: SpecCall = {
+const plainCall: RunCallRest = {
   variant: { mode: 'development', target: 'x86_64-linux' },
-  programArguments: [],
+  registryOptionWords: [],
+  hasProgramArguments: false,
 };
 
-const callWithOptions: SpecCall = {
+const fullCall: RunCallRest = {
   variant: { mode: 'release', target: 'aarch64-darwin' },
-  programArguments: ['--port', '8000', 'a b'],
+  registryOptionWords: ['--registry', 'https://registry.example.com'],
+  hasProgramArguments: true,
 };
 
 describe('listDirectDependencyManifests', () =>
@@ -98,7 +99,15 @@ describe('listDirectDependencyManifests', () =>
 
 describe('nameDependencyPrograms', () =>
 {
-  it('names the programs and the faults of a library, and keeps the programs as they were loaded', () =>
+  it('writes a fault as one line that nothing in the name of a file reorders, also for the build', () =>
+  {
+    const named = buildDependency({ name: 'json', faults: ['"bins/a\u009B2J\u202E\nb" is a link'] });
+
+    expect(named.faults).toEqual(['"bins/a2J b" is a link']);
+    expect(named.programs.faults).toEqual(named.faults);
+  });
+
+  it('names the programs and the faults of a library, and keeps the programs for the build', () =>
   {
     const programs = buildLoadedPrograms(['serve'], ['bins/old is a link']);
 
@@ -121,7 +130,7 @@ describe('findDependencyProgram', () =>
 {
   it('answers the one dependency with a program of the name', () =>
   {
-    expect(findDependencyProgram({ ...plainCall, wantedName: 'sync', dependencies: [files, http, json] })).toEqual({
+    expect(findDependencyProgram({ call: plainCall, wantedName: 'sync', dependencies: [files, http, json] })).toEqual({
       success: true,
       value: { dependency: files, programName: 'sync' },
     });
@@ -130,11 +139,11 @@ describe('findDependencyProgram', () =>
   it('leaves out a dependency whose root is a program', () =>
   {
     const found = getSpecValue(
-      findDependencyProgram({ ...plainCall, wantedName: 'serve', dependencies: [http, tool] }),
+      findDependencyProgram({ call: plainCall, wantedName: 'serve', dependencies: [http, tool] }),
     );
 
     expect(found?.dependency).toBe(http);
-    expect(findDependencyProgram({ ...plainCall, wantedName: 'tool', dependencies: [http, tool] })).toEqual({
+    expect(findDependencyProgram({ call: plainCall, wantedName: 'tool', dependencies: [http, tool] })).toEqual({
       success: true,
       value: null,
     });
@@ -144,14 +153,14 @@ describe('findDependencyProgram', () =>
   {
     const params = { wantedName: 'serve', dependencies: [files, http, json] };
 
-    expect(getSpecError(findDependencyProgram({ ...plainCall, ...params }))).toEqual({
+    expect(getSpecError(findDependencyProgram({ call: plainCall, ...params }))).toEqual({
       code: 'invalid-request',
       message: 'Several dependencies of the project have a program "serve": @acme/files 2.0.0, @acme/http 1.2.0.',
       fix:
         'Name the package it comes from: `bell run --package @acme/files serve` or `bell run --package @acme/http serve`.',
     });
-    expect(getSpecError(findDependencyProgram({ ...callWithOptions, ...params })).fix).toContain(
-      `\`bell run --release --target aarch64-darwin --package @acme/http serve --port 8000 'a b'\``,
+    expect(getSpecError(findDependencyProgram({ call: fullCall, ...params })).fix).toContain(
+      '`bell run --release --target aarch64-darwin --registry https://registry.example.com --package @acme/http serve`, each with the same arguments.',
     );
   });
 });
@@ -160,12 +169,12 @@ describe('chooseDependencyProgram', () =>
 {
   const dependencies = [files, http, json, tool];
 
-  it.each(['@acme/http', 'acme__http', '@Acme/HTTP'])('takes the program of the package typed as %s', (packageText) =>
+  it('takes the program of the package, also where another dependency has the name', () =>
   {
     expect(
       chooseDependencyProgram({
-        ...plainCall,
-        packageText: packageText,
+        call: plainCall,
+        packageName: http.name,
         wantedName: 'serve',
         dependencies: dependencies,
       }),
@@ -174,34 +183,29 @@ describe('chooseDependencyProgram', () =>
 
   it.each([
     {
-      title: 'a text that is no package name',
-      packageText: '@acme/file-path',
-      dependencies: dependencies,
-      error: { code: 'invalid-package-name' },
-    },
-    {
       title: 'a package that is no direct dependency',
-      packageText: 'numbers',
+      packageName: 'numbers',
       dependencies: dependencies,
       error: {
         code: 'program-not-found',
         message: 'numbers is no direct dependency of the project. It has @acme/files, @acme/http, json, tool.',
-        fix: 'Name one of them behind `--package`, or run `bell add numbers` first.',
+        fix:
+          'Name one of them behind `--package`, or run `bell add --registry https://registry.example.com numbers` first.',
       },
     },
     {
       title: 'any package in a project without a dependency',
-      packageText: '@acme/http',
+      packageName: 'acme__http',
       dependencies: [],
       error: {
         code: 'program-not-found',
         message: '@acme/http is no direct dependency of the project, which has none.',
-        fix: 'To run a program of @acme/http, run `bell add @acme/http` first.',
+        fix: 'To run a program of @acme/http, run `bell add --registry https://registry.example.com @acme/http` first.',
       },
     },
     {
       title: 'a library without a program',
-      packageText: 'json',
+      packageName: 'json',
       dependencies: dependencies,
       error: {
         code: 'program-not-found',
@@ -213,7 +217,7 @@ describe('chooseDependencyProgram', () =>
     },
     {
       title: 'a package whose root is a program, where no other dependency brings one',
-      packageText: 'tool',
+      packageName: 'tool',
       dependencies: [json, tool],
       error: {
         code: 'program-not-found',
@@ -225,21 +229,21 @@ describe('chooseDependencyProgram', () =>
     },
     {
       title: 'a program the package does not have',
-      packageText: '@acme/files',
+      packageName: 'acme__files',
       dependencies: dependencies,
       error: {
         code: 'program-not-found',
         message: '@acme/files 2.0.0 has no program "migrate". It has serve, sync.',
         fix:
-          `Name one of them, such as \`bell run --release --target aarch64-darwin --package @acme/files serve --port 8000 'a b'\`.`,
+          'Name one of them, such as `bell run --release --target aarch64-darwin --registry https://registry.example.com --package @acme/files serve`.',
       },
     },
   ])('refuses $title', (testCase) =>
   {
     expect(
       getSpecError(chooseDependencyProgram({
-        ...callWithOptions,
-        packageText: testCase.packageText,
+        call: fullCall,
+        packageName: packageNameSchema.parse(testCase.packageName),
         wantedName: 'migrate',
         dependencies: testCase.dependencies,
       })),
@@ -260,8 +264,8 @@ describe('chooseDependencyProgram', () =>
 
     expect(
       getSpecValue(chooseDependencyProgram({
-        ...plainCall,
-        packageText: '@acme/http',
+        call: plainCall,
+        packageName: dependency.name,
         wantedName: 'serve',
         dependencies: [dependency],
       })),

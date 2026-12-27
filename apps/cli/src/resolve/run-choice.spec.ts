@@ -2,9 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import type { RunCallRest } from './run-choice.ts';
 
-import { programNameSchema, scriptNameSchema } from '@rattlebell/contract/names';
+import { packageNameSchema, programNameSchema, scriptNameSchema } from '@rattlebell/contract/names';
+import { versionSchema } from '@rattlebell/contract/versions';
 
-import { buildNameBesideProgramError, buildUnknownNameError, findScriptOptionError } from './run-choice.ts';
+import {
+  buildNameBesideProgramError,
+  buildPackageWithoutNameError,
+  buildUnknownNameError,
+  findScriptOptionError,
+} from './run-choice.ts';
 
 const plainCall: RunCallRest = {
   variant: { mode: 'development', target: 'x86_64-linux' },
@@ -25,7 +31,9 @@ describe('buildNameBesideProgramError', () =>
 {
   it('shows both readings of the call', () =>
   {
-    expect(buildNameBesideProgramError({ name: 'foo', programText: 'serve', call: plainCall })).toEqual({
+    expect(
+      buildNameBesideProgramError({ name: 'foo', programText: 'serve', packageText: null, call: plainCall }),
+    ).toEqual({
       code: 'invalid-request',
       message: 'bell run takes either a name or --bin, and got both: the name "foo" and the program "serve".',
       fix:
@@ -35,8 +43,42 @@ describe('buildNameBesideProgramError', () =>
 
   it('keeps the options in both readings, and says that the arguments stay', () =>
   {
-    expect(buildNameBesideProgramError({ name: 'foo', programText: 'serve', call: fullCall }).fix).toBe(
+    expect(
+      buildNameBesideProgramError({ name: 'foo', programText: 'serve', packageText: null, call: fullCall }).fix,
+    ).toBe(
       'Run `bell run --release --target aarch64-darwin --registry https://registry.example.com --bin serve -- foo` to hand "foo" to the program, or `bell run --release --target aarch64-darwin --registry https://registry.example.com foo` to start the script or the program of that name, each with the same arguments behind it.',
+    );
+  });
+
+  it('keeps --package in the reading that takes the name', () =>
+  {
+    expect(
+      buildNameBesideProgramError({ name: 'foo', programText: 'serve', packageText: '@acme/http', call: plainCall })
+        .fix,
+    ).toBe(
+      'Run `bell run --bin serve -- foo` to hand "foo" to the program, or `bell run --package @acme/http foo` to start the program of that name of the dependency.',
+    );
+  });
+});
+
+describe('buildPackageWithoutNameError', () =>
+{
+  it('shows the call with a name', () =>
+  {
+    expect(buildPackageWithoutNameError({ packageText: '@acme/http', programText: null, call: plainCall })).toEqual({
+      code: 'invalid-request',
+      message: '--package says which dependency a program comes from, and the call names no program of "@acme/http".',
+      fix:
+        'Name the program behind the options, such as `bell run --package @acme/http serve`. To run a program of the project itself, leave out `--package`.',
+    });
+  });
+
+  it('takes the name of --bin, keeps the options, and says that the arguments stay', () =>
+  {
+    expect(
+      buildPackageWithoutNameError({ packageText: '@acme/http', programText: 'migrate', call: fullCall }).fix,
+    ).toContain(
+      '`bell run --release --target aarch64-darwin --registry https://registry.example.com --package @acme/http migrate`, with the same arguments behind it.',
     );
   });
 });
@@ -89,6 +131,37 @@ describe('findScriptOptionError', () =>
 
 describe('buildUnknownNameError', () =>
 {
+  it('names the programs of the dependencies with their package, and what is broken in them', () =>
+  {
+    expect(buildUnknownNameError({
+      wantedName: 'migrat',
+      call: fullCall,
+      scriptNames: ['dev'],
+      programNames: [serve],
+      dependencies: [
+        {
+          name: packageNameSchema.parse('acme__files'),
+          version: versionSchema.parse('2.0.0'),
+          programNames: [serve, programNameSchema.parse('migrate')],
+          faults: [],
+        },
+        {
+          name: packageNameSchema.parse('acme__http'),
+          version: versionSchema.parse('1.2.0'),
+          programNames: [],
+          faults: ['bins/a is a link', 'bins/b is a link'],
+        },
+      ],
+      publishedCallText: null,
+    })).toEqual({
+      code: 'program-not-found',
+      message:
+        'The project has no script and no program "migrat". Its scripts are dev. Its programs are serve. The programs of its dependencies are serve of @acme/files, migrate of @acme/files. In @acme/http 1.2.0, bins/a is a link; bins/b is a link.',
+      fix:
+        'Run `bell run --release --target aarch64-darwin --registry https://registry.example.com --package @acme/files migrate`, the closest name, with the same arguments.',
+    });
+  });
+
   it('lists every name there is and leads to the closest one, then to a published package', () =>
   {
     expect(buildUnknownNameError({
@@ -96,6 +169,7 @@ describe('buildUnknownNameError', () =>
       call: { ...plainCall, variant: fullCall.variant },
       scriptNames: ['dev'],
       programNames: [serve],
+      dependencies: [],
       publishedCallText: 'bell x servr',
     })).toEqual({
       code: 'program-not-found',
@@ -113,6 +187,7 @@ describe('buildUnknownNameError', () =>
         call: { ...plainCall, variant: fullCall.variant },
         scriptNames: ['dev'],
         programNames: [serve],
+        dependencies: [],
         publishedCallText: null,
       }).fix,
     ).toBe('Run `bell run dev`, the closest name.');
@@ -126,6 +201,7 @@ describe('buildUnknownNameError', () =>
         call: fullCall,
         scriptNames: ['release'],
         programNames: [serve],
+        dependencies: [],
         publishedCallText: null,
       }).fix,
     ).toBe(
@@ -141,6 +217,7 @@ describe('buildUnknownNameError', () =>
         call: fullCall,
         scriptNames: ['dev'],
         programNames: [serve],
+        dependencies: [],
         publishedCallText: null,
       }).fix,
     ).toBe('Name one of them, such as `bell run --registry https://registry.example.com dev`.');
@@ -154,6 +231,7 @@ describe('buildUnknownNameError', () =>
         call: plainCall,
         scriptNames: [],
         programNames: [serve],
+        dependencies: [],
         publishedCallText: null,
       }),
     ).toMatchObject({
@@ -170,6 +248,7 @@ describe('buildUnknownNameError', () =>
         call: plainCall,
         scriptNames: [],
         programNames: [],
+        dependencies: [],
         publishedCallText: 'bell x dev',
       }).fix,
     ).toBe(

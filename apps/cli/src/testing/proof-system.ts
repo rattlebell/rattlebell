@@ -34,7 +34,12 @@ import {
   specProofKitBytes,
 } from './compiler-release.ts';
 import { linkSpecPackages } from './linked-packages.ts';
-import { arrangeSpecInstalledProject, specAppLockfile, specAppManifest } from './project-crates.ts';
+import {
+  arrangeSpecInstalledProject,
+  specAppLockfile,
+  specAppManifest,
+  specGeometryManifest,
+} from './project-crates.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
 
 const specCrateVersion = versionSchema.parse('1.0.0');
@@ -205,6 +210,8 @@ export const setUpSpecCompilerProject = async (params: {
   lockfile?: LockfileFormat2;
   // The one of the last install, whose packages the links lead to; left out, the lockfile of the project.
   installedLockfile?: LockfileFormat2;
+  // Of the crates the lockfile locks; left out, specGeometryManifest alone.
+  crateManifests?: ProjectManifest[];
   host?: CommandContext['host'];
   env?: Record<string, string>;
   // For a spec whose store lacks the toolchains; left out, the store holds specLockedRelease and specLockedMacBuild, and
@@ -233,6 +240,7 @@ export const setUpSpecCompilerProject = async (params: {
     projectFolderPath: projectFolderPath,
     lockfile: lockfile,
     projectManifest: params.projectManifest ?? specAppManifest,
+    crateManifests: params.crateManifests ?? [specGeometryManifest],
   });
 
   const context = buildSpecCommandContextFromFetch({

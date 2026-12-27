@@ -1,13 +1,11 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
-import type { Version } from '@rattlebell/contract/versions';
 import type { PackagePrograms } from '@rattlebell/proof-system/proof-system';
 
 import type { InstalledCrates } from '../lib/crate-manifests.ts';
-import type { BuildVariant } from './build-command.ts';
+import type { DependencyProgramNames, RunCallRest } from './run-choice.ts';
 
-import { commandCatalogue } from '@rattlebell/contract/commands';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import {
   findOwnEntry,
@@ -18,21 +16,14 @@ import {
 } from '@rattlebell/contract/names';
 import { namePackagePrograms } from '@rattlebell/proof-system/proof-project';
 
-import { parsePackageNameArgument } from '../lib/package-arguments.ts';
-import { buildNamedRunCommand } from './build-command.ts';
+import { toOneLine } from './foreign-text.ts';
 import { chooseProgram } from './program-choice.ts';
+import { formatDependencyCall } from './run-choice.ts';
 
 // A direct dependency and the programs a project that depends on it can start.
-export type DependencyPrograms = {
-  name: PackageName;
-  // As installed.
-  version: Version;
-  // As they were loaded, for the build of the dependency.
+export type DependencyPrograms = DependencyProgramNames & {
+  // For the build of the dependency, which reports the faults too.
   programs: PackagePrograms;
-  // Empty where the root is a program, since no build takes such a package as a dependency.
-  programNames: ProgramName[];
-  // Each a sentence without its full stop; empty where the root is a program.
-  faults: string[];
 };
 
 export type DependencyProgram = {
@@ -56,8 +47,7 @@ export type DependencyProgramChoice = DependencyProgramChoiceFound | DependencyP
 type ProgramCall = {
   // As a person typed it.
   wantedName: string;
-  variant: BuildVariant;
-  programArguments: string[];
+  call: RunCallRest;
 };
 
 // The manifests of the packages the project itself lists, by name. The lockfile holds each of them, as
@@ -82,9 +72,11 @@ export const listDirectDependencyManifests = (
 export const nameDependencyPrograms = (
   manifest: Pick<ProjectManifest, 'name' | 'version' | 'root'>,
   // As loadFolderPrograms of lib/crate-manifests.ts reads them.
-  programs: PackagePrograms,
+  loadedPrograms: PackagePrograms,
 ): DependencyPrograms =>
 {
+  // A fault quotes the name of a file, which the author of the dependency chose.
+  const programs = { ...loadedPrograms, faults: loadedPrograms.faults.map(toOneLine) };
   const named = namePackagePrograms({ manifest: manifest, programs: programs });
   const isLibrary = named.rootProgramName === null;
 
@@ -97,23 +89,7 @@ export const nameDependencyPrograms = (
   };
 };
 
-const formatDependencyCall = (params: {
-  call: ProgramCall;
-  packageName: PackageName;
-  programName: ProgramName;
-}): string =>
-{
-  const words = [
-    '--package',
-    formatPackageDisplayName(params.packageName),
-    params.programName,
-    ...params.call.programArguments,
-  ];
-
-  return buildNamedRunCommand(params.call.variant, words).text;
-};
-
-const buildSeveralDependenciesError = (call: ProgramCall, found: DependencyProgram[]): BellError =>
+const buildSeveralDependenciesError = ({ wantedName, call }: ProgramCall, found: DependencyProgram[]): BellError =>
 {
   const packageTexts = found.map(({ dependency }) =>
   {
@@ -123,11 +99,12 @@ const buildSeveralDependenciesError = (call: ProgramCall, found: DependencyProgr
   {
     return `\`${formatDependencyCall({ call: call, packageName: dependency.name, programName: programName })}\``;
   });
+  const argumentsText = call.hasProgramArguments ? ', each with the same arguments' : '';
 
   return {
     code: 'invalid-request',
-    message: `Several dependencies of the project have a program "${call.wantedName}": ${packageTexts.join(', ')}.`,
-    fix: `Name the package it comes from: ${callTexts.join(' or ')}.`,
+    message: `Several dependencies of the project have a program "${wantedName}": ${packageTexts.join(', ')}.`,
+    fix: `Name the package it comes from: ${callTexts.join(' or ')}${argumentsText}.`,
   };
 };
 
@@ -148,12 +125,18 @@ export const findDependencyProgram = (
     : { success: true, value: found[0] ?? null };
 };
 
-const buildNoDependencyError = (wantedName: PackageName, dependencies: DependencyPrograms[]): BellError =>
+export const buildNoDependencyError = (params: {
+  packageName: PackageName;
+  call: RunCallRest;
+  // Every direct one.
+  dependencies: DependencyPrograms[];
+}): BellError =>
 {
-  const wantedText = formatPackageDisplayName(wantedName);
-  const addText = `run \`bell add ${wantedText}\` first`;
+  const wantedText = formatPackageDisplayName(params.packageName);
+  const addCall = ['bell add', ...params.call.registryOptionWords, wantedText].join(' ');
+  const addText = `run \`${addCall}\` first`;
 
-  if (dependencies.length === 0)
+  if (params.dependencies.length === 0)
   {
     return {
       code: 'program-not-found',
@@ -162,7 +145,7 @@ const buildNoDependencyError = (wantedName: PackageName, dependencies: Dependenc
     };
   }
 
-  const namesText = formatPackageDisplayNames(dependencies.map((dependency) => dependency.name));
+  const namesText = formatPackageDisplayNames(params.dependencies.map((dependency) => dependency.name));
 
   return {
     code: 'program-not-found',
@@ -189,24 +172,16 @@ const buildNoProgramError = (dependency: DependencyPrograms, dependencies: Depen
 
 export const chooseDependencyProgram = (
   params: ProgramCall & {
-    // The package as a person typed it.
-    packageText: string;
+    packageName: PackageName;
     dependencies: DependencyPrograms[];
   },
 ): BellResult<DependencyProgramChoice> =>
 {
-  const packageName = parsePackageNameArgument([params.packageText], commandCatalogue.run.usage);
-
-  if (!packageName.success)
-  {
-    return packageName;
-  }
-
-  const dependency = params.dependencies.find((entry) => entry.name === packageName.value);
+  const dependency = params.dependencies.find((entry) => entry.name === params.packageName);
 
   if (dependency === undefined)
   {
-    return { success: false, error: buildNoDependencyError(packageName.value, params.dependencies) };
+    return { success: false, error: buildNoDependencyError(params) };
   }
 
   const isMissing = !dependency.programNames.some((name) => name === params.wantedName);
@@ -228,7 +203,7 @@ export const chooseDependencyProgram = (
     programNames: [firstName, ...otherNames],
     wantedName: params.wantedName,
     packageText: formatPackageVersionDisplayName(dependency.name, dependency.version),
-    formatCall: (name) => formatDependencyCall({ call: params, packageName: dependency.name, programName: name }),
+    formatCall: (name) => formatDependencyCall({ call: params.call, packageName: dependency.name, programName: name }),
     unknownNameCode: 'program-not-found',
   });
 
