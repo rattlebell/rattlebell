@@ -176,7 +176,8 @@ const completeInFish = (line: string): string[] =>
 };
 
 // The completion of zsh runs only in its line editor, so an interactive zsh in a pseudo terminal lists the choices. The
-// quotes in a marker keep the echo of its command from matching it.
+// first marker is its prompt, since the terminal itself would take ^U of a line sent before the editor runs. The quotes
+// in a marker keep the echo of its command from matching it.
 const completeInZsh = (line: string): string[] =>
 {
   const output = runShellDriver({
@@ -184,7 +185,7 @@ const completeInZsh = (line: string): string[] =>
     shellArguments: ['-f'],
     driver: `zmodload zsh/zpty
 zpty bell zsh -f -i
-zpty -w bell 'autoload -Uz compinit; compinit -u -D; eval "$BEL_COMPLETION_SCRIPT"; LISTMAX=1000; bindkey "^I" list-choices; print REA""DY'
+zpty -w bell 'autoload -Uz compinit; compinit -u -D; eval "$BEL_COMPLETION_SCRIPT"; LISTMAX=1000; bindkey "^I" list-choices; PROMPT=REA""DY'
 zpty -r -m bell output '*READY*'
 zpty -w bell "$BEL_COMPLETION_LINE"$'\\t\\x15print LIS""TED'
 zpty -r -m bell output '*LISTED*'
