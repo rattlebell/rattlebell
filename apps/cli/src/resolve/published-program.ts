@@ -4,7 +4,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import { compilerTargetTexts } from '@rattlebell/contract/compilers';
+import { compilerTargetTexts, PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { UPDATE_FIX } from '@rattlebell/contract/site';
 
@@ -88,6 +88,16 @@ export const listPublishedProgramNames = (resolved: ResolvedPackage): BellResult
   return firstName === undefined
     ? { success: false, error: buildNoProgramError(resolved) }
     : { success: true, value: [firstName, ...otherNames] };
+};
+
+// Whether a person whose machine cannot build the programs finds the file of each on x86-64 Linux.
+export const hasServedFileOfEach = (resolved: ResolvedPackage, names: ProgramName[]): boolean =>
+{
+  const servedNames = (resolved.programSet?.programs ?? [])
+    .filter((program) => program.state === 'served' && program.target === PROVING_COMPILER_TARGET)
+    .map((program) => program.name);
+
+  return names.every((name) => servedNames.includes(name));
 };
 
 export const choosePublishedProgram = (params: {

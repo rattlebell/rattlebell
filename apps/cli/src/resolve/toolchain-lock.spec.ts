@@ -20,10 +20,10 @@ import { rangeSchema } from '@rattlebell/contract/versions';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   addListedProofKit,
-  chooseMacToolchain,
   findListedMacToolchain,
   findLockedMacToolchain,
   findLockedToolchain,
+  findMacBuildToolchain,
   findNewestMacToolchainPin,
   formatArchiveText,
   listPinnableToolchains,
@@ -277,19 +277,14 @@ describe('the toolchain of a Mac', () =>
     },
   ])('builds a published version with $title', (testCase) =>
   {
-    expect(getSpecValue(chooseMacToolchain(testCase.toolchains, olderCompiler)))
-      .toEqual(toLockedToolchain(testCase.chosen));
+    expect(findMacBuildToolchain(testCase.toolchains, olderCompiler)).toEqual(toLockedToolchain(testCase.chosen));
   });
 
-  it('builds no published version while none is listed, and names no option of a project', () =>
+  it('builds no published version while none is listed', () =>
   {
     const toolchains = [buildSpecListed(olderCompiler), buildSpecBuilt(toMac(olderCompiler))];
 
-    expect(getSpecError(chooseMacToolchain(toolchains, olderCompiler))).toEqual({
-      code: 'toolchain-not-found',
-      message: 'The registry lists no toolchain for macOS on Apple silicon.',
-      fix: 'Run the program on x86-64 Linux with AVX2 until the registry lists a toolchain for a Mac.',
-    });
+    expect(findMacBuildToolchain(toolchains, olderCompiler)).toBeNull();
   });
 
   it('is named with its target, unlike the one of every proof', () =>

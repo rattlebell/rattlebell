@@ -26,6 +26,7 @@ import { downloadMissingTarballs } from '../lib/package-downloads.ts';
 import { loadInstalledManifest } from '../lib/project.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
+import { hasServedFileOfEach } from '../resolve/published-program.ts';
 import { buildPrograms } from './project-build.ts';
 import { openCompilerRun } from './project-run.ts';
 import { installBuildToolchain } from './project-toolchain.ts';
@@ -52,14 +53,8 @@ const WORK_FOLDER_PREFIX = '.program-build-';
 // left.
 const formatSourceFix = (params: PublishedBuildParams): string =>
 {
-  const programs = params.resolved.programSet?.programs ?? [];
-  const isEachServed = params.names.every((name) =>
-  {
-    return programs.some((program) => program.name === name && program.state === 'served');
-  });
-
-  return isEachServed
-    ? `Run \`${params.commandText}\` on x86-64 Linux with AVX2, where the file runs that the platform proved.`
+  return hasServedFileOfEach(params.resolved, params.names)
+    ?`Run \`${params.commandText}\` on x86-64 Linux with AVX2, where the file runs that the platform proved.`
     : `Run \`${params.commandText}\` with another version of ${
       formatPackageDisplayName(params.resolved.name)
     }, written as <name>@<version>.`;

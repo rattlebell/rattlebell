@@ -422,6 +422,39 @@ describe('a program a Mac builds from its source', () =>
     await expectNothingDownloaded(published);
   });
 
+  it.each([
+    {
+      title: 'to x86-64 Linux where the registry serves the file of each program',
+      names: ['http'],
+      wayText: 'Run `bell x` on x86-64 Linux with AVX2 until the registry lists a toolchain for a Mac.',
+    },
+    {
+      title: 'to no other machine where it withholds one of them',
+      names: ['http', 'migrate'],
+      wayText:
+        'Run the command again once the registry lists a toolchain for a Mac. It serves no file for x86-64 Linux either.',
+    },
+  ])('sends a person without a listed toolchain $title', async (testCase) =>
+  {
+    const published = await setUpHttp({
+      host: SPEC_MAC_HOST,
+      toolchains: [],
+      programs: [
+        httpFile.program,
+        buildSpecWithheldProgram({
+          name: 'migrate',
+          cause: { kind: 'license-not-open', name: 'acme__http', version: '1.2.0', license: 'BUSL-1.1' },
+        }),
+      ],
+    });
+
+    const error = getSpecError(await bring(published.context, { names: testCase.names }));
+
+    expect(error.fix).toBe(
+      `${testCase.wayText} The source is at ${published.registry.url}/packages/acme__http/versions/1.2.0/files to read.`,
+    );
+  });
+
   it('is built after the question, which says that it is not proved, by the Mac toolchain of its proof', async () =>
   {
     const published = await setUpHttp({ host: SPEC_MAC_HOST, toolchains: [specListedMacBuild] });

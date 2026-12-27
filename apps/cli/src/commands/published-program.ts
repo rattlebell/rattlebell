@@ -20,8 +20,8 @@ import { formatByteSize } from '../lib/format-byte-size.ts';
 import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
 import { toOneLine } from '../resolve/foreign-text.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
-import { findProgramSupply } from '../resolve/published-program.ts';
-import { chooseMacToolchain } from '../resolve/toolchain-lock.ts';
+import { findProgramSupply, hasServedFileOfEach } from '../resolve/published-program.ts';
+import { buildMacToolchainNotListedError, findMacBuildToolchain } from '../resolve/toolchain-lock.ts';
 import { formatRefusedVersion } from '../resolve/version-refusals.ts';
 import { findProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
@@ -78,11 +78,24 @@ export const loadPublishedPackage = async (params: {
   };
 };
 
-const prepareBuild = async (params: {
+type BuildToPrepare = {
   context: CommandContext;
-  resolved: ResolvedPackage;
+  loaded: LoadedPackage;
+  names: ProgramName[];
   commandText: CompilerCommandText;
-}): Promise<BellResult<PreparedBuild>> =>
+};
+
+const formatMissingToolchainFix = (params: BuildToPrepare): string =>
+{
+  const { resolved, sourceUrl } = params.loaded;
+  const wayText = hasServedFileOfEach(resolved, params.names)
+    ? `Run \`${params.commandText}\` on x86-64 Linux with AVX2 until the registry lists a toolchain for a Mac.`
+    : 'Run the command again once the registry lists a toolchain for a Mac. It serves no file for x86-64 Linux either.';
+
+  return `${wayText} The source is at ${sourceUrl} to read.`;
+};
+
+const prepareBuild = async (params: BuildToPrepare): Promise<BellResult<PreparedBuild>> =>
 {
   const route = pythonToMacRoute({
     python: await params.context.host.loadPythonProbe(),
@@ -103,11 +116,11 @@ const prepareBuild = async (params: {
     return toolchains;
   }
 
-  const toolchain = chooseMacToolchain(toolchains.value, params.resolved.provedWith);
+  const toolchain = findMacBuildToolchain(toolchains.value, params.loaded.resolved.provedWith);
 
-  return toolchain.success
-    ? { success: true, value: { route: route.value, toolchain: toolchain.value } }
-    : toolchain;
+  return toolchain === null
+    ? { success: false, error: buildMacToolchainNotListedError(null, formatMissingToolchainFix(params)) }
+    : { success: true, value: { route: route.value, toolchain: toolchain } };
 };
 
 const proofTexts: Record<ProgramSupply['kind'], { state: string; meaning: string; }> = {
@@ -347,7 +360,12 @@ export const bringPublishedPrograms = async (params: {
   const builtNames = supplies.value.flatMap((supply) => supply.kind === 'built' ? [supply.name] : []);
   const prepared = builtNames.length === 0
     ? null
-    : await prepareBuild({ context: params.context, resolved: resolved, commandText: params.commandText });
+    : await prepareBuild({
+      context: params.context,
+      loaded: params.loaded,
+      names: builtNames,
+      commandText: params.commandText,
+    });
 
   if (prepared !== null && !prepared.success)
   {

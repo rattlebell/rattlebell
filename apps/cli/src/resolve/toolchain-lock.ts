@@ -165,27 +165,16 @@ export const toLockedToolchain = (toolchain: ImportedToolchain): LockedCompilerT
 
 // The toolchain that builds a published version on a Mac. The very release that proved it is known to accept its source,
 // so a newer one stands in only where that one has none for a Mac.
-export const chooseMacToolchain = (
+export const findMacBuildToolchain = (
   toolchains: ListedToolchain[],
   provedWith: CompilerIdentity,
-): BellResult<LockedCompilerToolchain> =>
+): LockedCompilerToolchain | null =>
 {
   // Not findNewestMacToolchainPin: nothing here locks a toolchain of x86-64 Linux beside it.
   const toolchain = findListedMacToolchain(toolchains, provedWith)
     ?? findNewestInstallableToolchain(toolchains, 'aarch64-darwin');
 
-  if (toolchain === null)
-  {
-    return {
-      success: false,
-      error: buildMacToolchainNotListedError(
-        null,
-        'Run the program on x86-64 Linux with AVX2 until the registry lists a toolchain for a Mac.',
-      ),
-    };
-  }
-
-  return { success: true, value: toLockedToolchain(toolchain) };
+  return toolchain === null ? null : toLockedToolchain(toolchain);
 };
 
 // The entry a lockfile takes for the pin from the list of the registry.
