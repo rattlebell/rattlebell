@@ -1,21 +1,19 @@
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
 
-import type { CommandOptions } from '@rattlebell/contract/commands';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
 
-import { DEFAULT_REGISTRY_URL, globalCommandOptions } from '@rattlebell/contract/commands';
+import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
+import type { CommandLine } from './command-line.ts';
 import type {
   AskPerson,
   CommandContext,
   CommandEntry,
-  CommandInput,
   CommandOutcome,
   CommandOutput,
   ProgramStreams,
@@ -28,7 +26,7 @@ import type { TerminalInput, TerminalOutput, TerminalScreens } from './terminal/
 import type { HostUser } from './toolchain/host.ts';
 import type { UpdateNoticeSources } from './update-notice/notice.ts';
 
-import { buildInvalidArgumentsError, buildParseArgsOptions, listCommandNames } from './command.ts';
+import { parseCommandArguments, readCommandLine } from './command-line.ts';
 import { commands } from './commands/index.ts';
 import { COMPILERS_FOLDER_NAME, createCompilerStore } from './lib/compiler-store.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials.ts';
@@ -64,11 +62,6 @@ import {
 } from './update-notice/rules.ts';
 import { findUpdateCommand } from './update-notice/update-command.ts';
 
-// bell help <command> answers as bell <command> --help does.
-const HELP_WORD = 'help';
-
-const globalParseArgsOptions = buildParseArgsOptions(globalCommandOptions);
-
 type BuildCommandContext = (params: {
   env: Record<string, string>;
   registryUrl: string;
@@ -77,56 +70,6 @@ type BuildCommandContext = (params: {
   askPerson: AskPerson | null;
   programTerminal: ProgramTerminal | null;
 }) => Promise<BellResult<CommandContext>>;
-
-type GlobalOptions = {
-  // The first two positionals, which hold the name of the command, of one word or two, without a leading help.
-  commandWords: string[];
-  json: boolean;
-  verbose: boolean;
-  // By --help or by the word help before the command.
-  help: boolean;
-  version: boolean;
-};
-
-type CommandLine = {
-  // What bell reads for the name of the command and for options.
-  ownArguments: string[];
-  // What follows the first `--`, where nothing is an option of bell.
-  separatedArguments: string[];
-};
-
-const ARGUMENT_SEPARATOR = '--';
-
-const splitCommandLine = (argv: string[]): CommandLine =>
-{
-  const separatorIndex = argv.indexOf(ARGUMENT_SEPARATOR);
-
-  return separatorIndex === -1
-    ? { ownArguments: argv, separatedArguments: [] }
-    : { ownArguments: argv.slice(0, separatorIndex), separatedArguments: argv.slice(separatorIndex + 1) };
-};
-
-// A first pass that knows only the global options, to find the command before its own options are known.
-const readGlobalOptions = (ownArguments: string[]): GlobalOptions =>
-{
-  const parsed = parseArgs({
-    args: ownArguments,
-    options: globalParseArgsOptions,
-    allowPositionals: true,
-    strict: false,
-  });
-
-  const isHelpCommand = parsed.positionals[0] === HELP_WORD;
-  const commandWords = isHelpCommand ? parsed.positionals.slice(1) : parsed.positionals;
-
-  return {
-    commandWords: commandWords.slice(0, 2),
-    json: parsed.values['json'] === true,
-    verbose: parsed.values['verbose'] === true,
-    help: parsed.values['help'] === true || isHelpCommand,
-    version: parsed.values['version'] === true,
-  };
-};
 
 // An answer of bell itself, whose JSON result is its plain text.
 const buildTextOutcome = (buildBlocks: (reader: OutputReader) => Block[]): CommandOutcome =>
@@ -142,122 +85,6 @@ const buildTextOutcome = (buildBlocks: (reader: OutputReader) => Block[]): Comma
 const toCommandOutcome = (result: BellResult<CommandOutput>): CommandOutcome =>
 {
   return result.success ? result : { ...result, view: null };
-};
-
-// The command whose name or alias matches the most leading words, so bell toolchain install x runs toolchain install
-// with x, and bell i runs install.
-const findCommandEntry = (commandEntries: CommandEntry[], commandWords: string[]): CommandEntry | null =>
-{
-  const twoWordName = commandWords.join(' ');
-  const twoWordEntry = commandEntries.find((candidate) => listCommandNames(candidate).includes(twoWordName));
-
-  if (twoWordEntry !== undefined)
-  {
-    return twoWordEntry;
-  }
-
-  const firstWord = commandWords[0] ?? '';
-
-  return commandEntries.find((candidate) => listCommandNames(candidate).includes(firstWord)) ?? null;
-};
-
-const isParseArgsError = (error: unknown): error is TypeError =>
-{
-  return error instanceof TypeError && 'code' in error && typeof error.code === 'string'
-    && error.code.startsWith('ERR_PARSE_ARGS');
-};
-
-type CommandArguments = {
-  input: CommandInput<CommandOptions>;
-  registry: string | null;
-};
-
-const parseOwnArguments = (
-  entry: CommandEntry,
-  ownArguments: string[],
-): BellResult<ReturnType<typeof parseArgs>> =>
-{
-  try
-  {
-    return {
-      success: true,
-      value: parseArgs({
-        args: ownArguments,
-        options: { ...buildParseArgsOptions(entry.description.options), ...globalParseArgsOptions },
-        allowPositionals: true,
-        allowNegative: true,
-        strict: true,
-      }),
-    };
-  }
-  catch (error)
-  {
-    if (!isParseArgsError(error))
-    {
-      throw error;
-    }
-
-    return { success: false, error: buildInvalidArgumentsError(entry, error.message) };
-  }
-};
-
-const parseCommandArguments = (entry: CommandEntry, commandLine: CommandLine): BellResult<CommandArguments> =>
-{
-  const parsed = parseOwnArguments(entry, commandLine.ownArguments);
-
-  if (!parsed.success)
-  {
-    return parsed;
-  }
-
-  // The first positionals are the words the command was called by, its name or its alias, which by the rule of an
-  // alias in the catalogue has as many words as the name: one.
-  const ownPositionals = parsed.value.positionals.slice(entry.name.split(' ').length);
-
-  if (entry.description.programArgumentsStart === 'separator' && ownPositionals.length > 0)
-  {
-    return {
-      success: false,
-      error: buildInvalidArgumentsError(
-        entry,
-        `bell ${entry.name} takes the arguments of the program after --, but got before it: ${
-          ownPositionals.join(' ')
-        }.`,
-      ),
-    };
-  }
-
-  const positionals = [...ownPositionals, ...commandLine.separatedArguments];
-
-  if (!entry.description.allowPositionals && positionals.length > 0)
-  {
-    return {
-      success: false,
-      error: buildInvalidArgumentsError(
-        entry,
-        `bell ${entry.name} takes no arguments, but got: ${positionals.join(' ')}.`,
-      ),
-    };
-  }
-
-  const values = parsed.value.values;
-  const options = Object.fromEntries(
-    Object.keys(entry.description.options).map((name) =>
-    {
-      const value = values[name];
-
-      return [name, typeof value === 'string' || typeof value === 'boolean' ? value : null];
-    }),
-  );
-  const registry = values['registry'];
-
-  return {
-    success: true,
-    value: {
-      input: { options: options, positionals: positionals },
-      registry: typeof registry === 'string' ? registry : null,
-    },
-  };
 };
 
 const loadCliVersion = async (): Promise<Version> =>
@@ -276,21 +103,22 @@ const dispatchCommand = async (params: {
   commandLine: CommandLine;
   env: Record<string, string>;
   commandEntries: CommandEntry[];
-  globals: GlobalOptions;
   buildContext: BuildCommandContext;
   report: ReportCommandEvent;
   askPerson: AskPerson | null;
   programTerminal: ProgramTerminal | null;
 }): Promise<CommandOutcome> =>
 {
-  if (params.globals.version)
+  const { globals, commandWords, entry } = params.commandLine;
+
+  if (globals.version)
   {
     const version = await loadCliVersion();
 
     return buildTextOutcome((reader) => [buildNote(reader.form === 'person' ? `${PROGRAM_NAME} ${version}` : version)]);
   }
 
-  if (params.globals.commandWords.length === 0)
+  if (commandWords.length === 0)
   {
     const version = await loadCliVersion();
 
@@ -299,24 +127,22 @@ const dispatchCommand = async (params: {
       return buildGeneralHelpBlocks({
         commandEntries: params.commandEntries,
         bellVersion: version,
-        isWhole: params.globals.help,
+        isWhole: globals.help,
         reader: reader,
       });
     });
   }
 
-  const entry = findCommandEntry(params.commandEntries, params.globals.commandWords);
-
   if (entry === null)
   {
-    const firstWord = params.globals.commandWords[0] ?? '';
+    const firstWord = commandWords[0] ?? '';
     const startsCommandName = params.commandEntries.some((candidate) => candidate.name.startsWith(`${firstWord} `));
-    const unknownName = startsCommandName ? params.globals.commandWords.join(' ') : firstWord;
+    const unknownName = startsCommandName ? commandWords.join(' ') : firstWord;
 
     return { success: false, ...buildUnknownCommand(unknownName, params.commandEntries.map((known) => known.name)) };
   }
 
-  if (params.globals.help)
+  if (globals.help)
   {
     return buildTextOutcome((reader) => buildCommandHelpBlocks(entry, reader));
   }
@@ -341,7 +167,7 @@ const dispatchCommand = async (params: {
     env: params.env,
     registryUrl: registryUrl.value,
     report: params.report,
-    reportsRoutineLines: params.globals.json || params.globals.verbose,
+    reportsRoutineLines: globals.json || globals.verbose,
     askPerson: params.askPerson,
     programTerminal: params.programTerminal,
   });
@@ -371,11 +197,11 @@ export const runBell = async (params: {
   updateNotice: UpdateNoticeSources;
 }): Promise<number> =>
 {
-  const commandLine = splitCommandLine(params.argv);
-  const globals = readGlobalOptions(commandLine.ownArguments);
+  const commandLine = readCommandLine(params.argv, params.commandEntries);
+  const { globals, commandWords } = commandLine;
   const personScreens = findPersonScreens({ isJson: globals.json, screens: params.screens, env: params.env });
   const noticeWanted = personScreens.stderr !== null
-    && isUpdateNoticeWanted({ env: params.env, commandWords: globals.commandWords });
+    && isUpdateNoticeWanted({ env: params.env, commandWords: commandWords });
   const runningVersion = noticeWanted ? await loadRunningVersion() : null;
   const startedNotice = runningVersion === null
     ? null
@@ -411,7 +237,6 @@ export const runBell = async (params: {
     commandLine: commandLine,
     env: params.env,
     commandEntries: params.commandEntries,
-    globals: globals,
     buildContext: params.buildContext,
     report: renderer.renderEvent,
     askPerson: askPerson,
