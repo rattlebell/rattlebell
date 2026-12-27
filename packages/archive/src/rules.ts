@@ -98,6 +98,13 @@ const LEGAL_FILE_NAME_PATTERN = new RegExp(
   `^(?:${LEGAL_FILE_NAMES.join('|')})(?:-[A-Z0-9][A-Za-z0-9-]*)?(?:\\.txt)?$`,
   'u',
 );
+
+// The files a package states its licenses and notices in, by their name alone.
+export const isLegalFileName = (fileName: string): boolean =>
+{
+  return LEGAL_FILE_NAME_PATTERN.test(fileName);
+};
+
 const legalFileNamesText = new Intl.ListFormat('en', { style: 'long', type: 'disjunction' }).format(LEGAL_FILE_NAMES);
 const packableNamesText = [...PACKABLE_FILE_EXTENSIONS, ...PACKABLE_FILE_NAMES].join(', ');
 const packableFileNamesText = `${packableNamesText}, or a ${legalFileNamesText} file`;
@@ -111,7 +118,7 @@ export const isPackableFileName = (fileName: string): boolean =>
     return true;
   }
 
-  if (LEGAL_FILE_NAME_PATTERN.test(fileName))
+  if (isLegalFileName(fileName))
   {
     return true;
   }
