@@ -4,6 +4,9 @@ export const PROGRAM_NAME = 'bell';
 
 const SHORT_PROGRAM_NAME = 'b';
 
+// Every install puts bell under all three names.
+export const bellProgramNames = [PROGRAM_NAME, SHORT_PROGRAM_NAME, 'rattlebell'];
+
 // The name a person called bell by, which the texts for that person repeat.
 export const findProgramName = (params: {
   env: Record<string, string>;

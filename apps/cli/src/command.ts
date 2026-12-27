@@ -14,6 +14,7 @@ import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
 import type { CompilerStore } from './lib/compiler-store.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
+import type { KeptPrograms } from './lib/kept-programs.ts';
 import type { ProgramApprovals } from './lib/program-approvals.ts';
 import type { ProgramStore } from './lib/program-store.ts';
 import type { PackageStore } from './lib/store.ts';
@@ -106,6 +107,9 @@ export type CommandContext = {
   compilers: CompilerStore;
   programs: ProgramStore;
   approvals: ProgramApprovals;
+  keptPrograms: KeptPrograms;
+  // Where the links of kept programs go, an absolute path.
+  commandFolderPath: string;
   // The proof system as it runs on the route; commandText is the command an error of the route runs again.
   buildProofSystem: (params: { route: CompilerRoute; commandText: CompilerCommandText; }) => ProofSystem;
   // The machine bell runs on, for the check whether it runs the Rattle compiler.

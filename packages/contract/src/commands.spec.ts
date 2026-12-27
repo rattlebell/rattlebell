@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCommandOptionRows, commandCatalogue } from './commands.ts';
+import { buildCommandOptionRows, commandCatalogue, machineFormFlag } from './commands.ts';
 
 describe('buildCommandOptionRows', () =>
 {
@@ -66,10 +66,18 @@ describe('commandCatalogue', () =>
     );
   });
 
-  it.each(aliasedCommands)('gives $name the alias $alias of one word, for a name of one word', (aliased) =>
+  it.each(aliasedCommands)('gives $name the alias $alias of as many words as the name', (aliased) =>
   {
-    expect(aliased.alias).toMatch(/^\S+$/u);
-    expect(aliased.name).toMatch(/^\S+$/u);
+    expect(aliased.alias.split(' ')).toHaveLength(aliased.name.split(' ').length);
+  });
+
+  it('names a command for the machine by a command of the project and the flag', () =>
+  {
+    const flag = ` -${machineFormFlag.short}`;
+    const machineNames = names.filter((name) => name.endsWith(flag));
+
+    expect(machineNames).toEqual(['add -g', 'ls -g', 'update -g', 'remove -g']);
+    expect(names).toEqual(expect.arrayContaining(machineNames.map((name) => name.slice(0, -flag.length))));
   });
 
   it.each(aliasedCommands)(
