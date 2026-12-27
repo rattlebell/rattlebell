@@ -80,15 +80,28 @@ describe('bell ls -g', () =>
     );
   });
 
-  it('names the registry only where it is not the default one', async () =>
+  it('names the default registry only in the call that repairs, since the environment may name another one', async () =>
   {
-    const result = await listPrograms((await setUpKeptHttp()).context);
-    const packages = result.packages.map((listed) =>
+    const { context } = await setUpKeptHttp();
+    const drawFromDefaultRegistry = async (): Promise<string> =>
     {
-      return listed.kind === 'kept' ? { ...listed, registryUrl: DEFAULT_REGISTRY_URL } : listed;
-    });
+      const result = await listPrograms(context);
+      const packages = result.packages.map((listed) =>
+      {
+        return listed.kind === 'kept' ? { ...listed, registryUrl: DEFAULT_REGISTRY_URL } : listed;
+      });
 
-    expect(drawSpecResult(lsGlobalCommand, { ...result, packages: packages }).plain).not.toContain('From');
+      return drawSpecResult(lsGlobalCommand, { ...result, packages: packages }).plain;
+    };
+
+    expect(await drawFromDefaultRegistry()).not.toContain(DEFAULT_REGISTRY_URL);
+
+    await rm(getSpecCommandPath(context, 'http'));
+
+    const plain = await drawFromDefaultRegistry();
+
+    expect(plain).not.toContain('From');
+    expect(plain).toContain(`\`bell update -g --registry ${DEFAULT_REGISTRY_URL} @acme/http\` brings`);
   });
 
   it.each<{ title: string; state: CommandState; change: (published: SpecPublishedPackage) => Promise<void>; }>([

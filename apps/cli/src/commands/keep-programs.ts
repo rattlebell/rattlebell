@@ -29,6 +29,7 @@ import {
   buildCommandTakenError,
   buildRefusedProgramError,
   buildRequestedProgramsGoneError,
+  formatKeptUpdateCall,
   formatRemoveCall,
   isCommandHeld,
   isCommandSupplied,
@@ -57,18 +58,18 @@ export const loadPackageToKeep = async (params: {
 {
   if (params.keptPackage !== null && params.keptPackage.registryUrl !== params.context.registryUrl)
   {
-    const packageText = formatPackageDisplayName(params.name);
-
-    // The option stands also for the default registry, since the environment may name another one.
     return {
       success: false,
       error: {
         code: 'registry-mismatch',
-        message:
-          `The commands of ${packageText} are kept from the registry ${params.keptPackage.registryUrl}, and this call takes packages from ${params.context.registryUrl}.`,
+        message: `The commands of ${
+          formatPackageDisplayName(params.name)
+        } are kept from the registry ${params.keptPackage.registryUrl}, and this call takes packages from ${params.context.registryUrl}.`,
         fix: `To take it from ${params.context.registryUrl}, run \`${
           formatRemoveCall(params.name)
-        }\` first, then ${params.retryText}. To update it where it is, run \`bell update -g --registry ${params.keptPackage.registryUrl} ${packageText}\`.`,
+        }\` first, then ${params.retryText}. To update it where it is, run \`${
+          formatKeptUpdateCall(params.keptPackage)
+        }\`.`,
       },
     };
   }

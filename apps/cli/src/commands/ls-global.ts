@@ -13,10 +13,9 @@ import type { CommandState, StoredProgramState } from '../resolve/kept-programs.
 
 import { loadCommandPlaceState } from '../lib/command-links.ts';
 import { buildNote, buildStatus, parseProse } from '../output/blocks.ts';
-import { findCommandState } from '../resolve/kept-programs.ts';
+import { findCommandState, formatKeptUpdateCall } from '../resolve/kept-programs.ts';
 import { buildFailedPackageBlock, listCommandCells, nothingKeptBlock } from './kept-command-blocks.ts';
 import { getCommandPlace } from './kept-command-links.ts';
-import { formatUpdateCall } from './published-program.ts';
 
 type ListedCommand = KeptCommand & {
   state: CommandState;
@@ -122,7 +121,7 @@ const buildStateCell = (state: CommandState): RichText =>
 // whatever took the place of a command goes first.
 const listRepairLines = (listed: ListedKeptPackageKept): RichText[] =>
 {
-  const updateText = `\`${formatUpdateCall(listed.registryUrl, listed.name)}\` brings the commands back in order`;
+  const updateText = `\`${formatKeptUpdateCall(listed)}\` brings the commands back in order`;
   const replacedCommands = listed.commands.filter((command) => command.state === 'replaced');
 
   return replacedCommands.length === 0

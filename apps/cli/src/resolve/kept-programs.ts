@@ -238,6 +238,13 @@ export const formatRemoveCall = (name: PackageName): string =>
   return `bell remove -g ${formatPackageDisplayName(name)}`;
 };
 
+// The update of a package at the registry it is kept from, whatever registry this call takes packages from. The option
+// stands also for the default one, since the environment may name another.
+export const formatKeptUpdateCall = (keptPackage: Pick<KeptPackage, 'name' | 'registryUrl'>): string =>
+{
+  return `bell update -g --registry ${keptPackage.registryUrl} ${formatPackageDisplayName(keptPackage.name)}`;
+};
+
 const isProgramNamed = (requestedPrograms: RequestedPrograms, name: ProgramName): boolean =>
 {
   return requestedPrograms.kind === 'named' && requestedPrograms.names.includes(name);
