@@ -1,0 +1,140 @@
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
+
+import { toArchiveStream } from '@rattlebell/archive/archive-stream';
+import { formatPackageDisplayName } from '@rattlebell/contract/names';
+
+import type { CommandContext } from '../command.ts';
+import type { LockedRegistryVersion } from './locked-packages.ts';
+import type { PackageStore } from './store.ts';
+
+import { startCountedActivity } from './counted-activity.ts';
+
+type DownloadContext = Pick<CommandContext, 'registry' | 'store' | 'report'>;
+
+const TARBALL_FETCH_CONCURRENCY = 8;
+
+// A version the store holds under another integrity counts as missing: its archive is not the one the caller asks for.
+const findMissingTarballs = async (
+  store: PackageStore,
+  versions: LockedRegistryVersion[],
+): Promise<LockedRegistryVersion[]> =>
+{
+  const stored = await Promise.all(versions.map((version) => store.has(version)));
+
+  return versions.filter((_, index) =>
+  {
+    return stored[index] !== true;
+  });
+};
+
+const fetchTarballIntoStore = async (params: {
+  context: DownloadContext;
+  tarball: LockedRegistryVersion;
+}): Promise<BellResult<null>> =>
+{
+  const answer = await params.context.registry.fetchTarball({
+    name: params.tarball.name,
+    version: params.tarball.version,
+  });
+
+  if (!answer.success)
+  {
+    return answer;
+  }
+
+  const archive = toArchiveStream({
+    response: answer.value,
+    archiveText: `the tarball of ${formatPackageDisplayName(params.tarball.name)}@${params.tarball.version}`,
+  });
+
+  if (!archive.success)
+  {
+    return archive;
+  }
+
+  const added = await params.context.store.add({
+    name: params.tarball.name,
+    version: params.tarball.version,
+    archive: archive.value,
+    expectedIntegrity: params.tarball.integrity,
+  });
+
+  if (!added.success)
+  {
+    return added;
+  }
+
+  return { success: true, value: null };
+};
+
+// After the first failure no item starts; the running ones are awaited, and the first failure is the answer.
+const runEachUntilFirstFailure = async <TItem>(params: {
+  items: TItem[];
+  concurrency: number;
+  runItem: (item: TItem) => Promise<BellResult<null>>;
+}): Promise<BellResult<null>> =>
+{
+  const pending = params.items.values();
+  const outcome: { firstFailure: BellError | null; } = { firstFailure: null };
+
+  const runWorker = async (): Promise<void> =>
+  {
+    for (const item of pending)
+    {
+      if (outcome.firstFailure !== null)
+      {
+        return;
+      }
+
+      const itemOutcome = await params.runItem(item);
+
+      if (!itemOutcome.success && outcome.firstFailure === null)
+      {
+        outcome.firstFailure = itemOutcome.error;
+      }
+    }
+  };
+
+  const workerCount = Math.min(params.concurrency, params.items.length);
+
+  await Promise.all(Array.from({ length: workerCount }, runWorker));
+
+  if (outcome.firstFailure !== null)
+  {
+    return { success: false, error: outcome.firstFailure };
+  }
+
+  return { success: true, value: null };
+};
+
+// Brings the versions the package store lacks into it, and answers those it downloaded.
+export const downloadMissingTarballs = async (params: {
+  context: DownloadContext;
+  versions: LockedRegistryVersion[];
+}): Promise<BellResult<LockedRegistryVersion[]>> =>
+{
+  const missingTarballs = await findMissingTarballs(params.context.store, params.versions);
+  const countDownloadedTarball = startCountedActivity({
+    report: params.context.report,
+    label: 'Downloading',
+    total: missingTarballs.length,
+  });
+
+  const fetched = await runEachUntilFirstFailure({
+    items: missingTarballs,
+    concurrency: TARBALL_FETCH_CONCURRENCY,
+    runItem: async (tarball) =>
+    {
+      const added = await fetchTarballIntoStore({ context: params.context, tarball: tarball });
+
+      if (added.success)
+      {
+        countDownloadedTarball();
+      }
+
+      return added;
+    },
+  });
+
+  return fetched.success ? { success: true, value: missingTarballs } : fetched;
+};

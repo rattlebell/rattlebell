@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PythonProbe } from './host.ts';
 
+import { getSpecError } from '../testing/bell-result.ts';
 import { SPEC_AVX2_CPU_INFO_TEXT, SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
 import {
   buildPythonUnusableError,
@@ -130,10 +131,23 @@ describe('pythonToMacRoute', () =>
 
   it('takes the Python found', () =>
   {
-    expect(pythonToMacRoute(foundPython, commandText)).toEqual({
+    expect(pythonToMacRoute({ python: foundPython, commandText: commandText, otherWayText: null })).toEqual({
       success: true,
       value: { kind: 'native', pythonPath: '/opt/python/bin/python3.13' },
     });
+  });
+
+  it('names the way of the command without a Python behind the install, where it has one', () =>
+  {
+    const route = pythonToMacRoute({
+      python: missingPython,
+      commandText: commandText,
+      otherWayText: 'Leave out --target.',
+    });
+
+    expect(getSpecError(route).fix).toBe(
+      'Install Python 3.11 or later as `python3`, then run `bell run --target aarch64-darwin` again. Leave out --target.',
+    );
   });
 
   it.each([
@@ -141,14 +155,13 @@ describe('pythonToMacRoute', () =>
     { python: missingPython, fault: 'the PATH holds no `python3` that answers' },
   ])('refuses a Python $python.kind, since no container stands in for it', (testCase) =>
   {
-    expect(pythonToMacRoute(testCase.python, commandText)).toEqual({
+    expect(pythonToMacRoute({ python: testCase.python, commandText: commandText, otherWayText: null })).toEqual({
       success: false,
       error: {
         code: 'host-unsupported',
         message:
           `bell run --target aarch64-darwin runs the Rattle compiler with Python 3.11 or later, and ${testCase.fault}.`,
-        fix:
-          'Install Python 3.11 or later as `python3`, then run `bell run --target aarch64-darwin` again. Without --target, `bell` builds for x86-64 Linux in Docker and needs no Python.',
+        fix: 'Install Python 3.11 or later as `python3`, then run `bell run --target aarch64-darwin` again.',
       },
     });
   });

@@ -155,23 +155,28 @@ export const findMacHostFault = (host: CompilerHost, commandText: CompilerComman
 };
 
 // The one route the compiler of a Mac takes, since no container runs it.
-export const pythonToMacRoute = (
-  python: PythonProbe,
-  commandText: CompilerCommandText,
-): BellResult<CompilerRouteNative> =>
+export const pythonToMacRoute = (params: {
+  python: PythonProbe;
+  commandText: CompilerCommandText;
+  // How the command goes on without a Python, as a sentence; null for one that has no such way.
+  otherWayText: string | null;
+}): BellResult<CompilerRouteNative> =>
 {
-  if (python.kind === 'found')
+  if (params.python.kind === 'found')
   {
-    return { success: true, value: { kind: 'native', pythonPath: python.executablePath } };
+    return { success: true, value: { kind: 'native', pythonPath: params.python.executablePath } };
   }
+
+  const installFix = `Install ${toolPythonText} as \`python3\`, then run \`${params.commandText}\` again.`;
 
   return {
     success: false,
     error: {
       code: 'host-unsupported',
-      message: `${commandText} runs the Rattle compiler with ${toolPythonText}, and ${formatPythonFault(python)}.`,
-      fix:
-        `Install ${toolPythonText} as \`python3\`, then run \`${commandText}\` again. Without --target, \`bell\` builds for x86-64 Linux in Docker and needs no Python.`,
+      message: `${params.commandText} runs the Rattle compiler with ${toolPythonText}, and ${
+        formatPythonFault(params.python)
+      }.`,
+      fix: params.otherWayText === null ? installFix : `${installFix} ${params.otherWayText}`,
     },
   };
 };

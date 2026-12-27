@@ -35,7 +35,7 @@ import {
 } from '../resolve/failed-proof.ts';
 import { installProject } from './install.ts';
 import { buildRunToolchainLoader, loadProjectToolchainEntry } from './toolchain-entry.ts';
-import { buildChangedProjectError, buildUnconfirmedStepError, formatUnconfirmingAnswer } from './unconfirmed-step.ts';
+import { buildChangedProjectError, confirmStep } from './unconfirmed-step.ts';
 
 const FAILED_PROOF_USAGE = 'bell add <name>@<exact version> --allow-failed-proof';
 
@@ -231,43 +231,31 @@ const confirmFailedProof = async (params: {
 {
   const displayName = formatPackageDisplayName(params.argument.name);
   const versionText = formatPackageVersionDisplayName(params.argument.name, params.argument.version);
-  const step = `the entry of ${versionText} in failedProofDependencies`;
   const command = formatAllowFailedProofCommand(params.argument);
-  const confirmation = `Run \`${command}\` at a terminal and answer the question with ${displayName}.`;
-
-  if (params.context.askPerson === null)
-  {
-    const unconfirmed = buildUnconfirmedStepError({
-      step: step,
-      cause: 'the command runs without a person at a terminal',
-      confirmation: confirmation,
-    });
-
-    return {
-      success: false,
-      error: { ...unconfirmed, message: `${params.failureText}\n${unconfirmed.message}` },
-    };
-  }
-
   const [failureTitle = '', ...failureLines] = params.failureText.split('\n');
-  const answer = await params.context.askPerson({
-    blocks: [buildStatus({ state: 'attention', title: failureTitle, lines: failureLines })],
-    question: `To build with ${versionText} although its proof failed, type its name, \`${displayName}\`:`,
+
+  const confirmed = await confirmStep({
+    askPerson: params.context.askPerson,
+    question: {
+      blocks: [buildStatus({ state: 'attention', title: failureTitle, lines: failureLines })],
+      question: `To build with ${versionText} although its proof failed, type its name, \`${displayName}\`:`,
+    },
+    isConfirming: (answer) => answer.trim() === displayName,
+    expectedAnswer: displayName,
+    step: `the entry of ${versionText} in failedProofDependencies`,
+    confirmation: `Run \`${command}\` at a terminal and answer the question with ${displayName}.`,
   });
 
-  if (answer === null || answer.trim() !== displayName)
+  // Nobody read the question, so the error says what failed.
+  if (!confirmed.success && params.context.askPerson === null)
   {
     return {
       success: false,
-      error: buildUnconfirmedStepError({
-        step: step,
-        cause: formatUnconfirmingAnswer(answer, displayName),
-        confirmation: confirmation,
-      }),
+      error: { ...confirmed.error, message: `${params.failureText}\n${confirmed.error.message}` },
     };
   }
 
-  return { success: true, value: null };
+  return confirmed;
 };
 
 const addFailedProofDependency = async (
