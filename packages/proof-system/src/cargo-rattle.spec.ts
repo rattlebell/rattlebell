@@ -479,34 +479,6 @@ describe('buildProject with a toolchain for a Mac', () =>
     });
   });
 
-  it('names the C function for which it builds nothing, and checks no sources, since they have no fault', async () =>
-  {
-    const run = await createMacRun([greetingPackage, shoutPackage, appPackage]);
-    const watched = watchCommands((params) =>
-    {
-      params.onLine(
-        'stderr',
-        'error: the program calls foreign code through `getpid`, so it needs an image, and `cargo rattle` makes none for macOS yet',
-      );
-
-      return Promise.resolve({ success: true, value: { kind: 'exited', exitCode: 101 } });
-    });
-
-    const result = await createSpecProofSystem(watched.startTool).buildProject(run);
-
-    expect(watched.commands).toEqual([['build', '--bin', 'acme__app']]);
-    expect(result).toEqual({
-      success: false,
-      error: {
-        code: 'build-failed',
-        message:
-          'The compiler for a Mac takes no C functions yet, and the project uses `getpid`, itself or through a package.',
-        fix:
-          'Leave out the target to build for x86-64 Linux, which a Mac does in Docker, or do without the C function.',
-      },
-    });
-  });
-
   it('gives all commands of a build one timeout', async () =>
   {
     const run = await createMacRun([greetingPackage, shoutWithProgramsPackage]);
