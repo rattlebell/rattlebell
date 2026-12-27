@@ -1,10 +1,9 @@
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
-import type { FunctionCounts } from '@rattlebell/proof-system/proof-system';
+import type { BuildMode, FunctionCounts } from '@rattlebell/proof-system/proof-system';
 
 import type { Command } from '../command.ts';
 import type { BarPart, Block, NextStep, OutputReader } from '../output/blocks.ts';
-import type { CompilerCommandText } from '../toolchain/host.ts';
 
 import { compilerTargetTexts } from '@rattlebell/contract/compilers';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
@@ -13,7 +12,7 @@ import { formatCount } from '../lib/format-count.ts';
 import { formatDuration } from '../lib/format-duration.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { buildAside, buildNext, buildNote, buildStatus } from '../output/blocks.ts';
-import { formatTargetOption, parseTargetOption } from '../resolve/build-target.ts';
+import { parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
 import { findDefaultProgramName } from '../resolve/program-choice.ts';
 import { buildOpenedProject, getProgramRelativePath } from '../toolchain/project-build.ts';
 import { openBuildRun } from '../toolchain/project-run.ts';
@@ -21,6 +20,8 @@ import { openBuildRun } from '../toolchain/project-run.ts';
 type BuildResultBase = {
   // Of the package at the root of the project.
   name: PackageName;
+  // release for bell build --release.
+  mode: BuildMode;
   target: CompilerTarget;
   // Of the build alone, without what bell downloaded or waited for before it.
   durationMs: number;
@@ -66,9 +67,7 @@ const listOutputLines = (result: BuildResult, reader: OutputReader): string[] =>
 
   return result.programs.map((program) =>
   {
-    return `${getProgramRelativePath(program.outputPath, result.target)} · ${
-      compilerTargetTexts[result.target]
-    }${hostText}`;
+    return `${getProgramRelativePath(program.outputPath, result)} · ${compilerTargetTexts[result.target]}${hostText}`;
   });
 };
 
@@ -76,7 +75,7 @@ const buildBuiltBlock = (result: BuildResult, reader: OutputReader): Block =>
 {
   return buildStatus({
     state: 'done',
-    title: `Built ${formatPackageDisplayName(result.name)}`,
+    title: `Built ${formatPackageDisplayName(result.name)} for ${result.mode}`,
     detail: buildAside(formatDuration(result.durationMs)),
     lines: listOutputLines(result, reader).map(buildAside),
   });
@@ -138,10 +137,10 @@ const buildRunStep = (result: BuildResultPrograms, reader: OutputReader): NextSt
 {
   const runText = `run ${getRunProgramText(result)}`;
   const machineText = reader.platform === 'darwin' ? 'macOS' : 'this machine';
-  const command = `run${formatTargetOption(result.target)}`;
+  const runCall = toBuildCall('run', result);
 
   return {
-    command: result.outputPath === null ? `${command} --bin <program>` : command,
+    command: result.outputPath === null ? `${runCall} --bin <program>` : runCall,
     text: result.isRunnableOnHost ? runText : `${runText} in Docker, ${machineText} cannot run it directly`,
   };
 };
@@ -156,15 +155,15 @@ const listNextSteps = (result: BuildResult, reader: OutputReader): NextStep[] =>
 export const buildCommand: Command<'build', BuildResult> = {
   run: async (input, context) =>
   {
-    const target = parseTargetOption(input.options.target);
+    const parsed = parseBuildCommand('build', input.options);
 
-    if (!target.success)
+    if (!parsed.success)
     {
-      return target;
+      return parsed;
     }
 
-    const commandText: CompilerCommandText = `bell build${formatTargetOption(target.value)}`;
-    const opened = await openBuildRun({ context: context, commandText: commandText, target: target.value });
+    const command = parsed.value;
+    const opened = await openBuildRun({ context: context, commandText: command.text, target: command.target });
 
     if (!opened.success)
     {
@@ -172,7 +171,7 @@ export const buildCommand: Command<'build', BuildResult> = {
     }
 
     const startedAtMs = context.now().getTime();
-    const build = await buildOpenedProject({ opened: opened.value, context: context, commandText: commandText });
+    const build = await buildOpenedProject({ opened: opened.value, context: context, command: command });
 
     if (!build.success)
     {
@@ -181,7 +180,8 @@ export const buildCommand: Command<'build', BuildResult> = {
 
     const base: BuildResultBase = {
       name: opened.value.project.manifest.name,
-      target: target.value,
+      mode: command.mode,
+      target: command.target,
       durationMs: context.now().getTime() - startedAtMs,
       functions: build.value.functions,
     };
@@ -205,7 +205,7 @@ export const buildCommand: Command<'build', BuildResult> = {
         outputPath: programs.find((program) => program.name === defaultName)?.path ?? null,
         programs: programs.map((program) => ({ name: program.name, outputPath: program.path })),
         isRunnableOnHost: opened.value.programRoute.kind === 'native',
-        assurance: target.value === 'aarch64-darwin' ? 'tested-not-proved' : null,
+        assurance: command.target === 'aarch64-darwin' ? 'tested-not-proved' : null,
       },
     };
   },

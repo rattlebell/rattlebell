@@ -1,7 +1,6 @@
 import type { BellError } from '@rattlebell/contract/errors';
 
 import type { AskPerson, PersonQuestion, ReportCommandEvent } from '../../command.ts';
-import type { CompilerCommandText } from '../host.ts';
 
 import { buildStatus } from '../../output/blocks.ts';
 import { DOCKER_PROBE_TIMEOUT_MS } from './client.ts';
@@ -19,30 +18,18 @@ export type DockerMachine = {
   wait: (durationMs: number) => Promise<unknown>;
 };
 
-const commandNouns: Record<CompilerCommandText, string> = {
-  'bell build': 'build',
-  'bell build --target aarch64-darwin': 'build',
-  'bell run': 'run',
-  'bell run --target aarch64-darwin': 'run',
-  'bell check': 'check',
-  'bell prove': 'proof',
-};
-
-const buildStartQuestion = (commandText: CompilerCommandText): PersonQuestion =>
-{
-  return {
-    blocks: [
-      buildStatus({
-        state: 'attention',
-        title: 'Docker is not running',
-        lines: [[
-          { role: 'input', text: 'enter' },
-          { role: 'aside', text: ` opens it, the ${commandNouns[commandText]} then goes on by itself` },
-        ]],
-      }),
-    ],
-    question: null,
-  };
+const startQuestion: PersonQuestion = {
+  blocks: [
+    buildStatus({
+      state: 'attention',
+      title: 'Docker is not running',
+      lines: [[
+        { role: 'input', text: 'enter' },
+        { role: 'aside', text: ' opens it, the command then goes on by itself' },
+      ]],
+    }),
+  ],
+  question: null,
 };
 
 const waitForDocker = async (machine: DockerMachine, firstFault: BellError): Promise<BellError | null> =>
@@ -72,7 +59,6 @@ const waitForDocker = async (machine: DockerMachine, firstFault: BellError): Pro
 // else the fault that stays.
 export const offerDockerStart = async (params: {
   fault: BellError;
-  commandText: CompilerCommandText;
   platform: string;
   askPerson: AskPerson | null;
   report: ReportCommandEvent;
@@ -84,7 +70,7 @@ export const offerDockerStart = async (params: {
     return params.fault;
   }
 
-  const answer = await params.askPerson(buildStartQuestion(params.commandText));
+  const answer = await params.askPerson(startQuestion);
 
   if (answer === null)
   {

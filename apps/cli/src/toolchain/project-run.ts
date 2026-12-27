@@ -145,7 +145,6 @@ const prepareDocker = async (params: RunParams, folderPath: string): Promise<Bel
 
   return offerDockerStart({
     fault: fault,
-    commandText: commandText,
     platform: context.host.platform,
     askPerson: context.askPerson,
     report: context.report,

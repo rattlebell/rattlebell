@@ -258,12 +258,13 @@ The result of `bell build` holds:
 - `isRunnableOnHost`: whether this machine runs the programs; absent where there is none.
 - `assurance`: `tested-not-proved` for programs [for a Mac](/docs/building#build-natively-on-a-mac), which no proof covers, and `null` for those for x86-64 Linux, on which `bell check` gives the verdict; absent where there is no program.
 - `name`: the name of the project.
+- `mode`: `release` for a build with `--release`, else `development`; see [Development and release](/docs/building#development-and-release).
 - `durationMs`: how long the compiler worked, in milliseconds, without a download of the toolchain before it.
 - `functions`: the `total` of the functions of the build, and how many of them are `proved`, have a contract that no proof of this build covers (`contractWithoutProof`), have no contract (`withoutContract`), or are of another language (`foreign`). It is `null` when the compiler does not say so. `bell build` proves nothing, so `proved` is 0 also after a `bell check` that accepted every package.
 
 ## What a run leaves
 
-The result of `bell run` holds in `outputPath` the path of the program and in `exitStatus` the status it ended with, 128 plus the number of the signal where one ended it.
+The result of `bell run` holds in `outputPath` the path of the program, in `mode` which build it is, as in [What a build leaves](#what-a-build-leaves), and in `exitStatus` the status it ended with, 128 plus the number of the signal where one ended it.
 
 ## The answer for a package
 

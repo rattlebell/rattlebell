@@ -9,6 +9,8 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
+import type { CompilerCommandText } from '../toolchain/host.ts';
+
 import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
 import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -108,6 +110,8 @@ export type PackageStore = {
   runInProjectWorkFolder: <T>(params: {
     projectFolderPath: string;
     name: ProjectWorkFolderName;
+    // The command of this run, which the fix of project-busy runs again.
+    commandText: CompilerCommandText;
     run: (workFolderPath: string) => Promise<BellResult<T>>;
   }) => Promise<BellResult<T>>;
   loadStoredEntries: () => Promise<BellResult<StoredEntry[]>>;
@@ -349,19 +353,19 @@ const workFolderCommandTexts = {
 
 const buildProjectBusyError = (params: {
   name: ProjectWorkFolderName;
+  commandText: CompilerCommandText;
   claimFilePath: string;
   // Null for a run on another host or in another container.
   pid: number | null;
 }): BellError =>
 {
-  const commandText = workFolderCommandTexts[params.name];
   const holderText = params.pid === null ? 'on another host or in another container' : `the process ${params.pid}`;
 
   return {
     code: 'project-busy',
-    message: `Another \`${commandText}\` works on this project, ${holderText}.`,
+    message: `Another \`${workFolderCommandTexts[params.name]}\` works on this project, ${holderText}.`,
     fix:
-      `Wait until it has ended, then run \`${commandText}\` again. If no such run exists any more, delete ${params.claimFilePath}, then run it again.`,
+      `Wait until it has ended, then run \`${params.commandText}\` again. If no such run exists any more, delete ${params.claimFilePath}, then run it again.`,
   };
 };
 
@@ -443,11 +447,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     return recordName.success ? { success: true, value: null } : recordName;
   };
 
-  const runInProjectWorkFolder = async <T>(params: {
-    projectFolderPath: string;
-    name: ProjectWorkFolderName;
-    run: (workFolderPath: string) => Promise<BellResult<T>>;
-  }): Promise<BellResult<T>> =>
+  const runInProjectWorkFolder: PackageStore['runInProjectWorkFolder'] = async (params) =>
   {
     const recordName = await saveProjectRecord(params.projectFolderPath);
 
@@ -473,7 +473,10 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
 
     if (claim.value.kind === 'held')
     {
-      return { success: false, error: buildProjectBusyError({ name: params.name, ...claim.value }) };
+      return {
+        success: false,
+        error: buildProjectBusyError({ name: params.name, commandText: params.commandText, ...claim.value }),
+      };
     }
 
     try

@@ -130,6 +130,8 @@ describe('readBuildRefusal', () =>
     "`acme__base::volume` can't be compiled: the signature of a generic function that it calls is missing",
     'the program calls foreign code through `getpid`, so linking it needs a C compiler (`cc`, `gcc` or `clang`), and none is in PATH',
     'internal: `acme__base::volume` is defined twice',
+    // Of a build for release alone.
+    'O3 needs 9 GiB of address space for its tables, of which it touches little; raise the limit on it (ulimit -v), or let the system overcommit memory',
   ])('fails for what build says and the sources have no fault in: %s', (message) =>
   {
     const refusal = readBuildRefusal({
@@ -171,6 +173,14 @@ describe('readBuildRefusal', () =>
       title: 'the last line of the build where it names no error',
       buildErrorLines: ['   Compiling acme__top', 'Killed'],
       error: 'Killed',
+    },
+    {
+      title: 'the line of a tool that does not know an option of the build',
+      buildErrorLines: [
+        'usage: cargo rattle build [-h] [-v]',
+        'cargo rattle: error: unrecognized arguments: --release',
+      ],
+      error: 'cargo rattle: unrecognized arguments: --release',
     },
     { title: 'that the build says no more', buildErrorLines: [], error: 'it says no more' },
   ])('fails with $title', (testCase) =>

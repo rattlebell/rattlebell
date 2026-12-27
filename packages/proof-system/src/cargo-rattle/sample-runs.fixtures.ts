@@ -2,7 +2,9 @@ import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import type {
+  BuildMode,
   BuildOutcome,
+  BuildRun,
   ContractClause,
   ContractsOutcome,
   ContractType,
@@ -61,6 +63,8 @@ export type SampleRun = {
   // The root last.
   packages: SamplePackage[];
   method: 'proveProject' | 'buildProject' | 'loadContracts';
+  // Of buildProject alone; development when left out.
+  buildMode?: BuildMode;
   timeoutSeconds: number;
   buildExpected: (workFolderPath: string) => BellResult<SampleOutcome>;
 };
@@ -139,10 +143,14 @@ const buildLibraryBuilt = (counts: SampleFunctionCounts): { success: true; value
   return { success: true, value: { kind: 'built', programs: [], functionCounts: buildFunctionCounts(counts) } };
 };
 
+// Of the tool, below its target folder.
+const programFolderNamesByMode: Record<BuildMode, string> = { development: 'debug', release: 'release' };
+
 const buildBuiltSample = (params: {
   title: string;
   recordingName: string;
   packages: SamplePackage[];
+  buildMode: BuildMode;
   // The names of its programs, each with that of its crate.
   crateNamesByProgram: Record<string, string>;
   functions: SampleFunctionCounts;
@@ -153,12 +161,14 @@ const buildBuiltSample = (params: {
     recordingName: params.recordingName,
     packages: params.packages,
     method: 'buildProject',
+    buildMode: params.buildMode,
     timeoutSeconds: RUN_TIMEOUT_SECONDS,
     buildExpected: (workFolderPath) =>
     {
+      const programFolderPath = join(workFolderPath, 'target', programFolderNamesByMode[params.buildMode]);
       const programs = Object.entries(params.crateNamesByProgram).map(([name, crateName]) =>
       {
-        return { name: programNameSchema.parse(name), filePath: join(workFolderPath, 'target', 'debug', crateName) };
+        return { name: programNameSchema.parse(name), filePath: join(programFolderPath, crateName) };
       });
 
       return {
@@ -174,17 +184,13 @@ const buildProjectSample = (params: {
   recordingName: string;
   packages: SamplePackage[];
   method: 'buildProject' | 'loadContracts';
+  buildMode?: BuildMode;
   expected: BellResult<BuildOutcome | ContractsOutcome>;
 }): SampleRun =>
 {
-  return {
-    title: params.title,
-    recordingName: params.recordingName,
-    packages: params.packages,
-    method: params.method,
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: () => params.expected,
-  };
+  const { expected, ...sample } = params;
+
+  return { ...sample, timeoutSeconds: RUN_TIMEOUT_SECONDS, buildExpected: () => expected };
 };
 
 const buildSourcesRejected = (error: SourceError): BellResult<SourcesRejected> =>
@@ -527,6 +533,15 @@ const buildRuns: SampleRun[] = [
     title: 'builds a program and answers the path of its executable',
     recordingName: 'program-built',
     packages: [greetingPackage, shoutPackage, appPackage],
+    buildMode: 'development',
+    crateNamesByProgram: { app: 'acme__app' },
+    functions: { contractWithoutProof: 2, withoutContract: 1 },
+  }),
+  buildBuiltSample({
+    title: 'builds a program for release and answers the path of that executable',
+    recordingName: 'release-program-built',
+    packages: [greetingPackage, shoutPackage, appPackage],
+    buildMode: 'release',
     crateNamesByProgram: { app: 'acme__app' },
     functions: { contractWithoutProof: 2, withoutContract: 1 },
   }),
@@ -534,6 +549,15 @@ const buildRuns: SampleRun[] = [
     title: 'builds a library with every program beside it',
     recordingName: 'library-programs-built',
     packages: [greetingPackage, shoutWithProgramsPackage],
+    buildMode: 'development',
+    crateNamesByProgram: { 2048: 'program', serve: 'serve' },
+    functions: { contractWithoutProof: 2, withoutContract: 2 },
+  }),
+  buildBuiltSample({
+    title: 'builds a library for release with every program beside it',
+    recordingName: 'release-library-programs-built',
+    packages: [greetingPackage, shoutWithProgramsPackage],
+    buildMode: 'release',
     crateNamesByProgram: { 2048: 'program', serve: 'serve' },
     functions: { contractWithoutProof: 2, withoutContract: 2 },
   }),
@@ -601,6 +625,19 @@ pub fn shout_volume() -> u8 {
     }),
   }),
   buildProjectSample({
+    title: 'rejects the release build of a program without a main function, in the other words it has for it',
+    recordingName: 'release-build-main-missing',
+    packages: [greetingPackage, shoutPackage, buildAppPackage('fn helper() {}\n')],
+    method: 'buildProject',
+    buildMode: 'release',
+    expected: buildSourcesRejected({
+      crateName: appName,
+      message:
+        'no object defines `global::extern-allocate`; the program has no allocator, which it gets by depending on `std` directly or from `#[global_allocator]`',
+      place: null,
+    }),
+  }),
+  buildProjectSample({
     title: 'rejects the build of a program that calls a function no crate defines, which no check of its sources finds',
     recordingName: 'build-definition-missing',
     packages: [
@@ -637,6 +674,18 @@ pub fn shout_volume() -> u8 {
     expected: buildSourcesRejected({
       crateName: appName,
       message: 'two items have the id 0a7575dce5020cf0',
+      place: null,
+    }),
+  }),
+  buildProjectSample({
+    title: 'rejects the release build of a program above a library with an allocator of its own, in other words too',
+    recordingName: 'release-build-program-allocator-rejected',
+    packages: [greetingAllocatorPackage, shoutPackage, appPackage],
+    method: 'buildProject',
+    buildMode: 'release',
+    expected: buildSourcesRejected({
+      crateName: appName,
+      message: '`global::extern-allocate` is defined twice',
       place: null,
     }),
   }),
@@ -861,12 +910,14 @@ export const buildSampleToolchain = (releaseFolderPath: string): InstalledProofT
   };
 };
 
-// Writes the packages into a new folder, with a work folder beside them that nothing created yet.
+// Writes the packages into a new folder, with a work folder beside them that nothing created yet. The run serves every
+// method of the adapter.
 export const createSampleRun = async (params: {
   packages: SamplePackage[];
   releaseFolderPath: string;
+  buildMode: BuildMode;
   timeoutSeconds: number;
-}): Promise<ProofRun> =>
+}): Promise<ProofRun & BuildRun> =>
 {
   const folderPath = await createTemporaryFolder();
 
@@ -874,6 +925,7 @@ export const createSampleRun = async (params: {
     project: await writeSampleProject(join(folderPath, 'packages'), params.packages),
     toolchain: buildSampleToolchain(params.releaseFolderPath),
     workFolderPath: join(folderPath, 'work'),
+    mode: params.buildMode,
     timeoutSeconds: params.timeoutSeconds,
     reportLine: () =>
     {
@@ -897,6 +949,7 @@ export const runSample = async (params: {
   const run = await createSampleRun({
     packages: params.sampleRun.packages,
     releaseFolderPath: params.releaseFolderPath,
+    buildMode: params.sampleRun.buildMode ?? 'development',
     timeoutSeconds: params.sampleRun.timeoutSeconds,
   });
   const cargoRattle = createCargoRattle({
