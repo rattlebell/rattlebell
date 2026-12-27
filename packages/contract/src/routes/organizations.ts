@@ -25,11 +25,13 @@ export type ScopeOwner = z.infer<typeof scopeOwnerSchema>;
 // One organization of the account, by where its scope stands.
 const accountOrganizationSchema = z.discriminatedUnion('standing', [
   // The account manages the scope together with the other owners. The organization is null while the scope is bound to
-  // none, or while no check of the account names it.
+  // none, or before the first check of the account.
   z.object({
     standing: z.literal('managed'),
     scope: scopeSchema,
     organization: organizationSchema.nullable(),
+    // Every account that holds the scope, one whose own standing is lost too: only removeScopeOwner ends its right to
+    // publish.
     owners: z.array(scopeOwnerSchema).min(1),
   }),
   // The account holds the scope and still publishes under it, but its last check does not name it an owner of the
