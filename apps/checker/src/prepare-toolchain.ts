@@ -20,7 +20,7 @@ const loadPublicArchive = async (
 {
   const stream = toServedFileStream({
     answer: await registryClient.fetchCompilerArchive(archive),
-    fileText:`the archive of the ${compilerArchiveNames[archive.kind]}`,
+    fileText: `the archive of the ${compilerArchiveNames[archive.kind]}`,
   });
 
   return stream.success ? stream : { success: false, error: stream.error.message };

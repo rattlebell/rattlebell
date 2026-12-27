@@ -277,7 +277,7 @@ const downloadProgram = async (params: {
       program: params.program,
       text: `program ${programText}`,
     }),
-    fileText:`the program ${programText}`,
+    fileText: `the program ${programText}`,
   });
 
   return content.success

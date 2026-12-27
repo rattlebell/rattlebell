@@ -204,8 +204,7 @@ describe('bell x', () =>
       ok: false,
       error: {
         code: 'invalid-request',
-        fix:
-          `Name the one to run, such as \`bell x --bin migrate --registry ${published.registry.url} @acme/http\`.`,
+        fix: `Name the one to run, such as \`bell x --bin migrate --registry ${published.registry.url} @acme/http\`.`,
       },
     });
     expect(unconfirmed.document).toMatchObject({

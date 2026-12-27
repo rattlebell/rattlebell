@@ -205,7 +205,7 @@ const downloadArchive = async (params: {
   const assetName = buildCompilerProofKitReleaseAssetName(params.archive);
   const stream = toServedFileStream({
     answer: await params.effects.registry.fetchCompilerArchive(params.archive),
-    fileText:`the archive ${assetName}`,
+    fileText: `the archive ${assetName}`,
   });
 
   if (!stream.success)

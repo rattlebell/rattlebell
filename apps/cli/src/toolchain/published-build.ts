@@ -54,7 +54,7 @@ const WORK_FOLDER_PREFIX = '.program-build-';
 const formatSourceFix = (params: PublishedBuildParams): string =>
 {
   return hasServedFileOfEach(params.resolved, params.names)
-    ?`Run \`${params.commandText}\` on x86-64 Linux with AVX2, where the file runs that the platform proved.`
+    ? `Run \`${params.commandText}\` on x86-64 Linux with AVX2, where the file runs that the platform proved.`
     : `Run \`${params.commandText}\` with another version of ${
       formatPackageDisplayName(params.resolved.name)
     }, written as <name>@<version>.`;
