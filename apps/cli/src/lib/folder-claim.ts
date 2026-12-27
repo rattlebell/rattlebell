@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { EntryOwner } from './entry-owner.ts';
 
@@ -22,7 +22,7 @@ type FolderClaimTaken = {
   claimFilePath: string;
 };
 
-type FolderClaimHeld = {
+export type FolderClaimHeld = {
   kind: 'held';
   // The claim of the other holder.
   claimFilePath: string;
@@ -30,7 +30,13 @@ type FolderClaimHeld = {
   pid: number | null;
 };
 
-export type FolderClaim = FolderClaimTaken | FolderClaimHeld;
+type FolderClaim = FolderClaimTaken | FolderClaimHeld;
+
+// The words that name the holder in an error.
+export const formatClaimHolder = (pid: FolderClaimHeld['pid']): string =>
+{
+  return pid === null ? 'on another host or in another container' : `the process ${pid}`;
+};
 
 const getClaimFilePrefix = (folderPath: string): string =>
 {
@@ -108,7 +114,7 @@ const findOtherHolder = async (params: {
 // Claims the folder, which stands, for this call alone, also against another one of this process. The own claim is
 // written before the others are read, so of two calls at least one sees the other. Both may see each other and both be
 // held off, which is safe, and nobody ever deletes the claim of a living owner, so no takeover can race.
-export const claimFolder = async (folderPath: string): Promise<BellResult<FolderClaim>> =>
+const claimFolder = async (folderPath: string): Promise<BellResult<FolderClaim>> =>
 {
   const owner = await loadCurrentEntryOwner();
 
@@ -145,4 +151,35 @@ export const claimFolder = async (folderPath: string): Promise<BellResult<Folder
   }
 
   return { success: true, value: { kind: 'taken', claimFilePath: claimFilePath.value } };
+};
+
+// Holds the folder for this run alone and gives it back whatever the run answers or throws. The run never starts while
+// another holder lives.
+export const runInClaimedFolder = async <T>(params: {
+  // Stands already.
+  folderPath: string;
+  buildHeldError: (claim: FolderClaimHeld) => BellError;
+  run: () => Promise<BellResult<T>>;
+}): Promise<BellResult<T>> =>
+{
+  const claim = await claimFolder(params.folderPath);
+
+  if (!claim.success)
+  {
+    return claim;
+  }
+
+  if (claim.value.kind === 'held')
+  {
+    return { success: false, error: params.buildHeldError(claim.value) };
+  }
+
+  try
+  {
+    return await params.run();
+  }
+  finally
+  {
+    await deleteLeftoverFile(claim.value.claimFilePath);
+  }
 };
