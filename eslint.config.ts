@@ -221,8 +221,18 @@ const getCliFolderPatterns = (file: string): ImportPattern[] =>
   return cliFolders.filter((folder) => file.startsWith(folder.path)).flatMap((folder) => folder.patterns);
 };
 
+const checkerIsolationPattern: ImportPattern = {
+  regex: '^(\\.\\./)+isolation/',
+  message: 'The folder isolation holds what the image runs to its promises, so src imports nothing of it.',
+};
+
 const getFilePatterns = (file: string): ImportPattern[] =>
 {
+  if (file.startsWith('apps/checker/src/'))
+  {
+    return [...getPartPatterns(file), checkerIsolationPattern];
+  }
+
   if (!file.startsWith('apps/cli/src/'))
   {
     return getPartPatterns(file);
@@ -274,6 +284,8 @@ const pureFiles: PureFile[] = [
   { file: 'apps/cli/release/npm-release-tag.ts' },
   { file: 'apps/cli/release/changelog.ts' },
   { file: 'apps/cli/release/pull-request-title.ts', patterns: [installFreeTitleCheckPattern] },
+  { file: 'apps/checker/isolation/recipe.ts' },
+  { file: 'apps/checker/isolation/watched-files.ts' },
   { file: 'apps/checker/src/check/deadline.ts' },
   { file: 'apps/checker/src/check/result-document.ts' },
   { file: 'apps/checker/src/check/versions.ts' },
@@ -330,6 +342,7 @@ export default defineConfig(
   restrictImports(['**/*.{ts,tsx,mts}'], [escapePackagePattern]),
   ...workspaceParts.map((part) => restrictImports([`${part.folder}/**`], partPatterns(part))),
   restrictImports(['packages/contract/**'], [...getPartPatterns('packages/contract/**'), nodePattern]),
+  restrictImports(['apps/checker/src/**'], getFilePatterns('apps/checker/src/**')),
   // bell.ts and main.ts call the folder terminal through its entry, and the fakes of the specs stand in for its parts.
   restrictImports(['apps/cli/src/**'], getFilePatterns('apps/cli/src/**'), {
     ignores: [...terminalCallerFiles, 'apps/cli/src/testing/**'],
