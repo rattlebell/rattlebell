@@ -91,6 +91,7 @@ A command that succeeds prints `ok: true` and its `result`, the data of the comm
         "latestVersion": "1.2.0",
         "latestVersionCheckState": "accepted",
         "score": 87,
+        "starCount": 12,
         "updatedAt": "2026-11-02T09:14:00.000Z",
         "weeklyDownloads": 214
       }

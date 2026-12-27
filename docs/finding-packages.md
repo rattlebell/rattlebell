@@ -38,7 +38,7 @@ file_path 1.2.0: Paths of files, parsed and joined without surprises.
 
 A package whose every version was unpublished or [yanked](/docs/unpublishing#yanking) shows `(no version to add)` in place of its version. One whose proof the platform check refused shows `(the platform refused its proof)` behind its version. When no package matches, `bell search` says so.
 
-With `--json`, the result holds the words as the registry read them in `query`, the keyword in its normal form or `null`, and each package with its name, owner, description, newest published version that is not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, the [score](/docs/package-scores) of the package or `null`, the time of its last change, and its weekly downloads. `hasMorePackages` says whether more packages match than `packages` holds, and `similarPackages` holds the packages with similar names; see [JSON output](/docs/json-output).
+With `--json`, the result holds the words as the registry read them in `query`, the keyword in its normal form or `null`, and each package with its name, owner, description, newest published version that is not yanked, the [state of the platform check](/docs/platform-checks#the-states) of that version, the [score](/docs/package-scores) of the package or `null`, the number of its [stars](#the-stars-of-a-package) or `null`, the time of its last change, and its weekly downloads. `hasMorePackages` says whether more packages match than `packages` holds, and `similarPackages` holds the packages with similar names; see [JSON output](/docs/json-output).
 
 ## bell info
 
@@ -75,12 +75,13 @@ An unpublished version keeps its line, because its number stays taken; see [Unpu
 
 The search stands in the header of every page and suggests packages while you type. Enter lists the closest matches on the page [/packages](/packages), 20 to a page, as described under [how a package matches](#how-a-package-matches).
 
-Without a text, [/packages](/packages) lists every package in the order of their names, and `/packages?keyword=parser` those of the keyword `parser`. Each entry shows the name, the newest published version that is not yanked, the description, the owning scope, and the weekly downloads, and links to the page of the package. A change of a package reaches the search within a few minutes.
+Without a text, [/packages](/packages) lists every package in the order of their names, and `/packages?keyword=parser` those of the keyword `parser`. Each entry shows the name, the newest published version that is not yanked, the description, the owning scope, the number of [stars](#the-stars-of-a-package), and the weekly downloads, and links to the page of the package. A change of a package reaches the search within a few minutes.
 
 The page of a package is `/packages/<name>`, by its crate name, such as `/packages/acme__file_path`. It shows:
 
 - the owning scope;
 - the [score](/docs/package-scores), with a badge for each metric and the level of each dimension;
+- the number of its [stars](#the-stars-of-a-package), and the button that gives it yours;
 - the weekly downloads, with a line of the last 52 weeks;
 - the line that adds the package to a project, such as `bell add @acme/file_path`;
 - the newest published version that is not yanked, in detail: its description, license, publisher, repository, keywords, targets, integrity, dependencies, and the proof status its publisher declared, which the registry has not verified;
@@ -102,3 +103,13 @@ The score says how much the contracts of a package tell you, from 0 to 100; [Pac
 - in the suggestions of the search.
 
 `bell` shows no score in its text yet; `bell search --json` holds it.
+
+### The stars of a package
+
+With a star you show that you like a package. To give one, sign in and use the button on the page of the package; the same button takes your star back. An account gives a package one star at most.
+
+The number of stars is public and covers all time, unlike the weekly downloads. Who gave a star is not public: nobody else sees that one is yours. Your own account shows you the list of the packages you starred.
+
+The home page and [/trending](/trending) name the packages with the most stars, and [/packages](/packages) also sorts by stars, the most first. Stars do not change the order of a search; see [how a package matches](#how-a-package-matches).
+
+`bell` shows no stars in its text; `bell search --json` holds their number.
