@@ -25,7 +25,12 @@ import { buildNameBesideProgramError, buildUnknownNameError, findScriptOptionErr
 import { findScriptChainError, parseRunningScripts, RUNNING_SCRIPTS_VARIABLE } from '../resolve/running-scripts.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { isStartInterruptShared } from '../toolchain/program-start.ts';
-import { buildOpenedProject, buildProjectSourcesTexts, buildRejectedSourcesError } from '../toolchain/project-build.ts';
+import {
+  buildOpenedProject,
+  buildProjectSourcesTexts,
+  buildProjectSubject,
+  buildRejectedSourcesError,
+} from '../toolchain/project-build.ts';
 import { openBuildRun, openStoredBuildRun } from '../toolchain/project-run.ts';
 import { runScript } from '../toolchain/script-run.ts';
 
@@ -93,7 +98,12 @@ const runOpenedProgram = async (params: {
   programArguments: string[];
 }): Promise<BellResult<RunResultProgram>> =>
 {
-  const build = await buildOpenedProject({ opened: params.opened, context: params.context, command: params.command });
+  const build = await buildOpenedProject({
+    opened: params.opened,
+    context: params.context,
+    command: params.command,
+    subject: buildProjectSubject({ name: params.opened.project.manifest.name, command: params.command }),
+  });
 
   if (!build.success)
   {
@@ -178,7 +188,12 @@ const runChosenProgram = async (params: {
   }
 
   // A fault below bins/ can be why the program is missing, and the build names it.
-  const build = await buildOpenedProject({ opened: opened.value, context: params.context, command: params.command });
+  const build = await buildOpenedProject({
+    opened: opened.value,
+    context: params.context,
+    command: params.command,
+    subject: buildProjectSubject({ name: project.manifest.name, command: params.command }),
+  });
 
   return build.success ? programName : build;
 };
