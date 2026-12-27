@@ -6,6 +6,7 @@ import { gunzipSync, gzipSync, zstdCompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  buildBrokenSource,
   buildCountingSource,
   buildFixtureEntryBlocks,
   buildGzipArchive,
@@ -426,24 +427,9 @@ describe('walkArchive', () =>
   it('fails source-failed for a source that errors midway', async () =>
   {
     const tarball = await buildDemoTarball();
-    let pushed = false;
-    const source = new Readable({
-      read(): void
-      {
-        if (pushed)
-        {
-          this.destroy(new Error('connection reset'));
-
-          return;
-        }
-
-        pushed = true;
-        this.push(tarball.subarray(0, 16));
-      },
-    });
 
     const walked = await walkArchive({
-      source: source,
+      source: buildBrokenSource(tarball.subarray(0, 16), new Error('connection reset')),
       limits: ROOMY_LIMITS,
       compression: 'gzip',
       visitor: buildSkippingVisitor(),
@@ -455,24 +441,9 @@ describe('walkArchive', () =>
   it('fails source-failed for a source destroyed without an error before its end', async () =>
   {
     const tarball = await buildDemoTarball();
-    let pushed = false;
-    const source = new Readable({
-      read(): void
-      {
-        if (pushed)
-        {
-          this.destroy();
-
-          return;
-        }
-
-        pushed = true;
-        this.push(tarball.subarray(0, 16));
-      },
-    });
 
     const walked = await walkArchive({
-      source: source,
+      source: buildBrokenSource(tarball.subarray(0, 16), null),
       limits: ROOMY_LIMITS,
       compression: 'gzip',
       visitor: buildSkippingVisitor(),

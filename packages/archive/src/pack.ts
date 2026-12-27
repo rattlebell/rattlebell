@@ -123,15 +123,6 @@ const admitPackableFiles = async (params: {
 
     const stats = entryStats.value;
 
-    if (stats.isSymbolicLink())
-    {
-      return admitArchiveEntry(
-        { path: entryPath, kind: 'link', sizeBytes: 0, isExecutable: false },
-        params.ledger,
-        packageArchiveRules,
-      );
-    }
-
     if (!stats.isFile() && !stats.isDirectory())
     {
       return admitArchiveEntry(
