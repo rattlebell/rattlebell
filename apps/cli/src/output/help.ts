@@ -104,7 +104,6 @@ type CommandHelpParams = {
 
 const buildUsageBlocks = (params: CommandHelpParams): Block[] =>
 {
-  const { alias, summary, usage } = params.entry.description;
   const machineForm = findMachineForm(params.entry, params.commandEntries);
   const machineFormLines: Span[][] = machineForm === null ? [] : [[
     { role: 'aside', text: 'Also: ' },
@@ -114,19 +113,24 @@ const buildUsageBlocks = (params: CommandHelpParams): Block[] =>
 
   if (params.reader.form === 'plain')
   {
-    const usageLines = [`Usage: ${usage}`, ...(alias === null ? [] : [`Alias: ${PROGRAM_CALL_START}${alias}`])];
+    const usageLines = [
+      `Usage: ${params.entry.description.usage}`,
+      ...(params.entry.description.alias === null
+        ? []
+        : [`Alias: ${PROGRAM_CALL_START}${params.entry.description.alias}`]),
+    ];
 
-    return [buildNote(...usageLines, ...machineFormLines, '', summary)];
+    return [buildNote(...usageLines, ...machineFormLines, '', params.entry.description.summary)];
   }
 
-  const aliasLines: Span[][] = alias === null ? [] : [[
-    { role: 'aside', text: isShortAlias(alias) ? 'Short for it: ' : 'Another name: ' },
-    { role: 'command', words: alias },
+  const aliasLines: Span[][] = params.entry.description.alias === null ? [] : [[
+    { role: 'aside', text: isShortAlias(params.entry.description.alias) ? 'Short for it: ' : 'Another name: ' },
+    { role: 'command', words: params.entry.description.alias },
   ]];
 
   return [
-    buildNote([{ role: 'command', words: usage.slice(PROGRAM_CALL_START.length) }]),
-    buildNote(summary),
+    buildNote([{ role: 'command', words: params.entry.description.usage.slice(PROGRAM_CALL_START.length) }]),
+    buildNote(params.entry.description.summary),
     ...[...aliasLines, ...machineFormLines].map((line) => buildNote(line)),
   ];
 };

@@ -149,13 +149,14 @@ const addPackagePrograms = async (params: {
   }
 
   const keptPackage = keptPackages.value.find((candidate) => candidate.name === params.argument.name) ?? null;
+  const wantedVersion = params.argument.version ?? keptPackage?.version ?? null;
   const loadDocument = buildRunDocumentLoader(params.context);
   const loaded = await loadPackageToKeep({
     context: params.context,
     loadDocument: loadDocument,
     keptPackage: keptPackage,
     name: params.argument.name,
-    version: params.argument.version ?? keptPackage?.version ?? null,
+    version: wantedVersion,
     otherVersionFix: keptPackage === null
       ? null
       : formatKeptVersionFix(params.context.registryUrl, params.argument.name),
@@ -201,7 +202,8 @@ const addPackagePrograms = async (params: {
     keptPackage: keptPackage,
     loaded: loaded.value,
     requestedPrograms: requestedPrograms.value,
-    suggestedVersion: params.argument.version,
+    // A suggested call may stand behind `bell remove -g`, after which nothing holds the kept version any more.
+    suggestedVersion: wantedVersion,
     isConfirmed: params.isConfirmed,
     commandText: COMMAND_TEXT,
     confirmedCallText: formatAddCall(['--yes', ...(params.wantedName === null ? [] : ['--bin', params.wantedName])]),

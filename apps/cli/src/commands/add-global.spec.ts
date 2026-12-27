@@ -441,13 +441,15 @@ describe('a package that is kept already', () =>
     expect(fix).not.toContain('or none to take the newest');
   });
 
-  it('names the calls that go on without a kept program whose name was taken since', async () =>
+  it('names the calls that go on at the kept version without a program whose name was taken since', async () =>
   {
-    const serveFile = buildSpecVersionFile('serve', '1.2.0');
-    const { context, registry } = await setUpSpecPublishedPackage({ files: [httpFile, migrateFile, serveFile] });
+    const { context, registry } = await setUpSpecPublishedPackage({
+      files: [httpFile, migrateFile, buildSpecVersionFile('serve', '1.2.0')],
+      otherVersions: [newVersion],
+    });
     const commandPath = getSpecCommandPath(context, 'migrate');
 
-    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', bin: 'http' }));
+    getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http@1.2.0', bin: 'http' }));
     getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', bin: 'migrate' }));
     await rm(commandPath);
     await writeFile(commandPath, 'of the person');
@@ -455,7 +457,7 @@ describe('a package that is kept already', () =>
     const error = getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http', bin: 'serve' }));
     const formatKeepCall = (name: string): string =>
     {
-      return `\`bell add -g --bin ${name} --registry ${registry.url} @acme/http\``;
+      return `\`bell add -g --bin ${name} --registry ${registry.url} @acme/http@1.2.0\``;
     };
 
     expect(error.code).toBe('command-taken');
