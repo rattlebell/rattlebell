@@ -30,6 +30,7 @@ import { parseCommandArguments, readCommandLine } from './command-line.ts';
 import { commands } from './commands/index.ts';
 import { COMPILERS_FOLDER_NAME, createCompilerStore } from './lib/compiler-store.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials.ts';
+import { createKeptPrograms, KEPT_PROGRAMS_FOLDER_NAME } from './lib/kept-programs.ts';
 import { readProcessEnvironment } from './lib/process-environment.ts';
 import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from './lib/program-approvals.ts';
 import { findProgramName, PROGRAM_NAME } from './lib/program-name.ts';
@@ -307,6 +308,14 @@ const findRattlebellHomePath = (env: Record<string, string>): string =>
   return resolve(env['RATTLEBELL_HOME'] ?? join(homedir(), '.rattlebell'));
 };
 
+// The folder install.sh links bell into, by the same rule: an empty variable counts as not set.
+const findCommandFolderPath = (env: Record<string, string>): string =>
+{
+  const folderPath = env['RATTLEBELL_BIN_DIR'] ?? '';
+
+  return folderPath === '' ? join(homedir(), '.local', 'bin') : resolve(folderPath);
+};
+
 export const buildProcessContext: BuildCommandContext = async (params) =>
 {
   const rattlebellHomePath = findRattlebellHomePath(params.env);
@@ -333,6 +342,8 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       compilers: createCompilerStore(join(rattlebellHomePath, COMPILERS_FOLDER_NAME)),
       programs: createProgramStore(join(rattlebellHomePath, PROGRAMS_FOLDER_NAME)),
       approvals: createProgramApprovals(join(rattlebellHomePath, PROGRAM_APPROVALS_FILE_NAME)),
+      keptPrograms: createKeptPrograms(join(rattlebellHomePath, KEPT_PROGRAMS_FOLDER_NAME)),
+      commandFolderPath: findCommandFolderPath(params.env),
       buildProofSystem: (run) =>
       {
         return createRouteProofSystem({

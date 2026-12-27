@@ -1,6 +1,7 @@
 import type { AskPerson, CommandContext, CommandEvent, ReportCommandEvent } from '../command.ts';
 import type { CompilerStore } from '../lib/compiler-store.ts';
 import type { CredentialsStore } from '../lib/credentials.ts';
+import type { KeptPrograms } from '../lib/kept-programs.ts';
 import type { ProgramApprovals } from '../lib/program-approvals.ts';
 import type { ProgramStore } from '../lib/program-store.ts';
 import type { PackageStore } from '../lib/store.ts';
@@ -12,6 +13,7 @@ import { vi } from 'vitest';
 
 import { createCompilerStore } from '../lib/compiler-store.ts';
 import { createCredentialsStore } from '../lib/credentials.ts';
+import { createKeptPrograms } from '../lib/kept-programs.ts';
 import { createProgramApprovals } from '../lib/program-approvals.ts';
 import { createProgramStore } from '../lib/program-store.ts';
 import { createPackageStore } from '../lib/store.ts';
@@ -86,6 +88,8 @@ export const buildSpecCommandContextFromFetch = (params: {
   compilers?: CompilerStore;
   programs?: ProgramStore;
   approvals?: ProgramApprovals;
+  keptPrograms?: KeptPrograms;
+  commandFolderPath?: string;
   buildProofSystem?: CommandContext['buildProofSystem'];
   host?: CommandContext['host'] | undefined;
   token?: string | null;
@@ -111,6 +115,8 @@ export const buildSpecCommandContextFromFetch = (params: {
     compilers: params.compilers ?? createCompilerStore('/nowhere/compilers'),
     programs: params.programs ?? createProgramStore('/nowhere/programs'),
     approvals: params.approvals ?? createProgramApprovals('/nowhere/program-approvals.json'),
+    keptPrograms: params.keptPrograms ?? createKeptPrograms('/nowhere/kept-programs'),
+    commandFolderPath: params.commandFolderPath ?? '/nowhere/bin',
     buildProofSystem: params.buildProofSystem ?? refuseSpecProofSystem,
     host: params.host ?? SPEC_SUPPORTED_HOST,
     now: params.now ?? readFixedSpecTime,
