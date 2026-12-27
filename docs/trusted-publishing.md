@@ -10,13 +10,15 @@ The workflow, and what `bell publish` does in it, is explained in [CI](/docs/ci#
 
 ## Who may add a trusted publisher
 
-A trusted publisher acts for a scope, and only an account that owns that scope adds, sees, and removes it:
+A trusted publisher acts for a scope, and only an account that manages that scope adds, sees, and removes it:
 
 - A package named `@scope/name` belongs to `scope`, published or not.
 - A package with a flat name that was published belongs to the scope that owns it.
-- A package with a flat name that nobody published yet takes the scope of the owner of the repository, so your account must own that scope: the scope of your GitHub login, or the scope of an organization you claimed on the page `/account/claim`.
+- A package with a flat name that nobody published yet takes the scope of the owner of the repository, so your account must manage that scope: the scope of your GitHub login, or the scope of a GitHub organization you own. [Package names](/docs/package-names#the-scope-of-an-organization) explains how you add an organization and who shares its scope.
 
-So the first version of a package may already come from a workflow. Each account sees only the trusted publishers that act for a scope it owns.
+So the first version of a package may already come from a workflow. Each account sees only the trusted publishers that act for a scope it manages.
+
+When the [check of your organizations](/docs/package-names#the-scope-of-an-organization) is due, the page leads you to GitHub and back before it adds one, and the form keeps what you entered.
 
 ## The repository must be public
 
@@ -24,14 +26,16 @@ The registry accepts a trusted publisher only for a public repository, and check
 
 ## Add a trusted publisher
 
-On the page `/account`, under Trusted publishers:
+The page `/account/trusted-publishers` lists every trusted publisher of your account. Add one there:
 
-1. Enter the name of the package, as `@scope/name` or as its name, and show its trusted publishers.
-2. Enter the repository as `owner/name`, or paste its address on GitHub.
-3. Enter the file name of the workflow below `.github/workflows`, such as `publish.yml`, or paste the address of the file on GitHub.
-4. Name an environment to accept only jobs that run in it, or leave the field empty to accept a job in any environment or in none.
+1. Enter the repository as `owner/name`, or paste its address on GitHub.
+2. Enter the file name of the workflow below `.github/workflows`, or paste the address of the file on GitHub. It starts as `publish.yml`.
+3. Name an environment to accept only jobs that run in it, or leave the field empty to accept a job in any environment or in none.
+4. Pick every package the workflow publishes. Those whose manifest names the repository stand first. Add the name of a package nobody published yet, as `@scope/name` or as its name.
 
-Adding the same repository, workflow, and environment again refreshes the names of the trusted publisher; it stays one publisher.
+The page `/account/packages` leads to the same form for one of your packages, with the repository of its manifest filled in.
+
+Each package answers on its own, so one that is refused holds back no other. Adding the same repository, workflow, and environment again refreshes the names of the trusted publisher; it stays one publisher.
 
 The list shows each trusted publisher with the repository as GitHub spelled it when the publisher was added. Removing one asks once before it removes. A removed trusted publisher publishes nothing more, not even with a token it was issued before.
 
