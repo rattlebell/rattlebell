@@ -3,11 +3,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { findDependencyList, getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import {
-  findPackageEntry,
-  formatPackageDisplayName,
-  formatPackageVersionDisplayName,
-} from '@rattlebell/contract/names';
+import { findOwnEntry, formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { isVersionSatisfying, rangeSchema } from '@rattlebell/contract/versions';
 
 import type { ReleaseAgeHold } from './resolve.ts';
@@ -39,9 +35,9 @@ const findOutgrownList = (
   held: ReleaseAgeHold['versions'][number],
 ): DependencyListName | null =>
 {
-  const range = findPackageEntry(getDirectDependencies(manifest), held.name);
+  const range = findOwnEntry(getDirectDependencies(manifest), held.name);
 
-  if (typeof range !== 'string' || findPackageEntry(manifest.overrides, held.name) !== null)
+  if (typeof range !== 'string' || findOwnEntry(manifest.overrides, held.name) !== null)
   {
     return null;
   }

@@ -204,6 +204,58 @@ describe('the fields of projectManifestSchema beside the pin', () =>
   });
 });
 
+describe('the scripts of projectManifestSchema', () =>
+{
+  it('are none for a manifest without the key', () =>
+  {
+    expect(projectManifestSchema.parse(MANIFEST).scripts).toEqual({});
+  });
+
+  it('are commands by name, in the order of the author', () =>
+  {
+    const scripts = {
+      'serve': 'bell run --bin serve -- --port 8000',
+      'docs:build': 'printf "%s\t%s" a b',
+      'constructor': 'true',
+      'check': 'bell check && bell publish',
+    };
+
+    expect(Object.entries(projectManifestSchema.parse({ ...MANIFEST, scripts: scripts }).scripts)).toEqual(
+      Object.entries(scripts),
+    );
+  });
+
+  it.each(['', ' ', '\t', 'echo a\necho b', 'echo a\r', 'echo \0', 7, null, ['echo', 'a']])(
+    'refuse the command %j',
+    (command) =>
+    {
+      const parsed = projectManifestSchema.safeParse({ ...MANIFEST, scripts: { dev: command } });
+
+      expect(parsed.error?.issues[0]?.path).toEqual(['scripts', 'dev']);
+    },
+  );
+
+  it.each(['-dev', 'a b', ''])('refuse the name %j and say what a name is', (name) =>
+  {
+    const parsed = projectManifestSchema.safeParse({ ...MANIFEST, scripts: { [name]: 'true' } });
+
+    expect(parsed.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ['scripts', name],
+        message:
+          'not a script name, which has up to 64 characters: letters, digits, -, _, ., and :, with a letter or a digit first',
+      }),
+    ]);
+  });
+
+  it('refuse a list, in the words of every other field', () =>
+  {
+    const parsed = projectManifestSchema.safeParse({ ...MANIFEST, scripts: ['true'] });
+
+    expect(parsed.error?.issues[0]?.message).toContain('expected record');
+  });
+});
+
 describe('manifestSchema', () =>
 {
   it('refuses a name in two lists, as projectManifestSchema does', () =>
@@ -330,10 +382,13 @@ describe('publishedManifestSchema', () =>
     expect(publishedManifestSchema.safeParse({ ...MANIFEST, overrides: {} }).success).toBe(false);
   });
 
-  it.each(['unsafeDependencies', 'failedProofDependencies'])('refuses %s, which only a project knows', (listName) =>
-  {
-    expect(publishedManifestSchema.safeParse({ ...MANIFEST, [listName]: {} }).success).toBe(false);
-  });
+  it.each(['unsafeDependencies', 'failedProofDependencies', 'scripts'])(
+    'refuses %s, which only a project knows',
+    (key) =>
+    {
+      expect(publishedManifestSchema.safeParse({ ...MANIFEST, [key]: {} }).success).toBe(false);
+    },
+  );
 });
 
 describe('installedManifestSchema', () =>
@@ -341,7 +396,12 @@ describe('installedManifestSchema', () =>
   it('drops each key it does not know, inside proof too, and answers the form of a project', () =>
   {
     const manifest = { ...MANIFEST, dependencies: { text_utf8: '^1.0.0' }, proof: { proved: true } };
-    const laterManifest = { ...manifest, proof: { ...manifest.proof, later_key: true }, later_key: true };
+    const laterManifest = {
+      ...manifest,
+      proof: { ...manifest.proof, later_key: true },
+      later_key: true,
+      scripts: { dev: 'true' },
+    };
 
     expect(installedManifestSchema.parse(laterManifest)).toEqual(projectManifestSchema.parse(manifest));
   });

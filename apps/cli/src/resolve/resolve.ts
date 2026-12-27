@@ -22,7 +22,7 @@ import type {
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import {
-  findPackageEntry,
+  findOwnEntry,
   listPackageEntries,
   listSortedPackageEntries,
   listSortedPackageNames,
@@ -214,7 +214,7 @@ const buildFixedGraph = (params: {
         continue;
       }
 
-      const local = findPackageEntry(params.locals, name);
+      const local = findOwnEntry(params.locals, name);
 
       if (local === null)
       {
@@ -387,7 +387,7 @@ const listProjectChanges = (context: SearchContext, accepted: DependencyCombinat
 {
   return listSortedPackageEntries(accepted).flatMap(([name, version]): ProjectRangeChange[] =>
   {
-    const override = findPackageEntry(context.root.overrides, name);
+    const override = findOwnEntry(context.root.overrides, name);
 
     if (override !== null)
     {
@@ -447,8 +447,8 @@ const listVersionsKeptOut = (params: {
 {
   return listSortedPackageEntries(params.version.dependencies).flatMap(([name, range]) =>
   {
-    const acceptedVersion = findPackageEntry(params.accepted, name);
-    const isInTheWay = acceptedVersion !== null && findPackageEntry(params.root.overrides, name) === null
+    const acceptedVersion = findOwnEntry(params.accepted, name);
+    const isInTheWay = acceptedVersion !== null && findOwnEntry(params.root.overrides, name) === null
       && !isVersionSatisfying(acceptedVersion, range);
 
     return isInTheWay ? [{ name: name, version: acceptedVersion }] : [];
@@ -553,7 +553,7 @@ const loadRangeChanges = async (
     });
 
     // Another version of a package of the accepted graph would leave that graph.
-    if (registryChanges.some((change) => findPackageEntry(choice.accepted, change.requester.name) !== null))
+    if (registryChanges.some((change) => findOwnEntry(choice.accepted, change.requester.name) !== null))
     {
       continue;
     }

@@ -19,7 +19,7 @@ import type {
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
-  findPackageEntry,
+  findOwnEntry,
   formatPackageDisplayName,
   formatPackageVersionDisplayName,
   listPackageEntries,
@@ -821,7 +821,7 @@ const listRequirementsInForce = (params: {
 
     const heldVersion = requester.name === params.holder.name
       ? params.holder.version
-      : findPackageEntry(params.combination, requester.name);
+      : findOwnEntry(params.combination, requester.name);
 
     return heldVersion === null || heldVersion === requester.version;
   });
@@ -919,7 +919,7 @@ const cutCombination = (params: {
 
   const searchedCut = params.cause.missing.acceptedWith.find((cut) =>
   {
-    return listPackageEntries(cut).every(([name, version]) => findPackageEntry(params.combination, name) === version);
+    return listPackageEntries(cut).every(([name, version]) => findOwnEntry(params.combination, name) === version);
   });
 
   if (searchedCut === undefined)
@@ -929,7 +929,7 @@ const cutCombination = (params: {
     );
   }
 
-  return versions.filter((combined) => findPackageEntry(searchedCut, combined.name) !== null);
+  return versions.filter((combined) => findOwnEntry(searchedCut, combined.name) !== null);
 };
 
 const listDistinctCombinations = (cuts: CombinationCut[]): DependencyCombination[] =>

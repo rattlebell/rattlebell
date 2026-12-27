@@ -460,6 +460,36 @@ describe('saveManifest', () =>
     expect(dependencies).toEqual(['alpha', 'beta', 'zeta']);
   });
 
+  it('writes the scripts before the dependencies, in the order of the author', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const manifest = projectManifestSchema.parse({
+      name: 'demo',
+      version: '0.1.0',
+      description: 'The package demo.',
+      license: 'MIT',
+      dependencies: { json: '^1.0.0' },
+      scripts: { release: 'bell check && bell publish', dev: 'bell run --bin serve' },
+    });
+
+    await saveManifest({ folderPath: folderPath, manifest: manifest });
+
+    expect(await readFile(join(folderPath, 'rattlebell.json'), 'utf8')).toBe(`{
+  "name": "demo",
+  "version": "0.1.0",
+  "description": "The package demo.",
+  "license": "MIT",
+  "scripts": {
+    "release": "bell check && bell publish",
+    "dev": "bell run --bin serve"
+  },
+  "dependencies": {
+    "json": "^1.0.0"
+  }
+}
+`);
+  });
+
   it('writes the lists that waive the platform rule right after dependencies, each sorted by name', async () =>
   {
     const folderPath = await createTemporaryFolder();

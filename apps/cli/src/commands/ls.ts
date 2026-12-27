@@ -4,7 +4,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Range } from '@rattlebell/contract/versions';
 
 import { findDependencyList, getDirectDependencies } from '@rattlebell/contract/manifest';
-import { findPackageEntry, formatPackageDisplayName, listSortedPackageEntries } from '@rattlebell/contract/names';
+import { findOwnEntry, formatPackageDisplayName, listSortedPackageEntries } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 import type { RichText } from '../output/blocks.ts';
@@ -76,7 +76,7 @@ export const lsCommand: Command<'ls', LsResult> = {
         requested: requested,
         list: list,
         isUnsafe: isUnsafeList(list),
-        locked: lockfile === null ? null : findPackageEntry(lockfile.packages, name),
+        locked: lockfile === null ? null : findOwnEntry(lockfile.packages, name),
       };
     });
 

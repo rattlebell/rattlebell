@@ -11,8 +11,9 @@ import {
   MANIFEST_DESCRIPTION_MAX_LENGTH,
   MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
   MINIMUM_RELEASE_AGE_MAX_HOURS,
+  SCRIPT_NAME_MAX_LENGTH,
 } from './limits.ts';
-import { findPackageEntry, listPackageEntries, packageNameSchema, scopeSchema } from './names.ts';
+import { findOwnEntry, listPackageEntries, packageNameSchema, scopeSchema, scriptNameSchema } from './names.ts';
 import { buildExactRange, rangeSchema, versionSchema } from './versions.ts';
 
 export const MANIFEST_FILE_NAME = 'rattlebell.json';
@@ -90,6 +91,24 @@ export const overridesSchema = z.record(packageNameSchema, rangeSchema);
 
 export type Overrides = z.infer<typeof overridesSchema>;
 
+// Every control character but the tab, a line break among them.
+const refusedControlCharacterExpression = /[^\P{Cc}\t]/u;
+
+// One line for /bin/sh: `bell run` appends the arguments of its call to it, and behind a line break they would follow
+// the wrong command.
+const scriptCommandSchema = z.string()
+  .refine((text) => text.trim() !== '', 'a blank command')
+  .refine((text) => !refusedControlCharacterExpression.test(text), 'not one line without control characters');
+
+const scriptsSchema = z.record(scriptNameSchema, scriptCommandSchema, {
+  error: (issue) =>
+  {
+    return issue.code === 'invalid_key'
+      ? `not a script name, which has up to ${SCRIPT_NAME_MAX_LENGTH} characters: letters, digits, -, _, ., and :, with a letter or a digit first`
+      : undefined;
+  },
+});
+
 // The keys of the manifest that list dependencies.
 export const dependencyListNames = ['dependencies', 'unsafeDependencies', 'failedProofDependencies'] as const;
 
@@ -145,6 +164,9 @@ export const projectManifestSchema = z.strictObject({
   // The compiler the project builds with, such as `rattle-foundation@0.1.0-preview.3`; only the pin of the root project
   // counts, and like private it never leaves the machine.
   rattle: compilerPinSchema.nullable().default(null),
+  // What `bell run <name>` starts by its name, in the order of the author. Nothing else runs a script, and no script
+  // leaves the machine.
+  scripts: scriptsSchema.default({}),
   ...dependencyListsSchema.shape,
   overrides: overridesSchema.default({}),
 }).superRefine(refuseNameInTwoLists);
@@ -256,16 +278,10 @@ export const installedManifestSchema = z.object({
   ...manifestFields,
   proof: z.object(proofDeclarationSchema.shape).nullable().default(null),
   dependencies: publishedDependenciesSchema,
-}).transform((manifest): ProjectManifest & { rattle: null; } =>
+}).transform((manifest) =>
 {
-  return {
-    ...manifest,
-    private: false,
-    rattle: null,
-    unsafeDependencies: {},
-    failedProofDependencies: {},
-    overrides: {},
-  };
+  // Each field above is one of the project form, so this parse only adds the defaults of the others.
+  return projectManifestSchema.parse(manifest);
 });
 
 // The range the graph takes for a dependency, and the declared range an override replaces in it.
@@ -281,7 +297,7 @@ export const getEffectiveRange = (params: {
   declaredRange: Range;
 }): EffectiveRange =>
 {
-  const override = findPackageEntry(params.overrides, params.name);
+  const override = findOwnEntry(params.overrides, params.name);
 
   if (override === null || override === params.declaredRange)
   {

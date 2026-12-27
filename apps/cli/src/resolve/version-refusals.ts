@@ -11,7 +11,7 @@ import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS } from '@rattlebell/contract/limits';
 import { findDependencyList } from '@rattlebell/contract/manifest';
 import {
-  findPackageEntry,
+  findOwnEntry,
   formatPackageVersionDisplayName,
   getPackageScope,
   listPackageEntries,
@@ -314,7 +314,7 @@ export const isVersionWaived = (params: {
 
   if (
     list === 'failedProofDependencies'
-    && findPackageEntry(params.root.failedProofDependencies, params.name) !== params.version.version
+    && findOwnEntry(params.root.failedProofDependencies, params.name) !== params.version.version
   )
   {
     return false;

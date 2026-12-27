@@ -5,7 +5,7 @@ import type { PackageDocument, PackageVersion } from '@rattlebell/contract/packa
 import type { Version } from '@rattlebell/contract/versions';
 
 import { isSameCompiler } from '@rattlebell/contract/compilers';
-import { findPackageEntry, listPackageEntries } from '@rattlebell/contract/names';
+import { findOwnEntry, listPackageEntries } from '@rattlebell/contract/names';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
 export type CheckedVersion = Pick<PackageVersion, 'version' | 'integrity' | 'sizeBytes'> & {
@@ -45,7 +45,7 @@ const findRangeFault = (
 {
   for (const [dependencyName, range] of listPackageEntries(entry.version.dependencies))
   {
-    const version = findPackageEntry(combination, dependencyName);
+    const version = findOwnEntry(combination, dependencyName);
 
     if (version !== null && !isVersionSatisfying(version, range))
     {

@@ -10,7 +10,7 @@ import type { KnownPackageVersions, PackageVersions, VersionSet } from './versio
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getEffectiveRange } from '@rattlebell/contract/manifest';
 import {
-  findPackageEntry,
+  findOwnEntry,
   listPackageEntries,
   listPackageNames,
   listSortedPackageEntries,
@@ -304,7 +304,7 @@ export const listContradictedVersions = (
 {
   return [...graph].flatMap(([name, decision]): [PackageName, Version][] =>
   {
-    const combinedVersion = findPackageEntry(combination, name);
+    const combinedVersion = findOwnEntry(combination, name);
 
     return combinedVersion === null || combinedVersion === decision.version.version ? [] : [[name, combinedVersion]];
   });

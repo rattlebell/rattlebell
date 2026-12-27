@@ -10,7 +10,7 @@ import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectResults } from '@rattlebell/contract/errors';
 import { getDirectDependencies, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { findPackageEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
+import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
 import { findNewestResolvableVersion } from '@rattlebell/contract/package-document';
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 
@@ -104,7 +104,7 @@ const findOutdatedPackage = async (params: {
   now: Date;
 }): Promise<BellResult<OutdatedPackage | null>> =>
 {
-  const lockedVersion = findRegistryVersion(findPackageEntry(params.locked.packages, params.name));
+  const lockedVersion = findRegistryVersion(findOwnEntry(params.locked.packages, params.name));
 
   if (lockedVersion === null)
   {
@@ -113,7 +113,7 @@ const findOutdatedPackage = async (params: {
     );
   }
 
-  const plannedEntry = findPackageEntry(params.planned.packages, params.name);
+  const plannedEntry = findOwnEntry(params.planned.packages, params.name);
 
   // The project now takes the package from a path, so no version of the registry is newer for it.
   if (plannedEntry?.source === 'path')
@@ -142,7 +142,7 @@ const findOutdatedPackage = async (params: {
     name: params.name,
     publishedAt: newest.publishedAt,
   });
-  const override = findPackageEntry(params.manifest.overrides, params.name);
+  const override = findOwnEntry(params.manifest.overrides, params.name);
   const outsideOverride = override !== null && !isVersionSatisfying(newest.version, override) ? override : null;
   const compiler = params.planned.toolchain?.compiler ?? null;
   const platformRefusal = findPlatformRefusal(newest, compiler);
@@ -151,7 +151,7 @@ const findOutdatedPackage = async (params: {
     success: true,
     value: {
       name: params.name,
-      isDirect: findPackageEntry(getDirectDependencies(params.manifest), params.name) !== null,
+      isDirect: findOwnEntry(getDirectDependencies(params.manifest), params.name) !== null,
       lockedVersion: lockedVersion,
       updateVersion: findRegistryVersion(plannedEntry),
       newestVersion: newest.version,
