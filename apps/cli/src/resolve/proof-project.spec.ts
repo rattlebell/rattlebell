@@ -9,7 +9,7 @@ import type { InstalledCrates } from '../lib/crate-manifests.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecCrateManifest, specAppLockfile } from '../testing/project-crates.ts';
-import { buildInstalledProofProject } from './proof-project.ts';
+import { buildDependencyProofProject, buildInstalledProofProject } from './proof-project.ts';
 
 const buildInstalled = (rootManifest: ProjectManifest, lockedManifests: ProjectManifest[]): InstalledCrates =>
 {
@@ -86,5 +86,46 @@ describe('buildInstalledProofProject', () =>
     expect(error.message).toBe(
       'rattlebell.lock holds the crate geometry, which no crate of the project depends on any more.',
     );
+  });
+});
+
+describe('buildDependencyProofProject', () =>
+{
+  const programs = {
+    found: [{ name: programNameSchema.parse('serve'), folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
+    faults: [],
+  };
+
+  it('takes the dependency as the root in its link, with the crates below it alone and its own programs', () =>
+  {
+    const algebra = buildSpecCrateManifest({ name: 'algebra', dependencies: { numbers: '^1.0.0' } });
+    const project = getSpecValue(buildDependencyProofProject({
+      installed: buildInstalled(buildApp({ algebra: '^1.0.0', geometry: '^1.0.0' }), [
+        algebra,
+        buildSpecCrateManifest({ name: 'geometry', dependencies: { algebra: '^1.0.0' } }),
+        buildSpecCrateManifest({ name: 'numbers' }),
+      ]),
+      name: algebra.name,
+      programs: programs,
+    }));
+
+    expect(project.crates.map((crate) => [crate.name, crate.folderPath])).toEqual([
+      ['numbers', '/work/app/.rattlebell/crates/numbers'],
+      ['algebra', '/work/app/.rattlebell/crates/algebra'],
+    ]);
+    expect(project.programs).toEqual(programs);
+  });
+
+  it('names a crate below the dependency the lockfile does not hold', () =>
+  {
+    const algebra = buildSpecCrateManifest({ name: 'algebra', dependencies: { numbers: '^1.0.0' } });
+    const error = getSpecError(buildDependencyProofProject({
+      installed: buildInstalled(buildApp({ algebra: '^1.0.0' }), [algebra]),
+      name: algebra.name,
+      programs: programs,
+    }));
+
+    expect(error.code).toBe('not-installed');
+    expect(error.message).toBe('The crate algebra depends on numbers, which rattlebell.lock does not hold.');
   });
 });

@@ -14,7 +14,7 @@ import { formatNumber } from '../lib/format-number.ts';
 import { buildAside, buildNext, buildNote, buildStatus } from '../output/blocks.ts';
 import { parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
 import { findDefaultProgramName } from '../resolve/program-choice.ts';
-import { buildOpenedProject, getProgramRelativePath } from '../toolchain/project-build.ts';
+import { buildOpenedProject, buildProjectSubject, getProgramRelativePath } from '../toolchain/project-build.ts';
 import { openBuildRun } from '../toolchain/project-run.ts';
 
 type BuildResultBase = {
@@ -171,7 +171,12 @@ export const buildCommand: Command<'build', BuildResult> = {
     }
 
     const startedAtMs = context.now().getTime();
-    const build = await buildOpenedProject({ opened: opened.value, context: context, command: command });
+    const build = await buildOpenedProject({
+      opened: opened.value,
+      context: context,
+      command: command,
+      subject: buildProjectSubject({ name: opened.value.project.manifest.name, command: command }),
+    });
 
     if (!build.success)
     {

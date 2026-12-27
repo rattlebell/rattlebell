@@ -560,13 +560,14 @@ describe('the record of linked projects', () =>
 describe('the work folders of a project', () =>
 {
   // A run that ends at once, so the folder it answers is free again.
-  const createWorkFolder = async (projectFolderPath: string, name: 'build' | 'prove'): Promise<string> =>
+  const createWorkFolder = async (projectFolderPath: string, folderName: string): Promise<string> =>
   {
     const store = createPackageStore(join(testFolderPath, 'store'));
     const workFolderPath = await store.runInProjectWorkFolder({
       projectFolderPath: projectFolderPath,
-      name: name,
-      commandText: `bell ${name}`,
+      folderName: folderName,
+      holderText: 'bell build',
+      commandText: 'bell build',
       run: (folderPath) => Promise.resolve({ success: true, value: folderPath }),
     });
 
@@ -607,7 +608,8 @@ describe('the work folders of a project', () =>
 
     const outcome = await store.runInProjectWorkFolder({
       projectFolderPath: projectFolderPath,
-      name: 'build',
+      folderName: 'build',
+      holderText: 'bell build',
       commandText: 'bell build',
       run: async (workFolderPath) =>
       {
@@ -616,7 +618,8 @@ describe('the work folders of a project', () =>
         const error = getSpecError(
           await store.runInProjectWorkFolder({
             projectFolderPath: projectFolderPath,
-            name: 'build',
+            folderName: 'build',
+            holderText: 'bell build',
             commandText: 'bell run --release',
             run: secondRun,
           }),
@@ -649,7 +652,8 @@ describe('the work folders of a project', () =>
     const store = createPackageStore(join(testFolderPath, 'store'));
     const outcome = await store.runInProjectWorkFolder({
       projectFolderPath: join(testFolderPath, 'project'),
-      name: 'prove',
+      folderName: 'prove',
+      holderText: 'bell prove',
       commandText: 'bell prove',
       run: () => Promise.resolve({ success: true, value: null }),
     });
@@ -659,29 +663,42 @@ describe('the work folders of a project', () =>
     );
   });
 
-  it('names the command whose build for a Mac works on the project', async () =>
+  it('keeps a folder below another one, claims it apart from the one beside it, and names its holder', async () =>
   {
     const store = createPackageStore(join(testFolderPath, 'store'));
-    const params = {
-      projectFolderPath: await createProjectFolder('project'),
-      name: 'build-aarch64-darwin',
-      commandText: 'bell run --target aarch64-darwin',
-    } as const;
+    const projectFolderPath = await createProjectFolder('project');
+    const runInDependencyFolder = <T>(
+      packageName: string,
+      run: (workFolderPath: string) => Promise<BellResult<T>>,
+    ): Promise<BellResult<T>> =>
+    {
+      return store.runInProjectWorkFolder({
+        projectFolderPath: projectFolderPath,
+        folderName: `dependency-build/${packageName}`,
+        holderText: `bell run --package ${packageName}`,
+        commandText: `bell run serve`,
+        run: run,
+      });
+    };
 
-    const outcome = await store.runInProjectWorkFolder({
-      ...params,
-      run: () =>
+    const workFolderPath = getSpecValue(
+      await runInDependencyFolder('http', async (folderPath) =>
       {
-        return store.runInProjectWorkFolder({
-          ...params,
-          run: () => Promise.resolve({ success: true, value: null }),
-        });
-      },
-    });
+        const refused = await runInDependencyFolder('http', () => Promise.resolve({ success: true, value: null }));
+        const beside = await runInDependencyFolder('http_2', () => Promise.resolve({ success: true, value: null }));
 
-    expect(getSpecError(outcome).message).toContain(
-      'Another `bell build --target aarch64-darwin` works on this project',
+        expect(getSpecError(refused).message).toBe(
+          `Another \`bell run --package http\` works on this project, the process ${process.pid}.`,
+        );
+        expect(beside).toEqual({ success: true, value: null });
+
+        return { success: true, value: folderPath };
+      }),
     );
+    const [recordName] = await readdir(join(testFolderPath, 'store', '.work'));
+
+    expect(workFolderPath).toBe(join(testFolderPath, 'store', '.work', recordName ?? '', 'dependency-build', 'http'));
+    expect(await readdir(dirname(workFolderPath))).toEqual(['http', 'http_2']);
   });
 
   it('runs two commands of one project side by side', async () =>
@@ -691,13 +708,15 @@ describe('the work folders of a project', () =>
 
     const outcome = await store.runInProjectWorkFolder({
       projectFolderPath: projectFolderPath,
-      name: 'build',
+      folderName: 'build',
+      holderText: 'bell build',
       commandText: 'bell build',
       run: () =>
       {
         return store.runInProjectWorkFolder({
           projectFolderPath: projectFolderPath,
-          name: 'prove',
+          folderName: 'prove',
+          holderText: 'bell prove',
           commandText: 'bell prove',
           run: () => Promise.resolve({ success: true, value: 'proved beside the build' }),
         });
@@ -716,7 +735,8 @@ describe('the work folders of a project', () =>
     expect(
       await store.runInProjectWorkFolder({
         projectFolderPath: projectFolderPath,
-        name: 'build',
+        folderName: 'build',
+        holderText: 'bell build',
         commandText: 'bell build',
         run: () => Promise.resolve({ success: false, error: failure }),
       }),
@@ -724,7 +744,8 @@ describe('the work folders of a project', () =>
     await expect(
       store.runInProjectWorkFolder({
         projectFolderPath: projectFolderPath,
-        name: 'build',
+        folderName: 'build',
+        holderText: 'bell build',
         commandText: 'bell build',
         run: () => Promise.reject(new Error('a bug')),
       }),
@@ -742,6 +763,7 @@ describe('the work folders of a project', () =>
     const keptWorkFolderPath = await createWorkFolder(await createProjectFolder('kept'), 'build');
 
     await writeFile(join(await createWorkFolder(projectFolderPath, 'prove'), 'record'), 'of a run');
+    await writeFile(join(await createWorkFolder(projectFolderPath, 'dependency-build/http'), 'record'), 'of a run');
     await rm(projectFolderPath, { recursive: true });
 
     const goneProject = getSpecValue(await store.loadLinkedProjects()).find((project) => project.kind === 'gone');

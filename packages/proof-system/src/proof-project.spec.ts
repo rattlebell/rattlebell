@@ -184,12 +184,14 @@ describe('buildProofProject', () =>
       title: 'a program beside a root program of its name is a fault',
       root: 'src/main.rt',
       faults: ['src/main.rt and bins/app are both the program app, and each needs a name of its own'],
+      rootProgramName: 'app',
       programNames: ['app', 'serve', 'app'],
     },
     {
       title: 'a program beside a library of its name is none',
       root: 'src/lib.rt',
       faults: [],
+      rootProgramName: null,
       programNames: ['serve', 'app'],
     },
   ])('says that $title, before the build as well as for it', (testCase) =>
@@ -210,6 +212,7 @@ describe('buildProofProject', () =>
     expect(result.project.programs).toEqual({ found: programs.found, faults: testCase.faults });
     expect(listProgramNames(result.project)).toEqual(testCase.programNames);
     expect(namePackagePrograms({ manifest: rootPackage.manifest, programs: programs })).toEqual({
+      rootProgramName: testCase.rootProgramName,
       programNames: testCase.programNames,
       programs: result.project.programs,
     });

@@ -113,6 +113,8 @@ const joinProgramNames = (rootProgramName: ProgramName | null, programs: Package
 };
 
 type NamedPackagePrograms = {
+  // The one of the root file; null for a library.
+  rootProgramName: ProgramName | null;
   // Every program, the one of the root file first.
   programNames: ProgramName[];
   // Those below bins/, with every fault a build of the package ends with.
@@ -134,7 +136,11 @@ export const namePackagePrograms = (params: {
     programs: params.programs,
   });
 
-  return { programNames: joinProgramNames(rootProgramName, programs), programs: programs };
+  return {
+    rootProgramName: rootProgramName,
+    programNames: joinProgramNames(rootProgramName, programs),
+    programs: programs,
+  };
 };
 
 // Each program of the root, the one of its root file first.

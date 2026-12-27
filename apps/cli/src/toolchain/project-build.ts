@@ -1,6 +1,7 @@
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { ProgramName } from '@rattlebell/contract/names';
+import type { PackageName, ProgramName } from '@rattlebell/contract/names';
+import type { Version } from '@rattlebell/contract/versions';
 import type {
   BuildMode,
   BuildOutcome,
@@ -10,7 +11,6 @@ import type {
 } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
-import type { ProjectWorkFolderName } from '../lib/store.ts';
 import type { BuildCommand, BuildVariant } from '../resolve/build-command.ts';
 import type { CompilerRun, OpenedBuildRun } from './project-run.ts';
 
@@ -18,10 +18,15 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 
 import { collectEachResult } from '@rattlebell/contract/errors';
-import { formatPackageDisplayName, getRootProgramName } from '@rattlebell/contract/names';
+import {
+  formatPackageDisplayName,
+  formatPackageVersionDisplayName,
+  getRootProgramName,
+} from '@rattlebell/contract/names';
 
 import { attemptFileSystemCall, createProjectFolder, replaceFileWhole } from '../lib/file-system.ts';
 import { formatSourcePlace, indentFurtherLines } from '../resolve/answer-text.ts';
+import { buildNamedRunCommand, toBuildCall } from '../resolve/build-command.ts';
 
 type ProjectProgram = {
   name: ProgramName;
@@ -42,27 +47,30 @@ const outputFolderPathsByMode = {
   release: '.rattlebell/release',
 } as const satisfies Record<BuildMode, string>;
 
-type TargetFolders = {
-  // Below the one of the mode.
-  outputSubfolderPath: string;
-  // Of both modes: the proof system keeps what each one compiled in a folder of its own there.
-  workFolderName: ProjectWorkFolderName;
+type TargetFolderEndings = {
+  // Behind the output folder of the mode.
+  outputFolder: string;
+  // Behind the start of the work folder, which both modes share: the proof system keeps what each one compiled in a
+  // folder of its own there.
+  workFolder: string;
 };
 
-// Each target has its own, so a build for one leaves the programs of the other. No program is named like the folder for
-// a Mac, since the name of a program holds no hyphen.
+// Each target has its own, so a build for one leaves the programs of the other. No program is named like a folder that
+// stands beside it, for a Mac or for the dependencies, since the name of a program holds no hyphen.
 const foldersByTarget = {
-  'x86_64-linux': { outputSubfolderPath: '', workFolderName: 'build' },
-  'aarch64-darwin': { outputSubfolderPath: '/aarch64-darwin', workFolderName: 'build-aarch64-darwin' },
-} as const satisfies Record<CompilerTarget, TargetFolders>;
+  'x86_64-linux': { outputFolder: '', workFolder: '' },
+  'aarch64-darwin': { outputFolder: '/aarch64-darwin', workFolder: '-aarch64-darwin' },
+} as const satisfies Record<CompilerTarget, TargetFolderEndings>;
+
+const DEPENDENCY_PROGRAMS_FOLDER_NAME = 'dependency-programs';
 
 // Relative to the folder of the project.
 const getOutputFolderPath = (variant: BuildVariant): string =>
 {
-  return `${outputFolderPathsByMode[variant.mode]}${foldersByTarget[variant.target].outputSubfolderPath}`;
+  return `${outputFolderPathsByMode[variant.mode]}${foldersByTarget[variant.target].outputFolder}`;
 };
 
-// The path of a program of a build relative to the folder of the project.
+// The path of a program of the project itself, relative to its folder.
 export const getProgramRelativePath = (programPath: string, variant: BuildVariant): string =>
 {
   return `${getOutputFolderPath(variant)}/${basename(programPath)}`;
@@ -91,6 +99,71 @@ export const buildProjectSourcesTexts = (command: BuildCommand): SourcesTexts =>
     sourcesText: 'the sources of the project',
     rejectedFix:
       `Fix each error at the place it names, or, in an installed package, install another version of it, then run \`${command.text}\` again.`,
+  };
+};
+
+// A version of the registry cannot be mended in place, and a path dependency has no other version to install.
+const buildDependencySourcesTexts = (params: {
+  name: PackageName;
+  version: Version;
+  command: BuildCommand;
+}): SourcesTexts =>
+{
+  return {
+    sourcesText: `the source of ${formatPackageVersionDisplayName(params.name, params.version)}`,
+    rejectedFix: `Install another version of ${
+      formatPackageDisplayName(params.name)
+    }, or, where it is a path dependency, fix each error at the place it names, then run \`${params.command.text}\` again.`,
+  };
+};
+
+// Whose programs a build of a project makes, and where they and the work on them go.
+export type BuildSubject = SourcesTexts & {
+  // The root of the run.
+  packageName: PackageName;
+  // Below the output folder of the variant, each step behind a slash; empty for that folder itself.
+  outputSubfolderPath: string;
+  // Below the work folders the store keeps for the project.
+  workFolderName: string;
+  // What project-busy names as the holder of that folder, the same for both modes, which share it.
+  holderText: string;
+};
+
+export const buildProjectSubject = (params: {
+  name: PackageName;
+  command: BuildCommand;
+}): BuildSubject =>
+{
+  const { target } = params.command;
+
+  return {
+    ...buildProjectSourcesTexts(params.command),
+    packageName: params.name,
+    outputSubfolderPath: '',
+    workFolderName: `build${foldersByTarget[target].workFolder}`,
+    holderText: `bell ${toBuildCall('build', { mode: 'development', target: target })}`,
+  };
+};
+
+export const buildDependencySubject = (params: {
+  name: PackageName;
+  // As installed.
+  version: Version;
+  command: BuildCommand;
+}): BuildSubject =>
+{
+  const { target } = params.command;
+  const holder = buildNamedRunCommand(
+    { mode: 'development', target: target },
+    ['--package', formatPackageDisplayName(params.name)],
+  );
+
+  return {
+    ...buildDependencySourcesTexts(params),
+    packageName: params.name,
+    outputSubfolderPath: `/${DEPENDENCY_PROGRAMS_FOLDER_NAME}/${params.name}`,
+    workFolderName: `dependency-build${foldersByTarget[target].workFolder}/${params.name}`,
+    holderText: holder.text,
   };
 };
 
@@ -149,13 +222,17 @@ export const buildPrograms = async (
 };
 
 // The program of the root file keeps the whole name of its package, so no program below bins/ can take its place.
-const getProgramFileName = (opened: OpenedBuildRun, programName: ProgramName): string =>
+const getProgramFileName = (params: {
+  opened: OpenedBuildRun;
+  subject: BuildSubject;
+  programName: ProgramName;
+}): string =>
 {
-  const packageName = opened.project.manifest.name;
-  const isRootProgram = opened.run.project.crates.at(-1)?.kind === 'program'
-    && programName === getRootProgramName(packageName);
+  const { packageName } = params.subject;
+  const isRootProgram = params.opened.run.project.crates.at(-1)?.kind === 'program'
+    && params.programName === getRootProgramName(packageName);
 
-  return isRootProgram ? packageName : programName;
+  return isRootProgram ? packageName : params.programName;
 };
 
 // A machine or a toolchain can refuse the release build of a project that builds for development, such as a machine
@@ -185,6 +262,7 @@ const saveProgram = async (builtFilePath: string, programPath: string): Promise<
 const buildInWorkFolder = async (params: {
   opened: OpenedBuildRun;
   command: BuildCommand;
+  subject: BuildSubject;
   workFolderPath: string;
   outputFolderPath: string;
 }): Promise<BellResult<ProjectBuild>> =>
@@ -194,7 +272,8 @@ const buildInWorkFolder = async (params: {
     run: params.opened.run,
     mode: params.command.mode,
     workFolderPath: params.workFolderPath,
-    ...buildProjectSourcesTexts(params.command),
+    sourcesText: params.subject.sourcesText,
+    rejectedFix: params.subject.rejectedFix,
     failedBuildFix: failedBuildFixesByMode[params.command.mode],
   });
 
@@ -207,7 +286,8 @@ const buildInWorkFolder = async (params: {
     built.value.programs,
     async ({ name, filePath }): Promise<BellResult<ProjectProgram>> =>
     {
-      const programPath = `${params.outputFolderPath}/${getProgramFileName(params.opened, name)}`;
+      const fileName = getProgramFileName({ opened: params.opened, subject: params.subject, programName: name });
+      const programPath = `${params.outputFolderPath}/${fileName}`;
       const saved = await saveProgram(filePath, programPath);
 
       return saved.success ? { success: true, value: { name: name, path: programPath } } : saved;
@@ -219,15 +299,20 @@ const buildInWorkFolder = async (params: {
     : programs;
 };
 
-// Builds the project of the run in the work folder the store keeps for it, and puts its programs into the project.
+// Builds the subject in the work folder the store keeps for it, and puts its programs into the project.
 export const buildOpenedProject = async (params: {
+  // Its run has the package of the subject as the root.
   opened: OpenedBuildRun;
   context: CommandContext;
   command: BuildCommand;
+  // Built for this command.
+  subject: BuildSubject;
 }): Promise<BellResult<ProjectBuild>> =>
 {
   const { project } = params.opened;
-  const outputFolderPath = `${project.folderPath}/${getOutputFolderPath(params.command)}`;
+  const outputFolderPath = `${project.folderPath}/${
+    getOutputFolderPath(params.command)
+  }${params.subject.outputSubfolderPath}`;
   const outputFolder = await createProjectFolder({
     projectFolderPath: project.folderPath,
     folderPath: outputFolderPath,
@@ -240,19 +325,21 @@ export const buildOpenedProject = async (params: {
 
   return params.context.store.runInProjectWorkFolder({
     projectFolderPath: project.folderPath,
-    name: foldersByTarget[params.command.target].workFolderName,
+    folderName: params.subject.workFolderName,
+    holderText: params.subject.holderText,
     commandText: params.command.text,
     run: (workFolderPath) =>
     {
       params.context.report({
         kind: 'activity',
-        label: `Compiling ${formatPackageDisplayName(project.manifest.name)} for ${params.command.mode}`,
+        label: `Compiling ${formatPackageDisplayName(params.subject.packageName)} for ${params.command.mode}`,
         progress: null,
       });
 
       return buildInWorkFolder({
         opened: params.opened,
         command: params.command,
+        subject: params.subject,
         workFolderPath: workFolderPath,
         outputFolderPath: outputFolderPath,
       });

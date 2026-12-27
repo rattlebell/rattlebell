@@ -119,7 +119,14 @@ describe('proveCommand', () =>
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
 
     expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
-    expect(outcomesMeanwhile).toMatchObject([{ success: false, error: { code: 'project-busy' } }]);
+    expect(outcomesMeanwhile).toMatchObject([{
+      success: false,
+      error: {
+        code: 'project-busy',
+        message: `Another \`bell prove\` works on this project, the process ${process.pid}.`,
+        fix: expect.stringContaining('then run `bell prove` again') as unknown,
+      },
+    }]);
     expect(recordTexts).toEqual(['of run 1']);
     expect(await readdir(project.projectFolderPath)).toEqual([]);
 

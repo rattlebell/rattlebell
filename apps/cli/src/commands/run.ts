@@ -12,7 +12,7 @@ import { listProgramNames } from '@rattlebell/proof-system/proof-project';
 import { parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
 import { chooseProgram } from '../resolve/program-choice.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
-import { buildOpenedProject } from '../toolchain/project-build.ts';
+import { buildOpenedProject, buildProjectSubject } from '../toolchain/project-build.ts';
 import { openBuildRun } from '../toolchain/project-run.ts';
 
 export type RunResult = {
@@ -93,7 +93,12 @@ export const runCommand: Command<'run', RunResult> = {
       return programName;
     }
 
-    const build = await buildOpenedProject({ opened: opened.value, context: context, command: command });
+    const build = await buildOpenedProject({
+      opened: opened.value,
+      context: context,
+      command: command,
+      subject: buildProjectSubject({ name: project.manifest.name, command: command }),
+    });
 
     if (!build.success)
     {
