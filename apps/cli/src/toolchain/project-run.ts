@@ -10,8 +10,10 @@ import type {
 } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
+import type { InstalledCrates } from '../lib/crate-manifests.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
+import type { DependencyPrograms } from '../resolve/run-choice.ts';
 import type { CompilerCommandText, CompilerRoute, ProgramRoute } from './host.ts';
 import type { ToolchainInstallParams } from './project-toolchain.ts';
 
@@ -25,7 +27,7 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import { formatTargetOption } from '../resolve/build-target.ts';
 import { formatInstallFix } from '../resolve/installed-packages.ts';
-import { buildInstalledProofProject } from '../resolve/proof-project.ts';
+import { buildDependencyProofProject, buildInstalledProofProject } from '../resolve/proof-project.ts';
 import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { compilerImage } from './compiler-image.ts';
 import { DOCKER_PROBE_TIMEOUT_MS, findDockerFault, findMissingImageFault, openDockerDesktop } from './docker/client.ts';
@@ -332,6 +334,32 @@ export const openCompilerRun = async <TToolchain extends InstalledToolchain>(
   };
 };
 
+// What a run compiles, and the installed project it belongs to.
+type InstalledRunProject = {
+  installed: InstalledCrates;
+  proofProject: ProofProject;
+};
+
+// The nearest project upward as the root of a run; it ends with not-installed where the last install is stale.
+export const loadInstalledRunProject = async (
+  startFolderPath: string,
+  commandText: CompilerCommandText,
+): Promise<BellResult<InstalledRunProject>> =>
+{
+  const installed = await loadInstalledCrates(startFolderPath, commandText);
+
+  if (!installed.success)
+  {
+    return installed;
+  }
+
+  const proofProject = buildInstalledProofProject(installed.value, commandText);
+
+  return proofProject.success
+    ? { success: true, value: { installed: installed.value, proofProject: proofProject.value } }
+    : proofProject;
+};
+
 // One order for every command that runs the compiler, so the same fault comes first in each, and nothing is downloaded
 // before every refusal the project and the machine decide alone.
 const openRun = async <TToolchain extends InstalledToolchain>(
@@ -355,22 +383,16 @@ const openRun = async <TToolchain extends InstalledToolchain>(
     return { success: false, error: macHostFault };
   }
 
-  const installed = await loadInstalledCrates(params.context.cwd, params.commandText);
+  const runProject = await loadInstalledRunProject(params.context.cwd, params.commandText);
 
-  if (!installed.success)
+  if (!runProject.success)
   {
-    return installed;
+    return runProject;
   }
 
-  const { project } = installed.value;
-  const proofProject = buildInstalledProofProject(installed.value, params.commandText);
-
-  if (!proofProject.success)
-  {
-    return proofProject;
-  }
-
-  const locked = findPinnedToolchain(installed.value, params);
+  const { installed, proofProject } = runProject.value;
+  const { project } = installed;
+  const locked = findPinnedToolchain(installed, params);
 
   if (!locked.success)
   {
@@ -396,7 +418,7 @@ const openRun = async <TToolchain extends InstalledToolchain>(
     commandText: params.commandText,
     route: route.value,
     toolchain: locked.value,
-    project: proofProject.value,
+    project: proofProject,
     loadToolchain: (install) => params.loadToolchain(install, project.folderPath),
   });
 
@@ -447,7 +469,11 @@ const readyStoredRoute = async (
 
 export const openBuildRun = async (params: TargetedRunParams): Promise<BellResult<OpenedBuildRun>> =>
 {
-  return openRun({ ...params, readyRoute: keepMachineRoute, loadToolchain: installBuildToolchain });
+  return openRun({
+    ...params,
+    readyRoute: keepMachineRoute,
+    loadToolchain: installBuildToolchain,
+  });
 };
 
 // As openBuildRun, for a command that downloads nothing: what is not on this machine ends it.
@@ -474,6 +500,30 @@ export const openStoredBuildRun = async (params: TargetedRunParams): Promise<Bel
       });
     },
   });
+};
+
+// As openStoredBuildRun, with a direct dependency of the project as the root.
+export const openStoredDependencyRun = async (
+  params: TargetedRunParams & { dependency: DependencyPrograms; },
+): Promise<BellResult<OpenedBuildRun>> =>
+{
+  const opened = await openStoredBuildRun(params);
+
+  if (!opened.success)
+  {
+    return opened;
+  }
+
+  return {
+    success: true,
+    value: {
+      ...opened.value,
+      run: {
+        ...opened.value.run,
+        project: buildDependencyProofProject(opened.value.run.project, params.dependency),
+      },
+    },
+  };
 };
 
 export const openProofRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>

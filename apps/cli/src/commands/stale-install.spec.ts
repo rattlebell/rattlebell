@@ -1,65 +1,28 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { BellResult } from '@rattlebell/contract/errors';
-
-import type { CommandContext } from '../command.ts';
-
-import { getSpecError } from '../testing/bell-result.ts';
+import { runSpecBellInContext } from '../testing/command-run.ts';
 import { specAppLockfile, specPulledAppLockfile } from '../testing/project-crates.ts';
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
-import { buildCommand } from './build.ts';
-import { checkCommand } from './check.ts';
-import { proveCommand } from './prove.ts';
-import { runCommand } from './run.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
-type CompilingCommand = {
-  commandLine: string;
-  run: (context: CommandContext) => Promise<BellResult<unknown>>;
-};
-
-const compilingCommands: CompilingCommand[] = [
-  {
-    commandLine: 'bell build --release',
-    run: (context) => buildCommand.run({ options: { release: true, target: null }, positionals: [] }, context),
-  },
-  {
-    commandLine: 'bell check',
-    run: (context) => checkCommand.run({ options: { timeout: null }, positionals: [] }, context),
-  },
-  {
-    commandLine: 'bell prove',
-    run: (context) => proveCommand.run({ options: { 'default-tactic': false }, positionals: [] }, context),
-  },
-  {
-    commandLine: 'bell run',
-    run: (context) =>
-    {
-      return runCommand.run(
-        { options: { release: false, bin: null, target: null }, positionals: [], programArguments: [] },
-        context,
-      );
-    },
-  },
-  {
-    commandLine: 'bell run app',
-    run: (context) =>
-    {
-      return runCommand.run(
-        { options: { release: false, bin: null, target: null }, positionals: ['app'], programArguments: [] },
-        context,
-      );
-    },
-  },
+const compilingCommandLines = [
+  'bell build --release',
+  'bell check',
+  'bell prove',
+  'bell run',
+  'bell run app',
+  // Nobody has the name, so the search in the dependencies meets the package first.
+  'bell run migrate',
+  'bell run --package geometry serve',
 ];
 
 describe('a command that compiles the installed packages', () =>
 {
-  it.each(compilingCommands)(
-    'stops $commandLine at an installed package the lockfile does not lock, before it starts the proof system',
-    async (command) =>
+  it.each(compilingCommandLines)(
+    'stops %s at an installed package the lockfile does not lock, before it starts the proof system',
+    async (commandLine) =>
     {
       const proofSystem = createSpecProofSystem({});
       const project = await setUpSpecCompilerProject({
@@ -68,10 +31,15 @@ describe('a command that compiles the installed packages', () =>
         installedLockfile: specAppLockfile,
       });
 
-      expect(getSpecError(await command.run(project.context))).toEqual({
-        code: 'not-installed',
-        message: 'rattlebell.lock locks packages the project does not hold: geometry 1.2.0 (installed: 1.0.0).',
-        fix: `Run \`bell install\` in ${project.projectFolderPath}, then run \`${command.commandLine}\` again.`,
+      const run = await runSpecBellInContext(project.context, ['--json', ...commandLine.split(' ').slice(1)]);
+
+      expect(JSON.parse(run.stdout)).toEqual({
+        ok: false,
+        error: {
+          code: 'not-installed',
+          message: 'rattlebell.lock locks packages the project does not hold: geometry 1.2.0 (installed: 1.0.0).',
+          fix: `Run \`bell install\` in ${project.projectFolderPath}, then run \`${commandLine}\` again.`,
+        },
       });
       expect(proofSystem.starts).toEqual([]);
     },

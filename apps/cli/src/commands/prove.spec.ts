@@ -10,6 +10,8 @@ import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { ProveResult } from './prove.ts';
 
+import { getRootCrate } from '@rattlebell/proof-system/proof-project';
+
 import { getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
@@ -120,7 +122,14 @@ describe('proveCommand', () =>
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
 
     expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
-    expect(outcomesMeanwhile).toMatchObject([{ success: false, error: { code: 'project-busy' } }]);
+    expect(outcomesMeanwhile).toMatchObject([{
+      success: false,
+      error: {
+        code: 'project-busy',
+        message: `Another \`bell prove\` works on this project, the process ${process.pid}.`,
+        fix: expect.stringContaining('then run `bell prove` again') as unknown,
+      },
+    }]);
     expect(recordTexts).toEqual(['of run 1']);
     expect(await readdir(project.projectFolderPath)).toEqual(['.rattlebell']);
     expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
@@ -136,8 +145,7 @@ describe('proveCommand', () =>
     const proofSystem = createSpecProofSystem({
       proveProject: async (run) =>
       {
-        const root = run.project.crates.at(-1);
-        writtenTexts.push(await readFile(join(root?.folderPath ?? '', PROOFS_ROOT_PATH), 'utf8'));
+        writtenTexts.push(await readFile(join(getRootCrate(run.project).folderPath, PROOFS_ROOT_PATH), 'utf8'));
 
         return { success: true, value: { crates: buildCrateAnswers(specAcceptedAnswer, specAcceptedAnswer) } };
       },

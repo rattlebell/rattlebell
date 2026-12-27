@@ -5,11 +5,12 @@ import type { Project } from '../lib/project.ts';
 
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
+import { packageNameSchema } from '@rattlebell/contract/names';
 import { integritySchema } from '@rattlebell/contract/versions';
 import { vi } from 'vitest';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
-import { loadInstalledManifest, loadProject } from '../lib/project.ts';
+import { loadInstalledManifest, loadPathManifest, loadProject } from '../lib/project.ts';
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { SPEC_PIN, specLockedMacBuild, specLockedRelease } from './compiler-release.ts';
 
@@ -59,18 +60,17 @@ export const specAppManifest = buildSpecCrateManifest({
 
 export const specGeometryManifest = buildSpecCrateManifest({ name: 'geometry', root: 'src/lib.rt' });
 
-// The lockfile of the spec project app, which locks specLockedRelease.
-export const specAppLockfile: LockfileFormat2 = lockfileFormat2Schema.parse({
-  formatVersion: 2,
-  toolchain: specLockedRelease,
-  packages: { geometry: buildSpecRegistryEntry([]) },
-});
+// The lockfile of a spec project that locks specLockedRelease, with lock entries in the input form of the schema.
+export const buildSpecAppLockfile = (packages: Record<string, unknown>): LockfileFormat2 =>
+{
+  return lockfileFormat2Schema.parse({ formatVersion: 2, toolchain: specLockedRelease, packages: packages });
+};
+
+// The one of the spec project app.
+export const specAppLockfile = buildSpecAppLockfile({ geometry: buildSpecRegistryEntry([]) });
 
 // The same after a pull that moved geometry to a later version.
-export const specPulledAppLockfile: LockfileFormat2 = lockfileFormat2Schema.parse({
-  ...specAppLockfile,
-  packages: { geometry: buildSpecRegistryEntry([], '1.2.0') },
-});
+export const specPulledAppLockfile = buildSpecAppLockfile({ geometry: buildSpecRegistryEntry([], '1.2.0') });
 
 // The same once the project asked for the toolchain of a Mac.
 export const specAppMacLockfile: LockfileFormat2 = {
@@ -86,9 +86,30 @@ export const arrangeSpecInstalledProject = (params: {
   projectFolderPath: string;
   projectManifest: ProjectManifest;
   lockfile: LockfileFormat2;
+  // Of the crates its links lead to, by the name of the link, which is the one in the lockfile.
+  crateManifests: Record<string, ProjectManifest>;
 }): void =>
 {
-  const geometryFolderPath = buildCrateLinkFolderPath(params.projectFolderPath, specGeometryManifest.name);
+  const manifestsByFolderPath = new Map(
+    Object.entries(params.crateManifests).map(([name, manifest]) =>
+    {
+      return [buildCrateLinkFolderPath(params.projectFolderPath, packageNameSchema.parse(name)), manifest] as const;
+    }),
+  );
+  const loadCrateManifest = (folderPath: string): ReturnType<typeof loadInstalledManifest> =>
+  {
+    const manifest = manifestsByFolderPath.get(folderPath);
+
+    if (manifest !== undefined)
+    {
+      return Promise.resolve({ success: true, value: manifest });
+    }
+
+    return Promise.resolve({
+      success: false,
+      error: { code: 'manifest-not-found', message: `No manifest in ${folderPath}.`, fix: 'Run bell init.' },
+    });
+  };
 
   const project: Project = { folderPath: params.projectFolderPath, manifest: params.projectManifest };
 
@@ -97,16 +118,6 @@ export const arrangeSpecInstalledProject = (params: {
     success: true,
     value: { project: project, lockfile: params.lockfile },
   });
-  vi.mocked(loadInstalledManifest).mockImplementation((folderPath) =>
-  {
-    if (folderPath === geometryFolderPath)
-    {
-      return Promise.resolve({ success: true, value: specGeometryManifest });
-    }
-
-    return Promise.resolve({
-      success: false,
-      error: { code: 'manifest-not-found', message: `No manifest in ${folderPath}.`, fix: 'Run bell init.' },
-    });
-  });
+  vi.mocked(loadInstalledManifest).mockImplementation(loadCrateManifest);
+  vi.mocked(loadPathManifest).mockImplementation(loadCrateManifest);
 };

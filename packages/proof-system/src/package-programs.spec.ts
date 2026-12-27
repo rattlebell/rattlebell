@@ -85,6 +85,27 @@ describe('loadPackagePrograms', () =>
     });
   });
 
+  // A terminal shows the faults, and the raw characters would steer it or reorder the text.
+  it('writes each control and each direction character of a name as its escape', async () =>
+  {
+    const folderPath = await createSpecPackage([
+      'bins/a\u009B2J\u202Eb/src/main.rt',
+      'bins/c\u009B2J\u202E\u007Fd.rt',
+    ]);
+
+    await symlink('nowhere', join(folderPath, 'bins', 'e\u009B2J\u202Ef'));
+
+    const { found, faults } = await loadPackagePrograms(folderPath);
+
+    expect(found).toEqual([]);
+    expect(faults).toEqual([
+      expect.stringContaining(String.raw`the folder "bins/a\u009b2J\u202eb" names no program`),
+      expect.stringContaining(String.raw`"bins/c\u009b2J\u202e\u007fd.rt" belongs to no program`),
+      expect.stringContaining(String.raw`"bins/e\u009b2J\u202ef" is a link`),
+    ]);
+    expect(faults.join('')).not.toMatch(/[\p{Cc}\P{ASCII}]/u);
+  });
+
   it('follows no link, and names each one as a fault', async () =>
   {
     const outsideFolderPath = await createSpecPackage(['serve/src/main.rt']);

@@ -3,12 +3,14 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import type { InstalledCrates } from '../lib/crate-manifests.ts';
+import type { DependencyPrograms } from './run-choice.ts';
 
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { listSortedPackageEntries } from '@rattlebell/contract/names';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
+import { collectReachableNames } from '../lib/locked-packages.ts';
 import { buildCrateLinkFolderPath } from './crate-links.ts';
 import { buildNotInstalledError } from './installed-packages.ts';
 
@@ -75,4 +77,22 @@ export const buildInstalledProofProject = (
       };
     }
   }
+};
+
+// The part of the project below a dependency, with that one as the root: it stays the last of its part, since nothing it
+// depends on depends on it.
+export const buildDependencyProofProject = (
+  project: ProofProject,
+  dependency: Pick<DependencyPrograms, 'name' | 'programs'>,
+): ProofProject =>
+{
+  const reachedNames = collectReachableNames({
+    startNames: [dependency.name],
+    getNextNames: (name) => project.crates.find((crate) => crate.name === name)?.dependencyNames ?? [],
+  });
+
+  return {
+    crates: project.crates.filter((crate) => reachedNames.has(crate.name)),
+    programs: dependency.programs,
+  };
 };

@@ -342,8 +342,9 @@ export const commandCatalogue = {
   run: {
     group: 'project',
     alias: null,
-    summary: 'Run a script of rattlebell.json, or build the project and run one of its programs.',
-    usage: 'bell run [--release] [--bin <program>] [--target <target>] [<name> [<argument>...] | -- <argument>...]',
+    summary: 'Run a script of rattlebell.json, or build and run a program of the project or of a direct dependency.',
+    usage:
+      'bell run [--release] [--bin <program>] [--package <package>] [--target <target>] [<name> [<argument>...] | -- <argument>...]',
     options: {
       release: {
         type: 'boolean',
@@ -357,6 +358,13 @@ export const commandCatalogue = {
         description:
           'Run this program of the project, by the name of its folder below bins/, also where a script has that name. It takes no name beside it. Without both, bell run starts the only program, or among several the one named like the package.',
       },
+      package: {
+        type: 'string',
+        default: null,
+        valueName: 'package',
+        description:
+          'Look for the name in this direct dependency alone, such as @acme/http, also where a script, a program of the project, or another dependency has it.',
+      },
       target: {
         type: 'string',
         default: null,
@@ -369,7 +377,7 @@ export const commandCatalogue = {
     programArgumentsStart: 'first-argument-or-separator',
     guide: runningGuide,
     note:
-      'The name is a script of rattlebell.json or a program of the project, and the script comes first; it takes neither --release nor --target. Everything after the name, or after a -- in its place, reaches the script or the program unread, also --help and --json. With a name, bell run downloads nothing, so a toolchain that is not installed ends it. It exits with the status of what it started, 128 plus the number of the signal where one ended it, and with 1 when nothing started.',
+      'The name is a script of rattlebell.json, a program of the project, or a program of a direct dependency, and the first of them that has it wins. A script takes neither --release nor --target. A program of a dependency is built on this machine from its installed source, and is not the file the registry proved. Everything after the name, or after a -- in its place, reaches the script or the program unread, also --help and --json. With a name, bell run downloads nothing, so a toolchain that is not installed ends it. It exits with the status of what it started, 128 plus the number of the signal where one ended it, and with 1 when nothing started.',
   },
   check: {
     group: 'project',

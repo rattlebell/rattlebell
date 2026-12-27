@@ -62,10 +62,10 @@ These codes come from [bell x](/docs/published-programs), which runs a program o
 
 ## Errors of a run by name
 
-These codes come from [bell run](/docs/running), which starts a script or a program of the project:
+These codes come from [bell run](/docs/running), which starts a script, a program of the project, or a program of a dependency:
 
-- `program-not-found`: `bell run <name>` finds neither a script nor a program of the project with the name. The message lists the names there are. The fix names the closest one, where one is close, and `bell x <name>` for a published package.
-- `invalid-request`: the call contradicts itself or starts nothing. `--bin` stands beside a name, `--release` or `--target` stands beside the name of a script, or a [script](/docs/running#scripts) calls itself, where the message names the chain. Without a name, the project has no program, or several and none named like the package.
+- `program-not-found`: `bell run <name>` finds no script, no program of the project, and no [program of a direct dependency](/docs/running#a-program-of-a-dependency) with the name. The message lists the names there are, and what is broken below `bins/` of a dependency. The fix names the closest one, where one is close, and `bell x <name>` for a published package. With `--package`, the package is no direct dependency, or it has no program of the name.
+- `invalid-request`: the call contradicts itself or starts nothing. `--bin` stands beside a name, `--package` stands without one, `--release` or `--target` stands beside the name of a script, two dependencies have a program of the name, where the fix names the call with `--package` for each, or a [script](/docs/running#scripts) calls itself, where the message names the chain. Without a name, the project has no program, or several and none named like the package.
 - `invalid-manifest`: the key [scripts](/docs/manifest#scripts) of `rattlebell.json` holds a name or a command it does not take. Every command that reads the manifest ends so.
 
 A missing toolchain or a missing image ends a run by name too; see `toolchain-not-installed` and `docker-run-failed` in [Toolchain errors](#toolchain-errors).
@@ -88,7 +88,7 @@ These codes come from `bell add -g`, `bell update -g`, and `bell remove -g`:
 
 This code comes from `bell build`, `bell run`, and `bell prove`:
 
-- `project-busy`: another build of `bell build` or `bell run` for the same target, with `--release` or without it, or for `bell prove` another `bell prove`, works on this project. A program `bell run` started keeps no build waiting. The message names its process, or says that it runs on another host or in another container. A build for each target and a proof keep [one work folder each per project](/docs/building#where-it-keeps-its-files) in the store and let one run at a time into it; the second one ends and leaves the work of the first alone. Two that start at the same moment may both end so. The fix is to wait for the other run. Where that run is gone and `bell` could not tell, such as one in a container that shares the home folder, delete the file the fix names.
+- `project-busy`: another build of `bell build` or `bell run` for the same target, with `--release` or without it, or for `bell prove` another `bell prove`, works on this project. For a [program of a dependency](/docs/running#a-program-of-a-dependency), it is another `bell run` that builds the programs of the same dependency for the same target. A program `bell run` started keeps no build waiting. The message names its process, or says that it runs on another host or in another container. A build for each target and a proof keep [one work folder each per project](/docs/building#where-it-keeps-its-files) in the store and let one run at a time into it; the second one ends and leaves the work of the first alone. Two that start at the same moment may both end so. The fix is to wait for the other run. Where that run is gone and `bell` could not tell, such as one in a container that shares the home folder, delete the file the fix names.
 
 ## Store errors
 
@@ -100,12 +100,13 @@ These codes come from an install into the store under `RATTLEBELL_HOME`, of a pa
 
 This code comes from [bell build](/docs/building#a-current-install), [bell run](/docs/running), [bell check](/docs/checking), and [bell prove](/docs/proving), which work with the installed packages:
 
-- `not-installed`: the project does not hold what `rattlebell.lock` locks. The fix is `bell install` in the folder of the project, then the same command again. No command installs by itself. The causes are:
+- `not-installed`: the project does not hold what `rattlebell.lock` locks. The fix is `bell install` in the folder of the project, then the same command again. No command installs by itself. `bell run <name>` ends so before it looks for the name [in the dependencies](/docs/running#a-program-of-a-dependency), also for a name that nothing has. The causes are:
   - The project has no `rattlebell.lock`. `bell why` and `bell outdated` end with this cause too.
   - A locked package is not installed, or another one stands in its place, such as after a pull without `bell install`. A package of the registry is compared by its version and its integrity, also one far below a direct dependency. A path dependency is compared by its folder and not by its version, so you can change its version without an install.
   - The folder of an installed package holds no `rattlebell.json`.
   - A package depends on one that `rattlebell.lock` does not hold.
   - `rattlebell.lock` holds a package that nothing in the project depends on any more.
+  - The `rattlebell.json` of an installed package gives it another name than `rattlebell.lock`. Only a `bell run <name>` that looks into the dependencies checks this.
 
 For a package that is not the locked one, the message names what the lockfile locks and, in parentheses, what is installed. It lists five packages and counts the rest:
 
@@ -129,6 +130,6 @@ These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/
 - `docker-not-found`: the machine runs the compiler in Docker and finds no `docker` on the `PATH`. The fix is to install Docker Desktop, or Docker Engine on Linux.
 - `docker-not-running`: the machine runs the compiler in Docker, and `docker version` reaches no engine. The fix is to start Docker Desktop or the engine; on Linux, a user outside the group `docker` may lack the right to reach it.
 - `docker-run-failed`: for `bell run`, `bell check`, or `bell prove`, `docker run` started no container, such as for an image it cannot download. What Docker printed stands before the error. The fix is to mend what it names. For `bell run` with [the name of a program](/docs/running#a-program-by-its-name), it also means that the image of the compiler is not on the machine, and the fix is `bell build`, which downloads it.
-- `build-failed`: the compiler rejects the sources of the project, and the message names each error with its package and its place. The code also stands for a run that something outside the sources stopped, such as Ctrl-C or a full disk, for a container Docker did not start for `bell build`, and for a machine or a toolchain that refuses the [release build](/docs/building#development-and-release) alone, such as a machine that limits the address space. The message then names what the compiler asks for, and the fix is to meet it, or to build without `--release`.
+- `build-failed`: the compiler rejects the sources of the project, and the message names each error with its package and its place. For a [program of a dependency](/docs/running#a-program-of-a-dependency), it rejects the source of that package or of one below it, or with `--package` something below its `bins/` is broken. The fix is another version of the package the error names, or, for a path dependency, to mend its source. The code also stands for a run that something outside the sources stopped, such as Ctrl-C or a full disk, for a container Docker did not start for `bell build`, and for a machine or a toolchain that refuses the [release build](/docs/building#development-and-release) alone, such as a machine that limits the address space. The message then names what the compiler asks for, and the fix is to meet it, or to build without `--release`.
 
 A package that is refused, undecided, or uncheckable is a result of `bell check`, not an error, and so is an open goal or a rejected source of `bell prove`; see [Checking](/docs/checking#the-four-answers) and [Proving](/docs/proving#exit-status).

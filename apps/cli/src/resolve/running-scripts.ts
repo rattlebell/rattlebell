@@ -6,7 +6,8 @@ import { parseJsonText } from '@rattlebell/contract/json-text';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { scriptNameSchema } from '@rattlebell/contract/names';
 
-// Set for each script, so a `bell run` in it knows the scripts it runs in, and whether SIGINT reaches it without them.
+// Set for each script, so a `bell run` in it knows the scripts it runs in, and whether something already sends SIGINT to
+// the process group of what that `bell run` starts, so that it does not pass the signal on a second time.
 export const RUNNING_SCRIPTS_VARIABLE = 'RATTLEBELL_RUNNING_SCRIPTS';
 
 const runningScriptSchema = z.object({

@@ -3,20 +3,26 @@ import type { ListedCheckAnswer, SourcePlace, UnprovedGoal } from '@rattlebell/c
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { formatCount } from '../lib/format-count.ts';
+import { removeUnseenCharacters, toOneLine } from './foreign-text.ts';
 
 type CauseOf<TState extends ListedCheckAnswer['state']> = NonNullable<
   Extract<ListedCheckAnswer, { state: TState; }>['cause']
 >;
 
+// The author of the source chose the path.
 export const formatSourcePlace = (place: SourcePlace): string =>
 {
-  return `${place.path}:${place.line}:${place.column}`;
+  return `${toOneLine(place.path)}:${place.line}:${place.column}`;
 };
 
-// Each further line of a message stands deeper than the line that names it, also where that one is indented itself.
-export const indentFurtherLines = (message: string): string =>
+// Each character some terminal starts a line at or goes back in one.
+const LINE_BREAK_EXPRESSION = /\r\n|[\n\v\f\r\u0085\u2028\u2029]/gu;
+
+// A message of the compiler or the prover, which quotes the source. Each further line stands deeper than the line that
+// names it, also where that one is indented itself.
+export const formatSourceMessage = (message: string): string =>
 {
-  return message.replaceAll('\n', '\n    ');
+  return removeUnseenCharacters(message).replaceAll(LINE_BREAK_EXPRESSION, '\n    ');
 };
 
 // What the proof of an accepted package takes on trust; null where it takes nothing, or for another answer.
@@ -43,7 +49,7 @@ export const formatTrust = (answer: ListedCheckAnswer): string | null =>
 
 const formatUnprovedGoal = (goal: UnprovedGoal): string =>
 {
-  return `${formatSourcePlace(goal.place)} in ${goal.functionName}: ${indentFurtherLines(goal.message)}`;
+  return `${formatSourcePlace(goal.place)} in ${goal.functionName}: ${formatSourceMessage(goal.message)}`;
 };
 
 // The goals of the answer without a proof; 0 for an answer of another cause.
@@ -81,7 +87,7 @@ const formatRefusedCause = (cause: CauseOf<'refused'>, goalCount: number): strin
     {
       const placeText = cause.place === null ? '' : ` at ${formatSourcePlace(cause.place)}`;
 
-      return `refused, since the compiler rejects its source${placeText}: ${indentFurtherLines(cause.message)}`;
+      return `refused, since the compiler rejects its source${placeText}: ${formatSourceMessage(cause.message)}`;
     }
     case 'dependency-refused':
       return `refused, since its dependency ${formatPackageVersionDisplayName(cause.name, cause.version)} is refused`;
@@ -97,7 +103,7 @@ const formatUndecidedCause = (cause: CauseOf<'undecided'>): string =>
         formatCount(cause.timeoutSeconds, 'second', 'seconds')
       } stopped the proof`;
     case 'no-verdict':
-      return `undecided, since the proof system ended without a verdict: ${indentFurtherLines(cause.message)}`;
+      return `undecided, since the proof system ended without a verdict: ${formatSourceMessage(cause.message)}`;
     case 'not-reached':
       return 'undecided, since the run ended at another package of the project before it decided this one';
   }

@@ -18,6 +18,7 @@ import {
   checkSiblingLinkTargets,
   claimArchivePath,
   createArchiveLedger,
+  formatAsciiJsonString,
   packageArchiveRules,
   parsePackedManifestText,
   parsePublishedManifestText,
@@ -34,6 +35,21 @@ const buildEntry = (entryPath: string, kind: ArchiveEntryKind, isExecutable = fa
     ? { ...header, kind: kind, targetPath: `${entryPath}.target` }
     : { ...header, kind: kind };
 };
+
+describe('formatAsciiJsonString', () =>
+{
+  it.each([
+    { title: 'a C0 control character', text: 'a\u001Bb', formatted: String.raw`"a\u001bb"` },
+    { title: 'the delete character', text: 'a\u007Fb', formatted: String.raw`"a\u007fb"` },
+    { title: 'a C1 control character', text: 'a\u009Bb', formatted: String.raw`"a\u009bb"` },
+    { title: 'a direction character', text: 'a\u202Eb', formatted: String.raw`"a\u202eb"` },
+    { title: 'a character beyond the BMP', text: 'a\u{1F600}b', formatted: String.raw`"a\ud83d\ude00b"` },
+  ])('writes $title as its escape, which JSON reads back', (testCase) =>
+  {
+    expect(formatAsciiJsonString(testCase.text)).toBe(testCase.formatted);
+    expect(JSON.parse(testCase.formatted)).toBe(testCase.text);
+  });
+});
 
 describe('checkArchiveEntry', () =>
 {

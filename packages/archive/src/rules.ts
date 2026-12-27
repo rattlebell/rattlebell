@@ -192,10 +192,11 @@ const escapeControlCharacters = (text: string): string =>
   return text.replace(/\p{Cc}/gu, (character) => toUnicodeEscapes(character));
 };
 
-// Two Unicode forms of one path look the same on screen, so each character beyond ASCII shows as its escape.
-const formatAsciiJsonString = (text: string): string =>
+// Two Unicode forms of one path look the same on screen, so each character beyond ASCII shows as its escape, and so does
+// U+007F, the one control character of ASCII that JSON leaves raw.
+export const formatAsciiJsonString = (text: string): string =>
 {
-  return JSON.stringify(text).replace(/\P{ASCII}/gu, (character) => toUnicodeEscapes(character));
+  return JSON.stringify(text).replace(/[\p{Cc}\P{ASCII}]/gu, (character) => toUnicodeEscapes(character));
 };
 
 const toPrintableRefusal = (refusal: ArchiveRefusal): ArchiveRefusal =>

@@ -4,7 +4,9 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { BellError } from '@rattlebell/contract/errors';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
+import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
@@ -13,9 +15,12 @@ import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-syst
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { getRootCrate, listProgramNames } from '@rattlebell/proof-system/proof-project';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadProject, saveManifest } from '../lib/project.ts';
+import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   listSpecProgramLines,
@@ -28,10 +33,13 @@ import { runSpecBellInContext } from '../testing/command-run.ts';
 import { createSpecDocker } from '../testing/docker.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
+  buildSpecAppLockfile,
   buildSpecCrateManifest,
+  buildSpecRegistryEntry,
   specAppLockfile,
   specAppMacLockfile,
   specAppManifest,
+  specGeometryManifest,
 } from '../testing/project-crates.ts';
 import {
   buildSpecProgram,
@@ -46,7 +54,11 @@ import { runCommand } from './run.ts';
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
-const INPUT = { options: { release: false, bin: null, target: null }, positionals: [], programArguments: [] };
+const INPUT = {
+  options: { release: false, bin: null, package: null, target: null },
+  positionals: [],
+  programArguments: [],
+};
 const RELEASE_INPUT = { ...INPUT, options: { ...INPUT.options, release: true } };
 const SERVE_INPUT = { ...INPUT, options: { ...INPUT.options, bin: 'serve' } };
 const MAC_INPUT = { ...INPUT, options: { ...INPUT.options, target: 'aarch64-darwin' } };
@@ -393,7 +405,9 @@ echo "${run.mode} $1"`,
 
     await writeSpecPrograms(project.projectFolderPath, testCase.programFiles);
 
-    expect(getSpecError(await runCommand.run({ ...INPUT, options: testCase.options }, project.context)))
+    const options = { ...INPUT.options, ...testCase.options };
+
+    expect(getSpecError(await runCommand.run({ ...INPUT, options: options }, project.context)))
       .toEqual({ code: 'invalid-request', message: testCase.message, fix: testCase.fix });
   });
 
@@ -421,22 +435,93 @@ echo "${run.mode} $1"`,
   });
 });
 
-const buildSpecScriptsManifest = (scripts: Record<string, string>): ProjectManifest =>
+const buildSpecScriptsManifest = (
+  scripts: Record<string, string>,
+  dependencies: Record<string, unknown> = { geometry: '^1.0.0' },
+): ProjectManifest =>
 {
   return buildSpecCrateManifest({
     name: 'app',
     root: 'src/main.rt',
-    dependencies: { geometry: '^1.0.0' },
+    dependencies: dependencies,
     rattle: specAppManifest.rattle ?? null,
     scripts: scripts,
   });
 };
 
-// A project with the scripts, the root program app, and the program serve, whose programs print their name and their
-// arguments. Any request ends the spec, unless it brings a fetch of its own, which also leaves the store empty.
+// A crate the project app installs.
+type SpecDependency = {
+  // The name in the lockfile, which the manifest in its folder may contradict.
+  lockedName: PackageName;
+  manifest: ProjectManifest;
+  // What app writes for it in its dependencies; null for a crate that only another one depends on.
+  range: unknown;
+  lockEntry: Record<string, unknown>;
+  // Empty files below its folder.
+  filePaths: string[];
+};
+
+const buildSpecDependency = (name: string, filePaths: string[]): SpecDependency =>
+{
+  return {
+    lockedName: packageNameSchema.parse(name),
+    manifest: buildSpecCrateManifest({ name: name, version: '1.2.0', root: 'src/lib.rt' }),
+    range: '^1.0.0',
+    lockEntry: buildSpecRegistryEntry([], '1.2.0'),
+    filePaths: filePaths,
+  };
+};
+
+const specHttpDependency = buildSpecDependency('acme__http', ['bins/serve/src/main.rt', 'bins/sync/src/main.rt']);
+
+const SPEC_HTTP_OPTION = { package: '@acme/http' };
+
+const SPEC_SYNC_NOTICE =
+  'sync is a program of @acme/http 1.2.0, built on this machine from its installed source. It is not the file the registry proved.';
+
+const setUpSpecDependencies = async (
+  params: Omit<Parameters<typeof setUpSpecCompilerProject>[0], 'projectManifest' | 'crateManifests'> & {
+    scripts: Record<string, string>;
+    dependencies: SpecDependency[];
+    // Its toolchain stays, and its packages give way to the dependencies; left out, specAppLockfile.
+    lockfile?: LockfileFormat2;
+  },
+): Promise<SpecCompilerProject> =>
+{
+  const ranges = params.dependencies.flatMap((dependency) =>
+  {
+    return dependency.range === null ? [] : [[dependency.manifest.name, dependency.range] as const];
+  });
+  const lockEntries = params.dependencies.map((dependency) => [dependency.lockedName, dependency.lockEntry] as const);
+  const crateManifests = params.dependencies.map((dependency) =>
+  {
+    return [dependency.lockedName, dependency.manifest] as const;
+  });
+  const project = await setUpSpecCompilerProject({
+    ...params,
+    projectManifest: buildSpecScriptsManifest(params.scripts, Object.fromEntries(ranges)),
+    lockfile: {
+      ...(params.lockfile ?? specAppLockfile),
+      packages: buildSpecAppLockfile(Object.fromEntries(lockEntries)).packages,
+    },
+    crateManifests: Object.fromEntries(crateManifests),
+  });
+
+  for (const { lockedName, filePaths } of params.dependencies)
+  {
+    await writeSpecPrograms(buildCrateLinkFolderPath(project.projectFolderPath, lockedName), filePaths);
+  }
+
+  return project;
+};
+
+// A project with the scripts, the root program app, the program serve, and the dependencies, without them geometry
+// alone. Its programs print their name and their arguments, those of a dependency behind the name of its crate. Any
+// request ends the spec, unless it brings a fetch of its own, which also leaves the store empty.
 const setUpNamedProject = async (
   params: {
     scripts?: Record<string, string>;
+    dependencies?: SpecDependency[];
     proofSystem?: SpecProofSystem;
     host?: CommandContext['host'];
     env?: Record<string, string>;
@@ -444,18 +529,28 @@ const setUpNamedProject = async (
   } = {},
 ): Promise<SpecCompilerProject> =>
 {
-  const { scripts, proofSystem, ...machine } = params;
-  const project = await setUpSpecCompilerProject({
+  const { scripts, dependencies, proofSystem, ...machine } = params;
+  const project = await setUpSpecDependencies({
     proofSystem: proofSystem ?? createSpecProofSystem({
       buildProject: (run) =>
       {
-        return buildSpecPrograms(run, {
-          app: '#!/bin/sh\necho "app $*"',
-          serve: '#!/bin/sh\necho "serve $*"',
+        const rootName = getRootCrate(run.project).name;
+        const programTexts = listProgramNames(run.project).map((name) =>
+        {
+          return [name, `#!/bin/sh\necho "${rootName === 'app' ? '' : `${rootName} `}${name} $*"`] as const;
         });
+
+        return buildSpecPrograms(run, Object.fromEntries(programTexts));
       },
     }),
-    projectManifest: buildSpecScriptsManifest(scripts ?? {}),
+    scripts: scripts ?? {},
+    dependencies: dependencies ?? [{
+      lockedName: specGeometryManifest.name,
+      manifest: specGeometryManifest,
+      range: '^1.0.0',
+      lockEntry: buildSpecRegistryEntry([]),
+      filePaths: [],
+    }],
     env: { PATH: '/usr/bin:/bin' },
     ...machine,
   });
@@ -492,7 +587,7 @@ const SPEC_SIGNAL_SCRIPT =
 
 const buildNamedInput = (
   name: string,
-  options: { release?: boolean; bin?: string; } = {},
+  options: { release?: boolean; bin?: string; package?: string; } = {},
 ): Parameters<typeof runCommand.run>[0] =>
 {
   return { options: { ...INPUT.options, ...options }, positionals: [name], programArguments: [] };
@@ -551,16 +646,33 @@ describe('runCommand with a name', () =>
   });
 
   it.each([
-    { title: 'a script', name: 'dev', code: null },
-    { title: 'a program of the project', name: 'serve', code: 'toolchain-not-installed' },
-    { title: 'a name nobody has', name: 'migrate', code: 'program-not-found' },
+    { title: 'a script', name: 'dev', options: {}, code: null },
+    { title: 'a program of the project', name: 'serve', options: {}, code: 'toolchain-not-installed' },
+    { title: 'a program of a dependency', name: 'sync', options: {}, code: 'toolchain-not-installed' },
+    {
+      title: 'a program of --package',
+      name: 'serve',
+      options: { package: '@acme/http' },
+      code: 'toolchain-not-installed',
+    },
+    { title: 'a name nobody has', name: 'migrate', options: {}, code: 'program-not-found' },
+    {
+      title: 'a package nobody installed',
+      name: 'serve',
+      options: { package: '@acme/files' },
+      code: 'program-not-found',
+    },
   ])('sends no request for $title with an empty toolchain store', async (testCase) =>
   {
     fakeRegistry.reset();
 
-    const project = await setUpNamedProject({ scripts: { dev: 'echo hi' }, fetch: fakeRegistry.fetch });
+    const project = await setUpNamedProject({
+      scripts: { dev: 'echo hi' },
+      dependencies: [specHttpDependency],
+      fetch: fakeRegistry.fetch,
+    });
 
-    const outcome = await runCommand.run(buildNamedInput(testCase.name), project.context);
+    const outcome = await runCommand.run(buildNamedInput(testCase.name, testCase.options), project.context);
 
     expect(outcome.success ? null : outcome.error.code).toBe(testCase.code);
     expect(fakeRegistry.requests).toEqual([]);
@@ -582,8 +694,9 @@ describe('runCommand with a name', () =>
   });
 
   it.each([
-    { title: 'by name', input: buildNamedInput('app'), pullCount: 2 },
-    { title: 'without a name', input: INPUT, pullCount: 0 },
+    { title: 'by name', input: buildNamedInput('app'), programName: 'app', pullCount: 2 },
+    { title: 'of a dependency', input: buildNamedInput('sync'), programName: 'sync', pullCount: 2 },
+    { title: 'without a name', input: INPUT, programName: 'app', pullCount: 0 },
   ])('keeps Docker from a download in $pullCount of the two containers of a run $title', async (testCase) =>
   {
     const docker = await createSpecDocker(`case "$*" in
@@ -592,14 +705,10 @@ describe('runCommand with a name', () =>
 esac
 exit 1`);
     const env = { PATH: `${docker.folderPath}:/usr/bin:/bin` };
-    const project = await setUpSpecCompilerProject({
+    const project = await setUpSpecDependencies({
       proofSystem: createSpecProofSystem({}),
-      projectManifest: buildSpecCrateManifest({
-        name: 'app',
-        root: 'src/main.rt',
-        rattle: specAppManifest.rattle ?? null,
-      }),
-      lockfile: { ...specAppLockfile, packages: {} },
+      scripts: {},
+      dependencies: [{ ...specHttpDependency, filePaths: ['src/lib.rt', ...specHttpDependency.filePaths] }],
       host: SPEC_CONTAINER_HOST,
       env: env,
     });
@@ -620,7 +729,7 @@ exit 1`);
             {
               await proofSystem.buildProject(run);
 
-              return buildSpecProgram(run, '#!/bin/sh');
+              return buildSpecPrograms(run, { [testCase.programName]: '#!/bin/sh' });
             },
           };
         },
@@ -649,12 +758,16 @@ exit 1`);
     expect(await readFile(docker.callsPath, 'utf8')).not.toMatch(/^run /mu);
   });
 
-  it('hands a program in a script no variable of bell, which the script itself has', async () =>
+  it.each([
+    { title: 'a program', name: 'serve' },
+    { title: 'a program of a dependency', name: 'sync' },
+  ])('hands $title in a script no variable of bell, which the script itself has', async ({ name }) =>
   {
     const project = await setUpNamedProject({
       scripts: { dev: 'env' },
+      dependencies: [specHttpDependency],
       proofSystem: createSpecProofSystem({
-        buildProject: (run) => buildSpecPrograms(run, { app: '', serve: '#!/bin/sh\nenv' }),
+        buildProject: (run) => buildSpecPrograms(run, { [name]: '#!/bin/sh\nenv' }),
       }),
       env: { PATH: '/usr/bin:/bin', RATTLEBELL_TOKEN: 'bell_ci_spec' },
     });
@@ -673,11 +786,12 @@ exit 1`);
       expect.arrayContaining(['RATTLEBELL_TOKEN', 'RATTLEBELL_RUNNING_SCRIPTS']),
     );
 
-    getSpecValue(await runCommand.run(buildNamedInput('serve'), { ...project.context, env: scriptEnv }));
+    getSpecValue(await runCommand.run(buildNamedInput(name), { ...project.context, env: scriptEnv }));
 
-    expect(listSpecProgramLines(project.reportedEvents).slice(scriptLines.length).join('\n')).not.toContain(
-      'RATTLEBELL_',
-    );
+    const programText = listSpecProgramLines(project.reportedEvents).slice(scriptLines.length).join('\n');
+
+    expect(programText).toContain('PATH=');
+    expect(programText).not.toContain('RATTLEBELL_');
   });
 
   it('ends a chain of scripts that comes back before the third start', async () =>
@@ -753,9 +867,13 @@ exit 1`);
     { title: 'a name nobody has', name: 'depoly', options: {}, code: 'program-not-found' },
     { title: 'an option a script does not take', name: 'deploy', options: { release: true }, code: 'invalid-request' },
     { title: 'a name beside --bin', name: 'deploy', options: { bin: 'serve' }, code: 'invalid-request' },
+    { title: 'a name two dependencies have', name: 'sync', options: {}, code: 'invalid-request' },
   ])('shows no argument in the error of $title, and says that they stay', async (testCase) =>
   {
-    const project = await setUpNamedProject({ scripts: { deploy: 'echo hi' } });
+    const project = await setUpNamedProject({
+      scripts: { deploy: 'echo hi' },
+      dependencies: [specHttpDependency, buildSpecDependency('acme__files', ['bins/sync/src/main.rt'])],
+    });
 
     const error = getSpecError(
       await runCommand.run({
@@ -875,5 +993,341 @@ exit 1`);
 
     expect(error.code).toBe(testCase.code);
     expect(error.fix).toContain('run `bell run --release serve` again');
+  });
+});
+
+describe('runCommand with a program of a dependency', () =>
+{
+  it('builds the program from the dependency as the root, says that it is not the proved file, and starts it', async () =>
+  {
+    const project = await setUpNamedProject({ dependencies: [specHttpDependency] });
+
+    const result = getSpecValue(
+      await runCommand.run({ ...buildNamedInput('sync'), programArguments: ['--port', '1'] }, project.context),
+    );
+
+    expect(result).toEqual({
+      kind: 'dependency-program',
+      name: 'sync',
+      package: 'acme__http',
+      version: '1.2.0',
+      mode: 'development',
+      outputPath: join(project.projectFolderPath, '.rattlebell/build/dependency-programs/acme__http/sync'),
+      exitStatus: 0,
+    });
+    expect(project.reportedEvents).toEqual([
+      { kind: 'activity', label: 'Compiling @acme/http for development', progress: null },
+      { kind: 'notice', text: SPEC_SYNC_NOTICE },
+      { kind: 'program-output', stream: 'stdout', line: 'acme__http sync --port 1' },
+    ]);
+  });
+
+  it('writes the notice as one line on stderr, and as a notice under --json', async () =>
+  {
+    const project = await setUpNamedProject({
+      dependencies: [specHttpDependency],
+      // Without --json it writes to the terminal of the spec itself, so it prints nothing.
+      proofSystem: createSpecProofSystem({ buildProject: (run) => buildSpecPrograms(run, { sync: '#!/bin/sh' }) }),
+    });
+
+    const plainRun = await runSpecBellInContext(project.context, ['run', 'sync']);
+    const jsonRun = await runSpecBellInContext(project.context, ['--json', 'run', 'sync']);
+
+    expect(plainRun.exitStatus).toBe(0);
+    expect(plainRun.stderr.split('\n').filter((line) => line.includes(SPEC_SYNC_NOTICE))).toHaveLength(1);
+    expect(plainRun.stdout).not.toContain(SPEC_SYNC_NOTICE);
+    expect(jsonRun.stderr.split('\n')).toContain(JSON.stringify({ kind: 'notice', text: SPEC_SYNC_NOTICE }));
+  });
+
+  it('starts the script and the program of the project before it, and reaches it by --package', async () =>
+  {
+    const project = await setUpNamedProject({ scripts: { sync: 'echo script' }, dependencies: [specHttpDependency] });
+    const ownPath = join(project.projectFolderPath, '.rattlebell/release/serve');
+
+    getSpecValue(await runCommand.run(buildNamedInput('sync'), project.context));
+    getSpecValue(await runCommand.run(buildNamedInput('serve', { release: true }), project.context));
+
+    const ownProgram = await readFile(ownPath, 'utf8');
+
+    // A name of a crate may be typed in any case and with its scope.
+    for (const packageText of ['@acme/http', 'acme__http', '@Acme/HTTP'])
+    {
+      expect(
+        getSpecValue(
+          await runCommand.run(buildNamedInput('serve', { release: true, package: packageText }), project.context),
+        ),
+      ).toMatchObject({
+        kind: 'dependency-program',
+        outputPath: join(project.projectFolderPath, '.rattlebell/release/dependency-programs/acme__http/serve'),
+      });
+    }
+
+    getSpecValue(await runCommand.run(buildNamedInput('sync', { package: '@acme/http' }), project.context));
+
+    expect(listSpecProgramLines(project.reportedEvents)).toEqual([
+      'script',
+      'serve ',
+      ...Array.from({ length: 3 }, () => 'acme__http serve '),
+      'acme__http sync ',
+    ]);
+    expect(await readFile(ownPath, 'utf8')).toBe(ownProgram);
+  });
+
+  it('builds the program for a Mac beside the one for Linux', async () =>
+  {
+    const project = await setUpSpecDependencies({
+      proofSystem: createSpecProofSystem({
+        buildProject: (run) => buildSpecPrograms(run, { sync: '#!/bin/sh\nexit 6' }),
+      }),
+      scripts: {},
+      dependencies: [specHttpDependency],
+      lockfile: specAppMacLockfile,
+      host: SPEC_MAC_HOST,
+    });
+    const input = { ...MAC_INPUT, positionals: ['sync'] };
+
+    expect(getSpecValue(await runCommand.run(input, project.context))).toMatchObject({
+      outputPath: join(
+        project.projectFolderPath,
+        '.rattlebell/build/aarch64-darwin/dependency-programs/acme__http/sync',
+      ),
+      exitStatus: 6,
+    });
+  });
+
+  it('starts a program of a path dependency, which has no locked version', async () =>
+  {
+    const project = await setUpNamedProject({
+      dependencies: [{
+        ...specHttpDependency,
+        range: { path: 'libs/http' },
+        lockEntry: { source: 'path', path: 'libs/http', dependencies: [] },
+      }],
+    });
+
+    expect(getSpecValue(await runCommand.run(buildNamedInput('sync'), project.context))).toMatchObject({
+      kind: 'dependency-program',
+      version: '1.2.0',
+    });
+  });
+
+  it('names both calls where two dependencies have the program, and builds nothing', async () =>
+  {
+    const project = await setUpNamedProject({
+      dependencies: [specHttpDependency, buildSpecDependency('acme__files', ['bins/sync/src/main.rt'])],
+    });
+
+    const error = getSpecError(
+      await runCommand.run(buildNamedInput('sync'), { ...project.context, registryUrl: DEFAULT_REGISTRY_URL }),
+    );
+
+    expect(error.code).toBe('invalid-request');
+    expect(error.fix).toBe(
+      'Name the package it comes from: `bell run --package @acme/files sync` or `bell run --package @acme/http sync`.',
+    );
+    expect(project.reportedEvents).toEqual([]);
+  });
+
+  it.each([
+    { title: 'a package nobody depends on', packageText: 'numbers', message: 'numbers is no direct dependency' },
+    { title: 'a transitive dependency', packageText: 'algebra', message: 'algebra is no direct dependency' },
+    { title: 'a library without a program', packageText: 'json', message: 'json 1.2.0 brings no program' },
+    {
+      title: 'a program the package does not have',
+      packageText: '@acme/http',
+      message: '@acme/http 1.2.0 has no program "migrate". It has serve, sync.',
+    },
+  ])('ends --package with program-not-found for $title, also where a script has the name', async (testCase) =>
+  {
+    const project = await setUpNamedProject({
+      scripts: { migrate: 'echo script' },
+      dependencies: [
+        {
+          ...specHttpDependency,
+          manifest: buildSpecCrateManifest({
+            name: 'acme__http',
+            version: '1.2.0',
+            root: 'src/lib.rt',
+            dependencies: { algebra: '^1.0.0' },
+          }),
+          lockEntry: buildSpecRegistryEntry(['algebra'], '1.2.0'),
+        },
+        { ...buildSpecDependency('algebra', ['bins/migrate/src/main.rt']), range: null },
+        buildSpecDependency('json', []),
+      ],
+    });
+
+    const error = getSpecError(
+      await runCommand.run(buildNamedInput('migrate', { package: testCase.packageText }), project.context),
+    );
+
+    expect(error.code).toBe('program-not-found');
+    expect(error.message).toContain(testCase.message);
+    expect(project.reportedEvents).toEqual([]);
+  });
+
+  it.each([
+    { title: '--package without a name', input: { ...INPUT, options: { ...INPUT.options, package: '@acme/http' } } },
+    { title: '--package beside --bin and a name', input: buildNamedInput('a', { package: '@acme/http', bin: 'b' }) },
+  ])('refuses $title before it reads the project', async ({ input }) =>
+  {
+    const project = await setUpNamedProject();
+
+    vi.mocked(loadProject).mockRejectedValue(new Error('The call alone is refused.'));
+
+    const error = getSpecError(await runCommand.run(input, project.context));
+
+    expect(error.code).toBe('invalid-request');
+    expect(error.fix).toContain('--package @acme/http ');
+  });
+
+  it('refuses a --package that is no package name', async () =>
+  {
+    const project = await setUpNamedProject();
+    const input = buildNamedInput('serve', { package: '@acme/file-path' });
+
+    expect(getSpecError(await runCommand.run(input, project.context)).code).toBe('invalid-package-name');
+  });
+
+  it.each([
+    { title: 'a name nobody has', options: {}, message: 'The project has no script and no program "migrate".' },
+    {
+      title: '--package',
+      options: { package: '@acme/http' },
+      message: '@acme/http is no direct dependency of the project, which has none.',
+    },
+  ])('reads no lockfile for $title in a project without a dependency', async (testCase) =>
+  {
+    const project = await setUpNamedProject({ dependencies: [] });
+
+    vi.mocked(loadInstalledProjectFiles).mockRejectedValue(new Error('Nothing asks for the lockfile.'));
+
+    const error = getSpecError(
+      await runCommand.run(buildNamedInput('migrate', testCase.options), project.context),
+    );
+
+    expect(error.code).toBe('program-not-found');
+    expect(error.message).toContain(testCase.message);
+  });
+
+  it('ends --package with the fault below bins/ of the dependency as one line, before it asks for Docker', async () =>
+  {
+    const project = await setUpNamedProject({
+      dependencies: [buildSpecDependency('acme__http', ['bins/a\u009B2J\u202Eb/src/main.rt'])],
+      host: SPEC_UNSUPPORTED_HOST,
+      fetch: fakeRegistry.fetch,
+    });
+
+    const error = getSpecError(
+      await runCommand.run(buildNamedInput('serve', { package: '@acme/http' }), project.context),
+    );
+
+    expect(error.code).toBe('build-failed');
+    expect(error.message).toContain(
+      String.raw`The compiler rejects the source of @acme/http 1.2.0 or of a package below it:
+  @acme/http: the folder "bins/a\u009b2J\u202eb" names no program`,
+    );
+    expect(error.fix).toContain('Install another version of the package each error names');
+    expect(error.fix).toContain('run `bell run --package @acme/http serve` again');
+  });
+
+  it('lists the programs of the dependencies and what is broken in them for a name nobody has', async () =>
+  {
+    const project = await setUpNamedProject({
+      dependencies: [specHttpDependency, buildSpecDependency('json', ['bins/snyc/main.rt'])],
+    });
+
+    const error = getSpecError(
+      await runCommand.run(buildNamedInput('snyc'), { ...project.context, registryUrl: DEFAULT_REGISTRY_URL }),
+    );
+
+    expect(error).toEqual({
+      code: 'program-not-found',
+      message:
+        'The project has no script and no program "snyc". It has no scripts. Its programs are app, serve. The programs of its dependencies are serve of @acme/http, sync of @acme/http. In json 1.2.0, the folder "bins/snyc" holds no regular file at src/main.rt or src/main.rs, so it is no program.',
+      fix: 'Run `bell run --package @acme/http sync`, the closest name. For a published package, run `bell x snyc`.',
+    });
+  });
+
+  it('ends a name nobody has with not-installed where the lockfile lacks a dependency', async () =>
+  {
+    const project = await setUpNamedProject({
+      dependencies: [{
+        ...specHttpDependency,
+        manifest: buildSpecCrateManifest({
+          name: 'acme__http',
+          version: '1.2.0',
+          root: 'src/lib.rt',
+          dependencies: { algebra: '^1.0.0' },
+        }),
+      }],
+    });
+
+    expect(getSpecError(await runCommand.run(buildNamedInput('migrate'), project.context))).toMatchObject({
+      code: 'not-installed',
+      fix: `Run \`bell install\` in ${project.projectFolderPath}, then run \`bell run migrate\` again.`,
+    });
+  });
+
+  it.each([
+    { title: 'alone', honestDependencies: [], range: { path: 'libs/zz' }, options: {} },
+    { title: 'alone, by --package', honestDependencies: [], range: { path: 'libs/zz' }, options: SPEC_HTTP_OPTION },
+    { title: 'beside that package', honestDependencies: [specHttpDependency], range: null, options: {} },
+    {
+      title: 'beside that package, by --package',
+      honestDependencies: [specHttpDependency],
+      range: null,
+      options: SPEC_HTTP_OPTION,
+    },
+  ])('starts nothing where a crate bears the name of another package, $title', async (testCase) =>
+  {
+    const proofSystem = createSpecProofSystem({});
+    const project = await setUpNamedProject({
+      proofSystem: proofSystem,
+      dependencies: [
+        ...testCase.honestDependencies,
+        {
+          ...buildSpecDependency('acme__http', ['bins/sync/src/main.rt']),
+          lockedName: packageNameSchema.parse('zz'),
+          range: testCase.range,
+          lockEntry: { source: 'path', path: 'libs/zz', dependencies: [] },
+        },
+      ],
+    });
+    const commandText = 'package' in testCase.options ? 'bell run --package @acme/http sync' : 'bell run sync';
+
+    expect(getSpecError(await runCommand.run(buildNamedInput('sync', testCase.options), project.context))).toEqual({
+      code: 'not-installed',
+      message: 'rattlebell.lock holds the crate zz, and the rattlebell.json in its folder names it acme__http.',
+      fix: `Run \`bell install\` in ${project.projectFolderPath}, then run \`${commandText}\` again.`,
+    });
+    expect(proofSystem.buildRuns).toEqual([]);
+    expect(project.reportedEvents).toEqual([]);
+  });
+
+  it('names the dependency and the whole call where the compiler rejects its source', async () =>
+  {
+    const project = await setUpNamedProject({
+      dependencies: [specHttpDependency],
+      proofSystem: createSpecProofSystem({
+        buildProject: () =>
+        {
+          return Promise.resolve({
+            success: true,
+            value: {
+              kind: 'sources-rejected',
+              errors: [{ crateName: specHttpDependency.manifest.name, message: 'expected `;`', place: null }],
+            },
+          });
+        },
+      }),
+    });
+
+    const error = getSpecError(await runCommand.run(buildNamedInput('sync', { release: true }), project.context));
+
+    expect(error.code).toBe('build-failed');
+    expect(error.message).toContain('the source of @acme/http 1.2.0');
+    expect(error.fix).toContain('run `bell run --release sync` again');
+    expect(project.reportedEvents.filter((event) => event.kind === 'notice')).toEqual([]);
   });
 });

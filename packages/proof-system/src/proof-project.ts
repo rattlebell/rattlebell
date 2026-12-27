@@ -146,11 +146,23 @@ export const listProgramErrors = (rootName: PackageName, programs: PackageProgra
   });
 };
 
+export const getRootCrate = (project: ProofProject): ProofCrate =>
+{
+  const rootCrate = project.crates.at(-1);
+
+  if (rootCrate === undefined)
+  {
+    throw new Error('A project holds no crate.');
+  }
+
+  return rootCrate;
+};
+
 // Each program of the root, the one of its root file first.
 export const listProgramNames = (project: ProofProject): ProgramName[] =>
 {
-  const rootCrate = project.crates.at(-1);
-  const rootProgramName = rootCrate?.kind === 'program' ? getRootProgramName(rootCrate.name) : null;
+  const rootCrate = getRootCrate(project);
+  const rootProgramName = rootCrate.kind === 'program' ? getRootProgramName(rootCrate.name) : null;
 
   return joinProgramNames(rootProgramName, project.programs);
 };

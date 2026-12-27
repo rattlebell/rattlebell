@@ -9,7 +9,7 @@ import type { InstalledCrates } from '../lib/crate-manifests.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildSpecCrateManifest, specAppLockfile } from '../testing/project-crates.ts';
-import { buildInstalledProofProject } from './proof-project.ts';
+import { buildDependencyProofProject, buildInstalledProofProject } from './proof-project.ts';
 
 const buildInstalled = (rootManifest: ProjectManifest, lockedManifests: ProjectManifest[]): InstalledCrates =>
 {
@@ -89,5 +89,33 @@ describe('buildInstalledProofProject', () =>
       message: 'rattlebell.lock holds the crate geometry, which no crate of the project depends on any more.',
       fix: 'Run `bell install` in /work/app, then run `bell prove` again.',
     });
+  });
+});
+
+describe('buildDependencyProofProject', () =>
+{
+  const programs = {
+    found: [{ name: programNameSchema.parse('serve'), folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
+    faults: [],
+  };
+
+  it('takes the dependency as the root in its link, with the crates below it alone and its own programs', () =>
+  {
+    const algebra = buildSpecCrateManifest({ name: 'algebra', dependencies: { numbers: '^1.0.0' } });
+    const installed = buildInstalled(buildApp({ algebra: '^1.0.0', geometry: '^1.0.0' }), [
+      algebra,
+      buildSpecCrateManifest({ name: 'geometry', dependencies: { algebra: '^1.0.0' } }),
+      buildSpecCrateManifest({ name: 'numbers' }),
+    ]);
+    const project = buildDependencyProofProject(
+      getSpecValue(buildInstalledProofProject(installed, 'bell run serve')),
+      { name: algebra.name, programs: programs },
+    );
+
+    expect(project.crates.map((crate) => [crate.name, crate.folderPath])).toEqual([
+      ['numbers', '/work/app/.rattlebell/crates/numbers'],
+      ['algebra', '/work/app/.rattlebell/crates/algebra'],
+    ]);
+    expect(project.programs).toEqual(programs);
   });
 });
