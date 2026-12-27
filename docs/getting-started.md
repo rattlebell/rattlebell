@@ -10,6 +10,8 @@ The commands that manage packages run wherever `bell` does. `bell build`, `bell 
 
 You install no compiler yourself: `bell` downloads the release your project pins when a command first needs it.
 
+To run a program someone published, such as `ratwc`, you need neither a project nor a compiler: `bell x ratwc notes.txt` downloads the file the platform proved and starts it. See [Published programs](/docs/published-programs).
+
 ## A first project
 
 1. [Install the CLI](/docs/install-the-cli), which gives you the command `bell`.

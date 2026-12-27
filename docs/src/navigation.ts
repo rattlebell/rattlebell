@@ -5,7 +5,17 @@ export type DocNavigationGroup = {
 
 // The one order of the docs: the sidebar, the index, prev and next, llms.txt, and the agent skill read it.
 export const docNavigation: DocNavigationGroup[] = [
-  { title: 'Start', slugs: ['getting-started', 'install-the-cli', 'security', 'platform-checks', 'platform-checker'] },
+  {
+    title: 'Start',
+    slugs: [
+      'getting-started',
+      'install-the-cli',
+      'published-programs',
+      'security',
+      'platform-checks',
+      'platform-checker',
+    ],
+  },
   {
     title: 'Projects',
     slugs: [

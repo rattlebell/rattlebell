@@ -57,7 +57,7 @@ What the command does from now until its next activity or its outcome, such as t
 
 ### compiler-output
 
-One line the tool of the toolchain, its compiler, or its prover printed for a person during `bell build`, `bell run`, `bell check`, or `bell prove`. With `--json`, every line is an event, also one the text holds back without `--verbose`. Its text has no fixed form; what a script needs stands in the result. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
+One line the tool of the toolchain, its compiler, or its prover printed for a person during `bell build`, `bell run`, `bell check`, or `bell prove`, and during `bell x` on a Mac with Apple silicon. With `--json`, every line is an event, also one the text holds back without `--verbose`. Its text has no fixed form; what a script needs stands in the result. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
 
 ```json
 { "kind": "compiler-output", "stream": "stderr", "line": "a line the compiler printed" }
@@ -65,7 +65,7 @@ One line the tool of the toolchain, its compiler, or its prover printed for a pe
 
 ### program-output
 
-One line the program of `bell run` wrote, with `stdout` or `stderr` as the `stream` it wrote it to. Without `--json` the program writes to your streams itself, and `bell` reports none of its lines. See [Running](/docs/running).
+One line the program of `bell run` or `bell x` wrote, with `stdout` or `stderr` as the `stream` it wrote it to. Without `--json` the program writes to your streams itself, and `bell` reports none of its lines. See [Running](/docs/running) and [Published programs](/docs/published-programs).
 
 ```json
 { "kind": "program-output", "stream": "stdout", "line": "a line the program wrote" }
@@ -266,6 +266,18 @@ The result of `bell build` holds:
 
 The result of `bell run` holds in `outputPath` the path of the program, in `mode` which build it is, as in [What a build leaves](#what-a-build-leaves), and in `exitStatus` the status it ended with, 128 plus the number of the signal where one ended it.
 
+The result of [bell x](/docs/published-programs) holds:
+
+- `name` and `version`: the package and the version it took.
+- `program`: the name of the program.
+- `target`: the target of its file, `x86_64-linux` or `aarch64-darwin`.
+- `origin`: `proved` for the file the registry serves, and `built` for a program a Mac with Apple silicon built from its source, which is tested, not proved.
+- `integrity`: the SHA-256 of the file, written as in [rattlebell.lock](/docs/lockfile#integrity).
+- `path`: where the file stands on this machine.
+- `exitStatus`: the status the program ended with, as for `bell run`.
+
+`--json` stands before the name of the package, since everything behind it goes to the program.
+
 ## The answer for a package
 
 Each entry of `packages` in the result of `bell check` and of `bell prove` holds the `name`, the `version`, and the `answer`: a `state` of `accepted`, `refused`, `undecided`, or `uncheckable`, and a `cause` with a `kind`. The kinds and their fields stand in [The JSON result](/docs/checking#the-json-result) of a check.
@@ -283,4 +295,4 @@ A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a 
 
 `bell check` and `bell prove` have statuses of their own; see [Checking](/docs/checking#exit-status) and [Proving](/docs/proving#exit-status). A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. So read `ok` to tell a finding in the project from an error of the command.
 
-`bell run` exits with the status of the program it started, and prints `ok: true` whatever that status is; see [Running](/docs/running#streams-signals-and-the-exit-status).
+`bell run` and `bell x` exit with the status of the program they started, and print `ok: true` whatever that status is; see [Running](/docs/running#streams-signals-and-the-exit-status).
