@@ -102,7 +102,7 @@ export const buildSpecProgramFile = (name: string, text: string): SpecProgramFil
   };
 };
 
-export const answerProgramFiles = (files: SpecProgramFile[]): Record<string, RequestListener> =>
+const answerProgramFiles = (files: SpecProgramFile[]): Record<string, RequestListener> =>
 {
   return Object.fromEntries(files.map((file) => [file.program.path, answerBytes(file.bytes)]));
 };
@@ -124,9 +124,11 @@ export const SPEC_PACKAGE_VERSION = {
 
 // The registry with @acme/http 1.2.0 and a bell with an empty home that takes programs from it.
 export const setUpSpecPublishedPackage = async (params: {
-  // null for a version without a set.
-  programs: SpecProgramSet['programs'] | null;
-  // Of the paths beside the document and the toolchains, such as those of the programs.
+  // Each served at the path of its program.
+  files: SpecProgramFile[];
+  // Left out, those of the files; null for a version without a set.
+  programs?: SpecProgramSet['programs'] | null;
+  // Of further paths, or in the place of an answer the registry has for a path.
   answers?: Record<string, RequestListener>;
   // Of the tarball among the answers; left out, one no spec serves.
   tarballIntegrity?: Integrity;
@@ -139,12 +141,11 @@ export const setUpSpecPublishedPackage = async (params: {
   env?: Record<string, string>;
 }): Promise<SpecPublishedPackage> =>
 {
+  const programs = params.programs === undefined ? params.files.map((file) => file.program) : params.programs;
   const version = buildSpecPackageVersion({
     ...SPEC_PACKAGE_VERSION,
     integrity: params.tarballIntegrity ?? SPEC_PACKAGE_VERSION.integrity,
-    platform: params.programs === null
-      ? 'accepted'
-      : [buildSpecProgramCheck([{ dependencies: {}, programs: params.programs }])],
+    platform: programs === null ? 'accepted' : [buildSpecProgramCheck([{ dependencies: {}, programs: programs }])],
   });
   const document = buildSpecPackageDocumentFromVersions({
     name: SPEC_PACKAGE_VERSION.name,
@@ -158,6 +159,7 @@ export const setUpSpecPublishedPackage = async (params: {
   const registry = await startSpecRegistry({
     [SPEC_DOCUMENT_PATH]: answerJson(200, documentText),
     '/api/v1/toolchain-list': answerJson(200, JSON.stringify({ toolchains: params.toolchains ?? [] })),
+    ...answerProgramFiles(params.files),
     ...params.answers,
   });
   const homeFolderPath = await createTemporaryFolder();

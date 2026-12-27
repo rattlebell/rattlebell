@@ -1,4 +1,4 @@
-import { chmod, readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,7 +26,6 @@ import { specListedMacBuild, specLockedMacBuild } from '../testing/compiler-rele
 import { buildSpecProgramCheck, buildSpecWithheldProgram } from '../testing/package-documents.ts';
 import {
   answerBytes,
-  answerProgramFiles,
   answerRedirect,
   buildSpecProgramFile,
   listSpecFileRequests,
@@ -81,11 +80,7 @@ const setUpHttp = (
   params: Partial<Parameters<typeof setUpSpecPublishedPackage>[0]> = {},
 ): Promise<SpecPublishedPackage> =>
 {
-  return setUpSpecPublishedPackage({
-    programs: [httpFile.program],
-    answers: answerProgramFiles([httpFile]),
-    ...params,
-  });
+  return setUpSpecPublishedPackage({ files: [httpFile], ...params });
 };
 
 const getHttpPath = (published: SpecPublishedPackage): string =>
@@ -116,10 +111,7 @@ describe('the download of published programs', () =>
 {
   it('downloads each program once, says its size, and takes it from the store afterwards', async () =>
   {
-    const published = await setUpHttp({
-      programs: [httpFile.program, migrateFile.program],
-      answers: answerProgramFiles([httpFile, migrateFile]),
-    });
+    const published = await setUpHttp({ files: [httpFile, migrateFile] });
     const options = { names: ['http', 'migrate'], isConfirmed: true };
 
     const first = getSpecValue(await bring(published.context, options));
@@ -143,34 +135,15 @@ describe('the download of published programs', () =>
     });
   });
 
-  it.each([
-    { title: 'longer than listed', bytes: Buffer.concat([httpFile.bytes, Buffer.from('#')]) },
-    { title: 'of another SHA-256', bytes: Buffer.from(httpFile.bytes.toString().replace('http', 'evil')) },
-  ])('refuses a file that is $title and keeps nothing of it', async ({ bytes }) =>
+  it('refuses a file of another SHA-256 and keeps nothing of it', async () =>
   {
-    const published = await setUpHttp({ answers: { [httpFile.program.path]: answerBytes(bytes) } });
+    const otherBytes = Buffer.from(httpFile.bytes.toString().replace('http', 'evil'));
+    const published = await setUpHttp({ answers: { [httpFile.program.path]: answerBytes(otherBytes) } });
 
     const error = getSpecError(await bring(published.context, { isConfirmed: true }));
 
     expect(error.code).toBe('integrity-mismatch');
     expect(await readdir(published.programsFolderPath)).toEqual([]);
-  });
-
-  it('refuses a stored file that changed since the last run, leaves it as it is, and names it', async () =>
-  {
-    const published = await setUpHttp();
-    const httpPath = getHttpPath(published);
-
-    getSpecValue(await bring(published.context, { isConfirmed: true }));
-    await chmod(httpPath, 0o755);
-    await writeFile(httpPath, '#!/bin/sh\necho changed\n');
-
-    const error = getSpecError(await bring(published.context, { isConfirmed: true }));
-
-    expect(error.code).toBe('integrity-mismatch');
-    expect(error.fix).toContain(`Delete ${httpPath}`);
-    expect(await readFile(httpPath, 'utf8')).toBe('#!/bin/sh\necho changed\n');
-    expect(listSpecFileRequests(published.registry)).toHaveLength(1);
   });
 
   it('follows the redirect of a file to another origin, and sends the token to neither', async () =>
@@ -271,46 +244,16 @@ describe('what refuses a program before the question', () =>
     await expectNothingDownloaded(published);
   });
 
-  it.each([
-    {
-      title: 'a license that is not open',
-      program: buildSpecWithheldProgram({
-        name: 'http',
-        cause: { kind: 'license-not-open', name: 'json', version: '1.0.0', license: 'BUSL-1.1' },
-      }),
-      messageText: 'the license of json 1.0.0, "BUSL-1.1", is not an open one',
-    },
-    {
-      title: 'a missing license text',
-      program: buildSpecWithheldProgram({
-        name: 'http',
-        cause: { kind: 'license-text-missing', name: 'json', version: '1.0.0' },
-      }),
-      messageText: 'json 1.0.0 carries no text of its license',
-    },
-    {
-      title: 'a block',
-      program: buildSpecWithheldProgram({ name: 'http', cause: { kind: 'blocked', message: 'It mines coins.' } }),
-      messageText: 'The registry took back the program http of @acme/http 1.2.0 ("It mines coins.")',
-    },
-    {
-      title: 'a missing file',
-      program: buildSpecWithheldProgram({ name: 'http', cause: { kind: 'file-missing' } }),
-      messageText: 'The registry holds no file of the program http',
-    },
-    {
-      title: 'a cause this bell does not know',
-      program: buildSpecWithheldProgram({ name: 'http', cause: null }),
-      messageText: 'for a reason this bell does not know',
-    },
-  ])('names $title, also with --yes', async (testCase) =>
+  it('names a block, also with --yes', async () =>
   {
-    const published = await setUpHttp({ programs: [testCase.program] });
+    const published = await setUpHttp({
+      programs: [buildSpecWithheldProgram({ name: 'http', cause: { kind: 'blocked', message: 'It mines coins.' } })],
+    });
 
     const error = getSpecError(await bring(published.context, { isConfirmed: true }));
 
     expect(error.code).toBe('program-not-found');
-    expect(error.message).toContain(testCase.messageText);
+    expect(error.message).toContain('The registry took back the program http of @acme/http 1.2.0 ("It mines coins.")');
     expect(error.fix).toContain(`${published.registry.url}/packages/acme__http/versions/1.2.0/files`);
     await expectNothingDownloaded(published);
   });
@@ -362,10 +305,7 @@ Allow it to run? [y/N]`);
 
   it('asks once per version, for every program of it', async () =>
   {
-    const published = await setUpHttp({
-      programs: [httpFile.program, migrateFile.program],
-      answers: answerProgramFiles([httpFile, migrateFile]),
-    });
+    const published = await setUpHttp({ files: [httpFile, migrateFile] });
     const person = buildSpecPerson('yes');
     const context = { ...published.context, askPerson: person.askPerson };
 

@@ -6,9 +6,9 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PackageDocument, PackageVersion, VersionYank } from '@rattlebell/contract/package-document';
+import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
 
-import type { SpecPackageCheck, SpecPackageVersionParams, SpecPlatform } from '../testing/package-documents.ts';
+import type { SpecAgedVersion, SpecPackageCheck } from '../testing/package-documents.ts';
 import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from './resolve.ts';
 import type { CandidateRefusal } from './version-refusals.ts';
 
@@ -23,8 +23,9 @@ import {
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecAcceptedCheck,
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
+  buildSpecAgedPackageDocument,
+  buildSpecIntegrity,
+  SPEC_OLD_HOURS_AGO,
   specAcceptedElsewhere,
   specAcceptedElsewhereRefusal,
   specCompiler,
@@ -34,18 +35,6 @@ import { resolveDependencies } from './resolve.ts';
 import { formatVersionRefusal } from './version-refusals.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
-const OLD_HOURS_AGO = 1000;
-const HOUR_MS = 3_600_000;
-
-type VersionFixture = {
-  version: string;
-  hoursAgo?: number;
-  state?: 'published' | 'unpublished';
-  dependencies?: Record<string, string>;
-  yank?: VersionYank;
-  // Accepted when left out.
-  platform?: SpecPlatform;
-};
 
 type ManifestFixture = {
   name?: string;
@@ -62,46 +51,15 @@ type Registry = {
   loadedNames: string[];
 };
 
-// A valid SHA-256 in base64 that differs for each name, version, and salt.
-const buildIntegrity = (name: string, version: string, salt = ''): string =>
+const buildPackageDocument = (name: string, versions: SpecAgedVersion[]): PackageDocument =>
 {
-  const body = `${name}${version}${salt}`.replaceAll(/[^A-Za-z0-9]/gu, 'x').padEnd(43, 'A').slice(0, 43);
-
-  return `sha256-${body}=`;
-};
-
-const buildPackageVersions = (name: string, versions: VersionFixture[]): PackageVersion[] =>
-{
-  return versions.map((fixture) =>
-  {
-    const versionParams: SpecPackageVersionParams = {
-      name: name,
-      version: fixture.version,
-      integrity: buildIntegrity(name, fixture.version),
-      publishedAt: new Date(NOW.getTime() - (fixture.hoursAgo ?? OLD_HOURS_AGO) * HOUR_MS).toISOString(),
-      state: fixture.state ?? 'published',
-      dependencies: fixture.dependencies ?? {},
-      yank: fixture.yank ?? null,
-    };
-
-    if (fixture.platform !== undefined)
-    {
-      versionParams.platform = fixture.platform;
-    }
-
-    return buildSpecPackageVersion(versionParams);
-  });
-};
-
-const buildPackageDocument = (name: string, versions: VersionFixture[]): PackageDocument =>
-{
-  return buildSpecPackageDocumentFromVersions({ name: name, versions: buildPackageVersions(name, versions) });
+  return buildSpecAgedPackageDocument({ name: name, now: NOW, versions: versions });
 };
 
 // A document whose versions nobody asked a check of.
 const buildNotCheckedPackageDocument = (
   name: string,
-  versions: Omit<VersionFixture, 'platform'>[],
+  versions: Omit<SpecAgedVersion, 'platform'>[],
 ): PackageDocument =>
 {
   return buildPackageDocument(name, versions.map((version) => ({ ...version, platform: 'not-checked' })));
@@ -138,7 +96,7 @@ const buildLockfile = (packages: Record<string, { version: string; integrity?: s
         return [name, {
           source: 'registry',
           version: locked.version,
-          integrity: locked.integrity ?? buildIntegrity(name, locked.version),
+          integrity: locked.integrity ?? buildSpecIntegrity(name, locked.version),
           dependencies: [],
         }];
       }),
@@ -239,13 +197,13 @@ describe('resolveDependencies', () =>
         file_path: {
           source: 'registry',
           version: '1.2.0',
-          integrity: buildIntegrity('file_path', '1.2.0'),
+          integrity: buildSpecIntegrity('file_path', '1.2.0'),
           dependencies: ['text_utils'],
         },
         text_utils: {
           source: 'registry',
           version: '2.1.0',
-          integrity: buildIntegrity('text_utils', '2.1.0'),
+          integrity: buildSpecIntegrity('text_utils', '2.1.0'),
           dependencies: [],
         },
       },
@@ -573,14 +531,14 @@ describe('resolveDependencies', () =>
       file_path: {
         source: 'registry',
         version: '1.2.0',
-        integrity: buildIntegrity('file_path', '1.2.0'),
+        integrity: buildSpecIntegrity('file_path', '1.2.0'),
         dependencies: ['text_utils'],
       },
       local_lib: { source: 'path', path: '../local_lib', dependencies: ['file_path'] },
       text_utils: {
         source: 'registry',
         version: '2.1.0',
-        integrity: buildIntegrity('text_utils', '2.1.0'),
+        integrity: buildSpecIntegrity('text_utils', '2.1.0'),
         dependencies: [],
       },
     });
@@ -672,7 +630,7 @@ describe('resolveDependencies', () =>
   });
 
   it.each([
-    { label: 'old', hoursAgo: OLD_HOURS_AGO },
+    { label: 'old', hoursAgo: SPEC_OLD_HOURS_AGO },
     { label: 'younger than the minimum release age', hoursAgo: 10 },
   ])('answers version-yanked with the yank message for an exact pin of a yanked version that is $label', async (
     example,
@@ -702,7 +660,7 @@ describe('resolveDependencies', () =>
   it('lists the newest yanked versions up to a limit, each message on one line', async () =>
   {
     const yank: VersionYank = { ...cacheYank, message: 'Corrupts\n\u202ethe cache.' };
-    const versions = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0'].map((version): VersionFixture =>
+    const versions = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0'].map((version): SpecAgedVersion =>
     {
       return { version: version, yank: yank };
     });
@@ -786,7 +744,7 @@ describe('resolveDependencies', () =>
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         documents: [filePathDocument, textUtilsDocument],
         locked: buildLockfile({
-          file_path: { version: '1.0.0', integrity: buildIntegrity('file_path', '1.0.0', 'x') },
+          file_path: { version: '1.0.0', integrity: buildSpecIntegrity('file_path of a stage', '1.0.0') },
         }),
       }),
     );
@@ -858,7 +816,7 @@ describe('resolveDependencies', () =>
         root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
         documents: [filePathDocument, textUtilsDocument],
         locked: buildLockfile({
-          file_path: { version: '1.0.0', integrity: buildIntegrity('file_path', '1.0.0', 'x') },
+          file_path: { version: '1.0.0', integrity: buildSpecIntegrity('file_path of a stage', '1.0.0') },
         }),
         released: ['file_path'],
       }),
@@ -1054,7 +1012,7 @@ describe('resolveDependencies with overrides', () =>
       alpha: {
         source: 'registry',
         version: '1.0.0',
-        integrity: buildIntegrity('alpha', '1.0.0'),
+        integrity: buildSpecIntegrity('alpha', '1.0.0'),
         dependencies: [],
       },
     });
@@ -1371,7 +1329,7 @@ describe('resolveDependencies with platform checks', () =>
 
   it.each<{
     label: string;
-    versions: VersionFixture[];
+    versions: SpecAgedVersion[];
     expectedVersion: string;
     passedOver: { version: string; reason: CandidateRefusal; }[];
   }>([
@@ -1707,7 +1665,7 @@ describe('resolveDependencies with proved versions the minimum release age holds
     });
   });
 
-  it.each<{ label: string; manifest: ManifestFixture; newest: VersionFixture; lockedVersion?: string; }>([
+  it.each<{ label: string; manifest: ManifestFixture; newest: SpecAgedVersion; lockedVersion?: string; }>([
     {
       label: 'a young version that is not proved',
       manifest: {},
@@ -1753,7 +1711,7 @@ describe('resolveDependencies with a pinned compiler', () =>
     // Left out for a project without a pin.
     compiler?: CompilerIdentity;
     root: ManifestFixture;
-    versions: VersionFixture[];
+    versions: SpecAgedVersion[];
     lockedVersion: string | null;
     expectedVersion: string;
     passedOver: { version: string; reason: CandidateRefusal; }[];

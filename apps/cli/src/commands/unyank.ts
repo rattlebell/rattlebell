@@ -2,10 +2,11 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
-import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 
+import { formatPackageArgument } from '../lib/package-arguments.ts';
 import { runPublishedVersionCommand } from '../lib/published-version-command.ts';
 import { buildStatus } from '../output/blocks.ts';
 
@@ -22,7 +23,7 @@ export const unyankCommand: Command<'unyank', UnyankResult> = {
       usage: commandCatalogue.unyank.usage,
       formatCommandLine: (argument) =>
       {
-        return `bell unyank ${formatPackageDisplayName(argument.name)}@${argument.version}`;
+        return `bell unyank ${formatPackageArgument(argument.name, argument.version)}`;
       },
       context: context,
       callRegistry: (argument) =>

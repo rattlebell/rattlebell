@@ -9,6 +9,7 @@ import type { CompilerCommandText } from '../host.ts';
 import type { DockerMount, DockerRun } from './run.ts';
 
 import { hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
+import { collectEachResult } from '@rattlebell/contract/errors';
 
 import { loadRealPath } from '../../lib/file-system.ts';
 import {
@@ -78,13 +79,11 @@ export const openDockerDesktop = async (params: {
 
 // Each folder stands in the container at its path on the host, which the command and the output name. Docker Desktop
 // shares folders by their real path, so each mount names that as its source.
-export const loadBindMounts = async (
+export const loadBindMounts = (
   folders: { path: string; isReadOnly: boolean; }[],
 ): Promise<BellResult<DockerMount[]>> =>
 {
-  const mounts: DockerMount[] = [];
-
-  for (const folder of folders)
+  return collectEachResult(folders, async (folder): Promise<BellResult<DockerMount>> =>
   {
     const source = await loadRealPath(folder.path);
 
@@ -93,14 +92,11 @@ export const loadBindMounts = async (
       return source;
     }
 
-    mounts.push({
-      source: source.value,
-      containerPath: folder.path,
-      isReadOnly: folder.isReadOnly,
-    });
-  }
-
-  return { success: true, value: mounts };
+    return {
+      success: true,
+      value: { source: source.value, containerPath: folder.path, isReadOnly: folder.isReadOnly },
+    };
+  });
 };
 
 // Ends the container that has the name of the run, if one does. A removal that fails is reported and stops nothing: a

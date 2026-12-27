@@ -19,6 +19,14 @@ const parseArgumentPackageName = (text: string): BellResult<PackageName> =>
   return parsePackageDisplayName(text.toLowerCase());
 };
 
+// <name> or <name>@<version>, as a person types the package in a command; null names no version.
+export const formatPackageArgument = (name: PackageName, version: Range | Version | null): string =>
+{
+  const packageText = formatPackageDisplayName(name);
+
+  return version === null ? packageText : `${packageText}@${version}`;
+};
+
 type VersionTextFault = {
   versionText: string;
   // As a person types the package.

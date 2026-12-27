@@ -34,6 +34,7 @@ import type {
 } from './version-refusals.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
+import { formatPackageArgument } from '../lib/package-arguments.ts';
 import { searchPublishedVersions } from './resolve.ts';
 import {
   buildProjectlessContext,
@@ -77,14 +78,6 @@ type PublishedPackageRequest = {
 export const formatResolvedPackage = (resolved: ResolvedPackage): string =>
 {
   return formatPackageVersionDisplayName(resolved.name, resolved.version.version);
-};
-
-// <name> or <name>@<version>, as a person types the package in a command; null names no version.
-export const formatPackageArgument = (name: PackageName, version: Version | null): string =>
-{
-  const packageText = formatPackageDisplayName(name);
-
-  return version === null ? packageText : `${packageText}@${version}`;
 };
 
 const getRequestedRange = (version: Version | null): Range =>

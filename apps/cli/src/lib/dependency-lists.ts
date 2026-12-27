@@ -2,8 +2,7 @@ import type { DependencyListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
-
+import { formatPackageArgument } from './package-arguments.ts';
 import { quoteShellArgument } from './shell-arguments.ts';
 
 // The flag of bell add that writes to the list; null for the list it writes to without one.
@@ -20,8 +19,7 @@ export const formatAddCommand = (params: {
   list: DependencyListName;
 }): string =>
 {
-  const packageText = formatPackageDisplayName(params.name);
-  const argumentText = quoteShellArgument(params.range === null ? packageText : `${packageText}@${params.range}`);
+  const argumentText = quoteShellArgument(formatPackageArgument(params.name, params.range));
   const flag = addFlags[params.list];
 
   return flag === null ? `bell add ${argumentText}` : `bell add ${argumentText} ${flag}`;

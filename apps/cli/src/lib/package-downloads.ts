@@ -1,13 +1,13 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import { toArchiveStream } from '@rattlebell/archive/archive-stream';
-import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { CommandContext } from '../command.ts';
 import type { LockedRegistryVersion } from './locked-packages.ts';
 import type { PackageStore } from './store.ts';
 
 import { startCountedActivity } from './counted-activity.ts';
+import { formatPackageArgument } from './package-arguments.ts';
 
 type DownloadContext = Pick<CommandContext, 'registry' | 'store' | 'report'>;
 
@@ -37,7 +37,7 @@ const fetchTarballIntoStore = async (params: {
       name: params.tarball.name,
       version: params.tarball.version,
     }),
-    archiveText: `the tarball of ${formatPackageDisplayName(params.tarball.name)}@${params.tarball.version}`,
+    archiveText: `the tarball of ${formatPackageArgument(params.tarball.name, params.tarball.version)}`,
   });
 
   if (!archive.success)

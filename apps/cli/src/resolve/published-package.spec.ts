@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { PackageDocument } from '@rattlebell/contract/package-document';
+import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
 
-import type { SpecPackageVersionParams, SpecPlatform } from '../testing/package-documents.ts';
+import type { SpecAgedVersion } from '../testing/package-documents.ts';
 import type { ResolvedPackage } from './published-package.ts';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -13,8 +13,8 @@ import { buildContradictingDependencies } from '@rattlebell/resolver/contradicti
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecAcceptedCheck,
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
+  buildSpecAgedPackageDocument,
+  buildSpecIntegrity,
   buildSpecProgramCheck,
   buildSpecServedProgram,
   specCompiler,
@@ -23,41 +23,15 @@ import {
 import { resolvePublishedPackage } from './published-package.ts';
 
 const NOW = new Date('2026-06-01T00:00:00.000Z');
-const HOUR_MS = 3_600_000;
-const INTEGRITY = `sha256-${'A'.repeat(43)}=`;
 
-type VersionFixture = {
-  version: string;
-  // Old enough when left out.
-  hoursAgo?: number;
-  state?: 'published' | 'unpublished';
-  dependencies?: Record<string, string>;
-  // The message of its yank.
-  yank?: string;
-  // Accepted when left out.
-  platform?: SpecPlatform;
+const buildYank = (message: string): VersionYank =>
+{
+  return { message: message, yankedAt: '2026-05-20T00:00:00.000Z' };
 };
 
-const buildDocument = (name: string, versions: VersionFixture[]): PackageDocument =>
+const buildDocument = (name: string, versions: SpecAgedVersion[]): PackageDocument =>
 {
-  return buildSpecPackageDocumentFromVersions({
-    name: name,
-    versions: versions.map((fixture) =>
-    {
-      const params: SpecPackageVersionParams = {
-        name: name,
-        version: fixture.version,
-        integrity: INTEGRITY,
-        publishedAt: new Date(NOW.getTime() - (fixture.hoursAgo ?? 1000) * HOUR_MS).toISOString(),
-        state: fixture.state ?? 'published',
-        dependencies: fixture.dependencies ?? {},
-        yank: fixture.yank === undefined ? null : { message: fixture.yank, yankedAt: '2026-05-20T00:00:00.000Z' },
-        platform: fixture.platform ?? 'accepted',
-      };
-
-      return buildSpecPackageVersion(params);
-    }),
-  });
+  return buildSpecAgedPackageDocument({ name: name, now: NOW, versions: versions });
 };
 
 const resolve = (
@@ -96,7 +70,7 @@ const textDocument = buildDocument('text', [{ version: '1.0.0' }]);
 
 const jsonCheck = buildSpecAcceptedCheck([{ text: '1.0.0' }]);
 
-const buildJsonDocument = (newer: Partial<VersionFixture>, older: Partial<VersionFixture> = {}): PackageDocument =>
+const buildJsonDocument = (newer: Partial<SpecAgedVersion>, older: Partial<SpecAgedVersion> = {}): PackageDocument =>
 {
   const shared = { dependencies: { text: '^1.0.0' }, platform: [jsonCheck] };
 
@@ -127,8 +101,8 @@ describe('resolvePublishedPackage', () =>
       owner: 'acme',
       version: { version: '1.2.0' },
       dependencies: [
-        { name: 'json', version: '1.1.0', integrity: INTEGRITY },
-        { name: 'text', version: '1.0.0', integrity: INTEGRITY },
+        { name: 'json', version: '1.1.0', integrity: buildSpecIntegrity('json', '1.1.0') },
+        { name: 'text', version: '1.0.0', integrity: buildSpecIntegrity('text', '1.0.0') },
       ],
       provedWith: specCompiler,
       passedOver: [],
@@ -136,8 +110,8 @@ describe('resolvePublishedPackage', () =>
     expect(listProgramNames(resolved)).toEqual(['newer']);
   });
 
-  it.each<{ title: string; newer: Partial<VersionFixture>; }>([
-    { title: 'yanked', newer: { yank: 'Corrupts the cache.' } },
+  it.each<{ title: string; newer: Partial<SpecAgedVersion>; }>([
+    { title: 'yanked', newer: { yank: buildYank('Corrupts the cache.') } },
     { title: 'younger than 72 hours', newer: { hoursAgo: 71 } },
     { title: 'refused since', newer: { platform: 'refused' } },
     { title: 'unpublished', newer: { state: 'unpublished' } },
@@ -230,7 +204,7 @@ const OTHER_VERSION_FIX =
 
 describe('resolvePublishedPackage where nothing is taken', () =>
 {
-  it.each<{ title: string; versions: VersionFixture[]; version: string | null; error: BellError; }>([
+  it.each<{ title: string; versions: SpecAgedVersion[]; version: string | null; error: BellError; }>([
     {
       title: 'a named version the registry does not list',
       versions: [{ version: '1.0.0' }],
@@ -274,7 +248,7 @@ describe('resolvePublishedPackage where nothing is taken', () =>
     },
     {
       title: 'a named version that is yanked, with its message on one line',
-      versions: [{ version: '1.0.0' }, { version: '1.2.0', yank: 'Corrupts\n\u202ethe cache.' }],
+      versions: [{ version: '1.0.0' }, { version: '1.2.0', yank: buildYank('Corrupts\n\u202ethe cache.') }],
       version: '1.2.0',
       error: {
         code: 'version-yanked',
@@ -285,7 +259,7 @@ describe('resolvePublishedPackage where nothing is taken', () =>
     },
     {
       title: 'a package whose versions are all yanked',
-      versions: [{ version: '1.0.0', yank: 'Old.' }, { version: '1.2.0', yank: 'Broken.' }],
+      versions: [{ version: '1.0.0', yank: buildYank('Old.') }, { version: '1.2.0', yank: buildYank('Broken.') }],
       version: null,
       error: {
         code: 'version-yanked',
@@ -308,7 +282,7 @@ describe('resolvePublishedPackage where nothing is taken', () =>
     {
       title: 'a package without an accepted version, and a prerelease beside it',
       versions: [
-        { version: '1.0.0', yank: 'Old.' },
+        { version: '1.0.0', yank: buildYank('Old.') },
         { version: '1.1.0', platform: 'refused' },
         { version: '1.2.0', platform: 'pending' },
         { version: '2.0.0-rc.1' },
@@ -369,7 +343,7 @@ describe('resolvePublishedPackage where nothing is taken', () =>
     const error = getSpecError(
       await resolve([
         httpDocument,
-        buildJsonDocument({ yank: 'Broken.' }, { hoursAgo: 60 }),
+        buildJsonDocument({ yank: buildYank('Broken.') }, { hoursAgo: 60 }),
         textDocument,
       ], example.version),
     );
@@ -432,7 +406,7 @@ describe('resolvePublishedPackage where nothing is taken', () =>
   it('speaks of no project in any of its texts', async () =>
   {
     const errors = await Promise.all([
-      resolve([httpDocument, buildJsonDocument({ yank: 'Broken.' }, { platform: 'refused' }), textDocument]),
+      resolve([httpDocument, buildJsonDocument({ yank: buildYank('Broken.') }, { platform: 'refused' }), textDocument]),
       resolve([buildDocument('acme__http', [{ version: '1.2.0', platform: 'pending' }])], '1.2.0'),
       resolve([buildDocument('acme__http', [{ version: '1.2.0', hoursAgo: 1 }])]),
     ]);

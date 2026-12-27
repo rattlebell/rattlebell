@@ -5,31 +5,29 @@ import { describe, expect, it } from 'vitest';
 
 import type { CommandJsonDocument } from '@rattlebell/contract/command-json';
 
-import { buildGzipArchive } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { buildCompilerArchivePath, buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
-import type { SpecProgramFile, SpecPublishedPackage } from '../testing/published-programs.ts';
+import type { SpecBellRun } from '../testing/bell-run.ts';
+import type { SpecProgramFile } from '../testing/published-programs.ts';
 
 import { createCompilerStore } from '../lib/compiler-store.ts';
 import { createPackageStore } from '../lib/store.ts';
-import { runBell } from '../main.ts';
+import { runSpecBell } from '../testing/bell-run.ts';
 import { SPEC_MAC_HOST } from '../testing/command-context.ts';
 import { specListedMacBuild, specLockedMacBuild, specMacBuildBytes } from '../testing/compiler-release.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { buildSpecPrograms, createSpecProofSystem } from '../testing/proof-system.ts';
 import {
   answerBytes,
-  answerProgramFiles,
   buildSpecProgramFile,
   listSpecFileRequests,
   setUpSpecPublishedPackage,
 } from '../testing/published-programs.ts';
+import { buildSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { buildRecordedTerminalOutput } from '../testing/terminal-output.ts';
-import { buildFakeUpdateNoticeSources } from '../testing/update-notice-sources.ts';
 import { commands } from './index.ts';
 
 const buildScriptFile = (name: string, script: string): SpecProgramFile =>
@@ -37,38 +35,12 @@ const buildScriptFile = (name: string, script: string): SpecProgramFile =>
   return buildSpecProgramFile(name, `#!/bin/sh\n${script}\n`);
 };
 
-const setUpFiles = (
-  files: SpecProgramFile[],
-  params: Partial<Parameters<typeof setUpSpecPublishedPackage>[0]> = {},
-): Promise<SpecPublishedPackage> =>
+// A run of the real commands in the context of the package.
+const runInContext = (context: CommandContext, argv: string[]): Promise<SpecBellRun> =>
 {
-  return setUpSpecPublishedPackage({
-    programs: files.map((file) => file.program),
-    answers: answerProgramFiles(files),
-    ...params,
-  });
-};
-
-type SpecBellRun = {
-  exitStatus: number;
-  stdout: string;
-  stderr: string;
-};
-
-// A run of bell off a terminal, from its command line to its exit status, in the context of the package.
-const runSpecBell = async (context: CommandContext, argv: string[]): Promise<SpecBellRun> =>
-{
-  const recorded = buildRecordedTerminalOutput();
-  const exitStatus = await runBell({
+  return runSpecBell({
     argv: argv,
-    env: {},
     commandEntries: commands,
-    output: recorded.output,
-    screens: { stdout: null, stderr: null },
-    terminalInput: null,
-    programStreams: { isInteractive: false, isInterruptShared: false },
-    programName: 'bell',
-    animationSeed: 0,
     buildContext: (params) =>
     {
       return Promise.resolve({
@@ -81,14 +53,7 @@ const runSpecBell = async (context: CommandContext, argv: string[]): Promise<Spe
         },
       });
     },
-    updateNotice: buildFakeUpdateNoticeSources({
-      kept: null,
-      answer: Promise.resolve(null),
-      now: context.now(),
-    }).sources,
   });
-
-  return { exitStatus: exitStatus, stdout: recorded.stdout.join(''), stderr: recorded.stderr.join('') };
 };
 
 type SpecJsonRun = {
@@ -106,7 +71,7 @@ const parseJsonLines = (text: string): unknown[] =>
 
 const runJsonX = async (context: CommandContext, xArguments: string[]): Promise<SpecJsonRun> =>
 {
-  const run = await runSpecBell(context, ['--json', 'x', ...xArguments]);
+  const run = await runInContext(context, ['--json', 'x', ...xArguments]);
   // bell writes each event as it stands, and its outcome as the one line of stdout.
   const events = parseJsonLines(run.stderr) as CommandEvent[];
   const [document, ...furtherLines] = parseJsonLines(run.stdout) as CommandJsonDocument[];
@@ -132,7 +97,7 @@ describe('bell x', () =>
   it('runs the only program in the folder the person stands in, and answers its exit status', async () =>
   {
     const file = buildScriptFile('serve', 'pwd; exit 3');
-    const published = await setUpFiles([file]);
+    const published = await setUpSpecPublishedPackage({ files: [file] });
 
     const run = await runJsonX(published.context, ['--yes', '@acme/http']);
 
@@ -155,7 +120,7 @@ describe('bell x', () =>
 
   it('hands the program every argument behind the package unread', async () =>
   {
-    const published = await setUpFiles([buildScriptFile('http', 'printf "%s\\n" "$@"')]);
+    const published = await setUpSpecPublishedPackage({ files: [buildScriptFile('http', 'printf "%s\\n" "$@"')] });
     const programArguments = ['--help', '--', '--yes', '--json', 'a b', '', '--bin=other', '--'];
 
     const run = await runJsonX(published.context, ['--yes', 'acme__http@1.2.0', ...programArguments]);
@@ -166,10 +131,9 @@ describe('bell x', () =>
 
   it('runs the program --bin names, and without it the one named like the package', async () =>
   {
-    const published = await setUpFiles([
-      buildScriptFile('http', 'echo http'),
-      buildScriptFile('migrate', 'echo migrate'),
-    ]);
+    const published = await setUpSpecPublishedPackage({
+      files: [buildScriptFile('http', 'echo http'), buildScriptFile('migrate', 'echo migrate')],
+    });
 
     expect((await runJsonX(published.context, ['--yes', 'acme__http'])).programLines).toEqual(['http']);
     expect((await runJsonX(published.context, ['--yes', '--bin', 'migrate', 'acme__http'])).programLines)
@@ -196,15 +160,6 @@ describe('bell x', () =>
       },
     },
     {
-      title: 'a name no program has',
-      xArguments: ['--yes', '--bin', 'server', 'acme__http'],
-      error: {
-        code: 'program-not-found',
-        message: '@acme/http 1.2.0 has no program "server". It has migrate, serve.',
-        fix: 'Name one of them, such as `bell x --bin migrate @acme/http`.',
-      },
-    },
-    {
       title: 'a call without a package',
       xArguments: ['--yes'],
       error: {
@@ -217,10 +172,9 @@ describe('bell x', () =>
     },
   ])('refuses $title', async (testCase) =>
   {
-    const published = await setUpFiles([
-      buildScriptFile('migrate', 'echo migrate'),
-      buildScriptFile('serve', 'echo serve'),
-    ]);
+    const published = await setUpSpecPublishedPackage({
+      files: [buildScriptFile('migrate', 'echo migrate'), buildScriptFile('serve', 'echo serve')],
+    });
 
     const run = await runJsonX(published.context, testCase.xArguments);
 
@@ -239,10 +193,9 @@ describe('bell x', () =>
     },
   ])('downloads and starts nothing under --json while nobody agreed, and names $confirmedCall', async (testCase) =>
   {
-    const published = await setUpFiles([
-      buildScriptFile('http', 'echo http'),
-      buildScriptFile('migrate', 'echo migrate'),
-    ]);
+    const published = await setUpSpecPublishedPackage({
+      files: [buildScriptFile('http', 'echo http'), buildScriptFile('migrate', 'echo migrate')],
+    });
 
     const run = await runJsonX(published.context, testCase.xArguments);
 
@@ -260,7 +213,7 @@ describe('bell x', () =>
   it('starts no stored file that changed since the last run', async () =>
   {
     const file = buildScriptFile('http', 'echo http');
-    const published = await setUpFiles([file]);
+    const published = await setUpSpecPublishedPackage({ files: [file] });
     const filePath = join(published.programsFolderPath, integrityToHexDigest(file.integrity), 'http');
 
     await runJsonX(published.context, ['--yes', 'acme__http']);
@@ -272,11 +225,12 @@ describe('bell x', () =>
     expect(run.document).toMatchObject({ ok: false, error: { code: 'integrity-mismatch' } });
     expect(run.programLines).toEqual([]);
     expect(await readFile(filePath, 'utf8')).toBe('#!/bin/sh\necho changed\n');
+    expect(listSpecFileRequests(published.registry)).toHaveLength(1);
   });
 
   it('answers 128 plus the signal that ended the program', async () =>
   {
-    const published = await setUpFiles([buildScriptFile('http', 'kill -TERM $$')]);
+    const published = await setUpSpecPublishedPackage({ files: [buildScriptFile('http', 'kill -TERM $$')] });
 
     expect((await runJsonX(published.context, ['--yes', 'acme__http'])).exitStatus).toBe(143);
   });
@@ -284,7 +238,7 @@ describe('bell x', () =>
   it('names the machine a file needs that the system does not start', async () =>
   {
     // Not a file of no known format: the C library starts that one with /bin/sh, so it never fails to start.
-    const published = await setUpFiles([buildSpecProgramFile('http', '#!/nowhere/sh\n')]);
+    const published = await setUpSpecPublishedPackage({ files: [buildSpecProgramFile('http', '#!/nowhere/sh\n')] });
 
     const run = await runJsonX(published.context, ['--yes', 'acme__http']);
 
@@ -297,11 +251,12 @@ describe('bell x', () =>
 
   it('writes nothing of its own to stdout without --json, and hands the program no variable of bell', async () =>
   {
-    const published = await setUpFiles([buildScriptFile('http', 'env > seen')], {
+    const published = await setUpSpecPublishedPackage({
+      files: [buildScriptFile('http', 'env > seen')],
       env: { PATH: '/usr/bin:/bin', PORT: '8000', RATTLEBELL_TOKEN: 'bell_ci_spec' },
     });
 
-    const run = await runSpecBell(published.context, ['x', '--yes', 'acme__http']);
+    const run = await runInContext(published.context, ['x', '--yes', 'acme__http']);
     const seenText = await readFile(join(published.context.cwd, 'seen'), 'utf8');
 
     expect(run).toMatchObject({ exitStatus: 0, stdout: '' });
@@ -313,26 +268,24 @@ describe('bell x', () =>
 
   it('builds the program from its source on a Mac, and says at each run that it is tested, not proved', async () =>
   {
-    const servedFile = buildScriptFile('http', 'echo served');
     const builtText = '#!/bin/sh\necho built\n';
     const builtIntegrity = computeIntegrity(Buffer.from(builtText));
-    const manifest = buildSpecCrateManifest({ name: 'acme__http', version: '1.2.0', root: 'src/main.rt' });
-    const tarballBytes = buildGzipArchive([
-      { path: 'rattlebell.json', type: 'File', mode: 0o644, body: JSON.stringify(manifest) },
-      { path: 'src/main.rt', type: 'File', mode: 0o644, body: 'fn main() {}\n' },
-    ]);
+    const tarball = buildSpecTarball({
+      manifest: buildSpecCrateManifest({ name: 'acme__http', version: '1.2.0', root: 'src/main.rt' }),
+      files: { 'src/main.rt': 'fn main() {}\n' },
+    });
     const toolchainPath = buildCompilerArchivePath({
       compiler: specLockedMacBuild.compiler,
       kind: 'build',
       integrity: specLockedMacBuild.buildIntegrity,
     });
-    const published = await setUpFiles([servedFile], {
+    const published = await setUpSpecPublishedPackage({
+      files: [buildScriptFile('http', 'echo served')],
       host: SPEC_MAC_HOST,
       toolchains: [specListedMacBuild],
-      tarballIntegrity: computeIntegrity(tarballBytes),
+      tarballIntegrity: tarball.version.integrity,
       answers: {
-        ...answerProgramFiles([servedFile]),
-        [buildTarballPath(manifest.name, manifest.version)]: answerBytes(tarballBytes),
+        [buildTarballPath(tarball.version.name, tarball.version.version)]: answerBytes(tarball.bytes),
         [toolchainPath]: answerBytes(specMacBuildBytes),
       },
     });

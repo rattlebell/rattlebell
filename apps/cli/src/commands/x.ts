@@ -8,8 +8,7 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import type { Command } from '../command.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 
-import { parsePackageProgramArgument } from '../lib/package-arguments.ts';
-import { formatPackageArgument } from '../resolve/published-package.ts';
+import { formatPackageArgument, parsePackageProgramArgument } from '../lib/package-arguments.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { bringPublishedPrograms, loadPublishedPackage } from './published-program.ts';

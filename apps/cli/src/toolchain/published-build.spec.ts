@@ -13,7 +13,6 @@ import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 
-import { buildGzipArchive } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { programSetSchema } from '@rattlebell/contract/checks';
 import { buildBytesAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
@@ -26,10 +25,11 @@ import { createPackageStore, STORE_FOLDER_NAME } from '../lib/store.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, SPEC_MAC_HOST } from '../testing/command-context.ts';
 import { specLockedMacBuild, specMacBuildBytes } from '../testing/compiler-release.ts';
-import { toSpecName, toSpecVersion } from '../testing/dependency-commands.ts';
+import { toSpecName } from '../testing/dependency-commands.ts';
 import { buildSpecPackageVersion, buildSpecServedProgram, specCompiler } from '../testing/package-documents.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { buildSpecPrograms, createSpecProofSystem } from '../testing/proof-system.ts';
+import { serveSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildPublishedPrograms } from './published-build.ts';
 
@@ -45,29 +45,19 @@ const serveSpecVersion = (params: {
   programNames?: string[];
 }): LockedRegistryVersion =>
 {
-  const manifest = buildSpecCrateManifest({
-    name: params.name,
-    root: params.rootFilePath,
-    dependencies: params.dependencies ?? {},
-  });
   const sourcePaths = [
     params.rootFilePath,
     ...(params.programNames ?? []).map((name) => `bins/${name}/src/main.rt`),
   ];
-  const archiveBytes = buildGzipArchive([
-    { path: 'rattlebell.json', type: 'File', mode: 0o644, body: JSON.stringify(manifest) },
-    ...sourcePaths.map((path) =>
-    {
-      return { path: path, type: 'File' as const, mode: 0o644, body: `// ${params.name}\n` };
+
+  return serveSpecTarball({
+    manifest: buildSpecCrateManifest({
+      name: params.name,
+      root: params.rootFilePath,
+      dependencies: params.dependencies ?? {},
     }),
-  ]);
-  const version = { name: toSpecName(params.name), version: toSpecVersion('1.0.0') };
-
-  fakeRegistry.answerRoute(`GET ${buildTarballPath(version.name, version.version)}`, [
-    buildBytesAnswer(200, archiveBytes),
-  ]);
-
-  return { ...version, integrity: computeIntegrity(archiveBytes) };
+    files: Object.fromEntries(sourcePaths.map((path) => [path, `// ${params.name}\n`])),
+  });
 };
 
 // The registry serves the programs named http and admin of every package here.

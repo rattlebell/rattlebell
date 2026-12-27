@@ -4,7 +4,6 @@ import type { ProgramName } from '@rattlebell/contract/names';
 import type {
   BuildMode,
   BuildOutcome,
-  BuiltProgram,
   FunctionCounts,
   InstalledToolchain,
   SourceError,
@@ -18,6 +17,7 @@ import type { CompilerRun, OpenedBuildRun } from './project-run.ts';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 
+import { collectEachResult } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName, getRootProgramName } from '@rattlebell/contract/names';
 
 import { attemptFileSystemCall, createProjectFolder, replaceFileWhole } from '../lib/file-system.ts';
@@ -161,30 +161,6 @@ const saveProgram = async (builtFilePath: string, programPath: string): Promise<
   return replaceFileWhole({ filePath: programPath, content: program.value, fileMode: PROGRAM_FILE_MODE });
 };
 
-const savePrograms = async (params: {
-  opened: OpenedBuildRun;
-  builtPrograms: BuiltProgram[];
-  outputFolderPath: string;
-}): Promise<BellResult<ProjectProgram[]>> =>
-{
-  const programs: ProjectProgram[] = [];
-
-  for (const { name, filePath } of params.builtPrograms)
-  {
-    const programPath = `${params.outputFolderPath}/${getProgramFileName(params.opened, name)}`;
-    const saved = await saveProgram(filePath, programPath);
-
-    if (!saved.success)
-    {
-      return saved;
-    }
-
-    programs.push({ name: name, path: programPath });
-  }
-
-  return { success: true, value: programs };
-};
-
 const buildInWorkFolder = async (params: {
   opened: OpenedBuildRun;
   command: BuildCommand;
@@ -208,11 +184,16 @@ const buildInWorkFolder = async (params: {
     return built;
   }
 
-  const programs = await savePrograms({
-    opened: params.opened,
-    builtPrograms: built.value.programs,
-    outputFolderPath: params.outputFolderPath,
-  });
+  const programs = await collectEachResult(
+    built.value.programs,
+    async ({ name, filePath }): Promise<BellResult<ProjectProgram>> =>
+    {
+      const programPath = `${params.outputFolderPath}/${getProgramFileName(params.opened, name)}`;
+      const saved = await saveProgram(filePath, programPath);
+
+      return saved.success ? { success: true, value: { name: name, path: programPath } } : saved;
+    },
+  );
 
   return programs.success
     ? { success: true, value: { programs: programs.value, functions: built.value.functionCounts } }

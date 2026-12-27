@@ -7,7 +7,6 @@ import type { AnsweredLockedVersion, LockedVersionReport } from './locked-versio
 
 import {
   buildSpecHttpDocument,
-  buildSpecIntegrity,
   buildSpecManifest,
   buildSpecPackageDocument,
   emptyLockedPlatformReport,
@@ -18,6 +17,7 @@ import {
 } from '../testing/dependency-commands.ts';
 import {
   buildSpecAcceptedCheck,
+  buildSpecIntegrity,
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
   specAcceptedElsewhere,
