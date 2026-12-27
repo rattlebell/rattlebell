@@ -211,6 +211,7 @@ describe('buildPublishedPrograms', () =>
       name: 'admin',
       path: expect.any(String) as string,
       integrity: computeIntegrity(Buffer.from('the console')),
+      target: 'aarch64-darwin',
       origin: 'built',
     }]);
     expect(await Promise.all(programs.map((program) => readFile(program.path, 'utf8')))).toEqual(['the console']);

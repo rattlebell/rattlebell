@@ -9,6 +9,7 @@ import type { Command } from '../command.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 
 import { parsePackageProgramArgument } from '../lib/package-arguments.ts';
+import { formatPackageArgument } from '../resolve/published-package.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { bringPublishedPrograms, loadPublishedPackage } from './published-program.ts';
@@ -48,12 +49,12 @@ export const xCommand: Command<'x', XResult> = {
       return loaded;
     }
 
-    const { resolved, programNames, machine } = loaded.value;
+    const { resolved } = loaded.value;
+    const argumentText = formatPackageArgument(argument.value.name, argument.value.version);
     const programName = choosePublishedProgram({
       resolved: resolved,
-      programNames: programNames,
       wantedName: input.options.bin,
-      commandText: COMMAND_TEXT,
+      formatCall: (name) => `${COMMAND_TEXT} --bin ${name} ${argumentText}`,
     });
 
     if (!programName.success)
@@ -61,6 +62,7 @@ export const xCommand: Command<'x', XResult> = {
       return programName;
     }
 
+    const binText = input.options.bin === null ? '' : ` --bin ${programName.value}`;
     const programs = await bringPublishedPrograms({
       context: context,
       loaded: loaded.value,
@@ -68,6 +70,7 @@ export const xCommand: Command<'x', XResult> = {
       wantedTarget: input.options.target,
       isConfirmed: input.options.yes,
       commandText: COMMAND_TEXT,
+      confirmedCallText: `${COMMAND_TEXT} --yes${binText} ${argumentText}`,
     });
 
     if (!programs.success)
@@ -77,7 +80,7 @@ export const xCommand: Command<'x', XResult> = {
 
     const program = programs.value.find((ready) => ready.name === programName.value);
 
-    if (program === undefined || machine.kind !== 'runs')
+    if (program === undefined)
     {
       throw new Error(`Nothing brought the program ${programName.value} to this machine.`);
     }
@@ -95,7 +98,7 @@ export const xCommand: Command<'x', XResult> = {
       commandText: COMMAND_TEXT,
       route: { kind: 'native' },
       project: { folderPath: context.cwd, name: resolved.name },
-      target: machine.target,
+      target: program.target,
       programPath: program.path,
       programArguments: programArguments,
     });
@@ -111,7 +114,7 @@ export const xCommand: Command<'x', XResult> = {
         name: resolved.name,
         version: resolved.version.version,
         program: program.name,
-        target: machine.target,
+        target: program.target,
         origin: program.origin,
         integrity: program.integrity,
         path: program.path,

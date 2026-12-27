@@ -14,6 +14,10 @@ describe('toOneLine', () =>
     { title: 'an escape sequence without its escape', text: '\u001b[2JMIT\u009b0m', line: '[2JMIT0m' },
     { title: 'no bidirectional override', text: '\u202eTIM\u202c \u2066x\u2069', line: 'TIM x' },
     { title: 'no zero-width character', text: 'M\u200bI\ufeffT\u200d', line: 'MIT' },
+    { title: 'no Hangul filler', text: 'M\u3164I\u115fT', line: 'MIT' },
+    { title: 'no joiner and no variation selector', text: 'M\u034fI\ufe0fT', line: 'MIT' },
+    { title: 'no blank braille pattern', text: 'M\u2800IT', line: 'MIT' },
+    { title: 'nothing of a text that only looks empty', text: '\u3164\u115f\u034f\ufe0f\u2800', line: '' },
     { title: 'no blank for a character taken out between two', text: 'a \u200b\u0007 b', line: 'a b' },
     { title: 'nothing of a text without a visible character', text: '\u200b\n\u0000', line: '' },
   ])('answers $title', (example) =>

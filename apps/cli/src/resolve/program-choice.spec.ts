@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
+import type { BellResult } from '@rattlebell/contract/errors';
+import type { ProgramName } from '@rattlebell/contract/names';
+
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 
 import { chooseProgram, findDefaultProgramName } from './program-choice.ts';
 
 const packageName = packageNameSchema.parse('acme__http');
 
-const toProgramNames = (names: string[]): Parameters<typeof findDefaultProgramName>[0]['programNames'] =>
+const toProgramNames = (names: string[]): ProgramName[] =>
 {
   return names.map((name) => programNameSchema.parse(name));
 };
@@ -27,43 +30,51 @@ describe('findDefaultProgramName', () =>
 
 describe('chooseProgram', () =>
 {
-  it.each([
-    {
-      title: 'the program a person named before the one named like the package',
-      names: ['http', 'serve'],
-      wantedName: 'serve',
-      choice: { kind: 'chosen', name: 'serve' },
-    },
-    {
-      title: 'the one named like the package where nobody named one',
-      names: ['http', 'serve'],
-      wantedName: null,
-      choice: { kind: 'chosen', name: 'http' },
-    },
-    {
-      title: 'that there is none, whatever a person named',
-      names: [],
-      wantedName: 'serve',
-      choice: { kind: 'no-program' },
-    },
-    {
-      title: 'the names where the wanted one is none of them, also of the only program',
-      names: ['http'],
-      wantedName: 'server',
-      choice: { kind: 'unknown-name', wantedName: 'server', programNames: ['http'] },
-    },
-    {
-      title: 'the names where none is named like the package',
-      names: ['migrate', 'serve'],
-      wantedName: null,
-      choice: { kind: 'several', programNames: ['migrate', 'serve'] },
-    },
-  ])('answers $title', (testCase) =>
+  const choose = (names: [string, ...string[]], wantedName: string | null): BellResult<ProgramName> =>
   {
-    expect(chooseProgram({
+    const [firstName, ...otherNames] = names;
+
+    return chooseProgram({
       packageName: packageName,
-      programNames: toProgramNames(testCase.names),
-      wantedName: testCase.wantedName,
-    })).toEqual(testCase.choice);
+      programNames: [programNameSchema.parse(firstName), ...toProgramNames(otherNames)],
+      wantedName: wantedName,
+      packageText: '@acme/http 1.2.0',
+      formatCall: (programName) => `bell spec ${programName}`,
+      unknownNameCode: 'program-not-found',
+    });
+  };
+
+  it('takes the program a person named before the one named like the package', () =>
+  {
+    expect(choose(['http', 'serve'], 'serve')).toEqual({ success: true, value: 'serve' });
+  });
+
+  it('takes the one named like the package where nobody named one', () =>
+  {
+    expect(choose(['http', 'serve'], null)).toEqual({ success: true, value: 'http' });
+  });
+
+  it('refuses a name no program has with the code of the command, also beside the only program', () =>
+  {
+    expect(choose(['http'], 'server')).toEqual({
+      success: false,
+      error: {
+        code: 'program-not-found',
+        message: '@acme/http 1.2.0 has no program "server". It has http.',
+        fix: 'Name one of them, such as `bell spec http`.',
+      },
+    });
+  });
+
+  it('asks for a name among several of which none is named like the package', () =>
+  {
+    expect(choose(['migrate', 'serve'], null)).toEqual({
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: '@acme/http 1.2.0 has several programs, and none is named like it: migrate, serve.',
+        fix: 'Name the one to run, such as `bell spec migrate`.',
+      },
+    });
   });
 });

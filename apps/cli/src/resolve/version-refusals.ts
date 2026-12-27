@@ -21,9 +21,11 @@ import {
   isVersionResolvable,
   listCountingCombinations,
 } from '@rattlebell/contract/package-document';
+import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
 import { formatRemainingTime } from '../lib/format-remaining-time.ts';
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
+import { toOneLine } from './foreign-text.ts';
 
 type VersionRefusalYanked = {
   kind: 'yanked';
@@ -151,7 +153,15 @@ export const projectlessRoot: SearchRoot = {
   ...defaultReleaseAgeSettings,
 };
 
+export const buildProjectlessContext = (now: Date): CandidateContext =>
+{
+  return { root: projectlessRoot, compiler: null, now: now, locked: null };
+};
+
 const MILLISECONDS_PER_HOUR = 3_600_000;
+
+// How many versions, or packages at a version, an error lists.
+const LISTED_VERSION_MAX_COUNT = 5;
 
 // How much of a missing combination a text names, so it stays readable whatever the registry lists.
 const COMBINATION_MAX_COUNT = 5;
@@ -368,6 +378,12 @@ export const formatLimitedList = (params: {
   return restCount > 0 ? `${listText}, and ${restCount} more` : listText;
 };
 
+// Each text is a version, with what an error says of it.
+export const formatVersionList = (texts: string[]): string =>
+{
+  return formatLimitedList({ texts: texts, limit: LISTED_VERSION_MAX_COUNT, separator: ', ' });
+};
+
 const formatCombination = (combination: DependencyCombination): string =>
 {
   return formatLimitedList({
@@ -463,6 +479,19 @@ export const formatUnprovedVersion = (refused: RefusedVersion<VersionRefusal>): 
 export const formatRefusedVersions = (versions: RefusedVersion<VersionRefusal>[]): string =>
 {
   return versions.map(formatRefusedVersion).join(', ');
+};
+
+// Follows a version or its state with a leading space; empty for a version that is not yanked.
+export const formatYankNote = (version: PackageVersion): string =>
+{
+  return version.yank === null ? '' : ` ("${toOneLine(version.yank.message)}")`;
+};
+
+export const formatYankedVersions = (versions: PackageVersion[]): string =>
+{
+  return formatVersionList(
+    sortVersionsNewestFirst(versions).map((version) => `${version.version}${formatYankNote(version)}`),
+  );
 };
 
 // null for a version the document does not list.

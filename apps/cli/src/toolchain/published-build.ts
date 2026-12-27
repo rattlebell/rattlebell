@@ -9,6 +9,7 @@ import type { BuiltProgram, ProofProject } from '@rattlebell/proof-system/proof-
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { compilerTargetTexts } from '@rattlebell/contract/compilers';
+import { collectEachResult } from '@rattlebell/contract/errors';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildProofProject, listProgramNames } from '@rattlebell/proof-system/proof-project';
@@ -24,6 +25,7 @@ import { attemptFileSystemCall } from '../lib/file-system.ts';
 import { downloadMissingTarballs } from '../lib/package-downloads.ts';
 import { loadInstalledManifest } from '../lib/project.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
+import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { buildPrograms } from './project-build.ts';
 import { openCompilerRun } from './project-run.ts';
 import { installBuildToolchain } from './project-toolchain.ts';
@@ -45,11 +47,6 @@ type PublishedBuildParams = {
 
 // A dot name, which no package name can take, so it never meets a folder of the package store.
 const WORK_FOLDER_PREFIX = '.program-build-';
-
-const formatResolvedPackage = (resolved: ResolvedPackage): string =>
-{
-  return formatPackageVersionDisplayName(resolved.name, resolved.version.version);
-};
 
 // The user cannot mend the source of others. Where the registry serves no file either, another version is the one way
 // left.
@@ -134,18 +131,14 @@ const loadPublishedProject = async (
   root: LockedRegistryVersion,
 ): Promise<BellResult<ProofProject>> =>
 {
-  const packages: ProofPackage[] = [];
-
-  for (const version of [...params.resolved.dependencies, root])
+  const packages = await collectEachResult([...params.resolved.dependencies, root], (version) =>
   {
-    const stored = await loadStoredPackage(params, version);
+    return loadStoredPackage(params, version);
+  });
 
-    if (!stored.success)
-    {
-      return stored;
-    }
-
-    packages.push(stored.value);
+  if (!packages.success)
+  {
+    return packages;
   }
 
   const rootFolderPath = params.context.store.getPackageFolderPath(root);
@@ -156,7 +149,7 @@ const loadPublishedProject = async (
     return programs;
   }
 
-  const built = buildProofProject({ rootName: root.name, packages: packages, programs: programs.value });
+  const built = buildProofProject({ rootName: root.name, packages: packages.value, programs: programs.value });
 
   return built.kind === 'built'
     ? { success: true, value: built.project }
@@ -180,7 +173,10 @@ const findMissingProgramError = (params: PublishedBuildParams, project: ProofPro
   };
 };
 
-const addBuiltProgram = async (context: CommandContext, built: BuiltProgram): Promise<BellResult<ReadyProgram>> =>
+const addBuiltProgram = async (
+  params: PublishedBuildParams,
+  built: BuiltProgram,
+): Promise<BellResult<ReadyProgram>> =>
 {
   const content = await attemptFileSystemCall({
     action: 'read the program',
@@ -194,25 +190,35 @@ const addBuiltProgram = async (context: CommandContext, built: BuiltProgram): Pr
   }
 
   const integrity = computeIntegrity(content.value);
-  const path = await context.programs.addProgram({
+  const path = await params.context.programs.addProgram({
     program: { name: built.name, integrity: integrity },
     sizeBytes: content.value.length,
     content: Readable.from([content.value]),
   });
 
-  return path.success
-    ? { success: true, value: { name: built.name, path: path.value, integrity: integrity, origin: 'built' } }
-    : path;
+  if (!path.success)
+  {
+    return path;
+  }
+
+  return {
+    success: true,
+    value: {
+      name: built.name,
+      path: path.value,
+      integrity: integrity,
+      target: params.prepared.toolchain.compiler.target,
+      origin: 'built',
+    },
+  };
 };
 
-const addNamedPrograms = async (
+const addNamedPrograms = (
   params: PublishedBuildParams,
   builtPrograms: BuiltProgram[],
 ): Promise<BellResult<ReadyProgram[]>> =>
 {
-  const programs: ReadyProgram[] = [];
-
-  for (const name of params.names)
+  return collectEachResult(params.names, async (name) =>
   {
     const built = builtPrograms.find((program) => program.name === name);
 
@@ -221,17 +227,8 @@ const addNamedPrograms = async (
       throw new Error(`The build of ${formatResolvedPackage(params.resolved)} left no program ${name} of its source.`);
     }
 
-    const added = await addBuiltProgram(params.context, built);
-
-    if (!added.success)
-    {
-      return added;
-    }
-
-    programs.push(added.value);
-  }
-
-  return { success: true, value: programs };
+    return addBuiltProgram(params, built);
+  });
 };
 
 // Builds from the source of the registry alone, and reads and writes no folder of the user. Every tarball is verified

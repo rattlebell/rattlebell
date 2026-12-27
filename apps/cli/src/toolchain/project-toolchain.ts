@@ -138,14 +138,10 @@ const downloadArchive = async (
   const archiveText = formatArchiveText(params.archive.kind, params.archive.compiler);
   params.report({ kind: 'activity', label: `Downloading and unpacking ${archiveText}`, progress: null });
 
-  const answer = await params.registry.fetchCompilerArchive(params.archive);
-
-  if (!answer.success)
-  {
-    return answer;
-  }
-
-  const archiveStream = toArchiveStream({ response: answer.value, archiveText: archiveText });
+  const archiveStream = toArchiveStream({
+    answer: await params.registry.fetchCompilerArchive(params.archive),
+    archiveText: archiveText,
+  });
 
   return archiveStream.success ? params.addToStore(archiveStream.value) : archiveStream;
 };

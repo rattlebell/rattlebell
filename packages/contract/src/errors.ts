@@ -131,3 +131,26 @@ export const collectResults = <TValue>(results: BellResult<TValue>[]): BellResul
 
   return { success: true, value: values };
 };
+
+// The values in the order of the items, or the first failure. Each item starts only once the one before it succeeded.
+export const collectEachResult = async <TItem, TValue>(
+  items: Iterable<TItem>,
+  loadResult: (item: TItem) => Promise<BellResult<TValue>>,
+): Promise<BellResult<TValue[]>> =>
+{
+  const values: TValue[] = [];
+
+  for (const item of items)
+  {
+    const result = await loadResult(item);
+
+    if (!result.success)
+    {
+      return result;
+    }
+
+    values.push(result.value);
+  }
+
+  return { success: true, value: values };
+};

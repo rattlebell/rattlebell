@@ -699,6 +699,26 @@ describe('resolveDependencies', () =>
     });
   });
 
+  it('lists the newest yanked versions up to a limit, each message on one line', async () =>
+  {
+    const yank: VersionYank = { ...cacheYank, message: 'Corrupts\n\u202ethe cache.' };
+    const versions = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0'].map((version): VersionFixture =>
+    {
+      return { version: version, yank: yank };
+    });
+    const error = getSpecError(
+      await resolveWith({
+        root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
+        documents: [buildPackageDocument('file_path', versions)],
+      }),
+    );
+
+    expect(error.code).toBe('version-yanked');
+    expect(error.message).toContain(
+      'is yanked: 1.6.0 ("Corrupts the cache."), 1.5.0 ("Corrupts the cache."), 1.4.0 ("Corrupts the cache."), 1.3.0 ("Corrupts the cache."), 1.2.0 ("Corrupts the cache."), and 2 more. A publisher',
+    );
+  });
+
   it('answers release-age-unmet for a yanked old version beside a young one, timed by the young one', async () =>
   {
     const error = getSpecError(

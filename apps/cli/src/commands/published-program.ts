@@ -5,8 +5,8 @@ import type { Version } from '@rattlebell/contract/versions';
 
 import { toArchiveStream } from '@rattlebell/archive/archive-stream';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
-import { collectResults } from '@rattlebell/contract/errors';
-import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
+import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
+import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { buildWebVersionFolderPath } from '@rattlebell/contract/web-paths';
 
 import type { CommandContext, PersonQuestion } from '../command.ts';
@@ -19,8 +19,8 @@ import type { PreparedBuild } from '../toolchain/published-build.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
 import { toOneLine } from '../resolve/foreign-text.ts';
-import { resolvePublishedPackage } from '../resolve/published-package.ts';
-import { findProgramSupply, listPublishedProgramNames } from '../resolve/published-program.ts';
+import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
+import { findProgramSupply } from '../resolve/published-program.ts';
 import { chooseMacToolchain } from '../resolve/toolchain-lock.ts';
 import { formatRefusedVersion } from '../resolve/version-refusals.ts';
 import { findProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
@@ -31,16 +31,9 @@ import { confirmStep, isYesAnswer } from './unconfirmed-step.ts';
 
 export type LoadedPackage = {
   resolved: ResolvedPackage;
-  // Never empty, the withheld programs too.
-  programNames: ProgramName[];
   machine: ProgramMachine;
   // Where a person reads the source of the version.
   sourceUrl: string;
-};
-
-const formatPackage = (resolved: ResolvedPackage): string =>
-{
-  return formatPackageVersionDisplayName(resolved.name, resolved.version.version);
 };
 
 // Reads the documents of the registry alone: it asks nothing and downloads no file.
@@ -69,13 +62,6 @@ export const loadPublishedPackage = async (params: {
     return resolved;
   }
 
-  const programNames = listPublishedProgramNames(resolved.value);
-
-  if (!programNames.success)
-  {
-    return programNames;
-  }
-
   const sourcePath = buildWebVersionFolderPath({
     name: params.name,
     version: resolved.value.version.version,
@@ -86,7 +72,6 @@ export const loadPublishedPackage = async (params: {
     success: true,
     value: {
       resolved: resolved.value,
-      programNames: programNames.value,
       machine: findProgramMachine(params.context.host, await params.context.host.loadCpuInfoText()),
       sourceUrl: `${params.context.registryUrl}${sourcePath}`,
     },
@@ -165,7 +150,7 @@ type VersionToConfirm = {
   context: CommandContext;
   loaded: LoadedPackage;
   supplies: ProgramSupply[];
-  commandText: CompilerCommandText;
+  confirmedCallText: string;
 };
 
 type VersionFact = [label: string, text: string];
@@ -201,7 +186,7 @@ const buildVersionQuestion = (params: VersionToConfirm): PersonQuestion =>
     blocks: [
       buildStatus({
         state: 'attention',
-        title: `Code of ${formatPackage(params.loaded.resolved)} will run with the rights of your user`,
+        title: `Code of ${formatResolvedPackage(params.loaded.resolved)} will run with the rights of your user`,
         body: [
           {
             kind: 'table',
@@ -237,11 +222,9 @@ const confirmVersion = async (params: VersionToConfirm): Promise<BellResult<null
     question: buildVersionQuestion(params),
     isConfirming: isYesAnswer,
     expectedAnswer: 'yes',
-    step: `the run of code of ${formatPackage(resolved)}`,
+    step: `the run of code of ${formatResolvedPackage(resolved)}`,
     confirmation:
-      `Run the command again at a terminal and answer the question with y, or put --yes before the name of the package, as in \`${params.commandText} --yes ${
-        formatPackageDisplayName(resolved.name)
-      }\`.`,
+      `Run the command again at a terminal and answer the question with y, or put --yes before the name of the package, as in \`${params.confirmedCallText}\`.`,
   });
 
   if (!confirmed.success)
@@ -268,7 +251,7 @@ const downloadProgram = async (params: {
   program: ServedProgram;
 }): Promise<BellResult<string>> =>
 {
-  const programText = `${params.program.name} of ${formatPackage(params.resolved)}`;
+  const programText = `${params.program.name} of ${formatResolvedPackage(params.resolved)}`;
 
   params.context.report({
     kind: 'activity',
@@ -276,17 +259,13 @@ const downloadProgram = async (params: {
     progress: null,
   });
 
-  const answer = await params.context.registry.fetchProgram({
-    program: params.program,
-    text: `program ${programText}`,
+  const content = toArchiveStream({
+    answer: await params.context.registry.fetchProgram({
+      program: params.program,
+      text: `program ${programText}`,
+    }),
+    archiveText: `the program ${programText}`,
   });
-
-  if (!answer.success)
-  {
-    return answer;
-  }
-
-  const content = toArchiveStream({ response: answer.value, archiveText: `the program ${programText}` });
 
   return content.success
     ? params.context.programs.addProgram({
@@ -297,36 +276,38 @@ const downloadProgram = async (params: {
     : content;
 };
 
-const loadProvedPrograms = async (params: {
+const loadProvedProgram = async (params: {
   context: CommandContext;
   resolved: ResolvedPackage;
-  programs: ServedProgram[];
-}): Promise<BellResult<ReadyProgram[]>> =>
+  program: ServedProgram;
+}): Promise<BellResult<ReadyProgram>> =>
 {
-  const readyPrograms: ReadyProgram[] = [];
+  const stored = await params.context.programs.loadProgram(params.program);
 
-  for (const program of params.programs)
+  if (!stored.success)
   {
-    const stored = await params.context.programs.loadProgram(program);
-
-    if (!stored.success)
-    {
-      return stored;
-    }
-
-    const path: BellResult<string> = stored.value === null
-      ? await downloadProgram({ context: params.context, resolved: params.resolved, program: program })
-      : { success: true, value: stored.value };
-
-    if (!path.success)
-    {
-      return path;
-    }
-
-    readyPrograms.push({ name: program.name, path: path.value, integrity: program.integrity, origin: 'proved' });
+    return stored;
   }
 
-  return { success: true, value: readyPrograms };
+  const path: BellResult<string> = stored.value === null
+    ? await downloadProgram(params)
+    : { success: true, value: stored.value };
+
+  if (!path.success)
+  {
+    return path;
+  }
+
+  return {
+    success: true,
+    value: {
+      name: params.program.name,
+      path: path.value,
+      integrity: params.program.integrity,
+      target: params.program.target,
+      origin: 'proved',
+    },
+  };
 };
 
 // Brings the programs into the store of this machine, in no order. What can refuse them without a download of a file
@@ -341,6 +322,8 @@ export const bringPublishedPrograms = async (params: {
   // Whether the caller holds an answer to the question already.
   isConfirmed: boolean;
   commandText: CompilerCommandText;
+  // The whole call that passes without the question, such as `bell x --yes --bin migrate @acme/http@1.0.0`.
+  confirmedCallText: string;
 }): Promise<BellResult<ReadyProgram[]>> =>
 {
   const { resolved, machine, sourceUrl } = params.loaded;
@@ -377,7 +360,7 @@ export const bringPublishedPrograms = async (params: {
       context: params.context,
       loaded: params.loaded,
       supplies: supplies.value,
-      commandText: params.commandText,
+      confirmedCallText: params.confirmedCallText,
     });
 
   if (!confirmed.success)
@@ -385,10 +368,10 @@ export const bringPublishedPrograms = async (params: {
     return confirmed;
   }
 
-  const provedPrograms = await loadProvedPrograms({
-    context: params.context,
-    resolved: resolved,
-    programs: supplies.value.flatMap((supply) => supply.kind === 'proved' ? [supply.program] : []),
+  const servedPrograms = supplies.value.flatMap((supply) => supply.kind === 'proved' ? [supply.program] : []);
+  const provedPrograms = await collectEachResult(servedPrograms, (program) =>
+  {
+    return loadProvedProgram({ context: params.context, resolved: resolved, program: program });
   });
 
   if (!provedPrograms.success || prepared === null)
