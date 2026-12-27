@@ -25,6 +25,7 @@ import type { UpdateNoticeSources } from './update-notice/notice.ts';
 import type { UpdateCheck } from './update-notice/rules.ts';
 
 import { toCommandEntry } from './command.ts';
+import { commands } from './commands/index.ts';
 import { createCredentialsStore } from './lib/credentials.ts';
 import { buildProcessContext, loadRegistryToken } from './main.ts';
 import { buildNote, buildStatus } from './output/blocks.ts';
@@ -272,6 +273,12 @@ const runSpecCommand = (argv: string[], env: Record<string, string> = {}): Promi
   return runSpecBell({ ...specBell, argv: argv, env: env });
 };
 
+// A run with the commands bell ships in place of those of this spec.
+const runShippedCommand = (argv: string[]): Promise<SpecBellRun> =>
+{
+  return runSpecBell({ ...specBell, commandEntries: commands, argv: argv });
+};
+
 const specScreen = { getColumns: () => 80, hasColors: false };
 
 type StartedSpecRun = {
@@ -311,6 +318,7 @@ const runSpecBellOnScreen = async (
   argv: string[],
   env: Record<string, string> = {},
   keptCheck: UpdateCheck | null = null,
+  commandEntries: CommandEntry[] = specCommandEntries,
 ): Promise<string[]> =>
 {
   const terminal = buildHeadlessTerminalOutput({ columns: 80, hasColors: true });
@@ -319,6 +327,7 @@ const runSpecBellOnScreen = async (
     ...specBell,
     argv: argv,
     env: env,
+    commandEntries: commandEntries,
     output: terminal.output,
     screens: buildScreens(terminal.screen),
     updateNotice: buildSpecUpdateNoticeSources(keptCheck),
@@ -791,6 +800,70 @@ Options:
     });
   });
 
+  it.each([['add', '-g', '--help'], ['help', 'add', '-g'], ['help', 'install', '-g'], ['i', '--global', '--help']])(
+    'writes the help of add -g with both spellings of the flag for %s %s %s',
+    async (...argv) =>
+    {
+      const run = await runShippedCommand(argv);
+
+      expect(run.exitStatus).toBe(0);
+      expect(run.stdout).toContain(`Usage: bell add -g [--bin <program>] [--yes] <name>[@<version>]
+Alias: bell install -g
+
+Keep the programs of a published package as commands of your user.
+
+Options:
+  -g, --global     Work on the commands of your user, not on the project.
+  --bin <program>  `);
+    },
+  );
+
+  it('names the other form in the help of a command that has one, and only there', async () =>
+  {
+    const installHelp = await runShippedCommand(['install', '--help']);
+    const lsHelp = await runShippedCommand(['ls', '--help']);
+    const buildHelp = await runShippedCommand(['build', '--help']);
+    const addGlobalHelp = await runShippedCommand(['add', '-g', '--help']);
+
+    expect(installHelp.stdout).toContain(`Alias: bell i
+Also: \`bell add -g\`, to keep the programs of a published package as commands of your user.
+`);
+    expect(lsHelp.stdout).toContain(
+      'Also: `bell ls -g`, to list the kept packages with their versions and the commands of each.\n',
+    );
+    expect(buildHelp.stdout).not.toContain('Also: ');
+    expect(addGlobalHelp.stdout).not.toContain('Also: ');
+  });
+
+  it('shows a person i as the short form of install, and install -g as another name of add -g', async () =>
+  {
+    const installRows = await runSpecBellOnScreen(['help', 'install'], {}, null, commands);
+    const addGlobalRows = await runSpecBellOnScreen(['help', 'add', '-g'], {}, null, commands);
+
+    expect(installRows).toContain('  Short for it: b i');
+    expect(installRows).toContainEqual(expect.stringMatching(/^ {2}Also: b add -g, to keep the programs/u));
+    expect(addGlobalRows).toContain('  Another name: b install -g');
+    expect(addGlobalRows).toContainEqual(expect.stringMatching(/^ {4}-g, --global +Work on the commands/u));
+  });
+
+  it('lists the commands for the machine as they are named', async () =>
+  {
+    const help = await runShippedCommand(['--help']);
+    const rows = await runSpecBellOnScreen([], {}, null, commands);
+
+    expect(help.stdout).toMatch(/^ {2}add -g, install -g +Keep the programs/mu);
+    expect(rows).toContainEqual(expect.stringMatching(/^ {2}Machine +add -g {2}ls -g {2}update -g {2}remove -g {2}/u));
+  });
+
+  it('names a command with the flag as the closest one, and lists it whole', async () =>
+  {
+    const run = await runShippedCommand(['ls-g']);
+
+    expect(run.stderr).toContain('fix    Run `bell ls -g`, the closest one, or call bell as');
+    expect(run.stderr).toContain('whoami, add -g, ls -g, update -g, remove -g, store prune');
+    expect((await runShippedCommand(['ad', '-g', 'x'])).stderr).toContain('Run `bell add`, the closest one');
+  });
+
   it('lists the global options with their descriptions and defaults in --help', async () =>
   {
     const run = await runSpecCommand(['--help']);
@@ -812,6 +885,7 @@ Options:
   RATTLEBELL_TOKEN          A token that stands before the stored login, for a run in CI.
   RATTLEBELL_REGISTRY       The registry, when --registry is left out.
   RATTLEBELL_HOME           The folder of the store, the toolchains, and the credentials, by default ~/.rattlebell.
+  RATTLEBELL_BIN_DIR        The folder of the commands bell add -g keeps, by default ~/.local/bin.
   RATTLEBELL_ANIMATION      Set to off for plain lines on a terminal, in place of the animated line.
   RATTLEBELL_UPDATE_NOTICE  Set to off to stop the check for a newer bell and its notice.
 `);

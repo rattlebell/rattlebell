@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
-import { listCommandAliases, listCommandNames } from './command.ts';
+import { findMachineForm, listCommandAliases, listCommandNames } from './command.ts';
+
+describe('findMachineForm', () =>
+{
+  const machineForm = { name: 'add -g', description: { alias: 'install -g' } };
+  const commands = [{ name: 'add', description: { alias: null } }, machineForm];
+
+  it.each([
+    { name: 'add', alias: null, found: machineForm },
+    { name: 'install', alias: 'i', found: machineForm },
+    { name: 'build', alias: null, found: null },
+    { name: 'add -g', alias: 'install -g', found: null },
+  ])('answers $found for $name', (testCase) =>
+  {
+    const command = { name: testCase.name, description: { alias: testCase.alias } };
+
+    expect(findMachineForm(command, commands)).toBe(testCase.found);
+  });
+});
 
 describe('listCommandAliases', () =>
 {
