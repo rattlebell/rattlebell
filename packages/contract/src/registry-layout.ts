@@ -18,14 +18,17 @@ import { integrityToHexDigest, versionSchema } from './versions.ts';
 
 export const REGISTRY_BASE_PATH = '/registry';
 
-// The segments of the path of an archive below its folder, the extension cut from the last. The last one of proofKit and
-// of compilerArchive is the SHA-256 of the archive, as integrityToHexDigest gives it.
+// The segments of the path of an archive below its folder, the extension cut from the last. A string is the SHA-256 of
+// the file, as integrityToHexDigest gives it. A program and its license texts are no archives, but files of the same
+// form.
 type ArchiveSegments = {
   tarball: [PackageName, Version];
   cargoArchive: [PackageName, Version];
   toolchain: [CompilerTarget, CompilerCommit];
   proofKit: [CompilerTarget, CompilerCommit, string];
   compilerArchive: [CompilerKey, CompilerArchiveKind, string];
+  program: [PackageName, Version, CompilerTarget, string, ProgramName];
+  programLicenses: [PackageName, Version, string];
 };
 
 type ArchiveKind = keyof ArchiveSegments;
@@ -44,6 +47,9 @@ const archivePathForms: Record<ArchiveKind, ArchivePathForm> = {
   toolchain: { folder: 'toolchains', extension: '.tgz' },
   proofKit: { folder: 'proof-kits', extension: '.tar.zst' },
   compilerArchive: { folder: 'compilers', extension: '.tar.zst' },
+  // Its name comes last, so a download saves it under that name.
+  program: { folder: 'programs', extension: '' },
+  programLicenses: { folder: 'program-licenses', extension: '.txt' },
 };
 
 const tarballSegmentsSchema = z.tuple([packageNameSchema, versionSchema]);
@@ -99,11 +105,7 @@ export const parseTarballPath = (path: string): { name: PackageName; version: Ve
   return { name: name, version: version };
 };
 
-const PROGRAM_FOLDER = 'programs';
-const PROGRAM_LICENSES_FOLDER = 'program-licenses';
-
-// One proved program of a version. Its SHA-256 stands in the key, so the bytes behind a key never change; its name comes
-// last, so a download saves it under that name.
+// One proved program of a version. Its SHA-256 stands in the key, so the bytes behind a key never change.
 export type StoredProgram = {
   packageName: PackageName;
   version: Version;
@@ -112,38 +114,45 @@ export type StoredProgram = {
   programName: ProgramName;
 };
 
-export const buildProgramKey = (program: StoredProgram): string =>
+const listProgramSegments = (program: StoredProgram): ArchiveSegments['program'] =>
 {
   return [
-    PROGRAM_FOLDER,
     program.packageName,
     program.version,
     program.target,
     integrityToHexDigest(program.integrity),
     program.programName,
-  ].join('/');
+  ];
+};
+
+export const buildProgramKey = (program: StoredProgram): string =>
+{
+  return buildArchiveKey('program', listProgramSegments(program));
 };
 
 // The path the package document names. A client reads it there, since it can change.
 export const buildProgramPath = (program: StoredProgram): string =>
 {
-  return `${REGISTRY_BASE_PATH}/${buildProgramKey(program)}`;
+  return buildArchivePath('program', listProgramSegments(program));
 };
 
 // The license texts of one or more programs of a version, named by the SHA-256 of the text.
 export type StoredProgramLicenses = Pick<StoredProgram, 'packageName' | 'version' | 'integrity'>;
 
+const listProgramLicensesSegments = (licenses: StoredProgramLicenses): ArchiveSegments['programLicenses'] =>
+{
+  return [licenses.packageName, licenses.version, integrityToHexDigest(licenses.integrity)];
+};
+
 export const buildProgramLicensesKey = (licenses: StoredProgramLicenses): string =>
 {
-  const digest = integrityToHexDigest(licenses.integrity);
-
-  return `${PROGRAM_LICENSES_FOLDER}/${licenses.packageName}/${licenses.version}/${digest}.txt`;
+  return buildArchiveKey('programLicenses', listProgramLicensesSegments(licenses));
 };
 
 // The path the package document names, as buildProgramPath.
 export const buildProgramLicensesPath = (licenses: StoredProgramLicenses): string =>
 {
-  return `${REGISTRY_BASE_PATH}/${buildProgramLicensesKey(licenses)}`;
+  return buildArchivePath('programLicenses', listProgramLicensesSegments(licenses));
 };
 
 // The SHA-256 of the build archive or the proof kit names it beside its compiler, so an archive packed anew takes a new

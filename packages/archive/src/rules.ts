@@ -94,9 +94,9 @@ const MARKDOWN_FILE_EXTENSION = '.md';
 const PACKABLE_FILE_EXTENSIONS = ['.rt', '.rs', '.antt', MARKDOWN_FILE_EXTENSION];
 const PACKABLE_FILE_NAMES = [MANIFEST_FILE_NAME, 'antt-project.json', 'BUILD.bazel'];
 const LEGAL_FILE_NAMES = ['LICENSE', 'LICENCE', 'COPYING', 'NOTICE', 'UNLICENSE'];
-// LICENSE, LICENSE-MIT, LICENCE.txt, NOTICE-APACHE.txt: a suffix names a license, never an executable extension.
+// LICENSE, LICENSE-MIT, LICENCE.txt, NOTICE-APACHE.md: a suffix names a license, never an executable extension.
 const LEGAL_FILE_NAME_PATTERN = new RegExp(
-  `^(?:${LEGAL_FILE_NAMES.join('|')})(?:-[A-Z0-9][A-Za-z0-9-]*)?(?:\\.txt)?$`,
+  `^(?:${LEGAL_FILE_NAMES.join('|')})(?:-[A-Z0-9][A-Za-z0-9-]*)?(?:\\.(?:txt|md))?$`,
   'u',
 );
 
