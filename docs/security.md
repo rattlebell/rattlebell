@@ -34,7 +34,9 @@ It protects against a version published a moment ago, such as one an attacker pu
 
 It protects against an install script that runs the code of a package on your machine.
 
-`bell install` downloads, checks, unpacks, and links; it runs nothing. Rattle has no build scripts, and `rattlebell.json` has no key for a script. See [Installing](/docs/installing#nothing-runs).
+`bell install` downloads, checks, unpacks, and links; it runs nothing. Rattle has no build scripts. `rattlebell.json` has a key for [scripts](/docs/manifest#scripts), and no install, build, pack, or publish runs one: a script runs only when you call it with `bell run <name>`. The scripts of a dependency never count, and a published package does not even hold them. See [Installing](/docs/installing#nothing-runs).
+
+A script you call runs with the rights of your user, and what it starts directly can read `RATTLEBELL_TOKEN`. So read the scripts of a project you cloned before you run one; see [Variables of a script](/docs/running#variables-of-a-script).
 
 ## The project folder
 
@@ -53,7 +55,7 @@ What such a source could reach depends on [where the compiler runs](/docs/buildi
 - **Directly on x86-64 Linux**, and on a Mac that [builds natively](/docs/building#build-natively-on-a-mac), the programs run with the rights of your user, and nothing holds them back. They could read, change, and delete every file your user can, the token of `bell login` among them, and use the network. `bell` keeps the variables of your shell from them, which is no barrier to the rest.
 - **In Docker**, they run in a container without a network, which mounts the toolchain read-only and the [work folder of the command](/docs/building#where-it-keeps-its-files), and nothing else of your machine. They could still change what the command leaves in that folder: the program `bell build` built, what its next build of the project takes over, and the answer `bell check` gives.
 
-[bell run](/docs/running) builds as `bell build` does and then starts the program of the project, which holds the code of its packages. Directly on x86-64 Linux, and natively on a Mac, that program runs with the rights of your user. In Docker it can change the folder of the project and use the network, and it reaches nothing else of your files. Everywhere it gets the variables of your shell, without those of `bell`.
+For a program of the project, [bell run](/docs/running) builds as `bell build` does and then starts the program, which holds the code of its packages. Directly on x86-64 Linux, and natively on a Mac, that program runs with the rights of your user. In Docker it can change the folder of the project and use the network, and it reaches nothing else of your files. Everywhere it gets the variables of your shell, without those of `bell`.
 
 So for a package you do not trust:
 

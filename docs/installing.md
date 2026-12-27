@@ -111,7 +111,7 @@ A count of zero is left out. `bell add` and `bell remove` end with the same summ
 
 ## Nothing runs
 
-Installing executes nothing. Rattle has no build scripts, so a package can carry no code that runs when it is installed.
+Installing executes nothing. Rattle has no build scripts, so a package can carry no code that runs when it is installed. The [scripts](/docs/running#scripts) of your own `rattlebell.json` do not run either: only `bell run <name>` starts one.
 
 ## bell ls
 
