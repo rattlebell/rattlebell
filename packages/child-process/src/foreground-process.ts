@@ -3,7 +3,7 @@ import type { ChildProcessEnd, ChildProcessOutcome } from './child-process.ts';
 import { spawn } from 'node:child_process';
 import { constants } from 'node:os';
 
-import { forwardProcessSignals } from './child-process.ts';
+import { attemptChildStart, forwardProcessSignals } from './child-process.ts';
 
 // How a child without a timeout ended.
 export type UnboundedProcessEnd = Exclude<ChildProcessEnd, { kind: 'timed-out'; }>;
@@ -52,12 +52,24 @@ export const runForegroundProcess = (params: {
 
   return new Promise((resolve) =>
   {
-    const child = spawn(executablePath, childArguments, {
-      cwd: params.folderPath,
-      env: params.env,
-      shell: false,
-      stdio: 'inherit',
+    const start = attemptChildStart(() =>
+    {
+      return spawn(executablePath, childArguments, {
+        cwd: params.folderPath,
+        env: params.env,
+        shell: false,
+        stdio: 'inherit',
+      });
     });
+
+    if (!start.success)
+    {
+      resolve({ kind: 'not-started', errorCode: start.errorCode });
+
+      return;
+    }
+
+    const child = start.child;
 
     const stopForwardingSignals = forwardProcessSignals(['SIGINT', 'SIGTERM', 'SIGHUP'], (signal) =>
     {

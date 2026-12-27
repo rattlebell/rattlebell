@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -356,8 +356,8 @@ describe('createRouteProofSystem on the container route', () =>
     expect(call).toContain(`--entrypoint /usr/bin/python3 ${compilerImage.reference} -I `);
     expect(call).not.toContain('secret-of-the-spec');
     expect(mounts).toEqual([
-      `type=bind,source=${run.toolchain.folderPath},target=${run.toolchain.folderPath},readonly`,
-      `type=bind,source=${run.workFolderPath},target=${run.workFolderPath}`,
+      `type=bind,source=${await realpath(run.toolchain.folderPath)},target=${run.toolchain.folderPath},readonly`,
+      `type=bind,source=${await realpath(run.workFolderPath)},target=${run.workFolderPath}`,
     ]);
   });
 
