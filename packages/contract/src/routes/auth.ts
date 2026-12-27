@@ -5,8 +5,9 @@ import { GITHUB_LOGIN_MAX_LENGTH } from '../limits.ts';
 
 import type { RouteGroup } from './entry.ts';
 
-// A path of the website to go back to after a flow; never another origin.
-const returnPathSchema = z.string().regex(/^[/](?![/\\])/u).default('/');
+// A path of the website to go back to after a flow; never another origin. A browser drops each tab and line break of a
+// URL, so a path that holds one could still start with two slashes there.
+const returnPathSchema = z.string().regex(/^[/](?![/\\])\P{Cc}*$/u).default('/');
 
 export const authRoutes = {
   startGithubLogin: {
