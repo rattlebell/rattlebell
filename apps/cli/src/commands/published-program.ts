@@ -13,10 +13,13 @@ import type { CommandContext, PersonQuestion } from '../command.ts';
 import type { RichText } from '../output/blocks.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { ProgramMachine, ProgramSupply, ReadyProgram } from '../resolve/published-program.ts';
+import type { LoadDocument } from '../resolve/resolve.ts';
 import type { CompilerCommandText } from '../toolchain/host.ts';
 import type { PreparedBuild } from '../toolchain/published-build.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
+import { formatPackageArgument } from '../lib/package-arguments.ts';
+import { listRegistryOptionWords } from '../lib/registry.ts';
 import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
 import { toOneLine } from '../resolve/foreign-text.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
@@ -25,7 +28,6 @@ import { buildMacToolchainNotListedError, findMacBuildToolchain } from '../resol
 import { formatRefusedVersion } from '../resolve/version-refusals.ts';
 import { findProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
-import { buildRunDocumentLoader } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 import { confirmStep, isYesAnswer } from './unconfirmed-step.ts';
 
@@ -36,9 +38,29 @@ export type LoadedPackage = {
   sourceUrl: string;
 };
 
+// A call bell suggests: copied as it stands, it takes the same package of the same registry.
+export const formatPackageCall = (params: {
+  commandText: CompilerCommandText;
+  optionWords: string[];
+  registryUrl: string;
+  name: PackageName;
+  // null names none.
+  version: Version | null;
+}): string =>
+{
+  return [
+    params.commandText,
+    ...params.optionWords,
+    ...listRegistryOptionWords(params.registryUrl),
+    formatPackageArgument(params.name, params.version),
+  ].join(' ');
+};
+
 // Reads the documents of the registry alone: it asks nothing and downloads no file.
 export const loadPublishedPackage = async (params: {
   context: CommandContext;
+  // One per run of a command.
+  loadDocument: LoadDocument;
   name: PackageName;
   // null takes the newest one an install would take.
   version: Version | null;
@@ -53,7 +75,7 @@ export const loadPublishedPackage = async (params: {
   const resolved = await resolvePublishedPackage({
     name: params.name,
     version: params.version,
-    loadDocument: buildRunDocumentLoader(params.context),
+    loadDocument: params.loadDocument,
     now: params.context.now(),
   });
 
@@ -123,7 +145,7 @@ const prepareBuild = async (params: BuildToPrepare): Promise<BellResult<Prepared
     : { success: true, value: { route: route.value, toolchain: toolchain } };
 };
 
-export const proofTexts: Record<ProgramSupply['kind'], { state: string; meaning: string; }> = {
+const proofTexts: Record<ProgramSupply['kind'], { state: string; meaning: string; }> = {
   proved: {
     state: 'proved',
     meaning:
@@ -136,11 +158,17 @@ export const proofTexts: Record<ProgramSupply['kind'], { state: string; meaning:
   },
 };
 
+// What the proof says of a program, such as "tested, not proved".
+export const formatProofState = (origin: ProgramSupply['kind']): string =>
+{
+  return proofTexts[origin].state;
+};
+
 const formatSupply = (supply: ProgramSupply): string =>
 {
   const name = supply.kind === 'proved' ? supply.program.name : supply.name;
 
-  return `${name} (${proofTexts[supply.kind].state})`;
+  return `${name} (${formatProofState(supply.kind)})`;
 };
 
 // null for a program built here that the registry serves for no machine. A file it serves for another machine is built
