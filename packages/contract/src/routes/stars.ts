@@ -14,7 +14,7 @@ const ownPackageStarSchema = z.object({
 export type OwnPackageStar = z.infer<typeof ownPackageStarSchema>;
 
 export const starsRoutes = {
-  // The accounts that star the package now, whenever they gave the star; not-found when the registry holds no package of
+  // How many accounts star the package now, whenever they gave the star; not-found when the registry holds no package of
   // that name, as on every route of a star below.
   getPackageStars: {
     kind: 'json',
