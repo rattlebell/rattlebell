@@ -1,18 +1,15 @@
 import type { CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import path from 'node:path';
-
-import { findPackageEntry, listPackageEntries } from '@rattlebell/contract/names';
+import { findPackageEntry } from '@rattlebell/contract/names';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 
 import type { Command, CommandContext } from '../command.ts';
 import type { CrateLinkChanges } from '../lib/links.ts';
 import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
-import type { PackageStore } from '../lib/store.ts';
 import type { OutputReader, StatusRow } from '../output/blocks.ts';
 import type {
   AnsweredLockedVersion,
@@ -26,7 +23,7 @@ import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from '
 import type { LoadToolchains } from './toolchain-entry.ts';
 
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
-import { saveCrateLinks } from '../lib/links.ts';
+import { buildCrateLinkTargets, saveCrateLinks } from '../lib/links.ts';
 import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { validateFrozenLockfile } from '../lib/lockfile.ts';
 import { downloadMissingTarballs } from '../lib/package-downloads.ts';
@@ -230,51 +227,6 @@ export const planResolvedInstall = async (params: {
       releaseAgeHold: resolution.value.releaseAgeHold,
     },
   };
-};
-
-const getLinkTargetFolderPath = (params: {
-  name: PackageName;
-  entry: LockedPackage;
-  projectFolderPath: string;
-  getPackageFolderPath: PackageStore['getPackageFolderPath'];
-}): string =>
-{
-  switch (params.entry.source)
-  {
-    case 'registry':
-    {
-      return params.getPackageFolderPath({
-        name: params.name,
-        version: params.entry.version,
-        integrity: params.entry.integrity,
-      });
-    }
-    case 'path':
-    {
-      return path.resolve(params.projectFolderPath, params.entry.path);
-    }
-  }
-};
-
-const buildCrateLinkTargets = (params: {
-  lockfile: LockfileFormat2;
-  projectFolderPath: string;
-  getPackageFolderPath: PackageStore['getPackageFolderPath'];
-}): Record<PackageName, string> =>
-{
-  const targets = listPackageEntries(params.lockfile.packages).map(([name, entry]): [PackageName, string] =>
-  {
-    const targetFolderPath = getLinkTargetFolderPath({
-      name: name,
-      entry: entry,
-      projectFolderPath: params.projectFolderPath,
-      getPackageFolderPath: params.getPackageFolderPath,
-    });
-
-    return [name, targetFolderPath];
-  });
-
-  return Object.fromEntries(targets);
 };
 
 // Each locked registry version with the document of its package, or why that did not load.

@@ -21,7 +21,7 @@ import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { createPackageStore, fromVersionFolderName } from './store.ts';
+import { createPackageStore, fromPackageFolderPath, fromVersionFolderName, STORE_FOLDER_NAME } from './store.ts';
 
 vi.mock('@rattlebell/archive/unpack');
 
@@ -949,5 +949,41 @@ describe('fromVersionFolderName', () =>
   ])('reads $folderName as $stored', (example) =>
   {
     expect(fromVersionFolderName(example.folderName)).toEqual(example.stored);
+  });
+});
+
+describe('fromPackageFolderPath', () =>
+{
+  it('reads the folder getPackageFolderPath gives', () =>
+  {
+    const store = createPackageStore(join('/home/ada/.rattlebell', STORE_FOLDER_NAME));
+    const folderPath = store.getPackageFolderPath({
+      name: filePathName,
+      version: firstVersion,
+      integrity: goodIntegrity,
+    });
+
+    expect(fromPackageFolderPath(folderPath, filePathName)).toEqual({ version: '1.0.0', integrity: goodIntegrity });
+  });
+
+  it.each([
+    {
+      title: 'the version alone of a folder of the layout before the integrity named it',
+      folderPath: '/home/ada/.rattlebell/store/json/1.0.0',
+      stored: { version: '1.0.0', integrity: null },
+    },
+    {
+      title: 'null for a version folder of another package',
+      folderPath: `/home/ada/.rattlebell/store/file_path/1.0.0+${goodHexDigest}`,
+      stored: null,
+    },
+    {
+      title: 'null for a copy of a version folder outside a store',
+      folderPath: `/work/vendor/json/1.0.0+${goodHexDigest}`,
+      stored: null,
+    },
+  ])('answers $title', (testCase) =>
+  {
+    expect(fromPackageFolderPath(testCase.folderPath, 'json')).toEqual(testCase.stored);
   });
 });

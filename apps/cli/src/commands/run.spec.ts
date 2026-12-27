@@ -1,4 +1,4 @@
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -10,8 +10,13 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_CONTAINER_HOST, SPEC_MAC_HOST } from '../testing/command-context.ts';
 import { createSpecDocker } from '../testing/docker.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { isPathPresent } from '../testing/path-presence.ts';
-import { buildSpecCrateManifest, specAppMacLockfile, specAppManifest } from '../testing/project-crates.ts';
+import {
+  buildSpecCrateManifest,
+  specAppLockfile,
+  specAppMacLockfile,
+  specAppManifest,
+  specPulledAppLockfile,
+} from '../testing/project-crates.ts';
 import {
   buildSpecProgram,
   buildSpecPrograms,
@@ -407,6 +412,23 @@ echo "${run.mode} $1"`,
         'Run `bell build` to compile the library, or `bell run` in a project that has a program: at its root, such as src/main.rt, or beside it, such as bins/serve/src/main.rt.',
     });
     expect(proofSystem.buildRuns).toEqual([]);
-    expect(await isPathPresent(join(project.projectFolderPath, '.rattlebell'))).toBe(false);
+    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
+  });
+
+  it('stops at an installed package the lockfile does not lock, before it starts the proof system', async () =>
+  {
+    const proofSystem = createSpecProofSystem({});
+    const project = await setUpSpecCompilerProject({
+      proofSystem: proofSystem,
+      lockfile: specPulledAppLockfile,
+      installedLockfile: specAppLockfile,
+    });
+
+    expect(getSpecError(await runCommand.run(INPUT, project.context))).toEqual({
+      code: 'not-installed',
+      message: 'rattlebell.lock locks packages the project does not hold: geometry 1.2.0 (installed: 1.0.0).',
+      fix: `Run \`bell install\` in ${project.projectFolderPath}, then run \`bell run\` again.`,
+    });
+    expect(proofSystem.starts).toEqual([]);
   });
 });

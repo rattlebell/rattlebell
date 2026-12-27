@@ -15,7 +15,13 @@ import { SPEC_MAC_HOST, SPEC_SUPPORTED_HOST, SPEC_UNSUPPORTED_HOST } from '../te
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
-import { buildSpecCrateManifest, specAppMacLockfile, specAppManifest } from '../testing/project-crates.ts';
+import {
+  buildSpecCrateManifest,
+  specAppLockfile,
+  specAppMacLockfile,
+  specAppManifest,
+  specPulledAppLockfile,
+} from '../testing/project-crates.ts';
 import {
   buildSpecProgram,
   buildSpecPrograms,
@@ -126,7 +132,6 @@ describe('buildCommand', () =>
     const proofSystem = createSpecProofSystem({});
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
     const outsideFolderPath = await createTemporaryFolder();
-    await mkdir(join(project.projectFolderPath, '.rattlebell'));
     await symlink(outsideFolderPath, join(project.projectFolderPath, testCase.folderPath));
 
     expect(getSpecError(await buildCommand.run(testCase.input, project.context)).code).toBe('project-folder-linked');
@@ -393,7 +398,24 @@ describe('buildCommand', () =>
     });
 
     expect(getSpecError(await buildCommand.run(INPUT, project.context)).code).toBe('host-unsupported');
-    expect(await isPathPresent(join(project.projectFolderPath, '.rattlebell'))).toBe(false);
+    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
+  });
+
+  it('stops at an installed package the lockfile does not lock, before it starts the proof system', async () =>
+  {
+    const proofSystem = createSpecProofSystem({});
+    const project = await setUpSpecCompilerProject({
+      proofSystem: proofSystem,
+      lockfile: specPulledAppLockfile,
+      installedLockfile: specAppLockfile,
+    });
+
+    expect(getSpecError(await buildCommand.run(RELEASE_INPUT, project.context))).toEqual({
+      code: 'not-installed',
+      message: 'rattlebell.lock locks packages the project does not hold: geometry 1.2.0 (installed: 1.0.0).',
+      fix: `Run \`bell install\` in ${project.projectFolderPath}, then run \`bell build --release\` again.`,
+    });
+    expect(proofSystem.starts).toEqual([]);
   });
 
   it('shows a program with what stands behind its functions, and where it runs', () =>

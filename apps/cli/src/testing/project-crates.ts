@@ -36,9 +36,12 @@ export const buildSpecCrateManifest = (params: {
 };
 
 // A lock entry in the input form of the lockfile schema.
-export const buildSpecRegistryEntry = (dependencies: string[]): Record<string, unknown> =>
+export const buildSpecRegistryEntry = (
+  dependencies: string[],
+  version: string = SPEC_CRATE_VERSION,
+): Record<string, unknown> =>
 {
-  return { source: 'registry', version: SPEC_CRATE_VERSION, integrity: SPEC_INTEGRITY, dependencies: dependencies };
+  return { source: 'registry', version: version, integrity: SPEC_INTEGRITY, dependencies: dependencies };
 };
 
 // The project of a command spec: app pins SPEC_PIN and depends on the registry crate geometry.
@@ -56,6 +59,12 @@ export const specAppLockfile: LockfileFormat2 = lockfileFormat2Schema.parse({
   formatVersion: 2,
   toolchain: specLockedRelease,
   packages: { geometry: buildSpecRegistryEntry([]) },
+});
+
+// The same after a pull that moved geometry to a later version.
+export const specPulledAppLockfile: LockfileFormat2 = lockfileFormat2Schema.parse({
+  ...specAppLockfile,
+  packages: { geometry: buildSpecRegistryEntry([], '1.2.0') },
 });
 
 // The same once the project asked for the toolchain of a Mac.

@@ -23,7 +23,7 @@ import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
-import { createPackageStore } from '../lib/store.ts';
+import { createPackageStore, STORE_FOLDER_NAME } from '../lib/store.ts';
 import { getSpecValue } from './bell-result.ts';
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
 import {
@@ -33,6 +33,7 @@ import {
   specMacBuildBytes,
   specProofKitBytes,
 } from './compiler-release.ts';
+import { linkSpecPackages } from './linked-packages.ts';
 import { arrangeSpecInstalledProject, specAppLockfile, specAppManifest } from './project-crates.ts';
 import { createTemporaryFolder } from './temporary-folder.ts';
 
@@ -202,6 +203,8 @@ export const setUpSpecCompilerProject = async (params: {
   projectManifest?: ProjectManifest;
   // Left out, specAppLockfile.
   lockfile?: LockfileFormat2;
+  // The one of the last install, whose packages the links lead to; left out, the lockfile of the project.
+  installedLockfile?: LockfileFormat2;
   host?: CommandContext['host'];
   env?: Record<string, string>;
   // For a spec whose store lacks the toolchains; left out, the store holds specLockedRelease and specLockedMacBuild, and
@@ -218,9 +221,17 @@ export const setUpSpecCompilerProject = async (params: {
     await addSpecToolchains(compilers);
   }
 
+  const store = createPackageStore(join(await createTemporaryFolder(), STORE_FOLDER_NAME));
+  const lockfile = params.lockfile ?? specAppLockfile;
+
+  await linkSpecPackages({
+    lockfile: params.installedLockfile ?? lockfile,
+    projectFolderPath: projectFolderPath,
+    store: store,
+  });
   arrangeSpecInstalledProject({
     projectFolderPath: projectFolderPath,
-    lockfile: params.lockfile ?? specAppLockfile,
+    lockfile: lockfile,
     projectManifest: params.projectManifest ?? specAppManifest,
   });
 
@@ -228,7 +239,7 @@ export const setUpSpecCompilerProject = async (params: {
     cwd: projectFolderPath,
     env: params.env ?? {},
     fetch: params.fetch ?? refuseSpecRequest,
-    store: createPackageStore(await createTemporaryFolder()),
+    store: store,
     compilers: compilers,
     buildProofSystem: params.proofSystem.buildProofSystem,
     host: params.host,

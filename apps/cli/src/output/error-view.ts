@@ -32,6 +32,14 @@ const buildUnavailableView = (headline: string): BuildErrorView =>
   };
 };
 
+const buildMessageView = (headline: string, next: string): BuildErrorView =>
+{
+  return (error) =>
+  {
+    return { headline: headline, sentence: error.message, next: next };
+  };
+};
+
 const TOOLCHAIN_INSTALL_COMMAND = 'toolchain install';
 
 const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
@@ -71,23 +79,10 @@ const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
       next: TOOLCHAIN_INSTALL_COMMAND,
     };
   },
-  'toolchain-not-installed': (error) =>
-  {
-    return {
-      headline: 'The toolchain of the project is not ready',
-      sentence: error.message,
-      next: TOOLCHAIN_INSTALL_COMMAND,
-    };
-  },
-  'toolchain-not-found': (error) =>
-  {
-    return { headline: 'The registry lists no such toolchain', sentence: error.message, next: 'toolchain ls' };
-  },
+  'toolchain-not-installed': buildMessageView('The toolchain of the project is not ready', TOOLCHAIN_INSTALL_COMMAND),
+  'toolchain-not-found': buildMessageView('The registry lists no such toolchain', 'toolchain ls'),
   'toolchain-unavailable': buildUnavailableView('The toolchain cannot be downloaded right now'),
-  'proof-kit-not-found': (error) =>
-  {
-    return { headline: 'There is no proof kit for this toolchain', sentence: error.message, next: 'toolchain ls' };
-  },
+  'proof-kit-not-found': buildMessageView('There is no proof kit for this toolchain', 'toolchain ls'),
   'proof-kit-not-installed': () =>
   {
     return {
@@ -107,18 +102,8 @@ const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
       next: `${installCommand} --no-frozen-lockfile`,
     };
   },
-  'not-installed': () =>
-  {
-    return {
-      headline: 'The dependencies are not installed',
-      sentence: `Install what ${MANIFEST_FILE_NAME} asks for first`,
-      next: 'install',
-    };
-  },
-  'not-logged-in': (error) =>
-  {
-    return { headline: 'You are not logged in', sentence: error.message, next: 'login' };
-  },
+  'not-installed': buildMessageView('The project needs an install', 'install'),
+  'not-logged-in': buildMessageView('You are not logged in', 'login'),
   'unauthenticated': () =>
   {
     return {

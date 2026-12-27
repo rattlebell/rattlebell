@@ -31,6 +31,12 @@ While the compiler works, `bell build` passes on what it prints, such as a warni
 
 A build ends with how many functions have a proof, a contract that no proof of this build covers, or no contract. `bell build` proves nothing, so its first count is 0, also after a `bell check` that accepted every package.
 
+## A current install
+
+`bell build` works with the packages that `rattlebell.lock` locks. When the project holds others, such as after a pull without `bell install`, it ends with `not-installed` before it downloads or compiles anything, and names each package with the locked and the installed version. Run `bell install`, then build again; `bell build` never installs a package by itself. [Install errors](/docs/errors#install-errors) lists every cause.
+
+`bell run`, `bell check`, and `bell prove` stop in the same way.
+
 ## Development and release
 
 Take `bell build` while you write, since it compiles faster. Take `bell build --release` for a program that has to run fast: a program for production is built with it.

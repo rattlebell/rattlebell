@@ -24,6 +24,7 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 
 import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import { formatTargetOption } from '../resolve/build-target.ts';
+import { formatInstallFix } from '../resolve/installed-packages.ts';
 import { buildInstalledProofProject } from '../resolve/proof-project.ts';
 import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { DOCKER_PROBE_TIMEOUT_MS, findDockerFault, openDockerDesktop } from './docker/client.ts';
@@ -102,7 +103,11 @@ const findPinnedToolchain = (
       error: {
         code: 'toolchain-not-installed',
         message: `${MANIFEST_FILE_NAME} pins ${pin}, which ${LOCKFILE_FILE_NAME} does not lock.`,
-        fix: `Run \`bell install\` in ${project.folderPath}, then run \`${commandText}\` again.`,
+        fix: formatInstallFix({
+          installCommandLine: 'bell install',
+          projectFolderPath: project.folderPath,
+          rerunCommandLine: commandText,
+        }),
       },
     };
   }
@@ -121,7 +126,11 @@ const findPinnedToolchain = (
       error: {
         code: 'toolchain-not-installed',
         message: `${LOCKFILE_FILE_NAME} locks no toolchain ${pin} for ${compilerTargetTexts[target]}.`,
-        fix: `Run \`${installCommandText}\` in ${project.folderPath}, then run \`${commandText}\` again.`,
+        fix: formatInstallFix({
+          installCommandLine: installCommandText,
+          projectFolderPath: project.folderPath,
+          rerunCommandLine: commandText,
+        }),
       },
     };
   }
@@ -345,7 +354,7 @@ const openRun = async <TToolchain extends InstalledToolchain>(
   }
 
   const { project } = installed.value;
-  const proofProject = buildInstalledProofProject(installed.value);
+  const proofProject = buildInstalledProofProject(installed.value, params.commandText);
 
   if (!proofProject.success)
   {

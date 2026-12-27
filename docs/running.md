@@ -10,6 +10,8 @@ bell run [--release] [--bin <program>] [--target <target>]
 
 Run it in a project after `bell install`. `bell run` first builds the project as [bell build](/docs/building) does, then starts the program in the folder of the project. A build that fails starts nothing. A library without a program has nothing to run: `bell run` then ends with `invalid-request`.
 
+When the project holds other packages than `rattlebell.lock` locks, `bell run` stops with `not-installed` before it builds; see [A current install](/docs/building#a-current-install).
+
 With `--release` it builds and starts the optimized program, as [bell build --release](/docs/building#development-and-release) leaves it in `.rattlebell/release/`. Without the option it is the program for development, in `.rattlebell/build/`.
 
 Like `bell build`, it proves nothing; [bell check](/docs/checking) gives the verdict.

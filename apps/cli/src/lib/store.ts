@@ -3,7 +3,7 @@ import type { Readable } from 'node:stream';
 
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, readdir, realpath, rmdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -48,14 +48,17 @@ type StoredPackageKey = {
   integrity: Integrity;
 };
 
-// A version folder of the store; realFolderPath is its realpath, by which a link names it. The integrity is null for
-// a folder of the layout before the integrity named the folder: no install reads it, so a prune removes it once no
-// link of an earlier install reaches it.
-type StoredEntryVersion = {
-  kind: 'version';
-  name: PackageName;
+// What the name of a version folder says. The integrity is null for a folder of the layout before the integrity named
+// the folder: no install reads it, so a prune removes it once no link of an earlier install reaches it.
+export type StoredVersion = {
   version: Version;
   integrity: Integrity | null;
+};
+
+// A version folder of the store; realFolderPath is its realpath, by which a link names it.
+type StoredEntryVersion = StoredVersion & {
+  kind: 'version';
+  name: PackageName;
   realFolderPath: string;
 };
 
@@ -156,9 +159,7 @@ const toVersionFolderName = (version: Version, integrity: Integrity | null): str
 
 // Null for a folder name toVersionFolderName gives no version, such as 1.0.0-Alpha, whose version lives at 1.0.0-!alpha.
 // A name without an integrity is a folder of the layout before the integrity named the folder.
-export const fromVersionFolderName = (
-  folderName: string,
-): { version: Version; integrity: Integrity | null; } | null =>
+export const fromVersionFolderName = (folderName: string): StoredVersion | null =>
 {
   const separatorIndex = folderName.indexOf(INTEGRITY_SEPARATOR);
   const versionText = separatorIndex === -1 ? folderName : folderName.slice(0, separatorIndex);
@@ -185,6 +186,20 @@ export const fromVersionFolderName = (
   return toVersionFolderName(parsed.data, integrity) === folderName
     ? { version: parsed.data, integrity: integrity }
     : null;
+};
+
+// The reverse of getPackageFolderPath for the store of any RATTLEBELL_HOME; null for a folder that stands elsewhere, such
+// as a copy of a version folder, or below another name.
+export const fromPackageFolderPath = (folderPath: string, name: string): StoredVersion | null =>
+{
+  const nameFolderPath = dirname(folderPath);
+
+  if (basename(nameFolderPath) !== name || basename(dirname(nameFolderPath)) !== STORE_FOLDER_NAME)
+  {
+    return null;
+  }
+
+  return fromVersionFolderName(basename(folderPath));
 };
 
 export const isRecordName = (text: string): text is RecordName =>

@@ -71,6 +71,20 @@ describe('buildErrorBlocks', () =>
 `);
   });
 
+  it('shows the message of not-installed, which names both versions', () =>
+  {
+    expect(drawSpecError({
+      code: 'not-installed',
+      message: 'rattlebell.lock locks packages the project does not hold: geometry 1.2.0 (installed: 1.0.0).',
+      fix: 'Run `bell install` in /work/app, then run `bell build` again.',
+    })).toBe(`
+  ✗ The project needs an install
+    rattlebell.lock locks packages the project does not hold: geometry 1.2.0 (installed: 1.0.0).
+
+  Next   b install
+`);
+  });
+
   it.each([
     { command: 'install', next: 'b install --no-frozen-lockfile' },
     { command: 'toolchain install --proof-kit', next: 'b toolchain install --no-frozen-lockfile' },
