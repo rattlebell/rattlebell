@@ -18,8 +18,8 @@ describe.each([
     generation: 'new',
     page: packagesRoutes.searchPackages.response,
     trending: packagesRoutes.getTrendingPackageList.response,
-    state: { latestVersionCheckState: 'not-checked', score: 87, starCount: 12 },
-    nullState: { latestVersionCheckState: null, score: null, starCount: null },
+    state: { latestVersionCheckState: 'not-checked', score: 87, keywords: ['path'], starCount: 12 },
+    nullState: { latestVersionCheckState: null, score: null, keywords: [], starCount: null },
     otherState: { latestVersionPlatformCheckState: 'accepted' },
   },
   {
@@ -28,7 +28,7 @@ describe.each([
     trending: packagesRoutes.getTrendingPackages.response,
     state: { latestVersionPlatformCheckState: 'accepted' },
     nullState: { latestVersionPlatformCheckState: null },
-    otherState: { latestVersionCheckState: 'not-checked', score: 87, starCount: 12 },
+    otherState: { latestVersionCheckState: 'not-checked', score: 87, keywords: ['path'], starCount: 12 },
   },
 ])('the $generation package lists', (lists) =>
 {
@@ -66,13 +66,23 @@ describe('packageListingSchema', () =>
 {
   const olderListing = { ...uncheckedFields, latestVersionCheckState: 'accepted' };
 
-  it('reads the listing of a registry that sends neither a score nor a count of stars as one without them', () =>
+  it('reads the listing of a registry that sends no score, keywords, or count of stars as one without them', () =>
   {
-    expect(packageListingSchema.parse(olderListing)).toEqual({ ...olderListing, score: null, starCount: null });
+    expect(packageListingSchema.parse(olderListing)).toEqual({
+      ...olderListing,
+      score: null,
+      keywords: [],
+      starCount: null,
+    });
   });
 
   it.each([{ score: 101 }, { starCount: -1 }, { starCount: 1.5 }])('refuses %j, which is out of range', (figure) =>
   {
     expect(packageListingSchema.safeParse({ ...olderListing, ...figure }).success).toBe(false);
+  });
+
+  it('refuses a keyword outside its normal form', () =>
+  {
+    expect(packageListingSchema.safeParse({ ...olderListing, keywords: ['File Path'] }).success).toBe(false);
   });
 });

@@ -4,7 +4,7 @@ import { archivePathSchema } from '../archive-paths.ts';
 import { checkRunSchema, latestChecksSchema, versionCheckStateSchema } from '../checks.ts';
 import { compilerKeySchema } from '../compilers.ts';
 import { indexDocumentSchema } from '../index-document.ts';
-import { keywordQuerySchema } from '../keywords.ts';
+import { keywordQuerySchema, keywordSchema } from '../keywords.ts';
 import { ARCHIVE_FILE_MAX_COUNT } from '../limits.ts';
 import { packageNameSchema, scopeSchema } from '../names.ts';
 import { packageDocumentSchema } from '../package-document.ts';
@@ -87,6 +87,9 @@ const packageListSchemas = buildPackageListSchemas({
     // The score of the newest version the platform accepted, which can be older than latestVersion; null without one,
     // and from a registry that sends no score.
     score: packageScoreSchema.nullable().default(null),
+    // The keywords the registry indexes the package under, in the order of its manifest; empty from a registry that
+    // sends none.
+    keywords: z.array(keywordSchema).default([]),
     // The starCount of getPackageStars; null from a registry that sends none.
     starCount: starCountSchema.nullable().default(null),
   },
