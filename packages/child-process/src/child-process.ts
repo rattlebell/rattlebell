@@ -108,6 +108,27 @@ const signalProcessGroup = (groupId: number, signal: NodeJS.Signals): void =>
   }
 };
 
+type ChildStart<TChild> = { success: true; child: TChild; } | { success: false; errorCode: string; };
+
+// node hands some errors of a start, such as ENOENT, to the event error of the child, and throws every other one, such
+// as ENOEXEC for a file the system cannot start.
+export const attemptChildStart = <TChild>(startChild: () => TChild): ChildStart<TChild> =>
+{
+  try
+  {
+    return { success: true, child: startChild() };
+  }
+  catch (e)
+  {
+    if (e instanceof Error && 'syscall' in e && 'code' in e && typeof e.code === 'string')
+    {
+      return { success: false, errorCode: e.code };
+    }
+
+    throw e;
+  }
+};
+
 // Hands each of the signals this process receives on, in place of its default, until the function it answers is called.
 export const forwardProcessSignals = (
   signals: NodeJS.Signals[],
@@ -183,7 +204,16 @@ export const runChildProcess = (params: {
 
   return new Promise((resolve) =>
   {
-    const child = spawn(executablePath, childArguments, spawnOptions);
+    const start = attemptChildStart(() => spawn(executablePath, childArguments, spawnOptions));
+
+    if (!start.success)
+    {
+      resolve({ kind: 'not-started', errorCode: start.errorCode });
+
+      return;
+    }
+
+    const child = start.child;
 
     let openReaderCount = 2;
     let timedOut = false;
