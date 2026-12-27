@@ -7,7 +7,7 @@ import type {
   ListedCompilerArchive,
   ProofKitArchive,
 } from './listed-toolchains.ts';
-import type { PackageName } from './names.ts';
+import type { PackageName, ProgramName } from './names.ts';
 import type { ListedProofKit, ProofKitIdentity, RattleRevision, ToolchainTarget } from './toolchains.ts';
 import type { Integrity, Version } from './versions.ts';
 
@@ -97,6 +97,53 @@ export const parseTarballPath = (path: string): { name: PackageName; version: Ve
   const [name, version] = segments.data;
 
   return { name: name, version: version };
+};
+
+const PROGRAM_FOLDER = 'programs';
+const PROGRAM_LICENSES_FOLDER = 'program-licenses';
+
+// One proved program of a version. Its SHA-256 stands in the key, so the bytes behind a key never change; its name comes
+// last, so a download saves it under that name.
+export type StoredProgram = {
+  packageName: PackageName;
+  version: Version;
+  target: CompilerTarget;
+  integrity: Integrity;
+  programName: ProgramName;
+};
+
+export const buildProgramKey = (program: StoredProgram): string =>
+{
+  return [
+    PROGRAM_FOLDER,
+    program.packageName,
+    program.version,
+    program.target,
+    integrityToHexDigest(program.integrity),
+    program.programName,
+  ].join('/');
+};
+
+// The path the package document names. A client reads it there, since it can change.
+export const buildProgramPath = (program: StoredProgram): string =>
+{
+  return `${REGISTRY_BASE_PATH}/${buildProgramKey(program)}`;
+};
+
+// The license texts of one or more programs of a version, named by the SHA-256 of the text.
+export type StoredProgramLicenses = Pick<StoredProgram, 'packageName' | 'version' | 'integrity'>;
+
+export const buildProgramLicensesKey = (licenses: StoredProgramLicenses): string =>
+{
+  const digest = integrityToHexDigest(licenses.integrity);
+
+  return `${PROGRAM_LICENSES_FOLDER}/${licenses.packageName}/${licenses.version}/${digest}.txt`;
+};
+
+// The path the package document names, as buildProgramPath.
+export const buildProgramLicensesPath = (licenses: StoredProgramLicenses): string =>
+{
+  return `${REGISTRY_BASE_PATH}/${buildProgramLicensesKey(licenses)}`;
 };
 
 // The SHA-256 of the build archive or the proof kit names it beside its compiler, so an archive packed anew takes a new

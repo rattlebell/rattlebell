@@ -12,7 +12,7 @@ import {
 } from './compilers.fixtures.ts';
 import { formatCompilerKey } from './compilers.ts';
 import { compilerArchiveKinds } from './listed-toolchains.ts';
-import { packageNameSchema } from './names.ts';
+import { packageNameSchema, programNameSchema } from './names.ts';
 import {
   buildArchiveKey,
   buildArchivePath,
@@ -21,6 +21,10 @@ import {
   buildCompilerProofKitReleaseAssetName,
   buildCompilerProofKitReleaseAssetUrl,
   buildCompilerProofKitReleaseTag,
+  buildProgramKey,
+  buildProgramLicensesKey,
+  buildProgramLicensesPath,
+  buildProgramPath,
   buildProofKitArchiveKey,
   buildProofKitArchivePath,
   buildProofKitReleaseAssetName,
@@ -44,6 +48,34 @@ const PROOF_KIT_INTEGRITY = integritySchema.parse('sha256-QjmWZPf5/iM6T/dqIXiEgI
 const PROOF_KIT_HEX_DIGEST = '42399664f7f9fe233a4ff76a217884808cc9ddaf4b60676aebb36cc1ec3fdc7a';
 
 const FOUNDATION_KEY = `rattle-foundation@${SPEC_FOUNDATION_VERSION}@${SPEC_FOUNDATION_COMMIT}@x86_64-linux`;
+
+describe('the addresses of a program', () =>
+{
+  const version = { packageName: packageNameSchema.parse('acme__http'), version: versionSchema.parse('1.2.0') };
+
+  it('name its version, its target, its hash, and last its name', () =>
+  {
+    const program = {
+      ...version,
+      target: 'x86_64-linux',
+      integrity: PROOF_KIT_INTEGRITY,
+      programName: programNameSchema.parse('serve'),
+    } as const;
+    const key = `programs/acme__http/1.2.0/x86_64-linux/${PROOF_KIT_HEX_DIGEST}/serve`;
+
+    expect(buildProgramKey(program)).toBe(key);
+    expect(buildProgramPath(program)).toBe(`/registry/${key}`);
+  });
+
+  it('name the license texts by their hash', () =>
+  {
+    const licenses = { ...version, integrity: PROOF_KIT_INTEGRITY };
+    const key = `program-licenses/acme__http/1.2.0/${PROOF_KIT_HEX_DIGEST}.txt`;
+
+    expect(buildProgramLicensesKey(licenses)).toBe(key);
+    expect(buildProgramLicensesPath(licenses)).toBe(`/registry/${key}`);
+  });
+});
 
 describe('parseTarballPath', () =>
 {

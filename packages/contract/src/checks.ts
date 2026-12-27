@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { ProgramName } from './names.ts';
 
 import { archivePathSchema } from './archive-paths.ts';
-import { compilerIdentitySchema, knownCompilerMarkerSchema } from './compilers.ts';
+import { compilerIdentitySchema, compilerTargetSchema, knownCompilerMarkerSchema } from './compilers.ts';
 import { buildClosedSchema, buildKnownKindSchema, buildKnownListSchema } from './known-values.ts';
 import {
   CHECK_GOAL_MAX_COUNT,
@@ -312,6 +312,59 @@ export const buildPlatformCheckProgramKey = (params: {
   return `${params.resultFolder}/${params.callerId}/programs/${params.programName}`;
 };
 
+// A path below the origin of the registry, never one that names another host.
+const registryPathSchema = z.string().regex(/^\/(?!\/)[\w./@+~%-]*$/u);
+
+// Why the registry serves no file of a proved program. The package it names is the one of the program or one below it.
+const withheldProgramCauseSchema = z.discriminatedUnion('kind', [
+  // The license, an SPDX expression, does not by itself let the registry pass on a program built from the package.
+  z.object({ kind: z.literal('license-not-open'), ...packageBelowSchema.shape, license: z.string() }),
+  // The package carries no license text that the registry can pass on with the program.
+  z.object({ kind: z.literal('license-text-missing'), ...packageBelowSchema.shape }),
+  // The registry took the file back; the version stays published.
+  z.object({ kind: z.literal('blocked'), message: z.string().min(1) }),
+  // The registry no longer holds the bytes the proof ended with.
+  z.object({ kind: z.literal('file-missing') }),
+]);
+
+export type WithheldProgramCause = z.infer<typeof withheldProgramCauseSchema>;
+
+const listedProgramFieldsSchema = checkedProgramSchema.extend({
+  // The machine the program runs on.
+  target: compilerTargetSchema,
+});
+
+const servedProgramSchema = listedProgramFieldsSchema.extend({
+  state: z.literal('served'),
+  // Where the file is. A reader takes it from here and never builds it, so the registry can move a file.
+  path: registryPathSchema,
+  // The license texts of everything the program is built from, as one text.
+  licensesPath: registryPathSchema,
+});
+
+const withheldProgramSchema = listedProgramFieldsSchema.extend({
+  state: z.literal('withheld'),
+  // null for a kind this reader does not know.
+  cause: buildKnownKindSchema(withheldProgramCauseSchema),
+});
+
+export const listedProgramSchema = z.discriminatedUnion('state', [servedProgramSchema, withheldProgramSchema]);
+
+export type ListedProgram = z.infer<typeof listedProgramSchema>;
+
+// The programs of a version from its proof with one combination. Another combination gives other files.
+export const programSetSchema = z.object({
+  // One of acceptedCombinations.
+  dependencies: dependencyCombinationSchema,
+  // By name, without the ones whose target or state this reader does not know.
+  programs: buildKnownListSchema({
+    entry: listedProgramSchema,
+    marker: z.object({ target: compilerTargetSchema, state: z.enum(['served', 'withheld']) }),
+  }),
+});
+
+export type ProgramSet = z.infer<typeof programSetSchema>;
+
 // A check as the package document lists it beside its version; the detail stays on its route.
 export const packageCheckSchema = z.discriminatedUnion('state', [
   z.object({
@@ -322,6 +375,9 @@ export const packageCheckSchema = z.discriminatedUnion('state', [
     acceptedCombinations: z.array(dependencyCombinationSchema),
     // Of the run that accepted the version, never of a later one. Absent where the registry holds none.
     proofSystem: proofSystemIdentitySchema.optional(),
+    // At most one per combination, in the order of acceptedCombinations. A combination without one has no program, or
+    // was proved before the registry kept them. Absent where no combination has one.
+    programSets: z.array(programSetSchema).optional(),
   }),
   z.object({ compiler: compilerIdentitySchema, state: checkStateSchema.exclude(['accepted']) }),
 ]);

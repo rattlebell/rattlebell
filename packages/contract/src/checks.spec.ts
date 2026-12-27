@@ -10,6 +10,7 @@ import {
   packageCheckSchema,
   platformCheckCallerIdSchema,
   platformCheckResultFolderSchema,
+  programSetSchema,
 } from './checks.ts';
 import { buildSpecAnthropicCompiler, buildSpecFoundationCompiler } from './compilers.fixtures.ts';
 import {
@@ -478,6 +479,60 @@ describe('buildPlatformCheckProgramKey', () =>
   });
 });
 
+describe('programSetSchema', () =>
+{
+  const fields = { name: 'serve', target: 'x86_64-linux', integrity: `sha256-${'A'.repeat(43)}=`, sizeBytes: 100 };
+  const served = {
+    ...fields,
+    state: 'served',
+    path: '/registry/programs/acme__http/1.0.0/x86_64-linux/00/serve',
+    licensesPath: '/registry/program-licenses/acme__http/1.0.0/00.txt',
+  };
+
+  const parsePrograms = (programs: object[]): unknown =>
+  {
+    return programSetSchema.parse({ dependencies: {}, programs: programs }).programs;
+  };
+
+  it.each([
+    { kind: 'license-not-open', name: 'acme__json', version: '1.0.0', license: 'GPL-3.0-only' },
+    { kind: 'license-text-missing', name: 'acme__json', version: '1.0.0' },
+    { kind: 'blocked', message: 'It deletes the home folder.' },
+    { kind: 'file-missing' },
+  ])('keeps a program withheld for $kind beside a served one', (cause) =>
+  {
+    const programs = [served, { ...fields, name: 'fetch', state: 'withheld', cause: cause }];
+
+    expect(parsePrograms(programs)).toEqual(programs);
+  });
+
+  it('reads a cause of an unknown kind as null', () =>
+  {
+    const withheld = { ...fields, state: 'withheld' };
+
+    expect(parsePrograms([{ ...withheld, cause: { kind: 'too-young', until: 'tomorrow' } }]))
+      .toEqual([{ ...withheld, cause: null }]);
+  });
+
+  it.each([
+    { case: 'state', program: { ...served, state: 'moved' } },
+    { case: 'target', program: { ...served, target: 'riscv64-linux' } },
+  ])('drops a program of an unknown $case alone', (testCase) =>
+  {
+    expect(parsePrograms([testCase.program, served])).toEqual([served]);
+  });
+
+  it.each(['//evil.test/serve', 'https://evil.test/serve', 'programs/serve', '/a\\b', '/a?b', ''])(
+    'refuses the path %j, which is none below the origin of the registry',
+    (path) =>
+    {
+      const programs = [{ ...served, path: path }];
+
+      expect(programSetSchema.safeParse({ dependencies: {}, programs: programs }).success).toBe(false);
+    },
+  );
+});
+
 describe('packageCheckSchema', () =>
 {
   const compiler = buildSpecFoundationCompiler();
@@ -499,6 +554,18 @@ describe('packageCheckSchema', () =>
       state: 'accepted',
       acceptedCombinations: [{}],
       proofSystem: provenance.proofSystem,
+    };
+
+    expect(packageCheckSchema.parse(check)).toEqual(check);
+  });
+
+  it('keeps the program sets of an accepted check', () =>
+  {
+    const check = {
+      compiler: compiler,
+      state: 'accepted',
+      acceptedCombinations: [{}],
+      programSets: [{ dependencies: {}, programs: [] }],
     };
 
     expect(packageCheckSchema.parse(check)).toEqual(check);

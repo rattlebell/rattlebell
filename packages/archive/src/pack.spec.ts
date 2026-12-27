@@ -20,7 +20,7 @@ import {
 } from './archive.fixtures.ts';
 import { readArchiveEntries } from './inspect.ts';
 import { formatArchiveFileName, packPackageFolder } from './pack.ts';
-import { isPackableFileName, packageArchiveRules, parsePublishedManifestText } from './rules.ts';
+import { isLegalFileName, isPackableFileName, packageArchiveRules, parsePublishedManifestText } from './rules.ts';
 
 type ListedEntry = {
   path: string;
@@ -452,6 +452,22 @@ describe('packPackageFolder', () =>
     const packed = await packPackageFolder(folderPath);
 
     expect(packed.success ? null : packed.error.code).toBe('archive-entry-refused');
+  });
+});
+
+describe('isLegalFileName', () =>
+{
+  it.each([
+    ['LICENSE', true],
+    ['LICENSE-MIT', true],
+    ['LICENCE.txt', true],
+    ['NOTICE', true],
+    ['README.md', false],
+    ['LICENSE.rt', false],
+    ['copying.rt', false],
+  ])('says of %s %s', (fileName, isLegal) =>
+  {
+    expect(isLegalFileName(fileName)).toBe(isLegal);
   });
 });
 
