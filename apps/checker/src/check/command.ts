@@ -1,19 +1,13 @@
-import type { Result } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
 
 import type { AwsPlatformCheckStorageFailure } from '../aws-platform-check-storage.ts';
 import type { CheckerLogFacts } from '../checker/log.ts';
-import type { CheckerUser } from '../checker/user.ts';
-
-import { readFile } from 'node:fs/promises';
 
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
-import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
 import { createAwsPlatformCheckStorage } from '../aws-platform-check-storage.ts';
 import { parseCheckerEnvironment } from '../checker/environment.ts';
-import { endCheckerUserProcesses } from '../checker/user.ts';
-import { findPasswdEntry } from '../passwd-entry.ts';
+import { CHECKER_USER_NAME, endCheckerUserProcesses, findCheckerUser } from '../checker/user.ts';
 import { runPlatformCheck } from '../run-platform-check.ts';
 import { createStdoutLog, readClock } from '../stdout-log.ts';
 import { TOOLCHAINS_FOLDER_PATH } from '../toolchain-folder.ts';
@@ -21,35 +15,8 @@ import { TOOLCHAINS_FOLDER_PATH } from '../toolchain-folder.ts';
 // The version of the bell of the commit the bundle is built from, which build.ts parses and writes into the bundle.
 declare const BELL_VERSION: Version;
 
-const CHECKER_USER_NAME = 'checker';
-const PASSWD_PATH = '/etc/passwd';
 // Stands only for a runner started without a PATH.
 const FALLBACK_PATH = '/usr/local/bin:/usr/bin:/bin';
-
-// A checker user of uid 0 would run every proof as root, beside the credentials of the task.
-const findCheckerUser = async (): Promise<Result<CheckerUser, 'passwd-unreadable' | 'not-found' | 'root'>> =>
-{
-  const passwdText = await attemptSystemCall(() => readFile(PASSWD_PATH, 'utf8'));
-
-  if (!passwdText.success)
-  {
-    return { success: false, error: 'passwd-unreadable' };
-  }
-
-  const entry = findPasswdEntry(passwdText.value, CHECKER_USER_NAME);
-
-  if (entry === null)
-  {
-    return { success: false, error: 'not-found' };
-  }
-
-  if (entry.uid === 0)
-  {
-    return { success: false, error: 'root' };
-  }
-
-  return { success: true, value: { name: CHECKER_USER_NAME, uid: entry.uid, gid: entry.gid, home: entry.home } };
-};
 
 const storageFailureToLogFacts = (failure: AwsPlatformCheckStorageFailure): CheckerLogFacts =>
 {

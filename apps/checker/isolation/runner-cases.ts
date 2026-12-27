@@ -1,15 +1,78 @@
-const holdNothingYet = (): Promise<void> =>
-{
-  return Promise.reject(new Error('This case is not written yet.'));
-};
+import assert from 'node:assert/strict';
+import { symlink, truncate, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { loadSpecProgram, OWN_UID, programBytes } from '../src/proved-program.fixtures.ts';
+import { buildReportedProgram, runSpecCheck } from '../src/run-platform-check.fixtures.ts';
 
 // What the runner promises of each check, on any machine and without root. A name goes into the recipe, so a case that
 // promises something else takes a new one.
 export const runnerCases: Record<string, () => Promise<void>> = {
-  'prover-gets-an-allowlisted-environment': holdNothingYet,
-  'processes-end-before-anything-is-taken': holdNothingYet,
-  'nothing-is-taken-while-processes-live-on': holdNothingYet,
-  'no-link-is-taken-for-a-program': holdNothingYet,
-  'no-file-of-another-owner-is-taken-for-a-program': holdNothingYet,
-  'no-file-above-the-bound-is-taken-for-a-program': holdNothingYet,
+  'prover-gets-an-allowlisted-environment': async () =>
+  {
+    const run = await runSpecCheck({});
+
+    assert.deepEqual(run.prover?.variableNames, ['HOME', 'LANG', 'PATH', 'TMPDIR', 'USER']);
+  },
+  'processes-end-before-anything-is-taken': async () =>
+  {
+    const run = await runSpecCheck({
+      outputFields: { programs: [buildReportedProgram('serve', 'the bytes after the end')] },
+      programTexts: { serve: 'the bytes before the end' },
+      onProcessesEnd: (programsFolderPath) => writeFile(join(programsFolderPath, 'serve'), 'the bytes after the end'),
+    });
+
+    assert.deepEqual(run.atProcessesEnd, { hasProverRun: true, hasSavedDocument: false });
+    assert.deepEqual(run.savedPrograms, [
+      { name: 'serve', text: 'the bytes after the end', isAfterDocument: false },
+    ]);
+    assert.deepEqual(run.savedDocuments.map((document) => document.answer.state), ['accepted']);
+  },
+  'nothing-is-taken-while-processes-live-on': async () =>
+  {
+    const run = await runSpecCheck({
+      outputFields: { programs: [buildReportedProgram('serve', 'a server')] },
+      programTexts: { serve: 'a server' },
+      processesEnd: { kind: 'timed-out', exitCode: null },
+    });
+
+    assert.deepEqual(run.savedPrograms, []);
+    assert.deepEqual(run.savedDocuments.map((document) => document.answer), [
+      {
+        state: 'undecided',
+        cause: {
+          kind: 'no-verdict',
+          message: 'the end of the processes of the checker user was stopped by its timeout',
+        },
+      },
+    ]);
+  },
+  'no-link-is-taken-for-a-program': async () =>
+  {
+    // To the program itself, so nothing but the link stands against it.
+    const loaded = await loadSpecProgram(async (filePath, folderPath) =>
+    {
+      await writeFile(join(folderPath, 'other'), programBytes);
+      await symlink(join(folderPath, 'other'), filePath);
+    });
+
+    assert.deepEqual(loaded, { success: false, error: 'its file could not be read: ELOOP' });
+  },
+  // Such as one of root behind a link in the place of its folder.
+  'no-file-of-another-owner-is-taken-for-a-program': async () =>
+  {
+    const loaded = await loadSpecProgram((filePath) => writeFile(filePath, programBytes), OWN_UID + 1);
+
+    assert.deepEqual(loaded, { success: false, error: 'its file belongs to another user' });
+  },
+  'no-file-above-the-bound-is-taken-for-a-program': async () =>
+  {
+    const loaded = await loadSpecProgram(async (filePath) =>
+    {
+      await writeFile(filePath, programBytes);
+      await truncate(filePath, 52_428_801);
+    });
+
+    assert.deepEqual(loaded, { success: false, error: 'its file has 52428801 bytes, not 1 to 52428800' });
+  },
 };
