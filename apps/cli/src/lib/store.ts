@@ -9,6 +9,8 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
+import type { CompilerCommandText } from '../toolchain/host.ts';
+
 import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
 import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -80,7 +82,7 @@ export type LinkedProjectGone = {
 export type LinkedProject = LinkedProjectPresent | LinkedProjectGone;
 
 // The commands that keep a work folder between their runs.
-export type ProjectWorkFolderName = 'build' | 'prove';
+export type ProjectWorkFolderName = 'build' | 'build-aarch64-darwin' | 'prove';
 
 // The global store of unpacked packages, one folder per version and archive integrity, shared by every project of the
 // user. The integrity is part of the place, so a folder is only ever read under the integrity its archive was checked
@@ -108,6 +110,8 @@ export type PackageStore = {
   runInProjectWorkFolder: <T>(params: {
     projectFolderPath: string;
     name: ProjectWorkFolderName;
+    // The command of this run, which the fix of project-busy runs again.
+    commandText: CompilerCommandText;
     run: (workFolderPath: string) => Promise<BellResult<T>>;
   }) => Promise<BellResult<T>>;
   loadStoredEntries: () => Promise<BellResult<StoredEntry[]>>;
@@ -341,21 +345,27 @@ const loadLinkedProject = async (
   };
 };
 
+const workFolderCommandTexts = {
+  'build': 'bell build',
+  'build-aarch64-darwin': 'bell build --target aarch64-darwin',
+  'prove': 'bell prove',
+} as const satisfies Record<ProjectWorkFolderName, string>;
+
 const buildProjectBusyError = (params: {
   name: ProjectWorkFolderName;
+  commandText: CompilerCommandText;
   claimFilePath: string;
   // Null for a run on another host or in another container.
   pid: number | null;
 }): BellError =>
 {
-  const commandText = `bell ${params.name}`;
   const holderText = params.pid === null ? 'on another host or in another container' : `the process ${params.pid}`;
 
   return {
     code: 'project-busy',
-    message: `Another \`${commandText}\` works on this project, ${holderText}.`,
+    message: `Another \`${workFolderCommandTexts[params.name]}\` works on this project, ${holderText}.`,
     fix:
-      `Wait until it has ended, then run \`${commandText}\` again. If no such run exists any more, delete ${params.claimFilePath}, then run it again.`,
+      `Wait until it has ended, then run \`${params.commandText}\` again. If no such run exists any more, delete ${params.claimFilePath}, then run it again.`,
   };
 };
 
@@ -437,11 +447,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     return recordName.success ? { success: true, value: null } : recordName;
   };
 
-  const runInProjectWorkFolder = async <T>(params: {
-    projectFolderPath: string;
-    name: ProjectWorkFolderName;
-    run: (workFolderPath: string) => Promise<BellResult<T>>;
-  }): Promise<BellResult<T>> =>
+  const runInProjectWorkFolder: PackageStore['runInProjectWorkFolder'] = async (params) =>
   {
     const recordName = await saveProjectRecord(params.projectFolderPath);
 
@@ -467,7 +473,10 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
 
     if (claim.value.kind === 'held')
     {
-      return { success: false, error: buildProjectBusyError({ name: params.name, ...claim.value }) };
+      return {
+        success: false,
+        error: buildProjectBusyError({ name: params.name, commandText: params.commandText, ...claim.value }),
+      };
     }
 
     try

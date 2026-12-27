@@ -8,7 +8,7 @@ import { vi } from 'vitest';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadInstalledManifest } from '../lib/project.ts';
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
-import { SPEC_PIN, specLockedRelease } from './compiler-release.ts';
+import { SPEC_PIN, specLockedMacBuild, specLockedRelease } from './compiler-release.ts';
 
 const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
 
@@ -57,6 +57,14 @@ export const specAppLockfile: LockfileFormat2 = lockfileFormat2Schema.parse({
   toolchain: specLockedRelease,
   packages: { geometry: buildSpecRegistryEntry([]) },
 });
+
+// The same once the project asked for the toolchain of a Mac.
+export const specAppMacLockfile: LockfileFormat2 = {
+  formatVersion: 3,
+  toolchain: specLockedRelease,
+  macToolchain: specLockedMacBuild,
+  packages: specAppLockfile.packages,
+};
 
 // Answers as the spec project installed in projectFolderPath; the spec mocks ../lib/project.ts and
 // ../lib/project-files.ts, whose mocks this module imports.

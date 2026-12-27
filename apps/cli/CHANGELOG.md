@@ -10,6 +10,10 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
   `bell install` and every other command that installs write neither `Rattle.json` nor the copies in `.rattlebell/rattle/` any more, and leave those an earlier `bell` wrote as they are. No command of `bell` reads them, so delete both, unless you keep the file for `cargo rattle` run by hand. The file and the copies its paths name are then yours to keep up to date.
 
+### Features
+
+- build and run programs natively on a Mac with `--target aarch64-darwin` (#104)
+
 ## 0.11.0
 
 ### Breaking changes

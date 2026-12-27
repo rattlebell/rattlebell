@@ -21,6 +21,8 @@ import { buildOffsetCursorSchema } from './offset-cursor.ts';
 
 import type { RouteGroup } from './entry.ts';
 
+export const starCountSchema = z.number().int().min(0);
+
 // The lists of packages in one generation of checks: the routes a bell up to 0.8.0 calls and the ones that replace them
 // differ in the field of the check state, its name and its values, and in the fields only the new ones hold.
 const buildPackageListSchemas = <TOwnFields extends z.ZodRawShape, TState extends z.ZodRawShape>(params: {
@@ -88,6 +90,8 @@ const packageListSchemas = buildPackageListSchemas({
     // The keywords the registry indexes the package under, in the order of its manifest; empty from a registry that
     // sends none.
     keywords: z.array(keywordSchema).default([]),
+    // The starCount of getPackageStars; null from a registry that sends none.
+    starCount: starCountSchema.nullable().default(null),
   },
   state: { latestVersionCheckState: versionCheckStateSchema },
 });
@@ -102,13 +106,16 @@ export type DatedPackageListing = z.infer<typeof datedPackageListingSchema>;
 
 export const packageListingPageSchema = packageListSchemas.page;
 
+// The nextCursor of the page before; null for the first page.
+export const packageListingCursorSchema = z.string().min(1).nullable().default(null);
+
 /** @deprecated Replaced by PackageRankingPage. */
 export type TrendingPackageList = z.infer<typeof packageListSchemas.trending>;
 
 const packageSearchSchema = z.object({
   query: z.string().max(64).default(''),
   keyword: keywordQuerySchema.nullable().default(null),
-  cursor: z.string().min(1).nullable().default(null),
+  cursor: packageListingCursorSchema,
 });
 
 const versionFileSchema = z.object({
@@ -128,7 +135,24 @@ const versionFileContentSchema = z.discriminatedUnion('kind', [
 
 export type VersionFileContent = z.infer<typeof versionFileContentSchema>;
 
+const accountPackageSchema = packageListingSchema.pick({ name: true, latestVersion: true, description: true }).extend({
+  // As the manifest behind the description names it; null when it names none.
+  repository: z.string().nullable(),
+});
+
+export type AccountPackage = z.infer<typeof accountPackageSchema>;
+
 export const packagesRoutes = {
+  // The packages of every scope the account manages, by name, those with a flat name among them. isComplete is false
+  // while the registry still prepares the list, which can then miss packages.
+  listAccountPackages: {
+    kind: 'json',
+    method: 'GET',
+    path: '/account/packages',
+    accepts: ['session'],
+    request: z.object({}),
+    response: z.object({ isComplete: z.boolean(), packages: z.array(accountPackageSchema) }),
+  },
   // Every reader of a package, the CLI and the website alike, reads it here.
   getPackageDocument: {
     kind: 'json',

@@ -1,15 +1,18 @@
+import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
-import type { FunctionCounts } from '@rattlebell/proof-system/proof-system';
+import type { BuildMode, FunctionCounts } from '@rattlebell/proof-system/proof-system';
 
 import type { Command } from '../command.ts';
 import type { BarPart, Block, NextStep, OutputReader } from '../output/blocks.ts';
 
+import { compilerTargetTexts } from '@rattlebell/contract/compilers';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import { formatCount } from '../lib/format-count.ts';
 import { formatDuration } from '../lib/format-duration.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { buildAside, buildNext, buildNote, buildStatus } from '../output/blocks.ts';
+import { parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
 import { findDefaultProgramName } from '../resolve/program-choice.ts';
 import { buildOpenedProject, getProgramRelativePath } from '../toolchain/project-build.ts';
 import { openBuildRun } from '../toolchain/project-run.ts';
@@ -17,6 +20,9 @@ import { openBuildRun } from '../toolchain/project-run.ts';
 type BuildResultBase = {
   // Of the package at the root of the project.
   name: PackageName;
+  // release for bell build --release.
+  mode: BuildMode;
+  target: CompilerTarget;
   // Of the build alone, without what bell downloaded or waited for before it.
   durationMs: number;
   // null where the compiler did not say them in a form bell knows.
@@ -34,6 +40,9 @@ type BuildResultPrograms = BuildResultBase & {
   programs: BuildResultProgram[];
   // False when the programs were built for x86-64 Linux on a machine that does not run them.
   isRunnableOnHost: boolean;
+  // tested-not-proved for a Mac, since no proof covers such a program. null for x86-64 Linux, where a build says nothing
+  // of it and bell check gives the verdict.
+  assurance: 'tested-not-proved' | null;
 };
 
 // The project is a library without a program, so the build leaves none.
@@ -44,9 +53,7 @@ type BuildResultLibrary = BuildResultBase & {
 
 export type BuildResult = BuildResultPrograms | BuildResultLibrary;
 
-const COMMAND_TEXT = 'bell build';
-
-const PROGRAM_PLATFORM_TEXT = 'x86-64 Linux';
+const TESTED_NOT_PROVED_HEADLINE = 'Tested, not proved: a proof covers the program for x86-64 Linux alone';
 
 const listOutputLines = (result: BuildResult, reader: OutputReader): string[] =>
 {
@@ -60,7 +67,7 @@ const listOutputLines = (result: BuildResult, reader: OutputReader): string[] =>
 
   return result.programs.map((program) =>
   {
-    return `${getProgramRelativePath(program.outputPath)} · ${PROGRAM_PLATFORM_TEXT}${hostText}`;
+    return `${getProgramRelativePath(program.outputPath, result)} · ${compilerTargetTexts[result.target]}${hostText}`;
   });
 };
 
@@ -68,25 +75,24 @@ const buildBuiltBlock = (result: BuildResult, reader: OutputReader): Block =>
 {
   return buildStatus({
     state: 'done',
-    title: `Built ${formatPackageDisplayName(result.name)}`,
+    title: `Built ${formatPackageDisplayName(result.name)} for ${result.mode}`,
     detail: buildAside(formatDuration(result.durationMs)),
     lines: listOutputLines(result, reader).map(buildAside),
   });
 };
 
-const listFunctionBlocks = (functions: FunctionCounts | null): Block[] =>
+// It speaks of this build, because no build proves anything, also after a check that passed.
+const formatProofHeadline = (functions: FunctionCounts): string =>
 {
-  if (functions === null || functions.total === 0)
-  {
-    return [];
-  }
-
-  // It speaks of this build, because no build proves anything, also after a check that passed.
-  const headline = functions.proved === 0
+  return functions.proved === 0
     ? 'No proof behind this build'
     : `A proof behind ${formatNumber(functions.proved)} of ${
       formatCount(functions.total, 'function', 'functions')
     } of this build`;
+};
+
+const buildFunctionBar = (functions: FunctionCounts): Block =>
+{
   const parts: BarPart[] = [
     { role: 'done', label: 'proved', count: functions.proved },
     { role: 'attention', label: 'contract, no proof', count: functions.contractWithoutProof },
@@ -98,7 +104,23 @@ const listFunctionBlocks = (functions: FunctionCounts | null): Block[] =>
     parts.push({ role: 'aside', label: 'foreign', count: functions.foreign });
   }
 
-  return [buildNote(headline), { kind: 'bar', parts: parts, caption: null }];
+  return { kind: 'bar', parts: parts, caption: null };
+};
+
+const listProofBlocks = (result: BuildResult): Block[] =>
+{
+  const isTestedAlone = 'assurance' in result && result.assurance === 'tested-not-proved';
+  const functions = result.functions;
+
+  if (functions === null || functions.total === 0)
+  {
+    return isTestedAlone ? [buildNote(TESTED_NOT_PROVED_HEADLINE)] : [];
+  }
+
+  return [
+    buildNote(isTestedAlone ? TESTED_NOT_PROVED_HEADLINE : formatProofHeadline(functions)),
+    buildFunctionBar(functions),
+  ];
 };
 
 const getRunProgramText = (result: BuildResultPrograms): string =>
@@ -115,9 +137,10 @@ const buildRunStep = (result: BuildResultPrograms, reader: OutputReader): NextSt
 {
   const runText = `run ${getRunProgramText(result)}`;
   const machineText = reader.platform === 'darwin' ? 'macOS' : 'this machine';
+  const runCall = toBuildCall('run', result);
 
   return {
-    command: result.outputPath === null ? 'run --bin <program>' : 'run',
+    command: result.outputPath === null ? `${runCall} --bin <program>` : runCall,
     text: result.isRunnableOnHost ? runText : `${runText} in Docker, ${machineText} cannot run it directly`,
   };
 };
@@ -130,9 +153,17 @@ const listNextSteps = (result: BuildResult, reader: OutputReader): NextStep[] =>
 };
 
 export const buildCommand: Command<'build', BuildResult> = {
-  run: async (_, context) =>
+  run: async (input, context) =>
   {
-    const opened = await openBuildRun({ context: context, commandText: COMMAND_TEXT });
+    const parsed = parseBuildCommand('build', input.options);
+
+    if (!parsed.success)
+    {
+      return parsed;
+    }
+
+    const command = parsed.value;
+    const opened = await openBuildRun({ context: context, commandText: command.text, target: command.target });
 
     if (!opened.success)
     {
@@ -140,7 +171,7 @@ export const buildCommand: Command<'build', BuildResult> = {
     }
 
     const startedAtMs = context.now().getTime();
-    const build = await buildOpenedProject({ opened: opened.value, context: context, commandText: COMMAND_TEXT });
+    const build = await buildOpenedProject({ opened: opened.value, context: context, command: command });
 
     if (!build.success)
     {
@@ -149,6 +180,8 @@ export const buildCommand: Command<'build', BuildResult> = {
 
     const base: BuildResultBase = {
       name: opened.value.project.manifest.name,
+      mode: command.mode,
+      target: command.target,
       durationMs: context.now().getTime() - startedAtMs,
       functions: build.value.functions,
     };
@@ -172,6 +205,7 @@ export const buildCommand: Command<'build', BuildResult> = {
         outputPath: programs.find((program) => program.name === defaultName)?.path ?? null,
         programs: programs.map((program) => ({ name: program.name, outputPath: program.path })),
         isRunnableOnHost: opened.value.programRoute.kind === 'native',
+        assurance: command.target === 'aarch64-darwin' ? 'tested-not-proved' : null,
       },
     };
   },
@@ -179,7 +213,7 @@ export const buildCommand: Command<'build', BuildResult> = {
   {
     return [
       buildBuiltBlock(result, reader),
-      ...listFunctionBlocks(result.functions),
+      ...listProofBlocks(result),
       buildNext(...listNextSteps(result, reader)),
     ];
   },

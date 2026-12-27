@@ -6,7 +6,7 @@ rattlebell is a security-first package manager and registry for the language Rat
 
 ## What you need
 
-The commands that manage packages run wherever `bell` does. `bell build`, `bell run`, `bell check`, and `bell prove` run the Rattle compiler, which needs x86-64 Linux with AVX2 and Python 3.11 or later, or else Docker; see [Where the compiler runs](/docs/building#where-the-compiler-runs).
+The commands that manage packages run wherever `bell` does. `bell build`, `bell run`, `bell check`, and `bell prove` run the Rattle compiler, which needs x86-64 Linux with AVX2 and Python 3.11 or later, or else Docker; see [Where the compiler runs](/docs/building#where-the-compiler-runs). On a Mac with Apple silicon, `bell build` and `bell run` can also do without Docker; see [Build natively on a Mac](/docs/building#build-natively-on-a-mac).
 
 You install no compiler yourself: `bell` downloads the release your project pins when a command first needs it.
 
@@ -26,7 +26,7 @@ You install no compiler yourself: `bell` downloads the release your project pins
 
 4. Add a dependency with `bell add <name>`, which writes it to `rattlebell.json` and installs it. See [Dependencies](/docs/dependencies).
 5. Resolve all dependencies, write `rattlebell.lock`, and link each package into the project with `bell install`. A project without a dependency needs it too, since the lockfile holds the hashes of the compiler. See [Installing](/docs/installing) and [Lockfile](/docs/lockfile).
-6. Build the project and its dependencies with `bell build`. See [Building](/docs/building). In a project whose root file is `src/main.rt`, `bell run` also starts the program; see [Running](/docs/running).
+6. Build the project and its dependencies with `bell build`, and a program for production with `bell build --release`. See [Building](/docs/building). In a project whose root file is `src/main.rt`, `bell run` also starts the program; see [Running](/docs/running).
 7. Prove the contract with `bell prove --default-tactic`. It writes `proofs/Lib.antt`, which sets a tactic that tries every goal; without it, the goal of the contract above stays open. The first proof downloads the proof kit of the compiler and names its size before it starts. See [Proving](/docs/proving).
 8. Get the verdict on the project and its dependencies with `bell check`, which now accepts each package. See [Checking](/docs/checking).
 9. Log in to the registry with `bell login`. See [Logging in](/docs/logging-in).

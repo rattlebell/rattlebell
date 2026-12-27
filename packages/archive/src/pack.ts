@@ -17,6 +17,7 @@ import type { ArchiveLedger, PackedManifest } from './rules.ts';
 import {
   admitArchiveEntry,
   checkCompressedArchiveSize,
+  checkReadmeFile,
   createArchiveLedger,
   isPackableFileName,
   packageArchiveRules,
@@ -88,12 +89,11 @@ const loadPackedManifest = async (folderPath: string): Promise<BellResult<Packed
   return parsePackedManifestText(text);
 };
 
-// Walks below the folder without following a link, children in code-unit order, and answers the packable files in
-// that order, or the first refusal or failed read.
-const findPackableFiles = async (params: {
+// Walks below the folder without following a link, children in code-unit order, and admits each packable file to the
+// ledger. Answers the first refusal or failed read.
+const admitPackableFiles = async (params: {
   folderPath: string;
   relativeFolderPath: string;
-  filePaths: string[];
   ledger: ArchiveLedger;
   manifestSizeBytes: number;
 }): Promise<BellError | null> =>
@@ -123,15 +123,7 @@ const findPackableFiles = async (params: {
 
     const stats = entryStats.value;
 
-    if (stats.isSymbolicLink())
-    {
-      return admitArchiveEntry(
-        { path: entryPath, kind: 'link', sizeBytes: 0, isExecutable: false },
-        params.ledger,
-        packageArchiveRules,
-      );
-    }
-
+    // A symbolic link lands here too, since lstat reports the link and not its target.
     if (!stats.isFile() && !stats.isDirectory())
     {
       return admitArchiveEntry(
@@ -148,7 +140,7 @@ const findPackableFiles = async (params: {
 
     if (stats.isDirectory())
     {
-      const refusal = await findPackableFiles({ ...params, relativeFolderPath: entryPath });
+      const refusal = await admitPackableFiles({ ...params, relativeFolderPath: entryPath });
 
       if (refusal !== null)
       {
@@ -175,8 +167,6 @@ const findPackableFiles = async (params: {
     {
       return refusal;
     }
-
-    params.filePaths.push(entryPath);
   }
 
   return null;
@@ -255,21 +245,20 @@ export const packPackageFolder = async (folderPath: string): Promise<BellResult<
   }
 
   const manifestBytes = Buffer.from(packedManifest.value.text, 'utf8');
-  const filePaths: string[] = [];
-  const refusal = await findPackableFiles({
+  const ledger = createArchiveLedger();
+  const refusal = await admitPackableFiles({
     folderPath: folderPath,
     relativeFolderPath: '',
-    filePaths: filePaths,
-    ledger: createArchiveLedger(),
+    ledger: ledger,
     manifestSizeBytes: manifestBytes.byteLength,
-  });
+  }) ?? checkReadmeFile(packedManifest.value.manifest, ledger.filePaths);
 
   if (refusal !== null)
   {
     return { success: false, error: refusal };
   }
 
-  const entryPaths = filePaths.toSorted(compareCodeUnits);
+  const entryPaths = [...ledger.filePaths].toSorted(compareCodeUnits);
   const tarball = await buildDeterministicTarball({
     folderPath: folderPath,
     entryPaths: entryPaths,

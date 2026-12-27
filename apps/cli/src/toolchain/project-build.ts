@@ -1,9 +1,17 @@
+import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
-import type { BuiltProgram, FunctionCounts, SourceError, SourcesRejected } from '@rattlebell/proof-system/proof-system';
+import type {
+  BuildMode,
+  BuiltProgram,
+  FunctionCounts,
+  SourceError,
+  SourcesRejected,
+} from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
-import type { CompilerCommandText } from './host.ts';
+import type { ProjectWorkFolderName } from '../lib/store.ts';
+import type { BuildCommand, BuildVariant } from '../resolve/build-command.ts';
 import type { OpenedBuildRun } from './project-run.ts';
 
 import { readFile } from 'node:fs/promises';
@@ -27,12 +35,36 @@ export type ProjectBuild = {
   functions: FunctionCounts | null;
 };
 
-const OUTPUT_FOLDER_PATH = '.rattlebell/build';
+// docs/building.md promises the output folder of each mode and target to scripts.
+const outputFolderPathsByMode = {
+  development: '.rattlebell/build',
+  release: '.rattlebell/release',
+} as const satisfies Record<BuildMode, string>;
+
+type TargetFolders = {
+  // Below the one of the mode.
+  outputSubfolderPath: string;
+  // Of both modes: the proof system keeps what each one compiled in a folder of its own there.
+  workFolderName: ProjectWorkFolderName;
+};
+
+// Each target has its own, so a build for one leaves the programs of the other. No program is named like the folder for
+// a Mac, since the name of a program holds no hyphen.
+const foldersByTarget = {
+  'x86_64-linux': { outputSubfolderPath: '', workFolderName: 'build' },
+  'aarch64-darwin': { outputSubfolderPath: '/aarch64-darwin', workFolderName: 'build-aarch64-darwin' },
+} as const satisfies Record<CompilerTarget, TargetFolders>;
+
+// Relative to the folder of the project.
+const getOutputFolderPath = (variant: BuildVariant): string =>
+{
+  return `${outputFolderPathsByMode[variant.mode]}${foldersByTarget[variant.target].outputSubfolderPath}`;
+};
 
 // The path of a program of a build relative to the folder of the project.
-export const getProgramRelativePath = (programPath: string): string =>
+export const getProgramRelativePath = (programPath: string, variant: BuildVariant): string =>
 {
-  return `${OUTPUT_FOLDER_PATH}/${basename(programPath)}`;
+  return `${getOutputFolderPath(variant)}/${basename(programPath)}`;
 };
 
 const PROGRAM_FILE_MODE = 0o755;
@@ -44,7 +76,7 @@ const formatSourceError = (error: SourceError): string =>
   return `  ${formatPackageDisplayName(error.crateName)}${placeText}: ${indentFurtherLines(error.message)}`;
 };
 
-const buildSourcesRejectedError = (rejected: SourcesRejected, commandText: CompilerCommandText): BellError =>
+const buildSourcesRejectedError = (rejected: SourcesRejected, commandText: BuildCommand['text']): BellError =>
 {
   return {
     code: 'build-failed',
@@ -63,6 +95,18 @@ const getProgramFileName = (opened: OpenedBuildRun, programName: ProgramName): s
     && programName === getRootProgramName(packageName);
 
   return isRootProgram ? packageName : programName;
+};
+
+// A machine or a toolchain can refuse the release build of a project that builds for development, such as a machine
+// with less address space than the optimizer asks for.
+const addDevelopmentBuildFix = (error: BellError, mode: BuildMode): BellError =>
+{
+  return mode === 'release' && error.code === 'build-failed'
+    ? {
+      ...error,
+      fix: `${error.fix} Where only the release build fails, leave out \`--release\` to build for development.`,
+    }
+    : error;
 };
 
 // Copies the program out of the work folder, where the next build writes it anew.
@@ -108,26 +152,27 @@ const savePrograms = async (params: {
 
 const buildInWorkFolder = async (params: {
   opened: OpenedBuildRun;
-  commandText: CompilerCommandText;
+  command: BuildCommand;
   workFolderPath: string;
   outputFolderPath: string;
 }): Promise<BellResult<ProjectBuild>> =>
 {
   const outcome = await params.opened.proofSystem.buildProject({
     ...params.opened.run,
+    mode: params.command.mode,
     workFolderPath: params.workFolderPath,
     timeoutSeconds: null,
   });
 
   if (!outcome.success)
   {
-    return outcome;
+    return { success: false, error: addDevelopmentBuildFix(outcome.error, params.command.mode) };
   }
 
   switch (outcome.value.kind)
   {
     case 'sources-rejected':
-      return { success: false, error: buildSourcesRejectedError(outcome.value, params.commandText) };
+      return { success: false, error: buildSourcesRejectedError(outcome.value, params.command.text) };
     case 'timed-out':
       throw new Error('A build without a timeout was stopped by one.');
     case 'built':
@@ -149,11 +194,11 @@ const buildInWorkFolder = async (params: {
 export const buildOpenedProject = async (params: {
   opened: OpenedBuildRun;
   context: CommandContext;
-  commandText: CompilerCommandText;
+  command: BuildCommand;
 }): Promise<BellResult<ProjectBuild>> =>
 {
   const { project } = params.opened;
-  const outputFolderPath = `${project.folderPath}/${OUTPUT_FOLDER_PATH}`;
+  const outputFolderPath = `${project.folderPath}/${getOutputFolderPath(params.command)}`;
   const outputFolder = await createProjectFolder({
     projectFolderPath: project.folderPath,
     folderPath: outputFolderPath,
@@ -166,18 +211,19 @@ export const buildOpenedProject = async (params: {
 
   return params.context.store.runInProjectWorkFolder({
     projectFolderPath: project.folderPath,
-    name: 'build',
+    name: foldersByTarget[params.command.target].workFolderName,
+    commandText: params.command.text,
     run: (workFolderPath) =>
     {
       params.context.report({
         kind: 'activity',
-        label: `Compiling ${formatPackageDisplayName(project.manifest.name)}`,
+        label: `Compiling ${formatPackageDisplayName(project.manifest.name)} for ${params.command.mode}`,
         progress: null,
       });
 
       return buildInWorkFolder({
         opened: params.opened,
-        commandText: params.commandText,
+        command: params.command,
         workFolderPath: workFolderPath,
         outputFolderPath: outputFolderPath,
       });

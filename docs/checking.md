@@ -181,7 +181,7 @@ The lines of the proof system come as events of the kind `compiler-output`; see 
 
 ## The machine
 
-`bell check` runs where `bell build` does; see [Where the compiler runs](/docs/building#where-the-compiler-runs).
+`bell check` runs where `bell build` does; see [Where the compiler runs](/docs/building#where-the-compiler-runs). It takes no `--target`: on every machine its answers are about x86-64 Linux, and say nothing of a program [built for a Mac](/docs/building#build-natively-on-a-mac).
 
 A toolchain with its proof kit takes about 3.3 GB of disk, once for all projects. On an x86-64 Linux machine with 4 CPUs, the check of a small program with two dependencies took 15 to 19 s.
 

@@ -14,6 +14,94 @@ export const PACKAGE_MANIFEST = {
   license: 'MIT',
 };
 
+type RefusedReadme = {
+  name: string;
+  readme: string;
+  // The file beside rattlebell.json that the archive holds.
+  carriedPath: string;
+  // A file of the package folder that a pack leaves out of the archive; null for none.
+  leftOutPath: string | null;
+  // What the message and the fix of the refusal hold.
+  messageText: string;
+  fixText: string;
+};
+
+// The values of "readme" that the pack of the CLI and the inspection of the registry both refuse.
+export const refusedReadmes: RefusedReadme[] = [
+  {
+    name: 'a file that is missing',
+    readme: 'docs/OVERVIEW.md',
+    carriedPath: 'README.md',
+    leftOutPath: null,
+    messageText: 'readme: "docs/OVERVIEW.md" names no file of the archive',
+    fixText: 'the path of a Markdown file from the root of the package folder',
+  },
+  {
+    name: 'a file in another case',
+    readme: 'docs/overview.md',
+    carriedPath: 'docs/OVERVIEW.md',
+    leftOutPath: null,
+    messageText: 'readme: "docs/overview.md" is not the path as the archive spells it',
+    fixText: 'Write "readme": "docs/OVERVIEW.md" in rattlebell.json',
+  },
+  {
+    name: 'a Markdown file the pack leaves out for the dot of its folder',
+    readme: '.github/OVERVIEW.md',
+    carriedPath: 'README.md',
+    leftOutPath: '.github/OVERVIEW.md',
+    messageText: 'readme: ".github/OVERVIEW.md" names no file of the archive',
+    fixText: 'no file or folder whose name starts with a dot',
+  },
+  {
+    name: 'a file the allowlist leaves out of the pack',
+    readme: 'docs/OVERVIEW.markdown',
+    carriedPath: 'README.md',
+    leftOutPath: 'docs/OVERVIEW.markdown',
+    messageText: 'readme: "docs/OVERVIEW.markdown" is no Markdown file, whose name ends in .md in lower case',
+    fixText: 'Give the file a name that ends in .md',
+  },
+  {
+    name: 'a file of the archive that is not Markdown',
+    readme: 'LICENSE',
+    carriedPath: 'LICENSE',
+    leftOutPath: null,
+    messageText: 'readme: "LICENSE" is no Markdown file, whose name ends in .md in lower case',
+    fixText: 'Give the file a name that ends in .md',
+  },
+  {
+    name: 'a path that leaves the package',
+    readme: '../OVERVIEW.md',
+    carriedPath: 'README.md',
+    leftOutPath: null,
+    messageText: 'readme: not a path inside the package',
+    fixText: 'no longer fails with "readme: not a path inside the package"',
+  },
+  {
+    name: 'a path with ./ at its start',
+    readme: './docs/OVERVIEW.md',
+    carriedPath: 'docs/OVERVIEW.md',
+    leftOutPath: null,
+    messageText: 'readme: "./docs/OVERVIEW.md" is not the path as the archive spells it',
+    fixText: 'Write "readme": "docs/OVERVIEW.md" in rattlebell.json',
+  },
+  {
+    name: 'a path with a double slash',
+    readme: 'docs//OVERVIEW.md',
+    carriedPath: 'docs/OVERVIEW.md',
+    leftOutPath: null,
+    messageText: 'readme: "docs//OVERVIEW.md" is not the path as the archive spells it',
+    fixText: 'Write "readme": "docs/OVERVIEW.md" in rattlebell.json',
+  },
+  {
+    name: 'a path that holds a control character, shown as its escape',
+    readme: `docs/${String.fromCodePoint(0x1b)}[2J.md`,
+    carriedPath: 'README.md',
+    leftOutPath: null,
+    messageText: String.raw`readme: "docs/\u001b[2J.md" names no file of the archive`,
+    fixText: 'the path of a Markdown file from the root of the package folder',
+  },
+];
+
 const temporaryFolders: string[] = [];
 
 export const createTemporaryFolder = async (): Promise<string> =>
@@ -289,4 +377,25 @@ export const buildCountingSource = (bytes: Buffer, chunkSize: number): CountingS
       return pulledByteCount;
     },
   };
+};
+
+// Pushes the first bytes, then breaks off at the next read: with the error, or without one for null.
+export const buildBrokenSource = (firstBytes: Buffer, error: Error | null): Readable =>
+{
+  let pushed = false;
+
+  return new Readable({
+    read(): void
+    {
+      if (pushed)
+      {
+        this.destroy(error ?? undefined);
+
+        return;
+      }
+
+      pushed = true;
+      this.push(firstBytes);
+    },
+  });
 };

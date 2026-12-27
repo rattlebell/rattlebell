@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CompilerIdentity, CompilerPin } from '@rattlebell/contract/compilers';
-import type { ListedArchive, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
-import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
+import type { ImportedToolchain, ListedArchive, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
+import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
 import { compilerPinSchema } from '@rattlebell/contract/compilers';
 import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
@@ -14,13 +14,21 @@ import {
   SPEC_PROOF_KIT_ARCHIVE,
   specBuiltToolchain,
 } from '@rattlebell/contract/listed-toolchains.fixtures';
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { rangeSchema } from '@rattlebell/contract/versions';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   addListedProofKit,
+  buildMacToolchainNotListedError,
+  findListedMacToolchain,
+  findLockedMacToolchain,
   findLockedToolchain,
+  findNewestMacToolchainPin,
+  formatArchiveText,
   listPinnableToolchains,
   lockListedToolchain,
+  lockToolchains,
 } from './toolchain-lock.ts';
 
 const olderCompiler = buildSpecFoundationCompiler('0.1.0-preview.2', 'a'.repeat(40));
@@ -44,7 +52,7 @@ const buildSpecLocked = (compiler: CompilerIdentity): LockedCompilerToolchain =>
 const buildSpecListed = (
   compiler: CompilerIdentity,
   proofKit: ListedArchive | null = SPEC_PROOF_KIT_ARCHIVE,
-): ListedToolchain =>
+): ImportedToolchain =>
 {
   return buildSpecImportedToolchain({
     compiler: compiler,
@@ -56,6 +64,11 @@ const buildSpecListed = (
 const buildSpecBuilt = (compiler: CompilerIdentity): ListedToolchain =>
 {
   return { ...specBuiltToolchain, compiler: compiler };
+};
+
+const toMac = (compiler: CompilerIdentity): CompilerIdentity =>
+{
+  return { ...compiler, target: 'aarch64-darwin' };
 };
 
 describe('findLockedToolchain', () =>
@@ -127,6 +140,43 @@ describe('lockListedToolchain', () =>
   });
 });
 
+describe('lockToolchains', () =>
+{
+  const graph = { overrides: { [packageNameSchema.parse('json')]: rangeSchema.parse('^2.0.0') }, packages: {} };
+  const toolchain = buildSpecLocked(newerCompiler);
+  const macToolchain = buildSpecLocked({ ...newerCompiler, target: 'aarch64-darwin' });
+  const macLockfile: LockfileFormat2 = {
+    formatVersion: 3,
+    toolchain: toolchain,
+    macToolchain: macToolchain,
+    ...graph,
+  };
+
+  it('writes the format 3 for a toolchain of a Mac alone, so an older bell says to update it', () =>
+  {
+    const lockfile: LockfileFormat2 = { formatVersion: 2, ...graph };
+
+    expect(lockToolchains(lockfile, { toolchain: toolchain, macToolchain: macToolchain })).toEqual(macLockfile);
+    expect(lockToolchains(macLockfile, { toolchain: toolchain, macToolchain: null })).toEqual({
+      formatVersion: 2,
+      toolchain: toolchain,
+      ...graph,
+    });
+  });
+
+  it('takes both away with the pin, and leaves out overrides a project does not hold', () =>
+  {
+    expect(lockToolchains(macLockfile, { toolchain: null, macToolchain: null })).toEqual({
+      formatVersion: 2,
+      ...graph,
+    });
+    expect(lockToolchains({ formatVersion: 2, packages: {} }, { toolchain: null, macToolchain: null })).toStrictEqual({
+      formatVersion: 2,
+      packages: {},
+    });
+  });
+});
+
 describe('listPinnableToolchains', () =>
 {
   const otherCommit = buildSpecListed(buildSpecFoundationCompiler('0.1.0-preview.3', 'b'.repeat(40)));
@@ -153,6 +203,84 @@ describe('listPinnableToolchains', () =>
       ['rattle-foundation@0.1.0-preview.3', testCase.first],
       ['rattle-foundation@0.1.0-preview.2', olderCompiler],
     ]);
+  });
+});
+
+describe('the toolchain of a Mac', () =>
+{
+  const olderMac = buildSpecListed(toMac(olderCompiler), null);
+  const newerMac = buildSpecListed(toMac(newerCompiler), null);
+  const olderPin = buildSpecPin('0.1.0-preview.2');
+
+  it('is locked for the very compiler of the pin alone', () =>
+  {
+    const macToolchain = buildSpecLocked(toMac(newerCompiler));
+    const otherCommit = buildSpecFoundationCompiler('0.1.0-preview.3', 'b'.repeat(40));
+
+    expect(findLockedMacToolchain({ macToolchain: macToolchain }, newerCompiler)).toBe(macToolchain);
+    expect(findLockedMacToolchain({ macToolchain: macToolchain }, otherCommit)).toBeNull();
+    expect(findLockedMacToolchain({ macToolchain: buildSpecLocked(newerCompiler) }, newerCompiler)).toBeNull();
+    expect(findLockedMacToolchain({}, newerCompiler)).toBeNull();
+    expect(findLockedMacToolchain(null, newerCompiler)).toBeNull();
+  });
+
+  it('is listed for the very compiler of the pin alone', () =>
+  {
+    const toolchains = [buildSpecListed(newerCompiler), olderMac, buildSpecListed(olderCompiler)];
+
+    expect(findListedMacToolchain(toolchains, olderCompiler)).toBe(olderMac);
+    expect(findListedMacToolchain(toolchains, newerCompiler)).toBeNull();
+  });
+
+  it('stands for no pin by itself, but beside the toolchain of its compiler', () =>
+  {
+    const toolchains = [newerMac, buildSpecListed(olderCompiler), olderMac];
+
+    expect(listPinnableToolchains(toolchains, null)).toEqual([
+      { pin: olderPin, toolchain: buildSpecListed(olderCompiler), macToolchain: olderMac },
+    ]);
+    expect(getSpecError(lockListedToolchain(toolchains, buildSpecPin('0.1.0-preview.3'))).code)
+      .toBe('toolchain-not-found');
+  });
+
+  it.each([
+    {
+      title: 'the newest release listed for both targets',
+      toolchains: [buildSpecListed(newerCompiler), buildSpecListed(olderCompiler), olderMac],
+      newestPin: olderPin,
+    },
+    {
+      title: 'no release listed for a Mac alone, which no project could lock',
+      toolchains: [newerMac, buildSpecListed(olderCompiler)],
+      newestPin: null,
+    },
+  ])('gives a project without a pin $title', (testCase) =>
+  {
+    expect(findNewestMacToolchainPin(testCase.toolchains)).toBe(testCase.newestPin);
+  });
+
+  it('names the newest release that has one where the pinned one has none', () =>
+  {
+    const toolchains = [buildSpecListed(newerCompiler), buildSpecListed(olderCompiler), olderMac];
+
+    expect(buildMacToolchainNotListedError(toolchains, newerCompiler)).toEqual({
+      code: 'toolchain-not-found',
+      message: 'The registry lists no toolchain of Rattle Foundation 0.1.0-preview.3 for macOS on Apple silicon.',
+      fix:
+        'Leave out --target to build for x86-64 Linux, which a Mac does in Docker. The newest release with one is rattle-foundation@0.1.0-preview.2: `bell toolchain install --target aarch64-darwin rattle-foundation@0.1.0-preview.2` pins it.',
+    });
+    expect(buildMacToolchainNotListedError([buildSpecListed(newerCompiler)], null)).toEqual({
+      code: 'toolchain-not-found',
+      message: 'The registry lists no toolchain for macOS on Apple silicon.',
+      fix: 'Leave out --target to build for x86-64 Linux, which a Mac does in Docker.',
+    });
+  });
+
+  it('is named with its target, unlike the one of every proof', () =>
+  {
+    expect(formatArchiveText('build', toMac(newerCompiler)))
+      .toBe('the toolchain of Rattle Foundation 0.1.0-preview.3 for macOS on Apple silicon');
+    expect(formatArchiveText('build', newerCompiler)).toBe('the toolchain of Rattle Foundation 0.1.0-preview.3');
   });
 });
 

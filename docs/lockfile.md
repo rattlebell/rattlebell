@@ -50,9 +50,20 @@ Each hash has the form of the integrity of a tarball. An archive that does not m
 
 `bell install`, `bell add`, `bell update`, `bell remove`, and `bell toolchain install` write the entry. It stays while the pin names its release. Without a pin the lockfile holds none. A frozen install refuses a lockfile whose `toolchain` does not fit the pin. See [Toolchains](/docs/toolchains).
 
+## macToolchain
+
+A project in which somebody [installed a toolchain for a Mac](/docs/toolchains#install-one-for-a-mac) has the entry `macToolchain` below `toolchain`. It has the same fields, with these differences:
+
+- `compiler.target` is `aarch64-darwin`. The distribution, the version, and the commit are those of `toolchain`.
+- `proofKitIntegrity` is `null`, since nothing is proved with this toolchain.
+
+The entry follows the pin as `toolchain` does. When the registry lists no toolchain for a Mac of a new pin, the command that changes the lockfile drops the entry and says so. A frozen install refuses a lockfile whose `macToolchain` is not of the release of its `toolchain`.
+
+A lockfile with this entry has the [format](#the-format) `3`. A `bell` that reads the format `2` alone refuses it and says to update, so everyone who works on the project needs a newer one, and so does its CI.
+
 ## The format
 
-The key `formatVersion` names the format of the file, `2`. A lockfile of another format ends every command that reads it with `invalid-lockfile`:
+The key `formatVersion` names the format of the file: `2`, or `3` for a file with a [macToolchain](#mactoolchain). A lockfile of another format ends every command that reads it with `invalid-lockfile`:
 
 - Format `1` is the one `bell` wrote before version 0.9.0. See [Moving a project](/docs/installing#moving-a-project-of-bell-before-090).
 - A higher format comes from a newer `bell`. Update yours; see [Install the CLI](/docs/install-the-cli).

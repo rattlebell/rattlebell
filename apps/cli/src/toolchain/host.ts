@@ -1,5 +1,7 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
+import type { BuildCommand } from '../resolve/build-command.ts';
+
 import { toolPythonText } from '@rattlebell/proof-system/tool-python';
 
 export type HostUser = {
@@ -51,12 +53,12 @@ type ProgramRouteContainer = {
   user: HostUser;
 };
 
-// How this machine runs a program built for x86-64 Linux. It may do so itself where the compiler, for want of a Python,
-// runs in a container.
+// How this machine runs the program of a build. It may run one for x86-64 Linux itself where the compiler, for want of a
+// Python, runs in a container.
 export type ProgramRoute = ProgramRouteNative | ProgramRouteContainer;
 
 // The commands that run the Rattle compiler on this machine.
-export type CompilerCommandText = 'bell build' | 'bell run' | 'bell check' | 'bell prove';
+export type CompilerCommandText = BuildCommand['text'] | 'bell check' | 'bell prove';
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 
@@ -79,13 +81,13 @@ type CompilerHost = {
   arch: string;
 };
 
-// The Rattle compiler is an x86-64 Linux executable.
+// Whether this machine runs the compiler of x86-64 Linux itself.
 export const isNativeCompilerHost = (host: CompilerHost): boolean =>
 {
   return host.platform === 'linux' && host.arch === 'x64';
 };
 
-// The route the Rattle compiler takes on this machine: native on x86-64 Linux with Python, a container on macOS, on
+// The route the compiler of x86-64 Linux takes on this machine: native on x86-64 Linux with Python, a container on macOS, on
 // Linux of any other architecture, and on x86-64 Linux without Python, and else the error that says why it cannot run.
 export const hostToCompilerRoute = (params: {
   host: CompilerHost & { user: HostUser | null; };
@@ -131,6 +133,47 @@ const formatPythonFault = (python: PythonUnusable): string =>
     case 'missing':
       return 'the PATH holds no `python3` that answers';
   }
+};
+
+// Null on a machine that runs the compiler of a Mac and what it builds, which nothing but such a Mac does.
+export const findMacHostFault = (host: CompilerHost, commandText: CompilerCommandText): BellError | null =>
+{
+  if (host.platform === 'darwin' && host.arch === 'arm64')
+  {
+    return null;
+  }
+
+  return {
+    code: 'host-unsupported',
+    message:
+      `${commandText} runs on a Mac with Apple silicon alone, and this machine is ${host.platform}/${host.arch}.`,
+    // A Node.js for Intel names its own processor, whatever the one of the Mac is.
+    fix: host.platform === 'darwin'
+      ? 'On a Mac with Apple silicon, run `bell` with a Node.js for arm64. On one with an Intel processor, leave out --target to build for x86-64 Linux in Docker.'
+      : 'Leave out --target to build for x86-64 Linux, or run the command on a Mac with Apple silicon.',
+  };
+};
+
+// The one route the compiler of a Mac takes, since no container runs it.
+export const pythonToMacRoute = (
+  python: PythonProbe,
+  commandText: CompilerCommandText,
+): BellResult<CompilerRouteNative> =>
+{
+  if (python.kind === 'found')
+  {
+    return { success: true, value: { kind: 'native', pythonPath: python.executablePath } };
+  }
+
+  return {
+    success: false,
+    error: {
+      code: 'host-unsupported',
+      message: `${commandText} runs the Rattle compiler with ${toolPythonText}, and ${formatPythonFault(python)}.`,
+      fix:
+        `Install ${toolPythonText} as \`python3\`, then run \`${commandText}\` again. Without --target, \`bell\` builds for x86-64 Linux in Docker and needs no Python.`,
+    },
+  };
 };
 
 // For a machine that runs the compiler itself once it has a Python, and until then in Docker.

@@ -13,6 +13,9 @@ const functionCountsPattern =
 // The notes that say the same of each run, or what the answer of the run says too, by how they start and end.
 const routineNotePatterns = [
   /^note: nothing was proved, so the program comes with no guarantee\.$/u,
+  /^note: nothing was proved: this read the code and checked its types, not its contracts; .* proves them(?:, on Linux only)?\.$/u,
+  // Of each crate of a release build, where no build has a proof behind it.
+  /^note: this code is specialized, so no theorem covers it$/u,
   /^note: assumed and not proved: .* the standard library's contracts \(rattle\/docs\/THREAT_MODEL\.md\)$/u,
   /^note: `cargo rattle status` lists every function; .* gives the same for tools$/u,
   /^note: this is plain Rattle: .* Code of the standard library is never checked here\.$/u,

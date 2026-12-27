@@ -60,6 +60,9 @@ describe('isRoutineLine', () =>
     '      Proved `acme__greeting`, `acme__shout`, `proof_root` (17 steps, 23.5s)',
     '        Made the proved program /work/target/prove/bin/proof_root',
     'note: nothing was proved, so the program comes with no guarantee.',
+    'note: nothing was proved: this read the code and checked its types, not its contracts; `cargo rattle prove` proves them.',
+    'note: nothing was proved: this read the code and checked its types, not its contracts; `cargo rattle prove` proves them, on Linux only.',
+    'note: this code is specialized, so no theorem covers it',
     COUNTS_LINE,
     "note: assumed and not proved: no foreign function, and the compiler, the proof checker and the standard library's contracts (rattle/docs/THREAT_MODEL.md)",
     'note: `cargo rattle status` lists every function; `--json` gives the same for tools',
@@ -80,6 +83,8 @@ describe('isRoutineLine', () =>
     '  Compiling is what this line of a warning quotes',
     'error: nothing named `missing` is in scope',
     'note: the lint is on by default',
+    "note: O3 declined 6 of 27781 functions, which aren't optimized",
+    "note: `acme__shout::finish` is left to the baseline generator (lowering: shared code doesn't cover this use of a generic type or of a witness)",
     'note: proved up to assumptions: 1 axiom is taken on trust; `cargo rattle status` lists them',
     '',
   ])('does not count "%s"', (line) =>

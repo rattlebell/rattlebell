@@ -50,15 +50,15 @@ None of the three starts a program of a package. They run the tool, the compiler
 
 What such a source could reach depends on [where the compiler runs](/docs/building#where-the-compiler-runs):
 
-- **Directly on x86-64 Linux**, the programs run with the rights of your user, and nothing holds them back. They could read, change, and delete every file your user can, the token of `bell login` among them, and use the network. `bell` keeps the variables of your shell from them, which is no barrier to the rest.
+- **Directly on x86-64 Linux**, and on a Mac that [builds natively](/docs/building#build-natively-on-a-mac), the programs run with the rights of your user, and nothing holds them back. They could read, change, and delete every file your user can, the token of `bell login` among them, and use the network. `bell` keeps the variables of your shell from them, which is no barrier to the rest.
 - **In Docker**, they run in a container without a network, which mounts the toolchain read-only and the [work folder of the command](/docs/building#where-it-keeps-its-files), and nothing else of your machine. They could still change what the command leaves in that folder: the program `bell build` built, what its next build of the project takes over, and the answer `bell check` gives.
 
-[bell run](/docs/running) builds as `bell build` does and then starts the program of the project, which holds the code of its packages. Directly on x86-64 Linux, that program runs with the rights of your user. In Docker it can change the folder of the project and use the network, and it reaches nothing else of your files. On both it gets the variables of your shell, without those of `bell`.
+[bell run](/docs/running) builds as `bell build` does and then starts the program of the project, which holds the code of its packages. Directly on x86-64 Linux, and natively on a Mac, that program runs with the rights of your user. In Docker it can change the folder of the project and use the network, and it reaches nothing else of your files. Everywhere it gets the variables of your shell, without those of `bell`.
 
 So for a package you do not trust:
 
 - Read what the platform says of it before you build it: it proves published versions on machines of its own; see [What the platform checks](/docs/platform-checks#what-the-platform-checks) for which and when.
-- Build and prove it in Docker or on a machine you can throw away, with nothing on it you would miss. On x86-64 Linux with Python 3.11 or later, `bell` never chooses Docker by itself: run `bell` itself in a container you start, or in a virtual machine.
+- Build and prove it in Docker or on a machine you can throw away, with nothing on it you would miss. On x86-64 Linux with Python 3.11 or later, `bell` never chooses Docker by itself: run `bell` itself in a container you start, or in a virtual machine. On a Mac, leave out `--target`.
 - Take the answer of `bell check` as what the proof says of honest sources, not as a judgment on a package written to deceive.
 
 ## The files of a package
@@ -89,13 +89,9 @@ A yank removes no tarball and changes no lockfile. A project that already locked
 
 ## Who owns a name
 
-It protects against someone else publishing under your name.
+It protects against someone else publishing under your name, and against whoever registers the login of a renamed or deleted GitHub organization taking over its scope.
 
-- Every account owns the scope of its GitHub login.
-- An account can claim the scope of a GitHub organization in which it is an admin.
-- A flat name belongs to the personal scope of the account that published it first.
-
-Only the account that owns the scope of a package publishes or unpublishes it; any other fails with `scope-not-owned` or `name-taken`. See [Package names](/docs/package-names#who-owns-a-name).
+Only an account that owns the scope of a package publishes or unpublishes it; any other fails with `scope-not-owned` or `name-taken`. Which account owns which scope is explained in [Package names](/docs/package-names#who-owns-a-name).
 
 ## Tokens
 

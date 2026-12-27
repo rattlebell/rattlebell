@@ -18,8 +18,8 @@ describe.each([
     generation: 'new',
     page: packagesRoutes.searchPackages.response,
     trending: packagesRoutes.getTrendingPackageList.response,
-    state: { latestVersionCheckState: 'not-checked', score: 87, keywords: ['path'] },
-    nullState: { latestVersionCheckState: null, score: null, keywords: [] },
+    state: { latestVersionCheckState: 'not-checked', score: 87, keywords: ['path'], starCount: 12 },
+    nullState: { latestVersionCheckState: null, score: null, keywords: [], starCount: null },
     otherState: { latestVersionPlatformCheckState: 'accepted' },
   },
   {
@@ -28,7 +28,7 @@ describe.each([
     trending: packagesRoutes.getTrendingPackages.response,
     state: { latestVersionPlatformCheckState: 'accepted' },
     nullState: { latestVersionPlatformCheckState: null },
-    otherState: { latestVersionCheckState: 'not-checked', score: 87, keywords: ['path'] },
+    otherState: { latestVersionCheckState: 'not-checked', score: 87, keywords: ['path'], starCount: 12 },
   },
 ])('the $generation package lists', (lists) =>
 {
@@ -64,20 +64,25 @@ describe.each([
 
 describe('packageListingSchema', () =>
 {
-  const scorelessListing = { ...uncheckedFields, latestVersionCheckState: 'accepted' };
+  const olderListing = { ...uncheckedFields, latestVersionCheckState: 'accepted' };
 
-  it('reads the listing of a registry that sends neither a score nor keywords as one without them', () =>
+  it('reads the listing of a registry that sends no score, keywords, or count of stars as one without them', () =>
   {
-    expect(packageListingSchema.parse(scorelessListing)).toEqual({ ...scorelessListing, score: null, keywords: [] });
+    expect(packageListingSchema.parse(olderListing)).toEqual({
+      ...olderListing,
+      score: null,
+      keywords: [],
+      starCount: null,
+    });
   });
 
-  it('refuses a score out of range', () =>
+  it.each([{ score: 101 }, { starCount: -1 }, { starCount: 1.5 }])('refuses %j, which is out of range', (figure) =>
   {
-    expect(packageListingSchema.safeParse({ ...scorelessListing, score: 101 }).success).toBe(false);
+    expect(packageListingSchema.safeParse({ ...olderListing, ...figure }).success).toBe(false);
   });
 
   it('refuses a keyword outside its normal form', () =>
   {
-    expect(packageListingSchema.safeParse({ ...scorelessListing, keywords: ['File Path'] }).success).toBe(false);
+    expect(packageListingSchema.safeParse({ ...olderListing, keywords: ['File Path'] }).success).toBe(false);
   });
 });

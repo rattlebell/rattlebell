@@ -13,6 +13,7 @@ export const bellErrorStatus = {
   'origin-refused': 403,
   'scope-not-owned': 403,
   'github-account-mismatch': 403,
+  'organization-check-due': 403,
   'no-trusted-publisher': 403,
   'not-found': 404,
   'proof-kit-not-found': 404,

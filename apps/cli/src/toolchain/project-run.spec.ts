@@ -15,15 +15,18 @@ import {
   buildSpecPerson,
   listSpecNoticeTexts,
   SPEC_CONTAINER_HOST,
+  SPEC_MAC_HOST,
   SPEC_SUPPORTED_HOST,
   SPEC_UNSUPPORTED_HOST,
 } from '../testing/command-context.ts';
 import { SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
-import { specLockedRelease } from '../testing/compiler-release.ts';
+import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import { createSpecDocker } from '../testing/docker.ts';
-import { specAppLockfile, specAppManifest } from '../testing/project-crates.ts';
+import { specAppLockfile, specAppMacLockfile, specAppManifest } from '../testing/project-crates.ts';
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
 import { openBuildRun, openProofRun } from './project-run.ts';
+
+type SpecBuildRun = ReturnType<typeof openBuildRun>;
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
@@ -50,6 +53,20 @@ const setUp = async (
   const proofSystem = createSpecProofSystem({});
 
   return { ...await setUpSpecCompilerProject({ ...params, proofSystem: proofSystem }), proofSystem: proofSystem };
+};
+
+const openSpecBuildRun = (context: CommandContext): SpecBuildRun =>
+{
+  return openBuildRun({ context: context, commandText: 'bell build', target: 'x86_64-linux' });
+};
+
+const openSpecMacBuildRun = (context: CommandContext): SpecBuildRun =>
+{
+  return openBuildRun({
+    context: context,
+    commandText: 'bell build --target aarch64-darwin',
+    target: 'aarch64-darwin',
+  });
 };
 
 const createDockerEnv = async (): Promise<Record<string, string>> =>
@@ -144,7 +161,7 @@ describe('openBuildRun', () =>
   {
     const project = await setUp();
 
-    const opened = getSpecValue(await openBuildRun({ context: project.context, commandText: 'bell build' }));
+    const opened = getSpecValue(await openSpecBuildRun(project.context));
 
     expect(opened.run.toolchain.integrities.proofKitIntegrity).toBeNull();
   });
@@ -153,7 +170,7 @@ describe('openBuildRun', () =>
   {
     const project = await setUp({ projectManifest: { ...specAppManifest, rattle: null } });
 
-    const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
+    const error = getSpecError(await openSpecBuildRun(project.context));
 
     expect(error).toEqual({
       code: 'toolchain-not-pinned',
@@ -167,7 +184,7 @@ describe('openBuildRun', () =>
   {
     const project = await setUp({ lockfile: { formatVersion: 2, packages: specAppLockfile.packages } });
 
-    const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
+    const error = getSpecError(await openSpecBuildRun(project.context));
 
     expect(error).toEqual({
       code: 'toolchain-not-installed',
@@ -183,7 +200,7 @@ describe('openBuildRun', () =>
       host: SPEC_UNSUPPORTED_HOST,
     });
 
-    const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
+    const error = getSpecError(await openSpecBuildRun(project.context));
 
     expect(error.code).toBe('not-installed');
   });
@@ -193,7 +210,7 @@ describe('openBuildRun', () =>
     fakeRegistry.reset();
     const project = await setUp({ host: SPEC_UNSUPPORTED_HOST, fetch: fakeRegistry.fetch });
 
-    const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
+    const error = getSpecError(await openSpecBuildRun(project.context));
 
     expect(error.code).toBe('host-unsupported');
     expect(fakeRegistry.requests).toEqual([]);
@@ -205,7 +222,7 @@ describe('openBuildRun', () =>
     fakeRegistry.answerRoute('GET /api/v1/toolchain-list', [UNREACHABLE_ANSWER]);
     const project = await setUp({ fetch: fakeRegistry.fetch });
 
-    const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
+    const error = getSpecError(await openSpecBuildRun(project.context));
 
     expect(error.code).toBe('registry-unreachable');
     expect(project.proofSystem.starts).toEqual([]);
@@ -215,7 +232,7 @@ describe('openBuildRun', () =>
   {
     const project = await setUp({ host: SPEC_CONTAINER_HOST, env: await createDockerEnv() });
 
-    const opened = getSpecValue(await openBuildRun({ context: project.context, commandText: 'bell build' }));
+    const opened = getSpecValue(await openSpecBuildRun(project.context));
 
     expect(opened.programRoute).toEqual({ kind: 'container', user: { userId: 501, groupId: 20 } });
     expect(project.proofSystem.starts).toEqual([{
@@ -229,7 +246,7 @@ describe('openBuildRun', () =>
   {
     const project = await setUp({ host: SPEC_CONTAINER_HOST, env: noDockerEnv });
 
-    const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
+    const error = getSpecError(await openSpecBuildRun(project.context));
 
     expect(error.code).toBe('docker-not-found');
   });
@@ -241,7 +258,7 @@ describe('openBuildRun', () =>
     const person = buildSpecPerson('');
 
     const opened = getSpecValue(
-      await openBuildRun({ context: { ...project.context, askPerson: person.askPerson }, commandText: 'bell build' }),
+      await openSpecBuildRun({ ...project.context, askPerson: person.askPerson }),
     );
 
     expect(person.questions).toHaveLength(1);
@@ -253,7 +270,7 @@ describe('openBuildRun', () =>
   {
     const project = await setUp({ host: SPEC_CONTAINER_HOST, env: (await createStoppedDocker()).env });
 
-    const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
+    const error = getSpecError(await openSpecBuildRun(project.context));
 
     expect(error).toEqual({
       code: 'docker-not-running',
@@ -266,7 +283,7 @@ describe('openBuildRun', () =>
   {
     const project = await setUp({ host: hostWithOldPython, env: await createDockerEnv() });
 
-    const opened = getSpecValue(await openBuildRun({ context: project.context, commandText: 'bell build' }));
+    const opened = getSpecValue(await openSpecBuildRun(project.context));
 
     expect(opened.programRoute).toEqual({ kind: 'native' });
     expect(project.proofSystem.starts).toMatchObject([{ route: { kind: 'container', pythonFault: tooOldPython } }]);
@@ -279,7 +296,7 @@ describe('openBuildRun', () =>
   {
     const project = await setUp({ host: hostWithOldPython, env: noDockerEnv });
 
-    const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
+    const error = getSpecError(await openSpecBuildRun(project.context));
 
     expect(error.code).toBe('host-unsupported');
     expect(error.fix).toContain('or install and start Docker');
@@ -289,8 +306,68 @@ describe('openBuildRun', () =>
   {
     const project = await setUp({ host: hostWithoutAvx2, env: noDockerEnv });
 
-    const error = getSpecError(await openBuildRun({ context: project.context, commandText: 'bell build' }));
+    const error = getSpecError(await openSpecBuildRun(project.context));
 
     expect(error.message).toContain('without AVX2');
+  });
+});
+
+describe('openBuildRun for a Mac', () =>
+{
+  it('runs the compiler of a Mac itself, with its own toolchain and without Docker', async () =>
+  {
+    const project = await setUp({ lockfile: specAppMacLockfile, host: SPEC_MAC_HOST, env: noDockerEnv });
+
+    const opened = getSpecValue(await openSpecMacBuildRun(project.context));
+
+    expect(project.proofSystem.starts).toEqual([{
+      route: { kind: 'native', pythonPath: '/opt/homebrew/bin/python3' },
+      commandText: 'bell build --target aarch64-darwin',
+    }]);
+    expect(opened.programRoute).toEqual({ kind: 'native' });
+    expect(opened.run.toolchain).toMatchObject({
+      compiler: specLockedMacBuild.compiler,
+      folderPath: project.compilers.getFolderPath(specLockedMacBuild),
+    });
+    expect(project.reportedEvents).toEqual([]);
+  });
+
+  it('refuses any other machine before it reads the project', async () =>
+  {
+    const project = await setUp({ projectManifest: { ...specAppManifest, rattle: null } });
+
+    const error = getSpecError(await openSpecMacBuildRun(project.context));
+
+    expect(error.code).toBe('host-unsupported');
+    expect(error.message).toContain('this machine is linux/x64');
+  });
+
+  it('names the command that locks one where the project has the toolchain of x86-64 Linux alone', async () =>
+  {
+    const project = await setUp({ host: SPEC_MAC_HOST });
+
+    expect(getSpecError(await openSpecMacBuildRun(project.context))).toEqual({
+      code: 'toolchain-not-installed',
+      message: 'rattlebell.lock locks no toolchain rattle-foundation@0.1.0-preview.3 for macOS on Apple silicon.',
+      fix:
+        `Run \`bell toolchain install --target aarch64-darwin\` in ${project.projectFolderPath}, then run \`bell build --target aarch64-darwin\` again.`,
+    });
+  });
+
+  it('downloads nothing without a Python, and sends nobody to Docker', async () =>
+  {
+    fakeRegistry.reset();
+    const project = await setUp({
+      lockfile: specAppMacLockfile,
+      host: { ...SPEC_MAC_HOST, loadPythonProbe: () => Promise.resolve(tooOldPython) },
+      env: noDockerEnv,
+      fetch: fakeRegistry.fetch,
+    });
+
+    const error = getSpecError(await openSpecMacBuildRun(project.context));
+
+    expect(error.code).toBe('host-unsupported');
+    expect(error.message).toContain('is Python 3.10.12');
+    expect(fakeRegistry.requests).toEqual([]);
   });
 });

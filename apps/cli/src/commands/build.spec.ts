@@ -7,15 +7,15 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 
-import type { SpecProofSystem } from '../testing/proof-system.ts';
+import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
 import type { BuildResult } from './build.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
+import { SPEC_MAC_HOST, SPEC_SUPPORTED_HOST, SPEC_UNSUPPORTED_HOST } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
 import { loadPermissionBits } from '../testing/permission-bits.ts';
-import { buildSpecCrateManifest, specAppManifest } from '../testing/project-crates.ts';
+import { buildSpecCrateManifest, specAppMacLockfile, specAppManifest } from '../testing/project-crates.ts';
 import {
   buildSpecProgram,
   buildSpecPrograms,
@@ -29,17 +29,32 @@ import { buildCommand } from './build.ts';
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
-const INPUT = { options: {}, positionals: [] };
+const INPUT = { options: { release: false, target: null }, positionals: [] };
+const RELEASE_INPUT = { options: { release: true, target: null }, positionals: [] };
+const MAC_INPUT = { options: { release: false, target: 'aarch64-darwin' }, positionals: [] };
+const MAC_RELEASE_INPUT = { options: { release: true, target: 'aarch64-darwin' }, positionals: [] };
 const APP = packageNameSchema.parse('app');
 const GEOMETRY = packageNameSchema.parse('geometry');
 
-const macProgramResult: BuildResult = {
+const dockerProgramResult: BuildResult = {
   name: APP,
+  mode: 'development',
+  target: 'x86_64-linux',
   outputPath: '/app/.rattlebell/build/app',
   programs: [{ name: programNameSchema.parse('app'), outputPath: '/app/.rattlebell/build/app' }],
   isRunnableOnHost: false,
+  assurance: null,
   durationMs: 58_900,
   functions: specFunctionCounts,
+};
+
+const releaseProgramResult: BuildResult = {
+  ...dockerProgramResult,
+  mode: 'release',
+  outputPath: '/app/.rattlebell/release/app',
+  programs: [{ name: programNameSchema.parse('app'), outputPath: '/app/.rattlebell/release/app' }],
+  isRunnableOnHost: true,
+  functions: null,
 };
 
 describe('buildCommand', () =>
@@ -54,33 +69,67 @@ describe('buildCommand', () =>
 
     expect(result).toEqual({
       name: 'app',
+      mode: 'development',
+      target: 'x86_64-linux',
       outputPath: outputPath,
       programs: [{ name: 'app', outputPath: outputPath }],
       isRunnableOnHost: true,
+      assurance: null,
       durationMs: 0,
       functions: specFunctionCounts,
     });
     expect(await readFile(outputPath, 'utf8')).toBe('first');
     expect(await loadPermissionBits(outputPath)).toBe(0o755);
     expect(proofSystem.buildRuns).toMatchObject([{
+      mode: 'development',
       workFolderPath: expect.stringMatching(/\/\.work\/[0-9a-f]{64}\/build$/u) as unknown,
       timeoutSeconds: null,
       project: { crates: [{ name: 'geometry' }, { name: 'app' }] },
       toolchain: { integrities: { proofKitIntegrity: null } },
     }]);
     expect(await readdir(join(project.projectFolderPath, '.rattlebell/build'))).toEqual(['app']);
-    expect(project.reportedEvents).toEqual([{ kind: 'activity', label: 'Compiling app', progress: null }]);
+    expect(project.reportedEvents).toEqual([
+      { kind: 'activity', label: 'Compiling app for development', progress: null },
+    ]);
   });
 
-  it('refuses a link in the place of its output folder and writes nothing behind it', async () =>
+  it('builds for release in the same work folder and puts the program beside the one for development', async () =>
+  {
+    const proofSystem = createSpecProofSystem({ buildProject: (run) => buildSpecProgram(run, run.mode) });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+    const developmentPath = join(project.projectFolderPath, '.rattlebell/build/app');
+    const releasePath = join(project.projectFolderPath, '.rattlebell/release/app');
+
+    getSpecValue(await buildCommand.run(INPUT, project.context));
+
+    const result = getSpecValue(await buildCommand.run(RELEASE_INPUT, project.context));
+
+    expect(result).toMatchObject({ name: 'app', mode: 'release', outputPath: releasePath });
+    expect(await readFile(releasePath, 'utf8')).toBe('release');
+    expect(await loadPermissionBits(releasePath)).toBe(0o755);
+    expect(await readFile(developmentPath, 'utf8')).toBe('development');
+    expect(proofSystem.buildRuns.map((run) => run.mode)).toEqual(['development', 'release']);
+    expect(proofSystem.buildRuns[1]?.workFolderPath).toBe(proofSystem.buildRuns[0]?.workFolderPath);
+    expect(proofSystem.starts.map((start) => start.commandText)).toEqual(['bell build', 'bell build --release']);
+    expect(project.reportedEvents.at(-1)).toEqual({
+      kind: 'activity',
+      label: 'Compiling app for release',
+      progress: null,
+    });
+  });
+
+  it.each([
+    { input: INPUT, folderPath: '.rattlebell/build' },
+    { input: RELEASE_INPUT, folderPath: '.rattlebell/release' },
+  ])('refuses a link in the place of $folderPath and writes nothing behind it', async (testCase) =>
   {
     const proofSystem = createSpecProofSystem({});
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
     const outsideFolderPath = await createTemporaryFolder();
     await mkdir(join(project.projectFolderPath, '.rattlebell'));
-    await symlink(outsideFolderPath, join(project.projectFolderPath, '.rattlebell/build'));
+    await symlink(outsideFolderPath, join(project.projectFolderPath, testCase.folderPath));
 
-    expect(getSpecError(await buildCommand.run(INPUT, project.context)).code).toBe('project-folder-linked');
+    expect(getSpecError(await buildCommand.run(testCase.input, project.context)).code).toBe('project-folder-linked');
     expect(await readdir(outsideFolderPath)).toEqual([]);
     expect(proofSystem.buildRuns).toEqual([]);
   });
@@ -115,7 +164,7 @@ describe('buildCommand', () =>
     expect(await readFile(join(project.projectFolderPath, '.rattlebell/build/app'), 'utf8')).toBe('second');
   });
 
-  it('refuses a second build of the project while the first one runs, and builds again after it', async () =>
+  it('refuses a second build of either mode while the first one runs, and builds again after it', async () =>
   {
     const outcomesMeanwhile: BellResult<BuildResult>[] = [];
     const proofSystem: SpecProofSystem = createSpecProofSystem({
@@ -124,6 +173,7 @@ describe('buildCommand', () =>
         if (proofSystem.buildRuns.length === 1)
         {
           outcomesMeanwhile.push(await buildCommand.run(INPUT, project.context));
+          outcomesMeanwhile.push(await buildCommand.run(RELEASE_INPUT, project.context));
         }
 
         return buildSpecProgram(run, 'program');
@@ -133,7 +183,16 @@ describe('buildCommand', () =>
 
     getSpecValue(await buildCommand.run(INPUT, project.context));
 
-    expect(outcomesMeanwhile).toMatchObject([{ success: false, error: { code: 'project-busy' } }]);
+    expect(outcomesMeanwhile).toMatchObject([
+      {
+        success: false,
+        error: { code: 'project-busy', fix: expect.stringContaining('`bell build` again') as unknown },
+      },
+      {
+        success: false,
+        error: { code: 'project-busy', fix: expect.stringContaining('`bell build --release` again') as unknown },
+      },
+    ]);
     expect(proofSystem.buildRuns).toHaveLength(1);
 
     getSpecValue(await buildCommand.run(INPUT, project.context));
@@ -159,14 +218,22 @@ describe('buildCommand', () =>
       await buildCommand.run(INPUT, { ...project.context, now: () => times.shift() ?? new Date(0) }),
     );
 
-    expect(result).toEqual({ name: 'app', outputPath: null, programs: [], durationMs: 2100, functions: null });
+    expect(result).toEqual({
+      name: 'app',
+      mode: 'development',
+      target: 'x86_64-linux',
+      outputPath: null,
+      programs: [],
+      durationMs: 2100,
+      functions: null,
+    });
     expect(drawSpecResult(buildCommand, result)).toEqual({
       person: `
-  ✓ Built app   2.1 s
+  ✓ Built app for development   2.1 s
 
   Next   b check   prove the contracts
 `,
-      plain: `Built app  2.1 s
+      plain: `Built app for development  2.1 s
   a library, so there is no program
 `,
     });
@@ -200,33 +267,45 @@ describe('buildCommand', () =>
     expect(await readFile(join(outputFolderPath, 'serve'), 'utf8')).toBe('beside');
     expect(drawSpecResult(buildCommand, { ...result, functions: null })).toEqual({
       person: `
-  ✓ Built @acme/app   0.0 s
+  ✓ Built @acme/app for development   0.0 s
     .rattlebell/build/acme__app · x86-64 Linux
     .rattlebell/build/serve · x86-64 Linux
 
   Next   b check   prove the contracts
          b run     run app
 `,
-      plain: `Built @acme/app  0.0 s
+      plain: `Built @acme/app for development  0.0 s
   .rattlebell/build/acme__app · x86-64 Linux
   .rattlebell/build/serve · x86-64 Linux
 `,
     });
   });
 
-  it('answers no output path where no program is the one to run, and asks for its name', async () =>
+  it.each([
+    { input: INPUT, folderPath: '.rattlebell/build', runText: 'b run --bin <program>' },
+    { input: RELEASE_INPUT, folderPath: '.rattlebell/release', runText: 'b run --release --bin <program>' },
+  ])('answers no output path where no program is the one to run, and names $runText', async (testCase) =>
   {
     const project = await setUpSpecCompilerProject({
       proofSystem: createSpecProofSystem({
         buildProject: (run) => buildSpecPrograms(run, { migrate: 'first', serve: 'second' }),
       }),
     });
+    const outputFolderPath = join(project.projectFolderPath, testCase.folderPath);
 
-    const result = getSpecValue(await buildCommand.run(INPUT, project.context));
+    const result = getSpecValue(await buildCommand.run(testCase.input, project.context));
+    const drawn = drawSpecResult(buildCommand, result);
 
-    expect(result.outputPath).toBeNull();
-    expect(result.programs.map((program) => program.name)).toEqual(['migrate', 'serve']);
-    expect(drawSpecResult(buildCommand, result).person).toContain('b run --bin <program>   run one of them\n');
+    expect(result).toMatchObject({
+      outputPath: null,
+      programs: [
+        { name: 'migrate', outputPath: `${outputFolderPath}/migrate` },
+        { name: 'serve', outputPath: `${outputFolderPath}/serve` },
+      ],
+    });
+    expect(await readFile(join(outputFolderPath, 'serve'), 'utf8')).toBe('second');
+    expect(drawn.person).toContain(`${testCase.runText}   run one of them\n`);
+    expect(drawn.plain).toContain(`${testCase.folderPath}/serve · x86-64 Linux\n`);
   });
 
   it('lists every error of the compiler with its crate and its place, and leaves no program', async () =>
@@ -277,6 +356,35 @@ describe('buildCommand', () =>
     expect(await buildCommand.run(INPUT, project.context)).toEqual({ success: false, error: failure });
   });
 
+  it.each(
+    [
+      {
+        code: 'build-failed',
+        fix: 'Mend it. Where only the release build fails, leave out `--release` to build for development.',
+      },
+      // Of a machine, whatever the mode.
+      { code: 'host-unsupported', fix: 'Mend it.' },
+    ] as const,
+  )('answers a release build that fails as $code with the fix "$fix"', async (testCase) =>
+  {
+    const proofSystem = createSpecProofSystem({
+      buildProject: () =>
+      {
+        return Promise.resolve({
+          success: false,
+          error: { code: testCase.code, message: 'The build failed.', fix: 'Mend it.' },
+        });
+      },
+    });
+    const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
+
+    expect(getSpecError(await buildCommand.run(RELEASE_INPUT, project.context))).toEqual({
+      code: testCase.code,
+      message: 'The build failed.',
+      fix: testCase.fix,
+    });
+  });
+
   it('creates no folder on a machine that cannot run the compiler', async () =>
   {
     const project = await setUpSpecCompilerProject({
@@ -290,9 +398,9 @@ describe('buildCommand', () =>
 
   it('shows a program with what stands behind its functions, and where it runs', () =>
   {
-    expect(drawSpecResult(buildCommand, macProgramResult, { platform: 'darwin' })).toEqual({
+    expect(drawSpecResult(buildCommand, dockerProgramResult, { platform: 'darwin' })).toEqual({
       person: `
-  ✓ Built app   58.9 s
+  ✓ Built app for development   58.9 s
     .rattlebell/build/app · x86-64 Linux
 
   No proof behind this build
@@ -306,7 +414,7 @@ describe('buildCommand', () =>
   Next   b check   prove the contracts
          b run     run it in Docker, macOS cannot run it directly
 `,
-      plain: `Built app  58.9 s
+      plain: `Built app for development  58.9 s
   .rattlebell/build/app · x86-64 Linux, which this machine does not run
 No proof behind this build
 proved                  0   0 %
@@ -316,28 +424,44 @@ no contract         2,145  57 %
     });
   });
 
+  it('says of a release build that it is one, and names the command that runs its program', () =>
+  {
+    expect(drawSpecResult(buildCommand, releaseProgramResult)).toEqual({
+      person: `
+  ✓ Built app for release   58.9 s
+    .rattlebell/release/app · x86-64 Linux
+
+  Next   b check           prove the contracts
+         b run --release   run it
+`,
+      plain: `Built app for release  58.9 s
+  .rattlebell/release/app · x86-64 Linux
+`,
+    });
+  });
+
   it('names Docker only where the machine needs it, and macOS only on macOS', () =>
   {
-    const runnableResult: BuildResult = { ...macProgramResult, isRunnableOnHost: true };
+    const runnableResult: BuildResult = { ...dockerProgramResult, isRunnableOnHost: true };
 
     expect(drawSpecResult(buildCommand, runnableResult).person).toContain('b run     run it\n');
     expect(drawSpecResult(buildCommand, runnableResult).plain).toContain('· x86-64 Linux\n');
-    expect(drawSpecResult(buildCommand, macProgramResult).person).toContain(
+    expect(drawSpecResult(buildCommand, dockerProgramResult).person).toContain(
       'run it in Docker, this machine cannot run it directly\n',
     );
   });
 
   it('leaves the section out where the counts are missing', () =>
   {
-    expect(drawSpecResult(buildCommand, { ...macProgramResult, functions: null }, { platform: 'darwin' })).toEqual({
+    expect(drawSpecResult(buildCommand, { ...dockerProgramResult, functions: null }, { platform: 'darwin' })).toEqual({
       person: `
-  ✓ Built app   58.9 s
+  ✓ Built app for development   58.9 s
     .rattlebell/build/app · x86-64 Linux
 
   Next   b check   prove the contracts
          b run     run it in Docker, macOS cannot run it directly
 `,
-      plain: `Built app  58.9 s
+      plain: `Built app for development  58.9 s
   .rattlebell/build/app · x86-64 Linux, which this machine does not run
 `,
     });
@@ -346,14 +470,14 @@ no contract         2,145  57 %
   it('counts foreign functions where there are any, and names a proof where one stands', () =>
   {
     const result: BuildResult = {
-      ...macProgramResult,
+      ...dockerProgramResult,
       isRunnableOnHost: true,
       functions: { total: 4, proved: 1, contractWithoutProof: 1, withoutContract: 1, foreign: 1 },
     };
 
     expect(drawSpecResult(buildCommand, result)).toEqual({
       person: `
-  ✓ Built app   58.9 s
+  ✓ Built app for development   58.9 s
     .rattlebell/build/app · x86-64 Linux
 
   A proof behind 1 of 4 functions of this build
@@ -368,7 +492,7 @@ no contract         2,145  57 %
   Next   b check   prove the contracts
          b run     run it
 `,
-      plain: `Built app  58.9 s
+      plain: `Built app for development  58.9 s
   .rattlebell/build/app · x86-64 Linux
 A proof behind 1 of 4 functions of this build
 proved              1  25 %
@@ -377,5 +501,122 @@ no contract         1  25 %
 foreign             1  25 %
 `,
     });
+  });
+});
+
+describe('buildCommand --target aarch64-darwin', () =>
+{
+  const setUpMacProject = async (
+    contents: string[],
+  ): Promise<SpecCompilerProject & { proofSystem: SpecProofSystem; }> =>
+  {
+    const proofSystem = createSpecProofSystem({
+      buildProject: (run) => buildSpecProgram(run, contents.shift() ?? 'none'),
+    });
+    const project = await setUpSpecCompilerProject({
+      proofSystem: proofSystem,
+      lockfile: specAppMacLockfile,
+      host: SPEC_MAC_HOST,
+    });
+
+    return { ...project, proofSystem: proofSystem };
+  };
+
+  it('puts the program into a folder of its own, and calls it tested, not proved', async () =>
+  {
+    const project = await setUpMacProject(['of the Mac']);
+    const outputPath = join(project.projectFolderPath, '.rattlebell/build/aarch64-darwin/app');
+
+    const result = getSpecValue(await buildCommand.run(MAC_INPUT, project.context));
+
+    expect(result).toEqual({
+      name: 'app',
+      mode: 'development',
+      target: 'aarch64-darwin',
+      outputPath: outputPath,
+      programs: [{ name: 'app', outputPath: outputPath }],
+      isRunnableOnHost: true,
+      assurance: 'tested-not-proved',
+      durationMs: 0,
+      functions: specFunctionCounts,
+    });
+    expect(await readFile(outputPath, 'utf8')).toBe('of the Mac');
+    expect(project.proofSystem.buildRuns).toMatchObject([{
+      workFolderPath: expect.stringMatching(/\/build-aarch64-darwin$/u) as unknown,
+      toolchain: { compiler: { target: 'aarch64-darwin' } },
+    }]);
+    expect(drawSpecResult(buildCommand, { ...result, functions: null }, { platform: 'darwin' })).toEqual({
+      person: `
+  ✓ Built app for development   0.0 s
+    .rattlebell/build/aarch64-darwin/app · macOS on Apple silicon
+
+  Tested, not proved: a proof covers the program for x86-64 Linux alone
+
+  Next   b check                         prove the contracts
+         b run --target aarch64-darwin   run it
+`,
+      plain: `Built app for development  0.0 s
+  .rattlebell/build/aarch64-darwin/app · macOS on Apple silicon
+Tested, not proved: a proof covers the program for x86-64 Linux alone
+`,
+    });
+  });
+
+  it('builds for release in the same work folder, beside the program for development, and keeps both options', async () =>
+  {
+    const project = await setUpMacProject(['for development', 'for release']);
+    const outputPath = join(project.projectFolderPath, '.rattlebell/release/aarch64-darwin/app');
+
+    getSpecValue(await buildCommand.run(MAC_INPUT, project.context));
+
+    const result = getSpecValue(await buildCommand.run(MAC_RELEASE_INPUT, project.context));
+    const [developmentRun, releaseRun] = project.proofSystem.buildRuns;
+
+    expect(result).toMatchObject({ mode: 'release', target: 'aarch64-darwin', outputPath: outputPath });
+    expect(await readFile(outputPath, 'utf8')).toBe('for release');
+    expect(await readFile(join(project.projectFolderPath, '.rattlebell/build/aarch64-darwin/app'), 'utf8'))
+      .toBe('for development');
+    expect(releaseRun).toMatchObject({ mode: 'release', toolchain: { compiler: { target: 'aarch64-darwin' } } });
+    expect(releaseRun?.workFolderPath).toBe(developmentRun?.workFolderPath);
+    expect(drawSpecResult(buildCommand, { ...result, functions: null }, { platform: 'darwin' })).toEqual({
+      person: `
+  ✓ Built app for release   0.0 s
+    .rattlebell/release/aarch64-darwin/app · macOS on Apple silicon
+
+  Tested, not proved: a proof covers the program for x86-64 Linux alone
+
+  Next   b check                                   prove the contracts
+         b run --release --target aarch64-darwin   run it
+`,
+      plain: `Built app for release  0.0 s
+  .rattlebell/release/aarch64-darwin/app · macOS on Apple silicon
+Tested, not proved: a proof covers the program for x86-64 Linux alone
+`,
+    });
+  });
+
+  it('leaves the program of x86-64 Linux as it is', async () =>
+  {
+    const project = await setUpMacProject(['of Linux', 'of the Mac']);
+    const linuxContext = { ...project.context, host: SPEC_SUPPORTED_HOST };
+
+    getSpecValue(await buildCommand.run(INPUT, linuxContext));
+    getSpecValue(await buildCommand.run(MAC_INPUT, project.context));
+
+    expect(await readFile(join(project.projectFolderPath, '.rattlebell/build/app'), 'utf8')).toBe('of Linux');
+    expect(await readFile(join(project.projectFolderPath, '.rattlebell/build/aarch64-darwin/app'), 'utf8'))
+      .toBe('of the Mac');
+  });
+
+  it('refuses a target bell does not know before it reads the project', async () =>
+  {
+    const project = await setUpMacProject([]);
+
+    const error = getSpecError(
+      await buildCommand.run({ options: { release: false, target: 'arm64-macos' }, positionals: [] }, project.context),
+    );
+
+    expect(error.code).toBe('invalid-request');
+    expect(project.proofSystem.starts).toEqual([]);
   });
 });

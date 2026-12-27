@@ -1,16 +1,22 @@
-import type { CompilerIdentity, CompilerPin } from '@rattlebell/contract/compilers';
+import type { CompilerIdentity, CompilerPin, CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
+import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 
 import type { Command, CommandContext, PersonQuestion } from '../command.ts';
 import type { ProjectFiles, ProjectFilesPlan } from '../lib/project-files.ts';
 import type { RichText, StatusRow } from '../output/blocks.ts';
 import type { UnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import type { PinnableToolchain } from '../resolve/toolchain-lock.ts';
+import type { LoadToolchains } from './toolchain-entry.ts';
 
 import { isDeepStrictEqual } from 'node:util';
 
-import { formatCompilerText, parseCompilerPin } from '@rattlebell/contract/compilers';
+import {
+  compilerTargetTexts,
+  formatCompilerText,
+  parseCompilerPin,
+  PROVING_COMPILER_TARGET,
+} from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
@@ -22,18 +28,30 @@ import { loadLockfile } from '../lib/lockfile.ts';
 import { loadNearestProjectFiles, loadProjectFiles, updateProjectFiles } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadManifest } from '../lib/project.ts';
 import { buildNote, buildStatus, buildStatusRow, parseAsideProse } from '../output/blocks.ts';
+import { formatTargetOption, parseTargetOption } from '../resolve/build-target.ts';
 import { listUnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import {
   addListedProofKit,
+  findLockedMacToolchain,
   findLockedToolchain,
+  formatLostMacToolchain,
+  formatToolchainText,
   listPinnableToolchains,
+  lockToolchains,
   NO_TOOLCHAIN_LISTED_TEXT,
   toLockedToolchain,
 } from '../resolve/toolchain-lock.ts';
 import { formatUnprovedVersion } from '../resolve/version-refusals.ts';
 import { installBuildToolchain, installProofToolchain } from '../toolchain/project-toolchain.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
-import { buildRunToolchainLoader, loadNewestPin, loadToolchainEntry } from './toolchain-entry.ts';
+import {
+  buildRunToolchainLoader,
+  loadKeptMacToolchainEntry,
+  loadMacToolchainEntry,
+  loadNewestMacPin,
+  loadNewestPin,
+  loadToolchainEntry,
+} from './toolchain-entry.ts';
 import {
   buildChangedProjectError,
   buildUnconfirmedStepError,
@@ -47,7 +65,7 @@ const INSTALL_USAGE = 'bell toolchain install [<pin>]';
 const emptyPinChangeReport: UnprovedLockedVersions = { unproved: [], unchecked: [] };
 
 type StoreInstallResult = {
-  // As the lockfile of a project holds it.
+  // As the lockfile of a project holds it, for the target the command names.
   toolchain: LockedCompilerToolchain;
   // false when the store already held the toolchain.
   installed: boolean;
@@ -61,24 +79,26 @@ export type ToolchainInstallResult = StoreInstallResult & UnprovedLockedVersions
   writtenFileNames: string[];
 };
 
-type ProofKitState = 'none' | 'not-installed' | 'installed';
+// none while the registry lists none.
+type ListedPartState = 'none' | 'not-installed' | 'installed';
 
 type ToolchainLsEntry = {
   // What bell toolchain install takes and rattlebell.json holds.
   pin: CompilerPin;
   compiler: CompilerIdentity;
   installed: boolean;
-  // none while the registry lists no proof kit for it.
-  proofKit: ProofKitState;
+  proofKit: ListedPartState;
+  // The one of the same compiler for a Mac.
+  macToolchain: ListedPartState;
   // null outside a project.
   pinned: boolean | null;
 };
 
-const proofKitStateLabels = {
+const listedPartStateLabels = {
   'none': 'none',
   'not-installed': 'not installed',
   'installed': 'installed',
-} as const satisfies Record<ProofKitState, string>;
+} as const satisfies Record<ListedPartState, string>;
 
 export type ToolchainLsResult = {
   // Newest first.
@@ -112,62 +132,118 @@ const parsePinArgument = (positionals: string[]): BellResult<CompilerPin | null>
   return text === undefined ? { success: true, value: null } : parseCompilerPin(text);
 };
 
-const getLockedToolchain = (files: ProjectFiles | null): LockedCompilerToolchain | null =>
-{
-  return files?.lockfile?.toolchain ?? null;
+// What a lockfile holds of the compiler its project pins, each null where it holds none.
+type LockedToolchains = {
+  toolchain: LockedCompilerToolchain | null;
+  macToolchain: LockedCompilerToolchain | null;
 };
 
-type WantedToolchain = {
+const getLockedToolchains = (files: ProjectFiles | null): LockedToolchains =>
+{
+  return {
+    toolchain: files?.lockfile?.toolchain ?? null,
+    macToolchain: files?.lockfile?.macToolchain ?? null,
+  };
+};
+
+// The toolchains the lockfile of the project takes with the pin.
+type WantedToolchain = LockedToolchains & {
   pin: CompilerPin;
   toolchain: LockedCompilerToolchain;
+  // The one of them the command puts into the store.
+  installed: LockedCompilerToolchain;
 };
 
 // What the project locks for the pin stays, but takes a proof kit it had none of.
+const loadToolchainWithProofKit = async (params: {
+  pin: CompilerPin;
+  // Of the project, for whichever pin.
+  locked: LockedCompilerToolchain | null;
+  loadToolchains: LoadToolchains;
+}): Promise<BellResult<LockedCompilerToolchain>> =>
+{
+  const entry = await loadToolchainEntry(params);
+
+  if (!entry.success || entry.value.proofKitIntegrity !== null)
+  {
+    return entry;
+  }
+
+  const toolchains = await params.loadToolchains();
+
+  return toolchains.success ? addListedProofKit(entry.value, toolchains.value) : toolchains;
+};
+
+const loadWantedPin = async (params: {
+  // null for the newest release.
+  pin: CompilerPin | null;
+  target: CompilerTarget;
+  loadToolchains: LoadToolchains;
+}): Promise<BellResult<CompilerPin>> =>
+{
+  if (params.pin !== null)
+  {
+    return { success: true, value: params.pin };
+  }
+
+  return params.target === 'aarch64-darwin'
+    ? loadNewestMacPin(params.loadToolchains)
+    : loadNewestPin(params.loadToolchains);
+};
+
 const loadWantedToolchain = async (params: {
   context: CommandContext;
   // null for the newest release.
   pin: CompilerPin | null;
-  // Of the project, for whichever pin.
-  locked: LockedCompilerToolchain | null;
+  target: CompilerTarget;
+  // Of the project.
+  lockfile: LockfileFormat2 | null;
 }): Promise<BellResult<WantedToolchain>> =>
 {
   const loadToolchains = buildRunToolchainLoader(params.context);
-  const pin: BellResult<CompilerPin> = params.pin === null
-    ? await loadNewestPin(loadToolchains)
-    : { success: true, value: params.pin };
+  const pin = await loadWantedPin({ pin: params.pin, target: params.target, loadToolchains: loadToolchains });
 
   if (!pin.success)
   {
     return pin;
   }
 
-  const entry = await loadToolchainEntry({
+  const toolchain = await loadToolchainWithProofKit({
     pin: pin.value,
     // The newest release takes the hashes the registry lists, whatever the project locks.
-    locked: params.pin === null ? null : params.locked,
+    locked: params.pin === null ? null : params.lockfile?.toolchain ?? null,
     loadToolchains: loadToolchains,
   });
 
-  if (!entry.success)
+  if (!toolchain.success)
   {
-    return entry;
+    return toolchain;
   }
 
-  if (entry.value.proofKitIntegrity !== null)
+  const isForMac = params.target === 'aarch64-darwin';
+  const macEntryParams = {
+    compiler: toolchain.value.compiler,
+    lockfile: params.lockfile,
+    loadToolchains: loadToolchains,
+  };
+  const macToolchain = isForMac
+    ? await loadMacToolchainEntry(macEntryParams)
+    : await loadKeptMacToolchainEntry(macEntryParams);
+
+  if (!macToolchain.success)
   {
-    return { success: true, value: { pin: pin.value, toolchain: entry.value } };
+    return macToolchain;
   }
 
-  const toolchains = await loadToolchains();
-
-  if (!toolchains.success)
-  {
-    return toolchains;
-  }
-
-  const completed = addListedProofKit(entry.value, toolchains.value);
-
-  return completed.success ? { success: true, value: { pin: pin.value, toolchain: completed.value } } : completed;
+  return {
+    success: true,
+    value: {
+      pin: pin.value,
+      toolchain: toolchain.value,
+      macToolchain: macToolchain.value,
+      installed: (isForMac ? macToolchain.value : null) ?? toolchain.value,
+    },
+  };
 };
 
 const findProofKitFault = (wanted: WantedToolchain): BellError | null =>
@@ -298,12 +374,18 @@ const buildPinChangeQuestion = (report: UnprovedLockedVersions, wanted: WantedTo
   };
 };
 
-const buildPinChangeDeclinedError = (pin: CompilerPin, answer: string | null): BellError =>
+// The command that installs the same toolchain once more.
+const formatInstallCommand = (wanted: WantedToolchain): string =>
+{
+  return `bell toolchain install${formatTargetOption(wanted.installed.compiler.target)} ${wanted.pin}`;
+};
+
+const buildPinChangeDeclinedError = (wanted: WantedToolchain, answer: string | null): BellError =>
 {
   return buildUnconfirmedStepError({
-    step: `the change of the pin to ${pin}`,
+    step: `the change of the pin to ${wanted.pin}`,
     cause: formatUnconfirmingAnswer(answer, 'yes'),
-    confirmation: `Run \`bell toolchain install ${pin}\` again at a terminal and answer the question with y.`,
+    confirmation: `Run \`${formatInstallCommand(wanted)}\` again at a terminal and answer the question with y.`,
   });
 };
 
@@ -335,33 +417,43 @@ const reviewPinChange = async (params: {
 
   if (answer === null || !isYesAnswer(answer))
   {
-    return { success: false, error: buildPinChangeDeclinedError(params.wanted.pin, answer) };
+    return { success: false, error: buildPinChangeDeclinedError(params.wanted, answer) };
   }
 
   return { success: true, value: report };
 };
 
-const buildFrozenError = (message: string): BellError =>
+const buildFrozenError = (message: string, target: CompilerTarget): BellError =>
 {
   return {
     code: 'lockfile-frozen',
     message: message,
-    fix:
-      `Run \`bell toolchain install --no-frozen-lockfile\` outside CI to write ${LOCKFILE_FILE_NAME}, then commit ${MANIFEST_FILE_NAME} and the new ${LOCKFILE_FILE_NAME}.`,
+    fix: `Run \`bell toolchain install${
+      formatTargetOption(target)
+    } --no-frozen-lockfile\` outside CI to write ${LOCKFILE_FILE_NAME}, then commit ${MANIFEST_FILE_NAME} and the new ${LOCKFILE_FILE_NAME}.`,
   };
 };
 
 // A frozen install changes no file and installs what the lockfile locks.
-const findFrozenToolchain = (files: ProjectFiles, pin: CompilerPin | null): BellResult<LockedCompilerToolchain> =>
+const findFrozenToolchain = (params: {
+  files: ProjectFiles;
+  // As the command names it; null where it names none.
+  pin: CompilerPin | null;
+  target: CompilerTarget;
+}): BellResult<LockedCompilerToolchain> =>
 {
+  const { files, pin, target } = params;
   const manifestPin = files.project.manifest.rattle;
-  const locked = getLockedToolchain(files);
+  const locked = getLockedToolchains(files).toolchain;
 
   if (manifestPin === null)
   {
     return {
       success: false,
-      error: buildFrozenError(`${MANIFEST_FILE_NAME} pins no toolchain, and a frozen install never writes a pin.`),
+      error: buildFrozenError(
+        `${MANIFEST_FILE_NAME} pins no toolchain, and a frozen install never writes a pin.`,
+        target,
+      ),
     };
   }
 
@@ -369,7 +461,10 @@ const findFrozenToolchain = (files: ProjectFiles, pin: CompilerPin | null): Bell
   {
     return {
       success: false,
-      error: buildFrozenError(`${LOCKFILE_FILE_NAME} locks no toolchain, and a frozen install never writes one.`),
+      error: buildFrozenError(
+        `${LOCKFILE_FILE_NAME} locks no toolchain, and a frozen install never writes one.`,
+        target,
+      ),
     };
   }
 
@@ -379,7 +474,7 @@ const findFrozenToolchain = (files: ProjectFiles, pin: CompilerPin | null): Bell
   {
     return {
       success: false,
-      error: buildFrozenError(`${MANIFEST_FILE_NAME} pins ${manifestPin}, but ${lockedText}.`),
+      error: buildFrozenError(`${MANIFEST_FILE_NAME} pins ${manifestPin}, but ${lockedText}.`, target),
     };
   }
 
@@ -389,14 +484,32 @@ const findFrozenToolchain = (files: ProjectFiles, pin: CompilerPin | null): Bell
       success: false,
       error: buildFrozenError(
         `The argument names ${pin}, but ${lockedText}, and a frozen install never changes it.`,
+        target,
       ),
     };
   }
 
-  return { success: true, value: locked };
+  if (target === PROVING_COMPILER_TARGET)
+  {
+    return { success: true, value: locked };
+  }
+
+  const lockedForMac = findLockedMacToolchain(files.lockfile, locked.compiler);
+
+  return lockedForMac === null
+    ? {
+      success: false,
+      error: buildFrozenError(
+        `${LOCKFILE_FILE_NAME} locks no toolchain ${manifestPin} for ${
+          compilerTargetTexts[target]
+        }, and a frozen install never writes one.`,
+        target,
+      ),
+    }
+    : { success: true, value: lockedForMac };
 };
 
-// null when what the review judged still holds: the pin, the locked toolchain, and where the pin changes, the locked
+// null when what the review judged still holds: the pin, the locked toolchains, and where the pin changes, the locked
 // packages.
 const findChangeSinceReview = (params: {
   reviewed: ProjectFiles;
@@ -409,10 +522,11 @@ const findChangeSinceReview = (params: {
     return `${MANIFEST_FILE_NAME} holds another pin`;
   }
 
-  // Another run may have locked the same toolchain meanwhile, which changes nothing.
-  const currentToolchain = getLockedToolchain(params.current);
-  const isToolchainKept = isDeepStrictEqual(currentToolchain, getLockedToolchain(params.reviewed))
-    || isDeepStrictEqual(currentToolchain, params.wanted.toolchain);
+  // Another run may have locked the same toolchains meanwhile, which changes nothing.
+  const { toolchain, macToolchain } = params.wanted;
+  const currentToolchains = getLockedToolchains(params.current);
+  const isToolchainKept = isDeepStrictEqual(currentToolchains, getLockedToolchains(params.reviewed))
+    || isDeepStrictEqual(currentToolchains, { toolchain: toolchain, macToolchain: macToolchain });
 
   if (!isToolchainKept)
   {
@@ -429,7 +543,7 @@ const findChangeSinceReview = (params: {
     : `${LOCKFILE_FILE_NAME} locks other packages`;
 };
 
-// Sets the pin and the locked toolchain alone.
+// Sets the pin and the locked toolchains alone.
 const planProjectToolchain = (params: {
   reviewed: ProjectFiles;
   current: ProjectFiles;
@@ -447,8 +561,9 @@ const planProjectToolchain = (params: {
           ? 'The packages the new pin leaves unproved'
           : 'The toolchain to lock',
         change: change,
-        fix:
-          `Run \`bell toolchain install ${params.wanted.pin}\` again; the toolchain is in the store already, so it downloads nothing.`,
+        fix: `Run \`${
+          formatInstallCommand(params.wanted)
+        }\` again; the toolchain is in the store already, so it downloads nothing.`,
       }),
     };
   }
@@ -457,10 +572,7 @@ const planProjectToolchain = (params: {
     success: true,
     value: {
       manifest: { ...params.current.project.manifest, rattle: params.wanted.pin },
-      lockfile: {
-        ...(params.current.lockfile ?? { formatVersion: 2, packages: {} }),
-        toolchain: params.wanted.toolchain,
-      },
+      lockfile: lockToolchains(params.current.lockfile ?? { formatVersion: 2, packages: {} }, params.wanted),
     },
   };
 };
@@ -469,10 +581,11 @@ const installFrozenToolchain = async (params: {
   context: CommandContext;
   files: ProjectFiles;
   pin: CompilerPin | null;
+  target: CompilerTarget;
   isProofKitWanted: boolean;
 }): Promise<BellResult<ToolchainInstallResult>> =>
 {
-  const frozen = findFrozenToolchain(params.files, params.pin);
+  const frozen = findFrozenToolchain(params);
 
   if (!frozen.success)
   {
@@ -490,11 +603,14 @@ const installFrozenToolchain = async (params: {
     : installed;
 };
 
-const saveProjectToolchain = async (
-  reviewed: ProjectFiles,
-  wanted: WantedToolchain,
-): Promise<BellResult<string[]>> =>
+// Answers the names of the files it wrote.
+const saveProjectToolchain = async (params: {
+  context: CommandContext;
+  reviewed: ProjectFiles;
+  wanted: WantedToolchain;
+}): Promise<BellResult<string[]>> =>
 {
+  const { reviewed, wanted } = params;
   const saved = await updateProjectFiles({
     loadInputs: () => loadProjectFiles(reviewed.project.folderPath),
     prepareUpdate: (current) =>
@@ -508,14 +624,31 @@ const saveProjectToolchain = async (
     return saved;
   }
 
-  const hasNewPin = isPinChanged(saved.value.previous, wanted.pin);
+  const { previous, plan, lockfileChanged } = saved.value;
+  const lostMacToolchain = formatLostMacToolchain(previous.lockfile, plan.lockfile);
+
+  if (lostMacToolchain !== null)
+  {
+    params.context.report({ kind: 'notice', text: lostMacToolchain });
+  }
 
   return {
     success: true,
     value: [
-      ...(hasNewPin ? [MANIFEST_FILE_NAME] : []),
-      ...(saved.value.lockfileChanged ? [LOCKFILE_FILE_NAME] : []),
+      ...(isPinChanged(previous, wanted.pin) ? [MANIFEST_FILE_NAME] : []),
+      ...(lockfileChanged ? [LOCKFILE_FILE_NAME] : []),
     ],
+  };
+};
+
+// A Mac proves nothing, so a proof kit for one would lie idle.
+const buildMacProofKitError = (): BellError =>
+{
+  return {
+    code: 'invalid-request',
+    message: `There is no proof kit for ${compilerTargetTexts['aarch64-darwin']}: every proof runs on x86-64 Linux.`,
+    fix:
+      'Leave out --proof-kit to install the toolchain for a Mac, or leave out --target to install the one that proves, with its kit.',
   };
 };
 
@@ -541,6 +674,20 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
       return pin;
     }
 
+    const target = parseTargetOption(input.options.target);
+
+    if (!target.success)
+    {
+      return target;
+    }
+
+    const isProofKitWanted = input.options['proof-kit'];
+
+    if (isProofKitWanted && target.value === 'aarch64-darwin')
+    {
+      return { success: false, error: buildMacProofKitError() };
+    }
+
     const files = await findNearestProjectFiles(context.cwd);
 
     if (!files.success)
@@ -549,7 +696,6 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
     }
 
     const reviewed = files.value;
-    const isProofKitWanted = input.options['proof-kit'];
 
     if (reviewed !== null && isLockfileFrozen(input.options['frozen-lockfile'], context.env))
     {
@@ -557,6 +703,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
         context: context,
         files: reviewed,
         pin: pin.value,
+        target: target.value,
         isProofKitWanted: isProofKitWanted,
       });
     }
@@ -564,7 +711,8 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
     const wanted = await loadWantedToolchain({
       context: context,
       pin: pin.value ?? reviewed?.project.manifest.rattle ?? null,
-      locked: getLockedToolchain(reviewed),
+      target: target.value,
+      lockfile: reviewed?.lockfile ?? null,
     });
 
     if (!wanted.success)
@@ -588,7 +736,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
 
     const installed = await installIntoStore({
       context: context,
-      toolchain: wanted.value.toolchain,
+      toolchain: wanted.value.installed,
       isProofKitWanted: isProofKitWanted,
     });
 
@@ -599,7 +747,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
 
     const written: BellResult<string[]> = reviewed === null
       ? { success: true, value: [] }
-      : await saveProjectToolchain(reviewed, wanted.value);
+      : await saveProjectToolchain({ context: context, reviewed: reviewed, wanted: wanted.value });
 
     if (!written.success)
     {
@@ -620,7 +768,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
         rows: [
           buildStatusRow({
             state: 'done',
-            title: formatCompilerText(result.toolchain.compiler),
+            title: formatToolchainText(result.toolchain.compiler),
             detail: formatInstallState(result.installed),
           }),
           ...proofKitRows,
@@ -628,6 +776,9 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
         ],
         body: [],
       },
+      ...(result.toolchain.compiler.target === 'aarch64-darwin'
+        ? [buildNote('What it builds is tested, not proved')]
+        : []),
     ];
   },
 };
@@ -635,7 +786,7 @@ export const toolchainInstallCommand: Command<'toolchain install', ToolchainInst
 const loadProofKitState = async (
   context: CommandContext,
   toolchain: LockedCompilerToolchain,
-): Promise<ProofKitState> =>
+): Promise<ListedPartState> =>
 {
   if (toolchain.proofKitIntegrity === null)
   {
@@ -643,6 +794,19 @@ const loadProofKitState = async (
   }
 
   return await context.compilers.has(toolchain) ? 'installed' : 'not-installed';
+};
+
+const loadMacToolchainState = async (
+  context: CommandContext,
+  listed: PinnableToolchain['macToolchain'],
+): Promise<ListedPartState> =>
+{
+  if (listed === null)
+  {
+    return 'none';
+  }
+
+  return await context.compilers.has(toLockedBuild(toLockedToolchain(listed))) ? 'installed' : 'not-installed';
 };
 
 type ProjectToolchain = {
@@ -684,6 +848,7 @@ const loadLsEntry = async (params: {
     compiler: toolchain.compiler,
     installed: await params.context.compilers.has(toLockedBuild(toolchain)),
     proofKit: await loadProofKitState(params.context, toolchain),
+    macToolchain: await loadMacToolchainState(params.context, params.pinnable.macToolchain),
     pinned: params.project === null ? null : params.project.pin === params.pinnable.pin,
   };
 };
@@ -714,16 +879,19 @@ export const toolchainLsCommand: Command<'toolchain ls', ToolchainLsResult> = {
       return [buildNote(NO_TOOLCHAIN_LISTED_TEXT)];
     }
 
+    const hasMacToolchains = result.toolchains.some((toolchain) => toolchain.macToolchain !== 'none');
+
     return [
       {
         kind: 'table',
-        header: ['Toolchain', 'State', 'Proof kit'],
+        header: ['Toolchain', 'State', 'Proof kit', ...(hasMacToolchains ? ['For a Mac'] : [])],
         rows: result.toolchains.map((toolchain): RichText[] =>
         {
           const cells: RichText[] = [
             toolchain.pin,
             toolchain.installed ? 'installed' : 'not installed',
-            proofKitStateLabels[toolchain.proofKit],
+            listedPartStateLabels[toolchain.proofKit],
+            ...(hasMacToolchains ? [listedPartStateLabels[toolchain.macToolchain]] : []),
           ];
 
           return toolchain.pinned === true

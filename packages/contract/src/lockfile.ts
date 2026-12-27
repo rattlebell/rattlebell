@@ -37,8 +37,6 @@ type LockedPackages = z.infer<typeof lockedPackagesSchema>;
 
 export type LockedPackage = LockedPackages[keyof LockedPackages];
 
-const LOCKFILE_FORMAT_VERSION = 2;
-
 export const lockedCompilerToolchainSchema = z.strictObject({
   compiler: buildClosedSchema(compilerIdentitySchema),
   // A frozen install reads no list of the registry, so each hash it checks stands here.
@@ -47,16 +45,34 @@ export const lockedCompilerToolchainSchema = z.strictObject({
 
 export type LockedCompilerToolchain = z.infer<typeof lockedCompilerToolchainSchema>;
 
-// rattlebell.lock of bell from 0.9.0 on.
-export const lockfileFormat2Schema = z.strictObject({
-  formatVersion: z.literal(LOCKFILE_FORMAT_VERSION),
-  // Present only while the project pins a compiler.
-  toolchain: lockedCompilerToolchainSchema.optional(),
+const lockfileGraphShape = {
   // The overrides of the root manifest the packages were resolved under, so a frozen install sees when they changed.
   // Present only while the root holds one.
   overrides: overridesSchema.optional(),
   packages: lockedPackagesSchema,
-});
+};
+
+const LOCKFILE_FORMAT_VERSION = 2;
+const MAC_LOCKFILE_FORMAT_VERSION = 3;
+
+// rattlebell.lock of bell from 0.9.0 on. It has format 3 while the project holds the pinned compiler for a Mac too, so a
+// bell that reads format 2 alone says to update it, and does not call the file damaged for a key it does not know.
+export const lockfileFormat2Schema = z.discriminatedUnion('formatVersion', [
+  z.strictObject({
+    formatVersion: z.literal(LOCKFILE_FORMAT_VERSION),
+    // Present only while the project pins a compiler.
+    toolchain: lockedCompilerToolchainSchema.optional(),
+    macToolchain: z.undefined().optional(),
+    ...lockfileGraphShape,
+  }),
+  z.strictObject({
+    formatVersion: z.literal(MAC_LOCKFILE_FORMAT_VERSION),
+    toolchain: lockedCompilerToolchainSchema,
+    // The same compiler for a Mac, which decides nothing about the packages.
+    macToolchain: lockedCompilerToolchainSchema,
+    ...lockfileGraphShape,
+  }),
+]);
 
 export type LockfileFormat2 = z.infer<typeof lockfileFormat2Schema>;
 
@@ -72,17 +88,24 @@ export const findLockfileFormatError = (params: {
 {
   const lockfile = anyLockfileFormatSchema.safeParse(params.json);
 
-  if (!lockfile.success || lockfile.data.formatVersion === LOCKFILE_FORMAT_VERSION)
+  if (!lockfile.success)
   {
     return null;
   }
 
-  if (lockfile.data.formatVersion > LOCKFILE_FORMAT_VERSION)
+  const { formatVersion } = lockfile.data;
+
+  if (formatVersion === LOCKFILE_FORMAT_VERSION || formatVersion === MAC_LOCKFILE_FORMAT_VERSION)
+  {
+    return null;
+  }
+
+  if (formatVersion > MAC_LOCKFILE_FORMAT_VERSION)
   {
     return {
       code: 'invalid-lockfile',
       message:
-        `${params.filePath} has the format ${lockfile.data.formatVersion}, written by a newer bell than this one, which reads the format ${LOCKFILE_FORMAT_VERSION}.`,
+        `${params.filePath} has the format ${formatVersion}, written by a newer bell than this one, which reads the formats ${LOCKFILE_FORMAT_VERSION} and ${MAC_LOCKFILE_FORMAT_VERSION}.`,
       fix: UPDATE_FIX,
     };
   }
@@ -90,7 +113,7 @@ export const findLockfileFormatError = (params: {
   return {
     code: 'invalid-lockfile',
     message:
-      `${params.filePath} has the format ${lockfile.data.formatVersion}, which bell wrote before version 0.9.0 and no longer reads.`,
+      `${params.filePath} has the format ${formatVersion}, which bell wrote before version 0.9.0 and no longer reads.`,
     fix:
       `Delete ${params.filePath} and run \`bell install --no-frozen-lockfile\` outside CI, then commit the new ${LOCKFILE_FILE_NAME}.`,
   };
@@ -104,11 +127,11 @@ const lockedToolchainSchema = z.strictObject({
 
 /** @deprecated Replaced by lockfileFormat2Schema, whose toolchain names a distribution. */
 export const lockfileSchema = z.strictObject({
-  ...lockfileFormat2Schema.shape,
   formatVersion: z.literal(1),
   // Present only while the project pins a toolchain, so the lockfile of a project without a pin keeps its bytes and
   // still parses in an older bell, which refuses a key it does not know.
   toolchain: lockedToolchainSchema.optional(),
+  ...lockfileGraphShape,
 });
 
 /** @deprecated Replaced by LockfileFormat2. */

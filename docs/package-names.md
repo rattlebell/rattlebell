@@ -18,8 +18,19 @@ The package shown as `@scope/name` is the crate `scope__name`. The command line 
 ## Who owns a name
 
 - Every account owns the scope of its GitHub login, in lower case with each hyphen as an underscore: the login `Jane-Doe` owns the scope `jane_doe`.
-- An account can claim the scope of a GitHub organization it owns.
-- A flat name belongs to the personal scope of the account that published it first.
+- The scope of a GitHub organization belongs to every account that added the organization while GitHub confirmed it as an owner, until another owner removes that account.
+- A flat name belongs to the personal scope of the account that published it first. When a [trusted publisher](/docs/trusted-publishing#who-may-add-a-trusted-publisher) published it first, it belongs to the scope of the owner of the repository.
+
+## The scope of an organization
+
+Add an organization on the page `/account/organizations`. GitHub names the organizations you own, and you pick from them. Its scope is the login of the organization, in lower case with each hyphen as an underscore.
+
+- Every owner manages the packages and the trusted publishers of the scope together with the others and publishes under it.
+- The owners see each other by their GitHub login, and each can remove another one. A removed owner no longer publishes under the scope, and can add the organization again while GitHub confirms them as an owner.
+- A check at GitHub stands for 24 hours. After that, the website leads you to GitHub and back before you add an organization or a trusted publisher, or remove another owner.
+- When a check at GitHub no longer names you as an owner, you no longer manage the scope on the website. Its trusted publishers keep working, and you can still publish under it with `bell publish` until another owner removes you. So remove an owner who left the organization.
+- The scope belongs to the organization by its id at GitHub, not by its login. It stays with a renamed organization, and an organization that takes over the old login does not get it.
+- A scope claimed before the registry kept that id has none until the account that claimed it checks with GitHub once. Until then, another owner may be refused with `name-taken`.
 
 ## Collisions
 

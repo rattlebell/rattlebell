@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { BellResult } from '@rattlebell/contract/errors';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import type { SpecPerson } from '../testing/command-context.ts';
@@ -11,8 +12,13 @@ import { buildSpecImportedToolchain } from '@rattlebell/contract/listed-toolchai
 import '../testing/dependency-command-mocks.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildSpecPerson } from '../testing/command-context.ts';
-import { specListedRelease, specLockedRelease } from '../testing/compiler-release.ts';
+import { buildSpecPerson, listSpecNoticeTexts } from '../testing/command-context.ts';
+import {
+  specListedMacBuild,
+  specListedRelease,
+  specLockedMacBuild,
+  specLockedRelease,
+} from '../testing/compiler-release.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
@@ -147,6 +153,73 @@ describe('installCommand with a pinned compiler', () =>
       buildSpecPinnedLockfile({ json: buildLockedRegistryPackage('json', '1.4.0') }),
     );
     expect(specWorld.toolchainListReadCount).toBe(1);
+  });
+
+  describe('and a toolchain for a Mac in its lockfile', () =>
+  {
+    const lockedPackages = { json: buildLockedRegistryPackage('json', '1.4.0') };
+    const macLockfile: LockfileFormat2 = {
+      ...buildSpecLockfile(lockedPackages),
+      formatVersion: 3,
+      toolchain: specLockedRelease,
+      macToolchain: specLockedMacBuild,
+    };
+    const otherLockfile: LockfileFormat2 = {
+      ...buildSpecLockfile(lockedPackages),
+      formatVersion: 3,
+      toolchain: { ...specLockedRelease, compiler: specOtherCompiler },
+      macToolchain: { ...specLockedMacBuild, compiler: { ...specOtherCompiler, target: 'aarch64-darwin' } },
+    };
+
+    beforeEach(() =>
+    {
+      specWorld.manifest = buildSpecPinnedManifest({ json: '^1.0.0' });
+    });
+
+    it('keeps it, also in a frozen install, and reads no list for it', async () =>
+    {
+      specWorld.lockfile = macLockfile;
+
+      getSpecValue(await runInstall(null));
+      getSpecValue(await runInstall(true));
+
+      expect(specWorld.lockfile).toEqual(macLockfile);
+      expect(specWorld.toolchainListReadCount).toBe(0);
+    });
+
+    it('takes the one of the new pin along', async () =>
+    {
+      specWorld.lockfile = otherLockfile;
+      specWorld.toolchains = [specListedMacBuild, specListedRelease];
+
+      getSpecValue(await runInstall(null));
+
+      expect(specWorld.lockfile).toEqual(macLockfile);
+      expect(listSpecNoticeTexts(specWorld.events)).toEqual([]);
+    });
+
+    it('gives it up where the registry lists none for the new pin, and says so', async () =>
+    {
+      specWorld.lockfile = otherLockfile;
+
+      getSpecValue(await runInstall(null));
+
+      expect(specWorld.lockfile).toEqual(buildSpecPinnedLockfile(lockedPackages));
+      expect(listSpecNoticeTexts(specWorld.events)).toEqual([
+        'The registry lists no toolchain of Rattle Foundation 0.1.0-preview.3 for macOS on Apple silicon, so rattlebell.lock locks none any more.',
+      ]);
+    });
+
+    it('loses it without a word along with the pin', async () =>
+    {
+      specWorld.manifest = buildSpecManifest({ json: '^1.0.0' });
+      specWorld.lockfile = otherLockfile;
+
+      getSpecValue(await runInstall(null));
+
+      expect(specWorld.lockfile).toEqual(buildSpecLockfile(lockedPackages));
+      expect(listSpecNoticeTexts(specWorld.events)).toEqual([]);
+    });
   });
 
   it('answers toolchain-not-found for a pin the registry does not list, before it resolves or writes', async () =>

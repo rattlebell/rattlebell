@@ -17,7 +17,8 @@ const packageSearchResultSchema = packageListingPageSchema.extend({
 
 export type PackageSearchResult = z.infer<typeof packageSearchResultSchema>;
 
-export const packageRankings = ['score', 'weekly-downloads', 'newest'] as const;
+// In the order the website shows them.
+export const packageRankings = ['stars', 'score', 'newest', 'weekly-downloads'] as const;
 
 const packageRankingSchema = z.enum(packageRankings);
 
@@ -49,9 +50,9 @@ export const searchRoutes = {
     }),
     response: packageSearchResultSchema,
   },
-  // Every package in one order, equal ones by name: the highest score first and those without one last, the most
-  // weeklyDownloads first, or the latest firstPublishedAt first. With a keyword, only the packages whose listing indexes
-  // it. Packages of every owner and of every check state appear, the examples too.
+  // Every package in one order, equal ones by name: the highest starCount first, the highest score first and those
+  // without one last, the latest firstPublishedAt first, or the most weeklyDownloads first. With a keyword, only the
+  // packages whose listing indexes it. Packages of every owner and of every check state appear, the examples too.
   rankPackages: {
     kind: 'json',
     method: 'GET',

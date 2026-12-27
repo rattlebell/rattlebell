@@ -83,7 +83,7 @@ describe('planProjectMove', () =>
     {
       title: 'a lockfile of a newer format',
       manifest: unpinnedManifest,
-      lockfile: buildSpecLockfileOutcome(3),
+      lockfile: buildSpecLockfileOutcome(4),
     },
     {
       title: 'a manifest and a lockfile that are no object',

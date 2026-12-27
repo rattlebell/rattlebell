@@ -258,8 +258,22 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Build the project and its dependencies with the pinned toolchain.',
-    usage: 'bell build',
-    options: {},
+    usage: 'bell build [--release] [--target <target>]',
+    options: {
+      release: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Optimize each program, for production: the build takes longer, and the program runs faster. It stands in .rattlebell/release/, beside the one for development in .rattlebell/build/.',
+      },
+      target: {
+        type: 'string',
+        default: null,
+        valueName: 'target',
+        description:
+          'Build for this target: x86_64-linux, which is the default, or aarch64-darwin, which builds the programs of the project natively on a Mac with Apple silicon. They are tested, not proved.',
+      },
+    },
     allowPositionals: false,
     guide: buildingGuide,
     note: null,
@@ -268,14 +282,26 @@ export const commandCatalogue = {
     group: 'project',
     alias: null,
     summary: 'Build the project and run one of its programs.',
-    usage: 'bell run [--bin <program>] [-- <argument>...]',
+    usage: 'bell run [--release] [--bin <program>] [--target <target>] [-- <argument>...]',
     options: {
+      release: {
+        type: 'boolean',
+        default: false,
+        description: 'Build and run the optimized program, the one bell build --release makes.',
+      },
       bin: {
         type: 'string',
         default: null,
         valueName: 'program',
         description:
           'Run this program of the project, by the name of its folder below bins/. Without it, bell run starts the only program, or among several the one named like the package.',
+      },
+      target: {
+        type: 'string',
+        default: null,
+        valueName: 'target',
+        description:
+          'Build and run for this target: x86_64-linux, which is the default and runs in Docker on a Mac, or aarch64-darwin, which a Mac with Apple silicon runs itself. A program for a Mac is tested, not proved.',
       },
     },
     allowPositionals: true,
@@ -325,8 +351,16 @@ export const commandCatalogue = {
     group: 'toolchain',
     alias: null,
     summary: 'Install a Rattle toolchain into the store and pin it in rattlebell.json and rattlebell.lock.',
-    usage: 'bell toolchain install [<pin>] [--proof-kit] [--frozen-lockfile | --no-frozen-lockfile]',
+    usage:
+      'bell toolchain install [<pin>] [--target <target>] [--proof-kit] [--frozen-lockfile | --no-frozen-lockfile]',
     options: {
+      target: {
+        type: 'string',
+        default: null,
+        valueName: 'target',
+        description:
+          'Install the toolchain for this target: x86_64-linux, which is the default, or aarch64-darwin, which bell build and bell run take on a Mac with the same option. rattlebell.lock then holds both.',
+      },
       'proof-kit': {
         type: 'boolean',
         default: false,

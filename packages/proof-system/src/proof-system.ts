@@ -52,7 +52,7 @@ export type ProofProject = {
   programs: PackagePrograms;
 };
 
-// A toolchain as it stands unpacked on this machine, enough to build and to read contracts.
+// A toolchain as it stands unpacked on this machine, enough to build and to read contracts; one for a Mac builds alone.
 export type InstalledToolchain = {
   compiler: CompilerIdentity;
   integrities: ToolchainIntegrities;
@@ -80,6 +80,12 @@ export type ProjectRun = {
 };
 
 export type ProofRun = ProjectRun & { toolchain: InstalledProofToolchain; };
+
+// A build for development compiles fast; one for release takes longer, for a program that runs faster.
+export type BuildMode = 'development' | 'release';
+
+// Runs of both modes may share a work folder: each finds there what an earlier run of its own mode left.
+export type BuildRun = ProjectRun & { mode: BuildMode; };
 
 export type CrateAnswer = {
   name: PackageName;
@@ -219,7 +225,7 @@ export type ProofSystem = {
   // root is a library without a program, the proof system puts one above it itself. The answer of the root covers its
   // programs, so what refuses one of them refuses the root, at a place such as bins/serve/src/main.rt.
   proveProject: (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
-  // Builds without a proof.
-  buildProject: (run: ProjectRun) => Promise<BellResult<BuildOutcome>>;
+  // Builds without a proof, in either mode.
+  buildProject: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
   loadContracts: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
 };

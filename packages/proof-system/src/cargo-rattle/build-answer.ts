@@ -38,19 +38,66 @@ export const toSourcesRejected = (errors: SourceError[]): SourcesRejected | null
   return firstError === undefined ? null : { kind: 'sources-rejected', errors: [firstError, ...otherErrors] };
 };
 
+// How a release build words a program without a main it can start at, where a build for development names the main. The
+// allocator comes with the main, since every crate of a tool project depends on std.
+const mainMissingPatterns = [
+  /^no object defines ``; the program has no allocator, /u,
+  /^the linked program doesn't start at ``/u,
+];
+
+const couldNotCompilePattern = /^error: could not compile `([^`]+)`/u;
+
+const findStoppedCrateName = (followingLines: string[]): string | null =>
+{
+  for (const line of followingLines)
+  {
+    const crateName = couldNotCompilePattern.exec(line)?.[1];
+
+    if (crateName !== undefined)
+    {
+      return crateName;
+    }
+  }
+
+  return null;
+};
+
+// The sentence of a build for development.
+const buildMainMissingMessage = (crateName: string): string =>
+{
+  return `\`${crateName}::main\` must be defined in the crate's root, with no parameters and no \`async\``;
+};
+
+// The message with which build rejects the sources for a line of its errors; null for a line that rejects none.
+const readBuildRejectionMessage = (line: string, followingLines: string[]): string | null =>
+{
+  if (!line.startsWith(ERROR_LINE_PREFIX))
+  {
+    return null;
+  }
+
+  const message = line.slice(ERROR_LINE_PREFIX.length);
+  const unquotedText = removeQuotedText(message);
+
+  if (mainMissingPatterns.some((pattern) => pattern.test(unquotedText)))
+  {
+    const stoppedCrateName = findStoppedCrateName(followingLines);
+
+    return stoppedCrateName === null ? message : buildMainMissingMessage(stoppedCrateName);
+  }
+
+  return buildRejectionPatterns.some((pattern) => pattern.test(unquotedText)) ? message : null;
+};
+
 // The errors of the root crate that build names on stderr alone.
 const listBuildRejections = (toolProject: ToolProject, buildErrorLines: string[]): SourceError[] =>
 {
-  return buildErrorLines
-    .filter((line) => line.startsWith(ERROR_LINE_PREFIX))
-    .map((line) => line.slice(ERROR_LINE_PREFIX.length))
-    .filter((message) =>
-    {
-      const unquotedText = removeQuotedText(message);
+  return buildErrorLines.flatMap((line, lineIndex) =>
+  {
+    const message = readBuildRejectionMessage(line, buildErrorLines.slice(lineIndex + 1));
 
-      return buildRejectionPatterns.some((pattern) => pattern.test(unquotedText));
-    })
-    .map((message) => ({ crateName: toolProject.rootCrate.name, message: message, place: null }));
+    return message === null ? [] : [{ crateName: toolProject.rootCrate.name, message: message, place: null }];
+  });
 };
 
 // The rejection by the errors of a command; null where it named none. Where none of them rejects the sources, fails with

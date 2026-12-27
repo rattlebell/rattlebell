@@ -48,6 +48,12 @@ export const SPEC_CONTAINER_HOST: CommandContext['host'] = {
   user: { userId: 501, groupId: 20 },
 };
 
+// A Mac with Apple silicon that also runs the compiler of a Mac itself.
+export const SPEC_MAC_HOST: CommandContext['host'] = {
+  ...SPEC_CONTAINER_HOST,
+  loadPythonProbe: () => Promise.resolve({ kind: 'found', executablePath: '/opt/homebrew/bin/python3' }),
+};
+
 // A darwin machine without user ids, so no container can run the compiler as the user.
 export const SPEC_UNSUPPORTED_HOST: CommandContext['host'] = {
   platform: 'darwin',

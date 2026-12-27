@@ -6,9 +6,10 @@ This page explains how `bell build` builds the project and its dependencies with
 
 ```sh
 bell build
+bell build --release
 ```
 
-Run it in a project after `bell install`. `bell build` compiles the project and every package it depends on with the toolchain the project pins, and puts each program of the project into `.rattlebell/build/`:
+Run it in a project after `bell install`. `bell build` compiles the project and every package it depends on with the toolchain the project pins, and puts each program of the project into `.rattlebell/build/`. With `--release` it optimizes them all and puts the programs into `.rattlebell/release/`; see [Development and release](#development-and-release). In both folders, a program has the same name:
 
 - the program of a root file such as `src/main.rt` under the name of the package, such as `acme__http`;
 - each [program below `bins/`](/docs/manifest#programs) under its own name, such as `serve`.
@@ -26,9 +27,35 @@ The compiler rejects the sources of the project:
   geometry src/lib.rt:9:13: expected `u8`, found `bool`
 ```
 
-While the compiler works, `bell build` passes on what it prints, such as a warning, but for the lines that only name its steps. `--verbose` shows those too, and a build that something outside the sources stopped prints them before its error. See [Commands](/docs/commands#output) for how a terminal shows it.
+While the compiler works, `bell build` passes on what it prints, such as a warning, or a note on a function a release build did not optimize, but for the lines that only name its steps. `--verbose` shows those too, and a build that something outside the sources stopped prints them before its error. See [Commands](/docs/commands#output) for how a terminal shows it.
 
 A build ends with how many functions have a proof, a contract that no proof of this build covers, or no contract. `bell build` proves nothing, so its first count is 0, also after a `bell check` that accepted every package.
+
+## Development and release
+
+Take `bell build` while you write, since it compiles faster. Take `bell build --release` for a program that has to run fast: a program for production is built with it.
+
+| Build                  | Mode          | Program                      |
+| ---------------------- | ------------- | ---------------------------- |
+| `bell build`           | `development` | `.rattlebell/build/<name>`   |
+| `bell build --release` | `release`     | `.rattlebell/release/<name>` |
+
+`<name>` is the name of the file [as above](#bell-build): that of the package for its root file, and that of the program for one below `bins/`. Both paths are fixed, so a script can rely on them, and the output names the mode of each build. A build replaces the programs of its own mode alone, so those of both stand side by side. You can change between the modes at any time: each keeps its own last build, so it compiles nothing again while the sources stay the same. After a change, it compiles each program that uses the changed package anew, as a whole.
+
+What a release build costs and gains depends on the program. Measured on an x86-64 Linux machine with 4 CPUs, with Rattle Foundation 0.1.0-preview.3 and nothing compiled before:
+
+- A small program that computes was built in 0.4 s for development and in 0.6 s for release, and ran for 2.3 s and for 1.4 s.
+- A program of 13,196 functions was built in 29 s for development and in 185 s for release.
+
+The optimizer asks for 9 GiB of address space, of which it uses little. On a machine that limits the address space to less, such as with `ulimit -v`, a release build ends with `build-failed` and names the limit, while `bell build` still builds for development.
+
+### What a release build means for proofs
+
+No program `bell build` leaves is a verified one, in either mode. The Rattle compiler has a theorem that carries what is proved of the sources down to the program, at both levels of optimization. It covers a program that the compiler builds from its proof, unless that program calls foreign code. `bell build` compiles without a proof, with `--release` and without it, so the theorem covers neither program, also after a `bell check` that accepted every package. For a program built so, the authors of the compiler give no guarantee: they say that even safe code can corrupt memory.
+
+In both modes, a program checks each index, sum, division, and shift of your packages while it runs, and stops where one fails. The code of the standard library is not checked so.
+
+`bell check` and `bell prove` take no `--release`: they judge the sources, which are the same for both builds.
 
 ## The toolchain
 
@@ -45,6 +72,8 @@ The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that d
 - On macOS and on Linux on any other processor, they run in Docker.
 - On x86-64 Linux without AVX2, and on Windows, the command ends with `host-unsupported`. A container shares the processor of the machine, so it brings no AVX2.
 
+On a Mac with Apple silicon, `bell build` and `bell run` can take a compiler for the Mac instead; see [Build natively on a Mac](#build-natively-on-a-mac).
+
 `bell` itself always runs on your machine, on every route.
 
 On either route the tool gets a fixed set of variables, never the environment of your shell. Directly on your machine, `PATH` is the one value it takes from there. So no variable of `bell` reaches it, such as `RATTLEBELL_TOKEN`.
@@ -60,7 +89,7 @@ For the compiler in Docker, under `bell build`, `bell run`, `bell check`, and `b
 
 The container runs as `linux/amd64`, so on Apple silicon and on Arm Linux the compiler runs under the x86-64 emulation of Docker. The toolchain has built, proved, and refused in this image on x86-64 Linux; no run has shown it under emulation.
 
-A program `bell build` leaves is one for x86-64 Linux on every machine. Where the machine does not run it, `bell build` says so, and [bell run](/docs/running#where-the-program-runs) runs it in a container of its own, which has a network.
+Without `--target`, a program `bell build` leaves is one for x86-64 Linux on every machine. Where the machine does not run it, `bell build` says so, and [bell run](/docs/running#where-the-program-runs) runs it in a container of its own, which has a network.
 
 ### Faults of the emulation
 
@@ -68,6 +97,31 @@ Two faults of the emulation carry the code `host-unsupported`:
 
 - Docker runs no x86-64 program at all, and nothing starts: the container reports `exec format error`. On Linux, register the amd64 emulation with `docker run --privileged --rm tonistiigi/binfmt --install amd64`. On macOS, turn on Rosetta for x86-64/amd64 emulation in the settings of Docker Desktop.
 - A program stops on an instruction the emulated processor lacks, most likely AVX2. On macOS, use Rosetta in Docker Desktop on macOS 15 or later. On Linux, renew the amd64 emulation with the command above, since QEMU emulates AVX2 from version 7.2 on. Otherwise use an x86-64 Linux machine with AVX2.
+
+## Build natively on a Mac
+
+```sh
+bell toolchain install --target aarch64-darwin
+bell build --target aarch64-darwin
+```
+
+On a Mac with Apple silicon, `bell build --target aarch64-darwin` compiles without Docker and leaves programs this Mac runs itself. [bell run](/docs/running#where-the-program-runs) takes the same option, and both take [--release](#development-and-release) beside it. Both use the [toolchain for a Mac](/docs/toolchains#toolchains-for-a-mac) of the pinned release, which the first command above installs and locks. Not every release has one.
+
+**A program for a Mac is tested, not proved.** No proof covers it, and the platform never counts it as accepted. `bell build` says so when it ends, and with `--json` the result holds `"assurance": "tested-not-proved"`. [bell check](/docs/checking) and [bell prove](/docs/proving) take no `--target`: on every machine they speak of the project on x86-64 Linux.
+
+The Mac needs:
+
+- Apple silicon with macOS 15 or later;
+- a `python3` of version 3.11 or later on the `PATH`;
+- a Node.js for arm64 that runs `bell`, since one for Intel processors tells `bell` that the machine has such a processor.
+
+On another machine, and without such a Python, the command ends with `host-unsupported`. It never goes on in Docker, since that would leave a program for x86-64 Linux.
+
+What differs from a build without the option:
+
+- The programs stand in `.rattlebell/build/aarch64-darwin/`, and with `--release` in `.rattlebell/release/aarch64-darwin/`, beside those for x86-64 Linux and never in their place.
+- The compiler runs in no container, but directly on the Mac with the rights of your user; see [Security](/docs/security#building-and-proving-a-package).
+- After a build of several programs, `bell build` names no count of functions.
 
 ## Nothing of a package runs
 
@@ -77,8 +131,10 @@ The compiler still reads the source of every package. What that means for a pack
 
 ## Where it keeps its files
 
-The project holds the programs alone, in `.rattlebell/build/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build only compiles what changed. A clone or a pull can therefore not bring files into it. You can remove `.work/` while no `bell build` and no `bell prove` runs; the next one then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
+The project holds the programs alone, in `.rattlebell/build/` and `.rattlebell/release/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build compiles nothing again that stayed the same, where a program counts as one with every package it uses. A clone or a pull can therefore not bring files into it. You can remove `.work/` while no `bell build` and no `bell prove` runs; the next one then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
 
-[bell prove](/docs/proving#where-it-keeps-its-files) keeps a folder of its own beside it, and [bell check](/docs/checking#bell-check) works in a new one below `.rattlebell/` of the project on each run. So the three run side by side. Only one `bell build` at a time works on a project: a second one ends with [project-busy](/docs/errors#work-folder-errors) and leaves the work of the first alone.
+With `--target aarch64-darwin`, it works in `build-aarch64-darwin/` beside that folder, so a build for each target can run at the same time.
+
+[bell prove](/docs/proving#where-it-keeps-its-files) keeps a folder of its own beside it, and [bell check](/docs/checking#bell-check) works in a new one below `.rattlebell/` of the project on each run. So the three run side by side. Only one `bell build` for a target at a time works on a project, with `--release` or without it: a second one ends with [project-busy](/docs/errors#work-folder-errors) and leaves the work of the first alone.
 
 On an x86-64 Linux machine with 4 CPUs, the first build of a small program with two dependencies took about 0.4 s, and one with nothing changed about 0.1 s.

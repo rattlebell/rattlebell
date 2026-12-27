@@ -164,6 +164,8 @@ describe('dockerRunOutcomeToEnd', () =>
     { commandText: 'bell build', exitCode: 125, code: 'build-failed' },
     { commandText: 'bell build', exitCode: 126, code: 'build-failed' },
     { commandText: 'bell build', exitCode: 127, code: 'build-failed' },
+    { commandText: 'bell build --release', exitCode: 125, code: 'build-failed' },
+    { commandText: 'bell run --release', exitCode: 125, code: 'docker-run-failed' },
     { commandText: 'bell check', exitCode: 125, code: 'docker-run-failed' },
     { commandText: 'bell check', exitCode: 126, code: 'docker-run-failed' },
     { commandText: 'bell prove', exitCode: 127, code: 'docker-run-failed' },
