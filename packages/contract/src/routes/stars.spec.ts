@@ -42,9 +42,10 @@ describe('listStarredPackages', () =>
       updatedAt: '2026-01-01T00:00:00.000Z',
       weeklyDownloads: 42,
     };
-    const datedListing = { ...listing, starredAt: '2026-01-02T00:00:00.000Z' };
+    const listingWithStarTime = { ...listing, starredAt: '2026-01-02T00:00:00.000Z' };
+    const page = { packages: [listingWithStarTime], nextCursor: 'page-2' };
 
-    expect(starsRoutes.listStarredPackages.response.parse({ packages: [datedListing], nextCursor: 'page-2' })).toEqual({
+    expect(starsRoutes.listStarredPackages.response.parse(page)).toEqual({
       packages: [listing],
       nextCursor: 'page-2',
     });
