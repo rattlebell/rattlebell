@@ -46,7 +46,7 @@ describe('buildNameBesideProgramError', () =>
     expect(
       buildNameBesideProgramError({ name: 'foo', programText: 'serve', packageText: null, call: fullCall }).fix,
     ).toBe(
-      'Run `bell run --release --target aarch64-darwin --registry https://registry.example.com --bin serve -- foo` to hand "foo" to the program, or `bell run --release --target aarch64-darwin --registry https://registry.example.com foo` to start the script or the program of that name, each with the same arguments behind it.',
+      'Run `bell run --release --target aarch64-darwin --registry https://registry.example.com --bin serve -- foo` to hand "foo" to the program, or `bell run --release --target aarch64-darwin --registry https://registry.example.com foo` to start the script or the program of that name, each with the same arguments.',
     );
   });
 
@@ -78,7 +78,7 @@ describe('buildPackageWithoutNameError', () =>
     expect(
       buildPackageWithoutNameError({ packageText: '@acme/http', programText: 'migrate', call: fullCall }).fix,
     ).toContain(
-      '`bell run --release --target aarch64-darwin --registry https://registry.example.com --package @acme/http migrate`, with the same arguments behind it.',
+      '`bell run --release --target aarch64-darwin --registry https://registry.example.com --package @acme/http migrate`, with the same arguments. To run',
     );
   });
 });
@@ -109,13 +109,13 @@ describe('findScriptOptionError', () =>
       title: 'without arguments',
       hasProgramArguments: false,
       fix:
-        'Run `bell run dev` to run the script. Where the project has a program of that name too, `bell run --release --target aarch64-darwin --bin dev` runs the program.',
+        'To run the script, run `bell run dev`. To run a program of that name, which the project may have too, run `bell run --release --target aarch64-darwin --bin dev`.',
     },
     {
       title: 'with arguments, which stay',
       hasProgramArguments: true,
       fix:
-        'Run `bell run dev` with the same arguments to run the script. Where the project has a program of that name too, `bell run --release --target aarch64-darwin --bin dev --` with the same arguments runs the program.',
+        'To run the script, run `bell run dev`, with the same arguments. To run a program of that name, which the project may have too, run `bell run --release --target aarch64-darwin --bin dev --`, with the same arguments.',
     },
   ])('leaves the options out for the script and keeps them for the program of that name, $title', (testCase) =>
   {
@@ -142,14 +142,18 @@ describe('buildUnknownNameError', () =>
         {
           name: packageNameSchema.parse('acme__files'),
           version: versionSchema.parse('2.0.0'),
-          programNames: [serve, programNameSchema.parse('migrate')],
-          faults: [],
+          programs: {
+            found: [serve, programNameSchema.parse('migrate')].map((name) =>
+            {
+              return { name: name, folderPath: `bins/${name}`, rootFilePath: 'src/main.rt' };
+            }),
+            faults: [],
+          },
         },
         {
           name: packageNameSchema.parse('acme__http'),
           version: versionSchema.parse('1.2.0'),
-          programNames: [],
-          faults: ['bins/a is a link', 'bins/b is a link'],
+          programs: { found: [], faults: ['bins/a is a link', 'bins/b is a link'] },
         },
       ],
       publishedCallText: null,

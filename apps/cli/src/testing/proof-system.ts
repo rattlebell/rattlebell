@@ -210,8 +210,8 @@ export const setUpSpecCompilerProject = async (params: {
   lockfile?: LockfileFormat2;
   // The one of the last install, whose packages the links lead to; left out, the lockfile of the project.
   installedLockfile?: LockfileFormat2;
-  // Of the crates the lockfile locks; left out, specGeometryManifest alone.
-  crateManifests?: ProjectManifest[];
+  // Of the crates the lockfile locks, by the name it gives them; left out, specGeometryManifest alone.
+  crateManifests?: Record<string, ProjectManifest>;
   host?: CommandContext['host'];
   env?: Record<string, string>;
   // For a spec whose store lacks the toolchains; left out, the store holds specLockedRelease and specLockedMacBuild, and
@@ -240,7 +240,7 @@ export const setUpSpecCompilerProject = async (params: {
     projectFolderPath: projectFolderPath,
     lockfile: lockfile,
     projectManifest: params.projectManifest ?? specAppManifest,
-    crateManifests: params.crateManifests ?? [specGeometryManifest],
+    crateManifests: params.crateManifests ?? { [specGeometryManifest.name]: specGeometryManifest },
   });
 
   const context = buildSpecCommandContextFromFetch({

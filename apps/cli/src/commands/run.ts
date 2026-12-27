@@ -1,18 +1,15 @@
 import type { UnboundedProcessEnd } from '@rattlebell/child-process/foreground-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName, ProgramName, ScriptName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 import type { BuildMode } from '@rattlebell/proof-system/proof-system';
 
 import type { Command, CommandContext } from '../command.ts';
-import type { InstalledCrates } from '../lib/crate-manifests.ts';
 import type { Project } from '../lib/project.ts';
 import type { BuildCommand, BuildVariant } from '../resolve/build-command.ts';
-import type { DependencyProgram, DependencyPrograms } from '../resolve/dependency-programs.ts';
-import type { RunCallRest } from '../resolve/run-choice.ts';
+import type { DependencyProgram } from '../resolve/dependency-programs.ts';
+import type { DependencyPrograms, RunCallRest } from '../resolve/run-choice.ts';
 import type { RunningScript } from '../resolve/running-scripts.ts';
-import type { BuildSubject } from '../toolchain/project-build.ts';
 import type { OpenedBuildRun } from '../toolchain/project-run.ts';
 
 import { processEndToExitStatus } from '@rattlebell/child-process/foreground-process';
@@ -20,20 +17,24 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import { collectEachResult } from '@rattlebell/contract/errors';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageDisplayName, listPackageNames, scriptNameSchema } from '@rattlebell/contract/names';
-import { listProgramErrors, listProgramNames, namePackagePrograms } from '@rattlebell/proof-system/proof-project';
+import {
+  getRootCrate,
+  listProgramErrors,
+  listProgramNames,
+  namePackagePrograms,
+} from '@rattlebell/proof-system/proof-project';
 
 import { loadFolderPrograms } from '../lib/crate-manifests.ts';
 import { formatPackageCall, parsePackageArgument, parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { listRegistryOptionWords } from '../lib/registry.ts';
 import { buildNamedRunCommand, parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
-import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import {
-  buildNoDependencyError,
   chooseDependencyProgram,
+  findCrateNameError,
   findDependencyProgram,
   formatDependencyProgramNotice,
-  listDirectDependencyManifests,
+  listDirectDependencyCrates,
   nameDependencyPrograms,
 } from '../resolve/dependency-programs.ts';
 import { chooseProgram } from '../resolve/program-choice.ts';
@@ -48,10 +49,8 @@ import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { isStartInterruptShared } from '../toolchain/program-start.ts';
 import {
   buildDependencySourcesTexts,
-  buildDependencySubject,
   buildOpenedProject,
   buildProjectSourcesTexts,
-  buildProjectSubject,
   buildRejectedSourcesError,
 } from '../toolchain/project-build.ts';
 import {
@@ -133,8 +132,7 @@ const runOpenedProgram = async (params: {
   context: CommandContext;
   command: BuildCommand;
   opened: OpenedBuildRun;
-  // Whose program it is.
-  subject: BuildSubject;
+  // Of the root of the run.
   programName: ProgramName;
   programArguments: string[];
   // Said once the program is built, before it takes the terminal; null says nothing.
@@ -145,7 +143,6 @@ const runOpenedProgram = async (params: {
     opened: params.opened,
     context: params.context,
     command: params.command,
-    subject: params.subject,
   });
 
   if (!build.success)
@@ -169,7 +166,7 @@ const runOpenedProgram = async (params: {
     context: params.context,
     commandText: params.command.text,
     route: params.opened.programRoute,
-    project: { folderPath: params.opened.project.folderPath, name: params.subject.packageName },
+    project: { folderPath: params.opened.project.folderPath, name: getRootCrate(params.opened.run.project).name },
     target: params.command.target,
     programPath: program.path,
     programArguments: params.programArguments,
@@ -198,11 +195,7 @@ const runOwnProgram = async (params: {
   programArguments: string[];
 }): Promise<BellResult<RunResultProgram>> =>
 {
-  const run = await runOpenedProgram({
-    ...params,
-    subject: buildProjectSubject({ name: params.opened.project.manifest.name, command: params.command }),
-    startNotice: null,
-  });
+  const run = await runOpenedProgram({ ...params, startNotice: null });
 
   return run.success
     ? { success: true, value: { kind: 'program', name: params.programName, ...run.value } }
@@ -257,7 +250,6 @@ const runChosenProgram = async (params: {
     opened: opened.value,
     context: params.context,
     command: params.command,
-    subject: buildProjectSubject({ name: project.manifest.name, command: params.command }),
   });
 
   return build.success ? programName : build;
@@ -270,6 +262,30 @@ type NamedRun = {
   command: BuildCommand;
   call: RunCallRest;
   programArguments: string[];
+};
+
+const loadNamedRun = async (params: {
+  context: CommandContext;
+  // Of this call behind the options that say how it builds.
+  words: string[];
+  call: RunCallRest;
+  programArguments: string[];
+}): Promise<BellResult<NamedRun>> =>
+{
+  const project = await loadProject(params.context.cwd);
+
+  return project.success
+    ? {
+      success: true,
+      value: {
+        context: params.context,
+        project: project.value,
+        command: buildNamedRunCommand(params.call.variant, params.words),
+        call: params.call,
+        programArguments: params.programArguments,
+      },
+    }
+    : project;
 };
 
 const runProjectScript = async (
@@ -340,49 +356,47 @@ const runStoredProgram = async (
     : opened;
 };
 
-const hasDirectDependencies = (manifest: ProjectManifest): boolean =>
+// Every direct one, without a look at the lockfile where there is none. Refuses a stale install before any name is
+// searched, also where the lockfile lacks a dependency.
+const loadInstalledDependencies = async (namedRun: NamedRun): Promise<BellResult<DependencyPrograms[]>> =>
 {
-  return listPackageNames(getDirectDependencies(manifest)).length > 0;
-};
+  if (listPackageNames(getDirectDependencies(namedRun.project.manifest)).length === 0)
+  {
+    return { success: true, value: [] };
+  }
 
-type InstalledDependencies = {
-  installed: InstalledCrates;
-  // Every direct one.
-  dependencies: DependencyPrograms[];
-};
-
-// Refuses a stale install before any name is searched, also where the lockfile lacks a dependency.
-const loadInstalledDependencies = async (params: NamedRun): Promise<BellResult<InstalledDependencies>> =>
-{
-  const runProject = await loadInstalledRunProject(params.context.cwd, params.command.text);
+  const runProject = await loadInstalledRunProject(namedRun.context.cwd, namedRun.command.text);
 
   if (!runProject.success)
   {
     return runProject;
   }
 
-  const { installed } = runProject.value;
-  const dependencies = await collectEachResult(
-    listDirectDependencyManifests(installed),
-    async (manifest): Promise<BellResult<DependencyPrograms>> =>
+  const nameError = findCrateNameError({
+    installed: runProject.value.installed,
+    rerunCommandLine: namedRun.command.text,
+  });
+
+  if (nameError !== null)
+  {
+    return { success: false, error: nameError };
+  }
+
+  return collectEachResult(
+    listDirectDependencyCrates(runProject.value.proofProject),
+    async (crate): Promise<BellResult<DependencyPrograms>> =>
     {
-      const programs = await loadFolderPrograms(
-        buildCrateLinkFolderPath(installed.project.folderPath, manifest.name),
-      );
+      const programs = await loadFolderPrograms(crate.folderPath);
 
       return programs.success
-        ? { success: true, value: nameDependencyPrograms(manifest, programs.value) }
+        ? { success: true, value: nameDependencyPrograms(crate, programs.value) }
         : programs;
     },
   );
-
-  return dependencies.success
-    ? { success: true, value: { installed: installed, dependencies: dependencies.value } }
-    : dependencies;
 };
 
 const runDependencyProgram = async (
-  params: NamedRun & { installed: InstalledCrates; program: DependencyProgram; },
+  params: NamedRun & { program: DependencyProgram; },
 ): Promise<BellResult<RunResultDependencyProgram>> =>
 {
   const { dependency, programName } = params.program;
@@ -390,7 +404,6 @@ const runDependencyProgram = async (
     context: params.context,
     commandText: params.command.text,
     target: params.command.target,
-    installed: params.installed,
     dependency: dependency,
   });
 
@@ -403,11 +416,6 @@ const runDependencyProgram = async (
     context: params.context,
     command: params.command,
     opened: opened.value,
-    subject: buildDependencySubject({
-      name: dependency.name,
-      version: dependency.version,
-      command: params.command,
-    }),
     programName: programName,
     programArguments: params.programArguments,
     startNotice: formatDependencyProgramNotice(params.program),
@@ -436,45 +444,30 @@ const runPackageProgram = async (params: {
   programArguments: string[];
 }): Promise<BellResult<RunResultDependencyProgram>> =>
 {
-  const project = await loadProject(params.context.cwd);
-
-  if (!project.success)
-  {
-    return project;
-  }
-
-  if (!hasDirectDependencies(project.value.manifest))
-  {
-    return {
-      success: false,
-      error: buildNoDependencyError({ packageName: params.packageName, call: params.call, dependencies: [] }),
-    };
-  }
-
-  const command = buildNamedRunCommand(params.call.variant, [
-    '--package',
-    formatPackageDisplayName(params.packageName),
-    params.name,
-  ]);
-  const namedRun: NamedRun = {
+  const namedRun = await loadNamedRun({
     context: params.context,
-    project: project.value,
-    command: command,
+    words: ['--package', formatPackageDisplayName(params.packageName), params.name],
     call: params.call,
     programArguments: params.programArguments,
-  };
-  const loaded = await loadInstalledDependencies(namedRun);
+  });
 
-  if (!loaded.success)
+  if (!namedRun.success)
   {
-    return loaded;
+    return namedRun;
+  }
+
+  const dependencies = await loadInstalledDependencies(namedRun.value);
+
+  if (!dependencies.success)
+  {
+    return dependencies;
   }
 
   const choice = chooseDependencyProgram({
     packageName: params.packageName,
     wantedName: params.name,
     call: params.call,
-    dependencies: loaded.value.dependencies,
+    dependencies: dependencies.value,
   });
 
   if (!choice.success)
@@ -487,13 +480,17 @@ const runPackageProgram = async (params: {
   switch (choice.value.kind)
   {
     case 'found':
-      return runDependencyProgram({ ...namedRun, installed: loaded.value.installed, program: choice.value });
+      return runDependencyProgram({ ...namedRun.value, program: choice.value });
     case 'faulty':
       return {
         success: false,
         error: buildRejectedSourcesError({
-          ...buildDependencySourcesTexts({ name: dependency.name, version: dependency.version, command: command }),
-          errors: listProgramErrors(dependency.name, { found: [], faults: dependency.faults }),
+          ...buildDependencySourcesTexts({
+            name: dependency.name,
+            version: dependency.version,
+            command: namedRun.value.command,
+          }),
+          errors: listProgramErrors(dependency.name, dependency.programs),
         }),
       };
   }
@@ -518,29 +515,26 @@ const runByName = async (params: {
   programArguments: string[];
 }): Promise<BellResult<RunResult>> =>
 {
-  const project = await loadProject(params.context.cwd);
-
-  if (!project.success)
-  {
-    return project;
-  }
-
-  const { folderPath, manifest } = project.value;
-  const command = buildNamedRunCommand(params.call.variant, [params.name]);
-  const namedRun: NamedRun = {
+  const namedRun = await loadNamedRun({
     context: params.context,
-    project: project.value,
-    command: command,
+    words: [params.name],
     call: params.call,
     programArguments: params.programArguments,
-  };
+  });
+
+  if (!namedRun.success)
+  {
+    return namedRun;
+  }
+
+  const { folderPath, manifest } = namedRun.value.project;
   const scriptName = scriptNameSchema.safeParse(params.name);
   const scriptCommand = scriptName.success ? findOwnEntry(manifest.scripts, scriptName.data) : null;
 
   if (scriptName.success && scriptCommand !== null)
   {
     return runProjectScript({
-      ...namedRun,
+      ...namedRun.value,
       script: { name: scriptName.data, command: scriptCommand },
       options: params.options,
     });
@@ -558,7 +552,7 @@ const runByName = async (params: {
 
   if (programName !== undefined)
   {
-    return runStoredProgram({ ...namedRun, programName: programName });
+    return runStoredProgram({ ...namedRun.value, programName: programName });
   }
 
   if (programs.faults.length > 0)
@@ -566,41 +560,23 @@ const runByName = async (params: {
     return {
       success: false,
       error: buildRejectedSourcesError({
-        ...buildProjectSourcesTexts(command),
+        ...buildProjectSourcesTexts(namedRun.value.command),
         errors: listProgramErrors(manifest.name, programs),
       }),
     };
   }
 
-  const buildUnknownError = (dependencies: DependencyPrograms[]): BellError =>
-  {
-    return buildUnknownNameError({
-      wantedName: params.name,
-      call: params.call,
-      scriptNames: Object.keys(manifest.scripts),
-      programNames: programNames,
-      dependencies: dependencies,
-      publishedCallText: formatPublishedCall(params.context, params.name),
-    });
-  };
+  const dependencies = await loadInstalledDependencies(namedRun.value);
 
-  if (!hasDirectDependencies(manifest))
+  if (!dependencies.success)
   {
-    return { success: false, error: buildUnknownError([]) };
+    return dependencies;
   }
 
-  const loaded = await loadInstalledDependencies(namedRun);
-
-  if (!loaded.success)
-  {
-    return loaded;
-  }
-
-  const { installed, dependencies } = loaded.value;
   const program = findDependencyProgram({
     wantedName: params.name,
     call: params.call,
-    dependencies: dependencies,
+    dependencies: dependencies.value,
   });
 
   if (!program.success)
@@ -608,9 +584,22 @@ const runByName = async (params: {
     return program;
   }
 
-  return program.value === null
-    ? { success: false, error: buildUnknownError(dependencies) }
-    : runDependencyProgram({ ...namedRun, installed: installed, program: program.value });
+  if (program.value !== null)
+  {
+    return runDependencyProgram({ ...namedRun.value, program: program.value });
+  }
+
+  return {
+    success: false,
+    error: buildUnknownNameError({
+      wantedName: params.name,
+      call: params.call,
+      scriptNames: Object.keys(manifest.scripts),
+      programNames: programNames,
+      dependencies: dependencies.value,
+      publishedCallText: formatPublishedCall(params.context, params.name),
+    }),
+  };
 };
 
 export const runCommand: Command<'run', RunResult> = {

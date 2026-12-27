@@ -1,30 +1,24 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
-import type { PackagePrograms } from '@rattlebell/proof-system/proof-system';
+import type { PackagePrograms, ProofCrate, ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import type { InstalledCrates } from '../lib/crate-manifests.ts';
-import type { DependencyProgramNames, RunCallRest } from './run-choice.ts';
+import type { DependencyPrograms, RunCallRest } from './run-choice.ts';
 
-import { getDirectDependencies } from '@rattlebell/contract/manifest';
+import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
+import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
-  findOwnEntry,
   formatPackageDisplayName,
   formatPackageDisplayNames,
   formatPackageVersionDisplayName,
-  listSortedPackageNames,
+  listSortedPackageEntries,
 } from '@rattlebell/contract/names';
-import { namePackagePrograms } from '@rattlebell/proof-system/proof-project';
+import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
+import { getRootCrate, namePackagePrograms } from '@rattlebell/proof-system/proof-project';
 
-import { toOneLine } from './foreign-text.ts';
+import { buildNotInstalledError } from './installed-packages.ts';
 import { chooseProgram } from './program-choice.ts';
-import { formatDependencyCall } from './run-choice.ts';
-
-// A direct dependency and the programs a project that depends on it can start.
-export type DependencyPrograms = DependencyProgramNames & {
-  // For the build of the dependency, which reports the faults too.
-  programs: PackagePrograms;
-};
+import { formatDependencyCall, formatKeptArgumentsClause } from './run-choice.ts';
 
 export type DependencyProgram = {
   dependency: DependencyPrograms;
@@ -50,61 +44,75 @@ type ProgramCall = {
   call: RunCallRest;
 };
 
-// The manifests of the packages the project itself lists, by name. The lockfile holds each of them, as
-// buildInstalledProofProject makes sure.
-export const listDirectDependencyManifests = (
-  installed: Pick<InstalledCrates, 'project' | 'crateManifests'>,
-): ProjectManifest[] =>
+// Refuses a crate whose folder bears the name of another package, since a project for the compiler goes by the names in
+// the folders and would take the one for the other. Null where the lockfile and each folder agree.
+export const findCrateNameError = (params: {
+  installed: Pick<InstalledCrates, 'project' | 'crateManifests'>;
+  // The command a fix runs after the install.
+  rerunCommandLine: string;
+}): BellError | null =>
 {
-  return listSortedPackageNames(getDirectDependencies(installed.project.manifest)).map((name) =>
+  const renamed = listSortedPackageEntries(params.installed.crateManifests).find(([name, manifest]) =>
   {
-    const manifest = findOwnEntry(installed.crateManifests, name);
+    return manifest.name !== name;
+  });
 
-    if (manifest === null)
-    {
-      throw new Error(`The installed crates do not hold the dependency ${name}.`);
-    }
+  if (renamed === undefined)
+  {
+    return null;
+  }
 
-    return manifest;
+  const [lockedName, manifest] = renamed;
+
+  return buildNotInstalledError({
+    message:
+      `${LOCKFILE_FILE_NAME} holds the crate ${lockedName}, and the ${MANIFEST_FILE_NAME} in its folder names it ${manifest.name}.`,
+    projectFolderPath: params.installed.project.folderPath,
+    rerunCommandLine: params.rerunCommandLine,
   });
 };
 
+// The crates the root names itself, in the order of their names.
+export const listDirectDependencyCrates = (project: ProofProject): ProofCrate[] =>
+{
+  return getRootCrate(project).dependencyNames.flatMap((name) => project.crates.filter((crate) => crate.name === name));
+};
+
 export const nameDependencyPrograms = (
-  manifest: Pick<ProjectManifest, 'name' | 'version' | 'root'>,
+  crate: ProofCrate,
   // As loadFolderPrograms of lib/crate-manifests.ts reads them.
   loadedPrograms: PackagePrograms,
 ): DependencyPrograms =>
 {
-  // A fault quotes the name of a file, which the author of the dependency chose.
-  const programs = { ...loadedPrograms, faults: loadedPrograms.faults.map(toOneLine) };
-  const named = namePackagePrograms({ manifest: manifest, programs: programs });
-  const isLibrary = named.rootProgramName === null;
+  const { programs } = namePackagePrograms({
+    manifest: { name: crate.name, root: crate.rootFilePath },
+    programs: loadedPrograms,
+  });
 
   return {
-    name: manifest.name,
-    version: manifest.version,
-    programs: programs,
-    programNames: isLibrary ? named.programNames : [],
-    faults: isLibrary ? named.programs.faults : [],
+    name: crate.name,
+    version: crate.version,
+    programs: crate.kind === 'library' ? programs : noPackagePrograms,
   };
 };
 
-const buildSeveralDependenciesError = ({ wantedName, call }: ProgramCall, found: DependencyProgram[]): BellError =>
+const buildSeveralDependenciesError = (params: ProgramCall & { found: DependencyProgram[]; }): BellError =>
 {
-  const packageTexts = found.map(({ dependency }) =>
+  const packageTexts = params.found.map(({ dependency }) =>
   {
     return formatPackageVersionDisplayName(dependency.name, dependency.version);
   });
-  const callTexts = found.map(({ dependency, programName }) =>
+  const callTexts = params.found.map(({ dependency, programName }) =>
   {
-    return `\`${formatDependencyCall({ call: call, packageName: dependency.name, programName: programName })}\``;
+    return `\`${formatDependencyCall({ call: params.call, packageName: dependency.name, programName: programName })}\``;
   });
-  const argumentsText = call.hasProgramArguments ? ', each with the same arguments' : '';
 
   return {
     code: 'invalid-request',
-    message: `Several dependencies of the project have a program "${wantedName}": ${packageTexts.join(', ')}.`,
-    fix: `Name the package it comes from: ${callTexts.join(' or ')}${argumentsText}.`,
+    message: `Several dependencies of the project have a program "${params.wantedName}": ${packageTexts.join(', ')}.`,
+    fix: `Name the package it comes from: ${callTexts.join(' or ')}${
+      formatKeptArgumentsClause(params.call, callTexts.length)
+    }.`,
   };
 };
 
@@ -115,17 +123,17 @@ export const findDependencyProgram = (
 {
   const found = params.dependencies.flatMap((dependency): DependencyProgram[] =>
   {
-    const programName = dependency.programNames.find((name) => name === params.wantedName);
+    const program = dependency.programs.found.find((entry) => entry.name === params.wantedName);
 
-    return programName === undefined ? [] : [{ dependency: dependency, programName: programName }];
+    return program === undefined ? [] : [{ dependency: dependency, programName: program.name }];
   });
 
   return found.length > 1
-    ? { success: false, error: buildSeveralDependenciesError(params, found) }
+    ? { success: false, error: buildSeveralDependenciesError({ ...params, found: found }) }
     : { success: true, value: found[0] ?? null };
 };
 
-export const buildNoDependencyError = (params: {
+const buildNoDependencyError = (params: {
   packageName: PackageName;
   call: RunCallRest;
   // Every direct one.
@@ -157,7 +165,7 @@ export const buildNoDependencyError = (params: {
 const buildNoProgramError = (dependency: DependencyPrograms, dependencies: DependencyPrograms[]): BellError =>
 {
   const packageText = formatPackageVersionDisplayName(dependency.name, dependency.version);
-  const names = dependencies.filter((entry) => entry.programNames.length > 0).map((entry) => entry.name);
+  const names = dependencies.filter((entry) => entry.programs.found.length > 0).map((entry) => entry.name);
   const otherWayText = 'leave out `--package` to run a script or a program of the project itself';
 
   return {
@@ -173,6 +181,7 @@ const buildNoProgramError = (dependency: DependencyPrograms, dependencies: Depen
 export const chooseDependencyProgram = (
   params: ProgramCall & {
     packageName: PackageName;
+    // Every direct one.
     dependencies: DependencyPrograms[];
   },
 ): BellResult<DependencyProgramChoice> =>
@@ -184,14 +193,15 @@ export const chooseDependencyProgram = (
     return { success: false, error: buildNoDependencyError(params) };
   }
 
-  const isMissing = !dependency.programNames.some((name) => name === params.wantedName);
+  const programNames = dependency.programs.found.map((program) => program.name);
+  const isMissing = !programNames.some((name) => name === params.wantedName);
 
-  if (isMissing && dependency.faults.length > 0)
+  if (isMissing && dependency.programs.faults.length > 0)
   {
     return { success: true, value: { kind: 'faulty', dependency: dependency } };
   }
 
-  const [firstName, ...otherNames] = dependency.programNames;
+  const [firstName, ...otherNames] = programNames;
 
   if (firstName === undefined)
   {

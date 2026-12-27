@@ -5,6 +5,7 @@ import type { Project } from '../lib/project.ts';
 
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
+import { packageNameSchema } from '@rattlebell/contract/names';
 import { integritySchema } from '@rattlebell/contract/versions';
 import { vi } from 'vitest';
 
@@ -85,14 +86,16 @@ export const arrangeSpecInstalledProject = (params: {
   projectFolderPath: string;
   projectManifest: ProjectManifest;
   lockfile: LockfileFormat2;
-  // Of the crates its links lead to.
-  crateManifests: ProjectManifest[];
+  // Of the crates its links lead to, by the name of the link, which is the one in the lockfile.
+  crateManifests: Record<string, ProjectManifest>;
 }): void =>
 {
-  const manifestsByFolderPath = new Map(params.crateManifests.map((manifest) =>
-  {
-    return [buildCrateLinkFolderPath(params.projectFolderPath, manifest.name), manifest] as const;
-  }));
+  const manifestsByFolderPath = new Map(
+    Object.entries(params.crateManifests).map(([name, manifest]) =>
+    {
+      return [buildCrateLinkFolderPath(params.projectFolderPath, packageNameSchema.parse(name)), manifest] as const;
+    }),
+  );
   const loadCrateManifest = (folderPath: string): ReturnType<typeof loadInstalledManifest> =>
   {
     const manifest = manifestsByFolderPath.get(folderPath);

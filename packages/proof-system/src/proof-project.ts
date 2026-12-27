@@ -112,8 +112,6 @@ const joinProgramNames = (rootProgramName: ProgramName | null, programs: Package
 };
 
 type NamedPackagePrograms = {
-  // The one of the root file; null for a library.
-  rootProgramName: ProgramName | null;
   // Every program, the one of the root file first.
   programNames: ProgramName[];
   // Those below bins/, with every fault a build of the package ends with.
@@ -136,11 +134,7 @@ export const namePackagePrograms = (params: {
     programs: params.programs,
   });
 
-  return {
-    rootProgramName: rootProgramName,
-    programNames: joinProgramNames(rootProgramName, programs),
-    programs: programs,
-  };
+  return { programNames: joinProgramNames(rootProgramName, programs), programs: programs };
 };
 
 // The faults of the programs below bins/ as errors of the root, which name no place in a file.
@@ -152,11 +146,23 @@ export const listProgramErrors = (rootName: PackageName, programs: PackageProgra
   });
 };
 
+export const getRootCrate = (project: ProofProject): ProofCrate =>
+{
+  const rootCrate = project.crates.at(-1);
+
+  if (rootCrate === undefined)
+  {
+    throw new Error('A project holds no crate.');
+  }
+
+  return rootCrate;
+};
+
 // Each program of the root, the one of its root file first.
 export const listProgramNames = (project: ProofProject): ProgramName[] =>
 {
-  const rootCrate = project.crates.at(-1);
-  const rootProgramName = rootCrate?.kind === 'program' ? getRootProgramName(rootCrate.name) : null;
+  const rootCrate = getRootCrate(project);
+  const rootProgramName = rootCrate.kind === 'program' ? getRootProgramName(rootCrate.name) : null;
 
   return joinProgramNames(rootProgramName, project.programs);
 };

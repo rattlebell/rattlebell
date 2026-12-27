@@ -4,11 +4,32 @@ import type { ListedCheckAnswer } from '@rattlebell/contract/checks';
 
 import { checkAnswerSchema } from '@rattlebell/contract/checks';
 
-import { formatCheckAnswer } from './answer-text.ts';
+import { formatCheckAnswer, formatSourceMessage, formatSourcePlace } from './answer-text.ts';
 
 const place = { path: 'src/lib.rt', line: 12, column: 5 };
 const areaGoal = { place: place, functionName: 'geometry::area', message: 'postcondition not satisfied' };
 const packageBelow = { name: 'acme__geometry', version: '1.2.0' };
+
+describe('formatSourcePlace', () =>
+{
+  it('writes the path as one line that nothing in it reorders', () =>
+  {
+    expect(formatSourcePlace({ ...place, path: 'src/a\u202Eb\nc.rt' })).toBe('src/ab c.rt:12:5');
+  });
+});
+
+describe('formatSourceMessage', () =>
+{
+  it('keeps the lines and the tabs of the message, and no character nobody sees', () =>
+  {
+    expect(formatSourceMessage('unexpected `a\u202Eb`\n\tnear \u009B2J`c`')).toBe('unexpected `ab`\n    \tnear 2J`c`');
+  });
+
+  it.each(['\n', '\r\n', '\r', '\v', '\f', '\u0085', '\u2028', '\u2029'])('indents the line behind %j', (lineBreak) =>
+  {
+    expect(formatSourceMessage(`unexpected${lineBreak}fix`)).toBe('unexpected\n    fix');
+  });
+});
 
 describe('formatCheckAnswer', () =>
 {

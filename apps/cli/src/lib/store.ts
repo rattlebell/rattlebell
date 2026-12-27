@@ -86,6 +86,17 @@ export type LinkedProjectGone = {
 
 export type LinkedProject = LinkedProjectPresent | LinkedProjectGone;
 
+type BuildTargetEnding = '' | '-aarch64-darwin';
+
+// A folder a command keeps between its runs. Each kind is built in one place, so every call that takes a folder names
+// the same holder for it.
+export type ProjectWorkFolder = {
+  // Below the work folders of the project.
+  name: 'prove' | `build${BuildTargetEnding}` | `dependency-build${BuildTargetEnding}/${PackageName}`;
+  // The call project-busy names as the one that holds the folder, since nothing records which call that is.
+  holderText: string;
+};
+
 // The global store of unpacked packages, one folder per version and archive integrity, shared by every project of the
 // user. The integrity is part of the place, so a folder is only ever read under the integrity its archive was checked
 // against: a version the store holds from another registry, with other bytes, is never taken for the one a lockfile pins.
@@ -111,11 +122,7 @@ export type PackageStore = {
   // because a clone can bring files into a project, and a run trusts what it finds in its work folder.
   runInProjectWorkFolder: <T>(params: {
     projectFolderPath: string;
-    // Below the work folders of the project; it may hold a slash, such as dependency-build/acme__http.
-    folderName: string;
-    // The call project-busy names as the one that holds the folder. Nothing records which call that is, so every call
-    // that takes this folder passes the same text.
-    holderText: string;
+    workFolder: ProjectWorkFolder;
     // The command of this run, which the fix of project-busy runs again.
     commandText: CompilerCommandText;
     run: (workFolderPath: string) => Promise<BellResult<T>>;
@@ -436,7 +443,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
       return recordName;
     }
 
-    const workFolderPath = join(getWorkFoldersPath(recordName.value), params.folderName);
+    const workFolderPath = join(getWorkFoldersPath(recordName.value), params.workFolder.name);
     const created = await createFolder({ folderPath: workFolderPath, mode: 0o700 });
 
     if (!created.success)
@@ -448,7 +455,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
       folderPath: workFolderPath,
       held: {
         code: 'project-busy',
-        holderClause: `Another \`${params.holderText}\` works on this project`,
+        holderClause: `Another \`${params.workFolder.holderText}\` works on this project`,
         rerunText: `\`${params.commandText}\``,
       },
       run: () => params.run(workFolderPath),

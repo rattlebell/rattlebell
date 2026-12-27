@@ -13,7 +13,7 @@ import type { CommandContext } from '../command.ts';
 import type { InstalledCrates } from '../lib/crate-manifests.ts';
 import type { InstalledProjectFiles } from '../lib/project-files.ts';
 import type { Project } from '../lib/project.ts';
-import type { DependencyPrograms } from '../resolve/dependency-programs.ts';
+import type { DependencyPrograms } from '../resolve/run-choice.ts';
 import type { CompilerCommandText, CompilerRoute, ProgramRoute } from './host.ts';
 import type { ToolchainInstallParams } from './project-toolchain.ts';
 
@@ -515,30 +515,29 @@ export const openStoredBuildRun = async (params: TargetedRunParams): Promise<Bel
   });
 };
 
-// As openStoredBuildRun, for a dependency of a project that is loaded already.
+// As openStoredBuildRun, with a direct dependency of the project as the root.
 export const openStoredDependencyRun = async (
-  params: TargetedRunParams & { installed: InstalledCrates; dependency: DependencyPrograms; },
+  params: TargetedRunParams & { dependency: DependencyPrograms; },
 ): Promise<BellResult<OpenedBuildRun>> =>
 {
-  const proofProject = buildDependencyProofProject({
-    installed: params.installed,
-    name: params.dependency.name,
-    programs: params.dependency.programs,
-    rerunCommandLine: params.commandText,
-  });
-
-  if (!proofProject.success)
-  {
-    return proofProject;
-  }
-
-  const runProject: InstalledRunProject = { installed: params.installed, proofProject: proofProject.value };
-
   return openStoredRun({
-    context: params.context,
-    commandText: params.commandText,
-    target: params.target,
-    loadRunProject: () => Promise.resolve({ success: true, value: runProject }),
+    ...params,
+    loadRunProject: async () =>
+    {
+      const runProject = await loadInstalledRunProject(params.context.cwd, params.commandText);
+
+      if (!runProject.success)
+      {
+        return runProject;
+      }
+
+      const { installed, proofProject } = runProject.value;
+
+      return {
+        success: true,
+        value: { installed: installed, proofProject: buildDependencyProofProject(proofProject, params.dependency) },
+      };
+    },
   });
 };
 

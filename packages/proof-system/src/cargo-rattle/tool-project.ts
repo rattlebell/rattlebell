@@ -12,7 +12,7 @@ import {
 } from '@rattlebell/contract/names';
 import { RATTLE_MANIFEST_FILE_NAME } from '@rattlebell/contract/rattle-manifest';
 
-import { listProgramErrors } from '../proof-project.ts';
+import { getRootCrate, listProgramErrors } from '../proof-project.ts';
 
 type ToolProjectFile = {
   // Relative to the folder of the project, with forward slashes.
@@ -60,18 +60,6 @@ const buildManifestFile = (
   const manifest: RattleManifest = { name: rootCrate.name, version: rootCrate.version, crates: manifestCrates };
 
   return { relativePath: RATTLE_MANIFEST_FILE_NAME, text: `${JSON.stringify(manifest, null, 2)}\n` };
-};
-
-const getRootCrate = (project: ProofProject): ProofCrate =>
-{
-  const rootCrate = project.crates.at(-1);
-
-  if (rootCrate === undefined)
-  {
-    throw new Error('A project holds no crate.');
-  }
-
-  return rootCrate;
 };
 
 // The tool takes no crate of such a name.

@@ -285,8 +285,7 @@ export const proveCommand: Command<'prove', ProveResult> = {
 
     return context.store.runInProjectWorkFolder({
       projectFolderPath: opened.value.project.folderPath,
-      folderName: 'prove',
-      holderText: COMMAND_TEXT,
+      workFolder: { name: 'prove', holderText: COMMAND_TEXT },
       commandText: COMMAND_TEXT,
       run: (workFolderPath) =>
       {

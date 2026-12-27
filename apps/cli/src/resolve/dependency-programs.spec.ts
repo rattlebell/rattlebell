@@ -1,21 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
-import type { PackagePrograms } from '@rattlebell/proof-system/proof-system';
+import type { BellError } from '@rattlebell/contract/errors';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
+import type { PackagePrograms, ProofProject } from '@rattlebell/proof-system/proof-system';
 
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
+import { noPackagePrograms } from '@rattlebell/proof-system/package-programs';
+import { getRootCrate } from '@rattlebell/proof-system/proof-project';
 
-import type { DependencyPrograms } from './dependency-programs.ts';
-import type { RunCallRest } from './run-choice.ts';
+import type { InstalledCrates } from '../lib/crate-manifests.ts';
+import type { DependencyPrograms, RunCallRest } from './run-choice.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildSpecCrateManifest } from '../testing/project-crates.ts';
+import { buildSpecCrateManifest, specAppLockfile } from '../testing/project-crates.ts';
 import {
   chooseDependencyProgram,
+  findCrateNameError,
   findDependencyProgram,
   formatDependencyProgramNotice,
-  listDirectDependencyManifests,
+  listDirectDependencyCrates,
   nameDependencyPrograms,
 } from './dependency-programs.ts';
+import { buildInstalledProofProject } from './proof-project.ts';
 
 const buildLoadedPrograms = (names: string[], faults: string[] = []): PackagePrograms =>
 {
@@ -28,6 +34,18 @@ const buildLoadedPrograms = (names: string[], faults: string[] = []): PackagePro
   };
 };
 
+const buildSpecProject = (rootManifest: ProjectManifest, lockedManifests: ProjectManifest[]): ProofProject =>
+{
+  const installed: InstalledCrates = {
+    project: { folderPath: '/work/app', manifest: rootManifest },
+    lockfile: specAppLockfile,
+    crateManifests: Object.fromEntries(lockedManifests.map((manifest) => [manifest.name, manifest])),
+    programs: noPackagePrograms,
+  };
+
+  return getSpecValue(buildInstalledProofProject(installed, 'bell run serve'));
+};
+
 const buildDependency = (params: {
   name: string;
   version?: string;
@@ -36,12 +54,14 @@ const buildDependency = (params: {
   faults?: string[];
 }): DependencyPrograms =>
 {
+  const manifest = buildSpecCrateManifest({
+    name: params.name,
+    version: params.version ?? '1.0.0',
+    root: params.root ?? 'src/lib.rt',
+  });
+
   return nameDependencyPrograms(
-    buildSpecCrateManifest({
-      name: params.name,
-      version: params.version ?? '1.0.0',
-      root: params.root ?? 'src/lib.rt',
-    }),
+    getRootCrate(buildSpecProject(manifest, [])),
     buildLoadedPrograms(params.programNames ?? [], params.faults),
   );
 };
@@ -63,66 +83,94 @@ const fullCall: RunCallRest = {
   hasProgramArguments: true,
 };
 
-describe('listDirectDependencyManifests', () =>
+describe('findCrateNameError', () =>
 {
-  const algebra = buildSpecCrateManifest({ name: 'algebra' });
-  const geometry = buildSpecCrateManifest({ name: 'geometry', dependencies: { numbers: '^1.0.0' } });
-  const numbers = buildSpecCrateManifest({ name: 'numbers' });
-
-  it('lists the direct dependencies of every list by name, a path one included, and none below them', () =>
+  const httpManifest = buildSpecCrateManifest({ name: 'acme__http' });
+  const findError = (crateManifests: Record<string, ProjectManifest>): BellError | null =>
   {
-    const manifest = buildSpecCrateManifest({
-      name: 'app',
-      dependencies: { geometry: { path: '../geometry' } },
-      unsafeDependencies: { algebra: '^1.0.0' },
+    return findCrateNameError({
+      installed: {
+        project: {
+          folderPath: '/work/app',
+          manifest: buildSpecCrateManifest({ name: 'app', dependencies: { acme__http: '^1.0.0' } }),
+        },
+        crateManifests: crateManifests,
+      },
+      rerunCommandLine: 'bell run serve',
     });
+  };
 
-    expect(listDirectDependencyManifests({
-      project: { folderPath: '/work/app', manifest: manifest },
-      crateManifests: { [geometry.name]: geometry, [numbers.name]: numbers, [algebra.name]: algebra },
-    })).toEqual([algebra, geometry]);
+  it('takes crates whose folders bear the names of the lockfile', () =>
+  {
+    expect(findError({ acme__http: httpManifest, json: buildSpecCrateManifest({ name: 'json' }) })).toBeNull();
   });
 
-  it('throws for a dependency the installed crates lack, which the project for the compiler refuses before', () =>
+  it.each([
+    { title: 'alone', crateManifests: { zz: httpManifest } },
+    { title: 'beside that package', crateManifests: { zz: httpManifest, acme__http: httpManifest } },
+  ])('names a crate whose folder bears the name of another package, $title', ({ crateManifests }) =>
   {
-    const manifest = buildSpecCrateManifest({ name: 'app', dependencies: { geometry: '^1.0.0' } });
+    expect(findError(crateManifests)).toEqual({
+      code: 'not-installed',
+      message: 'rattlebell.lock holds the crate zz, and the rattlebell.json in its folder names it acme__http.',
+      fix: 'Run `bell install` in /work/app, then run `bell run serve` again.',
+    });
+  });
+});
 
-    expect(() =>
-    {
-      return listDirectDependencyManifests({
-        project: { folderPath: '/work/app', manifest: manifest },
-        crateManifests: {},
-      });
-    }).toThrow('do not hold the dependency geometry');
+describe('listDirectDependencyCrates', () =>
+{
+  it('lists the direct dependencies of every list by name, a path one included, and none below them', () =>
+  {
+    const project = buildSpecProject(
+      buildSpecCrateManifest({
+        name: 'app',
+        dependencies: { algebra: { path: '../algebra' } },
+        unsafeDependencies: { geometry: '^1.0.0' },
+      }),
+      [
+        buildSpecCrateManifest({ name: 'algebra', dependencies: { geometry: '^1.0.0', numbers: '^1.0.0' } }),
+        buildSpecCrateManifest({ name: 'geometry' }),
+        buildSpecCrateManifest({ name: 'numbers' }),
+      ],
+    );
+
+    expect(project.crates.map((crate) => crate.name)).toEqual(['geometry', 'numbers', 'algebra', 'app']);
+    expect(listDirectDependencyCrates(project).map((crate) => crate.name)).toEqual(['algebra', 'geometry']);
   });
 });
 
 describe('nameDependencyPrograms', () =>
 {
-  it('writes a fault as one line that nothing in the name of a file reorders, also for the build', () =>
+  it('takes the programs and the faults of a library', () =>
   {
-    const named = buildDependency({ name: 'json', faults: ['"bins/a\u009B2J\u202E\nb" is a link'] });
-
-    expect(named.faults).toEqual(['"bins/a2J b" is a link']);
-    expect(named.programs.faults).toEqual(named.faults);
-  });
-
-  it('names the programs and the faults of a library, and keeps the programs for the build', () =>
-  {
-    const programs = buildLoadedPrograms(['serve'], ['bins/old is a link']);
-
-    expect(nameDependencyPrograms(buildSpecCrateManifest({ name: 'acme__http', version: '1.2.0' }), programs)).toEqual({
+    expect(
+      buildDependency({
+        name: 'acme__http',
+        version: '1.2.0',
+        programNames: ['serve'],
+        faults: ['bins/old is a link'],
+      }),
+    ).toEqual({
       name: 'acme__http',
       version: '1.2.0',
-      programs: programs,
-      programNames: ['serve'],
-      faults: ['bins/old is a link'],
+      programs: buildLoadedPrograms(['serve'], ['bins/old is a link']),
     });
   });
 
-  it('names none of a package whose root is a program', () =>
+  it('counts the programs as a build does', () =>
   {
-    expect(tool).toMatchObject({ programNames: [], faults: [] });
+    const programNames = Array.from({ length: 33 }, (_, index) => `tool_${index}`);
+
+    expect(buildDependency({ name: 'json', programNames: programNames }).programs).toEqual({
+      found: [],
+      faults: ['the package has 33 programs, and at most 32 are allowed'],
+    });
+  });
+
+  it('takes none of a package whose root is a program', () =>
+  {
+    expect(tool.programs).toEqual({ found: [], faults: [] });
   });
 });
 

@@ -1,6 +1,7 @@
 import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName, ScriptName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
+import type { PackagePrograms } from '@rattlebell/proof-system/proof-system';
 
 import type { BuildVariant } from './build-command.ts';
 
@@ -19,15 +20,24 @@ export type RunCallRest = {
   hasProgramArguments: boolean;
 };
 
-// What a direct dependency offers to a call by name.
-export type DependencyProgramNames = {
+// Follows the calls a fix suggests; empty for a call without arguments.
+export const formatKeptArgumentsClause = (call: RunCallRest, suggestedCallCount: number): string =>
+{
+  if (!call.hasProgramArguments)
+  {
+    return '';
+  }
+
+  return suggestedCallCount === 1 ? ', with the same arguments' : ', each with the same arguments';
+};
+
+// A direct dependency and the programs a project that depends on it can start.
+export type DependencyPrograms = {
   name: PackageName;
   // As installed.
   version: Version;
-  // Empty where the root is a program, since no build takes such a package as a dependency.
-  programNames: ProgramName[];
-  // Each one line without its full stop; empty where the root is a program.
-  faults: string[];
+  // Neither a program nor a fault where the root is a program, since no build takes such a package as a dependency.
+  programs: PackagePrograms;
 };
 
 // A script takes no option that says how a program is built.
@@ -43,9 +53,18 @@ const formatOwnProgramCall = (call: RunCallRest, programText: string, endWords: 
   return buildNamedRunCommand(call.variant, [...call.registryOptionWords, '--bin', programText, ...endWords]).text;
 };
 
-const formatPackageProgramCall = (call: RunCallRest, packageText: string, programText: string): string =>
+const formatPackageProgramCall = (params: {
+  call: RunCallRest;
+  packageText: string;
+  programText: string;
+}): string =>
 {
-  return buildNamedRunCommand(call.variant, [...call.registryOptionWords, '--package', packageText, programText]).text;
+  return buildNamedRunCommand(params.call.variant, [
+    ...params.call.registryOptionWords,
+    '--package',
+    params.packageText,
+    params.programText,
+  ]).text;
 };
 
 export const formatDependencyCall = (params: {
@@ -54,7 +73,11 @@ export const formatDependencyCall = (params: {
   programName: ProgramName;
 }): string =>
 {
-  return formatPackageProgramCall(params.call, formatPackageDisplayName(params.packageName), params.programName);
+  return formatPackageProgramCall({
+    call: params.call,
+    packageText: formatPackageDisplayName(params.packageName),
+    programText: params.programName,
+  });
 };
 
 export const buildNameBesideProgramError = (params: {
@@ -70,15 +93,16 @@ export const buildNameBesideProgramError = (params: {
   const namedCallText = params.packageText === null
     ? `\`${formatNamedCall(params.call, params.name)}\` to start the script or the program of that name`
     : `\`${
-      formatPackageProgramCall(params.call, params.packageText, params.name)
+      formatPackageProgramCall({ call: params.call, packageText: params.packageText, programText: params.name })
     }\` to start the program of that name of the dependency`;
-  const argumentsText = params.call.hasProgramArguments ? ', each with the same arguments behind it' : '';
 
   return {
     code: 'invalid-request',
     message:
       `bell run takes either a name or --bin, and got both: the name "${params.name}" and the program "${params.programText}".`,
-    fix: `Run \`${programCall}\` to hand "${params.name}" to the program, or ${namedCallText}${argumentsText}.`,
+    fix: `Run \`${programCall}\` to hand "${params.name}" to the program, or ${namedCallText}${
+      formatKeptArgumentsClause(params.call, 2)
+    }.`,
   };
 };
 
@@ -90,15 +114,19 @@ export const buildPackageWithoutNameError = (params: {
   call: RunCallRest;
 }): BellError =>
 {
-  const programCall = formatPackageProgramCall(params.call, params.packageText, params.programText ?? 'serve');
-  const argumentsText = params.call.hasProgramArguments ? ', with the same arguments behind it' : '';
+  const programCall = formatPackageProgramCall({
+    call: params.call,
+    packageText: params.packageText,
+    programText: params.programText ?? 'serve',
+  });
 
   return {
     code: 'invalid-request',
     message:
       `--package says which dependency a program comes from, and the call names no program of "${params.packageText}".`,
-    fix:
-      `Name the program behind the options, such as \`${programCall}\`${argumentsText}. To run a program of the project itself, leave out \`--package\`.`,
+    fix: `Name the program behind the options, such as \`${programCall}\`${
+      formatKeptArgumentsClause(params.call, 1)
+    }. To run a program of the project itself, leave out \`--package\`.`,
   };
 };
 
@@ -119,18 +147,18 @@ export const findScriptOptionError = (params: {
     return null;
   }
 
-  const argumentsText = params.call.hasProgramArguments ? ' with the same arguments' : '';
+  const argumentsClause = formatKeptArgumentsClause(params.call, 1);
 
   return {
     code: 'invalid-request',
     message: `${params.name} is a script of ${MANIFEST_FILE_NAME}, and a script takes no ${
       optionTexts.join(' and no ')
     }.`,
-    fix: `Run \`${
+    fix: `To run the script, run \`${
       formatNamedCall({ ...params.call, variant: scriptVariant }, params.name)
-    }\`${argumentsText} to run the script. Where the project has a program of that name too, \`${
+    }\`${argumentsClause}. To run a program of that name, which the project may have too, run \`${
       formatOwnProgramCall(params.call, params.name, params.call.hasProgramArguments ? ['--'] : [])
-    }\`${argumentsText} runs the program.`,
+    }\`${argumentsClause}.`,
   };
 };
 
@@ -140,17 +168,17 @@ const formatNameList = (kindText: 'scripts' | 'programs', names: string[]): stri
 };
 
 // The programs of the dependencies, each with its package, and what is broken in them; empty where there is neither.
-const formatDependencySentences = (dependencies: DependencyProgramNames[]): string[] =>
+const formatDependencySentences = (dependencies: DependencyPrograms[]): string[] =>
 {
   const programTexts = dependencies.flatMap((dependency) =>
   {
-    return dependency.programNames.map((name) => `${name} of ${formatPackageDisplayName(dependency.name)}`);
+    return dependency.programs.found.map(({ name }) => `${name} of ${formatPackageDisplayName(dependency.name)}`);
   });
-  const faultSentences = dependencies.filter((dependency) => dependency.faults.length > 0).map((dependency) =>
+  const faultSentences = dependencies.filter((dependency) => dependency.programs.faults.length > 0).map((dependency) =>
   {
     const packageText = formatPackageVersionDisplayName(dependency.name, dependency.version);
 
-    return `In ${packageText}, ${dependency.faults.join('; ')}.`;
+    return `In ${packageText}, ${dependency.programs.faults.join('; ')}.`;
   });
 
   return programTexts.length === 0
@@ -168,22 +196,20 @@ const listNamedCalls = (params: {
   call: RunCallRest;
   scriptNames: string[];
   programNames: ProgramName[];
-  dependencies: DependencyProgramNames[];
+  dependencies: DependencyPrograms[];
 }): NamedCall[] =>
 {
-  const { call } = params;
-
   return [
     ...params.scriptNames.map((name) =>
     {
-      return { name: name, callText: formatNamedCall({ ...call, variant: scriptVariant }, name) };
+      return { name: name, callText: formatNamedCall({ ...params.call, variant: scriptVariant }, name) };
     }),
-    ...params.programNames.map((name) => ({ name: name, callText: formatNamedCall(call, name) })),
+    ...params.programNames.map((name) => ({ name: name, callText: formatNamedCall(params.call, name) })),
     ...params.dependencies.flatMap((dependency) =>
     {
-      return dependency.programNames.map((name) =>
+      return dependency.programs.found.map(({ name }) =>
       {
-        const callText = formatDependencyCall({ call: call, packageName: dependency.name, programName: name });
+        const callText = formatDependencyCall({ call: params.call, packageName: dependency.name, programName: name });
 
         return { name: name, callText: callText };
       });
@@ -198,7 +224,7 @@ export const buildUnknownNameError = (params: {
   scriptNames: string[];
   programNames: ProgramName[];
   // The direct ones.
-  dependencies: DependencyProgramNames[];
+  dependencies: DependencyPrograms[];
   // The call of bell x that would run a package of the name; null where no package can have it.
   publishedCallText: string | null;
 }): BellError =>
@@ -211,9 +237,7 @@ export const buildUnknownNameError = (params: {
 
   if (closestCall !== undefined)
   {
-    const argumentsText = params.call.hasProgramArguments ? ', with the same arguments' : '';
-
-    fixes.push(`Run \`${closestCall.callText}\`, the closest name${argumentsText}.`);
+    fixes.push(`Run \`${closestCall.callText}\`, the closest name${formatKeptArgumentsClause(params.call, 1)}.`);
   }
   else if (firstCall !== undefined)
   {

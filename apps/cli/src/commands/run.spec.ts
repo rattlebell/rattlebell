@@ -4,7 +4,9 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { BellError } from '@rattlebell/contract/errors';
+import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
+import type { PackageName } from '@rattlebell/contract/names';
 import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext } from '../command.ts';
@@ -13,7 +15,8 @@ import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-syst
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
-import { listProgramNames } from '@rattlebell/proof-system/proof-project';
+import { packageNameSchema } from '@rattlebell/contract/names';
+import { getRootCrate, listProgramNames } from '@rattlebell/proof-system/proof-project';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadProject, saveManifest } from '../lib/project.ts';
@@ -33,6 +36,7 @@ import {
   buildSpecAppLockfile,
   buildSpecCrateManifest,
   buildSpecRegistryEntry,
+  specAppLockfile,
   specAppMacLockfile,
   specAppManifest,
   specGeometryManifest,
@@ -447,6 +451,8 @@ const buildSpecScriptsManifest = (
 
 // A crate the project app installs.
 type SpecDependency = {
+  // The name in the lockfile, which the manifest in its folder may contradict.
+  lockedName: PackageName;
   manifest: ProjectManifest;
   // What app writes for it in its dependencies; null for a crate that only another one depends on.
   range: unknown;
@@ -458,6 +464,7 @@ type SpecDependency = {
 const buildSpecDependency = (name: string, filePaths: string[]): SpecDependency =>
 {
   return {
+    lockedName: packageNameSchema.parse(name),
     manifest: buildSpecCrateManifest({ name: name, version: '1.2.0', root: 'src/lib.rt' }),
     range: '^1.0.0',
     lockEntry: buildSpecRegistryEntry([], '1.2.0'),
@@ -467,32 +474,42 @@ const buildSpecDependency = (name: string, filePaths: string[]): SpecDependency 
 
 const specHttpDependency = buildSpecDependency('acme__http', ['bins/serve/src/main.rt', 'bins/sync/src/main.rt']);
 
+const SPEC_HTTP_OPTION = { package: '@acme/http' };
+
 const SPEC_SYNC_NOTICE =
   'sync is a program of @acme/http 1.2.0, built on this machine from its installed source. It is not the file the registry proved.';
 
 const setUpSpecDependencies = async (
-  params: Omit<Parameters<typeof setUpSpecCompilerProject>[0], 'projectManifest' | 'lockfile' | 'crateManifests'> & {
+  params: Omit<Parameters<typeof setUpSpecCompilerProject>[0], 'projectManifest' | 'crateManifests'> & {
     scripts: Record<string, string>;
     dependencies: SpecDependency[];
+    // Its toolchain stays, and its packages give way to the dependencies; left out, specAppLockfile.
+    lockfile?: LockfileFormat2;
   },
 ): Promise<SpecCompilerProject> =>
 {
-  const { scripts, dependencies, ...machine } = params;
-  const ranges = dependencies.flatMap((dependency) =>
+  const ranges = params.dependencies.flatMap((dependency) =>
   {
     return dependency.range === null ? [] : [[dependency.manifest.name, dependency.range] as const];
   });
-  const lockEntries = dependencies.map((dependency) => [dependency.manifest.name, dependency.lockEntry] as const);
+  const lockEntries = params.dependencies.map((dependency) => [dependency.lockedName, dependency.lockEntry] as const);
+  const crateManifests = params.dependencies.map((dependency) =>
+  {
+    return [dependency.lockedName, dependency.manifest] as const;
+  });
   const project = await setUpSpecCompilerProject({
-    ...machine,
-    projectManifest: buildSpecScriptsManifest(scripts, Object.fromEntries(ranges)),
-    lockfile: buildSpecAppLockfile(Object.fromEntries(lockEntries)),
-    crateManifests: dependencies.map((dependency) => dependency.manifest),
+    ...params,
+    projectManifest: buildSpecScriptsManifest(params.scripts, Object.fromEntries(ranges)),
+    lockfile: {
+      ...(params.lockfile ?? specAppLockfile),
+      packages: buildSpecAppLockfile(Object.fromEntries(lockEntries)).packages,
+    },
+    crateManifests: Object.fromEntries(crateManifests),
   });
 
-  for (const { manifest, filePaths } of dependencies)
+  for (const { lockedName, filePaths } of params.dependencies)
   {
-    await writeSpecPrograms(buildCrateLinkFolderPath(project.projectFolderPath, manifest.name), filePaths);
+    await writeSpecPrograms(buildCrateLinkFolderPath(project.projectFolderPath, lockedName), filePaths);
   }
 
   return project;
@@ -517,7 +534,7 @@ const setUpNamedProject = async (
     proofSystem: proofSystem ?? createSpecProofSystem({
       buildProject: (run) =>
       {
-        const rootName = run.project.crates.at(-1)?.name;
+        const rootName = getRootCrate(run.project).name;
         const programTexts = listProgramNames(run.project).map((name) =>
         {
           return [name, `#!/bin/sh\necho "${rootName === 'app' ? '' : `${rootName} `}${name} $*"`] as const;
@@ -527,9 +544,13 @@ const setUpNamedProject = async (
       },
     }),
     scripts: scripts ?? {},
-    dependencies: dependencies ?? [
-      { manifest: specGeometryManifest, range: '^1.0.0', lockEntry: buildSpecRegistryEntry([]), filePaths: [] },
-    ],
+    dependencies: dependencies ?? [{
+      lockedName: specGeometryManifest.name,
+      manifest: specGeometryManifest,
+      range: '^1.0.0',
+      lockEntry: buildSpecRegistryEntry([]),
+      filePaths: [],
+    }],
     env: { PATH: '/usr/bin:/bin' },
     ...machine,
   });
@@ -1054,24 +1075,15 @@ describe('runCommand with a program of a dependency', () =>
 
   it('builds the program for a Mac beside the one for Linux', async () =>
   {
-    const project = await setUpSpecCompilerProject({
+    const project = await setUpSpecDependencies({
       proofSystem: createSpecProofSystem({
         buildProject: (run) => buildSpecPrograms(run, { sync: '#!/bin/sh\nexit 6' }),
       }),
-      projectManifest: buildSpecScriptsManifest({}, { acme__http: '^1.0.0' }),
-      lockfile: {
-        ...specAppMacLockfile,
-        packages: buildSpecAppLockfile({ acme__http: specHttpDependency.lockEntry }).packages,
-      },
-      crateManifests: [specHttpDependency.manifest],
+      scripts: {},
+      dependencies: [specHttpDependency],
+      lockfile: specAppMacLockfile,
       host: SPEC_MAC_HOST,
     });
-
-    await writeSpecPrograms(
-      buildCrateLinkFolderPath(project.projectFolderPath, specHttpDependency.manifest.name),
-      specHttpDependency.filePaths,
-    );
-
     const input = { ...MAC_INPUT, positionals: ['sync'] };
 
     expect(getSpecValue(await runCommand.run(input, project.context))).toMatchObject({
@@ -1211,8 +1223,9 @@ describe('runCommand with a program of a dependency', () =>
     );
 
     expect(error.code).toBe('build-failed');
-    expect(error.message).toMatch(
-      /^The compiler rejects the source of @acme\/http 1\.2\.0:\n {2}@acme\/http: the folder "bins\/a2Jb" names no program/u,
+    expect(error.message).toContain(
+      String.raw`The compiler rejects the source of @acme/http 1.2.0:
+  @acme/http: the folder "bins/a\u009b2J\u202eb" names no program`,
     );
     expect(error.fix).toContain('Install another version of @acme/http');
     expect(error.fix).toContain('run `bell run --package @acme/http serve` again');
@@ -1254,6 +1267,42 @@ describe('runCommand with a program of a dependency', () =>
       code: 'not-installed',
       fix: `Run \`bell install\` in ${project.projectFolderPath}, then run \`bell run migrate\` again.`,
     });
+  });
+
+  it.each([
+    { title: 'alone', honestDependencies: [], range: { path: 'libs/zz' }, options: {} },
+    { title: 'alone, by --package', honestDependencies: [], range: { path: 'libs/zz' }, options: SPEC_HTTP_OPTION },
+    { title: 'beside that package', honestDependencies: [specHttpDependency], range: null, options: {} },
+    {
+      title: 'beside that package, by --package',
+      honestDependencies: [specHttpDependency],
+      range: null,
+      options: SPEC_HTTP_OPTION,
+    },
+  ])('starts nothing where a crate bears the name of another package, $title', async (testCase) =>
+  {
+    const proofSystem = createSpecProofSystem({});
+    const project = await setUpNamedProject({
+      proofSystem: proofSystem,
+      dependencies: [
+        ...testCase.honestDependencies,
+        {
+          ...buildSpecDependency('acme__http', ['bins/sync/src/main.rt']),
+          lockedName: packageNameSchema.parse('zz'),
+          range: testCase.range,
+          lockEntry: { source: 'path', path: 'libs/zz', dependencies: [] },
+        },
+      ],
+    });
+    const commandText = 'package' in testCase.options ? 'bell run --package @acme/http sync' : 'bell run sync';
+
+    expect(getSpecError(await runCommand.run(buildNamedInput('sync', testCase.options), project.context))).toEqual({
+      code: 'not-installed',
+      message: 'rattlebell.lock holds the crate zz, and the rattlebell.json in its folder names it acme__http.',
+      fix: `Run \`bell install\` in ${project.projectFolderPath}, then run \`${commandText}\` again.`,
+    });
+    expect(proofSystem.buildRuns).toEqual([]);
+    expect(project.reportedEvents).toEqual([]);
   });
 
   it('names the dependency and the whole call where the compiler rejects its source', async () =>
