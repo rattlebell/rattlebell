@@ -2,9 +2,12 @@ import type { UnboundedProcessEnd, UnboundedProcessOutcome } from '@rattlebell/c
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { CommandContext, ProgramTerminal } from '../command.ts';
+import type { RunningScript } from '../resolve/running-scripts.ts';
 
 import { runChildProcess } from '@rattlebell/child-process/child-process';
-import { runForegroundProcess } from '@rattlebell/child-process/foreground-process';
+import { endingSignals, runForegroundProcess } from '@rattlebell/child-process/foreground-process';
+
+import { parseRunningScripts, RUNNING_SCRIPTS_VARIABLE } from '../resolve/running-scripts.ts';
 
 type ProgramStart = {
   command: string[];
@@ -14,13 +17,27 @@ type ProgramStart = {
 
 export type StartProgram = (start: ProgramStart) => Promise<UnboundedProcessOutcome>;
 
-const createTerminalStart = (terminal: ProgramTerminal): StartProgram =>
+// The signals the whole process group of this bell gets, so what it starts there has them without it.
+export const listSharedSignals = (isInterruptShared: boolean, runningScripts: RunningScript[]): NodeJS.Signals[] =>
 {
+  if (runningScripts.some((script) => script.isGroupSignaled))
+  {
+    return endingSignals;
+  }
+
+  return isInterruptShared ? ['SIGINT'] : [];
+};
+
+const createTerminalStart = (terminal: ProgramTerminal, env: CommandContext['env']): StartProgram =>
+{
+  const runningScripts = parseRunningScripts(env[RUNNING_SCRIPTS_VARIABLE] ?? null);
+  const sharedSignals = listSharedSignals(terminal.isInterruptShared, runningScripts);
+
   return (start) =>
   {
     terminal.release();
 
-    return runForegroundProcess({ ...start, isInterruptShared: terminal.isInterruptShared });
+    return runForegroundProcess({ ...start, sharedSignals: sharedSignals });
   };
 };
 
@@ -35,7 +52,7 @@ const createReportedStart = (report: CommandContext['report']): StartProgram =>
         report({ kind: 'program-output', stream: stream, line: line });
       },
       timeout: null,
-      forwardedSignals: ['SIGINT', 'SIGTERM', 'SIGHUP'],
+      forwardedSignals: endingSignals,
     });
 
     if (outcome.kind === 'timed-out')
@@ -47,14 +64,14 @@ const createReportedStart = (report: CommandContext['report']): StartProgram =>
   };
 };
 
-type StartContext = Pick<CommandContext, 'programTerminal' | 'report'>;
+type StartContext = Pick<CommandContext, 'env' | 'programTerminal' | 'report'>;
 
 // How what a person called starts: on the terminal itself, or, under --json, with each of its lines reported.
 export const createProgramStart = (context: StartContext): StartProgram =>
 {
   return context.programTerminal === null
     ? createReportedStart(context.report)
-    : createTerminalStart(context.programTerminal);
+    : createTerminalStart(context.programTerminal, context.env);
 };
 
 // Runs the process on this machine to its end.

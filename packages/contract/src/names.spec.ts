@@ -207,19 +207,15 @@ describe('findOwnEntry', () =>
 {
   const record = { [packageNameSchema.parse('file_path')]: 1 };
 
-  it('finds the value of an own key, by its text alone too', () =>
+  it('finds the value of an own key', () =>
   {
     expect(findOwnEntry(record, packageNameSchema.parse('file_path'))).toBe(1);
-    expect(findOwnEntry(record, 'file_path')).toBe(1);
   });
 
-  it.each(['glob', 'constructor', '__proto__'])(
-    'finds nothing for %s, which the record does not hold itself',
-    (name) =>
-    {
-      expect(findOwnEntry(record, name)).toBeNull();
-    },
-  );
+  it.each(['glob', 'constructor'])('finds nothing for %s, which the record does not hold itself', (name) =>
+  {
+    expect(findOwnEntry(record, packageNameSchema.parse(name))).toBeNull();
+  });
 });
 
 describe('findFreeCrateName', () =>

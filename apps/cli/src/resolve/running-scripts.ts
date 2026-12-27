@@ -2,17 +2,18 @@ import { z } from 'zod';
 
 import type { BellError } from '@rattlebell/contract/errors';
 
+import { parseJsonText } from '@rattlebell/contract/json-text';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { scriptNameSchema } from '@rattlebell/contract/names';
 
-import { parseJsonText } from './json-text.ts';
-
-// Set for each script, so a `bell run` in it knows the scripts it runs in.
+// Set for each script, so a `bell run` in it knows the scripts it runs in, and which signals reach it as a group.
 export const RUNNING_SCRIPTS_VARIABLE = 'RATTLEBELL_RUNNING_SCRIPTS';
 
 const runningScriptSchema = z.object({
   projectFolderPath: z.string(),
   name: scriptNameSchema,
+  // Whether the bell that started it passes each signal on to its whole process group, and not to its shell alone.
+  isGroupSignaled: z.boolean(),
 });
 
 const runningScriptsSchema = z.array(runningScriptSchema);
@@ -22,14 +23,7 @@ export type RunningScript = z.infer<typeof runningScriptSchema>;
 // The outermost script first. A person may set the variable too, so a text of any other form counts as no script.
 export const parseRunningScripts = (text: string | null): RunningScript[] =>
 {
-  const json = parseJsonText(text ?? '[]');
-
-  if (json.kind === 'not-json')
-  {
-    return [];
-  }
-
-  const scripts = runningScriptsSchema.safeParse(json.value);
+  const scripts = runningScriptsSchema.safeParse(parseJsonText(text ?? '[]'));
 
   return scripts.success ? scripts.data : [];
 };

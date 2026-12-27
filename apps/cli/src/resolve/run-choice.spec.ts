@@ -4,8 +4,7 @@ import type { RunCallRest } from './run-choice.ts';
 
 import { programNameSchema, scriptNameSchema } from '@rattlebell/contract/names';
 
-import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildUnknownNameError, findScriptOptionError, parseRunRequest } from './run-choice.ts';
+import { buildNameBesideProgramError, buildUnknownNameError, findScriptOptionError } from './run-choice.ts';
 
 const plainCall: RunCallRest = {
   variant: { mode: 'development', target: 'x86_64-linux' },
@@ -22,21 +21,11 @@ const fullCall: RunCallRest = {
 const dev = scriptNameSchema.parse('dev');
 const serve = programNameSchema.parse('serve');
 
-describe('parseRunRequest', () =>
+describe('buildNameBesideProgramError', () =>
 {
-  it.each([
-    { positionals: [], programText: null, request: { kind: 'default' } },
-    { positionals: [], programText: 'serve', request: { kind: 'own-program', programText: 'serve' } },
-    { positionals: ['serve'], programText: null, request: { kind: 'named', name: 'serve' } },
-    { positionals: [''], programText: null, request: { kind: 'named', name: '' } },
-  ])('answers $request.kind for the words $positionals and --bin $programText', (testCase) =>
+  it('shows both readings of the call', () =>
   {
-    expect(getSpecValue(parseRunRequest({ ...testCase, call: plainCall }))).toEqual(testCase.request);
-  });
-
-  it('refuses a name beside --bin and shows both readings', () =>
-  {
-    expect(getSpecError(parseRunRequest({ positionals: ['foo'], programText: 'serve', call: plainCall }))).toEqual({
+    expect(buildNameBesideProgramError({ name: 'foo', programText: 'serve', call: plainCall })).toEqual({
       code: 'invalid-request',
       message: 'bell run takes either a name or --bin, and got both: the name "foo" and the program "serve".',
       fix:
@@ -46,7 +35,7 @@ describe('parseRunRequest', () =>
 
   it('keeps every other word of the call in both readings', () =>
   {
-    const { fix } = getSpecError(parseRunRequest({ positionals: ['foo'], programText: 'serve', call: fullCall }));
+    const { fix } = buildNameBesideProgramError({ name: 'foo', programText: 'serve', call: fullCall });
 
     expect(fix).toContain(
       `\`bell run --release --target aarch64-darwin --registry https://registry.example.com --bin serve -- foo 'a b' --port 1\``,
@@ -98,8 +87,8 @@ describe('buildUnknownNameError', () =>
   {
     expect(buildUnknownNameError({
       wantedName: 'servr',
-      variant: fullCall.variant,
-      scriptNames: [dev],
+      call: { ...plainCall, variant: fullCall.variant },
+      scriptNames: ['dev'],
       programNames: [serve],
       publishedCallText: 'bell x servr',
     })).toEqual({
@@ -115,12 +104,38 @@ describe('buildUnknownNameError', () =>
     expect(
       buildUnknownNameError({
         wantedName: 'devv',
-        variant: fullCall.variant,
-        scriptNames: [dev],
+        call: { ...plainCall, variant: fullCall.variant },
+        scriptNames: ['dev'],
         programNames: [serve],
         publishedCallText: null,
       }).fix,
     ).toBe('Run `bell run dev`, the closest name.');
+  });
+
+  it('keeps the registry and the arguments in the call of the closest name', () =>
+  {
+    expect(
+      buildUnknownNameError({
+        wantedName: 'relase',
+        call: { ...fullCall, programArguments: ['--dry-run'] },
+        scriptNames: ['release'],
+        programNames: [serve],
+        publishedCallText: null,
+      }).fix,
+    ).toBe('Run `bell run --registry https://registry.example.com release --dry-run`, the closest name.');
+  });
+
+  it('keeps the registry alone in the example where no name is close', () =>
+  {
+    expect(
+      buildUnknownNameError({
+        wantedName: 'migrate',
+        call: fullCall,
+        scriptNames: ['dev'],
+        programNames: [serve],
+        publishedCallText: null,
+      }).fix,
+    ).toBe('Name one of them, such as `bell run --registry https://registry.example.com dev`.');
   });
 
   it('names an example where no name is close', () =>
@@ -128,7 +143,7 @@ describe('buildUnknownNameError', () =>
     expect(
       buildUnknownNameError({
         wantedName: 'migrate',
-        variant: plainCall.variant,
+        call: plainCall,
         scriptNames: [],
         programNames: [serve],
         publishedCallText: null,
@@ -144,7 +159,7 @@ describe('buildUnknownNameError', () =>
     expect(
       buildUnknownNameError({
         wantedName: 'dev',
-        variant: plainCall.variant,
+        call: plainCall,
         scriptNames: [],
         programNames: [],
         publishedCallText: 'bell x dev',

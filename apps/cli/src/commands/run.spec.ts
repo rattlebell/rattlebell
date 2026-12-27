@@ -18,6 +18,7 @@ import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadProject, saveManifest } from '../lib/project.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
+  listSpecProgramLines,
   SPEC_CONTAINER_HOST,
   SPEC_MAC_HOST,
   SPEC_REGISTRY_URL,
@@ -163,7 +164,7 @@ echo "${run.mode} $1"`,
 
     getSpecValue(await runCommand.run(INPUT, project.context));
 
-    const lines = project.reportedEvents.flatMap((event) => event.kind === 'program-output' ? [event.line] : []);
+    const lines = listSpecProgramLines(project.reportedEvents);
 
     expect(lines).toContain('PORT=8000');
     expect(lines.join('\n')).not.toContain('RATTLEBELL_');
@@ -420,11 +421,6 @@ echo "${run.mode} $1"`,
   });
 });
 
-const listSpecProgramLines = (project: SpecCompilerProject): string[] =>
-{
-  return project.reportedEvents.flatMap((event) => event.kind === 'program-output' ? [event.line] : []);
-};
-
 const buildSpecScriptsManifest = (scripts: Record<string, string>): ProjectManifest =>
 {
   return buildSpecCrateManifest({
@@ -469,6 +465,25 @@ const setUpNamedProject = async (
   return project;
 };
 
+// A project whose scripts find the real bell on their PATH, which reads the project from the disk.
+const setUpNestedProject = async (scripts: Record<string, string>): Promise<SpecCompilerProject> =>
+{
+  const bellFolderPath = await createSpecProgram(
+    'bell',
+    `exec '${process.execPath}' '${join(import.meta.dirname, '../bell.ts')}' "$@"`,
+  );
+  const project = await setUpNamedProject({
+    scripts: scripts,
+    env: { PATH: `${bellFolderPath}:/usr/bin:/bin`, RATTLEBELL_HOME: await createTemporaryFolder() },
+  });
+
+  getSpecValue(
+    await saveManifest({ folderPath: project.projectFolderPath, manifest: buildSpecScriptsManifest(scripts) }),
+  );
+
+  return project;
+};
+
 const buildNamedInput = (
   name: string,
   options: { release?: boolean; bin?: string; } = {},
@@ -487,7 +502,9 @@ describe('runCommand with a name', () =>
 
     expect(result).toEqual({ kind: 'script', name: 'serve', exitStatus: 3 });
     expect(runCommand.exitStatus?.(result)).toBe(3);
-    expect(listSpecProgramLines(project)).toEqual([`script ${await realpath(project.projectFolderPath)}`]);
+    expect(listSpecProgramLines(project.reportedEvents)).toEqual([
+      `script ${await realpath(project.projectFolderPath)}`,
+    ]);
   });
 
   it('starts the program of that name with the arguments, and reaches it by --bin beside a script', async () =>
@@ -509,7 +526,7 @@ describe('runCommand with a name', () =>
       exitStatus: 0,
     });
     expect(chosen).toMatchObject({ kind: 'program', name: 'app' });
-    expect(listSpecProgramLines(project)).toEqual(['serve --port 1', 'app ']);
+    expect(listSpecProgramLines(project.reportedEvents)).toEqual(['serve --port 1', 'app ']);
   });
 
   it.each([
@@ -555,7 +572,7 @@ describe('runCommand with a name', () =>
 
     getSpecValue(await runCommand.run(buildNamedInput('dev'), project.context));
 
-    expect(listSpecProgramLines(project)).toEqual(['hi']);
+    expect(listSpecProgramLines(project.reportedEvents)).toEqual(['hi']);
   });
 
   it.each([
@@ -638,7 +655,7 @@ exit 1`);
 
     getSpecValue(await runCommand.run(buildNamedInput('dev'), project.context));
 
-    const scriptLines = listSpecProgramLines(project);
+    const scriptLines = listSpecProgramLines(project.reportedEvents);
     const scriptEnv = Object.fromEntries(scriptLines.map((line) =>
     {
       const separatorIndex = line.indexOf('=');
@@ -652,33 +669,44 @@ exit 1`);
 
     getSpecValue(await runCommand.run(buildNamedInput('serve'), { ...project.context, env: scriptEnv }));
 
-    expect(listSpecProgramLines(project).slice(scriptLines.length).join('\n')).not.toContain('RATTLEBELL_');
+    expect(listSpecProgramLines(project.reportedEvents).slice(scriptLines.length).join('\n')).not.toContain(
+      'RATTLEBELL_',
+    );
   });
 
   it('ends a chain of scripts that comes back before the third start', async () =>
   {
-    const bellFolderPath = await createSpecProgram(
-      'bell',
-      `exec '${process.execPath}' '${join(import.meta.dirname, '../bell.ts')}' "$@"`,
-    );
-    const scripts = { a: 'echo start a; bell run b', b: 'echo start b; bell run a' };
-    const project = await setUpNamedProject({
-      scripts: scripts,
-      env: { PATH: `${bellFolderPath}:/usr/bin:/bin`, RATTLEBELL_HOME: await createTemporaryFolder() },
-    });
-
-    // For the bell in each script, which reads the project from the disk.
-    getSpecValue(
-      await saveManifest({ folderPath: project.projectFolderPath, manifest: buildSpecScriptsManifest(scripts) }),
-    );
+    const project = await setUpNestedProject({ a: 'echo start a; bell run b', b: 'echo start b; bell run a' });
 
     const result = getSpecValue(await runCommand.run(buildNamedInput('a'), project.context));
-    const lines = listSpecProgramLines(project);
+    const lines = listSpecProgramLines(project.reportedEvents);
 
     expect(result).toEqual({ kind: 'script', name: 'a', exitStatus: 1 });
     expect(lines.filter((line) => line.startsWith('start '))).toEqual(['start a', 'start b']);
     expect(lines.join('\n')).toContain('a → b → a');
   });
+
+  it.each<{ signal: NodeJS.Signals; }>([{ signal: 'SIGINT' }, { signal: 'SIGTERM' }])(
+    'hands what a bell in a script started one $signal of a call under --json',
+    async ({ signal }) =>
+    {
+      const project = await setUpNestedProject({
+        dev: 'exec bell run inner',
+        // It goes on for a while after the first signal, so a second one is counted too.
+        inner:
+          `trap 'seen=1; echo SIGINT >> signals' INT; trap 'seen=1; echo SIGTERM >> signals' TERM; echo ready > signals; until [ -n "$seen" ]; do sleep 0.05; done; sleep 0.5; sleep 0.5; exit 7`,
+      });
+      const signalsPath = join(project.projectFolderPath, 'signals');
+      const running = runCommand.run(buildNamedInput('dev'), project.context);
+
+      await vi.waitFor(async () => expect(await readFile(signalsPath, 'utf8')).toBe('ready\n'), 4000);
+      process.emit(signal, signal);
+
+      expect(getSpecValue(await running)).toEqual({ kind: 'script', name: 'dev', exitStatus: 7 });
+      expect(await readFile(signalsPath, 'utf8')).toBe(`ready\n${signal}\n`);
+    },
+    10_000,
+  );
 
   it('refuses an option of a build for a script, which then does not start', async () =>
   {

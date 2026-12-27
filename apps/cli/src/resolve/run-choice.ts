@@ -1,4 +1,4 @@
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellError } from '@rattlebell/contract/errors';
 import type { ProgramName, ScriptName } from '@rattlebell/contract/names';
 
 import type { BuildVariant } from './build-command.ts';
@@ -8,24 +8,6 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 
 import { findClosestName } from '../lib/closest-name.ts';
 import { buildNamedRunCommand } from './build-command.ts';
-
-type RunRequestDefault = {
-  kind: 'default';
-};
-
-type RunRequestOwnProgram = {
-  kind: 'own-program';
-  // Of --bin, as a person typed it.
-  programText: string;
-};
-
-type RunRequestNamed = {
-  kind: 'named';
-  // As a person typed it.
-  name: string;
-};
-
-export type RunRequest = RunRequestDefault | RunRequestOwnProgram | RunRequestNamed;
 
 // What a fix that suggests another form of the same call keeps of it.
 export type RunCallRest = {
@@ -54,44 +36,25 @@ const formatOwnProgramCall = (call: RunCallRest, programText: string): string =>
   ]).text;
 };
 
-export const parseRunRequest = (params: {
-  // The name, or nothing.
-  positionals: string[];
-  programText: string | null;
+export const buildNameBesideProgramError = (params: {
+  // Both as a person typed them.
+  name: string;
+  programText: string;
   call: RunCallRest;
-}): BellResult<RunRequest> =>
+}): BellError =>
 {
-  const { programText, call } = params;
-  const [name] = params.positionals;
-
-  if (name === undefined)
-  {
-    return {
-      success: true,
-      value: programText === null ? { kind: 'default' } : { kind: 'own-program', programText: programText },
-    };
-  }
-
-  if (programText === null)
-  {
-    return { success: true, value: { kind: 'named', name: name } };
-  }
-
   const programCall = formatOwnProgramCall(
-    { ...call, programArguments: [name, ...call.programArguments] },
-    programText,
+    { ...params.call, programArguments: [params.name, ...params.call.programArguments] },
+    params.programText,
   );
 
   return {
-    success: false,
-    error: {
-      code: 'invalid-request',
-      message:
-        `bell run takes either a name or --bin, and got both: the name "${name}" and the program "${programText}".`,
-      fix: `Run \`${programCall}\` to hand "${name}" to the program, or \`${
-        formatNamedCall(call, name)
-      }\` to start the script or the program of that name.`,
-    },
+    code: 'invalid-request',
+    message:
+      `bell run takes either a name or --bin, and got both: the name "${params.name}" and the program "${params.programText}".`,
+    fix: `Run \`${programCall}\` to hand "${params.name}" to the program, or \`${
+      formatNamedCall(params.call, params.name)
+    }\` to start the script or the program of that name.`,
   };
 };
 
@@ -102,7 +65,6 @@ export const findScriptOptionError = (params: {
   call: RunCallRest;
 }): BellError | null =>
 {
-  const { name, call } = params;
   const optionTexts = [
     ...(params.options.release ? ['--release'] : []),
     ...(params.options.target === null ? [] : ['--target']),
@@ -115,11 +77,13 @@ export const findScriptOptionError = (params: {
 
   return {
     code: 'invalid-request',
-    message: `${name} is a script of ${MANIFEST_FILE_NAME}, and a script takes no ${optionTexts.join(' and no ')}.`,
+    message: `${params.name} is a script of ${MANIFEST_FILE_NAME}, and a script takes no ${
+      optionTexts.join(' and no ')
+    }.`,
     fix: `Run \`${
-      formatNamedCall({ ...call, variant: scriptVariant }, name)
+      formatNamedCall({ ...params.call, variant: scriptVariant }, params.name)
     }\` to run the script. Where the project has a program of that name too, \`${
-      formatOwnProgramCall(call, name)
+      formatOwnProgramCall(params.call, params.name)
     }\` runs the program.`,
   };
 };
@@ -132,31 +96,32 @@ const formatNameList = (kindText: 'scripts' | 'programs', names: string[]): stri
 // It says nothing of whether a published package has the name, since nothing asked the registry.
 export const buildUnknownNameError = (params: {
   wantedName: string;
-  variant: BuildVariant;
-  scriptNames: ScriptName[];
+  call: RunCallRest;
+  scriptNames: string[];
   programNames: ProgramName[];
   // The call of bell x that would run a package of the name; null where no package can have it.
   publishedCallText: string | null;
 }): BellError =>
 {
-  const { wantedName } = params;
-  const scriptNames: string[] = params.scriptNames;
-  const names = [...scriptNames, ...params.programNames];
-  const formatCall = (name: string): string =>
+  const names = [...params.scriptNames, ...params.programNames];
+  const formatCall = (name: string, programArguments: string[]): string =>
   {
-    return buildNamedRunCommand(scriptNames.includes(name) ? scriptVariant : params.variant, [name]).text;
+    const variant = params.scriptNames.includes(name) ? scriptVariant : params.call.variant;
+
+    return formatNamedCall({ ...params.call, variant: variant, programArguments: programArguments }, name);
   };
-  const closestName = findClosestName(wantedName, names);
+  const closestName = findClosestName(params.wantedName, names);
   const [firstName] = names;
   const fixes: string[] = [];
 
   if (closestName !== null)
   {
-    fixes.push(`Run \`${formatCall(closestName)}\`, the closest name.`);
+    fixes.push(`Run \`${formatCall(closestName, params.call.programArguments)}\`, the closest name.`);
   }
   else if (firstName !== undefined)
   {
-    fixes.push(`Name one of them, such as \`${formatCall(firstName)}\`.`);
+    // Without the arguments, which were meant for another program.
+    fixes.push(`Name one of them, such as \`${formatCall(firstName, [])}\`.`);
   }
   else
   {
@@ -170,9 +135,9 @@ export const buildUnknownNameError = (params: {
 
   return {
     code: 'program-not-found',
-    message: `The project has no script and no program "${wantedName}". ${formatNameList('scripts', scriptNames)} ${
-      formatNameList('programs', params.programNames)
-    }`,
+    message: `The project has no script and no program "${params.wantedName}". ${
+      formatNameList('scripts', params.scriptNames)
+    } ${formatNameList('programs', params.programNames)}`,
     fix: fixes.join(' '),
   };
 };

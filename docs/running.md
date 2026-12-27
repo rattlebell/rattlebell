@@ -39,7 +39,7 @@ bell run dev
 
 - **Where it runs.** `bell` hands the command to `/bin/sh -c` in the folder of the project. It runs on your machine with the rights of your user, also where a program of the project runs in Docker.
 - **What it needs.** `rattlebell.json` alone: no install, no toolchain, and no Docker, unless a command in the script needs them.
-- **Its arguments.** `bell` quotes each argument and appends it to the command, so spaces, `$`, and `;` arrive as you typed them. In a chain, the last command alone gets them: `bell run release --dry-run` runs `bell check && bell publish --dry-run`.
+- **Its arguments.** `bell` appends each argument to the command as a word of its own, so spaces, `$`, and `;` arrive as you typed them. In a chain, the last command alone gets them: `bell run release --dry-run` runs `bell check && bell publish --dry-run`.
 - **Programs of the project in it.** The `PATH` is the one of your shell and holds no program of the project. A script starts one with `bell run <name>`, or with `bell run --bin <program>` where a script has the same name.
 - **When it runs.** Only when you call it. `bell` knows no script that runs before or after another, and no other command starts one.
 

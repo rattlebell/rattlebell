@@ -13,16 +13,15 @@ import type { OpenedBuildRun } from '../toolchain/project-run.ts';
 import { processEndToExitStatus } from '@rattlebell/child-process/foreground-process';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { findOwnEntry, formatPackageDisplayName, scriptNameSchema } from '@rattlebell/contract/names';
-import { listProgramNames, namePackagePrograms } from '@rattlebell/proof-system/proof-project';
+import { listProgramErrors, listProgramNames, namePackagePrograms } from '@rattlebell/proof-system/proof-project';
 
-import { loadFolderPrograms, loadInstalledCrates } from '../lib/crate-manifests.ts';
+import { loadFolderPrograms } from '../lib/crate-manifests.ts';
 import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { listRegistryOptionWords } from '../lib/registry.ts';
 import { buildNamedRunCommand, parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
 import { chooseProgram } from '../resolve/program-choice.ts';
-import { buildInstalledProofProject } from '../resolve/proof-project.ts';
-import { buildUnknownNameError, findScriptOptionError, parseRunRequest } from '../resolve/run-choice.ts';
+import { buildNameBesideProgramError, buildUnknownNameError, findScriptOptionError } from '../resolve/run-choice.ts';
 import { findScriptChainError, parseRunningScripts, RUNNING_SCRIPTS_VARIABLE } from '../resolve/running-scripts.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { buildOpenedProject, buildProjectSourcesTexts, buildRejectedSourcesError } from '../toolchain/project-build.ts';
@@ -85,7 +84,7 @@ const chooseProjectProgram = (params: {
   });
 };
 
-const buildAndStartProgram = async (params: {
+const runOpenedProgram = async (params: {
   context: CommandContext;
   command: BuildCommand;
   opened: OpenedBuildRun;
@@ -93,27 +92,26 @@ const buildAndStartProgram = async (params: {
   programArguments: string[];
 }): Promise<BellResult<RunResultProgram>> =>
 {
-  const { context, command, opened, programName } = params;
-  const build = await buildOpenedProject({ opened: opened, context: context, command: command });
+  const build = await buildOpenedProject({ opened: params.opened, context: params.context, command: params.command });
 
   if (!build.success)
   {
     return build;
   }
 
-  const program = build.value.programs.find((entry) => entry.name === programName);
+  const program = build.value.programs.find((entry) => entry.name === params.programName);
 
   if (program === undefined)
   {
-    throw new Error(`The build left no program ${programName}.`);
+    throw new Error(`The build left no program ${params.programName}.`);
   }
 
   const end = await runBuiltProgram({
-    context: context,
-    commandText: command.text,
-    route: opened.programRoute,
-    project: { folderPath: opened.project.folderPath, name: opened.project.manifest.name },
-    target: command.target,
+    context: params.context,
+    commandText: params.command.text,
+    route: params.opened.programRoute,
+    project: { folderPath: params.opened.project.folderPath, name: params.opened.project.manifest.name },
+    target: params.command.target,
     programPath: program.path,
     programArguments: params.programArguments,
   });
@@ -127,8 +125,8 @@ const buildAndStartProgram = async (params: {
     success: true,
     value: {
       kind: 'program',
-      name: programName,
-      mode: command.mode,
+      name: params.programName,
+      mode: params.command.mode,
       outputPath: program.path,
       exitStatus: processEndToExitStatus(end.value),
     },
@@ -143,8 +141,11 @@ const runChosenProgram = async (params: {
   programArguments: string[];
 }): Promise<BellResult<RunResultProgram>> =>
 {
-  const { context, command } = params;
-  const opened = await openBuildRun({ context: context, commandText: command.text, target: command.target });
+  const opened = await openBuildRun({
+    context: params.context,
+    commandText: params.command.text,
+    target: params.command.target,
+  });
 
   if (!opened.success)
   {
@@ -156,14 +157,14 @@ const runChosenProgram = async (params: {
     packageName: project.manifest.name,
     programNames: listProgramNames(run.project),
     wantedName: params.wantedName,
-    variant: command,
+    variant: params.command,
   });
 
   if (programName.success)
   {
-    return buildAndStartProgram({
-      context: context,
-      command: command,
+    return runOpenedProgram({
+      context: params.context,
+      command: params.command,
       opened: opened.value,
       programName: programName.value,
       programArguments: params.programArguments,
@@ -176,7 +177,7 @@ const runChosenProgram = async (params: {
   }
 
   // A fault below bins/ can be why the program is missing, and the build names it.
-  const build = await buildOpenedProject({ opened: opened.value, context: context, command: command });
+  const build = await buildOpenedProject({ opened: opened.value, context: params.context, command: params.command });
 
   return build.success ? programName : build;
 };
@@ -196,16 +197,20 @@ const runProjectScript = async (
   },
 ): Promise<BellResult<RunResultScript>> =>
 {
-  const { context, project, script } = params;
-  const optionError = findScriptOptionError({ name: script.name, options: params.options, call: params.call });
+  const optionError = findScriptOptionError({ name: params.script.name, options: params.options, call: params.call });
 
   if (optionError !== null)
   {
     return { success: false, error: optionError };
   }
 
-  const outerScripts = parseRunningScripts(context.env[RUNNING_SCRIPTS_VARIABLE] ?? null);
-  const runningScript: RunningScript = { projectFolderPath: project.folderPath, name: script.name };
+  const outerScripts = parseRunningScripts(params.context.env[RUNNING_SCRIPTS_VARIABLE] ?? null);
+  const runningScript: RunningScript = {
+    projectFolderPath: params.project.folderPath,
+    name: params.script.name,
+    // Without a terminal the script starts in a process group of its own, which gets each signal as a whole.
+    isGroupSignaled: params.context.programTerminal === null,
+  };
   const chainError = findScriptChainError(outerScripts, runningScript);
 
   if (chainError !== null)
@@ -214,50 +219,39 @@ const runProjectScript = async (
   }
 
   const end: BellResult<UnboundedProcessEnd> = await runScript({
-    context: context,
-    projectFolderPath: project.folderPath,
+    context: params.context,
+    projectFolderPath: params.project.folderPath,
     commandText: params.command.text,
-    command: script.command,
+    command: params.script.command,
     programArguments: params.call.programArguments,
     runningScripts: [...outerScripts, runningScript],
   });
 
-  return end.success
-    ? { success: true, value: { kind: 'script', name: script.name, exitStatus: processEndToExitStatus(end.value) } }
-    : end;
+  if (!end.success)
+  {
+    return end;
+  }
+
+  return {
+    success: true,
+    value: { kind: 'script', name: params.script.name, exitStatus: processEndToExitStatus(end.value) },
+  };
 };
 
 const runStoredProgram = async (
   params: NamedRun & { programName: ProgramName; },
 ): Promise<BellResult<RunResultProgram>> =>
 {
-  const { context, command } = params;
-  const installed = await loadInstalledCrates(params.project.folderPath, command.text);
-
-  if (!installed.success)
-  {
-    return installed;
-  }
-
-  const proofProject = buildInstalledProofProject(installed.value, command.text);
-
-  if (!proofProject.success)
-  {
-    return proofProject;
-  }
-
   const opened = await openStoredBuildRun({
-    context: context,
-    commandText: command.text,
-    target: command.target,
-    files: installed.value,
-    proofProject: proofProject.value,
+    context: params.context,
+    commandText: params.command.text,
+    target: params.command.target,
   });
 
   return opened.success
-    ? buildAndStartProgram({
-      context: context,
-      command: command,
+    ? runOpenedProgram({
+      context: params.context,
+      command: params.command,
       opened: opened.value,
       programName: params.programName,
       programArguments: params.call.programArguments,
@@ -283,8 +277,7 @@ const runByName = async (params: {
   call: RunCallRest;
 }): Promise<BellResult<RunResult>> =>
 {
-  const { context, name, call } = params;
-  const project = await loadProject(context.cwd);
+  const project = await loadProject(params.context.cwd);
 
   if (!project.success)
   {
@@ -292,15 +285,21 @@ const runByName = async (params: {
   }
 
   const { folderPath, manifest } = project.value;
-  const command = buildNamedRunCommand(call.variant, [name]);
-  const namedRun: NamedRun = { context: context, project: project.value, command: command, call: call };
-  const scriptCommand = findOwnEntry(manifest.scripts, name);
+  const command = buildNamedRunCommand(params.call.variant, [params.name]);
+  const namedRun: NamedRun = {
+    context: params.context,
+    project: project.value,
+    command: command,
+    call: params.call,
+  };
+  const scriptName = scriptNameSchema.safeParse(params.name);
+  const scriptCommand = scriptName.success ? findOwnEntry(manifest.scripts, scriptName.data) : null;
 
-  if (scriptCommand !== null)
+  if (scriptName.success && scriptCommand !== null)
   {
     return runProjectScript({
       ...namedRun,
-      script: { name: scriptNameSchema.parse(name), command: scriptCommand },
+      script: { name: scriptName.data, command: scriptCommand },
       options: params.options,
     });
   }
@@ -313,7 +312,7 @@ const runByName = async (params: {
   }
 
   const { programNames, programs } = namePackagePrograms({ manifest: manifest, programs: folderPrograms.value });
-  const programName = programNames.find((candidate) => candidate === name);
+  const programName = programNames.find((candidate) => candidate === params.name);
 
   if (programName !== undefined)
   {
@@ -326,10 +325,7 @@ const runByName = async (params: {
       success: false,
       error: buildRejectedSourcesError({
         ...buildProjectSourcesTexts(command),
-        errors: programs.faults.map((fault) =>
-        {
-          return { crateName: manifest.name, message: fault, place: null };
-        }),
+        errors: listProgramErrors(manifest.name, programs),
       }),
     };
   }
@@ -337,11 +333,11 @@ const runByName = async (params: {
   return {
     success: false,
     error: buildUnknownNameError({
-      wantedName: name,
-      variant: call.variant,
-      scriptNames: Object.keys(manifest.scripts).map((scriptName) => scriptNameSchema.parse(scriptName)),
+      wantedName: params.name,
+      call: params.call,
+      scriptNames: Object.keys(manifest.scripts),
       programNames: programNames,
-      publishedCallText: formatPublishedCall(context, name),
+      publishedCallText: formatPublishedCall(params.context, params.name),
     }),
   };
 };
@@ -361,32 +357,27 @@ export const runCommand: Command<'run', RunResult> = {
       registryOptionWords: listRegistryOptionWords(context),
       programArguments: input.programArguments,
     };
-    const request = parseRunRequest({ positionals: input.positionals, programText: input.options.bin, call: call });
+    const [name] = input.positionals;
 
-    if (!request.success)
+    if (name === undefined)
     {
-      return request;
+      return runChosenProgram({
+        context: context,
+        command: command.value,
+        wantedName: input.options.bin,
+        programArguments: input.programArguments,
+      });
     }
 
-    switch (request.value.kind)
+    if (input.options.bin !== null)
     {
-      case 'named':
-        return runByName({ context: context, name: request.value.name, options: input.options, call: call });
-      case 'own-program':
-        return runChosenProgram({
-          context: context,
-          command: command.value,
-          wantedName: request.value.programText,
-          programArguments: input.programArguments,
-        });
-      case 'default':
-        return runChosenProgram({
-          context: context,
-          command: command.value,
-          wantedName: null,
-          programArguments: input.programArguments,
-        });
+      return {
+        success: false,
+        error: buildNameBesideProgramError({ name: name, programText: input.options.bin, call: call }),
+      };
     }
+
+    return runByName({ context: context, name: name, options: input.options, call: call });
   },
   // Stdout is the one of the script or the program.
   blocks: () => [],

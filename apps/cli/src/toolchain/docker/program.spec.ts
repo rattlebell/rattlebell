@@ -137,7 +137,7 @@ const runSpecProgram = async (path: string): Promise<SpecDockerRun> =>
     stdin: 'closed',
     commandText: 'bell run',
     platform: 'darwin',
-    startProgram: (program) => runForegroundProcess({ ...program, isInterruptShared: true }),
+    startProgram: (program) => runForegroundProcess({ ...program, sharedSignals: ['SIGINT'] }),
     reportPort: (port) =>
     {
       reportedPorts.push(port);

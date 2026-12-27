@@ -12,6 +12,9 @@ export type UnboundedProcessOutcome = Exclude<ChildProcessOutcome, { kind: 'time
 
 const SIGNAL_EXIT_STATUS_BASE = 128;
 
+// The signals that ask a program to end, which it may answer in its own time.
+export const endingSignals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
 const isSignalName = (text: string): text is NodeJS.Signals =>
 {
   return Object.hasOwn(constants.signals, text);
@@ -39,8 +42,8 @@ export const runForegroundProcess = (params: {
   command: string[];
   folderPath: string;
   env: Record<string, string>;
-  // Whether a terminal sends its SIGINT to the group, so the child has it already. Else this process passes it on.
-  isInterruptShared: boolean;
+  // Those the whole group gets without this process, so the child has them already. It passes every other one on.
+  sharedSignals: NodeJS.Signals[];
 }): Promise<UnboundedProcessOutcome> =>
 {
   const [executablePath, ...childArguments] = params.command;
@@ -71,9 +74,9 @@ export const runForegroundProcess = (params: {
 
     const child = start.child;
 
-    const stopForwardingSignals = forwardProcessSignals(['SIGINT', 'SIGTERM', 'SIGHUP'], (signal) =>
+    const stopForwardingSignals = forwardProcessSignals(endingSignals, (signal) =>
     {
-      if (signal !== 'SIGINT' || !params.isInterruptShared)
+      if (!params.sharedSignals.includes(signal))
       {
         child.kill(signal);
       }

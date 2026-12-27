@@ -225,6 +225,11 @@ export const listSpecNoticeTexts = (events: CommandEvent[]): string[] =>
   return events.flatMap((event) => event.kind === 'notice' ? [event.text] : []);
 };
 
+export const listSpecProgramLines = (events: CommandEvent[]): string[] =>
+{
+  return events.flatMap((event) => event.kind === 'program-output' ? [event.line] : []);
+};
+
 // The number of writes to the terminal, through console or the streams of the process, while run runs.
 export const countTerminalWrites = async (run: () => Promise<unknown>): Promise<number> =>
 {

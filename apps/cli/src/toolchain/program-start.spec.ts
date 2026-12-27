@@ -4,10 +4,13 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import type { CommandEvent } from '../command.ts';
+import type { RunningScript } from '../resolve/running-scripts.ts';
+
+import { scriptNameSchema } from '@rattlebell/contract/names';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { runHostProcess } from './program-start.ts';
+import { listSharedSignals, runHostProcess } from './program-start.ts';
 
 const specEnv = { PATH: '/usr/bin:/bin' };
 
@@ -15,6 +18,30 @@ const refuseSpecEvent = (event: CommandEvent): never =>
 {
   throw new Error(`Nothing is reported here, and got ${event.kind}.`);
 };
+
+describe('listSharedSignals', () =>
+{
+  const groupScript: RunningScript = {
+    projectFolderPath: '/work/app',
+    name: scriptNameSchema.parse('dev'),
+    isGroupSignaled: true,
+  };
+  const terminalScript: RunningScript = { ...groupScript, isGroupSignaled: false };
+
+  it.each<{ title: string; isInterruptShared: boolean; scripts: RunningScript[]; signals: NodeJS.Signals[]; }>([
+    { title: 'none away from a terminal', isInterruptShared: false, scripts: [], signals: [] },
+    { title: 'SIGINT at a terminal', isInterruptShared: true, scripts: [terminalScript], signals: ['SIGINT'] },
+    {
+      title: 'every one below a script that is signaled as a group, however deep',
+      isInterruptShared: false,
+      scripts: [groupScript, terminalScript],
+      signals: ['SIGINT', 'SIGTERM', 'SIGHUP'],
+    },
+  ])('answers $title', (testCase) =>
+  {
+    expect(listSharedSignals(testCase.isInterruptShared, testCase.scripts)).toEqual(testCase.signals);
+  });
+});
 
 describe('runHostProcess', () =>
 {
@@ -24,6 +51,7 @@ describe('runHostProcess', () =>
 
     const end = await runHostProcess({
       context: {
+        env: {},
         programTerminal: null,
         report: (event) =>
         {
@@ -47,6 +75,7 @@ describe('runHostProcess', () =>
 
     const end = await runHostProcess({
       context: {
+        env: {},
         programTerminal: {
           isInteractive: false,
           isInterruptShared: false,
@@ -75,7 +104,7 @@ describe('runHostProcess', () =>
   it('answers host-unsupported with the fix it is given where the system starts nothing', async () =>
   {
     const end = await runHostProcess({
-      context: { programTerminal: null, report: refuseSpecEvent },
+      context: { env: {}, programTerminal: null, report: refuseSpecEvent },
       command: ['/nowhere/program', 'secret'],
       folderPath: await createTemporaryFolder(),
       env: specEnv,

@@ -11,7 +11,7 @@ import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { scriptNameSchema } from '@rattlebell/contract/names';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildFakeRegistrySpecContext } from '../testing/command-context.ts';
+import { buildFakeRegistrySpecContext, listSpecProgramLines } from '../testing/command-context.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { runScript } from './script-run.ts';
 
@@ -32,7 +32,9 @@ const runSpecScript = async (params: {
 }): Promise<SpecScriptRun> =>
 {
   const projectFolderPath = params.projectFolderPath ?? await createTemporaryFolder();
-  const runningScripts = [{ projectFolderPath: projectFolderPath, name: scriptNameSchema.parse('dev') }];
+  const runningScripts: RunningScript[] = [
+    { projectFolderPath: projectFolderPath, name: scriptNameSchema.parse('dev'), isGroupSignaled: true },
+  ];
   const { context, reportedEvents } = buildFakeRegistrySpecContext({
     env: { PATH: '/usr/bin:/bin', ...params.env },
     registryUrl: params.registryUrl ?? DEFAULT_REGISTRY_URL,
@@ -48,7 +50,7 @@ const runSpecScript = async (params: {
 
   return {
     end: end,
-    lines: reportedEvents.flatMap((event) => event.kind === 'program-output' ? [event.line] : []),
+    lines: listSpecProgramLines(reportedEvents),
     runningScripts: runningScripts,
   };
 };
@@ -65,6 +67,17 @@ describe('runScript', () =>
     });
 
     expect(lines).toEqual(['first', ...programArguments.map((argument) => `<${argument}>`)]);
+  });
+
+  it('starts with more arguments than Linux takes as one text', async () =>
+  {
+    const { end, lines } = await runSpecScript({
+      command: `/bin/sh -c 'echo $#' sh`,
+      programArguments: Array.from({ length: 4000 }, () => 'a'.repeat(40)),
+    });
+
+    expect(getSpecValue(end)).toEqual({ kind: 'exited', exitCode: 0 });
+    expect(lines).toEqual(['4000']);
   });
 
   it('answers the end of the command', async () =>

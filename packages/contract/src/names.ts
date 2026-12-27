@@ -170,12 +170,13 @@ export const listSortedPackageNames = (record: Record<PackageName, unknown>): Pa
 };
 
 // A parsed record inherits Object.prototype, and a package or a script may be named constructor: only an own key is an
-// entry.
-export const findOwnEntry = <TKey extends string, TValue>(record: Record<TKey, TValue>, key: string): TValue | null =>
+// entry. The record alone decides the brand of the key.
+export const findOwnEntry = <TKey extends string, TValue>(
+  record: Record<TKey, TValue>,
+  key: NoInfer<TKey>,
+): TValue | null =>
 {
-  const entries: Partial<Record<string, TValue>> = record;
-
-  return Object.hasOwn(entries, key) ? (entries[key] ?? null) : null;
+  return Object.hasOwn(record, key) ? (record[key] ?? null) : null;
 };
 
 // The base itself, else the first of base_1, base_2, … that no taken name bears.

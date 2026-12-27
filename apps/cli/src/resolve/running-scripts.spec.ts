@@ -8,25 +8,33 @@ import { findScriptChainError, formatRunningScripts, parseRunningScripts } from 
 
 const buildSpecScript = (name: string, projectFolderPath: string = '/work/app'): RunningScript =>
 {
-  return { projectFolderPath: projectFolderPath, name: scriptNameSchema.parse(name) };
+  return { projectFolderPath: projectFolderPath, name: scriptNameSchema.parse(name), isGroupSignaled: false };
 };
 
 describe('parseRunningScripts', () =>
 {
   it('answers the scripts formatRunningScripts wrote, in their order', () =>
   {
-    const scripts = [buildSpecScript('dev'), buildSpecScript('docs:build', '/work/a "b"')];
+    const scripts = [
+      { ...buildSpecScript('dev'), isGroupSignaled: true },
+      buildSpecScript('docs:build', '/work/a "b"'),
+    ];
 
     expect(parseRunningScripts(formatRunningScripts(scripts))).toEqual(scripts);
   });
 
-  it.each([null, '', 'dev', '{}', '["dev"]', '[{"projectFolderPath":"/work/app","name":"-x"}]'])(
-    'takes %j for no script',
-    (text) =>
-    {
-      expect(parseRunningScripts(text)).toEqual([]);
-    },
-  );
+  it.each([
+    null,
+    '',
+    'dev',
+    '{}',
+    '["dev"]',
+    '[{"projectFolderPath":"/work/app","name":"dev"}]',
+    '[{"projectFolderPath":"/work/app","name":"-x","isGroupSignaled":false}]',
+  ])('takes %j for no script', (text) =>
+  {
+    expect(parseRunningScripts(text)).toEqual([]);
+  });
 });
 
 describe('findScriptChainError', () =>

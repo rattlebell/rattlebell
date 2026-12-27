@@ -12,9 +12,7 @@ import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
-import { loadInstalledCrates } from '../lib/crate-manifests.ts';
 import { buildNamedRunCommand } from '../resolve/build-command.ts';
-import { buildInstalledProofProject } from '../resolve/proof-project.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecPerson,
@@ -345,24 +343,17 @@ describe('openBuildRun', () =>
 
 describe('openStoredBuildRun', () =>
 {
-  const openSpecStoredRun = async (
+  const openSpecStoredRun = (
     project: SpecCompilerProject,
     target: CompilerTarget = 'x86_64-linux',
   ): SpecBuildRun =>
   {
     const command = buildNamedRunCommand({ mode: 'development', target: target }, ['serve']);
-    const installed = getSpecValue(await loadInstalledCrates(project.projectFolderPath, command.text));
 
-    return openStoredBuildRun({
-      context: project.context,
-      commandText: command.text,
-      target: target,
-      files: installed,
-      proofProject: getSpecValue(buildInstalledProofProject(installed, command.text)),
-    });
+    return openStoredBuildRun({ context: project.context, commandText: command.text, target: target });
   };
 
-  it('opens the run of the crates it is given with the build of the store', async () =>
+  it('opens the run of the project with the build of the store', async () =>
   {
     const project = await setUp();
 
@@ -412,9 +403,11 @@ describe('openStoredBuildRun', () =>
     expect(project.proofSystem.starts).toEqual([]);
   });
 
-  it('refuses a target this machine does not run', async () =>
+  it('refuses a target this machine does not run before it asks for an install', async () =>
   {
-    const error = getSpecError(await openSpecStoredRun(await setUp(), 'aarch64-darwin'));
+    const project = await setUp({ lockfile: { formatVersion: 2, packages: {}, toolchain: specLockedRelease } });
+
+    const error = getSpecError(await openSpecStoredRun(project, 'aarch64-darwin'));
 
     expect(error.code).toBe('host-unsupported');
     expect(error.message).toContain('bell run --target aarch64-darwin serve runs on a Mac');

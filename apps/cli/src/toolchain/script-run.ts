@@ -5,7 +5,6 @@ import type { CommandContext } from '../command.ts';
 import type { RunningScript } from '../resolve/running-scripts.ts';
 
 import { listRegistryOptionWords } from '../lib/registry.ts';
-import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { formatRunningScripts, RUNNING_SCRIPTS_VARIABLE } from '../resolve/running-scripts.ts';
 import { runHostProcess } from './program-start.ts';
 
@@ -46,11 +45,14 @@ export const runScript = (params: {
   runningScripts: RunningScript[];
 }): Promise<BellResult<UnboundedProcessEnd>> =>
 {
-  const commandLine = [params.command, ...params.programArguments.map(quotePosixShellText)].join(' ');
+  // Linux takes no single argument above 128 KiB, so the arguments stay out of the text of the command.
+  const shellArguments = params.programArguments.length === 0
+    ? [params.command]
+    : [`${params.command} "$@"`, SHELL_PATH, ...params.programArguments];
 
   return runHostProcess({
     context: params.context,
-    command: [SHELL_PATH, '-c', commandLine],
+    command: [SHELL_PATH, '-c', ...shellArguments],
     folderPath: params.projectFolderPath,
     env: buildScriptEnv(params.context, params.runningScripts),
     refusedFix:
