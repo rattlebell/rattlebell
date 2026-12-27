@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { symlink, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { loadSpecProgram, OWN_UID, programBytes } from '../src/proved-program.fixtures.ts';
+import { loadSpecProgram, ownUid, programBytes } from '../src/proved-program.fixtures.ts';
 import { buildReportedProgram, runSpecCheck } from '../src/run-platform-check.fixtures.ts';
 
 // What the runner promises of each check, on any machine and without root. A name goes into the recipe, so a case that
@@ -61,7 +61,7 @@ export const runnerCases: Record<string, () => Promise<void>> = {
   // Such as one of root behind a link in the place of its folder.
   'no-file-of-another-owner-is-taken-for-a-program': async () =>
   {
-    const loaded = await loadSpecProgram((filePath) => writeFile(filePath, programBytes), OWN_UID + 1);
+    const loaded = await loadSpecProgram((filePath) => writeFile(filePath, programBytes), ownUid + 1);
 
     assert.deepEqual(loaded, { success: false, error: 'its file belongs to another user' });
   },

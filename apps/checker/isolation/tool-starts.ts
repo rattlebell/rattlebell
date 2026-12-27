@@ -3,10 +3,10 @@ import type { StartTool } from '@rattlebell/proof-system/cargo-rattle';
 
 import type { ToolStart, ToolStartFile } from './recipe.ts';
 
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { createTemporaryFolder } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { createAcceptedRuns } from '@rattlebell/proof-system/accepted-runs.fixtures';
@@ -46,8 +46,6 @@ const loadHandedFiles = async (
   return files.toSorted((left, right) => compareCodeUnits(left.path, right.path));
 };
 
-const recordedOptionNames = ['command', 'folderPath', 'env'];
-
 // The timeout follows the clock and decides only whether a check ends undecided; onLine takes what the tool prints.
 const leftOutOptionNames = ['timeout', 'onLine'];
 
@@ -57,10 +55,8 @@ const buildToolStart = async (params: {
   replaceFolderPaths: ReplaceFolderPaths;
 }): Promise<ToolStart> =>
 {
-  const unknownOptionNames = Object.keys(params.start).filter((name) =>
-  {
-    return !recordedOptionNames.includes(name) && !leftOutOptionNames.includes(name);
-  });
+  const { command, folderPath, env, ...otherOptions } = params.start;
+  const unknownOptionNames = Object.keys(otherOptions).filter((name) => !leftOutOptionNames.includes(name));
 
   if (unknownOptionNames.length > 0)
   {
@@ -69,13 +65,13 @@ const buildToolStart = async (params: {
     );
   }
 
-  const variables = Object.entries(params.start.env)
+  const variables = Object.entries(env)
     .map(([name, value]): [string, string] => [name, params.replaceFolderPaths(value)])
     .toSorted(([leftName], [rightName]) => compareCodeUnits(leftName, rightName));
 
   return {
-    command: params.start.command.map(params.replaceFolderPaths),
-    folderPath: params.replaceFolderPaths(params.start.folderPath),
+    command: command.map(params.replaceFolderPaths),
+    folderPath: params.replaceFolderPaths(folderPath),
     env: Object.fromEntries(variables),
     files: await loadHandedFiles(params.proofFolderPath, params.replaceFolderPaths),
   };
@@ -142,23 +138,16 @@ const recordAcceptedRun = async (acceptedRun: AcceptedRun, folderPath: string): 
 };
 
 // Every start of the tool the checker makes over the accepted samples of the proof system, in their order. It runs
-// within a test, which removes the folder of the toolchain.
+// within a test, which removes the temporary folders.
 export const recordToolStarts = async (): Promise<ToolStart[]> =>
 {
   const toolStarts: ToolStart[] = [];
 
   for (const acceptedRun of await createAcceptedRuns())
   {
-    const folderPath = await mkdtemp(join(tmpdir(), 'rattlebell-recipe-'));
+    const folderPath = await createTemporaryFolder();
 
-    try
-    {
-      toolStarts.push(...await recordAcceptedRun(acceptedRun, folderPath));
-    }
-    finally
-    {
-      await rm(folderPath, { recursive: true, force: true });
-    }
+    toolStarts.push(...await recordAcceptedRun(acceptedRun, folderPath));
   }
 
   return toolStarts;

@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { acceptedAnswer, checkIdentity, parserName, textName } from './checked-packages.fixtures.ts';
 import {
   buildReportedProgram,
-  COMPILER_KEY,
+  compilerKey,
   runningCheck,
   runSpecCheck,
   STARTED_AT_MS,
@@ -293,7 +293,7 @@ describe('runPlatformCheck', () =>
       answer: buildJsonAnswer(200, {
         toolchains: [{ ...listedToolchain, archives: { ...listedToolchain.archives, proofKit: null } }],
       }),
-      reason: `the registry lists no toolchain with a proof kit for ${COMPILER_KEY}`,
+      reason: `the registry lists no toolchain with a proof kit for ${compilerKey}`,
     },
   ])('saves nothing where the registry $title, since no answer has a provenance', async (testCase) =>
   {

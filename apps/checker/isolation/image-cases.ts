@@ -118,7 +118,7 @@ const holdOwnIds = async (user: CheckerUser): Promise<void> =>
 
 const holdEnvironmentOfRoot = async (user: CheckerUser): Promise<void> =>
 {
-  // The control: the user reads an environment of its own this way, so the refusal below is the boundary and nothing else.
+  // The control: the user reads its own environment this way, so the refusal below is the boundary and nothing else.
   await loadCommandLines(user, ['/bin/cat', '/proc/self/environ']);
 
   for (const processId of [1, process.pid])
@@ -158,7 +158,6 @@ const holdNoSetuidBinary = async (): Promise<void> =>
 const holdRootFilesUnchangeable = async (user: CheckerUser): Promise<void> =>
 {
   const toolchainFolderPath = getReadyFolderPath(await prepareSpecToolchain(TOOLCHAINS_FOLDER_PATH));
-
   const ownedFilePath = join(toolchainFolderPath, 'owned-by-checker');
 
   try
