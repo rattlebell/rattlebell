@@ -220,7 +220,8 @@ export const findAvx2Fault = (cpuInfoText: string | null, commandText: CompilerC
   };
 };
 
-// Which published programs this machine runs. No container takes part, so an x86-64 one on another machine is no way.
+// Which published programs this machine runs. bell starts them without a container, so a machine that could run an x86-64
+// one in Docker alone runs none.
 export const findProgramMachine = (host: CompilerHost, cpuInfoText: string | null): ProgramMachine =>
 {
   if (isNativeCompilerHost(host))
