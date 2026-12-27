@@ -330,6 +330,63 @@ echo "${run.mode} $1"`,
     expect(error.message).toContain('the folder "bins/serve" holds no regular file at src/main.rt');
   });
 
+  it.each([
+    {
+      title: 'a name no program has',
+      machine: {},
+      root: 'src/main.rt',
+      programFiles: ['bins/serve/src/main.rt'],
+      options: { release: true, bin: 'server', target: null },
+      message: 'app has no program "server". It has app, serve.',
+      fix: 'Name one of them, such as `bell run --release --bin app`.',
+    },
+    {
+      title: 'several programs of which none is named like the project',
+      machine: {},
+      root: 'src/lib.rt',
+      programFiles: ['bins/migrate/src/main.rt', 'bins/serve/src/main.rt'],
+      options: { release: true, bin: null, target: null },
+      message: 'app has several programs, and none is named like it: migrate, serve.',
+      fix: 'Name the one to run, such as `bell run --release --bin migrate`.',
+    },
+    {
+      title: 'several programs for a Mac',
+      machine: { lockfile: specAppMacLockfile, host: SPEC_MAC_HOST },
+      root: 'src/lib.rt',
+      programFiles: ['bins/migrate/src/main.rt', 'bins/serve/src/main.rt'],
+      options: { release: false, bin: null, target: 'aarch64-darwin' },
+      message: 'app has several programs, and none is named like it: migrate, serve.',
+      fix: 'Name the one to run, such as `bell run --target aarch64-darwin --bin migrate`.',
+    },
+    {
+      title: 'a library for a Mac',
+      machine: { lockfile: specAppMacLockfile, host: SPEC_MAC_HOST },
+      root: 'src/lib.rt',
+      programFiles: [],
+      options: { release: true, bin: null, target: 'aarch64-darwin' },
+      message: 'app is a library, so there is no program to run.',
+      fix:
+        'Run `bell build --release --target aarch64-darwin` to compile the library, or `bell run --release --target aarch64-darwin` in a project that has a program: at its root, such as src/main.rt, or beside it, such as bins/serve/src/main.rt.',
+    },
+  ])('names the command as it was called in the fix for $title', async (testCase) =>
+  {
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({}),
+      projectManifest: buildSpecCrateManifest({
+        name: 'app',
+        root: testCase.root,
+        dependencies: { geometry: '^1.0.0' },
+        rattle: specAppManifest.rattle ?? null,
+      }),
+      ...testCase.machine,
+    });
+
+    await writeSpecPrograms(project.projectFolderPath, testCase.programFiles);
+
+    expect(getSpecError(await runCommand.run({ options: testCase.options, positionals: [] }, project.context)))
+      .toEqual({ code: 'invalid-request', message: testCase.message, fix: testCase.fix });
+  });
+
   it('refuses a project whose root is a library before it builds', async () =>
   {
     const proofSystem = createSpecProofSystem({});

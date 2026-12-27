@@ -52,12 +52,7 @@ import {
   loadNewestPin,
   loadToolchainEntry,
 } from './toolchain-entry.ts';
-import {
-  buildChangedProjectError,
-  buildUnconfirmedStepError,
-  formatUnconfirmingAnswer,
-  isYesAnswer,
-} from './unconfirmed-step.ts';
+import { buildChangedProjectError, confirmStep, isYesAnswer } from './unconfirmed-step.ts';
 
 const INSTALL_USAGE = 'bell toolchain install [<pin>]';
 
@@ -380,15 +375,6 @@ const formatInstallCommand = (wanted: WantedToolchain): string =>
   return `bell toolchain install${formatTargetOption(wanted.installed.compiler.target)} ${wanted.pin}`;
 };
 
-const buildPinChangeDeclinedError = (wanted: WantedToolchain, answer: string | null): BellError =>
-{
-  return buildUnconfirmedStepError({
-    step: `the change of the pin to ${wanted.pin}`,
-    cause: formatUnconfirmingAnswer(answer, 'yes'),
-    confirmation: `Run \`${formatInstallCommand(wanted)}\` again at a terminal and answer the question with y.`,
-  });
-};
-
 // Shows what the change of the pin leaves unproved, and lets a person at a terminal stop it.
 const reviewPinChange = async (params: {
   context: CommandContext;
@@ -413,14 +399,16 @@ const reviewPinChange = async (params: {
     return { success: true, value: report };
   }
 
-  const answer = await params.context.askPerson(buildPinChangeQuestion(report, params.wanted));
+  const confirmed = await confirmStep({
+    askPerson: params.context.askPerson,
+    question: buildPinChangeQuestion(report, params.wanted),
+    isConfirming: isYesAnswer,
+    expectedAnswer: 'yes',
+    step: `the change of the pin to ${params.wanted.pin}`,
+    confirmation: `Run \`${formatInstallCommand(params.wanted)}\` again at a terminal and answer the question with y.`,
+  });
 
-  if (answer === null || !isYesAnswer(answer))
-  {
-    return { success: false, error: buildPinChangeDeclinedError(params.wanted, answer) };
-  }
-
-  return { success: true, value: report };
+  return confirmed.success ? { success: true, value: report } : confirmed;
 };
 
 const buildFrozenError = (message: string, target: CompilerTarget): BellError =>

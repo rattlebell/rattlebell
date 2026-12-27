@@ -16,7 +16,6 @@ import { buildSpecPerson } from '../testing/command-context.ts';
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
-  buildSpecIntegrity,
   buildSpecLockfile,
   buildSpecManifest,
   buildSpecPinnedLockfile,
@@ -28,6 +27,7 @@ import {
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
+  buildSpecIntegrity,
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
   specAcceptedElsewhere,

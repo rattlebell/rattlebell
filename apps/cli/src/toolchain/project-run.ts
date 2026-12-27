@@ -50,11 +50,19 @@ type TargetedRunParams = RunParams & {
 };
 
 // What a command calls the proof system with, beside the work folder and the timeout, which are its own.
-type OpenedRun<TToolchain extends InstalledToolchain> = {
-  project: Project;
+export type CompilerRun<TToolchain extends InstalledToolchain> = {
   proofSystem: ProofSystem;
   // The fields every run of the command shares.
   run: Pick<ProjectRun, 'reportLine'> & { project: ProofProject; toolchain: TToolchain; };
+};
+
+type InstallToolchain<TToolchain extends InstalledToolchain> = (
+  install: ToolchainInstallParams,
+) => Promise<BellResult<{ toolchain: TToolchain; }>>;
+
+// The run of a command on an installed project.
+type OpenedRun<TToolchain extends InstalledToolchain> = CompilerRun<TToolchain> & {
+  project: Project;
   // For the program a build leaves.
   programRoute: ProgramRoute;
 };
@@ -165,7 +173,11 @@ const loadCompilerRoute = async (
 {
   if (params.target === 'aarch64-darwin')
   {
-    return pythonToMacRoute(await params.context.host.loadPythonProbe(), params.commandText);
+    return pythonToMacRoute({
+      python: await params.context.host.loadPythonProbe(),
+      commandText: params.commandText,
+      otherWayText: 'Without --target, `bell` builds for x86-64 Linux in Docker and needs no Python.',
+    });
   }
 
   const isNative = isNativeCompilerHost(params.context.host);
@@ -270,12 +282,49 @@ const reportHeldLinesOnFailure = (proofSystem: ProofSystem, reportHeldLines: () 
   };
 };
 
+// Installs the toolchain and readies the proof system on a route that was settled before. It asks for no project of the
+// user: the crates may come from anywhere.
+export const openCompilerRun = async <TToolchain extends InstalledToolchain>(
+  params: RunParams & {
+    route: CompilerRoute;
+    toolchain: LockedCompilerToolchain;
+    project: ProofProject;
+    installToolchain: InstallToolchain<TToolchain>;
+  },
+): Promise<BellResult<CompilerRun<TToolchain>>> =>
+{
+  const install = await params.installToolchain({
+    compilers: params.context.compilers,
+    registry: params.context.registry,
+    report: params.context.report,
+    toolchain: params.toolchain,
+  });
+
+  if (!install.success)
+  {
+    return install;
+  }
+
+  const output = createCompilerOutput(params.context);
+  const proofSystem = params.context.buildProofSystem({ route: params.route, commandText: params.commandText });
+
+  return {
+    success: true,
+    value: {
+      proofSystem: reportHeldLinesOnFailure(proofSystem, output.reportHeldLines),
+      run: {
+        project: params.project,
+        toolchain: install.value.toolchain,
+        reportLine: output.reportLine,
+      },
+    },
+  };
+};
+
 // One order for every command that runs the compiler, so the same fault comes first in each, and nothing is downloaded
 // before every refusal the project and the machine decide alone.
 const openRun = async <TToolchain extends InstalledToolchain>(
-  params: TargetedRunParams & {
-    installToolchain: (install: ToolchainInstallParams) => Promise<BellResult<{ toolchain: TToolchain; }>>;
-  },
+  params: TargetedRunParams & { installToolchain: InstallToolchain<TToolchain>; },
 ): Promise<BellResult<OpenedRun<TToolchain>>> =>
 {
   // Before the project, since nothing in it helps a machine that is no Mac.
@@ -317,31 +366,25 @@ const openRun = async <TToolchain extends InstalledToolchain>(
     return route;
   }
 
-  const install = await params.installToolchain({
-    compilers: params.context.compilers,
-    registry: params.context.registry,
-    report: params.context.report,
+  const compilerRun = await openCompilerRun({
+    context: params.context,
+    commandText: params.commandText,
+    route: route.value,
     toolchain: locked.value,
+    project: proofProject.value,
+    installToolchain: params.installToolchain,
   });
 
-  if (!install.success)
+  if (!compilerRun.success)
   {
-    return install;
+    return compilerRun;
   }
-
-  const output = createCompilerOutput(params.context);
-  const proofSystem = params.context.buildProofSystem({ route: route.value, commandText: params.commandText });
 
   return {
     success: true,
     value: {
+      ...compilerRun.value,
       project: project,
-      proofSystem: reportHeldLinesOnFailure(proofSystem, output.reportHeldLines),
-      run: {
-        project: proofProject.value,
-        toolchain: install.value.toolchain,
-        reportLine: output.reportLine,
-      },
       programRoute: compilerRouteToProgramRoute(route.value, params.context.host),
     },
   };

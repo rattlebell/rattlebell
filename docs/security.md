@@ -61,6 +61,16 @@ So for a package you do not trust:
 - Build and prove it in Docker or on a machine you can throw away, with nothing on it you would miss. On x86-64 Linux with Python 3.11 or later, `bell` never chooses Docker by itself: run `bell` itself in a container you start, or in a virtual machine. On a Mac, leave out `--target`.
 - Take the answer of `bell check` as what the proof says of honest sources, not as a judgment on a package written to deceive.
 
+## Running a published program
+
+It protects against a program that is not the one the platform proved, and against running code of others without knowing it.
+
+[bell x](/docs/published-programs) starts a program of a published package with the rights of your user. The registry makes the file itself, in the proof of the version, so nobody can upload one. `bell` stops a download that grows past the listed size, compares its SHA-256 with the one the registry lists before the file can be executed, and compares it again before each start; a file that differs fails with `integrity-mismatch`.
+
+`bell x` takes only versions `bell install` would take, with the minimum release age of 72 hours, and asks before it downloads the program of a version for the first time. Without a person at a terminal it stops, unless the call holds `--yes`.
+
+The proof says that the program has no undefined behaviour. It does not say that the program does what you want: a proved program can still crash, delete your files, or send them away. On a Mac with Apple silicon, `bell x` builds the program from its source with the rights of your user, and such a program is tested, not proved. See [What "proved" says](/docs/published-programs#what-proved-says).
+
 ## The files of a package
 
 It protects against a binary or a script hidden in a package, and against an archive that writes outside its folder.

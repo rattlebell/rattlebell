@@ -8,6 +8,7 @@ import type { Version } from '@rattlebell/contract/versions';
 import type { MissingCombination } from '@rattlebell/resolver/search';
 
 import { formatCompilerText } from '@rattlebell/contract/compilers';
+import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS } from '@rattlebell/contract/limits';
 import { findDependencyList } from '@rattlebell/contract/manifest';
 import {
   findPackageEntry,
@@ -20,9 +21,11 @@ import {
   isVersionResolvable,
   listCountingCombinations,
 } from '@rattlebell/contract/package-document';
+import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
 import { formatRemainingTime } from '../lib/format-remaining-time.ts';
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
+import { quoteForeignText } from './foreign-text.ts';
 
 type VersionRefusalYanked = {
   kind: 'yanked';
@@ -83,6 +86,9 @@ export type UnavailableVersionRefusal = VersionRefusalNotListed | VersionRefusal
 // Why a published version that satisfies the ranges is no candidate.
 export type CandidateRefusal = AcceptanceRefusal | VersionRefusalYanked | VersionRefusalTooYoung;
 
+// What holds back a version of an accepted combination.
+export type CombinedVersionRefusal = CandidateRefusal | UnavailableVersionRefusal;
+
 // What holds back a version whose platform state is accepted. The holder of a missing combination can be the version
 // itself or another package of the graph.
 export type CombinationRefusal = VersionRefusalCombinationsUnlisted | MissingCombination;
@@ -98,18 +104,64 @@ export type RefusedVersion<TRefusal extends VersionRefusal> = {
   reason: TRefusal;
 };
 
+type HeldBackVersionsYanked = {
+  kind: 'yanked';
+  versions: PackageVersion[];
+};
+
+type HeldBackVersionsNotAccepted = {
+  kind: 'not-accepted';
+  // Without the yanked ones among them.
+  versions: RefusedVersion<AcceptanceRefusal>[];
+};
+
+type HeldBackVersionsTooYoung = {
+  kind: 'too-young';
+  // Every one of them, at least one of them too young.
+  versions: RefusedVersion<CandidateRefusal>[];
+};
+
+// Versions of a package of which none is a candidate, by the refusal that counts for all of them.
+export type HeldBackVersions = HeldBackVersionsYanked | HeldBackVersionsNotAccepted | HeldBackVersionsTooYoung;
+
+export type ReleaseAgeSettings = Pick<ProjectManifest, 'minimumReleaseAgeHours' | 'minimumReleaseAgeExclude'>;
+
+// What the root says of the versions below it.
+export type SearchRoot = ManifestDependencyLists & ReleaseAgeSettings & Pick<ProjectManifest, 'overrides'>;
+
 // What decides whether a version is a candidate, beside its entry in the document of its package.
 export type CandidateContext = {
-  root: ProjectManifest;
+  root: SearchRoot;
   // The one the project locks, whose answer counts first; null for a project without a pin.
   compiler: CompilerIdentity | null;
   now: Date;
   locked: LockfileFormat2 | null;
 };
 
-export type ReleaseAgeSettings = Pick<ProjectManifest, 'minimumReleaseAgeHours' | 'minimumReleaseAgeExclude'>;
+// Those of a project that sets none, and of a command outside a project.
+export const defaultReleaseAgeSettings: ReleaseAgeSettings = {
+  minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
+  minimumReleaseAgeExclude: [],
+};
+
+// For a package that no project asks for.
+export const projectlessRoot: SearchRoot = {
+  dependencies: {},
+  unsafeDependencies: {},
+  failedProofDependencies: {},
+  overrides: {},
+  ...defaultReleaseAgeSettings,
+};
+
+export const buildProjectlessContext = (now: Date): CandidateContext =>
+{
+  return { root: projectlessRoot, compiler: null, now: now, locked: null };
+};
 
 const MILLISECONDS_PER_HOUR = 3_600_000;
+
+// How many versions, or packages at a version, an error lists.
+const LISTED_VERSION_MAX_COUNT = 5;
 
 // How much of a missing combination a text names, so it stays readable whatever the registry lists.
 const COMBINATION_MAX_COUNT = 5;
@@ -326,6 +378,12 @@ export const formatLimitedList = (params: {
   return restCount > 0 ? `${listText}, and ${restCount} more` : listText;
 };
 
+// Each text is a version, with what an error says of it.
+export const formatVersionList = (texts: string[]): string =>
+{
+  return formatLimitedList({ texts: texts, limit: LISTED_VERSION_MAX_COUNT, separator: ', ' });
+};
+
 const formatCombination = (combination: DependencyCombination): string =>
 {
   return formatLimitedList({
@@ -423,6 +481,19 @@ export const formatRefusedVersions = (versions: RefusedVersion<VersionRefusal>[]
   return versions.map(formatRefusedVersion).join(', ');
 };
 
+// Follows a version or its state with a leading space; empty for a version that is not yanked.
+export const formatYankNote = (version: PackageVersion): string =>
+{
+  return version.yank === null ? '' : ` (${quoteForeignText(version.yank.message)})`;
+};
+
+export const formatYankedVersions = (versions: PackageVersion[]): string =>
+{
+  return formatVersionList(
+    sortVersionsNewestFirst(versions).map((version) => `${version.version}${formatYankNote(version)}`),
+  );
+};
+
 // null for a version the document does not list.
 export const findListedVersion = (document: PackageDocument, version: Version): PackageVersion | null =>
 {
@@ -474,6 +545,64 @@ export const findCandidateRefusal = (params: {
     ...wait,
     acceptanceRefusal: findAcceptanceRefusal(params.version, params.context.compiler),
   };
+};
+
+// Why a version the platform accepted a package with stands in no new graph; the lock lifts its own yank here as it does
+// for a candidate.
+export const findCombinedVersionRefusal = (params: {
+  context: CandidateContext;
+  name: PackageName;
+  document: PackageDocument;
+  version: Version;
+}): CombinedVersionRefusal | null =>
+{
+  const indexed = findListedVersion(params.document, params.version);
+  const unavailableRefusal = findUnavailableVersionRefusal(indexed);
+
+  if (indexed === null || unavailableRefusal !== null)
+  {
+    return unavailableRefusal;
+  }
+
+  return findCandidateRefusal({ context: params.context, name: params.name, version: indexed });
+};
+
+// Which refusal counts where every one of the versions, never an empty list, is held back; null when one is a candidate.
+// A yank counts before the platform only where it holds back all of them, and the release age wherever it holds back
+// one, since waiting is then enough.
+export const judgeHeldBackVersions = (
+  versions: PackageVersion[],
+  findRefusal: (version: PackageVersion) => CandidateRefusal | null,
+): HeldBackVersions | null =>
+{
+  const refused: RefusedVersion<CandidateRefusal>[] = [];
+  const unaccepted: RefusedVersion<AcceptanceRefusal>[] = [];
+
+  for (const version of versions)
+  {
+    const refusal = findRefusal(version);
+
+    if (refusal === null)
+    {
+      return null;
+    }
+
+    refused.push({ version: version.version, reason: refusal });
+
+    if (refusal.kind !== 'yanked' && refusal.kind !== 'too-young')
+    {
+      unaccepted.push({ version: version.version, reason: refusal });
+    }
+  }
+
+  if (refused.some(({ reason }) => reason.kind === 'too-young'))
+  {
+    return { kind: 'too-young', versions: refused };
+  }
+
+  return unaccepted.length === 0
+    ? { kind: 'yanked', versions: versions }
+    : { kind: 'not-accepted', versions: unaccepted };
 };
 
 export const listCandidateVersions = (params: {

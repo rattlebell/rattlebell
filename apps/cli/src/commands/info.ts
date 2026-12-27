@@ -18,7 +18,7 @@ import { formatNumber } from '../lib/format-number.ts';
 import { parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildNote } from '../output/blocks.ts';
-import { findReleaseAgeWait, formatReleaseAgeWait } from '../resolve/version-refusals.ts';
+import { defaultReleaseAgeSettings, findReleaseAgeWait, formatReleaseAgeWait } from '../resolve/version-refusals.ts';
 
 export type InfoResult = {
   document: PackageDocument;
@@ -132,11 +132,6 @@ const buildVersionTable = (result: InfoResult, reader: OutputReader): Block =>
   });
 
   return { kind: 'table', header: VERSION_COLUMNS, rows: rows };
-};
-
-const defaultReleaseAgeSettings: ReleaseAgeSettings = {
-  minimumReleaseAgeHours: MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
-  minimumReleaseAgeExclude: [],
 };
 
 // Those of the project around the command. bell info answers outside a project too, and says when it cannot read one.

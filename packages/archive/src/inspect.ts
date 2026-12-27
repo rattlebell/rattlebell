@@ -5,9 +5,7 @@ import type { PublishedManifest } from '@rattlebell/contract/manifest';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import { toErrorMessage } from './error-message.ts';
 import type { StreamIntegrity } from './integrity.ts';
-import { buildStreamIntegrityHasher } from './integrity.ts';
 import type { ArchiveEntry, ArchiveEntrySiblingLink, ArchiveLedger, ArchiveRules } from './rules.ts';
 import {
   admitArchiveEntry,
@@ -20,6 +18,7 @@ import {
   packageArchiveRules,
   parsePublishedManifestText,
 } from './rules.ts';
+import { buildStreamFailure, drainServedFile } from './served-file.ts';
 import type { ArchiveEntryDecision, ArchiveVisitor, ArchiveWalkFailure } from './walk.ts';
 import { walkArchive } from './walk.ts';
 
@@ -41,51 +40,9 @@ export type ArchiveContents = {
   siblingLinks: ArchiveEntrySiblingLink[];
 };
 
-type ArchiveStreamRead =
-  | { kind: 'chunk'; value: unknown; }
-  | { kind: 'end'; }
-  | { kind: 'failed'; cause: string; };
-
 export const ARCHIVE_DECOMPRESSED_MAX_BYTES = getDecompressedMaxBytes(packageArchiveRules.limits);
 
-const buildStreamFailure = (cause: string): BellError =>
-{
-  return {
-    code: 'internal',
-    message: `Reading the archive stream failed: ${cause}.`,
-    fix:
-      'Run the same command again; if it keeps failing, report the command and this message to the maintainers of rattlebell.',
-  };
-};
-
-const readNextArchiveChunk = async (chunks: AsyncIterator<unknown>): Promise<ArchiveStreamRead> =>
-{
-  try
-  {
-    const next = await chunks.next();
-
-    return next.done === true ? { kind: 'end' } : { kind: 'chunk', value: next.value };
-  }
-  catch (e)
-  {
-    return { kind: 'failed', cause: toErrorMessage(e) };
-  }
-};
-
-const toArchiveChunkBuffer = (value: unknown): Buffer =>
-{
-  if (typeof value === 'string')
-  {
-    return Buffer.from(value);
-  }
-
-  if (value instanceof Uint8Array)
-  {
-    return Buffer.from(value.buffer, value.byteOffset, value.byteLength);
-  }
-
-  throw new Error('An archive stream yielded a chunk that is neither bytes nor text.');
-};
+const ARCHIVE_STREAM_TEXT = 'the archive stream';
 
 const findDrainedSizeFault = (params: {
   sizeBytes: number;
@@ -104,9 +61,8 @@ const findDrainedSizeFault = (params: {
   return checkCompressedArchiveSize(params.sizeBytes, params.rules);
 };
 
-// The one loop over the chunks of a served archive: it stops as soon as the bytes pass the compressed limit of the rules
-// or the expected size, so an endless stream never fills the memory or the disk, and it awaits the sink before it
-// reads the next chunk. Destroys the stream when it stops early.
+// Drains a served archive, and stops and refuses it as soon as its bytes pass the compressed limit of the rules or the
+// expected size.
 export const drainArchiveStream = async (params: {
   stream: Readable;
   rules: ArchiveRules;
@@ -126,44 +82,19 @@ export const drainArchiveStream = async (params: {
     return { success: false, error: expectedSizeRefusal };
   }
 
-  const hasher = buildStreamIntegrityHasher();
-  const chunks = params.stream[Symbol.asyncIterator]();
-  let read = await readNextArchiveChunk(chunks);
-
-  while (read.kind === 'chunk')
-  {
-    const chunk = toArchiveChunkBuffer(read.value);
-    const sizeFault = findDrainedSizeFault({
-      sizeBytes: hasher.update(chunk),
-      expectedSizeBytes: params.expectedSizeBytes,
-      rules: params.rules,
-    });
-
-    if (sizeFault !== null)
+  return drainServedFile({
+    stream: params.stream,
+    fileText: ARCHIVE_STREAM_TEXT,
+    findSizeFault: (sizeBytes) =>
     {
-      params.stream.destroy();
-
-      return { success: false, error: sizeFault };
-    }
-
-    const written = await params.writeChunk(chunk);
-
-    if (!written.success)
-    {
-      params.stream.destroy();
-
-      return written;
-    }
-
-    read = await readNextArchiveChunk(chunks);
-  }
-
-  if (read.kind === 'failed')
-  {
-    return { success: false, error: buildStreamFailure(read.cause) };
-  }
-
-  return { success: true, value: hasher.finish() };
+      return findDrainedSizeFault({
+        sizeBytes: sizeBytes,
+        expectedSizeBytes: params.expectedSizeBytes,
+        rules: params.rules,
+      });
+    },
+    writeChunk: params.writeChunk,
+  });
 };
 
 const gatherArchiveBytes = async (stream: Readable, rules: ArchiveRules): Promise<BellResult<ArchiveBytes>> =>
@@ -271,7 +202,11 @@ export const readArchiveEntries = async (source: Readable, rules: ArchiveRules):
 
   if (!walked.success && walked.failure.reason === 'source-failed')
   {
-    return { success: false, reason: 'source-failed', error: buildStreamFailure(walked.failure.cause) };
+    return {
+      success: false,
+      reason: 'source-failed',
+      error: buildStreamFailure(ARCHIVE_STREAM_TEXT, walked.failure.cause),
+    };
   }
 
   if (!walked.success)

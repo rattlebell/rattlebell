@@ -1,4 +1,4 @@
-import type { VersionCheckJudgment } from '@rattlebell/contract/package-document';
+import type { PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
 
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -6,7 +6,7 @@ import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
 import type { SpecPlatform } from '../testing/package-documents.ts';
-import type { RefusedVersion, VersionRefusalNotAccepted } from './version-refusals.ts';
+import type { CandidateRefusal, RefusedVersion, VersionRefusalNotAccepted } from './version-refusals.ts';
 
 import {
   buildSpecPackageVersion,
@@ -14,7 +14,13 @@ import {
   specAcceptedElsewhereRefusal,
   specCompiler,
 } from '../testing/package-documents.ts';
-import { formatRefusedVersion, formatUnprovedVersion, getHelpingList, isVersionWaived } from './version-refusals.ts';
+import {
+  formatRefusedVersion,
+  formatUnprovedVersion,
+  getHelpingList,
+  isVersionWaived,
+  judgeHeldBackVersions,
+} from './version-refusals.ts';
 
 type NotAcceptedState = Exclude<VersionRefusalNotAccepted['state'], 'accepted-elsewhere'>;
 
@@ -26,6 +32,17 @@ const provedWithOtherCompiler: RefusedVersion<VersionRefusalNotAccepted> = {
 const buildRefusedVersion = (state: NotAcceptedState): RefusedVersion<VersionRefusalNotAccepted> =>
 {
   return { version: versionSchema.parse('1.5.0'), reason: { kind: 'not-accepted', state: state } };
+};
+
+const buildFilePathVersion = (version: string, platform: SpecPlatform): PackageVersion =>
+{
+  return buildSpecPackageVersion({
+    name: 'file_path',
+    version: version,
+    integrity: `sha256-${'A'.repeat(43)}=`,
+    publishedAt: '2026-01-01T00:00:00.000Z',
+    platform: platform,
+  });
 };
 
 // What the registry says of version 1.5.0 of file_path for it to read as each state in a project of specCompiler.
@@ -74,25 +91,62 @@ describe('isVersionWaived', () =>
     });
     const waivedStates = Object.entries(platforms).flatMap(([state, platform]) =>
     {
-      const version = buildSpecPackageVersion({
-        name: 'file_path',
-        version: '1.5.0',
-        integrity: `sha256-${'A'.repeat(43)}=`,
-        publishedAt: '2026-01-01T00:00:00.000Z',
-        platform: platform,
-      });
-
       const isWaived = isVersionWaived({
         root: root,
         compiler: specCompiler,
         name: packageNameSchema.parse('file_path'),
-        version: version,
+        version: buildFilePathVersion('1.5.0', platform),
       });
 
       return isWaived ? [state] : [];
     });
 
     expect(waivedStates).toEqual(example.waivedStates);
+  });
+});
+
+describe('judgeHeldBackVersions', () =>
+{
+  const yanked: CandidateRefusal = { kind: 'yanked' };
+  const pending: CandidateRefusal = { kind: 'not-accepted', state: 'pending' };
+  const tooYoung: CandidateRefusal = {
+    kind: 'too-young',
+    comesOfAgeAt: '2026-01-04T00:00:00.000Z',
+    remainingMs: 3_600_000,
+    acceptanceRefusal: null,
+  };
+
+  // Refuses 1.0.0, 1.1.0, and so on for these reasons, null for a candidate.
+  const judge = (refusals: (CandidateRefusal | null)[]): { kind: string; versions: string[]; } | null =>
+  {
+    const versions = refusals.map((_, index) => buildFilePathVersion(`1.${index}.0`, 'accepted'));
+    const heldBack = judgeHeldBackVersions(versions, (version) => refusals[versions.indexOf(version)] ?? null);
+
+    return heldBack === null
+      ? null
+      : { kind: heldBack.kind, versions: heldBack.versions.map((version) => version.version) };
+  };
+
+  it.each([
+    {
+      title: 'the yank where it holds back all of them',
+      refusals: [yanked, yanked],
+      judged: { kind: 'yanked', versions: ['1.0.0', '1.1.0'] },
+    },
+    {
+      title: 'the platform where the others are yanked, and leaves those out',
+      refusals: [yanked, pending],
+      judged: { kind: 'not-accepted', versions: ['1.1.0'] },
+    },
+    {
+      title: 'the release age of one before every other reason, and keeps all of them',
+      refusals: [yanked, pending, tooYoung],
+      judged: { kind: 'too-young', versions: ['1.0.0', '1.1.0', '1.2.0'] },
+    },
+    { title: 'nothing where one of them is a candidate', refusals: [yanked, null, tooYoung], judged: null },
+  ])('counts $title', (example) =>
+  {
+    expect(judge(example.refusals)).toEqual(example.judged);
   });
 });
 

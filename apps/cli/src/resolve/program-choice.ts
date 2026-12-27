@@ -1,16 +1,14 @@
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 
-import type { BuildVariant } from './build-command.ts';
-
-import { formatPackageDisplayName, getRootProgramName } from '@rattlebell/contract/names';
-
-import { toBuildCall } from './build-command.ts';
+import { getRootProgramName } from '@rattlebell/contract/names';
 
 type PackagePrograms = {
   packageName: PackageName;
   programNames: ProgramName[];
 };
+
+export type ProgramNamesToChooseFrom = [ProgramName, ...ProgramName[]];
 
 // The program a command takes where nobody names one: the only one, or among several the one named like the package.
 // null where neither says which.
@@ -28,36 +26,21 @@ export const findDefaultProgramName = (programs: PackagePrograms): ProgramName |
   return programs.programNames.includes(packageProgramName) ? packageProgramName : null;
 };
 
-const buildNoProgramError = (packageName: PackageName, variant: BuildVariant): BellError =>
+export const chooseProgram = (params: {
+  packageName: PackageName;
+  programNames: ProgramNamesToChooseFrom;
+  // As a person typed it; null where nobody named one.
+  wantedName: string | null;
+  // The package in the message of an error, such as "@acme/http 1.2.0".
+  packageText: string;
+  // The call of the command that names the program.
+  formatCall: (programName: ProgramName) => string;
+  // `bell run` keeps the invalid-request its released versions answer.
+  unknownNameCode: 'invalid-request' | 'program-not-found';
+}): BellResult<ProgramName> =>
 {
-  return {
-    code: 'invalid-request',
-    message: `${formatPackageDisplayName(packageName)} is a library, so there is no program to run.`,
-    fix: `Run \`bell ${toBuildCall('build', variant)}\` to compile the library, or \`bell ${
-      toBuildCall('run', variant)
-    }\` in a project that has a program: at its root, such as src/main.rt, or beside it, such as bins/serve/src/main.rt.`,
-  };
-};
-
-export const chooseProgram = (
-  params: PackagePrograms & {
-    // As a person typed it; null where nobody named one.
-    wantedName: string | null;
-    // Of the `bell run` that takes the program, for the commands a fix names.
-    variant: BuildVariant;
-  },
-): BellResult<ProgramName> =>
-{
-  const packageText = formatPackageDisplayName(params.packageName);
-  const [firstName] = params.programNames;
-
-  if (firstName === undefined)
-  {
-    return { success: false, error: buildNoProgramError(params.packageName, params.variant) };
-  }
-
   const namesText = params.programNames.join(', ');
-  const exampleText = `\`bell ${toBuildCall('run', params.variant)} --bin ${firstName}\``;
+  const exampleText = `\`${params.formatCall(params.programNames[0])}\``;
 
   if (params.wantedName !== null)
   {
@@ -67,8 +50,8 @@ export const chooseProgram = (
       ? {
         success: false,
         error: {
-          code: 'invalid-request',
-          message: `${packageText} has no program "${params.wantedName}". It has ${namesText}.`,
+          code: params.unknownNameCode,
+          message: `${params.packageText} has no program "${params.wantedName}". It has ${namesText}.`,
           fix: `Name one of them, such as ${exampleText}.`,
         },
       }
@@ -82,7 +65,7 @@ export const chooseProgram = (
       success: false,
       error: {
         code: 'invalid-request',
-        message: `${packageText} has several programs, and none is named like it: ${namesText}.`,
+        message: `${params.packageText} has several programs, and none is named like it: ${namesText}.`,
         fix: `Name the one to run, such as ${exampleText}.`,
       },
     }

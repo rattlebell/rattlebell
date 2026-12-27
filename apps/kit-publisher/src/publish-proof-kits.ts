@@ -10,8 +10,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { toArchiveStream } from '@rattlebell/archive/archive-stream';
 import { compilerArchiveRules } from '@rattlebell/archive/compiler-archive-rules';
+import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { spoolVerifiedArchive } from '@rattlebell/archive/unpack';
 import { buildCompilerProofKitReleaseAssetName } from '@rattlebell/contract/registry-layout';
 import { PUBLIC_REPOSITORY } from '@rattlebell/contract/site';
@@ -203,14 +203,10 @@ const downloadArchive = async (params: {
 }): Promise<BellResult<string>> =>
 {
   const assetName = buildCompilerProofKitReleaseAssetName(params.archive);
-  const answer = await params.effects.registry.fetchCompilerArchive(params.archive);
-
-  if (!answer.success)
-  {
-    return answer;
-  }
-
-  const stream = toArchiveStream({ response: answer.value, archiveText: `the archive ${assetName}` });
+  const stream = toServedFileStream({
+    answer: await params.effects.registry.fetchCompilerArchive(params.archive),
+    fileText: `the archive ${assetName}`,
+  });
 
   if (!stream.success)
   {

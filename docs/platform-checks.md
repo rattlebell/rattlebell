@@ -54,7 +54,7 @@ The registry serves a file only when it may pass it on:
 
 For any other program the document names the reason instead of an address. The version stays accepted, since this says nothing about its proof. The registry can also take back the files of one program, which yanks no version.
 
-No command of `bell` downloads these files yet.
+[bell x](/docs/published-programs) downloads such a file and runs it.
 
 ## What an install takes
 

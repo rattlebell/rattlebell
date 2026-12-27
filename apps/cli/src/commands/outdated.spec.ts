@@ -15,7 +15,6 @@ import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-relea
 import {
   buildLockedRegistryPackage,
   buildSpecCommandContext,
-  buildSpecIntegrity,
   buildSpecLockedHttpWithJson,
   buildSpecLockfile,
   buildSpecManifest,
@@ -28,6 +27,7 @@ import {
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   buildSpecAcceptedCheck,
+  buildSpecIntegrity,
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
   specAcceptedElsewhere,

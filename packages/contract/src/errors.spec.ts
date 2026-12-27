@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { BellResult } from './errors.ts';
 
-import { bellErrorStatus, collectResults } from './errors.ts';
+import { bellErrorStatus, collectEachResult, collectResults } from './errors.ts';
 
 describe('bellErrorStatus', () =>
 {
@@ -47,5 +47,45 @@ describe('collectResults', () =>
     const firstFailure = fail('first');
 
     expect(collectResults([firstFailure, succeed(2), fail('second')])).toEqual(firstFailure);
+  });
+});
+
+describe('collectEachResult', () =>
+{
+  it('collects every value in the order of the items, and starts each once the one before it ended', async () =>
+  {
+    const steps: string[] = [];
+
+    const collected = await collectEachResult([1, 3, 2], async (item) =>
+    {
+      steps.push(`start ${item}`);
+      await Promise.resolve();
+      steps.push(`end ${item}`);
+
+      return succeed(item * 10);
+    });
+
+    expect(collected).toEqual({ success: true, value: [10, 30, 20] });
+    expect(steps).toEqual(['start 1', 'end 1', 'start 3', 'end 3', 'start 2', 'end 2']);
+  });
+
+  it('answers the first failure, and starts nothing after it', async () =>
+  {
+    const startedItems: string[] = [];
+
+    const collected = await collectEachResult(['good', 'first', 'second'], (item) =>
+    {
+      startedItems.push(item);
+
+      return Promise.resolve(item === 'good' ? succeed(1) : fail(item));
+    });
+
+    expect(collected).toEqual(fail('first'));
+    expect(startedItems).toEqual(['good', 'first']);
+  });
+
+  it('collects no items into an empty list', async () =>
+  {
+    expect(await collectEachResult([], () => Promise.resolve(fail('never')))).toEqual({ success: true, value: [] });
   });
 });

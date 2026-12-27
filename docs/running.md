@@ -14,6 +14,8 @@ With `--release` it builds and starts the optimized program, as [bell build --re
 
 Like `bell build`, it proves nothing; [bell check](/docs/checking) gives the verdict.
 
+To run a program of a published package without a project and without a compiler, take [bell x](/docs/published-programs).
+
 ## Several programs
 
 A package can bring [programs below `bins/`](/docs/manifest#programs). `--bin` names the one to run:

@@ -361,6 +361,8 @@ const servedProgramSchema = listedProgramFieldsSchema.extend({
   licensesPath: registryPathSchema,
 });
 
+export type ServedProgram = z.infer<typeof servedProgramSchema>;
+
 const withheldProgramSchema = listedProgramFieldsSchema.extend({
   state: z.literal('withheld'),
   // null for a kind this reader does not know.
