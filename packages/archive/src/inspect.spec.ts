@@ -19,6 +19,7 @@ import {
   compilerProofKitFixtureEntries,
   createTemporaryFolder,
   PACKAGE_MANIFEST,
+  refusedReadmes,
   removeTemporaryFolders,
   sumFixtureFileBodyBytes,
   writeFolderFiles,
@@ -190,6 +191,34 @@ describe('inspectArchive', () =>
     const report = await inspectArchive(Readable.from([bytes]));
 
     expect(report.success ? null : report.error.code).toBe(testCase.code);
+  });
+
+  it.each([null, 'docs/OVERVIEW.md'])('reads an archive without a README.md whose readme is %j', async (readme) =>
+  {
+    const files = {
+      'rattlebell.json': JSON.stringify({ ...PACKAGE_MANIFEST, readme: readme ?? undefined }),
+      'docs/OVERVIEW.md': 'overview',
+    };
+    const bytes = await buildGzipTarball({ files: files, entryPaths: Object.keys(files) });
+    const report = await inspectArchive(Readable.from([bytes]));
+
+    expect(report.success ? report.value.manifest.readme : report.error).toBe(readme);
+  });
+
+  it.each(refusedReadmes)('answers invalid-manifest for a readme that names $name', async (refused) =>
+  {
+    const files = {
+      'rattlebell.json': JSON.stringify({ ...PACKAGE_MANIFEST, readme: refused.readme }),
+      [refused.carriedPath]: 'text',
+    };
+    const bytes = await buildGzipTarball({ files: files, entryPaths: Object.keys(files) });
+    const report = await inspectArchive(Readable.from([bytes]));
+
+    expect(report.success ? null : report.error).toEqual({
+      code: 'invalid-manifest',
+      message: `rattlebell.json of the package is invalid: ${refused.messageText}.`,
+      fix: expect.stringContaining(refused.fixText) as unknown,
+    });
   });
 
   it('stops a stream over the compressed limit well before its end', async () =>

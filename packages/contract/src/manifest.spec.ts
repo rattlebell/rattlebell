@@ -90,6 +90,34 @@ describe('findManifestPinError', () =>
   });
 });
 
+describe('the key readme of a manifest', () =>
+{
+  describe.each([
+    { name: 'projectManifestSchema', schema: projectManifestSchema },
+    { name: 'publishedManifestSchema', schema: publishedManifestSchema },
+    { name: 'installedManifestSchema', schema: installedManifestSchema },
+  ])('in $name', (form) =>
+  {
+    it('is null for a manifest without it', () =>
+    {
+      expect(form.schema.parse(MANIFEST).readme).toBeNull();
+    });
+
+    it('is a path inside the package', () =>
+    {
+      expect(form.schema.parse({ ...MANIFEST, readme: 'docs/OVERVIEW.md' }).readme).toBe('docs/OVERVIEW.md');
+    });
+
+    it.each(['../OVERVIEW.md', 'docs/../../OVERVIEW.md', '/OVERVIEW.md', 'docs\\OVERVIEW.md', ''])(
+      'is not %j',
+      (readme) =>
+      {
+        expect(form.schema.safeParse({ ...MANIFEST, readme: readme }).success).toBe(false);
+      },
+    );
+  });
+});
+
 describe('the fields of projectManifestSchema beside the pin', () =>
 {
   it('accepts minimumReleaseAgeHours at its bound and refuses one hour above it', () =>
