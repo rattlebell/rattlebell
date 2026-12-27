@@ -2,7 +2,9 @@ import type { CommandOptions, CompletionShell } from '@rattlebell/contract/comma
 
 import type { CommandEntry } from '../command.ts';
 
-import { listCommandAliases } from '../command.ts';
+import { machineFormFlag } from '@rattlebell/contract/commands';
+
+import { isMachineForm, isShortAlias, listCommandAliases, listCommandNames } from '../command.ts';
 import { bellProgramNames } from './program-name.ts';
 import { quotePosixShellText } from './shell-arguments.ts';
 
@@ -13,12 +15,14 @@ const plainWordPattern = /^[a-z][a-z0-9-]*$/;
 type CompletionFlag = {
   // Without its leading dashes, such as registry or no-frozen-lockfile.
   name: string;
+  // One letter, such as g; null for a flag without a short form.
+  short: string | null;
   takesValue: boolean;
 };
 
 type CompletionCommand = {
   name: string;
-  // The name, then the aliases, such as install i: the scripts take each, and offer only the name.
+  // The name, then its short forms, such as install i: the scripts take each, and offer only the name.
   words: string[];
   summary: string;
   flags: CompletionFlag[];
@@ -48,18 +52,42 @@ const buildCompletionFlags = (options: CommandOptions): CompletionFlag[] =>
 
     if (option.type === 'string')
     {
-      return [{ name: name, takesValue: true }];
+      return [{ name: name, short: null, takesValue: true }];
     }
 
     // command-line.ts parses with allowNegative, and --no-<name> differs from leaving the flag out only where no default
     // stands in for it.
     if (option.default === null)
     {
-      return [{ name: name, takesValue: false }, { name: `no-${name}`, takesValue: false }];
+      return [
+        { name: name, short: null, takesValue: false },
+        { name: `no-${name}`, short: null, takesValue: false },
+      ];
     }
 
-    return [{ name: name, takesValue: false }];
+    return [{ name: name, short: null, takesValue: false }];
   });
+};
+
+const machineFormCompletionFlag: CompletionFlag = {
+  name: machineFormFlag.name,
+  short: machineFormFlag.short,
+  takesValue: false,
+};
+
+const buildCommandFlags = (entry: CommandEntry): CompletionFlag[] =>
+{
+  const flags = buildCompletionFlags(entry.description.options);
+
+  return isMachineForm(entry) ? [machineFormCompletionFlag, ...flags] : flags;
+};
+
+// The first word of each name but a short form, once: add and install for add -g, which is also called install -g.
+const listOfferedWords = (entry: CommandEntry): string[] =>
+{
+  const names = listCommandNames(entry).filter((name) => name === entry.name || !isShortAlias(name));
+
+  return [...new Set(names.map((name) => name.split(' ')[0] ?? name))];
 };
 
 const buildCompletionModel = (params: {
@@ -67,19 +95,24 @@ const buildCompletionModel = (params: {
   globalOptions: CommandOptions;
 }): CompletionModel =>
 {
-  // A command of two words, such as toolchain install, completes as its first word with the summary of the first
-  // command of that word and the flags of all of them.
-  const commandsByFirstWord = Map.groupBy(params.commands, (entry) => entry.name.split(' ')[0] ?? entry.name);
-  const commands = [...commandsByFirstWord].map(([firstWord, entries]) =>
+  // A command of two words, such as toolchain install or add -g, completes as its first word with the summary of the
+  // first command of that word and the flags of all of them.
+  const offers = params.commands.flatMap((entry) =>
   {
-    const words = [firstWord, ...entries.flatMap(listCommandAliases)];
+    return listOfferedWords(entry).map((word) => ({ word: word, entry: entry }));
+  });
+  const offersByWord = Map.groupBy(offers, (offer) => offer.word);
+  const commands = [...offersByWord].map(([firstWord, wordOffers]) =>
+  {
+    const entries = wordOffers.map((offer) => offer.entry);
+    const words = [firstWord, ...entries.flatMap(listCommandAliases).filter(isShortAlias)];
 
     for (const word of words)
     {
       validatePlainWord(word);
     }
 
-    const flags = entries.flatMap((entry) => buildCompletionFlags(entry.description.options));
+    const flags = entries.flatMap(buildCommandFlags);
     const uniqueFlags = [...new Map(flags.map((flag) => [flag.name, flag])).values()];
 
     return {
@@ -98,9 +131,15 @@ const buildCompletionModel = (params: {
   return { commands: commands, globalFlags: buildCompletionFlags(params.globalOptions) };
 };
 
+// Each spelling of the flag, such as -g and --global.
+const listFlagSpellings = (flag: CompletionFlag): string[] =>
+{
+  return flag.short === null ? [`--${flag.name}`] : [`-${flag.short}`, `--${flag.name}`];
+};
+
 const formatFlagWords = (flags: CompletionFlag[]): string =>
 {
-  return flags.map((flag) => `--${flag.name}`).join(' ');
+  return flags.flatMap(listFlagSpellings).join(' ');
 };
 
 const formatValueFlagWords = (flags: CompletionFlag[]): string =>
@@ -192,14 +231,23 @@ ${commandCases}
 complete -F _bell_completion ${bellProgramNames.join(' ')}`;
 };
 
-const formatZshFlagSpec = (flag: CompletionFlag): string =>
+const listZshFlagSpecs = (flag: CompletionFlag): string[] =>
 {
-  return flag.takesValue ? `'--${flag.name}=:${flag.name}: '` : `'--${flag.name}'`;
+  if (flag.takesValue)
+  {
+    return [`'--${flag.name}=:${flag.name}: '`];
+  }
+
+  const spellings = listFlagSpellings(flag);
+  // The list in front keeps zsh from offering one spelling behind another.
+  const exclusion = spellings.length === 1 ? '' : `(${spellings.join(' ')})`;
+
+  return spellings.map((spelling) => `'${exclusion}${spelling}'`);
 };
 
 const formatZshFlagLines = (flags: CompletionFlag[], indent: string): string =>
 {
-  return flags.map((flag) => `${indent}${formatZshFlagSpec(flag)}`).join('\n');
+  return flags.flatMap(listZshFlagSpecs).map((spec) => `${indent}${spec}`).join('\n');
 };
 
 const formatZshCommandCase = (command: CompletionCommand): string =>
@@ -222,6 +270,7 @@ const formatZshScript = (model: CompletionModel): string =>
     .filter((command) => command.flags.length > 0 || command.endsFlagsAtFirstArgument)
     .map(formatZshCommandCase)
     .join('\n');
+  const hiddenFlagSpecs = listFlagSpellings(machineFormCompletionFlag).map((spelling) => `'!${spelling}'`).join(' ');
 
   return `#compdef ${bellProgramNames.join(' ')}
 
@@ -239,7 +288,8 @@ ${formatZshFlagLines(model.globalFlags, '    ')}
 ${commandLines}
   )
 
-  _arguments -C -A '-*' $global_flags ': :->command' '*:: :->arguments'
+  # A spec behind ! is read in front of the command, not offered there.
+  _arguments -C -A '-*' $global_flags ${hiddenFlagSpecs} ': :->command' '*:: :->arguments'
 
   case $state in
     command)
@@ -263,9 +313,10 @@ fi`;
 
 const formatFishFlagLine = (flag: CompletionFlag, condition: string): string =>
 {
+  const shortOption = flag.short === null ? '' : ` --short-option ${flag.short}`;
   const valueOption = flag.takesValue ? ' --exclusive' : '';
 
-  return `    complete --command $program${condition} --long-option ${flag.name}${valueOption}`;
+  return `    complete --command $program${condition}${shortOption} --long-option ${flag.name}${valueOption}`;
 };
 
 const formatFishFlagsEndCase = (command: CompletionCommand, globalFlags: CompletionFlag[]): string =>

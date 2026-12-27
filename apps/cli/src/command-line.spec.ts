@@ -7,6 +7,7 @@ import type { CommandEntry } from './command.ts';
 
 import { parseCommandArguments, readCommandLine } from './command-line.ts';
 import { toCommandEntry } from './command.ts';
+import { commands } from './commands/index.ts';
 import { getSpecValue } from './testing/bell-result.ts';
 
 const launchDescription = {
@@ -39,11 +40,17 @@ const specEntries = [
   buildSpecEntry('play', { ...launchDescription, alias: null, programArgumentsStart: 'separator' }),
 ];
 
+// The commands of bell with one that hands a program everything behind its first argument.
+const entriesWithLaunch = [...commands, buildSpecEntry('launch', launchDescription)];
+
 const noGlobals: CommandLine['globals'] = { json: false, verbose: false, help: false, version: false };
 
-const parseSpecLine = (argv: string[]): ReturnType<typeof parseCommandArguments> =>
+const parseSpecLine = (
+  argv: string[],
+  commandEntries: CommandEntry[] = specEntries,
+): ReturnType<typeof parseCommandArguments> =>
 {
-  const line = readCommandLine(argv, specEntries);
+  const line = readCommandLine(argv, commandEntries);
 
   if (line.entry === null)
   {
@@ -127,6 +134,29 @@ describe('readCommandLine', () =>
       commandWords: ['team', 'wave'],
     });
   });
+
+  it.each([
+    { argv: ['add', '-g', 'x'], name: 'add -g' },
+    { argv: ['-g', 'add', 'x'], name: 'add -g' },
+    { argv: ['--global', 'add', 'x'], name: 'add -g' },
+    { argv: ['add', 'x', '--global'], name: 'add -g' },
+    { argv: ['install', '-g', 'x'], name: 'add -g' },
+    { argv: ['i', '-g', 'x'], name: 'add -g' },
+    { argv: ['help', 'add', '-g'], name: 'add -g' },
+    { argv: ['help', 'install', '-g'], name: 'add -g' },
+    { argv: ['ls', '-g'], name: 'ls -g' },
+    { argv: ['update', '-g'], name: 'update -g' },
+    { argv: ['remove', 'x', '-g'], name: 'remove -g' },
+    { argv: ['add', 'x'], name: 'add' },
+    { argv: ['add', '--', '-g'], name: 'add' },
+    { argv: ['build', '-g'], name: 'build' },
+    { argv: ['toolchain', 'install', '-g'], name: 'toolchain install' },
+    { argv: ['run', '--', '-g'], name: 'run' },
+    { argv: ['launch', 'some', '-g'], name: 'launch' },
+  ])('leads $argv to $name', (testCase) =>
+  {
+    expect(readCommandLine(testCase.argv, entriesWithLaunch).entry?.name).toBe(testCase.name);
+  });
 });
 
 describe('parseCommandArguments', () =>
@@ -164,5 +194,46 @@ describe('parseCommandArguments', () =>
       error: { code: 'invalid-request', message: expect.stringContaining(`'--shout'`) as string },
     });
     expect(parseSpecLine(['launch', 'ratwc', '--shout'])).toMatchObject({ success: true });
+  });
+
+  it.each([
+    { argv: ['add', '-g', 'x'], positionals: ['x'] },
+    { argv: ['-g', 'add', 'x'], positionals: ['x'] },
+    { argv: ['add', 'x', '--global'], positionals: ['x'] },
+    { argv: ['install', '-g', 'x'], positionals: ['x'] },
+    { argv: ['i', '-g', 'x', 'y'], positionals: ['x', 'y'] },
+    { argv: ['install', '-g'], positionals: [] },
+  ])('gives add -g for $argv the options of its entry alone and $positionals', (testCase) =>
+  {
+    expect(getSpecValue(parseSpecLine(testCase.argv, entriesWithLaunch)).input).toEqual({
+      options: { bin: null, yes: false },
+      positionals: testCase.positionals,
+    });
+  });
+
+  it.each([
+    { argv: ['launch', 'some', '-g'], positionals: ['some', '-g'] },
+    { argv: ['run', '--', '-g'], positionals: ['-g'] },
+  ])('hands the flag to the program for $argv', (testCase) =>
+  {
+    expect(getSpecValue(parseSpecLine(testCase.argv, entriesWithLaunch)).input.positionals).toEqual(
+      testCase.positionals,
+    );
+  });
+
+  it.each([
+    { argv: ['add', '-g', '--unsafe', 'x'], option: '--unsafe', usage: 'bell add -g [--bin' },
+    { argv: ['build', '-g'], option: '-g', usage: 'bell build [--release]' },
+    { argv: ['launch', '-g', 'some'], option: '-g', usage: 'bell launch [--bin' },
+  ])('refuses $option for $argv as an unknown option with the usage of its form', (testCase) =>
+  {
+    expect(parseSpecLine(testCase.argv, entriesWithLaunch)).toMatchObject({
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: expect.stringContaining(`Unknown option '${testCase.option}'`) as string,
+        fix: expect.stringContaining(testCase.usage) as string,
+      },
+    });
   });
 });
