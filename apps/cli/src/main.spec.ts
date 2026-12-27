@@ -183,7 +183,7 @@ const playDescription = {
     loud: { type: 'boolean', default: false, description: 'Play loudly.' },
   },
   allowPositionals: true,
-  takesProgramArguments: true,
+  programArgumentsStart: 'separator',
   guide: { title: 'Greeting', slug: 'greeting' },
   note: null,
 } as const satisfies CommandDescription;

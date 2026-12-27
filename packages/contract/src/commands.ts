@@ -60,9 +60,10 @@ export type CommandDescription<TOptions extends CommandOptions = CommandOptions>
   usage: string;
   options: TOptions;
   allowPositionals: boolean;
-  // Set for a command that starts a program: its positionals are what follows `--`, which goes to the program unread,
-  // and it takes none before that.
-  takesProgramArguments?: true;
+  // Set for a command that starts a program: where the arguments of the program start, which reach it unread as the last
+  // positionals. 'separator' is behind the first `--`, with no positional before it, and 'first-argument' is right behind
+  // the first positional, a `--` included.
+  programArgumentsStart?: 'separator' | 'first-argument';
   guide: CommandGuide;
   // What the reference says beyond the summary and the options.
   note: string | null;
@@ -305,7 +306,7 @@ export const commandCatalogue = {
       },
     },
     allowPositionals: true,
-    takesProgramArguments: true,
+    programArgumentsStart: 'separator',
     guide: runningGuide,
     note:
       'Everything after -- reaches the program unread, also --help and --json. It exits with the status of the program, 128 plus the number of the signal where one ended it, and with 1 when the program did not start.',

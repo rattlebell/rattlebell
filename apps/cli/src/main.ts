@@ -214,7 +214,7 @@ const parseCommandArguments = (entry: CommandEntry, commandLine: CommandLine): B
   // alias in the catalogue has as many words as the name: one.
   const ownPositionals = parsed.value.positionals.slice(entry.name.split(' ').length);
 
-  if (entry.description.takesProgramArguments === true && ownPositionals.length > 0)
+  if (entry.description.programArgumentsStart === 'separator' && ownPositionals.length > 0)
   {
     return {
       success: false,
