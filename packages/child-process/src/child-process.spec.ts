@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChildProcessOutcome, ChildProcessTimeout } from './child-process.ts';
 
 import {
+  attemptChildStart,
   buildChildProcessEnv,
   CHILD_PROCESS_TIMEOUT_MAX_SECONDS,
   formatChildProcessOutcome,
@@ -88,6 +89,29 @@ describe('buildChildProcessEnv', () =>
     });
 
     expect(env).toEqual({ PATH: '/usr/bin', SPEC_EXIT_CODE: '0' });
+  });
+});
+
+describe('attemptChildStart', () =>
+{
+  it('answers the code of an error node throws at the start, such as one of a file the system cannot start', () =>
+  {
+    const start = attemptChildStart(() =>
+    {
+      throw Object.assign(new Error('spawn ENOEXEC'), { code: 'ENOEXEC', syscall: 'spawn' });
+    });
+
+    expect(start).toEqual({ success: false, errorCode: 'ENOEXEC' });
+  });
+
+  it('throws an error that is none of the system', () =>
+  {
+    const startWithBadArgument = (): never =>
+    {
+      throw Object.assign(new TypeError('The argument must be a string.'), { code: 'ERR_INVALID_ARG_TYPE' });
+    };
+
+    expect(() => attemptChildStart(startWithBadArgument)).toThrow('The argument must be a string.');
   });
 });
 
