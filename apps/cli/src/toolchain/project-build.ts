@@ -1,5 +1,5 @@
 import type { CompilerTarget } from '@rattlebell/contract/compilers';
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
 import type {
   BuildMode,
@@ -77,16 +77,38 @@ const formatSourceError = (error: SourceError): string =>
   return `  ${formatPackageDisplayName(error.crateName)}${placeText}: ${indentFurtherLines(error.message)}`;
 };
 
-// Builds the programs of the crates of the run, wherever they come from, and leaves them in the work folder. What a
-// person can do about a failure depends on whose sources they are, so the caller words it.
+// What a person can do about rejected sources depends on whose they are, so who builds them words it.
+type SourcesTexts = {
+  // What the compiler rejects, such as "the sources of the project".
+  sourcesText: string;
+  // The fix where it rejects them.
+  rejectedFix: string;
+};
+
+export const buildProjectSourcesTexts = (command: BuildCommand): SourcesTexts =>
+{
+  return {
+    sourcesText: 'the sources of the project',
+    rejectedFix:
+      `Fix each error at the place it names, or, in an installed package, install another version of it, then run \`${command.text}\` again.`,
+  };
+};
+
+export const buildRejectedSourcesError = (params: SourcesTexts & { errors: SourceError[]; }): BellError =>
+{
+  return {
+    code: 'build-failed',
+    message: `The compiler rejects ${params.sourcesText}:
+${params.errors.map(formatSourceError).join('\n')}`,
+    fix: params.rejectedFix,
+  };
+};
+
+// Builds the programs of the crates of the run, wherever they come from, and leaves them in the work folder.
 export const buildPrograms = async (
-  params: CompilerRun<InstalledToolchain> & {
+  params: CompilerRun<InstalledToolchain> & SourcesTexts & {
     mode: BuildMode;
     workFolderPath: string;
-    // What the compiler rejects, such as "the sources of the project".
-    sourcesText: string;
-    // The fix where it rejects them.
-    rejectedFix: string;
     // What else helps where the build fails for another reason, as a sentence; null where nothing does.
     failedBuildFix: string | null;
   },
@@ -113,12 +135,11 @@ export const buildPrograms = async (
     case 'sources-rejected':
       return {
         success: false,
-        error: {
-          code: 'build-failed',
-          message: `The compiler rejects ${params.sourcesText}:
-${outcome.value.errors.map(formatSourceError).join('\n')}`,
-          fix: params.rejectedFix,
-        },
+        error: buildRejectedSourcesError({
+          sourcesText: params.sourcesText,
+          rejectedFix: params.rejectedFix,
+          errors: outcome.value.errors,
+        }),
       };
     case 'timed-out':
       throw new Error('A build without a timeout was stopped by one.');
@@ -173,9 +194,7 @@ const buildInWorkFolder = async (params: {
     run: params.opened.run,
     mode: params.command.mode,
     workFolderPath: params.workFolderPath,
-    sourcesText: 'the sources of the project',
-    rejectedFix:
-      `Fix each error at the place it names, or, in an installed package, install another version of it, then run \`${params.command.text}\` again.`,
+    ...buildProjectSourcesTexts(params.command),
     failedBuildFix: failedBuildFixesByMode[params.command.mode],
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { getSpecError } from '../testing/bell-result.ts';
-import { parseBuildCommand, toBuildCall } from './build-command.ts';
+import { buildNamedRunCommand, parseBuildCommand, toBuildCall } from './build-command.ts';
 
 describe('toBuildCall', () =>
 {
@@ -15,6 +15,29 @@ describe('toBuildCall', () =>
   )('answers $call for $name in $mode for $target', (testCase) =>
   {
     expect(toBuildCall(testCase.name, testCase)).toBe(testCase.call);
+  });
+});
+
+describe('buildNamedRunCommand', () =>
+{
+  it.each(
+    [
+      { mode: 'development', target: 'x86_64-linux', words: ['serve'], text: 'bell run serve' },
+      {
+        mode: 'release',
+        target: 'aarch64-darwin',
+        words: ['serve'],
+        text: 'bell run --release --target aarch64-darwin serve',
+      },
+      { mode: 'development', target: 'x86_64-linux', words: [`it's`, 'a b'], text: `bell run 'it'\\''s' 'a b'` },
+    ] as const,
+  )('answers $text, which a shell reads back as it was called', (testCase) =>
+  {
+    expect(buildNamedRunCommand(testCase, [...testCase.words])).toEqual({
+      mode: testCase.mode,
+      target: testCase.target,
+      text: testCase.text,
+    });
   });
 });
 
