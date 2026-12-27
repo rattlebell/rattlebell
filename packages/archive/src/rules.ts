@@ -90,7 +90,8 @@ export type ArchiveLedger = {
   siblingLinks: ArchiveEntrySiblingLink[];
 };
 
-const PACKABLE_FILE_EXTENSIONS = ['.rt', '.rs', '.antt', '.md'];
+const MARKDOWN_FILE_EXTENSION = '.md';
+const PACKABLE_FILE_EXTENSIONS = ['.rt', '.rs', '.antt', MARKDOWN_FILE_EXTENSION];
 const PACKABLE_FILE_NAMES = [MANIFEST_FILE_NAME, 'antt-project.json', 'BUILD.bazel'];
 const LEGAL_FILE_NAMES = ['LICENSE', 'LICENCE', 'COPYING', 'NOTICE', 'UNLICENSE'];
 // LICENSE, LICENSE-MIT, LICENCE.txt, NOTICE-APACHE.txt: a suffix names a license, never an executable extension.
@@ -208,6 +209,12 @@ export const buildArchiveRefusalError = (refusal: ArchiveRefusal, rules: Archive
   };
 };
 
+// A segment that leads nowhere, so the path without it names the same file.
+const isEmptyPathSegment = (segment: string): boolean =>
+{
+  return segment === '' || segment === '.';
+};
+
 export const findPathFault = (entryPath: string): string | null =>
 {
   if (entryPath === '')
@@ -248,7 +255,7 @@ export const findPathFault = (entryPath: string): string | null =>
     return 'the path climbs out of the package with ..';
   }
 
-  if (segments.some((segment) => segment === '' || segment === '.'))
+  if (segments.some(isEmptyPathSegment))
   {
     return 'the path holds an empty segment or a segment .';
   }
@@ -485,14 +492,57 @@ export const checkCompressedArchiveSize = (byteCount: number, rules: ArchiveRule
   return buildArchiveRefusalError({ kind: 'compressed-too-large' }, rules);
 };
 
-const buildInvalidManifest = (cause: string): BellError =>
+const buildInvalidManifest = (
+  cause: string,
+  correction =
+    `Correct ${MANIFEST_FILE_NAME} at the root of the package folder so that it no longer fails with "${cause}"`,
+): BellError =>
 {
   return {
     code: 'invalid-manifest',
     message: `${MANIFEST_FILE_NAME} of the package is invalid: ${cause}.`,
-    fix:
-      `Correct ${MANIFEST_FILE_NAME} at the root of the package folder so that it no longer fails with "${cause}", then pack and publish the package again.`,
+    fix: `${correction}, then pack and publish the package again.`,
   };
+};
+
+// Runs once every entry is admitted. The paths are those of the archive and never those of the disk, because a pack
+// leaves files out without a word, and the registry looks the file up at the path as it stands.
+export const checkReadmeFile = (manifest: PublishedManifest, filePaths: Set<string>): BellError | null =>
+{
+  if (manifest.readme === null)
+  {
+    return null;
+  }
+
+  const shown = `readme: "${escapeControlCharacters(manifest.readme)}"`;
+
+  if (!manifest.readme.endsWith(MARKDOWN_FILE_EXTENSION))
+  {
+    return buildInvalidManifest(
+      `${shown} is no Markdown file, whose name ends in ${MARKDOWN_FILE_EXTENSION} in lower case`,
+      `Give the file a name that ends in ${MARKDOWN_FILE_EXTENSION} and write its new path as "readme" in ${MANIFEST_FILE_NAME}, or remove the key, so that the package shows the README.md at its root`,
+    );
+  }
+
+  if (filePaths.has(manifest.readme))
+  {
+    return null;
+  }
+
+  const plainPath = manifest.readme.split('/').filter((segment) => !isEmptyPathSegment(segment)).join('/');
+
+  if (filePaths.has(plainPath))
+  {
+    return buildInvalidManifest(
+      `${shown} is not the plain path of the file`,
+      `Write "readme": "${plainPath}" in ${MANIFEST_FILE_NAME}`,
+    );
+  }
+
+  return buildInvalidManifest(
+    `${shown} names no file of the archive`,
+    `Write as "readme" in ${MANIFEST_FILE_NAME} the path of a Markdown file from the root of the package folder, in the upper and lower case it has on disk, and through no file or folder whose name starts with a dot, which a pack leaves out. Or remove the key, so that the package shows the README.md at its root`,
+  );
 };
 
 // The one decision over the key private, for this reading and for bell publish ahead of its checks of path dependencies.

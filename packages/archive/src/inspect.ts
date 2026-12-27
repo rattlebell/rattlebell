@@ -13,6 +13,7 @@ import {
   admitArchiveEntry,
   buildArchiveRefusalError,
   checkCompressedArchiveSize,
+  checkReadmeFile,
   checkSiblingLinkTargets,
   createArchiveLedger,
   getDecompressedMaxBytes,
@@ -36,6 +37,7 @@ export type ArchiveContents = {
   manifestText: string | null;
   // The bytes of the files of the archive in sum, as they will stand on disk.
   unpackedBytes: number;
+  filePaths: Set<string>;
   siblingLinks: ArchiveEntrySiblingLink[];
 };
 
@@ -223,6 +225,7 @@ const buildAdmissionVisitor = (
       return {
         manifestText: manifestText,
         unpackedBytes: ledger.totals.unpackedBytes,
+        filePaths: ledger.filePaths,
         siblingLinks: ledger.siblingLinks,
       };
     },
@@ -320,6 +323,13 @@ export const inspectArchive = async (stream: Readable): Promise<BellResult<Archi
   if (!manifest.success)
   {
     return manifest;
+  }
+
+  const readmeRefusal = checkReadmeFile(manifest.value, contents.value.filePaths);
+
+  if (readmeRefusal !== null)
+  {
+    return { success: false, error: readmeRefusal };
   }
 
   return {

@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createTemporaryFolder,
   PACKAGE_MANIFEST,
+  refusedReadmes,
   removeTemporaryFolders,
   writeFolderFiles,
 } from './archive.fixtures.ts';
@@ -260,6 +261,41 @@ describe('packPackageFolder', () =>
     const packed = await packPackageFolder(folderPath);
 
     expect(packed.success ? null : packed.error.code).toBe(code);
+  });
+
+  it.each([null, 'docs/OVERVIEW.md'])('packs a folder without a README.md whose readme is %j', async (readme) =>
+  {
+    await writeFolderFiles(folderPath, {
+      'rattlebell.json': JSON.stringify({ ...PACKAGE_MANIFEST, readme: readme ?? undefined }),
+      'docs/OVERVIEW.md': 'overview',
+    });
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success ? packed.value.manifest.readme : packed.error).toBe(readme);
+  });
+
+  it.each(refusedReadmes)('answers invalid-manifest for a readme that names $name', async (refused) =>
+  {
+    const files: Record<string, string> = {
+      'rattlebell.json': JSON.stringify({ ...PACKAGE_MANIFEST, readme: refused.readme }),
+      [refused.carriedPath]: 'text',
+    };
+
+    if (refused.leftOutPath !== null)
+    {
+      files[refused.leftOutPath] = 'text';
+    }
+
+    await writeFolderFiles(folderPath, files);
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success ? null : packed.error).toEqual({
+      code: 'invalid-manifest',
+      message: `rattlebell.json of the package is invalid: ${refused.messageText}.`,
+      fix: expect.stringContaining(refused.fixText) as unknown,
+    });
   });
 
   it.each(['src/link.rt', 'src/.hidden-link'])('answers archive-entry-refused for the symlink %s', async (linkPath) =>
