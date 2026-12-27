@@ -22,7 +22,12 @@ import {
 import { SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
 import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import { createSpecDocker } from '../testing/docker.ts';
-import { specAppLockfile, specAppMacLockfile, specAppManifest } from '../testing/project-crates.ts';
+import {
+  specAppLockfile,
+  specAppMacLockfile,
+  specAppManifest,
+  specPulledAppLockfile,
+} from '../testing/project-crates.ts';
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
 import { openBuildRun, openProofRun } from './project-run.ts';
 
@@ -203,6 +208,23 @@ describe('openBuildRun', () =>
     const error = getSpecError(await openSpecBuildRun(project.context));
 
     expect(error.code).toBe('not-installed');
+  });
+
+  it('answers not-installed for a stale install before a request goes out and before it asks Docker', async () =>
+  {
+    fakeRegistry.reset();
+    const project = await setUp({
+      lockfile: specPulledAppLockfile,
+      installedLockfile: specAppLockfile,
+      host: SPEC_CONTAINER_HOST,
+      env: noDockerEnv,
+      fetch: fakeRegistry.fetch,
+    });
+
+    const error = getSpecError(await openSpecBuildRun(project.context));
+
+    expect(error.code).toBe('not-installed');
+    expect(fakeRegistry.requests).toEqual([]);
   });
 
   it('downloads nothing on a machine that cannot run the compiler', async () =>

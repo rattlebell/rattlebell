@@ -3,6 +3,7 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
+import { integritySchema } from '@rattlebell/contract/versions';
 import { vi } from 'vitest';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
@@ -10,7 +11,7 @@ import { loadInstalledManifest } from '../lib/project.ts';
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { SPEC_PIN, specLockedMacBuild, specLockedRelease } from './compiler-release.ts';
 
-const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
+export const SPEC_INTEGRITY = integritySchema.parse(`sha256-${'A'.repeat(43)}=`);
 
 const SPEC_CRATE_VERSION = '1.0.0';
 
@@ -36,9 +37,12 @@ export const buildSpecCrateManifest = (params: {
 };
 
 // A lock entry in the input form of the lockfile schema.
-export const buildSpecRegistryEntry = (dependencies: string[]): Record<string, unknown> =>
+export const buildSpecRegistryEntry = (
+  dependencies: string[],
+  version: string = SPEC_CRATE_VERSION,
+): Record<string, unknown> =>
 {
-  return { source: 'registry', version: SPEC_CRATE_VERSION, integrity: SPEC_INTEGRITY, dependencies: dependencies };
+  return { source: 'registry', version: version, integrity: SPEC_INTEGRITY, dependencies: dependencies };
 };
 
 // The project of a command spec: app pins SPEC_PIN and depends on the registry crate geometry.
@@ -58,6 +62,12 @@ export const specAppLockfile: LockfileFormat2 = lockfileFormat2Schema.parse({
   packages: { geometry: buildSpecRegistryEntry([]) },
 });
 
+// The same after a pull that moved geometry to a later version.
+export const specPulledAppLockfile: LockfileFormat2 = lockfileFormat2Schema.parse({
+  ...specAppLockfile,
+  packages: { geometry: buildSpecRegistryEntry([], '1.2.0') },
+});
+
 // The same once the project asked for the toolchain of a Mac.
 export const specAppMacLockfile: LockfileFormat2 = {
   formatVersion: 3,
@@ -70,10 +80,8 @@ export const specAppMacLockfile: LockfileFormat2 = {
 // ../lib/project-files.ts, whose mocks this module imports.
 export const arrangeSpecInstalledProject = (params: {
   projectFolderPath: string;
-  // Left out, specAppManifest.
-  projectManifest?: ProjectManifest;
-  // Left out, specAppLockfile.
-  lockfile?: LockfileFormat2;
+  projectManifest: ProjectManifest;
+  lockfile: LockfileFormat2;
 }): void =>
 {
   const geometryFolderPath = buildCrateLinkFolderPath(params.projectFolderPath, specGeometryManifest.name);
@@ -81,8 +89,8 @@ export const arrangeSpecInstalledProject = (params: {
   vi.mocked(loadInstalledProjectFiles).mockResolvedValue({
     success: true,
     value: {
-      project: { folderPath: params.projectFolderPath, manifest: params.projectManifest ?? specAppManifest },
-      lockfile: params.lockfile ?? specAppLockfile,
+      project: { folderPath: params.projectFolderPath, manifest: params.projectManifest },
+      lockfile: params.lockfile,
     },
   });
   vi.mocked(loadInstalledManifest).mockImplementation((folderPath) =>

@@ -10,15 +10,7 @@ import { listSortedPackageEntries } from '@rattlebell/contract/names';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
 import { buildCrateLinkFolderPath } from './crate-links.ts';
-
-const buildNotInstalledError = (missingName: PackageName, dependentName: PackageName): BellError =>
-{
-  return {
-    code: 'not-installed',
-    message: `The crate ${dependentName} depends on ${missingName}, which ${LOCKFILE_FILE_NAME} does not hold.`,
-    fix: 'Run `bell install` in the folder of the project, then run the same command again.',
-  };
-};
+import { buildNotInstalledError } from './installed-packages.ts';
 
 const buildCycleError = (cycleNames: PackageName[]): BellError =>
 {
@@ -30,18 +22,12 @@ const buildCycleError = (cycleNames: PackageName[]): BellError =>
   };
 };
 
-const buildUnreachedError = (name: PackageName): BellError =>
-{
-  return {
-    code: 'not-installed',
-    message: `${LOCKFILE_FILE_NAME} holds the crate ${name}, which no crate of the project depends on any more.`,
-    fix:
-      `Run \`bell install\` in the folder of the project, which brings ${LOCKFILE_FILE_NAME} up to date, then run the same command again.`,
-  };
-};
-
-// The project as the proof system takes it, each crate of the lockfile in the folder of its link.
-export const buildInstalledProofProject = (installed: InstalledCrates): BellResult<ProofProject> =>
+// The project as the proof system takes it, each crate of the lockfile in the folder of its link; rerunCommandLine is the
+// command a fix runs after the install.
+export const buildInstalledProofProject = (
+  installed: InstalledCrates,
+  rerunCommandLine: string,
+): BellResult<ProofProject> =>
 {
   const { project, crateManifests, programs } = installed;
   const lockedPackages = listSortedPackageEntries(crateManifests).map(([name, manifest]) =>
@@ -57,12 +43,36 @@ export const buildInstalledProofProject = (installed: InstalledCrates): BellResu
   switch (result.kind)
   {
     case 'built':
+    {
       return { success: true, value: result.project };
+    }
     case 'package-missing':
-      return { success: false, error: buildNotInstalledError(result.name, result.dependentName) };
+    {
+      return {
+        success: false,
+        error: buildNotInstalledError({
+          message:
+            `The crate ${result.dependentName} depends on ${result.name}, which ${LOCKFILE_FILE_NAME} does not hold.`,
+          projectFolderPath: project.folderPath,
+          rerunCommandLine: rerunCommandLine,
+        }),
+      };
+    }
     case 'cycle':
+    {
       return { success: false, error: buildCycleError(result.names) };
+    }
     case 'package-unreached':
-      return { success: false, error: buildUnreachedError(result.name) };
+    {
+      return {
+        success: false,
+        error: buildNotInstalledError({
+          message:
+            `${LOCKFILE_FILE_NAME} holds the crate ${result.name}, which no crate of the project depends on any more.`,
+          projectFolderPath: project.folderPath,
+          rerunCommandLine: rerunCommandLine,
+        }),
+      };
+    }
   }
 };

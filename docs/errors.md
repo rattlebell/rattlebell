@@ -86,6 +86,25 @@ These codes come from an install into the store under `RATTLEBELL_HOME`, of a pa
 
 - `disk-space-insufficient`: the file system of the store lacks room for the archive an install downloads, for its unpacked tree, or for a program. The fix is to free the room the message names on it, or to set `RATTLEBELL_HOME` to a folder on a disk with room, then run the command again.
 
+## Install errors
+
+This code comes from [bell build](/docs/building#a-current-install), [bell run](/docs/running), [bell check](/docs/checking), and [bell prove](/docs/proving), which work with the installed packages:
+
+- `not-installed`: the project does not hold what `rattlebell.lock` locks. The fix is `bell install` in the folder of the project, then the same command again. No command installs by itself. The causes are:
+  - The project has no `rattlebell.lock`. `bell why` and `bell outdated` end with this cause too.
+  - A locked package is not installed, or another one stands in its place, such as after a pull without `bell install`. A package of the registry is compared by its version and its integrity, also one far below a direct dependency. A path dependency is compared by its folder and not by its version, so you can change its version without an install.
+  - The folder of an installed package holds no `rattlebell.json`.
+  - A package depends on one that `rattlebell.lock` does not hold.
+  - `rattlebell.lock` holds a package that nothing in the project depends on any more.
+
+For a package that is not the locked one, the message names what the lockfile locks and, in parentheses, what is installed. It lists five packages and counts the rest:
+
+```text
+error  not-installed
+cause  rattlebell.lock locks packages the project does not hold: geometry 1.2.0 (installed: 1.0.0), shapes path ../shapes (installed: 0.4.0), units 2.0.0 (not installed).
+fix    Run `bell install` in /work/app, then run `bell build` again.
+```
+
 ## Toolchain errors
 
 These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/docs/building), [bell run](/docs/running), [bell check](/docs/checking), and [bell prove](/docs/proving) find the toolchain of the project and [the place to run it](/docs/building#where-the-compiler-runs):

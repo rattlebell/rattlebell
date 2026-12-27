@@ -89,7 +89,8 @@ describe('proveCommand', () =>
       workFolderPath: expect.stringMatching(/\/\.work\/[0-9a-f]{64}\/prove$/u) as unknown,
       timeoutSeconds: null,
     }]);
-    expect(await readdir(project.projectFolderPath)).toEqual([]);
+    expect(await readdir(project.projectFolderPath)).toEqual(['.rattlebell']);
+    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
     expect(project.reportedEvents).toEqual([
       { kind: 'activity', label: 'Trying the goals of the project', progress: null },
     ]);
@@ -121,7 +122,8 @@ describe('proveCommand', () =>
     expect(await proveCommand.run(PROVE, project.context)).toEqual({ success: true, value: { packages: crates } });
     expect(outcomesMeanwhile).toMatchObject([{ success: false, error: { code: 'project-busy' } }]);
     expect(recordTexts).toEqual(['of run 1']);
-    expect(await readdir(project.projectFolderPath)).toEqual([]);
+    expect(await readdir(project.projectFolderPath)).toEqual(['.rattlebell']);
+    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
 
     getSpecValue(await proveCommand.run(PROVE, project.context));
 

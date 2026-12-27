@@ -239,6 +239,9 @@ export const createFileWhole = async (params: {
   });
 };
 
+// Nothing stands at the path: an entry on its way is missing, or a file stands where a folder should be.
+export const ABSENT_SYSTEM_CODES = ['ENOENT', 'ENOTDIR'];
+
 // Answers null when the file system answers one of the tolerated codes, such as ENOENT for an entry already gone.
 export const attemptFileSystemCallTolerating = async <T>(params: {
   action: string;

@@ -10,6 +10,7 @@ import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import type { ProjectMove } from '../resolve/project-move.ts';
 import type { Project } from './project.ts';
 
+import { buildNotInstalledError } from '../resolve/installed-packages.ts';
 import { planProjectMove } from '../resolve/project-move.ts';
 import { loadLockfile, loadLockfileOutcome, lockfileOutcomeToResult, saveLockfile } from './lockfile.ts';
 import { loadManifest, loadManifestOutcome, loadProject, projectOutcomeToResult, saveManifest } from './project.ts';
@@ -72,11 +73,11 @@ export const loadInstalledProjectFiles = async (
   {
     return {
       success: false,
-      error: {
-        code: 'not-installed',
+      error: buildNotInstalledError({
         message: `The project folder ${project.folderPath} holds no ${LOCKFILE_FILE_NAME}.`,
-        fix: `Run \`bell install\` in ${project.folderPath}, then run \`${rerunCommandLine}\` again.`,
-      },
+        projectFolderPath: project.folderPath,
+        rerunCommandLine: rerunCommandLine,
+      }),
     };
   }
 

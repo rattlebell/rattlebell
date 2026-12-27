@@ -8,7 +8,12 @@ import type { OpenedProofRun } from '../toolchain/project-run.ts';
 import { lstat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { attemptFileSystemCallTolerating, createFileWhole, createFolder } from '../lib/file-system.ts';
+import {
+  ABSENT_SYSTEM_CODES,
+  attemptFileSystemCallTolerating,
+  createFileWhole,
+  createFolder,
+} from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { buildAside, buildNext, buildNote, parseAsideProse } from '../output/blocks.ts';
 import {
@@ -54,7 +59,7 @@ const findLinkedSourcePath = async (
     const stats = await attemptFileSystemCallTolerating({
       action: 'read',
       path: path,
-      toleratedSystemCodes: ['ENOENT', 'ENOTDIR'],
+      toleratedSystemCodes: ABSENT_SYSTEM_CODES,
       call: () => lstat(path),
     });
 

@@ -126,7 +126,6 @@ describe('buildCommand', () =>
     const proofSystem = createSpecProofSystem({});
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
     const outsideFolderPath = await createTemporaryFolder();
-    await mkdir(join(project.projectFolderPath, '.rattlebell'));
     await symlink(outsideFolderPath, join(project.projectFolderPath, testCase.folderPath));
 
     expect(getSpecError(await buildCommand.run(testCase.input, project.context)).code).toBe('project-folder-linked');
@@ -393,7 +392,7 @@ describe('buildCommand', () =>
     });
 
     expect(getSpecError(await buildCommand.run(INPUT, project.context)).code).toBe('host-unsupported');
-    expect(await isPathPresent(join(project.projectFolderPath, '.rattlebell'))).toBe(false);
+    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
   });
 
   it('shows a program with what stands behind its functions, and where it runs', () =>

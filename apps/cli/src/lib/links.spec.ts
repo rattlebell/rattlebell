@@ -13,8 +13,9 @@ import type { CrateLinkChanges } from './links.ts';
 
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { SPEC_INTEGRITY } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { loadCrateLinkTargets, saveCrateLinks } from './links.ts';
+import { linkTargetToLinkedFolder, loadCrateLinkTargets, saveCrateLinks } from './links.ts';
 
 // Every call stays real; a spec may make realpath meet an entry gone since the listing.
 vi.mock('node:fs/promises', async (importOriginal) =>
@@ -208,6 +209,30 @@ describe('saveCrateLinks', () =>
   });
 });
 
+describe('linkTargetToLinkedFolder', () =>
+{
+  it.each([
+    {
+      title: 'a folder of the store with its version and integrity',
+      linkTargetPath: `/home/ada/.rattlebell/store/json/1.0.0+${'0'.repeat(64)}`,
+      linkedFolder: {
+        path: `../../home/ada/.rattlebell/store/json/1.0.0+${'0'.repeat(64)}`,
+        stored: { version: '1.0.0', integrity: SPEC_INTEGRITY },
+      },
+    },
+    {
+      title: 'the folder of a path dependency with its path alone',
+      linkTargetPath: '/work/vendor/json',
+      linkedFolder: { path: '../vendor/json', stored: null },
+    },
+  ])('answers $title', (testCase) =>
+  {
+    const target = { linkName: 'json', linkTargetPath: testCase.linkTargetPath, realPath: testCase.linkTargetPath };
+
+    expect(linkTargetToLinkedFolder('/work/app', target)).toEqual(testCase.linkedFolder);
+  });
+});
+
 describe('loadCrateLinkTargets', () =>
 {
   const createStoreFolder = async (folderName: string): Promise<string> =>
@@ -232,8 +257,8 @@ describe('loadCrateLinkTargets', () =>
       : targets;
 
     expect(sortedTargets).toEqual([
-      { linkTargetPath: filePathFolderPath, realPath: filePathFolderPath },
-      { linkTargetPath: jsonFolderPath, realPath: jsonFolderPath },
+      { linkName: 'file_path', linkTargetPath: filePathFolderPath, realPath: filePathFolderPath },
+      { linkName: 'json', linkTargetPath: jsonFolderPath, realPath: jsonFolderPath },
     ]);
   });
 
@@ -251,7 +276,7 @@ describe('loadCrateLinkTargets', () =>
 
     expect(await loadCrateLinkTargets(projectFolderPath)).toEqual({
       success: true,
-      value: [{ linkTargetPath: jsonFolderPath, realPath: jsonFolderPath }],
+      value: [{ linkName: 'json', linkTargetPath: jsonFolderPath, realPath: jsonFolderPath }],
     });
   });
 
@@ -274,7 +299,7 @@ describe('loadCrateLinkTargets', () =>
 
     expect(await loadCrateLinkTargets(projectFolderPath)).toEqual({
       success: true,
-      value: [{ linkTargetPath: jsonFolderPath, realPath: jsonFolderPath }],
+      value: [{ linkName: 'json', linkTargetPath: jsonFolderPath, realPath: jsonFolderPath }],
     });
   });
 });

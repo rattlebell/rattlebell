@@ -1,4 +1,4 @@
-import { mkdir, readdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,7 @@ import { SPEC_BELL_VERSION } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
 import { DEAD_PID } from '../testing/dead-process.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { buildSpecCrateManifest, specAppLockfile, specAppManifest } from '../testing/project-crates.ts';
 import {
   buildSpecCrateAnswer,
   createSpecProofSystem,
@@ -92,7 +93,7 @@ describe('checkCommand', () =>
       timeoutSeconds: null,
       project: { crates: [{ name: 'geometry' }, { name: 'app' }] },
     });
-    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual([]);
+    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
     expect(project.reportedEvents[0]).toEqual({ kind: 'activity', label: 'Proving 2 packages', progress: null });
   });
 
@@ -104,7 +105,7 @@ describe('checkCommand', () =>
     });
 
     expect(await checkCommand.run(INPUT, project.context)).toEqual({ success: false, error: failure });
-    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual([]);
+    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
   });
 
   it('removes its folder when the proof system throws', async () =>
@@ -112,7 +113,7 @@ describe('checkCommand', () =>
     const project = await setUpSpecCompilerProject({ proofSystem: createSpecProofSystem({}) });
 
     await expect(checkCommand.run(INPUT, project.context)).rejects.toThrow('gave no answer');
-    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual([]);
+    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
   });
 
   it('removes the folder a killed check left behind and nothing else of the project', async () =>
@@ -128,18 +129,39 @@ describe('checkCommand', () =>
 
     getSpecValue(await checkCommand.run(INPUT, project.context));
 
-    expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['build']);
+    expect((await readdir(join(project.projectFolderPath, '.rattlebell'))).toSorted()).toEqual(['build', 'crates']);
   });
 
   it('refuses a link in the place of .rattlebell and writes nothing behind it', async () =>
   {
     const proofSystem = createSpecProofSystem({});
     const project = await setUpSpecCompilerProject({ proofSystem: proofSystem });
-    const outsideFolderPath = await createTemporaryFolder();
+    const outsideFolderPath = join(await createTemporaryFolder(), 'outside');
+    await rename(join(project.projectFolderPath, '.rattlebell'), outsideFolderPath);
     await symlink(outsideFolderPath, join(project.projectFolderPath, '.rattlebell'));
 
     expect(getSpecError(await checkCommand.run(INPUT, project.context)).code).toBe('project-folder-linked');
-    expect(await readdir(outsideFolderPath)).toEqual([]);
+    expect(await readdir(outsideFolderPath)).toEqual(['crates']);
+    expect(proofSystem.proofRuns).toEqual([]);
+  });
+
+  it('refuses a file in the place of .rattlebell in a project without dependencies', async () =>
+  {
+    const proofSystem = createSpecProofSystem({});
+    const project = await setUpSpecCompilerProject({
+      proofSystem: proofSystem,
+      projectManifest: buildSpecCrateManifest({
+        name: 'app',
+        root: 'src/main.rt',
+        rattle: specAppManifest.rattle ?? null,
+      }),
+      lockfile: { ...specAppLockfile, packages: {} },
+    });
+    const bellFolderPath = join(project.projectFolderPath, '.rattlebell');
+    await rm(bellFolderPath, { recursive: true });
+    await writeFile(bellFolderPath, 'a file');
+
+    expect(getSpecError(await checkCommand.run(INPUT, project.context)).code).toBe('project-folder-linked');
     expect(proofSystem.proofRuns).toEqual([]);
   });
 

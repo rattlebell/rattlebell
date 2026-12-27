@@ -1,5 +1,7 @@
 import { vi } from 'vitest';
 
+import type * as LinksModule from '../lib/links.ts';
+
 // Puts the fakes of dependency-commands.ts in the place of the modules an install writes through. A spec imports this
 // file for its side effect before every other relative import, because a fake counts only for a module that loads later.
 vi.mock('../lib/project.ts', async () =>
@@ -14,9 +16,9 @@ vi.mock('../lib/lockfile.ts', async () =>
 
   return kit.fakeLockfileModule;
 });
-vi.mock('../lib/links.ts', async () =>
+vi.mock('../lib/links.ts', async (importOriginal) =>
 {
   const kit = await import('./dependency-commands.ts');
 
-  return kit.fakeLinksModule;
+  return { ...await importOriginal<typeof LinksModule>(), ...kit.fakeLinkFunctions };
 });

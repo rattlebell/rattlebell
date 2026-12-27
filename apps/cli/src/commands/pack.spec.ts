@@ -6,17 +6,17 @@ import { describe, expect, it } from 'vitest';
 import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { packPackageFolder } from '@rattlebell/archive/pack';
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
+import { versionSchema } from '@rattlebell/contract/versions';
 
 import type { CommandEvent } from '../command.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildRecordingSpecContext } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { SPEC_INTEGRITY } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { packCommand } from './pack.ts';
 
 const TARBALL_FILE_NAME = 'acme__file_path-1.2.0.tgz';
-const SPEC_INTEGRITY = integritySchema.parse(`sha256-${'A'.repeat(43)}=`);
 
 const manifestFields = {
   name: 'acme__file_path',

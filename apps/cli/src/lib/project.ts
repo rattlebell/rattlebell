@@ -258,7 +258,8 @@ const buildResolutionConflictError = (params: {
   };
 };
 
-const toProjectRelativePath = (projectFolderPath: string, folderPath: string): string =>
+// The form in which the lockfile holds the path of a package.
+export const toProjectRelativePath = (projectFolderPath: string, folderPath: string): string =>
 {
   return relative(projectFolderPath, folderPath).split(sep).join('/');
 };

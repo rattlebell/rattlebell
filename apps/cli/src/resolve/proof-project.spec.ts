@@ -30,13 +30,14 @@ describe('buildInstalledProofProject', () =>
 {
   it('orders each crate after its dependencies, the locked ones in their links and the root in its folder', () =>
   {
-    const project = getSpecValue(buildInstalledProofProject(buildInstalled(
+    const installed = buildInstalled(
       buildApp({ algebra: '^1.0.0', geometry: '^1.0.0' }),
       [
         buildSpecCrateManifest({ name: 'algebra', dependencies: { geometry: '^1.0.0' } }),
         buildSpecCrateManifest({ name: 'geometry' }),
       ],
-    )));
+    );
+    const project = getSpecValue(buildInstalledProofProject(installed, 'bell build'));
 
     expect(project.crates.map((crate) => [crate.name, crate.kind, crate.folderPath])).toEqual([
       ['geometry', 'library', '/work/app/.rattlebell/crates/geometry'],
@@ -53,24 +54,27 @@ describe('buildInstalledProofProject', () =>
     };
     const installed = { ...buildInstalled(buildApp({}), []), programs: programs };
 
-    expect(getSpecValue(buildInstalledProofProject(installed)).programs).toEqual(programs);
+    expect(getSpecValue(buildInstalledProofProject(installed, 'bell build')).programs).toEqual(programs);
   });
 
   it('names a dependency the lockfile does not hold', () =>
   {
-    expect(getSpecError(buildInstalledProofProject(buildInstalled(buildApp({ geometry: '^1.0.0' }), [])))).toEqual({
+    const installed = buildInstalled(buildApp({ geometry: '^1.0.0' }), []);
+
+    expect(getSpecError(buildInstalledProofProject(installed, 'bell check'))).toEqual({
       code: 'not-installed',
       message: 'The crate app depends on geometry, which rattlebell.lock does not hold.',
-      fix: 'Run `bell install` in the folder of the project, then run the same command again.',
+      fix: 'Run `bell install` in /work/app, then run `bell check` again.',
     });
   });
 
   it('names the crates of a cycle, also of one through the root', () =>
   {
-    const error = getSpecError(buildInstalledProofProject(buildInstalled(
+    const installed = buildInstalled(
       buildApp({ geometry: '^1.0.0' }),
       [buildSpecCrateManifest({ name: 'geometry', dependencies: { app: '^1.0.0' } })],
-    )));
+    );
+    const error = getSpecError(buildInstalledProofProject(installed, 'bell build'));
 
     expect(error.code).toBe('resolution-conflict');
     expect(error.message).toBe('The crates depend on each other in a cycle: app → geometry → app.');
@@ -78,13 +82,12 @@ describe('buildInstalledProofProject', () =>
 
   it('names a locked crate nothing depends on any more', () =>
   {
-    const error = getSpecError(
-      buildInstalledProofProject(buildInstalled(buildApp({}), [buildSpecCrateManifest({ name: 'geometry' })])),
-    );
+    const installed = buildInstalled(buildApp({}), [buildSpecCrateManifest({ name: 'geometry' })]);
 
-    expect(error.code).toBe('not-installed');
-    expect(error.message).toBe(
-      'rattlebell.lock holds the crate geometry, which no crate of the project depends on any more.',
-    );
+    expect(getSpecError(buildInstalledProofProject(installed, 'bell prove'))).toEqual({
+      code: 'not-installed',
+      message: 'rattlebell.lock holds the crate geometry, which no crate of the project depends on any more.',
+      fix: 'Run `bell install` in /work/app, then run `bell prove` again.',
+    });
   });
 });

@@ -12,6 +12,8 @@ bell prove [--default-tactic]
 
 Run it in a project after `bell install`. It needs what `bell check` needs: the pinned toolchain with its [proof kit](/docs/toolchains#proof-kits), which it downloads when the store lacks them, and a machine that [runs the compiler](/docs/building#where-the-compiler-runs), directly or in Docker.
 
+When the project holds other packages than `rattlebell.lock` locks, `bell prove` stops with `not-installed` before it proves; see [A current install](/docs/building#a-current-install).
+
 ## A first run
 
 Take a package `spikes` without a folder `proofs/`, whose `src/lib.rt` is:

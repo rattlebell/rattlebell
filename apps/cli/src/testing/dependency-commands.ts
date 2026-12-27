@@ -546,10 +546,8 @@ export const fakeLockfileModule: typeof LockfileModule = {
   },
 };
 
-const actualLinksModule = await vi.importActual<typeof LinksModule>('../lib/links.ts');
-
-export const fakeLinksModule: typeof LinksModule = {
-  ...actualLinksModule,
+// The mock of lib/links.ts adds the actual module: that one imports lib/project.ts, whose mock waits for this file.
+export const fakeLinkFunctions: Pick<typeof LinksModule, 'saveCrateLinks'> = {
   saveCrateLinks: (params) =>
   {
     specWorld.savedLinks.push(params.targetFolderPaths);
