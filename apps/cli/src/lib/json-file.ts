@@ -7,7 +7,7 @@ import type { JsonFileSchema, JsonTextOutcomeNotJson, JsonValueOutcome } from '.
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
 import { parseJsonText, parseJsonValue } from '../resolve/json-text.ts';
-import { createFolder, getSystemErrorCode, replaceFileWhole } from './file-system.ts';
+import { ABSENT_SYSTEM_CODES, createFolder, getSystemErrorCode, replaceFileWhole } from './file-system.ts';
 
 type JsonFileOutcomeAbsent = {
   kind: 'absent';
@@ -28,9 +28,6 @@ type FileText =
   | JsonFileOutcomeAbsent
   | JsonFileOutcomeUnreadable
   | { kind: 'text'; text: string; };
-
-// A missing folder on the way to the file reads as a missing file, as does a file where a folder should be.
-const ABSENT_SYSTEM_CODES = ['ENOENT', 'ENOTDIR'];
 
 const loadFileText = async (filePath: string): Promise<FileText> =>
 {

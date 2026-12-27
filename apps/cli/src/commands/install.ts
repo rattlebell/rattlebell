@@ -23,7 +23,7 @@ import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from '
 import type { LoadToolchains } from './toolchain-entry.ts';
 
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
-import { buildCrateLinkTargets, saveCrateLinks } from '../lib/links.ts';
+import { buildTargetFolderPaths, saveCrateLinks } from '../lib/links.ts';
 import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
 import { validateFrozenLockfile } from '../lib/lockfile.ts';
 import { downloadMissingTarballs } from '../lib/package-downloads.ts';
@@ -404,7 +404,7 @@ export const installProject = async (params: {
 
   params.context.report({ kind: 'activity', label: 'Linking packages', progress: null });
 
-  const targetFolderPaths = buildCrateLinkTargets({
+  const targetFolderPaths = buildTargetFolderPaths({
     lockfile: plan.lockfile,
     projectFolderPath: params.projectFolderPath,
     getPackageFolderPath: params.context.store.getPackageFolderPath,

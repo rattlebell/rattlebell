@@ -3,6 +3,7 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
+import { integritySchema } from '@rattlebell/contract/versions';
 import { vi } from 'vitest';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
@@ -10,7 +11,7 @@ import { loadInstalledManifest } from '../lib/project.ts';
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { SPEC_PIN, specLockedMacBuild, specLockedRelease } from './compiler-release.ts';
 
-const SPEC_INTEGRITY = `sha256-${'A'.repeat(43)}=`;
+export const SPEC_INTEGRITY = integritySchema.parse(`sha256-${'A'.repeat(43)}=`);
 
 const SPEC_CRATE_VERSION = '1.0.0';
 
@@ -79,10 +80,8 @@ export const specAppMacLockfile: LockfileFormat2 = {
 // ../lib/project-files.ts, whose mocks this module imports.
 export const arrangeSpecInstalledProject = (params: {
   projectFolderPath: string;
-  // Left out, specAppManifest.
-  projectManifest?: ProjectManifest;
-  // Left out, specAppLockfile.
-  lockfile?: LockfileFormat2;
+  projectManifest: ProjectManifest;
+  lockfile: LockfileFormat2;
 }): void =>
 {
   const geometryFolderPath = buildCrateLinkFolderPath(params.projectFolderPath, specGeometryManifest.name);
@@ -90,8 +89,8 @@ export const arrangeSpecInstalledProject = (params: {
   vi.mocked(loadInstalledProjectFiles).mockResolvedValue({
     success: true,
     value: {
-      project: { folderPath: params.projectFolderPath, manifest: params.projectManifest ?? specAppManifest },
-      lockfile: params.lockfile ?? specAppLockfile,
+      project: { folderPath: params.projectFolderPath, manifest: params.projectManifest },
+      lockfile: params.lockfile,
     },
   });
   vi.mocked(loadInstalledManifest).mockImplementation((folderPath) =>

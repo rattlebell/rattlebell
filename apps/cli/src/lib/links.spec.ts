@@ -13,6 +13,7 @@ import type { CrateLinkChanges } from './links.ts';
 
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
+import { SPEC_INTEGRITY } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { linkTargetToLinkedFolder, loadCrateLinkTargets, saveCrateLinks } from './links.ts';
 
@@ -216,7 +217,7 @@ describe('linkTargetToLinkedFolder', () =>
       linkTargetPath: `/home/ada/.rattlebell/store/json/1.0.0+${'0'.repeat(64)}`,
       linkedFolder: {
         path: `../../home/ada/.rattlebell/store/json/1.0.0+${'0'.repeat(64)}`,
-        stored: { version: '1.0.0', integrity: `sha256-${'A'.repeat(43)}=` },
+        stored: { version: '1.0.0', integrity: SPEC_INTEGRITY },
       },
     },
     {

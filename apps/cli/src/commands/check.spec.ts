@@ -1,4 +1,4 @@
-import { mkdir, readdir, rename, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -14,7 +14,7 @@ import { SPEC_BELL_VERSION } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
 import { DEAD_PID } from '../testing/dead-process.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { specAppLockfile, specPulledAppLockfile } from '../testing/project-crates.ts';
+import { buildSpecCrateManifest, specAppLockfile, specAppManifest } from '../testing/project-crates.ts';
 import {
   buildSpecCrateAnswer,
   createSpecProofSystem,
@@ -145,21 +145,24 @@ describe('checkCommand', () =>
     expect(proofSystem.proofRuns).toEqual([]);
   });
 
-  it('stops at an installed package the lockfile does not lock, before it starts the proof system', async () =>
+  it('refuses a file in the place of .rattlebell in a project without dependencies', async () =>
   {
     const proofSystem = createSpecProofSystem({});
     const project = await setUpSpecCompilerProject({
       proofSystem: proofSystem,
-      lockfile: specPulledAppLockfile,
-      installedLockfile: specAppLockfile,
+      projectManifest: buildSpecCrateManifest({
+        name: 'app',
+        root: 'src/main.rt',
+        rattle: specAppManifest.rattle ?? null,
+      }),
+      lockfile: { ...specAppLockfile, packages: {} },
     });
+    const bellFolderPath = join(project.projectFolderPath, '.rattlebell');
+    await rm(bellFolderPath, { recursive: true });
+    await writeFile(bellFolderPath, 'a file');
 
-    expect(getSpecError(await checkCommand.run(INPUT, project.context))).toEqual({
-      code: 'not-installed',
-      message: 'rattlebell.lock locks packages the project does not hold: geometry 1.2.0 (installed: 1.0.0).',
-      fix: `Run \`bell install\` in ${project.projectFolderPath}, then run \`bell check\` again.`,
-    });
-    expect(proofSystem.starts).toEqual([]);
+    expect(getSpecError(await checkCommand.run(INPUT, project.context)).code).toBe('project-folder-linked');
+    expect(proofSystem.proofRuns).toEqual([]);
   });
 
   it('hands the timeout to the proof system', async () =>

@@ -18,6 +18,23 @@ export const formatInstallFix = (params: {
   return `Run \`${params.installCommandLine}\` in ${params.projectFolderPath}, then run \`${params.rerunCommandLine}\` again.`;
 };
 
+export const buildNotInstalledError = (params: {
+  message: string;
+  projectFolderPath: string;
+  rerunCommandLine: string;
+}): BellError =>
+{
+  return {
+    code: 'not-installed',
+    message: params.message,
+    fix: formatInstallFix({
+      installCommandLine: 'bell install',
+      projectFolderPath: params.projectFolderPath,
+      rerunCommandLine: params.rerunCommandLine,
+    }),
+  };
+};
+
 const isLockedFolder = (locked: LockedPackage, linkedFolder: LinkedFolder): boolean =>
 {
   switch (locked.source)
@@ -74,13 +91,9 @@ export const findInstallFault = (params: {
     return null;
   }
 
-  return {
-    code: 'not-installed',
+  return buildNotInstalledError({
     message: `${LOCKFILE_FILE_NAME} locks packages the project does not hold: ${formatVersionList(faultTexts)}.`,
-    fix: formatInstallFix({
-      installCommandLine: 'bell install',
-      projectFolderPath: params.projectFolderPath,
-      rerunCommandLine: params.rerunCommandLine,
-    }),
-  };
+    projectFolderPath: params.projectFolderPath,
+    rerunCommandLine: params.rerunCommandLine,
+  });
 };

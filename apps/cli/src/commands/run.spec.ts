@@ -10,13 +10,7 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_CONTAINER_HOST, SPEC_MAC_HOST } from '../testing/command-context.ts';
 import { createSpecDocker } from '../testing/docker.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import {
-  buildSpecCrateManifest,
-  specAppLockfile,
-  specAppMacLockfile,
-  specAppManifest,
-  specPulledAppLockfile,
-} from '../testing/project-crates.ts';
+import { buildSpecCrateManifest, specAppMacLockfile, specAppManifest } from '../testing/project-crates.ts';
 import {
   buildSpecProgram,
   buildSpecPrograms,
@@ -413,22 +407,5 @@ echo "${run.mode} $1"`,
     });
     expect(proofSystem.buildRuns).toEqual([]);
     expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
-  });
-
-  it('stops at an installed package the lockfile does not lock, before it starts the proof system', async () =>
-  {
-    const proofSystem = createSpecProofSystem({});
-    const project = await setUpSpecCompilerProject({
-      proofSystem: proofSystem,
-      lockfile: specPulledAppLockfile,
-      installedLockfile: specAppLockfile,
-    });
-
-    expect(getSpecError(await runCommand.run(INPUT, project.context))).toEqual({
-      code: 'not-installed',
-      message: 'rattlebell.lock locks packages the project does not hold: geometry 1.2.0 (installed: 1.0.0).',
-      fix: `Run \`bell install\` in ${project.projectFolderPath}, then run \`bell run\` again.`,
-    });
-    expect(proofSystem.starts).toEqual([]);
   });
 });

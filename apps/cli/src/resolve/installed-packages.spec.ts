@@ -8,15 +8,10 @@ import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
 import type { LinkedFolder } from '../lib/links.ts';
 
+import { buildSpecRegistryEntry, SPEC_INTEGRITY } from '../testing/project-crates.ts';
 import { findInstallFault } from './installed-packages.ts';
 
-const lockedIntegrity = integritySchema.parse(`sha256-${'A'.repeat(43)}=`);
 const otherIntegrity = integritySchema.parse(`sha256-${'B'.repeat(42)}A=`);
-
-const buildRegistryEntry = (version: string): Record<string, unknown> =>
-{
-  return { source: 'registry', version: version, integrity: lockedIntegrity, dependencies: [] };
-};
 
 const buildPathEntry = (path: string): Record<string, unknown> =>
 {
@@ -28,7 +23,7 @@ const buildLockfile = (packages: Record<string, unknown>): LockfileFormat2 =>
   return lockfileFormat2Schema.parse({ formatVersion: 2, packages: packages });
 };
 
-const buildStoredFolder = (version: string, integrity: Integrity | null = lockedIntegrity): LinkedFolder =>
+const buildStoredFolder = (version: string, integrity: Integrity | null = SPEC_INTEGRITY): LinkedFolder =>
 {
   return {
     path: `../../store/geometry/${version}`,
@@ -61,7 +56,7 @@ describe('findInstallFault', () =>
   it('finds none where each link leads to the locked source', () =>
   {
     const message = findFaultMessage(
-      { geometry: buildRegistryEntry('1.2.0'), shapes: buildPathEntry('../shapes') },
+      { geometry: buildSpecRegistryEntry([], '1.2.0'), shapes: buildPathEntry('../shapes') },
       { geometry: buildStoredFolder('1.2.0'), shapes: buildPathFolder('../shapes') },
     );
 
@@ -72,7 +67,7 @@ describe('findInstallFault', () =>
   {
     const fault = findInstallFault({
       projectFolderPath: '/work/app',
-      lockfile: buildLockfile({ acme__geometry: buildRegistryEntry('1.2.0') }),
+      lockfile: buildLockfile({ acme__geometry: buildSpecRegistryEntry([], '1.2.0') }),
       linkedFolders: new Map([['acme__geometry', buildStoredFolder('1.0.0')]]),
       rerunCommandLine: 'bell build --release',
     });
@@ -87,7 +82,7 @@ describe('findInstallFault', () =>
   it.each([
     {
       title: 'a package that moved from a path to the registry',
-      locked: buildRegistryEntry('1.2.0'),
+      locked: buildSpecRegistryEntry([], '1.2.0'),
       linked: buildPathFolder('../geometry'),
       text: 'geometry 1.2.0 (installed: path ../geometry)',
     },
@@ -105,13 +100,13 @@ describe('findInstallFault', () =>
     },
     {
       title: 'the locked version from another archive',
-      locked: buildRegistryEntry('1.2.0'),
+      locked: buildSpecRegistryEntry([], '1.2.0'),
       linked: buildStoredFolder('1.2.0', otherIntegrity),
       text: 'geometry 1.2.0 (installed: 1.2.0 without the locked integrity)',
     },
     {
       title: 'the locked version in a folder that names no integrity',
-      locked: buildRegistryEntry('1.2.0'),
+      locked: buildSpecRegistryEntry([], '1.2.0'),
       linked: buildStoredFolder('1.2.0', null),
       text: 'geometry 1.2.0 (installed: 1.2.0 without the locked integrity)',
     },
@@ -125,7 +120,7 @@ describe('findInstallFault', () =>
   it('names a package without a link beside one of another version', () =>
   {
     const message = findFaultMessage(
-      { units: buildRegistryEntry('2.0.0'), geometry: buildRegistryEntry('1.2.0') },
+      { units: buildSpecRegistryEntry([], '2.0.0'), geometry: buildSpecRegistryEntry([], '1.2.0') },
       { geometry: buildStoredFolder('1.0.0') },
     );
 
@@ -138,7 +133,7 @@ describe('findInstallFault', () =>
   {
     const names = ['a1', 'b1', 'c1', 'd1', 'e1', 'f1', 'g1'];
     const message = findFaultMessage(
-      Object.fromEntries(names.map((name) => [name, buildRegistryEntry('1.0.0')])),
+      Object.fromEntries(names.map((name) => [name, buildSpecRegistryEntry([], '1.0.0')])),
       {},
     );
 

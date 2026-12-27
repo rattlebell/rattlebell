@@ -12,10 +12,10 @@ import type { PackageStore, StoredVersion } from './store.ts';
 
 import { CRATE_LINKS_FOLDER_PATH } from '../resolve/crate-links.ts';
 import {
+  ABSENT_SYSTEM_CODES,
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
   createProjectFolder,
-  listFolderEntries,
   loadLinkTarget,
   saveLinkAtomically,
 } from './file-system.ts';
@@ -51,17 +51,23 @@ export type LinkedFolder = {
 export const loadCrateLinkTargets = async (projectFolderPath: string): Promise<BellResult<CrateLinkTarget[]>> =>
 {
   const cratesFolderPath = join(projectFolderPath, CRATE_LINKS_FOLDER_PATH);
-  const entries = await listFolderEntries(cratesFolderPath);
+  const entries = await attemptFileSystemCallTolerating({
+    action: 'list the folder',
+    path: cratesFolderPath,
+    toleratedSystemCodes: ABSENT_SYSTEM_CODES,
+    call: () => readdir(cratesFolderPath, { withFileTypes: true }),
+  });
 
   if (!entries.success)
   {
     return entries;
   }
 
+  // A junction on Windows lists as a symbolic link.
+  const links = (entries.value ?? []).filter((entry) => entry.isSymbolicLink());
   const targets: CrateLinkTarget[] = [];
 
-  // A junction on Windows lists as a symbolic link.
-  for (const entry of entries.value.filter((candidate) => candidate.isSymbolicLink()))
+  for (const entry of links)
   {
     const linkPath = join(cratesFolderPath, entry.name);
     const linkTargetPath = await loadLinkTarget(linkPath);
@@ -76,11 +82,11 @@ export const loadCrateLinkTargets = async (projectFolderPath: string): Promise<B
       continue;
     }
 
-    // ENOENT stands for a link that reaches nothing and for one gone since the listing; both name nothing.
+    // A link that reaches nothing, one whose way holds a file, and one gone since the listing all name nothing.
     const realPath = await attemptFileSystemCallTolerating({
       action: 'resolve the link',
       path: linkPath,
-      toleratedSystemCodes: ['ENOENT'],
+      toleratedSystemCodes: ABSENT_SYSTEM_CODES,
       call: () => realpath(linkPath),
     });
 
@@ -122,7 +128,7 @@ const getLinkTargetFolderPath = (params: {
   }
 };
 
-export const buildCrateLinkTargets = (params: {
+export const buildTargetFolderPaths = (params: {
   lockfile: LockfileFormat2;
   projectFolderPath: string;
   getPackageFolderPath: PackageStore['getPackageFolderPath'];

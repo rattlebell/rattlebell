@@ -10,7 +10,7 @@ import type { LinkedFolder } from './links.ts';
 import type { InstalledProjectFiles } from './project-files.ts';
 
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
-import { findInstallFault, formatInstallFix } from '../resolve/installed-packages.ts';
+import { buildNotInstalledError, findInstallFault } from '../resolve/installed-packages.ts';
 import { attemptFileSystemCall } from './file-system.ts';
 import { linkTargetToLinkedFolder, loadCrateLinkTargets } from './links.ts';
 import { loadInstalledProjectFiles } from './project-files.ts';
@@ -84,15 +84,11 @@ export const loadInstalledCrates = async (
     {
       return {
         success: false,
-        error: {
-          code: 'not-installed',
+        error: buildNotInstalledError({
           message: `The crate ${name} is not installed: its link ${linkFolderPath} holds no rattlebell.json.`,
-          fix: formatInstallFix({
-            installCommandLine: 'bell install',
-            projectFolderPath: project.folderPath,
-            rerunCommandLine: rerunCommandLine,
-          }),
-        },
+          projectFolderPath: project.folderPath,
+          rerunCommandLine: rerunCommandLine,
+        }),
       };
     }
 

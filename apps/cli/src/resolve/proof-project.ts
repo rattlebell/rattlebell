@@ -10,24 +10,7 @@ import { listSortedPackageEntries } from '@rattlebell/contract/names';
 import { buildProofProject } from '@rattlebell/proof-system/proof-project';
 
 import { buildCrateLinkFolderPath } from './crate-links.ts';
-import { formatInstallFix } from './installed-packages.ts';
-
-const buildNotInstalledError = (params: {
-  message: string;
-  projectFolderPath: string;
-  rerunCommandLine: string;
-}): BellError =>
-{
-  return {
-    code: 'not-installed',
-    message: params.message,
-    fix: formatInstallFix({
-      installCommandLine: 'bell install',
-      projectFolderPath: params.projectFolderPath,
-      rerunCommandLine: params.rerunCommandLine,
-    }),
-  };
-};
+import { buildNotInstalledError } from './installed-packages.ts';
 
 const buildCycleError = (cycleNames: PackageName[]): BellError =>
 {

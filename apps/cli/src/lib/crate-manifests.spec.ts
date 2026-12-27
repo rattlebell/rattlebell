@@ -1,4 +1,4 @@
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
@@ -71,6 +71,26 @@ const installSpecProject = async (params: {
 };
 
 const geometryTexts = { geometry: JSON.stringify(geometryManifest) };
+
+// Installs geometry from ../tools/geometry, then puts projectLockfile in place and a file in the place of ../tools;
+// answers the folder of the project.
+const installSpecProjectBehindFile = async (projectLockfile: LockfileFormat2): Promise<string> =>
+{
+  const { projectFolderPath } = await installSpecProject({
+    projectLockfile: projectLockfile,
+    installedLockfile: lockfileFormat2Schema.parse({
+      ...lockfile,
+      packages: { geometry: { source: 'path', path: '../tools/geometry', dependencies: [] } },
+    }),
+    manifestTexts: geometryTexts,
+  });
+  const toolsPath = join(projectFolderPath, '../tools');
+
+  await rm(toolsPath, { recursive: true });
+  await writeFile(toolsPath, 'a file');
+
+  return projectFolderPath;
+};
 
 describe('loadInstalledCrates', () =>
 {
@@ -206,6 +226,27 @@ describe('loadInstalledCrates', () =>
 
     expect(error.code).toBe('not-installed');
     expect(error.message).toContain('geometry 1.0.0 (not installed)');
+  });
+
+  it('counts a link as not installed whose way holds a file', async () =>
+  {
+    const projectFolderPath = await installSpecProjectBehindFile(lockfile);
+
+    const error = getSpecError(await loadInstalledCrates(projectFolderPath, 'bell build'));
+
+    expect(error.code).toBe('not-installed');
+    expect(error.message).toContain('geometry 1.0.0 (not installed)');
+  });
+
+  it('passes over a link whose way holds a file where the lockfile dropped its package', async () =>
+  {
+    const projectFolderPath = await installSpecProjectBehindFile({ ...lockfile, packages: {} });
+    const independentManifest = buildSpecCrateManifest({ name: 'app' });
+    await writeFile(join(projectFolderPath, 'rattlebell.json'), JSON.stringify(independentManifest));
+
+    const installed = getSpecValue(await loadInstalledCrates(projectFolderPath, 'bell build'));
+
+    expect(installed.crateManifests).toEqual({});
   });
 
   it('reads past a key of a registry crate that this release does not know', async () =>

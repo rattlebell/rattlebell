@@ -5,7 +5,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import type { PackageStore } from '../lib/store.ts';
 
-import { buildCrateLinkTargets, saveCrateLinks } from '../lib/links.ts';
+import { buildTargetFolderPaths, saveCrateLinks } from '../lib/links.ts';
 import { getSpecValue } from './bell-result.ts';
 
 // Links the packages of the lockfile into the project as an install does, each to a folder the spec may fill; answers
@@ -16,7 +16,7 @@ export const linkSpecPackages = async (params: {
   store: PackageStore;
 }): Promise<Record<PackageName, string>> =>
 {
-  const targetFolderPaths = buildCrateLinkTargets({
+  const targetFolderPaths = buildTargetFolderPaths({
     lockfile: params.lockfile,
     projectFolderPath: params.projectFolderPath,
     getPackageFolderPath: params.store.getPackageFolderPath,
