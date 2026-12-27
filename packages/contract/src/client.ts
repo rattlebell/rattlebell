@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 
+import type { ServedProgram } from './checks.ts';
 import type { BellError, BellResult } from './errors.ts';
 import type { CompilerArchive, CompilerArchiveKind } from './listed-toolchains.ts';
 import type { PackageName } from './names.ts';
@@ -44,6 +45,9 @@ export type RegistryClient = RouteGroupClients & {
   fetchProofKitArchive: (proofKit: ProofKitIdentity) => Promise<BellResult<Response>>;
   // The answer whose body is the build archive or the proof kit of a compiler, as getToolchainList names it.
   fetchCompilerArchive: (archive: CompilerArchive) => Promise<BellResult<Response>>;
+  // The answer whose body is the file of a program. It takes the parsed entry of a package document, so no path that
+  // nobody parsed reaches the address; text is what an error calls the file, such as `program serve of acme__http 1.2.0`.
+  fetchProgram: (params: { program: ServedProgram; text: string; }) => Promise<BellResult<Response>>;
 };
 
 type RegistryClientParams = {
@@ -315,18 +319,18 @@ const readRefusalJson = async (answer: Response): Promise<unknown> =>
   }
 };
 
-// An archive whose download the registry may send on to another host.
-type RedirectedArchive = {
+// A file whose download the registry may send on to another host.
+type RedirectedFile = {
   path: string;
   // What an error calls it, such as `proof kit archive`.
   text: string;
-  unavailableCode: 'proof-kit-unavailable' | 'toolchain-unavailable';
+  unavailableCode: 'proof-kit-unavailable' | 'toolchain-unavailable' | 'program-unavailable';
 };
 
 // An answer that holds no BellError is named by the address that gave it, without its query, which carries a signature
 // where the registry sent the download on.
-const buildArchiveUnavailableError = (params: {
-  archive: RedirectedArchive;
+const buildFileUnavailableError = (params: {
+  file: RedirectedFile;
   url: string;
   answer: Response;
 }): BellError =>
@@ -335,20 +339,20 @@ const buildArchiveUnavailableError = (params: {
   const address = (params.answer.url === '' ? params.url : params.answer.url).replace(/[?#].*$/su, '');
 
   return {
-    code: params.archive.unavailableCode,
+    code: params.file.unavailableCode,
     message:
-      `The ${params.archive.text} is not available at the moment: ${address} answered with the status ${params.answer.status}.`,
+      `The ${params.file.text} is not available at the moment: ${address} answered with the status ${params.answer.status}.`,
     fix: 'Run the command again later; if it keeps failing, report this message to the maintainers of rattlebell.',
   };
 };
 
 // A failed fetch does not say whether the registry or the host behind its redirect gave no answer.
-const buildArchiveUnreachableError = (archive: RedirectedArchive, url: string): BellError =>
+const buildFileUnreachableError = (file: RedirectedFile, url: string): BellError =>
 {
   return {
     code: 'registry-unreachable',
     message:
-      `The download of the ${archive.text} at ${url} got no answer, from the registry or from GitHub, where the registry may send the download on to.`,
+      `The download of the ${file.text} at ${url} got no answer, from the registry or from GitHub, where the registry may send the download on to.`,
     fix:
       'Check the registry URL and that the network connection reaches both the registry and GitHub, then run the command again.',
   };
@@ -385,23 +389,23 @@ const fetchRegistryFile = async (params: {
   return { success: true, value: answer };
 };
 
-const fetchRedirectedArchive = (
+const fetchRedirectedFile = (
   client: RegistryClientParams,
-  archive: RedirectedArchive,
+  file: RedirectedFile,
 ): Promise<BellResult<Response>> =>
 {
   return fetchRegistryFile({
     client: client,
-    path: archive.path,
+    path: file.path,
     buildUnansweredError: (url) =>
     {
-      return buildArchiveUnreachableError(archive, url);
+      return buildFileUnreachableError(file, url);
     },
     readRefusedError: async (url, answer) =>
     {
       const error = bellErrorSchema.safeParse(await readRefusalJson(answer));
 
-      return error.success ? error.data : buildArchiveUnavailableError({ archive: archive, url: url, answer: answer });
+      return error.success ? error.data : buildFileUnavailableError({ file: file, url: url, answer: answer });
     },
   });
 };
@@ -450,7 +454,7 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
     },
     fetchProofKitArchive: async (proofKit): Promise<BellResult<Response>> =>
     {
-      return fetchRedirectedArchive(params, {
+      return fetchRedirectedFile(params, {
         path: buildProofKitArchivePath(proofKit),
         text: 'proof kit archive',
         unavailableCode: 'proof-kit-unavailable',
@@ -458,10 +462,18 @@ export const createRegistryClient = (params: RegistryClientParams): RegistryClie
     },
     fetchCompilerArchive: async (archive): Promise<BellResult<Response>> =>
     {
-      return fetchRedirectedArchive(params, {
+      return fetchRedirectedFile(params, {
         path: buildCompilerArchivePath(archive),
         text: `${compilerArchiveKindTexts[archive.kind]} of ${formatCompilerText(archive.compiler)}`,
         unavailableCode: 'toolchain-unavailable',
+      });
+    },
+    fetchProgram: async (file): Promise<BellResult<Response>> =>
+    {
+      return fetchRedirectedFile(params, {
+        path: file.program.path,
+        text: file.text,
+        unavailableCode: 'program-unavailable',
       });
     },
   };

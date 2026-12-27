@@ -1,20 +1,19 @@
 import type { Readable } from 'node:stream';
 
-import { chmod, lstat, mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises';
+import { chmod, lstat, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { ArchiveRules } from '@rattlebell/archive/rules';
 
 import { unpackArchive } from '@rattlebell/archive/unpack';
 
-import type { EntryOwner } from './entry-owner.ts';
+import type { FreeDiskBytesLoader } from './file-system.ts';
 
-import { buildOwnedNamePrefix, isEntryAbandoned, loadCurrentEntryOwner, parseEntryOwner } from './entry-owner.ts';
-import { attemptFileSystemCall, createFolder, deleteFolderTree, visitFolderEntries } from './file-system.ts';
-import { formatByteSize } from './format-byte-size.ts';
+import { attemptFileSystemCall, createFolder, validateFreeDiskBytes, visitFolderEntries } from './file-system.ts';
+import { runInNewWorkFolder } from './work-folder.ts';
 
 // The read side of a global store, one read-only folder per key, shared by every project of the user.
 export type StoreFolders<TKey> = {
@@ -39,8 +38,6 @@ export type UnpackedArchiveStore<TKey> = StoreFolders<TKey> & {
   }) => Promise<BellResult<{ folderPath: string; }>>;
 };
 
-export type FreeDiskBytesLoader = (folderPath: string) => Promise<BellResult<number>>;
-
 type UnpackedArchiveStoreSettings<TKey> = {
   rootFolderPath: string;
   rules: ArchiveRules;
@@ -50,15 +47,6 @@ type UnpackedArchiveStoreSettings<TKey> = {
   loadFreeDiskBytes: FreeDiskBytesLoader;
 };
 
-// The add, the archive it reads, and the tree it unpacks, beside the folder of the key, so every rename stays on one file
-// system.
-type WorkFolder = {
-  folderPath: string;
-  archiveFilePath: string;
-  treeFolderPath: string;
-};
-
-// mkdtemp appends the six random characters that close the name of an owned entry.
 const WORK_FOLDER_PREFIX = '.unpack-';
 
 const removeEntryWriteRights = async (entryPath: string, mode: number): Promise<BellResult<null>> =>
@@ -152,104 +140,6 @@ const removePlacedFolderWriteRights = async (folderPath: string): Promise<BellRe
   return removeEntryWriteRights(folderPath, folderStats.value.mode);
 };
 
-const deleteWorkFolderQuietly = async (workFolderPath: string): Promise<void> =>
-{
-  try
-  {
-    await deleteFolderTree(workFolderPath);
-  }
-  catch
-  {
-    // A leftover work folder never stands at the place of a key, so it harms nothing, and a later sweep takes it.
-  }
-};
-
-// A work folder an older bell named without its owner stays, since nothing tells whether its add still runs.
-const sweepAbandonedWorkFolders = async (parentFolderPath: string, currentOwner: EntryOwner): Promise<void> =>
-{
-  const names = await attemptFileSystemCall({
-    action: 'list the folder',
-    path: parentFolderPath,
-    call: () => readdir(parentFolderPath),
-  });
-
-  // A sweep that cannot list the folder leaves it, and the add meets the cause itself.
-  if (!names.success)
-  {
-    return;
-  }
-
-  for (const name of names.value)
-  {
-    const folderOwner = parseEntryOwner(WORK_FOLDER_PREFIX, name);
-    const folderPath = join(parentFolderPath, name);
-
-    if (
-      folderOwner !== null
-      && (await isEntryAbandoned({ entryPath: folderPath, entryOwner: folderOwner, currentOwner: currentOwner }))
-    )
-    {
-      await deleteWorkFolderQuietly(folderPath);
-    }
-  }
-};
-
-const validateFreeDiskBytes = async (params: {
-  loadFreeDiskBytes: FreeDiskBytesLoader;
-  folderPath: string;
-  neededBytes: number;
-  contentLabel: string;
-}): Promise<BellError | null> =>
-{
-  const freeBytes = await params.loadFreeDiskBytes(params.folderPath);
-
-  if (!freeBytes.success)
-  {
-    return freeBytes.error;
-  }
-
-  if (freeBytes.value >= params.neededBytes)
-  {
-    return null;
-  }
-
-  return {
-    code: 'disk-space-insufficient',
-    message: `rattlebell needs ${
-      formatByteSize(params.neededBytes)
-    } free in ${params.folderPath} for ${params.contentLabel}, but its file system has ${
-      formatByteSize(freeBytes.value)
-    } free.`,
-    fix: `Free at least ${
-      formatByteSize(params.neededBytes - freeBytes.value)
-    } more on the file system of ${params.folderPath}, or set RATTLEBELL_HOME to a folder on a disk with room, then run the same command again.`,
-  };
-};
-
-const createWorkFolder = async (parentFolderPath: string, owner: EntryOwner): Promise<BellResult<WorkFolder>> =>
-{
-  const prefix = join(parentFolderPath, buildOwnedNamePrefix(WORK_FOLDER_PREFIX, owner));
-  const folderPath = await attemptFileSystemCall({
-    action: 'create a fresh folder at',
-    path: prefix,
-    call: () => mkdtemp(prefix),
-  });
-
-  if (!folderPath.success)
-  {
-    return folderPath;
-  }
-
-  return {
-    success: true,
-    value: {
-      folderPath: folderPath.value,
-      archiveFilePath: join(folderPath.value, 'archive'),
-      treeFolderPath: join(folderPath.value, 'tree'),
-    },
-  };
-};
-
 // A folder reaches the place of a key only by the rename of a whole one, so presence is wholeness.
 const isStoreFolderPresent = async (folderPath: string): Promise<boolean> =>
 {
@@ -321,26 +211,15 @@ type WorkFolderAddition<TKey> = {
   prepareTree: PrepareTree | null;
 };
 
-const unpackIntoWorkFolderAndPlace = async <TKey>(
+const unpackAndPlace = async <TKey>(
   params: WorkFolderAddition<TKey>,
+  workFolderPath: string,
 ): Promise<BellResult<{ folderPath: string; }>> =>
 {
-  const owner = await loadCurrentEntryOwner();
-
-  if (!owner.success)
-  {
-    return owner;
-  }
-
+  // The archive and the tree lie beside the folder of the key, so every rename stays on one file system.
   const parentFolderPath = dirname(params.folderPath);
-  const created = await createFolder({ folderPath: parentFolderPath });
-
-  if (!created.success)
-  {
-    return created;
-  }
-
-  await sweepAbandonedWorkFolders(parentFolderPath, owner.value);
+  const archiveFilePath = join(workFolderPath, 'archive');
+  const treeFolderPath = join(workFolderPath, 'tree');
 
   if (params.expectedSizeBytes !== null)
   {
@@ -357,71 +236,72 @@ const unpackIntoWorkFolderAndPlace = async <TKey>(
     }
   }
 
-  const workFolder = await createWorkFolder(parentFolderPath, owner.value);
-
-  if (!workFolder.success)
-  {
-    return workFolder;
-  }
-
-  try
-  {
-    const unpacked = await unpackArchive({
-      stream: params.archive,
-      archiveFilePath: workFolder.value.archiveFilePath,
-      targetFolderPath: workFolder.value.treeFolderPath,
-      expectedIntegrity: params.expectedIntegrity,
-      expectedSizeBytes: params.expectedSizeBytes,
-      rules: params.settings.rules,
-      validateUnpackedSize: (unpackedBytes) =>
-      {
-        return validateFreeDiskBytes({
-          loadFreeDiskBytes: params.settings.loadFreeDiskBytes,
-          folderPath: parentFolderPath,
-          neededBytes: unpackedBytes,
-          contentLabel: 'the unpacked archive',
-        });
-      },
-    });
-
-    if (!unpacked.success)
+  const unpacked = await unpackArchive({
+    stream: params.archive,
+    archiveFilePath: archiveFilePath,
+    targetFolderPath: treeFolderPath,
+    expectedIntegrity: params.expectedIntegrity,
+    expectedSizeBytes: params.expectedSizeBytes,
+    rules: params.settings.rules,
+    validateUnpackedSize: (unpackedBytes) =>
     {
-      return unpacked;
-    }
+      return validateFreeDiskBytes({
+        loadFreeDiskBytes: params.settings.loadFreeDiskBytes,
+        folderPath: parentFolderPath,
+        neededBytes: unpackedBytes,
+        contentLabel: 'the unpacked archive',
+      });
+    },
+  });
 
-    // Frees the space of the archive before the placement, which may write more, such as the prepare of a proof kit.
-    const archiveDeleted = await attemptFileSystemCall({
-      action: 'delete the archive file',
-      path: workFolder.value.archiveFilePath,
-      call: () => rm(workFolder.value.archiveFilePath),
-    });
-
-    if (!archiveDeleted.success)
-    {
-      return archiveDeleted;
-    }
-
-    return await placeTree({
-      treeFolderPath: workFolder.value.treeFolderPath,
-      folderPath: params.folderPath,
-      prepareTree: params.prepareTree,
-    });
-  }
-  finally
+  if (!unpacked.success)
   {
-    await deleteWorkFolderQuietly(workFolder.value.folderPath);
+    return unpacked;
   }
+
+  // Frees the space of the archive before the placement, which may write more, such as the prepare of a proof kit.
+  const archiveDeleted = await attemptFileSystemCall({
+    action: 'delete the archive file',
+    path: archiveFilePath,
+    call: () => rm(archiveFilePath),
+  });
+
+  if (!archiveDeleted.success)
+  {
+    return archiveDeleted;
+  }
+
+  return placeTree({
+    treeFolderPath: treeFolderPath,
+    folderPath: params.folderPath,
+    prepareTree: params.prepareTree,
+  });
 };
 
-// Sweeps the dead work folders beside the key, checks the free space, unpacks the archive into a fresh work folder, and
-// places the unpacked tree. The work folder goes whatever that answers, and so does the archive stream.
+// Checks the free space, unpacks the archive into a fresh work folder, and places the unpacked tree. The work folder goes
+// whatever that answers, and so does the archive stream.
 const addThroughWorkFolder = async <TKey>(
   params: WorkFolderAddition<TKey>,
 ): Promise<BellResult<{ folderPath: string; }>> =>
 {
+  const parentFolderPath = dirname(params.folderPath);
+
   try
   {
-    return await unpackIntoWorkFolderAndPlace(params);
+    const created = await createFolder({ folderPath: parentFolderPath });
+
+    if (!created.success)
+    {
+      return created;
+    }
+
+    return await runInNewWorkFolder({
+      parentFolderPath: parentFolderPath,
+      prefix: WORK_FOLDER_PREFIX,
+      run: (workFolderPath) => unpackAndPlace(params, workFolderPath),
+      // It never stands at the place of a key, so it harms nothing, and a later sweep takes it.
+      reportLeftover: () => null,
+    });
   }
   finally
   {
