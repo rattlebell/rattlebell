@@ -18,8 +18,8 @@ describe.each([
     generation: 'new',
     page: packagesRoutes.searchPackages.response,
     trending: packagesRoutes.getTrendingPackageList.response,
-    state: { latestVersionCheckState: 'not-checked', score: 87 },
-    nullState: { latestVersionCheckState: null, score: null },
+    state: { latestVersionCheckState: 'not-checked', score: 87, keywords: ['path'] },
+    nullState: { latestVersionCheckState: null, score: null, keywords: [] },
     otherState: { latestVersionPlatformCheckState: 'accepted' },
   },
   {
@@ -28,7 +28,7 @@ describe.each([
     trending: packagesRoutes.getTrendingPackages.response,
     state: { latestVersionPlatformCheckState: 'accepted' },
     nullState: { latestVersionPlatformCheckState: null },
-    otherState: { latestVersionCheckState: 'not-checked', score: 87 },
+    otherState: { latestVersionCheckState: 'not-checked', score: 87, keywords: ['path'] },
   },
 ])('the $generation package lists', (lists) =>
 {
@@ -66,13 +66,18 @@ describe('packageListingSchema', () =>
 {
   const scorelessListing = { ...uncheckedFields, latestVersionCheckState: 'accepted' };
 
-  it('reads the listing of a registry that sends no score as one without a score', () =>
+  it('reads the listing of a registry that sends neither a score nor keywords as one without them', () =>
   {
-    expect(packageListingSchema.parse(scorelessListing)).toEqual({ ...scorelessListing, score: null });
+    expect(packageListingSchema.parse(scorelessListing)).toEqual({ ...scorelessListing, score: null, keywords: [] });
   });
 
   it('refuses a score out of range', () =>
   {
     expect(packageListingSchema.safeParse({ ...scorelessListing, score: 101 }).success).toBe(false);
+  });
+
+  it('refuses a keyword outside its normal form', () =>
+  {
+    expect(packageListingSchema.safeParse({ ...scorelessListing, keywords: ['File Path'] }).success).toBe(false);
   });
 });
