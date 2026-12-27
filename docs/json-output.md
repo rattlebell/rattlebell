@@ -326,7 +326,7 @@ The result of `bell remove -g` holds in `packages` an entry for each package, wi
 The result of `bell ls -g` holds the `commandFolder` and in `packages` an entry for each package, with its `name` and a `kind`:
 
 - `kept`: with the `version`, the `registryUrl`, and the `commands`, each of which also holds its `state`: `linked`, `outdated`, `missing`, or `replaced`; see [Published programs](/docs/published-programs#keep-a-program-as-a-command).
-- `broken`: with the `error` that says why `bell` cannot read its record of the package.
+- `broken`: with the `error` that says why `bell` cannot read its record of the package, or what stands at the place of a command.
 
 ## The answer for a package
 

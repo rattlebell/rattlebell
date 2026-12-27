@@ -44,7 +44,7 @@ import {
   planCommandLinks,
   selectRequestedPrograms,
 } from '../resolve/kept-programs.ts';
-import { formatResolvedPackage } from '../resolve/published-package.ts';
+import { formatResolvedPackage, isSameCombination } from '../resolve/published-package.ts';
 import { findProgramSupply, listPublishedProgramNames } from '../resolve/published-program.ts';
 import {
   bringPublishedPrograms,
@@ -322,7 +322,7 @@ const loadCurrentCommands = async (
   if (
     keptPackage === null
     || keptPackage.version !== resolved.version.version
-    || !isDeepStrictEqual(keptPackage.dependencies, getCombination(resolved))
+    || !isSameCombination(keptPackage.dependencies, resolved.dependencies)
   )
   {
     return { success: true, value: [] };
