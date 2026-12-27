@@ -316,7 +316,7 @@ export const buildPlatformCheckProgramKey = (params: {
 const registryPathSchema = z.string().regex(/^\/(?!\/)[\w./@+~%-]*$/u);
 
 // Why the registry serves no file of a proved program. The package it names is the one of the program or one below it.
-const withheldProgramCauseSchema = z.discriminatedUnion('kind', [
+export const withheldProgramCauseSchema = z.discriminatedUnion('kind', [
   // The license, an SPDX expression, does not by itself let the registry pass on a program built from the package.
   z.object({ kind: z.literal('license-not-open'), ...packageBelowSchema.shape, license: z.string() }),
   // The package carries no license text that the registry can pass on with the program.
