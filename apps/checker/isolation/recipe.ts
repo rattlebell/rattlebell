@@ -32,7 +32,7 @@ export const recipeSchema = z.strictObject({
 
 export type Recipe = z.infer<typeof recipeSchema>;
 
-const getLiveCaseNames = (recipe: Pick<Recipe, 'imageCases' | 'runnerCases'>): string[] =>
+const getLiveCaseNames = (recipe: Recipe): string[] =>
 {
   return [...recipe.imageCases, ...recipe.runnerCases];
 };
