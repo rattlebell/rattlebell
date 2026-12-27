@@ -12,6 +12,8 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
 import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
+import { machineFormFlag } from '@rattlebell/contract/commands';
+
 import type { CompilerStore } from './lib/compiler-store.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
 import type { KeptPrograms } from './lib/kept-programs.ts';
@@ -189,6 +191,41 @@ export type CommandEntry<TName extends string = string> = {
   execute: (input: CommandInput<CommandOptions>, context: CommandContext) => Promise<BellResult<CommandOutput>>;
 };
 
+// What the helpers below read of a command, which an entry and a description of the catalogue both give.
+type NamedCommand = {
+  name: string;
+  description: { alias: string | null; };
+};
+
+const MACHINE_FORM_ENDING = ` -${machineFormFlag.short}`;
+
+// Whether the command is one for the whole machine, such as add -g, which the flag leads to.
+export const isMachineForm = (command: { name: string; }): boolean =>
+{
+  return command.name.endsWith(MACHINE_FORM_ENDING);
+};
+
+// The command the flag leads to from a command of the project, such as add -g from add, and from install by its alias
+// install -g.
+export const findMachineForm = <TCommand extends NamedCommand>(
+  projectCommand: NamedCommand,
+  commands: TCommand[],
+): TCommand | null =>
+{
+  const machineNames = listCommandNames(projectCommand).map((name) => `${name}${MACHINE_FORM_ENDING}`);
+
+  return commands.find((candidate) =>
+  {
+    return listCommandNames(candidate).some((name) => machineNames.includes(name));
+  }) ?? null;
+};
+
+// Whether the alias is a short form such as i, and not another name of several words such as install -g.
+export const isShortAlias = (alias: string): boolean =>
+{
+  return !alias.includes(' ');
+};
+
 export const listCommandAliases = (entry: { description: { alias: string | null; }; }): string[] =>
 {
   if (entry.description.alias === null)
@@ -200,7 +237,7 @@ export const listCommandAliases = (entry: { description: { alias: string | null;
 };
 
 // The names bell takes for the command: its name, then its aliases.
-export const listCommandNames = (entry: { name: string; description: { alias: string | null; }; }): string[] =>
+export const listCommandNames = (entry: NamedCommand): string[] =>
 {
   return [entry.name, ...listCommandAliases(entry)];
 };
