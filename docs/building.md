@@ -40,7 +40,7 @@ Take `bell build` while you write, since it compiles faster. Take `bell build --
 | `bell build`           | `development` | `.rattlebell/build/<name>`   |
 | `bell build --release` | `release`     | `.rattlebell/release/<name>` |
 
-`<name>` is the name of the file [as above](#bell-build): that of the package for its root file, and that of the program for one below `bins/`. Both paths are fixed, so a script can rely on them, and the output names the mode of each build. A build replaces the programs of its own mode alone, so those of both stand side by side. You can change between the modes at any time: each keeps what it compiled, and compiles what changed since its own last build.
+`<name>` is the name of the file [as above](#bell-build): that of the package for its root file, and that of the program for one below `bins/`. Both paths are fixed, so a script can rely on them, and the output names the mode of each build. A build replaces the programs of its own mode alone, so those of both stand side by side. You can change between the modes at any time: each keeps its own last build, so it compiles nothing again while the sources stay the same. After a change, it compiles each program that uses the changed package anew, as a whole.
 
 What a release build costs and gains depends on the program. Measured on an x86-64 Linux machine with 4 CPUs, with Rattle Foundation 0.1.0-preview.3 and nothing compiled before:
 
@@ -131,7 +131,7 @@ The compiler still reads the source of every package. What that means for a pack
 
 ## Where it keeps its files
 
-The project holds the programs alone, in `.rattlebell/build/` and `.rattlebell/release/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build only compiles what changed. A clone or a pull can therefore not bring files into it. You can remove `.work/` while no `bell build` and no `bell prove` runs; the next one then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
+The project holds the programs alone, in `.rattlebell/build/` and `.rattlebell/release/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build compiles nothing again that stayed the same, where a program counts as one with every package it uses. A clone or a pull can therefore not bring files into it. You can remove `.work/` while no `bell build` and no `bell prove` runs; the next one then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
 
 With `--target aarch64-darwin`, it works in `build-aarch64-darwin/` beside that folder, so a build for each target can run at the same time.
 

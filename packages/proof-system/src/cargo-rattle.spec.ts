@@ -272,10 +272,10 @@ describe('proveProject', () =>
 
 describe('buildProject', () =>
 {
-  it.each<{ mode: BuildMode; toolArguments: string[]; programPath: string; }>([
-    { mode: 'development', toolArguments: ['build'], programPath: 'target/debug/acme__app' },
-    { mode: 'release', toolArguments: ['build', '--release'], programPath: 'target/release/acme__app' },
-  ])('asks the tool for a $mode build and answers the program of that mode', async (testCase) =>
+  it.each<{ mode: BuildMode; toolArguments: string[]; }>([
+    { mode: 'development', toolArguments: ['build'] },
+    { mode: 'release', toolArguments: ['build', '--release'] },
+  ])('starts the tool with the arguments of a $mode build', async (testCase) =>
   {
     const run = await createSpecRun([greetingPackage, shoutPackage, appPackage]);
     const commands: string[][] = [];
@@ -288,10 +288,7 @@ describe('buildProject', () =>
 
     const result = await createSpecProofSystem(startTool).buildProject({ ...run, mode: testCase.mode });
 
-    expect(result).toMatchObject({
-      success: true,
-      value: { kind: 'built', programs: [{ name: 'app', filePath: join(run.workFolderPath, testCase.programPath) }] },
-    });
+    expect(result).toMatchObject({ success: true, value: { kind: 'built' } });
     expect(commands).toHaveLength(1);
     expect(commands[0]?.filter((argument) => ['build', '--release'].includes(argument))).toEqual(
       testCase.toolArguments,

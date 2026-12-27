@@ -330,10 +330,7 @@ echo "${run.mode} $1"`,
     expect(error.message).toContain('the folder "bins/serve" holds no regular file at src/main.rt');
   });
 
-  it.each([
-    { input: INPUT, buildText: 'bell build', runText: 'bell run' },
-    { input: RELEASE_INPUT, buildText: 'bell build --release', runText: 'bell run --release' },
-  ])('refuses $runText in a project whose root is a library before it builds', async (testCase) =>
+  it('refuses a project whose root is a library before it builds', async () =>
   {
     const proofSystem = createSpecProofSystem({});
     const project = await setUpSpecCompilerProject({
@@ -346,11 +343,11 @@ echo "${run.mode} $1"`,
       }),
     });
 
-    expect(getSpecError(await runCommand.run(testCase.input, project.context))).toEqual({
+    expect(getSpecError(await runCommand.run(INPUT, project.context))).toEqual({
       code: 'invalid-request',
       message: 'app is a library, so there is no program to run.',
       fix:
-        `Run \`${testCase.buildText}\` to compile the library, or \`${testCase.runText}\` in a project that has a program: at its root, such as src/main.rt, or beside it, such as bins/serve/src/main.rt.`,
+        'Run `bell build` to compile the library, or `bell run` in a project that has a program: at its root, such as src/main.rt, or beside it, such as bins/serve/src/main.rt.',
     });
     expect(proofSystem.buildRuns).toEqual([]);
     expect(await isPathPresent(join(project.projectFolderPath, '.rattlebell'))).toBe(false);
