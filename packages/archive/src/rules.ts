@@ -212,7 +212,7 @@ export const buildArchiveRefusalError = (refusal: ArchiveRefusal, rules: Archive
 };
 
 // A segment that leads nowhere, so the path without it names the same file.
-const isEmptyPathSegment = (segment: string): boolean =>
+const isRedundantPathSegment = (segment: string): boolean =>
 {
   return segment === '' || segment === '.';
 };
@@ -257,7 +257,7 @@ export const findPathFault = (entryPath: string): string | null =>
     return 'the path climbs out of the package with ..';
   }
 
-  if (segments.some(isEmptyPathSegment))
+  if (segments.some(isRedundantPathSegment))
   {
     return 'the path holds an empty segment or a segment .';
   }
@@ -527,7 +527,7 @@ export const checkReadmeFile = (manifest: PublishedManifest, filePaths: Set<stri
   }
 
   const shown = `readme: "${escapeControlCharacters(manifest.readme)}"`;
-  const plainPath = manifest.readme.split('/').filter((segment) => !isEmptyPathSegment(segment)).join('/');
+  const plainPath = manifest.readme.split('/').filter((segment) => !isRedundantPathSegment(segment)).join('/');
   const collisionKey = toPathCollisionKey(plainPath);
   const archivePath = [...filePaths].find((filePath) => toPathCollisionKey(filePath) === collisionKey);
 
