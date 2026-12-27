@@ -3,10 +3,8 @@ import type { CommandOptions, CompletionShell } from '@rattlebell/contract/comma
 import type { CommandEntry } from '../command.ts';
 
 import { listCommandAliases } from '../command.ts';
+import { bellProgramNames } from './program-name.ts';
 import { quotePosixShellText } from './shell-arguments.ts';
-
-// The package installs the program under all three names.
-const programNames = ['bell', 'b', 'rattlebell'];
 
 // A name of the command table stands unquoted in the scripts: in a case pattern of bash, an option spec of zsh, and a
 // condition of fish.
@@ -191,7 +189,7 @@ ${commandCases}
   COMPREPLY=($(compgen -W "$flags" -- "$current"))
 }
 
-complete -F _bell_completion ${programNames.join(' ')}`;
+complete -F _bell_completion ${bellProgramNames.join(' ')}`;
 };
 
 const formatZshFlagSpec = (flag: CompletionFlag): string =>
@@ -225,7 +223,7 @@ const formatZshScript = (model: CompletionModel): string =>
     .map(formatZshCommandCase)
     .join('\n');
 
-  return `#compdef ${programNames.join(' ')}
+  return `#compdef ${bellProgramNames.join(' ')}
 
 # The completion of bell for zsh. Load it with: eval "$(bell completion zsh)"
 _bell()
@@ -259,7 +257,7 @@ ${commandCases}
 if [[ $funcstack[1] == _bell ]]; then
   _bell "$@"
 else
-  compdef _bell ${programNames.join(' ')}
+  compdef _bell ${bellProgramNames.join(' ')}
 fi`;
 };
 
@@ -350,7 +348,7 @@ function __bell_command_is
     contains -- $words[1] $argv
 end
 
-for program in ${programNames.join(' ')}
+for program in ${bellProgramNames.join(' ')}
     complete --command $program --no-files
 ${lines}
 end`;
