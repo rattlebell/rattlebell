@@ -80,7 +80,8 @@ export type PackageVersion = z.infer<typeof packageVersionSchema>;
 
 export const publishedPackageSchema = z.object({
   name: packageNameSchema,
-  // The scope that owns the package; for a flat name, the personal scope of the account that published it first.
+  // The scope that owns the package; for a flat name, the personal scope of the account that published it first, or the
+  // scope of the owner of the repository when a trusted publisher did.
   owner: scopeSchema,
 });
 

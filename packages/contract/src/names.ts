@@ -248,3 +248,10 @@ export const githubLoginToScope = (githubLogin: string): Scope | null =>
 
   return parsed.success ? parsed.data : null;
 };
+
+// The scope a trusted publisher of a name nobody published yet acts for: the one in the name, and for a flat name the
+// one of the owner of the repository. null for a flat name whose owner has a login no scope spells.
+export const getUnpublishedPackageScope = (name: PackageName, repositoryOwnerLogin: string): Scope | null =>
+{
+  return getPackageScope(name) ?? githubLoginToScope(repositoryOwnerLogin);
+};

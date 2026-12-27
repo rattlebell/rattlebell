@@ -89,13 +89,9 @@ A yank removes no tarball and changes no lockfile. A project that already locked
 
 ## Who owns a name
 
-It protects against someone else publishing under your name.
+It protects against someone else publishing under your name, and against whoever registers the login of a renamed or deleted GitHub organization taking over its scope.
 
-- Every account owns the scope of its GitHub login.
-- An account can claim the scope of a GitHub organization in which it is an admin.
-- A flat name belongs to the personal scope of the account that published it first.
-
-Only the account that owns the scope of a package publishes or unpublishes it; any other fails with `scope-not-owned` or `name-taken`. See [Package names](/docs/package-names#who-owns-a-name).
+Only an account that owns the scope of a package publishes or unpublishes it; any other fails with `scope-not-owned` or `name-taken`. Which account owns which scope is explained in [Package names](/docs/package-names#who-owns-a-name).
 
 ## Tokens
 
