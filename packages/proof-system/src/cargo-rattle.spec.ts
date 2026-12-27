@@ -21,18 +21,9 @@ import {
   shoutPackage,
   shoutWithProgramsPackage,
 } from './cargo-rattle/sample-packages.fixtures.ts';
-import { createSampleRun, runSample, sampleRuns } from './cargo-rattle/sample-runs.fixtures.ts';
+import { createReleaseFolder, createSampleRun, runSample, sampleRuns } from './cargo-rattle/sample-runs.fixtures.ts';
 
 const PYTHON_PATH = '/usr/bin/python3';
-
-const createReleaseFolder = async (): Promise<string> =>
-{
-  const releaseFolderPath = await createTemporaryFolder();
-
-  await mkdir(join(releaseFolderPath, 'prove'));
-
-  return releaseFolderPath;
-};
 
 const refuseToStart: StartTool = () =>
 {

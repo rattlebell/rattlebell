@@ -11,7 +11,7 @@ import type {
 import type { CheckedPackage } from './checked-packages.fixtures.ts';
 import type { ProverJob, ProverReport } from './prover-job.ts';
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { removeTemporaryFolders } from '@rattlebell/archive/archive.fixtures';
@@ -31,6 +31,7 @@ import {
   textVersion,
 } from './checked-packages.fixtures.ts';
 import { proveJob } from './prove-package.ts';
+import { createSpecProverJob } from './prover-job.fixtures.ts';
 import { buildProvedProgramPath } from './prover-job.ts';
 
 const NOW_MS = Date.UTC(2026, 11, 21, 9, 0);
@@ -72,33 +73,17 @@ const proveSpecPackages = async (params: {
   msLeft?: number;
 }): Promise<SpecProof> =>
 {
-  const folderPath = await createTemporaryFolder();
-  const workFolderPath = join(folderPath, 'work');
-
-  await mkdir(workFolderPath);
-
-  const packages: ProverJob['packages'] = [];
-
-  for (const { name, version, integrity, tarball } of params.packages)
-  {
-    const tarballFilePath = join(folderPath, `${name}.tgz`);
-
-    await writeFile(tarballFilePath, tarball);
-    packages.push({ name: name, version: version, integrity: integrity, tarballFilePath: tarballFilePath });
-  }
-
-  const job: ProverJob = {
+  const job = await createSpecProverJob({
+    folderPath: await createTemporaryFolder(),
     rootName: parserName,
-    packages: packages,
+    packages: params.packages,
     toolchain: {
       compiler: checkIdentity.compiler,
       integrities: specIntegrities,
       folderPath: '/opt/toolchain',
     },
-    workFolderPath: workFolderPath,
     proofDeadlineMs: NOW_MS + (params.msLeft ?? 599_900),
-    timeoutSeconds: 3600,
-  };
+  });
   const crates: CrateAnswer[] = [
     { name: textName, version: textVersion, answer: acceptedAnswer },
     { name: parserName, version: parserVersion, answer: params.rootAnswer ?? acceptedAnswer },
