@@ -65,6 +65,25 @@ export const readSourcesRejected = (errors: ToolSourceError[]): Result<SourcesRe
     : { success: true, value: rejected };
 };
 
+// How the tool refuses C code in a build for a Mac, where it links none, and the compiler in a library it checks there.
+const foreignCodeRefusalPattern = /^error: the program calls foreign code through `([^`]*)`, so it needs an /u;
+
+// The C function for which a build for a Mac was refused, although its sources have no fault; null where it was not.
+export const findRefusedForeignFunction = (buildErrorLines: string[]): string | null =>
+{
+  for (const line of buildErrorLines)
+  {
+    const functionName = foreignCodeRefusalPattern.exec(line)?.[1];
+
+    if (functionName !== undefined)
+    {
+      return functionName;
+    }
+  }
+
+  return null;
+};
+
 // Why build refused the project, or the timeout that ended the check for it; fails with the fault of the machine or of
 // the toolchain, in the words of the tool.
 export const readBuildRefusal = (params: {

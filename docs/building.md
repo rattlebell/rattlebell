@@ -86,13 +86,13 @@ The Mac needs:
 
 - Apple silicon with macOS 15 or later;
 - a `python3` of version 3.11 or later on the `PATH`;
-- a Node.js for arm64 that runs `bell`, since one for Intel processors tells `bell` that the machine has such a processor;
-- a C compiler, such as the one `xcode-select --install` brings, only for a project that calls C code.
+- a Node.js for arm64 that runs `bell`, since one for Intel processors tells `bell` that the machine has such a processor.
 
 On another machine, and without such a Python, the command ends with `host-unsupported`. It never goes on in Docker, since that would leave a program for x86-64 Linux.
 
 What differs from a build without the option:
 
+- A project with a C function does not build for a Mac yet, even if only a package it uses has one, since the compiler for a Mac links no C code. `bell build` names the function and ends with `build-failed`.
 - The programs stand in `.rattlebell/build/aarch64-darwin/`, beside those for x86-64 Linux and never in their place.
 - The compiler runs in no container, but directly on the Mac with the rights of your user; see [Security](/docs/security#building-and-proving-a-package).
 - After a build of several programs, `bell build` names no count of functions.

@@ -27,7 +27,7 @@ import { join } from 'node:path';
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
-import { readBuildRefusal, toSourcesRejected } from './cargo-rattle/build-answer.ts';
+import { findRefusedForeignFunction, readBuildRefusal, toSourcesRejected } from './cargo-rattle/build-answer.ts';
 import { buildCheckReportReader } from './cargo-rattle/check-report.ts';
 import { buildContractsReportReader, readContractsOutcome } from './cargo-rattle/contracts-report.ts';
 import {
@@ -77,6 +77,16 @@ const buildToolError = (commandName: string, cause: string): BellError =>
     code: 'build-failed',
     message: `cargo-rattle ${commandName} failed for a cause outside the sources of the project: ${cause}`,
     fix: 'Fix the cause it names on this machine or in the toolchain, then run the same command again.',
+  };
+};
+
+const buildMacForeignCodeError = (functionName: string): BellError =>
+{
+  return {
+    code: 'build-failed',
+    message:
+      `The compiler for a Mac takes no C functions yet, and the project uses \`${functionName}\`, itself or through a package.`,
+    fix: 'Leave out the target to build for x86-64 Linux, which a Mac does in Docker, or do without the C function.',
   };
 };
 
@@ -361,6 +371,16 @@ const explainFailedBuild = async (params: {
       success: false,
       error: buildToolError(params.commandName, `it ${formatChildProcessOutcome(end)}`),
     };
+  }
+
+  // Before the check, which reports it like an error of the sources.
+  const foreignFunctionName = params.run.toolchain.compiler.target === 'aarch64-darwin'
+    ? findRefusedForeignFunction(errorLines)
+    : null;
+
+  if (foreignFunctionName !== null)
+  {
+    return { success: false, error: buildMacForeignCodeError(foreignFunctionName) };
   }
 
   const check = await checkSources({
