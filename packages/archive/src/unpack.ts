@@ -9,13 +9,12 @@ import type { ReadEntry } from 'tar';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Integrity } from '@rattlebell/contract/versions';
 
-import type { StreamIntegrity } from './integrity.ts';
 import type { ArchiveEntrySiblingLink, ArchiveRefusal, ArchiveRules } from './rules.ts';
 
 import { createArchiveDecompressor } from './decompress.ts';
 import { drainArchiveStream, readArchiveEntries } from './inspect.ts';
 import { buildArchiveRefusalError } from './rules.ts';
-import { attemptFileWrite, drainIntoSpoolFile, openSpoolFile } from './served-file.ts';
+import { attemptFileWrite, spoolServedFile } from './served-file.ts';
 import { toArchiveEntry } from './walk.ts';
 
 const UNPACKED_ARCHIVE_TEXT = 'the unpacked archive';
@@ -23,40 +22,6 @@ const UNPACKED_ARCHIVE_TEXT = 'the unpacked archive';
 const attemptArchiveWrite = <T>(call: () => Promise<T>): Promise<BellResult<T>> =>
 {
   return attemptFileWrite(UNPACKED_ARCHIVE_TEXT, call);
-};
-
-// Writes the archive stream into a new file as it arrives, so an archive of any size takes the memory of one chunk.
-const spoolArchiveStream = async (params: {
-  stream: Readable;
-  archiveFilePath: string;
-  expectedSizeBytes: number | null;
-  rules: ArchiveRules;
-}): Promise<BellResult<StreamIntegrity>> =>
-{
-  const opened = await openSpoolFile({
-    stream: params.stream,
-    filePath: params.archiveFilePath,
-    fileText: UNPACKED_ARCHIVE_TEXT,
-  });
-
-  if (!opened.success)
-  {
-    return opened;
-  }
-
-  return drainIntoSpoolFile({
-    file: opened.value,
-    fileText: UNPACKED_ARCHIVE_TEXT,
-    drain: (writeChunk) =>
-    {
-      return drainArchiveStream({
-        stream: params.stream,
-        rules: params.rules,
-        expectedSizeBytes: params.expectedSizeBytes,
-        writeChunk: writeChunk,
-      });
-    },
-  });
 };
 
 const isFileOrDirectory = (readEntry: ReadEntry): boolean =>
@@ -137,32 +102,37 @@ type ArchiveSpool = {
 
 // Spools the archive into its file and compares its integrity, reading no entry. Deletes nothing: a refused archive
 // leaves its file, whole or in part, to the caller.
-export const spoolVerifiedArchive = async (params: ArchiveSpool): Promise<BellResult<null>> =>
+export const spoolVerifiedArchive = (params: ArchiveSpool): Promise<BellResult<null>> =>
 {
-  const spooled = await spoolArchiveStream({
+  return spoolServedFile({
     stream: params.stream,
-    archiveFilePath: params.archiveFilePath,
-    expectedSizeBytes: params.expectedSizeBytes,
-    rules: params.rules,
+    filePath: params.archiveFilePath,
+    fileText: UNPACKED_ARCHIVE_TEXT,
+    drain: (writeChunk) =>
+    {
+      return drainArchiveStream({
+        stream: params.stream,
+        rules: params.rules,
+        expectedSizeBytes: params.expectedSizeBytes,
+        writeChunk: writeChunk,
+      });
+    },
+    findMismatch: (actual) =>
+    {
+      if (actual.integrity === params.expectedIntegrity)
+      {
+        return null;
+      }
+
+      const refusal: ArchiveRefusal = {
+        kind: 'integrity-mismatch',
+        actualIntegrity: actual.integrity,
+        expectedIntegrity: params.expectedIntegrity,
+      };
+
+      return buildArchiveRefusalError(refusal, params.rules);
+    },
   });
-
-  if (!spooled.success)
-  {
-    return spooled;
-  }
-
-  if (spooled.value.integrity !== params.expectedIntegrity)
-  {
-    const refusal: ArchiveRefusal = {
-      kind: 'integrity-mismatch',
-      actualIntegrity: spooled.value.integrity,
-      expectedIntegrity: params.expectedIntegrity,
-    };
-
-    return { success: false, error: buildArchiveRefusalError(refusal, params.rules) };
-  }
-
-  return { success: true, value: null };
 };
 
 // Spools the archive into its file, compares the integrity before it reads a single entry, admits every entry, lets

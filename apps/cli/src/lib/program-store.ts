@@ -67,6 +67,7 @@ const loadFileIntegrity = async (filePath: string): Promise<BellResult<Integrity
       {
         const hasher = buildStreamIntegrityHasher();
 
+        // A read stream without an encoding yields Buffers, which its type does not say.
         for await (const chunk of file.createReadStream({ autoClose: false }) as AsyncIterable<Buffer>)
         {
           hasher.update(chunk);

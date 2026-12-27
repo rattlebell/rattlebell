@@ -292,40 +292,12 @@ const formatFishFlagLine = (flag: CompletionFlag, condition: string): string =>
   return `    complete --command $program${condition} --long-option ${flag.name}${valueOption}`;
 };
 
-// As in bash, only a global option stands before the command, so only one skips the word of its value there.
-const formatFishGlobalValueSkip = (globalFlags: CompletionFlag[]): string =>
-{
-  const valueFlags = globalFlags.filter((flag) => flag.takesValue);
-
-  if (valueFlags.length === 0)
-  {
-    return '';
-  }
-
-  return `            case ${formatFlagWords(valueFlags)}
-                set -e words[1]
-`;
-};
-
 const formatFishFlagsEndCase = (command: CompletionCommand, globalFlags: CompletionFlag[]): string =>
 {
   const valueFlagWords = formatValueFlagWords([...globalFlags, ...command.flags]);
-  const valueSkip = valueFlagWords === ''
-    ? ''
-    : `                    case ${valueFlagWords}
-                        set -e words[1]
-`;
 
   return `        case ${command.words.join(' ')}
-            set -e words[1]
-            while set -q words[1]
-                switch $words[1]
-${valueSkip}                    case '-*'
-                    case '*'
-                        return 1
-                end
-                set -e words[1]
-            end
+            __bell_skip_flags '${valueFlagWords}' $words >/dev/null; and return 1
 `;
 };
 
@@ -356,21 +328,28 @@ const formatFishScript = (model: CompletionModel): string =>
     .join('');
 
   return `# The completion of bell for fish. Load it with: bell completion fish | source
-# The words from the command of the line on: the first word after the program that is no option and no value of a
-# global option.
+# The words behind the first argument, from the first one on that is no option and no value of an option. The first
+# argument names the options that take a value, with a space between them. Returns 1 where there is no such word.
+function __bell_skip_flags
+    set -l value_flags (string split --no-empty ' ' -- $argv[1])
+    set -e argv[1]
+    while set -q argv[1]
+        if contains -- $argv[1] $value_flags
+            set -e argv[1]
+        else if not string match --quiet -- '-*' $argv[1]
+            printf '%s\\n' $argv
+            return 0
+        end
+        set -e argv[1]
+    end
+    return 1
+end
+
+# The words from the command of the line on. Only a global option stands before the command.
 function __bell_command_words
     set -l words (commandline -opc)
     set -e words[1]
-    while set -q words[1]
-        switch $words[1]
-${formatFishGlobalValueSkip(model.globalFlags)}            case '-*'
-            case '*'
-                printf '%s\\n' $words
-                return 0
-        end
-        set -e words[1]
-    end
-    return 1
+    __bell_skip_flags '${formatValueFlagWords(model.globalFlags)}' $words
 end
 
 function __bell_needs_command
@@ -380,7 +359,9 @@ end
 # Whether an option of bell may follow. Behind -- fish itself offers none.
 function __bell_takes_flags
     set -l words (__bell_command_words); or return 0
-    switch $words[1]
+    set -l command_word $words[1]
+    set -e words[1]
+    switch $command_word
 ${flagsEndCases}    end
     return 0
 end

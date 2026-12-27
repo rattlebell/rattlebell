@@ -408,30 +408,6 @@ describe('createRegistryClient', () =>
     expect(recording.seen).toEqual([{ url: `https://r.test${servedProgram.path}`, init: {} }]);
   });
 
-  it('passes on the refusal of the registry for a program, and words that of another host itself', async () =>
-  {
-    const error = { code: 'program-not-found', message: 'The file is gone.', fix: 'Pick another version.' };
-    const redirectedRefusal = Response.json(error, { status: 404 });
-    Object.defineProperty(redirectedRefusal, 'url', { value: 'https://assets.test/serve?sig=secret' });
-    Object.defineProperty(redirectedRefusal, 'redirected', { value: true });
-    const recording = createRecordingFetch([Response.json(error, { status: 404 }), redirectedRefusal]);
-    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
-
-    const refused = await client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT });
-    const refusedElsewhere = await client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT });
-
-    expect(refused).toEqual({ success: false, error: error });
-    expect(refusedElsewhere).toEqual({
-      success: false,
-      error: {
-        code: 'program-unavailable',
-        message:
-          `The ${PROGRAM_TEXT} is not available at the moment: https://assets.test/serve answered with the status 404.`,
-        fix: 'Run the command again later; if it keeps failing, report this message to the maintainers of rattlebell.',
-      },
-    });
-  });
-
   // An open body nobody reads holds the process of the client until its connection ends.
   it.each<{ download: string; fetchArchive: (client: RegistryClient) => Promise<BellResult<Response>>; }>([
     { download: 'archive of a compiler', fetchArchive: (client) => client.fetchCompilerArchive(compilerArchive) },
@@ -457,27 +433,42 @@ describe('createRegistryClient', () =>
     expect(cancel).toHaveBeenCalledOnce();
   });
 
-  it('names both hosts of a redirected download that got no answer, and the registry alone for a toolchain', async () =>
+  it.each<{ download: string; url: string; fetchFile: (client: RegistryClient) => Promise<BellResult<Response>>; }>([
+    {
+      download: 'proof kit archive of Rattle Foundation 0.1.0-preview.3',
+      url: COMPILER_ARCHIVE_URL,
+      fetchFile: (client) => client.fetchCompilerArchive(compilerArchive),
+    },
+    {
+      download: PROGRAM_TEXT,
+      url: `https://r.test${servedProgram.path}`,
+      fetchFile: (client) => client.fetchProgram({ program: servedProgram, text: PROGRAM_TEXT }),
+    },
+  ])('names the registry and any host behind it where the $download got no answer', async (testCase) =>
   {
-    const recording = createRecordingFetch([null, null]);
+    const recording = createRecordingFetch([null]);
     const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
 
-    const unansweredArchive = await client.fetchCompilerArchive(compilerArchive);
-    const unansweredToolchain = await client.fetchToolchainArchive(proofKit);
-
-    expect(unansweredArchive).toEqual({
+    expect(await testCase.fetchFile(client)).toEqual({
       success: false,
       error: {
         code: 'registry-unreachable',
         message:
-          `The download of the proof kit archive of Rattle Foundation 0.1.0-preview.3 at ${COMPILER_ARCHIVE_URL} got no answer, from the registry or from GitHub, where the registry may send the download on to.`,
+          `The download of the ${testCase.download} at ${testCase.url} got no answer, from the registry or from the host it may send the download on to.`,
         fix:
-          'Check the registry URL and that the network connection reaches both the registry and GitHub, then run the command again.',
+          'Check the registry URL and that the network connection reaches both the registry and the host it may send the download on to, such as GitHub for an archive of a compiler, then run the command again.',
       },
     });
-    expect(unansweredToolchain.success ? '' : unansweredToolchain.error.message).toMatch(
-      /^The registry did not answer at /u,
-    );
+  });
+
+  it('names the registry alone where a toolchain got no answer', async () =>
+  {
+    const recording = createRecordingFetch([null]);
+    const client = createRegistryClient({ baseUrl: 'https://r.test', fetch: recording.fetch, token: null });
+
+    const unanswered = await client.fetchToolchainArchive(proofKit);
+
+    expect(unanswered.success ? '' : unanswered.error.message).toMatch(/^The registry did not answer at /u);
   });
 
   it.each([

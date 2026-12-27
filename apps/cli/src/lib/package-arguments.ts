@@ -1,4 +1,6 @@
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { z } from 'zod';
+
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
@@ -17,55 +19,65 @@ const parseArgumentPackageName = (text: string): BellResult<PackageName> =>
   return parsePackageDisplayName(text.toLowerCase());
 };
 
-type SplitArgument = {
-  nameText: string;
-  // Behind the last @: a range or a version. null when the argument names none.
-  versionText: string | null;
+type VersionTextFault = {
+  versionText: string;
+  // As a person types the package.
+  displayName: string;
 };
 
-// A scoped name starts with @, so only a later @ starts the version.
-const splitPackageArgument = (text: string): SplitArgument =>
+// Reads <name>[@<version>], where the schema says what may stand behind the @; the version is null where none does. A
+// scoped name starts with @, so only a later @ starts the version.
+const parseArgumentParts = <TSchema extends z.ZodType>(params: {
+  text: string;
+  schema: TSchema;
+  buildFaultError: (fault: VersionTextFault) => BellError;
+}): BellResult<{ name: PackageName; version: z.infer<TSchema> | null; }> =>
 {
-  const separatorIndex = text.lastIndexOf('@');
-
-  return separatorIndex <= 0
-    ? { nameText: text, versionText: null }
-    : { nameText: text.slice(0, separatorIndex), versionText: text.slice(separatorIndex + 1) };
-};
-
-const parseDependencyArgument = (text: string): BellResult<DependencyArgument> =>
-{
-  const { nameText, versionText } = splitPackageArgument(text);
-  const name = parseArgumentPackageName(nameText);
+  const separatorIndex = params.text.lastIndexOf('@');
+  const hasVersion = separatorIndex > 0;
+  const name = parseArgumentPackageName(hasVersion ? params.text.slice(0, separatorIndex) : params.text);
 
   if (!name.success)
   {
     return name;
   }
 
-  if (versionText === null)
+  if (!hasVersion)
   {
-    return { success: true, value: { name: name.value, range: null } };
+    return { success: true, value: { name: name.value, version: null } };
   }
 
-  const range = rangeSchema.safeParse(versionText);
+  const versionText = params.text.slice(separatorIndex + 1);
+  const version = params.schema.safeParse(versionText);
 
-  if (!range.success)
+  if (!version.success)
   {
-    const displayName = formatPackageDisplayName(name.value);
+    const fault = { versionText: versionText, displayName: formatPackageDisplayName(name.value) };
 
-    return {
-      success: false,
-      error: {
+    return { success: false, error: params.buildFaultError(fault) };
+  }
+
+  return { success: true, value: { name: name.value, version: version.data } };
+};
+
+const parseDependencyArgument = (text: string): BellResult<DependencyArgument> =>
+{
+  const parts = parseArgumentParts({
+    text: text,
+    schema: rangeSchema,
+    buildFaultError: (fault) =>
+    {
+      return {
         code: 'invalid-request',
-        message: `The argument "${text}" names the range "${versionText}", which is not a range of semantic versions.`,
+        message:
+          `The argument "${text}" names the range "${fault.versionText}", which is not a range of semantic versions.`,
         fix:
-          `Write the range after the last @ as a semantic version range, such as ${displayName}@^1.2.0, or leave out the @ to take the newest version.`,
-      },
-    };
-  }
+          `Write the range after the last @ as a semantic version range, such as ${fault.displayName}@^1.2.0, or leave out the @ to take the newest version.`,
+      };
+    },
+  });
 
-  return { success: true, value: { name: name.value, range: range.data } };
+  return parts.success ? { success: true, value: { name: parts.value.name, range: parts.value.version } } : parts;
 };
 
 const parseArgumentList = <TArgument>(params: {
@@ -213,9 +225,25 @@ export const parsePackageVersionArgument = (
     return single;
   }
 
-  const { nameText, versionText } = splitPackageArgument(single.value);
+  const parts = parseArgumentParts({
+    text: single.value,
+    schema: versionSchema,
+    buildFaultError: (fault) =>
+    {
+      return {
+        code: 'invalid-request',
+        message: `The version "${fault.versionText}" is not a semantic version.`,
+        fix: fix,
+      };
+    },
+  });
 
-  if (versionText === null)
+  if (!parts.success)
+  {
+    return parts;
+  }
+
+  if (parts.value.version === null)
   {
     return {
       success: false,
@@ -227,28 +255,7 @@ export const parsePackageVersionArgument = (
     };
   }
 
-  const name = parseArgumentPackageName(nameText);
-
-  if (!name.success)
-  {
-    return name;
-  }
-
-  const version = versionSchema.safeParse(versionText);
-
-  if (!version.success)
-  {
-    return {
-      success: false,
-      error: {
-        code: 'invalid-request',
-        message: `The version "${versionText}" is not a semantic version.`,
-        fix: fix,
-      },
-    };
-  }
-
-  return { success: true, value: { name: name.value, version: version.data } };
+  return { success: true, value: { name: parts.value.name, version: parts.value.version } };
 };
 
 export type PackageProgramArgument = {
@@ -274,35 +281,17 @@ export const parsePackageProgramArgument = (
     return single;
   }
 
-  const { nameText, versionText } = splitPackageArgument(single.value);
-  const name = parseArgumentPackageName(nameText);
-
-  if (!name.success)
-  {
-    return name;
-  }
-
-  if (versionText === null)
-  {
-    return { success: true, value: { name: name.value, version: null } };
-  }
-
-  const version = versionSchema.safeParse(versionText);
-
-  if (!version.success)
-  {
-    const displayName = formatPackageDisplayName(name.value);
-
-    return {
-      success: false,
-      error: {
+  return parseArgumentParts({
+    text: single.value,
+    schema: versionSchema,
+    buildFaultError: (fault) =>
+    {
+      return {
         code: 'invalid-request',
-        message: `The argument "${single.value}" names "${versionText}", which is not one exact version.`,
+        message: `The argument "${single.value}" names "${fault.versionText}", which is not one exact version.`,
         fix:
-          `Write an exact version after the last @, such as ${displayName}@1.2.0, and no range, or leave out the @ to take the newest version.`,
-      },
-    };
-  }
-
-  return { success: true, value: { name: name.value, version: version.data } };
+          `Write an exact version after the last @, such as ${fault.displayName}@1.2.0, and no range, or leave out the @ to take the newest version.`,
+      };
+    },
+  });
 };

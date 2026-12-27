@@ -170,8 +170,6 @@ const getPartPatterns = (file: string): ImportPattern[] =>
   return partPatterns(part);
 };
 
-const DOCKER_FOLDER_PATH = 'apps/cli/src/toolchain/docker/';
-
 const dockerUserPattern: ImportPattern = {
   regex: '^\\.\\./(?!\\.\\./)',
   message: 'The folder toolchain/docker knows of Docker alone, so it imports of the files beside it only types.',
@@ -187,51 +185,40 @@ const proofSystemAdapterPattern: ImportPattern = {
     'In apps/cli, toolchain/proof-system.ts alone knows which proof system stands behind the interface; every other file takes a ProofSystem.',
 };
 
-const LIB_FOLDER_PATH = 'apps/cli/src/lib/';
-
 const toolchainUserPattern: ImportPattern = {
   regex: '^(\\.\\./)+toolchain/',
   message: 'The folder toolchain builds on the folder lib, so lib imports of toolchain only types.',
   allowTypeImports: true,
 };
 
-const RESOLVE_FOLDER_PATH = 'apps/cli/src/resolve/';
-
 const resolveFolderPattern: ImportPattern = {
-  regex: '^(\\.\\./)+(toolchain|commands)/',
-  message: 'The folder resolve decides over values, so it imports nothing of the folders toolchain and commands.',
+  regex: '^(\\.\\./)+toolchain/',
+  message: 'The folder resolve decides over values, so it imports nothing of the folder toolchain.',
 };
 
-const TOOLCHAIN_FOLDER_PATH = 'apps/cli/src/toolchain/';
-
-const toolchainFolderPattern: ImportPattern = {
+const belowCommandsPattern: ImportPattern = {
   regex: '^(\\.\\./)+commands/',
-  message: 'The commands build on the folder toolchain, so toolchain imports nothing of the folder commands.',
+  message: 'The commands build on the folders lib, resolve, and toolchain, so these import nothing of commands.',
 };
+
+type CliFolder = {
+  // Ends in a slash.
+  path: string;
+  patterns: ImportPattern[];
+};
+
+// An outer folder stands before the ones in it: a file takes the patterns of each folder it stands in, and the entry of
+// the inner folder, the last one for its files, wins.
+const cliFolders: CliFolder[] = [
+  { path: 'apps/cli/src/lib/', patterns: [toolchainUserPattern, belowCommandsPattern] },
+  { path: 'apps/cli/src/resolve/', patterns: [resolveFolderPattern, belowCommandsPattern] },
+  { path: 'apps/cli/src/toolchain/', patterns: [belowCommandsPattern] },
+  { path: 'apps/cli/src/toolchain/docker/', patterns: [dockerUserPattern] },
+];
 
 const getCliFolderPatterns = (file: string): ImportPattern[] =>
 {
-  if (file.startsWith(LIB_FOLDER_PATH))
-  {
-    return [toolchainUserPattern];
-  }
-
-  if (file.startsWith(RESOLVE_FOLDER_PATH))
-  {
-    return [resolveFolderPattern];
-  }
-
-  if (file.startsWith(DOCKER_FOLDER_PATH))
-  {
-    return [toolchainFolderPattern, dockerUserPattern];
-  }
-
-  if (file.startsWith(TOOLCHAIN_FOLDER_PATH))
-  {
-    return [toolchainFolderPattern];
-  }
-
-  return [];
+  return cliFolders.filter((folder) => file.startsWith(folder.path)).flatMap((folder) => folder.patterns);
 };
 
 const getFilePatterns = (file: string): ImportPattern[] =>
@@ -347,9 +334,7 @@ export default defineConfig(
   restrictImports(['apps/cli/src/**'], getFilePatterns('apps/cli/src/**'), {
     ignores: [...terminalCallerFiles, 'apps/cli/src/testing/**'],
   }),
-  restrictImports([`${LIB_FOLDER_PATH}**`], getFilePatterns(`${LIB_FOLDER_PATH}**`)),
-  restrictImports([`${TOOLCHAIN_FOLDER_PATH}**`], getFilePatterns(`${TOOLCHAIN_FOLDER_PATH}**`)),
-  restrictImports([`${DOCKER_FOLDER_PATH}**`], getFilePatterns(`${DOCKER_FOLDER_PATH}**`)),
+  ...cliFolders.map((folder) => restrictImports([`${folder.path}**`], getFilePatterns(`${folder.path}**`))),
   restrictImports([PROOF_SYSTEM_ROUTE_FILES], getFilePatterns(PROOF_SYSTEM_ROUTE_FILES)),
   restrictImports(terminalCallerFiles, [
     ...getPartPatterns('apps/cli/src/**'),

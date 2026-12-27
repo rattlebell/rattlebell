@@ -1,4 +1,3 @@
-import type { FileHandle } from 'node:fs/promises';
 import type { Readable } from 'node:stream';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
@@ -6,15 +5,10 @@ import type { Integrity } from '@rattlebell/contract/versions';
 
 import type { StreamIntegrity } from './integrity.ts';
 
-import { open, rm } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 
 import { toErrorMessage } from './error-message.ts';
 import { buildStreamIntegrityHasher } from './integrity.ts';
-
-type StreamRead =
-  | { kind: 'chunk'; value: unknown; }
-  | { kind: 'end'; }
-  | { kind: 'failed'; cause: string; };
 
 // No right to execute, since nobody may start a file before its bytes are verified. Everybody may read it: the platform
 // check hands an archive it spooled to a process of another user.
@@ -52,39 +46,11 @@ export const attemptFileWrite = async <T>(fileText: string, call: () => Promise<
   }
 };
 
-const readNextChunk = async (chunks: AsyncIterator<unknown>): Promise<StreamRead> =>
-{
-  try
-  {
-    const next = await chunks.next();
-
-    return next.done === true ? { kind: 'end' } : { kind: 'chunk', value: next.value };
-  }
-  catch (e)
-  {
-    return { kind: 'failed', cause: toErrorMessage(e) };
-  }
-};
-
-const toChunkBuffer = (value: unknown): Buffer =>
-{
-  if (typeof value === 'string')
-  {
-    return Buffer.from(value);
-  }
-
-  if (value instanceof Uint8Array)
-  {
-    return Buffer.from(value.buffer, value.byteOffset, value.byteLength);
-  }
-
-  throw new Error('The stream of a served file yielded a chunk that is neither bytes nor text.');
-};
-
 // The one loop over the chunks of a served file: it hashes them, stops as soon as findSizeFault refuses the bytes so far,
-// so an endless stream never fills the memory or the disk, and awaits the sink before it reads the next chunk. Destroys
-// the stream when it stops early.
+// so an endless stream never fills the memory or the disk, and awaits the sink before it reads the next chunk. Leaving
+// the loop early destroys the stream.
 export const drainServedFile = async (params: {
+  // Of bytes: no encoding is set on it.
   stream: Readable;
   // What an error calls the file, such as `the archive stream`.
   fileText: string;
@@ -93,82 +59,80 @@ export const drainServedFile = async (params: {
 }): Promise<BellResult<StreamIntegrity>> =>
 {
   const hasher = buildStreamIntegrityHasher();
-  const chunks = params.stream[Symbol.asyncIterator]();
-  let read = await readNextChunk(chunks);
 
-  while (read.kind === 'chunk')
+  try
   {
-    const chunk = toChunkBuffer(read.value);
-    const sizeFault = params.findSizeFault(hasher.update(chunk));
-
-    if (sizeFault !== null)
+    // A stream without an encoding yields Buffers, which the type of Readable does not say.
+    for await (const chunk of params.stream as AsyncIterable<Buffer>)
     {
-      params.stream.destroy();
+      const sizeFault = params.findSizeFault(hasher.update(chunk));
 
-      return { success: false, error: sizeFault };
+      if (sizeFault !== null)
+      {
+        return { success: false, error: sizeFault };
+      }
+
+      const written = await params.writeChunk(chunk);
+
+      if (!written.success)
+      {
+        return written;
+      }
     }
-
-    const written = await params.writeChunk(chunk);
-
-    if (!written.success)
-    {
-      params.stream.destroy();
-
-      return written;
-    }
-
-    read = await readNextChunk(chunks);
   }
-
-  if (read.kind === 'failed')
+  catch (e)
   {
-    return { success: false, error: buildStreamFailure(params.fileText, read.cause) };
+    return { success: false, error: buildStreamFailure(params.fileText, toErrorMessage(e)) };
   }
 
   return { success: true, value: hasher.finish() };
 };
 
-// Opens a new file for the stream; the stream is destroyed where none can be made, such as over a file that stands.
-export const openSpoolFile = async (params: {
+// Drains the stream into a new file, closes the file whatever the drain answers, and asks findMismatch last. Destroys
+// the stream where no file can be made, such as over one that stands. Deletes nothing: a refused file stays, whole or in
+// part, to the caller.
+export const spoolServedFile = async (params: {
   stream: Readable;
+  // A path where no file stands yet.
   filePath: string;
   fileText: string;
-}): Promise<BellResult<FileHandle>> =>
+  drain: (writeChunk: (chunk: Buffer) => Promise<BellResult<null>>) => Promise<BellResult<StreamIntegrity>>;
+  findMismatch: (actual: StreamIntegrity) => BellError | null;
+}): Promise<BellResult<null>> =>
 {
   const opened = await attemptFileWrite(params.fileText, () => open(params.filePath, 'wx', SPOOL_FILE_MODE));
 
   if (!opened.success)
   {
     params.stream.destroy();
+
+    return opened;
   }
 
-  return opened;
-};
-
-// Hands the drain a sink into the file and closes the file whatever the drain answers.
-export const drainIntoSpoolFile = async (params: {
-  file: FileHandle;
-  fileText: string;
-  drain: (writeChunk: (chunk: Buffer) => Promise<BellResult<null>>) => Promise<BellResult<StreamIntegrity>>;
-}): Promise<BellResult<StreamIntegrity>> =>
-{
   const drained = await params.drain((chunk) =>
   {
     return attemptFileWrite(params.fileText, async () =>
     {
-      await params.file.writeFile(chunk);
+      await opened.value.writeFile(chunk);
 
       return null;
     });
   });
-  const closed = await attemptFileWrite(params.fileText, () => params.file.close());
+  const closed = await attemptFileWrite(params.fileText, () => opened.value.close());
 
   if (!drained.success)
   {
     return drained;
   }
 
-  return closed.success ? drained : closed;
+  if (!closed.success)
+  {
+    return closed;
+  }
+
+  const mismatch = params.findMismatch(drained.value);
+
+  return mismatch === null ? { success: true, value: null } : { success: false, error: mismatch };
 };
 
 const buildMismatchError = (message: string): BellError =>
@@ -205,9 +169,8 @@ const findMismatch = (params: {
   return null;
 };
 
-// Writes the stream into a new file that nobody can execute and answers success only for the very bytes expected. Leaves
-// no file of its own behind on a failure, and never touches one that stood at the path before.
-export const spoolVerifiedFile = async (params: {
+// Spools the stream into a file that nobody can execute and answers success only for the very bytes expected.
+export const spoolVerifiedFile = (params: {
   stream: Readable;
   filePath: string;
   expectedIntegrity: Integrity;
@@ -216,15 +179,9 @@ export const spoolVerifiedFile = async (params: {
   fileText: string;
 }): Promise<BellResult<null>> =>
 {
-  const opened = await openSpoolFile(params);
-
-  if (!opened.success)
-  {
-    return opened;
-  }
-
-  const drained = await drainIntoSpoolFile({
-    file: opened.value,
+  return spoolServedFile({
+    stream: params.stream,
+    filePath: params.filePath,
     fileText: params.fileText,
     drain: (writeChunk) =>
     {
@@ -242,16 +199,6 @@ export const spoolVerifiedFile = async (params: {
         writeChunk: writeChunk,
       });
     },
+    findMismatch: (actual) => findMismatch({ ...params, actual: actual }),
   });
-  const fault = drained.success ? findMismatch({ ...params, actual: drained.value }) : drained.error;
-
-  if (fault !== null)
-  {
-    // The fault stands whether the file goes or not: it can start in neither case.
-    await attemptFileWrite(params.fileText, () => rm(params.filePath, { force: true }));
-
-    return { success: false, error: fault };
-  }
-
-  return { success: true, value: null };
 };

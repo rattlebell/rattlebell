@@ -1,10 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
+import { setTimeout } from 'node:timers/promises';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import {
   buildBrokenSource,
@@ -13,7 +14,7 @@ import {
   removeTemporaryFolders,
 } from './archive.fixtures.ts';
 import { computeIntegrity } from './integrity.ts';
-import { spoolVerifiedFile } from './served-file.ts';
+import { drainServedFile, spoolVerifiedFile } from './served-file.ts';
 
 const FILE_BYTES = Buffer.from('the bytes of a program');
 const FILE_TEXT = 'the program serve';
@@ -65,17 +66,17 @@ describe('spoolVerifiedFile', () =>
         computeIntegrity(Buffer.alloc(FILE_BYTES.length))
       }, but ${computeIntegrity(FILE_BYTES)} was expected.`,
     },
-  ])('refuses a file $case and leaves none', async (testCase) =>
+  ])('refuses a file $case, and frees the stream', async (testCase) =>
   {
-    const folderPath = await createTemporaryFolder();
+    const source = Readable.from([testCase.bytes]);
 
-    const spooled = await spoolFile(Readable.from([testCase.bytes]), path.join(folderPath, 'program'));
+    const spooled = await spoolFile(source, path.join(await createTemporaryFolder(), 'program'));
 
     expect(spooled).toMatchObject({
       success: false,
       error: { code: 'integrity-mismatch', message: testCase.message },
     });
-    expect(await fs.readdir(folderPath)).toEqual([]);
+    expect(source.destroyed).toBe(true);
   });
 
   it('stops an endless stream past the expected size', async () =>
@@ -88,22 +89,24 @@ describe('spoolVerifiedFile', () =>
     expect(counting.getPulledByteCount()).toBeLessThan(1024 * 1024);
   });
 
-  it('advises to run again when the stream breaks off, and leaves no file', async () =>
+  it.each([
+    { case: 'breaks off with an error', failure: new Error('connection reset'), cause: 'connection reset' },
+    { case: 'closes before its end', failure: null, cause: 'Premature close' },
+  ])('advises to run again when the stream $case, and frees it', async (testCase) =>
   {
-    const folderPath = await createTemporaryFolder();
-    const source = buildBrokenSource(FILE_BYTES.subarray(0, 5), new Error('connection reset'));
+    const source = buildBrokenSource(FILE_BYTES.subarray(0, 5), testCase.failure);
 
-    const spooled = await spoolFile(source, path.join(folderPath, 'program'));
+    const spooled = await spoolFile(source, path.join(await createTemporaryFolder(), 'program'));
 
     expect(spooled).toEqual({
       success: false,
       error: {
         code: 'internal',
-        message: `Reading ${FILE_TEXT} failed: connection reset.`,
+        message: `Reading ${FILE_TEXT} failed: ${testCase.cause}.`,
         fix: expect.stringContaining('Run the same command again') as unknown,
       },
     });
-    expect(await fs.readdir(folderPath)).toEqual([]);
+    expect(source.destroyed).toBe(true);
   });
 
   it('keeps a file that stood at the path before, and frees the stream', async () =>
@@ -117,5 +120,71 @@ describe('spoolVerifiedFile', () =>
     expect(spooled.success).toBe(false);
     expect(source.destroyed).toBe(true);
     expect(await fs.readFile(filePath, 'utf8')).toBe('of another writer');
+  });
+});
+
+describe('drainServedFile', () =>
+{
+  const CHUNK = Buffer.alloc(4, 1);
+  const sizeFault: BellError = { code: 'integrity-mismatch', message: 'Too long.', fix: 'Run it again.' };
+  const writeFault: BellError = { code: 'internal', message: 'The disk is full.', fix: 'Free some space.' };
+
+  it.each([
+    { case: 'past the size, which it never writes', maxSizeBytes: 10, writeMaxCount: 10, fault: sizeFault, written: 2 },
+    { case: 'after a failed write', maxSizeBytes: 100, writeMaxCount: 1, fault: writeFault, written: 1 },
+  ])('stops $case, and leaves no error of the stream to anybody', async (testCase) =>
+  {
+    // Endless, and fails once more while it closes, as a connection does.
+    const source = new Readable({
+      read(): void
+      {
+        this.push(CHUNK);
+      },
+      destroy: (_, callback) =>
+      {
+        setImmediate(() =>
+        {
+          callback(new Error('socket hang up'));
+        });
+      },
+    });
+    const errorsOfNobody: unknown[] = [];
+    const recordError = (error: unknown): void =>
+    {
+      errorsOfNobody.push(error);
+    };
+    process.on('uncaughtException', recordError);
+    process.on('unhandledRejection', recordError);
+    onTestFinished(() =>
+    {
+      process.off('uncaughtException', recordError);
+      process.off('unhandledRejection', recordError);
+    });
+    const written: Buffer[] = [];
+
+    const drained = await drainServedFile({
+      stream: source,
+      fileText: FILE_TEXT,
+      findSizeFault: (sizeBytes) => sizeBytes > testCase.maxSizeBytes ? sizeFault : null,
+      writeChunk: (chunk) =>
+      {
+        if (written.length === testCase.writeMaxCount)
+        {
+          return Promise.resolve({ success: false, error: writeFault });
+        }
+
+        written.push(chunk);
+
+        return Promise.resolve({ success: true, value: null });
+      },
+    });
+
+    expect(drained).toEqual({ success: false, error: testCase.fault });
+    expect(written).toEqual(Array.from({ length: testCase.written }, () => CHUNK));
+    expect(source.destroyed).toBe(true);
+
+    await setTimeout(20);
+    expect(source.closed).toBe(true);
+    expect(errorsOfNobody).toEqual([]);
   });
 });

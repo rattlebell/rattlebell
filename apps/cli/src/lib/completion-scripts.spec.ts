@@ -4,13 +4,33 @@ import { describe, expect, it } from 'vitest';
 
 import type { CommandDescription, CommandOptions } from '@rattlebell/contract/commands';
 
-import { COMPLETION_SHELLS, globalCommandOptions } from '@rattlebell/contract/commands';
+import { commandCatalogue, COMPLETION_SHELLS, globalCommandOptions } from '@rattlebell/contract/commands';
 
 import type { CommandEntry } from '../command.ts';
 
 import { toCommandEntry } from '../command.ts';
-import { commands } from '../commands/index.ts';
 import { formatCompletionScript } from './completion-scripts.ts';
+
+// A script reads the name and the description of a command alone, so no command here does anything.
+const buildIdleCommandEntry = (name: string, description: CommandDescription): CommandEntry =>
+{
+  return toCommandEntry({
+    name: name,
+    description: description,
+    implementation: {
+      run: () =>
+      {
+        return Promise.resolve({ success: true, value: null });
+      },
+      blocks: () => [],
+    },
+  });
+};
+
+const commands = Object.entries(commandCatalogue).map(([name, description]) =>
+{
+  return buildIdleCommandEntry(name, description);
+});
 
 const buildSpecCommandEntry = (params: {
   name: string;
@@ -35,17 +55,7 @@ const buildSpecCommandEntry = (params: {
     description.programArgumentsStart = params.programArgumentsStart;
   }
 
-  return toCommandEntry({
-    name: params.name,
-    description: description,
-    implementation: {
-      run: () =>
-      {
-        return Promise.resolve({ success: true, value: null });
-      },
-      blocks: () => [],
-    },
-  });
+  return buildIdleCommandEntry(params.name, description);
 };
 
 // A command no generator line names, with an apostrophe in its summary and an option of each kind.
@@ -229,15 +239,10 @@ describe('formatCompletionScript', () =>
       commands: commands,
       globalOptions: globalCommandOptions,
     });
-    const commandFunction = fishScript.slice(
-      fishScript.indexOf('function __bell_command_words\n'),
-      fishScript.indexOf('function __bell_needs_command'),
-    );
 
     expect(fishScript).not.toContain('__fish_seen_subcommand_from');
-    expect(commandFunction).toContain(`            case --registry
-                set -e words[1]
-            case '-*'`);
+    expect(fishScript).toContain(`    __bell_skip_flags '--registry' $words
+end`);
     expect(fishScript).toContain(`function __bell_needs_command
     not __bell_command_words >/dev/null
 end`);
@@ -285,8 +290,9 @@ end`);
           flags_end=(-A '-*')`);
     expect(zshScript).toContain('_arguments -S $flags_end ');
     expect(fishScript).toContain(`        case launch
-            set -e words[1]`);
-    expect(fishScript).toContain('                    case --registry --bin\n');
+            __bell_skip_flags '--registry --bin' $words >/dev/null; and return 1
+`);
+    expect(fishScript.match(/; and return 1$/gmu)).toHaveLength(handingCommands.length);
     expect(fishScript).toContain('--condition __bell_takes_flags --long-option json');
   });
 

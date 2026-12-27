@@ -352,9 +352,9 @@ const buildFileUnreachableError = (file: RedirectedFile, url: string): BellError
   return {
     code: 'registry-unreachable',
     message:
-      `The download of the ${file.text} at ${url} got no answer, from the registry or from GitHub, where the registry may send the download on to.`,
+      `The download of the ${file.text} at ${url} got no answer, from the registry or from the host it may send the download on to.`,
     fix:
-      'Check the registry URL and that the network connection reaches both the registry and GitHub, then run the command again.',
+      'Check the registry URL and that the network connection reaches both the registry and the host it may send the download on to, such as GitHub for an archive of a compiler, then run the command again.',
   };
 };
 
