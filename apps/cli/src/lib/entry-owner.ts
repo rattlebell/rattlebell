@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { lstat, readlink } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import { hostname } from 'node:os';
 
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { attemptFileSystemCall, attemptFileSystemCallTolerating, getSystemErrorCode } from './file-system.ts';
+import { attemptFileSystemCall, getSystemErrorCode, loadLinkTarget } from './file-system.ts';
 
 // The process that made an entry of a store, which the name of the entry carries, so a later process tells the entry of
 // a living one from that of a dead.
@@ -34,12 +34,7 @@ export const buildOwnerHash = (hostName: string, pidNamespace: string): string =
 // The empty text where the system has no pid namespace link.
 export const loadCurrentPidNamespace = async (): Promise<BellResult<string>> =>
 {
-  const pidNamespace = await attemptFileSystemCallTolerating({
-    action: 'read the link',
-    path: PID_NAMESPACE_LINK_PATH,
-    toleratedSystemCodes: ['ENOENT'],
-    call: () => readlink(PID_NAMESPACE_LINK_PATH),
-  });
+  const pidNamespace = await loadLinkTarget(PID_NAMESPACE_LINK_PATH);
 
   if (!pidNamespace.success)
   {

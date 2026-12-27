@@ -1,10 +1,11 @@
 import type { Readable } from 'node:stream';
 
 import { chmod, constants, lstat, open, rename } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import type { CheckedProgram } from '@rattlebell/contract/checks';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { ProgramName } from '@rattlebell/contract/names';
 import type { Integrity } from '@rattlebell/contract/versions';
 
 import { buildStreamIntegrityHasher } from '@rattlebell/archive/integrity';
@@ -36,6 +37,9 @@ export type ProgramStore = {
   loadProgram: (program: ProgramKey) => Promise<BellResult<string | null>>;
   // The path of the file, which appears executable and whole, or not at all.
   addProgram: (addition: ProgramAddition) => Promise<BellResult<string>>;
+  // Whether the path is the place of a program of this name, under any SHA-256 and also while the store holds no such
+  // file. It compares texts and follows no link.
+  isProgramFilePath: (path: string, name: ProgramName) => boolean;
 };
 
 export const PROGRAMS_FOLDER_NAME = 'programs';
@@ -43,6 +47,8 @@ export const PROGRAMS_FOLDER_NAME = 'programs';
 const WORK_FOLDER_PREFIX = '.program-';
 
 const PROGRAM_FILE_MODE = 0o555;
+
+const hexDigestExpression = /^[0-9a-f]{64}$/u;
 
 const buildChangedProgramError = (filePath: string, fault: string): BellError =>
 {
@@ -185,12 +191,23 @@ const spoolAndPlaceProgram = async (params: {
 
 export const createProgramStore = (rootFolderPath: string): ProgramStore =>
 {
+  const buildFilePath = (hexDigest: string, name: ProgramName): string =>
+  {
+    return join(rootFolderPath, hexDigest, name);
+  };
+
   const getFilePath = (program: ProgramKey): string =>
   {
-    return join(rootFolderPath, integrityToHexDigest(program.integrity), program.name);
+    return buildFilePath(integrityToHexDigest(program.integrity), program.name);
   };
 
   return {
+    isProgramFilePath: (path, name) =>
+    {
+      const hexDigest = basename(dirname(path));
+
+      return hexDigestExpression.test(hexDigest) && path === buildFilePath(hexDigest, name);
+    },
     loadProgram: (program) => loadVerifiedProgram(getFilePath(program), program.integrity),
     addProgram: async (addition) =>
     {

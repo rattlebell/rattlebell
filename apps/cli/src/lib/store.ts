@@ -2,7 +2,7 @@ import type { Stats } from 'node:fs';
 import type { Readable } from 'node:stream';
 
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, readdir, readlink, realpath, rmdir, unlink } from 'node:fs/promises';
+import { lstat, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
@@ -10,6 +10,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import type { CompilerCommandText } from '../toolchain/host.ts';
+import type { FolderClaimHeld } from './folder-claim.ts';
 
 import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
 import { packageArchiveRules } from '@rattlebell/archive/rules';
@@ -21,11 +22,11 @@ import {
   attemptFileSystemCallTolerating,
   createFolder,
   deleteFolder,
-  deleteLeftoverFile,
   loadFreeDiskBytes,
+  loadLinkTarget,
   saveLinkAtomically,
 } from './file-system.ts';
-import { claimFolder } from './folder-claim.ts';
+import { formatClaimHolder, runInClaimedFolder } from './folder-claim.ts';
 import { createUnpackedArchiveStore, moveStoreFolderAside } from './unpacked-archive-store.ts';
 
 declare const recordNameBrand: unique symbol;
@@ -304,13 +305,8 @@ const loadLinkedProject = async (
   recordName: RecordName,
 ): Promise<BellResult<LinkedProject | null>> =>
 {
-  // ENOENT here means the record went since the listing.
-  const target = await attemptFileSystemCallTolerating({
-    action: 'read the link',
-    path: recordPath,
-    toleratedSystemCodes: ['ENOENT'],
-    call: () => readlink(recordPath),
-  });
+  // Null here means the record went since the listing.
+  const target = await loadLinkTarget(recordPath);
 
   if (!target.success)
   {
@@ -354,18 +350,16 @@ const workFolderCommandTexts = {
 const buildProjectBusyError = (params: {
   name: ProjectWorkFolderName;
   commandText: CompilerCommandText;
-  claimFilePath: string;
-  // Null for a run on another host or in another container.
-  pid: number | null;
+  claim: FolderClaimHeld;
 }): BellError =>
 {
-  const holderText = params.pid === null ? 'on another host or in another container' : `the process ${params.pid}`;
-
   return {
     code: 'project-busy',
-    message: `Another \`${workFolderCommandTexts[params.name]}\` works on this project, ${holderText}.`,
+    message: `Another \`${workFolderCommandTexts[params.name]}\` works on this project, ${
+      formatClaimHolder(params.claim.pid)
+    }.`,
     fix:
-      `Wait until it has ended, then run \`${params.commandText}\` again. If no such run exists any more, delete ${params.claimFilePath}, then run it again.`,
+      `Wait until it has ended, then run \`${params.commandText}\` again. If no such run exists any more, delete ${params.claim.claimFilePath}, then run it again.`,
   };
 };
 
@@ -411,13 +405,8 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
 
     const recordName = toRecordName(realProjectFolderPath.value);
     const recordPath = join(linkedProjectsFolderPath, recordName);
-    // ENOENT for a project not yet recorded, EINVAL for an entry that is no link, which the save replaces.
-    const currentTarget = await attemptFileSystemCallTolerating({
-      action: 'read the link',
-      path: recordPath,
-      toleratedSystemCodes: ['ENOENT', 'EINVAL'],
-      call: () => readlink(recordPath),
-    });
+    // Null for a project not yet recorded and for an entry that is no link, which the save replaces.
+    const currentTarget = await loadLinkTarget(recordPath);
 
     if (!currentTarget.success)
     {
@@ -434,7 +423,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
     const saved = await saveLinkAtomically({
       linkPath: recordPath,
       temporaryLinkPath: join(linkedProjectsFolderPath, `.${recordName}.${randomUUID()}`),
-      targetFolderPath: realProjectFolderPath.value,
+      targetPath: realProjectFolderPath.value,
     });
 
     return saved.success ? { success: true, value: recordName } : saved;
@@ -464,29 +453,14 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
       return created;
     }
 
-    const claim = await claimFolder(workFolderPath);
-
-    if (!claim.success)
-    {
-      return claim;
-    }
-
-    if (claim.value.kind === 'held')
-    {
-      return {
-        success: false,
-        error: buildProjectBusyError({ name: params.name, commandText: params.commandText, ...claim.value }),
-      };
-    }
-
-    try
-    {
-      return await params.run(workFolderPath);
-    }
-    finally
-    {
-      await deleteLeftoverFile(claim.value.claimFilePath);
-    }
+    return runInClaimedFolder({
+      folderPath: workFolderPath,
+      buildHeldError: (claim) =>
+      {
+        return buildProjectBusyError({ name: params.name, commandText: params.commandText, claim: claim });
+      },
+      run: () => params.run(workFolderPath),
+    });
   };
 
   const loadLinkedProjects = async (): Promise<BellResult<LinkedProject[]>> =>

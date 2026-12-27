@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readdir, readlink, realpath, unlink } from 'node:fs/promises';
+import { readdir, realpath, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -12,6 +12,7 @@ import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
   createProjectFolder,
+  loadLinkTarget,
   saveLinkAtomically,
 } from './file-system.ts';
 
@@ -57,13 +58,7 @@ export const loadCrateLinkTargets = async (projectFolderPath: string): Promise<B
   for (const entry of entries.value.filter((candidate) => candidate.isSymbolicLink()))
   {
     const linkPath = join(cratesFolderPath, entry.name);
-    // ENOENT stands for a link that reaches nothing and for an entry gone since the listing; both name nothing.
-    const linkTargetPath = await attemptFileSystemCallTolerating({
-      action: 'read the link',
-      path: linkPath,
-      toleratedSystemCodes: ['ENOENT'],
-      call: () => readlink(linkPath),
-    });
+    const linkTargetPath = await loadLinkTarget(linkPath);
 
     if (!linkTargetPath.success)
     {
@@ -75,6 +70,7 @@ export const loadCrateLinkTargets = async (projectFolderPath: string): Promise<B
       continue;
     }
 
+    // ENOENT stands for a link that reaches nothing and for one gone since the listing; both name nothing.
     const realPath = await attemptFileSystemCallTolerating({
       action: 'resolve the link',
       path: linkPath,
@@ -181,11 +177,7 @@ export const saveCrateLinks = async (params: {
 
     if (entry !== undefined && entry.isSymbolicLink())
     {
-      const currentTarget = await attemptFileSystemCall({
-        action: 'read the link',
-        path: linkPath,
-        call: () => readlink(linkPath),
-      });
+      const currentTarget = await loadLinkTarget(linkPath);
 
       if (!currentTarget.success)
       {
@@ -202,7 +194,7 @@ export const saveCrateLinks = async (params: {
     const saved = await saveLinkAtomically({
       linkPath: linkPath,
       temporaryLinkPath: join(cratesFolderPath, `.${crateName}.${randomUUID()}`),
-      targetFolderPath: absoluteTargetFolderPath,
+      targetPath: absoluteTargetFolderPath,
     });
 
     if (!saved.success)
