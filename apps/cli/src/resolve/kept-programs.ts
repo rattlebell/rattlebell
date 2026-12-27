@@ -161,7 +161,7 @@ export type ReadyCommand = {
   programPath: string;
 };
 
-type CommandLinkPlan = {
+export type CommandLinkPlan = {
   // Of the commands the new record leaves out.
   linksToDelete: KeptCommand[];
   linksToCreate: ReadyCommand[];
@@ -206,7 +206,7 @@ export type ProgramCalls = {
   formatRunCall: (name: ProgramName) => string;
 };
 
-type PackageInError = {
+export type PackageInError = {
   name: PackageName;
   // With its version, such as "@acme/http 1.2.0".
   packageText: string;

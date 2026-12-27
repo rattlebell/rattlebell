@@ -20,7 +20,13 @@ import type {
   RequestedPrograms,
 } from '../lib/kept-programs.ts';
 import type { Block, RichText } from '../output/blocks.ts';
-import type { CommandLook, ProgramCalls, ReadyCommand } from '../resolve/kept-programs.ts';
+import type {
+  CommandLinkPlan,
+  CommandLook,
+  PackageInError,
+  ProgramCalls,
+  ReadyCommand,
+} from '../resolve/kept-programs.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { ProgramSupply } from '../resolve/published-program.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
@@ -428,17 +434,16 @@ const placeCommandLink = async (
   return created.success ? { success: true, value: created.value === 'created' ? 'placed' : 'taken' } : created;
 };
 
-export type KeptPackageOutcome = {
-  keptPackage: KeptPackage;
-  isChanged: boolean;
-  removedCommands: ProgramName[];
+type SettledPrograms = {
+  supplies: ProgramSupply[];
+  looks: CommandLook[];
+  packageInError: PackageInError;
 };
 
-// Makes the commands of the package the ones that are asked for. Everything that can refuse them comes before the
-// question, and nothing changes before every program is on this machine.
-export const keepPackagePrograms = async (params: PackageToKeep): Promise<BellResult<KeptPackageOutcome>> =>
+// Finds the programs to keep and the places of their commands, and refuses what this machine or the names do not allow.
+const settlePrograms = async (params: PackageToKeep): Promise<BellResult<SettledPrograms>> =>
 {
-  const { context, keptPackage, loaded, requestedPrograms } = params;
+  const { keptPackage, loaded, requestedPrograms } = params;
   const { resolved } = loaded;
   const publishedNames = listPublishedProgramNames(resolved);
 
@@ -527,46 +532,23 @@ export const keepPackagePrograms = async (params: PackageToKeep): Promise<BellRe
     return { success: false, error: buildCommandTakenError({ ...packageInError, takenCommands: takenCommands }) };
   }
 
-  const currentCommands = await loadCurrentCommands(params, supplies.value);
-
-  if (!currentCommands.success)
-  {
-    return currentCommands;
-  }
-
-  const currentNames = currentCommands.value.map((ready) => ready.command.name);
-  const broughtCommands = await bringMissingCommands(
-    params,
-    looks.value.filter((look) => !currentNames.includes(look.name)),
-  );
-
-  if (!broughtCommands.success)
-  {
-    return broughtCommands;
-  }
-
-  const readyCommands = [...currentCommands.value, ...broughtCommands.value]
-    .toSorted((left, right) => compareCodeUnits(left.command.name, right.command.name));
-  const newPackage: KeptPackage = {
-    registryUrl: context.registryUrl,
-    name: resolved.name,
-    version: resolved.version.version,
-    dependencies: getCombination(resolved),
-    requestedPrograms: requestedPrograms,
-    commands: readyCommands.map((ready) => ready.command),
+  return {
+    success: true,
+    value: { supplies: supplies.value, looks: looks.value, packageInError: packageInError },
   };
-  const plan = planCommandLinks({ keptPackage: keptPackage, readyCommands: readyCommands, looks: looks.value });
+};
 
-  if (
-    broughtCommands.value.length === 0
-    && isDeepStrictEqual(newPackage, keptPackage)
-    && plan.linksToDelete.length + plan.linksToCreate.length + plan.linksToMove.length === 0
-  )
-  {
-    return { success: true, value: { keptPackage: newPackage, isChanged: false, removedCommands: [] } };
-  }
-
-  // In this order a record names every own link at every moment, so the next call finishes what a stop leaves open.
+// Answers the names of the commands it took away. A record names every own link at every moment of this order, so the
+// next call finishes what a stop leaves open.
+const saveCommands = async (params: {
+  context: CommandContext;
+  changes: KeptPackageChanges;
+  newPackage: KeptPackage;
+  plan: CommandLinkPlan;
+  packageInError: PackageInError;
+}): Promise<BellResult<ProgramName[]>> =>
+{
+  const { context, plan } = params;
   const deleted = await deleteCommandLinks(context, plan.linksToDelete);
 
   if (!deleted.success)
@@ -574,7 +556,7 @@ export const keepPackagePrograms = async (params: PackageToKeep): Promise<BellRe
     return deleted;
   }
 
-  const saved = await params.changes.saveKeptPackage(newPackage);
+  const saved = await params.changes.saveKeptPackage(params.newPackage);
 
   if (!saved.success)
   {
@@ -593,7 +575,7 @@ export const keepPackagePrograms = async (params: PackageToKeep): Promise<BellRe
     return {
       success: false,
       error: buildCommandTakenError({
-        ...packageInError,
+        ...params.packageInError,
         // The record names the command by now, so no other program helps.
         availableNames: [],
         takenCommands: [{ name: ready.command.name, holder: { kind: 'entry', path: ready.command.linkPath } }],
@@ -611,8 +593,80 @@ export const keepPackagePrograms = async (params: PackageToKeep): Promise<BellRe
     context.report({ kind: 'notice', text: `bell left ${leftPath} as it is, since it is no link of bell any more` });
   }
 
-  return {
-    success: true,
-    value: { keptPackage: newPackage, isChanged: true, removedCommands: deleted.value.removedCommands },
+  return { success: true, value: deleted.value.removedCommands };
+};
+
+export type KeptPackageOutcome = {
+  keptPackage: KeptPackage;
+  isChanged: boolean;
+  removedCommands: ProgramName[];
+};
+
+// Makes the commands of the package the ones that are asked for. Every refusal comes before the question to the
+// person, and nothing changes before every program is on this machine.
+export const keepPackagePrograms = async (params: PackageToKeep): Promise<BellResult<KeptPackageOutcome>> =>
+{
+  const settled = await settlePrograms(params);
+
+  if (!settled.success)
+  {
+    return settled;
+  }
+
+  const { supplies, looks, packageInError } = settled.value;
+  const currentCommands = await loadCurrentCommands(params, supplies);
+
+  if (!currentCommands.success)
+  {
+    return currentCommands;
+  }
+
+  const currentNames = currentCommands.value.map((ready) => ready.command.name);
+  const broughtCommands = await bringMissingCommands(
+    params,
+    looks.filter((look) => !currentNames.includes(look.name)),
+  );
+
+  if (!broughtCommands.success)
+  {
+    return broughtCommands;
+  }
+
+  const { context, keptPackage } = params;
+  const { resolved } = params.loaded;
+  const readyCommands = [...currentCommands.value, ...broughtCommands.value]
+    .toSorted((left, right) => compareCodeUnits(left.command.name, right.command.name));
+  const newPackage: KeptPackage = {
+    registryUrl: context.registryUrl,
+    name: resolved.name,
+    version: resolved.version.version,
+    dependencies: getCombination(resolved),
+    requestedPrograms: params.requestedPrograms,
+    commands: readyCommands.map((ready) => ready.command),
   };
+  const plan = planCommandLinks({ keptPackage: keptPackage, readyCommands: readyCommands, looks: looks });
+
+  if (
+    broughtCommands.value.length === 0
+    && isDeepStrictEqual(newPackage, keptPackage)
+    && plan.linksToDelete.length + plan.linksToCreate.length + plan.linksToMove.length === 0
+  )
+  {
+    return { success: true, value: { keptPackage: newPackage, isChanged: false, removedCommands: [] } };
+  }
+
+  const removedCommands = await saveCommands({
+    context: context,
+    changes: params.changes,
+    newPackage: newPackage,
+    plan: plan,
+    packageInError: packageInError,
+  });
+
+  return removedCommands.success
+    ? {
+      success: true,
+      value: { keptPackage: newPackage, isChanged: true, removedCommands: removedCommands.value },
+    }
+    : removedCommands;
 };
