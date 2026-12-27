@@ -2,7 +2,7 @@ import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfi
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
-import { findPackageEntry, listPackageEntries } from '@rattlebell/contract/names';
+import { findOwnEntry, listPackageEntries } from '@rattlebell/contract/names';
 
 // A package of the registry as the lockfile pins it.
 export type LockedRegistryVersion = {
@@ -57,7 +57,7 @@ export const findLockedRegistryPackage = (
     return null;
   }
 
-  const entry = findPackageEntry(locked.packages, name);
+  const entry = findOwnEntry(locked.packages, name);
 
   if (entry === null || entry.source !== 'registry')
   {

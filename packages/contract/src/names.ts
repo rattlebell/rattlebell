@@ -4,7 +4,7 @@ import type { BellError, BellResult } from './errors.ts';
 import type { Version } from './versions.ts';
 
 import { compareCodeUnits } from './code-unit-order.ts';
-import { PACKAGE_LOCAL_NAME_MAX_LENGTH, SCOPE_MAX_LENGTH } from './limits.ts';
+import { PACKAGE_LOCAL_NAME_MAX_LENGTH, SCOPE_MAX_LENGTH, SCRIPT_NAME_MAX_LENGTH } from './limits.ts';
 
 const SEGMENTS_PATTERN = '[a-z0-9]+(?:_[a-z0-9]+)*';
 // A crate name without the scope separator, the form of a scope and of a library crate; Rattle refuses a crate name
@@ -66,6 +66,17 @@ export const programNameSchema = z.string()
   .brand<'ProgramName'>();
 
 export type ProgramName = z.infer<typeof programNameSchema>;
+
+const scriptNameExpression = /^[A-Za-z0-9][-A-Za-z0-9_.:]*$/u;
+
+// A script of rattlebell.json, as a person types it: dev or docs:build. It starts with no hyphen, so it is never an
+// option.
+export const scriptNameSchema = z.string()
+  .max(SCRIPT_NAME_MAX_LENGTH)
+  .regex(scriptNameExpression)
+  .brand<'ScriptName'>();
+
+export type ScriptName = z.infer<typeof scriptNameSchema>;
 
 const findPackageNameFault = (text: string): PackageNameFault | null =>
 {
@@ -158,10 +169,13 @@ export const listSortedPackageNames = (record: Record<PackageName, unknown>): Pa
   return listPackageNames(record).toSorted(compareCodeUnits);
 };
 
-// A parsed record inherits Object.prototype, and a package may be named constructor: only an own key is an entry.
-export const findPackageEntry = <TValue>(record: Record<PackageName, TValue>, name: PackageName): TValue | null =>
+// A parsed record inherits Object.prototype, and a package or a script may be named constructor: only an own key is an
+// entry.
+export const findOwnEntry = <TKey extends string, TValue>(record: Record<TKey, TValue>, key: string): TValue | null =>
 {
-  return Object.hasOwn(record, name) ? (record[name] ?? null) : null;
+  const entries: Partial<Record<string, TValue>> = record;
+
+  return Object.hasOwn(entries, key) ? (entries[key] ?? null) : null;
 };
 
 // The base itself, else the first of base_1, base_2, … that no taken name bears.

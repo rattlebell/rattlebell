@@ -6,7 +6,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import path from 'node:path';
 
-import { findPackageEntry, listPackageEntries } from '@rattlebell/contract/names';
+import { findOwnEntry, listPackageEntries } from '@rattlebell/contract/names';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
 
 import type { Command, CommandContext } from '../command.ts';
@@ -199,9 +199,9 @@ export const planResolvedInstall = async (params: {
   const previousPackages = params.lockfile?.packages ?? {};
   const isNewRegistryLock = (name: PackageName): boolean =>
   {
-    const tookVersion = findRegistryVersion(findPackageEntry(lockfile.packages, name));
+    const tookVersion = findRegistryVersion(findOwnEntry(lockfile.packages, name));
 
-    return tookVersion !== null && tookVersion !== findRegistryVersion(findPackageEntry(previousPackages, name));
+    return tookVersion !== null && tookVersion !== findRegistryVersion(findOwnEntry(previousPackages, name));
   };
 
   const passedOver = resolution.value.passedOver.flatMap((passed): PassedOverPackage[] =>

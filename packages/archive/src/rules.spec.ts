@@ -532,10 +532,13 @@ describe('parsePackedManifestText', () =>
     });
   });
 
-  it('leaves overrides out and writes the rest as indented JSON with a final line break', () =>
+  it.each([
+    { key: 'overrides', value: { acme__other: '^2.0.0' } },
+    { key: 'scripts', value: { dev: 'bell run --bin serve' } },
+  ])('leaves $key out and writes the rest as indented JSON with a final line break', (testCase) =>
   {
     const packed = parsePackedManifestText(
-      JSON.stringify({ ...PACKAGE_MANIFEST, overrides: { acme__other: '^2.0.0' } }),
+      JSON.stringify({ ...PACKAGE_MANIFEST, [testCase.key]: testCase.value }),
     );
 
     expect(packed.success ? packed.value.text : null).toBe(`${JSON.stringify(PACKAGE_MANIFEST, null, 2)}\n`);
