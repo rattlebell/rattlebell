@@ -2,9 +2,9 @@ import type { CommandOptions, CompletionShell } from '@rattlebell/contract/comma
 
 import type { CommandEntry } from '../command.ts';
 
-import { machineFormFlag } from '@rattlebell/contract/commands';
+import { machineFormOptions } from '@rattlebell/contract/commands';
 
-import { isMachineForm, isShortAlias, listCommandAliases, listCommandNames } from '../command.ts';
+import { isShortAlias, listCommandAliases, listCommandNames } from '../command.ts';
 import { bellProgramNames } from './program-name.ts';
 import { quotePosixShellText } from './shell-arguments.ts';
 
@@ -65,21 +65,8 @@ const buildCompletionFlags = (options: CommandOptions): CompletionFlag[] =>
       ];
     }
 
-    return [{ name: name, short: null, takesValue: false }];
+    return [{ name: name, short: option.short ?? null, takesValue: false }];
   });
-};
-
-const machineFormCompletionFlag: CompletionFlag = {
-  name: machineFormFlag.name,
-  short: machineFormFlag.short,
-  takesValue: false,
-};
-
-const buildCommandFlags = (entry: CommandEntry): CompletionFlag[] =>
-{
-  const flags = buildCompletionFlags(entry.description.options);
-
-  return isMachineForm(entry) ? [machineFormCompletionFlag, ...flags] : flags;
 };
 
 // The first word of each name but a short form, once: add and install for add -g, which is also called install -g.
@@ -112,7 +99,7 @@ const buildCompletionModel = (params: {
       validatePlainWord(word);
     }
 
-    const flags = entries.flatMap(buildCommandFlags);
+    const flags = entries.flatMap((entry) => buildCompletionFlags(entry.description.options));
     const uniqueFlags = [...new Map(flags.map((flag) => [flag.name, flag])).values()];
 
     return {
@@ -270,7 +257,10 @@ const formatZshScript = (model: CompletionModel): string =>
     .filter((command) => command.flags.length > 0 || command.endsFlagsAtFirstArgument)
     .map(formatZshCommandCase)
     .join('\n');
-  const hiddenFlagSpecs = listFlagSpellings(machineFormCompletionFlag).map((spelling) => `'!${spelling}'`).join(' ');
+  const hiddenFlagSpecs = buildCompletionFlags(machineFormOptions)
+    .flatMap(listFlagSpellings)
+    .map((spelling) => `'!${spelling}'`)
+    .join(' ');
 
   return `#compdef ${bellProgramNames.join(' ')}
 

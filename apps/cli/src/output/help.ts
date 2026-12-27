@@ -1,17 +1,11 @@
 import type { CommandGroup, CommandOptions } from '@rattlebell/contract/commands';
 
-import {
-  buildCommandOptionRows,
-  commandCatalogue,
-  commandGroupTitles,
-  globalCommandOptions,
-  machineFormFlag,
-} from '@rattlebell/contract/commands';
+import { buildCommandOptionRows, commandGroupTitles, globalCommandOptions } from '@rattlebell/contract/commands';
 
 import type { CommandEntry } from '../command.ts';
 import type { Block, OutputReader, Span } from './blocks.ts';
 
-import { findMachineForm, isMachineForm, isShortAlias, listCommandNames } from '../command.ts';
+import { findMachineForm, isShortAlias, listCommandNames } from '../command.ts';
 import { PROGRAM_NAME } from '../lib/program-name.ts';
 import { buildNote, PROGRAM_CALL_START } from './blocks.ts';
 
@@ -21,13 +15,6 @@ const buildOptionRows = (options: CommandOptions): string[][] =>
 {
   return buildCommandOptionRows(options).map((row) => [row.flag, row.description]);
 };
-
-const machineFormRow = [`-${machineFormFlag.short}, --${machineFormFlag.name}`, machineFormFlag.description];
-
-const catalogueCommands = Object.entries(commandCatalogue).map(([name, description]) =>
-{
-  return { name: name, description: description };
-});
 
 const environmentTable: Block = {
   kind: 'table',
@@ -108,17 +95,24 @@ const formatPurpose = (summary: string): string =>
   return `, to ${summary.charAt(0).toLowerCase()}${summary.slice(1)}`;
 };
 
-const buildUsageBlocks = (entry: CommandEntry, reader: OutputReader): Block[] =>
+type CommandHelpParams = {
+  entry: CommandEntry;
+  // The commands of the run, among them the machine form of the entry where it has one.
+  commandEntries: CommandEntry[];
+  reader: OutputReader;
+};
+
+const buildUsageBlocks = (params: CommandHelpParams): Block[] =>
 {
-  const { alias, summary, usage } = entry.description;
-  const machineForm = findMachineForm(entry, catalogueCommands);
+  const { alias, summary, usage } = params.entry.description;
+  const machineForm = findMachineForm(params.entry, params.commandEntries);
   const machineFormLines: Span[][] = machineForm === null ? [] : [[
     { role: 'aside', text: 'Also: ' },
     { role: 'command', words: machineForm.name },
     { role: 'aside', text: formatPurpose(machineForm.description.summary) },
   ]];
 
-  if (reader.form === 'plain')
+  if (params.reader.form === 'plain')
   {
     const usageLines = [`Usage: ${usage}`, ...(alias === null ? [] : [`Alias: ${PROGRAM_CALL_START}${alias}`])];
 
@@ -137,11 +131,10 @@ const buildUsageBlocks = (entry: CommandEntry, reader: OutputReader): Block[] =>
   ];
 };
 
-export const buildCommandHelpBlocks = (entry: CommandEntry, reader: OutputReader): Block[] =>
+export const buildCommandHelpBlocks = (params: CommandHelpParams): Block[] =>
 {
-  const usageBlocks = buildUsageBlocks(entry, reader);
-  const optionRows = buildOptionRows(entry.description.options);
-  const rows = isMachineForm(entry) ? [machineFormRow, ...optionRows] : optionRows;
+  const usageBlocks = buildUsageBlocks(params);
+  const rows = buildOptionRows(params.entry.description.options);
 
   return rows.length === 0
     ? usageBlocks

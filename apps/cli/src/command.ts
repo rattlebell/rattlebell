@@ -12,7 +12,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
 import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
-import { machineFormFlag } from '@rattlebell/contract/commands';
+import { machineFormOptions } from '@rattlebell/contract/commands';
 
 import type { CompilerStore } from './lib/compiler-store.ts';
 import type { CredentialsStore } from './lib/credentials.ts';
@@ -197,12 +197,12 @@ type NamedCommand = {
   description: { alias: string | null; };
 };
 
-const MACHINE_FORM_ENDING = ` -${machineFormFlag.short}`;
+const MACHINE_FORM_ENDING = ` -${machineFormOptions.global.short}`;
 
 // Whether the command is one for the whole machine, such as add -g, which the flag leads to.
-export const isMachineForm = (command: { name: string; }): boolean =>
+export const isMachineForm = (command: { description: { options: CommandOptions; }; }): boolean =>
 {
-  return command.name.endsWith(MACHINE_FORM_ENDING);
+  return 'global' in command.description.options;
 };
 
 // The command the flag leads to from a command of the project, such as add -g from add, and from install by its alias
@@ -301,7 +301,14 @@ const buildParseArgsOption = (option: CommandOption): ParseArgsOptionDescriptor 
     return { type: option.type };
   }
 
-  return { type: option.type, default: option.default };
+  const descriptor: ParseArgsOptionDescriptor = { type: option.type, default: option.default };
+
+  if (option.short !== undefined)
+  {
+    descriptor.short = option.short;
+  }
+
+  return descriptor;
 };
 
 // The config of parseArgs for the options of a description.

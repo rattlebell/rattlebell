@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import type { CommandOptions } from '@rattlebell/contract/commands';
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { globalCommandOptions, machineFormFlag } from '@rattlebell/contract/commands';
+import { globalCommandOptions, machineFormOptions } from '@rattlebell/contract/commands';
 
 import type { CommandEntry, CommandInput } from './command.ts';
 
@@ -47,15 +47,11 @@ const ARGUMENT_SEPARATOR = '--';
 
 const globalParseArgsOptions = buildParseArgsOptions(globalCommandOptions);
 
-const machineFormParseArgsOptions: ReturnType<typeof buildParseArgsOptions> = {
-  [machineFormFlag.name]: { type: 'boolean', short: machineFormFlag.short },
-};
+const leadingParseArgsOptions = { ...globalParseArgsOptions, ...buildParseArgsOptions(machineFormOptions) };
 
 const buildEntryParseArgsOptions = (entry: CommandEntry): ReturnType<typeof buildParseArgsOptions> =>
 {
-  const options = { ...buildParseArgsOptions(entry.description.options), ...globalParseArgsOptions };
-
-  return isMachineForm(entry) ? { ...options, ...machineFormParseArgsOptions } : options;
+  return { ...buildParseArgsOptions(entry.description.options), ...globalParseArgsOptions };
 };
 
 // The words of the name that parseArgs answers as positionals, so without the flag of a machine form.
@@ -106,7 +102,7 @@ const readLeadingOptions = (
 {
   const parsed = parseArgs({
     args: ownArguments,
-    options: { ...globalParseArgsOptions, ...machineFormParseArgsOptions },
+    options: leadingParseArgsOptions,
     allowPositionals: true,
     strict: false,
   });
@@ -122,7 +118,7 @@ const readLeadingOptions = (
     },
     commandWords: commandWords.slice(0, 2),
     hasHelpWord: hasHelpWord,
-    hasMachineFormFlag: parsed.values[machineFormFlag.name] === true,
+    hasMachineFormFlag: parsed.values['global'] === true,
   };
 };
 

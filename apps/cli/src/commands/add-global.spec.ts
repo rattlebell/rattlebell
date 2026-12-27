@@ -142,9 +142,8 @@ describe('the commands bell add -g makes', () =>
   it('says how to name a package, and which command installs the project', async () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
-    const error = getSpecError(
-      await addGlobalCommand.run({ options: { bin: null, yes: true }, positionals: [] }, published.context),
-    );
+    const input = { options: { global: true, bin: null, yes: true }, positionals: [] };
+    const error = getSpecError(await addGlobalCommand.run(input, published.context));
 
     expect(error.code).toBe('invalid-request');
     expect(error.fix).toContain('written as @acme/http');

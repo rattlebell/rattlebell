@@ -314,23 +314,23 @@ const startSpecBellAfterNotice = (params: {
 };
 
 // A run whose stdout and stderr show on one terminal; answers the rows of its screen, also when the command throws.
-const runSpecBellOnScreen = async (
-  argv: string[],
-  env: Record<string, string> = {},
-  keptCheck: UpdateCheck | null = null,
-  commandEntries: CommandEntry[] = specCommandEntries,
-): Promise<string[]> =>
+const runSpecBellOnScreen = async (params: {
+  argv: string[];
+  env?: Record<string, string>;
+  keptCheck?: UpdateCheck;
+  commandEntries?: CommandEntry[];
+}): Promise<string[]> =>
 {
   const terminal = buildHeadlessTerminalOutput({ columns: 80, hasColors: true });
 
   await startSpecBell({
     ...specBell,
-    argv: argv,
-    env: env,
-    commandEntries: commandEntries,
+    argv: params.argv,
+    env: params.env ?? {},
+    commandEntries: params.commandEntries ?? specCommandEntries,
     output: terminal.output,
     screens: buildScreens(terminal.screen),
-    updateNotice: buildSpecUpdateNoticeSources(keptCheck),
+    updateNotice: buildSpecUpdateNoticeSources(params.keptCheck ?? null),
   }).catch(() => null);
 
   return terminal.readScreenRows();
@@ -352,7 +352,7 @@ describe('runBell', () =>
 
   it('shows the notice of a newer bell as the last line on a terminal', async () =>
   {
-    const rows = await runSpecBellOnScreen(['greet', 'ada'], {}, newerVersionCheck);
+    const rows = await runSpecBellOnScreen({ argv: ['greet', 'ada'], keptCheck: newerVersionCheck });
 
     expect(rows.at(-1)).toContain('bell 999.0.0 is out');
   });
@@ -424,14 +424,14 @@ describe('runBell', () =>
 
   it('shows an activity on a terminal as a line that passes, and leaves the notice and the outcome', async () =>
   {
-    expect(await runSpecBellOnScreen(['wait'])).toEqual(['', '  ▲ Still waiting.', '', '  ✓ Waited']);
+    expect(await runSpecBellOnScreen({ argv: ['wait'] })).toEqual(['', '  ▲ Still waiting.', '', '  ✓ Waited']);
   });
 
   it.each([{ RATTLEBELL_ANIMATION: 'off' }, { TERM: 'dumb' }])(
     'keeps the line of an activity on a terminal with %o',
     async (env) =>
     {
-      expect(await runSpecBellOnScreen(['wait'], env)).toEqual([
+      expect(await runSpecBellOnScreen({ argv: ['wait'], env: env })).toEqual([
         '',
         '  Waiting',
         '',
@@ -444,7 +444,9 @@ describe('runBell', () =>
 
   it('writes plain lines on the terminal of a run in CI', async () =>
   {
-    expect(await runSpecBellOnScreen(['wait'], { CI: 'true' })).toEqual(['Waiting', 'Still waiting.', 'Waited']);
+    const rows = await runSpecBellOnScreen({ argv: ['wait'], env: { CI: 'true' } });
+
+    expect(rows).toEqual(['Waiting', 'Still waiting.', 'Waited']);
   });
 
   it('erases the line of an activity when the command throws, and passes the error on', async () =>
@@ -459,7 +461,7 @@ describe('runBell', () =>
 
     await expect(running).rejects.toThrow('The wait broke.');
     expect(recorded.stderr.at(-1)).toBe('\r\x1b[K');
-    expect(await runSpecBellOnScreen(['wait', 'forever'])).toEqual(['', '  ▲ Still waiting.']);
+    expect(await runSpecBellOnScreen({ argv: ['wait', 'forever'] })).toEqual(['', '  ▲ Still waiting.']);
   });
 
   it.each([
@@ -532,7 +534,7 @@ fix    Pass a name to bell greet.
     const run = await runSpecCommand(['gret', 'ada']);
 
     expect(run.stderr).toContain('fix    Run `bell greet`, the closest one, or call bell as');
-    expect(await runSpecBellOnScreen(['gret', 'ada'])).toEqual([
+    expect(await runSpecBellOnScreen({ argv: ['gret', 'ada'] })).toEqual([
       '',
       '  ✗ bell has no command gret',
       '    Did you mean greet?',
@@ -698,8 +700,8 @@ fix    Pass a name to bell greet.
 
   it('lists the commands by their groups for a person, and the options and the environment with --help', async () =>
   {
-    const bareRows = await runSpecBellOnScreen([]);
-    const helpRows = await runSpecBellOnScreen(['--help']);
+    const bareRows = await runSpecBellOnScreen({ argv: [] });
+    const helpRows = await runSpecBellOnScreen({ argv: ['--help'] });
 
     expect(bareRows).toEqual([
       '',
@@ -733,7 +735,7 @@ fix    Pass a name to bell greet.
 
   it('shows a person the help of a command under the name they called bell by', async () =>
   {
-    expect(await runSpecBellOnScreen(['help', 'hi'])).toEqual([
+    expect(await runSpecBellOnScreen({ argv: ['help', 'hi'] })).toEqual([
       '',
       '  b greet [--loud] [--polite | --no-polite] [--salutation <word>] <name>...',
       '',
@@ -813,7 +815,7 @@ Alias: bell install -g
 Keep the programs of a published package as commands of your user.
 
 Options:
-  -g, --global     Work on the commands of your user, not on the project.
+  -g, --global     Work on the commands of your user, not on the project. Default: false.
   --bin <program>  `);
     },
   );
@@ -835,10 +837,22 @@ Also: \`bell add -g\`, to keep the programs of a published package as commands o
     expect(addGlobalHelp.stdout).not.toContain('Also: ');
   });
 
+  it('names no other form in the help of a run whose commands hold none', async () =>
+  {
+    const run = await runSpecBell({
+      ...specBell,
+      commandEntries: commands.filter((entry) => entry.name !== 'ls -g'),
+      argv: ['ls', '--help'],
+    });
+
+    expect(run.stdout).toContain('Usage: bell ls\n');
+    expect(run.stdout).not.toContain('Also: ');
+  });
+
   it('shows a person i as the short form of install, and install -g as another name of add -g', async () =>
   {
-    const installRows = await runSpecBellOnScreen(['help', 'install'], {}, null, commands);
-    const addGlobalRows = await runSpecBellOnScreen(['help', 'add', '-g'], {}, null, commands);
+    const installRows = await runSpecBellOnScreen({ argv: ['help', 'install'], commandEntries: commands });
+    const addGlobalRows = await runSpecBellOnScreen({ argv: ['help', 'add', '-g'], commandEntries: commands });
 
     expect(installRows).toContain('  Short for it: b i');
     expect(installRows).toContainEqual(expect.stringMatching(/^ {2}Also: b add -g, to keep the programs/u));
@@ -849,7 +863,7 @@ Also: \`bell add -g\`, to keep the programs of a published package as commands o
   it('lists the commands for the machine as they are named', async () =>
   {
     const help = await runShippedCommand(['--help']);
-    const rows = await runSpecBellOnScreen([], {}, null, commands);
+    const rows = await runSpecBellOnScreen({ argv: [], commandEntries: commands });
 
     expect(help.stdout).toMatch(/^ {2}add -g, install -g +Keep the programs/mu);
     expect(rows).toContainEqual(expect.stringMatching(/^ {2}Machine +add -g {2}ls -g {2}update -g {2}remove -g {2}/u));

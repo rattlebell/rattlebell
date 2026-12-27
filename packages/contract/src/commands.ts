@@ -8,6 +8,8 @@ import { PRODUCTION_ORIGIN } from './site.ts';
 export type CommandOptionFlag = {
   type: 'boolean';
   default: boolean;
+  // One letter, such as g for -g beside --global.
+  short?: string;
   description: string;
 };
 
@@ -70,12 +72,15 @@ export type CommandDescription<TOptions extends CommandOptions = CommandOptions>
 };
 
 // The flag that leads from a command of the project to the one of the same word for the whole machine, a command of its
-// own that is named with the short form, such as add -g.
-export const machineFormFlag = {
-  name: 'global',
-  short: 'g',
-  description: 'Work on the commands of your user, not on the project.',
-} as const;
+// own that is named with the short form, such as add -g, and that lists the flag as its first option.
+export const machineFormOptions = {
+  global: {
+    type: 'boolean',
+    default: false,
+    short: 'g',
+    description: 'Work on the commands of your user, not on the project.',
+  },
+} as const satisfies CommandOptions;
 
 export const DEFAULT_REGISTRY_URL = PRODUCTION_ORIGIN;
 
@@ -96,7 +101,17 @@ export type CommandOptionRow = {
 
 const formatCommandOptionFlag = (name: string, option: CommandOption): string =>
 {
-  return option.type === 'string' ? `--${name} <${option.valueName}>` : `--${name}`;
+  if (option.type === 'string')
+  {
+    return `--${name} <${option.valueName}>`;
+  }
+
+  if (option.default === null || option.short === undefined)
+  {
+    return `--${name}`;
+  }
+
+  return `-${option.short}, --${name}`;
 };
 
 const formatCommandOptionDescription = (option: CommandOption): string =>
@@ -578,6 +593,7 @@ export const commandCatalogue = {
     summary: 'Keep the programs of a published package as commands of your user.',
     usage: 'bell add -g [--bin <program>] [--yes] <name>[@<version>]',
     options: {
+      ...machineFormOptions,
       bin: {
         type: 'string',
         default: null,
@@ -602,7 +618,7 @@ export const commandCatalogue = {
     alias: null,
     summary: 'List the kept packages with their versions and the commands of each.',
     usage: 'bell ls -g',
-    options: {},
+    options: machineFormOptions,
     allowPositionals: false,
     guide: publishedProgramsGuide,
     note: 'It asks no registry.',
@@ -613,6 +629,7 @@ export const commandCatalogue = {
     summary: 'Move the kept packages to the newest version bell takes now.',
     usage: 'bell update -g [--yes] [<name>...]',
     options: {
+      ...machineFormOptions,
       yes: {
         type: 'boolean',
         default: false,
@@ -630,7 +647,7 @@ export const commandCatalogue = {
     alias: null,
     summary: 'Take the commands of kept packages away.',
     usage: 'bell remove -g <name>...',
-    options: {},
+    options: machineFormOptions,
     allowPositionals: true,
     guide: publishedProgramsGuide,
     note: 'It takes away only links bell made, and asks no registry.',

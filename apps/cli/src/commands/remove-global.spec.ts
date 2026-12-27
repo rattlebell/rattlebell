@@ -25,7 +25,7 @@ const migrateFile = buildSpecVersionFile('migrate', '1.2.0');
 
 const removePrograms = (context: CommandContext, names: string[]): Promise<BellResult<RemoveGlobalResult>> =>
 {
-  return removeGlobalCommand.run({ options: {}, positionals: names }, context);
+  return removeGlobalCommand.run({ options: { global: true }, positionals: names }, context);
 };
 
 describe('bell remove -g', () =>

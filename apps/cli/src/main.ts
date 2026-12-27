@@ -147,7 +147,10 @@ const dispatchCommand = async (params: {
 
   if (globals.help)
   {
-    return buildTextOutcome((reader) => buildCommandHelpBlocks(entry, reader));
+    return buildTextOutcome((reader) =>
+    {
+      return buildCommandHelpBlocks({ entry: entry, commandEntries: params.commandEntries, reader: reader });
+    });
   }
 
   const commandArguments = parseCommandArguments(entry, params.commandLine);

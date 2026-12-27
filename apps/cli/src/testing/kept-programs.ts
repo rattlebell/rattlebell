@@ -44,7 +44,7 @@ export const addSpecPrograms = (
 ): Promise<BellResult<AddGlobalResult>> =>
 {
   return addGlobalCommand.run({
-    options: { bin: options.bin ?? null, yes: options.yes ?? true },
+    options: { global: true, bin: options.bin ?? null, yes: options.yes ?? true },
     positionals: [argument],
   }, context);
 };
@@ -55,7 +55,7 @@ export const updateSpecPrograms = (
   options: Pick<AddOptions, 'yes'> = {},
 ): Promise<BellResult<UpdateGlobalResult>> =>
 {
-  return updateGlobalCommand.run({ options: { yes: options.yes ?? true }, positionals: names }, context);
+  return updateGlobalCommand.run({ options: { global: true, yes: options.yes ?? true }, positionals: names }, context);
 };
 
 // What a shell prints that has the command folder in its PATH; it fails for a command it does not find.

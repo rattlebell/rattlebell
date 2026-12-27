@@ -203,10 +203,10 @@ describe('parseCommandArguments', () =>
     { argv: ['install', '-g', 'x'], positionals: ['x'] },
     { argv: ['i', '-g', 'x', 'y'], positionals: ['x', 'y'] },
     { argv: ['install', '-g'], positionals: [] },
-  ])('gives add -g for $argv the options of its entry alone and $positionals', (testCase) =>
+  ])('gives add -g for $argv the options of its entry, the flag among them, and $positionals', (testCase) =>
   {
     expect(getSpecValue(parseSpecLine(testCase.argv, entriesWithLaunch)).input).toEqual({
-      options: { bin: null, yes: false },
+      options: { global: true, bin: null, yes: false },
       positionals: testCase.positionals,
     });
   });

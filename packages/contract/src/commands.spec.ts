@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCommandOptionRows, commandCatalogue, machineFormFlag } from './commands.ts';
+import { buildCommandOptionRows, commandCatalogue, machineFormOptions } from './commands.ts';
 
 describe('buildCommandOptionRows', () =>
 {
@@ -23,6 +23,15 @@ describe('buildCommandOptionRows', () =>
       { flag: '--no-polite', description: 'Say no please, also in CI.' },
       { flag: '--salutation <word>', description: 'The word to greet with.' },
     ]);
+  });
+
+  it('writes the short form of a flag in front of its name', () =>
+  {
+    const rows = buildCommandOptionRows({
+      loud: { type: 'boolean', default: false, short: 'l', description: 'Shout.' },
+    });
+
+    expect(rows).toEqual([{ flag: '-l, --loud', description: 'Shout. Default: false.' }]);
   });
 
   it('writes no row for a command without options', () =>
@@ -73,11 +82,24 @@ describe('commandCatalogue', () =>
 
   it('names a command for the machine by a command of the project and the flag', () =>
   {
-    const flag = ` -${machineFormFlag.short}`;
+    const flag = ` -${machineFormOptions.global.short}`;
     const machineNames = names.filter((name) => name.endsWith(flag));
 
     expect(machineNames).toEqual(['add -g', 'ls -g', 'update -g', 'remove -g']);
     expect(names).toEqual(expect.arrayContaining(machineNames.map((name) => name.slice(0, -flag.length))));
+  });
+
+  it('lists the flag as the first option of each command for the machine, and of no other command', () =>
+  {
+    const namesWithFlagFirst = Object.entries(commandCatalogue)
+      .filter(([, description]) => buildCommandOptionRows(description.options)[0]?.flag === '-g, --global')
+      .map(([name]) => name);
+    const namesWithFlag = Object.entries(commandCatalogue)
+      .filter(([, description]) => 'global' in description.options)
+      .map(([name]) => name);
+
+    expect(namesWithFlagFirst).toEqual(['add -g', 'ls -g', 'update -g', 'remove -g']);
+    expect(namesWithFlag).toEqual(namesWithFlagFirst);
   });
 
   it.each(aliasedCommands)(
