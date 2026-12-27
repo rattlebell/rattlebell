@@ -11,7 +11,7 @@ import { getSpecValue } from '../testing/bell-result.ts';
 import { DEAD_PID } from '../testing/dead-process.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildOwnedNamePrefix, loadCurrentEntryOwner } from './entry-owner.ts';
-import { formatClaimHolder, runInClaimedFolder } from './folder-claim.ts';
+import { runInClaimedFolder } from './folder-claim.ts';
 
 const EIGHT_DAYS_MS = 8 * 24 * 60 * 60 * 1000;
 
@@ -52,24 +52,24 @@ const createSpecClaim = async (params: {
   return claimFilePath;
 };
 
-const buildHeldError = (holder: { claimFilePath: string; pid: number | null; }): BellError =>
+const buildExpectedError = (holderText: string, claimFilePath: string): BellError =>
 {
-  return { code: 'project-busy', message: `held by ${holder.pid}`, fix: holder.claimFilePath };
+  return {
+    code: 'project-busy',
+    message: `Another build works here, ${holderText}.`,
+    fix:
+      `Wait until it has ended, then run the build again. If no such run exists any more, delete ${claimFilePath}, then run it again.`,
+  };
 };
 
 const runClaimed = <T>(folderPath: string, run: () => Promise<BellResult<T>>): Promise<BellResult<T>> =>
 {
-  return runInClaimedFolder({ folderPath: folderPath, buildHeldError: buildHeldError, run: run });
-};
-
-describe('formatClaimHolder', () =>
-{
-  it('names the process, and says where a holder without one runs', () =>
-  {
-    expect(formatClaimHolder(1234)).toBe('the process 1234');
-    expect(formatClaimHolder(null)).toBe('on another host or in another container');
+  return runInClaimedFolder({
+    folderPath: folderPath,
+    held: { code: 'project-busy', holderClause: 'Another build works here', rerunText: 'the build' },
+    run: run,
   });
-});
+};
 
 describe('runInClaimedFolder', () =>
 {
@@ -85,11 +85,7 @@ describe('runInClaimedFolder', () =>
       expect(names).toEqual(['build', expect.stringMatching(/^build\.claim-/u)]);
       expect(await runClaimed(folderPath, secondRun)).toEqual({
         success: false,
-        error: {
-          code: 'project-busy',
-          message: `held by ${process.pid}`,
-          fix: join(parentFolderPath, names[1] ?? ''),
-        },
+        error: buildExpectedError(`the process ${process.pid}`, join(parentFolderPath, names[1] ?? '')),
       });
       expect((await readdir(parentFolderPath)).toSorted()).toEqual(names);
 
@@ -160,9 +156,13 @@ describe('runInClaimedFolder', () =>
 
   it.each([
     // The process that started this one runs as long as this one does.
-    { title: 'a living process', owner: { ...ownOwner, pid: process.ppid }, pid: process.ppid },
-    { title: 'another host', owner: foreignOwner, pid: null },
-  ])('is held off by the claim of $title, which stays alone', async (testCase) =>
+    {
+      title: 'a living process',
+      owner: { ...ownOwner, pid: process.ppid },
+      holderText: `the process ${process.ppid}`,
+    },
+    { title: 'another host', owner: foreignOwner, holderText: 'on another host or in another container' },
+  ])('is held off by the claim of $title, which it names and which stays alone', async (testCase) =>
   {
     const { parentFolderPath, folderPath } = await createSpecFolder();
     const run = vi.fn(() => Promise.resolve({ success: true as const, value: null }));
@@ -174,7 +174,7 @@ describe('runInClaimedFolder', () =>
 
     expect(await runClaimed(folderPath, run)).toEqual({
       success: false,
-      error: { code: 'project-busy', message: `held by ${testCase.pid}`, fix: claimFilePath },
+      error: buildExpectedError(testCase.holderText, claimFilePath),
     });
     expect(run).not.toHaveBeenCalled();
     expect((await readdir(parentFolderPath)).toSorted()).toEqual(['build', basename(claimFilePath)]);

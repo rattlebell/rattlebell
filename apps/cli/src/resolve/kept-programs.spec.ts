@@ -28,9 +28,9 @@ const buildCommand = (name: ProgramName): KeptCommand =>
 {
   return {
     name: name,
-    integrity: computeIntegrity(Buffer.from(name)),
+    path: `/home/user/.local/bin/${name}`,
     origin: 'proved',
-    linkPath: `/home/user/.local/bin/${name}`,
+    integrity: computeIntegrity(Buffer.from(name)),
   };
 };
 
@@ -54,7 +54,7 @@ const buildLook = (
 {
   return {
     name: name,
-    linkPath: buildCommand(name).linkPath,
+    linkPath: buildCommand(name).path,
     placeState: placeState,
     pathCommandPath: pathCommandPath,
   };
@@ -140,7 +140,7 @@ describe('listTakenCommands', () =>
 
 describe('planCommandLinks', () =>
 {
-  it('deletes what the new record leaves out, creates, moves, and leaves what stands', () =>
+  it('deletes what the new record leaves out, places free ones before outdated ones, and leaves what stands', () =>
   {
     const linked = programNameSchema.parse('linked');
     const readyCommands = [HTTP, SERVE, linked].map((name): ReadyCommand =>
@@ -159,8 +159,7 @@ describe('planCommandLinks', () =>
       ],
     })).toEqual({
       linksToDelete: [buildCommand(MIGRATE)],
-      linksToCreate: [serve],
-      linksToMove: [http],
+      linksToPlace: [serve, http],
     });
   });
 });

@@ -14,7 +14,7 @@ import type { Integrity, Version } from './versions.ts';
 import { compilerKeySchema, formatCompilerKey } from './compilers.ts';
 import { packageNameSchema } from './names.ts';
 import { buildGithubRepositoryUrl, PUBLIC_REPOSITORY } from './site.ts';
-import { integrityToHexDigest, versionSchema } from './versions.ts';
+import { integrityToHexDigest, sha256HexDigestExpression, versionSchema } from './versions.ts';
 
 export const REGISTRY_BASE_PATH = '/registry';
 
@@ -54,7 +54,7 @@ const archivePathForms: Record<ArchiveKind, ArchivePathForm> = {
 
 const tarballSegmentsSchema = z.tuple([packageNameSchema, versionSchema]);
 
-const archiveDigestSchema = z.string().regex(/^[0-9a-f]{64}$/u);
+const archiveDigestSchema = z.string().regex(sha256HexDigestExpression);
 
 // The key of an archive in the registry bucket.
 export const buildArchiveKey = <TKind extends ArchiveKind>(kind: TKind, segments: ArchiveSegments[TKind]): string =>

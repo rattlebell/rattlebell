@@ -3,12 +3,12 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { getDirectDependencies, MANIFEST_FILE_NAME, removeManifestDependencies } from '@rattlebell/contract/manifest';
-import { formatPackageDisplayName, formatPackageDisplayNames, listPackageNames } from '@rattlebell/contract/names';
+import { formatPackageDisplayName, listPackageNames } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
 import type { InstallResult } from './install.ts';
 
-import { parsePackageNameArguments } from '../lib/package-arguments.ts';
+import { findAbsentPackagesError, parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildStatusRow } from '../output/blocks.ts';
 import { formatLockfileState, listInstallBlocks } from '../output/install-report.ts';
@@ -41,26 +41,20 @@ export const removeCommand: Command<'remove', RemoveResult> = {
       return project;
     }
 
-    const dependencyNames = listDependencyNames(project.value.manifest);
-    const absentNames = names.value.filter((name) =>
-    {
-      return !dependencyNames.includes(name);
+    const absentError = findAbsentPackagesError({
+      names: names.value,
+      heldNames: listDependencyNames(project.value.manifest),
+      usage: commandCatalogue.remove.usage,
+      heldText: `the dependencies ${MANIFEST_FILE_NAME} holds`,
+      formatMessage: (absentList, heldList) =>
+      {
+        return `${MANIFEST_FILE_NAME} has no dependency ${absentList}; its dependencies are: ${heldList}.`;
+      },
     });
 
-    if (absentNames.length > 0)
+    if (absentError !== null)
     {
-      const absentList = formatPackageDisplayNames(absentNames);
-      const heldList = dependencyNames.length === 0 ? 'none' : formatPackageDisplayNames(dependencyNames);
-
-      return {
-        success: false,
-        error: {
-          code: 'not-found',
-          message: `${MANIFEST_FILE_NAME} has no dependency ${absentList}; its dependencies are: ${heldList}.`,
-          fix:
-            `Run \`${commandCatalogue.remove.usage}\` again with only names of the dependencies ${MANIFEST_FILE_NAME} holds: ${heldList}.`,
-        },
-      };
+      return { success: false, error: absentError };
     }
 
     const installed = await installProject({

@@ -8,7 +8,7 @@ import type { Version } from '@rattlebell/contract/versions';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
-import { formatPackageDisplayName, formatPackageDisplayNames } from '@rattlebell/contract/names';
+import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { CommandContext } from '../command.ts';
 import type { CommandPlace } from '../lib/command-links.ts';
@@ -33,12 +33,12 @@ import type { LoadDocument } from '../resolve/resolve.ts';
 import type { LoadedPackage } from './published-program.ts';
 
 import {
-  createCommandLink,
   deleteOwnCommandLink,
   findCommandPath,
   loadCommandPlaceState,
-  moveOwnCommandLink,
+  placeCommandLink,
 } from '../lib/command-links.ts';
+import { findAbsentPackagesError } from '../lib/package-arguments.ts';
 import { buildNote, buildStatus, parseAsideProse, parseProse } from '../output/blocks.ts';
 import {
   buildCommandTakenError,
@@ -59,22 +59,12 @@ import {
   loadPublishedPackage,
 } from './published-program.ts';
 
-// A kept program as the results name it.
-export type GlobalCommand = Pick<KeptCommand, 'name' | 'origin' | 'integrity'> & {
-  path: string;
-};
-
-export const toGlobalCommand = (command: KeptCommand): GlobalCommand =>
-{
-  return { name: command.name, path: command.linkPath, origin: command.origin, integrity: command.integrity };
-};
-
-export const listCommandCells = (command: GlobalCommand): RichText[] =>
+export const listCommandCells = (command: KeptCommand): RichText[] =>
 {
   return [command.name, formatProofState(command.origin), command.path];
 };
 
-export const buildCommandTable = (commands: GlobalCommand[]): Block =>
+export const buildCommandTable = (commands: KeptCommand[]): Block =>
 {
   return { kind: 'table', header: null, rows: commands.map(listCommandCells) };
 };
@@ -111,11 +101,6 @@ export const formatUpdateCall = (registryUrl: string, name: PackageName): string
   });
 };
 
-export const getRecordName = (record: KeptPackageRecord): PackageName =>
-{
-  return record.kind === 'loaded' ? record.keptPackage.name : record.name;
-};
-
 // The records of the names in their order, or the error for the names nothing is kept of.
 export const findKeptRecords = (params: {
   records: KeptPackageRecord[];
@@ -123,35 +108,39 @@ export const findKeptRecords = (params: {
   usage: string;
 }): BellResult<KeptPackageRecord[]> =>
 {
-  const found = params.names.flatMap((name) => params.records.filter((record) => getRecordName(record) === name));
+  const absentError = findAbsentPackagesError({
+    names: params.names,
+    heldNames: params.records.map((record) => record.name),
+    usage: params.usage,
+    heldText: 'kept packages',
+    formatMessage: (absentList, keptList) =>
+    {
+      return `No program of ${absentList} is kept; the kept packages are: ${keptList}.`;
+    },
+  });
 
-  if (found.length === params.names.length)
+  if (absentError === null)
   {
-    return { success: true, value: found };
+    return {
+      success: true,
+      value: params.names.flatMap((name) => params.records.filter((record) => record.name === name)),
+    };
   }
-
-  const keptNames = params.records.map(getRecordName);
-  const absentNames = params.names.filter((name) => !keptNames.includes(name));
-  const keptList = keptNames.length === 0 ? 'none' : formatPackageDisplayNames(keptNames);
 
   return {
     success: false,
-    error: {
-      code: 'not-found',
-      message: `No program of ${formatPackageDisplayNames(absentNames)} is kept; the kept packages are: ${keptList}.`,
-      fix: keptNames.length === 0
-        ? 'Keep the programs of a package with `bell add -g <name>` first.'
-        : `Run \`${params.usage}\` again with only names of kept packages: ${keptList}.`,
-    },
+    error: params.records.length === 0
+      ? { ...absentError, fix: 'Keep the programs of a package with `bell add -g <name>` first.' }
+      : absentError,
   };
 };
 
 export const getCommandPlace = (
   context: CommandContext,
-  command: Pick<KeptCommand, 'name' | 'linkPath'>,
+  command: Pick<KeptCommand, 'name' | 'path'>,
 ): CommandPlace =>
 {
-  return { programs: context.programs, name: command.name, linkPath: command.linkPath };
+  return { programs: context.programs, name: command.name, linkPath: command.path };
 };
 
 export type DeletedCommandLinks = {
@@ -180,7 +169,7 @@ export const deleteCommandLinks = async (
       success: true,
       value: {
         removedCommands: outcomes.value.filter(({ isLeft }) => !isLeft).map(({ command }) => command.name),
-        leftPaths: outcomes.value.filter(({ isLeft }) => isLeft).map(({ command }) => command.linkPath),
+        leftPaths: outcomes.value.filter(({ isLeft }) => isLeft).map(({ command }) => command.path),
       },
     }
     : outcomes;
@@ -267,8 +256,8 @@ const loadCommandLook = async (params: PackageToKeep, name: ProgramName): Promis
   const { context } = params;
   // RATTLEBELL_BIN_DIR may name another folder now than when the command was made.
   const held = params.keptPackage?.commands.find((command) => command.name === name);
-  const linkPath = held?.linkPath ?? join(context.commandFolderPath, name);
-  const placeState = await loadCommandPlaceState(getCommandPlace(context, { name: name, linkPath: linkPath }));
+  const linkPath = held?.path ?? join(context.commandFolderPath, name);
+  const placeState = await loadCommandPlaceState(getCommandPlace(context, { name: name, path: linkPath }));
 
   if (!placeState.success)
   {
@@ -295,12 +284,12 @@ const loadCommandLooks = async (
 ): Promise<BellResult<CommandLook[]>> =>
 {
   const heldNames = (params.keptPackage?.commands ?? []).map((command) => command.name);
-  const broken = params.records.find((record) => record.kind === 'broken');
+  const keptPackages = collectResults(params.records.map((record) => record.keptPackage));
 
   // Nobody can tell whether a broken record holds the new name.
-  if (broken !== undefined && names.some((name) => !heldNames.includes(name)))
+  if (!keptPackages.success && names.some((name) => !heldNames.includes(name)))
   {
-    return { success: false, error: broken.error };
+    return keptPackages;
   }
 
   return collectEachResult(names, (name) => loadCommandLook(params, name));
@@ -397,41 +386,14 @@ const bringMissingCommands = async (
       return {
         command: {
           name: program.name,
-          integrity: program.integrity,
+          path: look.linkPath,
           origin: program.origin,
-          linkPath: look.linkPath,
+          integrity: program.integrity,
         },
         programPath: program.path,
       };
     }),
   };
-};
-
-// Creates the link where the place is free, also where an own link went since the look.
-const placeCommandLink = async (
-  context: CommandContext,
-  ready: ReadyCommand,
-  isOwnLink: boolean,
-): Promise<BellResult<'placed' | 'taken'>> =>
-{
-  if (isOwnLink)
-  {
-    const moved = await moveOwnCommandLink(getCommandPlace(context, ready.command), ready.programPath);
-
-    if (!moved.success)
-    {
-      return moved;
-    }
-
-    if (moved.value !== 'free')
-    {
-      return { success: true, value: moved.value === 'moved' ? 'placed' : 'taken' };
-    }
-  }
-
-  const created = await createCommandLink({ linkPath: ready.command.linkPath, targetPath: ready.programPath });
-
-  return created.success ? { success: true, value: created.value === 'created' ? 'placed' : 'taken' } : created;
 };
 
 type SettledPrograms = {
@@ -522,7 +484,7 @@ const settlePrograms = async (params: PackageToKeep): Promise<BellResult<Settled
     keptPackage: keptPackage,
     otherPackages: params.records.flatMap((record) =>
     {
-      return record.kind === 'loaded' && record.keptPackage.name !== resolved.name ? [record.keptPackage] : [];
+      return record.keptPackage.success && record.name !== resolved.name ? [record.keptPackage.value] : [];
     }),
     looks: looks.value,
   });
@@ -563,9 +525,9 @@ const saveCommands = async (params: {
     return saved;
   }
 
-  const placed = await collectEachResult([...plan.linksToCreate, ...plan.linksToMove], async (ready) =>
+  const placed = await collectEachResult(plan.linksToPlace, async (ready) =>
   {
-    const outcome = await placeCommandLink(context, ready, plan.linksToMove.includes(ready));
+    const outcome = await placeCommandLink(getCommandPlace(context, ready.command), ready.programPath);
 
     if (!outcome.success || outcome.value === 'placed')
     {
@@ -578,7 +540,7 @@ const saveCommands = async (params: {
         ...params.packageInError,
         // The record names the command by now, so no other program helps.
         availableNames: [],
-        takenCommands: [{ name: ready.command.name, holder: { kind: 'entry', path: ready.command.linkPath } }],
+        takenCommands: [{ name: ready.command.name, holder: { kind: 'entry', path: ready.command.path } }],
       }),
     };
   });
@@ -649,7 +611,7 @@ export const keepPackagePrograms = async (params: PackageToKeep): Promise<BellRe
   if (
     broughtCommands.value.length === 0
     && isDeepStrictEqual(newPackage, keptPackage)
-    && plan.linksToDelete.length + plan.linksToCreate.length + plan.linksToMove.length === 0
+    && plan.linksToDelete.length + plan.linksToPlace.length === 0
   )
   {
     return { success: true, value: { keptPackage: newPackage, isChanged: false, removedCommands: [] } };

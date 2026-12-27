@@ -6,10 +6,9 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import type { Command, CommandContext } from '../command.ts';
-import type { KeptPackage, KeptPackageChanges, KeptPackageRecord } from '../lib/kept-programs.ts';
+import type { KeptCommand, KeptPackage, KeptPackageChanges, KeptPackageRecord } from '../lib/kept-programs.ts';
 import type { Block } from '../output/blocks.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
-import type { GlobalCommand } from './keep-programs.ts';
 
 import { buildStatus } from '../output/blocks.ts';
 import { buildRunDocumentLoader } from './install.ts';
@@ -17,12 +16,10 @@ import {
   buildCommandTable,
   buildFailedPackageBlock,
   findKeptRecords,
-  getRecordName,
   keepPackagePrograms,
   listRemovedLines,
   loadPackageToKeep,
   nothingKeptBlock,
-  toGlobalCommand,
 } from './keep-programs.ts';
 import { formatPackageCall } from './published-program.ts';
 import { parseReleasedNames } from './update.ts';
@@ -34,7 +31,7 @@ type GlobalUpdateUpdated = {
   name: PackageName;
   previousVersion: Version;
   version: Version;
-  commands: GlobalCommand[];
+  commands: KeptCommand[];
   removedCommands: ProgramName[];
 };
 
@@ -42,7 +39,7 @@ type GlobalUpdateUnchanged = {
   outcome: 'unchanged';
   name: PackageName;
   version: Version;
-  commands: GlobalCommand[];
+  commands: KeptCommand[];
 };
 
 type GlobalUpdateFailed = {
@@ -126,7 +123,6 @@ const updateKeptPackage = async (
   }
 
   const { version, commands } = outcome.value.keptPackage;
-  const globalCommands = commands.map(toGlobalCommand);
 
   return {
     success: true,
@@ -136,22 +132,22 @@ const updateKeptPackage = async (
         name: name,
         previousVersion: keptPackage.version,
         version: version,
-        commands: globalCommands,
+        commands: commands,
         removedCommands: outcome.value.removedCommands,
       }
-      : { outcome: 'unchanged', name: name, version: version, commands: globalCommands },
+      : { outcome: 'unchanged', name: name, version: version, commands: commands },
   };
 };
 
 const updateRecord = async (run: UpdateRun, record: KeptPackageRecord): Promise<GlobalUpdate> =>
 {
-  const updated = record.kind === 'loaded'
-    ? await updateKeptPackage(run, record.keptPackage)
-    : { success: false as const, error: record.error };
+  const updated = record.keptPackage.success
+    ? await updateKeptPackage(run, record.keptPackage.value)
+    : record.keptPackage;
 
   return updated.success
     ? updated.value
-    : { outcome: 'failed', name: getRecordName(record), error: updated.error };
+    : { outcome: 'failed', name: record.name, error: updated.error };
 };
 
 const buildUpdateBlock = (update: GlobalUpdate): Block =>
