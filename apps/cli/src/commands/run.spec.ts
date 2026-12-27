@@ -724,23 +724,27 @@ exit 1`);
     expect(result).toEqual({ kind: 'script', name: 'dev', exitStatus: 7 });
   }, 15_000);
 
-  it('hands a SIGTERM of a call under --json to the shell of the script, and not to what the shell started', async () =>
+  it.each<{ signal: NodeJS.Signals; receivers: string[]; }>([
+    { signal: 'SIGTERM', receivers: ['shell'] },
+    // As a terminal does when it closes.
+    { signal: 'SIGHUP', receivers: ['shell', 'started'] },
+  ])('hands a $signal of a call under --json to $receivers of a script', async ({ signal, receivers }) =>
   {
     const project = await setUpNamedProject({
       scripts: {
         // What the shell started holds the output open, so bell waits a while for it once the shell ended.
         dev:
-          `trap 'echo shell >> signals; exit 7' TERM; (trap 'echo started >> signals' TERM; echo ready > signals; i=0; while [ $i -lt 40 ]; do sleep 0.05; i=$((i + 1)); done) & wait`,
+          `trap 'echo shell >> signals; exit 7' TERM HUP; (trap 'echo started >> signals' TERM HUP; echo ready > signals; i=0; while [ $i -lt 40 ]; do sleep 0.05; i=$((i + 1)); done) & wait`,
       },
     });
     const signalsPath = join(project.projectFolderPath, 'signals');
     const running = runCommand.run(buildNamedInput('dev'), project.context);
 
     await vi.waitFor(async () => expect(await readFile(signalsPath, 'utf8')).toBe('ready\n'), 4000);
-    process.emit('SIGTERM', 'SIGTERM');
+    process.emit(signal, signal);
 
     expect(getSpecValue(await running)).toEqual({ kind: 'script', name: 'dev', exitStatus: 7 });
-    expect(await readFile(signalsPath, 'utf8')).toBe('ready\nshell\n');
+    expect((await readFile(signalsPath, 'utf8')).trimEnd().split('\n').toSorted()).toEqual(['ready', ...receivers]);
   }, 10_000);
 
   it.each([

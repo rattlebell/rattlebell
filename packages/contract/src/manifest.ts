@@ -91,8 +91,8 @@ export const overridesSchema = z.record(packageNameSchema, rangeSchema);
 
 export type Overrides = z.infer<typeof overridesSchema>;
 
-// Every control character but the tab, a line break among them, and what makes a person read another command than
-// /bin/sh does: the characters that reorder a text on the screen, and the separators only an editor breaks a line at.
+// Every control character but the tab, a line break among them, the characters that reorder a text on the screen, and
+// the separators an editor breaks a line at and /bin/sh does not.
 const refusedCommandCharacterExpression = /[^\P{Cc}\t]|[\p{Bidi_Control}\u2028\u2029]/u;
 
 // One line for /bin/sh: `bell run` appends the arguments of its call to it, and behind a line break they would follow

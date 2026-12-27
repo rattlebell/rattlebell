@@ -40,12 +40,15 @@ const buildScriptEnv = (
 const buildShellArguments = (command: string, programArguments: string[]): string[] =>
 {
   const commandLine = [command, ...programArguments.map(quotePosixShellText)].join(' ');
+  // Behind a command that ends in a comment, the shell would run the second line of an argument.
+  const fitsOneLine = !commandLine.includes('\n');
+  const fitsLinuxArgument = Buffer.byteLength(commandLine) <= LINUX_ARGUMENT_MAX_BYTES;
 
-  // Linux starts nothing with a longer text, so the arguments then stand beside the command. It costs a command that
-  // reads or sets `$@` itself its meaning, since the arguments are the ones of the shell there.
-  return Buffer.byteLength(commandLine) > LINUX_ARGUMENT_MAX_BYTES
-    ? [`${command} "$@"`, SHELL_PATH, ...programArguments]
-    : [commandLine];
+  // Beside the command, the arguments are the ones of the shell, which costs a command that reads or sets `$@` itself
+  // its meaning.
+  return fitsOneLine && fitsLinuxArgument
+    ? [commandLine]
+    : [`${command} "$@"`, SHELL_PATH, ...programArguments];
 };
 
 // Runs the command of a script to its end, on this machine and in the folder of the project.

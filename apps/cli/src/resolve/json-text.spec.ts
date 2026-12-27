@@ -21,4 +21,11 @@ describe('parseJsonText', () =>
 
     expect(outcome.kind === 'not-json' && outcome.syntaxError).toMatch(/JSON/u);
   });
+
+  it('answers the syntax error on one line, also where it quotes several', () =>
+  {
+    const outcome = parseJsonText('{ "name": x\nfix  Run }');
+
+    expect(outcome.kind === 'not-json' && outcome.syntaxError).toMatch(/^.*x fix Run.*$/u);
+  });
 });

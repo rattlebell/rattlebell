@@ -25,7 +25,8 @@ export const parseJsonText = (text: string): JsonTextOutcome =>
   {
     if (error instanceof SyntaxError)
     {
-      return { kind: 'not-json', syntaxError: error.message };
+      // It quotes the text, which may be the one of somebody else.
+      return { kind: 'not-json', syntaxError: toOneLine(error.message) };
     }
 
     throw error;

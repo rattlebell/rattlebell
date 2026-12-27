@@ -82,6 +82,14 @@ describe('runScript', () =>
     expect(lines).toEqual(testCase.lines);
   });
 
+  it.each([
+    { title: 'reaches the command as it was typed', command: `printf '<%s>\\n'`, lines: ['<x', 'echo ran #>'] },
+    { title: 'runs nothing behind a comment', command: 'echo first # note', lines: ['first'] },
+  ])('takes an argument of two lines, which $title', async ({ command, lines }) =>
+  {
+    expect((await runSpecScript({ command: command, programArguments: ['x\necho ran #'] })).lines).toEqual(lines);
+  });
+
   // The comment swallows the arguments in the text of the command, so the count is the one of the parameters.
   it.each([
     { title: 'in the text up to 128 KiB with its closing zero byte', textByteCount: 128 * 1024 - 1, line: '0' },

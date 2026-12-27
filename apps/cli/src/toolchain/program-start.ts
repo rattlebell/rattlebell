@@ -75,11 +75,11 @@ export const createProgramStart = (context: StartContext): StartProgram =>
   return createStart(context, { forwardedSignals: ['SIGINT', 'SIGTERM', 'SIGHUP'], childOnlySignals: [] });
 };
 
-// The signals of a script under --json reach the processes they reach at a terminal: SIGINT its whole group, and every
-// other one its shell alone.
+// The signals of a script under --json reach the processes they reach at a terminal: its whole group gets the SIGINT of
+// Ctrl+C and the SIGHUP of a terminal that closes, and its shell alone a SIGTERM sent to bell.
 export const createScriptStart = (context: StartContext): StartProgram =>
 {
-  return createStart(context, { forwardedSignals: ['SIGINT'], childOnlySignals: ['SIGTERM', 'SIGHUP'] });
+  return createStart(context, { forwardedSignals: ['SIGINT', 'SIGHUP'], childOnlySignals: ['SIGTERM'] });
 };
 
 // Runs the process on this machine to its end.
