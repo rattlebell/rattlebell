@@ -46,13 +46,29 @@ const loadHandedFiles = async (
   return files.toSorted((left, right) => compareCodeUnits(left.path, right.path));
 };
 
-// The timeout stays out of the record, since it follows the clock and decides only whether a check ends undecided.
+const recordedOptionNames = ['command', 'folderPath', 'env'];
+
+// The timeout follows the clock and decides only whether a check ends undecided; onLine takes what the tool prints.
+const leftOutOptionNames = ['timeout', 'onLine'];
+
 const buildToolStart = async (params: {
   start: Parameters<StartTool>[0];
   proofFolderPath: string;
   replaceFolderPaths: ReplaceFolderPaths;
 }): Promise<ToolStart> =>
 {
+  const unknownOptionNames = Object.keys(params.start).filter((name) =>
+  {
+    return !recordedOptionNames.includes(name) && !leftOutOptionNames.includes(name);
+  });
+
+  if (unknownOptionNames.length > 0)
+  {
+    throw new Error(
+      `Record this option of a start of the tool, or name it as left out: ${unknownOptionNames.join(', ')}.`,
+    );
+  }
+
   const variables = Object.entries(params.start.env)
     .map(([name, value]): [string, string] => [name, params.replaceFolderPaths(value)])
     .toSorted(([leftName], [rightName]) => compareCodeUnits(leftName, rightName));
