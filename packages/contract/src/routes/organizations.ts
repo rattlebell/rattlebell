@@ -80,7 +80,7 @@ export const organizationsRoutes = {
     }),
   },
   // Ends the right of another owner to manage the scope and to publish under it, until GitHub confirms them again and
-  // they add the organization anew.
+  // they add the organization anew. It refuses with organization-check-due while the check of the caller is due.
   removeScopeOwner: {
     kind: 'json',
     method: 'DELETE',
