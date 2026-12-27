@@ -77,19 +77,37 @@ The search stands in the header of every page and suggests packages while you ty
 
 Without a text, [/packages](/packages) lists every package in the order of their names, and `/packages?keyword=parser` those of the keyword `parser`. Each entry shows the name, the newest published version that is not yanked, the description, the owning scope, and the weekly downloads, and links to the page of the package. A change of a package reaches the search within a few minutes.
 
-The page of a package is `/packages/<name>`, by its crate name, such as `/packages/acme__file_path`. It shows:
+The page of a package is `/packages/<name>`, by its crate name, such as `/packages/acme__file_path`. It has a sidebar and a main column. On a phone, the sidebar stands above the main column in a compact form.
 
-- the owning scope;
-- the [score](/docs/package-scores), with a badge for each metric and the level of each dimension;
+The sidebar shows, in this order:
+
+- the line that adds the package to a project, such as `bell add @acme/file_path`, with a button that copies it;
+- the [score](/docs/package-scores);
 - the weekly downloads, with a line of the last 52 weeks;
-- the line that adds the package to a project, such as `bell add @acme/file_path`;
-- the newest published version that is not yanked, in detail: its description, license, publisher, repository, keywords, targets, integrity, dependencies, and the proof status its publisher declared, which the registry has not verified;
+- the repository;
+- the owning scope;
+- the link to the files of the newest published version that is not yanked;
+- the three newest versions, with a link to all of them.
+
+The main column shows, in this order:
+
+- the [README](#the-readme-of-a-package);
+- the score, with a badge for each metric and the level of each dimension;
+- the newest published version that is not yanked, in detail: its description, license, publisher, repository, keywords, targets, integrity, dependencies, the [state of its platform check](/docs/platform-checks#the-states), and the proof status its publisher declared, which the registry has not verified;
 - the Markdown line of the download badge, for a README;
 - every version, the newest first, with its state, the time it was published, its size, its weekly downloads, and, for a yanked version, the time and the message of its yank.
 
-Below the detail of the newest published version that is not yanked, the link "Browse the files of <version>" opens the files of that version, so you can read its source before you depend on it. The files of a version are at `/packages/<name>/versions/<version>/files`, one folder at a time: folders first, each with the count and size of its files, then the files with their sizes, and the path of the folder above with a link to each folder of it. A file is at `/packages/<name>/versions/<version>/file/<path>` and shows as plain text, never rendered as HTML or Markdown. Each line number links to that line, such as `#L12`. A file larger than the registry shows, or one that is no UTF-8 text, shows its size instead; the tarball of the version holds it. Bidirectional control characters, which can make source read differently from what it compiles to, show as markers naming their code point, and a line above the text says the file holds them.
+In the sidebar, the link "Browse <version>" under "Files" opens the files of that version, so you can read its source before you depend on it. The files of a version are at `/packages/<name>/versions/<version>/files`, one folder at a time: folders first, each with the count and size of its files, then the files with their sizes, and the path of the folder above with a link to each folder of it. A file is at `/packages/<name>/versions/<version>/file/<path>` and shows as plain text, never rendered as HTML or Markdown. Each line number links to that line, such as `#L12`. A file larger than the registry shows, or one that is no UTF-8 text, shows its size instead; the tarball of the version holds it. Bidirectional control characters, which can make source read differently from what it compiles to, show as markers naming their code point, and a line above the text says the file holds them.
 
-Each keyword the registry indexes links to the list of the packages of that keyword. A package without a published version that is not yanked shows no install line and no detail. The repository is a link only when it is an `https` or `http` URL; the link shows the address it opens. How the downloads are counted is explained in [Downloads](/docs/downloads).
+Each keyword the registry indexes links to the list of the packages of that keyword. A package without a published version that is not yanked shows no install line, no README, and no detail. The repository is a link only when it is an `https` or `http` URL; the link shows the address it opens. How the downloads are counted is explained in [Downloads](/docs/downloads).
+
+### The README of a package
+
+The page of a package shows the README of its newest published version that is not yanked: the Markdown file the package names as [readme](/docs/manifest#readme), or else the `README.md` at its root. A package with neither has no README. The file comes from the published package and never from its repository, so it is the text that belongs to that version.
+
+- Raw HTML in the file is left out.
+- A link to a file of the package leads to that file in the file browser.
+- An image on another host loads through the registry, so no other host learns your IP address.
 
 ### The score of a package
 

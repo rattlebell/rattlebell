@@ -15,6 +15,7 @@ Every project has one `rattlebell.json` in its root folder. `bell init` creates 
   "description": "Paths of files, parsed and joined without surprises.",
   "license": "MIT OR Apache-2.0",
   "repository": "https://github.com/acme/file_path",
+  "readme": "docs/OVERVIEW.md",
   "keywords": ["path", "file"],
   "root": "src/lib.rt",
   "targets": [],
@@ -56,6 +57,14 @@ Required. The license of the package as an SPDX expression, such as `MIT` or `MI
 The URL of the source repository of the package. Defaults to `null`.
 
 The package page links an `https` or `http` URL and shows a URL of any other scheme, such as `git+ssh`, as text. `bell info` prints it as written.
+
+### readme
+
+The Markdown file the package page shows as the README, as a path from the root of the package, such as `docs/OVERVIEW.md`. Defaults to `null`: the page then shows the `README.md` at the root of the package, and no README when the package carries none. No value hides a `README.md` the package carries: the page shows either that file or the one the key names. See [The README of a package](/docs/finding-packages#the-readme-of-a-package).
+
+The package has to [carry](/docs/publishing#what-a-package-carries) the file, and its name has to end in `.md`, in lower case. Write the plain path, `docs/OVERVIEW.md` and not `./docs/OVERVIEW.md`, in the upper and lower case the file has on disk. `bell pack`, `bell publish`, and the registry refuse any other value with `invalid-manifest`.
+
+A `bell` before version 0.9.0 cannot build a project that installs a version whose `rattlebell.json` names this key, because it refuses a key it does not know in an installed package too.
 
 ### keywords
 
