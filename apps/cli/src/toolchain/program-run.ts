@@ -43,14 +43,13 @@ export const runBuiltProgram = async (params: {
   programArguments: string[];
 }): Promise<BellResult<UnboundedProcessEnd>> =>
 {
-  const { context } = params;
-  const terminal = context.programTerminal;
-  const env = buildChildProcessEnv(context.env);
+  const terminal = params.context.programTerminal;
+  const env = buildChildProcessEnv(params.context.env);
 
   if (params.route.kind === 'native')
   {
     return runHostProcess({
-      startProgram: createProgramStart(context),
+      startProgram: createProgramStart(params.context),
       command: [params.programPath, ...params.programArguments],
       folderPath: params.folderPath,
       env: env,
@@ -73,15 +72,15 @@ export const runBuiltProgram = async (params: {
     env: env,
     stdin: terminal === null ? 'closed' : openStdin,
     commandText: params.commandText,
-    platform: context.host.platform,
-    startProgram: createProgramStart(context),
+    platform: params.context.host.platform,
+    startProgram: createProgramStart(params.context),
     reportPort: (port) =>
     {
       const text = formatListeningLine(params.packageName, port);
 
       if (terminal === null)
       {
-        context.report({ kind: 'notice', text: text });
+        params.context.report({ kind: 'notice', text: text });
       }
       else
       {
