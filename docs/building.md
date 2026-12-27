@@ -92,7 +92,6 @@ On another machine, and without such a Python, the command ends with `host-unsup
 
 What differs from a build without the option:
 
-- A project with a C function does not build for a Mac yet, even if only a package it uses has one, since the compiler for a Mac links no C code. `bell build` names the function and ends with `build-failed`.
 - The programs stand in `.rattlebell/build/aarch64-darwin/`, beside those for x86-64 Linux and never in their place.
 - The compiler runs in no container, but directly on the Mac with the rights of your user; see [Security](/docs/security#building-and-proving-a-package).
 - After a build of several programs, `bell build` names no count of functions.
