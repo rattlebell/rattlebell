@@ -28,13 +28,13 @@ describe('validateNpmReleaseTag', () =>
 {
   it('releases a version under latest', () =>
   {
-    expect(validateSpecReleaseTag({})).toEqual({ isReleasable: true, distTag: 'latest' });
+    expect(validateSpecReleaseTag({})).toEqual({ isReleasable: true, version: '0.2.0', distTag: 'latest' });
   });
 
   it('releases a prerelease under next', () =>
   {
     expect(validateSpecReleaseTag({ tag: 'cli-v0.2.0-beta.1', manifestVersion: '0.2.0-beta.1' }))
-      .toEqual({ isReleasable: true, distTag: 'next' });
+      .toEqual({ isReleasable: true, version: '0.2.0-beta.1', distTag: 'next' });
   });
 
   it('refuses build metadata, which npm drops, though the read of the registry misses the version without it', () =>

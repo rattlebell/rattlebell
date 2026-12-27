@@ -182,12 +182,23 @@ export const formatChangelogSection = (params: {
   return [heading, ...groupBlocks].join('\n\n');
 };
 
-// A heading may go on after its version, such as with the date a releaser adds by hand.
-export const hasChangelogSection = (changelog: string, version: string): boolean =>
+// The Markdown below the heading of the version; null when the changelog holds no section of it.
+export const findChangelogSection = (changelog: string, version: string): string | null =>
 {
-  const heading = formatSectionHeading(version);
+  const [, ...sectionTexts] = `\n${changelog}`.split(`\n${SECTION_HEADING_PREFIX}`);
 
-  return changelog.split('\n').some((line) => line === heading || line.startsWith(`${heading} `));
+  for (const sectionText of sectionTexts)
+  {
+    const [headingText = '', ...bodyLines] = sectionText.split('\n');
+
+    // A heading may go on after its version, such as with the date a releaser adds by hand.
+    if (headingText.split(' ')[0] === version)
+    {
+      return bodyLines.join('\n').trim();
+    }
+  }
+
+  return null;
 };
 
 // The newest section stands first: before the first section the changelog holds, else at its end.

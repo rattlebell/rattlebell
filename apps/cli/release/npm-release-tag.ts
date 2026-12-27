@@ -1,8 +1,9 @@
+import type { Version } from '@rattlebell/contract/versions';
 import type { ReleaseTagFailure } from '@rattlebell/release/release-tag';
 
 import { formatReleaseTagFailure, validateReleaseTag } from '@rattlebell/release/release-tag';
 
-import { hasChangelogSection } from './changelog.ts';
+import { findChangelogSection } from './changelog.ts';
 
 export const CLI_RELEASE_TAG_PREFIX = 'cli-v';
 
@@ -40,6 +41,7 @@ export type NpmReleaseTagFailure =
 
 type NpmReleaseTagValidationReleasable = {
   isReleasable: true;
+  version: Version;
   distTag: DistTag;
 };
 
@@ -87,7 +89,7 @@ const findNpmReleaseFailures = (params: {
     failures.push(registryFailure);
   }
 
-  if (!hasChangelogSection(params.changelog, params.version))
+  if (findChangelogSection(params.changelog, params.version) === null)
   {
     failures.push({ reason: 'changelog-section-missing', version: params.version });
   }
@@ -97,7 +99,7 @@ const findNpmReleaseFailures = (params: {
 
 // npm installs latest when no version is named, so a prerelease never takes it. A version as semver prints it, without
 // build metadata, holds a hyphen only before its prerelease part.
-export const getDistTag = (version: string): DistTag =>
+const getDistTag = (version: string): DistTag =>
 {
   return version.includes('-') ? 'next' : 'latest';
 };
@@ -135,7 +137,7 @@ export const validateNpmReleaseTag = (params: {
     return { isReleasable: false, failures: npmReleaseFailures };
   }
 
-  return { isReleasable: true, distTag: getDistTag(validation.version) };
+  return { isReleasable: true, version: validation.version, distTag: getDistTag(validation.version) };
 };
 
 export const formatNpmReleaseTagFailure = (failure: NpmReleaseTagFailure): string =>

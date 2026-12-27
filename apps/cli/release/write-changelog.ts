@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
 import {
+  findChangelogSection,
   findUnreleasedEntries,
   formatChangelogSection,
-  hasChangelogSection,
   insertChangelogSection,
 } from './changelog.ts';
 import { loadChangelog, loadMergedPullRequests, saveChangelog } from './checkout.ts';
@@ -15,7 +15,7 @@ const changelog = await loadChangelog();
 const entries = findUnreleasedEntries({ changelog: changelog, mergedPullRequests: loadMergedPullRequests() });
 const section = formatChangelogSection({ version: version, entries: entries });
 
-if (!hasChangelogSection(changelog, version))
+if (findChangelogSection(changelog, version) === null)
 {
   console.log(section);
   await saveChangelog(insertChangelogSection(changelog, section));

@@ -123,6 +123,13 @@ const installFreeTitleCheckPattern: ImportPattern = {
     'The check of a pull request title runs without an install: its script imports ./pull-request-title.ts alone, and that module imports nothing.',
 };
 
+// The workflow Publish CLI prints the release notes on a checkout without an install, after npm holds the version.
+const installFreeReleaseNotesPattern: ImportPattern = {
+  regex: '^(?!\\./|node:)',
+  message:
+    'The release notes are printed without an install: this file imports only files of its folder and modules of Node.js.',
+};
+
 const terminalFolderPattern: ImportPattern = {
   regex: '^\\.\\.?/(\\.\\./)*terminal/',
   message:
@@ -272,7 +279,7 @@ const pureFiles: PureFile[] = [
   { file: 'apps/cli/src/update-notice/rules.ts' },
   { file: 'apps/cli/src/update-notice/update-command.ts' },
   { file: 'apps/cli/release/npm-release-tag.ts' },
-  { file: 'apps/cli/release/changelog.ts' },
+  { file: 'apps/cli/release/changelog.ts', patterns: [installFreeReleaseNotesPattern] },
   { file: 'apps/cli/release/pull-request-title.ts', patterns: [installFreeTitleCheckPattern] },
   { file: 'apps/checker/src/check/deadline.ts' },
   { file: 'apps/checker/src/check/result-document.ts' },
@@ -342,6 +349,9 @@ export default defineConfig(
     proofSystemAdapterPattern,
   ]),
   restrictImports(['apps/cli/release/check-pull-request-title.ts'], [installFreeTitleCheckPattern]),
+  restrictImports(['apps/cli/release/print-changelog-section.ts', 'apps/cli/release/checkout.ts'], [
+    installFreeReleaseNotesPattern,
+  ]),
   {
     files: ['apps/cli/src/**'],
     ignores: ['apps/cli/src/**/*.spec.ts', 'apps/cli/src/testing/**', 'apps/cli/src/terminal/process-terminal.ts'],
