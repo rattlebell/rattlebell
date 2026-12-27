@@ -79,6 +79,12 @@ export const DEVICE_CODE_LIFETIME_SECONDS = 900;
 export const DEVICE_CODE_POLL_INTERVAL_SECONDS = 5;
 export const UPLOAD_URL_LIFETIME_SECONDS = 900;
 
+// How long the organizations GitHub named at the last check of an account stand for a change that gives or takes a
+// right: the add of a trusted publisher or of an organization, and the removal of another owner of a scope.
+export const ORGANIZATION_CHECK_LIFETIME_HOURS = 24;
+// The packages of one addTrustedPublisherToPackages and the scopes of one addOrganizations.
+export const ACCOUNT_BATCH_MAX_COUNT = 100;
+
 // The weekly number counts the current UTC day and the days before it, this many in all.
 export const DOWNLOADS_WEEKLY_WINDOW_DAYS = 7;
 // 52 weeks of UTC days, the current day last.
