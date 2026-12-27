@@ -118,39 +118,24 @@ const quoteFishText = (text: string): string =>
 const formatBashCommandCase = (command: CompletionCommand): string =>
 {
   const lines = [
-    `    ${command.words.join('|')})`,
-    `      flags="$flags ${formatFlagWords(command.flags)}"`,
+    `        ${command.words.join('|')})`,
+    `          flags="$flags ${formatFlagWords(command.flags)}"`,
   ];
   const valueFlagWords = formatValueFlagWords(command.flags);
 
   if (valueFlagWords !== '')
   {
-    lines.push(`      value_flags="$value_flags ${valueFlagWords}"`);
+    lines.push(`          value_flags="$value_flags ${valueFlagWords}"`);
   }
 
   if (command.endsFlagsAtFirstArgument)
   {
-    lines.push('      ends_flags_at_first_argument=1');
+    lines.push('          ends_flags_at_first_argument=1');
   }
 
-  lines.push('      ;;');
+  lines.push('          ;;');
 
   return lines.join('\n');
-};
-
-// The words before the command are global options alone, so only a global option skips the word of its value there.
-const formatBashGlobalValueSkip = (globalFlags: CompletionFlag[]): string =>
-{
-  const valueFlags = globalFlags.filter((flag) => flag.takesValue);
-
-  if (valueFlags.length === 0)
-  {
-    return '';
-  }
-
-  const pattern = valueFlags.map((flag) => `--${flag.name}`).join('|');
-
-  return `      ${pattern}) index=$((index + 1)) ;;\n`;
 };
 
 const formatBashScript = (model: CompletionModel): string =>
@@ -172,32 +157,24 @@ _bell_completion()
   read -ra words <<< "\${line:0:\${#line}-\${#current_part}}"
   local previous="\${words[\${#words[@]}-1]}"
   local command=""
-  local index
-  for ((index = 1; index < \${#words[@]}; index++)); do
-    case "\${words[index]}" in
-${formatBashGlobalValueSkip(model.globalFlags)}      -*) ;;
-      *)
-        command="\${words[index]}"
-        break
-        ;;
-    esac
-  done
-
+  # The global options, which alone stand before the command. The command adds its own for the words behind it.
   local flags="${formatFlagWords(model.globalFlags)}"
   local value_flags="${formatValueFlagWords(model.globalFlags)}"
   local ends_flags_at_first_argument=0
-  case "$command" in
-${commandCases}
-  esac
-
+  local index
   COMPREPLY=()
-  for ((index++; index < \${#words[@]}; index++)); do
+  for ((index = 1; index < \${#words[@]}; index++)); do
     if [[ " $value_flags " == *" \${words[index]} "* ]]; then
       index=$((index + 1))
-    elif [[ "\${words[index]}" == -- ]]; then
+    elif [[ -n "$command" && "\${words[index]}" == -- ]]; then
       return 0
     elif [[ "\${words[index]}" != -* && $ends_flags_at_first_argument == 1 ]]; then
       return 0
+    elif [[ "\${words[index]}" != -* && -z "$command" ]]; then
+      command="\${words[index]}"
+      case "$command" in
+${commandCases}
+      esac
     fi
   done
 

@@ -107,6 +107,7 @@ describe('readCommandLine', () =>
       globals: { help: true, json: true },
     },
     { argv: ['launch', '--help'], own: ['launch', '--help'], program: [], globals: { help: true } },
+    { argv: ['launch', '--help', 'ratwc'], own: ['launch', '--help', 'ratwc'], program: [], globals: { help: true } },
     { argv: ['launch'], own: ['launch'], program: [], globals: {} },
     { argv: ['play', '--json', '--', '--help'], own: ['play', '--json'], program: ['--help'], globals: { json: true } },
   ])('cuts $argv where the arguments of the program start', (testCase) =>

@@ -190,13 +190,6 @@ const playDescription = {
   note: null,
 } as const satisfies CommandDescription;
 
-const launchDescription = {
-  ...playDescription,
-  summary: 'Play a program of a package.',
-  usage: 'bell launch [--loud] <name> [<argument>...]',
-  programArgumentsStart: 'first-argument',
-} as const satisfies CommandDescription;
-
 type PlayResult = {
   isLoud: boolean;
   programArguments: string[];
@@ -225,7 +218,6 @@ const specCommandEntries: CommandEntry[] = [
   toCommandEntry({ name: 'grade', description: gradeDescription, implementation: gradeImplementation }),
   toCommandEntry({ name: 'ask', description: askDescription, implementation: askImplementation }),
   toCommandEntry({ name: 'play', description: playDescription, implementation: playImplementation }),
-  toCommandEntry({ name: 'launch', description: launchDescription, implementation: playImplementation }),
 ];
 
 const buildSpecContext = (params: {
@@ -660,32 +652,6 @@ fix    Pass a name to bell greet.
     });
   });
 
-  it('hands the command what follows its first argument unread, and reads the options before it', async () =>
-  {
-    const run = await runSpecCommand(['launch', '--json', '--loud', 'ratwc', '--help', '--json', '--', 'a b']);
-
-    expect(run.exitStatus).toBe(0);
-    expect(parseJsonOutcome(run)).toEqual({
-      ok: true,
-      result: { isLoud: true, programArguments: ['ratwc', '--help', '--json', '--', 'a b'] },
-    });
-  });
-
-  it('reads --json behind the first argument as no option of its own', async () =>
-  {
-    const run = await runSpecCommand(['launch', 'ratwc', '--json']);
-
-    expect(run).toEqual({ exitStatus: 0, stdout: '', stderr: 'Building\nListening on a port.\n' });
-  });
-
-  it('writes the help of a command that starts a program for --help before the first argument', async () =>
-  {
-    const run = await runSpecCommand(['launch', '--help', 'ratwc']);
-
-    expect(run.stdout).toContain('Usage: bell launch [--loud] <name> [<argument>...]');
-    expect(await runSpecCommand(['help', 'launch', 'ratwc'])).toEqual(run);
-  });
-
   it('takes its live line off the terminal for a program, and starts a line of its own at the first column', async () =>
   {
     const recorded = buildRecordedTerminalOutput();
@@ -729,7 +695,7 @@ fix    Pass a name to bell greet.
       '',
       expect.stringMatching(/^ {2}bell \d+\.\d+\.\d+/u),
       '',
-      '  Project   greet  team greet  wait  grade  ask  play  launch',
+      '  Project   greet  team greet  wait  grade  ask  play',
       '  Machine   ping',
       '',
       '  b help <command> for the details',
