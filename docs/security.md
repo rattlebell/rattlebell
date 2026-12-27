@@ -57,6 +57,8 @@ What such a source could reach depends on [where the compiler runs](/docs/buildi
 
 For a program of the project, [bell run](/docs/running) builds as `bell build` does and then starts the program, which holds the code of its packages. Directly on x86-64 Linux, and natively on a Mac, that program runs with the rights of your user. In Docker it can change the folder of the project and use the network, and it reaches nothing else of your files. Everywhere it gets the variables of your shell, without those of `bell`.
 
+`bell run <name>` can also start a [program of a direct dependency](/docs/running#a-program-of-a-dependency), which `bell` builds from the installed source. That is code of the package itself, and it can reach what a program of the project can. `bell` asks no question before it, unlike `bell x`, since the project names the package itself. The source was checked when it was installed, [against the integrity in `rattlebell.lock`](#the-integrity-of-a-tarball); a [path dependency](#what-rattlebell-does-not-check) has none. The program built from it is not the file the platform proved. That it gets no variable of `bell` is [no barrier](/docs/running#variables-of-the-program) to code that looks for your token.
+
 So for a package you do not trust:
 
 - Read what the platform says of it before you build it: it proves published versions on machines of its own; see [What the platform checks](/docs/platform-checks#what-the-platform-checks) for which and when.

@@ -55,6 +55,17 @@ What a release build costs and gains depends on the program. Measured on an x86-
 
 The optimizer asks for 9 GiB of address space, of which it uses little. On a machine that limits the address space to less, such as with `ulimit -v`, a release build ends with `build-failed` and names the limit, while `bell build` still builds for development.
 
+### Programs of a dependency
+
+`bell build` leaves the programs of a dependency out. [bell run](/docs/running#a-program-of-a-dependency) builds them when you start one by its name, and puts them into a folder of their own, where they replace no program of the project:
+
+| Build                       | Program                                                    |
+| --------------------------- | ---------------------------------------------------------- |
+| `bell run <name>`           | `.rattlebell/build/dependency-programs/<package>/<name>`   |
+| `bell run --release <name>` | `.rattlebell/release/dependency-programs/<package>/<name>` |
+
+`<package>` is the name of the crate, such as `acme__http`. With `--target aarch64-darwin`, `dependency-programs/` stands in the [folder of that target](#build-natively-on-a-mac).
+
 ### What a release build means for proofs
 
 No program `bell build` leaves is a verified one, in either mode. The Rattle compiler has a theorem that carries what is proved of the sources down to the program, at both levels of optimization. It covers a program that the compiler builds from its proof, unless that program calls foreign code. `bell build` compiles without a proof, with `--release` and without it, so the theorem covers neither program, also after a `bell check` that accepted every package. For a program built so, the authors of the compiler give no guarantee: they say that even safe code can corrupt memory.
@@ -139,7 +150,7 @@ The compiler still reads the source of every package. What that means for a pack
 
 The project holds the programs alone, in `.rattlebell/build/` and `.rattlebell/release/`. `bell build` works outside the project, in a folder it keeps for it at `<RATTLEBELL_HOME>/store/.work/<sha256>/build/`, with `<sha256>` the SHA-256 of the path of the project, so a later build compiles nothing again that stayed the same, where a program counts as one with every package it uses. A clone or a pull can therefore not bring files into it. You can remove `.work/` while no `bell build` and no `bell prove` runs; the next one then starts anew. [bell store prune](/docs/installing#the-store) removes the folders of a project that is gone.
 
-With `--target aarch64-darwin`, it works in `build-aarch64-darwin/` beside that folder, so a build for each target can run at the same time.
+With `--target aarch64-darwin`, it works in `build-aarch64-darwin/` beside that folder, so a build for each target can run at the same time. The build of a [program of a dependency](#programs-of-a-dependency) has a folder for each dependency and target there too, so it holds up no `bell build` of the project.
 
 [bell prove](/docs/proving#where-it-keeps-its-files) keeps a folder of its own beside it, and [bell check](/docs/checking#bell-check) works in a new one below `.rattlebell/` of the project on each run. So the three run side by side. Only one `bell build` for a target at a time works on a project, with `--release` or without it: a second one ends with [project-busy](/docs/errors#work-folder-errors) and leaves the work of the first alone.
 

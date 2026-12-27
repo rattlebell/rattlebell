@@ -1,14 +1,14 @@
 # Running
 
-This page explains how `bell run` starts a script of `rattlebell.json` or builds and starts a program of the project, what each of them gets, and how you reach a program that runs in Docker.
+This page explains how `bell run` starts a script of `rattlebell.json` or builds and starts a program of the project or of a dependency, what each of them gets, and how you reach a program that runs in Docker.
 
 ## bell run
 
 ```sh
-bell run [--release] [--bin <program>] [--target <target>] [<name> [<argument>...] | -- <argument>...]
+bell run [--release] [--bin <program>] [--package <package>] [--target <target>] [<name> [<argument>...] | -- <argument>...]
 ```
 
-With a name, `bell run` starts the [script](#scripts) of that name, or else the [program of the project](#a-program-by-its-name) of that name. Without one, it starts [a program of the project](#several-programs).
+With a name, `bell run` starts the [script](#scripts) of that name, or else the [program of the project](#a-program-by-its-name), or else the [program of a dependency](#a-program-of-a-dependency). Without one, it starts [a program of the project](#several-programs).
 
 To run a program, call it in a project after `bell install`. `bell run` first builds the project as [bell build](/docs/building) does, then starts the program in the folder of the project. A build that fails starts nothing. A library without a program has nothing to run: `bell run` without a name then ends with `invalid-request`.
 
@@ -61,7 +61,7 @@ A `--registry` of the call reaches the script as [RATTLEBELL_REGISTRY](/docs/env
 bell run serve --port 8000
 ```
 
-`bell run <name>` looks for a script first, then for a program of the project: one [below `bins/`](/docs/manifest#programs) by the name of its folder, and the one of the root file by the name of the package without its scope. Where a script has the name of a program, `--bin` still reaches the program.
+`bell run <name>` looks for a script first, then for a program of the project: one [below `bins/`](/docs/manifest#programs) by the name of its folder, and the one of the root file by the name of the package without its scope. Where a script has the name of a program, `--bin` still reaches the program. Where neither has the name, it looks for a [program of a dependency](#a-program-of-a-dependency).
 
 A call by name downloads nothing:
 
@@ -70,7 +70,32 @@ A call by name downloads nothing:
 
 `bell run` without a name downloads both when they are missing.
 
-A name that is neither a script nor a program ends with `program-not-found` and the exit status 1. The error lists the scripts and the programs there are, and names `bell x <name>` as the way to run a [published program](/docs/published-programs). `bell` does not ask the registry whether such a package exists. Where something below `bins/` is broken, the command ends with that fault instead, since the broken folder may be the program you meant.
+A name that nothing has ends with `program-not-found` and the exit status 1. The error lists the scripts and the programs there are, those of a dependency with their package, and names `bell x <name>` as the way to run a [published program](/docs/published-programs). `bell` does not ask the registry whether such a package exists. Where something below `bins/` of the project is broken, the command ends with that fault instead and looks into no dependency, since the broken folder may be the program you meant.
+
+## A program of a dependency
+
+A library can bring [programs below `bins/`](/docs/manifest#programs), such as a `serve` of `@acme/http`. In a project that depends on it, `bell run` starts one by its name:
+
+```sh
+bell run serve --port 8000
+bell run --package @acme/http serve --port 8000
+```
+
+`bell run` looks in the packages the project itself lists, in `dependencies`, `unsafeDependencies`, and `failedProofDependencies`, path dependencies included. A package further down does not count.
+
+`--package` asks that one dependency alone. Take it where a script or a program of the project has the same name, or where two dependencies have a program of that name: without it, `bell run` then ends with `invalid-request` and names both calls. It needs a name behind it and takes no `--bin`.
+
+`bell` builds the program on your machine, from the installed source at the version `rattlebell.lock` locks, or from the folder of a path dependency as it is. It takes the toolchain of the project, and `--release` and `--target` as for a program of the project. So the program is not the file the registry proved, and each run says so in one line on stderr:
+
+```text
+serve is a program of @acme/http 1.2.0, built on this machine from its installed source. It is not the file the registry proved.
+```
+
+It then runs like a program of the project: in the folder of the project, with [the same variables](#variables-of-the-program), and [in Docker](#where-the-program-runs) where that one does. [Where the program stands](/docs/building#programs-of-a-dependency) is on Building, and what its code can reach on [Security](/docs/security#building-and-proving-a-package).
+
+Before it looks into the dependencies, `bell run` compares them with `rattlebell.lock`. Where a package is missing or has another version, any name that is no script and no program of the project ends with `not-installed`, and the fix is `bell install`.
+
+A package whose root file is a program can be no dependency. Run its program with [bell x](/docs/published-programs), or keep it as a command with `bell add -g`.
 
 ## Several programs
 

@@ -35,6 +35,8 @@ A sentence for the reader, such as what `bell login` says when the environment a
 }
 ```
 
+A `bell run` that starts a [program of a dependency](/docs/running#a-program-of-a-dependency) writes one before the program starts, which says that the program is not the file the registry proved.
+
 ### device-code
 
 The code `bell login` waits for you to approve, and the page to approve it on. See [Logging in](/docs/logging-in).
@@ -266,14 +268,27 @@ The result of `bell build` holds:
 
 The result of `bell run` holds:
 
-- `kind`: `script` for a [script](/docs/running#scripts) of `rattlebell.json`, or `program` for a program of the project, also where the call held no name.
+- `kind`: `script` for a [script](/docs/running#scripts) of `rattlebell.json`, `program` for a program of the project, also where the call held no name, or `dependency-program` for a [program of a dependency](/docs/running#a-program-of-a-dependency).
 - `name`: the name of the script or of the program.
-- `mode`, for a program alone: which build it is, as in [What a build leaves](#what-a-build-leaves).
-- `outputPath`, for a program alone: the path of the program.
+- `package` and `version`, for a `dependency-program` alone: the dependency the program comes from, by the name of its crate, and its installed version.
+- `mode`, for both kinds of program: which build it is, as in [What a build leaves](#what-a-build-leaves).
+- `outputPath`, for both kinds of program: the path of the program.
 - `exitStatus`: the status it ended with, 128 plus the number of the signal where one ended it.
 
 ```json
 { "kind": "script", "name": "dev", "exitStatus": 0 }
+```
+
+```json
+{
+  "kind": "dependency-program",
+  "name": "serve",
+  "package": "acme__http",
+  "version": "1.2.0",
+  "mode": "development",
+  "outputPath": "/work/app/.rattlebell/build/dependency-programs/acme__http/serve",
+  "exitStatus": 0
+}
 ```
 
 `--json` stands before the name, as in `bell run --json dev`, since everything behind the name goes to the script or the program.
