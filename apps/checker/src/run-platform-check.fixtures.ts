@@ -38,7 +38,7 @@ import { runPlatformCheck } from './run-platform-check.ts';
 import { listedToolchain, toolchainArchives } from './spec-toolchain.fixtures.ts';
 
 export const STARTED_AT_MS = Date.UTC(2026, 11, 21, 9, 0);
-export const COMPILER_KEY = formatCompilerKey(checkIdentity.compiler);
+export const compilerKey = formatCompilerKey(checkIdentity.compiler);
 
 // Stands for this program under its command prove: it keeps its ids, its env, its stdin, and its arguments, writes a
 // line to stderr, leaves the programs the spec left for it in the work folder, and prints the output the spec left for
@@ -229,7 +229,7 @@ export const runSpecCheck = async (params: {
     params.toolchainAnswer ?? buildJsonAnswer(200, { toolchains: [listedToolchain] }),
   ]);
   registry.answerRoute(
-    `GET /api/v1/packages/acme__parser/versions/1.4.0/checks/${encodeURIComponent(COMPILER_KEY)}`,
+    `GET /api/v1/packages/acme__parser/versions/1.4.0/checks/${encodeURIComponent(compilerKey)}`,
     [params.checkAnswer ?? buildJsonAnswer(200, runningCheck)],
   );
   registry.answerRoute(`GET /api/v1/packages/${parserName}/document`, [
