@@ -86,7 +86,7 @@ The [version](#which-version-it-takes) follows the rules of `bell x`, and so doe
 
 The version stays until you move it, also when a newer one is out or its owner yanks it. So for a package that is kept already, `bell add -g` changes only what you name:
 
-- **Without a version** it takes the version that is kept, and says so where a newer one is out.
+- **Without a version** it takes the version that is kept, and says so where a newer one is out. Where `bell` does not take that version any more, such as after a yank, the call ends with the reason, and the commands stay as they are until `bell update -g`.
 - **With another version** it moves the whole package there.
 - **With `--bin`** it adds that program to those that are kept.
 - **Without `--bin`** it keeps every program of the package from then on.
@@ -95,7 +95,7 @@ Where nothing is left to do, it says so, asks nothing, and downloads nothing.
 
 ### Where the commands stand
 
-Each command is a link in `~/.local/bin`, or in the folder [RATTLEBELL_BIN_DIR](/docs/environment-variables#rattlebell_bin_dir) names. When that folder is not in your `PATH`, `bell add -g` prints the line that adds it. A link leads straight to the file of the program in `<RATTLEBELL_HOME>/programs/`. What is kept, `bell` records in `<RATTLEBELL_HOME>/kept-programs/`, one file per package.
+Each command is a link in `~/.local/bin`, or in the folder [RATTLEBELL_BIN_DIR](/docs/environment-variables#rattlebell_bin_dir) names. When that folder is not in your `PATH`, `bell add -g` prints the line that adds it. A link leads straight to the file of the program in `<RATTLEBELL_HOME>/programs/`. What is kept, `bell` records in `<RATTLEBELL_HOME>/kept-programs/`, one file per package. While `bell` cannot read one of these files, `bell add -g` adds nothing, since the file may hold the name of the new command; the error says what to do with it.
 
 ### When a name is taken
 
@@ -114,10 +114,10 @@ A package is kept from one registry at a time. `bell add -g` for a package kept 
 
 ### bell update -g
 
-`bell update -g` moves the packages you name, or every kept package, to the version a first `bell add -g` would take now, also a package you added with an exact version. It asks [the question](#the-question) for each new version, unless the call holds `--yes`. The same version proved with newer versions of its dependencies brings new files without a question.
+`bell update -g` moves the packages you name, or every kept package, to the version a first `bell add -g` would take now, also a package you added with an exact version. That is an older version where the kept one was yanked and no newer one is out. It asks [the question](#the-question) for each new version, unless the call holds `--yes`. The same version proved with newer versions of its dependencies brings new files without a question.
 
 - **A package kept with every program** gets a command for each program the new version brings, and loses those of the programs it no longer has.
-- **A package kept with `--bin`** keeps the programs you named that the new version still has. Where it has none of them, the package fails and nothing of it changes.
+- **A package kept with `--bin`** keeps the programs you named that the new version still has. One it dropped comes back with a later version that has it again. Where the new version has none of them, the package fails and nothing of it changes.
 
 Each package is updated on its own. One that fails, such as for a name that is taken or for a download that broke off, stops no other, and the command then exits with 1. A name that is not kept ends the command with `not-found` before anything starts.
 
@@ -132,7 +132,7 @@ Each package is updated on its own. One that fails, such as for a name that is t
 - `linked`: the link leads to the file that is kept.
 - `outdated`: the link leads to another file, left by a call that was stopped.
 - `missing`: the link is gone, or the file it leads to.
-- `replaced`: something else stands in its place.
+- `replaced`: something else stands in its place, or somebody changed the file it leads to.
 
 For every state but `linked` it names `bell update -g <name>`.
 

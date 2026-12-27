@@ -85,7 +85,10 @@ const getRequestedRange = (version: Version | null): Range =>
   return version === null ? anyVersionRange : buildExactRange(version);
 };
 
-const isSameCombination = (combination: DependencyCombination, dependencies: LockedRegistryVersion[]): boolean =>
+export const isSameCombination = (
+  combination: DependencyCombination,
+  dependencies: LockedRegistryVersion[],
+): boolean =>
 {
   return listPackageNames(combination).length === dependencies.length
     && dependencies.every((dependency) => findPackageEntry(combination, dependency.name) === dependency.version);
