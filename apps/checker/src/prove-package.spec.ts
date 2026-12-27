@@ -155,7 +155,7 @@ describe('proveJob', () =>
     );
   });
 
-  it('proves the programs of the version under check with it, and leaves their files where the runner looks', async () =>
+  it('proves the programs of the version under check with it, leaves their files where the runner looks, and names one whose file is gone', async () =>
   {
     const dependency = await buildCheckedPackage({
       name: textName,
@@ -192,7 +192,10 @@ describe('proveJob', () =>
       found: [{ name: 'serve', folderPath: 'bins/serve', rootFilePath: 'src/main.rt' }],
       faults: [expect.stringMatching(/^"bins\/tool\.rt" belongs to no program/u)],
     });
-    expect(proof.programs).toEqual([{ name: 'serve', integrity: specIntegrities.compilerIntegrity }]);
+    expect(proof.programs).toEqual([
+      { name: 'serve', integrity: specIntegrities.compilerIntegrity },
+      { name: 'gone', integrity: specIntegrities.compilerIntegrity },
+    ]);
     expect(await readFile(buildProvedProgramPath(proof.job, serveName), 'utf8')).toBe('the program');
     expect(proof.reportedLines).toEqual(['the file of the program gone could not be moved: ENOENT']);
   });

@@ -45,7 +45,7 @@ What holds a version back decides how you can take it anyway:
 
 ## The programs of an accepted version
 
-A proof ends with the finished file of each [program](/docs/manifest#programs) of the version. The registry keeps these files. The document of the package lists every program below the check, once for each combination of versions it was proved with, and names the target, the size, and the SHA-256 of each file it serves.
+A proof ends with the finished file of each [program](/docs/manifest#programs) of the version. The registry keeps each of these files it could save. The document of the package lists every program below the check, once for each combination of versions it was proved with, and names the target, the size, and the SHA-256 of each file it serves.
 
 The registry serves a file only when it may pass it on:
 
