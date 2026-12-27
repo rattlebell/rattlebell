@@ -28,20 +28,22 @@ const formatListeningLine = (name: PackageName, port: RelayedPort): string =>
   return `${formatPackageDisplayName(name)} listens on http://127.0.0.1:${port.hostPort}${takenText}`;
 };
 
-// Runs the program to its end, in the folder of its project or, for a published program, the one the person stands in.
-// It gets the environment of the shell but no variable of bell.
+// Runs the program to its end. It gets the environment of the shell but no variable of bell.
 export const runBuiltProgram = async (params: {
   context: CommandContext;
   commandText: CompilerCommandText;
   route: ProgramRoute;
-  project: { folderPath: string; name: PackageName; };
+  // Where it runs: the folder of the project or, for a published program, the one the person stands in.
+  folderPath: string;
+  // The package that brings it.
+  packageName: PackageName;
   // The one the program was built for, on this machine or by the registry.
   target: CompilerTarget;
   programPath: string;
   programArguments: string[];
 }): Promise<BellResult<UnboundedProcessEnd>> =>
 {
-  const { context, project } = params;
+  const { context } = params;
   const terminal = context.programTerminal;
   const env = buildChildProcessEnv(context.env);
 
@@ -50,7 +52,7 @@ export const runBuiltProgram = async (params: {
     return runHostProcess({
       startProgram: createProgramStart(context),
       command: [params.programPath, ...params.programArguments],
-      folderPath: project.folderPath,
+      folderPath: params.folderPath,
       env: env,
       refusedFix: `Run the program on ${
         programMachineTexts[params.target]
@@ -65,7 +67,7 @@ export const runBuiltProgram = async (params: {
     imagePull: params.route.imagePull,
     pythonPath: compilerImage.pythonPath,
     user: params.route.user,
-    folderPath: project.folderPath,
+    folderPath: params.folderPath,
     programPath: params.programPath,
     programArguments: params.programArguments,
     env: env,
@@ -75,7 +77,7 @@ export const runBuiltProgram = async (params: {
     startProgram: createProgramStart(context),
     reportPort: (port) =>
     {
-      const text = formatListeningLine(project.name, port);
+      const text = formatListeningLine(params.packageName, port);
 
       if (terminal === null)
       {

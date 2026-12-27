@@ -166,7 +166,8 @@ const runOpenedProgram = async (params: {
     context: params.context,
     commandText: params.command.text,
     route: params.opened.programRoute,
-    project: { folderPath: params.opened.project.folderPath, name: getRootCrate(params.opened.run.project).name },
+    folderPath: params.opened.project.folderPath,
+    packageName: getRootCrate(params.opened.run.project).name,
     target: params.command.target,
     programPath: program.path,
     programArguments: params.programArguments,
@@ -356,8 +357,8 @@ const runStoredProgram = async (
     : opened;
 };
 
-// Every direct one, without a look at the lockfile where there is none. Refuses a stale install before any name is
-// searched, also where the lockfile lacks a dependency.
+// Every direct dependency; none, without a look at the lockfile, where the manifest lists none. A stale install is
+// refused before any dependency is searched, also where the lockfile lacks one.
 const loadInstalledDependencies = async (namedRun: NamedRun): Promise<BellResult<DependencyPrograms[]>> =>
 {
   if (listPackageNames(getDirectDependencies(namedRun.project.manifest)).length === 0)
@@ -372,6 +373,7 @@ const loadInstalledDependencies = async (namedRun: NamedRun): Promise<BellResult
     return runProject;
   }
 
+  // Only here a person picks a package by its name and is told which one runs, so it has to be the one the lockfile holds.
   const nameError = findCrateNameError({
     installed: runProject.value.installed,
     rerunCommandLine: namedRun.command.text,
@@ -395,6 +397,7 @@ const loadInstalledDependencies = async (namedRun: NamedRun): Promise<BellResult
   );
 };
 
+// Builds it from the installed source, since only the registry knows the proved file, and a run by name never asks it.
 const runDependencyProgram = async (
   params: NamedRun & { program: DependencyProgram; },
 ): Promise<BellResult<RunResultDependencyProgram>> =>
