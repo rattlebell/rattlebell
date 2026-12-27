@@ -1,6 +1,8 @@
 import type { AskPerson, CommandContext, CommandEvent, ReportCommandEvent } from '../command.ts';
 import type { CompilerStore } from '../lib/compiler-store.ts';
 import type { CredentialsStore } from '../lib/credentials.ts';
+import type { ProgramApprovals } from '../lib/program-approvals.ts';
+import type { ProgramStore } from '../lib/program-store.ts';
 import type { PackageStore } from '../lib/store.ts';
 
 import { createRegistryClient } from '@rattlebell/contract/client';
@@ -10,6 +12,8 @@ import { vi } from 'vitest';
 
 import { createCompilerStore } from '../lib/compiler-store.ts';
 import { createCredentialsStore } from '../lib/credentials.ts';
+import { createProgramApprovals } from '../lib/program-approvals.ts';
+import { createProgramStore } from '../lib/program-store.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { drawSpecPerson } from './drawn-output.ts';
 
@@ -80,6 +84,8 @@ export const buildSpecCommandContextFromFetch = (params: {
   fetch: typeof fetch;
   store?: PackageStore;
   compilers?: CompilerStore;
+  programs?: ProgramStore;
+  approvals?: ProgramApprovals;
   buildProofSystem?: CommandContext['buildProofSystem'];
   host?: CommandContext['host'] | undefined;
   token?: string | null;
@@ -103,6 +109,8 @@ export const buildSpecCommandContextFromFetch = (params: {
     credentials: params.credentials ?? createCredentialsStore('/nowhere/credentials.json'),
     store: params.store ?? createPackageStore('/nowhere/store'),
     compilers: params.compilers ?? createCompilerStore('/nowhere/compilers'),
+    programs: params.programs ?? createProgramStore('/nowhere/programs'),
+    approvals: params.approvals ?? createProgramApprovals('/nowhere/program-approvals.json'),
     buildProofSystem: params.buildProofSystem ?? refuseSpecProofSystem,
     host: params.host ?? SPEC_SUPPORTED_HOST,
     now: params.now ?? readFixedSpecTime,

@@ -31,7 +31,9 @@ import { commands } from './commands/index.ts';
 import { COMPILERS_FOLDER_NAME, createCompilerStore } from './lib/compiler-store.ts';
 import { createCredentialsStore, CREDENTIALS_FILE_NAME } from './lib/credentials.ts';
 import { readProcessEnvironment } from './lib/process-environment.ts';
+import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from './lib/program-approvals.ts';
 import { findProgramName, PROGRAM_NAME } from './lib/program-name.ts';
+import { createProgramStore, PROGRAMS_FOLDER_NAME } from './lib/program-store.ts';
 import { buildRegistryClient, parseRegistryUrl } from './lib/registry.ts';
 import { quoteShellArgument } from './lib/shell-arguments.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from './lib/store.ts';
@@ -329,6 +331,8 @@ export const buildProcessContext: BuildCommandContext = async (params) =>
       credentials: credentials,
       store: createPackageStore(join(rattlebellHomePath, STORE_FOLDER_NAME)),
       compilers: createCompilerStore(join(rattlebellHomePath, COMPILERS_FOLDER_NAME)),
+      programs: createProgramStore(join(rattlebellHomePath, PROGRAMS_FOLDER_NAME)),
+      approvals: createProgramApprovals(join(rattlebellHomePath, PROGRAM_APPROVALS_FILE_NAME)),
       buildProofSystem: (run) =>
       {
         return createRouteProofSystem({
