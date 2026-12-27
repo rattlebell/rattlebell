@@ -2,7 +2,8 @@ import type { ReleaseTagCheckReport } from '@rattlebell/release/check-tag-script
 
 import { join } from 'node:path';
 
-import { readReleaseTagArgument, reportReleaseTagCheck } from '@rattlebell/release/check-tag-script';
+import { readScriptArgument } from '@rattlebell/release/check-script';
+import { reportReleaseTagCheck } from '@rattlebell/release/check-tag-script';
 import { isHeadOnMain } from '@rattlebell/release/main-branch';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 import { releaseTagToVersion } from '@rattlebell/release/release-tag';
@@ -26,7 +27,7 @@ const fetchRegistryStatus = async (version: string): Promise<number | null> =>
   }
 };
 
-const tag = readReleaseTagArgument('apps/cli/release/check-tag.ts');
+const tag = readScriptArgument('apps/cli/release/check-tag.ts', 'tag');
 
 const validation = validateNpmReleaseTag({
   tag: tag,

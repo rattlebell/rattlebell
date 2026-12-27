@@ -3,7 +3,7 @@ import type { Recipe } from './recipe.ts';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
-import { formatWorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
+import { readScriptArgument, reportScriptFailures } from '@rattlebell/release/check-script';
 
 import { recipeSchema } from './recipe.ts';
 import { findAddedLines, findWatchFaults, RECIPE_PATH, STILL_VALID_PATH } from './watched-files.ts';
@@ -33,13 +33,7 @@ const loadCommittedRecipe = (commit: string): Recipe | null =>
   return text === null ? null : recipeSchema.parse(JSON.parse(text));
 };
 
-const base = process.argv[2];
-
-if (base === undefined || process.argv.length !== 3)
-{
-  throw new Error('Run it as node apps/checker/isolation/check-watched-files.ts <base>.');
-}
-
+const base = readScriptArgument('apps/checker/isolation/check-watched-files.ts', 'base');
 const baseCommit = runGit(['merge-base', base, 'HEAD']).trim();
 const headRecipe = loadCommittedRecipe('HEAD');
 
@@ -62,14 +56,9 @@ const faults = findWatchFaults({
   headRecipe: headRecipe,
 });
 
-for (const fault of faults)
-{
-  console.log(formatWorkflowAnnotation('error', fault));
-}
-
 if (faults.length > 0)
 {
-  process.exitCode = 1;
+  reportScriptFailures(faults);
 }
 else
 {

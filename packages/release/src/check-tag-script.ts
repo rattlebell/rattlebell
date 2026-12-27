@@ -1,18 +1,6 @@
 import { appendFile } from 'node:fs/promises';
 
-import { formatWorkflowAnnotation } from '@rattlebell/contract/workflow-annotation';
-
-export const readReleaseTagArgument = (scriptPath: string): string =>
-{
-  const tag = process.argv[2];
-
-  if (tag === undefined || process.argv.length !== 3)
-  {
-    throw new Error(`Run it as node ${scriptPath} <tag>.`);
-  }
-
-  return tag;
-};
+import { reportScriptFailures } from './check-script.ts';
 
 type ReleaseTagCheckReportReleasable = {
   isReleasable: true;
@@ -31,12 +19,7 @@ export const reportReleaseTagCheck = async (report: ReleaseTagCheckReport): Prom
 {
   if (!report.isReleasable)
   {
-    for (const failureLine of report.failureLines)
-    {
-      console.log(formatWorkflowAnnotation('error', failureLine));
-    }
-
-    process.exitCode = 1;
+    reportScriptFailures(report.failureLines);
 
     return;
   }
