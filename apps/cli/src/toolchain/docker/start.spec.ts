@@ -4,7 +4,6 @@ import type { BellError } from '@rattlebell/contract/errors';
 
 import type { CommandEvent } from '../../command.ts';
 import type { SpecPerson } from '../../testing/command-context.ts';
-import type { CompilerCommandText } from '../host.ts';
 
 import { buildSpecPerson } from '../../testing/command-context.ts';
 import { offerDockerStart } from './start.ts';
@@ -28,7 +27,6 @@ const startSpecDocker = async (params: {
   person: SpecPerson | null;
   fault?: BellError;
   platform?: string;
-  commandText?: CompilerCommandText;
   opens?: boolean;
   answeringProbe?: number | null;
 }): Promise<SpecStart> =>
@@ -41,7 +39,6 @@ const startSpecDocker = async (params: {
 
   const fault = await offerDockerStart({
     fault: params.fault ?? notRunning,
-    commandText: params.commandText ?? 'bell build',
     platform: params.platform ?? 'darwin',
     askPerson: params.person?.askPerson ?? null,
     report: (event) =>
@@ -92,23 +89,10 @@ describe('offerDockerStart', () =>
 
     expect(person.questions).toEqual([`
   ▲ Docker is not running
-    enter opens it, the build then goes on by itself
+    enter opens it, the command then goes on by itself
 `]);
     expect(start).toMatchObject({ fault: null, openCount: 1, waitedMs: 2000 });
     expect(start.reportedEvents).toEqual([{ kind: 'activity', label: 'Waiting for Docker', progress: null }]);
-  });
-
-  it.each<{ commandText: CompilerCommandText; noun: string; }>([
-    { commandText: 'bell run', noun: 'run' },
-    { commandText: 'bell check', noun: 'check' },
-    { commandText: 'bell prove', noun: 'proof' },
-  ])('says for $commandText that the $noun goes on', async (testCase) =>
-  {
-    const person = buildSpecPerson(null);
-
-    await startSpecDocker({ person: person, commandText: testCase.commandText });
-
-    expect(person.questions[0]).toContain(`the ${testCase.noun} then goes on by itself`);
   });
 
   it('keeps the fault and opens nothing when the input ends', async () =>

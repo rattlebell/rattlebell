@@ -53,7 +53,7 @@ This code comes from [Platform checks](/docs/platform-checks#what-an-install-tak
 
 ## Project folder errors
 
-`bell` keeps folders of its own in a project, all below `.rattlebell/`: the links to the packages in `crates/`, the program in `build/`, and one folder for each check that runs.
+`bell` keeps folders of its own in a project, all below `.rattlebell/`: the links to the packages in `crates/`, the programs in `build/`, those of a release build in `release/`, and one folder for each check that runs.
 
 - `project-folder-linked`: a link or a file stands where one of these folders or `.rattlebell/` itself belongs. `bell` writes and deletes through no link of a project, since a project may be a clone that someone else wrote, and a link there would lead out of the project. The fix is to delete the link itself, not what it leads to, then run the command again.
 
@@ -61,7 +61,7 @@ This code comes from [Platform checks](/docs/platform-checks#what-an-install-tak
 
 This code comes from `bell build`, `bell run`, and `bell prove`:
 
-- `project-busy`: another build of `bell build` or `bell run` for the same target, or for `bell prove` another `bell prove`, works on this project. A program `bell run` started keeps no build waiting. The message names its process, or says that it runs on another host or in another container. A build for each target and a proof keep [one work folder each per project](/docs/building#where-it-keeps-its-files) in the store and let one run at a time into it; the second one ends and leaves the work of the first alone. Two that start at the same moment may both end so. The fix is to wait for the other run. Where that run is gone and `bell` could not tell, such as one in a container that shares the home folder, delete the file the fix names.
+- `project-busy`: another build of `bell build` or `bell run` for the same target, with `--release` or without it, or for `bell prove` another `bell prove`, works on this project. A program `bell run` started keeps no build waiting. The message names its process, or says that it runs on another host or in another container. A build for each target and a proof keep [one work folder each per project](/docs/building#where-it-keeps-its-files) in the store and let one run at a time into it; the second one ends and leaves the work of the first alone. Two that start at the same moment may both end so. The fix is to wait for the other run. Where that run is gone and `bell` could not tell, such as one in a container that shares the home folder, delete the file the fix names.
 
 ## Store errors
 
@@ -83,6 +83,6 @@ These codes come from [Toolchains](/docs/toolchains) and from how [bell build](/
 - `docker-not-found`: the machine runs the compiler in Docker and finds no `docker` on the `PATH`. The fix is to install Docker Desktop, or Docker Engine on Linux.
 - `docker-not-running`: the machine runs the compiler in Docker, and `docker version` reaches no engine. The fix is to start Docker Desktop or the engine; on Linux, a user outside the group `docker` may lack the right to reach it.
 - `docker-run-failed`: for `bell run`, `bell check`, or `bell prove`, `docker run` started no container, such as for an image it cannot download. What Docker printed stands before the error. The fix is to mend what it names.
-- `build-failed`: the compiler rejects the sources of the project, and the message names each error with its package and its place. The code also stands for a run that something outside the sources stopped, such as Ctrl-C or a full disk, and for a container Docker did not start for `bell build`.
+- `build-failed`: the compiler rejects the sources of the project, and the message names each error with its package and its place. The code also stands for a run that something outside the sources stopped, such as Ctrl-C or a full disk, for a container Docker did not start for `bell build`, and for a machine or a toolchain that refuses the [release build](/docs/building#development-and-release) alone, such as a machine that limits the address space. The message then names what the compiler asks for, and the fix is to meet it, or to build without `--release`.
 
 A package that is refused, undecided, or uncheckable is a result of `bell check`, not an error, and so is an open goal or a rejected source of `bell prove`; see [Checking](/docs/checking#the-four-answers) and [Proving](/docs/proving#exit-status).

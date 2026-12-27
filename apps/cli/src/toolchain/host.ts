@@ -1,6 +1,6 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import type { TargetOptionText } from '../resolve/build-target.ts';
+import type { BuildCommand } from '../resolve/build-command.ts';
 
 import { toolPythonText } from '@rattlebell/proof-system/tool-python';
 
@@ -57,9 +57,8 @@ type ProgramRouteContainer = {
 // Python, runs in a container.
 export type ProgramRoute = ProgramRouteNative | ProgramRouteContainer;
 
-// The commands that run the Rattle compiler on this machine, with the option that picks its target, so the fix of an error
-// names the command that failed.
-export type CompilerCommandText = `bell ${'build' | 'run'}${TargetOptionText}` | 'bell check' | 'bell prove';
+// The commands that run the Rattle compiler on this machine.
+export type CompilerCommandText = BuildCommand['text'] | 'bell check' | 'bell prove';
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 

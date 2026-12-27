@@ -178,22 +178,32 @@ const playDescription = {
   group: 'project',
   alias: null,
   summary: 'Play a program.',
-  usage: 'bell play [-- <argument>...]',
-  options: {},
+  usage: 'bell play [--loud] [-- <argument>...]',
+  options: {
+    loud: { type: 'boolean', default: false, description: 'Play loudly.' },
+  },
   allowPositionals: true,
   takesProgramArguments: true,
   guide: { title: 'Greeting', slug: 'greeting' },
   note: null,
 } as const satisfies CommandDescription;
 
-const playImplementation: CommandImplementation<typeof playDescription.options, { programArguments: string[]; }> = {
+type PlayResult = {
+  isLoud: boolean;
+  programArguments: string[];
+};
+
+const playImplementation: CommandImplementation<typeof playDescription.options, PlayResult> = {
   run: (input, context) =>
   {
     context.report({ kind: 'activity', label: 'Building', progress: null });
     context.programTerminal?.release();
     context.programTerminal?.writeLine('Listening on \x1b[2Ja port.');
 
-    return Promise.resolve({ success: true, value: { programArguments: input.positionals } });
+    return Promise.resolve({
+      success: true,
+      value: { isLoud: input.options.loud, programArguments: input.positionals },
+    });
   },
   blocks: () => [],
 };
@@ -623,7 +633,23 @@ fix    Pass a name to bell greet.
     expect(run.exitCode).toBe(0);
     expect(parseJsonOutcome(run)).toEqual({
       ok: true,
-      result: { programArguments: ['--help', '--version', '--json', 'a b', '--', '-x'] },
+      result: { isLoud: false, programArguments: ['--help', '--version', '--json', 'a b', '--', '-x'] },
+    });
+  });
+
+  it.each([
+    { title: 'before -- as its own', argv: ['play', '--loud', '--json', '--', 'ada'], isLoud: true, rest: ['ada'] },
+    {
+      title: 'behind -- as one of the program',
+      argv: ['play', '--json', '--', '--loud'],
+      isLoud: false,
+      rest: ['--loud'],
+    },
+  ])('reads an option of the command $title', async (testCase) =>
+  {
+    expect(parseJsonOutcome(await runSpecBell(testCase.argv))).toEqual({
+      ok: true,
+      result: { isLoud: testCase.isLoud, programArguments: testCase.rest },
     });
   });
 
