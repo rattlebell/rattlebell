@@ -15,7 +15,7 @@ import type { InstalledProofToolchain, InstalledToolchain } from '@rattlebell/pr
 import type { ReportCommandEvent } from '../command.ts';
 import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
 
-import { toArchiveStream } from '@rattlebell/archive/archive-stream';
+import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
@@ -138,9 +138,9 @@ const downloadArchive = async (
   const archiveText = formatArchiveText(params.archive.kind, params.archive.compiler);
   params.report({ kind: 'activity', label: `Downloading and unpacking ${archiveText}`, progress: null });
 
-  const archiveStream = toArchiveStream({
+  const archiveStream = toServedFileStream({
     answer: await params.registry.fetchCompilerArchive(params.archive),
-    archiveText: archiveText,
+    fileText: archiveText,
   });
 
   return archiveStream.success ? params.addToStore(archiveStream.value) : archiveStream;

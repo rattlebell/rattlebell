@@ -3,7 +3,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
-import { toArchiveStream } from '@rattlebell/archive/archive-stream';
+import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
@@ -259,12 +259,12 @@ const downloadProgram = async (params: {
     progress: null,
   });
 
-  const content = toArchiveStream({
+  const content = toServedFileStream({
     answer: await params.context.registry.fetchProgram({
       program: params.program,
       text: `program ${programText}`,
     }),
-    archiveText: `the program ${programText}`,
+    fileText:`the program ${programText}`,
   });
 
   return content.success

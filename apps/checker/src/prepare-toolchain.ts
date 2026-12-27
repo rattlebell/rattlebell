@@ -3,8 +3,8 @@ import type { ListedCompilerArchive } from '@rattlebell/contract/listed-toolchai
 
 import type { RegistryObjectLoad } from './platform-check-storage.ts';
 
-import { toArchiveStream } from '@rattlebell/archive/archive-stream';
 import { compilerArchiveNames } from '@rattlebell/archive/compiler-archive-rules';
+import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { compilerKeySchema, compilerKeyToIdentity } from '@rattlebell/contract/compilers';
 import { PRODUCTION_ORIGIN } from '@rattlebell/contract/site';
@@ -18,9 +18,9 @@ const loadPublicArchive = async (
   archive: ListedCompilerArchive,
 ): Promise<RegistryObjectLoad> =>
 {
-  const stream = toArchiveStream({
+  const stream = toServedFileStream({
     answer: await registryClient.fetchCompilerArchive(archive),
-    archiveText: `the archive of the ${compilerArchiveNames[archive.kind]}`,
+    fileText:`the archive of the ${compilerArchiveNames[archive.kind]}`,
   });
 
   return stream.success ? stream : { success: false, error: stream.error.message };

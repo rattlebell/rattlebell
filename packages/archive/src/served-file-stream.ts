@@ -2,11 +2,11 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import { Readable } from 'node:stream';
 
-// The file the registry client answered, as a stream; a failed answer stays as it is. archiveText names the file, such as
-// "the toolchain of Rattle <rattle> for <target>".
-export const toArchiveStream = (params: {
+// The file the registry client answered, as a stream; a failed answer stays as it is.
+export const toServedFileStream = (params: {
   answer: BellResult<Response>;
-  archiveText: string;
+  // Such as "the toolchain of Rattle <rattle> for <target>".
+  fileText: string;
 }): BellResult<Readable> =>
 {
   if (!params.answer.success)
@@ -22,9 +22,9 @@ export const toArchiveStream = (params: {
       success: false,
       error: {
         code: 'internal',
-        message: `The registry answered ${params.archiveText} without a body.`,
+        message: `The registry answered ${params.fileText} without a body.`,
         fix:
-          `Run the command again. When the registry keeps answering ${params.archiveText} without a body, report it to the maintainers of the registry.`,
+          `Run the command again. When the registry keeps answering ${params.fileText} without a body, report it to the maintainers of the registry.`,
       },
     };
   }

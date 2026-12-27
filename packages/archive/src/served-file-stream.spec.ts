@@ -6,20 +6,20 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { Readable } from 'node:stream';
 
-import { toArchiveStream } from './archive-stream.ts';
+import { toServedFileStream } from './served-file-stream.ts';
 
 const streamResponse = (response: Response): BellResult<Readable> =>
 {
-  return toArchiveStream({ answer: { success: true, value: response }, archiveText: 'the spec archive' });
+  return toServedFileStream({ answer: { success: true, value: response }, fileText: 'the spec file' });
 };
 
-describe('toArchiveStream', () =>
+describe('toServedFileStream', () =>
 {
   it('answers a stream of the bytes of the body', async () =>
   {
-    const stream = streamResponse(new Response('archive bytes'));
+    const stream = streamResponse(new Response('file bytes'));
 
-    expect(stream.success ? (await buffer(stream.value)).toString('utf8') : null).toBe('archive bytes');
+    expect(stream.success ? (await buffer(stream.value)).toString('utf8') : null).toBe('file bytes');
   });
 
   it('passes on a failed answer as it is', () =>
@@ -29,7 +29,7 @@ describe('toArchiveStream', () =>
       error: { code: 'toolchain-unavailable', message: 'The archive is closed.', fix: 'Try again later.' },
     };
 
-    expect(toArchiveStream({ answer: answer, archiveText: 'the spec archive' })).toEqual(answer);
+    expect(toServedFileStream({ answer: answer, fileText: 'the spec file' })).toEqual(answer);
   });
 
   it('keeps the error of a body that breaks off before the read for the reader, with no uncaught exception', async () =>
@@ -57,7 +57,7 @@ describe('toArchiveStream', () =>
     await expect(buffer(stream.value)).rejects.toThrow('connection reset');
   });
 
-  it('answers internal for a response without a body, naming the archive', () =>
+  it('answers internal for a response without a body, naming the file', () =>
   {
     const stream = streamResponse(new Response(null));
 
@@ -65,9 +65,9 @@ describe('toArchiveStream', () =>
       success: false,
       error: {
         code: 'internal',
-        message: 'The registry answered the spec archive without a body.',
+        message: 'The registry answered the spec file without a body.',
         fix:
-          'Run the command again. When the registry keeps answering the spec archive without a body, report it to the maintainers of the registry.',
+          'Run the command again. When the registry keeps answering the spec file without a body, report it to the maintainers of the registry.',
       },
     });
   });

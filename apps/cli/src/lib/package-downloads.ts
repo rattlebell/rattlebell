@@ -1,6 +1,6 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
-import { toArchiveStream } from '@rattlebell/archive/archive-stream';
+import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 
 import type { CommandContext } from '../command.ts';
 import type { LockedRegistryVersion } from './locked-packages.ts';
@@ -32,12 +32,12 @@ const fetchTarballIntoStore = async (params: {
   tarball: LockedRegistryVersion;
 }): Promise<BellResult<null>> =>
 {
-  const archive = toArchiveStream({
+  const archive = toServedFileStream({
     answer: await params.context.registry.fetchTarball({
       name: params.tarball.name,
       version: params.tarball.version,
     }),
-    archiveText: `the tarball of ${formatPackageArgument(params.tarball.name, params.tarball.version)}`,
+    fileText: `the tarball of ${formatPackageArgument(params.tarball.name, params.tarball.version)}`,
   });
 
   if (!archive.success)
