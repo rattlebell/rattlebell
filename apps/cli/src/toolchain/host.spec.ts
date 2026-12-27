@@ -56,7 +56,10 @@ describe('hostToCompilerRoute', () =>
       commandText: 'bell check',
     });
 
-    expect(route).toEqual({ success: true, value: { kind: 'container', user: USER, pythonFault: python } });
+    expect(route).toEqual({
+      success: true,
+      value: { kind: 'container', user: USER, imagePull: 'missing', pythonFault: python },
+    });
   });
 
   it.each([
@@ -71,7 +74,10 @@ describe('hostToCompilerRoute', () =>
       commandText: 'bell check',
     });
 
-    expect(route).toEqual({ success: true, value: { kind: 'container', user: USER, pythonFault: null } });
+    expect(route).toEqual({
+      success: true,
+      value: { kind: 'container', user: USER, imagePull: 'missing', pythonFault: null },
+    });
   });
 
   it.each([

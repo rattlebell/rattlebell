@@ -36,9 +36,13 @@ export type CompilerRouteNative = {
   pythonPath: string;
 };
 
+// What a run does about an image that is not on the machine: Docker downloads it, or refuses the run.
+export type ImagePull = 'missing' | 'never';
+
 export type CompilerRouteContainer = {
   kind: 'container';
   user: HostUser;
+  imagePull: ImagePull;
   // Why a machine of x86-64 Linux does not run the compiler itself; null on any other machine, which never does.
   pythonFault: PythonUnusable | null;
 };
@@ -52,6 +56,7 @@ type ProgramRouteNative = {
 type ProgramRouteContainer = {
   kind: 'container';
   user: HostUser;
+  imagePull: ImagePull;
 };
 
 // How this machine runs the program of a build. It may run one for x86-64 Linux itself where the compiler, for want of a
@@ -105,7 +110,10 @@ export const hostToCompilerRoute = (params: {
 
   if ((params.host.platform === 'darwin' || params.host.platform === 'linux') && params.host.user !== null)
   {
-    return { success: true, value: { kind: 'container', user: params.host.user, pythonFault: params.python } };
+    return {
+      success: true,
+      value: { kind: 'container', user: params.host.user, imagePull: 'missing', pythonFault: params.python },
+    };
   }
 
   return {
@@ -123,7 +131,7 @@ export const compilerRouteToProgramRoute = (route: CompilerRoute, host: Compiler
 {
   return route.kind === 'native' || isNativeCompilerHost(host)
     ? { kind: 'native' }
-    : { kind: 'container', user: route.user };
+    : { kind: 'container', user: route.user, imagePull: route.imagePull };
 };
 
 const formatPythonFault = (python: PythonUnusable): string =>

@@ -6,6 +6,7 @@ import { isolatedDockerReach, planDockerRun } from './run.ts';
 
 const minimalRun: DockerRun = {
   image: 'example.com/image@sha256:abc',
+  imagePull: 'missing',
   containerName: 'rattlebell-1000',
   user: { userId: 1000, groupId: 1001 },
   env: {},
@@ -28,6 +29,7 @@ describe('planDockerRun', () =>
   {
     const command = planDockerRun({
       image: 'example.com/image@sha256:abc',
+      imagePull: 'missing',
       containerName: 'rattlebell-1000',
       user: { userId: 1000, groupId: 1001 },
       env: { HOME: '/work/app/home', USER: 'bell' },
@@ -77,6 +79,16 @@ describe('planDockerRun', () =>
       '/toolchain/cargo_rattle.py',
       'prove',
     ]);
+  });
+
+  it('adds nothing but the option that keeps Docker from downloading the image where the run may not', () =>
+  {
+    const command = planDockerRun(minimalRun);
+    const quietIndex = command.indexOf('--quiet');
+
+    expect(planDockerRun({ ...minimalRun, imagePull: 'never' })).toEqual(
+      command.toSpliced(quietIndex + 1, 0, '--pull', 'never'),
+    );
   });
 
   it.each([

@@ -1,13 +1,15 @@
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
+import type { Project } from '../lib/project.ts';
+
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { integritySchema } from '@rattlebell/contract/versions';
 import { vi } from 'vitest';
 
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
-import { loadInstalledManifest } from '../lib/project.ts';
+import { loadInstalledManifest, loadProject } from '../lib/project.ts';
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
 import { SPEC_PIN, specLockedMacBuild, specLockedRelease } from './compiler-release.ts';
 
@@ -22,6 +24,7 @@ export const buildSpecCrateManifest = (params: {
   dependencies?: Record<string, unknown>;
   unsafeDependencies?: Record<string, unknown>;
   rattle?: string | null;
+  scripts?: Record<string, string>;
 }): ProjectManifest =>
 {
   return projectManifestSchema.parse({
@@ -33,6 +36,7 @@ export const buildSpecCrateManifest = (params: {
     dependencies: params.dependencies,
     unsafeDependencies: params.unsafeDependencies,
     rattle: params.rattle,
+    scripts: params.scripts,
   });
 };
 
@@ -86,12 +90,12 @@ export const arrangeSpecInstalledProject = (params: {
 {
   const geometryFolderPath = buildCrateLinkFolderPath(params.projectFolderPath, specGeometryManifest.name);
 
+  const project: Project = { folderPath: params.projectFolderPath, manifest: params.projectManifest };
+
+  vi.mocked(loadProject).mockResolvedValue({ success: true, value: project });
   vi.mocked(loadInstalledProjectFiles).mockResolvedValue({
     success: true,
-    value: {
-      project: { folderPath: params.projectFolderPath, manifest: params.projectManifest },
-      lockfile: params.lockfile,
-    },
+    value: { project: project, lockfile: params.lockfile },
   });
   vi.mocked(loadInstalledManifest).mockImplementation((folderPath) =>
   {

@@ -21,6 +21,7 @@ import { createRouteProofSystem } from './proof-system.ts';
 const containerRoute: CompilerRoute = {
   kind: 'container',
   user: { userId: 501, groupId: 20 },
+  imagePull: 'missing',
   pythonFault: null,
 };
 

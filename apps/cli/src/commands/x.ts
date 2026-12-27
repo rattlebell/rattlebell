@@ -8,16 +8,11 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import type { Command } from '../command.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 
-import { parsePackageArgument } from '../lib/package-arguments.ts';
+import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { buildRunDocumentLoader } from './install.ts';
-import {
-  bringPublishedPrograms,
-  formatPackageCall,
-  formatProofState,
-  loadPublishedPackage,
-} from './published-program.ts';
+import { bringPublishedPrograms, formatProofState, loadPublishedPackage } from './published-program.ts';
 
 const COMMAND_TEXT = 'bell x';
 

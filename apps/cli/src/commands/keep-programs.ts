@@ -25,6 +25,7 @@ import type { LoadDocument } from '../resolve/resolve.ts';
 import type { LoadedPackage } from './published-program.ts';
 
 import { findCommandPath, loadCommandPlaceState, placeCommandLink } from '../lib/command-links.ts';
+import { formatPackageCall } from '../lib/package-arguments.ts';
 import {
   buildCommandTakenError,
   buildRefusedProgramError,
@@ -40,7 +41,7 @@ import {
 import { formatResolvedPackage, isSameCombination } from '../resolve/published-package.ts';
 import { findProgramSupply, listPublishedProgramNames } from '../resolve/published-program.ts';
 import { deleteCommandLinks, getCommandPlace } from './kept-command-links.ts';
-import { bringPublishedPrograms, formatPackageCall, loadPublishedPackage } from './published-program.ts';
+import { bringPublishedPrograms, loadPublishedPackage } from './published-program.ts';
 
 // The version of the package to keep. A package stays with the registry it is kept from.
 export const loadPackageToKeep = async (params: {

@@ -3,20 +3,43 @@ import { dirname, join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import type { CommandContext } from '../command.ts';
-import type { SpecCompilerProject } from '../testing/proof-system.ts';
+import type { BellError } from '@rattlebell/contract/errors';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
+import type { ProofSystem } from '@rattlebell/proof-system/proof-system';
 
+import type { CommandContext } from '../command.ts';
+import type { SpecCompilerProject, SpecProofSystem } from '../testing/proof-system.ts';
+
+import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
+import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
+
+import { loadInstalledProjectFiles } from '../lib/project-files.ts';
+import { loadProject, saveManifest } from '../lib/project.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { SPEC_CONTAINER_HOST, SPEC_MAC_HOST } from '../testing/command-context.ts';
+import {
+  SPEC_CONTAINER_HOST,
+  SPEC_MAC_HOST,
+  SPEC_REGISTRY_URL,
+  SPEC_UNSUPPORTED_HOST,
+} from '../testing/command-context.ts';
+import { runSpecBellInContext } from '../testing/command-run.ts';
 import { createSpecDocker } from '../testing/docker.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import { buildSpecCrateManifest, specAppMacLockfile, specAppManifest } from '../testing/project-crates.ts';
+import {
+  buildSpecCrateManifest,
+  specAppLockfile,
+  specAppMacLockfile,
+  specAppManifest,
+} from '../testing/project-crates.ts';
 import {
   buildSpecProgram,
   buildSpecPrograms,
   createSpecProofSystem,
   setUpSpecCompilerProject,
 } from '../testing/proof-system.ts';
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { createRouteProofSystem } from '../toolchain/proof-system.ts';
 import { runCommand } from './run.ts';
 
 vi.mock('../lib/project.ts', { spy: true });
@@ -71,7 +94,13 @@ exit 3`);
       await runCommand.run({ ...INPUT, programArguments: ['a b', '--help'] }, project.context),
     );
 
-    expect(result).toEqual({ mode: 'development', outputPath: outputPath, exitStatus: 3 });
+    expect(result).toEqual({
+      kind: 'program',
+      name: 'app',
+      mode: 'development',
+      outputPath: outputPath,
+      exitStatus: 3,
+    });
     expect(runCommand.exitStatus?.(result)).toBe(3);
     expect(drawSpecResult(runCommand, result)).toEqual({ person: '', plain: '' });
     expect(project.reportedEvents[0]).toEqual({
@@ -109,6 +138,8 @@ echo "${run.mode} $1"`,
     );
 
     expect(result).toEqual({
+      kind: 'program',
+      name: 'app',
       mode: 'release',
       outputPath: join(project.projectFolderPath, '.rattlebell/release/app'),
       exitStatus: 0,
@@ -136,35 +167,6 @@ echo "${run.mode} $1"`,
 
     expect(lines).toContain('PORT=8000');
     expect(lines.join('\n')).not.toContain('RATTLEBELL_');
-  });
-
-  it('leaves the terminal to the program without --json, once bell took its own line off it', async () =>
-  {
-    const project = await setUpSpecProgram('echo "$1" > seen; exit 4');
-    const calls: string[] = [];
-
-    const result = getSpecValue(
-      await runCommand.run({ ...INPUT, programArguments: ['ada'] }, {
-        ...project.context,
-        programTerminal: {
-          isInteractive: false,
-          isInterruptShared: false,
-          release: () =>
-          {
-            calls.push('release');
-          },
-          writeLine: (text) =>
-          {
-            calls.push(text);
-          },
-        },
-      }),
-    );
-
-    expect(result.exitStatus).toBe(4);
-    expect(await readFile(join(project.projectFolderPath, 'seen'), 'utf8')).toBe('ada\n');
-    expect(calls).toEqual(['release']);
-    expect(project.reportedEvents).toHaveLength(1);
   });
 
   it('runs the program in a container on a machine that does not run it itself', async () =>
@@ -196,6 +198,8 @@ echo "${run.mode} $1"`,
     const result = getSpecValue(await runCommand.run(MAC_INPUT, project.context));
 
     expect(result).toEqual({
+      kind: 'program',
+      name: 'app',
       mode: 'development',
       outputPath: join(project.projectFolderPath, '.rattlebell/build/aarch64-darwin/app'),
       exitStatus: 6,
@@ -263,6 +267,8 @@ echo "${run.mode} $1"`,
 
     expect(getSpecValue(await runCommand.run(INPUT, project.context)).exitStatus).toBe(3);
     expect(getSpecValue(await runCommand.run(SERVE_INPUT, project.context))).toEqual({
+      kind: 'program',
+      name: 'serve',
       mode: 'development',
       outputPath: join(project.projectFolderPath, '.rattlebell/build/serve'),
       exitStatus: 4,
@@ -271,6 +277,8 @@ echo "${run.mode} $1"`,
     const releaseServeInput = { ...SERVE_INPUT, options: { ...SERVE_INPUT.options, release: true } };
 
     expect(getSpecValue(await runCommand.run(releaseServeInput, project.context))).toEqual({
+      kind: 'program',
+      name: 'serve',
       mode: 'release',
       outputPath: join(project.projectFolderPath, '.rattlebell/release/serve'),
       exitStatus: 5,
@@ -409,5 +417,374 @@ echo "${run.mode} $1"`,
     });
     expect(proofSystem.buildRuns).toEqual([]);
     expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
+  });
+});
+
+const listSpecProgramLines = (project: SpecCompilerProject): string[] =>
+{
+  return project.reportedEvents.flatMap((event) => event.kind === 'program-output' ? [event.line] : []);
+};
+
+const buildSpecScriptsManifest = (scripts: Record<string, string>): ProjectManifest =>
+{
+  return buildSpecCrateManifest({
+    name: 'app',
+    root: 'src/main.rt',
+    dependencies: { geometry: '^1.0.0' },
+    rattle: specAppManifest.rattle ?? null,
+    scripts: scripts,
+  });
+};
+
+// A project with the scripts, the root program app, and the program serve, whose programs print their name and their
+// arguments. Any request ends the spec, unless it brings a fetch of its own, which also leaves the store empty.
+const setUpNamedProject = async (
+  params: {
+    scripts?: Record<string, string>;
+    proofSystem?: SpecProofSystem;
+    host?: CommandContext['host'];
+    env?: Record<string, string>;
+    fetch?: typeof fetch;
+  } = {},
+): Promise<SpecCompilerProject> =>
+{
+  const { scripts, proofSystem, ...machine } = params;
+  const project = await setUpSpecCompilerProject({
+    proofSystem: proofSystem ?? createSpecProofSystem({
+      buildProject: (run) =>
+      {
+        return buildSpecPrograms(run, {
+          app: '#!/bin/sh\necho "app $*"',
+          serve: '#!/bin/sh\necho "serve $*"',
+        });
+      },
+    }),
+    projectManifest: buildSpecScriptsManifest(scripts ?? {}),
+    env: { PATH: '/usr/bin:/bin' },
+    ...machine,
+  });
+
+  await writeSpecPrograms(project.projectFolderPath, ['bins/serve/src/main.rt']);
+
+  return project;
+};
+
+const buildNamedInput = (
+  name: string,
+  options: { release?: boolean; bin?: string; } = {},
+): Parameters<typeof runCommand.run>[0] =>
+{
+  return { options: { ...INPUT.options, ...options }, positionals: [name], programArguments: [] };
+};
+
+describe('runCommand with a name', () =>
+{
+  it('starts the script before the program of that name, in the folder of the project', async () =>
+  {
+    const project = await setUpNamedProject({ scripts: { serve: 'echo "script $PWD"; exit 3; echo' } });
+
+    const result = getSpecValue(await runCommand.run(buildNamedInput('serve'), project.context));
+
+    expect(result).toEqual({ kind: 'script', name: 'serve', exitStatus: 3 });
+    expect(runCommand.exitStatus?.(result)).toBe(3);
+    expect(listSpecProgramLines(project)).toEqual([`script ${await realpath(project.projectFolderPath)}`]);
+  });
+
+  it('starts the program of that name with the arguments, and reaches it by --bin beside a script', async () =>
+  {
+    const project = await setUpNamedProject({ scripts: { app: 'echo script' } });
+
+    const named = getSpecValue(
+      await runCommand.run({ ...buildNamedInput('serve'), programArguments: ['--port', '1'] }, project.context),
+    );
+    const chosen = getSpecValue(
+      await runCommand.run({ ...INPUT, options: { ...INPUT.options, bin: 'app' } }, project.context),
+    );
+
+    expect(named).toEqual({
+      kind: 'program',
+      name: 'serve',
+      mode: 'development',
+      outputPath: join(project.projectFolderPath, '.rattlebell/build/serve'),
+      exitStatus: 0,
+    });
+    expect(chosen).toMatchObject({ kind: 'program', name: 'app' });
+    expect(listSpecProgramLines(project)).toEqual(['serve --port 1', 'app ']);
+  });
+
+  it.each([
+    { argv: ['run', 'serve', '--port', '1'], line: 'serve --port 1' },
+    { argv: ['run', 'serve', '--', 'a'], line: 'serve -- a' },
+    { argv: ['run', '--', 'serve'], line: 'app serve' },
+    { argv: ['run', '--bin', 'serve', '--', '--port', '1'], line: 'serve --port 1' },
+  ])('reads $argv as $line', async (testCase) =>
+  {
+    const project = await setUpNamedProject();
+
+    const run = await runSpecBellInContext(project.context, ['--json', ...testCase.argv]);
+
+    expect(run.exitStatus).toBe(0);
+    expect(run.stderr).toContain(JSON.stringify({ kind: 'program-output', stream: 'stdout', line: testCase.line }));
+  });
+
+  it.each([
+    { title: 'a script', name: 'dev', code: null },
+    { title: 'a program of the project', name: 'serve', code: 'toolchain-not-installed' },
+    { title: 'a name nobody has', name: 'migrate', code: 'program-not-found' },
+  ])('sends no request for $title with an empty toolchain store', async (testCase) =>
+  {
+    fakeRegistry.reset();
+
+    const project = await setUpNamedProject({ scripts: { dev: 'echo hi' }, fetch: fakeRegistry.fetch });
+
+    const outcome = await runCommand.run(buildNamedInput(testCase.name), project.context);
+
+    expect(outcome.success ? null : outcome.error.code).toBe(testCase.code);
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it('runs a script without an install, a toolchain, and Docker', async () =>
+  {
+    const project = await setUpNamedProject({
+      scripts: { dev: 'echo hi' },
+      host: SPEC_UNSUPPORTED_HOST,
+      fetch: fakeRegistry.fetch,
+    });
+
+    vi.mocked(loadInstalledProjectFiles).mockRejectedValue(new Error('A script reads no lockfile.'));
+
+    getSpecValue(await runCommand.run(buildNamedInput('dev'), project.context));
+
+    expect(listSpecProgramLines(project)).toEqual(['hi']);
+  });
+
+  it.each([
+    { title: 'by name', input: buildNamedInput('app'), pullCount: 2 },
+    { title: 'without a name', input: INPUT, pullCount: 0 },
+  ])('keeps Docker from a download in $pullCount of the two containers of a run $title', async (testCase) =>
+  {
+    const docker = await createSpecDocker(`case "$*" in
+  image* | run*' --network none '*) exit 0 ;;
+  run*) exit 5 ;;
+esac
+exit 1`);
+    const env = { PATH: `${docker.folderPath}:/usr/bin:/bin` };
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({}),
+      projectManifest: buildSpecCrateManifest({
+        name: 'app',
+        root: 'src/main.rt',
+        rattle: specAppManifest.rattle ?? null,
+      }),
+      lockfile: { ...specAppLockfile, packages: {} },
+      host: SPEC_CONTAINER_HOST,
+      env: env,
+    });
+
+    await writeSpecPrograms(project.projectFolderPath, ['src/main.rt']);
+
+    const result = getSpecValue(
+      await runCommand.run(testCase.input, {
+        ...project.context,
+        // The fake Docker compiles nothing, so the spec leaves the program in its place.
+        buildProofSystem: (start) =>
+        {
+          const proofSystem = createRouteProofSystem({ ...start, platform: 'darwin', env: env });
+
+          return {
+            ...proofSystem,
+            buildProject: async (run) =>
+            {
+              await proofSystem.buildProject(run);
+
+              return buildSpecProgram(run, '#!/bin/sh');
+            },
+          };
+        },
+      }),
+    );
+    const calls = await readFile(docker.callsPath, 'utf8');
+
+    expect(result.exitStatus).toBe(5);
+    expect(calls.match(/^run --rm /gmu)).toHaveLength(2);
+    expect(calls.match(/^run --rm .* --pull never /gmu) ?? []).toHaveLength(testCase.pullCount);
+    expect(calls.match(/--pull/gu) ?? []).toHaveLength(testCase.pullCount);
+  });
+
+  it('ends before both containers where the image is not on the machine, and names the whole call', async () =>
+  {
+    const docker = await createSpecDocker('exit 1');
+    const project = await setUpNamedProject({
+      host: SPEC_CONTAINER_HOST,
+      env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+    });
+
+    const error = getSpecError(await runCommand.run(buildNamedInput('serve', { release: true }), project.context));
+
+    expect(error.code).toBe('docker-run-failed');
+    expect(error.fix).toContain('run `bell run --release serve` again');
+    expect(await readFile(docker.callsPath, 'utf8')).not.toMatch(/^run /mu);
+  });
+
+  it('hands a program in a script no variable of bell, which the script itself has', async () =>
+  {
+    const project = await setUpNamedProject({
+      scripts: { dev: 'env' },
+      proofSystem: createSpecProofSystem({
+        buildProject: (run) => buildSpecPrograms(run, { app: '', serve: '#!/bin/sh\nenv' }),
+      }),
+      env: { PATH: '/usr/bin:/bin', RATTLEBELL_TOKEN: 'bell_ci_spec' },
+    });
+
+    getSpecValue(await runCommand.run(buildNamedInput('dev'), project.context));
+
+    const scriptLines = listSpecProgramLines(project);
+    const scriptEnv = Object.fromEntries(scriptLines.map((line) =>
+    {
+      const separatorIndex = line.indexOf('=');
+
+      return [line.slice(0, separatorIndex), line.slice(separatorIndex + 1)];
+    }));
+
+    expect(Object.keys(scriptEnv)).toEqual(
+      expect.arrayContaining(['RATTLEBELL_TOKEN', 'RATTLEBELL_RUNNING_SCRIPTS']),
+    );
+
+    getSpecValue(await runCommand.run(buildNamedInput('serve'), { ...project.context, env: scriptEnv }));
+
+    expect(listSpecProgramLines(project).slice(scriptLines.length).join('\n')).not.toContain('RATTLEBELL_');
+  });
+
+  it('ends a chain of scripts that comes back before the third start', async () =>
+  {
+    const bellFolderPath = await createSpecProgram(
+      'bell',
+      `exec '${process.execPath}' '${join(import.meta.dirname, '../bell.ts')}' "$@"`,
+    );
+    const scripts = { a: 'echo start a; bell run b', b: 'echo start b; bell run a' };
+    const project = await setUpNamedProject({
+      scripts: scripts,
+      env: { PATH: `${bellFolderPath}:/usr/bin:/bin`, RATTLEBELL_HOME: await createTemporaryFolder() },
+    });
+
+    // For the bell in each script, which reads the project from the disk.
+    getSpecValue(
+      await saveManifest({ folderPath: project.projectFolderPath, manifest: buildSpecScriptsManifest(scripts) }),
+    );
+
+    const result = getSpecValue(await runCommand.run(buildNamedInput('a'), project.context));
+    const lines = listSpecProgramLines(project);
+
+    expect(result).toEqual({ kind: 'script', name: 'a', exitStatus: 1 });
+    expect(lines.filter((line) => line.startsWith('start '))).toEqual(['start a', 'start b']);
+    expect(lines.join('\n')).toContain('a → b → a');
+  });
+
+  it('refuses an option of a build for a script, which then does not start', async () =>
+  {
+    const project = await setUpNamedProject({ scripts: { dev: 'echo hi' } });
+
+    const error = getSpecError(await runCommand.run(buildNamedInput('dev', { release: true }), project.context));
+
+    expect(error).toMatchObject({
+      code: 'invalid-request',
+      message: expect.stringContaining('no --release') as unknown,
+    });
+    expect(project.reportedEvents).toEqual([]);
+  });
+
+  it('refuses a name beside --bin before it reads the project', async () =>
+  {
+    const project = await setUpNamedProject();
+
+    vi.mocked(loadProject).mockRejectedValue(new Error('The call alone is refused.'));
+
+    const error = getSpecError(await runCommand.run(buildNamedInput('foo', { bin: 'serve' }), project.context));
+
+    expect(error.code).toBe('invalid-request');
+    expect(error.fix).toContain(`\`bell run --registry ${SPEC_REGISTRY_URL} --bin serve -- foo\``);
+  });
+
+  it('ends a name nobody has with the fault below bins/, before it asks for a toolchain', async () =>
+  {
+    fakeRegistry.reset();
+
+    const project = await setUpNamedProject({ fetch: fakeRegistry.fetch, host: SPEC_UNSUPPORTED_HOST });
+
+    await writeSpecPrograms(project.projectFolderPath, ['bins/migrate/main.rt']);
+
+    expect(getSpecError(await runCommand.run(buildNamedInput('migrate', { release: true }), project.context))).toEqual({
+      code: 'build-failed',
+      message: `The compiler rejects the sources of the project:
+  app: the folder "bins/migrate" holds no regular file at src/main.rt or src/main.rs, so it is no program`,
+      fix:
+        'Fix each error at the place it names, or, in an installed package, install another version of it, then run `bell run --release migrate` again.',
+    });
+    expect(fakeRegistry.requests).toEqual([]);
+  });
+
+  it.each([
+    { name: 'servr', fix: 'Run `bell run serve`, the closest name. For a published package, run `bell x servr`.' },
+    {
+      name: '@acme/migrate@1.2.0',
+      fix: 'Name one of them, such as `bell run dev`. For a published package, run `bell x @acme/migrate@1.2.0`.',
+    },
+    { name: 'no-package', fix: 'Name one of them, such as `bell run dev`.' },
+    { name: 'constructor', fix: expect.stringContaining('`bell x constructor`') as string },
+  ])('lists the scripts and the programs for $name, which nobody has', async (testCase) =>
+  {
+    const project = await setUpNamedProject({ scripts: { dev: 'echo hi' } });
+
+    const error = getSpecError(
+      await runCommand.run(buildNamedInput(testCase.name), { ...project.context, registryUrl: DEFAULT_REGISTRY_URL }),
+    );
+
+    expect(error).toEqual({
+      code: 'program-not-found',
+      message:
+        `The project has no script and no program "${testCase.name}". Its scripts are dev. Its programs are app, serve.`,
+      fix: testCase.fix,
+    });
+  });
+
+  it('names the registry in the call of bell x that would miss it', async () =>
+  {
+    const project = await setUpNamedProject();
+
+    const error = getSpecError(await runCommand.run(buildNamedInput('migrate'), project.context));
+
+    expect(error.fix).toContain(`\`bell x --registry ${SPEC_REGISTRY_URL} migrate\``);
+  });
+
+  it.each<{ title: string; buildProject: ProofSystem['buildProject']; code: BellError['code']; }>([
+    {
+      title: 'the compiler rejects the sources',
+      buildProject: () =>
+      {
+        return Promise.resolve({
+          success: true,
+          value: {
+            kind: 'sources-rejected',
+            errors: [{ crateName: specAppManifest.name, message: 'expected `;`', place: null }],
+          },
+        });
+      },
+      code: 'build-failed',
+    },
+    {
+      title: 'the system does not start the program',
+      buildProject: (run) => buildSpecPrograms(run, { app: '', serve: '#!/nowhere/sh' }),
+      code: 'host-unsupported',
+    },
+  ])('names the whole call in the fix where $title', async (testCase) =>
+  {
+    const project = await setUpNamedProject({
+      proofSystem: createSpecProofSystem({ buildProject: testCase.buildProject }),
+    });
+
+    const error = getSpecError(await runCommand.run(buildNamedInput('serve', { release: true }), project.context));
+
+    expect(error.code).toBe(testCase.code);
+    expect(error.fix).toContain('run `bell run --release serve` again');
   });
 });

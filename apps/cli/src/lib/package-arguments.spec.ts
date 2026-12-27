@@ -3,10 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
+import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema } from '@rattlebell/contract/names';
+import { versionSchema } from '@rattlebell/contract/versions';
 
 import {
   findAbsentPackagesError,
+  formatPackageCall,
   parseDependencyArguments,
   parsePackageArgument,
   parsePackageNameArgument,
@@ -15,6 +18,27 @@ import {
 } from './package-arguments.ts';
 
 const USAGE = 'bell add <name>[@<range>]...';
+
+describe('formatPackageCall', () =>
+{
+  it.each([
+    { registryUrl: DEFAULT_REGISTRY_URL, version: null, text: 'bell x --bin serve @acme/http' },
+    {
+      registryUrl: 'https://registry.example.com',
+      version: versionSchema.parse('1.2.0'),
+      text: 'bell x --bin serve --registry https://registry.example.com @acme/http@1.2.0',
+    },
+  ])('answers $text', (testCase) =>
+  {
+    expect(formatPackageCall({
+      context: { registryUrl: testCase.registryUrl, env: {} },
+      commandText: 'bell x',
+      optionWords: ['--bin', 'serve'],
+      name: packageNameSchema.parse('acme__http'),
+      version: testCase.version,
+    })).toBe(testCase.text);
+  });
+});
 
 describe('parseDependencyArguments', () =>
 {

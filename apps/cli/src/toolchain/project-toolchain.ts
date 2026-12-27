@@ -14,6 +14,7 @@ import type { InstalledProofToolchain, InstalledToolchain } from '@rattlebell/pr
 
 import type { ReportCommandEvent } from '../command.ts';
 import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
+import type { CompilerCommandText } from './host.ts';
 
 import { toServedFileStream } from '@rattlebell/archive/served-file-stream';
 import { formatCompilerText } from '@rattlebell/contract/compilers';
@@ -21,6 +22,7 @@ import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
 import { toLockedBuild } from '../lib/compiler-store.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
+import { formatTargetOption } from '../resolve/build-target.ts';
 import {
   findListedToolchain,
   findToolchainIntegrityError,
@@ -253,6 +255,35 @@ export const installBuildToolchain = async (
   }
 
   return { success: true, value: { toolchain: toolchain, isBuildDownloaded: true } };
+};
+
+// As installBuildToolchain, for a command that downloads nothing: it asks the store alone.
+export const findStoredBuildToolchain = async (params: {
+  compilers: CompilerStore;
+  toolchain: LockedCompilerToolchain;
+  projectFolderPath: string;
+  commandText: CompilerCommandText;
+}): Promise<BellResult<{ toolchain: InstalledToolchain; }>> =>
+{
+  if (await params.compilers.has(toLockedBuild(params.toolchain)))
+  {
+    return { success: true, value: { toolchain: toInstalledToolchain(params.compilers, params.toolchain) } };
+  }
+
+  const { compiler } = params.toolchain;
+
+  return {
+    success: false,
+    error: {
+      code: 'toolchain-not-installed',
+      message: `The store does not hold ${
+        formatArchiveText('build', compiler)
+      }, and \`${params.commandText}\` downloads nothing.`,
+      fix: `Run \`bell toolchain install${
+        formatTargetOption(compiler.target)
+      }\` in ${params.projectFolderPath}, then run \`${params.commandText}\` again.`,
+    },
+  };
 };
 
 // The whole release, which a proof needs. Both archives are compared with the list before either is downloaded, and a

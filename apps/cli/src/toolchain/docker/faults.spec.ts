@@ -9,6 +9,7 @@ import {
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
   findIllegalInstructionError,
+  imageProbeOutcomeToError,
   isExecFormatErrorLine,
   isForcedClientExitLine,
 } from './faults.ts';
@@ -69,6 +70,35 @@ describe('dockerProbeOutcomeToError', () =>
     ).toBe(
       'Start the Docker engine and wait until `docker version` shows a Server. If Docker reports a permission denied on its socket, add the user to the group docker. Then run `bell check` again.',
     );
+  });
+});
+
+describe('imageProbeOutcomeToError', () =>
+{
+  it('sends a person without the image to the build that downloads it, then to the whole call', () =>
+  {
+    expect(imageProbeOutcomeToError({
+      outcome: { kind: 'exited', exitCode: 1 },
+      commandText: 'bell run --release serve',
+      platform: 'darwin',
+    })).toEqual({
+      code: 'docker-run-failed',
+      message:
+        'The Docker image the Rattle compiler runs in is not on this machine, and `bell run --release serve` downloads nothing.',
+      fix: 'Run `bell build`, which downloads the image, then run `bell run --release serve` again.',
+    });
+  });
+
+  it('says nothing of the image where Docker gave no answer', () =>
+  {
+    expect(imageProbeOutcomeToError({
+      outcome: { kind: 'timed-out', exitCode: null },
+      commandText: 'bell run serve',
+      platform: 'darwin',
+    })).toMatchObject({
+      code: 'docker-not-running',
+      message: '`docker image inspect` was stopped by its timeout',
+    });
   });
 });
 
@@ -166,6 +196,7 @@ describe('dockerRunOutcomeToEnd', () =>
     { commandText: 'bell build', exitCode: 127, code: 'build-failed' },
     { commandText: 'bell build --release', exitCode: 125, code: 'build-failed' },
     { commandText: 'bell run --release', exitCode: 125, code: 'docker-run-failed' },
+    { commandText: 'bell run --release serve', exitCode: 125, code: 'docker-run-failed' },
     { commandText: 'bell check', exitCode: 125, code: 'docker-run-failed' },
     { commandText: 'bell check', exitCode: 126, code: 'docker-run-failed' },
     { commandText: 'bell prove', exitCode: 127, code: 'docker-run-failed' },
