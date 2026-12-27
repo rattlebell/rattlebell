@@ -12,6 +12,7 @@ import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
   createProjectFolder,
+  listFolderEntries,
   loadLinkTarget,
   saveLinkAtomically,
 } from './file-system.ts';
@@ -35,21 +36,11 @@ export type CrateLinkTarget = {
 export const loadCrateLinkTargets = async (projectFolderPath: string): Promise<BellResult<CrateLinkTarget[]>> =>
 {
   const cratesFolderPath = join(projectFolderPath, CRATE_LINKS_FOLDER_PATH);
-  const entries = await attemptFileSystemCallTolerating({
-    action: 'list the folder',
-    path: cratesFolderPath,
-    toleratedSystemCodes: ['ENOENT'],
-    call: () => readdir(cratesFolderPath, { withFileTypes: true }),
-  });
+  const entries = await listFolderEntries(cratesFolderPath);
 
   if (!entries.success)
   {
     return entries;
-  }
-
-  if (entries.value === null)
-  {
-    return { success: true, value: [] };
   }
 
   const targets: CrateLinkTarget[] = [];

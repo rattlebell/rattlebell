@@ -1,10 +1,11 @@
-import type { KeptPackage, KeptPrograms } from './kept-programs.ts';
+import type { KeptPackage, KeptPackageRecord, KeptPrograms } from './kept-programs.ts';
 
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
@@ -44,11 +45,28 @@ const buildKeptPackage = (name: PackageName): KeptPackage =>
     requestedPrograms: { kind: 'named', names: [programName] },
     commands: [{
       name: programName,
-      integrity: computeIntegrity(Buffer.from('serve')),
+      path: '/home/user/.local/bin/serve',
       origin: 'proved',
-      linkPath: '/home/user/.local/bin/serve',
+      integrity: computeIntegrity(Buffer.from('serve')),
     }],
   };
+};
+
+const buildLoadedRecord = (keptPackage: KeptPackage): KeptPackageRecord =>
+{
+  return { name: keptPackage.name, keptPackage: { success: true, value: keptPackage } };
+};
+
+const getFirstRecordError = (records: KeptPackageRecord[]): BellError =>
+{
+  const [record] = records;
+
+  if (record === undefined)
+  {
+    throw new Error('Expected a record, got none.');
+  }
+
+  return getSpecError(record.keptPackage);
 };
 
 const saveKeptPackage = async (keptPrograms: KeptPrograms, keptPackage: KeptPackage): Promise<void> =>
@@ -63,7 +81,6 @@ describe('createKeptPrograms', () =>
     const { keptPrograms, folderPath } = await createKeptProgramsFixture();
 
     expect(await keptPrograms.loadKeptPackages()).toEqual({ success: true, value: [] });
-    expect(await keptPrograms.loadKeptPackage(HTTP_NAME)).toEqual({ success: true, value: null });
     expect(await readdir(dirname(folderPath))).toEqual([]);
   });
 
@@ -77,14 +94,9 @@ describe('createKeptPrograms', () =>
     await saveKeptPackage(keptPrograms, scopedPackage);
 
     expect((await readdir(folderPath)).toSorted()).toEqual(['acme__http.json', 'http.json']);
-    expect(await keptPrograms.loadKeptPackage(HTTP_NAME)).toEqual({ success: true, value: flatPackage });
-    expect(await keptPrograms.loadKeptPackage(SCOPED_NAME)).toEqual({ success: true, value: scopedPackage });
     expect(await keptPrograms.loadKeptPackages()).toEqual({
       success: true,
-      value: [
-        { kind: 'loaded', keptPackage: scopedPackage },
-        { kind: 'loaded', keptPackage: flatPackage },
-      ],
+      value: [buildLoadedRecord(scopedPackage), buildLoadedRecord(flatPackage)],
     });
   });
 
@@ -105,7 +117,7 @@ describe('createKeptPrograms', () =>
     await saveKeptPackage(keptPrograms, buildKeptPackage(HTTP_NAME));
     await saveKeptPackage(keptPrograms, newerPackage);
 
-    expect(await keptPrograms.loadKeptPackage(HTTP_NAME)).toEqual({ success: true, value: newerPackage });
+    expect(await keptPrograms.loadKeptPackages()).toEqual({ success: true, value: [buildLoadedRecord(newerPackage)] });
 
     const deleted = await keptPrograms.runExclusively(async (changes) =>
     {
@@ -125,9 +137,9 @@ describe('createKeptPrograms', () =>
       case: 'names a relative link',
       content: JSON.stringify({
         ...buildKeptPackage(SCOPED_NAME),
-        commands: [{ ...buildKeptPackage(SCOPED_NAME).commands[0], linkPath: 'bin/serve' }],
+        commands: [{ ...buildKeptPackage(SCOPED_NAME).commands[0], path: 'bin/serve' }],
       }),
-      fault: 'commands.0.linkPath: not an absolute path',
+      fault: 'commands.0.path: not an absolute path',
     },
     {
       case: 'is the one of another package',
@@ -142,19 +154,17 @@ describe('createKeptPrograms', () =>
     await saveKeptPackage(keptPrograms, buildKeptPackage(HTTP_NAME));
     await writeFile(brokenFilePath, testCase.content);
 
-    const error = getSpecError(await keptPrograms.loadKeptPackage(SCOPED_NAME));
+    const records = getSpecValue(await keptPrograms.loadKeptPackages());
+
+    expect(records.map((record) => record.name)).toEqual([SCOPED_NAME, HTTP_NAME]);
+    expect(records[1]).toEqual(buildLoadedRecord(buildKeptPackage(HTTP_NAME)));
+
+    const error = getFirstRecordError(records);
 
     expect(error.message).toContain(brokenFilePath);
     expect(error.message).toContain(testCase.fault);
     expect(error.fix).toContain(brokenFilePath);
     expect(error.fix).toContain('`bell add -g @acme/http`');
-    expect(await keptPrograms.loadKeptPackages()).toEqual({
-      success: true,
-      value: [
-        { kind: 'broken', name: SCOPED_NAME, error: error },
-        { kind: 'loaded', keptPackage: buildKeptPackage(HTTP_NAME) },
-      ],
-    });
   });
 
   it('answers a record nobody can read as an error, and never says to delete it', async () =>
@@ -164,7 +174,7 @@ describe('createKeptPrograms', () =>
 
     await mkdir(filePath, { recursive: true });
 
-    expect(getSpecError(await keptPrograms.loadKeptPackage(HTTP_NAME))).toEqual({
+    expect(getFirstRecordError(getSpecValue(await keptPrograms.loadKeptPackages()))).toEqual({
       code: 'file-system-failed',
       message: `rattlebell could not read its record of kept programs ${filePath}: the file system answered EISDIR.`,
       fix: `Make ${filePath} a file the current user can read, then run the same command again.`,

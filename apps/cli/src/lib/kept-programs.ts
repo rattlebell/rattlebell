@@ -1,4 +1,3 @@
-import { readdir, unlink } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 
 import { z } from 'zod';
@@ -6,15 +5,13 @@ import { z } from 'zod';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { FolderClaimHeld } from './folder-claim.ts';
-
 import { dependencyCombinationSchema } from '@rattlebell/contract/checks';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { formatPackageDisplayName, packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { integritySchema, versionSchema } from '@rattlebell/contract/versions';
 
-import { attemptFileSystemCallTolerating, createFolder } from './file-system.ts';
-import { formatClaimHolder, runInClaimedFolder } from './folder-claim.ts';
+import { createFolder, deleteEntry, listFolderEntries } from './file-system.ts';
+import { runInClaimedFolder } from './folder-claim.ts';
 import { loadJsonFile, saveJsonFileInPrivateFolder } from './json-file.ts';
 
 const requestedProgramsSchema = z.discriminatedUnion('kind', [
@@ -28,13 +25,14 @@ export type RequestedPrograms = z.infer<typeof requestedProgramsSchema>;
 const keptCommandSchema = z.object({
   // Of the program, and so of its command and its link.
   name: programNameSchema,
-  integrity: integritySchema,
+  // Of the link, in the command folder of the call that made it, which a later call may no longer have.
+  path: z.string().refine(isAbsolute, 'not an absolute path'),
   // The file the registry lists, or a build from the source on this machine.
   origin: z.enum(['proved', 'built']),
-  // In the command folder of the call that made the link, which a later call may no longer have.
-  linkPath: z.string().refine(isAbsolute, 'not an absolute path'),
+  integrity: integritySchema,
 });
 
+// The results of the -g commands name a command in this form too.
 export type KeptCommand = z.infer<typeof keptCommandSchema>;
 
 const keptPackageSchema = z.object({
@@ -50,18 +48,11 @@ const keptPackageSchema = z.object({
 // The record of one package whose programs stand as commands of the user.
 export type KeptPackage = z.infer<typeof keptPackageSchema>;
 
-type KeptPackageRecordLoaded = {
-  kind: 'loaded';
-  keptPackage: KeptPackage;
-};
-
-type KeptPackageRecordBroken = {
-  kind: 'broken';
+export type KeptPackageRecord = {
   name: PackageName;
-  error: BellError;
+  // The error of a broken record.
+  keptPackage: BellResult<KeptPackage>;
 };
-
-export type KeptPackageRecord = KeptPackageRecordLoaded | KeptPackageRecordBroken;
 
 // The changes of the records, lent to one bell at a time.
 export type KeptPackageChanges = {
@@ -74,8 +65,6 @@ export type KeptPackageChanges = {
 export type KeptPrograms = {
   // Sorted by package name. A broken record stands beside the others; only a folder nobody can list fails the whole.
   loadKeptPackages: () => Promise<BellResult<KeptPackageRecord[]>>;
-  // Null for a package without a record.
-  loadKeptPackage: (name: PackageName) => Promise<BellResult<KeptPackage | null>>;
   // Ends with kept-programs-busy, and never starts the run, while another bell holds the records.
   runExclusively: <T>(run: (changes: KeptPackageChanges) => Promise<BellResult<T>>) => Promise<BellResult<T>>;
 };
@@ -111,16 +100,6 @@ const buildBrokenRecordError = (params: {
   };
 };
 
-const buildKeptProgramsBusyError = (claim: FolderClaimHeld): BellError =>
-{
-  return {
-    code: 'kept-programs-busy',
-    message: `Another bell changes the kept programs, ${formatClaimHolder(claim.pid)}.`,
-    fix:
-      `Wait until it has ended, then run the same command again. If no such run exists any more, delete ${claim.claimFilePath}, then run it again.`,
-  };
-};
-
 // Null for a file that holds no record, such as the temporary file of an interrupted save.
 const parseRecordFileName = (fileName: string): PackageName | null =>
 {
@@ -142,6 +121,7 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
     return join(folderPath, `${name}${RECORD_FILE_EXTENSION}`);
   };
 
+  // Null for a package without a record.
   const loadKeptPackage = async (name: PackageName): Promise<BellResult<KeptPackage | null>> =>
   {
     const filePath = getRecordFilePath(name);
@@ -179,19 +159,14 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
 
   const loadKeptPackages = async (): Promise<BellResult<KeptPackageRecord[]>> =>
   {
-    const fileNames = await attemptFileSystemCallTolerating({
-      action: 'list the folder',
-      path: folderPath,
-      toleratedSystemCodes: ['ENOENT'],
-      call: () => readdir(folderPath),
-    });
+    const entries = await listFolderEntries(folderPath);
 
-    if (!fileNames.success)
+    if (!entries.success)
     {
-      return fileNames;
+      return entries;
     }
 
-    const names = (fileNames.value ?? []).map(parseRecordFileName).filter((name) => name !== null);
+    const names = entries.value.map((entry) => parseRecordFileName(entry.name)).filter((name) => name !== null);
     const records: KeptPackageRecord[] = [];
 
     for (const name of names.toSorted(compareCodeUnits))
@@ -200,12 +175,12 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
 
       if (!keptPackage.success)
       {
-        records.push({ kind: 'broken', name: name, error: keptPackage.error });
+        records.push({ name: name, keptPackage: keptPackage });
       }
       // Null here means the record went since the listing.
       else if (keptPackage.value !== null)
       {
-        records.push({ kind: 'loaded', keptPackage: keptPackage.value });
+        records.push({ name: name, keptPackage: { success: true, value: keptPackage.value } });
       }
     }
 
@@ -219,21 +194,12 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
     },
     deleteKeptPackage: async (name) =>
     {
-      const filePath = getRecordFilePath(name);
-      const deleted = await attemptFileSystemCallTolerating({
-        action: 'delete the record',
-        path: filePath,
-        toleratedSystemCodes: ['ENOENT'],
-        call: () => unlink(filePath),
-      });
-
-      return deleted.success ? { success: true, value: null } : deleted;
+      return deleteEntry({ action: 'delete the record', path: getRecordFilePath(name) });
     },
   };
 
   return {
     loadKeptPackages: loadKeptPackages,
-    loadKeptPackage: loadKeptPackage,
     runExclusively: async (run) =>
     {
       const created = await createFolder({ folderPath: folderPath, mode: 0o700 });
@@ -245,7 +211,11 @@ export const createKeptPrograms = (folderPath: string): KeptPrograms =>
 
       return runInClaimedFolder({
         folderPath: folderPath,
-        buildHeldError: buildKeptProgramsBusyError,
+        held: {
+          code: 'kept-programs-busy',
+          holderClause: 'Another bell changes the kept programs',
+          rerunText: 'the same command',
+        },
         run: () => run(changes),
       });
     },

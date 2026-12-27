@@ -1,6 +1,7 @@
 import type { Result } from '@rattlebell/contract/errors';
 
 import { parseJsonText } from '@rattlebell/contract/json-text';
+import { sha256HexDigestExpression } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
 // Relative to the target folder of the tool. The tool writes it after a proof, for a person to read, and it is no result
@@ -15,14 +16,14 @@ const PROOF_RECORD_FORMAT = 1;
 const proofRecordSchema = z.object({
   format: z.literal(PROOF_RECORD_FORMAT),
   // Of the executable of the compiler, in hex.
-  compiler_sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  compiler_sha256: z.string().regex(sha256HexDigestExpression),
   // By the name of its crate, each program it proved.
   programs: z.record(
     z.string(),
     z.object({
       crates: z.array(z.string()),
       // The SHA-256 of the file of the program, in hex.
-      verdict: z.string().regex(/^[0-9a-f]{64}$/u),
+      verdict: z.string().regex(sha256HexDigestExpression),
     }),
   ),
 });

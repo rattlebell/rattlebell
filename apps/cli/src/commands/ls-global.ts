@@ -10,7 +10,6 @@ import type { Command, CommandContext } from '../command.ts';
 import type { KeptCommand, KeptPackageRecord } from '../lib/kept-programs.ts';
 import type { Block, RichText } from '../output/blocks.ts';
 import type { CommandState } from '../resolve/kept-programs.ts';
-import type { GlobalCommand } from './keep-programs.ts';
 
 import { loadCommandPlaceState } from '../lib/command-links.ts';
 import { buildNote, buildStatus, parseProse } from '../output/blocks.ts';
@@ -21,10 +20,9 @@ import {
   getCommandPlace,
   listCommandCells,
   nothingKeptBlock,
-  toGlobalCommand,
 } from './keep-programs.ts';
 
-type ListedCommand = GlobalCommand & {
+type ListedCommand = KeptCommand & {
   state: CommandState;
 };
 
@@ -79,12 +77,12 @@ const loadCommandState = async (
 
 const listKeptPackage = async (context: CommandContext, record: KeptPackageRecord): Promise<ListedKeptPackage> =>
 {
-  if (record.kind === 'broken')
+  if (!record.keptPackage.success)
   {
-    return record;
+    return { kind: 'broken', name: record.name, error: record.keptPackage.error };
   }
 
-  const { keptPackage } = record;
+  const keptPackage = record.keptPackage.value;
   const commands = await collectEachResult(
     keptPackage.commands,
     async (command): Promise<BellResult<ListedCommand>> =>
@@ -92,7 +90,7 @@ const listKeptPackage = async (context: CommandContext, record: KeptPackageRecor
       const state = await loadCommandState(context, command);
 
       return state.success
-        ? { success: true, value: { ...toGlobalCommand(command), state: state.value } }
+        ? { success: true, value: { ...command, state: state.value } }
         : state;
     },
   );

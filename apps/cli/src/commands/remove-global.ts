@@ -6,7 +6,6 @@ import { collectEachResult, collectResults } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
-import type { KeptPackage } from '../lib/kept-programs.ts';
 import type { DeletedCommandLinks } from './keep-programs.ts';
 
 import { parsePackageNameArguments } from '../lib/package-arguments.ts';
@@ -48,12 +47,7 @@ export const removeGlobalCommand: Command<'remove -g', RemoveGlobalResult> = {
         return recordsToRemove;
       }
 
-      const keptPackages = collectResults(recordsToRemove.value.map((record): BellResult<KeptPackage> =>
-      {
-        return record.kind === 'loaded'
-          ? { success: true, value: record.keptPackage }
-          : { success: false, error: record.error };
-      }));
+      const keptPackages = collectResults(recordsToRemove.value.map((record) => record.keptPackage));
 
       if (!keptPackages.success)
       {

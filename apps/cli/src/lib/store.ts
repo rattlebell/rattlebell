@@ -2,31 +2,32 @@ import type { Stats } from 'node:fs';
 import type { Readable } from 'node:stream';
 
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
+import { lstat, readdir, realpath, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
 import type { CompilerCommandText } from '../toolchain/host.ts';
-import type { FolderClaimHeld } from './folder-claim.ts';
 
 import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
 import { packageArchiveRules } from '@rattlebell/archive/rules';
 import { packageNameSchema } from '@rattlebell/contract/names';
-import { integrityToHexDigest, versionSchema } from '@rattlebell/contract/versions';
+import { integrityToHexDigest, sha256HexDigestExpression, versionSchema } from '@rattlebell/contract/versions';
 
 import {
   attemptFileSystemCall,
   attemptFileSystemCallTolerating,
   createFolder,
+  deleteEntry,
   deleteFolder,
+  listFolderEntries,
   loadFreeDiskBytes,
   loadLinkTarget,
   saveLinkAtomically,
 } from './file-system.ts';
-import { formatClaimHolder, runInClaimedFolder } from './folder-claim.ts';
+import { runInClaimedFolder } from './folder-claim.ts';
 import { createUnpackedArchiveStore, moveStoreFolderAside } from './unpacked-archive-store.ts';
 
 declare const recordNameBrand: unique symbol;
@@ -131,8 +132,6 @@ const PRUNE_FOLDER_PREFIX = '.prune-';
 const LINKED_PROJECTS_FOLDER_NAME = '.projects';
 const WORK_FOLDERS_FOLDER_NAME = '.work';
 
-const recordNameExpression = /^[0-9a-f]{64}$/u;
-
 const pruneFolderNameExpression = /^\.prune-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 const upperCaseLetterExpression = /[A-Z]/gu;
@@ -141,8 +140,6 @@ const encodedUpperCaseLetterExpression = /!([a-z])/gu;
 
 // A version holds no build metadata, so + never occurs in it and ends it in a folder name.
 const INTEGRITY_SEPARATOR = '+';
-
-const integrityHexDigestExpression = /^[0-9a-f]{64}$/u;
 
 // Semver keeps 1.0.0-Alpha and 1.0.0-alpha apart while APFS and NTFS fold case, so each upper-case letter
 // becomes ! and its lower-case letter, as in the module cache of Go; ! never occurs in a semver string. The integrity
@@ -167,7 +164,7 @@ export const fromVersionFolderName = (
   const versionText = separatorIndex === -1 ? folderName : folderName.slice(0, separatorIndex);
   const hexDigest = separatorIndex === -1 ? null : folderName.slice(separatorIndex + INTEGRITY_SEPARATOR.length);
 
-  if (hexDigest !== null && !integrityHexDigestExpression.test(hexDigest))
+  if (hexDigest !== null && !sha256HexDigestExpression.test(hexDigest))
   {
     return null;
   }
@@ -192,7 +189,7 @@ export const fromVersionFolderName = (
 
 export const isRecordName = (text: string): text is RecordName =>
 {
-  return recordNameExpression.test(text);
+  return sha256HexDigestExpression.test(text);
 };
 
 export const isRemainsFolderName = (text: string): text is RemainsFolderName =>
@@ -347,22 +344,6 @@ const workFolderCommandTexts = {
   'prove': 'bell prove',
 } as const satisfies Record<ProjectWorkFolderName, string>;
 
-const buildProjectBusyError = (params: {
-  name: ProjectWorkFolderName;
-  commandText: CompilerCommandText;
-  claim: FolderClaimHeld;
-}): BellError =>
-{
-  return {
-    code: 'project-busy',
-    message: `Another \`${workFolderCommandTexts[params.name]}\` works on this project, ${
-      formatClaimHolder(params.claim.pid)
-    }.`,
-    fix:
-      `Wait until it has ended, then run \`${params.commandText}\` again. If no such run exists any more, delete ${params.claim.claimFilePath}, then run it again.`,
-  };
-};
-
 export const createPackageStore = (rootFolderPath: string): PackageStore =>
 {
   const versions = createUnpackedArchiveStore<StoredPackageKey>({
@@ -455,9 +436,10 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
 
     return runInClaimedFolder({
       folderPath: workFolderPath,
-      buildHeldError: (claim) =>
-      {
-        return buildProjectBusyError({ name: params.name, commandText: params.commandText, claim: claim });
+      held: {
+        code: 'project-busy',
+        holderClause: `Another \`${workFolderCommandTexts[params.name]}\` works on this project`,
+        rerunText: `\`${params.commandText}\``,
       },
       run: () => params.run(workFolderPath),
     });
@@ -465,21 +447,11 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
 
   const loadLinkedProjects = async (): Promise<BellResult<LinkedProject[]>> =>
   {
-    const entries = await attemptFileSystemCallTolerating({
-      action: 'list the folder',
-      path: linkedProjectsFolderPath,
-      toleratedSystemCodes: ['ENOENT'],
-      call: () => readdir(linkedProjectsFolderPath, { withFileTypes: true }),
-    });
+    const entries = await listFolderEntries(linkedProjectsFolderPath);
 
     if (!entries.success)
     {
       return entries;
-    }
-
-    if (entries.value === null)
-    {
-      return { success: true, value: [] };
     }
 
     const projects: LinkedProject[] = [];
@@ -518,32 +490,17 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
       return workFoldersDeleted;
     }
 
-    const recordPath = join(linkedProjectsFolderPath, project.recordName);
-    const deleted = await attemptFileSystemCallTolerating({
+    return deleteEntry({
       action: 'delete the record',
-      path: recordPath,
-      toleratedSystemCodes: ['ENOENT'],
-      call: () => unlink(recordPath),
+      path: join(linkedProjectsFolderPath, project.recordName),
     });
-
-    if (!deleted.success)
-    {
-      return deleted;
-    }
-
-    return { success: true, value: null };
   };
 
   const loadNameFolderEntries = async (name: PackageName): Promise<BellResult<StoredEntry[]>> =>
   {
     const nameFolderPath = join(rootFolderPath, name);
-    // ENOENT here means the name folder went since the listing of the store.
-    const entries = await attemptFileSystemCallTolerating({
-      action: 'list the folder',
-      path: nameFolderPath,
-      toleratedSystemCodes: ['ENOENT'],
-      call: () => readdir(nameFolderPath, { withFileTypes: true }),
-    });
+    // Also empty when the name folder went since the listing of the store.
+    const entries = await listFolderEntries(nameFolderPath);
 
     if (!entries.success)
     {
@@ -552,7 +509,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
 
     const storedEntries: StoredEntry[] = [];
 
-    for (const entry of (entries.value ?? []).filter((candidate) => candidate.isDirectory()))
+    for (const entry of entries.value.filter((candidate) => candidate.isDirectory()))
     {
       if (isRemainsFolderName(entry.name))
       {
@@ -599,12 +556,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
   // Lists only real folders, so every entry lies inside the store.
   const loadStoredEntries = async (): Promise<BellResult<StoredEntry[]>> =>
   {
-    const entries = await attemptFileSystemCallTolerating({
-      action: 'list the folder',
-      path: rootFolderPath,
-      toleratedSystemCodes: ['ENOENT'],
-      call: () => readdir(rootFolderPath, { withFileTypes: true }),
-    });
+    const entries = await listFolderEntries(rootFolderPath);
 
     if (!entries.success)
     {
@@ -613,7 +565,7 @@ export const createPackageStore = (rootFolderPath: string): PackageStore =>
 
     const storedEntries: StoredEntry[] = [];
 
-    for (const entry of (entries.value ?? []).filter((candidate) => candidate.isDirectory()))
+    for (const entry of entries.value.filter((candidate) => candidate.isDirectory()))
     {
       const name = packageNameSchema.safeParse(entry.name);
 

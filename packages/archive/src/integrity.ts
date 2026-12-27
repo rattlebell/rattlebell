@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 
 import type { Integrity } from '@rattlebell/contract/versions';
-import { integritySchema } from '@rattlebell/contract/versions';
+import { integritySchema, sha256HexDigestExpression } from '@rattlebell/contract/versions';
 
 export type StreamIntegrity = {
   integrity: Integrity;
@@ -17,7 +17,6 @@ export type StreamIntegrityHasher = {
 };
 
 const INTEGRITY_ALGORITHM = 'sha256';
-const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/u;
 
 const base64DigestToIntegrity = (base64Digest: string): Integrity =>
 {
@@ -55,7 +54,7 @@ export const computeIntegrity = (bytes: Uint8Array): Integrity =>
 // The integrity of a SHA-256 digest as sha256sum prints it, 64 hex digits. Throws for any other text.
 export const sha256HexToIntegrity = (hex: string): Integrity =>
 {
-  if (!SHA256_HEX_PATTERN.test(hex))
+  if (!sha256HexDigestExpression.test(hex))
   {
     throw new Error('A SHA-256 digest is 64 hex digits.');
   }

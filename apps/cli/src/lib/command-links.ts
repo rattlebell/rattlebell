@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, stat, symlink, unlink } from 'node:fs/promises';
+import { stat, symlink } from 'node:fs/promises';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -10,10 +10,10 @@ import type { ProgramStore } from './program-store.ts';
 import { attemptSystemCall } from '@rattlebell/contract/system-call';
 
 import {
-  attemptFileSystemCall,
   attemptFileSystemCallTolerating,
   createFolder,
-  getSystemErrorCode,
+  deleteEntry,
+  loadEntryStats,
   loadLinkTarget,
   saveLinkAtomically,
 } from './file-system.ts';
@@ -42,9 +42,6 @@ type CommandPlaceStateTaken = {
 
 export type CommandPlaceState = CommandPlaceStateFree | CommandPlaceStateOwnLink | CommandPlaceStateTaken;
 
-// Why a change of an own link found none.
-type OwnLinkMissing = Exclude<CommandPlaceState['kind'], 'own-link'>;
-
 const EXECUTE_RIGHT_BITS = 0o111;
 
 export const loadCommandPlaceState = async (place: CommandPlace): Promise<BellResult<CommandPlaceState>> =>
@@ -66,60 +63,46 @@ export const loadCommandPlaceState = async (place: CommandPlace): Promise<BellRe
     };
   }
 
-  const stats = await attemptFileSystemCallTolerating({
-    action: 'read the type of',
-    path: place.linkPath,
-    toleratedSystemCodes: ['ENOENT'],
-    call: () => lstat(place.linkPath),
-  });
+  const stats = await loadEntryStats(place.linkPath);
 
   return stats.success ? { success: true, value: { kind: stats.value === null ? 'free' : 'taken' } } : stats;
 };
 
-// Never replaces what stands at the path, also not what came there since the caller looked. Creates the command folder
-// where it is missing.
-export const createCommandLink = async (params: {
-  linkPath: string;
-  targetPath: string;
-}): Promise<BellResult<'created' | 'taken'>> =>
+type CommandLinkPlacement = 'placed' | 'taken';
+
+// Never replaces what came to the free place since the look. Creates the command folder where it is missing.
+const createCommandLink = async (
+  linkPath: string,
+  targetPath: string,
+): Promise<BellResult<CommandLinkPlacement>> =>
 {
-  const folderCreated = await createFolder({ folderPath: dirname(params.linkPath) });
+  const folderCreated = await createFolder({ folderPath: dirname(linkPath) });
 
   if (!folderCreated.success)
   {
     return folderCreated;
   }
 
-  return attemptFileSystemCall({
+  const created = await attemptFileSystemCallTolerating({
     action: 'create the link',
-    path: params.linkPath,
+    path: linkPath,
+    toleratedSystemCodes: ['EEXIST'],
     call: async () =>
     {
-      try
-      {
-        await symlink(params.targetPath, params.linkPath);
+      await symlink(targetPath, linkPath);
 
-        return 'created';
-      }
-      catch (e)
-      {
-        if (getSystemErrorCode(e) === 'EEXIST')
-        {
-          return 'taken';
-        }
-
-        throw e;
-      }
+      return 'placed' as const;
     },
   });
+
+  return created.success ? { success: true, value: created.value ?? 'taken' } : created;
 };
 
-// Leads the own link to another file of the store in one step, so the command stands at every moment. No system call
-// both compares and replaces, so what a person puts there between the look and the move is lost.
-export const moveOwnCommandLink = async (
+// Makes the place hold a link to the file, unless something of others stands there.
+export const placeCommandLink = async (
   place: CommandPlace,
   targetPath: string,
-): Promise<BellResult<'moved' | OwnLinkMissing>> =>
+): Promise<BellResult<CommandLinkPlacement>> =>
 {
   const state = await loadCommandPlaceState(place);
 
@@ -128,23 +111,30 @@ export const moveOwnCommandLink = async (
     return state;
   }
 
-  if (state.value.kind !== 'own-link')
+  switch (state.value.kind)
   {
-    return { success: true, value: state.value.kind };
+    case 'taken':
+      return { success: true, value: 'taken' };
+    case 'own-link':
+    {
+      // One step, so the command stands at every moment. No system call both compares and replaces, so what a person
+      // puts there between the look and the move is lost.
+      const saved = await saveLinkAtomically({
+        linkPath: place.linkPath,
+        temporaryLinkPath: join(dirname(place.linkPath), `.${place.name}.${randomUUID()}`),
+        targetPath: targetPath,
+      });
+
+      return saved.success ? { success: true, value: 'placed' } : saved;
+    }
+    case 'free':
+      return createCommandLink(place.linkPath, targetPath);
   }
-
-  const saved = await saveLinkAtomically({
-    linkPath: place.linkPath,
-    temporaryLinkPath: join(dirname(place.linkPath), `.${place.name}.${randomUUID()}`),
-    targetPath: targetPath,
-  });
-
-  return saved.success ? { success: true, value: 'moved' } : saved;
 };
 
 export const deleteOwnCommandLink = async (
   place: CommandPlace,
-): Promise<BellResult<'deleted' | OwnLinkMissing>> =>
+): Promise<BellResult<'deleted' | 'free' | 'taken'>> =>
 {
   const state = await loadCommandPlaceState(place);
 
@@ -158,12 +148,7 @@ export const deleteOwnCommandLink = async (
     return { success: true, value: state.value.kind };
   }
 
-  const deleted = await attemptFileSystemCallTolerating({
-    action: 'delete the link',
-    path: place.linkPath,
-    toleratedSystemCodes: ['ENOENT'],
-    call: () => unlink(place.linkPath),
-  });
+  const deleted = await deleteEntry({ action: 'delete the link', path: place.linkPath });
 
   return deleted.success ? { success: true, value: 'deleted' } : deleted;
 };

@@ -5,15 +5,15 @@ import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
 import { commandCatalogue } from '@rattlebell/contract/commands';
+import { collectResults } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { compareVersions } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
-import type { KeptPackage, KeptPackageChanges, RequestedPrograms } from '../lib/kept-programs.ts';
+import type { KeptCommand, KeptPackage, KeptPackageChanges, RequestedPrograms } from '../lib/kept-programs.ts';
 import type { PackageArgument } from '../lib/package-arguments.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
-import type { GlobalCommand } from './keep-programs.ts';
 
 import { isCommandFolderOnPath } from '../lib/command-links.ts';
 import { parsePackageArgument } from '../lib/package-arguments.ts';
@@ -28,7 +28,6 @@ import {
   keepPackagePrograms,
   listRemovedLines,
   loadPackageToKeep,
-  toGlobalCommand,
 } from './keep-programs.ts';
 import { formatPackageCall } from './published-program.ts';
 
@@ -40,7 +39,7 @@ export type AddGlobalResult = {
   // updated: the package was kept already and changed.
   outcome: 'added' | 'updated' | 'unchanged';
   // All the package holds now, sorted by name.
-  commands: GlobalCommand[];
+  commands: KeptCommand[];
   removedCommands: ProgramName[];
   commandFolder: string;
   isCommandFolderOnPath: boolean;
@@ -148,13 +147,6 @@ const addPackagePrograms = async (params: {
 {
   const { context } = params;
   const { name, version } = params.argument;
-  const own = await context.keptPrograms.loadKeptPackage(name);
-
-  if (!own.success)
-  {
-    return own;
-  }
-
   const records = await context.keptPrograms.loadKeptPackages();
 
   if (!records.success)
@@ -162,15 +154,22 @@ const addPackagePrograms = async (params: {
     return records;
   }
 
-  const broken = records.value.find((record) => record.kind === 'broken');
+  const own = records.value.find((record) => record.name === name);
 
-  // Nobody can tell which command names it holds.
-  if (broken !== undefined)
+  if (own !== undefined && !own.keptPackage.success)
   {
-    return { success: false, error: broken.error };
+    return own.keptPackage;
   }
 
-  const keptPackage = own.value;
+  const keptPackages = collectResults(records.value.map((record) => record.keptPackage));
+
+  // Nobody can tell which command names a broken record holds.
+  if (!keptPackages.success)
+  {
+    return keptPackages;
+  }
+
+  const keptPackage = keptPackages.value.find((candidate) => candidate.name === name) ?? null;
   const loadDocument = buildRunDocumentLoader(context);
   const loaded = await loadPackageToKeep({
     context: context,
@@ -241,7 +240,7 @@ const addPackagePrograms = async (params: {
       name: name,
       version: outcome.value.keptPackage.version,
       outcome: outcome.value.isChanged ? changedOutcome : 'unchanged',
-      commands: outcome.value.keptPackage.commands.map(toGlobalCommand),
+      commands: outcome.value.keptPackage.commands,
       removedCommands: outcome.value.removedCommands,
       commandFolder: context.commandFolderPath,
       isCommandFolderOnPath: isCommandFolderOnPath(context.commandFolderPath, context.env['PATH'] ?? ''),

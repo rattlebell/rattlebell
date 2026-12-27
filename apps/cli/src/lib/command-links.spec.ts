@@ -7,15 +7,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { programNameSchema } from '@rattlebell/contract/names';
 
-import { getSpecError } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import {
-  createCommandLink,
   deleteOwnCommandLink,
   findCommandPath,
   isCommandFolderOnPath,
   loadCommandPlaceState,
-  moveOwnCommandLink,
+  placeCommandLink,
 } from './command-links.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from './program-store.ts';
 
@@ -77,7 +76,7 @@ describe('loadCommandPlaceState', () =>
 
   it('knows an own link with its target, also one that dangles because the store is empty', async () =>
   {
-    await createCommandLink({ linkPath: place.linkPath, targetPath: buildStorePath('a') });
+    await placeCommandLink(place, buildStorePath('a'));
 
     const ownLink = { success: true, value: { kind: 'own-link', targetPath: buildStorePath('a') } };
 
@@ -97,82 +96,63 @@ describe('loadCommandPlaceState', () =>
   });
 });
 
-describe('createCommandLink', () =>
+describe('placeCommandLink', () =>
 {
   it('creates the link with the missing command folder', async () =>
   {
-    const created = await createCommandLink({ linkPath: place.linkPath, targetPath: buildStorePath('a') });
-
-    expect(created).toEqual({ success: true, value: 'created' });
+    expect(await placeCommandLink(place, buildStorePath('a'))).toEqual({ success: true, value: 'placed' });
     expect(await readlink(place.linkPath)).toBe(buildStorePath('a'));
   });
 
-  it.each([
-    ...foreignEntries,
-    { title: 'a dangling own link', createEntry: (path: string) => symlink(buildStorePath('b'), path) },
-  ])('answers taken for $title that came since the look, and leaves it', async ({ createEntry }) =>
+  it('leads an own link that dangles to another file, and leaves nothing beside it', async () =>
+  {
+    await placeCommandLink(place, buildStorePath('a'));
+
+    expect(await placeCommandLink(place, buildStorePath('b'))).toEqual({ success: true, value: 'placed' });
+    expect(await readlink(place.linkPath)).toBe(buildStorePath('b'));
+    expect(await readdir(commandFolderPath)).toEqual(['serve']);
+  });
+
+  it('creates the link anew where the own one went', async () =>
+  {
+    await placeCommandLink(place, buildStorePath('a'));
+    await unlink(place.linkPath);
+
+    expect(await placeCommandLink(place, buildStorePath('b'))).toEqual({ success: true, value: 'placed' });
+    expect(await readlink(place.linkPath)).toBe(buildStorePath('b'));
+  });
+
+  it.each(foreignEntries)('answers taken for $title, and leaves it', async ({ createEntry }) =>
   {
     await mkdir(commandFolderPath);
-    expect(await loadCommandPlaceState(place)).toEqual({ success: true, value: { kind: 'free' } });
     await createEntry(place.linkPath);
 
     const inodeBefore = (await lstat(place.linkPath)).ino;
-    const created = await createCommandLink({ linkPath: place.linkPath, targetPath: buildStorePath('a') });
 
-    expect(created).toEqual({ success: true, value: 'taken' });
+    expect(await placeCommandLink(place, buildStorePath('a'))).toEqual({ success: true, value: 'taken' });
     expect((await lstat(place.linkPath)).ino).toBe(inodeBefore);
+    expect(await readdir(commandFolderPath)).toEqual(['serve']);
   });
 
-  it('lets one of two creates at once win', async () =>
+  // The slower call finds the place free and then taken, or finds the link of the faster one, which is an own link.
+  it('leaves the link of a call that answers placed when two run at once', async () =>
   {
-    const created = await Promise.all([
-      createCommandLink({ linkPath: place.linkPath, targetPath: buildStorePath('a') }),
-      createCommandLink({ linkPath: place.linkPath, targetPath: buildStorePath('b') }),
-    ]);
+    const placements = await Promise.all([buildStorePath('a'), buildStorePath('b')].map(async (targetPath) =>
+    {
+      return { targetPath: targetPath, placement: getSpecValue(await placeCommandLink(place, targetPath)) };
+    }));
 
-    expect(created.map((result) => result.success ? result.value : null).toSorted()).toEqual(['created', 'taken']);
+    expect(placements).toContainEqual({ targetPath: await readlink(place.linkPath), placement: 'placed' });
+    expect(await readdir(commandFolderPath)).toEqual(['serve']);
   });
 
   it('answers the error of the file system where a file stands in the place of the command folder', async () =>
   {
     await writeFile(commandFolderPath, '');
 
-    const created = await createCommandLink({ linkPath: place.linkPath, targetPath: buildStorePath('a') });
+    const placed = await placeCommandLink(place, buildStorePath('a'));
 
-    expect(getSpecError(created).message).toContain(`could not create the folder ${commandFolderPath}`);
-  });
-});
-
-describe('moveOwnCommandLink', () =>
-{
-  it('leads an own link that dangles to another file, and leaves nothing beside it', async () =>
-  {
-    await createCommandLink({ linkPath: place.linkPath, targetPath: buildStorePath('a') });
-
-    expect(await moveOwnCommandLink(place, buildStorePath('b'))).toEqual({ success: true, value: 'moved' });
-    expect(await readlink(place.linkPath)).toBe(buildStorePath('b'));
-    expect(await readdir(commandFolderPath)).toEqual(['serve']);
-  });
-
-  it('creates no link where none stands', async () =>
-  {
-    await mkdir(commandFolderPath);
-
-    expect(await moveOwnCommandLink(place, buildStorePath('b'))).toEqual({ success: true, value: 'free' });
-    expect(await readdir(commandFolderPath)).toEqual([]);
-  });
-
-  it.each(foreignEntries)('leaves $title in the place of the own link', async ({ createEntry }) =>
-  {
-    await createCommandLink({ linkPath: place.linkPath, targetPath: buildStorePath('a') });
-    await unlink(place.linkPath);
-    await createEntry(place.linkPath);
-
-    const inodeBefore = (await lstat(place.linkPath)).ino;
-
-    expect(await moveOwnCommandLink(place, buildStorePath('b'))).toEqual({ success: true, value: 'taken' });
-    expect((await lstat(place.linkPath)).ino).toBe(inodeBefore);
-    expect(await readdir(commandFolderPath)).toEqual(['serve']);
+    expect(getSpecError(placed).message).toContain(commandFolderPath);
   });
 });
 
@@ -181,7 +161,7 @@ describe('deleteOwnCommandLink', () =>
   it('deletes the link and keeps the program, then finds none', async () =>
   {
     await createExecutable(buildStorePath('a'));
-    await createCommandLink({ linkPath: place.linkPath, targetPath: buildStorePath('a') });
+    await placeCommandLink(place, buildStorePath('a'));
 
     expect(await deleteOwnCommandLink(place)).toEqual({ success: true, value: 'deleted' });
     expect(await readdir(commandFolderPath)).toEqual([]);
@@ -191,7 +171,7 @@ describe('deleteOwnCommandLink', () =>
 
   it('deletes an own link that dangles', async () =>
   {
-    await createCommandLink({ linkPath: place.linkPath, targetPath: buildStorePath('a') });
+    await placeCommandLink(place, buildStorePath('a'));
 
     expect(await deleteOwnCommandLink(place)).toEqual({ success: true, value: 'deleted' });
     expect(await readdir(commandFolderPath)).toEqual([]);
@@ -242,7 +222,7 @@ describe('findCommandPath', () =>
   it('answers the path of a link that leads to a command', async () =>
   {
     await createExecutable(buildStorePath('a'));
-    await createCommandLink({ linkPath: place.linkPath, targetPath: buildStorePath('a') });
+    await placeCommandLink(place, buildStorePath('a'));
 
     expect(await findServe([commandFolderPath])).toBe(place.linkPath);
   });

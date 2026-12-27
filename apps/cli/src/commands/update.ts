@@ -13,7 +13,7 @@ import type { InstallResult } from './install.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
-import { parsePackageNameArguments } from '../lib/package-arguments.ts';
+import { findAbsentPackagesError, parsePackageNameArguments } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildStatusRow } from '../output/blocks.ts';
 import { buildLockfileRow, formatLockfileState, listInstallAttentionBlocks } from '../output/install-report.ts';
@@ -52,42 +52,34 @@ export const findReleasedNames = (params: {
     return { success: true, value: new Set(lockedNames) };
   }
 
-  const absentNames = params.names.filter((name) =>
-  {
-    return !lockedNames.includes(name);
-  });
-
-  if (absentNames.length === 0)
-  {
-    return { success: true, value: new Set(params.names) };
-  }
-
-  const absentList = formatPackageDisplayNames(absentNames);
-
   if (params.lockfile === null)
   {
     return {
       success: false,
       error: {
         code: 'not-found',
-        message: `The project has no ${LOCKFILE_FILE_NAME}, so it locks no version of ${absentList}.`,
+        message: `The project has no ${LOCKFILE_FILE_NAME}, so it locks no version of ${
+          formatPackageDisplayNames(params.names)
+        }.`,
         fix: `Run \`bell install\` to resolve the dependencies and write ${LOCKFILE_FILE_NAME}.`,
       },
     };
   }
 
-  const lockedList = lockedNames.length === 0 ? 'none' : formatPackageDisplayNames(lockedNames);
-
-  return {
-    success: false,
-    error: {
-      code: 'not-found',
-      message:
-        `${LOCKFILE_FILE_NAME} locks no version of ${absentList} from the registry; the packages it locks from the registry are: ${lockedList}.`,
-      fix:
-        `Run \`${params.usage}\` again with only names of the packages ${LOCKFILE_FILE_NAME} locks from the registry: ${lockedList}.`,
+  const absentError = findAbsentPackagesError({
+    names: params.names,
+    heldNames: lockedNames,
+    usage: params.usage,
+    heldText: `the packages ${LOCKFILE_FILE_NAME} locks from the registry`,
+    formatMessage: (absentList, lockedList) =>
+    {
+      return `${LOCKFILE_FILE_NAME} locks no version of ${absentList} from the registry; the packages it locks from the registry are: ${lockedList}.`;
     },
-  };
+  });
+
+  return absentError === null
+    ? { success: true, value: new Set(params.names) }
+    : { success: false, error: absentError };
 };
 
 const formatPackageChange = (change: PackageChange): string =>

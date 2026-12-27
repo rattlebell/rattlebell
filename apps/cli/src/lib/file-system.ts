@@ -1,4 +1,4 @@
-import type { Stats } from 'node:fs';
+import type { Dirent, Stats } from 'node:fs';
 
 import { randomUUID } from 'node:crypto';
 import {
@@ -15,6 +15,7 @@ import {
   rm,
   statfs,
   symlink,
+  unlink,
   writeFile,
 } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
@@ -464,6 +465,49 @@ export const loadLinkTarget = async (path: string): Promise<BellResult<string | 
     path: path,
     toleratedSystemCodes: ['ENOENT', 'EINVAL'],
     call: () => readlink(path),
+  });
+};
+
+// Empty for a missing folder.
+export const listFolderEntries = async (folderPath: string): Promise<BellResult<Dirent[]>> =>
+{
+  const entries = await attemptFileSystemCallTolerating({
+    action: 'list the folder',
+    path: folderPath,
+    toleratedSystemCodes: ['ENOENT'],
+    call: () => readdir(folderPath, { withFileTypes: true }),
+  });
+
+  return entries.success ? { success: true, value: entries.value ?? [] } : entries;
+};
+
+// Of the entry itself: a link is not followed. Null for a missing entry.
+export const loadEntryStats = async (path: string): Promise<BellResult<Stats | null>> =>
+{
+  return attemptFileSystemCallTolerating({
+    action: 'read the type of',
+    path: path,
+    toleratedSystemCodes: ['ENOENT'],
+    call: () => lstat(path),
+  });
+};
+
+// Deletes a file or a link, never a folder; a missing entry counts as deleted.
+export const deleteEntry = async (params: {
+  action: string;
+  path: string;
+}): Promise<BellResult<null>> =>
+{
+  return attemptFileSystemCallTolerating({
+    action: params.action,
+    path: params.path,
+    toleratedSystemCodes: ['ENOENT'],
+    call: async () =>
+    {
+      await unlink(params.path);
+
+      return null;
+    },
   });
 };
 

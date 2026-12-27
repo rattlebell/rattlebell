@@ -164,8 +164,8 @@ export type ReadyCommand = {
 export type CommandLinkPlan = {
   // Of the commands the new record leaves out.
   linksToDelete: KeptCommand[];
-  linksToCreate: ReadyCommand[];
-  linksToMove: ReadyCommand[];
+  // Those at a free place first.
+  linksToPlace: ReadyCommand[];
 };
 
 // The links that change; one that leads to its file already stands in no list. No name may be taken.
@@ -193,8 +193,7 @@ export const planCommandLinks = (params: {
 
   return {
     linksToDelete: (params.keptPackage?.commands ?? []).filter((command) => !readyNames.includes(command.name)),
-    linksToCreate: listReadyIn('missing'),
-    linksToMove: listReadyIn('outdated'),
+    linksToPlace: [...listReadyIn('missing'), ...listReadyIn('outdated')],
   };
 };
 

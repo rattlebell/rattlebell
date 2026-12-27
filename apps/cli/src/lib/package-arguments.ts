@@ -4,7 +4,11 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
-import { formatPackageDisplayName, parsePackageDisplayName } from '@rattlebell/contract/names';
+import {
+  formatPackageDisplayName,
+  formatPackageDisplayNames,
+  parsePackageDisplayName,
+} from '@rattlebell/contract/names';
 import { rangeSchema, versionSchema } from '@rattlebell/contract/versions';
 
 export type DependencyArgument = {
@@ -164,6 +168,32 @@ export const parsePackageNameArguments = (positionals: string[], usage: string):
       return name;
     },
   });
+};
+
+// The refusal of the names a command does not work on; null when it holds all of them.
+export const findAbsentPackagesError = (params: {
+  names: PackageName[];
+  heldNames: PackageName[];
+  usage: string;
+  // What the held names are, such as "kept packages".
+  heldText: string;
+  formatMessage: (absentList: string, heldList: string) => string;
+}): BellError | null =>
+{
+  const absentNames = params.names.filter((name) => !params.heldNames.includes(name));
+
+  if (absentNames.length === 0)
+  {
+    return null;
+  }
+
+  const heldList = params.heldNames.length === 0 ? 'none' : formatPackageDisplayNames(params.heldNames);
+
+  return {
+    code: 'not-found',
+    message: params.formatMessage(formatPackageDisplayNames(absentNames), heldList),
+    fix: `Run \`${params.usage}\` again with only names of ${params.heldText}: ${heldList}.`,
+  };
 };
 
 const findSinglePositional = (params: {

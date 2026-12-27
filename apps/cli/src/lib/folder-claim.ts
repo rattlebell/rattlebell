@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellErrorCode, BellResult } from '@rattlebell/contract/errors';
 
 import type { EntryOwner } from './entry-owner.ts';
 
@@ -22,7 +22,7 @@ type FolderClaimTaken = {
   claimFilePath: string;
 };
 
-export type FolderClaimHeld = {
+type FolderClaimHeld = {
   kind: 'held';
   // The claim of the other holder.
   claimFilePath: string;
@@ -32,10 +32,25 @@ export type FolderClaimHeld = {
 
 type FolderClaim = FolderClaimTaken | FolderClaimHeld;
 
-// The words that name the holder in an error.
-export const formatClaimHolder = (pid: FolderClaimHeld['pid']): string =>
+// What the error says of a folder that another holder has.
+type HeldFolderTexts = {
+  code: BellErrorCode;
+  // What the holder does, without a full stop, such as "Another bell changes the kept programs".
+  holderClause: string;
+  // What to run again, such as "the same command".
+  rerunText: string;
+};
+
+const buildHeldError = (held: HeldFolderTexts, claim: FolderClaimHeld): BellError =>
 {
-  return pid === null ? 'on another host or in another container' : `the process ${pid}`;
+  const holderText = claim.pid === null ? 'on another host or in another container' : `the process ${claim.pid}`;
+
+  return {
+    code: held.code,
+    message: `${held.holderClause}, ${holderText}.`,
+    fix:
+      `Wait until it has ended, then run ${held.rerunText} again. If no such run exists any more, delete ${claim.claimFilePath}, then run it again.`,
+  };
 };
 
 const getClaimFilePrefix = (folderPath: string): string =>
@@ -158,7 +173,7 @@ const claimFolder = async (folderPath: string): Promise<BellResult<FolderClaim>>
 export const runInClaimedFolder = async <T>(params: {
   // Stands already.
   folderPath: string;
-  buildHeldError: (claim: FolderClaimHeld) => BellError;
+  held: HeldFolderTexts;
   run: () => Promise<BellResult<T>>;
 }): Promise<BellResult<T>> =>
 {
@@ -171,7 +186,7 @@ export const runInClaimedFolder = async <T>(params: {
 
   if (claim.value.kind === 'held')
   {
-    return { success: false, error: params.buildHeldError(claim.value) };
+    return { success: false, error: buildHeldError(params.held, claim.value) };
   }
 
   try

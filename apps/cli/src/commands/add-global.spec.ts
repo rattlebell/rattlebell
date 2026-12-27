@@ -47,10 +47,7 @@ const getRecordPath = (published: SpecPublishedPackage, name: string): string =>
 
 const listRecordNames = async (published: SpecPublishedPackage): Promise<string[]> =>
 {
-  return getSpecValue(await published.context.keptPrograms.loadKeptPackages()).map((record) =>
-  {
-    return record.kind === 'loaded' ? record.keptPackage.name : record.name;
-  });
+  return getSpecValue(await published.context.keptPrograms.loadKeptPackages()).map((record) => record.name);
 };
 
 // A record of another package, whose commands no link stands for.
@@ -69,9 +66,9 @@ const saveOtherPackage = async (published: SpecPublishedPackage, commandName: st
         requestedPrograms: { kind: 'every' },
         commands: [{
           name: name,
-          integrity: computeIntegrity(Buffer.from('other')),
+          path: getSpecCommandPath(published.context, commandName),
           origin: 'proved',
-          linkPath: getSpecCommandPath(published.context, commandName),
+          integrity: computeIntegrity(Buffer.from('other')),
         }],
       });
     }),
@@ -517,6 +514,18 @@ describe('the records behind bell add -g', () =>
     expect(error.code).toBe('file-system-failed');
     expect(error.message).toContain(recordPath);
     expect(published.registry.requests).toEqual([]);
+  });
+
+  it('names the own broken record before another one that sorts first', async () =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [httpFile] });
+    const recordPath = getRecordPath(published, 'acme__http');
+
+    await mkdir(dirname(recordPath));
+    await writeFile(getRecordPath(published, 'acme__aaa'), '{');
+    await writeFile(recordPath, '{');
+
+    expect(getSpecError(await addSpecPrograms(published.context, '@acme/http')).message).toContain(recordPath);
   });
 
   it('lets one of two calls at once end, and takes the second one afterwards', async () =>
