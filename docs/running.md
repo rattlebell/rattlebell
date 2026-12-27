@@ -1,14 +1,16 @@
 # Running
 
-This page explains how `bell run` builds and starts a program of the project, what the program gets, and how you reach it where it runs in Docker.
+This page explains how `bell run` starts a script of `rattlebell.json` or builds and starts a program of the project, what each of them gets, and how you reach a program that runs in Docker.
 
 ## bell run
 
 ```sh
-bell run [--release] [--bin <program>] [--target <target>]
+bell run [--release] [--bin <program>] [--target <target>] [<name> [<argument>...] | -- <argument>...]
 ```
 
-Run it in a project after `bell install`. `bell run` first builds the project as [bell build](/docs/building) does, then starts the program in the folder of the project. A build that fails starts nothing. A library without a program has nothing to run: `bell run` then ends with `invalid-request`.
+With a name, `bell run` starts the [script](#scripts) of that name, or else the [program of the project](#a-program-by-its-name) of that name. Without one, it starts [a program of the project](#several-programs).
+
+To run a program, call it in a project after `bell install`. `bell run` first builds the project as [bell build](/docs/building) does, then starts the program in the folder of the project. A build that fails starts nothing. A library without a program has nothing to run: `bell run` without a name then ends with `invalid-request`.
 
 With `--release` it builds and starts the optimized program, as [bell build --release](/docs/building#development-and-release) leaves it in `.rattlebell/release/`. Without the option it is the program for development, in `.rattlebell/build/`.
 
@@ -16,39 +18,98 @@ Like `bell build`, it proves nothing; [bell check](/docs/checking) gives the ver
 
 To run a program of a published package without a project and without a compiler, take [bell x](/docs/published-programs).
 
+## Scripts
+
+A script is a shell command of the project with a name. The key [scripts](/docs/manifest#scripts) of `rattlebell.json` holds them:
+
+```json
+{
+  "scripts": {
+    "dev": "bell run --bin serve -- --port 8000",
+    "release": "bell check && bell publish"
+  }
+}
+```
+
+```sh
+bell run dev
+```
+
+- **Where it runs.** `bell` hands the command to `/bin/sh -c` in the folder of the project. It runs on your machine with the rights of your user, also where a program of the project runs in Docker.
+- **What it needs.** `rattlebell.json` alone: no install, no toolchain, and no Docker, unless a command in the script needs them.
+- **Its arguments.** `bell` quotes each argument and appends it to the command, so spaces, `$`, and `;` arrive as you typed them. In a chain, the last command alone gets them: `bell run release --dry-run` runs `bell check && bell publish --dry-run`.
+- **Programs of the project in it.** The `PATH` is the one of your shell and holds no program of the project. A script starts one with `bell run <name>`, or with `bell run --bin <program>` where a script has the same name.
+- **When it runs.** Only when you call it. `bell` knows no script that runs before or after another, and no other command starts one.
+
+A script takes neither `--release` nor `--target`: `bell run` ends with `invalid-request` and starts nothing. It ends the same way for a script that calls itself, directly or through others, and names the chain, such as `dev → serve → dev`.
+
+Scripts do not run on Windows, where `bell run` ends with `host-unsupported`.
+
+### Variables of a script
+
+A script gets all variables of your shell, those of `bell` included, so that a `bell publish` in it finds its token and its registry. The price is that whatever a script starts directly can read `RATTLEBELL_TOKEN`. That holds in a project you cloned from a stranger too, so read its scripts before you run one.
+
+A program started through `bell run` never gets the variables of `bell`, also from inside a script; see [Variables of the program](#variables-of-the-program).
+
+A `--registry` of the call reaches the script as [RATTLEBELL_REGISTRY](/docs/environment-variables#rattlebell_registry).
+
+## A program by its name
+
+```sh
+bell run serve --port 8000
+```
+
+`bell run <name>` looks for a script first, then for a program of the project: one [below `bins/`](/docs/manifest#programs) by the name of its folder, and the one of the root file by the name of the package without its scope. Where a script has the name of a program, `--bin` still reaches the program.
+
+A call by name downloads nothing:
+
+- Where the store lacks the toolchain, it ends with `toolchain-not-installed` and names `bell toolchain install`.
+- Where the compiler runs in Docker and its image is not on the machine, it ends with `docker-run-failed` and names `bell build`, which brings the image.
+
+`bell run` without a name downloads both when they are missing.
+
+A name that is neither a script nor a program ends with `program-not-found` and the exit status 1. The error lists the scripts and the programs there are, and names `bell x <name>` as the way to run a [published program](/docs/published-programs). `bell` does not ask the registry whether such a package exists. Where something below `bins/` is broken, the command ends with that fault instead, since the broken folder may be the program you meant.
+
 ## Several programs
 
-A package can bring [programs below `bins/`](/docs/manifest#programs). `--bin` names the one to run:
+A package can bring [programs below `bins/`](/docs/manifest#programs). `--bin` names the one to run, always a program of the project and never a script:
 
 ```sh
 bell run --bin serve -- --port 8000
 ```
 
-Without `--bin`, `bell run` starts the only program, or among several the one named like the package without its scope, such as `http` of `@acme/http`. Where neither exists, it ends with `invalid-request` and lists the names. It builds every program each time, whichever one it starts.
+`--bin` takes no name beside it: `bell run --bin serve foo` ends with `invalid-request`.
+
+Without `--bin` and without a name, `bell run` starts the only program, or among several the one named like the package without its scope, such as `http` of `@acme/http`. Where neither exists, it ends with `invalid-request` and lists the names. It builds every program each time, whichever one it starts.
 
 ## Arguments of the program
 
-Everything after `--` goes to the program as it stands, also what `bell` would else read for an option of its own:
+Everything behind the name goes to the script or the program as it stands, a `--` included, and also what `bell` would else read for an option of its own. Without a name, the same holds for everything after the first `--`:
 
 ```sh
+bell run serve --port 8000 --help
 bell run -- --port 8000 --help
 ```
 
-So `--release` stands before the `--`, as in `bell run --release -- --port 8000`; behind it, it is an argument of the program. An argument before the `--` that is no option of `bell` ends the command with `invalid-request`.
+So an option of `bell` stands before the name or the `--`, as in `bell run --release serve --port 8000`; behind it, it is an argument of the program.
+
+The first word before a `--` that is no option of `bell` is the name. `bell run serve` starts the script or the program `serve`, while `bell run -- serve` starts the program `bell run` takes without a name, with `serve` as its argument.
 
 ## Streams, signals, and the exit status
 
+All of this holds for a script as for a program.
+
 The program reads your stdin and writes your stdout and stderr itself. `bell` writes its own lines to stderr alone, so you can pipe the output of the program.
 
-Ctrl+C reaches the program, and `bell` waits until it ended, so a server can shut down in order.
+Ctrl+C reaches the program, and `bell` waits until it ended, so a server can shut down in order. A SIGTERM sent to `bell` alone reaches the program too, but of a script only its shell, and not what the shell started.
 
-`bell run` exits with the status of the program, or with 128 plus the number of the signal that ended it, such as 130 after Ctrl+C. Where the program did not start, it exits with 1 and names the error. A program can exit with 1 as well, so a script that has to tell the two apart takes `--json`.
+`bell run` exits with the status of the program, or with 128 plus the number of the signal that ended it, such as 130 after Ctrl+C. Where the program did not start, it exits with 1 and names the error. A program can exit with 1 as well, so a caller that has to tell the two apart takes `--json`.
 
 With `--json`, the stdin of the program is closed, each of its lines is an event of the kind [program-output](/docs/json-output#program-output), and the outcome holds [its exit status](/docs/json-output#what-a-run-leaves).
 
 ## Variables of the program
 
-The program gets the environment of your shell, without the variables of `bell`, whose names start with `RATTLEBELL_`. So a token of the registry never reaches it.
+The program gets the environment of your shell, without the variables of `bell`, whose names start with `RATTLEBELL_`. So a token of the registry in `RATTLEBELL_TOKEN` never reaches it. A script gets more; see [Variables of a script](#variables-of-a-script).
 
 ## Where the program runs
 

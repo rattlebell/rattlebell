@@ -123,6 +123,28 @@ The key belongs to the project alone. A published `rattlebell.json` never carrie
 
 A pin that is a commit alone, the form `bell` read before version 0.9.0, ends every command that reads it with `invalid-manifest`; see [Moving a project](/docs/installing#moving-a-project-of-bell-before-090).
 
+### scripts
+
+The scripts of the project: shell commands that [bell run](/docs/running#scripts) starts by their names. Each key is the name of a script, and each value its command:
+
+```json
+{
+  "scripts": {
+    "dev": "bell run --bin serve -- --port 8000",
+    "docs:build": "mkdocs build"
+  }
+}
+```
+
+- A name has up to 64 characters: letters, digits, `-`, `_`, `.`, and `:`, with a letter or a digit first.
+- A command is one line that is not blank and holds no control character but a tab.
+
+Anything else ends with `invalid-manifest`. Defaults to `{}`.
+
+The key belongs to the project alone. A published `rattlebell.json` never carries it: `bell publish` and `bell pack` leave it out of the `rattlebell.json` they pack. The scripts of a dependency never count, those of a path dependency included.
+
+A `bell` older than the key refuses a `rattlebell.json` that holds it, and its fix says to remove the key. So everyone who works on the project needs a `bell` that knows it, and so does its CI.
+
 ### dependencies
 
 The dependencies of the package, at most 64 entries. Each key is a package name, and each value is either a semver range of the registry, such as `"^2.1.0"`, or `{ "path": "../foo" }`, the folder of another package on this machine relative to the folder of this manifest, for local work. The path form may also name a `"version"`, such as `{ "path": "../foo", "version": "^1.0.0" }`: a range the package in the folder must satisfy, which `bell publish` publishes in place of the path. A publish refuses a path dependency without a `"version"`. Defaults to `{}`. See [Dependencies](/docs/dependencies).

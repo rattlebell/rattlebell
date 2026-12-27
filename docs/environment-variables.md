@@ -1,6 +1,6 @@
 # Environment variables
 
-This page lists the environment variables `bell` reads: the ones you set, in the table, three that many tools read, and the ones GitHub Actions sets.
+This page lists the environment variables `bell` reads: the ones you set, in the table, one that `bell` sets itself, three that many tools read, and the ones GitHub Actions sets.
 
 | Variable                   | What it sets                                                                              |
 | -------------------------- | ----------------------------------------------------------------------------------------- |
@@ -17,7 +17,7 @@ A token that stands before the stored login, for a run in CI. Set it to a CI tok
 
 ## RATTLEBELL_REGISTRY
 
-The registry, when `--registry` is left out. With neither set, `bell` uses `https://rattlebell.com`.
+The registry, when `--registry` is left out. With neither set, `bell` uses `https://rattlebell.com`. `bell run --registry <url> <name>` sets the variable for the [script](/docs/running#variables-of-a-script) it starts, so each `bell` in the script takes the registry of the call.
 
 ## RATTLEBELL_HOME
 
@@ -41,6 +41,10 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 
 `bell` never asks in CI, under `--json`, when stderr is no terminal, or for `bell completion`. The request carries nothing beyond what an HTTP client sends. The answer is kept in `update-check.json` in `RATTLEBELL_HOME`. Set `RATTLEBELL_UPDATE_NOTICE` to `off` to switch off both the request and the line, for `bell --version` too.
 
+## RATTLEBELL_RUNNING_SCRIPTS
+
+`bell run` sets it for a [script](/docs/running#scripts) to the list of the scripts that run. A `bell run` inside the script reads it, to refuse a script that calls itself. You never set it.
+
 ## Variables of the environment
 
 `bell` also follows three variables that many tools read.
@@ -51,7 +55,7 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 | `NO_COLOR` | Takes every color `bell` prints; each state keeps its sign, such as `✓` or `✗`.                                                                        |
 | `TERM`     | Set to `dumb`: a terminal gets plain lines.                                                                                                            |
 
-`bell build`, `bell run`, `bell check`, and `bell prove` look for `python3` and `docker` on the `PATH`. The compiler they start gets the `PATH` and no other variable of your shell; see [Where the compiler runs](/docs/building#where-the-compiler-runs). The program `bell run` or `bell x` starts gets the variables of your shell, but none whose name starts with `RATTLEBELL_`; see [Running](/docs/running#variables-of-the-program). A command `bell add -g` keeps starts without `bell` and gets them all.
+`bell build`, `bell run`, `bell check`, and `bell prove` look for `python3` and `docker` on the `PATH`. The compiler they start gets the `PATH` and no other variable of your shell; see [Where the compiler runs](/docs/building#where-the-compiler-runs). The program `bell run` or `bell x` starts gets the variables of your shell, but none whose name starts with `RATTLEBELL_`; see [Running](/docs/running#variables-of-the-program). A script `bell run` starts gets [those too](/docs/running#variables-of-a-script). A command `bell add -g` keeps starts without `bell` and gets them all.
 
 `bell add -g` and `bell update -g` also look on the `PATH` for another command [of the same name](/docs/published-programs#when-a-name-is-taken).
 
