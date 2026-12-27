@@ -81,7 +81,130 @@ const withhold = (cause: SpecWithheldProgramCause, target?: CompilerTarget): Spe
 };
 
 const servedProgram = buildSpecServedProgram({ name: 'http' });
-const builtSupply = { success: true, value: { kind: 'built', name: 'http', target: 'aarch64-darwin' } };
+const servedMacProgram = buildSpecServedProgram({ name: 'http', target: 'aarch64-darwin' });
+const builtSupply = { success: true, value: { kind: 'built', name: 'http' } };
+
+const missingFile: SpecWithheldProgramCause = { kind: 'file-missing' };
+const missingLicenseText: SpecWithheldProgramCause = { kind: 'license-text-missing', name: 'json', version: '1.1.0' };
+const closedLicense: SpecWithheldProgramCause = {
+  kind: 'license-not-open',
+  name: 'json',
+  version: '1.1.0',
+  license: 'GPL-3.0-only',
+};
+const block: SpecWithheldProgramCause = { kind: 'blocked', message: 'Steals tokens.' };
+
+// The kind of the supply, or a part of the message of its refusal, for a call without --target, with
+// --target x86_64-linux, with --target aarch64-darwin, and with one that does not exist.
+type SupplyOutcomes = [none: string, linux: string, mac: string, unknown: string];
+
+type SupplyExample = {
+  title: string;
+  programs: SpecProgramSet['programs'];
+  linux: SupplyOutcomes;
+  mac: SupplyOutcomes;
+  // A machine that runs no published program.
+  other: SupplyOutcomes;
+};
+
+const RUNS_NONE = 'bell x cannot run the program http';
+const LINUX_ALONE = 'The target x86_64-linux of the program http of @acme/http 1.2.0 runs on x86-64 Linux alone';
+const MAC_ALONE =
+  'The target aarch64-darwin of the program http of @acme/http 1.2.0 runs on macOS on Apple silicon alone';
+const HAS_LINUX = 'It has one for x86_64-linux.';
+const HAS_MAC = 'It has one for aarch64-darwin.';
+const HAS_BOTH = 'It has one for x86_64-linux, aarch64-darwin.';
+const FILE_MISSING = 'The registry holds no file';
+const TEXT_MISSING = 'carries no text of its license';
+const LICENSE_CLOSED = 'is not an open one';
+const TAKEN_BACK = 'The registry took back';
+const CAUSE_UNKNOWN = 'for a reason this bell does not know';
+
+const repeatOutcome = (outcome: string): SupplyOutcomes =>
+{
+  return [outcome, outcome, outcome, outcome];
+};
+
+const supplyExamples: SupplyExample[] = [
+  {
+    title: 'a served file',
+    programs: [servedProgram],
+    linux: ['proved', 'proved', HAS_LINUX, HAS_LINUX],
+    mac: ['built', LINUX_ALONE, 'built', HAS_BOTH],
+    other: [RUNS_NONE, RUNS_NONE, HAS_LINUX, HAS_LINUX],
+  },
+  {
+    title: 'a served file for a Mac alone',
+    programs: [servedMacProgram],
+    linux: [HAS_MAC, HAS_MAC, HAS_MAC, HAS_MAC],
+    mac: ['proved', HAS_MAC, 'proved', HAS_MAC],
+    other: [RUNS_NONE, HAS_MAC, RUNS_NONE, HAS_MAC],
+  },
+  ...[
+    { title: 'a license that is not open', cause: closedLicense, message: LICENSE_CLOSED },
+    { title: 'a missing license text', cause: missingLicenseText, message: TEXT_MISSING },
+    { title: 'a missing file', cause: missingFile, message: FILE_MISSING },
+  ].map(({ title, cause, message }): SupplyExample =>
+  {
+    return {
+      title: title,
+      programs: [withhold(cause)],
+      linux: repeatOutcome(message),
+      mac: ['built', LINUX_ALONE, 'built', HAS_MAC],
+      other: repeatOutcome(message),
+    };
+  }),
+  {
+    title: 'a block',
+    programs: [withhold(block)],
+    linux: repeatOutcome(TAKEN_BACK),
+    mac: repeatOutcome(TAKEN_BACK),
+    other: repeatOutcome(TAKEN_BACK),
+  },
+  {
+    title: 'an unknown cause',
+    programs: [withhold(null)],
+    linux: repeatOutcome(CAUSE_UNKNOWN),
+    mac: repeatOutcome(CAUSE_UNKNOWN),
+    other: repeatOutcome(CAUSE_UNKNOWN),
+  },
+  {
+    title: 'a cause of its own for each target',
+    programs: [withhold(closedLicense), withhold(missingFile, 'aarch64-darwin')],
+    linux: [LICENSE_CLOSED, LICENSE_CLOSED, FILE_MISSING, LICENSE_CLOSED],
+    mac: ['built', LINUX_ALONE, 'built', HAS_MAC],
+    other: [LICENSE_CLOSED, LICENSE_CLOSED, FILE_MISSING, LICENSE_CLOSED],
+  },
+  {
+    title: 'a served file beside a withheld one for a Mac',
+    programs: [servedProgram, withhold(missingFile, 'aarch64-darwin')],
+    linux: ['proved', 'proved', MAC_ALONE, HAS_LINUX],
+    mac: ['built', LINUX_ALONE, 'built', HAS_BOTH],
+    other: [RUNS_NONE, RUNS_NONE, RUNS_NONE, HAS_LINUX],
+  },
+  {
+    title: 'a served file for a Mac beside a withheld one',
+    programs: [withhold(closedLicense), servedMacProgram],
+    linux: [LICENSE_CLOSED, LICENSE_CLOSED, MAC_ALONE, HAS_MAC],
+    mac: ['proved', LINUX_ALONE, 'proved', HAS_MAC],
+    other: [RUNS_NONE, RUNS_NONE, RUNS_NONE, HAS_MAC],
+  },
+  {
+    title: 'a served file beside an unknown cause for a Mac',
+    programs: [servedProgram, withhold(null, 'aarch64-darwin')],
+    linux: ['proved', 'proved', MAC_ALONE, HAS_LINUX],
+    mac: [CAUSE_UNKNOWN, LINUX_ALONE, CAUSE_UNKNOWN, HAS_LINUX],
+    other: [RUNS_NONE, RUNS_NONE, RUNS_NONE, HAS_LINUX],
+  },
+  {
+    // A block speaks of the whole program, so the served file is none to name.
+    title: 'a served file beside a block for a Mac',
+    programs: [servedProgram, withhold(block, 'aarch64-darwin')],
+    linux: repeatOutcome(TAKEN_BACK),
+    mac: repeatOutcome(TAKEN_BACK),
+    other: repeatOutcome(TAKEN_BACK),
+  },
+];
 
 describe('listPublishedProgramNames', () =>
 {
@@ -121,13 +244,10 @@ describe('choosePublishedProgram', () =>
 {
   const choose = async (names: string[], wantedName: string | null): Promise<BellResult<ProgramName>> =>
   {
-    const resolved = await resolveWithPrograms(names.map((name) => buildSpecServedProgram({ name: name })));
-
     return choosePublishedProgram({
-      resolved: resolved,
-      programNames: getSpecValue(listPublishedProgramNames(resolved)),
+      resolved: await resolveWithPrograms(names.map((name) => buildSpecServedProgram({ name: name }))),
       wantedName: wantedName,
-      commandText: 'bell x',
+      formatCall: (programName) => `bell x --bin ${programName} @acme/http`,
     });
   };
 
@@ -144,6 +264,12 @@ describe('choosePublishedProgram', () =>
       message: '@acme/http 1.2.0 has no program "server". It has http, serve.',
       fix: 'Name one of them, such as `bell x --bin http @acme/http`.',
     });
+  });
+
+  it('says that a version without a program has none, whatever a person named', async () =>
+  {
+    expect(getSpecError(await choose([], 'serve')).message)
+      .toBe('The registry lists no program of @acme/http 1.2.0 that this bell knows.');
   });
 
   it('answers invalid-request with the names where nobody says which', async () =>
@@ -178,10 +304,28 @@ describe('findProgramSupply', () =>
 
   it('takes the proved file on a Mac where the registry lists one for it', async () =>
   {
-    const macProgram = buildSpecServedProgram({ name: 'http', target: 'aarch64-darwin' });
-    const supply = await findSupply({ programs: [servedProgram, macProgram], machine: macMachine });
+    const supply = await findSupply({ programs: [servedProgram, servedMacProgram], machine: macMachine });
 
-    expect(supply).toEqual({ success: true, value: { kind: 'proved', program: macProgram } });
+    expect(supply).toEqual({ success: true, value: { kind: 'proved', program: servedMacProgram } });
+  });
+
+  describe.each(supplyExamples)('of a program with $title', (example) =>
+  {
+    it.each([
+      { title: 'x86-64 Linux', machine: linuxMachine, outcomes: example.linux },
+      { title: 'a Mac with Apple silicon', machine: macMachine, outcomes: example.mac },
+      { title: 'a machine that runs none', machine: otherMachine, outcomes: example.other },
+    ])('answers $title for each --target', async ({ machine, outcomes }) =>
+    {
+      const wantedTargets = [null, 'x86_64-linux', 'aarch64-darwin', 'riscv64-linux'];
+      const supplies = await Promise.all(wantedTargets.map((wantedTarget) =>
+      {
+        return findSupply({ programs: example.programs, machine: machine, wantedTarget: wantedTarget });
+      }));
+
+      expect(supplies.map((supply) => supply.success ? supply.value.kind : supply.error.message))
+        .toEqual(outcomes.map((outcome) => expect.stringContaining(outcome) as string));
+    });
   });
 
   it.each([
@@ -201,20 +345,9 @@ describe('findProgramSupply', () =>
     });
   });
 
-  it('refuses the target of a Mac on a machine that builds none', async () =>
+  it('says why a machine runs none, and links the source', async () =>
   {
-    const error = getSpecError(
-      await findSupply({ programs: [servedProgram], machine: linuxMachine, wantedTarget: 'aarch64-darwin' }),
-    );
-
-    expect(error.code).toBe('program-not-found');
-  });
-
-  it('says why a machine runs none, before the cause of a withheld program, and links the source', async () =>
-  {
-    const error = getSpecError(
-      await findSupply({ programs: [withhold({ kind: 'file-missing' })], machine: otherMachine }),
-    );
+    const error = getSpecError(await findSupply({ programs: [servedProgram], machine: otherMachine }));
 
     expect(error).toEqual({
       code: 'host-unsupported',
@@ -226,12 +359,7 @@ describe('findProgramSupply', () =>
 
   it('says that there is no program for the machine where it exists for another one alone', async () =>
   {
-    const error = getSpecError(
-      await findSupply({
-        programs: [buildSpecServedProgram({ name: 'http', target: 'aarch64-darwin' })],
-        machine: linuxMachine,
-      }),
-    );
+    const error = getSpecError(await findSupply({ programs: [servedMacProgram], machine: linuxMachine }));
 
     expect(error).toEqual({
       code: 'program-not-found',
@@ -295,38 +423,5 @@ describe('findProgramSupply', () =>
     const error = getSpecError(await findSupply({ programs: [withhold(example.cause)], machine: linuxMachine }));
 
     expect(error).toEqual({ code: 'program-not-found', message: example.message, fix: example.fix });
-  });
-
-  it.each<{ title: string; cause: SpecWithheldProgramCause; }>([
-    {
-      title: 'a license that is not open',
-      cause: { kind: 'license-not-open', name: 'json', version: '1.1.0', license: 'GPL-3.0-only' },
-    },
-    { title: 'a missing license text', cause: { kind: 'license-text-missing', name: 'json', version: '1.1.0' } },
-    { title: 'a missing file', cause: { kind: 'file-missing' } },
-  ])('builds on a Mac what the registry only does not pass on for $title', async (example) =>
-  {
-    const programs = [withhold(example.cause), withhold(example.cause, 'aarch64-darwin')];
-
-    expect(await findSupply({ programs: programs, machine: macMachine })).toEqual(builtSupply);
-  });
-
-  it.each<{ title: string; cause: SpecWithheldProgramCause; message: string; }>([
-    { title: 'blocked', cause: { kind: 'blocked', message: 'Steals tokens.' }, message: '("Steals tokens.")' },
-    { title: 'withheld for a cause it does not know', cause: null, message: 'a reason this bell does not know' },
-  ])('builds nothing on a Mac that is $title for another target', async (example) =>
-  {
-    const error = getSpecError(await findSupply({ programs: [withhold(example.cause)], machine: macMachine }));
-
-    expect(error.code).toBe('program-not-found');
-    expect(error.message).toContain(example.message);
-  });
-
-  it('takes no served file of a program that is blocked for another target', async () =>
-  {
-    const programs = [servedProgram, withhold({ kind: 'blocked', message: 'Steals tokens.' }, 'aarch64-darwin')];
-
-    expect(getSpecError(await findSupply({ programs: programs, machine: linuxMachine })).message)
-      .toContain('took back');
   });
 });

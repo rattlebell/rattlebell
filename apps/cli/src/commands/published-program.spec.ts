@@ -40,6 +40,7 @@ import { bringPublishedPrograms, loadPublishedPackage } from './published-progra
 vi.mock('../toolchain/published-build.ts', () => ({ buildPublishedPrograms: vi.fn() }));
 
 const TOKEN = 'bell_cli_spec';
+const CONFIRMED_CALL = 'bell x --yes --bin http @acme/http@1.2.0';
 const HTTP = programNameSchema.parse('http');
 
 const httpFile = buildSpecProgramFile('http', '#!/bin/sh\necho http\n');
@@ -72,6 +73,7 @@ const bring = async (context: CommandContext, options: BringOptions = {}): Promi
     wantedTarget: options.wantedTarget ?? null,
     isConfirmed: options.isConfirmed ?? false,
     commandText: 'bell x',
+    confirmedCallText: CONFIRMED_CALL,
   });
 };
 
@@ -128,6 +130,7 @@ describe('the download of published programs', () =>
       name: 'http',
       path: getHttpPath(published),
       integrity: httpFile.integrity,
+      target: 'x86_64-linux',
       origin: 'proved',
     });
     expect(await readFile(first[1]?.path ?? '')).toEqual(migrateFile.bytes);
@@ -311,16 +314,6 @@ describe('what refuses a program before the question', () =>
     expect(error.fix).toContain(`${published.registry.url}/packages/acme__http/versions/1.2.0/files`);
     await expectNothingDownloaded(published);
   });
-
-  it('says that a version without a set has no program', async () =>
-  {
-    const published = await setUpHttp({ programs: null });
-
-    const error = getSpecError(await bring(published.context, { isConfirmed: true }));
-
-    expect(error.code).toBe('program-not-found');
-    expect(error.message).toContain('it is a library, or it was proved before the registry kept programs');
-  });
 });
 
 describe('the question before the first download', () =>
@@ -416,7 +409,7 @@ Allow it to run? [y/N]`);
       code: 'confirmation-required',
       message: `Nobody confirmed the run of code of @acme/http 1.2.0, because ${testCase.cause}. Nothing was changed.`,
       fix:
-        'Run the command again at a terminal and answer the question with y, or put --yes before the name of the package, as in `bell x --yes @acme/http`. An AI agent stops here and leaves the answer to its user.',
+        `Run the command again at a terminal and answer the question with y, or put --yes before the name of the package, as in \`${CONFIRMED_CALL}\`. An AI agent stops here and leaves the answer to its user.`,
     });
     expect(getSpecError(await bring(context)).code).toBe('confirmation-required');
     await expectNothingDownloaded(published);
@@ -494,7 +487,13 @@ describe('a program a Mac builds from its source', () =>
     const published = await setUpHttp({ host: SPEC_MAC_HOST, toolchains: [specListedMacBuild] });
     const person = buildSpecPerson('y');
     const context = { ...published.context, askPerson: person.askPerson };
-    const built: ReadyProgram = { name: HTTP, path: '/built/http', integrity: httpFile.integrity, origin: 'built' };
+    const built: ReadyProgram = {
+      name: HTTP,
+      path: '/built/http',
+      integrity: httpFile.integrity,
+      target: 'aarch64-darwin',
+      origin: 'built',
+    };
 
     vi.mocked(buildPublishedPrograms).mockImplementation(() =>
     {

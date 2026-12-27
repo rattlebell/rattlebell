@@ -3,6 +3,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProgramName } from '@rattlebell/contract/names';
 import type {
   BuildMode,
+  BuildOutcome,
   BuiltProgram,
   FunctionCounts,
   InstalledToolchain,
@@ -76,13 +77,6 @@ const formatSourceError = (error: SourceError): string =>
   return `  ${formatPackageDisplayName(error.crateName)}${placeText}: ${indentFurtherLines(error.message)}`;
 };
 
-type BuiltPrograms = {
-  // Below the work folder, the one of the root file first; none for a library without a program.
-  programs: BuiltProgram[];
-  // null where the compiler did not say them in a form bell knows.
-  functions: FunctionCounts | null;
-};
-
 // Builds the programs of the crates of the run, wherever they come from, and leaves them in the work folder. What a
 // person can do about a failure depends on whose sources they are, so the caller words it.
 export const buildPrograms = async (
@@ -96,7 +90,7 @@ export const buildPrograms = async (
     // What else helps where the build fails for another reason, as a sentence; null where nothing does.
     failedBuildFix: string | null;
   },
-): Promise<BellResult<BuiltPrograms>> =>
+): Promise<BellResult<Extract<BuildOutcome, { kind: 'built'; }>>> =>
 {
   const outcome = await params.proofSystem.buildProject({
     ...params.run,
@@ -129,10 +123,7 @@ ${outcome.value.errors.map(formatSourceError).join('\n')}`,
     case 'timed-out':
       throw new Error('A build without a timeout was stopped by one.');
     case 'built':
-      return {
-        success: true,
-        value: { programs: outcome.value.programs, functions: outcome.value.functionCounts },
-      };
+      return { success: true, value: outcome.value };
   }
 };
 
@@ -224,7 +215,7 @@ const buildInWorkFolder = async (params: {
   });
 
   return programs.success
-    ? { success: true, value: { programs: programs.value, functions: built.value.functions } }
+    ? { success: true, value: { programs: programs.value, functions: built.value.functionCounts } }
     : programs;
 };
 

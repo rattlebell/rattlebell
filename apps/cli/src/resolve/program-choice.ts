@@ -1,4 +1,4 @@
-import type { BellError } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 
 import { getRootProgramName } from '@rattlebell/contract/names';
@@ -8,35 +8,7 @@ type PackagePrograms = {
   programNames: ProgramName[];
 };
 
-type NamesToChooseFrom = [ProgramName, ...ProgramName[]];
-
-type ProgramChoiceChosen = {
-  kind: 'chosen';
-  name: ProgramName;
-};
-
-type ProgramChoiceNoProgram = {
-  kind: 'no-program';
-};
-
-type ProgramChoiceUnknownName = {
-  kind: 'unknown-name';
-  // As a person typed it.
-  wantedName: string;
-  programNames: NamesToChooseFrom;
-};
-
-// Nobody named one, and none is named like the package.
-type ProgramChoiceSeveral = {
-  kind: 'several';
-  programNames: NamesToChooseFrom;
-};
-
-export type ProgramChoice =
-  | ProgramChoiceChosen
-  | ProgramChoiceNoProgram
-  | ProgramChoiceUnknownName
-  | ProgramChoiceSeveral;
+export type ProgramNamesToChooseFrom = [ProgramName, ...ProgramName[]];
 
 // The program a command takes where nobody names one: the only one, or among several the one named like the package.
 // null where neither says which.
@@ -54,60 +26,47 @@ export const findDefaultProgramName = (programs: PackagePrograms): ProgramName |
   return programs.programNames.includes(packageProgramName) ? packageProgramName : null;
 };
 
-export const chooseProgram = (
-  params: PackagePrograms & {
-    // As a person typed it; null where nobody named one.
-    wantedName: string | null;
-  },
-): ProgramChoice =>
+export const chooseProgram = (params: {
+  packageName: PackageName;
+  programNames: ProgramNamesToChooseFrom;
+  // As a person typed it; null where nobody named one.
+  wantedName: string | null;
+  // The package in the message of an error, such as "@acme/http 1.2.0".
+  packageText: string;
+  // The call of the command that names the program.
+  formatCall: (programName: ProgramName) => string;
+  unknownNameCode: 'invalid-request' | 'program-not-found';
+}): BellResult<ProgramName> =>
 {
-  const [firstName, ...otherNames] = params.programNames;
-
-  if (firstName === undefined)
-  {
-    return { kind: 'no-program' };
-  }
-
-  const programNames: NamesToChooseFrom = [firstName, ...otherNames];
+  const namesText = params.programNames.join(', ');
+  const exampleText = `\`${params.formatCall(params.programNames[0])}\``;
 
   if (params.wantedName !== null)
   {
-    const wantedProgramName = programNames.find((name) => name === params.wantedName);
+    const wantedProgramName = params.programNames.find((name) => name === params.wantedName);
 
     return wantedProgramName === undefined
-      ? { kind: 'unknown-name', wantedName: params.wantedName, programNames: programNames }
-      : { kind: 'chosen', name: wantedProgramName };
+      ? {
+        success: false,
+        error: {
+          code: params.unknownNameCode,
+          message: `${params.packageText} has no program "${params.wantedName}". It has ${namesText}.`,
+          fix: `Name one of them, such as ${exampleText}.`,
+        },
+      }
+      : { success: true, value: wantedProgramName };
   }
 
   const defaultName = findDefaultProgramName(params);
 
   return defaultName === null
-    ? { kind: 'several', programNames: programNames }
-    : { kind: 'chosen', name: defaultName };
-};
-
-// The code of the error is a matter of the command.
-export const buildOpenChoiceTexts = (params: {
-  choice: ProgramChoiceUnknownName | ProgramChoiceSeveral;
-  packageText: string;
-  // The call of the command that names the program.
-  formatCall: (programName: ProgramName) => string;
-}): Pick<BellError, 'message' | 'fix'> =>
-{
-  const namesText = params.choice.programNames.join(', ');
-  const exampleText = `\`${params.formatCall(params.choice.programNames[0])}\``;
-
-  switch (params.choice.kind)
-  {
-    case 'unknown-name':
-      return {
-        message: `${params.packageText} has no program "${params.choice.wantedName}". It has ${namesText}.`,
-        fix: `Name one of them, such as ${exampleText}.`,
-      };
-    case 'several':
-      return {
+    ? {
+      success: false,
+      error: {
+        code: 'invalid-request',
         message: `${params.packageText} has several programs, and none is named like it: ${namesText}.`,
         fix: `Name the one to run, such as ${exampleText}.`,
-      };
-  }
+      },
+    }
+    : { success: true, value: defaultName };
 };

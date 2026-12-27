@@ -34,16 +34,18 @@ import type {
 } from './version-refusals.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
-import { toOneLine } from './foreign-text.ts';
 import { searchPublishedVersions } from './resolve.ts';
 import {
+  buildProjectlessContext,
   findCandidateRefusal,
   findCombinedVersionRefusal,
   findListedVersion,
-  formatLimitedList,
   formatRefusedVersion,
   formatReleaseAgeEnd,
+  formatVersionList,
   formatVersionRefusal,
+  formatYankedVersions,
+  formatYankNote,
   judgeHeldBackVersions,
   listPublishedVersions,
   projectlessRoot,
@@ -72,7 +74,18 @@ type PublishedPackageRequest = {
   now: Date;
 };
 
-const LISTED_VERSION_MAX_COUNT = 5;
+export const formatResolvedPackage = (resolved: ResolvedPackage): string =>
+{
+  return formatPackageVersionDisplayName(resolved.name, resolved.version.version);
+};
+
+// <name> or <name>@<version>, as a person types the package in a command; null names no version.
+export const formatPackageArgument = (name: PackageName, version: Version | null): string =>
+{
+  const packageText = formatPackageDisplayName(name);
+
+  return version === null ? packageText : `${packageText}@${version}`;
+};
 
 const getRequestedRange = (version: Version | null): Range =>
 {
@@ -123,11 +136,6 @@ const buildResolvedPackage = (
   };
 };
 
-const formatVersionList = (texts: string[]): string =>
-{
-  return formatLimitedList({ texts: texts, limit: LISTED_VERSION_MAX_COUNT, separator: ', ' });
-};
-
 const formatInfoCommand = (name: PackageName): string =>
 {
   return `\`bell info ${formatPackageDisplayName(name)}\``;
@@ -174,13 +182,8 @@ const buildNoReleaseError = (name: PackageName, published: PackageVersion[]): Be
     code: 'version-unsatisfied',
     message:
       `Every published version of ${packageText} is a prerelease, and bell takes a prerelease only where its version is named.`,
-    fix: `Name the version to take, such as ${packageText}@${newestPrerelease.version}.`,
+    fix: `Name the version to take, such as ${formatPackageArgument(name, newestPrerelease.version)}.`,
   };
-};
-
-const formatYank = (version: PackageVersion): string =>
-{
-  return version.yank === null ? '' : ` ("${toOneLine(version.yank.message)}")`;
 };
 
 // The first of them that is old enough.
@@ -200,14 +203,7 @@ const findFirstReleaseAgeEnd = (reasons: CandidateRefusal[]): ReleaseAgeWait | n
 // Behind "yanked": the message alone for the one version a person named, else each version with its own.
 const formatYanks = (versions: PackageVersion[], isVersionNamed: boolean): string =>
 {
-  if (isVersionNamed)
-  {
-    return versions.map(formatYank).join('');
-  }
-
-  const texts = sortVersionsNewestFirst(versions).map((version) => `${version.version}${formatYank(version)}`);
-
-  return `: ${formatVersionList(texts)}`;
+  return isVersionNamed ? versions.map(formatYankNote).join('') : `: ${formatYankedVersions(versions)}`;
 };
 
 // Behind "held back": the reason alone for the one version a person named, else each version with its own.
@@ -392,7 +388,7 @@ const loadNotTakenError = async (request: PublishedPackageRequest): Promise<Bell
       });
   }
 
-  const context: CandidateContext = { root: projectlessRoot, compiler: null, now: request.now, locked: null };
+  const context = buildProjectlessContext(request.now);
   const findRefusal = (version: PackageVersion): CandidateRefusal | null =>
   {
     return findCandidateRefusal({ context: context, name: request.name, version: version });

@@ -203,14 +203,10 @@ const downloadArchive = async (params: {
 }): Promise<BellResult<string>> =>
 {
   const assetName = buildCompilerProofKitReleaseAssetName(params.archive);
-  const answer = await params.effects.registry.fetchCompilerArchive(params.archive);
-
-  if (!answer.success)
-  {
-    return answer;
-  }
-
-  const stream = toArchiveStream({ response: answer.value, archiveText: `the archive ${assetName}` });
+  const stream = toArchiveStream({
+    answer: await params.effects.registry.fetchCompilerArchive(params.archive),
+    archiveText: `the archive ${assetName}`,
+  });
 
   if (!stream.success)
   {

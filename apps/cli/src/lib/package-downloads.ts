@@ -32,18 +32,11 @@ const fetchTarballIntoStore = async (params: {
   tarball: LockedRegistryVersion;
 }): Promise<BellResult<null>> =>
 {
-  const answer = await params.context.registry.fetchTarball({
-    name: params.tarball.name,
-    version: params.tarball.version,
-  });
-
-  if (!answer.success)
-  {
-    return answer;
-  }
-
   const archive = toArchiveStream({
-    response: answer.value,
+    answer: await params.context.registry.fetchTarball({
+      name: params.tarball.name,
+      version: params.tarball.version,
+    }),
     archiveText: `the tarball of ${formatPackageDisplayName(params.tarball.name)}@${params.tarball.version}`,
   });
 

@@ -10,7 +10,7 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { listProgramNames } from '@rattlebell/proof-system/proof-project';
 
 import { parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
-import { buildOpenChoiceTexts, chooseProgram } from '../resolve/program-choice.ts';
+import { chooseProgram } from '../resolve/program-choice.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { buildOpenedProject } from '../toolchain/project-build.ts';
 import { openBuildRun } from '../toolchain/project-run.ts';
@@ -43,26 +43,21 @@ const chooseProjectProgram = (params: {
 }): BellResult<ProgramName> =>
 {
   const packageText = formatPackageDisplayName(params.packageName);
-  const choice = chooseProgram(params);
+  const [firstName, ...otherNames] = params.programNames;
 
-  switch (choice.kind)
+  if (firstName === undefined)
   {
-    case 'chosen':
-      return { success: true, value: choice.name };
-    case 'no-program':
-      return { success: false, error: buildNoProgramError(packageText, params.variant) };
-    case 'unknown-name':
-    case 'several':
-    {
-      const texts = buildOpenChoiceTexts({
-        choice: choice,
-        packageText: packageText,
-        formatCall: (programName) => `bell ${toBuildCall('run', params.variant)} --bin ${programName}`,
-      });
-
-      return { success: false, error: { code: 'invalid-request', ...texts } };
-    }
+    return { success: false, error: buildNoProgramError(packageText, params.variant) };
   }
+
+  return chooseProgram({
+    packageName: params.packageName,
+    programNames: [firstName, ...otherNames],
+    wantedName: params.wantedName,
+    packageText: packageText,
+    formatCall: (programName) => `bell ${toBuildCall('run', params.variant)} --bin ${programName}`,
+    unknownNameCode: 'invalid-request',
+  });
 };
 
 export const runCommand: Command<'run', RunResult> = {

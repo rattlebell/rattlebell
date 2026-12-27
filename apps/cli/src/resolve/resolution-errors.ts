@@ -51,6 +51,7 @@ import type {
 } from './version-refusals.ts';
 
 import { formatAddCommand } from '../lib/dependency-lists.ts';
+import { formatNumber } from '../lib/format-number.ts';
 import {
   buildReleaseAgeExclusions,
   findCandidateRefusal,
@@ -63,7 +64,9 @@ import {
   formatRefusedVersions,
   formatReleaseAgeEnd,
   formatReleaseAgeExclusions,
+  formatVersionList,
   formatVersionRefusal,
+  formatYankedVersions,
   getHelpingList,
   judgeHeldBackVersions,
   listCandidateVersions,
@@ -80,12 +83,11 @@ export type ConflictContext = CandidateContext & {
 
 // How much of a conflict of combinations a text names, so it stays readable whatever the registry lists.
 const BLOCKED_PACKAGE_MAX_COUNT = 3;
-const LISTED_VERSION_MAX_COUNT = 5;
 
 // How many packages the error of a search that gave up names; those of the most conflicts stand first.
 const CONFLICTING_PACKAGE_MAX_COUNT = 10;
 
-const versionTryMaxCountText = new Intl.NumberFormat('en-US').format(VERSION_TRY_MAX_COUNT);
+const versionTryMaxCountText = formatNumber(VERSION_TRY_MAX_COUNT);
 
 type DisputedVersion = {
   version: Version;
@@ -415,7 +417,7 @@ const formatTakenFrom = (name: PackageName, youngVersions: YoungVersions): strin
   const otherTexts = youngVersions
     .filter((young) => young.name !== name)
     .map((young) => formatPackageVersionDisplayName(young.name, young.version));
-  const otherListText = formatLimitedList({ texts: otherTexts, limit: LISTED_VERSION_MAX_COUNT, separator: ', ' });
+  const otherListText = formatVersionList(otherTexts);
   const togetherText = otherTexts.length === 0
     ? ''
     : ` together with ${otherListText}, which ${otherTexts.length === 1 ? 'is' : 'are'} too young as well,`;
@@ -469,13 +471,7 @@ const buildReleaseAgeError = (params: {
 
   if (others.length > 0)
   {
-    const othersText = formatLimitedList({
-      texts: others.map(formatRefusedVersion),
-      limit: LISTED_VERSION_MAX_COUNT,
-      separator: ', ',
-    });
-
-    messageTexts.push(`Also held back: ${othersText}.`);
+    messageTexts.push(`Also held back: ${formatVersionList(others.map(formatRefusedVersion))}.`);
   }
 
   return {
@@ -485,13 +481,6 @@ const buildReleaseAgeError = (params: {
       ? `bell found no versions that fit together without the minimum release age either, so to wait or to add an entry to minimumReleaseAgeExclude may not be enough. Change the ranges on ${packageText}, or depend on other versions of the packages that ask for it; bell info ${packageText} lists its versions.`
       : formatReleaseAgeFix(params.youngVersions),
   };
-};
-
-const formatYankedVersions = (versions: PackageVersion[]): string =>
-{
-  return versions
-    .map((version) => version.yank === null ? version.version : `${version.version} ("${version.yank.message}")`)
-    .join(', ');
 };
 
 const buildYankedError = (params: {
@@ -1046,22 +1035,14 @@ const listDisputeClauses = (dependency: DisputedDependency): string[] =>
 
   if (excluded.length > 0)
   {
-    const versionsText = formatLimitedList({
-      texts: excluded.map((disputed) => disputed.version),
-      limit: LISTED_VERSION_MAX_COUNT,
-      separator: ', ',
-    });
+    const versionsText = formatVersionList(excluded.map((disputed) => disputed.version));
 
     clauses.push(`${formatKeepingOut(requirements)} ${packageText} ${versionsText}`);
   }
 
   if (refused.length > 0)
   {
-    const versionsText = formatLimitedList({
-      texts: refused.map(formatRefusedVersion),
-      limit: LISTED_VERSION_MAX_COUNT,
-      separator: ', ',
-    });
+    const versionsText = formatVersionList(refused.map(formatRefusedVersion));
 
     clauses.push(`${packageText} ${versionsText} ${refused.length === 1 ? 'is' : 'are'} held back`);
   }

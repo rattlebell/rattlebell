@@ -57,13 +57,13 @@ import {
   listHolderCombinations,
 } from './resolution-errors.ts';
 import {
+  buildProjectlessContext,
   findAcceptanceRefusal,
   findCandidateRefusal,
   findPlatformRefusal,
   isVersionWaived,
   listCandidateVersions,
   listPublishedVersions,
-  projectlessRoot,
 } from './version-refusals.ts';
 
 export type LoadDocument = (name: PackageName) => Promise<BellResult<PackageDocument>>;
@@ -149,24 +149,10 @@ type VersionSearchResolved = {
   passedOver: PassedOverPackage[];
 };
 
-type VersionSearchConflict = {
-  kind: 'conflict';
-  causes: SearchConflictCauses;
-};
-
-type VersionSearchGaveUp = {
-  kind: 'gave-up';
-  // The most frequent of the conflicts first.
-  conflictingNames: PackageName[];
-};
-
-// loadDocument failed.
-type VersionSearchAborted = {
-  kind: 'aborted';
-  error: BellError;
-};
-
-export type VersionSearch = VersionSearchResolved | VersionSearchConflict | VersionSearchGaveUp | VersionSearchAborted;
+// It aborts where loadDocument failed.
+export type VersionSearch =
+  | VersionSearchResolved
+  | Exclude<SearchOutcome<Decision, BellError>, { kind: 'resolved'; }>;
 
 type SearchContext = ConflictContext & {
   // The names no version of the registry may take: the project and its path dependencies.
@@ -947,10 +933,7 @@ export const searchPublishedVersions = async (params: {
   };
 
   return await searchVersions(buildSearchContext({
-    root: projectlessRoot,
-    compiler: null,
-    now: params.now,
-    locked: null,
+    ...buildProjectlessContext(params.now),
     released: new Set(),
     fixedNames: new Set(),
     fixedPaths: new Map(),

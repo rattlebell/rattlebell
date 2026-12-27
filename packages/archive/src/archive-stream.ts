@@ -2,14 +2,21 @@ import type { BellResult } from '@rattlebell/contract/errors';
 
 import { Readable } from 'node:stream';
 
-// The archive a registry response carries, as a stream; archiveText names the archive, such as "the toolchain of
-// Rattle <rattle> for <target>".
+// The file the registry client answered, as a stream; a failed answer stays as it is. archiveText names the file, such as
+// "the toolchain of Rattle <rattle> for <target>".
 export const toArchiveStream = (params: {
-  response: Response;
+  answer: BellResult<Response>;
   archiveText: string;
 }): BellResult<Readable> =>
 {
-  if (params.response.body === null)
+  if (!params.answer.success)
+  {
+    return params.answer;
+  }
+
+  const { body } = params.answer.value;
+
+  if (body === null)
   {
     return {
       success: false,
@@ -22,7 +29,7 @@ export const toArchiveStream = (params: {
     };
   }
 
-  const stream = Readable.fromWeb(params.response.body);
+  const stream = Readable.fromWeb(body);
 
   // A body that breaks off before the caller reads emits its error to nobody, and an error event without a listener ends
   // the process. The stream still answers the error to its reader.

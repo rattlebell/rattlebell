@@ -18,15 +18,8 @@ const loadPublicArchive = async (
   archive: ListedCompilerArchive,
 ): Promise<RegistryObjectLoad> =>
 {
-  const answered = await registryClient.fetchCompilerArchive(archive);
-
-  if (!answered.success)
-  {
-    return { success: false, error: answered.error.message };
-  }
-
   const stream = toArchiveStream({
-    response: answered.value,
+    answer: await registryClient.fetchCompilerArchive(archive),
     archiveText: `the archive of the ${compilerArchiveNames[archive.kind]}`,
   });
 

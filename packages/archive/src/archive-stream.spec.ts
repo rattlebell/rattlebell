@@ -3,15 +3,33 @@ import { setImmediate } from 'node:timers/promises';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import type { BellResult } from '@rattlebell/contract/errors';
+import type { Readable } from 'node:stream';
+
 import { toArchiveStream } from './archive-stream.ts';
+
+const streamResponse = (response: Response): BellResult<Readable> =>
+{
+  return toArchiveStream({ answer: { success: true, value: response }, archiveText: 'the spec archive' });
+};
 
 describe('toArchiveStream', () =>
 {
   it('answers a stream of the bytes of the body', async () =>
   {
-    const stream = toArchiveStream({ response: new Response('archive bytes'), archiveText: 'the spec archive' });
+    const stream = streamResponse(new Response('archive bytes'));
 
     expect(stream.success ? (await buffer(stream.value)).toString('utf8') : null).toBe('archive bytes');
+  });
+
+  it('passes on a failed answer as it is', () =>
+  {
+    const answer: BellResult<Response> = {
+      success: false,
+      error: { code: 'toolchain-unavailable', message: 'The archive is closed.', fix: 'Try again later.' },
+    };
+
+    expect(toArchiveStream({ answer: answer, archiveText: 'the spec archive' })).toEqual(answer);
   });
 
   it('keeps the error of a body that breaks off before the read for the reader, with no uncaught exception', async () =>
@@ -22,7 +40,7 @@ describe('toArchiveStream', () =>
         controller.error(new Error('connection reset'));
       },
     });
-    const stream = toArchiveStream({ response: new Response(body), archiveText: 'the spec archive' });
+    const stream = streamResponse(new Response(body));
 
     if (!stream.success)
     {
@@ -41,7 +59,7 @@ describe('toArchiveStream', () =>
 
   it('answers internal for a response without a body, naming the archive', () =>
   {
-    const stream = toArchiveStream({ response: new Response(null), archiveText: 'the spec archive' });
+    const stream = streamResponse(new Response(null));
 
     expect(stream).toEqual({
       success: false,

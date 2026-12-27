@@ -8,10 +8,12 @@ import { compilerTargetTexts } from '@rattlebell/contract/compilers';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { UPDATE_FIX } from '@rattlebell/contract/site';
 
+import type { ProgramNamesToChooseFrom } from './program-choice.ts';
 import type { ResolvedPackage } from './published-package.ts';
 
 import { toOneLine } from './foreign-text.ts';
-import { buildOpenChoiceTexts, chooseProgram } from './program-choice.ts';
+import { chooseProgram } from './program-choice.ts';
+import { formatResolvedPackage } from './published-package.ts';
 
 type ProgramMachineRuns = {
   kind: 'runs';
@@ -37,7 +39,6 @@ type ProgramSupplyProved = {
 type ProgramSupplyBuilt = {
   kind: 'built';
   name: ProgramName;
-  target: typeof BUILT_TARGET;
 };
 
 // Where this machine gets a program from: the file the proof ended with, or a build from the source.
@@ -48,15 +49,11 @@ export type ReadyProgram = {
   name: ProgramName;
   path: string;
   integrity: Integrity;
+  target: CompilerTarget;
   origin: ProgramSupply['kind'];
 };
 
 type WithheldProgram = Extract<ListedProgram, { state: 'withheld'; }>;
-
-const formatPackage = (resolved: ResolvedPackage): string =>
-{
-  return formatPackageVersionDisplayName(resolved.name, resolved.version.version);
-};
 
 const buildNoProgramError = (resolved: ResolvedPackage): BellError =>
 {
@@ -67,7 +64,7 @@ const buildNoProgramError = (resolved: ResolvedPackage): BellError =>
   {
     return {
       code: 'program-not-found',
-      message: `The registry lists no program of ${formatPackage(resolved)} that this bell knows.`,
+      message: `The registry lists no program of ${formatResolvedPackage(resolved)} that this bell knows.`,
       fix: UPDATE_FIX,
     };
   }
@@ -75,63 +72,47 @@ const buildNoProgramError = (resolved: ResolvedPackage): BellError =>
   return {
     code: 'program-not-found',
     message: `The registry lists no program of ${
-      formatPackage(resolved)
+      formatResolvedPackage(resolved)
     }: it is a library, or it was proved before the registry kept programs.`,
     fix:
       `Use a library in a project, with \`bell add ${packageText}\`. For a program, name another version, or try later: a new version, or a new check of this one, can bring it. \`bell info ${packageText}\` lists the versions.`,
   };
 };
 
-// Each name once, the withheld programs too; never empty.
-export const listPublishedProgramNames = (resolved: ResolvedPackage): BellResult<ProgramName[]> =>
+// Each name once, the withheld programs too.
+export const listPublishedProgramNames = (resolved: ResolvedPackage): BellResult<ProgramNamesToChooseFrom> =>
 {
   const names = new Set(resolved.programSet?.programs.map((program) => program.name));
+  const [firstName, ...otherNames] = names;
 
-  return names.size === 0
+  return firstName === undefined
     ? { success: false, error: buildNoProgramError(resolved) }
-    : { success: true, value: [...names] };
+    : { success: true, value: [firstName, ...otherNames] };
 };
 
 export const choosePublishedProgram = (params: {
   resolved: ResolvedPackage;
-  // Of listPublishedProgramNames.
-  programNames: ProgramName[];
   // As a person typed it; null where nobody named one.
   wantedName: string | null;
-  // The command that takes the program, such as `bell x`.
-  commandText: string;
+  // The call of the command that names the program, at the version its caller named.
+  formatCall: (programName: ProgramName) => string;
 }): BellResult<ProgramName> =>
 {
-  const choice = chooseProgram({
-    packageName: params.resolved.name,
-    programNames: params.programNames,
-    wantedName: params.wantedName,
-  });
+  const programNames = listPublishedProgramNames(params.resolved);
 
-  switch (choice.kind)
+  if (!programNames.success)
   {
-    case 'chosen':
-      return { success: true, value: choice.name };
-    case 'no-program':
-      return { success: false, error: buildNoProgramError(params.resolved) };
-    case 'unknown-name':
-    case 'several':
-    {
-      const texts = buildOpenChoiceTexts({
-        choice: choice,
-        packageText: formatPackage(params.resolved),
-        formatCall: (programName) =>
-        {
-          return `${params.commandText} --bin ${programName} ${formatPackageDisplayName(params.resolved.name)}`;
-        },
-      });
-
-      return {
-        success: false,
-        error: { code: choice.kind === 'several' ? 'invalid-request' : 'program-not-found', ...texts },
-      };
-    }
+    return programNames;
   }
+
+  return chooseProgram({
+    packageName: params.resolved.name,
+    programNames: programNames.value,
+    wantedName: params.wantedName,
+    packageText: formatResolvedPackage(params.resolved),
+    formatCall: params.formatCall,
+    unknownNameCode: 'program-not-found',
+  });
 };
 
 const formatBuildFix = (sourceUrl: string): string =>
@@ -234,48 +215,58 @@ const buildWithheldError = (params: {
   }
 };
 
-const findSupplyForMachine = (params: {
-  // Of every target.
-  entries: ListedProgram[];
-  name: ProgramName;
-  machineTarget: CompilerTarget;
-  programText: string;
-  sourceUrl: string;
-}): BellResult<ProgramSupply> =>
+const listWithheldPrograms = (entries: ListedProgram[]): WithheldProgram[] =>
 {
-  const refuseWithheld = (cause: WithheldProgram['cause']): BellResult<ProgramSupply> =>
-  {
-    return {
-      success: false,
-      error: buildWithheldError({ programText: params.programText, cause: cause, sourceUrl: params.sourceUrl }),
-    };
-  };
-  const withheld = params.entries.filter((entry) => entry.state === 'withheld');
-  const blocked = withheld.find((entry) => entry.cause?.kind === 'blocked');
+  return entries.filter((entry) => entry.state === 'withheld');
+};
+
+// The targets bell can name to a person: those whose file is served, and the one this machine builds for.
+const listAvailableTargets = (entries: ListedProgram[], machineTarget: CompilerTarget | null): CompilerTarget[] =>
+{
+  const withheld = listWithheldPrograms(entries);
 
   // A block speaks of the program and not of the file for one target.
-  if (blocked !== undefined)
+  if (withheld.some((entry) => entry.cause?.kind === 'blocked'))
   {
-    return refuseWithheld(blocked.cause);
+    return [];
   }
 
-  const own = params.entries.find((entry) => entry.target === params.machineTarget);
-
-  if (own?.state === 'served')
-  {
-    return { success: true, value: { kind: 'proved', program: own } };
-  }
-
-  if (params.machineTarget !== BUILT_TARGET)
-  {
-    return refuseWithheld(own?.cause ?? null);
-  }
-
+  const servedTargets = entries.filter((entry) => entry.state === 'served').map((entry) => entry.target);
   // Every known cause but a block is about passing a file on, which a build from the source does not do. An unknown one
   // may be a block of a newer registry.
-  return withheld.some((entry) => entry.cause === null)
-    ? refuseWithheld(null)
-    : { success: true, value: { kind: 'built', name: params.name, target: BUILT_TARGET } };
+  const isBuiltHere = machineTarget === BUILT_TARGET && withheld.every((entry) => entry.cause !== null);
+  const builtTargets: CompilerTarget[] = isBuiltHere ? [BUILT_TARGET] : [];
+
+  return [...new Set([...servedTargets, ...builtTargets])];
+};
+
+// Why a program without an available target has none: what speaks of the whole program first, then what a person asked
+// for, by its target or by the machine.
+const findDecidingCause = (params: {
+  entries: ListedProgram[];
+  wantedTarget: string | null;
+  machineTarget: CompilerTarget | null;
+}): WithheldProgram['cause'] =>
+{
+  const withheld = listWithheldPrograms(params.entries);
+  const blocked = withheld.find((entry) => entry.cause?.kind === 'blocked');
+
+  if (blocked !== undefined)
+  {
+    return blocked.cause;
+  }
+
+  // An unknown cause alone keeps such a machine from a build.
+  if (params.machineTarget === BUILT_TARGET)
+  {
+    return null;
+  }
+
+  const asked = withheld.find((entry) => entry.target === params.wantedTarget)
+    ?? withheld.find((entry) => entry.target === params.machineTarget)
+    ?? withheld[0];
+
+  return asked?.cause ?? null;
 };
 
 // Refuses whatever can be refused before a file is downloaded.
@@ -292,7 +283,7 @@ export const findProgramSupply = (params: {
   commandText: string;
 }): BellResult<ProgramSupply> =>
 {
-  const packageText = formatPackage(params.resolved);
+  const packageText = formatResolvedPackage(params.resolved);
   const programText = `the program ${params.name} of ${packageText}`;
   const entries = (params.resolved.programSet?.programs ?? []).filter((program) => program.name === params.name);
 
@@ -301,11 +292,27 @@ export const findProgramSupply = (params: {
     throw new Error(`The program set of ${packageText} holds no program ${params.name}.`);
   }
 
-  const builtTargets: CompilerTarget[] = params.machine.kind === 'runs' && params.machine.target === BUILT_TARGET
-    ? [BUILT_TARGET]
-    : [];
-  const targets = [...new Set([...entries.map((entry) => entry.target), ...builtTargets])];
-  const wantedTarget = targets.find((target) => target === params.wantedTarget) ?? null;
+  const refuseWithheld = (cause: WithheldProgram['cause']): BellResult<ProgramSupply> =>
+  {
+    return {
+      success: false,
+      error: buildWithheldError({ programText: programText, cause: cause, sourceUrl: params.sourceUrl }),
+    };
+  };
+  const machineTarget = params.machine.kind === 'runs' ? params.machine.target : null;
+  const targets = listAvailableTargets(entries, machineTarget);
+
+  // No target and no other machine helps then, so the cause comes before both.
+  if (targets.length === 0)
+  {
+    return refuseWithheld(
+      findDecidingCause({ entries: entries, wantedTarget: params.wantedTarget, machineTarget: machineTarget }),
+    );
+  }
+
+  // A target whose file is withheld is known too: its refusal below says more than that there is none.
+  const wantedTarget = [...targets, ...entries.map((entry) => entry.target)]
+    .find((target) => target === params.wantedTarget) ?? null;
 
   if (params.wantedTarget !== null && wantedTarget === null)
   {
@@ -332,38 +339,43 @@ export const findProgramSupply = (params: {
     };
   }
 
-  if (!targets.includes(params.machine.target))
+  const ownTarget = params.machine.target;
+  const own = entries.find((entry) => entry.target === ownTarget);
+
+  if (own === undefined && !targets.includes(ownTarget))
   {
     return {
       success: false,
       error: buildMachineTargetMissingError({
         packageText: packageText,
         name: params.name,
-        machineTarget: params.machine.target,
+        machineTarget: ownTarget,
         targets: targets,
         sourceUrl: params.sourceUrl,
       }),
     };
   }
 
-  if (wantedTarget !== null && wantedTarget !== params.machine.target)
+  if (wantedTarget !== null && wantedTarget !== ownTarget)
   {
     return {
       success: false,
       error: buildOtherTargetError({
         programText: programText,
         wantedTarget: wantedTarget,
-        machineTarget: params.machine.target,
+        machineTarget: ownTarget,
         sourceUrl: params.sourceUrl,
       }),
     };
   }
 
-  return findSupplyForMachine({
-    entries: entries,
-    name: params.name,
-    machineTarget: params.machine.target,
-    programText: programText,
-    sourceUrl: params.sourceUrl,
-  });
+  if (own?.state === 'served')
+  {
+    return { success: true, value: { kind: 'proved', program: own } };
+  }
+
+  // An available target without a file is the one this machine builds for.
+  return targets.includes(ownTarget)
+    ? { success: true, value: { kind: 'built', name: params.name } }
+    : refuseWithheld(own?.cause ?? null);
 };

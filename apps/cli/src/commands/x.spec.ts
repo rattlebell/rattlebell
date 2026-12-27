@@ -187,6 +187,15 @@ describe('bell x', () =>
       },
     },
     {
+      title: 'the same programs of a version the call names, which the fix keeps',
+      xArguments: ['--yes', 'acme__http@1.2.0'],
+      error: {
+        code: 'invalid-request',
+        message: '@acme/http 1.2.0 has several programs, and none is named like it: migrate, serve.',
+        fix: 'Name the one to run, such as `bell x --bin migrate @acme/http@1.2.0`.',
+      },
+    },
+    {
       title: 'a name no program has',
       xArguments: ['--yes', '--bin', 'server', 'acme__http'],
       error: {
@@ -220,13 +229,30 @@ describe('bell x', () =>
     expect(listSpecFileRequests(published.registry)).toEqual([]);
   });
 
-  it('downloads and starts nothing under --json while nobody agreed to the version', async () =>
+  it.each([
+    { xArguments: ['acme__http'], confirmedCall: 'bell x --yes @acme/http' },
+    { xArguments: ['acme__http@1.2.0', 'notes.txt'], confirmedCall: 'bell x --yes @acme/http@1.2.0' },
+    { xArguments: ['--bin', 'migrate', 'acme__http'], confirmedCall: 'bell x --yes --bin migrate @acme/http' },
+    {
+      xArguments: ['--bin', 'migrate', 'acme__http@1.2.0'],
+      confirmedCall: 'bell x --yes --bin migrate @acme/http@1.2.0',
+    },
+  ])('downloads and starts nothing under --json while nobody agreed, and names $confirmedCall', async (testCase) =>
   {
-    const published = await setUpFiles([buildScriptFile('http', 'echo http')]);
+    const published = await setUpFiles([
+      buildScriptFile('http', 'echo http'),
+      buildScriptFile('migrate', 'echo migrate'),
+    ]);
 
-    const run = await runJsonX(published.context, ['acme__http']);
+    const run = await runJsonX(published.context, testCase.xArguments);
 
-    expect(run.document).toMatchObject({ ok: false, error: { code: 'confirmation-required' } });
+    expect(run.document).toMatchObject({
+      ok: false,
+      error: {
+        code: 'confirmation-required',
+        fix: expect.stringContaining(`as in \`${testCase.confirmedCall}\`.`) as string,
+      },
+    });
     expect(run.programLines).toEqual([]);
     expect(listSpecFileRequests(published.registry)).toEqual([]);
   });

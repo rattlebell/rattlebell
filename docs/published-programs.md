@@ -70,7 +70,7 @@ The files stand in `<RATTLEBELL_HOME>/programs/`, by default `~/.rattlebell/prog
 
 The registry serves programs for `x86_64-linux`, which run on x86-64 Linux on a processor with AVX2. `bell x` never uses Docker.
 
-- **On x86-64 Linux without AVX2, on Linux on any other processor, on a Mac with an Intel processor, and on Windows**, it ends with `host-unsupported` before the question and before any download of a file, and its fix links the source. To run the program there, [build it](/docs/building) from that source. Such a program is not the proved file.
+- **On x86-64 Linux without AVX2, on Linux on any other processor, on a Mac with an Intel processor, and on Windows**, it ends with `host-unsupported` before the question and before any download of a file, and its fix links the source. A program [without a file for any target](#when-there-is-no-file) ends with that reason instead. To run the program there, [build it](/docs/building) from that source. Such a program is not the proved file.
 - **On a Mac with Apple silicon**, `bell x` builds the program from its source with a [toolchain for a Mac](/docs/toolchains#toolchains-for-a-mac), and `--target aarch64-darwin` names the same. **Such a program is tested, not proved**, and `bell` says so in the question and on each run. It needs what [a native build](/docs/building#build-natively-on-a-mac) needs. Where no release has a toolchain for a Mac, it ends with `toolchain-not-found` before the question. It builds anew on each run.
 
 ## When there is no file
@@ -83,7 +83,9 @@ Only a program with a file can run. Otherwise `bell x` ends with `program-not-fo
 - **The registry took the file back.** The message says why. A Mac with Apple silicon does not build such a program either.
 - **The registry does not hold the file**, such as one that was too large to keep.
 - **This `bell` does not know the reason.** A newer registry can withhold a file for a cause this version of `bell` cannot name. The fix is a newer `bell`. A Mac with Apple silicon does not build such a program either.
-- **There is no program for the target you named.** The message lists the targets that exist.
-- **There is no program for this machine.** The machine could run a program for its target, and the version has none for it. The message lists the targets that exist, and the fix links the source.
+- **There is no program for the target you named.** The message lists the targets that have one: those the registry serves a file for, and `aarch64-darwin` on a Mac that would build the program.
+- **There is no program for this machine.** The machine could run a program for its target, and the version has none for it. The message lists the targets that have one, and the fix links the source.
+
+Where no target has a program, `bell x` names the reason the registry gives, whatever `--target` says and whatever machine it runs on.
 
 A file the registry lists and cannot send at the moment is `program-unavailable`: try again later.
