@@ -268,7 +268,7 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
     route: params.prepared.route,
     toolchain: params.prepared.toolchain,
     project: project.value,
-    installToolchain: installBuildToolchain,
+    loadToolchain: installBuildToolchain,
   });
 
   if (!compilerRun.success)

@@ -12,6 +12,8 @@ import {
 } from '@rattlebell/contract/names';
 import { RATTLE_MANIFEST_FILE_NAME } from '@rattlebell/contract/rattle-manifest';
 
+import { listProgramErrors } from '../proof-project.ts';
+
 type ToolProjectFile = {
   // Relative to the folder of the project, with forward slashes.
   relativePath: string;
@@ -31,7 +33,7 @@ export type ToolProject = {
   rootCrate: ProofCrate;
   programs: ToolProgram[];
   // Of the project as it was handed in, for listProjectErrors.
-  programFaults: string[];
+  programErrors: SourceError[];
   // The program a proof puts above a root that is a library without a program; null for every other project.
   generatedProgramName: PackageName | null;
   generatedFiles: ToolProjectFile[];
@@ -129,7 +131,7 @@ export const buildToolProject = (project: ProofProject): ToolProject =>
     crates: project.crates,
     rootCrate: rootCrate,
     programs: programs,
-    programFaults: project.programs.faults,
+    programErrors: listProgramErrors(rootCrate.name, project.programs),
     generatedProgramName: null,
     generatedFiles: [buildManifestFile(rootCrate, [...project.crates, ...programs.map((program) => program.crate)])],
     isSourcePath: isCrateSourcePath,
@@ -291,11 +293,6 @@ export const listProjectErrors = (params: {
   const programNames = params.toolProject.crates
     .filter((crate) => crate.kind === 'program')
     .map((crate) => crate.name);
-  const programErrors = params.toolProject.programFaults.map((fault) =>
-  {
-    return { crateName: params.toolProject.rootCrate.name, message: fault, place: null };
-  });
-
   const crateErrors = params.toolProject.crates.flatMap((crate) =>
   {
     const dependencyFaults = crate.dependencyNames
@@ -311,7 +308,7 @@ export const listProjectErrors = (params: {
     });
   });
 
-  return [...crateErrors, ...programErrors];
+  return [...crateErrors, ...params.toolProject.programErrors];
 };
 
 // The package of the project that answers for a crate the tool names: the root for each of its programs and for the

@@ -1,7 +1,7 @@
 import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 
-import type { PackagePrograms, ProofCrate, ProofProject } from './proof-system.ts';
+import type { PackagePrograms, ProofCrate, ProofProject, SourceError } from './proof-system.ts';
 
 import { PACKAGE_PROGRAM_MAX_COUNT } from '@rattlebell/contract/limits';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
@@ -66,47 +66,93 @@ const buildProofCrate = (proofPackage: ProofPackage): ProofCrate =>
   };
 };
 
-// The programs of the root, with a fault for more than a package may have, the root itself counted where it is one, and
-// for one that bears the name of that root program.
-const checkPrograms = (rootCrate: ProofCrate, programs: PackagePrograms): PackagePrograms =>
+// The programs of a package, with a fault for more than it may have, the one of its root file counted, and for one that
+// bears the name of that root program.
+const checkPrograms = (params: {
+  // null for a library.
+  rootProgramName: ProgramName | null;
+  rootFilePath: string;
+  programs: PackagePrograms;
+}): PackagePrograms =>
 {
-  const programCount = programs.found.length + (rootCrate.kind === 'program' ? 1 : 0);
+  const programCount = params.programs.found.length + (params.rootProgramName === null ? 0 : 1);
 
   if (programCount > PACKAGE_PROGRAM_MAX_COUNT)
   {
     return {
       found: [],
       faults: [
-        ...programs.faults,
+        ...params.programs.faults,
         `the package has ${programCount} programs, and at most ${PACKAGE_PROGRAM_MAX_COUNT} are allowed`,
       ],
     };
   }
 
-  const rootProgramName = getRootProgramName(rootCrate.name);
-  const namesake = programs.found.find((program) => program.name === rootProgramName);
+  const namesake = params.programs.found.find((program) => program.name === params.rootProgramName);
 
-  if (rootCrate.kind === 'library' || namesake === undefined)
+  if (namesake === undefined)
   {
-    return programs;
+    return params.programs;
   }
 
   return {
-    ...programs,
+    ...params.programs,
     faults: [
-      ...programs.faults,
-      `${rootCrate.rootFilePath} and ${namesake.folderPath} are both the program ${rootProgramName}, and each needs a name of its own`,
+      ...params.programs.faults,
+      `${params.rootFilePath} and ${namesake.folderPath} are both the program ${params.rootProgramName}, and each needs a name of its own`,
     ],
   };
+};
+
+const joinProgramNames = (rootProgramName: ProgramName | null, programs: PackagePrograms): ProgramName[] =>
+{
+  const names = programs.found.map((program) => program.name);
+
+  return rootProgramName === null ? names : [rootProgramName, ...names];
+};
+
+type NamedPackagePrograms = {
+  // Every program, the one of the root file first.
+  programNames: ProgramName[];
+  // Those below bins/, with every fault a build of the package ends with.
+  programs: PackagePrograms;
+};
+
+// What the programs of a package are called, as a build of it would find them, without the packages it depends on.
+export const namePackagePrograms = (params: {
+  manifest: Pick<ProofPackage['manifest'], 'name' | 'root'>;
+  // As loadPackagePrograms of package-programs.ts reads them.
+  programs: PackagePrograms;
+}): NamedPackagePrograms =>
+{
+  const rootProgramName = getCrateKind(params.manifest.root) === 'program'
+    ? getRootProgramName(params.manifest.name)
+    : null;
+  const programs = checkPrograms({
+    rootProgramName: rootProgramName,
+    rootFilePath: params.manifest.root,
+    programs: params.programs,
+  });
+
+  return { programNames: joinProgramNames(rootProgramName, programs), programs: programs };
+};
+
+// The faults of the programs below bins/ as errors of the root, which name no place in a file.
+export const listProgramErrors = (rootName: PackageName, programs: PackagePrograms): SourceError[] =>
+{
+  return programs.faults.map((fault) =>
+  {
+    return { crateName: rootName, message: fault, place: null };
+  });
 };
 
 // Each program of the root, the one of its root file first.
 export const listProgramNames = (project: ProofProject): ProgramName[] =>
 {
   const rootCrate = project.crates.at(-1);
-  const rootProgramNames = rootCrate?.kind === 'program' ? [getRootProgramName(rootCrate.name)] : [];
+  const rootProgramName = rootCrate?.kind === 'program' ? getRootProgramName(rootCrate.name) : null;
 
-  return [...rootProgramNames, ...project.programs.found.map((program) => program.name)];
+  return joinProgramNames(rootProgramName, project.programs);
 };
 
 // Orders the packages below the root, each after those it depends on. The packages hold the root and everything below
@@ -122,9 +168,10 @@ export const buildProofProject = (params: {
   {
     return [proofPackage.manifest.name, buildProofCrate(proofPackage)] as const;
   }));
+  const rootPackage = params.packages.find((proofPackage) => proofPackage.manifest.name === params.rootName);
   const rootCrate = cratesByName.get(params.rootName);
 
-  if (rootCrate === undefined)
+  if (rootPackage === undefined || rootCrate === undefined)
   {
     throw new Error(`The packages of the project do not hold its root ${params.rootName}.`);
   }
@@ -185,8 +232,7 @@ export const buildProofProject = (params: {
     return { kind: 'package-unreached', name: unreachedName };
   }
 
-  return {
-    kind: 'built',
-    project: { crates: [...orderedCrates.values()], programs: checkPrograms(rootCrate, params.programs) },
-  };
+  const { programs } = namePackagePrograms({ manifest: rootPackage.manifest, programs: params.programs });
+
+  return { kind: 'built', project: { crates: [...orderedCrates.values()], programs: programs } };
 };

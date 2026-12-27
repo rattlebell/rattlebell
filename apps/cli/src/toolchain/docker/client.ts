@@ -1,6 +1,7 @@
 import type {
   ChildProcessEnd,
   ChildProcessLineReporter,
+  ChildProcessOutcome,
   ChildProcessTimeout,
 } from '@rattlebell/child-process/child-process';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
@@ -15,6 +16,7 @@ import { loadRealPath } from '../../lib/file-system.ts';
 import {
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
+  imageProbeOutcomeToError,
   isExecFormatErrorLine,
   isForcedClientExitLine,
 } from './faults.ts';
@@ -30,28 +32,43 @@ const dockerOpeningTimeout: ChildProcessTimeout = { afterMs: 30_000, graceMs: 10
 // of the run it follows by much.
 const containerRemovalTimeout: ChildProcessTimeout = { afterMs: 20_000, graceMs: 1000 };
 
-// Null when `docker` is on the PATH and its engine answers.
-export const findDockerFault = async (params: {
+type DockerProbe = {
   commandText: CompilerCommandText;
   platform: string;
   folderPath: string;
   env: Record<string, string>;
   timeoutMs: number;
-}): Promise<BellError | null> =>
+};
+
+const probeDocker = (probe: DockerProbe, dockerArguments: string[]): Promise<ChildProcessOutcome> =>
 {
-  const outcome = await runChildProcess({
-    command: ['docker', 'version', '--format', '{{.Server.Version}}'],
-    folderPath: params.folderPath,
-    env: params.env,
+  return runChildProcess({
+    command: ['docker', ...dockerArguments],
+    folderPath: probe.folderPath,
+    env: probe.env,
     onLine: () =>
     {
       // The probe answers only through its exit code.
     },
-    timeout: { afterMs: params.timeoutMs, graceMs: 1000 },
+    timeout: { afterMs: probe.timeoutMs, graceMs: 1000 },
   });
+};
 
+// Null when `docker` is on the PATH and its engine answers.
+export const findDockerFault = async (params: DockerProbe): Promise<BellError | null> =>
+{
   return dockerProbeOutcomeToError({
-    outcome: outcome,
+    outcome: await probeDocker(params, ['version', '--format', '{{.Server.Version}}']),
+    commandText: params.commandText,
+    platform: params.platform,
+  });
+};
+
+// Null when the image is on the machine. It asks an engine that answered findDockerFault before.
+export const findMissingImageFault = async (params: DockerProbe & { image: string; }): Promise<BellError | null> =>
+{
+  return imageProbeOutcomeToError({
+    outcome: await probeDocker(params, ['image', 'inspect', '--format', '{{.Id}}', params.image]),
     commandText: params.commandText,
     platform: params.platform,
   });

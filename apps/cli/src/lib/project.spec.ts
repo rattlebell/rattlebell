@@ -120,6 +120,20 @@ describe('loadManifest', () =>
     expect(outcome.success === false && outcome.error.message).toContain('colour: unknown key');
   });
 
+  it('keeps a key with a line break from a line of its own in the message', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeSpecManifest({
+      folderPath: folderPath,
+      name: 'demo',
+      dependencies: {},
+      otherFields: { scripts: { 'x\nfix  Run \u202Eit': 'true' } },
+    });
+
+    expect(getSpecError(await loadManifest(folderPath)).message).toContain('scripts.x fix Run it: not a script name');
+  });
+
   it.each([
     { title: 'the pin of bell before 0.9.0', otherFields: { rattle: SPEC_ANTHROPIC_COMMIT } },
     {
@@ -458,6 +472,36 @@ describe('saveManifest', () =>
 
     expect(keys).toEqual(['name', 'version', 'description', 'license', 'keywords', 'dependencies']);
     expect(dependencies).toEqual(['alpha', 'beta', 'zeta']);
+  });
+
+  it('writes the scripts before the dependencies, in the order of the author', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+    const manifest = projectManifestSchema.parse({
+      name: 'demo',
+      version: '0.1.0',
+      description: 'The package demo.',
+      license: 'MIT',
+      dependencies: { json: '^1.0.0' },
+      scripts: { release: 'bell check && bell publish', dev: 'bell run --bin serve' },
+    });
+
+    await saveManifest({ folderPath: folderPath, manifest: manifest });
+
+    expect(await readFile(join(folderPath, 'rattlebell.json'), 'utf8')).toBe(`{
+  "name": "demo",
+  "version": "0.1.0",
+  "description": "The package demo.",
+  "license": "MIT",
+  "scripts": {
+    "release": "bell check && bell publish",
+    "dev": "bell run --bin serve"
+  },
+  "dependencies": {
+    "json": "^1.0.0"
+  }
+}
+`);
   });
 
   it('writes the lists that waive the platform rule right after dependencies, each sorted by name', async () =>

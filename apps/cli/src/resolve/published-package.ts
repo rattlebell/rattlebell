@@ -8,7 +8,7 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { collectResults } from '@rattlebell/contract/errors';
 import {
-  findPackageEntry,
+  findOwnEntry,
   formatPackageDisplayName,
   formatPackageVersionDisplayName,
   listPackageNames,
@@ -112,7 +112,7 @@ export const isSameCombination = (
 ): boolean =>
 {
   return listPackageNames(combination).length === dependencies.length
-    && dependencies.every((dependency) => findPackageEntry(combination, dependency.name) === dependency.version);
+    && dependencies.every((dependency) => findOwnEntry(combination, dependency.name) === dependency.version);
 };
 
 const buildResolvedPackage = (
@@ -315,7 +315,7 @@ const listHeldBackBelow = (params: {
   {
     const combinedVersions = params.combinations.flatMap((combination) =>
     {
-      const version = findPackageEntry(combination, document.name);
+      const version = findOwnEntry(combination, document.name);
 
       return version === null ? [] : [version];
     });

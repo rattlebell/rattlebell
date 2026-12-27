@@ -65,7 +65,7 @@ One line the tool of the toolchain, its compiler, or its prover printed for a pe
 
 ### program-output
 
-One line the program of `bell run` or `bell x` wrote, with `stdout` or `stderr` as the `stream` it wrote it to. Without `--json` the program writes to your streams itself, and `bell` reports none of its lines. See [Running](/docs/running) and [Published programs](/docs/published-programs).
+One line the program of `bell run` or `bell x`, or the script of `bell run`, wrote, with `stdout` or `stderr` as the `stream` it wrote it to. Without `--json` the program or the script writes to your streams itself, and `bell` reports none of its lines. See [Running](/docs/running) and [Published programs](/docs/published-programs).
 
 ```json
 { "kind": "program-output", "stream": "stdout", "line": "a line the program wrote" }
@@ -253,7 +253,7 @@ Each entry of `toolchains` in the result of `bell toolchain ls` holds the `pin`,
 The result of `bell build` holds:
 
 - `programs`: each program of the project with its `name` and its `outputPath`, the path of its file; empty for a library without a program.
-- `outputPath`: the path of the program `bell run` starts [without `--bin`](/docs/running#several-programs). It is `null` where `bell run` would ask for a name, and where the project has no program.
+- `outputPath`: the path of the program `bell run` starts [without a name and without `--bin`](/docs/running#several-programs). It is `null` where `bell run` would ask for a name, and where the project has no program.
 - `target`: the target of the build, `x86_64-linux` or `aarch64-darwin`.
 - `isRunnableOnHost`: whether this machine runs the programs; absent where there is none.
 - `assurance`: `tested-not-proved` for programs [for a Mac](/docs/building#build-natively-on-a-mac), which no proof covers, and `null` for those for x86-64 Linux, on which `bell check` gives the verdict; absent where there is no program.
@@ -264,7 +264,19 @@ The result of `bell build` holds:
 
 ## What a run leaves
 
-The result of `bell run` holds in `outputPath` the path of the program, in `mode` which build it is, as in [What a build leaves](#what-a-build-leaves), and in `exitStatus` the status it ended with, 128 plus the number of the signal where one ended it.
+The result of `bell run` holds:
+
+- `kind`: `script` for a [script](/docs/running#scripts) of `rattlebell.json`, or `program` for a program of the project, also where the call held no name.
+- `name`: the name of the script or of the program.
+- `mode`, for a program alone: which build it is, as in [What a build leaves](#what-a-build-leaves).
+- `outputPath`, for a program alone: the path of the program.
+- `exitStatus`: the status it ended with, 128 plus the number of the signal where one ended it.
+
+```json
+{ "kind": "script", "name": "dev", "exitStatus": 0 }
+```
+
+`--json` stands before the name, as in `bell run --json dev`, since everything behind the name goes to the script or the program.
 
 The result of [bell x](/docs/published-programs) holds:
 
@@ -347,4 +359,4 @@ A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a 
 
 `bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 
-`bell run` and `bell x` exit with the status of the program they started, and print `ok: true` whatever that status is; see [Running](/docs/running#streams-signals-and-the-exit-status).
+`bell run` and `bell x` exit with the status of the program or the script they started, and print `ok: true` whatever that status is; see [Running](/docs/running#streams-signals-and-the-exit-status).

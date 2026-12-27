@@ -1,7 +1,8 @@
-import type { UnboundedProcessEnd, UnboundedProcessOutcome } from '@rattlebell/child-process/foreground-process';
+import type { UnboundedProcessEnd } from '@rattlebell/child-process/foreground-process';
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import type { CompilerCommandText, HostUser } from '../host.ts';
+import type { CompilerCommandText, HostUser, ImagePull } from '../host.ts';
+import type { StartProgram } from '../program-start.ts';
 import type { RelayedPort } from './port-relay.ts';
 import type { DockerReach, DockerRun } from './run.ts';
 
@@ -49,6 +50,7 @@ export const listProgramVariableNames = (env: Record<string, string>): string[] 
 
 type DockerProgram = {
   image: string;
+  imagePull: ImagePull;
   // In the image.
   pythonPath: string;
   user: HostUser;
@@ -68,6 +70,7 @@ export const planDockerProgram = (
 {
   return {
     image: program.image,
+    imagePull: program.imagePull,
     containerName: container.containerName,
     user: program.user,
     env: { HOME: MEMORY_FOLDER_PATH },
@@ -119,12 +122,6 @@ const findPublishedPort = async (run: DockerRun, env: Record<string, string>): P
 
   return port === undefined ? null : Number(port);
 };
-
-export type StartProgram = (params: {
-  command: string[];
-  folderPath: string;
-  env: Record<string, string>;
-}) => Promise<UnboundedProcessOutcome>;
 
 // Runs a program for x86-64 Linux in a container on the network, and each port it listens on, also on 127.0.0.1 alone,
 // on 127.0.0.1 of this machine.

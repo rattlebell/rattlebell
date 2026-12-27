@@ -21,6 +21,7 @@ const SECRET = 'spec-secret-value';
 
 const specProgram = {
   image: 'example.com/image@sha256:abc',
+  imagePull: 'missing' as const,
   pythonPath: '/usr/bin/python3',
   user: { userId: 501, groupId: 20 },
   folderPath: '/work/app',

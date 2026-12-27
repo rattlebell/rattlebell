@@ -3,83 +3,21 @@ import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
-import type { CommandContext, ProgramTerminal } from '../command.ts';
+import type { CommandContext } from '../command.ts';
 import type { RelayedPort } from './docker/port-relay.ts';
-import type { StartProgram } from './docker/program.ts';
 import type { CompilerCommandText, ProgramRoute } from './host.ts';
 
-import { buildChildProcessEnv, runChildProcess } from '@rattlebell/child-process/child-process';
-import { runForegroundProcess } from '@rattlebell/child-process/foreground-process';
+import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 
 import { compilerImage } from './compiler-image.ts';
 import { runDockerProgram } from './docker/program.ts';
-
-const createTerminalStart = (terminal: ProgramTerminal): StartProgram =>
-{
-  return (program) =>
-  {
-    terminal.release();
-
-    return runForegroundProcess({ ...program, isInterruptShared: terminal.isInterruptShared });
-  };
-};
-
-const createReportedStart = (report: CommandContext['report']): StartProgram =>
-{
-  return async (program) =>
-  {
-    const outcome = await runChildProcess({
-      ...program,
-      onLine: (stream, line) =>
-      {
-        report({ kind: 'program-output', stream: stream, line: line });
-      },
-      timeout: null,
-      forwardedSignals: ['SIGINT', 'SIGTERM', 'SIGHUP'],
-    });
-
-    if (outcome.kind === 'timed-out')
-    {
-      throw new Error('A program without a timeout was stopped by one.');
-    }
-
-    return outcome;
-  };
-};
+import { createProgramStart, runHostProcess } from './program-start.ts';
 
 const programMachineTexts = {
   'x86_64-linux': 'an x86-64 Linux with glibc',
   'aarch64-darwin': 'macOS 15 or later on Apple silicon',
 } as const satisfies Record<CompilerTarget, string>;
-
-const runNativeProgram = async (params: {
-  command: string[];
-  target: CompilerTarget;
-  folderPath: string;
-  env: Record<string, string>;
-  startProgram: StartProgram;
-  commandText: CompilerCommandText;
-}): Promise<BellResult<UnboundedProcessEnd>> =>
-{
-  const outcome = await params.startProgram(params);
-
-  if (outcome.kind === 'not-started')
-  {
-    return {
-      success: false,
-      error: {
-        code: 'host-unsupported',
-        message: `The system refused to start ${params.command[0] ?? ''}: ${outcome.errorCode}.`,
-        fix: `Run the program on ${
-          programMachineTexts[params.target]
-        }, from a folder whose file system lets programs run, then run \`${params.commandText}\` again.`,
-      },
-    };
-  }
-
-  return { success: true, value: outcome };
-};
 
 const formatListeningLine = (name: PackageName, port: RelayedPort): string =>
 {
@@ -106,17 +44,17 @@ export const runBuiltProgram = async (params: {
   const { context, project } = params;
   const terminal = context.programTerminal;
   const env = buildChildProcessEnv(context.env);
-  const startProgram = terminal === null ? createReportedStart(context.report) : createTerminalStart(terminal);
 
   if (params.route.kind === 'native')
   {
-    return runNativeProgram({
+    return runHostProcess({
+      startProgram: createProgramStart(context),
       command: [params.programPath, ...params.programArguments],
-      target: params.target,
       folderPath: project.folderPath,
       env: env,
-      startProgram: startProgram,
-      commandText: params.commandText,
+      refusedFix: `Run the program on ${
+        programMachineTexts[params.target]
+      }, from a folder whose file system lets programs run, then run \`${params.commandText}\` again.`,
     });
   }
 
@@ -124,6 +62,7 @@ export const runBuiltProgram = async (params: {
 
   return runDockerProgram({
     image: compilerImage.reference,
+    imagePull: params.route.imagePull,
     pythonPath: compilerImage.pythonPath,
     user: params.route.user,
     folderPath: project.folderPath,
@@ -133,7 +72,7 @@ export const runBuiltProgram = async (params: {
     stdin: terminal === null ? 'closed' : openStdin,
     commandText: params.commandText,
     platform: context.host.platform,
-    startProgram: startProgram,
+    startProgram: createProgramStart(context),
     reportPort: (port) =>
     {
       const text = formatListeningLine(project.name, port);

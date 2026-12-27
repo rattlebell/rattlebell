@@ -37,7 +37,7 @@ const buildSpecEntry = (name: string, description: CommandDescription): CommandE
 const specEntries = [
   buildSpecEntry('launch', launchDescription),
   buildSpecEntry('team launch', { ...launchDescription, alias: null }),
-  buildSpecEntry('play', { ...launchDescription, alias: null, programArgumentsStart: 'separator' }),
+  buildSpecEntry('play', { ...launchDescription, alias: null, programArgumentsStart: 'first-argument-or-separator' }),
 ];
 
 // The commands of bell with one that hands a program everything behind its first argument.
@@ -117,6 +117,23 @@ describe('readCommandLine', () =>
     { argv: ['launch', '--help', 'ratwc'], own: ['launch', '--help', 'ratwc'], program: [], globals: { help: true } },
     { argv: ['launch'], own: ['launch'], program: [], globals: {} },
     { argv: ['play', '--json', '--', '--help'], own: ['play', '--json'], program: ['--help'], globals: { json: true } },
+    { argv: ['play', '--', 'serve', '--', 'a'], own: ['play'], program: ['serve', '--', 'a'], globals: {} },
+    { argv: ['play', 'serve', '--json', 'a'], own: ['play', 'serve'], program: ['--json', 'a'], globals: {} },
+    { argv: ['play', 'serve', '--', 'a'], own: ['play', 'serve'], program: ['--', 'a'], globals: {} },
+    {
+      argv: ['play', '--bin', 'serve', '--', 'a'],
+      own: ['play', '--bin', 'serve'],
+      program: ['a'],
+      globals: {},
+    },
+    {
+      argv: ['help', 'play', 'serve', '--json'],
+      own: ['help', 'play', 'serve'],
+      program: ['--json'],
+      globals: { help: true },
+    },
+    { argv: ['play', '--'], own: ['play'], program: [], globals: {} },
+    { argv: ['play'], own: ['play'], program: [], globals: {} },
   ])('cuts $argv where the arguments of the program start', (testCase) =>
   {
     const line = readCommandLine(testCase.argv, specEntries);
@@ -166,8 +183,32 @@ describe('parseCommandArguments', () =>
     const parsed = getSpecValue(parseSpecLine(['launch', '--bin', 'serve', 'ratwc', '--yes', '--', '--bin', 'a']));
 
     expect(parsed).toEqual({
-      input: { options: { bin: 'serve', yes: false }, positionals: ['ratwc', '--yes', '--', '--bin', 'a'] },
+      input: {
+        options: { bin: 'serve', yes: false },
+        positionals: ['ratwc'],
+        programArguments: ['--yes', '--', '--bin', 'a'],
+      },
       registry: null,
+    });
+  });
+
+  it.each([
+    { argv: ['play', 'serve', 'a'], positionals: ['serve'], programArguments: ['a'] },
+    { argv: ['play', '--', 'serve', 'a'], positionals: [], programArguments: ['serve', 'a'] },
+  ])('tells a name from an argument behind -- for $argv', (testCase) =>
+  {
+    expect(getSpecValue(parseSpecLine(testCase.argv)).input).toEqual({
+      options: { bin: null, yes: false },
+      positionals: testCase.positionals,
+      programArguments: testCase.programArguments,
+    });
+  });
+
+  it('takes what stands behind -- as positionals for a command that starts no program', () =>
+  {
+    expect(getSpecValue(parseSpecLine(['add', 'x', '--', 'y', '--unsafe'], entriesWithLaunch)).input).toMatchObject({
+      positionals: ['x', 'y', '--unsafe'],
+      programArguments: [],
     });
   });
 
@@ -175,14 +216,15 @@ describe('parseCommandArguments', () =>
   {
     expect(getSpecValue(parseSpecLine(['launch', '--', 'ratwc', '--yes'])).input).toEqual({
       options: { bin: null, yes: false },
-      positionals: ['ratwc', '--yes'],
+      positionals: ['ratwc'],
+      programArguments: ['--yes'],
     });
   });
 
   it('gives no positional without an argument, and reads the registry', () =>
   {
     expect(getSpecValue(parseSpecLine(['l', '--registry', 'https://r.test']))).toEqual({
-      input: { options: { bin: null, yes: false }, positionals: [] },
+      input: { options: { bin: null, yes: false }, positionals: [], programArguments: [] },
       registry: 'https://r.test',
     });
   });
@@ -208,23 +250,24 @@ describe('parseCommandArguments', () =>
     expect(getSpecValue(parseSpecLine(testCase.argv, entriesWithLaunch)).input).toEqual({
       options: { global: true, bin: null, yes: false },
       positionals: testCase.positionals,
+      programArguments: [],
     });
   });
 
   it.each([
-    { argv: ['launch', 'some', '-g'], positionals: ['some', '-g'] },
-    { argv: ['run', '--', '-g'], positionals: ['-g'] },
+    { argv: ['launch', 'some', '-g'] },
+    { argv: ['run', '--', '-g'] },
+    { argv: ['run', 'some', '-g'] },
   ])('hands the flag to the program for $argv', (testCase) =>
   {
-    expect(getSpecValue(parseSpecLine(testCase.argv, entriesWithLaunch)).input.positionals).toEqual(
-      testCase.positionals,
-    );
+    expect(getSpecValue(parseSpecLine(testCase.argv, entriesWithLaunch)).input.programArguments).toEqual(['-g']);
   });
 
   it.each([
     { argv: ['add', '-g', '--unsafe', 'x'], option: '--unsafe', usage: 'bell add -g [--bin' },
     { argv: ['build', '-g'], option: '-g', usage: 'bell build [--release]' },
     { argv: ['launch', '-g', 'some'], option: '-g', usage: 'bell launch [--bin' },
+    { argv: ['run', '-g', 'some'], option: '-g', usage: 'bell run [--release]' },
   ])('refuses $option for $argv as an unknown option with the usage of its form', (testCase) =>
   {
     expect(parseSpecLine(testCase.argv, entriesWithLaunch)).toMatchObject({

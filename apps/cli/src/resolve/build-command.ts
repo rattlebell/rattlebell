@@ -4,6 +4,7 @@ import type { BuildMode } from '@rattlebell/proof-system/proof-system';
 
 import type { TargetOptionText } from './build-target.ts';
 
+import { quoteShellArgument } from '../lib/shell-arguments.ts';
 import { formatTargetOption, parseTargetOption } from './build-target.ts';
 
 type BuildCommandName = 'build' | 'run';
@@ -15,7 +16,7 @@ const modeOptionTexts = {
 
 type ModeOptionText = (typeof modeOptionTexts)[BuildMode];
 
-type BuildCall = `${BuildCommandName}${ModeOptionText}${TargetOptionText}`;
+type BuildCall<TName extends BuildCommandName> = `${TName}${ModeOptionText}${TargetOptionText}`;
 
 // Which of its builds a project gets, as the options of the command pick it.
 export type BuildVariant = {
@@ -23,14 +24,25 @@ export type BuildVariant = {
   target: CompilerTarget;
 };
 
-export const toBuildCall = (name: BuildCommandName, variant: BuildVariant): BuildCall =>
+export const toBuildCall = <TName extends BuildCommandName>(name: TName, variant: BuildVariant): BuildCall<TName> =>
 {
   return `${name}${modeOptionTexts[variant.mode]}${formatTargetOption(variant.target)}`;
 };
 
-// A command that builds, as it was called: its text keeps each option, so a fix names the command that failed.
+// A command that builds, as it was called: its text keeps each option and a name behind them, so a fix names the
+// command that failed.
 export type BuildCommand = BuildVariant & {
-  text: `bell ${BuildCall}`;
+  text: `bell ${BuildCall<BuildCommandName>}` | `bell ${BuildCall<'run'>} ${string}`;
+};
+
+// The call of bell run with the words behind its options, such as the name of a program.
+export const buildNamedRunCommand = (variant: BuildVariant, words: string[]): BuildCommand =>
+{
+  return {
+    mode: variant.mode,
+    target: variant.target,
+    text: `bell ${toBuildCall('run', variant)} ${words.map(quoteShellArgument).join(' ')}`,
+  };
 };
 
 export const parseBuildCommand = (

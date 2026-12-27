@@ -57,7 +57,7 @@ A published package carries only the files the allowlist takes:
 
 Its [programs](/docs/manifest#programs) below `bins/` travel as sources, like the rest. It carries no binary, no script, and no symlink, and no `Rattle.json`.
 
-`rattlebell.json` is packed without `overrides`, which only your project reads: a project that depends on the package resolves the ranges the package declares. See [Dependencies](/docs/dependencies). It is packed without the pin [rattle](/docs/manifest#rattle) too, since the project that installs the package picks the compiler.
+`rattlebell.json` is packed without `overrides`, which only your project reads: a project that depends on the package resolves the ranges the package declares. See [Dependencies](/docs/dependencies). It is packed without the pin [rattle](/docs/manifest#rattle) too, since the project that installs the package picks the compiler, and without the [scripts](/docs/manifest#scripts), which only your project runs.
 
 The pack moves `unsafeDependencies` into `dependencies`, so a project that installs the package needs a version of each of them that the platform accepted, or its own entry in `unsafeDependencies`. See [Platform checks](/docs/platform-checks#publishing-with-unsafe-dependencies).
 

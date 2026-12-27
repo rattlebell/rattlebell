@@ -16,15 +16,16 @@ import { buildSpecIntegrity } from '@rattlebell/contract/listed-toolchains.fixtu
 
 import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
-import { getSpecError } from '../testing/bell-result.ts';
+import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   specBuildBytes,
   specListedRelease,
+  specLockedMacBuild,
   specLockedRelease,
   specProofKitBytes,
 } from '../testing/compiler-release.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { installBuildToolchain, installProofToolchain } from './project-toolchain.ts';
+import { findStoredBuildToolchain, installBuildToolchain, installProofToolchain } from './project-toolchain.ts';
 
 const COMPILER_TEXT = 'Rattle Foundation 0.1.0-preview.3';
 const otherIntegrity = buildSpecIntegrity('x');
@@ -101,6 +102,58 @@ const listWithArchives = (archives: Partial<ImportedToolchain['archives']>): Lis
 {
   return [{ ...specListedRelease, archives: { ...specListedRelease.archives, ...archives } }];
 };
+
+describe('findStoredBuildToolchain', () =>
+{
+  it('answers the toolchain of the store as an install does', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
+    const installed = getSpecValue(await installBuildToolchain({ ...world, toolchain: specLockedRelease }));
+
+    const found = await findStoredBuildToolchain({
+      compilers: world.compilers,
+      toolchain: specLockedRelease,
+      projectFolderPath: '/work/app',
+      commandText: 'bell run serve',
+    });
+
+    expect(getSpecValue(found).toolchain).toEqual(installed.toolchain);
+  });
+
+  it.each(
+    [
+      {
+        toolchain: specLockedRelease,
+        commandText: 'bell run serve',
+        toolchainText: COMPILER_TEXT,
+        installCall: 'bell toolchain install',
+      },
+      {
+        toolchain: specLockedMacBuild,
+        commandText: 'bell run --target aarch64-darwin serve',
+        toolchainText: `${COMPILER_TEXT} for macOS on Apple silicon`,
+        installCall: 'bell toolchain install --target aarch64-darwin',
+      },
+    ] as const,
+  )('names $installCall for a toolchain the store lacks', async (testCase) =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [] });
+
+    const found = await findStoredBuildToolchain({
+      compilers: world.compilers,
+      toolchain: testCase.toolchain,
+      projectFolderPath: '/work/app',
+      commandText: testCase.commandText,
+    });
+
+    expect(getSpecError(found)).toEqual({
+      code: 'toolchain-not-installed',
+      message:
+        `The store does not hold the toolchain of ${testCase.toolchainText}, and \`${testCase.commandText}\` downloads nothing.`,
+      fix: `Run \`${testCase.installCall}\` in /work/app, then run \`${testCase.commandText}\` again.`,
+    });
+  });
+});
 
 describe('installBuildToolchain', () =>
 {

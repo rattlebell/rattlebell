@@ -18,8 +18,6 @@ import type { CompilerCommandText } from '../toolchain/host.ts';
 import type { PreparedBuild } from '../toolchain/published-build.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
-import { formatPackageArgument } from '../lib/package-arguments.ts';
-import { listRegistryOptionWords } from '../lib/registry.ts';
 import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
 import { toOneLine } from '../resolve/foreign-text.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
@@ -36,24 +34,6 @@ export type LoadedPackage = {
   machine: ProgramMachine;
   // Where a person reads the source of the version.
   sourceUrl: string;
-};
-
-// A call bell suggests: copied as it stands, it takes the same package of the same registry.
-export const formatPackageCall = (params: {
-  context: Pick<CommandContext, 'registryUrl' | 'env'>;
-  commandText: CompilerCommandText;
-  optionWords: string[];
-  name: PackageName;
-  // null names none.
-  version: Version | null;
-}): string =>
-{
-  return [
-    params.commandText,
-    ...params.optionWords,
-    ...listRegistryOptionWords(params.context),
-    formatPackageArgument(params.name, params.version),
-  ].join(' ');
 };
 
 // Reads the documents of the registry alone: it asks nothing and downloads no file.

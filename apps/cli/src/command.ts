@@ -143,14 +143,24 @@ export type CommandOptionValues<TOptions extends CommandOptions> = {
   [TName in keyof TOptions]: CommandOptionParsedValue<TOptions[TName]>;
 };
 
-export type CommandInput<TOptions extends CommandOptions> = {
-  options: CommandOptionValues<TOptions>;
+// What the arguments of a call give, before the description of its command says which of it the command takes.
+export type ParsedCommandInput = {
+  options: CommandOptionValues<CommandOptions>;
   positionals: string[];
+  // Empty for a command that starts no program.
+  programArguments: string[];
 };
 
-export type CommandImplementation<TOptions extends CommandOptions, TResult> = {
+type CommandInput<TDescription extends CommandDescription> =
+  & {
+    options: CommandOptionValues<TDescription['options']>;
+    positionals: string[];
+  }
+  & (TDescription extends { programArgumentsStart: string; } ? { programArguments: string[]; } : unknown);
+
+export type CommandImplementation<TDescription extends CommandDescription, TResult> = {
   // Returns the result as data and never writes to the terminal.
-  run: (input: CommandInput<TOptions>, context: CommandContext) => Promise<BellResult<TResult>>;
+  run: (input: CommandInput<TDescription>, context: CommandContext) => Promise<BellResult<TResult>>;
   // What a human or an agent reads for the result, in one form or the other; none for a result without a text.
   blocks: (result: TResult, reader: OutputReader) => Block[];
   // The status bell exits with for the result; a command without it exits with 0 on a success.
@@ -158,10 +168,7 @@ export type CommandImplementation<TOptions extends CommandOptions, TResult> = {
 };
 
 // The implementation of the command the catalogue describes under TName.
-export type Command<TName extends CommandName, TResult> = CommandImplementation<
-  CommandCatalogue[TName]['options'],
-  TResult
->;
+export type Command<TName extends CommandName, TResult> = CommandImplementation<CommandCatalogue[TName], TResult>;
 
 export type CommandOutput = {
   result: unknown;
@@ -188,7 +195,7 @@ export type CommandOutcome = CommandOutcomeSuccess | CommandOutcomeFailure;
 export type CommandEntry<TName extends string = string> = {
   name: TName;
   description: CommandDescription;
-  execute: (input: CommandInput<CommandOptions>, context: CommandContext) => Promise<BellResult<CommandOutput>>;
+  execute: (input: ParsedCommandInput, context: CommandContext) => Promise<BellResult<CommandOutput>>;
 };
 
 // What the helpers below read of a command, which an entry and a description of the catalogue both give.
@@ -256,20 +263,20 @@ export const buildInvalidArgumentsError = (
   };
 };
 
-export const toCommandEntry = <TName extends string, TOptions extends CommandOptions, TResult>(params: {
+export const toCommandEntry = <TName extends string, TDescription extends CommandDescription, TResult>(params: {
   name: TName;
-  description: CommandDescription<TOptions>;
-  implementation: CommandImplementation<TOptions, TResult>;
+  description: TDescription;
+  implementation: CommandImplementation<NoInfer<TDescription>, TResult>;
 }): CommandEntry<TName> =>
 {
   const execute = async (
-    input: CommandInput<CommandOptions>,
+    parsedInput: ParsedCommandInput,
     context: CommandContext,
   ): Promise<BellResult<CommandOutput>> =>
   {
-    // command-line.ts parsed the values with the options of params.description, the options TOptions describes.
-    const options = input.options as CommandOptionValues<TOptions>;
-    const outcome = await params.implementation.run({ options: options, positionals: input.positionals }, context);
+    // command-line.ts parsed the input with params.description, the description TDescription stands for.
+    const input = parsedInput as CommandInput<TDescription>;
+    const outcome = await params.implementation.run(input, context);
 
     if (!outcome.success)
     {

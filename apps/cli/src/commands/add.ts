@@ -8,11 +8,7 @@ import type { Range, Version } from '@rattlebell/contract/versions';
 import { commandCatalogue } from '@rattlebell/contract/commands';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
 import { MANIFEST_FILE_NAME, removeManifestDependencies } from '@rattlebell/contract/manifest';
-import {
-  findPackageEntry,
-  formatPackageDisplayName,
-  formatPackageVersionDisplayName,
-} from '@rattlebell/contract/names';
+import { findOwnEntry, formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { anyVersionRange, buildExactRange, rangeSchema } from '@rattlebell/contract/versions';
 
 import type { Command, CommandContext } from '../command.ts';
@@ -112,7 +108,7 @@ const buildSettledEntries = (
       return [argument.name, argument.range];
     }
 
-    const entry = findPackageEntry(packages, argument.name);
+    const entry = findOwnEntry(packages, argument.name);
 
     if (entry?.source !== 'registry')
     {
@@ -346,7 +342,7 @@ const addFailedProofDependency = async (
 
 const buildAddedRow = (dependency: AddedDependency, packages: LockfileFormat2['packages']): StatusRow =>
 {
-  const locked = findPackageEntry(packages, dependency.name);
+  const locked = findOwnEntry(packages, dependency.name);
   const lockedText = locked === null ? '' : `, locked at ${formatLockedPackage(locked)}`;
 
   return buildStatusRow({

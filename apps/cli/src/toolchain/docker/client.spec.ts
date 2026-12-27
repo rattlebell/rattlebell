@@ -14,6 +14,7 @@ import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import {
   DOCKER_PROBE_TIMEOUT_MS,
   findDockerFault,
+  findMissingImageFault,
   loadBindMounts,
   openDockerDesktop,
   runDockerContainer,
@@ -38,6 +39,7 @@ const runSpecContainer = async (params: {
   const stderrLines: string[] = [];
   const run: DockerRun = {
     image: 'example.com/image',
+    imagePull: 'missing',
     containerName: CONTAINER_NAME,
     user: { userId: 1000, groupId: 1000 },
     env: {},
@@ -108,6 +110,29 @@ describe('findDockerFault', () =>
 
     expect(fault?.code).toBe('docker-not-found');
     expect(fault?.fix).toContain('bell check');
+  });
+});
+
+describe('findMissingImageFault', () =>
+{
+  it.each([
+    { title: 'null for an image on the machine', script: 'exit 0', code: undefined },
+    { title: 'docker-run-failed for one that is not', script: 'exit 1', code: 'docker-run-failed' },
+  ])('answers $title, and asks for that image alone', async (testCase) =>
+  {
+    const docker = await createSpecDocker(testCase.script);
+
+    const fault = await findMissingImageFault({
+      image: 'example.com/image',
+      commandText: 'bell run serve',
+      platform: 'linux',
+      folderPath: docker.folderPath,
+      env: { PATH: docker.folderPath },
+      timeoutMs: DOCKER_PROBE_TIMEOUT_MS,
+    });
+
+    expect(fault?.code).toBe(testCase.code);
+    expect(await loadSpecCalls(docker.callsPath)).toEqual(['image inspect --format {{.Id}} example.com/image']);
   });
 });
 

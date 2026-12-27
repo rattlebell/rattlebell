@@ -85,6 +85,25 @@ describe('buildErrorBlocks', () =>
 `);
   });
 
+  it.each<BellError>([
+    {
+      code: 'docker-run-failed',
+      message: 'The image is not on this machine.',
+      fix: 'Run `bell build`, then run `bell run serve` again.',
+    },
+    {
+      code: 'toolchain-not-installed',
+      message: 'The store does not hold the toolchain.',
+      fix: 'Run `bell toolchain install --target aarch64-darwin`, then run `bell run serve` again.',
+    },
+  ])('keeps the fix of $code, which differs from case to case', (error) =>
+  {
+    const drawn = drawSpecError(error, { command: 'run serve' });
+
+    expect(drawn).toContain(error.fix.replaceAll('`', '').replaceAll('bell ', 'b '));
+    expect(drawn).not.toContain('Next');
+  });
+
   it.each([
     { command: 'install', next: 'b install --no-frozen-lockfile' },
     { command: 'toolchain install --proof-kit', next: 'b toolchain install --no-frozen-lockfile' },

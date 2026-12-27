@@ -25,6 +25,7 @@ const runSpecScript = async (params: {
   script: string;
   folderPath: string;
   timeout: ChildProcessTimeout | null;
+  childOnlySignals?: NodeJS.Signals[];
   onLine?: (line: SpecLine) => void;
 }): Promise<{ outcome: ChildProcessOutcome; lines: SpecLine[]; }> =>
 {
@@ -40,6 +41,7 @@ const runSpecScript = async (params: {
       params.onLine?.({ stream: stream, line: line });
     },
     timeout: params.timeout,
+    childOnlySignals: params.childOnlySignals ?? [],
   });
 
   return { outcome: outcome, lines: lines };
@@ -385,5 +387,52 @@ describe('runChildProcess', () =>
     expect(run.outcome).toEqual({ kind: 'exited', exitCode: 7 });
     expect(run.lines).toEqual([{ stream: 'stdout', line: 'started' }, { stream: 'stdout', line: 'interrupted' }]);
     expect(process.listenerCount('SIGINT')).toBe(listenerCount);
+  });
+
+  it('forwards a signal for the child alone to no process the child started', async () =>
+  {
+    const listenerCount = process.listenerCount('SIGTERM');
+
+    // The background process holds the output open, so the run waits for a line of it before it settles.
+    const run = await runSpecScript({
+      script: `trap 'echo child; exit 7' TERM
+(trap 'echo background' TERM; echo started; i=0; while [ $i -lt 40 ]; do sleep 0.05; i=$((i + 1)); done) & wait`,
+      folderPath: await createTemporaryFolder(),
+      timeout: null,
+      childOnlySignals: ['SIGTERM'],
+      onLine: (line) =>
+      {
+        if (line.line === 'started')
+        {
+          process.emit('SIGTERM', 'SIGTERM');
+        }
+      },
+    });
+
+    expect(run.outcome).toEqual({ kind: 'exited', exitCode: 7 });
+    expect(run.lines).toEqual([{ stream: 'stdout', line: 'started' }, { stream: 'stdout', line: 'child' }]);
+    expect(process.listenerCount('SIGTERM')).toBe(listenerCount);
+  });
+
+  it('takes a signal for the child alone that comes after the child ended', async () =>
+  {
+    const run = await runSpecScript({
+      script: 'echo $$; exit 3',
+      folderPath: await createTemporaryFolder(),
+      timeout: null,
+      childOnlySignals: ['SIGTERM'],
+      onLine: (line) =>
+      {
+        // This blocks the event loop, so the child has ended while the run has not heard of it yet.
+        while (isProcessRunning(Number(line.line)))
+        {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+        }
+
+        process.emit('SIGTERM', 'SIGTERM');
+      },
+    });
+
+    expect(run.outcome).toEqual({ kind: 'exited', exitCode: 3 });
   });
 });

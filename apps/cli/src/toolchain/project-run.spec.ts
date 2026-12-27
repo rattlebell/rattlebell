@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { ProofOutcome } from '@rattlebell/proof-system/proof-system';
 
@@ -10,6 +11,8 @@ import type { PythonProbe } from './host.ts';
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 import { fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 
+import { toLockedBuild } from '../lib/compiler-store.ts';
+import { buildNamedRunCommand } from '../resolve/build-command.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecPerson,
@@ -29,7 +32,7 @@ import {
   specPulledAppLockfile,
 } from '../testing/project-crates.ts';
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
-import { openBuildRun, openProofRun } from './project-run.ts';
+import { openBuildRun, openProofRun, openStoredBuildRun } from './project-run.ts';
 
 type SpecBuildRun = ReturnType<typeof openBuildRun>;
 
@@ -256,9 +259,13 @@ describe('openBuildRun', () =>
 
     const opened = getSpecValue(await openSpecBuildRun(project.context));
 
-    expect(opened.programRoute).toEqual({ kind: 'container', user: { userId: 501, groupId: 20 } });
+    expect(opened.programRoute).toEqual({
+      kind: 'container',
+      user: { userId: 501, groupId: 20 },
+      imagePull: 'missing',
+    });
     expect(project.proofSystem.starts).toEqual([{
-      route: { kind: 'container', user: { userId: 501, groupId: 20 }, pythonFault: null },
+      route: { kind: 'container', user: { userId: 501, groupId: 20 }, imagePull: 'missing', pythonFault: null },
       commandText: 'bell build',
     }]);
     expect(project.reportedEvents).toEqual([]);
@@ -331,6 +338,79 @@ describe('openBuildRun', () =>
     const error = getSpecError(await openSpecBuildRun(project.context));
 
     expect(error.message).toContain('without AVX2');
+  });
+});
+
+describe('openStoredBuildRun', () =>
+{
+  const openSpecStoredRun = (
+    project: SpecCompilerProject,
+    target: CompilerTarget = 'x86_64-linux',
+  ): SpecBuildRun =>
+  {
+    const command = buildNamedRunCommand({ mode: 'development', target: target }, ['serve']);
+
+    return openStoredBuildRun({ context: project.context, commandText: command.text, target: target });
+  };
+
+  it('opens the run of the project with the build of the store', async () =>
+  {
+    const project = await setUp();
+
+    const opened = getSpecValue(await openSpecStoredRun(project));
+
+    expect(opened.run.project.crates.map((crate) => crate.name)).toEqual(['geometry', 'app']);
+    expect(opened.run.toolchain).toMatchObject({
+      folderPath: project.compilers.getFolderPath(toLockedBuild(specLockedRelease)),
+      integrities: { proofKitIntegrity: null },
+    });
+    expect(opened.project.folderPath).toBe(project.projectFolderPath);
+    expect(opened.programRoute).toEqual({ kind: 'native' });
+  });
+
+  it('answers toolchain-not-installed for an empty store, without a request', async () =>
+  {
+    fakeRegistry.reset();
+    const project = await setUp({ fetch: fakeRegistry.fetch });
+
+    const error = getSpecError(await openSpecStoredRun(project));
+
+    expect(error.code).toBe('toolchain-not-installed');
+    expect(error.fix).toContain('run `bell run serve` again');
+    expect(fakeRegistry.requests).toEqual([]);
+    expect(project.proofSystem.starts).toEqual([]);
+  });
+
+  it('keeps Docker from downloading the image, for the compiler and for the program', async () =>
+  {
+    const docker = await createSpecDocker('[ "$1" = image ]');
+    const project = await setUp({ host: SPEC_CONTAINER_HOST, env: { PATH: `${docker.folderPath}:/usr/bin:/bin` } });
+
+    const opened = getSpecValue(await openSpecStoredRun(project));
+
+    expect(opened.programRoute).toMatchObject({ kind: 'container', imagePull: 'never' });
+    expect(project.proofSystem.starts).toMatchObject([{ route: { kind: 'container', imagePull: 'never' } }]);
+  });
+
+  it('ends before the proof system where the image is not on the machine', async () =>
+  {
+    const project = await setUp({ host: SPEC_CONTAINER_HOST, env: await createDockerEnv() });
+
+    const error = getSpecError(await openSpecStoredRun(project));
+
+    expect(error.code).toBe('docker-run-failed');
+    expect(error.fix).toBe('Run `bell build`, which downloads the image, then run `bell run serve` again.');
+    expect(project.proofSystem.starts).toEqual([]);
+  });
+
+  it('refuses a target this machine does not run before it asks for an install', async () =>
+  {
+    const project = await setUp({ lockfile: { formatVersion: 2, packages: {}, toolchain: specLockedRelease } });
+
+    const error = getSpecError(await openSpecStoredRun(project, 'aarch64-darwin'));
+
+    expect(error.code).toBe('host-unsupported');
+    expect(error.message).toContain('bell run --target aarch64-darwin serve runs on a Mac');
   });
 });
 

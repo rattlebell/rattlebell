@@ -12,6 +12,7 @@ import type { Block } from '../output/blocks.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { LoadedPackage } from './published-program.ts';
 
+import { formatPackageCall } from '../lib/package-arguments.ts';
 import { buildStatus } from '../output/blocks.ts';
 import { isVersionRefusalError } from '../resolve/published-package.ts';
 import { buildRunDocumentLoader } from './install.ts';
@@ -23,7 +24,6 @@ import {
   nothingKeptBlock,
 } from './kept-command-blocks.ts';
 import { findKeptRecords } from './kept-package-search.ts';
-import { formatPackageCall } from './published-program.ts';
 import { parseReleasedNames } from './update.ts';
 
 const COMMAND_TEXT = 'bell update -g';

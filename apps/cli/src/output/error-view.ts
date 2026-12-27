@@ -42,6 +42,7 @@ const buildMessageView = (headline: string, next: string): BuildErrorView =>
 
 const TOOLCHAIN_INSTALL_COMMAND = 'toolchain install';
 
+// A code whose fix differs from case to case, such as docker-run-failed, has no entry, so its own fix stands.
 const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
   'docker-not-found': (_, call) =>
   {
@@ -63,14 +64,6 @@ const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
       next: call.command,
     };
   },
-  'docker-run-failed': (_, call) =>
-  {
-    return {
-      headline: 'Docker could not start the container',
-      sentence: 'What Docker printed stands above',
-      next: call.command,
-    };
-  },
   'toolchain-not-pinned': () =>
   {
     return {
@@ -79,7 +72,6 @@ const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
       next: TOOLCHAIN_INSTALL_COMMAND,
     };
   },
-  'toolchain-not-installed': buildMessageView('The toolchain of the project is not ready', TOOLCHAIN_INSTALL_COMMAND),
   'toolchain-not-found': buildMessageView('The registry lists no such toolchain', 'toolchain ls'),
   'toolchain-unavailable': buildUnavailableView('The toolchain cannot be downloaded right now'),
   'proof-kit-not-found': buildMessageView('There is no proof kit for this toolchain', 'toolchain ls'),

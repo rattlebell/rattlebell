@@ -1,4 +1,4 @@
-import type { HostUser } from '../host.ts';
+import type { HostUser, ImagePull } from '../host.ts';
 
 export type DockerMount = {
   // The real path of a folder of the host.
@@ -35,6 +35,7 @@ export const isolatedDockerReach: DockerReach = {
 
 export type DockerRun = {
   image: string;
+  imagePull: ImagePull;
   // One container of a name runs at a time.
   containerName: string;
   user: HostUser;
@@ -68,6 +69,12 @@ const formatMountOption = (mount: DockerMount): string =>
   }
 
   return fields.map(quoteCsvField).join(',');
+};
+
+// The first is the default of Docker.
+const imagePullArguments: Record<ImagePull, string[]> = {
+  missing: [],
+  never: ['--pull', 'never'],
 };
 
 const stdinArguments: Record<DockerReach['stdin'], string[]> = {
@@ -113,6 +120,7 @@ export const planDockerRun = (run: DockerRun): string[] =>
     '--env',
     'TINI_KILL_PROCESS_GROUP=1',
     '--quiet',
+    ...imagePullArguments[run.imagePull],
     '--platform',
     'linux/amd64',
     ...planReachArguments(run.reach),

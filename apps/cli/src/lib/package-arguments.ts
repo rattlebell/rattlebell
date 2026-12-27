@@ -4,12 +4,17 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
+import type { CommandContext } from '../command.ts';
+import type { CompilerCommandText } from '../toolchain/host.ts';
+
 import {
   formatPackageDisplayName,
   formatPackageDisplayNames,
   parsePackageDisplayName,
 } from '@rattlebell/contract/names';
 import { rangeSchema, versionSchema } from '@rattlebell/contract/versions';
+
+import { listRegistryOptionWords } from './registry.ts';
 
 export type DependencyArgument = {
   name: PackageName;
@@ -29,6 +34,24 @@ export const formatPackageArgument = (name: PackageName, version: Range | Versio
   const packageText = formatPackageDisplayName(name);
 
   return version === null ? packageText : `${packageText}@${version}`;
+};
+
+// A call bell suggests: copied as it stands, it takes the same package of the same registry.
+export const formatPackageCall = (params: {
+  context: Pick<CommandContext, 'registryUrl' | 'env'>;
+  commandText: CompilerCommandText;
+  optionWords: string[];
+  name: PackageName;
+  // null names none.
+  version: Version | null;
+}): string =>
+{
+  return [
+    params.commandText,
+    ...params.optionWords,
+    ...listRegistryOptionWords(params.context),
+    formatPackageArgument(params.name, params.version),
+  ].join(' ');
 };
 
 type VersionTextFault = {

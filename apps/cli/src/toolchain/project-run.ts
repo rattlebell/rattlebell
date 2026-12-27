@@ -27,7 +27,8 @@ import { formatTargetOption } from '../resolve/build-target.ts';
 import { formatInstallFix } from '../resolve/installed-packages.ts';
 import { buildInstalledProofProject } from '../resolve/proof-project.ts';
 import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
-import { DOCKER_PROBE_TIMEOUT_MS, findDockerFault, openDockerDesktop } from './docker/client.ts';
+import { compilerImage } from './compiler-image.ts';
+import { DOCKER_PROBE_TIMEOUT_MS, findDockerFault, findMissingImageFault, openDockerDesktop } from './docker/client.ts';
 import { offerDockerStart } from './docker/start.ts';
 import {
   buildPythonUnusableError,
@@ -39,7 +40,7 @@ import {
   isNativeCompilerHost,
   pythonToMacRoute,
 } from './host.ts';
-import { installBuildToolchain, installProofToolchain } from './project-toolchain.ts';
+import { findStoredBuildToolchain, installBuildToolchain, installProofToolchain } from './project-toolchain.ts';
 
 type RunParams = {
   context: CommandContext;
@@ -57,7 +58,8 @@ export type CompilerRun<TToolchain extends InstalledToolchain> = {
   run: Pick<ProjectRun, 'reportLine'> & { project: ProofProject; toolchain: TToolchain; };
 };
 
-type InstallToolchain<TToolchain extends InstalledToolchain> = (
+// Installs the toolchain, or finds it in the store alone.
+type LoadToolchain<TToolchain extends InstalledToolchain> = (
   install: ToolchainInstallParams,
 ) => Promise<BellResult<{ toolchain: TToolchain; }>>;
 
@@ -291,27 +293,27 @@ const reportHeldLinesOnFailure = (proofSystem: ProofSystem, reportHeldLines: () 
   };
 };
 
-// Installs the toolchain and readies the proof system on a route that was settled before. It asks for no project of the
+// Loads the toolchain and readies the proof system on a route that was settled before. It asks for no project of the
 // user: the crates may come from anywhere.
 export const openCompilerRun = async <TToolchain extends InstalledToolchain>(
   params: RunParams & {
     route: CompilerRoute;
     toolchain: LockedCompilerToolchain;
     project: ProofProject;
-    installToolchain: InstallToolchain<TToolchain>;
+    loadToolchain: LoadToolchain<TToolchain>;
   },
 ): Promise<BellResult<CompilerRun<TToolchain>>> =>
 {
-  const install = await params.installToolchain({
+  const loaded = await params.loadToolchain({
     compilers: params.context.compilers,
     registry: params.context.registry,
     report: params.context.report,
     toolchain: params.toolchain,
   });
 
-  if (!install.success)
+  if (!loaded.success)
   {
-    return install;
+    return loaded;
   }
 
   const output = createCompilerOutput(params.context);
@@ -323,7 +325,7 @@ export const openCompilerRun = async <TToolchain extends InstalledToolchain>(
       proofSystem: reportHeldLinesOnFailure(proofSystem, output.reportHeldLines),
       run: {
         project: params.project,
-        toolchain: install.value.toolchain,
+        toolchain: loaded.value.toolchain,
         reportLine: output.reportLine,
       },
     },
@@ -333,7 +335,14 @@ export const openCompilerRun = async <TToolchain extends InstalledToolchain>(
 // One order for every command that runs the compiler, so the same fault comes first in each, and nothing is downloaded
 // before every refusal the project and the machine decide alone.
 const openRun = async <TToolchain extends InstalledToolchain>(
-  params: TargetedRunParams & { installToolchain: InstallToolchain<TToolchain>; },
+  params: TargetedRunParams & {
+    // The route the run takes in place of the one of this machine, or why it takes none.
+    readyRoute: (route: CompilerRoute, projectFolderPath: string) => Promise<BellResult<CompilerRoute>>;
+    loadToolchain: (
+      install: ToolchainInstallParams,
+      projectFolderPath: string,
+    ) => ReturnType<LoadToolchain<TToolchain>>;
+  },
 ): Promise<BellResult<OpenedRun<TToolchain>>> =>
 {
   // Before the project, since nothing in it helps a machine that is no Mac.
@@ -368,7 +377,14 @@ const openRun = async <TToolchain extends InstalledToolchain>(
     return locked;
   }
 
-  const route = await loadCompilerRoute(params, project.folderPath);
+  const machineRoute = await loadCompilerRoute(params, project.folderPath);
+
+  if (!machineRoute.success)
+  {
+    return machineRoute;
+  }
+
+  const route = await params.readyRoute(machineRoute.value, project.folderPath);
 
   if (!route.success)
   {
@@ -381,7 +397,7 @@ const openRun = async <TToolchain extends InstalledToolchain>(
     route: route.value,
     toolchain: locked.value,
     project: proofProject.value,
-    installToolchain: params.installToolchain,
+    loadToolchain: (install) => params.loadToolchain(install, project.folderPath),
   });
 
   if (!compilerRun.success)
@@ -399,12 +415,73 @@ const openRun = async <TToolchain extends InstalledToolchain>(
   };
 };
 
+const keepMachineRoute = (route: CompilerRoute): Promise<BellResult<CompilerRoute>> =>
+{
+  return Promise.resolve({ success: true, value: route });
+};
+
+// The route with an image that is on this machine and that Docker never downloads.
+const readyStoredRoute = async (
+  params: RunParams & { route: CompilerRoute; projectFolderPath: string; },
+): Promise<BellResult<CompilerRoute>> =>
+{
+  if (params.route.kind === 'native')
+  {
+    return { success: true, value: params.route };
+  }
+
+  const missingImageFault = await findMissingImageFault({
+    image: compilerImage.reference,
+    commandText: params.commandText,
+    platform: params.context.host.platform,
+    folderPath: params.projectFolderPath,
+    env: buildChildProcessEnv(params.context.env),
+    timeoutMs: DOCKER_PROBE_TIMEOUT_MS,
+  });
+
+  // The image may go between the look at it and the run.
+  return missingImageFault === null
+    ? { success: true, value: { ...params.route, imagePull: 'never' } }
+    : { success: false, error: missingImageFault };
+};
+
 export const openBuildRun = async (params: TargetedRunParams): Promise<BellResult<OpenedBuildRun>> =>
 {
-  return openRun({ ...params, installToolchain: installBuildToolchain });
+  return openRun({ ...params, readyRoute: keepMachineRoute, loadToolchain: installBuildToolchain });
+};
+
+// As openBuildRun, for a command that downloads nothing: what is not on this machine ends it.
+export const openStoredBuildRun = async (params: TargetedRunParams): Promise<BellResult<OpenedBuildRun>> =>
+{
+  return openRun({
+    ...params,
+    readyRoute: (route, projectFolderPath) =>
+    {
+      return readyStoredRoute({
+        context: params.context,
+        commandText: params.commandText,
+        route: route,
+        projectFolderPath: projectFolderPath,
+      });
+    },
+    loadToolchain: (install, projectFolderPath) =>
+    {
+      return findStoredBuildToolchain({
+        compilers: install.compilers,
+        toolchain: install.toolchain,
+        projectFolderPath: projectFolderPath,
+        commandText: params.commandText,
+      });
+    },
+  });
 };
 
 export const openProofRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>
 {
-  return openRun({ ...params, target: PROVING_COMPILER_TARGET, installToolchain: installProofToolchain });
+  return openRun({
+    ...params,
+    target: PROVING_COMPILER_TARGET,
+    readyRoute: keepMachineRoute,
+    loadToolchain: installProofToolchain,
+  });
 };

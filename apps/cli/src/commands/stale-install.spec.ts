@@ -37,7 +37,20 @@ const compilingCommands: CompilingCommand[] = [
     commandLine: 'bell run',
     run: (context) =>
     {
-      return runCommand.run({ options: { release: false, bin: null, target: null }, positionals: [] }, context);
+      return runCommand.run(
+        { options: { release: false, bin: null, target: null }, positionals: [], programArguments: [] },
+        context,
+      );
+    },
+  },
+  {
+    commandLine: 'bell run app',
+    run: (context) =>
+    {
+      return runCommand.run(
+        { options: { release: false, bin: null, target: null }, positionals: ['app'], programArguments: [] },
+        context,
+      );
     },
   },
 ];

@@ -12,7 +12,7 @@ const AMD64_EMULATION_COMMAND = 'docker run --privileged --rm tonistiigi/binfmt 
 
 export const buildDockerUnavailableError = (params: {
   outcome: ChildProcessOutcome;
-  dockerCommandText: 'docker version' | 'docker run';
+  dockerCommandText: 'docker version' | 'docker image inspect' | 'docker run';
   commandText: CompilerCommandText;
   platform: string;
 }): BellError =>
@@ -51,6 +51,31 @@ export const dockerProbeOutcomeToError = (params: {
   }
 
   return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker version' });
+};
+
+// Of a look at the image right after the engine answered, so an exit code other than 0 says that the image is not there.
+export const imageProbeOutcomeToError = (params: {
+  outcome: ChildProcessOutcome;
+  commandText: CompilerCommandText;
+  platform: string;
+}): BellError | null =>
+{
+  if (hasSucceeded(params.outcome))
+  {
+    return null;
+  }
+
+  if (params.outcome.kind !== 'exited')
+  {
+    return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker image inspect' });
+  }
+
+  return {
+    code: 'docker-run-failed',
+    message:
+      `The Docker image the Rattle compiler runs in is not on this machine, and \`${params.commandText}\` downloads nothing.`,
+    fix: `Run \`bell build\`, which downloads the image, then run \`${params.commandText}\` again.`,
+  };
 };
 
 // The init of Docker reports the first form, the runtime of Docker the second.

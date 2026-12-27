@@ -56,6 +56,7 @@ const buildContainerToolStart = (params: {
     const end = await runDockerContainer({
       run: {
         image: compilerImage.reference,
+        imagePull: params.route.imagePull,
         containerName: buildContainerName(params.route.user.userId, params.run.workFolderPath),
         user: params.route.user,
         env: tool.env,

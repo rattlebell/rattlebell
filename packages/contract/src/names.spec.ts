@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   findFreeCrateName,
-  findPackageEntry,
+  findOwnEntry,
   formatPackageDisplayName,
   formatPackageDisplayNames,
   formatPackageVersionDisplayName,
@@ -20,6 +20,7 @@ import {
   parsePackageName,
   programNameSchema,
   removePackageScope,
+  scriptNameSchema,
   toPackageNamePrefix,
 } from './names.ts';
 import { versionSchema } from './versions.ts';
@@ -202,19 +203,18 @@ describe('listSortedPackageNames and listSortedPackageEntries', () =>
   });
 });
 
-describe('findPackageEntry', () =>
+describe('findOwnEntry', () =>
 {
   const record = { [packageNameSchema.parse('file_path')]: 1 };
 
   it('finds the value of an own key', () =>
   {
-    expect(findPackageEntry(record, packageNameSchema.parse('file_path'))).toBe(1);
+    expect(findOwnEntry(record, packageNameSchema.parse('file_path'))).toBe(1);
   });
 
-  it('finds nothing for a name the record does not hold, also one Object.prototype holds', () =>
+  it.each(['glob', 'constructor'])('finds nothing for %s, which the record does not hold itself', (name) =>
   {
-    expect(findPackageEntry(record, packageNameSchema.parse('glob'))).toBeNull();
-    expect(findPackageEntry(record, packageNameSchema.parse('constructor'))).toBeNull();
+    expect(findOwnEntry(record, packageNameSchema.parse(name))).toBeNull();
   });
 });
 
@@ -275,6 +275,25 @@ describe('programNameSchema', () =>
     (text) =>
     {
       expect(programNameSchema.safeParse(text).success).toBe(false);
+    },
+  );
+});
+
+describe('scriptNameSchema', () =>
+{
+  it.each(['dev', 'docs:build', 'Build-All', 'test_unit', 'v1.2', '2048', 'constructor', 'a'.repeat(64)])(
+    'accepts %s',
+    (text) =>
+    {
+      expect(scriptNameSchema.safeParse(text).success).toBe(true);
+    },
+  );
+
+  it.each(['', '-dev', '--release', '_dev', '.dev', ':dev', 'a b', 'dev\n', '@acme/http', 'dév', 'a'.repeat(65)])(
+    'refuses %j',
+    (text) =>
+    {
+      expect(scriptNameSchema.safeParse(text).success).toBe(false);
     },
   );
 });

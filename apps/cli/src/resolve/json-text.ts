@@ -1,3 +1,5 @@
+import { toOneLine } from './foreign-text.ts';
+
 type JsonTextOutcomeJson = {
   kind: 'json';
   value: unknown;
@@ -23,7 +25,8 @@ export const parseJsonText = (text: string): JsonTextOutcome =>
   {
     if (error instanceof SyntaxError)
     {
-      return { kind: 'not-json', syntaxError: error.message };
+      // It quotes the text, which may be the one of somebody else.
+      return { kind: 'not-json', syntaxError: toOneLine(error.message) };
     }
 
     throw error;
@@ -69,7 +72,8 @@ const formatIssueKeyPath = (keys: PropertyKey[]): string =>
     return '(root)';
   }
 
-  return keys.map(String).join('.');
+  // A key is a text of the file too, which may be the one of somebody else.
+  return keys.map((key) => toOneLine(String(key))).join('.');
 };
 
 const formatSchemaIssues = (issues: SchemaIssue[]): string =>

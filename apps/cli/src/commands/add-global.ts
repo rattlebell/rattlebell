@@ -16,7 +16,7 @@ import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 
 import { isCommandFolderOnPath } from '../lib/command-links.ts';
-import { parsePackageArgument } from '../lib/package-arguments.ts';
+import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
 import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
 import { formatKeptUpdateCall } from '../resolve/kept-programs.ts';
@@ -25,7 +25,6 @@ import { choosePublishedProgram } from '../resolve/published-program.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
 import { buildCommandTable, listRemovedLines } from './kept-command-blocks.ts';
-import { formatPackageCall } from './published-program.ts';
 
 const COMMAND_TEXT = 'bell add -g';
 
