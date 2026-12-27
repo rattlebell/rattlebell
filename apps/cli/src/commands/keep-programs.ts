@@ -99,9 +99,9 @@ const buildProgramCalls = (params: PackageToKeep): ProgramCalls =>
   const formatCall = (commandText: 'bell add -g' | 'bell x', name: ProgramName): string =>
   {
     return formatPackageCall({
+      context: params.context,
       commandText: commandText,
       optionWords: ['--bin', name],
-      registryUrl: params.context.registryUrl,
       name: params.loaded.resolved.name,
       version: params.suggestedVersion,
     });

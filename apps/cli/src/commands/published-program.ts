@@ -40,9 +40,9 @@ export type LoadedPackage = {
 
 // A call bell suggests: copied as it stands, it takes the same package of the same registry.
 export const formatPackageCall = (params: {
+  context: Pick<CommandContext, 'registryUrl' | 'env'>;
   commandText: CompilerCommandText;
   optionWords: string[];
-  registryUrl: string;
   name: PackageName;
   // null names none.
   version: Version | null;
@@ -51,21 +51,9 @@ export const formatPackageCall = (params: {
   return [
     params.commandText,
     ...params.optionWords,
-    ...listRegistryOptionWords(params.registryUrl),
+    ...listRegistryOptionWords(params.context),
     formatPackageArgument(params.name, params.version),
   ].join(' ');
-};
-
-// The call that moves a kept package to the newest version.
-export const formatUpdateCall = (registryUrl: string, name: PackageName): string =>
-{
-  return formatPackageCall({
-    commandText: 'bell update -g',
-    optionWords: [],
-    registryUrl: registryUrl,
-    name: name,
-    version: null,
-  });
 };
 
 // Reads the documents of the registry alone: it asks nothing and downloads no file.

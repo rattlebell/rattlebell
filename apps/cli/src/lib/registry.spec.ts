@@ -1,9 +1,31 @@
 import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.fixtures';
+import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { buildRegistryClient } from './registry.ts';
+import { buildRegistryClient, listRegistryOptionWords } from './registry.ts';
+
+const OTHER_REGISTRY_URL = 'https://registry.example.com';
+
+describe('listRegistryOptionWords', () =>
+{
+  it.each([
+    { title: 'the default registry', registryUrl: DEFAULT_REGISTRY_URL, env: {}, isNamed: false },
+    { title: 'another registry', registryUrl: OTHER_REGISTRY_URL, env: {}, isNamed: true },
+    {
+      title: 'the default registry where the environment names another one',
+      registryUrl: DEFAULT_REGISTRY_URL,
+      env: { RATTLEBELL_REGISTRY: OTHER_REGISTRY_URL },
+      isNamed: true,
+    },
+  ])('answers whether a further call names $title: $isNamed', ({ registryUrl, env, isNamed }) =>
+  {
+    expect(listRegistryOptionWords({ registryUrl: registryUrl, env: env })).toEqual(
+      isNamed ? ['--registry', registryUrl] : [],
+    );
+  });
+});
 
 describe('buildRegistryClient', () =>
 {

@@ -69,9 +69,9 @@ type UpdateRun = {
 const loadUpdatedPackage = async (run: UpdateRun, keptPackage: KeptPackage): Promise<BellResult<LoadedPackage>> =>
 {
   const addCall = formatPackageCall({
+    context: run.context,
     commandText: 'bell add -g',
     optionWords: [],
-    registryUrl: run.context.registryUrl,
     name: keptPackage.name,
     version: null,
   });
@@ -137,9 +137,9 @@ const updateKeptPackage = async (
     isConfirmed: run.isConfirmed,
     commandText: COMMAND_TEXT,
     confirmedCallText: formatPackageCall({
+      context: run.context,
       commandText: COMMAND_TEXT,
       optionWords: ['--yes'],
-      registryUrl: run.context.registryUrl,
       name: keptPackage.name,
       version: null,
     }),

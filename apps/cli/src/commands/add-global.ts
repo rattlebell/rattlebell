@@ -19,12 +19,13 @@ import { isCommandFolderOnPath } from '../lib/command-links.ts';
 import { parsePackageArgument } from '../lib/package-arguments.ts';
 import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
+import { formatKeptUpdateCall } from '../resolve/kept-programs.ts';
 import { resolvePublishedPackage } from '../resolve/published-package.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import { keepPackagePrograms, loadPackageToKeep } from './keep-programs.ts';
 import { buildCommandTable, listRemovedLines } from './kept-command-blocks.ts';
-import { formatPackageCall, formatUpdateCall } from './published-program.ts';
+import { formatPackageCall } from './published-program.ts';
 
 const COMMAND_TEXT = 'bell add -g';
 
@@ -57,10 +58,10 @@ const parseAddArgument = (positionals: string[]): BellResult<PackageArgument> =>
 };
 
 // A call without a version takes the kept one, so that is no way to another version of a kept package.
-const formatKeptVersionFix = (registryUrl: string, name: PackageName): string =>
+const formatKeptVersionFix = (keptPackage: KeptPackage): string =>
 {
   return `Run \`${
-    formatUpdateCall(registryUrl, name)
+    formatKeptUpdateCall(keptPackage)
   }\` to move the package to the newest version bell takes, or name another version behind an @. The commands stay as they are until then.`;
 };
 
@@ -85,7 +86,7 @@ const reportNewerVersion = async (params: {
       text: `${
         formatPackageDisplayName(params.keptPackage.name)
       } stays at the kept version ${params.keptPackage.version}; \`${
-        formatUpdateCall(params.context.registryUrl, params.keptPackage.name)
+        formatKeptUpdateCall(params.keptPackage)
       }\` moves it to ${newest.value.version.version}`,
     });
   }
@@ -157,9 +158,7 @@ const addPackagePrograms = async (params: {
     keptPackage: keptPackage,
     name: params.argument.name,
     version: wantedVersion,
-    otherVersionFix: keptPackage === null
-      ? null
-      : formatKeptVersionFix(params.context.registryUrl, params.argument.name),
+    otherVersionFix: keptPackage === null ? null : formatKeptVersionFix(keptPackage),
     retryText: 'the same command again',
   });
 
@@ -176,9 +175,9 @@ const addPackagePrograms = async (params: {
   const formatAddCall = (optionWords: string[]): string =>
   {
     return formatPackageCall({
+      context: params.context,
       commandText: COMMAND_TEXT,
       optionWords: optionWords,
-      registryUrl: params.context.registryUrl,
       name: params.argument.name,
       version: params.argument.version,
     });

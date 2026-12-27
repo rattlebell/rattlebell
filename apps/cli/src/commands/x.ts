@@ -60,9 +60,9 @@ export const xCommand: Command<'x', XResult> = {
     const formatCall = (optionWords: string[]): string =>
     {
       return formatPackageCall({
+        context: context,
         commandText: COMMAND_TEXT,
         optionWords: optionWords,
-        registryUrl: context.registryUrl,
         ...argument.value,
       });
     };
