@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   parseDependencyArguments,
+  parsePackageArgument,
   parsePackageNameArgument,
   parsePackageNameArguments,
-  parsePackageProgramArgument,
   parsePackageVersionArgument,
 } from './package-arguments.ts';
 
@@ -130,7 +130,7 @@ describe('parsePackageNameArgument', () =>
   });
 });
 
-describe('parsePackageProgramArgument', () =>
+describe('parsePackageArgument', () =>
 {
   const PROGRAM_USAGE = 'bell add -g <name>[@<version>]';
 
@@ -142,7 +142,7 @@ describe('parsePackageProgramArgument', () =>
     { argument: '@Acme/HTTP@1.0.0-rc.1', name: 'acme__http', version: '1.0.0-rc.1' },
   ])('splits $argument into its name and its exact version', ({ argument, name, version }) =>
   {
-    expect(parsePackageProgramArgument([argument], PROGRAM_USAGE)).toEqual({
+    expect(parsePackageArgument([argument], PROGRAM_USAGE)).toEqual({
       success: true,
       value: { name: name, version: version },
     });
@@ -150,7 +150,7 @@ describe('parsePackageProgramArgument', () =>
 
   it.each(['^1.2.0', '1', 'latest', ''])('refuses "%s" behind the @ and names the exact form', (versionText) =>
   {
-    expect(parsePackageProgramArgument([`@acme/http@${versionText}`], PROGRAM_USAGE)).toEqual({
+    expect(parsePackageArgument([`@acme/http@${versionText}`], PROGRAM_USAGE)).toEqual({
       success: false,
       error: {
         code: 'invalid-request',
@@ -163,7 +163,7 @@ describe('parsePackageProgramArgument', () =>
 
   it('refuses a call without a package, with the usage', () =>
   {
-    expect(parsePackageProgramArgument([], PROGRAM_USAGE)).toEqual({
+    expect(parsePackageArgument([], PROGRAM_USAGE)).toEqual({
       success: false,
       error: {
         code: 'invalid-request',
@@ -177,7 +177,7 @@ describe('parsePackageProgramArgument', () =>
 
   it('refuses a name that is no package name as invalid-package-name', () =>
   {
-    expect(parsePackageProgramArgument(['rat-wc@1.0.0'], PROGRAM_USAGE)).toMatchObject({
+    expect(parsePackageArgument(['rat-wc@1.0.0'], PROGRAM_USAGE)).toMatchObject({
       success: false,
       error: { code: 'invalid-package-name' },
     });

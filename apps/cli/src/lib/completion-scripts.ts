@@ -89,6 +89,7 @@ const buildCompletionModel = (params: {
       words: words,
       summary: entries[0]?.description.summary ?? '',
       flags: uniqueFlags,
+      // The scripts take the word behind the first one for the first argument, which in a command of two words is none.
       endsFlagsAtFirstArgument: entries.some((entry) =>
       {
         return entry.name === firstWord && entry.description.programArgumentsStart === 'first-argument';
@@ -305,8 +306,8 @@ const formatFishScript = (model: CompletionModel): string =>
     .join('');
 
   return `# The completion of bell for fish. Load it with: bell completion fish | source
-# The words behind the first argument, from the first one on that is no option and no value of an option. The first
-# argument names the options that take a value, with a space between them. Returns 1 where there is no such word.
+# Prints the words behind $argv[1], from the first one on that is no option and no value of an option. $argv[1] names the
+# options that take a value, with a space between them. Returns 1 where there is no such word.
 function __bell_skip_flags
     set -l value_flags (string split --no-empty ' ' -- $argv[1])
     set -e argv[1]

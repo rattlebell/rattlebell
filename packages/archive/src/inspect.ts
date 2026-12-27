@@ -61,7 +61,8 @@ const findDrainedSizeFault = (params: {
   return checkCompressedArchiveSize(params.sizeBytes, params.rules);
 };
 
-// Drains a served archive, which ends as soon as the bytes pass the compressed limit of the rules or the expected size.
+// Drains a served archive, and stops and refuses it as soon as its bytes pass the compressed limit of the rules or the
+// expected size.
 export const drainArchiveStream = async (params: {
   stream: Readable;
   rules: ArchiveRules;

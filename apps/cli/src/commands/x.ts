@@ -8,11 +8,11 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import type { Command } from '../command.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 
-import { formatPackageArgument, parsePackageProgramArgument } from '../lib/package-arguments.ts';
+import { formatPackageArgument, parsePackageArgument } from '../lib/package-arguments.ts';
 import { listRegistryOptionWords } from '../lib/registry.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
-import { bringPublishedPrograms, loadPublishedPackage } from './published-program.ts';
+import { bringPublishedPrograms, loadPublishedPackage, proofTexts } from './published-program.ts';
 
 const COMMAND_TEXT = 'bell x';
 
@@ -32,10 +32,7 @@ export const xCommand: Command<'x', XResult> = {
   run: async (input, context) =>
   {
     const [packageText, ...programArguments] = input.positionals;
-    const argument = parsePackageProgramArgument(
-      packageText === undefined ? [] : [packageText],
-      commandCatalogue.x.usage,
-    );
+    const argument = parsePackageArgument(packageText === undefined ? [] : [packageText], commandCatalogue.x.usage);
 
     if (!argument.success)
     {
@@ -98,7 +95,7 @@ export const xCommand: Command<'x', XResult> = {
     {
       context.report({
         kind: 'notice',
-        text: `${program.name} is tested, not proved: this machine built it from its source`,
+        text: `${program.name} is ${proofTexts.built.state}: this machine built it from its source`,
       });
     }
 

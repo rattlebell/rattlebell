@@ -266,16 +266,13 @@ export const parsePackageVersionArgument = (
   return { success: true, value: { name: parts.value.name, version: parts.value.version } };
 };
 
-export type PackageProgramArgument = {
+export type PackageArgument = {
   name: PackageName;
   // null when the argument names no version.
   version: Version | null;
 };
 
-export const parsePackageProgramArgument = (
-  positionals: string[],
-  usage: string,
-): BellResult<PackageProgramArgument> =>
+export const parsePackageArgument = (positionals: string[], usage: string): BellResult<PackageArgument> =>
 {
   const single = findSinglePositional({
     positionals: positionals,

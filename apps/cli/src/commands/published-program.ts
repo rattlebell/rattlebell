@@ -123,7 +123,7 @@ const prepareBuild = async (params: BuildToPrepare): Promise<BellResult<Prepared
     : { success: true, value: { route: route.value, toolchain: toolchain } };
 };
 
-const proofTexts: Record<ProgramSupply['kind'], { state: string; meaning: string; }> = {
+export const proofTexts: Record<ProgramSupply['kind'], { state: string; meaning: string; }> = {
   proved: {
     state: 'proved',
     meaning:
@@ -397,6 +397,7 @@ export const bringPublishedPrograms = async (params: {
     return provedPrograms;
   }
 
+  // Each call builds anew: the store finds a program by the SHA-256 the registry lists, and it lists none for a build.
   const builtPrograms = await buildPublishedPrograms({
     context: params.context,
     resolved: resolved,

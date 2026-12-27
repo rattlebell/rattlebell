@@ -35,6 +35,7 @@ export const chooseProgram = (params: {
   packageText: string;
   // The call of the command that names the program.
   formatCall: (programName: ProgramName) => string;
+  // `bell run` keeps the invalid-request its released versions answer.
   unknownNameCode: 'invalid-request' | 'program-not-found';
 }): BellResult<ProgramName> =>
 {
