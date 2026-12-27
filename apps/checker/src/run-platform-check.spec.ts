@@ -385,7 +385,7 @@ describe('runPlatformCheck', () =>
     expect(run.logEntries).toContainEqual({ event: 'step-ended', facts: { step: 'programs', durationMs: 0 } });
   });
 
-  it('accepts a version whose programs it cannot save, lists none of them, and logs why', async () =>
+  it('accepts a version whose programs it cannot save, names them as unsaved, and logs why', async () =>
   {
     const run = await runSpecCheck({
       outputFields: {
@@ -397,7 +397,9 @@ describe('runPlatformCheck', () =>
 
     expect(run.end).toBe('result-saved');
     expect(run.savedPrograms).toEqual([]);
-    expect(run.savedDocuments).toEqual([buildSavedDocument(acceptedAnswer)]);
+    expect(run.savedDocuments).toEqual([
+      buildSavedDocument(acceptedAnswer, { unsavedPrograms: ['migrate', 'serve'] }),
+    ]);
     expect(run.logEntries.filter((entry) => entry.event === 'program-not-saved')).toEqual([
       { event: 'program-not-saved', facts: { name: 'migrate', reason: 'its file is not the one the proof is of' } },
       { event: 'program-not-saved', facts: { name: 'serve', reason: 'its file could not be saved: AccessDenied' } },

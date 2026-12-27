@@ -45,12 +45,12 @@ What holds a version back decides how you can take it anyway:
 
 ## The programs of an accepted version
 
-A proof ends with the finished file of each [program](/docs/manifest#programs) of the version. The registry keeps these files. The document of the package lists them below the check, once for each combination of versions they were proved with, with the target, the size, and the SHA-256 of each file.
+A proof ends with the finished file of each [program](/docs/manifest#programs) of the version. The registry keeps these files. The document of the package lists every program below the check, once for each combination of versions it was proved with, and names the target, the size, and the SHA-256 of each file it serves.
 
 The registry serves a file only when it may pass it on:
 
 - The license of the package and of every package below it is open: `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, or `ISC`. Of a choice, such as `MIT OR GPL-3.0-only`, one open license is enough.
-- Each of these packages carries the text of its license in a file at its root, such as `LICENSE`. The registry serves these texts beside the program, with those of the Rattle library.
+- Each of these packages carries the text of its license in a file at its root, such as `LICENSE` or `LICENSE.md`. The registry serves these texts beside the program, with those of the Rattle library.
 
 For any other program the document names the reason instead of an address. The version stays accepted, since this says nothing about its proof. The registry can also take back the files of one program, which yanks no version.
 

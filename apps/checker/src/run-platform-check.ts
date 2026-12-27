@@ -2,6 +2,7 @@ import type { ChildProcessOutcome } from '@rattlebell/child-process/child-proces
 import type { CheckedProgram, CheckProvenance } from '@rattlebell/contract/checks';
 import type { RegistryClient } from '@rattlebell/contract/client';
 import type { Result } from '@rattlebell/contract/errors';
+import type { ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
 import type { CheckDeadlines } from './check/deadline.ts';
@@ -339,6 +340,11 @@ const decideCheck = async (check: ListedCheck): Promise<ProverReport> =>
     : report;
 };
 
+type ProgramSaves = {
+  programs: CheckedProgram[];
+  unsavedPrograms: ProgramName[];
+};
+
 const saveProgram = async (
   check: ListedCheck,
   program: ProverReport['programs'][number],
@@ -363,10 +369,10 @@ const saveProgram = async (
     : { success: false, error: `its file could not be saved: ${saved.error}` };
 };
 
-// Answers the saved ones. The proof holds without a file, so one that is not saved leaves the answer as it is.
-const savePrograms = async (check: ListedCheck, programs: ProverReport['programs']): Promise<CheckedProgram[]> =>
+// The proof holds without a file, so a program that is not saved leaves the answer as it is.
+const savePrograms = async (check: ListedCheck, programs: ProverReport['programs']): Promise<ProgramSaves> =>
 {
-  const savedPrograms: CheckedProgram[] = [];
+  const saves: ProgramSaves = { programs: [], unsavedPrograms: [] };
 
   // One after the other, so the runner holds the bytes of one alone.
   for (const program of programs)
@@ -376,14 +382,15 @@ const savePrograms = async (check: ListedCheck, programs: ProverReport['programs
     if (!saved.success)
     {
       check.run.log('program-not-saved', { name: program.name, reason: saved.error });
+      saves.unsavedPrograms.push(program.name);
 
       continue;
     }
 
-    savedPrograms.push(saved.value);
+    saves.programs.push(saved.value);
   }
 
-  return savedPrograms;
+  return saves;
 };
 
 // Decides the answer of the check and saves it. Without a listed toolchain there is no provenance, so no document
@@ -423,8 +430,8 @@ export const runPlatformCheck = async (params: PlatformCheckRunParams): Promise<
 
   params.log('check-answered', { state: answer.state, cause: answer.cause.kind });
 
-  const savedPrograms = programs.length === 0
-    ? []
+  const saves = programs.length === 0
+    ? { programs: [], unsavedPrograms: [] }
     : await measureStep(params, 'programs', () => savePrograms(check, programs));
 
   // Of what the runner knows itself: a package under check could have written what the prover process prints.
@@ -438,7 +445,8 @@ export const runPlatformCheck = async (params: PlatformCheckRunParams): Promise<
       identity: params.environment,
       provenance: provenance,
       answer: answer,
-      programs: savedPrograms,
+      programs: saves.programs,
+      unsavedPrograms: saves.unsavedPrograms,
     }),
   );
 

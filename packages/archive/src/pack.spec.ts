@@ -425,6 +425,7 @@ describe('isLegalFileName', () =>
     ['LICENSE', true],
     ['LICENSE-MIT', true],
     ['LICENCE.txt', true],
+    ['LICENSE-MIT.md', true],
     ['NOTICE', true],
     ['README.md', false],
     ['LICENSE.rt', false],
