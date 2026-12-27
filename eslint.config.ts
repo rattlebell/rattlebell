@@ -201,7 +201,12 @@ const belowCommandsPattern: ImportPattern = {
   message: 'The commands build on the folders lib, resolve, and toolchain, so these import nothing of commands.',
 };
 
-type CliFolder = {
+const checkerIsolationPattern: ImportPattern = {
+  regex: '^(\\.\\./)+isolation/',
+  message: 'The folder isolation holds what the image runs to its promises, so src imports nothing of it.',
+};
+
+type RestrictedFolder = {
   // Ends in a slash.
   path: string;
   patterns: ImportPattern[];
@@ -209,38 +214,31 @@ type CliFolder = {
 
 // An outer folder stands before the ones in it: a file takes the patterns of each folder it stands in, and the entry of
 // the inner folder, the last one for its files, wins.
-const cliFolders: CliFolder[] = [
+const restrictedFolders: RestrictedFolder[] = [
+  { path: 'apps/checker/src/', patterns: [checkerIsolationPattern] },
   { path: 'apps/cli/src/lib/', patterns: [toolchainUserPattern, belowCommandsPattern] },
   { path: 'apps/cli/src/resolve/', patterns: [resolveFolderPattern, belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/', patterns: [belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/docker/', patterns: [dockerUserPattern] },
 ];
 
-const getCliFolderPatterns = (file: string): ImportPattern[] =>
+const getFolderPatterns = (file: string): ImportPattern[] =>
 {
-  return cliFolders.filter((folder) => file.startsWith(folder.path)).flatMap((folder) => folder.patterns);
-};
-
-const checkerIsolationPattern: ImportPattern = {
-  regex: '^(\\.\\./)+isolation/',
-  message: 'The folder isolation holds what the image runs to its promises, so src imports nothing of it.',
+  return restrictedFolders.filter((folder) => file.startsWith(folder.path)).flatMap((folder) => folder.patterns);
 };
 
 const getFilePatterns = (file: string): ImportPattern[] =>
 {
-  if (file.startsWith('apps/checker/src/'))
-  {
-    return [...getPartPatterns(file), checkerIsolationPattern];
-  }
+  const patterns = [...getPartPatterns(file), ...getFolderPatterns(file)];
 
   if (!file.startsWith('apps/cli/src/'))
   {
-    return getPartPatterns(file);
+    return patterns;
   }
 
-  const patterns = [...getPartPatterns(file), terminalFolderPattern, ...getCliFolderPatterns(file)];
+  const cliPatterns = [...patterns, terminalFolderPattern];
 
-  return file === PROOF_SYSTEM_ROUTE_FILES ? patterns : [...patterns, proofSystemAdapterPattern];
+  return file === PROOF_SYSTEM_ROUTE_FILES ? cliPatterns : [...cliPatterns, proofSystemAdapterPattern];
 };
 
 const restrictImports = (
@@ -342,12 +340,11 @@ export default defineConfig(
   restrictImports(['**/*.{ts,tsx,mts}'], [escapePackagePattern]),
   ...workspaceParts.map((part) => restrictImports([`${part.folder}/**`], partPatterns(part))),
   restrictImports(['packages/contract/**'], [...getPartPatterns('packages/contract/**'), nodePattern]),
-  restrictImports(['apps/checker/src/**'], getFilePatterns('apps/checker/src/**')),
   // bell.ts and main.ts call the folder terminal through its entry, and the fakes of the specs stand in for its parts.
   restrictImports(['apps/cli/src/**'], getFilePatterns('apps/cli/src/**'), {
     ignores: [...terminalCallerFiles, 'apps/cli/src/testing/**'],
   }),
-  ...cliFolders.map((folder) => restrictImports([`${folder.path}**`], getFilePatterns(`${folder.path}**`))),
+  ...restrictedFolders.map((folder) => restrictImports([`${folder.path}**`], getFilePatterns(`${folder.path}**`))),
   restrictImports([PROOF_SYSTEM_ROUTE_FILES], getFilePatterns(PROOF_SYSTEM_ROUTE_FILES)),
   restrictImports(terminalCallerFiles, [
     ...getPartPatterns('apps/cli/src/**'),
