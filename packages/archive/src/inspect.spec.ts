@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ARCHIVE_COMPRESSED_MAX_BYTES } from '@rattlebell/contract/limits';
 
 import {
+  buildBrokenSource,
   buildCountingSource,
   buildFixtureEntryBlocks,
   buildGzipTarball,
@@ -271,23 +272,7 @@ describe('inspectArchive', () =>
 
   it('answers internal for a source stream that errors midway', async () =>
   {
-    let pushed = false;
-    const stream = new Readable({
-      read(): void
-      {
-        if (pushed)
-        {
-          this.destroy(new Error('connection reset'));
-
-          return;
-        }
-
-        pushed = true;
-        this.push(Buffer.alloc(16));
-      },
-    });
-
-    const report = await inspectArchive(stream);
+    const report = await inspectArchive(buildBrokenSource(Buffer.alloc(16), new Error('connection reset')));
 
     expect(report.success ? null : report.error.code).toBe('internal');
   });
@@ -367,24 +352,8 @@ describe('drainArchiveStream', () =>
 
   it('answers the stream failure for a source that fails midway', async () =>
   {
-    let pushed = false;
-    const source = new Readable({
-      read(): void
-      {
-        if (pushed)
-        {
-          this.destroy(new Error('connection reset'));
-
-          return;
-        }
-
-        pushed = true;
-        this.push(Buffer.alloc(16));
-      },
-    });
-
     const drained = await drainArchiveStream({
-      stream: source,
+      stream: buildBrokenSource(Buffer.alloc(16), new Error('connection reset')),
       rules: packageArchiveRules,
       expectedSizeBytes: null,
       writeChunk: acceptChunk,
@@ -473,21 +442,7 @@ describe('readArchiveEntries', () =>
   it('fails source-failed for a source stream that errors midway', async () =>
   {
     const bytes = buildZstdArchive(compilerBuildFixtureEntries);
-    let pushed = false;
-    const source = new Readable({
-      read(): void
-      {
-        if (pushed)
-        {
-          this.destroy(new Error('connection reset'));
-
-          return;
-        }
-
-        pushed = true;
-        this.push(bytes.subarray(0, 16));
-      },
-    });
+    const source = buildBrokenSource(bytes.subarray(0, 16), new Error('connection reset'));
 
     const contents = await readArchiveEntries(source, compilerArchiveRules.build);
 

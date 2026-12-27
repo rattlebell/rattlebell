@@ -41,8 +41,8 @@ export const refusedReadmes: RefusedReadme[] = [
     readme: 'docs/overview.md',
     carriedPath: 'docs/OVERVIEW.md',
     leftOutPath: null,
-    messageText: 'readme: "docs/overview.md" names no file of the archive',
-    fixText: 'in the upper and lower case it has on disk',
+    messageText: 'readme: "docs/overview.md" is not the path as the archive spells it',
+    fixText: 'Write "readme": "docs/OVERVIEW.md" in rattlebell.json',
   },
   {
     name: 'a Markdown file the pack leaves out for the dot of its folder',
@@ -81,7 +81,7 @@ export const refusedReadmes: RefusedReadme[] = [
     readme: './docs/OVERVIEW.md',
     carriedPath: 'docs/OVERVIEW.md',
     leftOutPath: null,
-    messageText: 'readme: "./docs/OVERVIEW.md" is not the plain path of the file',
+    messageText: 'readme: "./docs/OVERVIEW.md" is not the path as the archive spells it',
     fixText: 'Write "readme": "docs/OVERVIEW.md" in rattlebell.json',
   },
   {
@@ -89,7 +89,7 @@ export const refusedReadmes: RefusedReadme[] = [
     readme: 'docs//OVERVIEW.md',
     carriedPath: 'docs/OVERVIEW.md',
     leftOutPath: null,
-    messageText: 'readme: "docs//OVERVIEW.md" is not the plain path of the file',
+    messageText: 'readme: "docs//OVERVIEW.md" is not the path as the archive spells it',
     fixText: 'Write "readme": "docs/OVERVIEW.md" in rattlebell.json',
   },
   {
@@ -377,4 +377,25 @@ export const buildCountingSource = (bytes: Buffer, chunkSize: number): CountingS
       return pulledByteCount;
     },
   };
+};
+
+// Pushes the first bytes, then breaks off at the next read: with the error, or without one for null.
+export const buildBrokenSource = (firstBytes: Buffer, error: Error | null): Readable =>
+{
+  let pushed = false;
+
+  return new Readable({
+    read(): void
+    {
+      if (pushed)
+      {
+        this.destroy(error ?? undefined);
+
+        return;
+      }
+
+      pushed = true;
+      this.push(firstBytes);
+    },
+  });
 };
