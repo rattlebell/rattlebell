@@ -143,40 +143,52 @@ const buildLibraryBuilt = (counts: SampleFunctionCounts): { success: true; value
   return { success: true, value: { kind: 'built', programs: [], functionCounts: buildFunctionCounts(counts) } };
 };
 
-// Of the tool, below its target folder.
-const programFolderNamesByMode: Record<BuildMode, string> = { development: 'debug', release: 'release' };
+// What a build of each mode changes: the folder the tool writes its programs into, and the names of its samples.
+type BuildModeChange = {
+  mode: BuildMode;
+  programFolderName: string;
+  recordingPrefix: string;
+  titleSuffix: string;
+};
 
-const buildBuiltSample = (params: {
+const buildModeChanges: BuildModeChange[] = [
+  { mode: 'development', programFolderName: 'debug', recordingPrefix: '', titleSuffix: '' },
+  { mode: 'release', programFolderName: 'release', recordingPrefix: 'release-', titleSuffix: ', for release' },
+];
+
+const buildBuiltSamples = (params: {
   title: string;
   recordingName: string;
   packages: SamplePackage[];
-  buildMode: BuildMode;
   // The names of its programs, each with that of its crate.
   crateNamesByProgram: Record<string, string>;
   functions: SampleFunctionCounts;
-}): SampleRun =>
+}): SampleRun[] =>
 {
-  return {
-    title: params.title,
-    recordingName: params.recordingName,
-    packages: params.packages,
-    method: 'buildProject',
-    buildMode: params.buildMode,
-    timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: (workFolderPath) =>
-    {
-      const programFolderPath = join(workFolderPath, 'target', programFolderNamesByMode[params.buildMode]);
-      const programs = Object.entries(params.crateNamesByProgram).map(([name, crateName]) =>
+  return buildModeChanges.map((change): SampleRun =>
+  {
+    return {
+      title: `${params.title}${change.titleSuffix}`,
+      recordingName: `${change.recordingPrefix}${params.recordingName}`,
+      packages: params.packages,
+      method: 'buildProject',
+      buildMode: change.mode,
+      timeoutSeconds: RUN_TIMEOUT_SECONDS,
+      buildExpected: (workFolderPath) =>
       {
-        return { name: programNameSchema.parse(name), filePath: join(programFolderPath, crateName) };
-      });
+        const programFolderPath = join(workFolderPath, 'target', change.programFolderName);
+        const programs = Object.entries(params.crateNamesByProgram).map(([name, crateName]) =>
+        {
+          return { name: programNameSchema.parse(name), filePath: join(programFolderPath, crateName) };
+        });
 
-      return {
-        success: true,
-        value: { kind: 'built', programs: programs, functionCounts: buildFunctionCounts(params.functions) },
-      };
-    },
-  };
+        return {
+          success: true,
+          value: { kind: 'built', programs: programs, functionCounts: buildFunctionCounts(params.functions) },
+        };
+      },
+    };
+  });
 };
 
 const buildProjectSample = (params: {
@@ -188,9 +200,21 @@ const buildProjectSample = (params: {
   expected: BellResult<BuildOutcome | ContractsOutcome>;
 }): SampleRun =>
 {
-  const { expected, ...sample } = params;
+  const sample: SampleRun = {
+    title: params.title,
+    recordingName: params.recordingName,
+    packages: params.packages,
+    method: params.method,
+    timeoutSeconds: RUN_TIMEOUT_SECONDS,
+    buildExpected: () => params.expected,
+  };
 
-  return { ...sample, timeoutSeconds: RUN_TIMEOUT_SECONDS, buildExpected: () => expected };
+  if (params.buildMode !== undefined)
+  {
+    sample.buildMode = params.buildMode;
+  }
+
+  return sample;
 };
 
 const buildSourcesRejected = (error: SourceError): BellResult<SourcesRejected> =>
@@ -528,36 +552,20 @@ pub fn process_id() -> i32 {
   }),
 ];
 
+const MISSING_MAIN_MESSAGE = "`acme__app::main` must be defined in the crate's root, with no parameters and no `async`";
+
 const buildRuns: SampleRun[] = [
-  buildBuiltSample({
+  ...buildBuiltSamples({
     title: 'builds a program and answers the path of its executable',
     recordingName: 'program-built',
     packages: [greetingPackage, shoutPackage, appPackage],
-    buildMode: 'development',
     crateNamesByProgram: { app: 'acme__app' },
     functions: { contractWithoutProof: 2, withoutContract: 1 },
   }),
-  buildBuiltSample({
-    title: 'builds a program for release and answers the path of that executable',
-    recordingName: 'release-program-built',
-    packages: [greetingPackage, shoutPackage, appPackage],
-    buildMode: 'release',
-    crateNamesByProgram: { app: 'acme__app' },
-    functions: { contractWithoutProof: 2, withoutContract: 1 },
-  }),
-  buildBuiltSample({
+  ...buildBuiltSamples({
     title: 'builds a library with every program beside it',
     recordingName: 'library-programs-built',
     packages: [greetingPackage, shoutWithProgramsPackage],
-    buildMode: 'development',
-    crateNamesByProgram: { 2048: 'program', serve: 'serve' },
-    functions: { contractWithoutProof: 2, withoutContract: 2 },
-  }),
-  buildBuiltSample({
-    title: 'builds a library for release with every program beside it',
-    recordingName: 'release-library-programs-built',
-    packages: [greetingPackage, shoutWithProgramsPackage],
-    buildMode: 'release',
     crateNamesByProgram: { 2048: 'program', serve: 'serve' },
     functions: { contractWithoutProof: 2, withoutContract: 2 },
   }),
@@ -620,20 +628,19 @@ pub fn shout_volume() -> u8 {
     method: 'buildProject',
     expected: buildSourcesRejected({
       crateName: appName,
-      message: "`acme__app::main` must be defined in the crate's root, with no parameters and no `async`",
+      message: MISSING_MAIN_MESSAGE,
       place: null,
     }),
   }),
   buildProjectSample({
-    title: 'rejects the release build of a program without a main function, in the other words it has for it',
+    title: 'rejects the release build of a program without a main function in the words of the one for development',
     recordingName: 'release-build-main-missing',
     packages: [greetingPackage, shoutPackage, buildAppPackage('fn helper() {}\n')],
     method: 'buildProject',
     buildMode: 'release',
     expected: buildSourcesRejected({
       crateName: appName,
-      message:
-        'no object defines `global::extern-allocate`; the program has no allocator, which it gets by depending on `std` directly or from `#[global_allocator]`',
+      message: MISSING_MAIN_MESSAGE,
       place: null,
     }),
   }),

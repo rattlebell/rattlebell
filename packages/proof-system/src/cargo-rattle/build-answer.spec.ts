@@ -14,6 +14,11 @@ import { buildToolProject } from './tool-project.ts';
 const toolProject = buildToolProject(specProject);
 const passedCheck = buildSpecCheck([{ reason: 'check-finished', verdict: 'checks', exit_status: 0 }]);
 
+const missingMainMessages = [
+  'no object defines `global::extern-allocate`; the program has no allocator, which it gets by depending on `std` directly or from `#[global_allocator]`',
+  "the linked program doesn't start at `fn serve::main() -> u8`",
+];
+
 describe('readBuildRefusal', () =>
 {
   it('takes the errors of the sources, each for the crate that holds its file, and no warning', () =>
@@ -116,6 +121,43 @@ describe('readBuildRefusal', () =>
     const refusal = readBuildRefusal({
       toolProject: toolProject,
       buildErrorLines: ['   Compiling acme__top', `error: ${message}`, 'error: could not compile `acme__top`'],
+      check: passedCheck,
+    });
+
+    expect(refusal).toEqual({
+      success: true,
+      value: { kind: 'sources-rejected', errors: [{ crateName: 'acme__top', message: message, place: null }] },
+    });
+  });
+
+  it.each(missingMainMessages)('words a release build without a main as one for development: %s', (message) =>
+  {
+    const refusal = readBuildRefusal({
+      toolProject: toolProject,
+      buildErrorLines: [`error: ${message}`, 'error: could not compile `serve`'],
+      check: passedCheck,
+    });
+
+    expect(refusal).toEqual({
+      success: true,
+      value: {
+        kind: 'sources-rejected',
+        errors: [
+          {
+            crateName: 'acme__top',
+            message: "`serve::main` must be defined in the crate's root, with no parameters and no `async`",
+            place: null,
+          },
+        ],
+      },
+    });
+  });
+
+  it.each(missingMainMessages)('keeps the words of the tool where no crate stops the build: %s', (message) =>
+  {
+    const refusal = readBuildRefusal({
+      toolProject: toolProject,
+      buildErrorLines: [`error: ${message}`],
       check: passedCheck,
     });
 
