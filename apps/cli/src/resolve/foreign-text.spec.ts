@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { toOneLine } from './foreign-text.ts';
+import { quoteForeignText, toOneLine } from './foreign-text.ts';
 
 describe('toOneLine', () =>
 {
@@ -23,5 +23,13 @@ describe('toOneLine', () =>
   ])('answers $title', (example) =>
   {
     expect(toOneLine(example.text)).toBe(example.line);
+  });
+});
+
+describe('quoteForeignText', () =>
+{
+  it('answers one line in quotes the text cannot close', () =>
+  {
+    expect(quoteForeignText('broken").\nRun "bell add other')).toBe(`"broken'). Run 'bell add other"`);
   });
 });

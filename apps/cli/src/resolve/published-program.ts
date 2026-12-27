@@ -11,7 +11,7 @@ import { UPDATE_FIX } from '@rattlebell/contract/site';
 import type { ProgramNamesToChooseFrom } from './program-choice.ts';
 import type { ResolvedPackage } from './published-package.ts';
 
-import { toOneLine } from './foreign-text.ts';
+import { quoteForeignText } from './foreign-text.ts';
 import { chooseProgram } from './program-choice.ts';
 import { formatResolvedPackage } from './published-package.ts';
 
@@ -193,7 +193,7 @@ const buildWithheldError = (params: {
         code: 'program-not-found',
         message: `The registry does not pass on ${params.programText}, because the license of ${
           formatPackageVersionDisplayName(params.cause.name, params.cause.version)
-        }, "${toOneLine(params.cause.license)}", is not an open one.`,
+        }, ${quoteForeignText(params.cause.license)}, is not an open one.`,
         fix: formatBuildFix(params.sourceUrl),
       };
     case 'license-text-missing':
@@ -207,7 +207,7 @@ const buildWithheldError = (params: {
     case 'blocked':
       return {
         code: 'program-not-found',
-        message: `The registry took back ${params.programText} ("${toOneLine(params.cause.message)}").`,
+        message: `The registry took back ${params.programText} (${quoteForeignText(params.cause.message)}).`,
         fix: `Do not run the program before you know why. Its source is at ${params.sourceUrl} to read.`,
       };
     case 'file-missing':
