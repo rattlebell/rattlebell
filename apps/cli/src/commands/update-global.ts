@@ -64,7 +64,8 @@ type UpdateRun = {
 };
 
 // The newest version bell takes, or the kept one while that is newer: a prerelease is taken by its name alone, so it is
-// not among the versions the newest one comes from.
+// not among the versions the newest one comes from. A kept version bell refuses by now, such as after a yank, gives way
+// to what the search for the newest one answered: an older version, or its refusal.
 const loadUpdatedPackage = async (run: UpdateRun, keptPackage: KeptPackage): Promise<BellResult<LoadedPackage>> =>
 {
   const addCall = formatPackageCall({

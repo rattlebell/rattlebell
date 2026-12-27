@@ -69,6 +69,7 @@ export const bellErrorStatus = {
   'project-folder-linked': null,
   'project-busy': null,
   'command-taken': null,
+  'registry-mismatch': null,
   'kept-programs-busy': null,
   'tarball-exists': null,
   'not-in-graph': null,

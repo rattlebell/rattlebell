@@ -64,7 +64,8 @@ These codes come from [bell x](/docs/published-programs), which runs a program o
 
 These codes come from `bell add -g`, `bell update -g`, and `bell remove -g`:
 
-- `command-taken`: a program would stand under a command name that [is taken](/docs/published-programs#when-a-name-is-taken): something else stands at its path in the command folder, the `PATH` finds another command of that name, another kept package holds it, or it is a name of `bell` itself. `bell` overwrites nothing. The fix is to remove or rename the other command, or to keep another program of the package with `--bin`. The code also stands for a package that is kept from another registry. For `bell add -g` the fix is then `bell remove -g <name>` first, and for `bell update -g` the error says which `--registry` holds the package.
+- `command-taken`: a program would stand under a command name that [is taken](/docs/published-programs#when-a-name-is-taken): something else stands at its path in the command folder, the `PATH` finds another command of that name, another kept package holds it, or it is a name of `bell` itself. `bell` overwrites nothing. The fix is to remove or rename the other command, or to keep another program of the package with `--bin`.
+- `registry-mismatch`: the package is kept from another registry than the one of the call, and a package is kept from one registry at a time. The message names both. The fix is `bell remove -g <name>` first, or `bell update -g` with the `--registry` the package is kept from.
 - `kept-programs-busy`: another `bell` changes the kept programs. The message names its process, or says that it runs on another host or in another container. Two that start at the same moment may both end so. The fix is to wait for the other run. Where that run is gone and `bell` could not tell, such as one in a container that shares the home folder, delete the file the fix names.
 
 ## Project folder errors

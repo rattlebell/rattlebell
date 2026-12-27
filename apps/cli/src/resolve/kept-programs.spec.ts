@@ -243,21 +243,33 @@ describe('buildCommandTakenError', () =>
 
 describe('buildRefusedProgramError', () =>
 {
-  it('sends a package kept with the refused program through a remove when a call asks for every one', () =>
+  it.each([
+    {
+      title: 'asks for every one',
+      requestedPrograms: every,
+      fix: 'Or keep http alone: run `bell remove -g @acme/http`, then `keep http`.',
+    },
+    {
+      title: 'names another one',
+      requestedPrograms: nameRequested(HTTP, SERVE, MIGRATE),
+      fix: 'Or keep http and migrate alone: run `bell remove -g @acme/http`, then `keep http`, then `keep migrate`.',
+    },
+  ])('sends a package kept with the refused program through a remove when a call $title', (testCase) =>
   {
     const error = buildRefusedProgramError({
       ...packageInError,
       keptPackage: buildSpecKeptPackage({
-        requestedPrograms: nameRequested(SERVE),
-        commands: [buildSpecKeptCommand(SERVE)],
+        requestedPrograms: nameRequested(HTTP, SERVE),
+        commands: [buildSpecKeptCommand(HTTP), buildSpecKeptCommand(SERVE)],
       }),
-      availableNames: [HTTP],
+      requestedPrograms: testCase.requestedPrograms,
+      availableNames: [HTTP, MIGRATE],
       refusedName: SERVE,
       error: { code: 'program-not-found', message: 'It is blocked.', fix: 'Read why.' },
     });
 
     expect(error.fix).toBe(
-      'Read why. The command serve stays as it is until `bell remove -g @acme/http`. Or keep http alone: run `bell remove -g @acme/http`, then `keep http`.',
+      `Read why. The command serve stays as it is until \`bell remove -g @acme/http\`. ${testCase.fix}`,
     );
   });
 });

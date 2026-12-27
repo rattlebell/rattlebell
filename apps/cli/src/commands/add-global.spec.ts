@@ -579,7 +579,7 @@ describe('a package that is kept already', () =>
     const error = getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
     expect(error).toEqual({
-      code: 'command-taken',
+      code: 'registry-mismatch',
       message:
         `The commands of @acme/http are kept from the registry ${published.registry.url}, and this call takes packages from ${DEFAULT_REGISTRY_URL}.`,
       fix:

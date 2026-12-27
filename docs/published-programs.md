@@ -110,7 +110,7 @@ The error names every name that is taken and what holds it. Remove or rename the
 
 For a command that is kept already, only its own path counts: another command of that name elsewhere on your `PATH` stops no update.
 
-A package is kept from one registry at a time. `bell add -g` for a package kept from another registry ends with `command-taken` too: run `bell remove -g <name>` first.
+A package is kept from one registry at a time. `bell add -g` for a package kept from another registry ends with `registry-mismatch`: run `bell remove -g <name>` first.
 
 ### bell update -g
 

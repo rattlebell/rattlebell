@@ -467,7 +467,7 @@ describe('bell update -g', () =>
 
     const error = getFailure(await updateOnly({ ...published.context, registryUrl: DEFAULT_REGISTRY_URL }));
 
-    expect(error.code).toBe('command-taken');
+    expect(error.code).toBe('registry-mismatch');
     expect(error.fix).toBe(
       `To take it from ${DEFAULT_REGISTRY_URL}, run \`bell remove -g @acme/http\` first, then \`bell add -g @acme/http\`. To update it where it is, run \`bell update -g --registry ${published.registry.url} @acme/http\`.`,
     );

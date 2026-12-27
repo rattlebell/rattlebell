@@ -63,7 +63,7 @@ export const loadPackageToKeep = async (params: {
     return {
       success: false,
       error: {
-        code: 'command-taken',
+        code: 'registry-mismatch',
         message:
           `The commands of ${packageText} are kept from the registry ${params.keptPackage.registryUrl}, and this call takes packages from ${params.context.registryUrl}.`,
         fix: `To take it from ${params.context.registryUrl}, run \`${
@@ -145,7 +145,8 @@ const loadCommandLooks = async (
 {
   const keptPackages = collectResults(params.records.map((record) => record.keptPackage));
 
-  // Nobody can tell whether a broken record holds the new name.
+  // Nobody can tell whether a broken record holds a new name. `bell add -g` has stopped for any broken record before;
+  // `bell update -g` stops here, and goes on where the package holds every name already.
   if (!keptPackages.success && names.some((name) => !isCommandHeld(params.keptPackage, name)))
   {
     return keptPackages;

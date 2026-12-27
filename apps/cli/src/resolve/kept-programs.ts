@@ -179,7 +179,8 @@ export type ReadyCommand = {
 export type CommandLinkPlan = {
   // Of the commands the new record leaves out.
   linksToDelete: KeptCommand[];
-  // Those at a free place first.
+  // Those at a free place first: placing stops at a name that is taken by then, so a new name ends the call before any
+  // old link has moved.
   linksToPlace: ReadyCommand[];
 };
 
@@ -348,14 +349,11 @@ export const buildRefusedProgramError = (
   const heldSentences = isCommandHeld(params.keptPackage, params.refusedName)
     ? [`The command ${params.refusedName} stays as it is until \`${formatRemoveCall(params.name)}\`.`]
     : [];
-  const otherSentences = params.requestedPrograms.kind === 'every'
-    ? listOtherProgramSentences(params, [params.refusedName])
-    : [];
 
   return {
     code: params.error.code,
     message: params.error.message,
-    fix: [params.error.fix, ...heldSentences, ...otherSentences].join(' '),
+    fix: [params.error.fix, ...heldSentences, ...listOtherProgramSentences(params, [params.refusedName])].join(' '),
   };
 };
 
