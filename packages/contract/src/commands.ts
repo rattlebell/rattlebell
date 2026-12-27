@@ -588,7 +588,8 @@ export const commandCatalogue = {
       yes: {
         type: 'boolean',
         default: false,
-        description: 'Answer the question of this run, such as in a script. It is not remembered.',
+        description:
+          'Keep the programs without the question whether to allow code of the version. The answer counts for this run alone.',
       },
     },
     allowPositionals: true,
@@ -609,13 +610,14 @@ export const commandCatalogue = {
   'update -g': {
     group: 'machine',
     alias: null,
-    summary: 'Move the kept packages to the version bell add -g would take now.',
+    summary: 'Move the kept packages to the newest version bell takes now.',
     usage: 'bell update -g [--yes] [<name>...]',
     options: {
       yes: {
         type: 'boolean',
         default: false,
-        description: 'Answer each question of this run, such as in a script. It is not remembered.',
+        description:
+          'Update without the question whether to allow code of each new version. The answer counts for this run alone.',
       },
     },
     allowPositionals: true,
