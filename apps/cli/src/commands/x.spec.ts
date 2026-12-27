@@ -1,31 +1,36 @@
 import { chmod, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import type { CommandJsonDocument } from '@rattlebell/contract/command-json';
 
-import { programNameSchema } from '@rattlebell/contract/names';
+import { buildGzipArchive } from '@rattlebell/archive/archive.fixtures';
+import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { buildCompilerArchivePath, buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
 import type { SpecProgramFile, SpecPublishedPackage } from '../testing/published-programs.ts';
 
+import { createCompilerStore } from '../lib/compiler-store.ts';
+import { createPackageStore } from '../lib/store.ts';
 import { runBell } from '../main.ts';
 import { SPEC_MAC_HOST } from '../testing/command-context.ts';
-import { specListedMacBuild } from '../testing/compiler-release.ts';
+import { specListedMacBuild, specLockedMacBuild, specMacBuildBytes } from '../testing/compiler-release.ts';
+import { buildSpecCrateManifest } from '../testing/project-crates.ts';
+import { buildSpecPrograms, createSpecProofSystem } from '../testing/proof-system.ts';
 import {
+  answerBytes,
   answerProgramFiles,
   buildSpecProgramFile,
   listSpecFileRequests,
   setUpSpecPublishedPackage,
 } from '../testing/published-programs.ts';
+import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { buildRecordedTerminalOutput } from '../testing/terminal-output.ts';
 import { buildFakeUpdateNoticeSources } from '../testing/update-notice-sources.ts';
-import { buildPublishedPrograms } from '../toolchain/published-build.ts';
 import { commands } from './index.ts';
-
-vi.mock('../toolchain/published-build.ts', () => ({ buildPublishedPrograms: vi.fn() }));
 
 const buildScriptFile = (name: string, script: string): SpecProgramFile =>
 {
@@ -121,11 +126,6 @@ const runJsonX = async (context: CommandContext, xArguments: string[]): Promise<
     }),
   };
 };
-
-beforeEach(() =>
-{
-  vi.mocked(buildPublishedPrograms).mockReset();
-});
 
 describe('bell x', () =>
 {
@@ -285,25 +285,41 @@ describe('bell x', () =>
     expect(await readdir(published.context.cwd)).toEqual(['seen']);
   });
 
-  it('says at each run that a program a Mac built is tested, not proved', async () =>
+  it('builds the program from its source on a Mac, and says at each run that it is tested, not proved', async () =>
   {
-    const file = buildScriptFile('http', 'echo built');
-    const published = await setUpFiles([file], { host: SPEC_MAC_HOST, toolchains: [specListedMacBuild] });
-    const programPath = join(published.context.cwd, 'http');
-
-    await writeFile(programPath, file.bytes, { mode: 0o755 });
-    vi.mocked(buildPublishedPrograms).mockResolvedValue({
-      success: true,
-      value: [{
-        name: programNameSchema.parse('http'),
-        path: programPath,
-        integrity: file.integrity,
-        origin: 'built',
-      }],
+    const servedFile = buildScriptFile('http', 'echo served');
+    const builtText = '#!/bin/sh\necho built\n';
+    const builtIntegrity = computeIntegrity(Buffer.from(builtText));
+    const manifest = buildSpecCrateManifest({ name: 'acme__http', version: '1.2.0', root: 'src/main.rt' });
+    const tarballBytes = buildGzipArchive([
+      { path: 'rattlebell.json', type: 'File', mode: 0o644, body: JSON.stringify(manifest) },
+      { path: 'src/main.rt', type: 'File', mode: 0o644, body: 'fn main() {}\n' },
+    ]);
+    const toolchainPath = buildCompilerArchivePath({
+      compiler: specLockedMacBuild.compiler,
+      kind: 'build',
+      integrity: specLockedMacBuild.buildIntegrity,
     });
+    const published = await setUpFiles([servedFile], {
+      host: SPEC_MAC_HOST,
+      toolchains: [specListedMacBuild],
+      tarballIntegrity: computeIntegrity(tarballBytes),
+      answers: {
+        ...answerProgramFiles([servedFile]),
+        [buildTarballPath(manifest.name, manifest.version)]: answerBytes(tarballBytes),
+        [toolchainPath]: answerBytes(specMacBuildBytes),
+      },
+    });
+    const proofSystem = createSpecProofSystem({ buildProject: (run) => buildSpecPrograms(run, { http: builtText }) });
+    const context = {
+      ...published.context,
+      store: createPackageStore(await createTemporaryFolder()),
+      compilers: createCompilerStore(await createTemporaryFolder()),
+      buildProofSystem: proofSystem.buildProofSystem,
+    };
 
-    const firstRun = await runJsonX(published.context, ['--yes', 'acme__http']);
-    const secondRun = await runJsonX(published.context, ['--yes', 'acme__http']);
+    const firstRun = await runJsonX(context, ['--yes', 'acme__http']);
+    const secondRun = await runJsonX(context, ['--yes', 'acme__http']);
 
     for (const run of [firstRun, secondRun])
     {
@@ -314,8 +330,16 @@ describe('bell x', () =>
       expect(run.programLines).toEqual(['built']);
       expect(run.document).toMatchObject({
         ok: true,
-        result: { target: 'aarch64-darwin', origin: 'built', path: programPath },
+        result: {
+          target: 'aarch64-darwin',
+          origin: 'built',
+          integrity: builtIntegrity,
+          path: join(published.programsFolderPath, integrityToHexDigest(builtIntegrity), 'http'),
+        },
       });
     }
+
+    // The file for x86-64 Linux is no use here.
+    expect(listSpecFileRequests(published.registry)).toEqual([]);
   });
 });

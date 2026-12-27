@@ -126,8 +126,10 @@ export const SPEC_PACKAGE_VERSION = {
 export const setUpSpecPublishedPackage = async (params: {
   // null for a version without a set.
   programs: SpecProgramSet['programs'] | null;
-  // Of the paths of the programs.
+  // Of the paths beside the document and the toolchains, such as those of the programs.
   answers?: Record<string, RequestListener>;
+  // Of the tarball among the answers; left out, one no spec serves.
+  tarballIntegrity?: Integrity;
   // The further versions of the package, each as SPEC_PACKAGE_VERSION but for what it states.
   otherVersions?: (Partial<SpecPackageVersionParams> & Pick<SpecPackageVersionParams, 'version'>)[];
   license?: string;
@@ -139,6 +141,7 @@ export const setUpSpecPublishedPackage = async (params: {
 {
   const version = buildSpecPackageVersion({
     ...SPEC_PACKAGE_VERSION,
+    integrity: params.tarballIntegrity ?? SPEC_PACKAGE_VERSION.integrity,
     platform: params.programs === null
       ? 'accepted'
       : [buildSpecProgramCheck([{ dependencies: {}, programs: params.programs }])],
