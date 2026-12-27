@@ -69,7 +69,9 @@ It protects against a program that is not the one the platform proved, and again
 
 `bell x` takes only versions `bell install` would take, with the minimum release age of 72 hours, and asks before it downloads the program of a version for the first time. Without a person at a terminal it stops, unless the call holds `--yes`.
 
-The proof says that the program has no undefined behaviour. It does not say that the program does what you want: a proved program can still crash, delete your files, or send them away. On a Mac with Apple silicon, `bell x` builds the program from its source with the rights of your user, and such a program is tested, not proved. See [What "proved" says](/docs/published-programs#what-proved-says).
+[bell add -g](/docs/published-programs#keep-a-program-as-a-command) takes the same versions, asks the same question, and compares the SHA-256 before it links a program as a command. After that the command runs without `bell`: no start asks a question or compares the file again, so whatever can write to your files can change what it runs. The program also gets every variable of your shell, `RATTLEBELL_TOKEN` included. A kept version stays when its owner yanks it, until `bell update -g` moves it. No command of others is replaced: a name that is taken fails with `command-taken`.
+
+The proof says that the program has no undefined behaviour. It does not say that the program does what you want: a proved program can still crash, delete your files, or send them away. On a Mac with Apple silicon, `bell` builds the program from its source with the rights of your user, and such a program is tested, not proved. See [What "proved" says](/docs/published-programs#what-proved-says).
 
 ## The files of a package
 

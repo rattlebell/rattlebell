@@ -15,7 +15,7 @@ curl -fsSL https://rattlebell.com/install | sh
 The script needs no root and edits no startup file of your shell. It installs for your user alone:
 
 - the npm package `rattlebell` and a Node.js of its own, into `~/.rattlebell/cli`, or `cli` in [RATTLEBELL_HOME](/docs/environment-variables#rattlebell_home);
-- links to the three commands, into `~/.local/bin`, or the folder `RATTLEBELL_BIN_DIR` names. When that folder is not in your `PATH`, the script prints the line that adds it.
+- links to the three commands, into `~/.local/bin`, or the folder [RATTLEBELL_BIN_DIR](/docs/environment-variables#rattlebell_bin_dir) names. When that folder is not in your `PATH`, the script prints the line that adds it.
 
 It checks Node.js against a SHA-256 the script pins, and the package against the integrity npm records for it, and unpacks neither before its check passed. A command of another install in the folder of the links is never replaced: the script stops and names it.
 

@@ -57,7 +57,7 @@ What the command does from now until its next activity or its outcome, such as t
 
 ### compiler-output
 
-One line the tool of the toolchain, its compiler, or its prover printed for a person during `bell build`, `bell run`, `bell check`, or `bell prove`, and during `bell x` on a Mac with Apple silicon. With `--json`, every line is an event, also one the text holds back without `--verbose`. Its text has no fixed form; what a script needs stands in the result. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
+One line the tool of the toolchain, its compiler, or its prover printed for a person during `bell build`, `bell run`, `bell check`, or `bell prove`, and during `bell x`, `bell add -g`, or `bell update -g` on a Mac with Apple silicon. With `--json`, every line is an event, also one the text holds back without `--verbose`. Its text has no fixed form; what a script needs stands in the result. See [Building](/docs/building), [Checking](/docs/checking), and [Proving](/docs/proving).
 
 ```json
 { "kind": "compiler-output", "stream": "stderr", "line": "a line the compiler printed" }
@@ -278,6 +278,56 @@ The result of [bell x](/docs/published-programs) holds:
 
 `--json` stands before the name of the package, since everything behind it goes to the program.
 
+## The kept programs
+
+The results of the four commands that [keep programs as commands](/docs/published-programs#keep-a-program-as-a-command) describe a command in the same words:
+
+- `name`: the name of the program, and so of its command.
+- `path`: where the command stands.
+- `origin`: `proved` or `built`, as for `bell x` in [What a run leaves](#what-a-run-leaves).
+- `integrity`: the SHA-256 of the file, written as in [rattlebell.lock](/docs/lockfile#integrity).
+
+The result of `bell add -g` holds:
+
+- `name` and `version`: the package and the version that is kept now.
+- `outcome`: `added` for a package that was not kept before, `updated` for one that was and changed, or `unchanged`.
+- `commands`: every command of the package that is kept now, sorted by name.
+- `removedCommands`: the names of the commands it took away.
+- `commandFolder`: the folder new commands go to.
+- `isCommandFolderOnPath`: whether your `PATH` holds that folder.
+
+```json
+{
+  "name": "ratwc",
+  "version": "1.2.0",
+  "outcome": "added",
+  "commands": [
+    {
+      "name": "ratwc",
+      "path": "/home/jane/.local/bin/ratwc",
+      "origin": "proved",
+      "integrity": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+    }
+  ],
+  "removedCommands": [],
+  "commandFolder": "/home/jane/.local/bin",
+  "isCommandFolderOnPath": true
+}
+```
+
+The result of `bell update -g` holds in `packages` an entry for each package, with its `name` and its `outcome`:
+
+- `updated`: with the `previousVersion`, the `version`, the `commands`, and the `removedCommands`. Both versions are the same where only the versions of its dependencies or its programs changed.
+- `unchanged`: with the `version` and the `commands`.
+- `failed`: with the `error`, in the shape of [every error](/docs/errors#the-shape-of-an-error).
+
+The result of `bell remove -g` holds in `packages` an entry for each package, with its `name`, the `removedCommands`, and in `leftPaths` the paths where something else stood in the place of a command, which `bell` left alone.
+
+The result of `bell ls -g` holds the `commandFolder` and in `packages` an entry for each package, with its `name` and a `kind`:
+
+- `kept`: with the `version`, the `registryUrl`, and the `commands`, each of which also holds its `state`: `linked`, `outdated`, `missing`, or `replaced`; see [Published programs](/docs/published-programs#keep-a-program-as-a-command).
+- `broken`: with the `error` that says why `bell` cannot read its record of the package.
+
 ## The answer for a package
 
 Each entry of `packages` in the result of `bell check` and of `bell prove` holds the `name`, the `version`, and the `answer`: a `state` of `accepted`, `refused`, `undecided`, or `uncheckable`, and a `cause` with a `kind`. The kinds and their fields stand in [The JSON result](/docs/checking#the-json-result) of a check.
@@ -294,5 +344,7 @@ The result of `bell check` also names the `compiler` and, in `provenance`, what 
 A run that stops on a fault of `bell` itself, a bug, prints no outcome. Treat a run without an outcome line on stdout as failed.
 
 `bell check` and `bell prove` have statuses of their own; see [Checking](/docs/checking#exit-status) and [Proving](/docs/proving#exit-status). A `bell check` that ends with 2 or 3, and a `bell prove` that ends with 1 or 2 because of what it found, print `ok: true` and the result of every package. So read `ok` to tell a finding in the project from an error of the command.
+
+`bell update -g` exits with 1 when a package failed, and prints `ok: true` and the outcome of every package. An error that ends the whole command, such as `kept-programs-busy`, prints `ok: false`.
 
 `bell run` and `bell x` exit with the status of the program they started, and print `ok: true` whatever that status is; see [Running](/docs/running#streams-signals-and-the-exit-status).
