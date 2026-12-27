@@ -18,7 +18,7 @@ A trusted publisher acts for a scope, and only an account that manages that scop
 
 So the first version of a package may already come from a workflow. Each account sees only the trusted publishers that act for a scope it manages.
 
-When the [check of your organizations](/docs/package-names#the-scope-of-an-organization) is due, the page leads you to GitHub and back before it adds one, and the form keeps what you entered.
+When the [check of your organizations](/docs/package-names#the-scope-of-an-organization) is due, the page leads you to GitHub and back before it adds a trusted publisher, and the form keeps what you entered.
 
 ## The repository must be public
 
