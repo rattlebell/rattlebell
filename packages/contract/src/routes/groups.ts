@@ -5,6 +5,7 @@ import { downloadsRoutes } from './downloads.ts';
 import { packagesRoutes } from './packages.ts';
 import { publishRoutes } from './publish.ts';
 import { searchRoutes } from './search.ts';
+import { starsRoutes } from './stars.ts';
 import { systemRoutes } from './system.ts';
 import { tokensRoutes } from './tokens.ts';
 import { toolchainsRoutes } from './toolchains.ts';
@@ -20,6 +21,7 @@ export const routeGroups = {
   search: searchRoutes,
   publish: publishRoutes,
   downloads: downloadsRoutes,
+  stars: starsRoutes,
   toolchains: toolchainsRoutes,
   trustedPublishing: trustedPublishingRoutes,
 } as const satisfies Record<string, RouteGroup>;

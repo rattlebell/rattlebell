@@ -21,6 +21,8 @@ import { buildOffsetCursorSchema } from './offset-cursor.ts';
 
 import type { RouteGroup } from './entry.ts';
 
+export const starCountSchema = z.number().int().min(0);
+
 // The lists of packages in one generation of checks: the routes a bell up to 0.8.0 calls and the ones that replace them
 // differ in the field of the check state, its name and its values, and in the fields only the new ones hold.
 const buildPackageListSchemas = <TOwnFields extends z.ZodRawShape, TState extends z.ZodRawShape>(params: {
@@ -85,6 +87,8 @@ const packageListSchemas = buildPackageListSchemas({
     // The score of the newest version the platform accepted, which can be older than latestVersion; null without one,
     // and from a registry that sends no score.
     score: packageScoreSchema.nullable().default(null),
+    // The starCount of getPackageStars; null from a registry that sends none.
+    starCount: starCountSchema.nullable().default(null),
   },
   state: { latestVersionCheckState: versionCheckStateSchema },
 });
@@ -99,13 +103,16 @@ export type DatedPackageListing = z.infer<typeof datedPackageListingSchema>;
 
 export const packageListingPageSchema = packageListSchemas.page;
 
+// The nextCursor of the page before; null for the first page.
+export const packageListingCursorSchema = z.string().min(1).nullable().default(null);
+
 /** @deprecated Replaced by PackageRankingPage. */
 export type TrendingPackageList = z.infer<typeof packageListSchemas.trending>;
 
 const packageSearchSchema = z.object({
   query: z.string().max(64).default(''),
   keyword: keywordQuerySchema.nullable().default(null),
-  cursor: z.string().min(1).nullable().default(null),
+  cursor: packageListingCursorSchema,
 });
 
 const versionFileSchema = z.object({
