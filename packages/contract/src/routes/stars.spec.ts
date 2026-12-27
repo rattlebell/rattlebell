@@ -18,3 +18,35 @@ describe('the answers about the stars of a package', () =>
     expect(example.response.parse(namingAnswer)).toEqual(example.answer);
   });
 });
+
+describe('listStarredPackages', () =>
+{
+  it('starts at the first page without a cursor, and refuses an empty one', () =>
+  {
+    const requestSchema = starsRoutes.listStarredPackages.request;
+
+    expect(requestSchema.parse({})).toEqual({ cursor: null });
+    expect(requestSchema.safeParse({ cursor: '' }).success).toBe(false);
+  });
+
+  it('answers a page of listings without the time a star was given', () =>
+  {
+    const listing = {
+      name: 'acme__file_path',
+      owner: 'acme',
+      description: 'Paths of files.',
+      latestVersion: '1.2.3',
+      latestVersionCheckState: 'accepted',
+      score: 87,
+      starCount: 3,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      weeklyDownloads: 42,
+    };
+    const datedListing = { ...listing, starredAt: '2026-01-02T00:00:00.000Z' };
+
+    expect(starsRoutes.listStarredPackages.response.parse({ packages: [datedListing], nextCursor: 'page-2' })).toEqual({
+      packages: [listing],
+      nextCursor: 'page-2',
+    });
+  });
+});
