@@ -336,7 +336,7 @@ export const openCompilerRun = async <TToolchain extends InstalledToolchain>(
 
 // What a run compiles, and the installed project it belongs to.
 type InstalledRunProject = {
-  installed: InstalledProjectFiles;
+  installed: InstalledCrates;
   proofProject: ProofProject;
 };
 
@@ -344,7 +344,7 @@ type InstalledRunProject = {
 export const loadInstalledRunProject = async (
   startFolderPath: string,
   commandText: CompilerCommandText,
-): Promise<BellResult<InstalledRunProject & { installed: InstalledCrates; }>> =>
+): Promise<BellResult<InstalledRunProject>> =>
 {
   const installed = await loadInstalledCrates(startFolderPath, commandText);
 
@@ -364,7 +364,6 @@ export const loadInstalledRunProject = async (
 // before every refusal the project and the machine decide alone.
 const openRun = async <TToolchain extends InstalledToolchain>(
   params: TargetedRunParams & {
-    loadRunProject: () => Promise<BellResult<InstalledRunProject>>;
     // The route the run takes in place of the one of this machine, or why it takes none.
     readyRoute: (route: CompilerRoute, projectFolderPath: string) => Promise<BellResult<CompilerRoute>>;
     loadToolchain: (
@@ -384,7 +383,7 @@ const openRun = async <TToolchain extends InstalledToolchain>(
     return { success: false, error: macHostFault };
   }
 
-  const runProject = await params.loadRunProject();
+  const runProject = await loadInstalledRunProject(params.context.cwd, params.commandText);
 
   if (!runProject.success)
   {
@@ -472,16 +471,13 @@ export const openBuildRun = async (params: TargetedRunParams): Promise<BellResul
 {
   return openRun({
     ...params,
-    loadRunProject: () => loadInstalledRunProject(params.context.cwd, params.commandText),
     readyRoute: keepMachineRoute,
     loadToolchain: installBuildToolchain,
   });
 };
 
-// Downloads nothing: what is not on this machine ends it.
-const openStoredRun = async (
-  params: TargetedRunParams & { loadRunProject: () => Promise<BellResult<InstalledRunProject>>; },
-): Promise<BellResult<OpenedBuildRun>> =>
+// As openBuildRun, for a command that downloads nothing: what is not on this machine ends it.
+export const openStoredBuildRun = async (params: TargetedRunParams): Promise<BellResult<OpenedBuildRun>> =>
 {
   return openRun({
     ...params,
@@ -506,39 +502,28 @@ const openStoredRun = async (
   });
 };
 
-// As openBuildRun, for a command that downloads nothing.
-export const openStoredBuildRun = async (params: TargetedRunParams): Promise<BellResult<OpenedBuildRun>> =>
-{
-  return openStoredRun({
-    ...params,
-    loadRunProject: () => loadInstalledRunProject(params.context.cwd, params.commandText),
-  });
-};
-
 // As openStoredBuildRun, with a direct dependency of the project as the root.
 export const openStoredDependencyRun = async (
   params: TargetedRunParams & { dependency: DependencyPrograms; },
 ): Promise<BellResult<OpenedBuildRun>> =>
 {
-  return openStoredRun({
-    ...params,
-    loadRunProject: async () =>
-    {
-      const runProject = await loadInstalledRunProject(params.context.cwd, params.commandText);
+  const opened = await openStoredBuildRun(params);
 
-      if (!runProject.success)
-      {
-        return runProject;
-      }
+  if (!opened.success)
+  {
+    return opened;
+  }
 
-      const { installed, proofProject } = runProject.value;
-
-      return {
-        success: true,
-        value: { installed: installed, proofProject: buildDependencyProofProject(proofProject, params.dependency) },
-      };
+  return {
+    success: true,
+    value: {
+      ...opened.value,
+      run: {
+        ...opened.value.run,
+        project: buildDependencyProofProject(opened.value.run.project, params.dependency),
+      },
     },
-  });
+  };
 };
 
 export const openProofRun = async (params: RunParams): Promise<BellResult<OpenedProofRun>> =>
@@ -546,7 +531,6 @@ export const openProofRun = async (params: RunParams): Promise<BellResult<Opened
   return openRun({
     ...params,
     target: PROVING_COMPILER_TARGET,
-    loadRunProject: () => loadInstalledRunProject(params.context.cwd, params.commandText),
     readyRoute: keepMachineRoute,
     loadToolchain: installProofToolchain,
   });
