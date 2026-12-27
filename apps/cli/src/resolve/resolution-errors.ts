@@ -1,6 +1,6 @@
 import type { DependencyCombination } from '@rattlebell/contract/checks';
 import type { BellError } from '@rattlebell/contract/errors';
-import type { ProjectManifest, WaivingListName } from '@rattlebell/contract/manifest';
+import type { ManifestDependencyLists, WaivingListName } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion } from '@rattlebell/contract/package-document';
 import type { Range, Version } from '@rattlebell/contract/versions';
@@ -44,9 +44,9 @@ import type {
   AcceptanceRefusal,
   CandidateContext,
   CandidateRefusal,
+  CombinedVersionRefusal,
   RefusedVersion,
   ReleaseAgeWait,
-  UnavailableVersionRefusal,
   VersionRefusalTooYoung,
 } from './version-refusals.ts';
 
@@ -54,8 +54,8 @@ import { formatAddCommand } from '../lib/dependency-lists.ts';
 import {
   buildReleaseAgeExclusions,
   findCandidateRefusal,
+  findCombinedVersionRefusal,
   findListedVersion,
-  findUnavailableVersionRefusal,
   findWaivingList,
   formatLimitedList,
   formatMissingCombination,
@@ -65,6 +65,7 @@ import {
   formatReleaseAgeExclusions,
   formatVersionRefusal,
   getHelpingList,
+  judgeHeldBackVersions,
   listCandidateVersions,
   listPublishedVersions,
 } from './version-refusals.ts';
@@ -86,13 +87,10 @@ const CONFLICTING_PACKAGE_MAX_COUNT = 10;
 
 const versionTryMaxCountText = new Intl.NumberFormat('en-US').format(VERSION_TRY_MAX_COUNT);
 
-// Why a version the platform accepted a package with stands in no new graph.
-type DisputedVersionRefusal = CandidateRefusal | UnavailableVersionRefusal;
-
 type DisputedVersion = {
   version: Version;
   // null when it is a candidate, or when the search never read the document of its package.
-  refusal: DisputedVersionRefusal | null;
+  refusal: CombinedVersionRefusal | null;
   excludingRequirements: RangeRequirement[];
 };
 
@@ -388,25 +386,6 @@ export const findIntegrityMismatchError = (params: {
   return buildIntegrityMismatchError({ name: params.name, lockedPackage: params.lockedPackage, indexed: indexed });
 };
 
-// Each acceptance refusal among the versions, judged by the rule of the candidates.
-const listUnacceptedVersions = (
-  versions: PackageVersion[],
-  findRefusal: (version: PackageVersion) => CandidateRefusal | null,
-): RefusedVersion<AcceptanceRefusal>[] =>
-{
-  return versions.flatMap((version): RefusedVersion<AcceptanceRefusal>[] =>
-  {
-    const refusal = findRefusal(version);
-
-    if (refusal === null || refusal.kind === 'yanked' || refusal.kind === 'too-young')
-    {
-      return [];
-    }
-
-    return [{ version: version.version, reason: refusal }];
-  });
-};
-
 const formatUnacceptedVersions = (unaccepted: RefusedVersion<AcceptanceRefusal>[]): string =>
 {
   return formatRefusedVersions(sortVersionsNewestFirst(unaccepted));
@@ -652,9 +631,8 @@ const buildRangeConflictError = (params: {
   };
 };
 
-// The error when a yank or the platform holds back every version that satisfies the requirements: version-yanked when
-// each is yanked, else version-not-accepted when each that is not yanked has an acceptance refusal; null when a version
-// is a candidate or only too young.
+// The error when a yank or the platform holds back every version that satisfies the requirements; null when a version is
+// a candidate or only too young.
 const findRefusedVersionsError = (params: {
   name: PackageName;
   requirements: RangeRequirement[];
@@ -663,24 +641,23 @@ const findRefusedVersionsError = (params: {
   commandRange: Range | null;
 }): BellError | null =>
 {
-  const refusalKinds = params.versions.map((version) => params.findRefusal(version)?.kind ?? null);
+  const heldBack = judgeHeldBackVersions(params.versions, params.findRefusal);
 
-  if (refusalKinds.every((kind) => kind === 'yanked'))
+  switch (heldBack?.kind)
   {
-    return buildYankedError({ name: params.name, requirements: params.requirements, yanked: params.versions });
+    case 'yanked':
+      return buildYankedError({ name: params.name, requirements: params.requirements, yanked: heldBack.versions });
+    case 'not-accepted':
+      return buildNotAcceptedError({
+        name: params.name,
+        requirements: params.requirements,
+        unaccepted: heldBack.versions,
+        commandRange: params.commandRange,
+      });
+    case 'too-young':
+    case undefined:
+      return null;
   }
-
-  if (refusalKinds.some((kind) => kind === null || kind === 'too-young'))
-  {
-    return null;
-  }
-
-  return buildNotAcceptedError({
-    name: params.name,
-    requirements: params.requirements,
-    unaccepted: listUnacceptedVersions(params.versions, params.findRefusal),
-    commandRange: params.commandRange,
-  });
 };
 
 // The range the waiver entry of bell add declares: that of the root's own requirement, whose entry the command replaces,
@@ -755,20 +732,15 @@ const buildUnresolvableError = (params: {
       return buildRangeConflictError({ name: params.name, published: published, requirements: params.requirements });
     case 'unrefused':
     {
-      const heldBack = reason.matching.flatMap((version): RefusedVersion<CandidateRefusal>[] =>
-      {
-        const refusal = findVersionRefusal(version);
+      const heldBack = judgeHeldBackVersions(reason.matching, findVersionRefusal);
 
-        return refusal === null ? [] : [{ version: version.version, reason: refusal }];
-      });
-
-      if (heldBack.length === reason.matching.length)
+      if (heldBack?.kind === 'too-young')
       {
         return buildReleaseAgeError({
           name: params.name,
           minimumReleaseAgeHours: params.context.root.minimumReleaseAgeHours,
           requirements: params.requirements,
-          heldBack: heldBack,
+          heldBack: heldBack.versions,
           youngVersions: params.youngVersions,
         });
       }
@@ -829,25 +801,6 @@ const buildRangeCauseError = (params: {
         youngVersions: params.youngVersions,
       });
   }
-};
-
-// Why a version of the registry stands in no new graph; the lock lifts its own yank here as it does for a candidate.
-const findDisputedVersionRefusal = (params: {
-  context: CandidateContext;
-  name: PackageName;
-  document: PackageDocument;
-  version: Version;
-}): DisputedVersionRefusal | null =>
-{
-  const indexed = findListedVersion(params.document, params.version);
-  const unavailableRefusal = findUnavailableVersionRefusal(indexed);
-
-  if (indexed === null || unavailableRefusal !== null)
-  {
-    return unavailableRefusal;
-  }
-
-  return findCandidateRefusal({ context: params.context, name: params.name, version: indexed });
 };
 
 const listCauseRequirements = (cause: SearchConflictCause): RangeRequirement[] =>
@@ -927,7 +880,7 @@ const cutCombination = (params: {
       version: version,
       refusal: document === undefined
         ? null
-        : findDisputedVersionRefusal({ context: params.context, name: name, document: document, version: version }),
+        : findCombinedVersionRefusal({ context: params.context, name: name, document: document, version: version }),
       excludingRequirements: listExcludingRequirements({
         name: name,
         version: version,
@@ -1084,7 +1037,7 @@ const listDisputeClauses = (dependency: DisputedDependency): string[] =>
 {
   const packageText = formatPackageDisplayName(dependency.name);
   const excluded = dependency.versions.filter((disputed) => disputed.excludingRequirements.length > 0);
-  const refused = dependency.versions.flatMap((disputed): RefusedVersion<DisputedVersionRefusal>[] =>
+  const refused = dependency.versions.flatMap((disputed): RefusedVersion<CombinedVersionRefusal>[] =>
   {
     return disputed.refusal === null ? [] : [{ version: disputed.version, reason: disputed.refusal }];
   });
@@ -1146,7 +1099,7 @@ const formatBlockedPackages = (blockedPackages: BlockedPackage[]): string =>
 };
 
 // A user who waived the dependency expects its entry to be enough.
-const listWaivedDependencyTexts = (root: ProjectManifest, blocked: BlockedPackage): string[] =>
+const listWaivedDependencyTexts = (root: ManifestDependencyLists, blocked: BlockedPackage): string[] =>
 {
   const packageText = formatPackageDisplayName(blocked.missing.holder.name);
 

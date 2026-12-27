@@ -1,5 +1,10 @@
-import type { packageCheckSchema, VersionCheckState } from '@rattlebell/contract/checks';
-import type { CompilerIdentity } from '@rattlebell/contract/compilers';
+import type {
+  listedProgramSchema,
+  packageCheckSchema,
+  VersionCheckState,
+  withheldProgramCauseSchema,
+} from '@rattlebell/contract/checks';
+import type { CompilerIdentity, CompilerTarget } from '@rattlebell/contract/compilers';
 import type { PackageDocument, PackageVersion, VersionYank } from '@rattlebell/contract/package-document';
 import type { z } from 'zod';
 
@@ -17,7 +22,32 @@ export const specOtherCompiler: CompilerIdentity = buildSpecFoundationCompiler(
   'fedcba9876543210fedcba9876543210fedcba98',
 );
 
-export type SpecPackageCheck = z.input<typeof packageCheckSchema>;
+// null for a cause bell does not know.
+export type SpecWithheldProgramCause = z.input<typeof withheldProgramCauseSchema> | null;
+
+type SpecWithheldProgram = {
+  name: string;
+  target: CompilerTarget;
+  state: 'withheld';
+  cause: SpecWithheldProgramCause;
+};
+
+type SpecServedProgram = Extract<z.input<typeof listedProgramSchema>, { state: 'served'; }>;
+
+export type SpecProgramSet = {
+  // The versions below the package that the programs belong to.
+  dependencies: Record<string, string>;
+  programs: (SpecServedProgram | SpecWithheldProgram)[];
+};
+
+type SpecProgramCheck = {
+  compiler: CompilerIdentity;
+  state: 'accepted';
+  acceptedCombinations: Record<string, string>[];
+  programSets: SpecProgramSet[];
+};
+
+export type SpecPackageCheck = z.input<typeof packageCheckSchema> | SpecProgramCheck;
 
 // What the platform says of a version: a state for the one check that reads as it, or the checks themselves.
 export type SpecPlatform = VersionCheckState | SpecPackageCheck[];
@@ -49,6 +79,52 @@ export const buildSpecAcceptedCheck = (
 ): SpecPackageCheck =>
 {
   return { compiler: compiler, state: 'accepted', acceptedCombinations: acceptedCombinations };
+};
+
+// The check of a version the platform accepted with the combination of each set, whose programs the registry lists.
+export const buildSpecProgramCheck = (
+  programSets: SpecProgramSet[],
+  compiler: CompilerIdentity = specCompiler,
+): SpecPackageCheck =>
+{
+  return {
+    compiler: compiler,
+    state: 'accepted',
+    acceptedCombinations: programSets.map((set) => set.dependencies),
+    programSets: programSets,
+  };
+};
+
+const SPEC_PROGRAM_INTEGRITY = `sha256-${'P'.repeat(42)}A=`;
+
+// A program with a file, at paths that name it and its target. A spec that serves the file gives its hash and size.
+export const buildSpecServedProgram = (params: {
+  name: string;
+  target?: CompilerTarget;
+  integrity?: string;
+  sizeBytes?: number;
+}): SpecServedProgram =>
+{
+  const target = params.target ?? 'x86_64-linux';
+
+  return {
+    name: params.name,
+    target: target,
+    state: 'served',
+    integrity: params.integrity ?? SPEC_PROGRAM_INTEGRITY,
+    sizeBytes: params.sizeBytes ?? 1000,
+    path: `/api/programs/${target}/${params.name}`,
+    licensesPath: `/api/programs/${target}/${params.name}/licenses`,
+  };
+};
+
+export const buildSpecWithheldProgram = (params: {
+  name: string;
+  target?: CompilerTarget;
+  cause: SpecWithheldProgramCause;
+}): SpecWithheldProgram =>
+{
+  return { name: params.name, target: params.target ?? 'x86_64-linux', state: 'withheld', cause: params.cause };
 };
 
 // The checks of a version the platform accepted with the other compiler alone, whatever stands below it.

@@ -8,6 +8,7 @@ import {
   buildPythonUnusableError,
   findAvx2Fault,
   findMacHostFault,
+  findProgramMachine,
   formatPythonNotice,
   hostToCompilerRoute,
   isNativeCompilerHost,
@@ -184,6 +185,63 @@ describe('a machine without a Python for the compiler', () =>
         'bell prove runs the Rattle compiler with Python 3.11 or later, or in Docker; the PATH holds no `python3` that answers, and Docker does not answer.',
       fix: 'Install Python 3.11 or later as `python3`, or install and start Docker, then run `bell prove` again.',
     });
+  });
+});
+
+describe('findProgramMachine', () =>
+{
+  it('runs the programs for x86-64 Linux on x86-64 Linux with AVX2', () =>
+  {
+    expect(findProgramMachine({ platform: 'linux', arch: 'x64' }, SPEC_AVX2_CPU_INFO_TEXT)).toEqual({
+      kind: 'runs',
+      target: 'x86_64-linux',
+    });
+  });
+
+  it('runs the programs for a Mac on Apple silicon, whose CPU nobody reads', () =>
+  {
+    expect(findProgramMachine({ platform: 'darwin', arch: 'arm64' }, null)).toEqual({
+      kind: 'runs',
+      target: 'aarch64-darwin',
+    });
+  });
+
+  it.each([
+    { title: 'x86-64 Linux without AVX2', cpuInfoText: SPEC_NO_AVX2_CPU_INFO_TEXT },
+    { title: 'x86-64 Linux whose CPU cannot be read', cpuInfoText: null },
+  ])('runs none on $title', (testCase) =>
+  {
+    expect(findProgramMachine({ platform: 'linux', arch: 'x64' }, testCase.cpuInfoText)).toEqual({
+      kind: 'runs-none',
+      reason: 'this machine is x86-64 Linux without AVX2, which published programs need',
+    });
+  });
+
+  it.each([
+    {
+      platform: 'linux',
+      arch: 'arm64',
+      reason: 'this machine is Linux on arm64, and published programs for Linux run on x86-64 alone',
+    },
+    {
+      platform: 'darwin',
+      arch: 'x64',
+      reason:
+        'this is a Mac with an Intel processor, or one with Apple silicon whose `bell` runs on a Node.js for Intel in place of one for arm64',
+    },
+    {
+      platform: 'win32',
+      arch: 'x64',
+      reason: 'this machine is Windows, for which there are no published programs',
+    },
+    {
+      platform: 'freebsd',
+      arch: 'x64',
+      reason: 'this machine is freebsd/x64, for which there are no published programs',
+    },
+  ])('runs none on $platform/$arch and says why', (testCase) =>
+  {
+    expect(findProgramMachine(testCase, null)).toEqual({ kind: 'runs-none', reason: testCase.reason });
   });
 });
 

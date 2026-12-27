@@ -1,12 +1,16 @@
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { BuildMode } from '@rattlebell/proof-system/proof-system';
 
 import type { Command } from '../command.ts';
+import type { BuildVariant } from '../resolve/build-command.ts';
 
 import { processEndToExitStatus } from '@rattlebell/child-process/foreground-process';
+import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { listProgramNames } from '@rattlebell/proof-system/proof-project';
 
-import { parseBuildCommand } from '../resolve/build-command.ts';
-import { chooseProgram } from '../resolve/program-choice.ts';
+import { parseBuildCommand, toBuildCall } from '../resolve/build-command.ts';
+import { buildOpenChoiceTexts, chooseProgram } from '../resolve/program-choice.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { buildOpenedProject } from '../toolchain/project-build.ts';
 import { openBuildRun } from '../toolchain/project-run.ts';
@@ -17,6 +21,48 @@ export type RunResult = {
   outputPath: string;
   // Of the program: its exit code, or 128 plus the number of the signal that ended it.
   exitStatus: number;
+};
+
+const buildNoProgramError = (packageText: string, variant: BuildVariant): BellError =>
+{
+  return {
+    code: 'invalid-request',
+    message: `${packageText} is a library, so there is no program to run.`,
+    fix: `Run \`bell ${toBuildCall('build', variant)}\` to compile the library, or \`bell ${
+      toBuildCall('run', variant)
+    }\` in a project that has a program: at its root, such as src/main.rt, or beside it, such as bins/serve/src/main.rt.`,
+  };
+};
+
+const chooseProjectProgram = (params: {
+  packageName: PackageName;
+  programNames: ProgramName[];
+  wantedName: string | null;
+  // Of this call, for the commands a fix names.
+  variant: BuildVariant;
+}): BellResult<ProgramName> =>
+{
+  const packageText = formatPackageDisplayName(params.packageName);
+  const choice = chooseProgram(params);
+
+  switch (choice.kind)
+  {
+    case 'chosen':
+      return { success: true, value: choice.name };
+    case 'no-program':
+      return { success: false, error: buildNoProgramError(packageText, params.variant) };
+    case 'unknown-name':
+    case 'several':
+    {
+      const texts = buildOpenChoiceTexts({
+        choice: choice,
+        packageText: packageText,
+        formatCall: (programName) => `bell ${toBuildCall('run', params.variant)} --bin ${programName}`,
+      });
+
+      return { success: false, error: { code: 'invalid-request', ...texts } };
+    }
+  }
 };
 
 export const runCommand: Command<'run', RunResult> = {
@@ -39,7 +85,7 @@ export const runCommand: Command<'run', RunResult> = {
 
     const { project, programRoute, run } = opened.value;
 
-    const programName = chooseProgram({
+    const programName = chooseProjectProgram({
       packageName: project.manifest.name,
       programNames: listProgramNames(run.project),
       wantedName: input.options.bin,

@@ -17,25 +17,38 @@ const parseArgumentPackageName = (text: string): BellResult<PackageName> =>
   return parsePackageDisplayName(text.toLowerCase());
 };
 
+type SplitArgument = {
+  nameText: string;
+  // Behind the last @: a range or a version. null when the argument names none.
+  versionText: string | null;
+};
+
+// A scoped name starts with @, so only a later @ starts the version.
+const splitPackageArgument = (text: string): SplitArgument =>
+{
+  const separatorIndex = text.lastIndexOf('@');
+
+  return separatorIndex <= 0
+    ? { nameText: text, versionText: null }
+    : { nameText: text.slice(0, separatorIndex), versionText: text.slice(separatorIndex + 1) };
+};
+
 const parseDependencyArgument = (text: string): BellResult<DependencyArgument> =>
 {
-  // A scoped name starts with @, so only a later @ starts the range.
-  const rangeSeparatorIndex = text.lastIndexOf('@');
-  const typesRange = rangeSeparatorIndex > 0;
-  const name = parseArgumentPackageName(typesRange ? text.slice(0, rangeSeparatorIndex) : text);
+  const { nameText, versionText } = splitPackageArgument(text);
+  const name = parseArgumentPackageName(nameText);
 
   if (!name.success)
   {
     return name;
   }
 
-  if (!typesRange)
+  if (versionText === null)
   {
     return { success: true, value: { name: name.value, range: null } };
   }
 
-  const rangeText = text.slice(rangeSeparatorIndex + 1);
-  const range = rangeSchema.safeParse(rangeText);
+  const range = rangeSchema.safeParse(versionText);
 
   if (!range.success)
   {
@@ -45,7 +58,7 @@ const parseDependencyArgument = (text: string): BellResult<DependencyArgument> =
       success: false,
       error: {
         code: 'invalid-request',
-        message: `The argument "${text}" names the range "${rangeText}", which is not a range of semantic versions.`,
+        message: `The argument "${text}" names the range "${versionText}", which is not a range of semantic versions.`,
         fix:
           `Write the range after the last @ as a semantic version range, such as ${displayName}@^1.2.0, or leave out the @ to take the newest version.`,
       },
@@ -200,30 +213,27 @@ export const parsePackageVersionArgument = (
     return single;
   }
 
-  const text = single.value;
-  // A scoped name starts with @, so only a later @ starts the version.
-  const versionSeparatorIndex = text.lastIndexOf('@');
+  const { nameText, versionText } = splitPackageArgument(single.value);
 
-  if (versionSeparatorIndex <= 0)
+  if (versionText === null)
   {
     return {
       success: false,
       error: {
         code: 'invalid-request',
-        message: `The argument "${text}" names no version.`,
+        message: `The argument "${single.value}" names no version.`,
         fix: fix,
       },
     };
   }
 
-  const name = parseArgumentPackageName(text.slice(0, versionSeparatorIndex));
+  const name = parseArgumentPackageName(nameText);
 
   if (!name.success)
   {
     return name;
   }
 
-  const versionText = text.slice(versionSeparatorIndex + 1);
   const version = versionSchema.safeParse(versionText);
 
   if (!version.success)
@@ -234,6 +244,62 @@ export const parsePackageVersionArgument = (
         code: 'invalid-request',
         message: `The version "${versionText}" is not a semantic version.`,
         fix: fix,
+      },
+    };
+  }
+
+  return { success: true, value: { name: name.value, version: version.data } };
+};
+
+export type PackageProgramArgument = {
+  name: PackageName;
+  // null when the argument names no version.
+  version: Version | null;
+};
+
+export const parsePackageProgramArgument = (
+  positionals: string[],
+  usage: string,
+): BellResult<PackageProgramArgument> =>
+{
+  const single = findSinglePositional({
+    positionals: positionals,
+    usage: usage,
+    expected: 'one package as <name>[@<version>]',
+    fix: `Run \`${usage}\` with one package, written as @acme/http or, for one exact version, as @acme/http@1.2.0.`,
+  });
+
+  if (!single.success)
+  {
+    return single;
+  }
+
+  const { nameText, versionText } = splitPackageArgument(single.value);
+  const name = parseArgumentPackageName(nameText);
+
+  if (!name.success)
+  {
+    return name;
+  }
+
+  if (versionText === null)
+  {
+    return { success: true, value: { name: name.value, version: null } };
+  }
+
+  const version = versionSchema.safeParse(versionText);
+
+  if (!version.success)
+  {
+    const displayName = formatPackageDisplayName(name.value);
+
+    return {
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: `The argument "${single.value}" names "${versionText}", which is not one exact version.`,
+        fix:
+          `Write an exact version after the last @, such as ${displayName}@1.2.0, and no range, or leave out the @ to take the newest version.`,
       },
     };
   }

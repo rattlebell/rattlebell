@@ -5,7 +5,7 @@ import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfi
 import type { Overrides, ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion, VersionCheckJudgment } from '@rattlebell/contract/package-document';
-import type { Version } from '@rattlebell/contract/versions';
+import type { Range, Version } from '@rattlebell/contract/versions';
 import type {
   DeclaredRequirement,
   MissingCombination,
@@ -44,7 +44,7 @@ import type {
   YoungVersion,
   YoungVersions,
 } from './resolution-errors.ts';
-import type { CandidateRefusal, RefusedVersion, VersionRefusalTooYoung } from './version-refusals.ts';
+import type { CandidateRefusal, RefusedVersion, SearchRoot, VersionRefusalTooYoung } from './version-refusals.ts';
 
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
 import {
@@ -63,11 +63,12 @@ import {
   isVersionWaived,
   listCandidateVersions,
   listPublishedVersions,
+  projectlessRoot,
 } from './version-refusals.ts';
 
 export type LoadDocument = (name: PackageName) => Promise<BellResult<PackageDocument>>;
 
-type PassedOverVersion = RefusedVersion<CandidateRefusal | MissingCombination>;
+export type PassedOverVersion = RefusedVersion<CandidateRefusal | MissingCombination>;
 
 // A decided name with the versions of its final ranges that a refusal kept from the version it took: the newer ones,
 // and the locked one it moved off.
@@ -141,7 +142,35 @@ type Decision = {
   loadCombinations: SearchCandidate['loadCombinations'];
 };
 
+type VersionSearchResolved = {
+  kind: 'resolved';
+  decisions: Map<PackageName, Decision>;
+  // By name; a name that passed over no version stands not in it.
+  passedOver: PassedOverPackage[];
+};
+
+type VersionSearchConflict = {
+  kind: 'conflict';
+  causes: SearchConflictCauses;
+};
+
+type VersionSearchGaveUp = {
+  kind: 'gave-up';
+  // The most frequent of the conflicts first.
+  conflictingNames: PackageName[];
+};
+
+// loadDocument failed.
+type VersionSearchAborted = {
+  kind: 'aborted';
+  error: BellError;
+};
+
+export type VersionSearch = VersionSearchResolved | VersionSearchConflict | VersionSearchGaveUp | VersionSearchAborted;
+
 type SearchContext = ConflictContext & {
+  // The names no version of the registry may take: the project and its path dependencies.
+  fixedNames: Set<PackageName>;
   released: Set<PackageName>;
   requirements: DeclaredRequirement[];
   loadDocument: LoadDocument;
@@ -323,7 +352,7 @@ const searchGraph = async (
 ): Promise<SearchOutcome<Decision, BellError>> =>
 {
   return await searchDependencies({
-    fixedNames: new Set([context.root.name, ...context.fixedPaths.keys()]),
+    fixedNames: context.fixedNames,
     // Only the overrides of the root manifest count; a path dependency's own overrides are never read.
     overrides: context.root.overrides,
     requirements: context.requirements,
@@ -350,7 +379,7 @@ const buildExactOverrides = (versions: [PackageName, Version][]): Overrides =>
 // or was aborted. It reads documents of its own, so no text about the first search changes.
 const loadChangedGraph = async (params: {
   context: SearchContext;
-  root: ProjectManifest;
+  root: SearchRoot;
   requirements: DeclaredRequirement[];
   arrangeCandidates: ArrangeCandidates;
 }): Promise<SearchOutcomeResolved<Decision> | null> =>
@@ -425,7 +454,7 @@ const loadProjectChangedGraph = async (
 // The versions of the accepted graph that the ranges of a registry version keep out; an override of the project stands
 // in place of such a range.
 const listVersionsKeptOut = (params: {
-  root: ProjectManifest;
+  root: SearchRoot;
   accepted: DependencyCombination;
   version: PackageVersion;
 }): RangeChangeRegistry['accepted'] =>
@@ -470,7 +499,7 @@ const loadLiftedGraph = async (
 };
 
 const listRegistryChanges = (params: {
-  root: ProjectManifest;
+  root: SearchRoot;
   accepted: DependencyCombination;
   decisions: Map<PackageName, Decision>;
 }): RangeChangeRegistry[] =>
@@ -872,20 +901,62 @@ const buildResolvedLockfile = (params: {
   return lockfile;
 };
 
-const buildSearchContext = (params: ResolutionInputs, fixed: FixedGraph): SearchContext =>
+const buildSearchContext = (params: Omit<SearchContext, 'searchedDocuments' | 'budget'>): SearchContext =>
 {
   return {
-    root: params.root,
-    compiler: params.compiler,
-    now: params.now,
-    locked: params.locked,
-    released: params.released,
-    fixedPaths: fixed.paths,
-    requirements: fixed.requirements,
-    loadDocument: params.loadDocument,
+    ...params,
     searchedDocuments: new Map(),
     budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
   };
+};
+
+const searchVersions = async (context: SearchContext): Promise<VersionSearch> =>
+{
+  const outcome = await searchGraph(context, keepCandidates);
+
+  if (outcome.kind !== 'resolved')
+  {
+    return outcome;
+  }
+
+  return {
+    kind: 'resolved',
+    decisions: outcome.decisions,
+    passedOver: listPassedOverPackages({
+      context: context,
+      decisions: outcome.decisions,
+      requirements: outcome.requirements,
+      rejections: outcome.rejections,
+    }),
+  };
+};
+
+// The versions an install into an empty project would take for the one requirement.
+export const searchPublishedVersions = async (params: {
+  name: PackageName;
+  range: Range;
+  loadDocument: LoadDocument;
+  now: Date;
+}): Promise<VersionSearch> =>
+{
+  const requirement: DeclaredRequirement = {
+    name: params.name,
+    declaredRange: params.range,
+    // No project asks for the package, so it stands as its own requester.
+    requester: { kind: 'root', name: params.name },
+  };
+
+  return await searchVersions(buildSearchContext({
+    root: projectlessRoot,
+    compiler: null,
+    now: params.now,
+    locked: null,
+    released: new Set(),
+    fixedNames: new Set(),
+    fixedPaths: new Map(),
+    requirements: [requirement],
+    loadDocument: params.loadDocument,
+  }));
 };
 
 // Takes no version the platform has not accepted for the compiler of the project, and none outside the graphs it was
@@ -900,30 +971,35 @@ export const resolveDependencies = async (params: ResolutionInputs): Promise<Bel
     return fixed;
   }
 
-  const context = buildSearchContext(params, fixed.value);
-  const outcome = await searchGraph(context, keepCandidates);
+  const context = buildSearchContext({
+    root: params.root,
+    compiler: params.compiler,
+    now: params.now,
+    locked: params.locked,
+    released: params.released,
+    fixedNames: new Set([params.root.name, ...fixed.value.paths.keys()]),
+    fixedPaths: fixed.value.paths,
+    requirements: fixed.value.requirements,
+    loadDocument: params.loadDocument,
+  });
+  const search = await searchVersions(context);
 
-  switch (outcome.kind)
+  switch (search.kind)
   {
     case 'resolved':
       return {
         success: true,
         value: {
-          lockfile: buildResolvedLockfile({ root: params.root, fixed: fixed.value, decisions: outcome.decisions }),
-          passedOver: listPassedOverPackages({
-            context: context,
-            decisions: outcome.decisions,
-            requirements: outcome.requirements,
-            rejections: outcome.rejections,
-          }),
-          releaseAgeHold: await loadReleaseAgeHold(context, outcome.decisions),
+          lockfile: buildResolvedLockfile({ root: params.root, fixed: fixed.value, decisions: search.decisions }),
+          passedOver: search.passedOver,
+          releaseAgeHold: await loadReleaseAgeHold(context, search.decisions),
         },
       };
     case 'aborted':
-      return { success: false, error: outcome.error };
+      return { success: false, error: search.error };
     case 'conflict':
-      return { success: false, error: await loadConflictError(context, outcome.causes) };
+      return { success: false, error: await loadConflictError(context, search.causes) };
     case 'gave-up':
-      return { success: false, error: buildResolutionGaveUpError(outcome.conflictingNames) };
+      return { success: false, error: buildResolutionGaveUpError(search.conflictingNames) };
   }
 };

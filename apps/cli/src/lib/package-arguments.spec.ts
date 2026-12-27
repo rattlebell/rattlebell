@@ -4,6 +4,7 @@ import {
   parseDependencyArguments,
   parsePackageNameArgument,
   parsePackageNameArguments,
+  parsePackageProgramArgument,
   parsePackageVersionArgument,
 } from './package-arguments.ts';
 
@@ -123,6 +124,60 @@ describe('parsePackageNameArgument', () =>
   it('refuses a name that is no package name as invalid-package-name', () =>
   {
     expect(parsePackageNameArgument(['std'], 'bell why <name>')).toMatchObject({
+      success: false,
+      error: { code: 'invalid-package-name' },
+    });
+  });
+});
+
+describe('parsePackageProgramArgument', () =>
+{
+  const PROGRAM_USAGE = 'bell add -g <name>[@<version>]';
+
+  it.each([
+    { argument: 'ratwc', name: 'ratwc', version: null },
+    { argument: 'ratwc@1.2.0', name: 'ratwc', version: '1.2.0' },
+    { argument: '@acme/http', name: 'acme__http', version: null },
+    { argument: '@acme/http@1.2.0', name: 'acme__http', version: '1.2.0' },
+    { argument: '@Acme/HTTP@1.0.0-rc.1', name: 'acme__http', version: '1.0.0-rc.1' },
+  ])('splits $argument into its name and its exact version', ({ argument, name, version }) =>
+  {
+    expect(parsePackageProgramArgument([argument], PROGRAM_USAGE)).toEqual({
+      success: true,
+      value: { name: name, version: version },
+    });
+  });
+
+  it.each(['^1.2.0', '1', 'latest', ''])('refuses "%s" behind the @ and names the exact form', (versionText) =>
+  {
+    expect(parsePackageProgramArgument([`@acme/http@${versionText}`], PROGRAM_USAGE)).toEqual({
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message: `The argument "@acme/http@${versionText}" names "${versionText}", which is not one exact version.`,
+        fix:
+          'Write an exact version after the last @, such as @acme/http@1.2.0, and no range, or leave out the @ to take the newest version.',
+      },
+    });
+  });
+
+  it('refuses a call without a package, with the usage', () =>
+  {
+    expect(parsePackageProgramArgument([], PROGRAM_USAGE)).toEqual({
+      success: false,
+      error: {
+        code: 'invalid-request',
+        message:
+          `The command takes exactly one package as <name>[@<version>], and got none; the usage is \`${PROGRAM_USAGE}\`.`,
+        fix:
+          `Run \`${PROGRAM_USAGE}\` with one package, written as @acme/http or, for one exact version, as @acme/http@1.2.0.`,
+      },
+    });
+  });
+
+  it('refuses a name that is no package name as invalid-package-name', () =>
+  {
+    expect(parsePackageProgramArgument(['rat-wc@1.0.0'], PROGRAM_USAGE)).toMatchObject({
       success: false,
       error: { code: 'invalid-package-name' },
     });

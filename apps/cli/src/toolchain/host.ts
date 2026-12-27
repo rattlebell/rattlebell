@@ -1,6 +1,7 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { BuildCommand } from '../resolve/build-command.ts';
+import type { ProgramMachine } from '../resolve/published-program.ts';
 
 import { toolPythonText } from '@rattlebell/proof-system/tool-python';
 
@@ -62,18 +63,12 @@ export type CompilerCommandText = BuildCommand['text'] | 'bell check' | 'bell pr
 
 const cpuFlagsLineExpression = /^flags\s*:(.*)$/mu;
 
-const hasAvx2Flag = (cpuInfoText: string): boolean =>
+// A CPU nobody can read, null, counts as one without AVX2.
+const hasAvx2Flag = (cpuInfoText: string | null): boolean =>
 {
-  const flagsLine = cpuFlagsLineExpression.exec(cpuInfoText);
+  const flags = cpuInfoText === null ? undefined : cpuFlagsLineExpression.exec(cpuInfoText)?.[1];
 
-  const flags = flagsLine?.[1];
-
-  if (flags === undefined)
-  {
-    return false;
-  }
-
-  return flags.trim().split(/\s+/u).includes('avx2');
+  return flags !== undefined && flags.trim().split(/\s+/u).includes('avx2');
 };
 
 type CompilerHost = {
@@ -204,7 +199,7 @@ export const buildPythonUnusableError = (python: PythonUnusable, commandText: Co
 // Null when the CPU of an x86-64 Linux machine runs the Rattle compiler natively, else the error that says why not.
 export const findAvx2Fault = (cpuInfoText: string | null, commandText: CompilerCommandText): BellError | null =>
 {
-  if (cpuInfoText !== null && hasAvx2Flag(cpuInfoText))
+  if (hasAvx2Flag(cpuInfoText))
   {
     return null;
   }
@@ -216,4 +211,40 @@ export const findAvx2Fault = (cpuInfoText: string | null, commandText: CompilerC
     fix:
       `Run \`${commandText}\` on an x86-64 Linux machine with AVX2: a container shares the CPU of this machine, so it does not help.`,
   };
+};
+
+// Which published programs this machine runs. No container takes part, so an x86-64 one on another machine is no way.
+export const findProgramMachine = (host: CompilerHost, cpuInfoText: string | null): ProgramMachine =>
+{
+  if (isNativeCompilerHost(host))
+  {
+    return hasAvx2Flag(cpuInfoText)
+      ? { kind: 'runs', target: 'x86_64-linux' }
+      : { kind: 'runs-none', reason: 'this machine is x86-64 Linux without AVX2, which published programs need' };
+  }
+
+  switch (host.platform)
+  {
+    case 'darwin':
+      return host.arch === 'arm64'
+        ? { kind: 'runs', target: 'aarch64-darwin' }
+        : {
+          kind: 'runs-none',
+          // A Node.js for Intel names its own processor, whatever the one of the Mac is.
+          reason:
+            'this is a Mac with an Intel processor, or one with Apple silicon whose `bell` runs on a Node.js for Intel in place of one for arm64',
+        };
+    case 'linux':
+      return {
+        kind: 'runs-none',
+        reason: `this machine is Linux on ${host.arch}, and published programs for Linux run on x86-64 alone`,
+      };
+    case 'win32':
+      return { kind: 'runs-none', reason: 'this machine is Windows, for which there are no published programs' };
+    default:
+      return {
+        kind: 'runs-none',
+        reason: `this machine is ${host.platform}/${host.arch}, for which there are no published programs`,
+      };
+  }
 };
