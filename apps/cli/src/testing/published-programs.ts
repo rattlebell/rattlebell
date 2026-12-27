@@ -126,8 +126,8 @@ export const SPEC_PACKAGE_VERSION = {
 export const setUpSpecPublishedPackage = async (params: {
   // Each served at the path of its program.
   files: SpecProgramFile[];
-  // Left out, those of the files; null for a version without a set.
-  programs?: SpecProgramSet['programs'] | null;
+  // Left out, those of the files.
+  programs?: SpecProgramSet['programs'];
   // Of further paths, or in the place of an answer the registry has for a path.
   answers?: Record<string, RequestListener>;
   // Of the tarball among the answers; left out, one no spec serves.
@@ -141,11 +141,11 @@ export const setUpSpecPublishedPackage = async (params: {
   env?: Record<string, string>;
 }): Promise<SpecPublishedPackage> =>
 {
-  const programs = params.programs === undefined ? params.files.map((file) => file.program) : params.programs;
+  const programs = params.programs ?? params.files.map((file) => file.program);
   const version = buildSpecPackageVersion({
     ...SPEC_PACKAGE_VERSION,
     integrity: params.tarballIntegrity ?? SPEC_PACKAGE_VERSION.integrity,
-    platform: programs === null ? 'accepted' : [buildSpecProgramCheck([{ dependencies: {}, programs: programs }])],
+    platform: [buildSpecProgramCheck([{ dependencies: {}, programs: programs }])],
   });
   const document = buildSpecPackageDocumentFromVersions({
     name: SPEC_PACKAGE_VERSION.name,
