@@ -9,6 +9,7 @@ import type { Command } from '../command.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 
 import { formatPackageArgument, parsePackageProgramArgument } from '../lib/package-arguments.ts';
+import { listRegistryOptionWords } from '../lib/registry.ts';
 import { choosePublishedProgram } from '../resolve/published-program.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { bringPublishedPrograms, loadPublishedPackage } from './published-program.ts';
@@ -49,11 +50,20 @@ export const xCommand: Command<'x', XResult> = {
     }
 
     const { resolved } = loaded.value;
-    const argumentText = formatPackageArgument(argument.value.name, argument.value.version);
+    // A call bell suggests takes the same package of the same registry as this one.
+    const formatCall = (options: string[]): string =>
+    {
+      return [
+        COMMAND_TEXT,
+        ...options,
+        ...listRegistryOptionWords(context.registryUrl),
+        formatPackageArgument(argument.value.name, argument.value.version),
+      ].join(' ');
+    };
     const programName = choosePublishedProgram({
       resolved: resolved,
       wantedName: input.options.bin,
-      formatCall: (name) => `${COMMAND_TEXT} --bin ${name} ${argumentText}`,
+      formatCall: (name) => formatCall(['--bin', name]),
     });
 
     if (!programName.success)
@@ -61,7 +71,7 @@ export const xCommand: Command<'x', XResult> = {
       return programName;
     }
 
-    const binText = input.options.bin === null ? '' : ` --bin ${programName.value}`;
+    const binWords = input.options.bin === null ? [] : ['--bin', programName.value];
     const programs = await bringPublishedPrograms({
       context: context,
       loaded: loaded.value,
@@ -69,7 +79,7 @@ export const xCommand: Command<'x', XResult> = {
       wantedTarget: input.options.target,
       isConfirmed: input.options.yes,
       commandText: COMMAND_TEXT,
-      confirmedCallText: `${COMMAND_TEXT} --yes${binText} ${argumentText}`,
+      confirmedCallText: formatCall(['--yes', ...binWords]),
     });
 
     if (!programs.success)

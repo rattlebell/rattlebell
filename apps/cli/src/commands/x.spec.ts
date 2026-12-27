@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { CommandJsonDocument } from '@rattlebell/contract/command-json';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
+import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { buildCompilerArchivePath, buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
@@ -33,6 +34,12 @@ import { commands } from './index.ts';
 const buildScriptFile = (name: string, script: string): SpecProgramFile =>
 {
   return buildSpecProgramFile(name, `#!/bin/sh\n${script}\n`);
+};
+
+// The texts of a run that names no registry; the requests still go to the one of the spec.
+const atDefaultRegistry = (context: CommandContext): CommandContext =>
+{
+  return { ...context, registryUrl: DEFAULT_REGISTRY_URL };
 };
 
 // A run of the real commands in the context of the package.
@@ -176,11 +183,40 @@ describe('bell x', () =>
       files: [buildScriptFile('migrate', 'echo migrate'), buildScriptFile('serve', 'echo serve')],
     });
 
-    const run = await runJsonX(published.context, testCase.xArguments);
+    const run = await runJsonX(atDefaultRegistry(published.context), testCase.xArguments);
 
     expect(run.document).toEqual({ ok: false, error: testCase.error });
     expect(run.exitStatus).toBe(1);
     expect(listSpecFileRequests(published.registry)).toEqual([]);
+  });
+
+  // Copied as it stands, the call would else take the package of the same name from the default registry.
+  it('names a registry that is not the default one in each call it suggests', async () =>
+  {
+    const published = await setUpSpecPublishedPackage({
+      files: [buildScriptFile('migrate', 'echo migrate'), buildScriptFile('serve', 'echo serve')],
+    });
+
+    const unnamed = await runJsonX(published.context, ['--yes', 'acme__http']);
+    const unconfirmed = await runJsonX(published.context, ['--bin', 'serve', 'acme__http@1.2.0']);
+
+    expect(unnamed.document).toMatchObject({
+      ok: false,
+      error: {
+        code: 'invalid-request',
+        fix:
+          `Name the one to run, such as \`bell x --bin migrate --registry ${published.registry.url} @acme/http\`.`,
+      },
+    });
+    expect(unconfirmed.document).toMatchObject({
+      ok: false,
+      error: {
+        code: 'confirmation-required',
+        fix: expect.stringContaining(
+          `as in \`bell x --yes --bin serve --registry ${published.registry.url} @acme/http@1.2.0\`.`,
+        ) as string,
+      },
+    });
   });
 
   it.each([
@@ -197,7 +233,7 @@ describe('bell x', () =>
       files: [buildScriptFile('http', 'echo http'), buildScriptFile('migrate', 'echo migrate')],
     });
 
-    const run = await runJsonX(published.context, testCase.xArguments);
+    const run = await runJsonX(atDefaultRegistry(published.context), testCase.xArguments);
 
     expect(run.document).toMatchObject({
       ok: false,

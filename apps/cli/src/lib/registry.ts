@@ -32,6 +32,12 @@ export const parseRegistryUrl = (text: string): BellResult<string> =>
   return { success: true, value: url.origin };
 };
 
+// What a call needs to reach this registry; no word for the default one.
+export const listRegistryOptionWords = (registryUrl: string): string[] =>
+{
+  return registryUrl === DEFAULT_REGISTRY_URL ? [] : ['--registry', registryUrl];
+};
+
 export const buildRegistryClient = (
   context: Pick<CommandContext, 'registryUrl' | 'fetch'>,
   token: string | null,
