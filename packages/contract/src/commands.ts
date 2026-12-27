@@ -71,7 +71,11 @@ export type CommandDescription<TOptions extends CommandOptions = CommandOptions>
 
 // The flag that leads from a command of the project to the one of the same word for the whole machine, a command of its
 // own that is named with the short form, such as add -g.
-export const machineFormFlag = { name: 'global', short: 'g' } as const;
+export const machineFormFlag = {
+  name: 'global',
+  short: 'g',
+  description: 'Work on the commands of your user, not on the project.',
+} as const;
 
 export const DEFAULT_REGISTRY_URL = PRODUCTION_ORIGIN;
 

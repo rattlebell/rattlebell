@@ -22,10 +22,7 @@ const buildOptionRows = (options: CommandOptions): string[][] =>
   return buildCommandOptionRows(options).map((row) => [row.flag, row.description]);
 };
 
-const machineFormRow = [
-  `-${machineFormFlag.short}, --${machineFormFlag.name}`,
-  'Work on the commands of your user, not on the project.',
-];
+const machineFormRow = [`-${machineFormFlag.short}, --${machineFormFlag.name}`, machineFormFlag.description];
 
 const catalogueCommands = Object.entries(commandCatalogue).map(([name, description]) =>
 {
