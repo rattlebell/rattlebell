@@ -12,6 +12,50 @@ What changed for a user of `bell` in each release of the npm package `rattlebell
 
   Those an earlier `bell` wrote stay where they are. Delete both, or keep them if you run `cargo rattle` by hand: they are then yours to keep up to date.
 
+- stop at installed packages `rattlebell.lock` does not lock (#120)
+
+  After a pull, `bell build`, `bell run`, `bell check`, and `bell prove` used to work with the older packages the project still held. But for a script of `bell run`, which needs no install, they now end with `not-installed` and name each package that differs, so you build against the versions the lockfile locks; see the [docs](https://rattlebell.com/docs/building#a-current-install).
+
+  The fix is `bell install`, which none of them runs by itself. A script that builds after a pull has to run it first.
+
+- refuse what looks like a program below `bins/` and is none (#102)
+
+  A package can now hold several programs below `bins/`, a folder `bell` left out without a word until now. In a project that has such a folder already, these are now errors: a folder without a root file, a `.rt` or `.rs` file right in `bins/`, a name no program can have, and a link. Give each program its `bins/<name>/src/main.rt`, and move everything else out of `bins/`; see the [docs](https://rattlebell.com/docs/manifest#programs).
+
+  In the result of `bell build --json`, `outputPath` is now `null` for a project whose programs leave open which one `bell run` starts, and the new `programs` lists them all; see the [docs](https://rattlebell.com/docs/json-output#what-a-build-leaves).
+
+### Features
+
+- run a published program with `bell x` (#118)
+
+  `bell x <name>` downloads a program the registry proved and runs it in the current folder, with no project, no compiler, and no Docker. It compares the SHA-256 of the file before each start, and asks once per version before code of others runs; a script or CI answers with `--yes`. The files run on x86-64 Linux on a processor with AVX2. On any other machine, and for a program the registry holds no file of, the command says why; see the [docs](https://rattlebell.com/docs/published-programs).
+
+- keep published programs as commands with `bell add -g` (#119)
+
+  `bell add -g <name>` makes the programs of a package commands of your user, each a link in `~/.local/bin`, and never replaces a command that is there already. `bell ls -g` lists them, `bell update -g` moves them to a newer version, and `bell remove -g` deletes them. A kept command starts without `bell`, so no start compares its SHA-256 again, and it gets every variable of your shell, `RATTLEBELL_TOKEN` included; see the [docs](https://rattlebell.com/docs/published-programs#keep-a-program-as-a-command).
+
+- run a script or a program by its name with `bell run <name>` (#121, #122)
+
+  The new key `scripts` in `rattlebell.json` gives the shell commands of a project a name. `bell run <name>` starts the script of that name, or else the program of the project, or else the one of a package the project depends on directly. `--package <name>` asks one dependency alone. A call by name downloads nothing, and a program of a dependency is built on your machine from its installed source; see the [docs](https://rattlebell.com/docs/running).
+
+  An earlier `bell` refuses a `rattlebell.json` that holds `scripts`, so everybody who works on the project, and its CI, needs 0.12.0 before you add the key. `bell publish` leaves it out.
+
+  The result of `bell run --json` gains `kind`, which says what ran, and `name`. That of a script has no `outputPath`; see the [docs](https://rattlebell.com/docs/json-output#what-a-run-leaves).
+
+- hold several programs in one package, below `bins/` (#102)
+
+  Each folder below `bins/`, such as `bins/serve/`, is a program of its own. `bell build`, `bell check`, and `bell prove` take every one together with the package, and a version is accepted only when each of them is proved. `bell run --bin <program>` starts one; see the [docs](https://rattlebell.com/docs/manifest#programs).
+
+- build an optimized program with `--release` (#110)
+
+  `bell build --release` and `bell run --release` optimize the program and every package it depends on, and put it into `.rattlebell/release/`, beside the one for development in `.rattlebell/build/`. Their `--json` results name the `mode` of the build; see the [docs](https://rattlebell.com/docs/building#development-and-release).
+
+- name the README of a package with the key `readme` (#111)
+
+  The optional key `readme` in `rattlebell.json` names the Markdown file that is the README of the package, where that is not the `README.md` at its root. `bell publish` refuses a file the package does not carry. An earlier `bell` refuses a project whose `rattlebell.json` holds the key, so everybody who works on it, and its CI, needs 0.12.0 first. A `bell` before 0.9.0 cannot build a project that installs such a version; see the [docs](https://rattlebell.com/docs/manifest#readme).
+
+- give `bell search --json` the `keywords` and the `starCount` of each package (#106, #112)
+
 ## 0.11.0
 
 ### Breaking changes
