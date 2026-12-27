@@ -7,6 +7,7 @@ This page lists the environment variables `bell` reads: the ones you set, in the
 | `RATTLEBELL_TOKEN`         | A token that stands before the stored login, for a run in CI.                             |
 | `RATTLEBELL_REGISTRY`      | The registry, when `--registry` is left out.                                              |
 | `RATTLEBELL_HOME`          | The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. |
+| `RATTLEBELL_BIN_DIR`       | The folder of the commands `bell add -g` keeps, by default `~/.local/bin`.                |
 | `RATTLEBELL_ANIMATION`     | Set to `off` for plain lines on a terminal, in place of the animated line.                |
 | `RATTLEBELL_UPDATE_NOTICE` | Set to `off` to stop the check for a newer `bell` and its notice.                         |
 
@@ -20,7 +21,13 @@ The registry, when `--registry` is left out. With neither set, `bell` uses `http
 
 ## RATTLEBELL_HOME
 
-The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. A relative path counts from the folder the command runs in. Installed toolchains live under `<RATTLEBELL_HOME>/compilers/`, the programs of [bell x](/docs/published-programs) under `<RATTLEBELL_HOME>/programs/`, and the [install with curl](/docs/install-the-cli#curl) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
+The folder of the store, the toolchains, and the credentials, by default `~/.rattlebell`. A relative path counts from the folder the command runs in. Installed toolchains live under `<RATTLEBELL_HOME>/compilers/`, the programs of [bell x](/docs/published-programs) and [bell add -g](/docs/published-programs#keep-a-program-as-a-command) under `<RATTLEBELL_HOME>/programs/`, and the records of what `bell add -g` keeps under `<RATTLEBELL_HOME>/kept-programs/`. The [install with curl](/docs/install-the-cli#curl) keeps `bell` itself under `<RATTLEBELL_HOME>/cli/`. See [Installing](/docs/installing) and [Toolchains](/docs/toolchains).
+
+## RATTLEBELL_BIN_DIR
+
+The folder in which [bell add -g](/docs/published-programs#keep-a-program-as-a-command) makes the commands it keeps, by default `~/.local/bin`. A relative path counts from the folder the command runs in, and an empty value counts as not set. The script of the [install with curl](/docs/install-the-cli#curl) reads the variable too, and links `bell` itself into that folder.
+
+A change of the variable moves no command that is kept already: `bell update -g` and `bell remove -g` find each one where it was made. To move the commands of a package, run `bell remove -g <name>`, then `bell add -g <name>` with the new value.
 
 ## RATTLEBELL_ANIMATION
 
@@ -44,7 +51,9 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 | `NO_COLOR` | Takes every color `bell` prints; each state keeps its sign, such as `✓` or `✗`.                                                                        |
 | `TERM`     | Set to `dumb`: a terminal gets plain lines.                                                                                                            |
 
-`bell build`, `bell run`, `bell check`, and `bell prove` look for `python3` and `docker` on the `PATH`. The compiler they start gets the `PATH` and no other variable of your shell; see [Where the compiler runs](/docs/building#where-the-compiler-runs). The program `bell run` or `bell x` starts gets the variables of your shell, but none whose name starts with `RATTLEBELL_`; see [Running](/docs/running#variables-of-the-program).
+`bell build`, `bell run`, `bell check`, and `bell prove` look for `python3` and `docker` on the `PATH`. The compiler they start gets the `PATH` and no other variable of your shell; see [Where the compiler runs](/docs/building#where-the-compiler-runs). The program `bell run` or `bell x` starts gets the variables of your shell, but none whose name starts with `RATTLEBELL_`; see [Running](/docs/running#variables-of-the-program). A command `bell add -g` keeps starts without `bell` and gets them all.
+
+`bell add -g` and `bell update -g` also look on the `PATH` for another command [of the same name](/docs/published-programs#when-a-name-is-taken).
 
 ## Variables of GitHub Actions
 

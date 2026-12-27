@@ -10,6 +10,8 @@ bell install
 
 `bell install` resolves the dependencies of [rattlebell.json](/docs/manifest), writes [rattlebell.lock](/docs/lockfile), and links each package into the project. It takes `--frozen-lockfile` or `--no-frozen-lockfile`; left out, the lockfile is frozen when the environment sets `CI`.
 
+It takes no name of a package: [bell add](/docs/dependencies) adds one to the project, and `bell install -g <name>` keeps the programs of one [as commands of your user](/docs/published-programs#keep-a-program-as-a-command).
+
 When the lockfile holds a version that its owner [yanked](/docs/unpublishing#yanking), `bell install` still installs it and reports the package with the message of its yank, in the text and as `yanks` in the `--json` result. A locked version the platform does not accept, or its registry does not list, is different: a frozen install fails on it with `version-not-accepted`, and an install that is not frozen moves off it. The same holds for one the platform accepted only [together with other versions](/docs/platform-checks#versions-accepted-together) than the locked ones. See [Platform checks](/docs/platform-checks#what-an-install-takes).
 
 ### The toolchain in the lockfile
