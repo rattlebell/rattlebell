@@ -43,7 +43,7 @@ Set to `off` for plain lines on a terminal, in place of the animated line that s
 
 ## RATTLEBELL_RUNNING_SCRIPTS
 
-`bell run` sets it for a [script](/docs/running#scripts) to the list of the scripts that run. A `bell run` inside the script reads it, to refuse a script that calls itself and to keep a signal from reaching its program twice. You never set it.
+`bell run` sets it for a [script](/docs/running#scripts) to the list of the scripts that run. A `bell run` inside the script reads it, to refuse a script that calls itself and to keep Ctrl+C from reaching its program twice. You never set it.
 
 ## Variables of the environment
 

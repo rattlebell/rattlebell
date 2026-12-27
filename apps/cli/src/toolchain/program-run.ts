@@ -48,7 +48,7 @@ export const runBuiltProgram = async (params: {
   if (params.route.kind === 'native')
   {
     return runHostProcess({
-      context: context,
+      startProgram: createProgramStart(context),
       command: [params.programPath, ...params.programArguments],
       folderPath: project.folderPath,
       env: env,

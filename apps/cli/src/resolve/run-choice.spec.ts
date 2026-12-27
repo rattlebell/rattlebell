@@ -9,13 +9,13 @@ import { buildNameBesideProgramError, buildUnknownNameError, findScriptOptionErr
 const plainCall: RunCallRest = {
   variant: { mode: 'development', target: 'x86_64-linux' },
   registryOptionWords: [],
-  programArguments: [],
+  hasProgramArguments: false,
 };
 
 const fullCall: RunCallRest = {
   variant: { mode: 'release', target: 'aarch64-darwin' },
   registryOptionWords: ['--registry', 'https://registry.example.com'],
-  programArguments: ['a b', '--port', '1'],
+  hasProgramArguments: true,
 };
 
 const dev = scriptNameSchema.parse('dev');
@@ -33,15 +33,10 @@ describe('buildNameBesideProgramError', () =>
     });
   });
 
-  it('keeps every other word of the call in both readings', () =>
+  it('keeps the options in both readings, and says that the arguments stay', () =>
   {
-    const { fix } = buildNameBesideProgramError({ name: 'foo', programText: 'serve', call: fullCall });
-
-    expect(fix).toContain(
-      `\`bell run --release --target aarch64-darwin --registry https://registry.example.com --bin serve -- foo 'a b' --port 1\``,
-    );
-    expect(fix).toContain(
-      `\`bell run --release --target aarch64-darwin --registry https://registry.example.com foo 'a b' --port 1\``,
+    expect(buildNameBesideProgramError({ name: 'foo', programText: 'serve', call: fullCall }).fix).toBe(
+      'Run `bell run --release --target aarch64-darwin --registry https://registry.example.com --bin serve -- foo` to hand "foo" to the program, or `bell run --release --target aarch64-darwin --registry https://registry.example.com foo` to start the script or the program of that name, each with the same arguments behind it.',
     );
   });
 });
@@ -67,17 +62,28 @@ describe('findScriptOptionError', () =>
     });
   });
 
-  it('leaves the options out for the script, and keeps them for the program of that name', () =>
+  it.each([
+    {
+      title: 'without arguments',
+      hasProgramArguments: false,
+      fix:
+        'Run `bell run dev` to run the script. Where the project has a program of that name too, `bell run --release --target aarch64-darwin --bin dev` runs the program.',
+    },
+    {
+      title: 'with arguments, which stay',
+      hasProgramArguments: true,
+      fix:
+        'Run `bell run dev` with the same arguments to run the script. Where the project has a program of that name too, `bell run --release --target aarch64-darwin --bin dev --` with the same arguments runs the program.',
+    },
+  ])('leaves the options out for the script and keeps them for the program of that name, $title', (testCase) =>
   {
     const error = findScriptOptionError({
       name: dev,
       options: { release: true, target: 'aarch64-darwin' },
-      call: { ...fullCall, registryOptionWords: [] },
+      call: { ...fullCall, registryOptionWords: [], hasProgramArguments: testCase.hasProgramArguments },
     });
 
-    expect(error?.fix).toBe(
-      `Run \`bell run dev 'a b' --port 1\` to run the script. Where the project has a program of that name too, \`bell run --release --target aarch64-darwin --bin dev -- 'a b' --port 1\` runs the program.`,
-    );
+    expect(error?.fix).toBe(testCase.fix);
   });
 });
 
@@ -112,17 +118,19 @@ describe('buildUnknownNameError', () =>
     ).toBe('Run `bell run dev`, the closest name.');
   });
 
-  it('keeps the registry and the arguments in the call of the closest name', () =>
+  it('keeps the registry in the call of the closest name, and says that the arguments stay', () =>
   {
     expect(
       buildUnknownNameError({
         wantedName: 'relase',
-        call: { ...fullCall, programArguments: ['--dry-run'] },
+        call: fullCall,
         scriptNames: ['release'],
         programNames: [serve],
         publishedCallText: null,
       }).fix,
-    ).toBe('Run `bell run --registry https://registry.example.com release --dry-run`, the closest name.');
+    ).toBe(
+      'Run `bell run --registry https://registry.example.com release`, the closest name, with the same arguments.',
+    );
   });
 
   it('keeps the registry alone in the example where no name is close', () =>

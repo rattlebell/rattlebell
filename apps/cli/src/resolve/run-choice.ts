@@ -9,11 +9,12 @@ import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { findClosestName } from '../lib/closest-name.ts';
 import { buildNamedRunCommand } from './build-command.ts';
 
-// What a fix that suggests another form of the same call keeps of it.
+// What a fix that suggests another form of the same call keeps of it. An argument may be a secret, such as a password,
+// so no error shows one, and each fix says instead that the arguments stay.
 export type RunCallRest = {
   variant: BuildVariant;
   registryOptionWords: string[];
-  programArguments: string[];
+  hasProgramArguments: boolean;
 };
 
 // A script takes no option that says how a program is built.
@@ -21,19 +22,12 @@ const scriptVariant: BuildVariant = { mode: 'development', target: PROVING_COMPI
 
 const formatNamedCall = (call: RunCallRest, name: string): string =>
 {
-  return buildNamedRunCommand(call.variant, [...call.registryOptionWords, name, ...call.programArguments]).text;
+  return buildNamedRunCommand(call.variant, [...call.registryOptionWords, name]).text;
 };
 
-const formatOwnProgramCall = (call: RunCallRest, programText: string): string =>
+const formatOwnProgramCall = (call: RunCallRest, programText: string, endWords: string[]): string =>
 {
-  const argumentWords = call.programArguments.length === 0 ? [] : ['--', ...call.programArguments];
-
-  return buildNamedRunCommand(call.variant, [
-    ...call.registryOptionWords,
-    '--bin',
-    programText,
-    ...argumentWords,
-  ]).text;
+  return buildNamedRunCommand(call.variant, [...call.registryOptionWords, '--bin', programText, ...endWords]).text;
 };
 
 export const buildNameBesideProgramError = (params: {
@@ -43,10 +37,8 @@ export const buildNameBesideProgramError = (params: {
   call: RunCallRest;
 }): BellError =>
 {
-  const programCall = formatOwnProgramCall(
-    { ...params.call, programArguments: [params.name, ...params.call.programArguments] },
-    params.programText,
-  );
+  const programCall = formatOwnProgramCall(params.call, params.programText, ['--', params.name]);
+  const argumentsText = params.call.hasProgramArguments ? ', each with the same arguments behind it' : '';
 
   return {
     code: 'invalid-request',
@@ -54,7 +46,7 @@ export const buildNameBesideProgramError = (params: {
       `bell run takes either a name or --bin, and got both: the name "${params.name}" and the program "${params.programText}".`,
     fix: `Run \`${programCall}\` to hand "${params.name}" to the program, or \`${
       formatNamedCall(params.call, params.name)
-    }\` to start the script or the program of that name.`,
+    }\` to start the script or the program of that name${argumentsText}.`,
   };
 };
 
@@ -75,6 +67,8 @@ export const findScriptOptionError = (params: {
     return null;
   }
 
+  const argumentsText = params.call.hasProgramArguments ? ' with the same arguments' : '';
+
   return {
     code: 'invalid-request',
     message: `${params.name} is a script of ${MANIFEST_FILE_NAME}, and a script takes no ${
@@ -82,9 +76,9 @@ export const findScriptOptionError = (params: {
     }.`,
     fix: `Run \`${
       formatNamedCall({ ...params.call, variant: scriptVariant }, params.name)
-    }\` to run the script. Where the project has a program of that name too, \`${
-      formatOwnProgramCall(params.call, params.name)
-    }\` runs the program.`,
+    }\`${argumentsText} to run the script. Where the project has a program of that name too, \`${
+      formatOwnProgramCall(params.call, params.name, params.call.hasProgramArguments ? ['--'] : [])
+    }\`${argumentsText} runs the program.`,
   };
 };
 
@@ -104,11 +98,11 @@ export const buildUnknownNameError = (params: {
 }): BellError =>
 {
   const names = [...params.scriptNames, ...params.programNames];
-  const formatCall = (name: string, programArguments: string[]): string =>
+  const formatCall = (name: string): string =>
   {
     const variant = params.scriptNames.includes(name) ? scriptVariant : params.call.variant;
 
-    return formatNamedCall({ ...params.call, variant: variant, programArguments: programArguments }, name);
+    return formatNamedCall({ ...params.call, variant: variant }, name);
   };
   const closestName = findClosestName(params.wantedName, names);
   const [firstName] = names;
@@ -116,12 +110,14 @@ export const buildUnknownNameError = (params: {
 
   if (closestName !== null)
   {
-    fixes.push(`Run \`${formatCall(closestName, params.call.programArguments)}\`, the closest name.`);
+    const argumentsText = params.call.hasProgramArguments ? ', with the same arguments' : '';
+
+    fixes.push(`Run \`${formatCall(closestName)}\`, the closest name${argumentsText}.`);
   }
   else if (firstName !== undefined)
   {
-    // Without the arguments, which were meant for another program.
-    fixes.push(`Name one of them, such as \`${formatCall(firstName, [])}\`.`);
+    // It says nothing of the arguments, which were meant for another program.
+    fixes.push(`Name one of them, such as \`${formatCall(firstName)}\`.`);
   }
   else
   {

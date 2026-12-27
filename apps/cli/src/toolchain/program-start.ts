@@ -2,10 +2,9 @@ import type { UnboundedProcessEnd, UnboundedProcessOutcome } from '@rattlebell/c
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import type { CommandContext, ProgramTerminal } from '../command.ts';
-import type { RunningScript } from '../resolve/running-scripts.ts';
 
 import { runChildProcess } from '@rattlebell/child-process/child-process';
-import { endingSignals, runForegroundProcess } from '@rattlebell/child-process/foreground-process';
+import { runForegroundProcess } from '@rattlebell/child-process/foreground-process';
 
 import { parseRunningScripts, RUNNING_SCRIPTS_VARIABLE } from '../resolve/running-scripts.ts';
 
@@ -17,31 +16,27 @@ type ProgramStart = {
 
 export type StartProgram = (start: ProgramStart) => Promise<UnboundedProcessOutcome>;
 
-// The signals the whole process group of this bell gets, so what it starts there has them without it.
-export const listSharedSignals = (isInterruptShared: boolean, runningScripts: RunningScript[]): NodeJS.Signals[] =>
-{
-  if (runningScripts.some((script) => script.isGroupSignaled))
-  {
-    return endingSignals;
-  }
-
-  return isInterruptShared ? ['SIGINT'] : [];
-};
-
 const createTerminalStart = (terminal: ProgramTerminal, env: CommandContext['env']): StartProgram =>
 {
+  // Below a script whose whole group gets SIGINT, this bell and what it starts have it too, also away from a terminal.
   const runningScripts = parseRunningScripts(env[RUNNING_SCRIPTS_VARIABLE] ?? null);
-  const sharedSignals = listSharedSignals(terminal.isInterruptShared, runningScripts);
+  const isInterruptShared = terminal.isInterruptShared || runningScripts.some((script) => script.isInterruptShared);
 
   return (start) =>
   {
     terminal.release();
 
-    return runForegroundProcess({ ...start, sharedSignals: sharedSignals });
+    return runForegroundProcess({ ...start, isInterruptShared: isInterruptShared });
   };
 };
 
-const createReportedStart = (report: CommandContext['report']): StartProgram =>
+// Which signals bell passes on to the whole process group of what it started, and which to its first process alone.
+type ReportedStartSignals = {
+  forwardedSignals: NodeJS.Signals[];
+  childOnlySignals: NodeJS.Signals[];
+};
+
+const createReportedStart = (report: CommandContext['report'], signals: ReportedStartSignals): StartProgram =>
 {
   return async (start) =>
   {
@@ -52,7 +47,8 @@ const createReportedStart = (report: CommandContext['report']): StartProgram =>
         report({ kind: 'program-output', stream: stream, line: line });
       },
       timeout: null,
-      forwardedSignals: endingSignals,
+      forwardedSignals: signals.forwardedSignals,
+      childOnlySignals: signals.childOnlySignals,
     });
 
     if (outcome.kind === 'timed-out')
@@ -67,24 +63,39 @@ const createReportedStart = (report: CommandContext['report']): StartProgram =>
 type StartContext = Pick<CommandContext, 'env' | 'programTerminal' | 'report'>;
 
 // How what a person called starts: on the terminal itself, or, under --json, with each of its lines reported.
-export const createProgramStart = (context: StartContext): StartProgram =>
+const createStart = (context: StartContext, reportedSignals: ReportedStartSignals): StartProgram =>
 {
   return context.programTerminal === null
-    ? createReportedStart(context.report)
+    ? createReportedStart(context.report, reportedSignals)
     : createTerminalStart(context.programTerminal, context.env);
+};
+
+export const createProgramStart = (context: StartContext): StartProgram =>
+{
+  return createStart(context, { forwardedSignals: ['SIGINT', 'SIGTERM', 'SIGHUP'], childOnlySignals: [] });
+};
+
+// The signals of a script under --json reach the processes they reach at a terminal: SIGINT its whole group, and every
+// other one its shell alone.
+export const createScriptStart = (context: StartContext): StartProgram =>
+{
+  return createStart(context, { forwardedSignals: ['SIGINT'], childOnlySignals: ['SIGTERM', 'SIGHUP'] });
 };
 
 // Runs the process on this machine to its end.
 export const runHostProcess = async (
   params: ProgramStart & {
-    context: StartContext;
+    startProgram: StartProgram;
     // The fix where the system does not start it.
     refusedFix: string;
   },
 ): Promise<BellResult<UnboundedProcessEnd>> =>
 {
-  const startProgram = createProgramStart(params.context);
-  const outcome = await startProgram({ command: params.command, folderPath: params.folderPath, env: params.env });
+  const outcome = await params.startProgram({
+    command: params.command,
+    folderPath: params.folderPath,
+    env: params.env,
+  });
 
   if (outcome.kind === 'not-started')
   {

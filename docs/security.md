@@ -36,7 +36,7 @@ It protects against an install script that runs the code of a package on your ma
 
 `bell install` downloads, checks, unpacks, and links; it runs nothing. Rattle has no build scripts. `rattlebell.json` has a key for [scripts](/docs/manifest#scripts), and no install, build, pack, or publish runs one: a script runs only when you call it with `bell run <name>`. The scripts of a dependency never count, and a published package does not even hold them. See [Installing](/docs/installing#nothing-runs).
 
-A script you call runs with the rights of your user, and what it starts directly can read `RATTLEBELL_TOKEN`. So read the scripts of a project you cloned before you run one; see [Variables of a script](/docs/running#variables-of-a-script).
+A script you call runs with the rights of your user, and everything it starts can read `RATTLEBELL_TOKEN`. So read the scripts of a project you cloned before you run one; see [Variables of a script](/docs/running#variables-of-a-script).
 
 ## The project folder
 

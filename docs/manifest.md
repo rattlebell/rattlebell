@@ -137,7 +137,7 @@ The scripts of the project: shell commands that [bell run](/docs/running#scripts
 ```
 
 - A name has up to 64 characters: letters, digits, `-`, `_`, `.`, and `:`, with a letter or a digit first.
-- A command is one line that is not blank and holds no control character but a tab.
+- A command is one line that is not blank. It holds no control character but a tab, and none that reorders the text on the screen, so you read the command that runs.
 
 Anything else ends with `invalid-manifest`. Defaults to `{}`.
 

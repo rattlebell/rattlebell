@@ -218,6 +218,7 @@ describe('the scripts of projectManifestSchema', () =>
       'docs:build': 'printf "%s\t%s" a b',
       'constructor': 'true',
       'check': 'bell check && bell publish',
+      'greet': 'echo "Grüße 👋"',
     };
 
     expect(Object.entries(projectManifestSchema.parse({ ...MANIFEST, scripts: scripts }).scripts)).toEqual(
@@ -225,15 +226,26 @@ describe('the scripts of projectManifestSchema', () =>
     );
   });
 
-  it.each(['', ' ', '\t', 'echo a\necho b', 'echo a\r', 'echo \0', 7, null, ['echo', 'a']])(
-    'refuse the command %j',
-    (command) =>
-    {
-      const parsed = projectManifestSchema.safeParse({ ...MANIFEST, scripts: { dev: command } });
+  it.each([
+    '',
+    ' ',
+    '\t',
+    'echo a\necho b',
+    'echo a\r',
+    'echo \0',
+    'echo a\u2028echo b',
+    'echo a\u2029echo b',
+    'echo a # \u202Eb',
+    'echo a # \u2066b\u2069',
+    7,
+    null,
+    ['echo', 'a'],
+  ])('refuse the command %j', (command) =>
+  {
+    const parsed = projectManifestSchema.safeParse({ ...MANIFEST, scripts: { dev: command } });
 
-      expect(parsed.error?.issues[0]?.path).toEqual(['scripts', 'dev']);
-    },
-  );
+    expect(parsed.error?.issues[0]?.path).toEqual(['scripts', 'dev']);
+  });
 
   it.each(['-dev', 'a b', ''])('refuse the name %j and say what a name is', (name) =>
   {

@@ -91,14 +91,15 @@ export const overridesSchema = z.record(packageNameSchema, rangeSchema);
 
 export type Overrides = z.infer<typeof overridesSchema>;
 
-// Every control character but the tab, a line break among them.
-const refusedControlCharacterExpression = /[^\P{Cc}\t]/u;
+// Every control character but the tab, a line break among them, and what makes a person read another command than
+// /bin/sh does: the characters that reorder a text on the screen, and the separators only an editor breaks a line at.
+const refusedCommandCharacterExpression = /[^\P{Cc}\t]|[\p{Bidi_Control}\u2028\u2029]/u;
 
 // One line for /bin/sh: `bell run` appends the arguments of its call to it, and behind a line break they would follow
 // the wrong command.
 const scriptCommandSchema = z.string()
   .refine((text) => text.trim() !== '', 'a blank command')
-  .refine((text) => !refusedControlCharacterExpression.test(text), 'not one line without control characters');
+  .refine((text) => !refusedCommandCharacterExpression.test(text), 'not one line without control characters');
 
 const scriptsSchema = z.record(scriptNameSchema, scriptCommandSchema, {
   error: (issue) =>

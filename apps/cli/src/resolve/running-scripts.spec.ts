@@ -8,7 +8,7 @@ import { findScriptChainError, formatRunningScripts, parseRunningScripts } from 
 
 const buildSpecScript = (name: string, projectFolderPath: string = '/work/app'): RunningScript =>
 {
-  return { projectFolderPath: projectFolderPath, name: scriptNameSchema.parse(name), isGroupSignaled: false };
+  return { projectFolderPath: projectFolderPath, name: scriptNameSchema.parse(name), isInterruptShared: false };
 };
 
 describe('parseRunningScripts', () =>
@@ -16,7 +16,7 @@ describe('parseRunningScripts', () =>
   it('answers the scripts formatRunningScripts wrote, in their order', () =>
   {
     const scripts = [
-      { ...buildSpecScript('dev'), isGroupSignaled: true },
+      { ...buildSpecScript('dev'), isInterruptShared: true },
       buildSpecScript('docs:build', '/work/a "b"'),
     ];
 
@@ -30,7 +30,7 @@ describe('parseRunningScripts', () =>
     '{}',
     '["dev"]',
     '[{"projectFolderPath":"/work/app","name":"dev"}]',
-    '[{"projectFolderPath":"/work/app","name":"-x","isGroupSignaled":false}]',
+    '[{"projectFolderPath":"/work/app","name":"-x","isInterruptShared":false}]',
   ])('takes %j for no script', (text) =>
   {
     expect(parseRunningScripts(text)).toEqual([]);

@@ -75,32 +75,31 @@ const checkPrograms = (params: {
   programs: PackagePrograms;
 }): PackagePrograms =>
 {
-  const { rootProgramName, programs } = params;
-  const programCount = programs.found.length + (rootProgramName === null ? 0 : 1);
+  const programCount = params.programs.found.length + (params.rootProgramName === null ? 0 : 1);
 
   if (programCount > PACKAGE_PROGRAM_MAX_COUNT)
   {
     return {
       found: [],
       faults: [
-        ...programs.faults,
+        ...params.programs.faults,
         `the package has ${programCount} programs, and at most ${PACKAGE_PROGRAM_MAX_COUNT} are allowed`,
       ],
     };
   }
 
-  const namesake = programs.found.find((program) => program.name === rootProgramName);
+  const namesake = params.programs.found.find((program) => program.name === params.rootProgramName);
 
   if (namesake === undefined)
   {
-    return programs;
+    return params.programs;
   }
 
   return {
-    ...programs,
+    ...params.programs,
     faults: [
-      ...programs.faults,
-      `${params.rootFilePath} and ${namesake.folderPath} are both the program ${rootProgramName}, and each needs a name of its own`,
+      ...params.programs.faults,
+      `${params.rootFilePath} and ${namesake.folderPath} are both the program ${params.rootProgramName}, and each needs a name of its own`,
     ],
   };
 };

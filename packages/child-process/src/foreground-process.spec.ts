@@ -11,14 +11,14 @@ import { createTemporaryFolder } from './temporary-folder.fixtures.ts';
 const runSpecScript = (params: {
   script: string;
   folderPath: string;
-  sharedSignals: NodeJS.Signals[];
+  isInterruptShared: boolean;
 }): Promise<UnboundedProcessOutcome> =>
 {
   return runForegroundProcess({
     command: ['/bin/sh', '-c', params.script],
     folderPath: params.folderPath,
     env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin', GREETING: 'hello' },
-    sharedSignals: params.sharedSignals,
+    isInterruptShared: params.isInterruptShared,
   });
 };
 
@@ -42,7 +42,7 @@ describe('runForegroundProcess', () =>
     const outcome = await runSpecScript({
       script: 'printf "%s %s" "$GREETING" "$HOME" > seen; exit 3',
       folderPath: folderPath,
-      sharedSignals: [],
+      isInterruptShared: false,
     });
 
     expect(outcome).toEqual({ kind: 'exited', exitCode: 3 });
@@ -54,7 +54,7 @@ describe('runForegroundProcess', () =>
     const outcome = await runSpecScript({
       script: 'kill -KILL $$',
       folderPath: await createTemporaryFolder(),
-      sharedSignals: [],
+      isInterruptShared: false,
     });
 
     expect(outcome).toEqual({ kind: 'killed', signal: 'SIGKILL' });
@@ -70,15 +70,15 @@ describe('runForegroundProcess', () =>
       command: [filePath],
       folderPath: folderPath,
       env: {},
-      sharedSignals: [],
+      isInterruptShared: false,
     });
 
     expect(outcome).toEqual({ kind: 'not-started', errorCode: 'EACCES' });
   });
 
-  it.each<{ title: string; sharedSignals: NodeJS.Signals[]; signals: string; }>([
-    { title: 'passes on each signal the group does not get', sharedSignals: [], signals: 'ready\nINT\nTERM\n' },
-    { title: 'keeps a signal the group gets to itself', sharedSignals: ['SIGINT'], signals: 'ready\nTERM\n' },
+  it.each([
+    { title: 'passes SIGINT on where no terminal does', isInterruptShared: false, signals: 'ready\nINT\nTERM\n' },
+    { title: 'keeps SIGINT to itself where a terminal sends it', isInterruptShared: true, signals: 'ready\nTERM\n' },
   ])('$title, and waits for the end the child picks', async (testCase) =>
   {
     const folderPath = await createTemporaryFolder();
@@ -86,13 +86,13 @@ describe('runForegroundProcess', () =>
     const running = runSpecScript({
       script: SIGNAL_SCRIPT,
       folderPath: folderPath,
-      sharedSignals: testCase.sharedSignals,
+      isInterruptShared: testCase.isInterruptShared,
     });
 
     await vi.waitFor(async () => expect(await readSignals(folderPath)).toBe('ready\n'), 5000);
     process.emit('SIGINT', 'SIGINT');
 
-    if (!testCase.sharedSignals.includes('SIGINT'))
+    if (!testCase.isInterruptShared)
     {
       await vi.waitFor(async () => expect(await readSignals(folderPath)).toBe('ready\nINT\n'), 5000);
     }

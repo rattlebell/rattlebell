@@ -6,14 +6,14 @@ import { parseJsonText } from '@rattlebell/contract/json-text';
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import { scriptNameSchema } from '@rattlebell/contract/names';
 
-// Set for each script, so a `bell run` in it knows the scripts it runs in, and which signals reach it as a group.
+// Set for each script, so a `bell run` in it knows the scripts it runs in, and whether SIGINT reaches it without them.
 export const RUNNING_SCRIPTS_VARIABLE = 'RATTLEBELL_RUNNING_SCRIPTS';
 
 const runningScriptSchema = z.object({
   projectFolderPath: z.string(),
   name: scriptNameSchema,
-  // Whether the bell that started it passes each signal on to its whole process group, and not to its shell alone.
-  isGroupSignaled: z.boolean(),
+  // Whether SIGINT reaches its whole process group, from a terminal or from the bell that started it.
+  isInterruptShared: z.boolean(),
 });
 
 const runningScriptsSchema = z.array(runningScriptSchema);

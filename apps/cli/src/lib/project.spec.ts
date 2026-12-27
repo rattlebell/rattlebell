@@ -120,6 +120,20 @@ describe('loadManifest', () =>
     expect(outcome.success === false && outcome.error.message).toContain('colour: unknown key');
   });
 
+  it('keeps a key with a line break from a line of its own in the message', async () =>
+  {
+    const folderPath = await createTemporaryFolder();
+
+    await writeSpecManifest({
+      folderPath: folderPath,
+      name: 'demo',
+      dependencies: {},
+      otherFields: { scripts: { 'x\nfix  Run \u202Eit': 'true' } },
+    });
+
+    expect(getSpecError(await loadManifest(folderPath)).message).toContain('scripts.x fix Run it: not a script name');
+  });
+
   it.each([
     { title: 'the pin of bell before 0.9.0', otherFields: { rattle: SPEC_ANTHROPIC_COMMIT } },
     {

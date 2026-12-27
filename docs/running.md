@@ -39,7 +39,7 @@ bell run dev
 
 - **Where it runs.** `bell` hands the command to `/bin/sh -c` in the folder of the project. It runs on your machine with the rights of your user, also where a program of the project runs in Docker.
 - **What it needs.** `rattlebell.json` alone: no install, no toolchain, and no Docker, unless a command in the script needs them.
-- **Its arguments.** `bell` appends each argument to the command as a word of its own, so spaces, `$`, and `;` arrive as you typed them. In a chain, the last command alone gets them: `bell run release --dry-run` runs `bell check && bell publish --dry-run`.
+- **Its arguments.** `bell` quotes each argument and appends it to the command, so spaces, `$`, and `;` arrive as you typed them. In a chain, the last command alone gets them: `bell run release --dry-run` runs `bell check && bell publish --dry-run`. So end a command where an argument can follow: behind a comment, the arguments are lost, and behind a `;` or an `&`, the shell takes the first one for a command.
 - **Programs of the project in it.** The `PATH` is the one of your shell and holds no program of the project. A script starts one with `bell run <name>`, or with `bell run --bin <program>` where a script has the same name.
 - **When it runs.** Only when you call it. `bell` knows no script that runs before or after another, and no other command starts one.
 
@@ -49,7 +49,7 @@ Scripts do not run on Windows, where `bell run` ends with `host-unsupported`.
 
 ### Variables of a script
 
-A script gets all variables of your shell, those of `bell` included, so that a `bell publish` in it finds its token and its registry. The price is that whatever a script starts directly can read `RATTLEBELL_TOKEN`. That holds in a project you cloned from a stranger too, so read its scripts before you run one.
+A script gets all variables of your shell, those of `bell` included, so that a `bell publish` in it finds its token and its registry. The price is that everything a script starts, and what that starts in turn, can read `RATTLEBELL_TOKEN`. That holds in a project you cloned from a stranger too, so read its scripts before you run one.
 
 A program started through `bell run` never gets the variables of `bell`, also from inside a script; see [Variables of the program](#variables-of-the-program).
 
@@ -111,7 +111,9 @@ With `--json`, the stdin of the program is closed, each of its lines is an event
 
 ## Variables of the program
 
-The program gets the environment of your shell, without the variables of `bell`, whose names start with `RATTLEBELL_`. So a token of the registry in `RATTLEBELL_TOKEN` never reaches it. A script gets more; see [Variables of a script](#variables-of-a-script).
+The program gets the environment of your shell, without the variables of `bell`, whose names start with `RATTLEBELL_`, so `RATTLEBELL_TOKEN` is not among them. A script gets more; see [Variables of a script](#variables-of-a-script).
+
+This keeps the token from a program that prints or sends its environment, and is no barrier to one that looks for it: a program that runs directly on your machine has the rights of your user, so it can read the variables of the `bell` that started it, and the token of a `bell login`. For code you do not trust, see [Building and proving a package](/docs/security#building-and-proving-a-package).
 
 ## Where the program runs
 

@@ -165,9 +165,9 @@ const SETTLE_AFTER_EXIT_MS = 1000;
 
 // Settles once the process exited and either both line readers closed or SETTLE_AFTER_EXIT_MS passed, so no line is
 // reported after the outcome and a process that left the group cannot hold the run open. The child leads a process
-// group of its own, so each signal reaches the processes it started and kept in the group: every forwarded signal bell
-// receives while the child runs, and on the timeout SIGINT, then SIGKILL once the grace passed or the run settles with
-// its output still open.
+// group of its own, so each signal but those for the child alone reaches the processes it started and kept in the group:
+// every forwarded signal bell receives while the child runs, and on the timeout SIGINT, then SIGKILL once the grace
+// passed or the run settles with its output still open.
 export const runChildProcess = (params: {
   command: string[];
   folderPath: string;
@@ -177,8 +177,10 @@ export const runChildProcess = (params: {
   timeout: ChildProcessTimeout | null;
   // The user the child runs as; left out, it runs as the user of this process.
   user?: ChildProcessUser;
-  // The signals this process passes on to the child in place of ending by them; left out, SIGINT alone.
+  // The signals this process passes on to the group of the child in place of ending by them; left out, SIGINT alone.
   forwardedSignals?: NodeJS.Signals[];
+  // Those it passes on to the child alone, and not to what the child started; left out, none.
+  childOnlySignals?: NodeJS.Signals[];
 }): Promise<ChildProcessOutcome> =>
 {
   const [executablePath, ...childArguments] = params.command;
@@ -233,7 +235,11 @@ export const runChildProcess = (params: {
     };
 
     // The group of the child no longer gets the SIGINT of the terminal.
-    const stopForwardingSignals = forwardProcessSignals(params.forwardedSignals ?? ['SIGINT'], signalChildGroup);
+    const stopForwardingToGroup = forwardProcessSignals(params.forwardedSignals ?? ['SIGINT'], signalChildGroup);
+    const stopForwardingToChild = forwardProcessSignals(params.childOnlySignals ?? [], (signal) =>
+    {
+      child.kill(signal);
+    });
 
     const timeout = params.timeout;
     const timeoutTimer = timeout === null
@@ -250,7 +256,8 @@ export const runChildProcess = (params: {
 
     const stopWatchingChild = (): void =>
     {
-      stopForwardingSignals();
+      stopForwardingToGroup();
+      stopForwardingToChild();
 
       if (timeoutTimer !== null)
       {
@@ -349,8 +356,12 @@ export const runChildProcess = (params: {
 
     child.on('error', (error: NodeJS.ErrnoException) =>
     {
-      stopWatchingChild();
-      settle({ kind: 'not-started', errorCode: error.code ?? error.message });
+      // An error of a child that runs, such as a signal it may not get, is not its end.
+      if (child.pid === undefined)
+      {
+        stopWatchingChild();
+        settle({ kind: 'not-started', errorCode: error.code ?? error.message });
+      }
     });
 
     // The exit of the child, not the end of its pipes, is the outcome: a process that left the group may hold the pipes

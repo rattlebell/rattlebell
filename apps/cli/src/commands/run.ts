@@ -188,6 +188,7 @@ type NamedRun = {
   // Names the call by its name.
   command: BuildCommand;
   call: RunCallRest;
+  programArguments: string[];
 };
 
 const runProjectScript = async (
@@ -208,8 +209,8 @@ const runProjectScript = async (
   const runningScript: RunningScript = {
     projectFolderPath: params.project.folderPath,
     name: params.script.name,
-    // Without a terminal the script starts in a process group of its own, which gets each signal as a whole.
-    isGroupSignaled: params.context.programTerminal === null,
+    // Without a terminal the script starts in a process group of its own, to which bell passes SIGINT on as a whole.
+    isInterruptShared: params.context.programTerminal === null || params.context.programTerminal.isInterruptShared,
   };
   const chainError = findScriptChainError(outerScripts, runningScript);
 
@@ -223,7 +224,7 @@ const runProjectScript = async (
     projectFolderPath: params.project.folderPath,
     commandText: params.command.text,
     command: params.script.command,
-    programArguments: params.call.programArguments,
+    programArguments: params.programArguments,
     runningScripts: [...outerScripts, runningScript],
   });
 
@@ -254,7 +255,7 @@ const runStoredProgram = async (
       command: params.command,
       opened: opened.value,
       programName: params.programName,
-      programArguments: params.call.programArguments,
+      programArguments: params.programArguments,
     })
     : opened;
 };
@@ -275,6 +276,7 @@ const runByName = async (params: {
   name: string;
   options: { release: boolean; target: string | null; };
   call: RunCallRest;
+  programArguments: string[];
 }): Promise<BellResult<RunResult>> =>
 {
   const project = await loadProject(params.context.cwd);
@@ -291,6 +293,7 @@ const runByName = async (params: {
     project: project.value,
     command: command,
     call: params.call,
+    programArguments: params.programArguments,
   };
   const scriptName = scriptNameSchema.safeParse(params.name);
   const scriptCommand = scriptName.success ? findOwnEntry(manifest.scripts, scriptName.data) : null;
@@ -355,7 +358,7 @@ export const runCommand: Command<'run', RunResult> = {
     const call: RunCallRest = {
       variant: command.value,
       registryOptionWords: listRegistryOptionWords(context),
-      programArguments: input.programArguments,
+      hasProgramArguments: input.programArguments.length > 0,
     };
     const [name] = input.positionals;
 
@@ -377,7 +380,13 @@ export const runCommand: Command<'run', RunResult> = {
       };
     }
 
-    return runByName({ context: context, name: name, options: input.options, call: call });
+    return runByName({
+      context: context,
+      name: name,
+      options: input.options,
+      call: call,
+      programArguments: input.programArguments,
+    });
   },
   // Stdout is the one of the script or the program.
   blocks: () => [],

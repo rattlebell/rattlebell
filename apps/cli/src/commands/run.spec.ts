@@ -484,6 +484,11 @@ const setUpNestedProject = async (scripts: Record<string, string>): Promise<Spec
   return project;
 };
 
+// Notes each signal it gets. It goes on for a while after the first one, so a second one is counted too, and ends by
+// itself where none comes.
+const SPEC_SIGNAL_SCRIPT =
+  `trap 'seen=1; echo SIGINT >> signals' INT; trap 'seen=1; echo SIGTERM >> signals' TERM; echo ready > signals; i=0; until [ -n "$seen" ] || [ $i -ge 100 ]; do sleep 0.05; i=$((i + 1)); done; sleep 0.5; sleep 0.5; exit 7`;
+
 const buildNamedInput = (
   name: string,
   options: { release?: boolean; bin?: string; } = {},
@@ -692,9 +697,7 @@ exit 1`);
     {
       const project = await setUpNestedProject({
         dev: 'exec bell run inner',
-        // It goes on for a while after the first signal, so a second one is counted too.
-        inner:
-          `trap 'seen=1; echo SIGINT >> signals' INT; trap 'seen=1; echo SIGTERM >> signals' TERM; echo ready > signals; until [ -n "$seen" ]; do sleep 0.05; done; sleep 0.5; sleep 0.5; exit 7`,
+        inner: SPEC_SIGNAL_SCRIPT,
       });
       const signalsPath = join(project.projectFolderPath, 'signals');
       const running = runCommand.run(buildNamedInput('dev'), project.context);
@@ -707,6 +710,58 @@ exit 1`);
     },
     10_000,
   );
+
+  it('hands on the SIGTERM a script under --json sends to a bell it started', async () =>
+  {
+    const project = await setUpNestedProject({
+      dev: 'bell run inner & pid=$!; until [ -s signals ]; do sleep 0.05; done; kill $pid; wait $pid',
+      inner: SPEC_SIGNAL_SCRIPT,
+    });
+
+    const result = getSpecValue(await runCommand.run(buildNamedInput('dev'), project.context));
+
+    expect(await readFile(join(project.projectFolderPath, 'signals'), 'utf8')).toBe('ready\nSIGTERM\n');
+    expect(result).toEqual({ kind: 'script', name: 'dev', exitStatus: 7 });
+  }, 15_000);
+
+  it('hands a SIGTERM of a call under --json to the shell of the script, and not to what the shell started', async () =>
+  {
+    const project = await setUpNamedProject({
+      scripts: {
+        // What the shell started holds the output open, so bell waits a while for it once the shell ended.
+        dev:
+          `trap 'echo shell >> signals; exit 7' TERM; (trap 'echo started >> signals' TERM; echo ready > signals; i=0; while [ $i -lt 40 ]; do sleep 0.05; i=$((i + 1)); done) & wait`,
+      },
+    });
+    const signalsPath = join(project.projectFolderPath, 'signals');
+    const running = runCommand.run(buildNamedInput('dev'), project.context);
+
+    await vi.waitFor(async () => expect(await readFile(signalsPath, 'utf8')).toBe('ready\n'), 4000);
+    process.emit('SIGTERM', 'SIGTERM');
+
+    expect(getSpecValue(await running)).toEqual({ kind: 'script', name: 'dev', exitStatus: 7 });
+    expect(await readFile(signalsPath, 'utf8')).toBe('ready\nshell\n');
+  }, 10_000);
+
+  it.each([
+    { title: 'a name nobody has', name: 'depoly', options: {}, code: 'program-not-found' },
+    { title: 'an option a script does not take', name: 'deploy', options: { release: true }, code: 'invalid-request' },
+    { title: 'a name beside --bin', name: 'deploy', options: { bin: 'serve' }, code: 'invalid-request' },
+  ])('shows no argument in the error of $title, and says that they stay', async (testCase) =>
+  {
+    const project = await setUpNamedProject({ scripts: { deploy: 'echo hi' } });
+
+    const error = getSpecError(
+      await runCommand.run({
+        ...buildNamedInput(testCase.name, testCase.options),
+        programArguments: ['--password', 'hunter2'],
+      }, project.context),
+    );
+
+    expect(error.code).toBe(testCase.code);
+    expect(`${error.message} ${error.fix}`).not.toMatch(/--password|hunter2/u);
+    expect(error.fix).toContain('with the same arguments');
+  });
 
   it('refuses an option of a build for a script, which then does not start', async () =>
   {

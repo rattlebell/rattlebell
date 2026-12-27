@@ -5,10 +5,14 @@ import type { CommandContext } from '../command.ts';
 import type { RunningScript } from '../resolve/running-scripts.ts';
 
 import { listRegistryOptionWords } from '../lib/registry.ts';
+import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { formatRunningScripts, RUNNING_SCRIPTS_VARIABLE } from '../resolve/running-scripts.ts';
-import { runHostProcess } from './program-start.ts';
+import { createScriptStart, runHostProcess } from './program-start.ts';
 
 const SHELL_PATH = '/bin/sh';
+
+// Of one argument of a process: 128 KiB, of which its closing zero byte takes one.
+const LINUX_ARGUMENT_MAX_BYTES = 128 * 1024 - 1;
 
 // Every variable of the shell, those of bell included, since a script such as one with `bell publish` needs them.
 const buildScriptEnv = (
@@ -32,6 +36,18 @@ const buildScriptEnv = (
   return env;
 };
 
+// What follows `sh -c`: the command with each argument quoted behind it.
+const buildShellArguments = (command: string, programArguments: string[]): string[] =>
+{
+  const commandLine = [command, ...programArguments.map(quotePosixShellText)].join(' ');
+
+  // Linux starts nothing with a longer text, so the arguments then stand beside the command. It costs a command that
+  // reads or sets `$@` itself its meaning, since the arguments are the ones of the shell there.
+  return Buffer.byteLength(commandLine) > LINUX_ARGUMENT_MAX_BYTES
+    ? [`${command} "$@"`, SHELL_PATH, ...programArguments]
+    : [commandLine];
+};
+
 // Runs the command of a script to its end, on this machine and in the folder of the project.
 export const runScript = (params: {
   context: CommandContext;
@@ -45,14 +61,9 @@ export const runScript = (params: {
   runningScripts: RunningScript[];
 }): Promise<BellResult<UnboundedProcessEnd>> =>
 {
-  // Linux takes no single argument above 128 KiB, so the arguments stay out of the text of the command.
-  const shellArguments = params.programArguments.length === 0
-    ? [params.command]
-    : [`${params.command} "$@"`, SHELL_PATH, ...params.programArguments];
-
   return runHostProcess({
-    context: params.context,
-    command: [SHELL_PATH, '-c', ...shellArguments],
+    startProgram: createScriptStart(params.context),
+    command: [SHELL_PATH, '-c', ...buildShellArguments(params.command, params.programArguments)],
     folderPath: params.projectFolderPath,
     env: buildScriptEnv(params.context, params.runningScripts),
     refusedFix:

@@ -33,7 +33,7 @@ const runSpecScript = async (params: {
 {
   const projectFolderPath = params.projectFolderPath ?? await createTemporaryFolder();
   const runningScripts: RunningScript[] = [
-    { projectFolderPath: projectFolderPath, name: scriptNameSchema.parse('dev'), isGroupSignaled: true },
+    { projectFolderPath: projectFolderPath, name: scriptNameSchema.parse('dev'), isInterruptShared: true },
   ];
   const { context, reportedEvents } = buildFakeRegistrySpecContext({
     env: { PATH: '/usr/bin:/bin', ...params.env },
@@ -67,6 +67,36 @@ describe('runScript', () =>
     });
 
     expect(lines).toEqual(['first', ...programArguments.map((argument) => `<${argument}>`)]);
+  });
+
+  it.each([
+    { command: `printf '<%s>\\n' "$@"`, programArguments: ['x'], lines: ['<x>'] },
+    { command: `set -- a b; printf '<%s>\\n' "$@"`, programArguments: ['c'], lines: ['<a>', '<b>', '<c>'] },
+  ])('leaves the parameters of the shell to the command $command', async (testCase) =>
+  {
+    const { lines } = await runSpecScript({
+      command: testCase.command,
+      programArguments: testCase.programArguments,
+    });
+
+    expect(lines).toEqual(testCase.lines);
+  });
+
+  // The comment swallows the arguments in the text of the command, so the count is the one of the parameters.
+  it.each([
+    { title: 'in the text up to 128 KiB with its closing zero byte', textByteCount: 128 * 1024 - 1, line: '0' },
+    { title: 'beside the text above it', textByteCount: 128 * 1024, line: '1' },
+  ])('hands the arguments over $title, counted in bytes', async ({ textByteCount, line }) =>
+  {
+    const command = 'echo $# #';
+    const wideText = '€'.repeat(4000);
+    const quotedByteCount = textByteCount - Buffer.byteLength(`${command} ''`);
+    const argument = wideText + 'a'.repeat(quotedByteCount - Buffer.byteLength(wideText));
+
+    const { end, lines } = await runSpecScript({ command: command, programArguments: [argument] });
+
+    expect(getSpecValue(end)).toEqual({ kind: 'exited', exitCode: 0 });
+    expect(lines).toEqual([line]);
   });
 
   it('starts with more arguments than Linux takes as one text', async () =>
