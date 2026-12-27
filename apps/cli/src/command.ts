@@ -197,7 +197,7 @@ export const listCommandNames = (entry: { name: string; description: { alias: st
   return [entry.name, ...listCommandAliases(entry)];
 };
 
-// The answer to every argument error of bell, from the parse of main.ts and from a command that reads its positionals.
+// The answer to every argument error of bell, from command-line.ts and from a command that reads its positionals.
 export const buildInvalidArgumentsError = (
   command: { name: string; description: { usage: string; }; },
   message: string,
@@ -222,7 +222,7 @@ export const toCommandEntry = <TName extends string, TOptions extends CommandOpt
     context: CommandContext,
   ): Promise<BellResult<CommandOutput>> =>
   {
-    // main.ts parsed the values with the options of params.description, the options TOptions describes.
+    // command-line.ts parsed the values with the options of params.description, the options TOptions describes.
     const options = input.options as CommandOptionValues<TOptions>;
     const outcome = await params.implementation.run({ options: options, positionals: input.positionals }, context);
 

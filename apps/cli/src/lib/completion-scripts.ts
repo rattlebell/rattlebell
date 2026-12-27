@@ -24,6 +24,9 @@ type CompletionCommand = {
   words: string[];
   summary: string;
   flags: CompletionFlag[];
+  // Whether the arguments of a program start right behind the first argument, where no flag of bell follows. Behind `--`
+  // none follows for any command.
+  endsFlagsAtFirstArgument: boolean;
 };
 
 type CompletionModel = {
@@ -50,7 +53,7 @@ const buildCompletionFlags = (options: CommandOptions): CompletionFlag[] =>
       return [{ name: name, takesValue: true }];
     }
 
-    // main.ts parses with allowNegative, and --no-<name> differs from leaving the flag out only where no default
+    // command-line.ts parses with allowNegative, and --no-<name> differs from leaving the flag out only where no default
     // stands in for it.
     if (option.default === null)
     {
@@ -86,6 +89,10 @@ const buildCompletionModel = (params: {
       words: words,
       summary: entries[0]?.description.summary ?? '',
       flags: uniqueFlags,
+      endsFlagsAtFirstArgument: entries.some((entry) =>
+      {
+        return entry.name === firstWord && entry.description.programArgumentsStart === 'first-argument';
+      }),
     };
   });
 
@@ -121,6 +128,11 @@ const formatBashCommandCase = (command: CompletionCommand): string =>
     lines.push(`      value_flags="$value_flags ${valueFlagWords}"`);
   }
 
+  if (command.endsFlagsAtFirstArgument)
+  {
+    lines.push('      ends_flags_at_first_argument=1');
+  }
+
   lines.push('      ;;');
 
   return lines.join('\n');
@@ -144,7 +156,7 @@ const formatBashGlobalValueSkip = (globalFlags: CompletionFlag[]): string =>
 const formatBashScript = (model: CompletionModel): string =>
 {
   const commandCases = model.commands
-    .filter((command) => command.flags.length > 0)
+    .filter((command) => command.flags.length > 0 || command.endsFlagsAtFirstArgument)
     .map(formatBashCommandCase)
     .join('\n');
   const commandNames = model.commands.map((command) => command.name).join(' ');
@@ -153,14 +165,19 @@ const formatBashScript = (model: CompletionModel): string =>
 _bell_completion()
 {
   local current="\${COMP_WORDS[COMP_CWORD]}"
-  local previous="\${COMP_WORDS[COMP_CWORD-1]}"
+  # The words before the current one. COMP_WORDS also breaks at each = : and @, inside a URL or a package name.
+  local line="\${COMP_LINE:0:COMP_POINT}"
+  local current_part="\${line##*[[:space:]]}"
+  local -a words
+  read -ra words <<< "\${line:0:\${#line}-\${#current_part}}"
+  local previous="\${words[\${#words[@]}-1]}"
   local command=""
   local index
-  for ((index = 1; index < COMP_CWORD; index++)); do
-    case "\${COMP_WORDS[index]}" in
+  for ((index = 1; index < \${#words[@]}; index++)); do
+    case "\${words[index]}" in
 ${formatBashGlobalValueSkip(model.globalFlags)}      -*) ;;
       *)
-        command="\${COMP_WORDS[index]}"
+        command="\${words[index]}"
         break
         ;;
     esac
@@ -168,17 +185,25 @@ ${formatBashGlobalValueSkip(model.globalFlags)}      -*) ;;
 
   local flags="${formatFlagWords(model.globalFlags)}"
   local value_flags="${formatValueFlagWords(model.globalFlags)}"
+  local ends_flags_at_first_argument=0
   case "$command" in
 ${commandCases}
   esac
 
-  local flag
-  for flag in $value_flags; do
-    if [[ "$previous" == "$flag" ]]; then
-      COMPREPLY=()
+  COMPREPLY=()
+  for ((index++; index < \${#words[@]}; index++)); do
+    if [[ " $value_flags " == *" \${words[index]} "* ]]; then
+      index=$((index + 1))
+    elif [[ "\${words[index]}" == -- ]]; then
+      return 0
+    elif [[ "\${words[index]}" != -* && $ends_flags_at_first_argument == 1 ]]; then
       return 0
     fi
   done
+
+  if [[ " $value_flags " == *" $previous "* ]]; then
+    return 0
+  fi
 
   if [[ -z "$command" && "$current" != -* ]]; then
     COMPREPLY=($(compgen -W "${commandNames}" -- "$current"))
@@ -203,10 +228,12 @@ const formatZshFlagLines = (flags: CompletionFlag[], indent: string): string =>
 
 const formatZshCommandCase = (command: CompletionCommand): string =>
 {
+  const flagsEnd = command.endsFlagsAtFirstArgument ? `\n          flags_end=(-A '-*')` : '';
+
   return `        ${command.words.join('|')})
           command_flags=(
 ${formatZshFlagLines(command.flags, '            ')}
-          )
+          )${flagsEnd}
           ;;`;
 };
 
@@ -216,7 +243,7 @@ const formatZshScript = (model: CompletionModel): string =>
     .map((command) => `    ${quotePosixShellText(`${command.name}:${command.summary}`)}`)
     .join('\n');
   const commandCases = model.commands
-    .filter((command) => command.flags.length > 0)
+    .filter((command) => command.flags.length > 0 || command.endsFlagsAtFirstArgument)
     .map(formatZshCommandCase)
     .join('\n');
 
@@ -227,7 +254,7 @@ _bell()
 {
   local curcontext="$curcontext" state state_descr line
   typeset -A opt_args
-  local -a global_flags commands command_flags
+  local -a global_flags commands command_flags flags_end
 
   global_flags=(
 ${formatZshFlagLines(model.globalFlags, '    ')}
@@ -246,7 +273,7 @@ ${commandLines}
       case $words[1] in
 ${commandCases}
       esac
-      _arguments $global_flags $command_flags '*: :'
+      _arguments -S $flags_end $global_flags $command_flags '*: :'
       ;;
   esac
 }
@@ -280,11 +307,33 @@ const formatFishGlobalValueSkip = (globalFlags: CompletionFlag[]): string =>
 `;
 };
 
+const formatFishFlagsEndCase = (command: CompletionCommand, globalFlags: CompletionFlag[]): string =>
+{
+  const valueFlagWords = formatValueFlagWords([...globalFlags, ...command.flags]);
+  const valueSkip = valueFlagWords === ''
+    ? ''
+    : `                    case ${valueFlagWords}
+                        set -e words[1]
+`;
+
+  return `        case ${command.words.join(' ')}
+            set -e words[1]
+            while set -q words[1]
+                switch $words[1]
+${valueSkip}                    case '-*'
+                    case '*'
+                        return 1
+                end
+                set -e words[1]
+            end
+`;
+};
+
 // The script reads the command word itself, because __fish_seen_subcommand_from matches any later word too, such as
 // the argument i of bell search i.
 const formatFishScript = (model: CompletionModel): string =>
 {
-  const globalFlagLines = model.globalFlags.map((flag) => formatFishFlagLine(flag, ''));
+  const globalFlagLines = model.globalFlags.map((flag) => formatFishFlagLine(flag, ' --condition __bell_takes_flags'));
   const commandLines = model.commands.map((command) =>
   {
     const description = quoteFishText(command.summary);
@@ -301,17 +350,22 @@ const formatFishScript = (model: CompletionModel): string =>
     });
   });
   const lines = [...globalFlagLines, ...commandLines, ...commandFlagLines].join('\n');
+  const flagsEndCases = model.commands
+    .filter((command) => command.endsFlagsAtFirstArgument)
+    .map((command) => formatFishFlagsEndCase(command, model.globalFlags))
+    .join('');
 
   return `# The completion of bell for fish. Load it with: bell completion fish | source
-# The command of the line: the first word after the program that is no option and no value of a global option.
-function __bell_command
+# The words from the command of the line on: the first word after the program that is no option and no value of a
+# global option.
+function __bell_command_words
     set -l words (commandline -opc)
     set -e words[1]
     while set -q words[1]
         switch $words[1]
 ${formatFishGlobalValueSkip(model.globalFlags)}            case '-*'
             case '*'
-                echo $words[1]
+                printf '%s\\n' $words
                 return 0
         end
         set -e words[1]
@@ -320,12 +374,21 @@ ${formatFishGlobalValueSkip(model.globalFlags)}            case '-*'
 end
 
 function __bell_needs_command
-    not __bell_command >/dev/null
+    not __bell_command_words >/dev/null
+end
+
+# Whether an option of bell may follow. Behind -- fish itself offers none.
+function __bell_takes_flags
+    set -l words (__bell_command_words); or return 0
+    switch $words[1]
+${flagsEndCases}    end
+    return 0
 end
 
 function __bell_command_is
-    set -l command (__bell_command); or return 1
-    contains -- $command $argv
+    __bell_takes_flags; or return 1
+    set -l words (__bell_command_words); or return 1
+    contains -- $words[1] $argv
 end
 
 for program in ${programNames.join(' ')}

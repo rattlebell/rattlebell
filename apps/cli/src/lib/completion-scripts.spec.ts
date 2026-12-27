@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 
 import { describe, expect, it } from 'vitest';
 
-import type { CommandOptions } from '@rattlebell/contract/commands';
+import type { CommandDescription, CommandOptions } from '@rattlebell/contract/commands';
 
 import { COMPLETION_SHELLS, globalCommandOptions } from '@rattlebell/contract/commands';
 
@@ -16,20 +16,28 @@ const buildSpecCommandEntry = (params: {
   name: string;
   summary: string;
   options: CommandOptions;
+  programArgumentsStart?: 'first-argument';
 }): CommandEntry =>
 {
+  const description: CommandDescription = {
+    group: 'project',
+    alias: null,
+    summary: params.summary,
+    usage: `bell ${params.name}`,
+    options: params.options,
+    allowPositionals: true,
+    guide: { title: 'Frobnicating', slug: 'frobnicating' },
+    note: null,
+  };
+
+  if (params.programArgumentsStart !== undefined)
+  {
+    description.programArgumentsStart = params.programArgumentsStart;
+  }
+
   return toCommandEntry({
     name: params.name,
-    description: {
-      group: 'project',
-      alias: null,
-      summary: params.summary,
-      usage: `bell ${params.name}`,
-      options: params.options,
-      allowPositionals: true,
-      guide: { title: 'Frobnicating', slug: 'frobnicating' },
-      note: null,
-    },
+    description: description,
     implementation: {
       run: () =>
       {
@@ -58,17 +66,41 @@ const frobnicateCommand = buildSpecCommandEntry({
 
 const tableWithFrobnicate = [...commands, frobnicateCommand];
 
-// The words of the command line up to the cursor, the last one the word being completed; answers COMPREPLY.
+// A command whose first argument names a program, which takes everything behind it.
+const launchCommand = buildSpecCommandEntry({
+  name: 'launch',
+  summary: 'Launch a program of a package.',
+  options: {
+    bin: { type: 'string', default: null, valueName: 'program', description: 'The program.' },
+    yes: { type: 'boolean', default: false, description: 'Ask nothing.' },
+  },
+  programArgumentsStart: 'first-argument',
+});
+
+const tableWithLaunch = [...commands, launchCommand];
+
+// The words of the command line up to the cursor, the last one the word being completed; answers COMPREPLY. As bash
+// does, COMP_WORDS breaks a word at each = : and @.
 const completeInBash = (script: string, words: string[]): string[] =>
 {
   const driver = `eval "$BEL_COMPLETION_SCRIPT"
+COMP_LINE="$BEL_COMPLETION_LINE"
+COMP_POINT=\${#COMP_LINE}
 COMP_WORDS=("$@")
 COMP_CWORD=$(($# - 1))
 _bell_completion
 printf '%s\\n' "\${COMPREPLY[@]}"`;
-  const run = spawnSync('bash', ['--norc', '--noprofile', '-c', driver, 'bash', ...words], {
+  const brokenWords = words.flatMap((word) =>
+  {
+    return word === '' ? [word] : word.split(/([=:@]+)/u).filter((part) => part !== '');
+  });
+  const run = spawnSync('bash', ['--norc', '--noprofile', '-c', driver, 'bash', ...brokenWords], {
     encoding: 'utf8',
-    env: { PATH: process.env['PATH'] ?? '', BEL_COMPLETION_SCRIPT: script },
+    env: {
+      PATH: process.env['PATH'] ?? '',
+      BEL_COMPLETION_SCRIPT: script,
+      BEL_COMPLETION_LINE: words.join(' '),
+    },
   });
 
   if (run.status !== 0)
@@ -198,7 +230,7 @@ describe('formatCompletionScript', () =>
       globalOptions: globalCommandOptions,
     });
     const commandFunction = fishScript.slice(
-      fishScript.indexOf('function __bell_command\n'),
+      fishScript.indexOf('function __bell_command_words\n'),
       fishScript.indexOf('function __bell_needs_command'),
     );
 
@@ -207,9 +239,50 @@ describe('formatCompletionScript', () =>
                 set -e words[1]
             case '-*'`);
     expect(fishScript).toContain(`function __bell_needs_command
-    not __bell_command >/dev/null
+    not __bell_command_words >/dev/null
 end`);
     expect(fishScript).toContain(`--condition '__bell_command_is search' --long-option keyword --exclusive`);
+  });
+
+  it.each([
+    { words: ['bell', 'launch', '--b'], offered: ['--bin'] },
+    { words: ['bell', 'launch', '--bin', ''], offered: [] },
+    { words: ['bell', 'launch', '--bin', 'serve', '--y'], offered: ['--yes'] },
+    { words: ['bell', 'launch', '--bin=serve', '--y'], offered: ['--yes'] },
+    { words: ['bell', '--json', 'launch', '--registry', 'https://r.test', '--js'], offered: ['--json'] },
+    { words: ['bell', 'launch', 'ratwc', '--'], offered: [] },
+    { words: ['bell', 'launch', '--bin', 'serve', '@acme/http@1.2.0', '--'], offered: [] },
+    { words: ['bell', 'launch', '--', '--'], offered: [] },
+    { words: ['bell', 'run', '--js'], offered: ['--json'] },
+    { words: ['bell', 'run', '--', '--'], offered: [] },
+    { words: ['bell', 'search', 'http', '--js'], offered: ['--json'] },
+  ])('offers $offered in bash for $words, no option where a program reads its arguments', (testCase) =>
+  {
+    expect(completeInBash(formatBashScriptOf(tableWithLaunch), testCase.words)).toEqual(testCase.offered);
+  });
+
+  it('ends the options at the first argument in zsh and fish only for a command that hands on the rest', () =>
+  {
+    const zshScript = formatCompletionScript({
+      shell: 'zsh',
+      commands: tableWithLaunch,
+      globalOptions: globalCommandOptions,
+    });
+    const fishScript = formatCompletionScript({
+      shell: 'fish',
+      commands: tableWithLaunch,
+      globalOptions: globalCommandOptions,
+    });
+
+    expect(zshScript.match(/flags_end=/gu)).toHaveLength(1);
+    expect(zshScript).toContain(`            '--yes'
+          )
+          flags_end=(-A '-*')`);
+    expect(zshScript).toContain('_arguments -S $flags_end ');
+    expect(fishScript).toContain(`        case launch
+            set -e words[1]`);
+    expect(fishScript).toContain('                    case --registry --bin\n');
+    expect(fishScript).toContain('--condition __bell_takes_flags --long-option json');
   });
 
   it('registers the bash completion for every name of the program', () =>

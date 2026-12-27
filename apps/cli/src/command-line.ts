@@ -1,0 +1,244 @@
+import { parseArgs } from 'node:util';
+
+import type { CommandOptions } from '@rattlebell/contract/commands';
+import type { BellResult } from '@rattlebell/contract/errors';
+
+import { globalCommandOptions } from '@rattlebell/contract/commands';
+
+import type { CommandEntry, CommandInput } from './command.ts';
+
+import { buildInvalidArgumentsError, buildParseArgsOptions, listCommandNames } from './command.ts';
+
+export type CommandLine = {
+  globals: {
+    json: boolean;
+    verbose: boolean;
+    // By --help or by the word help before the command.
+    help: boolean;
+    version: boolean;
+  };
+  // The first two positionals, which hold the name of the command, of one word or two, without a leading help.
+  commandWords: string[];
+  // null for no command and for an unknown one.
+  entry: CommandEntry | null;
+  // What bell reads for the name of the command and for options.
+  ownArguments: string[];
+  // What reaches the command as positionals, where nothing is an option of bell.
+  programArguments: string[];
+};
+
+type CommandArguments = {
+  input: CommandInput<CommandOptions>;
+  registry: string | null;
+};
+
+type SplitArguments = Pick<CommandLine, 'ownArguments' | 'programArguments'>;
+
+// bell help <command> answers as bell <command> --help does.
+const HELP_WORD = 'help';
+
+const ARGUMENT_SEPARATOR = '--';
+
+const globalParseArgsOptions = buildParseArgsOptions(globalCommandOptions);
+
+const buildEntryParseArgsOptions = (entry: CommandEntry): ReturnType<typeof buildParseArgsOptions> =>
+{
+  return { ...buildParseArgsOptions(entry.description.options), ...globalParseArgsOptions };
+};
+
+const countNameWords = (entry: CommandEntry): number =>
+{
+  return entry.name.split(' ').length;
+};
+
+const splitAtSeparator = (argv: string[]): SplitArguments =>
+{
+  const separatorIndex = argv.indexOf(ARGUMENT_SEPARATOR);
+
+  return separatorIndex === -1
+    ? { ownArguments: argv, programArguments: [] }
+    : { ownArguments: argv.slice(0, separatorIndex), programArguments: argv.slice(separatorIndex + 1) };
+};
+
+const splitBehindFirstArgument = (params: {
+  argv: string[];
+  entry: CommandEntry;
+  hasHelpWord: boolean;
+}): SplitArguments =>
+{
+  const { tokens } = parseArgs({
+    args: params.argv,
+    options: buildEntryParseArgsOptions(params.entry),
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  });
+  const leadingWordCount = countNameWords(params.entry) + (params.hasHelpWord ? 1 : 0);
+  const firstArgument = tokens.filter((token) => token.kind === 'positional')[leadingWordCount];
+
+  return firstArgument === undefined
+    ? { ownArguments: params.argv, programArguments: [] }
+    : {
+      ownArguments: params.argv.slice(0, firstArgument.index + 1),
+      programArguments: params.argv.slice(firstArgument.index + 1),
+    };
+};
+
+// Knows only the global options, so it reads a line whose command is not known yet.
+const readGlobalOptions = (
+  ownArguments: string[],
+): Pick<CommandLine, 'globals' | 'commandWords'> & { hasHelpWord: boolean; } =>
+{
+  const parsed = parseArgs({
+    args: ownArguments,
+    options: globalParseArgsOptions,
+    allowPositionals: true,
+    strict: false,
+  });
+  const hasHelpWord = parsed.positionals[0] === HELP_WORD;
+  const commandWords = hasHelpWord ? parsed.positionals.slice(1) : parsed.positionals;
+
+  return {
+    globals: {
+      json: parsed.values['json'] === true,
+      verbose: parsed.values['verbose'] === true,
+      help: parsed.values['help'] === true || hasHelpWord,
+      version: parsed.values['version'] === true,
+    },
+    commandWords: commandWords.slice(0, 2),
+    hasHelpWord: hasHelpWord,
+  };
+};
+
+// The command whose name or alias matches the most leading words, so bell toolchain install x runs toolchain install
+// with x, and bell i runs install.
+const findCommandEntry = (commandEntries: CommandEntry[], commandWords: string[]): CommandEntry | null =>
+{
+  const twoWordName = commandWords.join(' ');
+  const twoWordEntry = commandEntries.find((candidate) => listCommandNames(candidate).includes(twoWordName));
+
+  if (twoWordEntry !== undefined)
+  {
+    return twoWordEntry;
+  }
+
+  const firstWord = commandWords[0] ?? '';
+
+  return commandEntries.find((candidate) => listCommandNames(candidate).includes(firstWord)) ?? null;
+};
+
+export const readCommandLine = (argv: string[], commandEntries: CommandEntry[]): CommandLine =>
+{
+  const separated = splitAtSeparator(argv);
+  const { globals, commandWords, hasHelpWord } = readGlobalOptions(separated.ownArguments);
+  const entry = findCommandEntry(commandEntries, commandWords);
+
+  if (entry?.description.programArgumentsStart !== 'first-argument')
+  {
+    return { globals: globals, commandWords: commandWords, entry: entry, ...separated };
+  }
+
+  const split = splitBehindFirstArgument({ argv: argv, entry: entry, hasHelpWord: hasHelpWord });
+
+  return {
+    // Read anew, because the first reading took the options of the program for global ones.
+    globals: readGlobalOptions(split.ownArguments).globals,
+    commandWords: commandWords,
+    entry: entry,
+    ...split,
+  };
+};
+
+const isParseArgsError = (error: unknown): error is TypeError =>
+{
+  return error instanceof TypeError && 'code' in error && typeof error.code === 'string'
+    && error.code.startsWith('ERR_PARSE_ARGS');
+};
+
+const parseOwnArguments = (
+  entry: CommandEntry,
+  ownArguments: string[],
+): BellResult<ReturnType<typeof parseArgs>> =>
+{
+  try
+  {
+    return {
+      success: true,
+      value: parseArgs({
+        args: ownArguments,
+        options: buildEntryParseArgsOptions(entry),
+        allowPositionals: true,
+        allowNegative: true,
+        strict: true,
+      }),
+    };
+  }
+  catch (error)
+  {
+    if (!isParseArgsError(error))
+    {
+      throw error;
+    }
+
+    return { success: false, error: buildInvalidArgumentsError(entry, error.message) };
+  }
+};
+
+export const parseCommandArguments = (entry: CommandEntry, line: CommandLine): BellResult<CommandArguments> =>
+{
+  const parsed = parseOwnArguments(entry, line.ownArguments);
+
+  if (!parsed.success)
+  {
+    return parsed;
+  }
+
+  // The first positionals are the words the command was called by, its name or its alias, which by the rule of an
+  // alias in the catalogue has as many words as the name: one.
+  const ownPositionals = parsed.value.positionals.slice(countNameWords(entry));
+
+  if (entry.description.programArgumentsStart === 'separator' && ownPositionals.length > 0)
+  {
+    return {
+      success: false,
+      error: buildInvalidArgumentsError(
+        entry,
+        `bell ${entry.name} takes the arguments of the program after --, but got before it: ${
+          ownPositionals.join(' ')
+        }.`,
+      ),
+    };
+  }
+
+  const positionals = [...ownPositionals, ...line.programArguments];
+
+  if (!entry.description.allowPositionals && positionals.length > 0)
+  {
+    return {
+      success: false,
+      error: buildInvalidArgumentsError(
+        entry,
+        `bell ${entry.name} takes no arguments, but got: ${positionals.join(' ')}.`,
+      ),
+    };
+  }
+
+  const values = parsed.value.values;
+  const options = Object.fromEntries(
+    Object.keys(entry.description.options).map((name) =>
+    {
+      const value = values[name];
+
+      return [name, typeof value === 'string' || typeof value === 'boolean' ? value : null];
+    }),
+  );
+  const registry = values['registry'];
+
+  return {
+    success: true,
+    value: {
+      input: { options: options, positionals: positionals },
+      registry: typeof registry === 'string' ? registry : null,
+    },
+  };
+};

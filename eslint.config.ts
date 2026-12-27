@@ -195,6 +195,20 @@ const toolchainUserPattern: ImportPattern = {
   allowTypeImports: true,
 };
 
+const RESOLVE_FOLDER_PATH = 'apps/cli/src/resolve/';
+
+const resolveFolderPattern: ImportPattern = {
+  regex: '^(\\.\\./)+(toolchain|commands)/',
+  message: 'The folder resolve decides over values, so it imports nothing of the folders toolchain and commands.',
+};
+
+const TOOLCHAIN_FOLDER_PATH = 'apps/cli/src/toolchain/';
+
+const toolchainFolderPattern: ImportPattern = {
+  regex: '^(\\.\\./)+commands/',
+  message: 'The commands build on the folder toolchain, so toolchain imports nothing of the folder commands.',
+};
+
 const getCliFolderPatterns = (file: string): ImportPattern[] =>
 {
   if (file.startsWith(LIB_FOLDER_PATH))
@@ -202,9 +216,19 @@ const getCliFolderPatterns = (file: string): ImportPattern[] =>
     return [toolchainUserPattern];
   }
 
+  if (file.startsWith(RESOLVE_FOLDER_PATH))
+  {
+    return [resolveFolderPattern];
+  }
+
   if (file.startsWith(DOCKER_FOLDER_PATH))
   {
-    return [dockerUserPattern];
+    return [toolchainFolderPattern, dockerUserPattern];
+  }
+
+  if (file.startsWith(TOOLCHAIN_FOLDER_PATH))
+  {
+    return [toolchainFolderPattern];
   }
 
   return [];
@@ -252,6 +276,11 @@ const pureFiles: PureFile[] = [
   { file: 'packages/proof-system/src/tool-python.ts' },
   // Every file of the folder but the two that touch the file system or start the tool, and those of the specs.
   { file: 'packages/proof-system/src/cargo-rattle/!(project-folder|tool-run|*.spec|*.fixtures).ts' },
+  {
+    file: 'apps/cli/src/command-line.ts',
+    // Called with args, parseArgs reads the line it is given and not process.argv.
+    nodeImports: { moduleName: 'node:util', importNames: ['parseArgs'] },
+  },
   { file: 'apps/cli/src/resolve/**' },
   { file: 'apps/cli/src/update-notice/rules.ts' },
   { file: 'apps/cli/src/update-notice/update-command.ts' },
@@ -319,6 +348,7 @@ export default defineConfig(
     ignores: [...terminalCallerFiles, 'apps/cli/src/testing/**'],
   }),
   restrictImports([`${LIB_FOLDER_PATH}**`], getFilePatterns(`${LIB_FOLDER_PATH}**`)),
+  restrictImports([`${TOOLCHAIN_FOLDER_PATH}**`], getFilePatterns(`${TOOLCHAIN_FOLDER_PATH}**`)),
   restrictImports([`${DOCKER_FOLDER_PATH}**`], getFilePatterns(`${DOCKER_FOLDER_PATH}**`)),
   restrictImports([PROOF_SYSTEM_ROUTE_FILES], getFilePatterns(PROOF_SYSTEM_ROUTE_FILES)),
   restrictImports(terminalCallerFiles, [
