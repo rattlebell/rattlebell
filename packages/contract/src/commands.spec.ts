@@ -45,6 +45,12 @@ describe('commandCatalogue', () =>
     expect(commandCatalogue.install.alias).toBe('i');
   });
 
+  it('hands the program of bell x everything behind the name of the package', () =>
+  {
+    expect(commandCatalogue.x.programArgumentsStart).toBe('first-argument');
+    expect(commandCatalogue.x.note).toContain('reaches the program unread, also --help and --');
+  });
+
   it('says that bell prove exits with 2 only where goals are open and nothing else is wrong', () =>
   {
     expect(commandCatalogue.prove.note).toContain(

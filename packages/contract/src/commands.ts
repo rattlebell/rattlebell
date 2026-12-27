@@ -143,6 +143,10 @@ const dependenciesGuide = { title: 'Dependencies', slug: 'dependencies' } as con
 const installingGuide = { title: 'Installing', slug: 'installing' } as const satisfies CommandGuide;
 const buildingGuide = { title: 'Building', slug: 'building' } as const satisfies CommandGuide;
 const runningGuide = { title: 'Running', slug: 'running' } as const satisfies CommandGuide;
+const publishedProgramsGuide = {
+  title: 'Published programs',
+  slug: 'published-programs',
+} as const satisfies CommandGuide;
 const checkingGuide = { title: 'Checking', slug: 'checking' } as const satisfies CommandGuide;
 const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
@@ -254,6 +258,39 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: dependenciesGuide,
     note: null,
+  },
+  x: {
+    group: 'packages',
+    alias: null,
+    summary: 'Run a program of a published package, without a project and without a compiler.',
+    usage: 'bell x [--bin <program>] [--target <target>] [--yes] <name>[@<version>] [<argument>...]',
+    options: {
+      bin: {
+        type: 'string',
+        default: null,
+        valueName: 'program',
+        description:
+          'Run this program of the package. Without it, bell x starts the only program, or among several the one named like the package.',
+      },
+      target: {
+        type: 'string',
+        default: null,
+        valueName: 'target',
+        description:
+          'Take the program for this target, which has to be the one of this machine: x86_64-linux, or aarch64-darwin on a Mac with Apple silicon, which builds the program from its source. Such a program is tested, not proved.',
+      },
+      yes: {
+        type: 'boolean',
+        default: false,
+        description:
+          'Run code of the version without the question whether to allow it. The answer counts for this run alone.',
+      },
+    },
+    allowPositionals: true,
+    programArgumentsStart: 'first-argument',
+    guide: publishedProgramsGuide,
+    note:
+      'Everything after the name of the package reaches the program unread, also --help and --, so an option of bell stands before the name. It exits with the status of the program, 128 plus the number of the signal where one ended it, and with 1 when the program did not start.',
   },
   build: {
     group: 'project',
