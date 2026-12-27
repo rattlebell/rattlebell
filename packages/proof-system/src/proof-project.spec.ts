@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { buildSpecProgram } from './cargo-rattle/spec-project.fixtures.ts';
 import { noPackagePrograms } from './package-programs.ts';
 import { buildSpecManifest } from './project-manifest.fixtures.ts';
-import { buildProofProject, listProgramNames } from './proof-project.ts';
+import { buildProofProject, listProgramNames, namePackagePrograms } from './proof-project.ts';
 
 const toPackageName = (name: string): PackageName =>
 {
@@ -192,13 +192,14 @@ describe('buildProofProject', () =>
       faults: [],
       programNames: ['serve', 'app'],
     },
-  ])('says that $title', (testCase) =>
+  ])('says that $title, before the build as well as for it', (testCase) =>
   {
-    const programs = [buildSpecProgram('serve'), buildSpecProgram('app')];
+    const programs = { found: [buildSpecProgram('serve'), buildSpecProgram('app')], faults: [] };
+    const rootPackage = buildSpecPackage('acme__app', { root: testCase.root });
     const result = buildProofProject({
       rootName: toPackageName('acme__app'),
-      packages: [buildSpecPackage('acme__app', { root: testCase.root })],
-      programs: { found: programs, faults: [] },
+      packages: [rootPackage],
+      programs: programs,
     });
 
     if (result.kind !== 'built')
@@ -206,7 +207,11 @@ describe('buildProofProject', () =>
       throw new Error(`The project ends in the fault ${result.kind}.`);
     }
 
-    expect(result.project.programs).toEqual({ found: programs, faults: testCase.faults });
+    expect(result.project.programs).toEqual({ found: programs.found, faults: testCase.faults });
     expect(listProgramNames(result.project)).toEqual(testCase.programNames);
+    expect(namePackagePrograms({ manifest: rootPackage.manifest, programs: programs })).toEqual({
+      programNames: testCase.programNames,
+      programs: result.project.programs,
+    });
   });
 });
