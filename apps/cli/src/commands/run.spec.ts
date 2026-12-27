@@ -468,9 +468,10 @@ const setUpNamedProject = async (
 // A project whose scripts find the real bell on their PATH, which reads the project from the disk.
 const setUpNestedProject = async (scripts: Record<string, string>): Promise<SpecCompilerProject> =>
 {
+  // The lowest Node.js the CLI takes, 22.15, starts a TypeScript file with the flag alone.
   const bellFolderPath = await createSpecProgram(
     'bell',
-    `exec '${process.execPath}' '${join(import.meta.dirname, '../bell.ts')}' "$@"`,
+    `exec '${process.execPath}' --experimental-strip-types '${join(import.meta.dirname, '../bell.ts')}' "$@"`,
   );
   const project = await setUpNamedProject({
     scripts: scripts,
@@ -714,7 +715,8 @@ exit 1`);
   it('hands on the SIGTERM a script under --json sends to a bell it started', async () =>
   {
     const project = await setUpNestedProject({
-      dev: 'bell run inner & pid=$!; until [ -s signals ]; do sleep 0.05; done; kill $pid; wait $pid',
+      // It waits for the inner script no longer than the bell that starts it runs.
+      dev: 'bell run inner & pid=$!; until [ -s signals ] || ! kill -0 $pid; do sleep 0.05; done; kill $pid; wait $pid',
       inner: SPEC_SIGNAL_SCRIPT,
     });
 

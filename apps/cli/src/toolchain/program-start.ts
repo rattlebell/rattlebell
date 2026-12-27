@@ -16,12 +16,19 @@ type ProgramStart = {
 
 export type StartProgram = (start: ProgramStart) => Promise<UnboundedProcessOutcome>;
 
-const createTerminalStart = (terminal: ProgramTerminal, env: CommandContext['env']): StartProgram =>
-{
-  // Below a script whose whole group gets SIGINT, this bell and what it starts have it too, also away from a terminal.
-  const runningScripts = parseRunningScripts(env[RUNNING_SCRIPTS_VARIABLE] ?? null);
-  const isInterruptShared = terminal.isInterruptShared || runningScripts.some((script) => script.isInterruptShared);
+type StartContext = Pick<CommandContext, 'env' | 'programTerminal' | 'report'>;
 
+// Whether SIGINT reaches the whole process group of what this bell starts. Under --json bell sends it there itself.
+// Else the terminal does, or, also away from one, the bell of a script around this one.
+export const isStartInterruptShared = (context: Pick<StartContext, 'env' | 'programTerminal'>): boolean =>
+{
+  return context.programTerminal === null
+    || context.programTerminal.isInterruptShared
+    || parseRunningScripts(context.env[RUNNING_SCRIPTS_VARIABLE] ?? null).some((script) => script.isInterruptShared);
+};
+
+const createTerminalStart = (terminal: ProgramTerminal, isInterruptShared: boolean): StartProgram =>
+{
   return (start) =>
   {
     terminal.release();
@@ -60,14 +67,12 @@ const createReportedStart = (report: CommandContext['report'], signals: Reported
   };
 };
 
-type StartContext = Pick<CommandContext, 'env' | 'programTerminal' | 'report'>;
-
 // How what a person called starts: on the terminal itself, or, under --json, with each of its lines reported.
 const createStart = (context: StartContext, reportedSignals: ReportedStartSignals): StartProgram =>
 {
   return context.programTerminal === null
     ? createReportedStart(context.report, reportedSignals)
-    : createTerminalStart(context.programTerminal, context.env);
+    : createTerminalStart(context.programTerminal, isStartInterruptShared(context));
 };
 
 export const createProgramStart = (context: StartContext): StartProgram =>

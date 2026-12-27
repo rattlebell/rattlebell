@@ -12,7 +12,7 @@ export const RUNNING_SCRIPTS_VARIABLE = 'RATTLEBELL_RUNNING_SCRIPTS';
 const runningScriptSchema = z.object({
   projectFolderPath: z.string(),
   name: scriptNameSchema,
-  // Whether SIGINT reaches its whole process group, from a terminal or from the bell that started it.
+  // Whether SIGINT reaches its whole process group, as isStartInterruptShared of toolchain/program-start.ts decides.
   isInterruptShared: z.boolean(),
 });
 

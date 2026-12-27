@@ -58,7 +58,8 @@ export type CompilerRun<TToolchain extends InstalledToolchain> = {
   run: Pick<ProjectRun, 'reportLine'> & { project: ProofProject; toolchain: TToolchain; };
 };
 
-type InstallToolchain<TToolchain extends InstalledToolchain> = (
+// Installs the toolchain, or finds it in the store alone.
+type LoadToolchain<TToolchain extends InstalledToolchain> = (
   install: ToolchainInstallParams,
 ) => Promise<BellResult<{ toolchain: TToolchain; }>>;
 
@@ -292,27 +293,27 @@ const reportHeldLinesOnFailure = (proofSystem: ProofSystem, reportHeldLines: () 
   };
 };
 
-// Installs the toolchain and readies the proof system on a route that was settled before. It asks for no project of the
+// Loads the toolchain and readies the proof system on a route that was settled before. It asks for no project of the
 // user: the crates may come from anywhere.
 export const openCompilerRun = async <TToolchain extends InstalledToolchain>(
   params: RunParams & {
     route: CompilerRoute;
     toolchain: LockedCompilerToolchain;
     project: ProofProject;
-    installToolchain: InstallToolchain<TToolchain>;
+    loadToolchain: LoadToolchain<TToolchain>;
   },
 ): Promise<BellResult<CompilerRun<TToolchain>>> =>
 {
-  const install = await params.installToolchain({
+  const loaded = await params.loadToolchain({
     compilers: params.context.compilers,
     registry: params.context.registry,
     report: params.context.report,
     toolchain: params.toolchain,
   });
 
-  if (!install.success)
+  if (!loaded.success)
   {
-    return install;
+    return loaded;
   }
 
   const output = createCompilerOutput(params.context);
@@ -324,7 +325,7 @@ export const openCompilerRun = async <TToolchain extends InstalledToolchain>(
       proofSystem: reportHeldLinesOnFailure(proofSystem, output.reportHeldLines),
       run: {
         project: params.project,
-        toolchain: install.value.toolchain,
+        toolchain: loaded.value.toolchain,
         reportLine: output.reportLine,
       },
     },
@@ -337,10 +338,10 @@ const openRun = async <TToolchain extends InstalledToolchain>(
   params: TargetedRunParams & {
     // The route the run takes in place of the one of this machine, or why it takes none.
     readyRoute: (route: CompilerRoute, projectFolderPath: string) => Promise<BellResult<CompilerRoute>>;
-    installToolchain: (
+    loadToolchain: (
       install: ToolchainInstallParams,
       projectFolderPath: string,
-    ) => ReturnType<InstallToolchain<TToolchain>>;
+    ) => ReturnType<LoadToolchain<TToolchain>>;
   },
 ): Promise<BellResult<OpenedRun<TToolchain>>> =>
 {
@@ -396,7 +397,7 @@ const openRun = async <TToolchain extends InstalledToolchain>(
     route: route.value,
     toolchain: locked.value,
     project: proofProject.value,
-    installToolchain: (install) => params.installToolchain(install, project.folderPath),
+    loadToolchain: (install) => params.loadToolchain(install, project.folderPath),
   });
 
   if (!compilerRun.success)
@@ -446,7 +447,7 @@ const readyStoredRoute = async (
 
 export const openBuildRun = async (params: TargetedRunParams): Promise<BellResult<OpenedBuildRun>> =>
 {
-  return openRun({ ...params, readyRoute: keepMachineRoute, installToolchain: installBuildToolchain });
+  return openRun({ ...params, readyRoute: keepMachineRoute, loadToolchain: installBuildToolchain });
 };
 
 // As openBuildRun, for a command that downloads nothing: what is not on this machine ends it.
@@ -463,7 +464,7 @@ export const openStoredBuildRun = async (params: TargetedRunParams): Promise<Bel
         projectFolderPath: projectFolderPath,
       });
     },
-    installToolchain: (install, projectFolderPath) =>
+    loadToolchain: (install, projectFolderPath) =>
     {
       return findStoredBuildToolchain({
         compilers: install.compilers,
@@ -481,6 +482,6 @@ export const openProofRun = async (params: RunParams): Promise<BellResult<Opened
     ...params,
     target: PROVING_COMPILER_TARGET,
     readyRoute: keepMachineRoute,
-    installToolchain: installProofToolchain,
+    loadToolchain: installProofToolchain,
   });
 };
