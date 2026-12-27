@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ARCHIVE_COMPRESSED_MAX_BYTES } from '@rattlebell/contract/limits';
 
 import {
+  buildBrokenSource,
   buildCountingSource,
   buildFixtureEntryBlocks,
   buildGzipTarball,
@@ -19,6 +20,7 @@ import {
   compilerProofKitFixtureEntries,
   createTemporaryFolder,
   PACKAGE_MANIFEST,
+  refusedReadmes,
   removeTemporaryFolders,
   sumFixtureFileBodyBytes,
   writeFolderFiles,
@@ -192,6 +194,34 @@ describe('inspectArchive', () =>
     expect(report.success ? null : report.error.code).toBe(testCase.code);
   });
 
+  it.each([null, 'docs/OVERVIEW.md'])('reads an archive without a README.md whose readme is %j', async (readme) =>
+  {
+    const files = {
+      'rattlebell.json': JSON.stringify({ ...PACKAGE_MANIFEST, readme: readme ?? undefined }),
+      'docs/OVERVIEW.md': 'overview',
+    };
+    const bytes = await buildGzipTarball({ files: files, entryPaths: Object.keys(files) });
+    const report = await inspectArchive(Readable.from([bytes]));
+
+    expect(report.success ? report.value.manifest.readme : report.error).toBe(readme);
+  });
+
+  it.each(refusedReadmes)('answers invalid-manifest for a readme that names $name', async (refused) =>
+  {
+    const files = {
+      'rattlebell.json': JSON.stringify({ ...PACKAGE_MANIFEST, readme: refused.readme }),
+      [refused.carriedPath]: 'text',
+    };
+    const bytes = await buildGzipTarball({ files: files, entryPaths: Object.keys(files) });
+    const report = await inspectArchive(Readable.from([bytes]));
+
+    expect(report.success ? null : report.error).toEqual({
+      code: 'invalid-manifest',
+      message: `rattlebell.json of the package is invalid: ${refused.messageText}.`,
+      fix: expect.stringContaining(refused.fixText) as unknown,
+    });
+  });
+
   it('stops a stream over the compressed limit well before its end', async () =>
   {
     const chunk = Buffer.alloc(1024 * 1024);
@@ -242,23 +272,7 @@ describe('inspectArchive', () =>
 
   it('answers internal for a source stream that errors midway', async () =>
   {
-    let pushed = false;
-    const stream = new Readable({
-      read(): void
-      {
-        if (pushed)
-        {
-          this.destroy(new Error('connection reset'));
-
-          return;
-        }
-
-        pushed = true;
-        this.push(Buffer.alloc(16));
-      },
-    });
-
-    const report = await inspectArchive(stream);
+    const report = await inspectArchive(buildBrokenSource(Buffer.alloc(16), new Error('connection reset')));
 
     expect(report.success ? null : report.error.code).toBe('internal');
   });
@@ -338,24 +352,8 @@ describe('drainArchiveStream', () =>
 
   it('answers the stream failure for a source that fails midway', async () =>
   {
-    let pushed = false;
-    const source = new Readable({
-      read(): void
-      {
-        if (pushed)
-        {
-          this.destroy(new Error('connection reset'));
-
-          return;
-        }
-
-        pushed = true;
-        this.push(Buffer.alloc(16));
-      },
-    });
-
     const drained = await drainArchiveStream({
-      stream: source,
+      stream: buildBrokenSource(Buffer.alloc(16), new Error('connection reset')),
       rules: packageArchiveRules,
       expectedSizeBytes: null,
       writeChunk: acceptChunk,
@@ -444,21 +442,7 @@ describe('readArchiveEntries', () =>
   it('fails source-failed for a source stream that errors midway', async () =>
   {
     const bytes = buildZstdArchive(compilerBuildFixtureEntries);
-    let pushed = false;
-    const source = new Readable({
-      read(): void
-      {
-        if (pushed)
-        {
-          this.destroy(new Error('connection reset'));
-
-          return;
-        }
-
-        pushed = true;
-        this.push(bytes.subarray(0, 16));
-      },
-    });
+    const source = buildBrokenSource(bytes.subarray(0, 16), new Error('connection reset'));
 
     const contents = await readArchiveEntries(source, compilerArchiveRules.build);
 

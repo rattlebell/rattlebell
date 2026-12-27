@@ -90,7 +90,8 @@ export type ArchiveLedger = {
   siblingLinks: ArchiveEntrySiblingLink[];
 };
 
-const PACKABLE_FILE_EXTENSIONS = ['.rt', '.rs', '.antt', '.md'];
+const MARKDOWN_FILE_EXTENSION = '.md';
+const PACKABLE_FILE_EXTENSIONS = ['.rt', '.rs', '.antt', MARKDOWN_FILE_EXTENSION];
 const PACKABLE_FILE_NAMES = [MANIFEST_FILE_NAME, 'antt-project.json', 'BUILD.bazel'];
 const LEGAL_FILE_NAMES = ['LICENSE', 'LICENCE', 'COPYING', 'NOTICE', 'UNLICENSE'];
 // LICENSE, LICENSE-MIT, LICENCE.txt, NOTICE-APACHE.txt: a suffix names a license, never an executable extension.
@@ -168,31 +169,33 @@ const toRefusalCode = (refusal: ArchiveRefusal): BellError['code'] =>
   }
 };
 
-// A control character of an entry path written to a terminal would steer it, so it shows as its escape of four
-// lower-case hex digits, as JSON writes it.
+// One escape of four lower-case hex digits per UTF-16 code unit, as JSON writes it, so a character beyond the BMP takes
+// two.
+const toUnicodeEscapes = (text: string): string =>
+{
+  return Array.from({ length: text.length }, (_, i) =>
+  {
+    return `\\u${text.charCodeAt(i).toString(16).padStart(4, '0')}`;
+  }).join('');
+};
+
+// A control character of an entry path written to a terminal would steer it.
 const escapeControlCharacters = (text: string): string =>
 {
-  return text.replace(/\p{Cc}/gu, (character) =>
-  {
-    return `\\u${(character.codePointAt(0) ?? 0).toString(16).padStart(4, '0')}`;
-  });
+  return text.replace(/\p{Cc}/gu, (character) => toUnicodeEscapes(character));
+};
+
+// Two Unicode forms of one path look the same on screen, so each character beyond ASCII shows as its escape.
+const formatAsciiJsonString = (text: string): string =>
+{
+  return JSON.stringify(text).replace(/\P{ASCII}/gu, (character) => toUnicodeEscapes(character));
 };
 
 const toPrintableRefusal = (refusal: ArchiveRefusal): ArchiveRefusal =>
 {
-  switch (refusal.kind)
-  {
-    case 'entry-refused':
-    case 'unpacked-too-large':
-      return { ...refusal, entryPath: escapeControlCharacters(refusal.entryPath) };
-    case 'too-many-entries':
-    case 'compressed-too-large':
-    case 'decompressed-too-large':
-    case 'unreadable':
-    case 'integrity-mismatch':
-    case 'longer-than-expected':
-      return refusal;
-  }
+  return 'entryPath' in refusal
+    ? { ...refusal, entryPath: escapeControlCharacters(refusal.entryPath) }
+    : refusal;
 };
 
 // The one error of a refusal: the code and the message of the archive package, the fix of the rules of its kind; every
@@ -206,6 +209,12 @@ export const buildArchiveRefusalError = (refusal: ArchiveRefusal, rules: Archive
     message: formatRefusalMessage(printable, rules),
     fix: rules.formatFix(printable),
   };
+};
+
+// A segment that leads nowhere, so the path without it names the same file.
+const isRedundantPathSegment = (segment: string): boolean =>
+{
+  return segment === '' || segment === '.';
 };
 
 export const findPathFault = (entryPath: string): string | null =>
@@ -248,7 +257,7 @@ export const findPathFault = (entryPath: string): string | null =>
     return 'the path climbs out of the package with ..';
   }
 
-  if (segments.some((segment) => segment === '' || segment === '.'))
+  if (segments.some(isRedundantPathSegment))
   {
     return 'the path holds an empty segment or a segment .';
   }
@@ -485,14 +494,63 @@ export const checkCompressedArchiveSize = (byteCount: number, rules: ArchiveRule
   return buildArchiveRefusalError({ kind: 'compressed-too-large' }, rules);
 };
 
-const buildInvalidManifest = (cause: string): BellError =>
+const buildInvalidManifest = (
+  cause: string,
+  correction =
+    `Correct ${MANIFEST_FILE_NAME} at the root of the package folder so that it no longer fails with "${cause}"`,
+): BellError =>
 {
   return {
     code: 'invalid-manifest',
     message: `${MANIFEST_FILE_NAME} of the package is invalid: ${cause}.`,
-    fix:
-      `Correct ${MANIFEST_FILE_NAME} at the root of the package folder so that it no longer fails with "${cause}", then pack and publish the package again.`,
+    fix: `${correction}, then pack and publish the package again.`,
   };
+};
+
+const README_KEY_REMOVAL_TEXT =
+  'remove the key, so that the package page shows the README.md the package carries at its root, if any';
+
+// Runs once every entry is admitted. The paths are those of the archive and never those of the disk, because a pack
+// leaves files out without a word, and the registry looks the file up at the path as it stands.
+export const checkReadmeFile = (manifest: PublishedManifest, filePaths: Set<string>): BellError | null =>
+{
+  if (manifest.readme === null)
+  {
+    return null;
+  }
+
+  const isMarkdownPath = manifest.readme.endsWith(MARKDOWN_FILE_EXTENSION);
+
+  if (isMarkdownPath && filePaths.has(manifest.readme))
+  {
+    return null;
+  }
+
+  const shown = `readme: "${escapeControlCharacters(manifest.readme)}"`;
+  const plainPath = manifest.readme.split('/').filter((segment) => !isRedundantPathSegment(segment)).join('/');
+  const collisionKey = toPathCollisionKey(plainPath);
+  const archivePath = [...filePaths].find((filePath) => toPathCollisionKey(filePath) === collisionKey);
+
+  if (archivePath?.endsWith(MARKDOWN_FILE_EXTENSION))
+  {
+    return buildInvalidManifest(
+      `${shown} is not the path as the archive spells it`,
+      `Write "readme": ${formatAsciiJsonString(archivePath)} in ${MANIFEST_FILE_NAME}`,
+    );
+  }
+
+  if (!isMarkdownPath)
+  {
+    return buildInvalidManifest(
+      `${shown} is no Markdown file, whose name ends in ${MARKDOWN_FILE_EXTENSION} in lower case`,
+      `Give the file a name that ends in ${MARKDOWN_FILE_EXTENSION} and write its new path as "readme" in ${MANIFEST_FILE_NAME}, or ${README_KEY_REMOVAL_TEXT}`,
+    );
+  }
+
+  return buildInvalidManifest(
+    `${shown} names no file of the archive`,
+    `Write as "readme" in ${MANIFEST_FILE_NAME} the path of a Markdown file from the root of the package folder, through no file or folder whose name starts with a dot, which a pack leaves out. Or ${README_KEY_REMOVAL_TEXT}`,
+  );
 };
 
 // The one decision over the key private, for this reading and for bell publish ahead of its checks of path dependencies.
