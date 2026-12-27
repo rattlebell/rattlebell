@@ -1,4 +1,10 @@
-import type { ListedArchive } from '@rattlebell/contract/listed-toolchains';
+import type { Result } from '@rattlebell/contract/errors';
+import type { ListedArchive, ListedCompilerArchive } from '@rattlebell/contract/listed-toolchains';
+
+import type { RegistryObjectLoad } from './platform-check-storage.ts';
+import type { ProvingToolchain } from './proving-toolchain.ts';
+
+import { Readable } from 'node:stream';
 
 import {
   buildZstdArchive,
@@ -9,6 +15,8 @@ import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { buildSpecImportedToolchain } from '@rattlebell/contract/listed-toolchains.fixtures';
 
 import { checkIdentity } from './checked-packages.fixtures.ts';
+import { findProvingToolchain } from './proving-toolchain.ts';
+import { prepareToolchainFolder } from './toolchain-folder.ts';
 
 export const toolchainArchives = {
   'build': buildZstdArchive(compilerBuildFixtureEntries),
@@ -27,3 +35,42 @@ export const listedToolchain = buildSpecImportedToolchain({
   build: listArchive(toolchainArchives.build),
   proofKit: listArchive(toolchainArchives['proof-kit']),
 });
+
+const getSpecToolchain = (): ProvingToolchain =>
+{
+  const toolchain = findProvingToolchain([listedToolchain], checkIdentity.compiler);
+
+  if (toolchain === null)
+  {
+    throw new Error('The spec lists its toolchain without a proof kit.');
+  }
+
+  return toolchain;
+};
+
+export const loadSpecArchive = (archive: ListedCompilerArchive): Promise<RegistryObjectLoad> =>
+{
+  return Promise.resolve({ success: true, value: Readable.from([toolchainArchives[archive.kind]]) });
+};
+
+export const prepareSpecToolchain = (
+  toolchainsFolderPath: string,
+  loadArchive: typeof loadSpecArchive = loadSpecArchive,
+): Promise<Result<string, string>> =>
+{
+  return prepareToolchainFolder({
+    toolchain: getSpecToolchain(),
+    toolchainsFolderPath: toolchainsFolderPath,
+    loadArchive: loadArchive,
+  });
+};
+
+export const getReadyFolderPath = (folderPath: Result<string, string>): string =>
+{
+  if (!folderPath.success)
+  {
+    throw new Error(`The toolchain was not prepared: ${folderPath.error}.`);
+  }
+
+  return folderPath.value;
+};
