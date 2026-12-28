@@ -122,6 +122,8 @@ export type ToolRunParams = {
   folders: ToolFolders;
   // The command of the tool with the options that are its own.
   toolArguments: string[];
+  // What the command hands on to the programs it starts; nothing when left out.
+  trailingArguments?: string[];
   bound: RunBound;
   // Takes each line of stderr, which the tool writes for a person.
   reportLine: (line: string) => void;
@@ -145,6 +147,7 @@ export const runTool = async (
   }
 
   const errorLines: string[] = [];
+  const trailingArguments = params.trailingArguments ?? [];
   const started = await params.host.startTool({
     command: [
       params.host.pythonPath,
@@ -157,6 +160,8 @@ export const runTool = async (
       params.toolchain.folderPath,
       '--target-dir',
       params.folders.targetFolderPath,
+      // The tool reads no option of its own behind the two hyphens.
+      ...(trailingArguments.length === 0 ? [] : ['--', ...trailingArguments]),
     ],
     folderPath: params.folders.projectFolderPath,
     env: buildToolEnv(params.host, params.folders),

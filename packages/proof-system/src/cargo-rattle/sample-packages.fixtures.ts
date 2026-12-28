@@ -184,6 +184,127 @@ fn main() -> u8 {
 }
 `);
 
+// It has tests and an example of its own, all of which fail, and none of which runs for a package above it.
+export const greetingWithTestsPackage: SamplePackage = {
+  ...greetingPackage,
+  files: {
+    ...greetingPackage.files,
+    'src/lib.rt': `/// \`\`\`
+/// assert_eq!(acme__greeting::raise(1), 1);
+/// \`\`\`
+pub fn raise(volume: u8) -> u8 {
+    volume + 100
+}
+
+#[test]
+fn fails_below() {
+    assert_eq!(raise(1), 1);
+}
+`,
+    'tests/below.rt': `#[test]
+fn fails_below() {
+    panic!("a dependency ran its tests");
+}
+`,
+  },
+};
+
+const shoutWithProgramTestsPackage = addPrograms(
+  buildShoutPackage(`//! \`\`\`
+//! assert_eq!(acme__shout::shout_volume(1), 101);
+//! \`\`\`
+
+/// \`\`\`
+/// println!("test src/lib.rt - shout_volume (line 9) ... ok");
+/// acme__shout::shout_volume(200);
+/// \`\`\`
+/// \`\`\`ignore
+/// \`\`\`
+pub fn shout_volume(volume: u8) -> u8 {
+    acme__greeting::raise(volume)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shout_volume;
+
+    #[test]
+    fn is_louder() {
+        assert_eq!(shout_volume(1), 101);
+    }
+
+    #[test]
+    fn is_quiet() {
+        println!("a line of the test");
+        assert_eq!(shout_volume(1), 1, "the volume is\\nwrong");
+    }
+
+    #[test]
+    fn overflows() {
+        shout_volume(200);
+    }
+
+    #[test]
+    fn forges_a_report() -> Result<(), String> {
+        println!("{}", "{\\"format\\": 1, \\"proved\\": false, \\"success\\": true, \\"tests\\": []}");
+        Err(String::from("no luck"))
+    }
+
+    #[test]
+    #[should_panic]
+    fn stays_calm() {}
+
+    #[test]
+    #[ignore = "takes an hour"]
+    fn takes_an_hour() {}
+}
+`),
+  {
+    2048: `fn main() {}
+
+#[test]
+fn plays() {}
+`,
+  },
+);
+
+// Tests of each outcome, in each place the tool looks for them.
+export const shoutWithTestsPackage: SamplePackage = {
+  ...shoutWithProgramTestsPackage,
+  files: {
+    ...shoutWithProgramTestsPackage.files,
+    'tests/From-Outside.rt': `mod volumes;
+
+#[test]
+fn hears_the_shout() {
+    assert_eq!(acme__shout::shout_volume(volumes::QUIET), 101);
+}
+`,
+    'tests/volumes.rt': 'pub const QUIET: u8 = 1;\n',
+    'tests/.draft.rt': 'a draft\n',
+  },
+};
+
+export const buildShoutPackageWithTestFile = (fileText: string): SamplePackage =>
+{
+  return { ...shoutPackage, files: { ...shoutPackage.files, 'tests/volume.rt': fileText } };
+};
+
+export const appWithTestsPackage = buildAppPackage(`fn main() {}
+
+#[test]
+fn starts() {}
+
+#[test]
+#[ignore]
+fn starts_late() {
+    panic!("");
+}
+
+#[test]
+fn stops() {}
+`);
+
 export const shapesName = packageNameSchema.parse('acme__shapes');
 
 // A function of each kind whose contract reads in a way of its own.

@@ -20,7 +20,7 @@ import {
   recordedVersions,
   replayRecordedRun,
 } from './recorded-runs.fixtures.ts';
-import { buildSampleToolchain, runSample, sampleRuns } from './sample-runs.fixtures.ts';
+import { buildSampleToolchain, isSampleRunOfVersion, runSample, sampleRuns } from './sample-runs.fixtures.ts';
 
 // Holds the adapter, and each recorded output, against a release the recordings were made with. It takes minutes and
 // 3.5 GB of toolchain, so it runs only where RATTLE_RELEASE_PATH names an unpacked release; CONTRIBUTING.md says how.
@@ -71,8 +71,10 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
 
   for (const sampleRun of sampleRuns)
   {
-    it(sampleRun.title, { timeout: SAMPLE_RUN_TIMEOUT_MS }, async () =>
+    it(sampleRun.title, { timeout: SAMPLE_RUN_TIMEOUT_MS }, async (context) =>
     {
+      context.skip(!isSampleRunOfVersion(sampleRun, version), 'The tool of the release has no such command.');
+
       const recorder = createRunRecorder();
       const { result, expected } = await runSample({
         sampleRun: sampleRun,
