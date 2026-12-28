@@ -8,15 +8,17 @@ import { publishRoutes } from '@rattlebell/contract/routes/publish';
 
 import type { Command } from '../command.ts';
 
-import { callDeprecationRoute, formatReachedVersions } from '../lib/deprecation-command.ts';
+import { callDeprecationRoute } from '../lib/deprecation-command.ts';
+import { runLoggedInCommand } from '../lib/logged-in-command.ts';
+import { formatOtherNoticeFix } from '../lib/missing-route.ts';
+import { formatNoticeTextFix, parseOptionRequest } from '../lib/option-request.ts';
 import {
   formatPackageArgument,
   parseArgumentPackageName,
   parsePackageRangeArgument,
 } from '../lib/package-arguments.ts';
-import { runPublishedVersionCommand } from '../lib/published-version-command.ts';
+import { formatReachedVersions } from '../lib/reached-versions.ts';
 import { quoteShellArgument } from '../lib/shell-arguments.ts';
-import { parseVersionNoticeRequest } from '../lib/version-notice-request.ts';
 import { buildAside, buildStatus } from '../output/blocks.ts';
 import { DEPRECATED_VERSION_INSTALLS_TEXT } from '../output/version-notice-text.ts';
 import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
@@ -30,41 +32,52 @@ const parseSuccessor = (text: string | null): BellResult<PackageName | null> =>
   return text === null ? { success: true, value: null } : parseArgumentPackageName(text);
 };
 
+type DeprecateArguments = {
+  positionals: string[];
+  message: string | null;
+  successor: string | null;
+};
+
 const parseDeprecateFields = (
-  positionals: string[],
-  successorText: string | null,
-): BellResult<Omit<DeprecateRequest, 'message'>> =>
+  params: DeprecateArguments,
+): BellResult<Omit<DeprecateRequest, 'message'> & { message: string | null; }> =>
 {
-  const argument = parsePackageRangeArgument(positionals, commandCatalogue.deprecate.usage);
+  const argument = parsePackageRangeArgument(params.positionals, commandCatalogue.deprecate.usage);
 
   if (!argument.success)
   {
     return argument;
   }
 
-  const successor = parseSuccessor(successorText);
+  const successor = parseSuccessor(params.successor);
 
   if (!successor.success)
   {
     return successor;
   }
 
-  return { success: true, value: { ...argument.value, successor: successor.value } };
+  return { success: true, value: { ...argument.value, message: params.message, successor: successor.value } };
 };
 
-const parseDeprecateRequest = (params: {
-  positionals: string[];
-  message: string | null;
-  successor: string | null;
-}): BellResult<DeprecateRequest> =>
+const parseDeprecateRequest = (params: DeprecateArguments): BellResult<DeprecateRequest> =>
 {
-  return parseVersionNoticeRequest({
+  return parseOptionRequest({
     commandName: 'deprecate',
-    messagePurpose: 'tells each user of the package why not to use it any more',
     example: 'bell deprecate @acme/http --message "No longer maintained." --successor @acme/fetch',
+    requiredOptions: [
+      {
+        name: 'message',
+        text: params.message,
+        purpose: 'tells each user of the package why not to use it any more',
+      },
+    ],
+    fields: parseDeprecateFields(params),
     schema: publishRoutes.deprecateVersions.request,
-    message: params.message,
-    fields: parseDeprecateFields(params.positionals, params.successor),
+    optionFixes: {
+      message: formatNoticeTextFix('message'),
+      successor:
+        'Name another package after --successor, or leave the option out when no package takes its place, then run the command again.',
+    },
   });
 };
 
@@ -79,17 +92,10 @@ const formatDeprecateCommandLine = (request: DeprecateRequest): string =>
   return `bell deprecate ${argumentText} --message <text>${successorText}`;
 };
 
-const formatUnsupportedFix = (name: PackageName): string =>
-{
-  return `Say it in the README of the next version you publish, or yank a broken version with \`bell yank ${
-    formatPackageDisplayName(name)
-  }@<version> --message <message>\`. Try again after an update of the registry.`;
-};
-
 export const deprecateCommand: Command<'deprecate', DeprecateResult> = {
   run: (input, context) =>
   {
-    return runPublishedVersionCommand({
+    return runLoggedInCommand({
       request: parseDeprecateRequest({
         positionals: input.positionals,
         message: input.options.message,
@@ -103,7 +109,7 @@ export const deprecateCommand: Command<'deprecate', DeprecateResult> = {
           context: context,
           request: request,
           callRoute: context.registry.publish.deprecateVersions,
-          unsupportedFix: formatUnsupportedFix(request.name),
+          unsupportedFix: formatOtherNoticeFix(formatPackageDisplayName(request.name)),
         });
       },
     });
