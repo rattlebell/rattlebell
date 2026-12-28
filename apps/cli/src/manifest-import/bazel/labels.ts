@@ -70,8 +70,17 @@ const findModuleSource = (params: {
 {
   if (params.module !== null && params.override?.kind === 'folder')
   {
+    const source = toPathSource(params.module.file.path, params.override.place);
+
+    if (source.kind !== 'path')
+    {
+      return { source: source, takenOverride: params.override };
+    }
+
+    const cratePath = joinFolderPaths(source.folder.path, params.packagePath);
+
     return {
-      source: toPathSource(params.module.file.path, `${params.override.place}/${params.packagePath}`),
+      source: { kind: 'path', folder: { file: source.folder.file, path: cratePath } },
       takenOverride: params.override,
     };
   }
@@ -162,10 +171,9 @@ export const resolveBazelLabel = (params: {
 }): ResolvedLabel =>
 {
   const label = parseBazelLabel(params.text);
-  const ownModuleName = params.module?.name ?? null;
-  const isOwn = label.repositoryName === null || label.repositoryName === ownModuleName;
+  const isOwn = label.repositoryName === null || label.repositoryName === params.module?.repositoryName;
   const moduleDependency = params.module?.dependencyByRepository.get(label.repositoryName ?? '') ?? null;
-  const moduleName = isOwn ? ownModuleName : moduleDependency?.moduleName ?? label.repositoryName;
+  const moduleName = isOwn ? params.module?.name ?? null : moduleDependency?.moduleName ?? label.repositoryName;
 
   if (moduleName === RATTLE_MODULE_NAME && label.packagePath?.startsWith(LIBRARY_FOLDER_PREFIX))
   {
