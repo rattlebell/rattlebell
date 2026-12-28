@@ -223,7 +223,8 @@ const mirRefusedPattern = /^the MIR of `[^`]*` fails its type check with `--max-
 // The words by which the compiler itself tells a limit from a refusal, in `is_limit`.
 const compilerLimitPattern = /`--max-[^`]*` allows|for `--search-depth`/u;
 
-// How the compiler words a call of the operating system that failed. Its advice follows the last one.
+// How the compiler words a call of the operating system that failed. The message on the term arena goes on with advice, so
+// its pattern does not end at the error.
 const machineFaultPatterns = [
   /^can't start a thread$/u,
   /^can't [a-z]+ .*: .* \(os error \d+\)$/u,
