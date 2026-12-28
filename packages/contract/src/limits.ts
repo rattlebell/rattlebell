@@ -67,6 +67,14 @@ export const CHECK_SOURCE_MESSAGE_MAX_LENGTH = 4096;
 // The result document of a platform check in UTF-8 bytes: the checker writes no larger one, and the registry reads no
 // more.
 export const PLATFORM_CHECK_RESULT_MAX_BYTES = 65_536;
+// A contracts document as a builder hands it in, measured by getJsonByteCount. A function takes 1.1 to 1.5 kB in the
+// packages of December 2026, so it holds about 3000. The builder makes no larger one and cuts none. The registry reads no
+// more bytes than this, and measures the document again after its parse, which can lengthen a text it cleans.
+export const BUILT_CONTRACTS_DOCUMENT_MAX_BYTES = 4 * 1024 * 1024;
+// The contracts document as the registry serves it, with its findings; a reader reads no more. Above the bound of the
+// built one by the room for every claim of every function, so the registry leaves out no finding: where a counterexample
+// would pass this bound, it writes null in its place.
+export const CONTRACTS_DOCUMENT_MAX_BYTES = 16 * 1024 * 1024;
 // The combinations the registry lists per version and toolchain, the ones accepted last. A document of 20 versions with
 // 10 packages below each then takes 92 kB, 2.8 kB as gzip, against 16 kB and 1.7 kB without them. No schema enforces
 // the bound, since a released bell would refuse the whole document once it rises.

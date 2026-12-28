@@ -9,12 +9,8 @@ import type {
 import type { ProgramName } from '@rattlebell/contract/names';
 
 import { checkResultDocumentSchema } from '@rattlebell/contract/checks';
+import { getJsonByteCount } from '@rattlebell/contract/json-text';
 import { PLATFORM_CHECK_RESULT_MAX_BYTES } from '@rattlebell/contract/limits';
-
-const getJsonByteCount = (value: unknown): number =>
-{
-  return Buffer.byteLength(JSON.stringify(value));
-};
 
 const cutGoals = (goals: UnprovedGoal[], maxBytes: number): UnprovedGoal[] =>
 {

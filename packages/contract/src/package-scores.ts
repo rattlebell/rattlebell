@@ -22,7 +22,7 @@ export const scoredDimensions = [
   'mutation-determined',
 ] as const;
 
-const scoredDimensionSchema = z.enum(scoredDimensions);
+export const scoredDimensionSchema = z.enum(scoredDimensions);
 
 export type ScoredDimension = z.infer<typeof scoredDimensionSchema>;
 
