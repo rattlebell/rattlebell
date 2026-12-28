@@ -8,8 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { WORKFLOW_TEXT } from '../scaffold/workflow.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 
-// Holds a new project against the real registry and the real compiler: the next command, the format of its sources, and
-// the commands of its workflow. It takes 3.3 GB of toolchain, so it runs only where RATTLEBELL_END_TO_END=1 is set; CONTRIBUTING.md says how.
+// Holds a new project against the real registry and the real compiler: bell check, the format of its sources, and the
+// commands of its workflow. It takes 3.3 GB of toolchain, so it runs only where RATTLEBELL_END_TO_END=1 is set; CONTRIBUTING.md says how.
 const isEndToEndRun = process.env['RATTLEBELL_END_TO_END'] === '1';
 
 // The first one may download the toolchain.
