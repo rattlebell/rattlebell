@@ -2,13 +2,14 @@ import type { BellError } from '@rattlebell/contract/errors';
 
 import type { AskPerson, CommandContext, PersonQuestion, ReportCommandEvent } from '../../command.ts';
 import type { CompilerCommandText } from '../host.ts';
+import type { DockerImageState } from './faults.ts';
 
 import { setTimeout as waitFor } from 'node:timers/promises';
 
 import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 
 import { buildStatus } from '../../output/blocks.ts';
-import { DOCKER_PROBE_TIMEOUT_MS, findDockerFault, findMissingImageFault, openDockerDesktop } from './client.ts';
+import { DOCKER_PROBE_TIMEOUT_MS, findDockerFault, openDockerDesktop, probeDockerImage } from './client.ts';
 
 const DOCKER_START_TIMEOUT_MS = 120_000;
 const PROBE_INTERVAL_MS = 1000;
@@ -99,13 +100,12 @@ type DockerUse = {
 // Null once Docker answers, also where a person had bell open it.
 export const prepareDocker = async (params: DockerUse): Promise<BellError | null> =>
 {
-  const { platform } = params.context.host;
   const env = buildChildProcessEnv(params.context.env);
   const findFault = (timeoutMs: number): Promise<BellError | null> =>
   {
     return findDockerFault({
       commandText: params.commandText,
-      platform: platform,
+      platform: params.context.host.platform,
       folderPath: params.folderPath,
       env: env,
       timeoutMs: timeoutMs,
@@ -120,7 +120,7 @@ export const prepareDocker = async (params: DockerUse): Promise<BellError | null
 
   return offerDockerStart({
     fault: fault,
-    platform: platform,
+    platform: params.context.host.platform,
     askPerson: params.context.askPerson,
     report: params.context.report,
     machine: {
@@ -132,10 +132,10 @@ export const prepareDocker = async (params: DockerUse): Promise<BellError | null
   });
 };
 
-// Null when the image is on the machine. It asks an engine that answered prepareDocker before.
-export const loadMissingImageFault = async (params: DockerUse & { image: string; }): Promise<BellError | null> =>
+// It asks an engine that answered prepareDocker before.
+export const loadDockerImageState = async (params: DockerUse & { image: string; }): Promise<DockerImageState> =>
 {
-  return findMissingImageFault({
+  return probeDockerImage({
     image: params.image,
     commandText: params.commandText,
     platform: params.context.host.platform,

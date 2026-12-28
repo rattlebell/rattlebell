@@ -8,13 +8,15 @@ import { commandCatalogue } from '@rattlebell/contract/commands';
 import type { Command } from '../command.ts';
 import type { CallOptions } from '../lib/shell-arguments.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
-import type { ProgramRoute } from '../toolchain/host.ts';
+import type { ProgramRouteKind } from '../toolchain/host.ts';
 import type { TakenYoungVersion } from './published-program.ts';
 
 import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
+import { findRegistryOption } from '../lib/registry.ts';
 import { choosePublishedProgram, createOtherWaySearch } from '../resolve/published-program.ts';
 import { formatKeptArgumentsClause } from '../resolve/run-choice.ts';
 import { buildProjectlessContext, buildYoungVersionRule } from '../resolve/version-refusals.ts';
+import { targetToProgramRoute } from '../toolchain/host.ts';
 import { runBuiltProgram } from '../toolchain/program-run.ts';
 import { buildRunDocumentLoader } from './install.ts';
 import {
@@ -35,7 +37,7 @@ export type XResult = {
   program: ProgramName;
   target: CompilerTarget;
   // native: this machine started the program itself. container: it ran in Docker.
-  route: ProgramRoute['kind'];
+  route: ProgramRouteKind;
   origin: ReadyProgram['origin'];
   integrity: Integrity;
   path: string;
@@ -53,21 +55,14 @@ export const xCommand: Command<'x', XResult> = {
       return argument;
     }
 
+    const { yes, ...otherOptions } = input.options;
     // The same call but for the options it changes.
     const formatChangedCall = (changes: CallOptions): string =>
     {
-      const options: CallOptions = {
-        'yes': input.options.yes,
-        'allow-young': input.options['allow-young'],
-        'bin': input.options.bin,
-        'target': input.options.target,
-        ...changes,
-      };
-
       return formatPackageCall({
         context: context,
         commandText: COMMAND_TEXT,
-        options: options,
+        options: { yes: yes, ...otherOptions, ...changes },
         ...argument.value,
       });
     };
@@ -98,6 +93,7 @@ export const xCommand: Command<'x', XResult> = {
     const programName = choosePublishedProgram({
       resolved: resolved,
       wantedName: input.options.bin,
+      registry: findRegistryOption(context),
       formatCall: (name) => formatChangedCall({ bin: name }),
     });
 
@@ -111,7 +107,7 @@ export const xCommand: Command<'x', XResult> = {
       loaded: loaded.value,
       names: [programName.value],
       wantedTarget: input.options.target,
-      isConfirmed: input.options.yes,
+      isConfirmed: yes,
       commandText: COMMAND_TEXT,
       confirmedCallText: formatChangedCall({ yes: true }),
       findOtherWay: createOtherWaySearch({
@@ -141,10 +137,11 @@ export const xCommand: Command<'x', XResult> = {
       });
     }
 
+    const route = targetToProgramRoute(program.target, context.host);
     const end = await runBuiltProgram({
       context: context,
       commandText: COMMAND_TEXT,
-      route: program.route,
+      route: route,
       folderPath: context.cwd,
       packageName: resolved.name,
       target: program.target,
@@ -165,7 +162,7 @@ export const xCommand: Command<'x', XResult> = {
         youngVersions: listTakenYoungVersions(resolved),
         program: program.name,
         target: program.target,
-        route: program.route.kind,
+        route: route.kind,
         origin: program.origin,
         integrity: program.integrity,
         path: program.path,

@@ -55,7 +55,7 @@ const buildHold = (fixture: HoldFixture): ReleaseAgeHold =>
 
   const needingNames = versions.map(({ name }) => name).filter((name) => fixture.unneeding?.includes(name) !== true);
 
-  return { versions: versions, youngVersions: [first, ...further], namesNeedingExclusion: new Set(needingNames) };
+  return { versions: versions, youngVersions: [first, ...further], namesNeedingYoungVersion: new Set(needingNames) };
 };
 
 const formatExclusion = (manifest: ProjectManifest, hold: HoldFixture): string =>
@@ -93,6 +93,12 @@ describe('buildReleaseAgeExclusion and formatReleaseAgeExclusion', () =>
       calls: '`bell add --allow-young json@^1.0.0 yaml@^1.0.0` and `bell add --allow-young toml@^1.0.0 --unsafe`',
     },
     {
+      title: 'one call per list also where the first one writes the entry of both',
+      manifest: buildSpecManifest({ acme__tls: '^0.1.0' }, { unsafeDependencies: { acme__bytes: '^0.1.0' } }),
+      hold: { versions: { acme__bytes: '0.1.1', acme__tls: '0.1.1' } },
+      calls: '`bell add --allow-young @acme/tls@^0.1.0` and `bell add --allow-young @acme/bytes@^0.1.0 --unsafe`',
+    },
+    {
       title: 'the declared range beside an override, which holds in its place',
       manifest: { ...buildSpecManifest({ json: '^1.0.0' }), overrides: overridesSchema.parse({ json: '^2.0.0' }) },
       hold: { versions: { json: '2.1.0' } },
@@ -119,18 +125,19 @@ describe('buildReleaseAgeExclusion and formatReleaseAgeExclusion', () =>
     expect(formatExclusion(manifest, hold).split(' now, run ')[1]).toBe(`${calls}.`);
   });
 
-  it('keeps the registry of the call, and the entries the calls write', () =>
+  it('keeps the registry in each bell add, and the entries the calls write', () =>
   {
     const exclusion = buildReleaseAgeExclusion({
       manifest: buildSpecManifest({ acme__tls: '^0.1.0' }),
-      hold: buildHold({ versions: { acme__tls: '0.1.1' }, below: { acme__bytes: '0.1.1', json: '1.1.0' } }),
+      hold: buildHold({ versions: { acme__tls: '0.2.0' }, below: { acme__bytes: '0.1.1', json: '1.1.0' } }),
       registry: 'https://r.test',
     });
 
     expect(exclusion).toEqual({
-      versions: [{ name: 'acme__tls', version: '0.1.1', outgrownList: null }],
+      versions: [{ name: 'acme__tls', version: '0.2.0', outgrownList: 'dependencies' }],
       entries: ['acme__*', 'json'],
-      addCommands: ['bell add --allow-young --registry https://r.test @acme/tls@^0.1.0'],
+      addCommands: ['bell add --allow-young --registry https://r.test @acme/tls@^0.2.0'],
+      commandsAfterEntries: ['bell add --registry https://r.test @acme/tls@^0.2.0'],
     });
   });
 
@@ -147,13 +154,6 @@ describe('buildReleaseAgeExclusion and formatReleaseAgeExclusion', () =>
       manifest: buildSpecManifest({ json: '^1.0.0' }),
       hold: { versions: { json: '1.1.0' }, below: { http: '2.0.0' }, old: ['json'], unneeding: ['json'] },
       text: 'add "http" to minimumReleaseAgeExclude in rattlebell.json, then run `bell update json`.',
-    },
-    {
-      title: 'two lists with one entry for both, which the first call would write',
-      manifest: buildSpecManifest({ acme__tls: '^0.1.0' }, { unsafeDependencies: { acme__bytes: '^0.1.0' } }),
-      hold: { versions: { acme__bytes: '0.1.1', acme__tls: '0.1.1' } },
-      text:
-        'add "acme__*" to minimumReleaseAgeExclude in rattlebell.json, then run `bell update @acme/bytes @acme/tls`.',
     },
     {
       title: 'two lists where one version stands on the young one of the other',

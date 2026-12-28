@@ -5,6 +5,7 @@ import { setTimeout as waitFor } from 'node:timers/promises';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { exchangeSpecText, findFreeSpecPort } from '../../testing/tcp.ts';
+import { dockerRunFailedExitCodes } from './faults.ts';
 import { loadListeningPorts } from './port-relay.ts';
 import { launcherScript } from './program-launcher.ts';
 
@@ -151,7 +152,7 @@ describe.runIf(canRunLauncher)('launcherScript', () =>
     expect(launcher.readOutput()).toBe('bell: cannot start /nowhere/program: No such file or directory\n');
   });
 
-  it.each([125, 126, 127])('ends with %i, a status of Docker too, only once it answered bell', async (exitCode) =>
+  it.each(dockerRunFailedExitCodes)('ends with %i, a status of Docker, only once it answered bell', async (exitCode) =>
   {
     const launcher = await startSpecLauncher(['/bin/sh', '-c', `echo ending; exit ${exitCode}`]);
     let hasEnded = false;

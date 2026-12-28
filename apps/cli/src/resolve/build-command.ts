@@ -44,10 +44,13 @@ export const buildNamedRunCommand = (params: {
   words: string[];
 }): BuildCommand =>
 {
-  const { mode, target } = params.variant;
   const words = [...listOptionWords(params.options), ...params.words.map(quoteShellArgument)];
 
-  return { mode: mode, target: target, text: `bell ${toBuildCall('run', params.variant)} ${words.join(' ')}` };
+  return {
+    mode: params.variant.mode,
+    target: params.variant.target,
+    text: `bell ${toBuildCall('run', params.variant)} ${words.join(' ')}`,
+  };
 };
 
 export const parseBuildCommand = (

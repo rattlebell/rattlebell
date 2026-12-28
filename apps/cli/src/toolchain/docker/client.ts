@@ -7,6 +7,7 @@ import type {
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
 import type { CompilerCommandText } from '../host.ts';
+import type { DockerImageState } from './faults.ts';
 import type { DockerMount, DockerRun } from './run.ts';
 
 import { hasSucceeded, runChildProcess } from '@rattlebell/child-process/child-process';
@@ -16,7 +17,7 @@ import { loadRealPath } from '../../lib/file-system.ts';
 import {
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
-  imageProbeOutcomeToError,
+  imageProbeOutcomeToState,
   isExecFormatErrorLine,
   isForcedClientExitLine,
 } from './faults.ts';
@@ -64,10 +65,10 @@ export const findDockerFault = async (params: DockerProbe): Promise<BellError | 
   });
 };
 
-// Null when the image is on the machine. It asks an engine that answered findDockerFault before.
-export const findMissingImageFault = async (params: DockerProbe & { image: string; }): Promise<BellError | null> =>
+// It asks an engine that answered findDockerFault before.
+export const probeDockerImage = async (params: DockerProbe & { image: string; }): Promise<DockerImageState> =>
 {
-  return imageProbeOutcomeToError({
+  return imageProbeOutcomeToState({
     outcome: await probeDocker(params, ['image', 'inspect', '--format', '{{.Id}}', params.image]),
     commandText: params.commandText,
     platform: params.platform,

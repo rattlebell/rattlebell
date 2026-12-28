@@ -256,12 +256,14 @@ describe('listPublishedProgramNames', () =>
       buildSpecWithheldProgram({ name: 'serve', cause: { kind: 'file-missing' } }),
     ]);
 
-    expect(getSpecValue(listPublishedProgramNames(resolved))).toEqual(['http', 'serve']);
+    expect(getSpecValue(listPublishedProgramNames({ resolved: resolved, registry: null }))).toEqual(['http', 'serve']);
   });
 
   it('names both reasons why a version has no set', async () =>
   {
-    expect(getSpecError(listPublishedProgramNames(await resolveWithPrograms(null)))).toEqual({
+    const resolved = await resolveWithPrograms(null);
+
+    expect(getSpecError(listPublishedProgramNames({ resolved: resolved, registry: null }))).toEqual({
       code: 'program-not-found',
       message:
         'The registry lists no program of @acme/http 1.2.0: it is a library, or it was proved before the registry kept programs.',
@@ -270,18 +272,21 @@ describe('listPublishedProgramNames', () =>
     });
   });
 
-  it('names the add that takes a library which is still too young', async () =>
+  it('names the add that takes a library which is still too young, from the registry of the call', async () =>
   {
     const resolved = await resolveWithPrograms(null, '2026-05-31T19:00:00.000Z');
+    const error = getSpecError(listPublishedProgramNames({ resolved: resolved, registry: 'https://r.test' }));
 
-    expect(getSpecError(listPublishedProgramNames(resolved)).fix).toContain(
-      'Use a library in a project, with `bell add --allow-young @acme/http`.',
+    expect(error.fix).toContain(
+      'Use a library in a project, with `bell add --allow-young --registry https://r.test @acme/http`.',
     );
   });
 
   it('asks for a newer bell where the set holds no program this one knows', async () =>
   {
-    expect(getSpecError(listPublishedProgramNames(await resolveWithPrograms([])))).toEqual({
+    const resolved = await resolveWithPrograms([]);
+
+    expect(getSpecError(listPublishedProgramNames({ resolved: resolved, registry: null }))).toEqual({
       code: 'program-not-found',
       message: 'The registry lists no program of @acme/http 1.2.0 that this bell knows.',
       fix: UPDATE_FIX,
@@ -297,6 +302,7 @@ describe('choosePublishedProgram', () =>
       resolved: await resolveWithPrograms(names.map((name) => buildSpecServedProgram({ name: name }))),
       wantedName: wantedName,
       formatCall: (programName) => `bell x --bin ${programName} @acme/http`,
+      registry: null,
     });
   };
 

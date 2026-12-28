@@ -3,11 +3,11 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import type { CommandContext } from '../command.ts';
 
-import { addCommand } from '../commands/add.ts';
 import { installCommand } from '../commands/install.ts';
 import { removeCommand } from '../commands/remove.ts';
 import { updateCommand } from '../commands/update.ts';
 import { buildSpecManifest } from './dependency-commands.ts';
+import { runSpecAdd } from './project-adds.ts';
 
 type InstallingCommand = {
   title: string;
@@ -18,31 +18,22 @@ type InstallingCommand = {
 
 export const specTwoDependenciesManifest = buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' });
 
-const runAdd = (context: CommandContext, flag: 'allow-young' | 'unsafe' | null): Promise<BellResult<unknown>> =>
-{
-  return addCommand.run(
-    {
-      options: { 'allow-young': flag === 'allow-young', 'unsafe': flag === 'unsafe', 'allow-failed-proof': false },
-      positionals: ['json@^1.2.0'],
-    },
-    context,
-  );
-};
+const addedPositionals = ['json@^1.2.0'];
 
 export const installingCommands: InstallingCommand[] = [
   {
     title: 'bell add',
-    run: (context) => runAdd(context, null),
+    run: (context) => runSpecAdd({ context: context, positionals: addedPositionals }),
     manifest: buildSpecManifest({ json: '^1.2.0', acme__file_path: '^2.0.0' }),
   },
   {
     title: 'bell add --allow-young',
-    run: (context) => runAdd(context, 'allow-young'),
+    run: (context) => runSpecAdd({ context: context, positionals: addedPositionals, allowsYoung: true }),
     manifest: buildSpecManifest({ json: '^1.2.0', acme__file_path: '^2.0.0' }),
   },
   {
     title: 'bell add --unsafe',
-    run: (context) => runAdd(context, 'unsafe'),
+    run: (context) => runSpecAdd({ context: context, positionals: addedPositionals, isUnsafe: true }),
     manifest: buildSpecManifest({ acme__file_path: '^2.0.0' }, { unsafeDependencies: { json: '^1.2.0' } }),
   },
   {

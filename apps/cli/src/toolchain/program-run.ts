@@ -13,7 +13,7 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { compilerImage } from './compiler-image.ts';
 import { findIllegalInstructionError } from './docker/faults.ts';
 import { runDockerProgram } from './docker/program.ts';
-import { loadMissingImageFault, prepareDocker } from './docker/start.ts';
+import { loadDockerImageState, prepareDocker } from './docker/start.ts';
 import { targetToProgramRoute } from './host.ts';
 import { createProgramStart, runHostProcess } from './program-start.ts';
 
@@ -55,23 +55,23 @@ export const prepareProgramRoute = async (params: {
     return { success: false, error: dockerFault };
   }
 
-  const missingImageFault = await loadMissingImageFault({ ...params, image: compilerImage.reference });
+  const imageState = await loadDockerImageState({ ...params, image: compilerImage.reference });
 
-  if (missingImageFault !== null && missingImageFault.code !== 'docker-run-failed')
+  switch (imageState.kind)
   {
-    return { success: false, error: missingImageFault };
-  }
+    case 'present':
+      return { success: true, value: route };
+    case 'missing':
+      params.context.report({
+        kind: 'notice',
+        text:
+          `${params.commandText} runs the program in Docker, which first downloads the image ${compilerImage.reference}, once for this machine.`,
+      });
 
-  if (missingImageFault !== null)
-  {
-    params.context.report({
-      kind: 'notice',
-      text:
-        `${params.commandText} runs the program in Docker, which first downloads the image ${compilerImage.reference}, once for this machine.`,
-    });
+      return { success: true, value: route };
+    case 'unavailable':
+      return { success: false, error: imageState.error };
   }
-
-  return { success: true, value: route };
 };
 
 // Runs the program to its end. It gets the environment of the shell but no variable of bell.
@@ -106,8 +106,6 @@ export const runBuiltProgram = async (params: {
   }
 
   const openStdin = terminal?.isInteractive === true ? 'terminal' : 'open';
-
-  const { platform } = params.context.host;
   const end = await runDockerProgram({
     image: compilerImage.reference,
     imagePull: params.route.imagePull,
@@ -119,7 +117,7 @@ export const runBuiltProgram = async (params: {
     env: env,
     stdin: terminal === null ? 'closed' : openStdin,
     commandText: params.commandText,
-    platform: platform,
+    platform: params.context.host.platform,
     startProgram: createProgramStart(params.context),
     reportPort: (port) =>
     {
@@ -146,7 +144,7 @@ export const runBuiltProgram = async (params: {
     end: end.value,
     hasIllegalInstructionBelow: false,
     commandText: params.commandText,
-    platform: platform,
+    platform: params.context.host.platform,
   });
 
   // The status is the one of the program, which may end with it for a reason of its own.

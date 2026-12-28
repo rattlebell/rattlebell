@@ -1,3 +1,4 @@
+import type { BellError } from '@rattlebell/contract/errors';
 import type { SpecPublishedPackage } from '../testing/published-programs.ts';
 
 import { chmod, lstat, mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
@@ -13,7 +14,7 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecPerson,
   listSpecNoticeTexts,
-  SPEC_CONTAINER_HOST,
+  SPEC_INTEL_MAC_HOST,
   SPEC_MAC_HOST,
   SPEC_SUPPORTED_HOST,
 } from '../testing/command-context.ts';
@@ -38,7 +39,10 @@ import { isPathPresent } from '../testing/path-presence.ts';
 import {
   buildSpecContentAboveIo,
   listSpecFileRequests,
+  listSpecOptionWords,
   setUpSpecPublishedPackage,
+  SPEC_YANK,
+  SPEC_YOUNG_FIELDS,
 } from '../testing/published-programs.ts';
 import { addGlobalCommand } from './add-global.ts';
 
@@ -47,10 +51,6 @@ const migrateFile = buildSpecVersionFile('migrate', '1.2.0');
 const newHttpFile = buildSpecVersionFile('http', '1.3.0');
 
 const newVersion = { version: '1.3.0', platform: buildSpecProgramPlatform([newHttpFile]) };
-
-const yank = { yankedAt: '2025-12-31T00:00:00.000Z', message: 'It leaks.' };
-
-const youngFields = { publishedAt: '2025-12-31T21:00:00.000Z' };
 
 const oldLinuxHost = {
   ...SPEC_SUPPORTED_HOST,
@@ -209,7 +209,7 @@ describe('the commands bell add -g makes', () =>
 
   it.each([
     { title: 'Linux on arm64', host: { ...SPEC_SUPPORTED_HOST, arch: 'arm64' } },
-    { title: 'a Mac with an Intel processor', host: { ...SPEC_CONTAINER_HOST, arch: 'x64' } },
+    { title: 'a Mac with an Intel processor', host: SPEC_INTEL_MAC_HOST },
   ])('makes no link on $title, and names the call that runs the program in Docker', async ({ host }) =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile, migrateFile], host: host });
@@ -250,7 +250,7 @@ describe('the commands bell add -g makes', () =>
   {
     const { context, registry } = await setUpSpecPublishedPackage({
       files: [httpFile],
-      versionFields: youngFields,
+      versionFields: SPEC_YOUNG_FIELDS,
       host: host,
     });
     const error = getSpecError(
@@ -268,7 +268,10 @@ describe('a young version with bell add -g', () =>
 {
   it('waits without the option, and names the whole call that takes it', async () =>
   {
-    const { context, registry } = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: youngFields });
+    const { context, registry } = await setUpSpecPublishedPackage({
+      files: [httpFile],
+      versionFields: SPEC_YOUNG_FIELDS,
+    });
 
     expect(getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http', bin: 'http' })))
       .toMatchObject({
@@ -278,11 +281,25 @@ describe('a young version with bell add -g', () =>
       });
   });
 
+  it('keeps every other option of the command in the call that takes it', async () =>
+  {
+    const { context, registry } = await setUpSpecPublishedPackage({
+      files: [httpFile],
+      versionFields: SPEC_YOUNG_FIELDS,
+    });
+    const otherWords = listSpecOptionWords('add -g');
+    const run = await runSpecBellInContext(context, ['--json', 'add', '-g', ...otherWords, '@acme/http']);
+    const { error } = JSON.parse(run.stdout) as { error: BellError; };
+
+    expect(error.code).toBe('release-age-unmet');
+    expect(error.fix.split(' ')).toEqual(expect.arrayContaining([...otherWords, '--allow-young', registry.url]));
+  });
+
   it('is kept with the option, answered as young, and named with the option by each call an error suggests', async () =>
   {
     const { context, registry } = await setUpSpecPublishedPackage({
       files: [buildSpecVersionFile('bell', '1.2.0'), httpFile],
-      versionFields: youngFields,
+      versionFields: SPEC_YOUNG_FIELDS,
     });
     const taken = getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http', allowYoung: true }));
     const unconfirmed = getSpecError(
@@ -302,7 +319,7 @@ describe('a young version with bell add -g', () =>
       ok: true,
       result: {
         outcome: 'added',
-        youngVersions: [{ name: 'acme__http', version: '1.2.0', publishedAt: youngFields.publishedAt }],
+        youngVersions: [{ name: 'acme__http', version: '1.2.0', publishedAt: SPEC_YOUNG_FIELDS.publishedAt }],
       },
     });
     expect(await runSpecShell(context, 'http')).toBe('http 1.2.0');
@@ -310,7 +327,7 @@ describe('a young version with bell add -g', () =>
 
   it('stays kept without the option while it is young, and ends as any other once it is yanked', async () =>
   {
-    const content = { files: [httpFile], versionFields: youngFields };
+    const content = { files: [httpFile], versionFields: SPEC_YOUNG_FIELDS };
     const published = await setUpSpecPublishedPackage(content);
 
     getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', allowYoung: true }));
@@ -321,7 +338,7 @@ describe('a young version with bell add -g', () =>
         .toMatchObject({ outcome: 'unchanged', youngVersions: [{ name: 'acme__http', version: '1.2.0' }] });
     }
 
-    published.republish({ ...content, versionFields: { ...youngFields, yank: yank } });
+    published.republish({ ...content, versionFields: { ...SPEC_YOUNG_FIELDS, yank: SPEC_YANK } });
 
     expect(getSpecError(await addSpecPrograms({ context: published.context, argument: '@acme/http' })).code).toBe(
       'version-yanked',
@@ -330,7 +347,7 @@ describe('a young version with bell add -g', () =>
 
   it('stays with the young version below it, and takes no other young one', async () =>
   {
-    const keptIo = { version: '1.0.0', ...youngFields };
+    const keptIo = { version: '1.0.0', ...SPEC_YOUNG_FIELDS };
     const published = await setUpSpecPublishedPackage(buildSpecContentAboveIo(httpFile, [keptIo]));
     const { context } = published;
 
@@ -340,7 +357,7 @@ describe('a young version with bell add -g', () =>
     expect(getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', allowYoung: true })))
       .toMatchObject({ outcome: 'added' });
 
-    published.republish(buildSpecContentAboveIo(httpFile, [keptIo, { version: '1.1.0', ...youngFields }]));
+    published.republish(buildSpecContentAboveIo(httpFile, [keptIo, { version: '1.1.0', ...SPEC_YOUNG_FIELDS }]));
 
     expect(getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }))).toMatchObject({
       outcome: 'unchanged',
@@ -352,7 +369,7 @@ describe('a young version with bell add -g', () =>
     {
       title: 'the call that takes a young newer version with the option',
       allowYoung: true,
-      publishedAt: youngFields.publishedAt,
+      publishedAt: SPEC_YOUNG_FIELDS.publishedAt,
       notice: 'bell add -g --allow-young --bin http',
       versionText: '@1.3.0',
     },
@@ -366,7 +383,7 @@ describe('a young version with bell add -g', () =>
     {
       title: 'no young newer version without the option',
       allowYoung: false,
-      publishedAt: youngFields.publishedAt,
+      publishedAt: SPEC_YOUNG_FIELDS.publishedAt,
       notice: null,
       versionText: '',
     },
@@ -612,7 +629,7 @@ describe('a package that is kept already', () =>
     { title: 'the registry does not list', content: { files: [httpFile] }, version: '9.9.9', start: '' },
     {
       title: 'that is yanked',
-      content: { files: [httpFile], otherVersions: [{ ...newVersion, yank: yank }] },
+      content: { files: [httpFile], otherVersions: [{ ...newVersion, yank: SPEC_YANK }] },
       version: '1.3.0',
       start: '',
     },
@@ -689,7 +706,7 @@ describe('a package that is kept already', () =>
     getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     published.republish({
       files: [httpFile],
-      versionFields: { yank: yank },
+      versionFields: { yank: SPEC_YANK },
     });
 
     const error = getSpecError(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));

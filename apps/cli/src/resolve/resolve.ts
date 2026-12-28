@@ -96,8 +96,8 @@ export type ReleaseAgeHold = {
   versions: { name: PackageName; version: Version; }[];
   // What that graph holds that is too young, so an exclusion of each name lets it stand.
   youngVersions: YoungVersions;
-  // The names of versions that need such an exclusion, for themselves or for a package below them.
-  namesNeedingExclusion: Set<PackageName>;
+  // The names of versions that bell add --allow-young moves off their locks when one call names all of them.
+  namesNeedingYoungVersion: Set<PackageName>;
 };
 
 // A path dependency of the root, or of another path dependency.
@@ -120,6 +120,8 @@ type ResolutionInputs = {
   locked: LockfileFormat2 | null;
   // The names an update releases from their locked versions; their locked integrity is still checked.
   released: Set<PackageName>;
+  // The value of --registry a call the errors suggest needs, null for none.
+  registry: string | null;
 };
 
 type ReleaseAgeLift = {
@@ -129,9 +131,9 @@ type ReleaseAgeLift = {
 
 // What lets the newest versions of the released names stand in spite of the minimum release age.
 export type NeededReleaseAgeExclusions = {
-  // The entries of minimumReleaseAgeExclude, empty where nothing in the graph is too young.
+  // Those minimumReleaseAgeExclude still lacks.
   entries: SearchRoot['minimumReleaseAgeExclude'];
-  // The released names that need them, for themselves or for a package below them.
+  // The released names that need a young version, their own or one below them, also where an entry admits it already.
   releasedNames: Set<PackageName>;
 };
 
@@ -179,12 +181,12 @@ type PublishedVersionSearchConflict = VersionSearchConflict & {
   youngVersions: YoungVersions | null;
 };
 
-export type PublishedVersionSearch =
+type PublishedVersionSearch =
   | PublishedVersionSearchResolved
   | PublishedVersionSearchConflict
   | Exclude<VersionSearch, { kind: 'resolved' | 'conflict'; }>;
 
-type SearchContext = ConflictContext & {
+type SearchContext = Omit<ConflictContext, 'registry'> & {
   // The names no version of the registry may take: the project and its path dependencies.
   fixedNames: Set<PackageName>;
   released: Set<PackageName>;
@@ -192,6 +194,21 @@ type SearchContext = ConflictContext & {
   loadDocument: LoadDocument;
   // Counted down by every search made from this context, beside the bound each search has of its own.
   budget: SearchBudget;
+};
+
+// Of a search for a project, whose conflicts become errors here.
+type ProjectSearchContext = SearchContext & Pick<ConflictContext, 'registry'>;
+
+// A search of its own, so what it reads and spends changes no text about another one.
+const buildSearchContext = <TContext extends Omit<SearchContext, 'searchedDocuments' | 'budget'>>(
+  params: TContext,
+): TContext & Pick<SearchContext, 'searchedDocuments' | 'budget'> =>
+{
+  return {
+    ...params,
+    searchedDocuments: new Map(),
+    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
+  };
 };
 
 // Accepted first, then accepted with another compiler, then every state that says nothing about the proof, then refused,
@@ -542,7 +559,7 @@ const listRegistryChanges = (params: {
 // an accepted combination of the holder, each proven by a search; empty when none did. Another version of a registry
 // package counts only when changes of the project are not enough.
 const loadRangeChanges = async (
-  context: SearchContext,
+  context: ProjectSearchContext,
   holder: MissingCombination['holder'],
 ): Promise<RangeChange[]> =>
 {
@@ -611,16 +628,10 @@ const findReleaseAgeRefusal = (
   return refusal?.kind === 'too-young' ? refusal : null;
 };
 
-// The same search without the minimum release age, with documents and a budget of its own, so it changes no text about
-// the first one.
-const buildAgelessContext = (context: SearchContext): SearchContext =>
+// The same search without the minimum release age.
+const buildAgelessContext = <TContext extends SearchContext>(context: TContext): TContext =>
 {
-  return {
-    ...context,
-    young: { kind: 'take' },
-    searchedDocuments: new Map(),
-    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
-  };
+  return buildSearchContext({ ...context, young: { kind: 'take' } });
 };
 
 // For a search without the minimum release age: a name of newestFirst takes its newest version, every other one a
@@ -696,13 +707,19 @@ const loadReleaseAgeLift = async (
   return first === undefined ? null : { decisions: outcome.decisions, youngVersions: [first, ...further] };
 };
 
-// Those of the names that need an exclusion, for themselves or for a package below them.
-const findNamesNeedingExclusion = (params: {
+// Those of the names with a version in the graph that is too young by its age alone, their own or one below them. An
+// entry of minimumReleaseAgeExclude does not count, so none that an earlier call wrote keeps a name at its lock.
+const findNamesNeedingYoungVersion = (params: {
+  context: CandidateContext;
   decisions: Map<PackageName, Decision>;
-  youngVersions: YoungVersion[];
   names: PackageName[];
 }): Set<PackageName> =>
 {
+  const youngVersions = listYoungDecisions(
+    { ...params.context, root: { ...params.context.root, minimumReleaseAgeExclude: [] } },
+    params.decisions,
+  );
+
   return new Set(params.names.filter((name) =>
   {
     const reachedNames = collectReachableNames({
@@ -713,7 +730,7 @@ const findNamesNeedingExclusion = (params: {
       },
     });
 
-    return params.youngVersions.some((young) => reachedNames.has(young.name));
+    return youngVersions.some((young) => reachedNames.has(young.name));
   }));
 };
 
@@ -746,13 +763,20 @@ const loadReleaseAgeHold = async (
   return versions.length === 0 ? null : {
     versions: versions.toSorted((left, right) => compareCodeUnits(left.name, right.name)),
     youngVersions: lift.youngVersions,
-    namesNeedingExclusion: findNamesNeedingExclusion({ ...lift, names: versions.map(({ name }) => name) }),
+    namesNeedingYoungVersion: findNamesNeedingYoungVersion({
+      context: context,
+      decisions: lift.decisions,
+      names: versions.map(({ name }) => name),
+    }),
   };
 };
 
 // A waiver of the combinations helps only where a graph stands without them, so ranges that leave none by themselves
 // are the conflict to name.
-const loadConflictError = async (context: SearchContext, causes: SearchConflictCauses): Promise<BellError> =>
+const loadConflictError = async (
+  context: ProjectSearchContext,
+  causes: SearchConflictCauses,
+): Promise<BellError> =>
 {
   const [firstCombinationCause, ...furtherCombinationCauses] = listCombinationCauses(causes);
   const lift = await loadReleaseAgeLift(context, new Set());
@@ -763,12 +787,7 @@ const loadConflictError = async (context: SearchContext, causes: SearchConflictC
     return buildRangeOnlyConflictError({ context: context, causes: causes, youngVersions: youngVersions });
   }
 
-  // Documents of its own, so what this search reads beyond the first one changes no text about the first one.
-  const unboundContext: SearchContext = {
-    ...context,
-    searchedDocuments: new Map(),
-    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
-  };
+  const unboundContext = buildSearchContext(context);
   const unboundOutcome = await searchGraph(unboundContext, unbindCandidates);
 
   switch (unboundOutcome.kind)
@@ -784,7 +803,7 @@ const loadConflictError = async (context: SearchContext, causes: SearchConflictC
     case 'gave-up':
     {
       // One budget for all of them, because the registry sets how many combinations there are to search around.
-      const changesContext: SearchContext = { ...context, budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT } };
+      const changesContext: ProjectSearchContext = { ...context, budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT } };
 
       return buildCombinationConflictError({
         context: context,
@@ -799,7 +818,7 @@ const loadConflictError = async (context: SearchContext, causes: SearchConflictC
 };
 
 const loadUnresolvedError = async (
-  context: SearchContext,
+  context: ProjectSearchContext,
   outcome: Exclude<SearchOutcome<Decision, BellError>, { kind: 'resolved'; }>,
 ): Promise<BellError> =>
 {
@@ -984,15 +1003,6 @@ const buildResolvedLockfile = (params: {
   return lockfile;
 };
 
-const buildSearchContext = (params: Omit<SearchContext, 'searchedDocuments' | 'budget'>): SearchContext =>
-{
-  return {
-    ...params,
-    searchedDocuments: new Map(),
-    budget: { versionTriesLeft: VERSION_TRY_MAX_COUNT },
-  };
-};
-
 const searchVersions = async (context: SearchContext): Promise<VersionSearch> =>
 {
   const outcome = await searchGraph(context, keepCandidates);
@@ -1059,7 +1069,7 @@ export const searchPublishedVersions = async (params: {
   }
 };
 
-const buildProjectContext = (params: ResolutionInputs, fixed: FixedGraph): SearchContext =>
+const buildProjectContext = (params: ResolutionInputs, fixed: FixedGraph): ProjectSearchContext =>
 {
   return buildSearchContext({
     root: params.root,
@@ -1073,6 +1083,7 @@ const buildProjectContext = (params: ResolutionInputs, fixed: FixedGraph): Searc
     fixedPaths: fixed.paths,
     requirements: fixed.requirements,
     loadDocument: params.loadDocument,
+    registry: params.registry,
   });
 };
 
@@ -1096,10 +1107,9 @@ export const loadNeededReleaseAgeExclusions = async (
   {
     case 'resolved':
     {
-      const youngVersions = listYoungDecisions(context, outcome.decisions);
-      const releasedNames = findNamesNeedingExclusion({
+      const releasedNames = findNamesNeedingYoungVersion({
+        context: context,
         decisions: outcome.decisions,
-        youngVersions: youngVersions,
         names: [...params.released],
       });
 
@@ -1112,7 +1122,9 @@ export const loadNeededReleaseAgeExclusions = async (
       return {
         success: true,
         value: {
-          entries: buildReleaseAgeExclusions(youngVersions.map((young) => young.name)),
+          entries: buildReleaseAgeExclusions(
+            listYoungDecisions(context, outcome.decisions).map((young) => young.name),
+          ),
           releasedNames: releasedNames,
         },
       };

@@ -54,6 +54,8 @@ export const SPEC_CONTAINER_HOST: CommandContext['host'] = {
   user: { userId: 501, groupId: 20 },
 };
 
+export const SPEC_INTEL_MAC_HOST: CommandContext['host'] = { ...SPEC_CONTAINER_HOST, arch: 'x64' };
+
 // A Mac with Apple silicon that also runs the compiler of a Mac itself.
 export const SPEC_MAC_HOST: CommandContext['host'] = {
   ...SPEC_CONTAINER_HOST,

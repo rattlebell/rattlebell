@@ -1,3 +1,5 @@
+import { dockerRunFailedExitCodes } from './faults.ts';
+
 // The port of the container the launcher answers bell on, which no program in the container can listen on itself.
 export const LAUNCHER_PORT = 49152;
 
@@ -17,7 +19,7 @@ ANSWER_GRACE_SECONDS = 1
 BELL_GRACE_SECONDS = 5
 
 # Docker ends with them itself where it starts no container or no launcher in it.
-DOCKER_STATUSES = (125, 126, 127)
+DOCKER_STATUSES = (${dockerRunFailedExitCodes.join(', ')})
 
 has_answered = threading.Event()
 

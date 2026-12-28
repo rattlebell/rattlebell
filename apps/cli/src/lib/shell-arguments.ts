@@ -1,3 +1,7 @@
+import type { CommandCatalogue, CommandName, globalCommandOptions } from '@rattlebell/contract/commands';
+
+import type { CommandOptionValues } from '../command.ts';
+
 // `^` and `~` are plain inside a word, but `~` expands at its start, so a word starts with neither.
 const SHELL_SAFE_ARGUMENT_EXPRESSION = /^[\w@%+=:,./-][\w@%+=:,./^~-]*$/u;
 
@@ -19,9 +23,18 @@ export const quoteShellArgument = (argument: string): string =>
   return quotePosixShellText(argument);
 };
 
+// The option values of each command, and those every command takes.
+type AnyOptionValues = CommandOptionValues<CommandCatalogue[CommandName]['options'] | typeof globalCommandOptions>;
+
+type KeyOfEach<TUnion> = TUnion extends unknown ? keyof TUnion : never;
+
+type ValueOfEach<TUnion, TKey extends PropertyKey> = TUnion extends Record<TKey, infer TValue> ? TValue : never;
+
 // The options of a call bell suggests, by their long names without the dashes. A call that lacks one holds null for an
 // option with a value, and false for one without.
-export type CallOptions = Record<string, string | boolean | null>;
+export type CallOptions = {
+  [TName in KeyOfEach<AnyOptionValues>]?: ValueOfEach<AnyOptionValues, TName>;
+};
 
 export const listOptionWords = (options: CallOptions): string[] =>
 {

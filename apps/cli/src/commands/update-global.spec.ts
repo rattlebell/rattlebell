@@ -30,6 +30,8 @@ import {
   buildSpecContentAboveIo,
   listSpecFileRequests,
   setUpSpecPublishedPackage,
+  SPEC_YANK,
+  SPEC_YOUNG_FIELDS,
 } from '../testing/published-programs.ts';
 import { updateGlobalCommand } from './update-global.ts';
 
@@ -41,10 +43,6 @@ const candidateFile = buildSpecVersionFile('http', '2.0.0-rc.1');
 const releaseFile = buildSpecVersionFile('http', '2.0.0');
 
 const candidateVersion = { version: '2.0.0-rc.1', platform: buildSpecProgramPlatform([candidateFile]) };
-
-const yank = { yankedAt: '2025-12-31T00:00:00.000Z', message: 'It leaks.' };
-
-const youngFields = { publishedAt: '2025-12-31T21:00:00.000Z' };
 
 type SpecUpdate = UpdateGlobalResult['packages'][number];
 
@@ -148,7 +146,7 @@ describe('bell update -g', () =>
       title: 'down to an older release once it is yanked',
       newContent: {
         files: [httpFile],
-        otherVersions: [{ ...candidateVersion, yank: yank }],
+        otherVersions: [{ ...candidateVersion, yank: SPEC_YANK }],
       },
       version: '1.2.0',
     },
@@ -178,7 +176,7 @@ describe('bell update -g', () =>
     getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http@2.0.0-rc.1' }));
     published.republish({
       files: [candidateFile],
-      versionFields: { ...candidateVersion, yank: yank },
+      versionFields: { ...candidateVersion, yank: SPEC_YANK },
       otherVersions: [{ version: '2.0.0-rc.2' }],
     });
 
@@ -485,7 +483,7 @@ describe('bell update -g', () =>
       return {
         files: [httpFile, newHttpFile],
         programs: [httpFile.program],
-        versionFields: youngFields,
+        versionFields: SPEC_YOUNG_FIELDS,
         otherVersions: [oldVersion, ...newerVersions],
       };
     };
@@ -496,7 +494,7 @@ describe('bell update -g', () =>
 
     expect(await updateOnly(published.context, { yes: false })).toMatchObject(kept);
 
-    published.republish(buildContent([{ ...newVersion, ...youngFields }]));
+    published.republish(buildContent([{ ...newVersion, ...SPEC_YOUNG_FIELDS }]));
 
     expect(await updateOnly(published.context)).toMatchObject(kept);
 
@@ -519,21 +517,21 @@ describe('bell update -g', () =>
   ])('moves a package $title', async ({ otherVersions, update }) =>
   {
     const content = { files: [httpFile, migrateFile], programs: [httpFile.program], otherVersions: otherVersions };
-    const published = await setUpSpecPublishedPackage({ ...content, versionFields: youngFields });
+    const published = await setUpSpecPublishedPackage({ ...content, versionFields: SPEC_YOUNG_FIELDS });
 
     getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', allowYoung: true }));
-    published.republish({ ...content, versionFields: { ...youngFields, yank: yank } });
+    published.republish({ ...content, versionFields: { ...SPEC_YOUNG_FIELDS, yank: SPEC_YANK } });
 
     expect(await updateOnly(published.context)).toMatchObject(update);
   });
 
   it('keeps the young package below a kept version, and takes no other young one', async () =>
   {
-    const keptIo = { version: '1.0.0', ...youngFields };
+    const keptIo = { version: '1.0.0', ...SPEC_YOUNG_FIELDS };
     const published = await setUpSpecPublishedPackage(buildSpecContentAboveIo(httpFile, [keptIo]));
 
     getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', allowYoung: true }));
-    published.republish(buildSpecContentAboveIo(httpFile, [keptIo, { version: '1.1.0', ...youngFields }]));
+    published.republish(buildSpecContentAboveIo(httpFile, [keptIo, { version: '1.1.0', ...SPEC_YOUNG_FIELDS }]));
 
     expect(await updateOnly(published.context, { yes: false })).toMatchObject({ outcome: 'unchanged' });
   });
@@ -545,8 +543,8 @@ describe('bell update -g', () =>
     getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     published.republish({
       files: [],
-      versionFields: { yank: yank },
-      otherVersions: [{ version: '1.3.0', ...youngFields }],
+      versionFields: { yank: SPEC_YANK },
+      otherVersions: [{ version: '1.3.0', ...SPEC_YOUNG_FIELDS }],
     });
 
     const error = getFailure(await updateOnly(published.context));

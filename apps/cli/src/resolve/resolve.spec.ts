@@ -145,9 +145,11 @@ const resolveWith = (params: {
   released?: string[];
   // Left out for a command that waits for the age.
   young?: YoungVersionRule;
+  registry?: string;
 }): Promise<BellResult<Resolution>> =>
 {
   return resolveDependencies({
+    registry: params.registry ?? null,
     root: params.root,
     compiler: params.compiler ?? null,
     locals: buildLocals(params.locals ?? {}),
@@ -312,6 +314,7 @@ describe('resolveDependencies', () =>
       young: { kind: 'wait' },
       locked: null,
       released: new Set(),
+      registry: null,
     });
 
     expect(findResolvedPackage(result, 'alpha')).toMatchObject({ version: '1.2.0' });
@@ -1203,6 +1206,19 @@ describe('resolveDependencies with platform checks', () =>
     expect(error.message).toContain('bell add file_path@^1.0.0 --unsafe.');
   });
 
+  it('keeps the registry of the call in the waiver command', async () =>
+  {
+    const error = getSpecError(
+      await resolveWith({
+        root: buildManifest({ dependencies: { file_path: '^1.0.0' } }),
+        documents: [buildPackageDocument('file_path', [{ version: '1.0.0', platform: 'pending' }])],
+        registry: 'https://r.test',
+      }),
+    );
+
+    expect(error.message).toContain('bell add --registry https://r.test file_path@^1.0.0 --unsafe.');
+  });
+
   it('answers version-not-accepted naming every range and the range of the root in the waiver command when several requirements stand', async () =>
   {
     const error = getSpecError(
@@ -1672,11 +1688,11 @@ describe('resolveDependencies with proved versions the minimum release age holds
     expect(resolution.releaseAgeHold).toMatchObject({
       versions: [{ name: 'file_path', version: '1.1.0' }],
       youngVersions: [{ name: 'text', version: '1.1.0' }],
-      namesNeedingExclusion: new Set(['file_path']),
+      namesNeedingYoungVersion: new Set(['file_path']),
     });
   });
 
-  it('says that a held version needs no exclusion where only a young package beside it keeps it out', async () =>
+  it('says that a held version needs no young one where only a young package beside it keeps it out', async () =>
   {
     const resolution = getSpecValue(
       await resolveWith({
@@ -1696,7 +1712,7 @@ describe('resolveDependencies with proved versions the minimum release age holds
     expect(resolution.releaseAgeHold).toMatchObject({
       versions: [{ name: 'text', version: '1.1.0' }],
       youngVersions: [{ name: 'http', version: '1.1.0' }],
-      namesNeedingExclusion: new Set(),
+      namesNeedingYoungVersion: new Set(),
     });
   });
 
@@ -1758,6 +1774,7 @@ describe('loadNeededReleaseAgeExclusions', () =>
   }): Promise<BellResult<NeededReleaseAgeExclusions>> =>
   {
     return await loadNeededReleaseAgeExclusions({
+      registry: null,
       root: params.root,
       compiler: null,
       locals: {},
@@ -1817,6 +1834,21 @@ describe('loadNeededReleaseAgeExclusions', () =>
     );
 
     expect(needed).toEqual({ entries: example.entries, releasedNames: new Set([example.name]) });
+  });
+
+  it('releases a package whose young version below it has its entry already, and names no entry', async () =>
+  {
+    const root = buildManifest({ dependencies: { acme__tls: '^1.0.0' } });
+    const needed = getSpecValue(
+      await loadExclusions({
+        root: { ...root, minimumReleaseAgeExclude: [packageNameSchema.parse('acme__bytes')] },
+        documents: [tlsDocument, bytesDocument],
+        locked: buildLockfile({ acme__tls: { version: '1.0.0' } }),
+        released: ['acme__tls'],
+      }),
+    );
+
+    expect(needed).toEqual({ entries: [], releasedNames: new Set(['acme__tls']) });
   });
 
   it('names nothing where the newest version is old enough, and releases no lock for it', async () =>

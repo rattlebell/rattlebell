@@ -6,11 +6,12 @@ import type { BellError } from '@rattlebell/contract/errors';
 import type { CompilerCommandText } from '../host.ts';
 
 import {
+  buildImageMissingError,
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
   findIllegalInstructionError,
   findUnansweredRunError,
-  imageProbeOutcomeToError,
+  imageProbeOutcomeToState,
   isExecFormatErrorLine,
   isForcedClientExitLine,
 } from './faults.ts';
@@ -74,31 +75,42 @@ describe('dockerProbeOutcomeToError', () =>
   });
 });
 
-describe('imageProbeOutcomeToError', () =>
+describe('imageProbeOutcomeToState', () =>
 {
-  it('sends a person without the image to the build that downloads it, then to the whole call', () =>
+  it.each([
+    { exitCode: 0, kind: 'present' },
+    { exitCode: 1, kind: 'missing' },
+  ])('answers $kind for the exit code $exitCode', (testCase) =>
   {
-    expect(imageProbeOutcomeToError({
-      outcome: { kind: 'exited', exitCode: 1 },
-      commandText: 'bell run --release serve',
+    expect(imageProbeOutcomeToState({
+      outcome: { kind: 'exited', exitCode: testCase.exitCode },
+      commandText: 'bell run serve',
       platform: 'darwin',
-    })).toEqual({
-      code: 'docker-run-failed',
-      message:
-        'The Docker image the Rattle compiler runs in is not on this machine, and `bell run --release serve` downloads nothing.',
-      fix: 'Run `bell build`, which downloads the image, then run `bell run --release serve` again.',
-    });
+    })).toEqual({ kind: testCase.kind });
   });
 
   it('says nothing of the image where Docker gave no answer', () =>
   {
-    expect(imageProbeOutcomeToError({
+    expect(imageProbeOutcomeToState({
       outcome: { kind: 'timed-out', exitCode: null },
       commandText: 'bell run serve',
       platform: 'darwin',
     })).toMatchObject({
-      code: 'docker-not-running',
-      message: '`docker image inspect` was stopped by its timeout',
+      kind: 'unavailable',
+      error: { code: 'docker-not-running', message: '`docker image inspect` was stopped by its timeout' },
+    });
+  });
+});
+
+describe('buildImageMissingError', () =>
+{
+  it('sends a person to the build that downloads the image, then to the whole call', () =>
+  {
+    expect(buildImageMissingError('bell run --release serve')).toEqual({
+      code: 'docker-run-failed',
+      message:
+        'The Docker image the Rattle compiler runs in is not on this machine, and `bell run --release serve` downloads nothing.',
+      fix: 'Run `bell build`, which downloads the image, then run `bell run --release serve` again.',
     });
   });
 });

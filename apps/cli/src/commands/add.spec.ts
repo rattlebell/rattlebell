@@ -34,6 +34,7 @@ import {
   specDeprecation,
   specOtherCompiler,
 } from '../testing/package-documents.ts';
+import { runSpecAdd } from '../testing/project-adds.ts';
 import { addCommand } from './add.ts';
 
 vi.mock('../resolve/resolve.ts', async () =>
@@ -49,10 +50,7 @@ const runAdd = (
   isUnsafe = false,
 ): Promise<BellResult<AddResult>> =>
 {
-  return addCommand.run(
-    { options: { 'allow-young': false, 'unsafe': isUnsafe, 'allow-failed-proof': false }, positionals: positionals },
-    buildSpecCommandContext(env),
-  );
+  return runSpecAdd({ context: buildSpecCommandContext(env), positionals: positionals, isUnsafe: isUnsafe });
 };
 
 const detailLoadError: BellError = {
@@ -311,7 +309,8 @@ Links       2 already in place in .rattlebell/crates
 
 const FAILURE_TEXT = `@acme/file_path 1.4.0 is refused, with 1 unproved goal:
   src/lib.rt:12:5 in sum_positive: postcondition might not hold`;
-const RETRY_COMMAND = 'bell add @acme/file_path@1.4.0 --allow-failed-proof';
+const RETRY_COMMAND = 'bell add --registry https://r.test @acme/file_path@1.4.0 --allow-failed-proof';
+const UNSAFE_COMMAND_TEXT = '`bell add --registry https://r.test @acme/file_path@1.4.0 --unsafe`';
 
 const publishFilePath = (platform: SpecPlatform): void =>
 {
@@ -441,7 +440,7 @@ To build with @acme/file_path 1.4.0 although its proof failed, type its name, \`
         code: 'confirmation-required',
         message:
           'The project changed while the command ran: rattlebell.json holds another pin. The proof that failed may differ now, so the command wrote neither rattlebell.json nor rattlebell.lock.',
-        fix: 'Run `bell add @acme/file_path@1.4.0 --allow-failed-proof` again and answer its question anew.',
+        fix: `Run \`${RETRY_COMMAND}\` again and answer its question anew.`,
       },
     });
     expect(specWorld.savedManifests).toEqual([]);
@@ -541,16 +540,12 @@ To build with @acme/file_path 1.4.0 although its proof failed, type its name, \`
   });
 
   it.each<{ title: string; platform: SpecPlatform; command: string; }>([
-    { title: 'accepted', platform: 'accepted', command: '`bell add @acme/file_path@1.4.0`' },
-    { title: 'pending', platform: 'pending', command: '`bell add @acme/file_path@1.4.0 --unsafe`' },
-    { title: 'undecided', platform: 'undecided', command: '`bell add @acme/file_path@1.4.0 --unsafe`' },
-    { title: 'uncheckable', platform: 'uncheckable', command: '`bell add @acme/file_path@1.4.0 --unsafe`' },
-    { title: 'not checked', platform: 'not-checked', command: '`bell add @acme/file_path@1.4.0 --unsafe`' },
-    {
-      title: 'accepted elsewhere',
-      platform: specAcceptedElsewhere,
-      command: '`bell add @acme/file_path@1.4.0 --unsafe`',
-    },
+    { title: 'accepted', platform: 'accepted', command: '`bell add --registry https://r.test @acme/file_path@1.4.0`' },
+    { title: 'pending', platform: 'pending', command: UNSAFE_COMMAND_TEXT },
+    { title: 'undecided', platform: 'undecided', command: UNSAFE_COMMAND_TEXT },
+    { title: 'uncheckable', platform: 'uncheckable', command: UNSAFE_COMMAND_TEXT },
+    { title: 'not checked', platform: 'not-checked', command: UNSAFE_COMMAND_TEXT },
+    { title: 'accepted elsewhere', platform: specAcceptedElsewhere, command: UNSAFE_COMMAND_TEXT },
   ])('names the command for a version that is $title', async ({ platform, command }) =>
   {
     publishFilePath(platform);

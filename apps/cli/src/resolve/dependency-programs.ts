@@ -143,7 +143,8 @@ const buildNoDependencyError = (params: {
 {
   const wantedText = formatPackageDisplayName(params.packageName);
   const addCall = formatAddCommand({
-    options: { registry: params.call.registry },
+    options: {},
+    registry: params.call.registry,
     packages: [{ name: params.packageName, range: null }],
     list: 'dependencies',
   });
