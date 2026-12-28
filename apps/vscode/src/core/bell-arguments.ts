@@ -1,25 +1,10 @@
-import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
-
-type BellCommandInstall = {
-  kind: 'install';
-};
-
-type BellCommandAdd = {
-  kind: 'add';
-  // As the user typed it, such as @acme/http or acme__http@^1.0.0.
-  packageText: string;
-};
-
-type BellCommandOutdated = {
-  kind: 'outdated';
-};
-
-export type BellCommand = BellCommandInstall | BellCommandAdd | BellCommandOutdated;
+import type { BellCommand } from './bell-command.ts';
 
 // The arguments of one start of bell, each passed as it is and never through a shell.
 export const buildBellArguments = (command: BellCommand, registryOrigin: string): string[] =>
 {
-  const registryArguments = registryOrigin === DEFAULT_REGISTRY_URL ? [] : ['--registry', registryOrigin];
+  // Always named, since bell asks the registry of RATTLEBELL_REGISTRY where no option names one.
+  const registryArguments = ['--registry', registryOrigin];
 
   switch (command.kind)
   {

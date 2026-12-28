@@ -2,13 +2,10 @@ import type { ExtensionContext, TextDocument } from 'vscode';
 
 import { commands, window, workspace } from 'vscode';
 
-import type { BellCommand } from './core/bell-arguments.ts';
 import type { ManifestFeatures } from './editor/manifest-features.ts';
 
+import { bellCommandKinds } from './core/bell-command.ts';
 import { isManifestDocument } from './editor/manifest-document.ts';
-
-// Each is the command rattlebell.<kind> of package.json.
-const commandKinds: BellCommand['kind'][] = ['install', 'add', 'outdated'];
 
 export const activate = (context: ExtensionContext): void =>
 {
@@ -63,7 +60,7 @@ export const activate = (context: ExtensionContext): void =>
     }
   };
 
-  for (const kind of commandKinds)
+  for (const kind of bellCommandKinds)
   {
     context.subscriptions.push(commands.registerCommand(`rattlebell.${kind}`, async () =>
     {

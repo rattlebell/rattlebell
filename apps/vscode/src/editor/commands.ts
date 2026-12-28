@@ -4,9 +4,11 @@ import { dirname, sep } from 'node:path';
 
 import { ProcessExecution, Task, TaskRevealKind, tasks, TaskScope, Uri, window, workspace } from 'vscode';
 
-import type { BellCommand } from '../core/bell-arguments.ts';
+import type { BellCommand, BellCommandKind } from '../core/bell-command.ts';
 
-import { buildBellArguments } from '../core/bell-arguments.ts';
+import { planBellStart } from '../core/bell-start.ts';
+import { isFolderWithin } from '../core/folder-paths.ts';
+import { settingNames } from '../core/setting-names.ts';
 import { isManifestDocument } from './manifest-document.ts';
 import { readExtensionSettings, REGISTRY_ADDRESS_TEXT } from './settings.ts';
 
@@ -15,8 +17,8 @@ const listLocalFolders = (): WorkspaceFolder[] =>
   return (workspace.workspaceFolders ?? []).filter((folder) => folder.uri.scheme === 'file');
 };
 
-// undefined once the user picks none.
-const pickLocalFolder = async (folders: WorkspaceFolder[]): Promise<string | undefined> =>
+// null once the user picks none.
+const pickLocalFolder = async (folders: WorkspaceFolder[]): Promise<string | null> =>
 {
   const items = folders.map((folder) =>
   {
@@ -24,7 +26,7 @@ const pickLocalFolder = async (folders: WorkspaceFolder[]): Promise<string | und
   });
   const picked = await window.showQuickPick(items, { placeHolder: 'The folder in which bell starts' });
 
-  return picked?.folderPath;
+  return picked?.folderPath ?? null;
 };
 
 const findActiveFolder = (): string | null =>
@@ -41,27 +43,21 @@ const findActiveFolder = (): string | null =>
   return counts ? dirname(document.uri.fsPath) : null;
 };
 
-const isFolderWithin = (folderPath: string, outerPath: string): boolean =>
-{
-  // The root of a drive ends in the separator already.
-  return folderPath === outerPath || folderPath.startsWith(outerPath.endsWith(sep) ? outerPath : `${outerPath}${sep}`);
-};
-
 // bell reads the project above its folder from the disk. false once a file did not save.
 const saveManifestsAbove = async (folderPath: string): Promise<boolean> =>
 {
   const unsaved = workspace.textDocuments.filter((document) =>
   {
     return document.isDirty && isManifestDocument(document)
-      && isFolderWithin(folderPath, dirname(document.uri.fsPath));
+      && isFolderWithin({ folderPath: folderPath, outerPath: dirname(document.uri.fsPath), separator: sep });
   });
   const saved = await Promise.all(unsaved.map((document) => document.save()));
 
   return !saved.includes(false);
 };
 
-// undefined once the user cancels.
-const askBellCommand = async (kind: BellCommand['kind']): Promise<BellCommand | undefined> =>
+// null once the user cancels.
+const askBellCommand = async (kind: BellCommandKind): Promise<BellCommand | null> =>
 {
   switch (kind)
   {
@@ -76,12 +72,12 @@ const askBellCommand = async (kind: BellCommand['kind']): Promise<BellCommand | 
         validateInput: (value) => value.trim() === '' ? 'Name a package.' : null,
       });
 
-      return text === undefined ? undefined : { kind: kind, packageText: text.trim() };
+      return text === undefined ? null : { kind: kind, packageText: text.trim() };
     }
   }
 };
 
-export const runBellCommand = async (kind: BellCommand['kind']): Promise<void> =>
+export const runBellCommand = async (kind: BellCommandKind): Promise<void> =>
 {
   // The enablement of package.json holds for the user alone: another extension can call the command.
   if (!workspace.isTrusted)
@@ -102,7 +98,9 @@ export const runBellCommand = async (kind: BellCommand['kind']): Promise<void> =
 
   if (settings.bellPath === '')
   {
-    void window.showErrorMessage('The setting rattlebell.bellPath names no program. It takes bell, or the path of it.');
+    void window.showErrorMessage(
+      `The setting ${settingNames.bellPath} names no program. It takes bell, or the path of it.`,
+    );
 
     return;
   }
@@ -119,24 +117,27 @@ export const runBellCommand = async (kind: BellCommand['kind']): Promise<void> =
   }
 
   const folderPath = activeFolder
-    ?? (otherFolders.length === 0 ? firstFolder?.uri.fsPath : await pickLocalFolder(localFolders));
+    ?? (otherFolders.length === 0 ? firstFolder?.uri.fsPath ?? null : await pickLocalFolder(localFolders));
 
-  if (folderPath === undefined)
+  if (folderPath === null)
   {
     return;
   }
 
   const command = await askBellCommand(kind);
 
-  if (command === undefined)
+  if (command === null)
   {
     return;
   }
 
-  const bellArguments = buildBellArguments(command, settings.registryOrigin);
+  const start = planBellStart({
+    command: command,
+    registryOrigin: settings.registryOrigin,
+    folderPath: folderPath,
+  });
 
-  // VS Code replaces a variable such as ${command:id} in a task, and has no way to escape one.
-  if ([folderPath, ...bellArguments].some((text) => text.includes('${')))
+  if (start.kind === 'holds-variable')
   {
     void window.showErrorMessage('rattlebell starts bell with no folder and no package that holds the characters ${.');
 
@@ -151,11 +152,12 @@ export const runBellCommand = async (kind: BellCommand['kind']): Promise<void> =
   }
 
   const task = new Task(
-    { type: 'process' },
+    // contributes.taskDefinitions declares no such type: it would offer one in tasks.json that nothing answers for.
+    start.definition,
     workspace.getWorkspaceFolder(Uri.file(folderPath)) ?? TaskScope.Workspace,
     `bell ${kind}`,
     'rattlebell',
-    new ProcessExecution(settings.bellPath, bellArguments, { cwd: folderPath }),
+    new ProcessExecution(settings.bellPath, start.definition.arguments, { cwd: start.definition.folderPath }),
   );
 
   task.presentationOptions = { reveal: TaskRevealKind.Always, close: false };

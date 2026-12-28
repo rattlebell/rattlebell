@@ -1,9 +1,11 @@
-import type { TextDocument } from 'vscode';
+import type { DocumentFilter, TextDocument } from 'vscode';
 
 import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest-file-name';
+import { languages } from 'vscode';
 
-// The entry of the extension imports this file before it loads the features, so it imports no schema.
+export const manifestSelector: DocumentFilter = { scheme: 'file', pattern: `**/${MANIFEST_FILE_NAME}` };
+
 export const isManifestDocument = (document: TextDocument): boolean =>
 {
-  return document.uri.scheme === 'file' && document.uri.path.endsWith(`/${MANIFEST_FILE_NAME}`);
+  return languages.match(manifestSelector, document) > 0;
 };

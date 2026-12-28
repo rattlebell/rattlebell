@@ -1,15 +1,15 @@
-import type { DocumentFilter, Memento } from 'vscode';
+import type { Memento } from 'vscode';
 
 import { createDeadlineFetch } from '@rattlebell/contract/deadline-fetch';
-import { MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest-file-name';
 import { CodeActionKind, Disposable, languages, window } from 'vscode';
 
-import type { BellCommand } from '../core/bell-arguments.ts';
+import type { BellCommandKind } from '../core/bell-command.ts';
 
 import { createRegistryLookups } from '../registry/package-lookup.ts';
 import { runBellCommand } from './commands.ts';
 import { createCompletionProvider } from './completion.ts';
 import { createHoverProvider } from './hover.ts';
+import { manifestSelector } from './manifest-document.ts';
 import { startMarks } from './marks.ts';
 import { createQuickFixProvider } from './quick-fix.ts';
 import { startRattleRecommendation } from './rattle-recommendation.ts';
@@ -17,10 +17,8 @@ import { readExtensionSettings, warnAboutRegistryAddress, watchRegistrySettings 
 
 const REGISTRY_DEADLINE_MS = 10_000;
 
-const manifestSelector: DocumentFilter = { scheme: 'file', pattern: `**/${MANIFEST_FILE_NAME}` };
-
 export type ManifestFeatures = {
-  runCommand: (kind: BellCommand['kind']) => Promise<void>;
+  runCommand: (kind: BellCommandKind) => Promise<void>;
   dispose: () => void;
 };
 
