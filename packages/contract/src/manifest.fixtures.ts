@@ -1,4 +1,9 @@
-import { SPEC_ANTHROPIC_COMMIT, SPEC_FOUNDATION_COMMIT, SPEC_FOUNDATION_VERSION } from './compilers.fixtures.ts';
+import {
+  SPEC_ANTHROPIC_COMMIT,
+  SPEC_FOUNDATION_COMMIT,
+  SPEC_FOUNDATION_VERSION,
+  SPEC_PIN,
+} from './compilers.fixtures.ts';
 
 // The texts of each rule run through the schema that owns the rule, in its own spec, and through the JSON Schema of the
 // manifest, in manifest-json-schema.spec.ts, so a new text tests both.
@@ -9,8 +14,6 @@ export const specManifestFields = {
   description: 'A demo package.',
   license: 'MIT',
 };
-
-export const SPEC_COMPILER_PIN = `rattle-foundation@${SPEC_FOUNDATION_VERSION}`;
 
 export const packageNameTexts = {
   accepted: [
@@ -61,12 +64,12 @@ export const rangeTexts = {
 };
 
 export const compilerPinTexts = {
-  accepted: [SPEC_COMPILER_PIN],
+  accepted: [SPEC_PIN],
   refused: [
     { text: SPEC_ANTHROPIC_COMMIT, fault: 'is a commit alone, the form bell read before version 0.9.0' },
     { text: SPEC_FOUNDATION_VERSION, fault: 'is not a distribution and a version joined by @' },
     {
-      text: `${SPEC_COMPILER_PIN}@${SPEC_FOUNDATION_COMMIT}`,
+      text: `${SPEC_PIN}@${SPEC_FOUNDATION_COMMIT}`,
       fault: 'is not a distribution and a version joined by @',
     },
     { text: '', fault: 'is not a distribution and a version joined by @' },

@@ -6,6 +6,7 @@ import {
   SPEC_ANTHROPIC_COMMIT,
   SPEC_FOUNDATION_COMMIT,
   SPEC_FOUNDATION_VERSION,
+  SPEC_PIN,
 } from './compilers.fixtures.ts';
 import {
   COMPILER_PIN_FIX,
@@ -13,7 +14,6 @@ import {
   compilerIdentitySchema,
   compilerKeySchema,
   compilerKeyToIdentity,
-  compilerPinSchema,
   compilerPinToRelease,
   compilerTargetSchema,
   formatCompilerKey,
@@ -24,7 +24,7 @@ import {
   parseCompilerPin,
   sortCompilersNewestFirst,
 } from './compilers.ts';
-import { compilerPinTexts, SPEC_COMPILER_PIN } from './manifest.fixtures.ts';
+import { compilerPinTexts } from './manifest.fixtures.ts';
 
 const FOUNDATION_KEY = `rattle-foundation@${SPEC_FOUNDATION_VERSION}@${SPEC_FOUNDATION_COMMIT}@x86_64-linux`;
 const ANTHROPIC_KEY = `anthropic@${SPEC_ANTHROPIC_COMMIT}@x86_64-linux`;
@@ -137,10 +137,10 @@ describe('the pin of a compiler', () =>
 {
   it('gives a release, and the release gives the pin back', () =>
   {
-    const release = compilerPinToRelease(compilerPinSchema.parse(SPEC_COMPILER_PIN));
+    const release = compilerPinToRelease(SPEC_PIN);
 
     expect(release).toEqual({ distribution: 'rattle-foundation', name: SPEC_FOUNDATION_VERSION });
-    expect(formatCompilerPin(release)).toBe(SPEC_COMPILER_PIN);
+    expect(formatCompilerPin(release)).toBe(SPEC_PIN);
   });
 
   it.each(compilerPinTexts.accepted)('is the text it was read from, for %s', (text) =>
@@ -162,7 +162,7 @@ describe('the pin of a compiler', () =>
 
   it('picks each compiler of its version, whatever the commit, and none of another distribution', () =>
   {
-    const release = compilerPinToRelease(compilerPinSchema.parse(SPEC_COMPILER_PIN));
+    const release = compilerPinToRelease(SPEC_PIN);
 
     expect(isCompilerOfRelease(buildSpecFoundationCompiler(), release)).toBe(true);
     expect(isCompilerOfRelease(buildSpecFoundationCompiler(SPEC_FOUNDATION_VERSION, 'a'.repeat(40)), release))

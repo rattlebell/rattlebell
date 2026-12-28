@@ -4,7 +4,7 @@
   "properties": {
     "name": {
       "type": "string",
-      "pattern": "^(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*|(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?=.{1,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$",
+      "pattern": "^(?![0-9])(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__)?(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*$",
       "description": "The name of the package, which is also the name of its crate. Write the crate name, such as `acme__file_path` for the package shown as `@acme/file_path`.",
       "examples": [
         "acme__file_path",
@@ -179,7 +179,7 @@
         "anyOf": [
           {
             "type": "string",
-            "pattern": "^(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*|(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?=.{1,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$"
+            "pattern": "^(?![0-9])(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__)?(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*$"
           },
           {
             "type": "string",
@@ -253,7 +253,7 @@
       "type": "object",
       "propertyNames": {
         "type": "string",
-        "pattern": "^(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*|(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?=.{1,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$"
+        "pattern": "^(?![0-9])(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__)?(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*$"
       },
       "additionalProperties": {
         "anyOf": [
@@ -300,7 +300,7 @@
       "type": "object",
       "propertyNames": {
         "type": "string",
-        "pattern": "^(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*|(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?=.{1,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$"
+        "pattern": "^(?![0-9])(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__)?(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*$"
       },
       "additionalProperties": {
         "type": "string",
@@ -318,7 +318,7 @@
       "type": "object",
       "propertyNames": {
         "type": "string",
-        "pattern": "^(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*|(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?=.{1,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$"
+        "pattern": "^(?![0-9])(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__)?(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*$"
       },
       "additionalProperties": {
         "type": "string",
@@ -336,7 +336,7 @@
       "type": "object",
       "propertyNames": {
         "type": "string",
-        "pattern": "^(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*|(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?=.{1,64}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*)$"
+        "pattern": "^(?![0-9])(?!(?:crate|self|super|extern|core|os|access|heap|global|alloc|std|arena|bump)$)(?:(?=.{1,39}__)[a-z][a-z0-9]*(?:_[a-z0-9]+)*__)?(?=.{1,64}$)[a-z0-9]+(?:_[a-z0-9]+)*$"
       },
       "additionalProperties": {
         "type": "string",

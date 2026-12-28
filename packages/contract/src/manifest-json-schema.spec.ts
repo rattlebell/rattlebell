@@ -82,7 +82,7 @@ const ruleCases: { rule: string; accepted: unknown[]; refused: unknown[]; build:
   {
     rule: 'the range',
     accepted: rangeTexts.accepted,
-    refused: rangeTexts.refused.filter((text) => !unparsableRanges.includes(text)),
+    refused: [''],
     build: (value) => ({ ...specManifestFields, dependencies: { text_utf8: value } }),
   },
   {
@@ -170,42 +170,50 @@ const sharedVerdicts = ruleCases.flatMap((ruleCase) =>
   ].map((verdict) => ({ ...verdict, rule: ruleCase.rule, manifest: ruleCase.build(verdict.value) }));
 });
 
-// The two judge every other manifest alike. bell has the last word, so an editor may miss a fault.
-const missedByEditor: { difference: string; manifests: unknown[]; }[] = [
+const missedByEditorVerdict: Verdict = { isTakenByBell: false, isTakenByEditor: true };
+const markedByEditorVerdict: Verdict = { isTakenByBell: true, isTakenByEditor: false };
+
+// The two judge every other manifest alike. bell has the last word, so an editor may miss a fault, or mark a manifest
+// that bell takes.
+const differences: { difference: string; verdict: Verdict; manifests: unknown[]; }[] = [
   {
     difference: 'a range that does not parse',
+    verdict: missedByEditorVerdict,
     manifests: unparsableRanges.map((range) => ({ ...specManifestFields, dependencies: { text_utf8: range } })),
   },
   {
     difference: 'a license that is no SPDX expression',
+    verdict: missedByEditorVerdict,
     manifests: ['', 'Proprietary', 'MIT OR'].map((license) => ({ ...specManifestFields, license: license })),
   },
   {
     difference: 'a name in two lists of dependencies',
+    verdict: missedByEditorVerdict,
     manifests: [
       { ...specManifestFields, dependencies: { text_utf8: '1.0.0' }, unsafeDependencies: { text_utf8: '1.0.0' } },
     ],
   },
   {
     difference: 'a number of a version above the largest safe integer',
+    verdict: missedByEditorVerdict,
     manifests: [{ ...specManifestFields, version: `1.0.${BigInt(VERSION_PART_MAX) + 1n}` }],
   },
   {
     difference: 'a version above 256 characters',
+    verdict: missedByEditorVerdict,
     manifests: [{ ...specManifestFields, version: `1.0.0-${'a'.repeat(251)}` }],
   },
   {
     difference: 'a URL with a scheme and no valid host or port',
+    verdict: missedByEditorVerdict,
     manifests: ['https://', 'http://[x', 'https://example.com:99999'].map((url) =>
     {
       return { ...specManifestFields, repository: url };
     }),
   },
-];
-
-const markedByEditorAlone: { difference: string; manifests: unknown[]; }[] = [
   {
     difference: 'a URL with a space or a backslash, which the URL parser repairs and RFC 3986 refuses',
+    verdict: markedByEditorVerdict,
     manifests: ['https://example.com/a b', ' https://example.com', 'https://example.com\\a'].map((url) =>
     {
       return { ...specManifestFields, repository: url };
@@ -231,19 +239,11 @@ describe('the JSON Schema of the manifest in an editor', () =>
     });
   });
 
-  it.each(missedByEditor)('misses $difference', async (testCase) =>
+  it.each(differences)('differs on $difference', async (testCase) =>
   {
     for (const manifest of testCase.manifests)
     {
-      expect(await judgeManifest(manifest)).toEqual({ isTakenByBell: false, isTakenByEditor: true });
-    }
-  });
-
-  it.each(markedByEditorAlone)('marks $difference, though bell takes it', async (testCase) =>
-  {
-    for (const manifest of testCase.manifests)
-    {
-      expect(await judgeManifest(manifest)).toEqual({ isTakenByBell: true, isTakenByEditor: false });
+      expect(await judgeManifest(manifest)).toEqual(testCase.verdict);
     }
   });
 

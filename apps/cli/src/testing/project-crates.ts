@@ -3,6 +3,7 @@ import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import type { Project } from '../lib/project.ts';
 
+import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -12,7 +13,7 @@ import { vi } from 'vitest';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadInstalledManifest, loadPathManifest, loadProject } from '../lib/project.ts';
 import { buildCrateLinkFolderPath } from '../resolve/crate-links.ts';
-import { SPEC_PIN, specLockedMacBuild, specLockedRelease } from './compiler-release.ts';
+import { specLockedMacBuild, specLockedRelease } from './compiler-release.ts';
 
 export const SPEC_INTEGRITY = integritySchema.parse(`sha256-${'A'.repeat(43)}=`);
 

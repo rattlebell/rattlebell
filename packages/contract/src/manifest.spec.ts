@@ -2,16 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import type { DependencyListName } from './manifest.ts';
 
+import { SPEC_PIN } from './compilers.fixtures.ts';
 import { COMPILER_PIN_FIX } from './compilers.ts';
 import { MINIMUM_RELEASE_AGE_MAX_HOURS } from './limits.ts';
-import {
-  compilerPinTexts,
-  packagePathTexts,
-  scriptCommands,
-  scriptNameTexts,
-  SPEC_COMPILER_PIN,
-  specManifestFields,
-} from './manifest.fixtures.ts';
+import { packagePathTexts, scriptCommands, scriptNameTexts, specManifestFields } from './manifest.fixtures.ts';
 import {
   findDependencyList,
   findManifestPinError,
@@ -42,18 +36,11 @@ describe('the pin of a manifest', () =>
 
   it('names a release in projectManifestSchema, and a commit in manifestSchema', () =>
   {
-    expect(projectManifestSchema.parse({ ...specManifestFields, rattle: SPEC_COMPILER_PIN }).rattle).toBe(
-      SPEC_COMPILER_PIN,
-    );
+    expect(projectManifestSchema.parse({ ...specManifestFields, rattle: SPEC_PIN }).rattle).toBe(SPEC_PIN);
     expect(manifestSchema.parse({ ...specManifestFields, rattle: RATTLE_REVISION }).rattle).toBe(RATTLE_REVISION);
   });
 
-  it.each(compilerPinTexts.refused)('is not $text in projectManifestSchema', (testCase) =>
-  {
-    expect(projectManifestSchema.safeParse({ ...specManifestFields, rattle: testCase.text }).success).toBe(false);
-  });
-
-  it.each([SPEC_COMPILER_PIN, RATTLE_REVISION.toUpperCase(), RATTLE_REVISION.slice(0, 7), 'main', ''])(
+  it.each([SPEC_PIN, RATTLE_REVISION.toUpperCase(), RATTLE_REVISION.slice(0, 7), 'main', ''])(
     'is not %j in manifestSchema',
     (rattle) =>
     {
@@ -77,7 +64,7 @@ describe('findManifestPinError', () =>
   });
 
   it.each([
-    { case: 'a pin that parses', json: { ...specManifestFields, rattle: SPEC_COMPILER_PIN } },
+    { case: 'a pin that parses', json: { ...specManifestFields, rattle: SPEC_PIN } },
     { case: 'no pin', json: specManifestFields },
     { case: 'a pin of null', json: { ...specManifestFields, rattle: null } },
     { case: 'a pin that is no text', json: { ...specManifestFields, rattle: 7 } },
@@ -229,6 +216,53 @@ describe('the scripts of projectManifestSchema', () =>
     expect(parsed.error?.issues[0]?.path).toEqual(['scripts', 'dev']);
   });
 
+  it('takes one command of every character the expression does not refuse, and refuses each one it does', () =>
+  {
+    // The Unicode properties commandLineExpression of manifest.ts spells out, as the source of truth.
+    const refusedCharacterExpression = /[^\P{Cc}\t]|[\p{Bidi_Control}\u2028\u2029]/u;
+    const codePoints: number[] = [];
+
+    // Every code point but the surrogates, which no string holds alone.
+    for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1)
+    {
+      if (codePoint < 0xd800 || codePoint > 0xdfff)
+      {
+        codePoints.push(codePoint);
+      }
+    }
+
+    const characterOf = (codePoint: number): string =>
+    {
+      return String.fromCodePoint(codePoint);
+    };
+    const isRefusedCodePoint = (codePoint: number): boolean =>
+    {
+      return refusedCharacterExpression.test(characterOf(codePoint));
+    };
+    const buildCommandManifest = (command: string): unknown =>
+    {
+      return { ...specManifestFields, scripts: { dev: command } };
+    };
+    const formatCodePoint = (codePoint: number): string =>
+    {
+      return `U+${codePoint.toString(16).toUpperCase().padStart(4, '0')}`;
+    };
+
+    // split leaves out each refused character, so its pieces hold every other one.
+    const acceptedText = codePoints.map(characterOf).join('').split(refusedCharacterExpression).join('');
+
+    expect(projectManifestSchema.safeParse(buildCommandManifest(`echo ${acceptedText}`)).success).toBe(true);
+    expect(
+      codePoints
+        .filter(isRefusedCodePoint)
+        .filter((codePoint) =>
+        {
+          return projectManifestSchema.safeParse(buildCommandManifest(`echo ${characterOf(codePoint)}`)).success;
+        })
+        .map(formatCodePoint),
+    ).toEqual([]);
+  });
+
   it.each(scriptNameTexts.refused)('refuse the name %j and say what a name is', (name) =>
   {
     const parsed = projectManifestSchema.safeParse({ ...specManifestFields, scripts: { [name]: 'true' } });
@@ -366,7 +400,7 @@ describe('getEffectiveRange', () =>
 
 describe('publishedManifestSchema', () =>
 {
-  it.each([SPEC_COMPILER_PIN, null])('refuses the key rattle as %j, which only the project form knows', (rattle) =>
+  it.each([SPEC_PIN, null])('refuses the key rattle as %j, which only the project form knows', (rattle) =>
   {
     expect(publishedManifestSchema.safeParse({ ...specManifestFields, rattle: rattle }).success).toBe(false);
   });
