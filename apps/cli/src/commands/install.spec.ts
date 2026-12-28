@@ -163,6 +163,17 @@ describe('each command that installs', () =>
     expect(specWorld.tarballFetches).toEqual([]);
   });
 
+  it.each(installingCommands)('$title writes neither file nor a link after a failed download', async (command) =>
+  {
+    setSpecTarballFault('json', '1.2.0', 'not-found');
+
+    expect(await command.run(buildSpecCommandContext())).toMatchObject({
+      success: false,
+      error: { code: 'not-found' },
+    });
+    expect([specWorld.savedManifests, specWorld.savedLockfiles, specWorld.savedLinks]).toEqual([[], [], []]);
+  });
+
   it.each(installingCommands)('$title writes nothing to the terminal', async (command) =>
   {
     expect(await countTerminalWrites(() => command.run(buildSpecCommandContext()))).toBe(0);
@@ -177,7 +188,7 @@ describe('installCommand', () =>
     resetSpecWorld();
   });
 
-  it('resolves a fresh project, records it, writes the lockfile, adds each tarball with its integrity, and links it', async () =>
+  it('resolves a fresh project, records it, adds each tarball with its integrity, writes the lockfile, and links it', async () =>
   {
     setUpTwoRegistryDependencies();
 
@@ -213,7 +224,7 @@ describe('installCommand', () =>
       json: getSpecStoreFolderPath('json', '1.2.0'),
       acme__file_path: getSpecStoreFolderPath('acme__file_path', '2.1.0'),
     }]);
-    expect(specWorld.writes).toEqual(['record', 'lockfile', 'package', 'package', 'links']);
+    expect(specWorld.writes).toEqual(['record', 'package', 'package', 'lockfile', 'links']);
     expect(specWorld.linkedProjectFolderPaths).toEqual([SPEC_PROJECT_FOLDER_PATH]);
   });
 
@@ -534,6 +545,7 @@ warning  Could not check 2 packages for a yank or the platform checks
       releaseAgeExclusion: {
         versions: [{ name: toSpecName('acme__file_path'), version: toSpecVersion('1.2.4'), outgrownList: null }],
         entries: ['acme__*'],
+        addCommands: [],
       },
     });
 
@@ -862,10 +874,26 @@ warning  1 version is younger than the minimum release age
 
     expect(installed).toMatchObject({
       success: true,
-      value: { lockfileChanged: false, downloaded: ['acme__file_path'] },
+      value: { lockfileChanged: true, downloaded: ['acme__file_path'] },
     });
     expect(specWorld.tarballFetches.slice(fetchCount)).toEqual(['acme__file_path@2.1.0']);
     expect(specWorld.savedLinks).toHaveLength(1);
+  });
+
+  it('answers as downloaded what it fetched before and after an edit of the project, without what the edit took out', async () =>
+  {
+    setUpTwoRegistryDependencies();
+    publishSpecPackage('yaml', ['0.3.0']);
+    specWorld.editDuringDocumentRead = () =>
+    {
+      specWorld.manifest = buildSpecManifest({ json: '^1.0.0', yaml: '^0.3.0' });
+    };
+
+    const installed = await runInstall(null);
+
+    expect(installed).toMatchObject({ success: true, value: { downloaded: ['json', 'yaml'] } });
+    expect(specWorld.tarballFetches.toSorted()).toEqual(['acme__file_path@2.1.0', 'json@1.2.0', 'yaml@0.3.0']);
+    expect(Object.keys(specWorld.savedLinks[0] ?? {})).toEqual(['json', 'yaml']);
   });
 
   it.each([

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
+
 import type { ReleaseAgeHold } from './resolve.ts';
 import type { VersionRefusalTooYoung } from './version-refusals.ts';
 
+import { overridesSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
@@ -16,89 +19,174 @@ const provedTooYoung: VersionRefusalTooYoung = {
   acceptanceRefusal: null,
 };
 
-// The versions left out, and beside them the young packages below them.
-const buildHold = (params: {
+type HoldFixture = {
+  // The versions left out, too young themselves unless old names them.
   versions: Record<string, string>;
+  // The young packages beside them.
   below?: Record<string, string>;
-}): ReleaseAgeHold =>
+  // Those of versions that are old enough.
+  old?: string[];
+  // Those of versions with nothing young in their reach.
+  unneeding?: string[];
+};
+
+const buildHold = (fixture: HoldFixture): ReleaseAgeHold =>
 {
-  const versions = Object.entries(params.versions).map(([name, version]) =>
+  const versions = Object.entries(fixture.versions).map(([name, version]) =>
   {
     return { name: packageNameSchema.parse(name), version: versionSchema.parse(version) };
   });
-  const [first, ...further] = Object.entries({ ...params.versions, ...params.below }).map(([name, version]) =>
-  {
-    return {
-      name: packageNameSchema.parse(name),
-      version: versionSchema.parse(version),
-      publishedAt: '2026-05-31T19:00:00.000Z',
-      reason: provedTooYoung,
-    };
-  });
+  const [first, ...further] = Object.entries({ ...fixture.versions, ...fixture.below })
+    .filter(([name]) => fixture.old?.includes(name) !== true)
+    .map(([name, version]) =>
+    {
+      return {
+        name: packageNameSchema.parse(name),
+        version: versionSchema.parse(version),
+        publishedAt: '2026-05-31T19:00:00.000Z',
+        reason: provedTooYoung,
+      };
+    });
 
   if (first === undefined)
   {
     throw new Error('A hold names at least one young version.');
   }
 
-  return { versions: versions, youngVersions: [first, ...further] };
+  const needingNames = versions.map(({ name }) => name).filter((name) => fixture.unneeding?.includes(name) !== true);
+
+  return { versions: versions, youngVersions: [first, ...further], namesNeedingExclusion: new Set(needingNames) };
 };
 
-const formatExclusion = (manifest: Parameters<typeof buildReleaseAgeExclusion>[0], hold: ReleaseAgeHold): string =>
+const formatExclusion = (manifest: ProjectManifest, hold: HoldFixture): string =>
 {
-  return formatReleaseAgeExclusion(buildReleaseAgeExclusion(manifest, hold));
+  return formatReleaseAgeExclusion(
+    buildReleaseAgeExclusion({ manifest: manifest, hold: buildHold(hold), registry: null }),
+  );
 };
 
 describe('buildReleaseAgeExclusion and formatReleaseAgeExclusion', () =>
 {
-  it('names bell update for a version the range of the project admits', () =>
+  it.each<{ title: string; manifest: ProjectManifest; hold: HoldFixture; calls: string; }>([
+    {
+      title: 'the declared range of a version it admits',
+      manifest: buildSpecManifest({ json: '~1.1.0' }),
+      hold: { versions: { json: '1.1.0' } },
+      calls: '`bell add --allow-young json@~1.1.0`',
+    },
+    {
+      title: 'a new range for a version outside the declared one',
+      manifest: buildSpecManifest({ json: '^0.1.0' }),
+      hold: { versions: { json: '0.2.0' } },
+      calls: '`bell add --allow-young json@^0.2.0`',
+    },
+    {
+      title: 'the flag of unsafeDependencies for a package of that list',
+      manifest: buildSpecManifest({}, { unsafeDependencies: { json: '^0.1.0' } }),
+      hold: { versions: { json: '0.2.0' } },
+      calls: '`bell add --allow-young json@^0.2.0 --unsafe`',
+    },
+    {
+      title: 'one call per list of the manifest',
+      manifest: buildSpecManifest({ json: '^1.0.0', yaml: '^1.0.0' }, { unsafeDependencies: { toml: '^1.0.0' } }),
+      hold: { versions: { json: '1.1.0', toml: '1.1.0', yaml: '1.1.0' } },
+      calls: '`bell add --allow-young json@^1.0.0 yaml@^1.0.0` and `bell add --allow-young toml@^1.0.0 --unsafe`',
+    },
+    {
+      title: 'the declared range beside an override, which holds in its place',
+      manifest: { ...buildSpecManifest({ json: '^1.0.0' }), overrides: overridesSchema.parse({ json: '^2.0.0' }) },
+      hold: { versions: { json: '2.1.0' } },
+      calls: '`bell add --allow-young json@^1.0.0`',
+    },
+    {
+      title: 'no --allow-failed-proof for a package of that list, whose newer version is proved',
+      manifest: {
+        ...buildSpecManifest({}, { failedProofDependencies: { json: '1.0.0' } }),
+        overrides: overridesSchema.parse({ json: '^1.0.0' }),
+      },
+      hold: { versions: { json: '1.1.0' } },
+      calls: '`bell add --allow-young json@^1.1.0`',
+    },
+    {
+      title: 'a version that is old enough and needs a young one below it',
+      manifest: buildSpecManifest({ acme__tls: '^0.1.0' }),
+      hold: { versions: { acme__tls: '0.1.1' }, below: { acme__bytes: '0.1.1' }, old: ['acme__tls'] },
+      calls: '`bell add --allow-young @acme/tls@^0.1.0`',
+    },
+  ])('names $title', ({ manifest, hold, calls }) =>
   {
-    const text = formatExclusion(buildSpecManifest({ json: '^1.0.0' }), buildHold({ versions: { json: '1.1.0' } }));
-
-    expect(text).toBe(
-      'To take json 1.1.0 now, add "json" to minimumReleaseAgeExclude in rattlebell.json, then run `bell update json`.',
-    );
+    expect(formatExclusion(manifest, hold)).toMatch(/^To take .* now, run /u);
+    expect(formatExclusion(manifest, hold).split(' now, run ')[1]).toBe(`${calls}.`);
   });
 
-  it('names bell add with a new range for a version outside the range of the project', () =>
+  it('keeps the registry of the call, and the entries the calls write', () =>
   {
-    const text = formatExclusion(buildSpecManifest({ json: '^0.1.0' }), buildHold({ versions: { json: '0.2.0' } }));
+    const exclusion = buildReleaseAgeExclusion({
+      manifest: buildSpecManifest({ acme__tls: '^0.1.0' }),
+      hold: buildHold({ versions: { acme__tls: '0.1.1' }, below: { acme__bytes: '0.1.1', json: '1.1.0' } }),
+      registry: 'https://r.test',
+    });
 
-    expect(text).toBe(
-      'To take json 0.2.0 now, add "json" to minimumReleaseAgeExclude in rattlebell.json, then run `bell add json@^0.2.0`.',
-    );
+    expect(exclusion).toEqual({
+      versions: [{ name: 'acme__tls', version: '0.1.1', outgrownList: null }],
+      entries: ['acme__*', 'json'],
+      addCommands: ['bell add --allow-young --registry https://r.test @acme/tls@^0.1.0'],
+    });
   });
 
-  it('keeps the list of a package of unsafeDependencies in the command that changes its range', () =>
+  it.each<{ title: string; manifest: ProjectManifest; hold: HoldFixture; text: string; }>([
+    {
+      title: 'a package that only another package needs',
+      manifest: buildSpecManifest({ json: '^0.1.0' }),
+      hold: { versions: { json: '0.2.0', zip: '1.1.0' } },
+      text:
+        'add "json", "zip" to minimumReleaseAgeExclude in rattlebell.json, then run `bell add json@^0.2.0` and `bell update zip`.',
+    },
+    {
+      title: 'a package with nothing young in its reach, which the option leaves at its lock',
+      manifest: buildSpecManifest({ json: '^1.0.0' }),
+      hold: { versions: { json: '1.1.0' }, below: { http: '2.0.0' }, old: ['json'], unneeding: ['json'] },
+      text: 'add "http" to minimumReleaseAgeExclude in rattlebell.json, then run `bell update json`.',
+    },
+    {
+      title: 'two lists with one entry for both, which the first call would write',
+      manifest: buildSpecManifest({ acme__tls: '^0.1.0' }, { unsafeDependencies: { acme__bytes: '^0.1.0' } }),
+      hold: { versions: { acme__bytes: '0.1.1', acme__tls: '0.1.1' } },
+      text:
+        'add "acme__*" to minimumReleaseAgeExclude in rattlebell.json, then run `bell update @acme/bytes @acme/tls`.',
+    },
+    {
+      title: 'two lists where one version stands on the young one of the other',
+      manifest: buildSpecManifest({ json: '^1.0.0' }, { unsafeDependencies: { http: '^1.0.0' } }),
+      hold: { versions: { http: '1.1.0', json: '1.1.0' }, old: ['http'] },
+      text: 'add "json" to minimumReleaseAgeExclude in rattlebell.json, then run `bell update http json`.',
+    },
+  ])('names the entries to write by hand, and no call, for $title', ({ manifest, hold, text }) =>
   {
-    const manifest = buildSpecManifest({}, { unsafeDependencies: { json: '^0.1.0' } });
-    const text = formatExclusion(manifest, buildHold({ versions: { json: '0.2.0' } }));
-
-    expect(text).toContain('then run `bell add json@^0.2.0 --unsafe`.');
+    expect(buildReleaseAgeExclusion({ manifest: manifest, hold: buildHold(hold), registry: null }).addCommands)
+      .toEqual([]);
+    expect(formatExclusion(manifest, hold).split(' now, ')[1]).toBe(text);
   });
 
-  it('names every package below that is too young as well, those of one scope by the scope alone', () =>
-  {
-    const text = formatExclusion(
-      buildSpecManifest({ acme__tls: '^0.1.0' }),
-      buildHold({
-        versions: { acme__tls: '0.1.1' },
-        below: { acme__bytes: '0.1.1', acme__crypto: '0.1.2', json: '1.1.0' },
-      }),
-    );
-
-    expect(text).toBe(
-      'To take @acme/tls 0.1.1 now, add "acme__*", "json" to minimumReleaseAgeExclude in rattlebell.json, then run `bell update @acme/tls`.',
-    );
-  });
-
-  it('says it once for many packages, with a bounded list of them', () =>
+  it('bounds the versions it names, and never the call, which has to work as it stands', () =>
   {
     const names = ['aa', 'bb', 'cc', 'dd', 'ee', 'ff', 'gg'];
-    const text = formatExclusion(
-      buildSpecManifest(Object.fromEntries(names.map((name) => [`acme__${name}`, '^1.0.0']))),
-      buildHold({ versions: Object.fromEntries(names.map((name) => [`acme__${name}`, '1.1.0'])) }),
+    const manifest = buildSpecManifest(Object.fromEntries(names.map((name) => [`acme__${name}`, '^1.0.0'])));
+    const text = formatExclusion(manifest, {
+      versions: Object.fromEntries(names.map((name) => [`acme__${name}`, '1.1.0'])),
+    });
+
+    expect(text).toBe(
+      'To take @acme/aa 1.1.0, @acme/bb 1.1.0, @acme/cc 1.1.0, @acme/dd 1.1.0, @acme/ee 1.1.0, and 2 more now, run `bell add --allow-young @acme/aa@^1.0.0 @acme/bb@^1.0.0 @acme/cc@^1.0.0 @acme/dd@^1.0.0 @acme/ee@^1.0.0 @acme/ff@^1.0.0 @acme/gg@^1.0.0`.',
     );
+  });
+
+  it('names bell update alone for many versions to take by hand', () =>
+  {
+    const names = ['aa', 'bb', 'cc', 'dd', 'ee', 'ff', 'gg'];
+    const text = formatExclusion(buildSpecManifest({ http: '^1.0.0' }), {
+      versions: Object.fromEntries(names.map((name) => [`acme__${name}`, '1.1.0'])),
+    });
 
     expect(text).toBe(
       'To take @acme/aa 1.1.0, @acme/bb 1.1.0, @acme/cc 1.1.0, @acme/dd 1.1.0, @acme/ee 1.1.0, and 2 more now, add "acme__*" to minimumReleaseAgeExclude in rattlebell.json, then run `bell update`.',

@@ -135,7 +135,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
           return released;
         }
 
-        return resolveInstall(released.value);
+        return resolveInstall(released.value, { kind: 'wait' });
       },
     });
 

@@ -61,7 +61,7 @@ export const removeCommand: Command<'remove', RemoveResult> = {
       context: context,
       projectFolderPath: project.value.folderPath,
       buildDraft: (manifest) => removeManifestDependencies(manifest, names.value),
-      planInstall: (_, resolveInstall) => resolveInstall(new Set()),
+      planInstall: (_, resolveInstall) => resolveInstall(new Set(), { kind: 'wait' }),
     });
 
     if (!installed.success)
