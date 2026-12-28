@@ -10,6 +10,7 @@ import type {
   StatusState,
   TreeNode,
 } from '../output/blocks.ts';
+import type { TerminalColor } from './colors.ts';
 
 import { formatBarLegend, sumBarCounts } from './bar-legend.ts';
 import { stripTerminalControls } from './terminal-controls.ts';
@@ -51,7 +52,7 @@ const roleColors = {
   done: 'green',
   attention: 'yellow',
   broken: 'red',
-} as const satisfies Record<SpanRole, Parameters<typeof styleText>[0] | null>;
+} as const satisfies Record<SpanRole, TerminalColor | null>;
 
 const stateSigns = {
   done: { role: 'done', text: '✓' },

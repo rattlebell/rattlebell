@@ -1,22 +1,12 @@
-export const STAGE_WIDTH = 12;
+import type { TerminalColor } from './colors.ts';
 
-// Named colors of the terminal, which follow its theme, light or dark; each is a format of styleText of node:util.
-export type StageColor =
-  | 'cyanBright'
-  | 'gray'
-  | 'green'
-  | 'greenBright'
-  | 'magentaBright'
-  | 'redBright'
-  | 'whiteBright'
-  | 'yellow'
-  | 'yellowBright';
+export const STAGE_WIDTH = 12;
 
 export type StageCell = {
   // One glyph that takes one cell.
   glyph: string;
   // null for the color of the text of the terminal.
-  color: StageColor | null;
+  color: TerminalColor | null;
 };
 
 // Every glyph of a frame and of a spark is one cell wide in every locale: its East Asian Width is neutral or narrow,
@@ -27,7 +17,7 @@ export type Animation = {
   frames: string[];
   // How many ticks each frame stands.
   frameTicks: number;
-  colors: Record<string, StageColor>;
+  colors: Record<string, TerminalColor>;
 };
 
 const BLANK_GLYPH = ' ';
@@ -127,7 +117,7 @@ export const animations: Animation[] = [face, rattlesnake, bell, comet];
 
 // The glyphs a spark shows over its life, one a tick.
 const SPARK_GLYPHS = ['∙', '⋆', '✧', '✦', '✧', '⋆', '∙'];
-const sparkColors: StageColor[] = ['yellowBright', 'magentaBright', 'cyanBright', 'whiteBright'];
+const sparkColors: TerminalColor[] = ['yellowBright', 'magentaBright', 'cyanBright', 'whiteBright'];
 // A blank cell lights a spark at most once in its period, a count of ticks of its own between these bounds.
 const SPARK_PERIOD_MIN_TICKS = 10;
 const SPARK_PERIOD_SPREAD_TICKS = 14;

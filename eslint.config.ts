@@ -289,6 +289,8 @@ const pureFiles: PureFile[] = [
   { file: 'apps/cli/release/npm-release-tag.ts' },
   { file: 'apps/cli/release/changelog.ts', patterns: [installFreeReleaseNotesPattern] },
   { file: 'apps/cli/release/pull-request-title.ts', patterns: [installFreeTitleCheckPattern] },
+  { file: 'apps/cli/terminal-picture/picture.ts' },
+  { file: 'apps/cli/terminal-picture/timeline.ts' },
   { file: 'apps/checker/isolation/recipe.ts' },
   { file: 'apps/checker/isolation/watched-files.ts' },
   { file: 'apps/checker/src/check/deadline.ts' },
@@ -304,6 +306,7 @@ const pureFiles: PureFile[] = [
   { file: 'apps/cli/src/output/**' },
   { file: 'apps/cli/src/terminal/animations.ts' },
   { file: 'apps/cli/src/terminal/bar-legend.ts' },
+  { file: 'apps/cli/src/terminal/colors.ts' },
   { file: 'apps/cli/src/terminal/draw-plain.ts' },
   {
     file: 'apps/cli/src/terminal/draw-person.ts',
