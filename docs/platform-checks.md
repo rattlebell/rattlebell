@@ -124,7 +124,7 @@ A waiver also lifts the [combinations](#versions-accepted-together) of the packa
 An entry of `unsafeDependencies` is a direct dependency of your project, also for a package that only another package requires. So once you waive such a package:
 
 - your crate can name it, which does no harm, since a crate may leave a dependency unused;
-- `bell why`, `bell outdated`, and `bell ls` show it as direct;
+- `bell tree`, `bell why`, `bell outdated`, and `bell ls` show it as direct;
 - its range is one more requirement on the name; the command the error names carries a range that every current requirement satisfies, so it adds no conflict;
 - it stays when the package that needed it leaves the graph, as any dependency does, until `bell remove` takes it out.
 

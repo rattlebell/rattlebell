@@ -272,6 +272,25 @@ export const commandCatalogue = {
     guide: installingGuide,
     note: null,
   },
+  tree: {
+    group: 'packages',
+    alias: null,
+    summary: 'Show the whole graph of dependencies of the project with their locked versions.',
+    usage: 'bell tree [--depth <levels>]',
+    options: {
+      depth: {
+        type: 'string',
+        default: null,
+        valueName: 'levels',
+        description:
+          'Draw this many levels below the project, a whole number from 1, which draws the direct dependencies alone. Without it, every level is drawn.',
+      },
+    },
+    allowPositionals: false,
+    guide: dependenciesGuide,
+    note:
+      'It reads rattlebell.json and rattlebell.lock alone. With --json, the result holds the whole graph, also with --depth.',
+  },
   why: {
     group: 'packages',
     alias: null,

@@ -13,7 +13,7 @@ import {
   lockfileFormat2Schema,
 } from '@rattlebell/contract/lockfile';
 import { getDirectDependencies, getEffectiveRange, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
-import { listPackageEntries } from '@rattlebell/contract/names';
+import { listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
 import { isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { LocalPackage } from '../resolve/resolve.ts';
@@ -21,7 +21,7 @@ import type { JsonFileOutcome } from './json-file.ts';
 
 import { findLockedMacToolchain, findLockedToolchain, formatToolchainText } from '../resolve/toolchain-lock.ts';
 import { loadJsonFile, saveJsonFile, sortKeysByCodeUnit } from './json-file.ts';
-import { collectReachableNames } from './locked-packages.ts';
+import { collectProjectPackageNames } from './locked-packages.ts';
 
 const LOCKFILE_FROZEN_FIX =
   `Run \`bell install --no-frozen-lockfile\` outside CI to write ${LOCKFILE_FILE_NAME} from the manifests, then commit the new ${LOCKFILE_FILE_NAME}.`;
@@ -326,18 +326,12 @@ const findRegistryDependencyListMismatches = (lockedPackages: Map<string, Locked
 
 const findUnreachedPackageMismatches = (params: {
   rootManifest: ProjectManifest;
-  lockedPackages: Map<string, LockedPackage>;
+  packages: LockfileFormat2['packages'];
 }): string[] =>
 {
-  const reachedNames = collectReachableNames<string>({
-    startNames: Object.keys(getDirectDependencies(params.rootManifest)),
-    getNextNames: (name) =>
-    {
-      return params.lockedPackages.get(name)?.dependencies ?? [];
-    },
-  });
+  const reachedNames = collectProjectPackageNames(params.rootManifest, params.packages);
 
-  return [...params.lockedPackages.keys()]
+  return listPackageNames(params.packages)
     .filter((name) => !reachedNames.has(name))
     .toSorted()
     .map((name) => `${name} is locked but no manifest reaches it, so an install would prune it`);
@@ -387,7 +381,7 @@ export const validateFrozenLockfile = (params: {
       return mismatch === null ? [] : [mismatch];
     }),
     ...findRegistryDependencyListMismatches(lockedPackages),
-    ...findUnreachedPackageMismatches({ rootManifest: params.rootManifest, lockedPackages: lockedPackages }),
+    ...findUnreachedPackageMismatches({ rootManifest: params.rootManifest, packages: params.lockfile.packages }),
   ];
 
   if (mismatches.length === 0)

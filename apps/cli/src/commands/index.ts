@@ -27,6 +27,7 @@ import { runCommand } from './run.ts';
 import { searchCommand } from './search.ts';
 import { storePruneCommand } from './store.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
+import { treeCommand } from './tree.ts';
 import { unpublishCommand } from './unpublish.ts';
 import { unyankCommand } from './unyank.ts';
 import { updateGlobalCommand } from './update-global.ts';
@@ -53,6 +54,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   update: bindCatalogueCommand('update', updateCommand),
   outdated: bindCatalogueCommand('outdated', outdatedCommand),
   ls: bindCatalogueCommand('ls', lsCommand),
+  tree: bindCatalogueCommand('tree', treeCommand),
   why: bindCatalogueCommand('why', whyCommand),
   x: bindCatalogueCommand('x', xCommand),
   build: bindCatalogueCommand('build', buildCommand),

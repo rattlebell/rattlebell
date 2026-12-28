@@ -10,9 +10,9 @@ import type { Command } from '../command.ts';
 import type { RichText } from '../output/blocks.ts';
 
 import { formatWaivingListNote, isUnsafeList } from '../lib/dependency-lists.ts';
-import { formatLockedPackage } from '../lib/locked-packages.ts';
 import { loadNearestProjectFiles } from '../lib/project-files.ts';
 import { buildNext, buildNote } from '../output/blocks.ts';
+import { buildLockedText } from '../output/locked-package.ts';
 
 type LsDependency = {
   name: PackageName;
@@ -42,11 +42,6 @@ const formatRequested = (requested: Range | PathDependency): string =>
   }
 
   return `path ${requested.path} (${requested.version})`;
-};
-
-const buildLockedCell = (locked: LockedPackage | null): RichText =>
-{
-  return locked === null ? [{ role: 'attention', text: 'not installed' }] : formatLockedPackage(locked);
 };
 
 export const lsCommand: Command<'ls', LsResult> = {
@@ -94,7 +89,7 @@ export const lsCommand: Command<'ls', LsResult> = {
       return [
         formatPackageDisplayName(dependency.name),
         `${formatRequested(dependency.requested)}${formatWaivingListNote(dependency.list)}`,
-        buildLockedCell(dependency.locked),
+        buildLockedText(dependency.locked),
       ];
     });
     const isInstallMissing = result.dependencies.some((dependency) => dependency.locked === null);
