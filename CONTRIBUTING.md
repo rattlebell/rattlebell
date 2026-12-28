@@ -189,7 +189,7 @@ docker run --rm --network none --volume "$PWD:/workspace:ro" --entrypoint /usr/b
 
 The skill copies nothing of the docs and links to them. The one that rattlebell.com serves at `/skills/rattlebell/SKILL.md` is another text, which comes from the website and not from this repository. The job `claude-plugin` of the CI validates both files with Claude Code itself and refuses anything that would run on its own, such as a hook.
 
-To try a change, add your checkout as a marketplace in Claude Code and install the plugin from it. Its name is the one of the marketplace on GitHub, which it takes the place of until you add that one again:
+To try a change, add your checkout as a marketplace in Claude Code and install the plugin from it. The checkout is named `rattlebell` too, so it replaces the marketplace from GitHub until you run `/plugin marketplace add rattlebell/rattlebell` again:
 
 ```text
 /plugin marketplace add ./

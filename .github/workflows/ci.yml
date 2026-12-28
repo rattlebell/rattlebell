@@ -133,8 +133,9 @@ jobs:
           persist-credentials: false
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
       - uses: ./.github/actions/setup-node
-      # Under runs stands what Claude Code would start on its own, such as a hook. The one warning is the missing version,
-      # which is meant: without it, the commit is the version, so every merge to main reaches the users.
+      # The field `runs` lists what Claude Code would start on its own, such as a hook, and `contents` the faults it finds
+      # in the server and the skill. The one warning is the missing version, which is meant: without it, the commit is the
+      # version, so every merge to main reaches the users.
       - name: Validate the marketplace
         run: |
           $CLAUDE_CODE plugin validate --json . | tee /dev/stderr | jq --exit-status '
