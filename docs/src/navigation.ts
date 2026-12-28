@@ -21,6 +21,7 @@ export const docNavigation: DocNavigationGroup[] = [
     title: 'Projects',
     slugs: [
       'manifest',
+      'vscode',
       'dependencies',
       'lockfile',
       'installing',
