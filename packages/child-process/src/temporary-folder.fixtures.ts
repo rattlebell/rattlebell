@@ -14,8 +14,8 @@ export const createTemporaryFolder = async (
   removeFolder: (folderPath: string) => Promise<void> = removeFolderByForce,
 ): Promise<string> =>
 {
-  // Not mkdtempDisposable, which the lowest Node.js of the CLI lacks. A fixture that also runs without vitest, on a newer
-  // Node.js, takes that function itself, so there is no core of both to share.
+  // Not mkdtempDisposable, which the lowest Node.js of the CLI lacks. runSpecCheck of the checker runs without vitest, on
+  // a newer Node.js, and calls mkdtempDisposable itself, so it shares no code with this function.
   const folderPath = await mkdtemp(join(tmpdir(), 'rattlebell-spec-'));
 
   onTestFinished(async () =>

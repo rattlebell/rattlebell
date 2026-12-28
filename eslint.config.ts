@@ -364,6 +364,7 @@ export default defineConfig(
   },
   restrictImports(['**/*.{ts,tsx,mts}'], [escapePackagePattern]),
   ...workspaceParts.map((part) => restrictImports([`${part.folder}/**`], partPatterns(part))),
+  // A later block wins for the specs it matches: those of packages/contract and packages/resolver keep to allowed.
   ...workspaceParts.map((part) =>
   {
     return restrictImports(
