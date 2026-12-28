@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import type { BellResult } from '@rattlebell/contract/errors';
 
 import { MANIFEST_ROOT_DEFAULT } from '@rattlebell/contract/manifest';
-import { CODE_FOLDER_NAME, crateRootFilePaths } from '@rattlebell/proof-system/proof-project';
+import { crateRootFilePaths } from '@rattlebell/proof-system/proof-project';
+import { CODE_FOLDER_NAME } from '@rattlebell/proof-system/source-folders';
 
 import { loadFolderPrograms } from './crate-manifests.ts';
 import { listFolderEntries } from './file-system.ts';
