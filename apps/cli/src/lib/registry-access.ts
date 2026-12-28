@@ -4,7 +4,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { packageNameSchema } from '@rattlebell/contract/names';
 
 import type { CommandContext } from '../command.ts';
-import type { RecordFault, RegistryRecords, SavedAnswerFile } from './registry-records.ts';
+import type { RecordFault, RegistryRecords, SavedAnswers } from './registry-records.ts';
 
 import { buildNetworkRequiredError, buildNotStoredError, formatDocumentText, TOOLCHAIN_LIST_TEXT } from './offline.ts';
 import { createRegistryRecords, findRegistryAnswer } from './registry-records.ts';
@@ -18,7 +18,7 @@ type RegistryAccessParams = Pick<CommandContext, 'registryUrl' | 'token' | 'fetc
 
 // The answer a run gives for each of the two things the store saves.
 type AnswerSavedThing = <T>(params: {
-  file: SavedAnswerFile<T>;
+  savedAnswers: SavedAnswers<T>;
   // What an error calls the thing.
   text: string;
   loadFromRegistry: () => Promise<BellResult<T>>;
@@ -40,7 +40,7 @@ const buildSavingClient = (params: {
         const name = packageNameSchema.parse(request.name);
 
         return params.answerSavedThing({
-          file: params.records.getPackageDocumentFile(name),
+          savedAnswers: params.records.getPackageDocumentAnswers(name),
           text: formatDocumentText(name),
           loadFromRegistry: () => params.client.packages.getPackageDocument(request),
         });
@@ -51,7 +51,7 @@ const buildSavingClient = (params: {
       getToolchainList: (request) =>
       {
         return params.answerSavedThing({
-          file: params.records.toolchainListFile,
+          savedAnswers: params.records.toolchainListAnswers,
           text: TOOLCHAIN_LIST_TEXT,
           loadFromRegistry: () => params.client.toolchains.getToolchainList(request),
         });
@@ -92,7 +92,7 @@ const openRecordingAccess = (params: RegistryAccessParams, records: RegistryReco
 
         if (answer !== null)
         {
-          const fault = await thing.file.save({ loadedAt: loadedAt, answer: answer }, params.now);
+          const fault = await thing.savedAnswers.save({ loadedAt: loadedAt, answer: answer }, params.now);
 
           if (fault !== null)
           {
@@ -109,7 +109,8 @@ const openRecordingAccess = (params: RegistryAccessParams, records: RegistryReco
   };
 };
 
-// In the form of a refusal of the registry, which every call of the client reads.
+// In the form of a refusal of the registry. Every call of the client reads it except fetchTarball and
+// fetchToolchainArchive, which openStoredAccess replaces.
 const refuseRequest: typeof fetch = () =>
 {
   return Promise.resolve(Response.json(buildNetworkRequiredError(), { status: 503 }));
@@ -136,7 +137,7 @@ const openStoredAccess = (params: RegistryAccessParams, records: RegistryRecords
       records: records,
       answerSavedThing: async (thing) =>
       {
-        const saved = await thing.file.load();
+        const saved = await thing.savedAnswers.load();
 
         if (!saved.success)
         {

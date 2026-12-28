@@ -21,7 +21,7 @@ export type OfflineRun = {
 
 const pieceListFormat = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 
-// The option stands before the variable, which like every switch of bell also takes off.
+// The option wins over the variable. The value `off` counts as not set, as for every switch of bell.
 export const isOfflineChosen = (option: boolean | null, env: Record<string, string>): boolean =>
 {
   return option ?? (isEnvironmentFlagSet(env, OFFLINE_SWITCH) && !isEnvironmentSwitchOff(env, OFFLINE_SWITCH));

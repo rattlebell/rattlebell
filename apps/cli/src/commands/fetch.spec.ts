@@ -291,6 +291,15 @@ Docker image of the compiler                                  pulled
     expect(listArchiveRequests()).toEqual([]);
   });
 
+  it('brings a Mac without Docker the toolchain for it, which needs no Docker', async () =>
+  {
+    const { folderPath, machine } = await createSpecCheckout({ host: SPEC_MAC_HOST, env: { PATH: '/nowhere' } });
+    await lockMacToolchain(folderPath);
+
+    expect(getSpecError(await runFetchOn(machine)).code).toBe('docker-not-found');
+    expect(listArchiveRequests()).toEqual([buildCompilerArchivePath(getCompilerArchives(specListedMacBuild).build)]);
+  });
+
   it('brings no toolchain for a Mac to another machine', async () =>
   {
     const { folderPath, machine } = await createSpecCheckout();

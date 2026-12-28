@@ -1002,7 +1002,7 @@ describe('runBell offline', () =>
     const name = packageNameSchema.parse('geometry');
 
     await createRegistryRecords({ storeFolderPath: storeFolderPath, registryUrl: DEFAULT_REGISTRY_URL })
-      .getPackageDocumentFile(name)
+      .getPackageDocumentAnswers(name)
       .save({
         loadedAt: new Date('2025-12-24T00:00:00.000Z'),
         answer: { success: true, value: buildSpecPackageDocumentFromVersions({ name: name, versions: [] }) },
