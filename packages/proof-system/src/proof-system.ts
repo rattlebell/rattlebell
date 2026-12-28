@@ -4,11 +4,12 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { ToolchainIntegrities } from '@rattlebell/contract/listed-toolchains';
 import type { ProofDeclaration } from '@rattlebell/contract/manifest';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
+import type { SourceLanguage } from '@rattlebell/contract/source-language';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
-// What proves, builds, and reads a project, for bell, for the platform checker, and for any other program. It speaks in
-// the terms of rattlebell alone: which tool stands behind it, how that one is called, and which files it wants is known
-// to its adapter only.
+// What proves, builds, reads, and formats a project, for bell, for the platform checker, and for any other program. It
+// speaks in the terms of rattlebell alone: which tool stands behind it, how that one is called, and which files it wants
+// is known to its adapter only.
 
 // One package of a project, which is one crate of the same name, without the programs beside it.
 export type ProofCrate = {
@@ -218,6 +219,40 @@ type ContractsOutcomeLoaded = {
 
 export type ContractsOutcome = ContractsOutcomeLoaded | SourcesRejected | ProjectRunTimedOut;
 
+export type SourceText = {
+  language: SourceLanguage;
+  // As the file holds it, so also what is no UTF-8.
+  content: Uint8Array;
+};
+
+export type FormatRun = Pick<ProjectRun, 'toolchain' | 'workFolderPath' | 'reportLine'> & {
+  sources: SourceText[];
+};
+
+export type SourceTextPlace = Pick<SourcePlace, 'line' | 'column'>;
+
+type FormatAnswerFormatted = {
+  kind: 'formatted';
+  // The bytes of the source where its layout holds already.
+  content: Uint8Array;
+};
+
+// The text is wrong, and will be on each run.
+type FormatAnswerRejected = {
+  kind: 'rejected';
+  message: string;
+  // null for a fault of the whole text, such as one that is no UTF-8.
+  place: SourceTextPlace | null;
+};
+
+// The text may be right: the proof system lacks something to lay it out, such as a module whose operators it uses.
+type FormatAnswerUnsupported = {
+  kind: 'unsupported';
+  message: string;
+};
+
+export type FormatAnswer = FormatAnswerFormatted | FormatAnswerRejected | FormatAnswerUnsupported;
+
 // An error is a fault of the machine or of the toolchain, and says nothing about the project.
 export type ProofSystem = {
   identity: ProofSystemIdentity;
@@ -228,4 +263,7 @@ export type ProofSystem = {
   // Builds without a proof, in either mode.
   buildProject: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
   loadContracts: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
+  // Answers one per source, in their order, and changes no file but those of the work folder. A toolchain with its proof
+  // kit lays out more sources than one without.
+  formatSources: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
 };

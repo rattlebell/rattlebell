@@ -128,6 +128,8 @@ export type CommandContext = {
   report: ReportCommandEvent;
   // Whether each line of the compiler counts, also one known to say nothing: under --json and with --verbose.
   reportsRoutineLines: boolean;
+  // Everything stdin holds until its end, for a command that takes a text there.
+  loadStdin: () => Promise<Uint8Array>;
   // null when no person reads and answers at a terminal, as under --json and in CI.
   askPerson: AskPerson | null;
   // null under --json, whose streams hold the events and the outcome alone.

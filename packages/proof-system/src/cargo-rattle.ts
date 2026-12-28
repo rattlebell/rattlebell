@@ -37,6 +37,7 @@ import {
   readProofAnswers,
 } from './cargo-rattle/crate-answers.ts';
 import { NO_MORE_TEXT } from './cargo-rattle/diagnostic-lines.ts';
+import { formatSources } from './cargo-rattle/format-sources.ts';
 import { findFunctionCounts, isRoutineLine } from './cargo-rattle/printed-lines.ts';
 import {
   buildReadError,
@@ -505,5 +506,6 @@ export const createCargoRattle = (host: ToolHost): ProofSystem =>
     proveProject: (run) => proveProject(host, run),
     buildProject: (run) => buildProject(host, run),
     loadContracts: (run) => loadContracts(host, run),
+    formatSources: (run) => formatSources(host, run),
   };
 };

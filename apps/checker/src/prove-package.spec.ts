@@ -62,6 +62,7 @@ const buildSpecProofSystem = (runs: ProofRun[], answerRun: AnswerSpecRun): Proof
     },
     buildProject: refuseRun,
     loadContracts: refuseRun,
+    formatSources: refuseRun,
   };
 };
 
