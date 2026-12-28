@@ -78,7 +78,7 @@ A command that has no use without the registry ends with `network-required` and 
 | `bell x`, `bell add -g`, `bell update -g`                    | Take a program this machine downloaded before. `bell fetch` brings none, since no lockfile names one. |
 | `bell fetch`, `bell search`, `bell login`, `bell whoami`     | End with `network-required`.                                                                          |
 | `bell publish`, `bell unpublish`, `bell yank`, `bell unyank` | End with `network-required`. `bell publish --dry-run` works, since it asks no registry.               |
-| `bell ls`, `bell why`, `bell pack`, `bell version`           | Work as always, since they ask no registry.                                                           |
+| `bell ls`, `bell tree`, `bell why`, `bell pack`              | Work as always, since they ask no registry.                                                           |
 
 Offline, `bell` also leaves out its [look for a newer version](/docs/environment-variables#rattlebell_update_notice) of itself.
 
