@@ -146,7 +146,7 @@ const copyProject = async (params: MutationParams): Promise<BellResult<CopiedPro
   };
 };
 
-// The bound of a run before the first change, where the core has no proof yet to derive one from.
+// The bound before the first change, since getTryBound derives one from the proof of the unchanged project.
 const getWholeLeftSeconds = (run: MutationRun): number =>
 {
   return Math.max(1, Math.floor(run.getLeftSeconds()));
@@ -203,7 +203,7 @@ const loadFunctions = async (run: MutationRun): Promise<BellResult<FunctionContr
   }
 };
 
-// A person names a file from the folder they stand in, and the core knows it from the folder of the project.
+// A person names a file from the folder they stand in, and the places of the contracts name it from that of the project.
 const parseSelection = (params: MutationParams): FunctionSelector[] =>
 {
   return params.selection.map(parseFunctionSelector).map((selector) =>

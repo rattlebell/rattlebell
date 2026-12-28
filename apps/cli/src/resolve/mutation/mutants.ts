@@ -45,7 +45,8 @@ const findFunctionMutants = (
 {
   const { path, proofName, isConst, place, body, resultType } = functionContract;
 
-  // The marks total and never_panics alone say nothing about the answer, so every changed value would survive.
+  // The marks total and never_panics alone say nothing about the answer, so every changed value would survive. An
+  // incomplete contract may promise more: a clause it inherits could not be read.
   if (functionContract.clauses.length === 0 && functionContract.isComplete)
   {
     return 'no-contract';
