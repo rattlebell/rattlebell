@@ -1,8 +1,9 @@
-import { dirname, join } from 'node:path';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult, Result } from '@rattlebell/contract/errors';
 import type { ToolchainList } from '@rattlebell/contract/listed-toolchains';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument } from '@rattlebell/contract/package-document';
@@ -11,27 +12,33 @@ import { bellErrorSchema } from '@rattlebell/contract/errors';
 import { toolchainListSchema } from '@rattlebell/contract/listed-toolchains';
 import { packageDocumentSchema } from '@rattlebell/contract/package-document';
 
-import { createFolder, deleteEntry } from './file-system.ts';
-import { loadJsonFile, saveJsonFile } from './json-file.ts';
+import type { JsonFileSchema } from '../resolve/json-text.ts';
 
-// An answer of the registry: the value, or that it knows no such thing.
+import { ABSENT_SYSTEM_CODES, attemptFileSystemCallTolerating, createFolder, deleteEntry } from './file-system.ts';
+import { buildUnreadableFileError, loadJsonFile, saveJsonFile } from './json-file.ts';
+
+const notFoundErrorSchema = bellErrorSchema.extend({ code: z.literal('not-found') });
+
+// What the registry says about a thing: the value, or that it knows no such thing.
+export type RegistryAnswer<T> = Result<T, z.infer<typeof notFoundErrorSchema>>;
+
 export type SavedAnswer<T> = {
   // Before the request, so the record never claims to know of a later yank or refusal.
   loadedAt: Date;
-  answer: BellResult<T>;
+  answer: RegistryAnswer<T>;
 };
 
-// Why a save left no new record.
+// Why a run offline would not take the answer of a save.
 export type RecordFault = {
   error: BellError;
-  // Whether the record before it could not be deleted either, so a run offline would take the older answer.
+  // Whether a run offline would take an answer from before this one.
   isOlderRecordLeft: boolean;
 };
 
 export type SavedAnswerFile<T> = {
   // null where the store holds none, and for a broken record, which a new load mends.
   load: () => Promise<BellResult<SavedAnswer<T> | null>>;
-  save: (saved: SavedAnswer<T>, now: Date) => Promise<RecordFault | null>;
+  save: (saved: SavedAnswer<T>, now: () => Date) => Promise<RecordFault | null>;
 };
 
 // The last answers of one registry that a run offline judges by.
@@ -43,101 +50,166 @@ export type RegistryRecords = {
 // A dot name, which no package name can take, so it never meets a folder of the package store.
 const RECORDS_FOLDER_NAME = '.registry';
 
-const savedAnswerSchema = z.object({
-  loadedAt: z.iso.datetime(),
-  answer: z.discriminatedUnion('success', [
-    z.object({ success: z.literal(true), value: z.unknown() }),
-    z.object({ success: z.literal(false), error: bellErrorSchema.extend({ code: z.literal('not-found') }) }),
-  ]),
-});
-
-const buildUnreadableRecordError = (filePath: string, systemCode: string): BellError =>
+// Null for a failure that says nothing about the thing, such as an unreachable registry.
+export const findRegistryAnswer = <T>(result: BellResult<T>): RegistryAnswer<T> | null =>
 {
-  return {
-    code: 'file-system-failed',
-    message:
-      `rattlebell could not read the saved answer of the registry ${filePath}: the file system answered ${systemCode}.`,
-    fix: `Make ${filePath} a file the current user can read, or delete it, then run the same command again.`,
-  };
+  if (result.success)
+  {
+    return result;
+  }
+
+  const error = notFoundErrorSchema.safeParse(result.error);
+
+  return error.success ? { success: false, error: error.data } : null;
 };
 
+const buildSavedAnswerSchema = <T>(valueSchema: z.ZodType<T>) =>
+{
+  return z.object({
+    loadedAt: z.iso.datetime().transform((text) => new Date(text)),
+    answer: z.discriminatedUnion('success', [
+      z.object({ success: z.literal(true), value: valueSchema }),
+      z.object({ success: z.literal(false), error: notFoundErrorSchema }),
+    ]),
+  });
+};
+
+// Null for another file, such as the temporary file of a save. Fifteen digits keep the number exact.
+const parseLoadTime = (fileName: string): number | null =>
+{
+  const digits = /^([1-9]\d{0,14})\.json$/u.exec(fileName)?.[1];
+
+  return digits === undefined ? null : Number(digits);
+};
+
+// One file per answer, named by its loadedAt in milliseconds, so of two runs at once neither replaces the answer of the
+// other, and the latest one counts.
 const createSavedAnswerFile = <T>(params: {
-  filePath: string;
-  valueSchema: z.ZodType<T>;
-  isValueOfFile: (value: T) => boolean;
+  folderPath: string;
+  schema: JsonFileSchema<SavedAnswer<T>>;
 }): SavedAnswerFile<T> =>
 {
-  const load = async (): Promise<BellResult<SavedAnswer<T> | null>> =>
+  const getFilePath = (loadTime: number): string =>
   {
-    const outcome = await loadJsonFile({ filePath: params.filePath, schema: savedAnswerSchema });
+    return join(params.folderPath, `${loadTime}.json`);
+  };
+
+  const listLoadTimes = async (): Promise<BellResult<number[]>> =>
+  {
+    const fileNames = await attemptFileSystemCallTolerating({
+      action: 'list the folder',
+      path: params.folderPath,
+      toleratedSystemCodes: ABSENT_SYSTEM_CODES,
+      call: () => readdir(params.folderPath),
+    });
+
+    return fileNames.success
+      ? { success: true, value: (fileNames.value ?? []).map(parseLoadTime).filter((loadTime) => loadTime !== null) }
+      : fileNames;
+  };
+
+  const loadLatest = async (goneLoadTime: number | null): Promise<BellResult<SavedAnswer<T> | null>> =>
+  {
+    const loadTimes = await listLoadTimes();
+
+    if (!loadTimes.success)
+    {
+      return loadTimes;
+    }
+
+    const latestLoadTime = loadTimes.value.length === 0 ? null : Math.max(...loadTimes.value);
+
+    // Listed again although it is gone, such as a link that leads nowhere, it is a broken record.
+    if (latestLoadTime === null || latestLoadTime === goneLoadTime)
+    {
+      return { success: true, value: null };
+    }
+
+    const filePath = getFilePath(latestLoadTime);
+    const outcome = await loadJsonFile({ filePath: filePath, schema: params.schema });
 
     switch (outcome.kind)
     {
       case 'unreadable':
-        return { success: false, error: buildUnreadableRecordError(params.filePath, outcome.systemCode) };
+        return {
+          success: false,
+          error: buildUnreadableFileError({
+            filePath: filePath,
+            systemCode: outcome.systemCode,
+            fileText: 'the saved answer of the registry',
+            remedyText: `Make ${filePath} a file the current user can read, or delete it`,
+          }),
+        };
       case 'absent':
+        // The save of another run deleted it since the listing.
+        return loadLatest(latestLoadTime);
       case 'not-json':
       case 'invalid':
         return { success: true, value: null };
       case 'parsed':
-      {
-        const loadedAt = new Date(outcome.value.loadedAt);
-        const { answer } = outcome.value;
-
-        if (!answer.success)
-        {
-          return { success: true, value: { loadedAt: loadedAt, answer: answer } };
-        }
-
-        const value = params.valueSchema.safeParse(answer.value);
-
-        return value.success && params.isValueOfFile(value.data)
-          ? { success: true, value: { loadedAt: loadedAt, answer: { success: true, value: value.data } } }
-          : { success: true, value: null };
-      }
+        return { success: true, value: outcome.value };
     }
   };
 
   const write = async (saved: SavedAnswer<T>): Promise<BellResult<null>> =>
   {
     // With the mode the package store gives its folders, since this may be the first folder in it.
-    const created = await createFolder({ folderPath: dirname(params.filePath) });
+    const created = await createFolder({ folderPath: params.folderPath });
 
     return created.success
       ? saveJsonFile({
-        filePath: params.filePath,
+        filePath: getFilePath(saved.loadedAt.getTime()),
         value: { loadedAt: saved.loadedAt.toISOString(), answer: saved.answer },
       })
       : created;
   };
 
+  // Answers why a run offline may still take one of them, or null.
+  const deleteOlderFiles = async (savedLoadTime: number, now: () => Date): Promise<BellError | null> =>
+  {
+    const loadTimes = await listLoadTimes();
+
+    if (!loadTimes.success)
+    {
+      return loadTimes.error;
+    }
+
+    // Read after the listing, so no answer another run saved meanwhile counts as from the future.
+    const currentTime = now().getTime();
+    const isOlder = (loadTime: number): boolean =>
+    {
+      // A clock set back leaves a record in the future, which would else stand until then.
+      return loadTime < savedLoadTime || (loadTime > currentTime && loadTime !== savedLoadTime);
+    };
+    const latestStandingLoadTime = Math.max(...loadTimes.value.filter((loadTime) => !isOlder(loadTime)));
+    const errors: BellError[] = [];
+
+    for (const loadTime of loadTimes.value.filter(isOlder))
+    {
+      const deleted = await deleteEntry({ action: 'delete the saved answer', path: getFilePath(loadTime) });
+
+      if (!deleted.success && loadTime > latestStandingLoadTime)
+      {
+        errors.push(deleted.error);
+      }
+    }
+
+    return errors[0] ?? null;
+  };
+
   return {
-    load: load,
+    load: () => loadLatest(null),
     save: async (saved, now) =>
     {
-      const kept = await load();
-      const isKeptLater = kept.success
-        && kept.value !== null
-        && kept.value.loadedAt > saved.loadedAt
-        // A clock set back leaves a record in the future, which would else stand until then.
-        && kept.value.loadedAt <= now;
-
-      if (isKeptLater)
-      {
-        return null;
-      }
-
       const written = await write(saved);
+      const olderFileError = await deleteOlderFiles(saved.loadedAt.getTime(), now);
 
-      if (written.success)
+      if (!written.success)
       {
-        return null;
+        return { error: written.error, isOlderRecordLeft: olderFileError !== null };
       }
 
-      const deleted = await deleteEntry({ action: 'delete the saved answer', path: params.filePath });
-      const wasRecordAbsent = kept.success && kept.value === null;
-
-      return { error: written.error, isOlderRecordLeft: !deleted.success && !wasRecordAbsent };
+      return olderFileError === null ? null : { error: olderFileError, isOlderRecordLeft: true };
     },
   };
 };
@@ -156,15 +228,13 @@ export const createRegistryRecords = (params: {
     {
       return createSavedAnswerFile({
         // The name of the crate, scope__name for a scoped package, holds only a-z, 0-9, and _.
-        filePath: join(folderPath, 'packages', `${name}.json`),
-        valueSchema: packageDocumentSchema,
-        isValueOfFile: (document) => document.name === name,
+        folderPath: join(folderPath, 'packages', name),
+        schema: buildSavedAnswerSchema(packageDocumentSchema.refine((document) => document.name === name)),
       });
     },
     toolchainListFile: createSavedAnswerFile({
-      filePath: join(folderPath, 'toolchains.json'),
-      valueSchema: toolchainListSchema,
-      isValueOfFile: () => true,
+      folderPath: join(folderPath, 'toolchains'),
+      schema: buildSavedAnswerSchema(toolchainListSchema),
     }),
   };
 };

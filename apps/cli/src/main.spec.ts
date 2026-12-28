@@ -1006,7 +1006,7 @@ describe('runBell offline', () =>
       .save({
         loadedAt: new Date('2025-12-24T00:00:00.000Z'),
         answer: { success: true, value: buildSpecPackageDocumentFromVersions({ name: name, versions: [] }) },
-      }, SPEC_NOW);
+      }, () => SPEC_NOW);
 
     return runSpecBell({
       argv: argv,

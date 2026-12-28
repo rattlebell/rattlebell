@@ -5,17 +5,18 @@ import type { LockedCompilerToolchain, LockfileFormat2 } from '@rattlebell/contr
 import type { CommandContext } from '../command.ts';
 import type { StoreInstallResult } from './project-toolchain.ts';
 
-import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 import { PROVING_COMPILER_TARGET } from '@rattlebell/contract/compilers';
 import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 
+import { toLockedBuild } from '../lib/compiler-store.ts';
 import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { compilerImage } from './compiler-image.ts';
 import { pullDockerImage } from './docker/client.ts';
-import { loadDockerImageState } from './docker/start.ts';
+import { COMPILER_IMAGE_TEXT } from './docker/faults.ts';
+import { loadDockerImageState, toDockerCall } from './docker/start.ts';
 import { findMacHostFault } from './host.ts';
 import { loadCompilerRoute } from './project-run.ts';
-import { installIntoStore } from './project-toolchain.ts';
+import { findLockedRelease, installIntoStore } from './project-toolchain.ts';
 
 const COMMAND_TEXT = 'bell fetch';
 
@@ -47,25 +48,29 @@ const fetchMacToolchain = async (
     ? findLockedMacToolchain(params.lockfile, params.toolchain.compiler)
     : null;
 
-  return macToolchain === null
-    ? { success: true, value: null }
-    : installIntoStore({ context: params.context, toolchain: macToolchain, isProofKitWanted: false });
+  if (macToolchain === null)
+  {
+    return { success: true, value: null };
+  }
+
+  const installed = await installIntoStore(params.context, toLockedBuild(macToolchain));
+
+  return installed.success
+    ? { success: true, value: { toolchain: macToolchain, ...installed.value } }
+    : installed;
 };
 
 const pullCompilerImage = (params: FetchParams): Promise<BellError | null> =>
 {
-  params.context.report({
-    kind: 'activity',
-    label: 'Pulling the Docker image the Rattle compiler runs in',
-    progress: null,
-  });
+  params.context.report({ kind: 'activity', label: `Pulling ${COMPILER_IMAGE_TEXT}`, progress: null });
 
   return pullDockerImage({
+    ...toDockerCall({
+      context: params.context,
+      commandText: COMMAND_TEXT,
+      folderPath: params.projectFolderPath,
+    }),
     image: compilerImage.reference,
-    commandText: COMMAND_TEXT,
-    platform: params.context.host.platform,
-    folderPath: params.projectFolderPath,
-    env: buildChildProcessEnv(params.context.env),
   });
 };
 
@@ -134,16 +139,16 @@ export const fetchProjectToolchain = async (
     return image;
   }
 
-  const toolchain = await installIntoStore({
-    context: params.context,
-    toolchain: locked,
-    isProofKitWanted: locked.proofKitIntegrity !== null,
-  });
+  const installed = await installIntoStore(params.context, findLockedRelease(locked) ?? toLockedBuild(locked));
 
-  return toolchain.success
+  return installed.success
     ? {
       success: true,
-      value: { toolchain: toolchain.value, macToolchain: macToolchain.value, image: image.value },
+      value: {
+        toolchain: { toolchain: locked, ...installed.value },
+        macToolchain: macToolchain.value,
+        image: image.value,
+      },
     }
-    : toolchain;
+    : installed;
 };

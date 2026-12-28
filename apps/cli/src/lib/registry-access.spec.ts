@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
@@ -17,9 +17,14 @@ import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { listSpecNoticeTexts, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { specListedRelease } from '../testing/compiler-release.ts';
 import { buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
+import { buildSpecDocumentRoute, SPEC_TOOLCHAIN_LIST_ROUTE } from '../testing/served-answers.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { saveJsonFile } from './json-file.ts';
 import { openRegistryAccess } from './registry-access.ts';
 import { createRegistryRecords } from './registry-records.ts';
+
+// A full disk, which no spec makes.
+vi.mock('./json-file.ts', { spy: true });
 
 const LOADED_AT = new Date('2026-12-20T14:03:00.000Z');
 const LATER_LOADED_AT = new Date('2026-12-24T09:00:00.000Z');
@@ -40,13 +45,6 @@ const buildSpecDocument = (name: PackageName) =>
 {
   return buildSpecAgedPackageDocument({ name: name, now: NOW, versions: [{ version: '1.2.0' }] });
 };
-
-const buildDocumentRoute = (name: PackageName): string =>
-{
-  return `GET /api/v1/packages/${name}/document`;
-};
-
-const TOOLCHAIN_LIST_ROUTE = 'GET /api/v1/toolchain-list';
 
 type SpecAccess = {
   access: RegistryAccess;
@@ -78,13 +76,23 @@ const openSpecAccess = (params: {
 };
 
 // Loads the document as a run online at the given time does.
-const loadOnlineAt = async (storeFolderPath: string, name: PackageName, loadedAt: Date): Promise<void> =>
+const loadOnlineAt = async (params: {
+  storeFolderPath: string;
+  name: PackageName;
+  loadedAt: Date;
+}): Promise<void> =>
 {
-  fakeRegistry.answerRoute(buildDocumentRoute(name), [buildJsonAnswer(200, buildSpecDocument(name))]);
+  fakeRegistry.answerRoute(buildSpecDocumentRoute(params.name), [
+    buildJsonAnswer(200, buildSpecDocument(params.name)),
+  ]);
 
-  const { access } = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false, now: () => loadedAt });
+  const { access } = openSpecAccess({
+    storeFolderPath: params.storeFolderPath,
+    isOffline: false,
+    now: () => params.loadedAt,
+  });
 
-  getSpecValue(await access.registry.packages.getPackageDocument({ name: name }));
+  getSpecValue(await access.registry.packages.getPackageDocument({ name: params.name }));
 };
 
 beforeEach(() =>
@@ -97,9 +105,9 @@ describe('openRegistryAccess with the network', () =>
   it('never answers from the store where the network fails', async () =>
   {
     const storeFolderPath = await createTemporaryFolder();
-    await loadOnlineAt(storeFolderPath, geometry, LOADED_AT);
-    fakeRegistry.answerRoute(TOOLCHAIN_LIST_ROUTE, [buildJsonAnswer(200, toolchainList), UNREACHABLE_ANSWER]);
-    fakeRegistry.answerRoute(buildDocumentRoute(geometry), [UNREACHABLE_ANSWER]);
+    await loadOnlineAt({ storeFolderPath: storeFolderPath, name: geometry, loadedAt: LOADED_AT });
+    fakeRegistry.answerRoute(SPEC_TOOLCHAIN_LIST_ROUTE, [buildJsonAnswer(200, toolchainList), UNREACHABLE_ANSWER]);
+    fakeRegistry.answerRoute(buildSpecDocumentRoute(geometry), [UNREACHABLE_ANSWER]);
 
     const { access } = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false });
     getSpecValue(await access.registry.toolchains.getToolchainList({}));
@@ -115,7 +123,7 @@ describe('openRegistryAccess with the network', () =>
   it('saves an answer with the time from before its request', async () =>
   {
     const storeFolderPath = await createTemporaryFolder();
-    fakeRegistry.answerRoute(buildDocumentRoute(geometry), [buildJsonAnswer(200, buildSpecDocument(geometry))]);
+    fakeRegistry.answerRoute(buildSpecDocumentRoute(geometry), [buildJsonAnswer(200, buildSpecDocument(geometry))]);
     let clock = LOADED_AT;
 
     const { access } = openSpecAccess({
@@ -146,8 +154,8 @@ describe('openRegistryAccess with the network', () =>
   ])('keeps the record as it stands for $title', async ({ answer }) =>
   {
     const storeFolderPath = await createTemporaryFolder();
-    await loadOnlineAt(storeFolderPath, geometry, LOADED_AT);
-    fakeRegistry.answerRoute(buildDocumentRoute(geometry), [answer]);
+    await loadOnlineAt({ storeFolderPath: storeFolderPath, name: geometry, loadedAt: LOADED_AT });
+    fakeRegistry.answerRoute(buildSpecDocumentRoute(geometry), [answer]);
 
     const online = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false });
     const offline = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: true });
@@ -169,9 +177,13 @@ describe('openRegistryAccess with the network', () =>
 
     for (const name of [geometry, strings])
     {
-      // No file replaces a folder, and no deletion of a file takes it.
-      await mkdir(join(packagesPath, `${name}.json`), { recursive: true });
-      fakeRegistry.answerRoute(buildDocumentRoute(name), [buildJsonAnswer(200, buildSpecDocument(name))]);
+      // No deletion of a file takes a folder.
+      await mkdir(join(packagesPath, name, `${LOADED_AT.getTime()}.json`), { recursive: true });
+      vi.mocked(saveJsonFile).mockResolvedValueOnce({
+        success: false,
+        error: { code: 'file-system-failed', message: `No room for ${name}.`, fix: 'Free some space.' },
+      });
+      fakeRegistry.answerRoute(buildSpecDocumentRoute(name), [buildJsonAnswer(200, buildSpecDocument(name))]);
 
       expect(getSpecValue(await access.registry.packages.getPackageDocument({ name: name }))).toEqual(
         buildSpecDocument(name),
@@ -181,14 +193,14 @@ describe('openRegistryAccess with the network', () =>
     expect(listSpecNoticeTexts(events)).toEqual([
       expect.stringContaining('a later run with --offline would take an older answer'),
     ]);
-    expect(access.findRecordFault()?.message).toContain('geometry.json');
+    expect(access.findRecordFault()?.message).toBe('No room for geometry.');
   });
 
   it('shows no notice where no older record is left, and still answers the fault', async () =>
   {
     const storeFolderPath = join(await createTemporaryFolder(), 'store');
     await writeFile(storeFolderPath, '');
-    fakeRegistry.answerRoute(buildDocumentRoute(geometry), [buildJsonAnswer(200, buildSpecDocument(geometry))]);
+    fakeRegistry.answerRoute(buildSpecDocumentRoute(geometry), [buildJsonAnswer(200, buildSpecDocument(geometry))]);
 
     const { access, events } = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false });
     getSpecValue(await access.registry.packages.getPackageDocument({ name: geometry }));
@@ -203,9 +215,9 @@ describe('openRegistryAccess offline', () =>
   it('answers what a run online saved, a not-found too, and sends no request', async () =>
   {
     const storeFolderPath = await createTemporaryFolder();
-    await loadOnlineAt(storeFolderPath, geometry, LOADED_AT);
-    fakeRegistry.answerRoute(buildDocumentRoute(strings), [buildJsonAnswer(404, notFoundError)]);
-    fakeRegistry.answerRoute(TOOLCHAIN_LIST_ROUTE, [buildJsonAnswer(200, toolchainList)]);
+    await loadOnlineAt({ storeFolderPath: storeFolderPath, name: geometry, loadedAt: LOADED_AT });
+    fakeRegistry.answerRoute(buildSpecDocumentRoute(strings), [buildJsonAnswer(404, notFoundError)]);
+    fakeRegistry.answerRoute(SPEC_TOOLCHAIN_LIST_ROUTE, [buildJsonAnswer(200, toolchainList)]);
 
     const online = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: false });
     await online.access.registry.packages.getPackageDocument({ name: strings });
@@ -267,8 +279,8 @@ describe('openRegistryAccess offline', () =>
   it('answers the time of the oldest answer it took, and of no other', async () =>
   {
     const storeFolderPath = await createTemporaryFolder();
-    await loadOnlineAt(storeFolderPath, geometry, LOADED_AT);
-    await loadOnlineAt(storeFolderPath, strings, LATER_LOADED_AT);
+    await loadOnlineAt({ storeFolderPath: storeFolderPath, name: geometry, loadedAt: LOADED_AT });
+    await loadOnlineAt({ storeFolderPath: storeFolderPath, name: strings, loadedAt: LATER_LOADED_AT });
 
     const { registry, offline } = openSpecAccess({ storeFolderPath: storeFolderPath, isOffline: true }).access;
 

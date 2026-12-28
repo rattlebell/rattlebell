@@ -295,7 +295,7 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
     context: params.context,
     commandText: params.commandText,
     route: params.prepared.route,
-    toolchain: params.prepared.toolchain,
+    key: toLockedBuild(params.prepared.toolchain),
     loadToolchain: installBuildToolchain,
   });
 

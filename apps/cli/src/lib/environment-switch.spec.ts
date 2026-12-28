@@ -26,8 +26,13 @@ describe('isEnvironmentFlagSet', () =>
     { env: {}, set: false },
     { env: { RATTLEBELL_FLAG: '' }, set: false },
     { env: { RATTLEBELL_FLAG: '0' }, set: false },
+    { env: { RATTLEBELL_FLAG: 'false' }, set: false },
     { env: { RATTLEBELL_FLAG: 'False' }, set: false },
+    { env: { RATTLEBELL_FLAG: 'FALSE' }, set: false },
     { env: { RATTLEBELL_FLAG: '1' }, set: true },
+    { env: { RATTLEBELL_FLAG: 'true' }, set: true },
+    { env: { RATTLEBELL_FLAG: 'TRUE' }, set: true },
+    { env: { RATTLEBELL_FLAG: 'yes' }, set: true },
     { env: { RATTLEBELL_FLAG: 'off' }, set: true },
   ])('answers $set for $env', (testCase) =>
   {

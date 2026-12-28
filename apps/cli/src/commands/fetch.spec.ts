@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
-import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import type { CommandContext } from '../command.ts';
 import type { SpecMachine } from '../testing/locked-project.ts';
@@ -19,26 +18,29 @@ import { saveManifest } from '../lib/project.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { SPEC_CONTAINER_HOST, SPEC_MAC_HOST } from '../testing/command-context.ts';
 import {
+  SPEC_COMPILER_TEXT,
   specListedMacBuild,
   specListedRelease,
   specLockedMacBuild,
   specLockedRelease,
 } from '../testing/compiler-release.ts';
-import { createSpecDocker } from '../testing/docker.ts';
+import { createSpecDocker, loadSpecDockerCalls } from '../testing/docker.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
-  createSpecLockedProject,
+  createSpecCheckout,
   createSpecMachine,
   serveSpecLockedApp,
-  serveSpecToolchainList,
   specLockedAppManifest,
 } from '../testing/locked-project.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
+import {
+  buildSpecDocumentRoute,
+  serveSpecToolchainList,
+  SPEC_TOOLCHAIN_LIST_ROUTE,
+} from '../testing/served-answers.ts';
 import { compilerImage } from '../toolchain/compiler-image.ts';
 import { fetchCommand } from './fetch.ts';
 import { toolchainInstallCommand } from './toolchain.ts';
-
-const COMPILER_TEXT = 'Rattle Foundation 0.1.0-preview.3';
 
 const NOT_FOUND: BellError = { code: 'not-found', message: 'There is no package geometry.', fix: 'Check the name.' };
 
@@ -57,16 +59,6 @@ const runFetch = (context: CommandContext): Promise<BellResult<FetchResult>> =>
 const runFetchOn = (machine: SpecMachine): Promise<BellResult<FetchResult>> =>
 {
   return runFetch(machine.buildContext({ isOffline: false }));
-};
-
-const createSpecCheckout = async (
-  params: { manifest?: ProjectManifest; host?: CommandContext['host']; env?: Record<string, string>; } = {},
-): Promise<{ folderPath: string; machine: SpecMachine; }> =>
-{
-  const folderPath = await createSpecLockedProject(params.manifest ?? specLockedAppManifest);
-  const machine = await createSpecMachine({ cwd: folderPath, host: params.host, env: params.env });
-
-  return { folderPath: folderPath, machine: machine };
 };
 
 // Locks the toolchain for a Mac beside the one of the pin, as another machine did.
@@ -95,11 +87,6 @@ const listArchiveRequests = (): string[] =>
   return fakeRegistry.requests.map((request) => request.path).filter((path) => archivePaths.includes(path));
 };
 
-const loadDockerCalls = async (callsPath: string): Promise<string[]> =>
-{
-  return (await readFile(callsPath, 'utf8')).trimEnd().split('\n').map((call) => call.split(' ')[0] ?? '');
-};
-
 const pullsImageScript = '[ "$1" = pull ]';
 
 describe('fetchCommand', () =>
@@ -126,7 +113,7 @@ describe('fetchCommand', () =>
       image: null,
     });
     expect(drawSpecResult(fetchCommand, fetched).plain).toBe(`2 packages                         2 downloaded
-${COMPILER_TEXT}  downloaded
+${SPEC_COMPILER_TEXT}  downloaded
 Proof kit                          downloaded
 `);
     expect((await readdir(folderPath)).toSorted()).toEqual(['rattlebell.json', 'rattlebell.lock', 'src']);
@@ -144,10 +131,10 @@ Proof kit                          downloaded
       downloaded: [],
       toolchain: { installed: false, proofKit: { installed: false } },
     });
-    expect(fakeRegistry.requests.map((request) => request.path).toSorted()).toEqual([
-      '/api/v1/packages/geometry/document',
-      '/api/v1/packages/shapes/document',
-      '/api/v1/toolchain-list',
+    expect(fakeRegistry.requests.map((request) => `${request.method} ${request.path}`).toSorted()).toEqual([
+      buildSpecDocumentRoute('geometry'),
+      buildSpecDocumentRoute('shapes'),
+      SPEC_TOOLCHAIN_LIST_ROUTE,
     ]);
   });
 
@@ -175,7 +162,7 @@ Proof kit                          downloaded
   it('ends with the error of a document that did not load, also of a package the project waives', async () =>
   {
     const { machine } = await createSpecCheckout({ manifest: waivingManifest });
-    fakeRegistry.answerRoute('GET /api/v1/packages/geometry/document', [UNREACHABLE_ANSWER]);
+    fakeRegistry.answerRoute(buildSpecDocumentRoute('geometry'), [UNREACHABLE_ANSWER]);
 
     expect(getSpecError(await runFetchOn(machine)).code).toBe('registry-unreachable');
     expect(fakeRegistry.requests).toHaveLength(1);
@@ -184,7 +171,7 @@ Proof kit                          downloaded
   it('takes it as an answer that the registry does not know a package the project waives', async () =>
   {
     const { machine } = await createSpecCheckout({ manifest: waivingManifest });
-    fakeRegistry.answerRoute('GET /api/v1/packages/geometry/document', [buildJsonAnswer(404, NOT_FOUND)]);
+    fakeRegistry.answerRoute(buildSpecDocumentRoute('geometry'), [buildJsonAnswer(404, NOT_FOUND)]);
 
     expect(getSpecValue(await runFetchOn(machine)).yanks.unchecked).toMatchObject([
       { name: 'geometry', error: { code: 'not-found' } },
@@ -255,14 +242,14 @@ describe('fetchCommand on a machine that runs the compiler in Docker', () =>
       macToolchain: { toolchain: specLockedMacBuild, installed: true, proofKit: null },
       image: { reference: compilerImage.reference, isPulled: true },
     });
-    expect(await readFile(docker.callsPath, 'utf8')).toContain(
-      `pull --platform linux/amd64 ${compilerImage.reference}\n`,
+    expect(await loadSpecDockerCalls(docker.callsPath)).toContain(
+      `pull --platform linux/amd64 ${compilerImage.reference}`,
     );
     expect(drawSpecResult(fetchCommand, fetched).plain).toBe(
       `2 packages                                                    2 downloaded
-${COMPILER_TEXT}                             downloaded
+${SPEC_COMPILER_TEXT}                             downloaded
 Proof kit                                                     downloaded
-${COMPILER_TEXT} for macOS on Apple silicon  downloaded
+${SPEC_COMPILER_TEXT} for macOS on Apple silicon  downloaded
 Docker image of the compiler                                  pulled
 `,
     );
@@ -279,7 +266,10 @@ Docker image of the compiler                                  pulled
     const fetched = getSpecValue(await runFetchOn(machine));
 
     expect(fetched).toMatchObject({ macToolchain: null, image: { isPulled: false } });
-    expect(await loadDockerCalls(docker.callsPath)).toEqual(['version', 'image']);
+    expect((await loadSpecDockerCalls(docker.callsPath)).map((call) => call.split(' ')[0])).toEqual([
+      'version',
+      'image',
+    ]);
   });
 
   it.each([

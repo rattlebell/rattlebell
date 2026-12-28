@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { JsonFileSchema, JsonTextOutcomeNotJson, JsonValueOutcome } from '../resolve/json-text.ts';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
@@ -29,6 +29,23 @@ export type JsonFileOutcome<TValue> =
   | JsonFileOutcomeUnreadable
   | JsonTextOutcomeNotJson
   | JsonValueOutcome<TValue>;
+
+export const buildUnreadableFileError = (params: {
+  filePath: string;
+  systemCode: string;
+  // What the message calls the file, such as "its record of kept programs".
+  fileText: string;
+  // The clause the fix starts with, such as "Delete the file".
+  remedyText: string;
+}): BellError =>
+{
+  return {
+    code: 'file-system-failed',
+    message:
+      `rattlebell could not read ${params.fileText} ${params.filePath}: the file system answered ${params.systemCode}.`,
+    fix: `${params.remedyText}, then run the same command again.`,
+  };
+};
 
 type FileText =
   | JsonFileOutcomeAbsent
