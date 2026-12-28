@@ -123,6 +123,24 @@ Every error code is listed in [Errors](/docs/errors).
 
 These examples are spread over several lines to be read; `bell` prints each object on one line.
 
+## The age of an answer
+
+With [--offline](/docs/offline), a command takes what the registry said from the store. The outcome then holds `asOf` beside `ok`, the time at which the oldest answer it took was loaded, for a success and for an error alike:
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "not-stored",
+    "message": "This run is offline, and this machine does not hold the document of file_path.",
+    "fix": "Once the network is there, run `bell fetch --no-offline` in the project, which loads everything rattlebell.lock names, then run the command again. For what no lockfile names, run the command itself once with --no-offline in place of --offline."
+  },
+  "asOf": "2026-12-20T14:03:12.418Z"
+}
+```
+
+The field is absent where the command took no answer from the store, as on every run online.
+
 ## A new project
 
 The results of `bell new` and of `bell init` name the project, the `files` the command wrote and those it kept, and in `pinError` and `installError` why the project has no pin or no finished install, each `null` where nothing went wrong. The fields stand in [The JSON result](/docs/starting-a-project#the-json-result) of a new project.

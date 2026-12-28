@@ -177,7 +177,7 @@ It is no judgment of what the program does. A proved program can still crash, gi
 - Before each start, `bell x` reads the stored file again and compares its SHA-256. A changed file is refused with `integrity-mismatch`, and the fix names the file to delete. A command `bell add -g` keeps [has no such check at its start](#what-a-start-does-not-check).
 - The download carries no token, neither to the registry nor to another host the registry sends it on to.
 
-The files stand in `<RATTLEBELL_HOME>/programs/`, by default `~/.rattlebell/programs/`, each in a folder named by its SHA-256, so a second run downloads nothing. The files of kept commands stand there too. No command removes any of them, so the file of an older version stays after an update. You can delete the folder at any time where you use `bell x` alone; the next run downloads what it needs again. The commands `bell add -g` keeps are broken without it, until `bell update -g` brings their files back.
+The files stand in `<RATTLEBELL_HOME>/programs/`, by default `~/.rattlebell/programs/`, each in a folder named by its SHA-256, so a second run downloads nothing. With [--offline](/docs/offline), a program that was downloaded before runs without a network, and any other ends with `not-stored` before the question. The files of kept commands stand there too. No command removes any of them, so the file of an older version stays after an update. You can delete the folder at any time where you use `bell x` alone; the next run downloads what it needs again. The commands `bell add -g` keeps are broken without it, until `bell update -g` brings their files back.
 
 ## Where a program runs
 

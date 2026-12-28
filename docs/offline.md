@@ -1,0 +1,89 @@
+# Offline
+
+This page explains how `bell fetch` loads all a project needs onto your machine, how `--offline` then works without a network, and what a run offline cannot know.
+
+```sh
+bell fetch
+bell install --offline
+bell build --offline
+bell check --offline
+```
+
+## bell fetch
+
+Run `bell fetch` in a project while you have a network. It loads what `rattlebell.lock` names, and what the commands of the project need beyond it:
+
+- the document of each package, which lists its versions with their yanks and their state in the [platform checks](/docs/platform-checks);
+- the tarball of each package, into [the store](/docs/installing#the-store);
+- the list of the toolchains at the registry;
+- the [toolchain](/docs/toolchains) the lockfile locks, with its [proof kit](/docs/toolchains#proof-kits), and on a Mac with Apple silicon also the [toolchain for a Mac](/docs/toolchains#toolchains-for-a-mac), where the lockfile locks one;
+- the image of the compiler, on a machine that runs the compiler [in Docker](/docs/building#build-in-docker).
+
+It takes the lockfile as it stands and changes no file of the project. Where `rattlebell.lock` is missing or no longer fits `rattlebell.json`, it ends with `lockfile-frozen`, and where a locked version does not pass the platform checks, with `version-not-accepted`, both as a [frozen install](/docs/lockfile#frozen-lockfile) does. It links no package either: `bell install --offline` does that.
+
+A toolchain with its proof kit takes about 3.3 GB. What the machine holds already is not loaded again, except the documents and the list of the toolchains, which can change. So a second `bell fetch` is quick, and one that broke off goes on with what is still missing.
+
+A project without a [pin](/docs/toolchains#the-pin) gets its packages alone, and one whose lockfile locks no proof kit cannot be checked offline. `bell fetch` says so in both cases.
+
+## --offline
+
+`--offline` is a global option, so it goes with every command. `bell` then sends no request, takes everything from your machine, and says how old it is:
+
+```text
+Offline: what the registry said comes from the store, as of 2026-12-20 14:03 UTC, 8 days ago.
+```
+
+The time is that of the oldest answer the run took from the store. With `--json` it stands as [asOf](/docs/json-output#the-age-of-an-answer) beside `ok`. A run that needed no answer of the registry, such as `bell build`, names none.
+
+To work offline for longer, set [RATTLEBELL_OFFLINE](/docs/environment-variables#rattlebell_offline) in place of the option. `--no-offline` uses the network for one call all the same.
+
+The option binds `bell` itself. A program or a script that `bell run` starts can still use the network, but each `bell` in the script is offline too.
+
+## What the store remembers
+
+Each time a command loads the document of a package or the list of the toolchains, `bell` saves it in the store with the time. So a project you installed a moment ago can often work offline without a `bell fetch`; only `bell fetch` makes sure that nothing is missing.
+
+The store keeps the answers of each registry apart. Offline, a call with another `--registry` finds only what was loaded from that one.
+
+A saved answer counts as it does online. A version that was yanked or refused when its document was loaded stays so offline: a new resolution does not take it, a yank is reported, and a refused version ends the install.
+
+What came after that time, `bell` cannot see offline: a new version, a later yank, or a later refusal. The [minimum release age](/docs/dependencies#minimum-release-age) goes by the clock of your machine, so a version that was too young when its document was loaded can be old enough now, without a look at what became of it since. Read the age, and run `bell fetch` again once you have a network.
+
+## bell never goes offline by itself
+
+When the registry does not answer, a command without `--offline` ends with `registry-unreachable`, also where the store holds everything. Otherwise somebody who blocks your network could hide from you that a version was refused or yanked. Whether an older answer will do is your decision, and `--offline` is how you make it.
+
+## When something is missing
+
+A command offline looks for all it needs before it asks you anything, writes a file, or starts a program. Where something is missing, it ends with `not-stored` and names each piece:
+
+```text
+error  not-stored
+cause  This run is offline, and this machine does not hold the document of @acme/http and the document of file_path.
+fix    Once the network is there, run `bell fetch --no-offline` in the project, which loads everything rattlebell.lock names, then run the command again. For what no lockfile names, run the command itself once with --no-offline in place of --offline.
+```
+
+A resolution that lacks a document cannot know what that package depends on, so the next run can name further packages. That happens where the lockfile does not hold them yet, such as after `bell add --offline`.
+
+A command that has no use without the registry ends with `network-required` and sends nothing.
+
+## What each command does
+
+| Command                                                      | With `--offline`                                                                                      |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `bell install`, `bell add`, `bell remove`, `bell update`     | Resolve from the saved documents and link the packages of the store.                                  |
+| `bell outdated`, `bell info`, `bell toolchain ls`            | Answer from the saved documents and the saved list. `bell info` leaves the weekly downloads open.     |
+| `bell build`, `bell run`, `bell check`, `bell prove`         | Take the toolchain, the proof kit, and the image of the machine, and pull no image.                   |
+| `bell toolchain install`                                     | Pins a toolchain the store holds.                                                                     |
+| `bell x`, `bell add -g`, `bell update -g`                    | Take a program this machine downloaded before. `bell fetch` brings none, since no lockfile names one. |
+| `bell fetch`, `bell search`, `bell login`, `bell whoami`     | End with `network-required`.                                                                          |
+| `bell publish`, `bell unpublish`, `bell yank`, `bell unyank` | End with `network-required`. `bell publish --dry-run` works, since it asks no registry.               |
+| `bell ls`, `bell why`, `bell pack`, `bell version`           | Work as always, since they ask no registry.                                                           |
+
+Offline, `bell` also leaves out its [look for a newer version](/docs/environment-variables#rattlebell_update_notice) of itself.
+
+## In CI
+
+The saved documents stand in the folder `store`, so [a cache of it](/docs/ci#caching-the-store) holds them too, and a job that restores it can install with `--offline`. For a build or a proof it needs the folder `compilers` as well.
+
+Take it for a job without a network, not as the way to a faster install: a run online asks the registry whether a locked version was refused since, and one offline cannot.

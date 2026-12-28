@@ -118,6 +118,15 @@ These codes come from an install into the store under `RATTLEBELL_HOME`, of a pa
 
 - `disk-space-insufficient`: the file system of the store lacks room for the archive an install downloads, for its unpacked tree, or for a program. The fix is to free the room the message names on it, or to set `RATTLEBELL_HOME` to a folder on a disk with room, then run the command again.
 
+## Offline errors
+
+These codes come from a command with [--offline](/docs/offline) or `RATTLEBELL_OFFLINE`, which sends no request:
+
+- `not-stored`: this machine does not hold all the command needs, and the message names each piece. The command changed nothing in the project. The fix is `bell fetch --no-offline` in the project once there is a network, or, for what no lockfile names, the command itself once with `--no-offline`.
+- `network-required`: the command does its work at the registry, such as `bell publish`, `bell search`, or `bell fetch`. The fix is to run it with `--no-offline` once there is a network.
+
+A command without `--offline` that does not reach the registry ends with `registry-unreachable`, also where the store holds all it needs; [Offline](/docs/offline#bell-never-goes-offline-by-itself) says why.
+
 ## Install errors
 
 This code comes from [bell build](/docs/building#a-current-install), [bell run](/docs/running), [bell check](/docs/checking), and [bell prove](/docs/proving), which work with the installed packages:
