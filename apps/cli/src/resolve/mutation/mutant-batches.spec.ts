@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CheckAnswer } from '@rattlebell/contract/checks';
+import type { BellError } from '@rattlebell/contract/errors';
 import type { BuildOutcome, ProofFinding, ProofFindings, ProofOutcome } from '@rattlebell/proof-system/proof-system';
 
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -9,7 +10,7 @@ import { versionSchema } from '@rattlebell/contract/versions';
 import type { BatchJudgement, MutantBatch } from './mutant-batches.ts';
 import type { Mutant } from './mutant.ts';
 
-import { buildBatches, judgeBuild, judgeProof } from './mutant-batches.ts';
+import { buildBatches, judgeBuild, judgeBuildError, judgeProof } from './mutant-batches.ts';
 import { buildSpecMutant, specRootName } from './mutant.fixtures.ts';
 
 const [a, b, c] = [buildSpecMutant('a', 1), buildSpecMutant('b', 2), buildSpecMutant('c', 3)];
@@ -91,6 +92,20 @@ describe('judgeBuild', () =>
   });
 });
 
+describe('judgeBuildError', () =>
+{
+  const error: BellError = { code: 'build-failed', message: 'internal error: no layout', fix: 'Report it.' };
+
+  it('leaves one mutant undecided and halves a larger batch', () =>
+  {
+    expect(judgeBuildError([a], error)).toEqual({
+      settled: [{ mutant: a, outcome: { state: 'undecided', message: 'internal error: no layout' } }],
+      open: [],
+    });
+    expect(judgeBuildError([a, b, c], error)).toEqual({ settled: [], open: [[a, b], [c]] });
+  });
+});
+
 const accepted: CheckAnswer = {
   state: 'accepted',
   cause: { kind: 'proved', assumed: { functionNames: [], isComplete: true } },
@@ -98,15 +113,15 @@ const accepted: CheckAnswer = {
 const notReached: CheckAnswer = { state: 'undecided', cause: { kind: 'not-reached' } };
 const timedOutAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 60 } };
 
-const buildFinding = (functionName: string | null, fields: Partial<ProofFinding> = {}): ProofFinding =>
+const buildFinding = (proofName: string | null, fields: Partial<ProofFinding> = {}): ProofFinding =>
 {
   const place = { path: 'src/lib.rt', line: 1, column: 1 };
 
   return {
     crateName: specRootName,
-    message: `of ${functionName}`,
+    message: `of ${proofName}`,
     place: place,
-    functionName: functionName,
+    proofName: proofName,
     isRefusal: true,
     ...fields,
   };

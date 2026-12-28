@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseAsideProse, parseProse, shouldShowDetail } from './blocks.ts';
+import { listBarParts, parseAsideProse, parseProse, shouldShowDetail } from './blocks.ts';
 
 describe('shouldShowDetail', () =>
 {
@@ -14,6 +14,24 @@ describe('shouldShowDetail', () =>
   )('answers $isShown for the form $form with isVerbose $isVerbose', ({ form, isVerbose, isShown }) =>
   {
     expect(shouldShowDetail({ form: form, isVerbose: isVerbose, platform: 'linux' })).toBe(isShown);
+  });
+});
+
+describe('listBarParts', () =>
+{
+  it('lists the parts in the order of the table, and none that counts nothing', () =>
+  {
+    const counts = { won: 2, drawn: 0, lost: 1 };
+    const parts = listBarParts({
+      won: { role: 'done', label: 'won' },
+      drawn: { role: 'aside', label: 'drawn' },
+      lost: { role: 'broken', label: 'lost' },
+    }, (state) => counts[state]);
+
+    expect(parts).toEqual([
+      { role: 'done', label: 'won', count: 2 },
+      { role: 'broken', label: 'lost', count: 1 },
+    ]);
   });
 });
 

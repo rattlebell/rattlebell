@@ -56,7 +56,7 @@ import {
   listLinkedPrograms,
   listProjectErrors,
 } from './cargo-rattle/tool-project.ts';
-import { isToolInterrupted, runReportingTool, runTool, startRunBound } from './cargo-rattle/tool-run.ts';
+import { buildRunHost, isToolInterrupted, runReportingTool, runTool, startRunBound } from './cargo-rattle/tool-run.ts';
 
 export type { StartTool, ToolHost } from './cargo-rattle/tool-run.ts';
 export { isIllegalInstructionLine, startNativeTool } from './cargo-rattle/tool-run.ts';
@@ -509,9 +509,9 @@ export const createCargoRattle = (host: ToolHost): ProofSystem =>
 {
   return {
     identity: cargoRattleIdentity,
-    proveProject: (run) => proveProject(host, run),
-    buildProject: (run) => buildProject(host, run),
-    loadContracts: (run) => loadContracts(host, run),
+    proveProject: (run) => proveProject(buildRunHost(host, run), run),
+    buildProject: (run) => buildProject(buildRunHost(host, run), run),
+    loadContracts: (run) => loadContracts(buildRunHost(host, run), run),
     formatSources: (run) => formatSources(host, run),
   };
 };

@@ -9,20 +9,19 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { formatCount } from '../lib/format-count.ts';
 import { formatNumber } from '../lib/format-number.ts';
 import { formatAnswerDescription, formatTrust } from '../resolve/answer-text.ts';
-import { buildAside, buildNote, buildStatus, buildStatusRow } from './blocks.ts';
+import { isUnreachedPackage } from '../resolve/package-answers.ts';
+import { buildAside, buildNote, buildStatus, buildStatusRow, listBarParts } from './blocks.ts';
 
 // What the commands that prove a project show of their answers, one per package.
 
 type DescribeAnswer = (answer: CheckAnswer) => AnswerDescription;
 
-const answerLooks: Record<CheckAnswer['state'], { label: string; barRole: BarPart['role']; rowState: StatusState; }> = {
-  accepted: { label: 'proved', barRole: 'done', rowState: 'done' },
-  refused: { label: 'refused', barRole: 'broken', rowState: 'broken' },
-  undecided: { label: 'undecided', barRole: 'attention', rowState: 'attention' },
-  uncheckable: { label: 'uncheckable', barRole: 'aside', rowState: 'attention' },
+const answerLooks: Record<CheckAnswer['state'], { label: string; role: BarPart['role']; rowState: StatusState; }> = {
+  accepted: { label: 'proved', role: 'done', rowState: 'done' },
+  refused: { label: 'refused', role: 'broken', rowState: 'broken' },
+  undecided: { label: 'undecided', role: 'attention', rowState: 'attention' },
+  uncheckable: { label: 'uncheckable', role: 'aside', rowState: 'attention' },
 };
-
-const answerStates = ['accepted', 'refused', 'undecided', 'uncheckable'] as const;
 
 const formatPackageName = (crate: CrateAnswer): string =>
 {
@@ -34,23 +33,9 @@ export const countAnswers = (packages: CrateAnswer[], state: CheckAnswer['state'
   return packages.filter((crate) => crate.answer.state === state).length;
 };
 
-export const isEveryPackageAccepted = (packages: CrateAnswer[]): boolean =>
-{
-  return countAnswers(packages, 'accepted') === packages.length;
-};
-
-// Nothing is wrong with such a package, and a run that does not end at another one decides it.
-export const isUnreachedPackage = (crate: CrateAnswer): boolean =>
-{
-  return crate.answer.state === 'undecided' && crate.answer.cause.kind === 'not-reached';
-};
-
 const listAnswerParts = (packages: CrateAnswer[]): BarPart[] =>
 {
-  return answerStates.map((state): BarPart =>
-  {
-    return { role: answerLooks[state].barRole, label: answerLooks[state].label, count: countAnswers(packages, state) };
-  }).filter((part) => part.count > 0);
+  return listBarParts(answerLooks, (state) => countAnswers(packages, state));
 };
 
 // The headline where every package is accepted, with the bar below it.

@@ -35,7 +35,7 @@ const toProofFinding = (crateName: PackageName, finding: CrateFinding): ProofFin
     crateName: crateName,
     message: finding.message,
     place: finding.place,
-    functionName: finding.kind === 'goal' ? finding.declaration : null,
+    proofName: finding.kind === 'goal' ? finding.declaration : null,
     isRefusal: isRefusal(finding),
   };
 };
@@ -61,7 +61,7 @@ export const buildRejectedFindings = (errors: SourceError[]): ProofFindings =>
   return {
     entries: errors.map((error) =>
     {
-      return { ...error, message: cutMessage(error.message), functionName: null, isRefusal: true };
+      return { ...error, message: cutMessage(error.message), proofName: null, isRefusal: true };
     }),
     isComplete: true,
   };

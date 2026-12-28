@@ -299,7 +299,9 @@ const judgeProof = (proof: FinishedProof): ProofJudgement =>
     return buildNoVerdictJudgement(`${endText} without a verdict: ${proof.lastErrorLine}`);
   }
 
-  if (end.goals !== findings.goalLineCount || end.errors !== findings.errorLineCount)
+  const foundGoalCount = findings.crates.values().reduce((sum, crateFindings) => sum + crateFindings.goalCount, 0);
+
+  if (end.goals !== foundGoalCount || end.errors !== findings.errorLineCount)
   {
     return buildNoVerdictJudgement('the output of cargo-rattle lacks some of the goals or errors it counts');
   }

@@ -1,7 +1,7 @@
 import type { MutationKind } from './mutant.ts';
 import type { SourceToken } from './source-tokens.ts';
 
-import { endsOperand, isGroup, isPlainToken, readBodyTokens } from './source-tokens.ts';
+import { endsOperand, isBraceGroup, isPlainToken, readBodyTokens } from './source-tokens.ts';
 
 type MutationPlace = {
   // body is the whole of it, condition that of an if, a while, or a guard, and sign one between two operands.
@@ -110,7 +110,8 @@ const listNegation = (condition: SourceToken[], text: string): string[] =>
     return [];
   }
 
-  return signs.length === 0 && isPlainToken(condition[0], '!') ? [text.slice(1).trimStart()] : [`!(${text})`];
+  // The parentheses keep the operand apart from the keyword of `if!a`.
+  return signs.length === 0 && isPlainToken(condition[0], '!') ? [`(${text.slice(1).trimStart()})`] : [`!(${text})`];
 };
 
 // One more operator is one more entry.
@@ -140,7 +141,7 @@ const findBlockIndex = (items: SourceToken[], fromIndex: number): number =>
   while (index < items.length)
   {
     const previous = items[index - 1];
-    const isBlock = isGroup(items[index], '{')
+    const isBlock = isBraceGroup(items[index])
       && (endsOperand(previous) || isPlainToken(previous, '..'))
       && !isPlainToken(items[index + 1], '=', '|', 'in');
 
@@ -161,7 +162,7 @@ const findBlockEnd = (items: SourceToken[], index: number): number =>
 {
   const blockIndex = isPlainToken(items[index], 'loop', 'unsafe') ? index + 1 : index;
 
-  if (isGroup(items[blockIndex], '{'))
+  if (isBraceGroup(items[blockIndex]))
   {
     return blockIndex + 1;
   }
@@ -185,7 +186,7 @@ const findStatementEnd = (items: SourceToken[], index: number): number =>
 
   if (isPlainToken(items[index], ...itemWords))
   {
-    const blockOffset = items.slice(index, semicolonEnd).findIndex((token) => isGroup(token, '{'));
+    const blockOffset = items.slice(index, semicolonEnd).findIndex((token) => isBraceGroup(token));
 
     return blockOffset === -1 ? semicolonEnd : index + blockOffset + 1;
   }
@@ -243,7 +244,7 @@ const listArmPlaces = (items: SourceToken[]): MutationPlace[] =>
   while (index < items.length)
   {
     const valueIndex = findItemIndex(items, index, '=>') + 1;
-    const valueEnd = isGroup(items[valueIndex], '{') ? valueIndex + 1 : findItemIndex(items, valueIndex, ',');
+    const valueEnd = isBraceGroup(items[valueIndex]) ? valueIndex + 1 : findItemIndex(items, valueIndex, ',');
 
     places.push(
       ...listGuardedPatternPlaces(items.slice(index, valueIndex - 1)),
@@ -270,7 +271,7 @@ const isRemovable = (statement: SourceToken[]): boolean =>
       && !statement.some((token) => token.kind === 'logic');
   }
 
-  return isGroup(statement.at(-1), '{')
+  return isBraceGroup(statement.at(-1))
     && isPlainToken(head, 'for', 'while', 'if')
     && !statement.some((token) => isPlainToken(token, 'else'));
 };
@@ -350,7 +351,7 @@ const readCodePart = (items: SourceToken[], index: number): CodePart =>
 
   if (token?.kind === 'group')
   {
-    const statementPlaces = token.opener === '{' ? listStatementPlaces(token.items) : [];
+    const statementPlaces = isBraceGroup(token) ? listStatementPlaces(token.items) : [];
 
     return { places: [...statementPlaces, ...listCodePlaces(token.items)], end: index + 1 };
   }
@@ -388,7 +389,7 @@ export type BodyChange = {
 };
 
 // The changes of the text of a body with its braces, one that holds another before it; null for a text that cannot be
-// read. The type is the resolved one of the result.
+// read. The type is the resolved one of what the body answers.
 export const listBodyChanges = (body: string, resultType: string): BodyChange[] | null =>
 {
   const tokens = readBodyTokens(body);

@@ -1,3 +1,4 @@
+import type { BellError } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { SourceFile } from '@rattlebell/proof-system/package-sources';
 import type { BuildOutcome, ProofFinding, ProofOutcome } from '@rattlebell/proof-system/proof-system';
@@ -8,6 +9,7 @@ import type { Mutant, MutantOutcome, MutationKind, SettledMutant } from './mutan
 
 import { formatCount } from '../../lib/format-count.ts';
 import { describeProofAnswer } from '../answer-text.ts';
+import { isEveryPackageAccepted, isTimedOutPackage } from '../package-answers.ts';
 import { areOverlapping } from './mutants.ts';
 
 // Mutants that one build and one proof judge together.
@@ -118,17 +120,19 @@ export const judgeBuild = (params: {
   }
 };
 
+// Of a batch whose build ends with an error that the build of the unchanged project does not, so the compiler met a bug
+// of its own in a change.
+export const judgeBuildError = (batch: MutantBatch, error: BellError): BatchJudgement =>
+{
+  return settleOrSplit(batch, { state: 'undecided', message: error.message });
+};
+
 const toCaught = (finding: ProofFinding, rootName: PackageName): MutantOutcome =>
 {
   // A place counts in the package of its crate, and that of a mutant is the root.
   const place = finding.crateName === rootName ? finding.place : null;
 
   return { state: 'caught', message: finding.message, place: place };
-};
-
-const hasTimedOut = (outcome: ProofOutcome): boolean =>
-{
-  return outcome.crates.some(({ answer }) => answer.state === 'undecided' && answer.cause.kind === 'timed-out');
 };
 
 type ProofJudgementInput = {
@@ -190,12 +194,12 @@ export const judgeProof = (params: ProofJudgementInput): BatchJudgement =>
 {
   const [firstMutant, ...otherMutants] = params.batch;
 
-  if (params.outcome.crates.every((crate) => crate.answer.state === 'accepted'))
+  if (isEveryPackageAccepted(params.outcome.crates))
   {
     return { settled: settleEach(params.batch, { state: 'survived' }), open: [] };
   }
 
-  if (params.isCutByRun && hasTimedOut(params.outcome))
+  if (params.isCutByRun && params.outcome.crates.some(isTimedOutPackage))
   {
     return { settled: [], open: [params.batch] };
   }

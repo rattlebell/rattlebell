@@ -58,6 +58,9 @@ export const buildMutateResult = (params: {
   };
 };
 
+// How a shell names the end of a process by a SIGINT.
+const INTERRUPTED_EXIT_STATUS = 130;
+
 // 2 says that a mutant survived, 3 that none did but not each one is known to be caught. Mutants beyond --max-mutants,
 // which the caller chose, change nothing.
 export const getMutateExitStatus = (result: MutateResult): number =>
@@ -66,7 +69,7 @@ export const getMutateExitStatus = (result: MutateResult): number =>
 
   if (result.stoppedBy === 'interrupt')
   {
-    return 130;
+    return INTERRUPTED_EXIT_STATUS;
   }
 
   if (!result.failsOnSurvivors)

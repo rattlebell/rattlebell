@@ -52,6 +52,11 @@ const buildContainerToolStart = (params: {
       return mounts;
     }
 
+    if (tool.isInterrupted?.() === true)
+    {
+      return { success: true, value: { kind: 'killed', signal: 'SIGINT' } };
+    }
+
     let hasIllegalInstructionBelow = false;
     const end = await runDockerContainer({
       run: {

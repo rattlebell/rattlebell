@@ -87,7 +87,6 @@ describe('buildProveReportReader', () =>
     expect(findings?.entries.at(-2)?.place?.line).toBe(KEPT_GOAL_MAX_COUNT);
     expect(findings?.entries.at(-1)?.kind).toBe('rejection');
     expect(findings?.goalCount).toBe(KEPT_GOAL_MAX_COUNT + 1);
-    expect(report.findings.goalLineCount).toBe(KEPT_GOAL_MAX_COUNT + 1);
   });
 
   it.each([
@@ -114,7 +113,7 @@ describe('buildProveReportReader', () =>
   {
     const report = readSpecReport([{ ...errorLine, severity: 'warning' }]);
 
-    expect(report.findings).toEqual({ crates: new Map(), goalLineCount: 0, errorLineCount: 1 });
+    expect(report.findings).toEqual({ crates: new Map(), errorLineCount: 1 });
   });
 
   it('keeps each error of a crate in the order the tool names them', () =>

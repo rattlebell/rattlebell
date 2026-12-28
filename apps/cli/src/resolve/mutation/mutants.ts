@@ -43,7 +43,7 @@ const findFunctionMutants = (
   context: MutantSources,
 ): Mutant[] | UnmutatedFunction['reason'] =>
 {
-  const { path, proofName, isConst, place, body } = functionContract;
+  const { path, proofName, isConst, place, body, resultType } = functionContract;
 
   // The marks total and never_panics alone say nothing about the answer, so every changed value would survive.
   if (functionContract.clauses.length === 0 && functionContract.isComplete)
@@ -58,7 +58,7 @@ const findFunctionMutants = (
 
   const source = context.sources.find((file) => file.path === place.path);
   const bodyText = decodeText(source?.content.subarray(body.startByte, body.endByte) ?? new Uint8Array());
-  const changes = listBodyChanges(bodyText, functionContract.resultType.resolved);
+  const changes = listBodyChanges(bodyText, resultType.resolved);
 
   if (source === undefined || changes === null)
   {
@@ -103,21 +103,22 @@ type ListedMutants = {
   unmutatedFunctions: UnmutatedFunction[];
 };
 
-// The own functions are all those of the root, also the ones no mutant is asked of.
-export const listMutants = (
-  functions: FunctionContract[],
-  ownFunctions: FunctionContract[],
-  sources: SourceFile[],
-): ListedMutants =>
+export const listMutants = (params: {
+  // Those a mutant is asked of.
+  functions: FunctionContract[];
+  // Every one of the root.
+  ownFunctions: FunctionContract[];
+  sources: SourceFile[];
+}): ListedMutants =>
 {
   const context = {
-    ownFunctions: ownFunctions,
-    sources: sources,
-    proofNamesWithSize: listProofNamesWithSize(sources),
+    ownFunctions: params.ownFunctions,
+    sources: params.sources,
+    proofNamesWithSize: listProofNamesWithSize(params.sources),
   };
   const listed: ListedMutants = { mutants: [], unmutatedFunctions: [] };
 
-  for (const functionContract of functions)
+  for (const functionContract of params.functions)
   {
     const found = findFunctionMutants(functionContract, context);
 

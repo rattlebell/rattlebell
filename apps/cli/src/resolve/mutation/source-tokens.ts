@@ -20,9 +20,13 @@ type SourceTokenLogic = TokenRange & {
   kind: 'logic';
 };
 
+const closersByOpener = { '(': ')', '[': ']', '{': '}' } as const;
+
+type GroupOpener = keyof typeof closersByOpener;
+
 export type SourceTokenGroup = TokenRange & {
   kind: 'group';
-  opener: string;
+  opener: GroupOpener;
   items: SourceToken[];
 };
 
@@ -124,9 +128,9 @@ export const isPlainToken = (token: SourceToken | undefined, ...texts: string[])
   return token !== undefined && token.kind !== 'group' && token.kind !== 'logic' && texts.includes(token.text);
 };
 
-export const isGroup = (token: SourceToken | undefined, opener: string): token is SourceTokenGroup =>
+export const isBraceGroup = (token: SourceToken | undefined): token is SourceTokenGroup =>
 {
-  return token?.kind === 'group' && token.opener === opener;
+  return token?.kind === 'group' && token.opener === '{';
 };
 
 const wordsBeforeOperand = /^(?:as|break|const|dyn|else|for|if|in|let|loop|match|move|mut|ref|return|unsafe|while)$/u;
@@ -177,14 +181,18 @@ const opensLogic = (tokens: SourceToken[]): boolean =>
   );
 };
 
-const closersByOpener = new Map([['(', ')'], ['[', ']'], ['{', '}']]);
-const closers = [...closersByOpener.values()];
+const closers: string[] = Object.values(closersByOpener);
+
+const isGroupOpener = (text: string): text is GroupOpener =>
+{
+  return Object.hasOwn(closersByOpener, text);
+};
 
 // null for a text that is no code, such as one with an open bracket.
 const readSourceTokens = (text: string): SourceToken[] | null =>
 {
   // Each with the tokens that stand before it in the group around it.
-  const openGroups: { opener: string; start: number; before: SourceToken[]; }[] = [];
+  const openGroups: { opener: GroupOpener; start: number; before: SourceToken[]; }[] = [];
   let tokens: SourceToken[] = [];
   let index = 0;
 
@@ -233,7 +241,7 @@ const readSourceTokens = (text: string): SourceToken[] | null =>
       tokens.push({ kind: 'logic', start: start, end: logicEnd });
       index = logicEnd;
     }
-    else if (closersByOpener.has(word))
+    else if (isGroupOpener(word))
     {
       openGroups.push({ opener: word, start: start, before: tokens });
       tokens = [];
@@ -242,7 +250,7 @@ const readSourceTokens = (text: string): SourceToken[] | null =>
     {
       const openGroup = openGroups.pop();
 
-      if (openGroup === undefined || closersByOpener.get(openGroup.opener) !== word)
+      if (openGroup === undefined || closersByOpener[openGroup.opener] !== word)
       {
         return null;
       }
@@ -270,5 +278,5 @@ export const readBodyTokens = (text: string): SourceTokenGroup | null =>
 {
   const [body, ...others] = readSourceTokens(text) ?? [];
 
-  return isGroup(body, '{') && others.length === 0 ? body : null;
+  return isBraceGroup(body) && others.length === 0 ? body : null;
 };

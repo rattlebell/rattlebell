@@ -26,23 +26,11 @@ import {
   specProgramProject,
   specProject,
   specProjectWithPrograms,
+  specProvedEnd,
 } from './spec-project.fixtures.ts';
 import { buildProofToolProject } from './tool-project.ts';
 
 const toolProject = buildProofToolProject(specProject);
-
-const provedEnd: ProveEnd = {
-  reason: 'prove-finished',
-  verdict: 'proved',
-  exit_status: 0,
-  goals: 0,
-  errors: 0,
-  errors_found: null,
-  message: null,
-  assumed: [],
-  assumed_may_lack: false,
-  alone: [],
-};
 
 const specVerdict = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 const specVerdictIntegrity = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
@@ -83,13 +71,14 @@ const buildSpecRun = (params: {
   unreadableCause?: string;
 }): FinishedProof =>
 {
-  const end = params.end === null ? null : { ...provedEnd, ...params.end };
   const foundCrates = Object.entries(params.findings ?? {}).map(([name, findings]) =>
   {
     const crateFindings: CrateFindings = { entries: [], goalCount: 0, ...findings };
 
     return [packageNameSchema.parse(name), crateFindings] as const;
   });
+  const foundGoalCount = foundCrates.reduce((sum, [, crateFindings]) => sum + crateFindings.goalCount, 0);
+  const end = params.end === null ? null : { ...specProvedEnd, goals: foundGoalCount, ...params.end };
 
   return {
     toolProject: toolProject,
@@ -97,7 +86,6 @@ const buildSpecRun = (params: {
     report: {
       findings: {
         crates: new Map(foundCrates),
-        goalLineCount: 0,
         errorLineCount: 0,
       },
       end: end,
@@ -160,7 +148,7 @@ const readRefusedAnswers = (project: ProofProject, errorLines: SpecLine[]): Chec
   const refusedProject = buildProofToolProject(project);
   const run = buildSpecToolRun({
     reader: buildProveReportReader(refusedProject),
-    lines: [...errorLines, { ...provedEnd, ...refusedEnd, errors: errorLines.length }],
+    lines: [...errorLines, { ...specProvedEnd, ...refusedEnd, errors: errorLines.length }],
     end: null,
   });
 

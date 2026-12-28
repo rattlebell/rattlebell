@@ -31,6 +31,7 @@ import { SPEC_BUILD_ARCHIVE, SPEC_PROOF_KIT_ARCHIVE } from '@rattlebell/contract
 import { programNameSchema } from '@rattlebell/contract/names';
 
 import { createCargoRattle } from '../cargo-rattle.ts';
+import { buildSpecFunctionContract } from '../function-contract.fixtures.ts';
 import { recordedCompilerIntegrities, recordedVersions } from './recorded-runs.fixtures.ts';
 import {
   addPrograms,
@@ -90,14 +91,20 @@ const listAnsweredFindings = (crate: CrateAnswer): ProofFinding[] =>
     case 'goals-unproved':
       return cause.goals.map((goal) =>
       {
-        return { crateName: crate.name, ...goal, isRefusal: true };
+        return {
+          crateName: crate.name,
+          message: goal.message,
+          place: goal.place,
+          proofName: goal.functionName,
+          isRefusal: true,
+        };
       });
     case 'source-rejected':
       return [{
         crateName: crate.name,
         message: cause.message,
         place: cause.place,
-        functionName: null,
+        proofName: null,
         isRefusal: true,
       }];
     case 'dependency-refused':
@@ -111,7 +118,7 @@ const buildUndecidingFindings = (errors: SourceError[]): ProofFindings =>
   return {
     entries: errors.map((error) =>
     {
-      return { ...error, functionName: null, isRefusal: false };
+      return { ...error, proofName: null, isRefusal: false };
     }),
     isComplete: true,
   };
@@ -829,27 +836,8 @@ const positiveWidthClause: ContractClause = {
   place: { path: 'src/lib.rt', line: 5, column: 9 },
 };
 
-const buildFunctionContract = (
-  contract:
-    & Pick<FunctionContract, 'crateName' | 'path' | 'proofName' | 'place' | 'body' | 'signature' | 'resultType'>
-    & Partial<FunctionContract>,
-): FunctionContract =>
-{
-  return {
-    isConst: false,
-    parameters: [],
-    clauses: [],
-    isComplete: true,
-    isTotal: false,
-    isPanicFree: false,
-    isAssumed: false,
-    isExported: true,
-    ...contract,
-  };
-};
-
 const shapesFunctions: FunctionContract[] = [
-  buildFunctionContract({
+  buildSpecFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::Shape::width',
     proofName: 'Shape-width',
@@ -860,7 +848,7 @@ const shapesFunctions: FunctionContract[] = [
     resultType: sideType,
     clauses: [positiveWidthClause],
   }),
-  buildFunctionContract({
+  buildSpecFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::impl-Shape-for-Square::width',
     proofName: 'impl-Shape-for-Square-width',
@@ -871,7 +859,7 @@ const shapesFunctions: FunctionContract[] = [
     resultType: sideType,
     clauses: [positiveWidthClause],
   }),
-  buildFunctionContract({
+  buildSpecFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::half',
     proofName: 'half',
@@ -902,7 +890,7 @@ const shapesFunctions: FunctionContract[] = [
     isTotal: true,
     isPanicFree: true,
   }),
-  buildFunctionContract({
+  buildSpecFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::clear',
     proofName: 'clear',
@@ -913,7 +901,7 @@ const shapesFunctions: FunctionContract[] = [
     resultType: { written: null, resolved: '()' },
     isExported: false,
   }),
-  buildFunctionContract({
+  buildSpecFunctionContract({
     crateName: shapesName,
     path: 'acme__shapes::getpid',
     proofName: 'getpid',
@@ -927,7 +915,7 @@ const shapesFunctions: FunctionContract[] = [
 ];
 
 const greetingMainFunctions: FunctionContract[] = [
-  buildFunctionContract({
+  buildSpecFunctionContract({
     crateName: greetingName,
     path: 'acme__greeting::greeting_volume',
     proofName: 'greeting_volume',
@@ -936,7 +924,7 @@ const greetingMainFunctions: FunctionContract[] = [
     signature: 'pub fn greeting_volume() -> u8',
     resultType: { written: 'u8', resolved: 'u8' },
   }),
-  buildFunctionContract({
+  buildSpecFunctionContract({
     crateName: greetingName,
     path: 'acme__greeting::main',
     proofName: 'main',

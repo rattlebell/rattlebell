@@ -19,13 +19,12 @@ import { buildAside, buildNext, buildNote, parseAsideProse } from '../output/blo
 import {
   buildProvedBlock,
   buildUnprovedBlock,
-  isEveryPackageAccepted,
-  isUnreachedPackage,
   listPackageLines,
   listPersonPackageBlocks,
   listUnreachedBlocks,
 } from '../output/proof-report.ts';
 import { countUnprovedGoals, describeProofAnswer, formatTrust } from '../resolve/answer-text.ts';
+import { isEveryPackageAccepted, isUnreachedPackage } from '../resolve/package-answers.ts';
 import { openProofRun } from '../toolchain/project-run.ts';
 
 export type ProveResult = {
