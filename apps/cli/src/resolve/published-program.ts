@@ -11,6 +11,7 @@ import { UPDATE_FIX } from '@rattlebell/contract/site';
 import type { ProgramNamesToChooseFrom } from './program-choice.ts';
 import type { ResolvedPackage } from './published-package.ts';
 
+import { formatAddCommand } from '../lib/dependency-lists.ts';
 import { quoteForeignText } from './foreign-text.ts';
 import { chooseProgram } from './program-choice.ts';
 import { formatResolvedPackage } from './published-package.ts';
@@ -80,8 +81,6 @@ type WithheldProgram = Extract<ListedProgram, { state: 'withheld'; }>;
 
 const buildNoProgramError = (resolved: ResolvedPackage): BellError =>
 {
-  const packageText = formatPackageDisplayName(resolved.name);
-
   // The parse of the document leaves out a program whose target or state this bell does not know.
   if (resolved.programSet !== null)
   {
@@ -92,13 +91,21 @@ const buildNoProgramError = (resolved: ResolvedPackage): BellError =>
     };
   }
 
+  const addCommand = formatAddCommand({
+    options: { 'allow-young': resolved.youngVersions.length > 0 },
+    packages: [{ name: resolved.name, range: null }],
+    list: 'dependencies',
+  });
+
   return {
     code: 'program-not-found',
     message: `The registry lists no program of ${
       formatResolvedPackage(resolved)
     }: it is a library, or it was proved before the registry kept programs.`,
     fix:
-      `Use a library in a project, with \`bell add ${packageText}\`. For a program, name another version, or try later: a new version, or a new check of this one, can bring it. \`bell info ${packageText}\` lists the versions.`,
+      `Use a library in a project, with \`${addCommand}\`. For a program, name another version, or try later: a new version, or a new check of this one, can bring it. \`bell info ${
+        formatPackageDisplayName(resolved.name)
+      }\` lists the versions.`,
   };
 };
 

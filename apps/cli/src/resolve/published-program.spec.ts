@@ -43,7 +43,10 @@ const otherMachine: ProgramMachine = {
 };
 
 // The version 1.2.0 of @acme/http with these programs; null for a version whose registry lists no set.
-const resolveWithPrograms = async (programs: SpecProgramSet['programs'] | null): Promise<ResolvedPackage> =>
+const resolveWithPrograms = async (
+  programs: SpecProgramSet['programs'] | null,
+  publishedAt: string = '2026-01-01T00:00:00.000Z',
+): Promise<ResolvedPackage> =>
 {
   const document = buildSpecPackageDocumentFromVersions({
     name: 'acme__http',
@@ -51,7 +54,7 @@ const resolveWithPrograms = async (programs: SpecProgramSet['programs'] | null):
       name: 'acme__http',
       version: '1.2.0',
       integrity: `sha256-${'A'.repeat(43)}=`,
-      publishedAt: '2026-01-01T00:00:00.000Z',
+      publishedAt: publishedAt,
       platform: programs === null ? 'accepted' : [buildSpecProgramCheck([{ dependencies: {}, programs: programs }])],
     })],
   });
@@ -64,7 +67,7 @@ const resolveWithPrograms = async (programs: SpecProgramSet['programs'] | null):
       loadDocument: () => Promise.resolve({ success: true, value: document }),
       context: buildProjectlessContext({
         now: new Date('2026-06-01T00:00:00.000Z'),
-        young: { kind: 'wait' },
+        young: { kind: 'take' },
         ageMetVersions: {},
       }),
     }),
@@ -265,6 +268,15 @@ describe('listPublishedProgramNames', () =>
       fix:
         'Use a library in a project, with `bell add @acme/http`. For a program, name another version, or try later: a new version, or a new check of this one, can bring it. `bell info @acme/http` lists the versions.',
     });
+  });
+
+  it('names the add that takes a library which is still too young', async () =>
+  {
+    const resolved = await resolveWithPrograms(null, '2026-05-31T19:00:00.000Z');
+
+    expect(getSpecError(listPublishedProgramNames(resolved)).fix).toContain(
+      'Use a library in a project, with `bell add --allow-young @acme/http`.',
+    );
   });
 
   it('asks for a newer bell where the set holds no program this one knows', async () =>
