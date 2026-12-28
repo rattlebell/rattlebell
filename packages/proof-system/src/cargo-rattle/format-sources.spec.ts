@@ -6,9 +6,13 @@ import type { FormatAnswer, FormatRun, SourceText } from '../proof-system.ts';
 import type { StartTool, ToolHost } from './tool-run.ts';
 
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, join } from 'node:path';
 
-import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
+import {
+  createTemporaryFolder,
+  writeEmptyFilesBelow,
+  writeFilesBelow,
+} from '@rattlebell/child-process/temporary-folder.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import { formatSources } from './format-sources.ts';
@@ -21,12 +25,6 @@ const buildSource = (language: SourceLanguage, text: string): SourceText =>
   return { language: language, content: new TextEncoder().encode(text) };
 };
 
-const writeSpecFile = async (filePath: string, text: string): Promise<void> =>
-{
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, text);
-};
-
 type SpecRun = FormatRun & { reportedLines: [string, boolean][]; };
 
 const createSpecRun = async (sources: SourceText[]): Promise<SpecRun> =>
@@ -35,8 +33,7 @@ const createSpecRun = async (sources: SourceText[]): Promise<SpecRun> =>
   const toolchainFolderPath = join(folderPath, 'toolchain');
   const reportedLines: [string, boolean][] = [];
 
-  await writeSpecFile(join(toolchainFolderPath, 'rattle_format'), '');
-  await writeSpecFile(join(toolchainFolderPath, 'antt'), '');
+  await writeEmptyFilesBelow(toolchainFolderPath, ['rattle_format', 'antt']);
 
   return {
     toolchain: buildSampleToolchain(toolchainFolderPath),
@@ -189,10 +186,9 @@ describe('formatSources', () =>
     const moduleFolderPath = join(run.workFolderPath, 'kit-modules', 'RattleSep');
     const baseMounts = { std: join(toolchainFolderPath, 'lib'), native: join(toolchainFolderPath, 'lib', 'native') };
 
-    await writeSpecFile(
-      join(toolchainFolderPath, 'prove', 'recipe.json'),
-      JSON.stringify([{ args: ['RattleSep=logic/sep/src'] }]),
-    );
+    await writeFilesBelow(toolchainFolderPath, {
+      'prove/recipe.json': JSON.stringify([{ args: ['RattleSep=logic/sep/src'] }]),
+    });
     await formatSources(buildSpecHost(buildUpperCaseTool({})), run);
 
     const projectText = await readFile(join(run.workFolderPath, 'project', 'antt-project.json'), 'utf8');
@@ -214,7 +210,7 @@ describe('formatSources', () =>
   {
     const run = await createSpecRun([buildSource('rattle', 'a\n')]);
 
-    await writeSpecFile(join(run.workFolderPath, 'project', '7.rt'), 'old');
+    await writeFilesBelow(run.workFolderPath, { 'project/7.rt': 'old' });
     await formatSources(buildSpecHost(buildUpperCaseTool({})), run);
 
     expect(await readdir(join(run.workFolderPath, 'project'))).toEqual(['0.rt']);

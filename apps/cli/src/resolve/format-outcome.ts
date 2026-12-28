@@ -1,3 +1,4 @@
+import type { PackageSource } from '@rattlebell/proof-system/package-sources';
 import type { FormatAnswer, SourceTextPlace } from '@rattlebell/proof-system/proof-system';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
@@ -38,9 +39,7 @@ export type FormatResultStdin = {
 
 export type FormatResult = FormatResultProject | FormatResultStdin;
 
-export type SourceFile = {
-  // Relative to the project.
-  path: string;
+export type SourceFile = PackageSource & {
   content: Uint8Array;
 };
 

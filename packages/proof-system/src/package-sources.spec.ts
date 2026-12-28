@@ -1,23 +1,10 @@
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { symlink } from 'node:fs/promises';
+import { join } from 'node:path';
 
-import { createTemporaryFolder } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { describe, expect, it } from 'vitest';
 
-import { findSourceFolderFilePaths, loadPackageSourcePaths } from './package-sources.ts';
-
-const createSpecPackage = async (relativePaths: string[]): Promise<string> =>
-{
-  const folderPath = await createTemporaryFolder();
-
-  for (const relativePath of relativePaths)
-  {
-    await mkdir(dirname(join(folderPath, relativePath)), { recursive: true });
-    await writeFile(join(folderPath, relativePath), '');
-  }
-
-  return folderPath;
-};
+import { findSourceFolderFilePaths, loadPackageSources } from './package-sources.ts';
+import { createSpecPackage } from './spec-package.fixtures.ts';
 
 describe('findSourceFolderFilePaths', () =>
 {
@@ -45,7 +32,7 @@ describe('findSourceFolderFilePaths', () =>
   });
 });
 
-describe('loadPackageSourcePaths', () =>
+describe('loadPackageSources', () =>
 {
   it('answers the sources of the package and of each folder below bins, in the order of their paths', async () =>
   {
@@ -61,16 +48,16 @@ describe('loadPackageSourcePaths', () =>
       'bins/Not a program/src/part.rt',
     ]);
 
-    expect(await loadPackageSourcePaths(folderPath)).toEqual([
-      'bins/Not a program/src/part.rt',
-      'bins/serve/proofs/Main.antt',
-      'bins/serve/src/main.rt',
-      'lemmas/Lib.antt',
-      'proofs/deep/Lib.antt',
-      'specs/Lib.antt',
-      'src/Zero.rt',
-      'src/lib.rt',
-      'src/main.rs',
+    expect(await loadPackageSources(folderPath)).toEqual([
+      { path: 'bins/Not a program/src/part.rt', language: 'rattle' },
+      { path: 'bins/serve/proofs/Main.antt', language: 'antt' },
+      { path: 'bins/serve/src/main.rt', language: 'rattle' },
+      { path: 'lemmas/Lib.antt', language: 'antt' },
+      { path: 'proofs/deep/Lib.antt', language: 'antt' },
+      { path: 'specs/Lib.antt', language: 'antt' },
+      { path: 'src/Zero.rt', language: 'rattle' },
+      { path: 'src/lib.rt', language: 'rattle' },
+      { path: 'src/main.rs', language: 'rattle' },
     ]);
   });
 
@@ -88,7 +75,7 @@ describe('loadPackageSourcePaths', () =>
       'build.rt',
     ]);
 
-    expect(await loadPackageSourcePaths(folderPath)).toEqual(['src/lib.rt']);
+    expect(await loadPackageSources(folderPath)).toEqual([{ path: 'src/lib.rt', language: 'rattle' }]);
   });
 
   it('follows no link to a file or to a folder', async () =>
@@ -101,7 +88,10 @@ describe('loadPackageSourcePaths', () =>
     await symlink(outsideFolderPath, join(folderPath, 'specs'));
     await symlink(outsideFolderPath, join(folderPath, 'bins', 'linked'));
 
-    expect(await loadPackageSourcePaths(folderPath)).toEqual(['bins/serve/src/main.rt', 'src/lib.rt']);
+    expect((await loadPackageSources(folderPath)).map((source) => source.path)).toEqual([
+      'bins/serve/src/main.rt',
+      'src/lib.rt',
+    ]);
   });
 
   it('follows no link in place of bins', async () =>
@@ -111,6 +101,6 @@ describe('loadPackageSourcePaths', () =>
 
     await symlink(outsideFolderPath, join(folderPath, 'bins'));
 
-    expect(await loadPackageSourcePaths(folderPath)).toEqual(['src/lib.rt']);
+    expect(await loadPackageSources(folderPath)).toEqual([{ path: 'src/lib.rt', language: 'rattle' }]);
   });
 });

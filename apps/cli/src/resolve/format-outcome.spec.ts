@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import type { SourceLanguage } from '@rattlebell/contract/source-language';
+
 import type { FormatResult, FormatResultProject, SourceFile } from './format-outcome.ts';
 
 import { buildProjectFormatResult, getFormatExitStatus, joinFormatAnswers } from './format-outcome.ts';
@@ -9,10 +11,18 @@ const toBytes = (text: string): Uint8Array =>
   return new TextEncoder().encode(text);
 };
 
-const files: SourceFile[] = ['a.rt', 'b.rt', 'c.rt', 'd.antt'].map((path) =>
+const toSourceFile = (path: string, language: SourceLanguage): SourceFile =>
 {
-  return { path: path, content: toBytes(`text of ${path}`) };
-});
+  return { path: path, language: language, content: toBytes(`text of ${path}`) };
+};
+
+const looseFile = toSourceFile('b.rt', 'rattle');
+const files = [
+  toSourceFile('a.rt', 'rattle'),
+  looseFile,
+  toSourceFile('c.rt', 'rattle'),
+  toSourceFile('d.antt', 'antt'),
+];
 
 const joined = joinFormatAnswers(files, [
   { kind: 'formatted', content: toBytes('text of a.rt') },
@@ -28,7 +38,7 @@ describe('joinFormatAnswers', () =>
   it('joins each answer with its path, and leaves out a file whose bytes stay', () =>
   {
     expect(joined).toEqual({
-      changes: [{ path: 'b.rt', content: toBytes('text of b.rt'), formattedContent: toBytes('other') }],
+      changes: [{ ...looseFile, formattedContent: toBytes('other') }],
       rejected: [rejectedRow],
       skipped: [{ path: 'd.antt', message: 'unknown fixities' }],
     });

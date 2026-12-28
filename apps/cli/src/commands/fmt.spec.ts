@@ -1,6 +1,7 @@
-import { chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { chmod, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
+import { writeFilesBelow } from '@rattlebell/child-process/temporary-folder.fixtures';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { FormatAnswer, FormatRun, SourceText } from '@rattlebell/proof-system/proof-system';
@@ -88,13 +89,7 @@ const setUp = async (
     },
   });
 
-  for (const [path, text] of Object.entries(files))
-  {
-    const filePath = join(project.projectFolderPath, path);
-
-    await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, text);
-  }
+  await writeFilesBelow(project.projectFolderPath, files);
 
   return {
     ...project,
@@ -259,7 +254,7 @@ describe('fmtCommand on a project', () =>
   {
     let folderPath = '';
     const project = await setUp({
-      files: { 'src/a.rt': ' a', 'src/b.rt': ' b' },
+      files: { 'bins/one/src/main.rt': ' first', 'specs/z.antt': ' z', 'src/a.rt': ' a', 'src/b.rt': ' b' },
       proofSystem: createFormatter(async () =>
       {
         // A link to itself on the way fails for each user, also for root, whom no mode stops.
@@ -269,10 +264,6 @@ describe('fmtCommand on a project', () =>
       }),
     });
     folderPath = project.projectFolderPath;
-    await mkdir(join(folderPath, 'specs'));
-    await writeFile(join(folderPath, 'specs/z.antt'), ' z');
-    await mkdir(join(folderPath, 'bins/one/src'), { recursive: true });
-    await writeFile(join(folderPath, 'bins/one/src/main.rt'), ' first');
 
     expect(getSpecError(await fmtCommand.run(FORMAT, project.context))).toMatchObject({
       code: 'file-system-failed',
