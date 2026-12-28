@@ -238,6 +238,42 @@ In the result of `bell info`, each version of the `document` holds its `deprecat
 
 The result of `bell deprecate` holds the `name` of the package, the `versions` it marked, and the `deprecation` they hold now. The result of `bell undeprecate` holds the same with `null` as the `deprecation`.
 
+## Security advisories
+
+The result of `bell advisory file`, `change`, `withdraw`, and `info` is the [advisory](/docs/advisories):
+
+- `id`: the id the registry gave it.
+- `name`: the package.
+- `summary`: one line that says what is wrong.
+- `details`: a text of several lines, or `null`.
+- `affected`: the ranges of [the affected versions](/docs/advisories#the-affected-versions). `introduced` is the first affected version, `null` when the first version of the package is affected already. `fixed` is the first version without the weakness, `null` while there is none.
+- `severity`: `low`, `medium`, `high`, or `critical`.
+- `aliases`: the ids of the same weakness elsewhere, such as a CVE.
+- `references`: a list of objects with a `url`.
+- `publishedAt`: the time it was filed.
+- `changedAt`: the time it was last filed, changed, or withdrawn.
+- `withdrawnAt`: the time it was withdrawn, or `null`.
+
+```json
+{
+  "id": "RATTLEBELL-2026-0001",
+  "name": "acme__file_path",
+  "summary": "A crafted path escapes the folder it is joined to.",
+  "details": null,
+  "affected": [{ "introduced": "1.0.0", "fixed": "1.4.2" }],
+  "severity": "high",
+  "aliases": ["CVE-2026-12345"],
+  "references": [{ "url": "https://github.com/acme/file_path/pull/12" }],
+  "publishedAt": "2026-12-01T10:00:00.000Z",
+  "changedAt": "2026-12-02T10:00:00.000Z",
+  "withdrawnAt": null
+}
+```
+
+The result of `bell advisory ls` holds the `name` of the package and its `advisories`, each in this form, the withdrawn ones included.
+
+In the result of `bell info`, each version of the `document` lists in `advisories` those that reach it, each with its `id`, its `severity`, its summary as the `message`, `fixed`, which is `null` while no version fixes it, and `publishedAt`. A withdrawn advisory reaches no version.
+
 ## A project moved over
 
 The result of `bell install` names in `move` what the install replaced in a project of `bell` before version 0.9.0, which `bell install --no-frozen-lockfile` does, and a yes to its question on a terminal; see [Moving a project](/docs/installing#moving-a-project-of-bell-before-090):
