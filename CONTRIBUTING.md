@@ -42,7 +42,7 @@ It takes some minutes and needs Python 3.11 or later; `RATTLE_PYTHON_PATH` names
 
 ## Changing the platform checker
 
-`apps/checker/recipe.json` holds the recipe, a fingerprint of what the checker hands to `cargo-rattle` and of the names of its isolation cases in `apps/checker/isolation`. An accepted result counts for the recipe it was made under, so a change that matters to a result has to change it. Two checks hold that:
+`apps/checker/recipe.json` holds the recipe, a fingerprint of what the checker hands to `cargo-rattle` and of the names of its isolation cases in `apps/checker/isolation`. No code stores a result under its recipe yet. The recipe is there so that an accepted result can be reused later, as long as the recipe it was made under still stands, so a change that matters to a result has to change it. Two checks hold that:
 
 - `recipe.spec.ts` fails where the recipe is not the recorded one, and prints the new value. Where you meant the change, record it and commit the file:
 
