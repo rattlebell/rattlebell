@@ -53,7 +53,7 @@ type CreatedPackageFileLinked = {
   linkedPath: string;
 };
 
-export type CreatedPackageFile = CreatedPackageFileCreated | CreatedPackageFileExists | CreatedPackageFileLinked;
+type CreatedPackageFile = CreatedPackageFileCreated | CreatedPackageFileExists | CreatedPackageFileLinked;
 
 // Replaces nothing that stands at the path, and writes nothing through a link, which could lead out of the package.
 export const createPackageFile = async (params: {

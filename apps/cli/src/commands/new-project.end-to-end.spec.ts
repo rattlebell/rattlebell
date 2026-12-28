@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process';
 import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 import { describe, expect, it } from 'vitest';
 
+import { WORKFLOW_TEXT } from '../scaffold/workflow.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 
 // Holds a new project against the real registry and the real compiler: the next command, and the commands of its
@@ -15,39 +17,32 @@ const PROJECT_TIMEOUT_MS = 20 * 60 * 1000;
 
 const BELL_PATH = join(import.meta.dirname, '../bell.ts');
 
-// What bell wrote on stdout; another exit status than 0 ends the spec with all it wrote.
-const runBell = (params: {
+// What bell wrote on stdout. Another exit status than 0 rejects with the error of execFile, which holds
+// that output and stderr.
+const runBell = async (params: {
   folderPath: string;
   argv: string[];
   isCi: boolean;
 }): Promise<string> =>
 {
-  return new Promise((resolve, reject) =>
-  {
-    execFile(
-      process.execPath,
-      [BELL_PATH, ...params.argv],
-      {
-        cwd: params.folderPath,
-        env: { ...process.env, CI: params.isCi ? 'true' : '' },
-        maxBuffer: 64 * 1024 * 1024,
-      },
-      (error, stdout, stderr) =>
-      {
-        if (error === null)
-        {
-          resolve(stdout);
-
-          return;
-        }
-
-        reject(new Error(`bell ${params.argv.join(' ')} failed: ${error.message}\n${stdout}`, { cause: stderr }));
-      },
-    );
+  const { stdout } = await promisify(execFile)(process.execPath, [BELL_PATH, ...params.argv], {
+    cwd: params.folderPath,
+    env: { ...process.env, CI: params.isCi ? 'true' : '' },
+    maxBuffer: 64 * 1024 * 1024,
   });
+
+  return stdout;
 };
 
-const workflowCommands = [['install'], ['build'], ['check'], ['publish', '--dry-run']];
+// A publish of a tag would publish, so a publish stays only as a dry run.
+const isPublishWithoutDryRun = (argv: string[]): boolean => argv.includes('publish') && !argv.includes('--dry-run');
+
+// The bell commands of the workflow, in order, that CI runs.
+const workflowCommands = WORKFLOW_TEXT.split('\n')
+  .map((line) => line.trim())
+  .filter((line) => line.startsWith('run: bell '))
+  .map((line) => line.slice('run: bell '.length).split(' '))
+  .filter((argv) => !isPublishWithoutDryRun(argv));
 
 const expectProjectPasses = async (projectFolderPath: string): Promise<void> =>
 {
@@ -58,6 +53,14 @@ const expectProjectPasses = async (projectFolderPath: string): Promise<void> =>
     await runBell({ folderPath: projectFolderPath, argv: argv, isCi: true });
   }
 };
+
+describe('the commands of the workflow', () =>
+{
+  it('finds the bell commands that the workflow runs', () =>
+  {
+    expect(workflowCommands).not.toHaveLength(0);
+  });
+});
 
 describe.runIf(isEndToEndRun)('a new project with the real toolchain', () =>
 {

@@ -6,22 +6,20 @@ import { PRODUCTION_ORIGIN } from '@rattlebell/contract/site';
 import { PROOFS_ROOT_PATH } from '@rattlebell/proof-system/proofs-root';
 
 type ReadmeWords = {
-  sentence: string;
   // The lines of the block of commands that only this kind has, each with its line break.
   commandLines: string;
-  rootText: string;
+  // What the root file holds.
+  rootContentText: string;
 };
 
 const readmeWords: Record<ProofCrate['kind'], ReadmeWords> = {
   library: {
-    sentence: 'A library in the language Rattle, whose functions are proved to keep their contracts.',
     commandLines: '',
-    rootText: 'the root file of the library: its functions with their contracts',
+    rootContentText: 'its functions with their contracts',
   },
   program: {
-    sentence: 'A program in the language Rattle, whose functions are proved to keep their contracts.',
     commandLines: 'bell run     # build the program and start it\n',
-    rootText: 'the root file of the program: `main` and the functions it calls, with their contracts',
+    rootContentText: '`main` and the functions it calls, with their contracts',
   },
 };
 
@@ -35,7 +33,7 @@ export const buildReadmeText = (params: {
 
   return `# ${formatPackageDisplayName(params.name)}
 
-${words.sentence}
+A ${params.kind} in the language Rattle, whose functions are proved to keep their contracts.
 
 ## Work on it
 
@@ -46,7 +44,7 @@ bell prove   # show every open goal while you work
 bell check   # prove everything and give the verdict
 ${words.commandLines}\`\`\`
 
-- \`${params.rootFilePath}\` is ${words.rootText}.
+- \`${params.rootFilePath}\` is the root file of the ${params.kind}: ${words.rootContentText}.
 - \`${PROOFS_ROOT_PATH}\` is the root of the proofs. It sets a tactic that tries every goal nothing else answers.
 `;
 };

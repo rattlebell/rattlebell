@@ -1,5 +1,12 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 
+// For a spec that replaces a write.
+export const specWriteError: BellError = {
+  code: 'file-system-failed',
+  message: 'rattlebell could not write the file: the file system answered ENOSPC.',
+  fix: 'Free some space, then run the same bell command again.',
+};
+
 // The value of a result a spec expects to succeed; a failure ends the spec with the error it carries.
 export const getSpecValue = <TValue>(result: BellResult<TValue>): TValue =>
 {

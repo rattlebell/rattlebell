@@ -1,45 +1,30 @@
 import { mkdir, readdir, readFile, readlink, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { listFolderFilePaths } from '@rattlebell/archive/archive.fixtures';
+import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { RecordingSpecContext } from '../testing/command-context.ts';
+import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
 
-import { deleteFolder } from '../lib/file-system.ts';
 import { createManifest, loadManifest } from '../lib/project.ts';
-import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import {
-  answerSpecToolchains,
-  buildCreatingSpecContext,
-  listSpecProjectFiles,
-  SPEC_NEWEST_PIN,
-  specWriteError,
-} from '../testing/created-projects.ts';
+import { createPackageStore } from '../lib/store.ts';
+import { getSpecError, getSpecValue, specWriteError } from '../testing/bell-result.ts';
+import { buildFakeRegistrySpecContext, buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
+import { SPEC_PIN, specListedRelease } from '../testing/compiler-release.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { newCommand } from './new.ts';
 
-vi.mock('../lib/project.ts', async (importOriginal) =>
+vi.mock('../lib/project.ts', { spy: true });
+
+const buildSpecContext = async (cwd: string): Promise<FakeRegistrySpecContext> =>
 {
-  const original = await importOriginal<typeof import('../lib/project.ts')>();
-
-  return { ...original, createManifest: vi.fn(original.createManifest) };
-});
-
-vi.mock('../lib/file-system.ts', async (importOriginal) =>
-{
-  const original = await importOriginal<typeof import('../lib/file-system.ts')>();
-
-  return { ...original, deleteFolder: vi.fn(original.deleteFolder) };
-});
-
-const buildSpecContext = (cwd: string): Promise<RecordingSpecContext> =>
-{
-  return buildCreatingSpecContext({ cwd: cwd, answerRequest: answerSpecToolchains });
+  return buildFakeRegistrySpecContext({ cwd: cwd, store: createPackageStore(await createTemporaryFolder()) });
 };
 
 const runSpecNew = (
-  spec: Pick<RecordingSpecContext, 'context'>,
+  spec: Pick<FakeRegistrySpecContext, 'context'>,
   positionals: string[],
   isProgram = false,
 ): ReturnType<typeof newCommand.run> =>
@@ -49,6 +34,14 @@ const runSpecNew = (
 
 describe('bell new', () =>
 {
+  beforeEach(() =>
+  {
+    fakeRegistry.reset();
+    fakeRegistry.answerRoute('GET /api/v1/toolchain-list', [
+      buildJsonAnswer(200, { toolchains: [specListedRelease] }),
+    ]);
+  });
+
   it.each(['@acme/thing', 'acme__thing'])('makes the folder acme__thing with a library for %s', async (nameText) =>
   {
     const cwd = await createTemporaryFolder();
@@ -60,11 +53,13 @@ describe('bell new', () =>
       manifestPath: join(folderPath, 'rattlebell.json'),
       name: 'acme__thing',
       root: 'src/lib.rt',
-      rattle: SPEC_NEWEST_PIN,
+      rattle: SPEC_PIN,
+      hasProofKit: true,
       installError: null,
     });
     expect(result.files.kept).toEqual([]);
-    expect(await listSpecProjectFiles(folderPath)).toEqual(result.files.written.toSorted());
+    expect((await listFolderFilePaths(folderPath)).filter((path) => !path.startsWith('.rattlebell/')))
+      .toEqual(result.files.written.toSorted());
     expect(getSpecValue(await loadManifest(folderPath)).name).toBe('acme__thing');
 
     const drawn = drawSpecResult(newCommand, result);
@@ -102,7 +97,7 @@ describe('bell new', () =>
       expect(error.message).toContain(join(cwd, name));
     }
 
-    expect(spec.requestedUrls).toEqual([]);
+    expect(fakeRegistry.requests).toEqual([]);
     expect(await readdir(join(cwd, 'a_folder'))).toEqual([]);
     expect(await readFile(join(cwd, 'a_file'), 'utf8')).toBe('my own text');
     expect(await readlink(join(cwd, 'a_link'))).toBe('nowhere');
@@ -120,27 +115,39 @@ describe('bell new', () =>
     expect(await readdir(cwd)).toEqual([]);
   });
 
-  it('takes its folder back when a write fails, so that the same command runs again', async () =>
+  it('leaves its folder and names it when a write fails', async () =>
   {
     const cwd = await createTemporaryFolder();
+    const folderPath = join(cwd, 'my_thing');
 
     vi.mocked(createManifest).mockResolvedValueOnce({ success: false, error: specWriteError });
-
-    expect(getSpecError(await runSpecNew(await buildSpecContext(cwd), ['my_thing']))).toEqual(specWriteError);
-    expect(await readdir(cwd)).toEqual([]);
-    expect(getSpecValue(await runSpecNew(await buildSpecContext(cwd), ['my_thing'])).installError).toBeNull();
-  });
-
-  it('names the folder to delete where it could not take it back', async () =>
-  {
-    const cwd = await createTemporaryFolder();
-
-    vi.mocked(createManifest).mockResolvedValueOnce({ success: false, error: specWriteError });
-    vi.mocked(deleteFolder).mockResolvedValueOnce({ success: false, error: specWriteError });
 
     const error = getSpecError(await runSpecNew(await buildSpecContext(cwd), ['my_thing']));
 
-    expect(error.message).toBe(specWriteError.message);
-    expect(error.fix).toContain(`Delete the folder ${join(cwd, 'my_thing')} first`);
+    expect(error).toMatchObject({ code: specWriteError.code, message: specWriteError.message });
+    expect(error.fix).toContain(`${specWriteError.fix} \`bell new\` made the folder ${folderPath}, which stays`);
+    expect(await readdir(folderPath)).toContain('README.md');
+  });
+
+  it('deletes no file that was written into its folder while the registry answered', async () =>
+  {
+    const cwd = await createTemporaryFolder();
+    const folderPath = join(cwd, 'my_thing');
+    const context = buildSpecCommandContextFromFetch({
+      cwd: cwd,
+      env: {},
+      fetch: async (...request) =>
+      {
+        await writeFile(join(folderPath, 'rattlebell.json'), 'by hand');
+
+        return fakeRegistry.fetch(...request);
+      },
+      report: () => undefined,
+    });
+    const error = getSpecError(await runSpecNew({ context: context }, ['my_thing']));
+
+    expect(error.code).toBe('manifest-exists');
+    expect(error.fix).toContain(`made the folder ${folderPath}, which stays`);
+    expect(await readFile(join(folderPath, 'rattlebell.json'), 'utf8')).toBe('by hand');
   });
 });

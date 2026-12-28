@@ -5,12 +5,11 @@ import type { Command, ReportCommandEvent } from '../command.ts';
 import type { Block, OutputReader } from '../output/blocks.ts';
 import type { OpenedProofRun } from '../toolchain/project-run.ts';
 
-import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '@rattlebell/proof-system/proofs-root';
 
-import { attemptFileSystemCallTolerating } from '../lib/file-system.ts';
+import { loadEntryStats } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
 import { createPackageFile, findLinkedSourcePath } from '../lib/package-files.ts';
 import { buildAside, buildNext, buildNote, parseAsideProse } from '../output/blocks.ts';
@@ -102,13 +101,7 @@ const prepareProofsRoot = async (params: {
 
 const isProofsRootMissing = async (projectFolderPath: string): Promise<boolean> =>
 {
-  const path = join(projectFolderPath, PROOFS_ROOT_PATH);
-  const stats = await attemptFileSystemCallTolerating({
-    action: 'read',
-    path: path,
-    toleratedSystemCodes: ['ENOENT'],
-    call: () => lstat(path),
-  });
+  const stats = await loadEntryStats(join(projectFolderPath, PROOFS_ROOT_PATH));
 
   return stats.success && stats.value === null;
 };

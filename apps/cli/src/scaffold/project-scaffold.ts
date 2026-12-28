@@ -5,7 +5,7 @@ import { DEFAULT_TACTIC_PROOFS_TEXT, PROOFS_ROOT_PATH } from '@rattlebell/proof-
 
 import { buildAgentsGuideText } from './agents-guide.ts';
 import { buildReadmeText } from './readme.ts';
-import { rootFiles } from './root-file.ts';
+import { buildRootFile } from './root-file.ts';
 import { WORKFLOW_TEXT } from './workflow.ts';
 
 export type ScaffoldFile = {
@@ -15,8 +15,9 @@ export type ScaffoldFile = {
 };
 
 export type ProjectScaffold = {
-  rootFile: ScaffoldFile;
-  otherFiles: ScaffoldFile[];
+  rootFilePath: string;
+  // The root file last: a run that ended before it finds no sources in the folder, so the next one writes the rest.
+  files: ScaffoldFile[];
 };
 
 export const GITIGNORE_PATH = '.gitignore';
@@ -32,17 +33,18 @@ export const buildProjectScaffold = (params: {
   kind: ProofCrate['kind'];
 }): ProjectScaffold =>
 {
-  const rootFile = rootFiles[params.kind];
+  const rootFile = buildRootFile(params.kind);
   const readmeText = buildReadmeText({ name: params.name, kind: params.kind, rootFilePath: rootFile.path });
 
   return {
-    rootFile: rootFile,
-    otherFiles: [
+    rootFilePath: rootFile.path,
+    files: [
       { path: GITIGNORE_PATH, content: GITIGNORE_TEXT },
       { path: 'README.md', content: readmeText },
       { path: 'AGENTS.md', content: buildAgentsGuideText(params.kind) },
       { path: '.github/workflows/package.yml', content: WORKFLOW_TEXT },
       { path: PROOFS_ROOT_PATH, content: DEFAULT_TACTIC_PROOFS_TEXT },
+      rootFile,
     ],
   };
 };

@@ -1,6 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-
+import { writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import { getSpecValue } from '../testing/bell-result.ts';
@@ -32,11 +30,7 @@ describe('loadSourceRootPath', () =>
   {
     const folderPath = await createTemporaryFolder();
 
-    for (const path of sourcesCase.paths)
-    {
-      await mkdir(dirname(join(folderPath, path)), { recursive: true });
-      await writeFile(join(folderPath, path), '');
-    }
+    await writeFolderFiles(folderPath, Object.fromEntries(sourcesCase.paths.map((path) => [path, ''])));
 
     expect(getSpecValue(await loadSourceRootPath(folderPath))).toBe(sourcesCase.rootFilePath);
   });
