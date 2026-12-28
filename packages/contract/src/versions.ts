@@ -1,9 +1,18 @@
 import { compare, inc, maxSatisfying, valid, validRange } from 'semver';
 import { z } from 'zod';
 
+const VERSION_NUMBER_PATTERN = '(?:0|[1-9][0-9]*)';
+const PRERELEASE_PART_PATTERN = '(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)';
+
+// The grammar of versionSchema for an editor, without anchors, so the pattern of a pin can embed it. semver also bounds
+// the length and each number, which this pattern leaves out, so the refinement of versionSchema decides.
+export const versionPattern =
+  `${VERSION_NUMBER_PATTERN}\\.${VERSION_NUMBER_PATTERN}\\.${VERSION_NUMBER_PATTERN}(?:-${PRERELEASE_PART_PATTERN}(?:\\.${PRERELEASE_PART_PATTERN})*)?`;
+
 // Exactly as semver prints it, so one version has one spelling: no leading v and no build metadata, which semver ignores when it compares.
 export const versionSchema = z.string()
   .refine((text) => valid(text) === text, 'not a semantic version')
+  .meta({ pattern: `^${versionPattern}$` })
   .brand<'Version'>();
 
 export type Version = z.infer<typeof versionSchema>;

@@ -34,6 +34,25 @@ Every project has one `rattlebell.json` in its root folder. `bell init` creates 
 }
 ```
 
+## Completion in an editor
+
+A JSON Schema of `rattlebell.json` lets an editor complete the keys, show their descriptions, and mark a mistyped key. For VS Code, add this to the `settings.json` of your user, or to `.vscode/settings.json` of the project:
+
+```json
+{
+  "json.schemas": [
+    {
+      "fileMatch": ["rattlebell.json"],
+      "url": "https://raw.githubusercontent.com/rattlebell/rattlebell/main/packages/contract/schema/rattlebell.json"
+    }
+  ]
+}
+```
+
+It needs no extension. A `$schema` key in `rattlebell.json` is no way to do it: `bell` refuses it like any key it does not know.
+
+The editor does not find every fault, such as a range that does not parse, a license that is no SPDX expression, a URL without a valid host, or a name in two lists of dependencies. The next `bell` command that reads the manifest names those.
+
 ## Keys
 
 ### name
@@ -91,9 +110,9 @@ A list of targets of the package. Defaults to `[]`.
 
 What the publisher declares about the proofs of the crate. The website shows it as declared and not verified: the registry checks none of it. The platform checks the proofs by a build of its own; see [Platform checks](/docs/platform-checks). Defaults to `null`. Its fields:
 
-- `proved`: required, `true` or `false`.
-- `unprovedModules`: the modules without a proof. Defaults to `[]`.
-- `axioms`: the axioms the proofs rest on. Defaults to `[]`.
+- `proved`: Whether the publisher declares the crate proved, `true` or `false`. Required.
+- `unprovedModules`: The modules without a proof. Defaults to `[]`.
+- `axioms`: The axioms the proofs rest on. Defaults to `[]`.
 
 One entry in `unprovedModules` or `axioms` makes the package, and each one above it, `uncheckable` for `bell check` and for the platform, since the proof system checks neither. Such a package installs only through [unsafeDependencies](#unsafedependencies); see [The states](/docs/platform-checks#the-states).
 
@@ -125,7 +144,7 @@ A pin that is a commit alone, the form `bell` read before version 0.9.0, ends ev
 
 ### scripts
 
-The scripts of the project: shell commands that [bell run](/docs/running#scripts) starts by their names. Each key is the name of a script, and each value its command:
+The scripts of the project: shell commands that `bell run` starts by their names. Each key is the name of a script, and each value its command. See [bell run](/docs/running#scripts). An example:
 
 ```json
 {
@@ -147,11 +166,11 @@ A `bell` older than the key refuses a `rattlebell.json` that holds it, and its f
 
 ### dependencies
 
-The dependencies of the package, at most 64 entries. Each key is a package name, and each value is either a semver range of the registry, such as `"^2.1.0"`, or `{ "path": "../foo" }`, the folder of another package on this machine relative to the folder of this manifest, for local work. The path form may also name a `"version"`, such as `{ "path": "../foo", "version": "^1.0.0" }`: a range the package in the folder must satisfy, which `bell publish` publishes in place of the path. A publish refuses a path dependency without a `"version"`. Defaults to `{}`. See [Dependencies](/docs/dependencies).
+The dependencies of the package, at most 64 entries. Each key is a package name, and each value is either a semver range of the registry, such as `"^2.1.0"`, or a path for local work, such as `{ "path": "../foo" }`. The `path` is the folder of another package on this machine, relative to the folder of this manifest. The path form may also name a `version`, such as `{ "path": "../foo", "version": "^1.0.0" }`. The `version` is a range the package in the folder must satisfy, which `bell publish` publishes in place of the path. A publish refuses a path dependency without a `version`. Defaults to `{}`. See [Dependencies](/docs/dependencies).
 
 ### unsafeDependencies
 
-The dependencies the project builds with although the platform has not accepted them, or not with the pinned [rattle](#rattle), or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`, never a path. An entry never takes a version the platform refused. A name stands in one of `dependencies`, `unsafeDependencies`, and `failedProofDependencies` only. `bell add <name> --unsafe` writes an entry here. A published `rattlebell.json` carries the entries in `dependencies`. Defaults to `{}`. See [Platform checks](/docs/platform-checks#unsafe-dependencies).
+The dependencies the project builds with although the platform has not accepted them, or not with the pinned `rattle`, or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`, never a path. An entry never takes a version the platform refused. A name stands in one of `dependencies`, `unsafeDependencies`, and `failedProofDependencies` only. `bell add <name> --unsafe` writes an entry here. A published `rattlebell.json` carries the entries in `dependencies`. Defaults to `{}`. See [rattle](#rattle) and [Platform checks](/docs/platform-checks#unsafe-dependencies).
 
 ### failedProofDependencies
 

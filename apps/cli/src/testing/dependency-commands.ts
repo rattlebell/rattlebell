@@ -6,6 +6,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 import type { PackageDocument, PackageVersion, VersionYank } from '@rattlebell/contract/package-document';
 import type { Integrity, Range, Version } from '@rattlebell/contract/versions';
 
+import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
 import { getDirectDependencies, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { packageNameSchema } from '@rattlebell/contract/names';
@@ -34,7 +35,7 @@ import { createPackageStore } from '../lib/store.ts';
 import { parseJsonValue } from '../resolve/json-text.ts';
 import { findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from './command-context.ts';
-import { SPEC_PIN, specListedRelease, specLockedRelease } from './compiler-release.ts';
+import { specListedRelease, specLockedRelease } from './compiler-release.ts';
 import {
   buildSpecAcceptedCheck,
   buildSpecIntegrity,

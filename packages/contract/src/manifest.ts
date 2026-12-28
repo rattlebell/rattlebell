@@ -14,7 +14,9 @@ import {
   SCRIPT_NAME_MAX_LENGTH,
 } from './limits.ts';
 import { findOwnEntry, listPackageEntries, packageNameSchema, scopeSchema, scriptNameSchema } from './names.ts';
+import { PRODUCTION_ORIGIN } from './site.ts';
 import { buildExactRange, rangeSchema, versionSchema } from './versions.ts';
+import { WEB_MANIFEST_SCHEMA_PATH } from './web-paths.ts';
 
 export const MANIFEST_FILE_NAME = 'rattlebell.json';
 
@@ -34,26 +36,41 @@ const isSpdxExpression = (text: string): boolean =>
   }
 };
 
+// The description of each key below is a passage, word for word, of the section of docs/manifest.md of its top-level
+// key, which docs/src/manifest.spec.ts holds.
+
 // A path inside the package, with forward slashes: it never starts at the root of the disk and never climbs.
-const packagePathSchema = z.string().min(1).refine(
-  (text) => !text.startsWith('/') && !text.includes('\\') && !text.split('/').includes('..'),
+const packagePathSchema = z.string().min(1).regex(
+  /^(?!\/)(?!(?:[^\\]*\/)?\.\.(?:\/|$))[^\\]*$/u,
   'not a path inside the package',
 );
 
 const pathDependencySchema = z.strictObject({
-  // The folder of another package on this machine, relative to the folder of this manifest.
-  path: z.string().min(1),
-  // The range the package in the folder must satisfy; bell publish packs it in place of the path.
-  version: rangeSchema.optional(),
+  path: z.string().min(1).meta({
+    description:
+      'The `path` is the folder of another package on this machine, relative to the folder of this manifest.',
+    examples: ['../strings'],
+  }),
+  version: rangeSchema.optional().meta({
+    description:
+      'The `version` is a range the package in the folder must satisfy, which `bell publish` publishes in place of the path. A publish refuses a path dependency without a `version`.',
+    examples: ['^2.1.0'],
+  }),
 });
 
 export type PathDependency = z.infer<typeof pathDependencySchema>;
 
-// What a publisher declares about the proofs of the crate. The registry shows it as declared and verifies none of it.
 const proofDeclarationSchema = z.strictObject({
-  proved: z.boolean(),
-  unprovedModules: z.array(z.string().min(1)).default([]),
-  axioms: z.array(z.string().min(1)).default([]),
+  proved: z.boolean().meta({
+    description: 'Whether the publisher declares the crate proved, `true` or `false`.',
+  }),
+  unprovedModules: z.array(z.string().min(1)).default([]).meta({
+    description: 'The modules without a proof.',
+    examples: [['join']],
+  }),
+  axioms: z.array(z.string().min(1)).default([]).meta({
+    description: 'The axioms the proofs rest on.',
+  }),
 });
 
 export type ProofDeclaration = z.infer<typeof proofDeclarationSchema>;
@@ -64,25 +81,65 @@ const releaseAgeExclusionSchema = z.union([
   z.templateLiteral([scopeSchema, '__*']),
 ]);
 
+// An editor takes any text with a colon in it for a URI, such as git@github.com:acme/file_path, so the pattern asks for a
+// scheme. bell itself judges by z.url() alone.
+const repositorySchema = z.url().meta({ pattern: '^[A-Za-z][A-Za-z0-9+.-]*:' });
+
 const manifestFields = {
-  name: packageNameSchema,
-  version: versionSchema,
-  description: z.string().min(1).max(MANIFEST_DESCRIPTION_MAX_LENGTH),
-  license: z.string().refine(isSpdxExpression, 'not an SPDX license expression'),
-  repository: z.url().nullable().default(null),
-  // The Markdown file the page of the package shows as its README; null stands for README.md at the root, if the
-  // archive holds one.
-  readme: packagePathSchema.nullable().default(null),
-  keywords: z.array(z.string().min(1)).default([]),
-  // The root file of the crate: one package is one crate.
-  root: packagePathSchema.default(MANIFEST_ROOT_DEFAULT),
-  targets: z.array(z.string().min(1)).default([]),
-  proof: proofDeclarationSchema.nullable().default(null),
-  // A version younger than this is not installed, unless an exclusion names its package.
+  name: packageNameSchema.meta({
+    description:
+      'The name of the package, which is also the name of its crate. Write the crate name, such as `acme__file_path` for the package shown as `@acme/file_path`.',
+    examples: ['acme__file_path', 'file_path'],
+  }),
+  version: versionSchema.meta({
+    description: 'The version of the package, a semantic version such as `1.2.0`.',
+    examples: ['1.2.0'],
+  }),
+  description: z.string().min(1).max(MANIFEST_DESCRIPTION_MAX_LENGTH).meta({
+    description: `A description of the package in at most ${MANIFEST_DESCRIPTION_MAX_LENGTH} characters.`,
+    examples: ['Paths of files, parsed and joined without surprises.'],
+  }),
+  license: z.string().refine(isSpdxExpression, 'not an SPDX license expression').meta({
+    description: 'The license of the package as an SPDX expression, such as `MIT` or `MIT OR Apache-2.0`.',
+    examples: ['MIT', 'MIT OR Apache-2.0'],
+  }),
+  repository: repositorySchema.nullable().default(null).meta({
+    description: 'The URL of the source repository of the package.',
+    examples: ['https://github.com/acme/file_path'],
+  }),
+  // null stands for README.md at the root, if the archive holds one.
+  readme: packagePathSchema.nullable().default(null).meta({
+    description:
+      'The Markdown file the package page shows as the README, as a path from the root of the package, such as `docs/OVERVIEW.md`.',
+    examples: ['docs/OVERVIEW.md'],
+  }),
+  keywords: z.array(z.string().min(1)).default([]).meta({
+    description: 'A list of keywords that help people find the package.',
+    examples: [['path', 'file']],
+  }),
+  root: packagePathSchema.default(MANIFEST_ROOT_DEFAULT).meta({
+    description: 'The root file of the crate.',
+    examples: ['src/lib.rt', 'src/main.rt'],
+  }),
+  targets: z.array(z.string().min(1)).default([]).meta({
+    description: 'A list of targets of the package.',
+  }),
+  proof: proofDeclarationSchema.nullable().default(null).meta({
+    description:
+      'What the publisher declares about the proofs of the crate. The website shows it as declared and not verified: the registry checks none of it.',
+    examples: [{ proved: false, unprovedModules: ['join'], axioms: [] }],
+  }),
   minimumReleaseAgeHours: z.number().int().min(0).max(MINIMUM_RELEASE_AGE_MAX_HOURS).default(
     MINIMUM_RELEASE_AGE_DEFAULT_HOURS,
-  ),
-  minimumReleaseAgeExclude: z.array(releaseAgeExclusionSchema).default([]),
+  ).meta({
+    description:
+      'The minimum age in hours of a version before it is installed. A version younger than this is not installed, unless `minimumReleaseAgeExclude` names its package.',
+  }),
+  minimumReleaseAgeExclude: z.array(releaseAgeExclusionSchema).default([]).meta({
+    description:
+      'The packages the minimum release age does not hold back. Each entry is a package name, or `scope__*` for every package of a scope.',
+    examples: [['acme__*']],
+  }),
 };
 
 // The range the resolver takes for a name in place of every range the graph declares on it. Only the manifest of the
@@ -91,15 +148,17 @@ export const overridesSchema = z.record(packageNameSchema, rangeSchema);
 
 export type Overrides = z.infer<typeof overridesSchema>;
 
-// Every control character but the tab, a line break among them, the characters that reorder a text on the screen, and
-// the separators an editor breaks a line at and /bin/sh does not.
-const refusedCommandCharacterExpression = /[^\P{Cc}\t]|[\p{Bidi_Control}\u2028\u2029]/u;
+// No control character but the tab, so no line break, none of the characters that reorder a text on the screen, and
+// none of the separators an editor breaks a line at and /bin/sh does not. It spells out \p{Cc} and \p{Bidi_Control},
+// because the regex engines of some editors do not know the name Bidi_Control.
+const commandLineExpression =
+  /^[^\u0000-\u0008\u000A-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2028\u2029\u2066-\u2069]*$/u;
 
 // One line for /bin/sh: `bell run` appends the arguments of its call to it, and behind a line break they would follow
 // the wrong command.
 const scriptCommandSchema = z.string()
-  .refine((text) => text.trim() !== '', 'a blank command')
-  .refine((text) => !refusedCommandCharacterExpression.test(text), 'not one line without control characters');
+  .regex(/\S/u, 'a blank command')
+  .regex(commandLineExpression, 'not one line without control characters');
 
 const scriptsSchema = z.record(scriptNameSchema, scriptCommandSchema, {
   error: (issue) =>
@@ -110,27 +169,36 @@ const scriptsSchema = z.record(scriptNameSchema, scriptCommandSchema, {
   },
 });
 
-// The keys of the manifest that list dependencies.
-export const dependencyListNames = ['dependencies', 'unsafeDependencies', 'failedProofDependencies'] as const;
-
-export type DependencyListName = (typeof dependencyListNames)[number];
-
-// The lists whose entries in the root manifest waive the platform check.
-export type WaivingListName = Exclude<DependencyListName, 'dependencies'>;
-
 const dependencyListsSchema = z.strictObject({
-  // A range of the registry, or a path for local work.
-  dependencies: z.record(packageNameSchema, z.union([rangeSchema, pathDependencySchema])).default({}),
-  // The dependencies the project builds with although the platform accepted no version of their range. Only the
-  // entries of the root manifest waive the platform check; in any other manifest they are plain dependencies. A pack
-  // moves them into dependencies.
-  unsafeDependencies: z.record(packageNameSchema, rangeSchema).default({}),
-  // The exact versions the project builds with although their proof failed at the platform. The entries of the root
-  // manifest count alone here too, and a project that holds one is not packed.
-  failedProofDependencies: z.record(packageNameSchema, versionSchema).default({}),
+  dependencies: z.record(packageNameSchema, z.union([rangeSchema, pathDependencySchema])).default({}).meta({
+    description:
+      `The dependencies of the package, at most ${MANIFEST_DEPENDENCY_MAX_COUNT} entries. Each key is a package name, and each value is either a semver range of the registry, such as \`"^2.1.0"\`, or a path for local work, such as \`{ "path": "../foo" }\`.`,
+    examples: [{ text_utf8: '^2.1.0', acme__strings: { path: '../strings', version: '^2.1.0' } }],
+  }),
+  // Only the entries of the root manifest waive the platform check; in any other manifest they are plain dependencies. A
+  // pack moves them into dependencies.
+  unsafeDependencies: z.record(packageNameSchema, rangeSchema).default({}).meta({
+    description:
+      'The dependencies the project builds with although the platform has not accepted them, or not with the pinned `rattle`, or not together with the other versions of the graph. An entry covers its own package only, and no package above it. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`, never a path.',
+    examples: [{ text_utf8: '^2.1.0' }],
+  }),
+  // The entries of the root manifest count alone here too, and a project that holds one is not packed.
+  failedProofDependencies: z.record(packageNameSchema, versionSchema).default({}).meta({
+    description:
+      'The dependencies the project builds with although the platform refused their proofs. Each key is a package name, and each value is one exact version, such as `"2.1.0"`, never a range or a path.',
+    examples: [{ text_utf8: '2.1.0' }],
+  }),
 });
 
 export type ManifestDependencyLists = z.infer<typeof dependencyListsSchema>;
+
+// The keys of the manifest that list dependencies.
+export const dependencyListNames = dependencyListsSchema.keyof().options;
+
+export type DependencyListName = keyof ManifestDependencyLists;
+
+// The lists whose entries in the root manifest waive the platform check.
+export type WaivingListName = Exclude<DependencyListName, 'dependencies'>;
 
 const refuseNameInTwoLists = (lists: ManifestDependencyLists, context: z.RefinementCtx): void =>
 {
@@ -161,16 +229,32 @@ export const projectManifestSchema = z.strictObject({
   ...manifestFields,
   // Only the project form knows the key: older bell versions read a published rattlebell.json and refuse an
   // unknown key.
-  private: z.boolean().default(false),
-  // The compiler the project builds with, such as `rattle-foundation@0.1.0-preview.3`; only the pin of the root project
-  // counts, and like private it never leaves the machine.
-  rattle: compilerPinSchema.nullable().default(null),
-  // What `bell run <name>` starts by its name, in the order of the author. Nothing else runs a script, and no script
-  // leaves the machine.
-  scripts: scriptsSchema.default({}),
+  private: z.boolean().default(false).meta({
+    description: '`true` marks a package that is never published, such as an application.',
+  }),
+  // Only the pin of the root project counts, and like private it never leaves the machine.
+  rattle: compilerPinSchema.nullable().default(null).meta({
+    description:
+      'The pin: the release of the Rattle compiler that builds and checks the project, as its distribution and its version joined by `@`, such as `rattle-foundation@0.1.0-preview.3`.',
+    examples: ['rattle-foundation@0.1.0-preview.3'],
+  }),
+  // In the order of the author. Nothing but `bell run` runs a script, and no script leaves the machine.
+  scripts: scriptsSchema.default({}).meta({
+    description:
+      'The scripts of the project: shell commands that `bell run` starts by their names. Each key is the name of a script, and each value its command.',
+    examples: [{ 'dev': 'bell run --bin serve -- --port 8000', 'docs:build': 'mkdocs build' }],
+  }),
   ...dependencyListsSchema.shape,
-  overrides: overridesSchema.default({}),
-}).superRefine(refuseNameInTwoLists);
+  overrides: overridesSchema.default({}).meta({
+    description:
+      'Ranges that replace the ranges of the graph. Each key is a package name, and each value is a semver range of the registry, such as `"^2.1.0"`.',
+    examples: [{ text_utf8: '^2.1.0' }],
+  }),
+}).superRefine(refuseNameInTwoLists).meta({
+  $id: `${PRODUCTION_ORIGIN}${WEB_MANIFEST_SCHEMA_PATH}`,
+  title: 'Manifest of a rattlebell package',
+  description: 'rattlebell.json, the manifest of a package of the language Rattle, which bell reads.',
+});
 
 export type ProjectManifest = z.infer<typeof projectManifestSchema>;
 

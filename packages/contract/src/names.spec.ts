@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { packageNameTexts, scriptNameTexts } from './manifest.fixtures.ts';
 import {
   findFreeCrateName,
   findOwnEntry,
@@ -39,36 +40,17 @@ const parseOrThrow = (text: string): ReturnType<typeof formatPackageDisplayName>
 
 describe('parsePackageName', () =>
 {
-  it.each(['serde', 'file_path', 'a1', 'acme__file_path', 'my_org__x', 'acme__2fa', 'acme__std', 'file__path'])(
-    'accepts %s',
-    (text) =>
-    {
-      expect(parsePackageName(text)).toEqual({ success: true, value: text });
-    },
-  );
-
-  it.each([
-    ['Serde', 'upper-case'],
-    ['', 'not letters and digits'],
-    ['file-path', 'not letters and digits'],
-    ['_x', 'not letters and digits'],
-    ['x_', 'not letters and digits'],
-    ['a__', 'not letters and digits'],
-    ['__a', 'not letters and digits'],
-    ['acme___x', 'not letters and digits'],
-    ['a__b__c', 'not letters and digits'],
-    ['2org__x', 'not letters and digits'],
-    ['2fa', 'starts with a digit'],
-    ['std', 'library crate'],
-    ['crate', 'keyword'],
-    ['a'.repeat(65), 'longer than'],
-    [`${'a'.repeat(40)}__x`, 'longer than'],
-  ])('refuses %s', (text, reason) =>
+  it.each(packageNameTexts.accepted)('accepts %s', (text) =>
   {
-    const parsed = parsePackageName(text);
+    expect(parsePackageName(text)).toEqual({ success: true, value: text });
+  });
+
+  it.each(packageNameTexts.refused)('refuses $text', (testCase) =>
+  {
+    const parsed = parsePackageName(testCase.text);
 
     expect(parsed.success).toBe(false);
-    expect(parsed.success ? '' : parsed.error.message).toContain(reason);
+    expect(parsed.success ? '' : parsed.error.message).toContain(testCase.reason);
     expect(parsed.success ? '' : parsed.error.code).toBe('invalid-package-name');
   });
 });
@@ -281,21 +263,15 @@ describe('programNameSchema', () =>
 
 describe('scriptNameSchema', () =>
 {
-  it.each(['dev', 'docs:build', 'Build-All', 'test_unit', 'v1.2', '2048', 'constructor', 'a'.repeat(64)])(
-    'accepts %s',
-    (text) =>
-    {
-      expect(scriptNameSchema.safeParse(text).success).toBe(true);
-    },
-  );
+  it.each(scriptNameTexts.accepted)('accepts %s', (text) =>
+  {
+    expect(scriptNameSchema.safeParse(text).success).toBe(true);
+  });
 
-  it.each(['', '-dev', '--release', '_dev', '.dev', ':dev', 'a b', 'dev\n', '@acme/http', 'dév', 'a'.repeat(65)])(
-    'refuses %j',
-    (text) =>
-    {
-      expect(scriptNameSchema.safeParse(text).success).toBe(false);
-    },
-  );
+  it.each(scriptNameTexts.refused)('refuses %j', (text) =>
+  {
+    expect(scriptNameSchema.safeParse(text).success).toBe(false);
+  });
 });
 
 describe('getRootProgramName', () =>

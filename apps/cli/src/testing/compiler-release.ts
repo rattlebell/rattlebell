@@ -8,8 +8,7 @@ import {
   compilerProofKitFixtureEntries,
 } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { compilerPinSchema } from '@rattlebell/contract/compilers';
-import { buildSpecFoundationCompiler, SPEC_FOUNDATION_VERSION } from '@rattlebell/contract/compilers.fixtures';
+import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
 import {
   buildSpecImportedToolchain,
   buildSpecIntegrity,
@@ -23,9 +22,7 @@ export const specMacBuildBytes = buildZstdArchive([
   { path: 'README-macos.txt', type: 'File', mode: 0o644, body: 'builds programs alone\n' },
 ]);
 
-export const SPEC_PIN = compilerPinSchema.parse(`rattle-foundation@${SPEC_FOUNDATION_VERSION}`);
-
-// The release of the two archives as a lockfile locks it for SPEC_PIN.
+// The release of the two archives as a lockfile locks it for SPEC_PIN of @rattlebell/contract/compilers.fixtures.
 export const specLockedRelease: LockedRelease = {
   compiler: buildSpecFoundationCompiler(),
   compilerIntegrity: SPEC_COMPILER_INTEGRITY,
