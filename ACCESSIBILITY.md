@@ -4,7 +4,7 @@
 
 ## What bell does today
 
-- **No meaning in a color alone.** What a color says also stands there as a sign, such as `✓` or `✗`, or as a word. `NO_COLOR` takes the colors away and keeps the rest.
+- **No meaning in a color alone**, but for the bar [named below](#what-we-know-is-missing). What a color says also stands there as a sign, such as `✓` or `✗`, or as a word. `NO_COLOR` takes the colors away and keeps the rest.
 - **Motion you can switch off.** `RATTLEBELL_ANIMATION=off` or `TERM=dumb` prints a plain line for each step, in place of the animated line.
 - **A plain form.** In a pipe, `bell` prints short lines without a color, a sign, or a bar. `bell install 2>&1 | cat` shows it on a terminal.
 - **Data.** `--json` prints each event and the outcome as [JSON](https://rattlebell.com/docs/json-output), for a tool that reads it out in its own way.
