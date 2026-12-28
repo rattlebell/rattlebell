@@ -1,14 +1,108 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ListedCheckAnswer } from '@rattlebell/contract/checks';
+import type { DetailedAnswer, OpenGoal } from '@rattlebell/proof-system/proof-system';
 
 import { checkAnswerSchema } from '@rattlebell/contract/checks';
 
-import { formatCheckAnswer, formatSourceMessage, formatSourcePlace } from './answer-text.ts';
+import { describeProofAnswer, formatCheckAnswer, formatSourceMessage, formatSourcePlace } from './answer-text.ts';
 
 const place = { path: 'src/lib.rt', line: 12, column: 5 };
 const areaGoal = { place: place, functionName: 'geometry::area', message: 'postcondition not satisfied' };
 const packageBelow = { name: 'acme__geometry', version: '1.2.0' };
+
+const overflowGoal: OpenGoal = {
+  place: { path: 'src/lib.rt', line: 8, column: 6 },
+  functionName: 'midpoint',
+  message: 'overflow_add-result : (args.a + args.b) < (2 ^ 32)',
+  brokenBy: { values: [{ name: 'a', value: '2147483648' }, { name: 'b', value: '2147483648' }], caveat: null },
+  facts: [
+    { name: 'this-call', text: 'ThisCall' },
+    { name: 'requires', text: '⟦a ≤ b⟧ where a = args.a, b = args.b' },
+    { name: 'requires', text: '{ a : ℕ;\n  b : ℕ; }' },
+  ],
+  givens: [{ name: 'loop-step', type: 'midpoint-loop-step → Type κ' }],
+  notes: ['does not hold'],
+  pastes: [{ purpose: 'answer', destination: { kind: 'folder', path: 'proofs' }, text: 'an answer\n' }],
+};
+
+const OVERFLOW_GOAL_LINE = 'src/lib.rt:8:6 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)';
+const OVERFLOW_VALUES_LINE = '  fails at a = 2147483648, b = 2147483648';
+
+const buildGoalsAnswer = (goals: OpenGoal[], goalCount: number = goals.length): DetailedAnswer =>
+{
+  return { state: 'refused', cause: { kind: 'goals-unproved', goals: goals, goalCount: goalCount } };
+};
+
+const listProofGoalTexts = (goal: OpenGoal, isVerbose = false): string[] =>
+{
+  return describeProofAnswer(buildGoalsAnswer([goal]), isVerbose).goalTexts;
+};
+
+describe('describeProofAnswer', () =>
+{
+  it('puts the values that break a goal below it, then each known fact once by its name', () =>
+  {
+    expect(describeProofAnswer(buildGoalsAnswer([overflowGoal]), false)).toEqual({
+      clause: '1 open goal',
+      goalTexts: [OVERFLOW_GOAL_LINE, OVERFLOW_VALUES_LINE, '  known: this-call, requires'],
+    });
+  });
+
+  it('gives each fact whole on one line where the reader asks for all', () =>
+  {
+    expect(listProofGoalTexts(overflowGoal, true)).toEqual([
+      OVERFLOW_GOAL_LINE,
+      OVERFLOW_VALUES_LINE,
+      '  known: this-call : ThisCall',
+      '  known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b',
+      '  known: requires : { a : ℕ; b : ℕ; }',
+    ]);
+  });
+
+  it('says why the values say less, in brackets', () =>
+  {
+    const brokenBy = { values: [{ name: 'a', value: '7' }], caveat: 'the tactic left out\nfacts' };
+
+    expect(listProofGoalTexts({ ...overflowGoal, brokenBy: brokenBy, facts: [] })).toEqual([
+      OVERFLOW_GOAL_LINE,
+      '  fails at a = 7 (the tactic left out facts)',
+    ]);
+  });
+
+  it('shows no character nobody sees, and no line break of a value or a name', () =>
+  {
+    const brokenBy = { values: [{ name: 'a\u202E', value: '7\n8' }], caveat: null };
+
+    expect(listProofGoalTexts({ ...overflowGoal, brokenBy: brokenBy, facts: [{ name: 'b\nc', text: '' }] })).toEqual([
+      OVERFLOW_GOAL_LINE,
+      '  fails at a = 7 8',
+      '  known: b c',
+    ]);
+  });
+
+  it.each([false, true])('has no line for what the proof system does not say, with isVerbose %s', (isVerbose) =>
+  {
+    expect(listProofGoalTexts({ ...overflowGoal, brokenBy: null, facts: [] }, isVerbose)).toEqual([OVERFLOW_GOAL_LINE]);
+    expect(listProofGoalTexts(areaGoal, isVerbose)).toEqual([
+      'src/lib.rt:12:5 in geometry::area: postcondition not satisfied',
+    ]);
+  });
+
+  it('counts the goals not listed by the goals, not by the lines below them', () =>
+  {
+    expect(describeProofAnswer(buildGoalsAnswer([overflowGoal, areaGoal], 5), true).goalTexts.at(-1))
+      .toBe('and 3 more goals not listed');
+  });
+
+  it('describes an answer without an open goal as a check does', () =>
+  {
+    expect(describeProofAnswer({ state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 1 } }, true)).toEqual({
+      clause: 'undecided, since the timeout of 1 second stopped the proof',
+      goalTexts: [],
+    });
+  });
+});
 
 describe('formatSourcePlace', () =>
 {
@@ -151,6 +245,12 @@ describe('formatCheckAnswer', () =>
       expect(formatCheckAnswer({ state: state, cause: null })).toBe(`${state}, for a cause this bell cannot show`);
     },
   );
+
+  it('says nothing of a goal beyond its message', () =>
+  {
+    expect(formatCheckAnswer(buildGoalsAnswer([overflowGoal]))).toBe(`refused, with 1 unproved goal:
+  src/lib.rt:8:6 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)`);
+  });
 
   it('counts the goals it lists where the platform counts fewer', () =>
   {

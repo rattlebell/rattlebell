@@ -1,4 +1,5 @@
 import type { ListedCheckAnswer, SourcePlace, UnprovedGoal } from '@rattlebell/contract/checks';
+import type { BreakingValues, DetailedAnswer, KnownFact, OpenGoal } from '@rattlebell/proof-system/proof-system';
 
 import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
@@ -61,16 +62,49 @@ export const countUnprovedGoals = (answer: ListedCheckAnswer): number =>
     : 0;
 };
 
-// Each goal of the answer without a proof, and at the end how many it does not list.
-const listGoalTexts = (answer: ListedCheckAnswer): string[] =>
+const formatBreakingValues = (brokenBy: BreakingValues): string =>
+{
+  const valueTexts = brokenBy.values.map((entry) => `${toOneLine(entry.name)} = ${toOneLine(entry.value)}`);
+  const caveatText = brokenBy.caveat === null ? '' : ` (${toOneLine(brokenBy.caveat)})`;
+
+  return `fails at ${valueTexts.join(', ')}${caveatText}`;
+};
+
+// The names alone hold no formula, since one cut in the middle reads as another formula.
+const listFactTexts = (facts: KnownFact[], isVerbose: boolean): string[] =>
+{
+  if (isVerbose)
+  {
+    return facts.map((fact) => `known: ${toOneLine(fact.name)} : ${toOneLine(fact.text)}`);
+  }
+
+  const names = new Set(facts.map((fact) => toOneLine(fact.name)));
+
+  return names.size === 0 ? [] : [`known: ${[...names].join(', ')}`];
+};
+
+// What breaks the goal, then what is known at it, each line deeper than the goal.
+const listGoalDetailTexts = (goal: OpenGoal, isVerbose: boolean): string[] =>
+{
+  const valueTexts = goal.brokenBy === undefined || goal.brokenBy === null ? [] : [formatBreakingValues(goal.brokenBy)];
+
+  return [...valueTexts, ...listFactTexts(goal.facts ?? [], isVerbose)].map((text) => `  ${text}`);
+};
+
+// The lines of each goal of the answer without a proof, and at the end how many goals it does not list.
+const listGoalTexts = (
+  answer: ListedCheckAnswer | DetailedAnswer,
+  formatGoalLines: (goal: OpenGoal) => string[],
+): string[] =>
 {
   if (answer.state !== 'refused' || answer.cause?.kind !== 'goals-unproved')
   {
     return [];
   }
 
-  const goalTexts = answer.cause.goals.map(formatUnprovedGoal);
-  const unlistedCount = countUnprovedGoals(answer) - goalTexts.length;
+  const goals: OpenGoal[] = answer.cause.goals;
+  const goalTexts = goals.flatMap(formatGoalLines);
+  const unlistedCount = countUnprovedGoals(answer) - goals.length;
 
   return unlistedCount > 0
     ? [...goalTexts, `and ${formatCount(unlistedCount, 'more goal', 'more goals')} not listed`]
@@ -155,23 +189,32 @@ const formatAnswerClause = (answer: ListedCheckAnswer): string =>
 export type AnswerDescription = {
   // Follows the name of the package.
   clause: string;
-  // The unproved goals, each to stand on a line of its own below the clause.
+  // The unproved goals, each to stand on a line of its own below the clause, and behind each what is known of it.
   goalTexts: string[];
 };
 
 export const describeCheckAnswer = (answer: ListedCheckAnswer): AnswerDescription =>
 {
-  return { clause: formatAnswerClause(answer), goalTexts: listGoalTexts(answer) };
+  return {
+    clause: formatAnswerClause(answer),
+    goalTexts: listGoalTexts(answer, (goal) => [formatUnprovedGoal(goal)]),
+  };
 };
 
-// The same for the author of the proofs, to whom an unproved goal is work that is open.
-export const describeProofAnswer = (answer: ListedCheckAnswer): AnswerDescription =>
+// The same for the author of the proofs, to whom an unproved goal is work that is open, with what helps to close it.
+export const describeProofAnswer = (answer: DetailedAnswer, isVerbose: boolean): AnswerDescription =>
 {
   const goalCount = countUnprovedGoals(answer);
 
-  return goalCount === 0
-    ? describeCheckAnswer(answer)
-    : { clause: formatCount(goalCount, 'open goal', 'open goals'), goalTexts: listGoalTexts(answer) };
+  if (goalCount === 0)
+  {
+    return describeCheckAnswer(answer);
+  }
+
+  return {
+    clause: formatCount(goalCount, 'open goal', 'open goals'),
+    goalTexts: listGoalTexts(answer, (goal) => [formatUnprovedGoal(goal), ...listGoalDetailTexts(goal, isVerbose)]),
+  };
 };
 
 export const formatAnswerDescription = (description: AnswerDescription): string =>

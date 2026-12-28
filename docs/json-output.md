@@ -528,6 +528,50 @@ Each entry of `packages` in the result of `bell check` and of `bell prove` holds
 
 The result of `bell check` also names the `compiler` and, in `provenance`, what the answers were made with. That of `bell prove` names neither, since it gives no verdict.
 
+### What is known of an open goal
+
+In the result of `bell prove` alone, each entry of `goals` holds five more fields beside its `place`, its `functionName`, and its `message`:
+
+- `brokenBy`: values for which everything known at the goal holds and the goal does not, or `null` when the proof system found none, which says nothing about the goal. Its `values` hold at least one entry, each with a `name` as the contract calls it, such as `balance.old`, and a `value`. Its `caveat` says why the values mean less than that, and is `null` when the proof system names no reason. The values hint that the code, its contract, or an invariant lacks something; no run of the program needs to reach them.
+- `facts`: what holds at the goal, so its proof may use it, each with a `name` and a `text`. Two facts can have the same name.
+- `givens`: what the proof of the function takes from `proofs/Invariants.antt`, such as the invariant of a loop, each with a `name` and the `type` it has to have. A given is no fact, and does not say whether you wrote it yet.
+- `notes`: what the prover said of its attempt, in its own terms and in no fixed form.
+- `pastes`: texts for the proofs of the package, each with a `purpose`, a `destination`, and the `text`.
+
+```json
+{
+  "place": { "path": "src/lib.rt", "line": 4, "column": 5 },
+  "functionName": "midpoint",
+  "message": "overflow_add-result : (args.a + args.b) < (2 ^ 32)",
+  "brokenBy": {
+    "values": [
+      { "name": "a", "value": "2147483648" },
+      { "name": "b", "value": "2147483648" }
+    ],
+    "caveat": null
+  },
+  "facts": [{ "name": "requires", "text": "⟦a ≤ b⟧ where a = args.a, b = args.b" }],
+  "givens": [],
+  "notes": ["does not hold"],
+  "pastes": []
+}
+```
+
+This example is shortened: the run names more facts and notes, and a paste.
+
+The `purpose` of a paste says what its text is:
+
+- `answer`: a file with its header that states the answer to the goal, with a tactic to start from. Nothing says that the tactic proves the goal.
+- `default-tactic`: one line to add to the file.
+- `invariants`: a file with its header, and `..` in each place where you have to write.
+- `other`: a text of which `bell` knows nothing more.
+
+The `destination` of a paste is a `path` relative to the folder of the package, without a slash at its end, and its `kind`: `file` for that file, or `folder` where any file in the folder will do. For a [program below `bins/`](/docs/manifest#programs) it starts with `bins/<program>/`.
+
+`null` and an empty list mean that there is none. The compiler prints an `answer` for one goal of a function at a time, so the `pastes` of its other goals hold none and can be empty.
+
+A field is absent for one reason alone: the toolchain did not give it in a form this `bell` knows. `facts` and `givens` come from one list of the toolchain, so they are absent together. The goal and its other fields stand all the same.
+
 ## Exit status
 
 | Status | Outcome     |

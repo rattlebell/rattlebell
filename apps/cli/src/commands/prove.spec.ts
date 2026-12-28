@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
-import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
+import type { CrateAnswer, DetailedAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { SpecProofSystem } from '../testing/proof-system.ts';
 import type { ProveResult } from './prove.ts';
@@ -62,14 +62,40 @@ const uncheckableAnswer: CheckAnswer = {
   cause: { kind: 'setting-unsupported', settings: ['root'] },
 };
 
-const buildCrateAnswers = (geometry: CheckAnswer, app: CheckAnswer): CrateAnswer[] =>
+const detailedAnswer: DetailedAnswer = {
+  state: 'refused',
+  cause: {
+    kind: 'goals-unproved',
+    goals: [
+      {
+        place: { path: 'src/lib.rt', line: 8, column: 6 },
+        functionName: 'midpoint',
+        message: 'overflow_add-result : (args.a + args.b) < (2 ^ 32)',
+        brokenBy: { values: [{ name: 'a', value: '2147483648' }, { name: 'b', value: '2147483648' }], caveat: null },
+        facts: [
+          { name: 'this-call', text: 'ThisCall' },
+          { name: 'requires', text: '⟦a ≤ b⟧ where a = args.a, b = args.b' },
+        ],
+        givens: [],
+        notes: ['does not hold'],
+        pastes: [{ purpose: 'answer', destination: { kind: 'folder', path: 'proofs' }, text: 'an answer\n' }],
+      },
+      specOpenGoal,
+    ],
+    goalCount: 2,
+  },
+};
+
+const buildCrateAnswers = (geometry: DetailedAnswer, app: DetailedAnswer): CrateAnswer<DetailedAnswer>[] =>
 {
   return [buildSpecCrateAnswer('geometry', geometry), buildSpecCrateAnswer('app', app)];
 };
 
-const createAnsweringProofSystem = (crates: CrateAnswer[]): SpecProofSystem =>
+const createAnsweringProofSystem = (crates: CrateAnswer<DetailedAnswer>[]): SpecProofSystem =>
 {
-  return createSpecProofSystem({ proveProject: () => Promise.resolve({ success: true, value: { crates: crates } }) });
+  return createSpecProofSystem({
+    proveProjectInDetail: () => Promise.resolve({ success: true, value: { crates: crates } }),
+  });
 };
 
 const createProofsRoot = async (projectFolderPath: string): Promise<void> =>
@@ -104,7 +130,7 @@ describe('proveCommand', () =>
     const outcomesMeanwhile: BellResult<ProveResult>[] = [];
     const recordTexts: string[] = [];
     const proofSystem: SpecProofSystem = createSpecProofSystem({
-      proveProject: async (run) =>
+      proveProjectInDetail: async (run) =>
       {
         const recordPath = join(run.workFolderPath, 'record');
         await writeFile(recordPath, `of run ${proofSystem.proofRuns.length}`);
@@ -143,7 +169,7 @@ describe('proveCommand', () =>
   {
     const writtenTexts: string[] = [];
     const proofSystem = createSpecProofSystem({
-      proveProject: async (run) =>
+      proveProjectInDetail: async (run) =>
       {
         writtenTexts.push(await readFile(join(getRootCrate(run.project).folderPath, PROOFS_ROOT_PATH), 'utf8'));
 
@@ -282,6 +308,44 @@ app 1.0.0: refused, since its dependency geometry 1.0.0 is refused
 Only \`bell check\` gives the verdict
 `,
     });
+  });
+
+  it('hands on what the proof system says of each open goal', async () =>
+  {
+    const crates = buildCrateAnswers(specAcceptedAnswer, detailedAnswer);
+    const project = await setUpSpecCompilerProject({ proofSystem: createAnsweringProofSystem(crates) });
+
+    expect(getSpecValue(await proveCommand.run(PROVE, project.context))).toEqual({ packages: crates });
+  });
+
+  it('puts what breaks a goal and what is known at it below the goal, whole with --verbose', () =>
+  {
+    const result: ProveResult = { packages: buildCrateAnswers(specAcceptedAnswer, detailedAnswer) };
+    const drawn = drawSpecResult(proveCommand, result);
+    const drawnWhole = drawSpecResult(proveCommand, result, { isVerbose: true });
+
+    expect(drawn.person).toContain(`
+    src/lib.rt:8:6 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)
+      fails at a = 2147483648, b = 2147483648
+      known: this-call, requires
+    src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
+`);
+    expect(drawn.plain).toContain(`app 1.0.0: 2 open goals:
+  src/lib.rt:8:6 in midpoint: overflow_add-result : (args.a + args.b) < (2 ^ 32)
+    fails at a = 2147483648, b = 2147483648
+    known: this-call, requires
+  src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
+`);
+    expect(drawnWhole.person).toContain(`
+      fails at a = 2147483648, b = 2147483648
+      known: this-call : ThisCall
+      known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b
+`);
+    expect(drawnWhole.plain).toContain(`
+    fails at a = 2147483648, b = 2147483648
+    known: this-call : ThisCall
+    known: requires : ⟦a ≤ b⟧ where a = args.a, b = args.b
+`);
   });
 
   it('says without a ring that no goal is open, and nothing of an accepted package', () =>
