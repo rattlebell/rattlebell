@@ -43,7 +43,13 @@ const specEntries = [
 // The commands of bell with one that hands a program everything behind its first argument.
 const entriesWithLaunch = [...commands, buildSpecEntry('launch', launchDescription)];
 
-const noGlobals: CommandLine['globals'] = { json: false, verbose: false, help: false, version: false };
+const noGlobals: CommandLine['globals'] = {
+  json: false,
+  verbose: false,
+  help: false,
+  version: false,
+  offline: null,
+};
 
 const parseSpecLine = (
   argv: string[],

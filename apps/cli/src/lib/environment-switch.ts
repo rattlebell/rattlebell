@@ -5,3 +5,14 @@ export const isEnvironmentSwitchOff = (env: Record<string, string>, variableName
 {
   return env[variableName]?.toLowerCase() === SWITCH_OFF_VALUE;
 };
+
+const FLAG_UNSET_VALUES = ['', '0', 'false'];
+
+// Whether a variable that turns something on by being set, such as CI, does so; a value that is empty, 0, or false, in
+// any case of its letters, counts as not set.
+export const isEnvironmentFlagSet = (env: Record<string, string>, variableName: string): boolean =>
+{
+  const value = env[variableName];
+
+  return value !== undefined && !FLAG_UNSET_VALUES.includes(value.toLowerCase());
+};

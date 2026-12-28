@@ -19,6 +19,7 @@ import { buildCommand } from './build.ts';
 import { checkCommand } from './check.ts';
 import { buildCompletionCommand } from './completion.ts';
 import { deprecateCommand } from './deprecate.ts';
+import { fetchCommand } from './fetch.ts';
 import { fmtCommand } from './fmt.ts';
 import { infoCommand } from './info.ts';
 import { initCommand } from './init.ts';
@@ -64,6 +65,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   add: bindCatalogueCommand('add', addCommand),
   remove: bindCatalogueCommand('remove', removeCommand),
   install: bindCatalogueCommand('install', installCommand),
+  fetch: bindCatalogueCommand('fetch', fetchCommand),
   update: bindCatalogueCommand('update', updateCommand),
   outdated: bindCatalogueCommand('outdated', outdatedCommand),
   audit: bindCatalogueCommand('audit', auditCommand),

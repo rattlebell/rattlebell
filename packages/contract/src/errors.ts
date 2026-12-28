@@ -58,6 +58,8 @@ export const bellErrorStatus = {
   'disk-space-insufficient': null,
   'not-logged-in': null,
   'registry-unreachable': null,
+  'network-required': null,
+  'not-stored': null,
   'oidc-token-unavailable': null,
   'manifest-exists': null,
   'folder-exists': null,

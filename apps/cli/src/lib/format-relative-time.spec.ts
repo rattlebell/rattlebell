@@ -18,6 +18,7 @@ describe('formatRelativeTime', () =>
     { offsetMs: 57 * HOUR_MS, text: 'in 2 days' },
     { offsetMs: 71 * HOUR_MS, text: 'in 3 days' },
     { offsetMs: 2400 * HOUR_MS, text: 'in 100 days' },
+    { offsetMs: 0, text: '1 minute ago' },
     { offsetMs: -1, text: '1 minute ago' },
     { offsetMs: -20 * MINUTE_MS + 1, text: '19 minutes ago' },
     { offsetMs: -3 * HOUR_MS - 50 * MINUTE_MS, text: '3 hours ago' },
