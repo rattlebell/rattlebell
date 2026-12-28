@@ -230,6 +230,21 @@ const checkerIsolationPattern: ImportPattern = {
   message: 'The folder isolation holds what the image runs to its promises, so src imports nothing of it.',
 };
 
+const editorApiPattern: ImportPattern = {
+  regex: '^vscode$',
+  message: 'Of apps/vscode/src, the folder editor and extension.ts alone know VS Code.',
+};
+
+const editorCorePattern: ImportPattern = {
+  regex: '^(\\.\\./)+(registry|editor|extension\\.ts$)',
+  message: 'The folder core decides over values, so it imports nothing of the folders registry and editor.',
+};
+
+const editorRegistryPattern: ImportPattern = {
+  regex: '^(\\.\\./)+(editor|extension\\.ts$)',
+  message: 'The folder editor builds on the folder registry, so registry imports nothing of it.',
+};
+
 type RestrictedFolder = {
   // Ends in a slash.
   path: string;
@@ -246,6 +261,8 @@ const restrictedFolders: RestrictedFolder[] = [
   { path: 'apps/cli/src/toolchain/', patterns: [belowCommandsPattern] },
   { path: 'apps/cli/src/toolchain/docker/', patterns: [dockerUserPattern] },
   { path: 'apps/cli/terminal-picture/', patterns: [terminalPicturePattern] },
+  { path: 'apps/vscode/src/core/', patterns: [editorApiPattern, editorCorePattern] },
+  { path: 'apps/vscode/src/registry/', patterns: [editorApiPattern, editorRegistryPattern] },
 ];
 
 const getFolderPatterns = (file: string): ImportPattern[] =>
@@ -346,6 +363,7 @@ const pureFiles: PureFile[] = [
     // rule of the pure files holds that option.
     nodeImports: { moduleName: 'node:util', importNames: ['styleText'] },
   },
+  { file: 'apps/vscode/src/core/**' },
 ];
 
 const terminalWriteMessage =

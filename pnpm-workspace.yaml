@@ -11,5 +11,7 @@ engineStrict: true
 verifyDepsBeforeRun: warn
 
 allowBuilds:
+  '@vscode/vsce-sign': false
   dprint: true
   esbuild: false
+  keytar: false
