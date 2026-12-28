@@ -974,6 +974,7 @@ describe('buildProcessContext', () =>
         programTerminal: null,
         env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: '/nowhere/rattlebell' },
         registryUrl: 'https://r.test',
+        isOffline: false,
         report: () => undefined,
       }),
     );
@@ -995,6 +996,7 @@ describe('buildProcessContext', () =>
         programTerminal: null,
         env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: './rh' },
         registryUrl: 'https://r.test',
+        isOffline: false,
         report: () => undefined,
       }),
     );
@@ -1017,6 +1019,7 @@ describe('buildProcessContext', () =>
         programTerminal: null,
         env: { RATTLEBELL_TOKEN: 'bell_ci_environment', RATTLEBELL_HOME: '/nowhere/rattlebell', ...specCase.env },
         registryUrl: 'https://r.test',
+        isOffline: false,
         report: () => undefined,
       }),
     );

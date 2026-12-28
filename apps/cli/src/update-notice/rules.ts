@@ -45,9 +45,10 @@ export const npmDistTagsSchema = z.looseObject({ latest: versionSchema });
 export const isUpdateNoticeWanted = (params: {
   env: Record<string, string>;
   commandWords: string[];
+  isOffline: boolean;
 }): boolean =>
 {
-  if (isEnvironmentSwitchOff(params.env, UPDATE_NOTICE_SWITCH))
+  if (params.isOffline || isEnvironmentSwitchOff(params.env, UPDATE_NOTICE_SWITCH))
   {
     return false;
   }

@@ -1,0 +1,149 @@
+import type { RegistryClient } from '@rattlebell/contract/client';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
+
+import { packageNameSchema } from '@rattlebell/contract/names';
+
+import type { CommandContext } from '../command.ts';
+import type { RecordFault, RegistryRecords, SavedAnswerFile } from './registry-records.ts';
+
+import { buildNetworkRequiredError, buildNotStoredError, formatDocumentText, TOOLCHAIN_LIST_TEXT } from './offline.ts';
+import { createRegistryRecords } from './registry-records.ts';
+import { buildRegistryClient } from './registry.ts';
+
+export type RegistryAccess = Pick<CommandContext, 'registry' | 'fetch' | 'offline' | 'findRecordFault'>;
+
+type RegistryAccessParams = Pick<CommandContext, 'registryUrl' | 'token' | 'fetch' | 'now' | 'report'> & {
+  storeFolderPath: string;
+};
+
+// The answer a run gives for each of the two things the store saves.
+type AnswerSavedThing = <T>(params: {
+  file: SavedAnswerFile<T>;
+  // What an error calls the thing.
+  text: string;
+  loadFromRegistry: () => Promise<BellResult<T>>;
+}) => Promise<BellResult<T>>;
+
+// The client with its two calls whose answers the store saves led through answerSavedThing.
+const buildSavingClient = (
+  client: RegistryClient,
+  records: RegistryRecords,
+  answerSavedThing: AnswerSavedThing,
+): RegistryClient =>
+{
+  return {
+    ...client,
+    packages: {
+      ...client.packages,
+      getPackageDocument: (request) =>
+      {
+        const name = packageNameSchema.parse(request.name);
+
+        return answerSavedThing({
+          file: records.getPackageDocumentFile(name),
+          text: formatDocumentText(name),
+          loadFromRegistry: () => client.packages.getPackageDocument(request),
+        });
+      },
+    },
+    toolchains: {
+      ...client.toolchains,
+      getToolchainList: (request) =>
+      {
+        return answerSavedThing({
+          file: records.toolchainListFile,
+          text: TOOLCHAIN_LIST_TEXT,
+          loadFromRegistry: () => client.toolchains.getToolchainList(request),
+        });
+      },
+    },
+  };
+};
+
+// Never answers from the store, also where the registry gives no answer: whoever blocks the network could else hide a
+// yank or a refusal.
+const openRecordingAccess = (params: RegistryAccessParams, records: RegistryRecords): RegistryAccess =>
+{
+  const faults: RecordFault[] = [];
+
+  const noteFault = (fault: RecordFault): void =>
+  {
+    if (fault.isOlderRecordLeft && !faults.some((noted) => noted.isOlderRecordLeft))
+    {
+      params.report({
+        kind: 'notice',
+        text:
+          `bell could not save what the registry says now, so a later run with --offline would take an older answer. ${fault.error.message}`,
+      });
+    }
+
+    faults.push(fault);
+  };
+
+  return {
+    registry: buildSavingClient(buildRegistryClient(params, params.token), records, async (thing) =>
+    {
+      const loadedAt = params.now();
+      const answer = await thing.loadFromRegistry();
+
+      // Any other failure says nothing about the package.
+      if (answer.success || answer.error.code === 'not-found')
+      {
+        const fault = await thing.file.save({ loadedAt: loadedAt, answer: answer }, params.now());
+
+        if (fault !== null)
+        {
+          noteFault(fault);
+        }
+      }
+
+      return answer;
+    }),
+    fetch: params.fetch,
+    offline: null,
+    findRecordFault: (): BellError | null => faults[0]?.error ?? null,
+  };
+};
+
+// In the form of a refusal of the registry, which every call of the client reads.
+const refuseRequest: typeof fetch = () =>
+{
+  return Promise.resolve(Response.json(buildNetworkRequiredError(), { status: 503 }));
+};
+
+const openStoredAccess = (params: RegistryAccessParams, records: RegistryRecords): RegistryAccess =>
+{
+  const loadTimes: number[] = [];
+  const client = buildRegistryClient({ registryUrl: params.registryUrl, fetch: refuseRequest }, params.token);
+
+  return {
+    registry: buildSavingClient(client, records, async (thing) =>
+    {
+      const saved = await thing.file.load();
+
+      if (!saved.success)
+      {
+        return saved;
+      }
+
+      if (saved.value === null)
+      {
+        return { success: false, error: buildNotStoredError([thing.text]) };
+      }
+
+      loadTimes.push(saved.value.loadedAt.getTime());
+
+      return saved.value.answer;
+    }),
+    fetch: refuseRequest,
+    offline: { getOldestLoadTime: () => loadTimes.length === 0 ? null : new Date(Math.min(...loadTimes)) },
+    findRecordFault: () => null,
+  };
+};
+
+export const openRegistryAccess = (params: RegistryAccessParams & { isOffline: boolean; }): RegistryAccess =>
+{
+  const records = createRegistryRecords({ storeFolderPath: params.storeFolderPath, registryUrl: params.registryUrl });
+
+  return params.isOffline ? openStoredAccess(params, records) : openRecordingAccess(params, records);
+};

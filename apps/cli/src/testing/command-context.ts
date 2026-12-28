@@ -110,6 +110,8 @@ export const buildSpecCommandContextFromFetch = (params: {
     registry: createRegistryClient({ baseUrl: registryUrl, fetch: params.fetch, token: token }),
     token: token,
     fetch: params.fetch,
+    offline: null,
+    findRecordFault: () => null,
     credentials: params.credentials ?? createCredentialsStore('/nowhere/credentials.json'),
     store: params.store ?? createPackageStore('/nowhere/store'),
     compilers: params.compilers ?? createCompilerStore('/nowhere/compilers'),

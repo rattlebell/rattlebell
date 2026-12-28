@@ -23,7 +23,7 @@ import {
 } from '@rattlebell/contract/package-document';
 import { sortVersionsNewestFirst } from '@rattlebell/contract/versions';
 
-import { formatRemainingTime } from '../lib/format-remaining-time.ts';
+import { formatRelativeTime } from '../lib/format-relative-time.ts';
 import { findLockedRegistryPackage } from '../lib/locked-packages.ts';
 import { quoteForeignText } from './foreign-text.ts';
 
@@ -423,7 +423,7 @@ const formatPlatformRefusal = (refusal: VersionRefusalNotAccepted): string =>
 // The end of a wait, for a program and for a person.
 export const formatReleaseAgeEnd = (wait: ReleaseAgeWait): string =>
 {
-  return `${wait.comesOfAgeAt}, ${formatRemainingTime(wait.remainingMs)}`;
+  return `${wait.comesOfAgeAt}, ${formatRelativeTime(wait.remainingMs)}`;
 };
 
 // Without whether the version is proved, for a place that says so itself.
