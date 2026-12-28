@@ -101,6 +101,8 @@ Within `apps/cli/src`, a command in `commands` builds on `lib`, `resolve`, and `
 6. **Write the docs**, as a section of the page the entry names. A new page also needs its slug in `docs/src/navigation.ts`, whose spec fails without it.
 7. **Write the spec** beside the command, `apps/cli/src/commands/<name>.spec.ts`: each result, each error, and both forms of the text. The helpers stand in `apps/cli/src/testing`.
 
+When you rename a command or an option, the old name keeps working beside the new one, because scripts and [the plugin for Claude Code](#changing-the-plugin-for-claude-code) rely on it: a command keeps it as its alias, or as an entry of its own where it has an alias already, and an option keeps it as an entry of its own.
+
 A new key of `rattlebell.json` is more than a command: every `bell` that is out already refuses a key it does not know. Open an issue before you build on one.
 
 ## Run the specs of the proof system
@@ -174,9 +176,8 @@ docker run --rm --network none --volume "$PWD:/workspace:ro" --entrypoint /usr/b
 
 `bell` and the website reach their users later than that, with a release of their own. So the skill keeps to what is out:
 
-- It names only commands and options that the newest release of `bell` has. `claude-plugin.spec.ts` in `apps/cli/src` holds it to the commands on `main`, which can be ahead.
-- It links only to pages that [rattlebell.com](https://rattlebell.com) serves already.
-- When you rename a command or an option, the old name keeps working beside the new one, as the scripts of others need it too: a command keeps it as its alias, or as an entry of its own where it has an alias already, and an option as an entry of its own. The skill takes the new name once the release is out.
+- It names only commands and options that the newest release of `bell` has. `apps/cli/src/claude-plugin.spec.ts` holds it to the commands on `main`, which can be ahead. When that spec fails after a rename, give the old name back to `bell`, as [Add a command](#add-a-command) says; the skill takes the new name once the release is out.
+- It links only to pages that [rattlebell.com](https://rattlebell.com) serves already. `docs/src/navigation.spec.ts` holds the links to the pages on `main`, which can be ahead too.
 
 The skill copies nothing of the docs and links to them. The job `claude-plugin` of the CI validates both files with Claude Code itself and refuses anything that would run on its own, such as a hook.
 
