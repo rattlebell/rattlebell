@@ -23,7 +23,7 @@ const MUTATE = {
 
 describe('mutateCommand', () =>
 {
-  it('works in the folder the store keeps for the project, for ten minutes by default', async () =>
+  it('works in the folder the store keeps for the project, for half an hour by default', async () =>
   {
     const prover = createSpecMutationProver();
     const project = await setUpSpecMutatedProject(prover);
@@ -32,7 +32,7 @@ describe('mutateCommand', () =>
 
     expect(prover.proofRuns[0]).toMatchObject({
       workFolderPath: expect.stringMatching(/\/\.work\/[0-9a-f]{64}\/mutate\/prove$/u) as unknown,
-      timeoutSeconds: 600,
+      timeoutSeconds: 1800,
     });
     expect((await readdir(project.projectFolderPath)).toSorted()).toEqual(['.rattlebell', 'src']);
   });

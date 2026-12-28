@@ -95,8 +95,9 @@ const youngProgramOptions = {
 
 export const DEFAULT_REGISTRY_URL = PRODUCTION_ORIGIN;
 
-// Of a whole run of bell mutate, which can take hours over a large project.
-export const DEFAULT_MUTATE_TIMEOUT_SECONDS = 600;
+// Of a whole run of bell mutate: about 400 changes take less on a machine with four CPUs, and a large project can take
+// hours.
+export const DEFAULT_MUTATE_TIMEOUT_SECONDS = 1800;
 
 export const COMPLETION_SHELLS = ['bash', 'zsh', 'fish'] as const;
 
