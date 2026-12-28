@@ -2,6 +2,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { CrateAnswer } from '@rattlebell/proof-system/proof-system';
 
 import type { Command, ReportCommandEvent } from '../command.ts';
+import type { PackageStore } from '../lib/store.ts';
 import type { Block, OutputReader } from '../output/blocks.ts';
 import type { OpenedProofRun } from '../toolchain/project-run.ts';
 
@@ -15,6 +16,7 @@ import {
   createFolder,
 } from '../lib/file-system.ts';
 import { formatCount } from '../lib/format-count.ts';
+import { rememberProof } from '../lib/known-proof.ts';
 import { buildAside, buildNext, buildNote, parseAsideProse } from '../output/blocks.ts';
 import {
   buildProvedBlock,
@@ -226,6 +228,7 @@ const listPackageBlocks = (packages: CrateAnswer[], reader: OutputReader): Block
 
 const proveInWorkFolder = async (params: {
   opened: OpenedProofRun;
+  store: PackageStore;
   workFolderPath: string;
   isDefaultTacticWanted: boolean;
   report: ReportCommandEvent;
@@ -254,6 +257,14 @@ const proveInWorkFolder = async (params: {
   {
     return outcome;
   }
+
+  await rememberProof({
+    store: params.store,
+    projectFolderPath: params.opened.project.folderPath,
+    provedBy: COMMAND_TEXT,
+    outcome: outcome.value,
+    report: params.report,
+  });
 
   const packages = outcome.value.crates;
   const rootCrate = packages.at(-1);
@@ -291,6 +302,7 @@ export const proveCommand: Command<'prove', ProveResult> = {
       {
         return proveInWorkFolder({
           opened: opened.value,
+          store: context.store,
           workFolderPath: workFolderPath,
           isDefaultTacticWanted: input.options['default-tactic'],
           report: context.report,
@@ -303,7 +315,7 @@ export const proveCommand: Command<'prove', ProveResult> = {
     return [
       buildSummaryBlock(result.packages),
       ...listPackageBlocks(result.packages, reader),
-      buildNote(parseAsideProse('Only `bell check` gives the verdict')),
+      buildNote(parseAsideProse('Only `bell check` gives the verdict, and `bell test` runs the tests')),
       ...(isEveryPackageAccepted(result.packages) ? [buildNext({ command: 'check', text: 'get the verdict' })] : []),
     ];
   },

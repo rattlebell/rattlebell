@@ -8,9 +8,11 @@ import type { BellError } from '@rattlebell/contract/errors';
 
 import type { CheckResult } from './check.ts';
 
+import { computeIntegrity } from '@rattlebell/archive/integrity';
+
 import { buildOwnedNamePrefix, loadCurrentEntryOwner } from '../lib/entry-owner.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { SPEC_BELL_VERSION } from '../testing/command-context.ts';
+import { listSpecNoticeTexts, SPEC_BELL_VERSION } from '../testing/command-context.ts';
 import { specLockedRelease } from '../testing/compiler-release.ts';
 import { DEAD_PID } from '../testing/dead-process.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
@@ -31,6 +33,8 @@ vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
 
 const INPUT = { options: { timeout: null }, positionals: [] };
+
+const proofInputDigest = computeIntegrity(new TextEncoder().encode('the sources'));
 
 const trustingAnswer: CheckAnswer = {
   state: 'accepted',
@@ -95,6 +99,64 @@ describe('checkCommand', () =>
     });
     expect(await readdir(join(project.projectFolderPath, '.rattlebell'))).toEqual(['crates']);
     expect(project.reportedEvents[0]).toEqual({ kind: 'activity', label: 'Proving 2 packages', progress: null });
+  });
+
+  it('remembers the proof of the sources as one of bell check', async () =>
+  {
+    const crates = [buildSpecCrateAnswer('geometry', specAcceptedAnswer), buildSpecCrateAnswer('app', refusedAnswer)];
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        proveProject: () =>
+        {
+          return Promise.resolve({ success: true, value: { crates: crates, proofInputDigest: proofInputDigest } });
+        },
+      }),
+    });
+
+    getSpecValue(await checkCommand.run(INPUT, project.context));
+
+    expect(await project.context.store.loadKnownProof(project.projectFolderPath)).toEqual({
+      proofInputDigest: proofInputDigest,
+      provedBy: 'bell check',
+      packages: crates,
+    });
+  });
+
+  it('remembers no proof without a digest of its input', async () =>
+  {
+    const crates = [buildSpecCrateAnswer('app', specAcceptedAnswer)];
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        proveProject: () => Promise.resolve({ success: true, value: { crates: crates } }),
+      }),
+    });
+
+    getSpecValue(await checkCommand.run(INPUT, project.context));
+
+    expect(await project.context.store.loadKnownProof(project.projectFolderPath)).toBeNull();
+  });
+
+  it('answers as ever where the proof cannot be remembered, and says so in a notice', async () =>
+  {
+    const crates = [buildSpecCrateAnswer('app', specAcceptedAnswer)];
+    const project = await setUpSpecCompilerProject({
+      proofSystem: createSpecProofSystem({
+        proveProject: () =>
+        {
+          return Promise.resolve({ success: true, value: { crates: crates, proofInputDigest: proofInputDigest } });
+        },
+      }),
+    });
+    vi.spyOn(project.context.store, 'saveKnownProof').mockResolvedValue({
+      success: false,
+      error: { code: 'file-system-failed', message: 'The disk is full.', fix: 'Free some space.' },
+    });
+
+    expect(getSpecValue(await checkCommand.run(INPUT, project.context))).toEqual({
+      ...buildCheckResult([]),
+      packages: crates,
+    });
+    expect(listSpecNoticeTexts(project.reportedEvents)).toEqual(['The disk is full.']);
   });
 
   it('removes its folder and passes on the error when the proof system fails', async () =>
