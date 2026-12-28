@@ -5,6 +5,7 @@ import type { SourceLanguage } from '@rattlebell/contract/source-language';
 import type { FormatAnswerUnformatted, SourceText, SourceTextPlace } from '../proof-system.ts';
 
 import { cutMessage } from '@rattlebell/contract/reported-text';
+import { decodeUtf8Text } from '@rattlebell/contract/utf8-text';
 
 import { NO_MORE_TEXT } from './diagnostic-lines.ts';
 
@@ -47,18 +48,6 @@ const buildRefusedText = (message: string, place: SourceTextPlace | null): Prepa
   return { kind: 'refused', answer: { kind: 'rejected', message: message, place: place } };
 };
 
-const decodeText = (content: Uint8Array): string | null =>
-{
-  try
-  {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(content);
-  }
-  catch
-  {
-    return null;
-  }
-};
-
 const lineEndExpression = /\r\n|\r|\n/gu;
 
 const prepareRattleText = (source: SourceText, text: string): PreparedText =>
@@ -98,7 +87,7 @@ const prepareRattleText = (source: SourceText, text: string): PreparedText =>
 // antt refuses a carriage return and a byte order mark by itself, and rattle_format a byte order mark.
 export const prepareText = (source: SourceText): PreparedText =>
 {
-  const text = decodeText(source.content);
+  const text = decodeUtf8Text(source.content);
 
   if (text === null)
   {
@@ -121,7 +110,7 @@ export const restoreText = (
     return { success: true, value: formattedContent };
   }
 
-  const text = decodeText(formattedContent);
+  const text = decodeUtf8Text(formattedContent);
 
   if (text === null)
   {

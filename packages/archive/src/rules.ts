@@ -1,5 +1,6 @@
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { formatInvalidFields } from '@rattlebell/contract/errors';
+import { getFileName } from '@rattlebell/contract/file-name';
 import { formatChoices } from '@rattlebell/contract/format-choices';
 import { parseJsonText } from '@rattlebell/contract/json-text';
 import {
@@ -408,7 +409,7 @@ export const packageArchiveRules: ArchiveRules = {
       return compilerPathFault;
     }
 
-    const fileName = entry.path.split('/').at(-1) ?? entry.path;
+    const fileName = getFileName(entry.path);
 
     return entry.kind === 'directory' || isPackableFileName(fileName)
       ? null

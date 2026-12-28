@@ -43,8 +43,10 @@ export const buildKnownListSchema = <TEntry extends z.ZodType>(params: {
 };
 
 type DroppedFields = {
-  // Of the object that holds the fields.
+  // Of the object that holds the fields, within the input; empty for the input itself.
   path: PropertyKey[];
+  // The object of the input that holds the fields.
+  holder: Record<string, unknown>;
   keys: string[];
 };
 
@@ -85,7 +87,12 @@ export const listDroppedFields = (params: {
       return listDroppedFields({ input: value, output: output[key], path: [...params.path, key] });
     });
 
-  return droppedKeys.length === 0 ? nestedFields : [{ path: params.path, keys: droppedKeys }, ...nestedFields];
+  if (droppedKeys.length === 0)
+  {
+    return nestedFields;
+  }
+
+  return [{ path: params.path, holder: params.input, keys: droppedKeys }, ...nestedFields];
 };
 
 // Refuses an input with a field, at any depth, that the schema would drop, so a schema shared with an open document is

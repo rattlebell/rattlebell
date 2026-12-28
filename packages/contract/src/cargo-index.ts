@@ -6,6 +6,7 @@ import type { PackageName } from './names.ts';
 import type { PackageDocument, PackageVersion } from './package-document.ts';
 import type { Version } from './versions.ts';
 
+import { getFileName } from './file-name.ts';
 import { listedArchiveSchema } from './listed-toolchains.ts';
 import { listSortedPackageEntries, packageNameSchema } from './names.ts';
 import { findCountingCheck } from './package-document.ts';
@@ -58,7 +59,7 @@ export const buildCargoIndexPath = (name: PackageName): string =>
 // The inverse of buildCargoIndexPath on a decoded path; null for every path it does not build.
 export const parseCargoIndexPath = (path: string): PackageName | null =>
 {
-  const fileName = path.slice(path.lastIndexOf('/') + 1);
+  const fileName = getFileName(path);
   const name = packageNameSchema.safeParse(fileName.replace(/\.json$/u, ''));
 
   // Only a path the name gives back is its path, so none in the folder of other letters passes.
