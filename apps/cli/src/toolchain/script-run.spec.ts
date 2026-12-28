@@ -13,6 +13,7 @@ import { scriptNameSchema } from '@rattlebell/contract/names';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, listSpecProgramLines } from '../testing/command-context.ts';
+import { specOfflineRun } from '../testing/offline-run.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { runScript } from './script-run.ts';
 
@@ -162,7 +163,7 @@ describe('runScript', () =>
   {
     const { lines } = await runSpecScript({
       command: 'env',
-      offline: { getOldestLoadTime: () => null },
+      offline: specOfflineRun,
       env: { RATTLEBELL_OFFLINE: '0' },
     });
 

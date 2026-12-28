@@ -97,8 +97,7 @@ export const buildImageMissingError = (commandText: CompilerCommandText): BellEr
 {
   return {
     code: 'docker-run-failed',
-    message:
-      `The Docker image the Rattle compiler runs in is not on this machine, and \`${commandText}\` downloads nothing.`,
+    message: `This machine does not hold ${COMPILER_IMAGE_TEXT}, and \`${commandText}\` downloads nothing.`,
     fix: `Run \`bell build\`, which downloads the image, then run \`${commandText}\` again.`,
   };
 };

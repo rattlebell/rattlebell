@@ -5,10 +5,9 @@ import { describe, expect, it } from 'vitest';
 
 import type { BellError } from '@rattlebell/contract/errors';
 import type { ImportedToolchain, ListedToolchain } from '@rattlebell/contract/listed-toolchains';
-import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 
 import type { ReportCommandEvent } from '../command.ts';
-import type { CompilerStore } from '../lib/compiler-store.ts';
+import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
 import type { ToolchainRegistry } from './project-toolchain.ts';
 
 import { buildSpecFoundationCompiler, SPEC_FOUNDATION_COMMIT } from '@rattlebell/contract/compilers.fixtures';
@@ -18,6 +17,7 @@ import { createCompilerStore, toLockedBuild } from '../lib/compiler-store.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
+  SPEC_COMPILER_TEXT,
   specBuildBytes,
   specListedRelease,
   specLockedMacBuild,
@@ -26,27 +26,27 @@ import {
 } from '../testing/compiler-release.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import {
+  findFormatArchives,
   findMissingArchiveTexts,
+  installArchives,
   installBuildToolchain,
-  installFormatToolchain,
   installIntoStore,
   installProofToolchain,
-  toArchivesKey,
+  toLockedRelease,
 } from './project-toolchain.ts';
 
-const COMPILER_TEXT = 'Rattle Foundation 0.1.0-preview.3';
 const otherIntegrity = buildSpecIntegrity('x');
 const lockedBuild = toLockedBuild(specLockedRelease);
 const LIST_REQUEST = 'request list';
 const buildLog = [
-  `activity Downloading and unpacking the toolchain of ${COMPILER_TEXT}`,
+  `activity Downloading and unpacking the toolchain of ${SPEC_COMPILER_TEXT}`,
   `request build ${specLockedRelease.buildIntegrity}`,
 ];
 const proofKitLog = [
-  `notice A proof needs the proof kit of ${COMPILER_TEXT}, which is not in the store yet: bell downloads ${
+  `notice A proof needs the proof kit of ${SPEC_COMPILER_TEXT}, which is not in the store yet: bell downloads ${
     formatByteSize(specProofKitBytes.length)
   }.`,
-  `activity Downloading and unpacking the proof kit of ${COMPILER_TEXT}`,
+  `activity Downloading and unpacking the proof kit of ${SPEC_COMPILER_TEXT}`,
   `request proof-kit ${specLockedRelease.proofKitIntegrity}`,
 ];
 const MISMATCH_FIX =
@@ -110,21 +110,21 @@ const listWithArchives = (archives: Partial<ImportedToolchain['archives']>): Lis
   return [{ ...specListedRelease, archives: { ...specListedRelease.archives, ...archives } }];
 };
 
-describe('toArchivesKey', () =>
+describe('toLockedRelease', () =>
 {
-  it('leaves the proof kit out of the key of a build', () =>
-  {
-    expect(toArchivesKey(specLockedRelease, 'build')).toEqual({ success: true, value: lockedBuild });
-  });
-
   it('takes the whole release for a proof', () =>
   {
-    expect(toArchivesKey(specLockedRelease, 'release')).toEqual({ success: true, value: specLockedRelease });
+    expect(toLockedRelease(specLockedRelease)).toEqual({ success: true, value: specLockedRelease });
   });
 
-  it('answers proof-kit-not-found for a proof where the lockfile locks no proof kit', () =>
+  it('refuses a lock entry without a proof kit', () =>
   {
-    expect(getSpecError(toArchivesKey(lockedBuild, 'release')).code).toBe('proof-kit-not-found');
+    expect(getSpecError(toLockedRelease(lockedBuild))).toEqual({
+      code: 'proof-kit-not-found',
+      message: `rattlebell.lock locks no proof kit for ${SPEC_COMPILER_TEXT}, and a proof needs one.`,
+      fix:
+        'Run `bell toolchain install`, which locks the proof kit once the registry lists one, then run the command again.',
+    });
   });
 });
 
@@ -135,26 +135,26 @@ describe('findMissingArchiveTexts', () =>
     const { compilers } = await setUpSpecWorld({ toolchains: [] });
 
     expect(await findMissingArchiveTexts(compilers, specLockedRelease)).toEqual([
-      `the toolchain of ${COMPILER_TEXT}`,
-      `the proof kit of ${COMPILER_TEXT}`,
+      `the toolchain of ${SPEC_COMPILER_TEXT}`,
+      `the proof kit of ${SPEC_COMPILER_TEXT}`,
     ]);
-    expect(await findMissingArchiveTexts(compilers, lockedBuild)).toEqual([`the toolchain of ${COMPILER_TEXT}`]);
+    expect(await findMissingArchiveTexts(compilers, lockedBuild)).toEqual([`the toolchain of ${SPEC_COMPILER_TEXT}`]);
     expect(await findMissingArchiveTexts(compilers, toLockedBuild(specLockedMacBuild))).toEqual([
-      `the toolchain of ${COMPILER_TEXT} for macOS on Apple silicon`,
+      `the toolchain of ${SPEC_COMPILER_TEXT} for macOS on Apple silicon`,
     ]);
   });
 
   it('names the proof kit alone beside a stored build, and nothing once the store holds the release', async () =>
   {
     const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
-    getSpecValue(await installBuildToolchain({ ...world, toolchain: specLockedRelease }));
+    getSpecValue(await installBuildToolchain({ ...world, key: lockedBuild }));
 
     expect(await findMissingArchiveTexts(world.compilers, lockedBuild)).toEqual([]);
     expect(await findMissingArchiveTexts(world.compilers, specLockedRelease)).toEqual([
-      `the proof kit of ${COMPILER_TEXT}`,
+      `the proof kit of ${SPEC_COMPILER_TEXT}`,
     ]);
 
-    getSpecValue(await installProofToolchain({ ...world, toolchain: specLockedRelease }));
+    getSpecValue(await installProofToolchain({ ...world, key: specLockedRelease }));
 
     expect(await findMissingArchiveTexts(world.compilers, specLockedRelease)).toEqual([]);
   });
@@ -165,18 +165,16 @@ describe('installIntoStore', () =>
   it('says of each part whether it was downloaded', async () =>
   {
     const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
-    const install = (isProofKitWanted: boolean): ReturnType<typeof installIntoStore> =>
-    {
-      return installIntoStore({ context: world, toolchain: specLockedRelease, isProofKitWanted: isProofKitWanted });
-    };
 
-    expect(getSpecValue(await install(false))).toEqual({
-      toolchain: specLockedRelease,
-      installed: true,
-      proofKit: null,
+    expect(getSpecValue(await installIntoStore(world, lockedBuild))).toEqual({ installed: true, proofKit: null });
+    expect(getSpecValue(await installIntoStore(world, specLockedRelease))).toEqual({
+      installed: false,
+      proofKit: { installed: true },
     });
-    expect(getSpecValue(await install(true))).toMatchObject({ installed: false, proofKit: { installed: true } });
-    expect(getSpecValue(await install(true))).toMatchObject({ installed: false, proofKit: { installed: false } });
+    expect(getSpecValue(await installIntoStore(world, specLockedRelease))).toEqual({
+      installed: false,
+      proofKit: { installed: false },
+    });
   });
 });
 
@@ -195,14 +193,14 @@ describe('installBuildToolchain', () =>
       folderPath: world.compilers.getFolderPath(lockedBuild),
     };
 
-    const installed = await installBuildToolchain({ ...world, toolchain: specLockedRelease });
+    const installed = await installBuildToolchain({ ...world, key: lockedBuild });
 
     expect(installed).toEqual({ success: true, value: { toolchain: toolchain, isBuildDownloaded: true } });
     expect((await stat(join(toolchain.folderPath, 'rattle'))).isFile()).toBe(true);
     expect(world.log).toEqual([LIST_REQUEST, ...buildLog]);
 
     world.log.splice(0);
-    const again = await installBuildToolchain({ ...world, toolchain: specLockedRelease });
+    const again = await installBuildToolchain({ ...world, key: lockedBuild });
 
     expect(again).toEqual({ success: true, value: { toolchain: toolchain, isBuildDownloaded: false } });
     expect(world.log).toEqual([]);
@@ -214,7 +212,7 @@ describe('installBuildToolchain', () =>
       toolchains: listWithArchives({ proofKit: { integrity: otherIntegrity, sizeBytes: 1 } }),
     });
 
-    expect((await installBuildToolchain({ ...world, toolchain: specLockedRelease })).success).toBe(true);
+    expect((await installBuildToolchain({ ...world, key: lockedBuild })).success).toBe(true);
   });
 
   it('answers the failure of the list and downloads nothing', async () =>
@@ -223,7 +221,7 @@ describe('installBuildToolchain', () =>
     const error: BellError = { code: 'registry-unreachable', message: 'No answer.', fix: 'Check the network.' };
     world.registry.toolchains.getToolchainList = () => Promise.resolve({ success: false, error: error });
 
-    expect(await installBuildToolchain({ ...world, toolchain: specLockedRelease })).toEqual({
+    expect(await installBuildToolchain({ ...world, key: lockedBuild })).toEqual({
       success: false,
       error: error,
     });
@@ -236,7 +234,7 @@ describe('installBuildToolchain', () =>
     const error: BellError = { code: 'toolchain-unavailable', message: 'No archive.', fix: 'Run it again.' };
     world.registry.fetchCompilerArchive = () => Promise.resolve({ success: false, error: error });
 
-    expect(await installBuildToolchain({ ...world, toolchain: specLockedRelease })).toEqual({
+    expect(await installBuildToolchain({ ...world, key: lockedBuild })).toEqual({
       success: false,
       error: error,
     });
@@ -248,10 +246,10 @@ describe('installBuildToolchain', () =>
     const newer = { ...specListedRelease, compiler: buildSpecFoundationCompiler('0.2.0', 'f'.repeat(40)) };
     const world = await setUpSpecWorld({ toolchains: [newer] });
 
-    expect(getSpecError(await installBuildToolchain({ ...world, toolchain: specLockedRelease }))).toEqual({
+    expect(getSpecError(await installBuildToolchain({ ...world, key: lockedBuild }))).toEqual({
       code: 'toolchain-not-found',
       message:
-        `The registry lists no toolchain of ${COMPILER_TEXT} at the commit ${SPEC_FOUNDATION_COMMIT} for x86_64-linux, which rattlebell.lock locks.`,
+        `The registry lists no toolchain of ${SPEC_COMPILER_TEXT} at the commit ${SPEC_FOUNDATION_COMMIT} for x86_64-linux, which rattlebell.lock locks.`,
       fix:
         'Install the newest toolchain with `bell toolchain install rattle-foundation@0.2.0`, or pick another from `bell toolchain ls`.',
     });
@@ -262,49 +260,69 @@ describe('installBuildToolchain', () =>
   {
     const world = await setUpSpecWorld({ toolchains: [] });
 
-    expect(getSpecError(await installBuildToolchain({ ...world, toolchain: specLockedRelease }))).toMatchObject({
+    expect(getSpecError(await installBuildToolchain({ ...world, key: lockedBuild }))).toMatchObject({
       code: 'toolchain-not-found',
       fix: 'Run the command again once `bell toolchain ls` lists a toolchain.',
     });
   });
 });
 
-describe('installFormatToolchain', () =>
+describe('findFormatArchives', () =>
 {
-  it('downloads the build alone where the store holds nothing', async () =>
+  it('takes the build alone where the store holds nothing', async () =>
+  {
+    const { compilers } = await setUpSpecWorld({ toolchains: [] });
+
+    expect(await findFormatArchives(compilers, specLockedRelease)).toEqual(lockedBuild);
+  });
+
+  it('takes the whole release where the store holds it', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
+    getSpecValue(await installProofToolchain({ ...world, key: specLockedRelease }));
+
+    expect(await findFormatArchives(world.compilers, specLockedRelease)).toEqual(specLockedRelease);
+  });
+
+  it('takes the build where the lockfile locks no proof kit, whatever the store holds', async () =>
+  {
+    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
+    getSpecValue(await installProofToolchain({ ...world, key: specLockedRelease }));
+
+    expect(await findFormatArchives(world.compilers, lockedBuild)).toEqual(lockedBuild);
+  });
+});
+
+describe('installArchives', () =>
+{
+  it('downloads a build alone and says nothing of a proof kit', async () =>
   {
     const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
 
-    const installed = getSpecValue(await installFormatToolchain({ ...world, toolchain: specLockedRelease }));
+    const installed = getSpecValue(await installArchives({ ...world, key: lockedBuild }));
 
-    expect(installed.toolchain).toMatchObject({
-      integrities: { proofKitIntegrity: null },
-      folderPath: world.compilers.getFolderPath(lockedBuild),
+    expect(installed).toMatchObject({
+      toolchain: {
+        integrities: { proofKitIntegrity: null },
+        folderPath: world.compilers.getFolderPath(lockedBuild),
+      },
+      isBuildDownloaded: true,
+      isProofKitDownloaded: null,
     });
     expect(world.log).toEqual([LIST_REQUEST, ...buildLog]);
   });
 
-  it('takes the whole release where the store holds it, without a request', async () =>
+  it('takes a whole release from the store without a request', async () =>
   {
     const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
-    const proof = getSpecValue(await installProofToolchain({ ...world, toolchain: specLockedRelease }));
+    const proof = getSpecValue(await installProofToolchain({ ...world, key: specLockedRelease }));
     world.log.splice(0);
 
-    const installed = getSpecValue(await installFormatToolchain({ ...world, toolchain: specLockedRelease }));
-
-    expect(installed.toolchain).toEqual(proof.toolchain);
-    expect(world.log).toEqual([]);
-  });
-
-  it('takes the build of the store where the lockfile locks no proof kit', async () =>
-  {
-    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
-    getSpecValue(await installProofToolchain({ ...world, toolchain: specLockedRelease }));
-    world.log.splice(0);
-
-    const installed = getSpecValue(await installFormatToolchain({ ...world, toolchain: lockedBuild }));
-
-    expect(installed.toolchain.folderPath).toBe(world.compilers.getFolderPath(lockedBuild));
+    expect(getSpecValue(await installArchives({ ...world, key: specLockedRelease }))).toEqual({
+      toolchain: proof.toolchain,
+      isBuildDownloaded: false,
+      isProofKitDownloaded: false,
+    });
     expect(world.log).toEqual([]);
   });
 });
@@ -325,7 +343,7 @@ describe('installProofToolchain', () =>
       folderPath: releaseFolderPath,
     };
 
-    const installed = await installProofToolchain({ ...world, toolchain: specLockedRelease });
+    const installed = await installProofToolchain({ ...world, key: specLockedRelease });
 
     expect(installed).toEqual({
       success: true,
@@ -336,7 +354,7 @@ describe('installProofToolchain', () =>
     expect(world.log).toEqual([LIST_REQUEST, ...buildLog, ...proofKitLog]);
 
     world.log.splice(0);
-    const again = await installProofToolchain({ ...world, toolchain: specLockedRelease });
+    const again = await installProofToolchain({ ...world, key: specLockedRelease });
 
     expect(again).toEqual({
       success: true,
@@ -348,10 +366,10 @@ describe('installProofToolchain', () =>
   it('downloads the proof kit alone when the store holds the build', async () =>
   {
     const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
-    await installBuildToolchain({ ...world, toolchain: specLockedRelease });
+    await installBuildToolchain({ ...world, key: lockedBuild });
     world.log.splice(0);
 
-    const installed = await installProofToolchain({ ...world, toolchain: specLockedRelease });
+    const installed = await installProofToolchain({ ...world, key: specLockedRelease });
 
     expect(installed).toMatchObject({
       success: true,
@@ -360,43 +378,30 @@ describe('installProofToolchain', () =>
     expect(world.log).toEqual([LIST_REQUEST, ...proofKitLog]);
   });
 
-  it('refuses a lock entry without a proof kit before any request', async () =>
-  {
-    const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
-
-    expect(getSpecError(await installProofToolchain({ ...world, toolchain: lockedBuild }))).toEqual({
-      code: 'proof-kit-not-found',
-      message: `rattlebell.lock locks no proof kit for ${COMPILER_TEXT}, and a proof needs one.`,
-      fix:
-        'Run `bell toolchain install`, which locks the proof kit once the registry lists one, then run the command again.',
-    });
-    expect(world.log).toEqual([]);
-  });
-
-  it.each<{ title: string; locked: LockedCompilerToolchain; message: string; }>([
+  it.each<{ title: string; locked: LockedRelease; message: string; }>([
     {
       title: 'build',
       locked: { ...specLockedRelease, buildIntegrity: otherIntegrity },
       message:
-        `rattlebell.lock locks the toolchain of ${COMPILER_TEXT} with the integrity ${otherIntegrity}, but the registry lists ${specLockedRelease.buildIntegrity}.`,
+        `rattlebell.lock locks the toolchain of ${SPEC_COMPILER_TEXT} with the integrity ${otherIntegrity}, but the registry lists ${specLockedRelease.buildIntegrity}.`,
     },
     {
       title: 'compiler',
       locked: { ...specLockedRelease, compilerIntegrity: otherIntegrity },
       message:
-        `rattlebell.lock locks the compiler ${COMPILER_TEXT} with the integrity ${otherIntegrity}, but the registry lists ${specLockedRelease.compilerIntegrity}.`,
+        `rattlebell.lock locks the compiler ${SPEC_COMPILER_TEXT} with the integrity ${otherIntegrity}, but the registry lists ${specLockedRelease.compilerIntegrity}.`,
     },
     {
       title: 'proof kit',
       locked: { ...specLockedRelease, proofKitIntegrity: otherIntegrity },
       message:
-        `rattlebell.lock locks the proof kit of ${COMPILER_TEXT} with the integrity ${otherIntegrity}, but the registry lists ${specLockedRelease.proofKitIntegrity}.`,
+        `rattlebell.lock locks the proof kit of ${SPEC_COMPILER_TEXT} with the integrity ${otherIntegrity}, but the registry lists ${specLockedRelease.proofKitIntegrity}.`,
     },
   ])('refuses a $title the registry lists with another integrity before any download', async (testCase) =>
   {
     const world = await setUpSpecWorld({ toolchains: [specListedRelease] });
 
-    expect(getSpecError(await installProofToolchain({ ...world, toolchain: testCase.locked }))).toEqual({
+    expect(getSpecError(await installProofToolchain({ ...world, key: testCase.locked }))).toEqual({
       code: 'integrity-mismatch',
       message: testCase.message,
       fix: MISMATCH_FIX,
@@ -408,9 +413,9 @@ describe('installProofToolchain', () =>
   {
     const world = await setUpSpecWorld({ toolchains: listWithArchives({ proofKit: null }) });
 
-    expect(getSpecError(await installProofToolchain({ ...world, toolchain: specLockedRelease }))).toMatchObject({
+    expect(getSpecError(await installProofToolchain({ ...world, key: specLockedRelease }))).toMatchObject({
       code: 'proof-kit-not-found',
-      message: `rattlebell.lock locks the proof kit of ${COMPILER_TEXT}, but the registry lists none for it.`,
+      message: `rattlebell.lock locks the proof kit of ${SPEC_COMPILER_TEXT}, but the registry lists none for it.`,
     });
     expect(world.log).toEqual([LIST_REQUEST]);
   });
@@ -419,7 +424,7 @@ describe('installProofToolchain', () =>
   {
     const world = await setUpSpecWorld({ toolchains: [specListedRelease], proofKitBytes: specBuildBytes });
 
-    const refused = await installProofToolchain({ ...world, toolchain: specLockedRelease });
+    const refused = await installProofToolchain({ ...world, key: specLockedRelease });
 
     expect(getSpecError(refused).code).toBe('integrity-mismatch');
     expect(await world.compilers.has(specLockedRelease)).toBe(false);

@@ -110,7 +110,7 @@ describe('buildImageMissingError', () =>
     expect(buildImageMissingError('bell run --release serve')).toEqual({
       code: 'docker-run-failed',
       message:
-        'The Docker image the Rattle compiler runs in is not on this machine, and `bell run --release serve` downloads nothing.',
+        'This machine does not hold the Docker image the Rattle compiler runs in, and `bell run --release serve` downloads nothing.',
       fix: 'Run `bell build`, which downloads the image, then run `bell run --release serve` again.',
     });
   });

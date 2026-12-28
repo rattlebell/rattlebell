@@ -1,4 +1,4 @@
-import { mkdir, readFile, realpath, symlink } from 'node:fs/promises';
+import { mkdir, realpath, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -9,7 +9,7 @@ import type { DockerRun } from './run.ts';
 
 import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 
-import { createSpecDocker } from '../../testing/docker.ts';
+import { createSpecDocker, loadSpecDockerCalls } from '../../testing/docker.ts';
 import { createTemporaryFolder } from '../../testing/temporary-folder.ts';
 import {
   DOCKER_PROBE_TIMEOUT_MS,
@@ -71,9 +71,7 @@ const runSpecContainer = async (params: {
 // The subcommand of each call, and of a removal the whole call.
 const loadSpecCalls = async (callsPath: string): Promise<string[]> =>
 {
-  const calls = (await readFile(callsPath, 'utf8')).trimEnd().split('\n');
-
-  return calls.map((call) =>
+  return (await loadSpecDockerCalls(callsPath)).map((call) =>
   {
     return call.startsWith('run ') ? 'run' : call;
   });

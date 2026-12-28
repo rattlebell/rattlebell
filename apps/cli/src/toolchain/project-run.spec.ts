@@ -23,7 +23,7 @@ import {
   SPEC_UNSUPPORTED_HOST,
 } from '../testing/command-context.ts';
 import { SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
-import { specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
+import { SPEC_COMPILER_TEXT, specLockedMacBuild, specLockedRelease } from '../testing/compiler-release.ts';
 import { createSpecDocker } from '../testing/docker.ts';
 import { specOfflineRun } from '../testing/offline-run.ts';
 import {
@@ -33,14 +33,13 @@ import {
   specPulledAppLockfile,
 } from '../testing/project-crates.ts';
 import { createSpecProofSystem, setUpSpecCompilerProject } from '../testing/proof-system.ts';
+import { SPEC_TOOLCHAIN_LIST_ROUTE } from '../testing/served-answers.ts';
 import { openBuildRun, openFormatRun, openProofRun, openStoredBuildRun } from './project-run.ts';
 
 type SpecBuildRun = ReturnType<typeof openBuildRun>;
 
 vi.mock('../lib/project.ts', { spy: true });
 vi.mock('../lib/project-files.ts', { spy: true });
-
-const COMPILER_TEXT = 'Rattle Foundation 0.1.0-preview.3';
 
 const tooOldPython: PythonProbe = { kind: 'too-old', versionText: '3.10.12' };
 
@@ -252,7 +251,7 @@ describe('openBuildRun', () =>
   it('asks the registry for a toolchain the store lacks, and passes on its failure', async () =>
   {
     fakeRegistry.reset();
-    fakeRegistry.answerRoute('GET /api/v1/toolchain-list', [UNREACHABLE_ANSWER]);
+    fakeRegistry.answerRoute(SPEC_TOOLCHAIN_LIST_ROUTE, [UNREACHABLE_ANSWER]);
     const project = await setUp({ fetch: fakeRegistry.fetch });
 
     const error = getSpecError(await openSpecBuildRun(project.context));
@@ -364,10 +363,10 @@ describe('a run of the compiler offline', () =>
 
     expect(proof.code).toBe('not-stored');
     expect(proof.message).toContain(
-      `does not hold the Docker image the Rattle compiler runs in, the toolchain of ${COMPILER_TEXT}, and the proof kit of ${COMPILER_TEXT}.`,
+      `does not hold the Docker image the Rattle compiler runs in, the toolchain of ${SPEC_COMPILER_TEXT}, and the proof kit of ${SPEC_COMPILER_TEXT}.`,
     );
     expect(build.message).toContain(
-      `does not hold the Docker image the Rattle compiler runs in and the toolchain of ${COMPILER_TEXT}.`,
+      `does not hold the Docker image the Rattle compiler runs in and the toolchain of ${SPEC_COMPILER_TEXT}.`,
     );
     expect(fakeRegistry.requests).toEqual([]);
     expect(project.proofSystem.starts).toEqual([]);
@@ -443,14 +442,14 @@ describe('openStoredBuildRun', () =>
       host: SPEC_SUPPORTED_HOST,
       target: 'x86_64-linux',
       callText: 'bell run serve',
-      toolchainText: COMPILER_TEXT,
+      toolchainText: SPEC_COMPILER_TEXT,
       installCall: 'bell toolchain install',
     },
     {
       host: SPEC_MAC_HOST,
       target: 'aarch64-darwin',
       callText: 'bell run --target aarch64-darwin serve',
-      toolchainText: `${COMPILER_TEXT} for macOS on Apple silicon`,
+      toolchainText: `${SPEC_COMPILER_TEXT} for macOS on Apple silicon`,
       installCall: 'bell toolchain install --target aarch64-darwin',
     },
   ])('names $installCall for an empty store, without a request', async (testCase) =>
@@ -479,7 +478,7 @@ describe('openStoredBuildRun', () =>
     const error = getSpecError(await openSpecStoredRun(toOfflineProject(project)));
 
     expect(error.code).toBe('not-stored');
-    expect(error.message).toContain(`does not hold the toolchain of ${COMPILER_TEXT}.`);
+    expect(error.message).toContain(`does not hold the toolchain of ${SPEC_COMPILER_TEXT}.`);
   });
 
   it('keeps Docker from downloading the image, for the compiler and for the program', async () =>

@@ -24,6 +24,7 @@ import { createPackageStore } from '../lib/store.ts';
 import { getSpecError } from '../testing/bell-result.ts';
 import { buildSpecCommandContextFromFetch, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { specOfflineRun } from '../testing/offline-run.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { publishCommand } from './publish.ts';
 
@@ -663,7 +664,7 @@ describe('publishCommand', () =>
     const run = buildSpecRun({ token: null, env: OIDC_OFFER_ENV });
     const offlineRun: SpecRun = {
       ...run,
-      context: { ...run.context, offline: { getOldestLoadTime: () => null } },
+      context: { ...run.context, offline: specOfflineRun },
     };
 
     expect(getSpecError(await runPublish(offlineRun, false)).code).toBe('network-required');

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 
 import type { SpecBellRun } from '../testing/bell-run.ts';
-import type { SpecMachine } from '../testing/locked-project.ts';
+import type { SpecCheckout } from '../testing/locked-project.ts';
 
 import { fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
@@ -14,49 +14,20 @@ import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { COMPILERS_FOLDER_NAME } from '../lib/compiler-store.ts';
 import { deleteFolderTree } from '../lib/file-system.ts';
 import { STORE_FOLDER_NAME } from '../lib/store.ts';
-import { runSpecBell } from '../testing/bell-run.ts';
 import { SPEC_REGISTRY_URL } from '../testing/command-context.ts';
-import {
-  createSpecLockedProject,
-  createSpecMachine,
-  serveSpecLibrary,
-  serveSpecLockedApp,
-  specLockedAppManifest,
-} from '../testing/locked-project.ts';
+import { runSpecBellWith } from '../testing/command-run.ts';
+import { SPEC_COMPILER_TEXT } from '../testing/compiler-release.ts';
+import { createSpecCheckout, serveSpecLockedApp, specLockedAppManifest } from '../testing/locked-project.ts';
 import { buildSpecCrateManifest } from '../testing/project-crates.ts';
-import { commands } from './index.ts';
-
-const COMPILER_TEXT = 'Rattle Foundation 0.1.0-preview.3';
+import { serveSpecPackage } from '../testing/served-answers.ts';
 
 const cutNetwork = vi.fn<typeof fetch>(() =>
 {
   throw new Error('The network is cut.');
 });
 
-// The whole of bell in the project, with the arguments as a person types them.
-const runBellOn = (machine: SpecMachine, runFetch: typeof fetch, argv: string[]): Promise<SpecBellRun> =>
-{
-  return runSpecBell({
-    argv: argv,
-    commandEntries: commands,
-    buildContext: (params) =>
-    {
-      return Promise.resolve({
-        success: true,
-        value: {
-          ...machine.buildContext({ isOffline: params.isOffline, fetch: runFetch }),
-          reportsRoutineLines: params.reportsRoutineLines,
-          askPerson: params.askPerson,
-          programTerminal: params.programTerminal,
-        },
-      });
-    },
-  });
-};
-
-type SpecCheckout = {
-  folderPath: string;
-  machine: SpecMachine;
+// Each runs the whole of bell in the project, with the arguments as a person types them.
+type RunnableSpecCheckout = SpecCheckout & {
   runOnline: (argv: string[]) => Promise<SpecBellRun>;
   runWithoutNetwork: (argv: string[]) => Promise<SpecBellRun>;
 };
@@ -69,17 +40,27 @@ const waivingAppManifest = buildSpecCrateManifest({
   rattle: SPEC_PIN,
 });
 
-const createSpecCheckout = async (manifest: ProjectManifest = specLockedAppManifest): Promise<SpecCheckout> =>
+const createRunnableSpecCheckout = async (
+  manifest: ProjectManifest = specLockedAppManifest,
+): Promise<RunnableSpecCheckout> =>
 {
-  const folderPath = await createSpecLockedProject(manifest);
-  const machine = await createSpecMachine({ cwd: folderPath });
+  const checkout = await createSpecCheckout({ manifest: manifest });
 
-  return {
-    folderPath: folderPath,
-    machine: machine,
-    runOnline: (argv) => runBellOn(machine, fakeRegistry.fetch, argv),
-    runWithoutNetwork: (argv) => runBellOn(machine, cutNetwork, argv),
+  const buildRun = (runFetch: typeof fetch) =>
+  {
+    return (argv: string[]): Promise<SpecBellRun> =>
+    {
+      return runSpecBellWith((params) =>
+      {
+        return {
+          ...checkout.machine.buildContext({ isOffline: params.isOffline, fetch: runFetch }),
+          reportsRoutineLines: params.reportsRoutineLines,
+        };
+      }, argv);
+    };
   };
+
+  return { ...checkout, runOnline: buildRun(fakeRegistry.fetch), runWithoutNetwork: buildRun(cutNetwork) };
 };
 
 const expectSuccess = (run: SpecBellRun): void =>
@@ -103,7 +84,7 @@ describe('a project without a network after bell fetch', () =>
 
   it('installs, builds, and checks, and sends no request', async () =>
   {
-    const checkout = await createSpecCheckout();
+    const checkout = await createRunnableSpecCheckout();
     const lockfileText = await readFile(join(checkout.folderPath, 'rattlebell.lock'), 'utf8');
 
     expectSuccess(await checkout.runOnline(['fetch']));
@@ -123,9 +104,9 @@ describe('a project without a network after bell fetch', () =>
 
   it('refuses to install a version the saved document refuses, before it names an absent tarball', async () =>
   {
-    const checkout = await createSpecCheckout();
+    const checkout = await createRunnableSpecCheckout();
 
-    serveSpecLibrary('geometry', { platform: 'refused' });
+    serveSpecPackage('geometry', { platform: 'refused' });
     // It ends with the refusal before it downloads a tarball, and the store holds the document that says so.
     expect((await checkout.runOnline(['fetch', '--json'])).stdout).toContain('"code":"version-not-accepted"');
 
@@ -139,7 +120,7 @@ describe('a project without a network after bell fetch', () =>
 
   it('reports a package the project waives as unchecked where its document is not stored', async () =>
   {
-    const checkout = await createSpecCheckout(waivingAppManifest);
+    const checkout = await createRunnableSpecCheckout(waivingAppManifest);
 
     expectSuccess(await checkout.runOnline(['fetch']));
     await rm(
@@ -148,8 +129,9 @@ describe('a project without a network after bell fetch', () =>
         STORE_FOLDER_NAME,
         '.registry',
         encodeURIComponent(SPEC_REGISTRY_URL),
-        'packages/geometry.json',
+        'packages/geometry',
       ),
+      { recursive: true },
     );
 
     const installed = await checkout.runWithoutNetwork(['install', '--frozen-lockfile', '--offline']);
@@ -161,7 +143,7 @@ describe('a project without a network after bell fetch', () =>
 
   it.each(['install', 'update', 'outdated'])('names every document bell %s lacks', async (commandName) =>
   {
-    const checkout = await createSpecCheckout();
+    const checkout = await createRunnableSpecCheckout();
 
     const run = await checkout.runWithoutNetwork([commandName, '--offline', '--json']);
 
@@ -175,7 +157,7 @@ describe('a project without a network after bell fetch', () =>
     { title: 'bell add --allow-failed-proof', argv: ['add', 'circle@1.0.0', '--allow-failed-proof'] },
   ])('names the document $title lacks, and leaves both project files', async (testCase) =>
   {
-    const checkout = await createSpecCheckout();
+    const checkout = await createRunnableSpecCheckout();
     const loadTexts = (): Promise<string[]> =>
     {
       return Promise.all(
@@ -197,9 +179,9 @@ describe('a project without a network after bell fetch', () =>
 
   it('names a yank the saved document holds', async () =>
   {
-    const checkout = await createSpecCheckout();
+    const checkout = await createRunnableSpecCheckout();
 
-    serveSpecLibrary('geometry', { yank: { message: 'Loses a corner.', yankedAt: '2025-06-01T00:00:00.000Z' } });
+    serveSpecPackage('geometry', { yank: { message: 'Loses a corner.', yankedAt: '2025-06-01T00:00:00.000Z' } });
     expectSuccess(await checkout.runOnline(['fetch']));
 
     const installed = await checkout.runWithoutNetwork(['install', '--offline']);
@@ -212,7 +194,7 @@ describe('a project without a network after bell fetch', () =>
 
   it('names each piece an empty store lacks in one error', async () =>
   {
-    const checkout = await createSpecCheckout();
+    const checkout = await createRunnableSpecCheckout();
 
     const installed = await checkout.runWithoutNetwork(['install', '--frozen-lockfile', '--offline', '--json']);
 
@@ -227,7 +209,7 @@ describe('a project without a network after bell fetch', () =>
 
   it('names the toolchain and the proof kit where they are gone', async () =>
   {
-    const checkout = await createSpecCheckout();
+    const checkout = await createRunnableSpecCheckout();
 
     expectSuccess(await checkout.runOnline(['fetch']));
     expectSuccess(await checkout.runWithoutNetwork(['install', '--offline']));
@@ -237,7 +219,7 @@ describe('a project without a network after bell fetch', () =>
 
     expect(checked.stdout).toContain('"code":"not-stored"');
     expect(checked.stdout).toContain(
-      `does not hold the toolchain of ${COMPILER_TEXT} and the proof kit of ${COMPILER_TEXT}.`,
+      `does not hold the toolchain of ${SPEC_COMPILER_TEXT} and the proof kit of ${SPEC_COMPILER_TEXT}.`,
     );
     expect(checkout.machine.proofSystem.starts).toEqual([]);
     expect(cutNetwork).not.toHaveBeenCalled();

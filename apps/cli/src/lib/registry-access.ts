@@ -7,7 +7,7 @@ import type { CommandContext } from '../command.ts';
 import type { RecordFault, RegistryRecords, SavedAnswerFile } from './registry-records.ts';
 
 import { buildNetworkRequiredError, buildNotStoredError, formatDocumentText, TOOLCHAIN_LIST_TEXT } from './offline.ts';
-import { createRegistryRecords } from './registry-records.ts';
+import { createRegistryRecords, findRegistryAnswer } from './registry-records.ts';
 import { buildRegistryClient } from './registry.ts';
 
 export type RegistryAccess = Pick<CommandContext, 'registry' | 'fetch' | 'offline' | 'findRecordFault'>;
@@ -25,35 +25,35 @@ type AnswerSavedThing = <T>(params: {
 }) => Promise<BellResult<T>>;
 
 // The client with its two calls whose answers the store saves led through answerSavedThing.
-const buildSavingClient = (
-  client: RegistryClient,
-  records: RegistryRecords,
-  answerSavedThing: AnswerSavedThing,
-): RegistryClient =>
+const buildSavingClient = (params: {
+  client: RegistryClient;
+  records: RegistryRecords;
+  answerSavedThing: AnswerSavedThing;
+}): RegistryClient =>
 {
   return {
-    ...client,
+    ...params.client,
     packages: {
-      ...client.packages,
+      ...params.client.packages,
       getPackageDocument: (request) =>
       {
         const name = packageNameSchema.parse(request.name);
 
-        return answerSavedThing({
-          file: records.getPackageDocumentFile(name),
+        return params.answerSavedThing({
+          file: params.records.getPackageDocumentFile(name),
           text: formatDocumentText(name),
-          loadFromRegistry: () => client.packages.getPackageDocument(request),
+          loadFromRegistry: () => params.client.packages.getPackageDocument(request),
         });
       },
     },
     toolchains: {
-      ...client.toolchains,
+      ...params.client.toolchains,
       getToolchainList: (request) =>
       {
-        return answerSavedThing({
-          file: records.toolchainListFile,
+        return params.answerSavedThing({
+          file: params.records.toolchainListFile,
           text: TOOLCHAIN_LIST_TEXT,
-          loadFromRegistry: () => client.toolchains.getToolchainList(request),
+          loadFromRegistry: () => params.client.toolchains.getToolchainList(request),
         });
       },
     },
@@ -81,23 +81,27 @@ const openRecordingAccess = (params: RegistryAccessParams, records: RegistryReco
   };
 
   return {
-    registry: buildSavingClient(buildRegistryClient(params, params.token), records, async (thing) =>
-    {
-      const loadedAt = params.now();
-      const answer = await thing.loadFromRegistry();
-
-      // Any other failure says nothing about the package.
-      if (answer.success || answer.error.code === 'not-found')
+    registry: buildSavingClient({
+      client: buildRegistryClient(params, params.token),
+      records: records,
+      answerSavedThing: async (thing) =>
       {
-        const fault = await thing.file.save({ loadedAt: loadedAt, answer: answer }, params.now());
+        const loadedAt = params.now();
+        const result = await thing.loadFromRegistry();
+        const answer = findRegistryAnswer(result);
 
-        if (fault !== null)
+        if (answer !== null)
         {
-          noteFault(fault);
-        }
-      }
+          const fault = await thing.file.save({ loadedAt: loadedAt, answer: answer }, params.now);
 
-      return answer;
+          if (fault !== null)
+          {
+            noteFault(fault);
+          }
+        }
+
+        return result;
+      },
     }),
     fetch: params.fetch,
     offline: null,
@@ -127,23 +131,27 @@ const openStoredAccess = (params: RegistryAccessParams, records: RegistryRecords
   };
 
   return {
-    registry: buildSavingClient(client, records, async (thing) =>
-    {
-      const saved = await thing.file.load();
-
-      if (!saved.success)
+    registry: buildSavingClient({
+      client: client,
+      records: records,
+      answerSavedThing: async (thing) =>
       {
-        return saved;
-      }
+        const saved = await thing.file.load();
 
-      if (saved.value === null)
-      {
-        return { success: false, error: buildNotStoredError([thing.text]) };
-      }
+        if (!saved.success)
+        {
+          return saved;
+        }
 
-      loadTimes.push(saved.value.loadedAt.getTime());
+        if (saved.value === null)
+        {
+          return { success: false, error: buildNotStoredError([thing.text]) };
+        }
 
-      return saved.value.answer;
+        loadTimes.push(saved.value.loadedAt.getTime());
+
+        return saved.value.answer;
+      },
     }),
     fetch: refuseRequest,
     offline: { getOldestLoadTime: () => loadTimes.length === 0 ? null : new Date(Math.min(...loadTimes)) },
