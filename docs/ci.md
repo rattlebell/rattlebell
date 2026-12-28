@@ -155,6 +155,8 @@ Every status other than 0 fails the job. `bell` exits with 0 when a command succ
 
 This workflow installs, builds, and proves on every push and pull request, checks the package with `bell publish --dry-run`, and publishes for a tag such as `v1.2.0`. A version number is published once, so raise `version` in `rattlebell.json` with `bell version` before you push the tag; see [Publishing](/docs/publishing).
 
+A project from `bell new`, or from `bell init` in a folder without sources, holds it already, as `.github/workflows/package.yml`; see [Starting a project](/docs/starting-a-project#the-files). In any other project, write it there yourself.
+
 Store the CI token as the secret `RATTLEBELL_TOKEN` of the repository.
 
 ```yaml

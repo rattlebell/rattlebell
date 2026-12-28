@@ -123,6 +123,10 @@ Every error code is listed in [Errors](/docs/errors).
 
 These examples are spread over several lines to be read; `bell` prints each object on one line.
 
+## A new project
+
+The results of `bell new` and of `bell init` name the project, the `files` the command wrote and those it kept, and in `pinError` and `installError` why the project has no pin or no finished install, each `null` where nothing went wrong. The fields stand in [The JSON result](/docs/starting-a-project#the-json-result) of a new project.
+
 ## Versions held back
 
 The result of `bell install` and of `bell update` names in `passedOver` each package with the versions the command passed over, each with its `reason`. The result of `bell add` and of `bell remove` holds the same under `install`.
