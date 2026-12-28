@@ -141,7 +141,7 @@ describe('openRegistryAccess with the network', () =>
 
     const records = createRegistryRecords({ storeFolderPath: storeFolderPath, registryUrl: SPEC_REGISTRY_URL });
 
-    expect(getSpecValue(await records.getPackageDocumentFile(geometry).load())).toEqual({
+    expect(getSpecValue(await records.getPackageDocumentAnswers(geometry).load())).toEqual({
       loadedAt: LOADED_AT,
       answer: { success: true, value: buildSpecDocument(geometry) },
     });

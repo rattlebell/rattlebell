@@ -35,7 +35,7 @@ export type RecordFault = {
   isOlderRecordLeft: boolean;
 };
 
-export type SavedAnswerFile<T> = {
+export type SavedAnswers<T> = {
   // null where the store holds none, and for a broken record, which a new load mends.
   load: () => Promise<BellResult<SavedAnswer<T> | null>>;
   save: (saved: SavedAnswer<T>, now: () => Date) => Promise<RecordFault | null>;
@@ -43,8 +43,8 @@ export type SavedAnswerFile<T> = {
 
 // The last answers of one registry that a run offline judges by.
 export type RegistryRecords = {
-  getPackageDocumentFile: (name: PackageName) => SavedAnswerFile<PackageDocument>;
-  toolchainListFile: SavedAnswerFile<ToolchainList>;
+  getPackageDocumentAnswers: (name: PackageName) => SavedAnswers<PackageDocument>;
+  toolchainListAnswers: SavedAnswers<ToolchainList>;
 };
 
 // A dot name, which no package name can take, so it never meets a folder of the package store.
@@ -84,10 +84,10 @@ const parseLoadTime = (fileName: string): number | null =>
 
 // One file per answer, named by its loadedAt in milliseconds, so of two runs at once neither replaces the answer of the
 // other, and the latest one counts.
-const createSavedAnswerFile = <T>(params: {
+const buildSavedAnswers = <T>(params: {
   folderPath: string;
   schema: JsonFileSchema<SavedAnswer<T>>;
-}): SavedAnswerFile<T> =>
+}): SavedAnswers<T> =>
 {
   const getFilePath = (loadTime: number): string =>
   {
@@ -164,8 +164,8 @@ const createSavedAnswerFile = <T>(params: {
       : created;
   };
 
-  // Answers why a run offline may still take one of them, or null.
-  const deleteOlderFiles = async (savedLoadTime: number, now: () => Date): Promise<BellError | null> =>
+  // The error of a superseded answer that a run offline would still take, or null.
+  const deleteSupersededFiles = async (savedLoadTime: number, now: () => Date): Promise<BellError | null> =>
   {
     const loadTimes = await listLoadTimes();
 
@@ -176,15 +176,15 @@ const createSavedAnswerFile = <T>(params: {
 
     // Read after the listing, so no answer another run saved meanwhile counts as from the future.
     const currentTime = now().getTime();
-    const isOlder = (loadTime: number): boolean =>
+    const isSuperseded = (loadTime: number): boolean =>
     {
       // A clock set back leaves a record in the future, which would else stand until then.
       return loadTime < savedLoadTime || (loadTime > currentTime && loadTime !== savedLoadTime);
     };
-    const latestStandingLoadTime = Math.max(...loadTimes.value.filter((loadTime) => !isOlder(loadTime)));
+    const latestStandingLoadTime = Math.max(...loadTimes.value.filter((loadTime) => !isSuperseded(loadTime)));
     const errors: BellError[] = [];
 
-    for (const loadTime of loadTimes.value.filter(isOlder))
+    for (const loadTime of loadTimes.value.filter(isSuperseded))
     {
       const deleted = await deleteEntry({ action: 'delete the saved answer', path: getFilePath(loadTime) });
 
@@ -202,14 +202,16 @@ const createSavedAnswerFile = <T>(params: {
     save: async (saved, now) =>
     {
       const written = await write(saved);
-      const olderFileError = await deleteOlderFiles(saved.loadedAt.getTime(), now);
+      // Also after a failed write: the registry gave this answer after the ones deleted here, so a run offline
+      // finds no answer rather than judging by an older one, which could hide a yank or a refusal.
+      const supersededFileError = await deleteSupersededFiles(saved.loadedAt.getTime(), now);
 
       if (!written.success)
       {
-        return { error: written.error, isOlderRecordLeft: olderFileError !== null };
+        return { error: written.error, isOlderRecordLeft: supersededFileError !== null };
       }
 
-      return olderFileError === null ? null : { error: olderFileError, isOlderRecordLeft: true };
+      return supersededFileError === null ? null : { error: supersededFileError, isOlderRecordLeft: true };
     },
   };
 };
@@ -224,15 +226,15 @@ export const createRegistryRecords = (params: {
   const folderPath = join(params.storeFolderPath, RECORDS_FOLDER_NAME, encodeURIComponent(params.registryUrl));
 
   return {
-    getPackageDocumentFile: (name) =>
+    getPackageDocumentAnswers: (name) =>
     {
-      return createSavedAnswerFile({
+      return buildSavedAnswers({
         // The name of the crate, scope__name for a scoped package, holds only a-z, 0-9, and _.
         folderPath: join(folderPath, 'packages', name),
         schema: buildSavedAnswerSchema(packageDocumentSchema.refine((document) => document.name === name)),
       });
     },
-    toolchainListFile: createSavedAnswerFile({
+    toolchainListAnswers: buildSavedAnswers({
       folderPath: join(folderPath, 'toolchains'),
       schema: buildSavedAnswerSchema(toolchainListSchema),
     }),

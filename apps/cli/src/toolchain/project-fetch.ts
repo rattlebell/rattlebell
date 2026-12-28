@@ -96,8 +96,9 @@ const fetchCompilerImage = async (params: FetchParams): Promise<BellResult<Fetch
     : { success: false, error: pullError };
 };
 
-// Brings what a later run of the compiler on this machine needs. The faults of the machine and the image come before the
-// gigabytes of the release, and what the machine holds already costs no request.
+// Brings what a later run of the compiler on this machine needs; what the machine holds already costs no request. The
+// toolchain for a Mac comes first, since it builds without Docker, so a Mac without Docker still gets it. A fault of the
+// machine or the image then ends the command before the gigabytes of the release.
 export const fetchProjectToolchain = async (
   params: FetchParams & {
     pin: CompilerPin;
