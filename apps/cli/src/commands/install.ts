@@ -1,8 +1,10 @@
-import type { CompilerPin } from '@rattlebell/contract/compilers';
+import type { CompilerIdentity, CompilerPin } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
+
+import { isDeepStrictEqual } from 'node:util';
 
 import { findOwnEntry } from '@rattlebell/contract/names';
 import { memoizeLoad } from '@rattlebell/resolver/memoize-load';
@@ -16,6 +18,7 @@ import type { AnsweredLockedVersion, LockedVersionReport } from '../resolve/lock
 import type { ProjectMove } from '../resolve/project-move.ts';
 import type { ReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
 import type { LoadDocument, LocalPackage, PassedOverPackage, Resolution } from '../resolve/resolve.ts';
+import type { YoungVersionRule } from '../resolve/version-refusals.ts';
 import type { LoadToolchains } from './toolchain-entry.ts';
 
 import { isLockfileFrozen } from '../lib/frozen-lockfile.ts';
@@ -25,11 +28,12 @@ import { validateFrozenLockfile } from '../lib/lockfile.ts';
 import { downloadMissingTarballs } from '../lib/package-downloads.ts';
 import { loadProjectFiles, loadProjectFilesToMove, updateProjectFiles } from '../lib/project-files.ts';
 import { findProjectFolderPath, loadLocalPackages } from '../lib/project.ts';
+import { findRegistryOption } from '../lib/registry.ts';
 import { buildNext, buildStatusRow } from '../output/blocks.ts';
 import { formatLockfileState, listInstallBlocks } from '../output/install-report.ts';
 import { buildLockedVersionReport } from '../resolve/locked-versions.ts';
 import { buildReleaseAgeExclusion } from '../resolve/release-age-exclusion.ts';
-import { resolveDependencies } from '../resolve/resolve.ts';
+import { loadNeededReleaseAgeExclusions, resolveDependencies } from '../resolve/resolve.ts';
 import { formatLostMacToolchain, lockToolchains } from '../resolve/toolchain-lock.ts';
 import { isCombinationRefusal } from '../resolve/version-refusals.ts';
 import { confirmProjectMove, findChangedMoveError, formatShortCommit } from './project-move-question.ts';
@@ -137,17 +141,76 @@ const loadMovedDraft = async (
   return pin.success ? { success: true, value: { ...inputs.draft, rattle: pin.value } } : pin;
 };
 
+type YoungVersionPlan = {
+  manifest: ProjectManifest;
+  released: Set<PackageName>;
+  young: YoungVersionRule;
+};
+
+// Under take, the resolution runs as for a person who wrote the entries by hand, so the manifest alone lets the graph
+// stand in a later install. A name that needs no young version stays at its lock, so the option is no update.
+const planYoungVersions = async (
+  params: YoungVersionPlan & {
+    compiler: CompilerIdentity | null;
+    locals: Record<PackageName, LocalPackage>;
+    loadDocument: LoadDocument;
+    now: Date;
+    lockfile: LockfileFormat2 | null;
+  },
+): Promise<BellResult<YoungVersionPlan>> =>
+{
+  switch (params.young.kind)
+  {
+    case 'wait':
+    case 'offer':
+      return {
+        success: true,
+        value: { manifest: params.manifest, released: params.released, young: params.young },
+      };
+    case 'take':
+    {
+      const needed = await loadNeededReleaseAgeExclusions({
+        root: params.manifest,
+        compiler: params.compiler,
+        locals: params.locals,
+        loadDocument: params.loadDocument,
+        now: params.now,
+        locked: params.lockfile,
+        released: params.released,
+      });
+
+      if (!needed.success)
+      {
+        return needed;
+      }
+
+      return {
+        success: true,
+        value: {
+          manifest: {
+            ...params.manifest,
+            minimumReleaseAgeExclude: [...params.manifest.minimumReleaseAgeExclude, ...needed.value.entries],
+          },
+          released: needed.value.releasedNames,
+          young: { kind: 'wait' },
+        },
+      };
+    }
+  }
+};
+
 export const planResolvedInstall = async (params: {
   context: CommandContext;
   loadDocument: LoadDocument;
   loadToolchains: LoadToolchains;
-  // The manifest the install writes, which may differ from the one of the project.
+  // The one the install writes, which may differ from the one of the project; take adds its entries to it.
   manifest: ProjectManifest;
   lockfile: LockfileFormat2 | null;
   // The path dependencies of the manifest.
   locals: Record<PackageName, LocalPackage>;
-  // The names that may move off their locks.
+  // The names that may move off their locks, under take only those of them that need a young version.
   released: Set<PackageName>;
+  young: YoungVersionRule;
 }): Promise<BellResult<InstallPlan>> =>
 {
   // Settled before the resolution, because its compiler judges the versions.
@@ -160,15 +223,34 @@ export const planResolvedInstall = async (params: {
 
   params.context.report({ kind: 'activity', label: 'Resolving dependencies', progress: null });
 
-  const resolution = await resolveDependencies({
-    root: params.manifest,
-    compiler: toolchain.value?.compiler ?? null,
+  const compiler = toolchain.value?.compiler ?? null;
+  const now = params.context.now();
+  const planned = await planYoungVersions({
+    manifest: params.manifest,
+    released: params.released,
+    young: params.young,
+    compiler: compiler,
     locals: params.locals,
     loadDocument: params.loadDocument,
-    now: params.context.now(),
-    young: { kind: 'wait' },
+    now: now,
+    lockfile: params.lockfile,
+  });
+
+  if (!planned.success)
+  {
+    return planned;
+  }
+
+  const { manifest, released, young } = planned.value;
+  const resolution = await resolveDependencies({
+    root: manifest,
+    compiler: compiler,
+    locals: params.locals,
+    loadDocument: params.loadDocument,
+    now: now,
+    young: young,
     locked: params.lockfile,
-    released: params.released,
+    released: released,
   });
 
   if (!resolution.success)
@@ -207,7 +289,7 @@ export const planResolvedInstall = async (params: {
       return [passed];
     }
 
-    if (!params.released.has(passed.name))
+    if (!released.has(passed.name))
     {
       return [];
     }
@@ -220,7 +302,7 @@ export const planResolvedInstall = async (params: {
   return {
     success: true,
     value: {
-      manifest: params.manifest,
+      manifest: manifest,
       lockfile: lockfile,
       passedOver: passedOver,
       releaseAgeHold: resolution.value.releaseAgeHold,
@@ -291,19 +373,19 @@ type CheckedInstallPlan = InstallPlan & {
   report: LockedVersionReport;
 };
 
-type ProjectInstall = {
+export type ProjectInstall = {
   // The files of the project as the install found them.
   previous: InstallFiles;
   // The one the project holds now.
-  pin: CompilerPin | null;
+  manifest: ProjectManifest;
   result: InstallResult;
   // The part of the result for a command whose own result leaves the packages out.
   report: InstallReport;
 };
 
 // Writes nothing unless the plan succeeds and its locked versions pass their report; then the record of the project,
-// the files of the project, the packages, and the links, in this order. The record comes first, so a project that links
-// into the store is recorded there, also after a failure halfway.
+// the packages, the files of the project, and the links, in this order. So a failed download leaves both files as they
+// were, and a project that links into the store is recorded there, also after a failure halfway.
 export const installProject = async (params: {
   context: CommandContext;
   projectFolderPath: string;
@@ -315,12 +397,14 @@ export const installProject = async (params: {
   buildDraft: (manifest: ProjectManifest) => ProjectManifest;
   planInstall: (
     inputs: InstallInputs,
-    resolveInstall: (released: Set<PackageName>) => Promise<BellResult<InstallPlan>>,
+    resolveInstall: (released: Set<PackageName>, young: YoungVersionRule) => Promise<BellResult<InstallPlan>>,
   ) => Promise<BellResult<InstallPlan>>;
 }): Promise<BellResult<ProjectInstall>> =>
 {
   const loadDocument = buildRunDocumentLoader(params.context);
   const loadToolchains = params.loadToolchains ?? buildRunToolchainLoader(params.context);
+  // Over every preparation, since a later one finds in the store what an earlier one brought there.
+  const downloadedVersions: LockedRegistryVersion[] = [];
 
   const updated = await updateProjectFiles({
     loadInputs: () =>
@@ -333,7 +417,7 @@ export const installProject = async (params: {
     },
     prepareUpdate: async (inputs): Promise<BellResult<CheckedInstallPlan>> =>
     {
-      const plan = await params.planInstall(inputs, async (released) =>
+      const plan = await params.planInstall(inputs, async (released, young) =>
       {
         const manifest = await loadMovedDraft(inputs, loadToolchains);
 
@@ -350,6 +434,7 @@ export const installProject = async (params: {
           lockfile: inputs.lockfile,
           locals: inputs.locals,
           released: released,
+          young: young,
         });
       });
 
@@ -376,6 +461,18 @@ export const installProject = async (params: {
         return recorded;
       }
 
+      const downloaded = await downloadMissingTarballs({
+        context: params.context,
+        versions: listLockedRegistryVersions(plan.value.lockfile),
+      });
+
+      if (!downloaded.success)
+      {
+        return downloaded;
+      }
+
+      downloadedVersions.push(...downloaded.value);
+
       return { success: true, value: { ...plan.value, report: report.value } };
     },
   });
@@ -391,16 +488,6 @@ export const installProject = async (params: {
   if (lostMacToolchain !== null)
   {
     params.context.report({ kind: 'notice', text: lostMacToolchain });
-  }
-
-  const downloaded = await downloadMissingTarballs({
-    context: params.context,
-    versions: listLockedRegistryVersions(plan.lockfile),
-  });
-
-  if (!downloaded.success)
-  {
-    return downloaded;
   }
 
   params.context.report({ kind: 'activity', label: 'Linking packages', progress: null });
@@ -420,24 +507,32 @@ export const installProject = async (params: {
     return linked;
   }
 
+  const installedDownloads = listLockedRegistryVersions(plan.lockfile).filter((locked) =>
+  {
+    return downloadedVersions.some((downloaded) => isDeepStrictEqual(downloaded, locked));
+  });
   const report: InstallReport = {
     ...plan.report,
     passedOver: plan.passedOver,
     // Of the manifest as written, whose range can admit less than the one the resolution read.
     releaseAgeExclusion: plan.releaseAgeHold === null
       ? null
-      : buildReleaseAgeExclusion(plan.manifest, plan.releaseAgeHold),
+      : buildReleaseAgeExclusion({
+        manifest: plan.manifest,
+        hold: plan.releaseAgeHold,
+        registry: findRegistryOption(params.context),
+      }),
   };
 
   return {
     success: true,
     value: {
       previous: previous,
-      pin: plan.manifest.rattle,
+      manifest: plan.manifest,
       result: {
         packages: plan.lockfile.packages,
         lockfileChanged: lockfileChanged,
-        downloaded: downloaded.value.map((tarball) => tarball.name),
+        downloaded: installedDownloads.map((locked) => locked.name),
         links: linked.value,
         ...report,
       },
@@ -555,7 +650,7 @@ export const installCommand: Command<'install', InstallCommandResult> = {
           return { success: false, error: changedError };
         }
 
-        return isFrozen ? planFrozenInstall(inputs) : resolveInstall(new Set());
+        return isFrozen ? planFrozenInstall(inputs) : resolveInstall(new Set(), { kind: 'wait' });
       },
     });
 
@@ -564,9 +659,9 @@ export const installCommand: Command<'install', InstallCommandResult> = {
       return installed;
     }
 
-    const { previous, pin, result } = installed.value;
+    const { manifest, previous, result } = installed.value;
 
-    return { success: true, value: { ...result, move: buildInstallMove(previous.move, pin) } };
+    return { success: true, value: { ...result, move: buildInstallMove(previous.move, manifest.rattle) } };
   },
   blocks: (result, reader) =>
   {

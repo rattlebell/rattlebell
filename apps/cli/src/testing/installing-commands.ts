@@ -18,11 +18,11 @@ type InstallingCommand = {
 
 export const specTwoDependenciesManifest = buildSpecManifest({ json: '^1.0.0', acme__file_path: '^2.0.0' });
 
-const runAdd = (context: CommandContext, isUnsafe: boolean): Promise<BellResult<unknown>> =>
+const runAdd = (context: CommandContext, flag: 'allow-young' | 'unsafe' | null): Promise<BellResult<unknown>> =>
 {
   return addCommand.run(
     {
-      options: { 'allow-young': false, 'unsafe': isUnsafe, 'allow-failed-proof': false },
+      options: { 'allow-young': flag === 'allow-young', 'unsafe': flag === 'unsafe', 'allow-failed-proof': false },
       positionals: ['json@^1.2.0'],
     },
     context,
@@ -32,12 +32,17 @@ const runAdd = (context: CommandContext, isUnsafe: boolean): Promise<BellResult<
 export const installingCommands: InstallingCommand[] = [
   {
     title: 'bell add',
-    run: (context) => runAdd(context, false),
+    run: (context) => runAdd(context, null),
+    manifest: buildSpecManifest({ json: '^1.2.0', acme__file_path: '^2.0.0' }),
+  },
+  {
+    title: 'bell add --allow-young',
+    run: (context) => runAdd(context, 'allow-young'),
     manifest: buildSpecManifest({ json: '^1.2.0', acme__file_path: '^2.0.0' }),
   },
   {
     title: 'bell add --unsafe',
-    run: (context) => runAdd(context, true),
+    run: (context) => runAdd(context, 'unsafe'),
     manifest: buildSpecManifest({ acme__file_path: '^2.0.0' }, { unsafeDependencies: { json: '^1.2.0' } }),
   },
   {
