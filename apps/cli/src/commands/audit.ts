@@ -5,10 +5,10 @@ import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@ratt
 
 import type { Command } from '../command.ts';
 import type { DependencyChainLink } from '../lib/dependency-chains.ts';
-import type { Block, RichText } from '../output/blocks.ts';
+import type { Block, RichText, Span } from '../output/blocks.ts';
 import type { LockedVersionFinding, UncheckedPackage } from '../resolve/locked-versions.ts';
 
-import { collectShortestChains, formatDependencyChainLink } from '../lib/dependency-chains.ts';
+import { collectShortestChains } from '../lib/dependency-chains.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { buildAside, buildStatus, parseAsideProse } from '../output/blocks.ts';
 import {
@@ -17,6 +17,7 @@ import {
   listPackageBlocks,
   listUncheckedBlocks,
 } from '../output/install-report.ts';
+import { buildPackageText } from '../output/locked-package.ts';
 import { listLockedVersionFindings } from '../resolve/locked-versions.ts';
 import { formatVersionRefusal } from '../resolve/version-refusals.ts';
 import { buildRunDocumentLoader, loadAnsweredLockedVersions } from './install.ts';
@@ -72,13 +73,19 @@ const formatFindingLine = (finding: AuditFinding): string =>
   }
 };
 
-const formatPathLine = (finding: AuditFinding, projectName: PackageName): string =>
+const buildPathLine = (finding: AuditFinding, projectName: PackageName): Span[] =>
 {
   const projectText = formatPackageDisplayName(projectName);
 
-  return finding.chain.length === 0
-    ? `Path: none, no dependency of ${projectText} leads to it any more`
-    : `Path: ${[projectText, ...finding.chain.map(formatDependencyChainLink)].join(' → ')}`;
+  if (finding.chain.length === 0)
+  {
+    return buildAside(`Path: none, no dependency of ${projectText} leads to it any more`);
+  }
+
+  return [
+    ...buildAside(`Path: ${projectText}`),
+    ...finding.chain.flatMap((link) => [...buildAside(' → '), ...buildPackageText(link.name, link.locked)]),
+  ];
 };
 
 const formatFixLine = (finding: AuditFinding): string =>
@@ -98,7 +105,7 @@ const listFindingBlocks = (result: AuditResult): Block[] =>
       {
         return [
           formatFindingLine(finding),
-          buildAside(formatPathLine(finding, result.projectName)),
+          buildPathLine(finding, result.projectName),
           parseAsideProse(formatFixLine(finding)),
         ];
       },
