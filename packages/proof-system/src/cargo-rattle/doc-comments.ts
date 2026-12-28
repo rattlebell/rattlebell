@@ -250,13 +250,16 @@ const readDocLinesAbove = (source: SourceText, placeLineIndex: number): string[]
     }
 
     const lineComment = matchTextAt(source.text, line.start + line.indent, lineCommentPattern);
+    const blockCommentStart = findBlockCommentStart(source.text, end);
+    // The last line of a block comment can look like a line comment.
+    const isLineComment = lineComment !== null && (blockCommentStart === null || blockCommentStart > line.start);
 
-    if (lineComment !== null && isDocLine(lineComment))
+    if (isLineComment && isDocLine(lineComment))
     {
       docLines.push(lineComment);
     }
 
-    const commentStart = lineComment === null ? findBlockCommentStart(source.text, end) : line.start;
+    const commentStart = isLineComment ? line.start : blockCommentStart;
 
     if (commentStart === null)
     {
