@@ -97,7 +97,10 @@ const proveSpecPackages = async (params: {
     {
       const programs = await params.proveSpecPrograms?.(run) ?? [];
 
-      return params.outcome ?? { success: true, value: { crates: crates, programs: programs } };
+      return params.outcome ?? {
+        success: true,
+        value: { crates: crates, programs: programs, findings: { entries: [], isComplete: true } },
+      };
     }),
     now: () => NOW_MS,
     reportLine: (line) =>

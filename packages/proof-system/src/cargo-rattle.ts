@@ -46,6 +46,7 @@ import {
   PROOF_KIT_FOLDER_NAME,
   writeToolProject,
 } from './cargo-rattle/project-folder.ts';
+import { buildRejectedFindings, unknownFindings } from './cargo-rattle/proof-findings.ts';
 import { parseProofRecord, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
 import {
@@ -227,7 +228,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
 
   if (unsupportedAnswers !== null)
   {
-    return { success: true, value: { crates: unsupportedAnswers, programs: [] } };
+    return { success: true, value: { crates: unsupportedAnswers, programs: [], findings: unknownFindings } };
   }
 
   const proofKitError = await findProofKitError(run.toolchain);
@@ -248,7 +249,14 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
 
   if (errors.length > 0)
   {
-    return { success: true, value: { crates: buildRejectedCrateAnswers(crates, errors), programs: [] } };
+    return {
+      success: true,
+      value: {
+        crates: buildRejectedCrateAnswers(crates, errors),
+        programs: [],
+        findings: buildRejectedFindings(errors),
+      },
+    };
   }
 
   const proof = await runReportingTool({
@@ -305,7 +313,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     return { ...program, filePath: join(folders.targetFolderPath, PROVED_PROGRAMS_PATH, crateName) };
   });
 
-  return { success: true, value: { crates: answers.value.crates, programs: programs } };
+  return { success: true, value: { ...answers.value, programs: programs } };
 };
 
 type ToolMode = {

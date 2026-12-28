@@ -288,6 +288,7 @@ const pureFiles: PureFile[] = [
   { file: 'packages/resolver/src/**' },
   { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
   { file: 'packages/proof-system/src/proof-project.ts', patterns: proofProjectPatterns },
+  { file: 'packages/proof-system/src/proof-names.ts' },
   { file: 'packages/proof-system/src/source-folders.ts' },
   { file: 'packages/proof-system/src/tool-python.ts' },
   // Every file of the folder but those that touch the file system or start a program, and those of the specs.

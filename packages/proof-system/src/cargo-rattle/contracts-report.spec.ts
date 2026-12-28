@@ -32,6 +32,9 @@ const buildFunctionLine = (
     reason: 'function',
     path: path,
     at: { file: file ?? 'acme__base/src/lib.rt', line: line ?? 1, column: 1 },
+    body: null,
+    antt: { name: 'volume' },
+    const: false,
     header: 'fn volume()',
     from_macro: false,
     exported: true,
@@ -172,6 +175,26 @@ describe('readContractsOutcome', () =>
     ]);
 
     expect(entry).toMatchObject({ isTotal: testCase.isTotal, isPanicFree: testCase.isPanicFree });
+  });
+
+  it('names a body in the file of its function alone', () =>
+  {
+    const functions = loadSpecFunctions([
+      buildCrateLine('acme__base'),
+      buildFunctionLine('acme__base::written', {
+        body: { file: 'acme__base/src/lib.rt', byte_start: 12, byte_end: 20 },
+        const: true,
+      }),
+      buildFunctionLine('acme__base::written_elsewhere', {
+        line: 2,
+        body: { file: 'acme__base/src/shapes.rt', byte_start: 12, byte_end: 20 },
+      }),
+    ]);
+
+    expect(functions).toMatchObject([
+      { proofName: 'volume', body: { startByte: 12, endByte: 20 }, isConst: true },
+      { body: null, isConst: false },
+    ]);
   });
 
   it('fills in what a macro wrote into a clause, and names no place for a clause of another crate', () =>
