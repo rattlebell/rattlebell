@@ -532,7 +532,7 @@ The result of `bell check` also names the `compiler` and, in `provenance`, what 
 
 In the result of `bell prove` alone, each entry of `goals` holds five more fields beside its `place`, its `functionName`, and its `message`:
 
-- `brokenBy`: values for which everything known at the goal holds and the goal does not, or `null` when the proof system found none, which says nothing about the goal. Its `values` hold at least one entry, each with a `name` as the contract calls it, such as `balance.old`, and a `value`. Its `caveat` says why the values mean less than that, and is `null` when the proof system names no reason. The values hint that the code, its contract, or an invariant lacks something; no run of the program needs to reach them.
+- `brokenBy`: values for which everything known at the goal holds and the goal does not, or `null` when the toolchain names none, which says nothing about the goal. Its `values` hold at least one entry, each with a `value` and the `name` of a parameter, such as `a` or `balance.old`, of a variable of a loop, such as `now.i`, or of a step of the function. The toolchain names whole numbers alone, and only those it has such a name for. So more values can belong to them, and `null` can stand where the prover found some; `notes` may hold them in its own terms. Its `caveat` says why the values mean less than that, and is `null` when the toolchain names no reason. The values hint that the code, its contract, or an invariant lacks something; no run of the program needs to reach them.
 - `facts`: what holds at the goal, so its proof may use it, each with a `name` and a `text`. Two facts can have the same name.
 - `givens`: what the proof of the function takes from `proofs/Invariants.antt`, such as the invariant of a loop, each with a `name` and the `type` it has to have. A given is no fact, and does not say whether you wrote it yet.
 - `notes`: what the prover said of its attempt, in its own terms and in no fixed form.
@@ -568,7 +568,7 @@ The `purpose` of a paste says what its text is:
 
 The `destination` of a paste is a `path` relative to the folder of the package, without a slash at its end, and its `kind`: `file` for that file, or `folder` where any file in the folder will do. For a [program below `bins/`](/docs/manifest#programs) it starts with `bins/<program>/`.
 
-`null` and an empty list mean that there is none. The compiler prints an `answer` for one goal of a function at a time, so the `pastes` of its other goals hold none and can be empty.
+`null` and an empty list mean that the toolchain names none. The compiler prints an `answer` for one goal of a function at a time, so the `pastes` of its other goals hold none and can be empty.
 
 A field is absent for one reason alone: the toolchain did not give it in a form this `bell` knows. `facts` and `givens` come from one list of the toolchain, so they are absent together. The goal and its other fields stand all the same.
 
