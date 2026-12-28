@@ -21,6 +21,7 @@ import {
   loadEntryStats,
   loadLinkTarget,
   loadRealPath,
+  replaceFileKeepingMode,
   replaceFileWhole,
   saveLinkAtomically,
   visitFolderEntries,
@@ -253,6 +254,23 @@ describe('replaceFileWhole', () =>
     const outcome = await replaceFileWhole({ filePath: join(parentFilePath, 'new.txt'), content: 'new' });
 
     expect(getSpecError(outcome).code).toBe('file-system-failed');
+  });
+});
+
+describe('replaceFileKeepingMode', () =>
+{
+  it('gives the new file the mode, also a right the umask takes from a new file', async () =>
+  {
+    const filePath = join(testFolderPath, 'present.txt');
+
+    await writeFile(filePath, 'old');
+
+    const outcome = await replaceFileKeepingMode({ filePath: filePath, content: 'new', fileMode: 0o777 });
+
+    expect(outcome).toEqual({ success: true, value: null });
+    expect(await readFile(filePath, 'utf8')).toBe('new');
+    expect(await loadPermissionBits(filePath)).toBe(0o777);
+    expect(await readdir(testFolderPath)).toEqual(['present.txt']);
   });
 });
 

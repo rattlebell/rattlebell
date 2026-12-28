@@ -101,6 +101,7 @@ export const buildSpecCommandContextFromFetch = (params: {
   token?: string | null;
   credentials?: CredentialsStore;
   now?: (() => Date) | undefined;
+  loadStdin?: CommandContext['loadStdin'] | undefined;
   report: ReportCommandEvent;
   reportsRoutineLines?: boolean;
 }): CommandContext =>
@@ -128,7 +129,7 @@ export const buildSpecCommandContextFromFetch = (params: {
     now: params.now ?? readFixedSpecTime,
     report: params.report,
     reportsRoutineLines: params.reportsRoutineLines ?? false,
-    loadStdin: refuseSpecStdin,
+    loadStdin: params.loadStdin ?? refuseSpecStdin,
     askPerson: null,
     programTerminal: null,
   };

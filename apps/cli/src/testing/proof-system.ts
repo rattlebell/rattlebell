@@ -226,6 +226,8 @@ export const setUpSpecCompilerProject = async (params: {
   crateManifests?: Record<string, ProjectManifest>;
   host?: CommandContext['host'];
   env?: Record<string, string>;
+  // Left out, a read of stdin fails.
+  loadStdin?: CommandContext['loadStdin'];
   // For a spec whose store lacks the toolchains; left out, the store holds specLockedRelease and specLockedMacBuild, and
   // no request may go out.
   fetch?: typeof fetch;
@@ -263,6 +265,7 @@ export const setUpSpecCompilerProject = async (params: {
     compilers: compilers,
     buildProofSystem: params.proofSystem.buildProofSystem,
     host: params.host,
+    loadStdin: params.loadStdin,
     report: (event) =>
     {
       reportedEvents.push(event);

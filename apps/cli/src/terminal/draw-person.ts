@@ -423,7 +423,7 @@ export const drawPersonBlocks = (blocks: Block[], view: PersonView): string =>
   // Another program may read the text, so nothing comes before it.
   if (blocks.length === 1 && blocks[0]?.kind === 'verbatim')
   {
-    return `${stripTerminalControls(blocks[0].text)}\n`;
+    return stripTerminalControls(blocks[0].text);
   }
 
   const lines = indentLines(drawBlocks(blocks, getLineWidth(view.columns), view));

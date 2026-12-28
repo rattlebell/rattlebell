@@ -74,7 +74,10 @@ app → json
 
   it('writes a text for another program byte for byte', () =>
   {
-    expect(drawPlainBlocks([{ kind: 'verbatim', text: 'a\n\n\n  b' }])).toBe('a\n\n\n  b\n');
+    for (const text of ['a\n\n\n  b', 'a\r\n\x07b\r\n', ''])
+    {
+      expect(drawPlainBlocks([{ kind: 'verbatim', text: text }])).toBe(text);
+    }
   });
 
   it('writes nothing for no block', () =>
