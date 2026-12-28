@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": [
+      "node",
+      "vscode"
+    ]
+  },
+  "include": [
+    "src",
+    "e2e",
+    "build.ts",
+    "vitest.config.ts",
+    "vitest.start.config.ts"
+  ]
+}
