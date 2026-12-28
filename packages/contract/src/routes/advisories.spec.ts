@@ -36,6 +36,7 @@ const buildUrlOfLength = (length: number): string =>
 
 const SUMMARY_CHARACTER_REFUSAL = 'holds a line break, a control character, or a character that shows nothing';
 const DETAILS_CHARACTER_REFUSAL = 'holds a control character or a character that shows nothing';
+const VERSION_REFUSAL = 'not a semantic version';
 const RANGE_ORDER_REFUSAL = 'holds ranges that overlap, touch, or stand in no ascending order';
 const EMPTY_RANGE_REFUSAL = 'holds a range that ends at or before its first version';
 const ALIAS_CHARACTER_REFUSAL = 'holds an id with a character that is no letter, no digit, and none of : _ . -';
@@ -77,6 +78,21 @@ const refusedFields: { kind: string; fields: object; refusal: string; }[] = [
     kind: 'too many ranges',
     fields: { affected: buildRanges(ADVISORY_AFFECTED_RANGE_MAX_COUNT + 1) },
     refusal: 'holds more than 20 ranges',
+  },
+  {
+    kind: 'a range from a text that is no version',
+    fields: { affected: [{ introduced: 'abc', fixed: '1.0.0' }] },
+    refusal: VERSION_REFUSAL,
+  },
+  {
+    kind: 'a range up to a text that is no version',
+    fields: { affected: [{ introduced: '1.0.0', fixed: 'abc' }] },
+    refusal: VERSION_REFUSAL,
+  },
+  {
+    kind: 'a second range from a text that is no version',
+    fields: { affected: [{ introduced: '1.0.0', fixed: '1.1.0' }, { introduced: 'abc', fixed: null }] },
+    refusal: VERSION_REFUSAL,
   },
   {
     kind: 'a range that ends at its first version',
@@ -142,6 +158,7 @@ const refusedFields: { kind: string; fields: object; refusal: string; }[] = [
     'javascript:alert(1)',
     'https:example.com',
     'https://',
+    'https:///example.com',
     'https://example.com/a b',
     'https://example.com/a\nb',
     'https://example.com\\@evil.test',
