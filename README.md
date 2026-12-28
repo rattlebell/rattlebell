@@ -115,16 +115,15 @@ The output is shortened to its results. The compiler runs on x86-64 Linux with A
 
 ```mermaid
 flowchart TD
-    publish["<b>bell publish</b><br>The version is fixed, its number never used again"]
-    prove["<b>The registry builds and proves it</b><br>in a container of its own, with every version below it"]
-    verdict{"Verdict"}
-    wait["<b>72 hours old</b>, counted from the publish<br>Time to notice a stolen account"]
-    install["<b>bell install takes it</b><br>and pins its hash in the lockfile"]
-    held["<b>Held back</b><br>A project takes it only by naming it"]
+    publish["<b>bell publish</b><br>sends a version"]
+    prove["<b>The registry</b><br>proves it"]
+    wait["<b>72 hours</b><br>from the publish"]
+    install["<b>bell install</b><br>pins its hash"]
+    held["<b>Held back</b><br>until a project<br>names it"]
 
-    publish --> prove --> verdict
-    verdict -- proved --> wait --> install
-    verdict -- "refused, uncheckable,<br>or undecided" --> held
+    publish --> prove
+    prove -- proved --> wait --> install
+    prove -- "refused, uncheckable,<br>or undecided" --> held
 ```
 
 Proved means that the code keeps the contracts it states. Whether they are the ones you need, nobody reviews: see [what rattlebell does not check](https://rattlebell.com/docs/security#what-rattlebell-does-not-check).
