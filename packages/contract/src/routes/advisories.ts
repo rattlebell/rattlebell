@@ -89,6 +89,8 @@ export const advisoryFieldsSchema = z.object({
     .max(ADVISORY_REFERENCE_MAX_COUNT, `holds more than ${ADVISORY_REFERENCE_MAX_COUNT} URLs`),
 });
 
+export type AdvisoryFields = z.infer<typeof advisoryFieldsSchema>;
+
 // Whoever may yank a version of the package may file an advisory for it, change it, and withdraw it, and the registry may
 // let its operator do so for every package. Everyone may read. advisory-not-found says that the registry holds no
 // advisory of the id; not-found on a route by id says that the registry has no such route.
