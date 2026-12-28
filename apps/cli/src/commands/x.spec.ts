@@ -142,7 +142,7 @@ describe('bell x', () =>
       error: {
         code: 'invalid-request',
         message: '@acme/http 1.2.0 has several programs, and none is named like it: migrate, serve.',
-        fix: 'Name the one to run, such as `bell x --yes --bin migrate @acme/http`.',
+        fix: 'Name the one to run, such as `bell x --bin migrate --yes @acme/http`.',
       },
     },
     {
@@ -194,7 +194,7 @@ describe('bell x', () =>
       error: {
         code: 'invalid-request',
         fix:
-          `Name the one to run, such as \`bell x --yes --bin migrate --registry ${published.registry.url} @acme/http\`.`,
+          `Name the one to run, such as \`bell x --bin migrate --yes --registry ${published.registry.url} @acme/http\`.`,
       },
     });
     expect(unconfirmed.document).toMatchObject({
@@ -202,7 +202,7 @@ describe('bell x', () =>
       error: {
         code: 'confirmation-required',
         fix: expect.stringContaining(
-          `as in \`bell x --yes --bin serve --registry ${published.registry.url} @acme/http@1.2.0\`.`,
+          `as in \`bell x --bin serve --yes --registry ${published.registry.url} @acme/http@1.2.0\`.`,
         ) as string,
       },
     });
@@ -211,14 +211,14 @@ describe('bell x', () =>
   it.each([
     { xArguments: ['acme__http'], confirmedCall: 'bell x --yes @acme/http' },
     { xArguments: ['acme__http@1.2.0', 'notes.txt'], confirmedCall: 'bell x --yes @acme/http@1.2.0' },
-    { xArguments: ['--bin', 'migrate', 'acme__http'], confirmedCall: 'bell x --yes --bin migrate @acme/http' },
+    { xArguments: ['--bin', 'migrate', 'acme__http'], confirmedCall: 'bell x --bin migrate --yes @acme/http' },
     {
       xArguments: ['--bin', 'migrate', 'acme__http@1.2.0'],
-      confirmedCall: 'bell x --yes --bin migrate @acme/http@1.2.0',
+      confirmedCall: 'bell x --bin migrate --yes @acme/http@1.2.0',
     },
     {
       xArguments: ['--target', 'x86_64-linux', '--allow-young', 'acme__http'],
-      confirmedCall: 'bell x --yes --allow-young --target x86_64-linux @acme/http',
+      confirmedCall: 'bell x --allow-young --target x86_64-linux --yes @acme/http',
     },
   ])('downloads and starts nothing under --json while nobody agreed, and names $confirmedCall', async (testCase) =>
   {
@@ -343,12 +343,12 @@ describe('bell x of a young version', () =>
     { xArguments: ['acme__http'], call: '`bell x --allow-young @acme/http`', end: '' },
     {
       xArguments: ['--yes', 'acme__http@1.2.0'],
-      call: '`bell x --yes --allow-young @acme/http@1.2.0`',
+      call: '`bell x --allow-young --yes @acme/http@1.2.0`',
       end: ` ${OTHER_VERSION_FIX}`,
     },
     {
       xArguments: ['--target', 'x86_64-linux', '--bin', 'http', '--yes', 'acme__http'],
-      call: '`bell x --yes --allow-young --bin http --target x86_64-linux @acme/http`',
+      call: '`bell x --allow-young --bin http --target x86_64-linux --yes @acme/http`',
       end: '',
     },
     {
@@ -561,7 +561,7 @@ describe('bell x on a machine that needs Docker', () =>
         code: 'program-not-found',
         message: expect.stringContaining('The registry holds no file of the program http') as string,
         fix: expect.stringContaining(
-          '`bell x --yes --bin http --target aarch64-darwin @acme/http` builds http from its source on this machine',
+          '`bell x --bin http --target aarch64-darwin --yes @acme/http` builds http from its source on this machine',
         ) as string,
       },
     });

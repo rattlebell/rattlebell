@@ -182,7 +182,7 @@ describe('the commands bell add -g makes', () =>
     expect(getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http@1.2.0', bin: 'serve' })))
       .toMatchObject({
         code: 'program-not-found',
-        fix: `Name one of them, such as \`bell add -g --yes --bin http --registry ${registry.url} @acme/http@1.2.0\`.`,
+        fix: `Name one of them, such as \`bell add -g --bin http --yes --registry ${registry.url} @acme/http@1.2.0\`.`,
       });
   });
 
@@ -277,7 +277,7 @@ describe('a young version with bell add -g', () =>
       .toMatchObject({
         code: 'release-age-unmet',
         fix:
-          `Run the command again after 2026-01-03T21:00:00.000Z, in 3 days. Or do not wait: run \`bell add -g --yes --allow-young --bin http --registry ${registry.url} @acme/http\`.`,
+          `Run the command again after 2026-01-03T21:00:00.000Z, in 3 days. Or do not wait: run \`bell add -g --allow-young --bin http --yes --registry ${registry.url} @acme/http\`.`,
       });
   });
 
@@ -313,7 +313,7 @@ describe('a young version with bell add -g', () =>
     expect(taken.fix).toContain(`\`bell x --allow-young --bin bell --registry ${registry.url} @acme/http\``);
     expect(taken.fix).toContain('--allow-young --bin http ');
     expect(unconfirmed.fix).toContain(
-      `\`bell add -g --yes --allow-young --bin http --registry ${registry.url} @acme/http\``,
+      `\`bell add -g --allow-young --bin http --yes --registry ${registry.url} @acme/http\``,
     );
     expect(JSON.parse(run.stdout)).toMatchObject({
       ok: true,
@@ -352,7 +352,7 @@ describe('a young version with bell add -g', () =>
     const { context } = published;
 
     expect(getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http' })).fix).toContain(
-      'Or do not wait: run `bell add -g --yes --allow-young ',
+      'Or do not wait: run `bell add -g --allow-young --yes ',
     );
     expect(getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', allowYoung: true })))
       .toMatchObject({ outcome: 'added' });
@@ -430,7 +430,7 @@ describe('the question of bell add -g', () =>
     );
 
     expect(error.code).toBe('confirmation-required');
-    expect(error.fix).toContain('as in `bell add -g --yes --bin http @acme/http@1.2.0`.');
+    expect(error.fix).toContain('as in `bell add -g --bin http --yes @acme/http@1.2.0`.');
     expect(listSpecFileRequests(published.registry)).toEqual([]);
     expect(await listRecordNames(published)).toEqual([]);
     expect(await isPathPresent(context.commandFolderPath)).toBe(false);

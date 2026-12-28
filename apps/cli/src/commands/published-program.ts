@@ -427,7 +427,7 @@ export const bringPublishedPrograms = async (params: {
   // Whether the caller holds an answer to the question already.
   isConfirmed: boolean;
   commandText: CompilerCommandText;
-  // The whole call that passes without the question, such as `bell x --yes --bin migrate @acme/http@1.0.0`.
+  // The whole call that passes without the question, such as `bell x --bin migrate --yes @acme/http@1.0.0`.
   confirmedCallText: string;
   findOtherWay: FindOtherWay;
 }): Promise<BellResult<ReadyProgram[]>> =>

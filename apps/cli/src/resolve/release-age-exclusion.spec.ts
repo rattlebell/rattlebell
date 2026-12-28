@@ -141,6 +141,20 @@ describe('buildReleaseAgeExclusion and formatReleaseAgeExclusion', () =>
     });
   });
 
+  it('keeps the registry in each command to run after the entries stand', () =>
+  {
+    const exclusion = buildReleaseAgeExclusion({
+      manifest: buildSpecManifest({ json: '^0.1.0' }),
+      hold: buildHold({ versions: { json: '0.2.0', zip: '1.1.0' } }),
+      registry: 'https://r.test',
+    });
+
+    expect(exclusion.commandsAfterEntries).toEqual([
+      'bell add --registry https://r.test json@^0.2.0',
+      'bell update --registry https://r.test zip',
+    ]);
+  });
+
   it.each<{ title: string; manifest: ProjectManifest; hold: HoldFixture; text: string; }>([
     {
       title: 'a package that only another package needs',

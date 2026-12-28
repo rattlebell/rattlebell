@@ -534,7 +534,7 @@ describe('addCommand without --allow-young', () =>
       versions: [{ name: 'json', version: '1.1.0', outgrownList: null }],
       entries: ['http'],
       addCommands: [],
-      commandsAfterEntries: ['bell update json'],
+      commandsAfterEntries: ['bell update --registry https://r.test json'],
     });
   });
 });

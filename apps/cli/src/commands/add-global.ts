@@ -187,9 +187,8 @@ const addPackagePrograms = async (params: {
   const keptPackage = keptPackages.value.find((candidate) => candidate.name === params.argument.name) ?? null;
   const wantedVersion = params.argument.version ?? keptPackage?.version ?? null;
   const loadDocument = buildRunDocumentLoader(params.context);
-  const { yes, ...otherOptions } = params.options;
   // COMMAND_TEXT says --global already.
-  const callOptions: CallOptions = { yes: yes, ...otherOptions, global: false };
+  const callOptions: CallOptions = { ...params.options, global: false };
   const formatAddCall = (options: CallOptions, version: Version | null): string =>
   {
     return formatPackageCall({
@@ -253,7 +252,7 @@ const addPackagePrograms = async (params: {
     requestedPrograms: requestedPrograms.value,
     // A suggested call may stand behind `bell remove -g`, after which nothing holds the kept version any more.
     suggestedVersion: wantedVersion,
-    isConfirmed: yes,
+    isConfirmed: params.options.yes,
     commandText: COMMAND_TEXT,
     confirmedCallText: formatAddCall({ ...callOptions, yes: true }, params.argument.version),
   });
