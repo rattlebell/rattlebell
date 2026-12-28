@@ -532,7 +532,7 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: testingGuide,
     note:
-      'With a name, it runs the tests whose name holds that text. It runs the #[test] functions in src/, in the programs below bins/, and in tests/, and the examples in the docs of a library, never those of a dependency. It exits with 0 when no test failed, also when there is none, 2 when one failed, and 1 for anything else, such as a mistake in the sources. Beside the count it says what bell check or bell prove last proved of the same sources. It needs the toolchain 0.1.0-preview.4 or a newer one.',
+      'With a name, it runs the tests whose name holds that text. It runs the #[test] functions in src/, in the programs below bins/, and in tests/, and the examples in the docs of a library, never those of a dependency. It exits with 0 when no test failed, also when there is none, 2 when one failed, and 1 for anything else, such as a mistake in the sources. Beside the count it says what a bell check or a bell prove of the same sources proved before. It needs the toolchain 0.1.0-preview.4 or a newer one.',
   },
   check: {
     group: 'project',

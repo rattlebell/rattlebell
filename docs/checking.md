@@ -2,7 +2,7 @@
 
 This page explains how `bell check` proves the project and its dependencies, what it answers for each package, and what it needs on the machine.
 
-`bell build` compiles. `bell check` proves: that each function keeps its contract, for the project and for every package it depends on. It is the one command that gives a verdict. It runs no test; [bell test](/docs/testing) does, and names beside its count what the last check proved of the same sources.
+`bell build` compiles. `bell check` proves: that each function keeps its contract, for the project and for every package it depends on. It is the one command that gives a verdict. It runs no test; [bell test](/docs/testing) does, and says beside its count what an earlier proof of the same sources showed.
 
 ## bell check
 
