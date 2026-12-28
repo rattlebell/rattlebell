@@ -66,6 +66,8 @@ The plugin brings two things:
 - the skill `rattlebell`, with which the agent drives `bell`: it starts a project, adds and installs packages, builds, proves, and checks. It publishes nothing, logs in nowhere, and passes no `--unsafe` and no `--allow-failed-proof` unless you ask for exactly that;
 - the MCP server of the registry, whose tools find a package and show its versions, its README, its files, and its score.
 
+This skill is another text than the one served at `/skills/rattlebell/SKILL.md`: it is short, links these docs, and comes with the plugin alone. An agent needs one of the two.
+
 The plugin installs no `bell`; see [Install the CLI](/docs/install-the-cli). While it is on, Claude Code connects to the server of the registry. It holds no hook, and nothing else of it runs on its own.
 
 Claude Code does not update the plugin by itself, since it updates by default only the marketplaces of its maker. To take a new version, run `/plugin marketplace update rattlebell`, or turn on auto-update for the marketplace: open `/plugin`, go to Marketplaces, and choose `rattlebell`.

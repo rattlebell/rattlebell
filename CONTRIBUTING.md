@@ -101,7 +101,7 @@ Within `apps/cli/src`, a command in `commands` builds on `lib`, `resolve`, and `
 6. **Write the docs**, as a section of the page the entry names. A new page also needs its slug in `docs/src/navigation.ts`, whose spec fails without it.
 7. **Write the spec** beside the command, `apps/cli/src/commands/<name>.spec.ts`: each result, each error, and both forms of the text. The helpers stand in `apps/cli/src/testing`.
 
-When you rename a command or an option, the old name keeps working beside the new one, because scripts and [the plugin for Claude Code](#changing-the-plugin-for-claude-code) rely on it: a command keeps it as its alias, or as an entry of its own where it has an alias already, and an option keeps it as an entry of its own.
+When you rename a command or an option, the old name keeps working beside the new one, because scripts and [the plugin for Claude Code](#changing-the-plugin-for-claude-code) rely on it. The old name of a command stays as the `alias` of its entry in `commandCatalogue`, or, where that entry has an alias already, as a second entry with the same implementation. The old name of an option stays as a second key in the `options` of its command.
 
 A new key of `rattlebell.json` is more than a command: every `bell` that is out already refuses a key it does not know. Open an issue before you build on one.
 
@@ -179,7 +179,7 @@ docker run --rm --network none --volume "$PWD:/workspace:ro" --entrypoint /usr/b
 - It names only commands and options that the newest release of `bell` has. `apps/cli/src/claude-plugin.spec.ts` holds it to the commands on `main`, which can be ahead. When that spec fails after a rename, give the old name back to `bell`, as [Add a command](#add-a-command) says; the skill takes the new name once the release is out.
 - It links only to pages that [rattlebell.com](https://rattlebell.com) serves already. `docs/src/navigation.spec.ts` holds the links to the pages on `main`, which can be ahead too.
 
-The skill copies nothing of the docs and links to them. The job `claude-plugin` of the CI validates both files with Claude Code itself and refuses anything that would run on its own, such as a hook.
+The skill copies nothing of the docs and links to them. The one that rattlebell.com serves at `/skills/rattlebell/SKILL.md` is another text, which comes from the website and not from this repository. The job `claude-plugin` of the CI validates both files with Claude Code itself and refuses anything that would run on its own, such as a hook.
 
 To try a change, add your checkout as a marketplace in Claude Code and install the plugin from it. Its name is the one of the marketplace on GitHub, which it takes the place of until you add that one again:
 
