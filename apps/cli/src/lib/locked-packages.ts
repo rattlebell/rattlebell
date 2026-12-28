@@ -3,8 +3,9 @@ import type { ManifestDependencyLists } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Integrity, Version } from '@rattlebell/contract/versions';
 
+import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { getDirectDependencies } from '@rattlebell/contract/manifest';
-import { findOwnEntry, listPackageEntries, listPackageNames } from '@rattlebell/contract/names';
+import { findOwnEntry, listPackageEntries, listSortedPackageNames } from '@rattlebell/contract/names';
 
 // A package of the registry as the lockfile pins it.
 export type LockedRegistryVersion = {
@@ -161,19 +162,18 @@ export const collectReachableNames = <TName extends string>(params: {
   return reachedFrom;
 };
 
-// Every package a dependency of the manifest leads to, also one the lockfile holds no entry for.
-export const collectProjectPackageNames = (
+// Every package a dependency of the manifest leads to, also one the lockfile holds no entry for. The walk takes the names
+// in code-unit order, so the first name to reach a package stands on the first of its shortest chains by name.
+export const collectReachedPackages = (
   manifest: ManifestDependencyLists,
   packages: LockfileFormat2['packages'],
-): Set<PackageName> =>
+): Map<PackageName, PackageName | null> =>
 {
-  const reachedFrom = collectReachableNames({
-    startNames: listPackageNames(getDirectDependencies(manifest)),
+  return collectReachableNames({
+    startNames: listSortedPackageNames(getDirectDependencies(manifest)),
     getNextNames: (name) =>
     {
-      return findOwnEntry(packages, name)?.dependencies ?? [];
+      return (findOwnEntry(packages, name)?.dependencies ?? []).toSorted(compareCodeUnits);
     },
   });
-
-  return new Set(reachedFrom.keys());
 };

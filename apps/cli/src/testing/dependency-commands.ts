@@ -3,7 +3,7 @@ import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { LockedPackage, LockfileFormat2 } from '@rattlebell/contract/lockfile';
 import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
-import type { PackageDocument, VersionYank } from '@rattlebell/contract/package-document';
+import type { PackageDocument, PackageVersion, VersionYank } from '@rattlebell/contract/package-document';
 import type { Integrity, Range, Version } from '@rattlebell/contract/versions';
 
 import { lockfileFormat2Schema } from '@rattlebell/contract/lockfile';
@@ -228,15 +228,17 @@ export const buildLockedRegistryPackage = (
 };
 
 // Each map is keyed by the version.
-type SpecPackageDocumentDetails = {
+export type SpecPackageDocumentDetails = {
   dependencies?: Record<string, Record<string, string>>;
   yanks?: Record<string, VersionYank>;
   // A version left out reads as accepted.
   platforms?: Record<string, SpecPlatform>;
+  // A version left out reads as published.
+  states?: Record<string, PackageVersion['state']>;
 };
 
-// The document of one package with its published versions, each with the ranges of its dependencies, its yank,
-// and its platform state or checks.
+// The document of one package with its versions, each with the ranges of its dependencies, its yank, its platform state
+// or checks, and whether it is published.
 export const buildSpecPackageDocument = (
   name: string,
   versions: string[],
@@ -250,6 +252,7 @@ export const buildSpecPackageDocument = (
       version: version,
       integrity: buildSpecIntegrity(name, version),
       publishedAt: '2025-01-01T00:00:00.000Z',
+      state: details.states?.[version] ?? 'published',
       dependencies: details.dependencies?.[version] ?? {},
       yank: details.yanks?.[version] ?? null,
     };

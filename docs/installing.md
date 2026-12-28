@@ -76,18 +76,19 @@ bell audit
 - **Not accepted by the platform**: the [platform checks](/docs/platform-checks) hold the version back, and no entry of `rattlebell.json` lifts that. This covers every reason, not only a refused proof: a check that still runs, was never made, came to no decision, or is not possible, a proof with [another compiler](#the-rattle-that-counts), and a version accepted only [together with other versions](/docs/platform-checks#versions-accepted-together).
 - **Waived by the project**: an entry of `unsafeDependencies` or `failedProofDependencies` stands for the package, with its state. When the platform accepts the version by now, the entry is no longer needed.
 
-A version can stand in two groups, such as one that is yanked and waived. Each finding names the shortest path of dependencies that brings the package in, and the command that fixes it; [bell why](/docs/dependencies#why-a-package-is-in-the-graph) shows every path. A package whose document did not load is listed as one the audit could not check. When no document loads, the command fails with the error of the first.
+A version can stand in two groups, such as one that is yanked and waived. Each finding names the shortest path of dependencies that brings the package in, and the command that fixes it, or two in the order to run them; [bell why](/docs/dependencies#why-a-package-is-in-the-graph) shows every path. A package whose document did not load is listed as one the audit could not check. When no document loads, the command fails with the error of the first.
 
 ```text
 ✗ Yanked: 1 package
   json 1.2.0: Loses data on a full disk
   Path: app → http 1.0.0 → json 1.2.0
   Fix: bell update json
-  An update keeps a yanked version when no other one fits the ranges that lead to it; then give
-  the first package of its path a newer range with bell add
+  An update keeps a yanked version when no other one fits what holds it. Then change that: its
+  entry in overrides of rattlebell.json, the range in the manifest of a path dependency, or, with
+  bell add, the range of the first package of its path
 ```
 
-`bell update` moves off a yanked version only when the ranges that lead to the package admit another one. When they do not, it keeps the version and still exits with 0. Then give the first package of the path a newer range with `bell add <name>@<range>`.
+An update that keeps a yanked version still exits with 0. The form of `bell add` that changes a range is `bell add <name>@<range>`.
 
 The command needs only `rattlebell.json` and `rattlebell.lock`, resolves nothing, and changes nothing, so it also answers for a lockfile that a frozen install refuses. Its exit status tells a script what it found:
 

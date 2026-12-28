@@ -18,11 +18,6 @@ import {
   specWorld,
 } from '../testing/dependency-commands.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
-import {
-  buildSpecIntegrity,
-  buildSpecPackageDocumentFromVersions,
-  buildSpecPackageVersion,
-} from '../testing/package-documents.ts';
 import { auditCommand } from './audit.ts';
 import { whyCommand } from './why.ts';
 
@@ -44,22 +39,6 @@ const lockDirectJson = (): void =>
   specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
 };
 
-const publishUnpublishedVersion = (name: string, version: string): void =>
-{
-  specWorld.documents.push(buildSpecPackageDocumentFromVersions({
-    name: name,
-    versions: [
-      buildSpecPackageVersion({
-        name: name,
-        version: version,
-        integrity: buildSpecIntegrity(name, version),
-        publishedAt: '2025-01-01T00:00:00.000Z',
-        state: 'unpublished',
-      }),
-    ],
-  }));
-};
-
 // Two yanked packages, one of them below http and tls, and one package of each other kind; csv has no document.
 const setUpMixedProject = (): void =>
 {
@@ -67,7 +46,7 @@ const setUpMixedProject = (): void =>
   publishSpecPackage('tls', ['1.0.0']);
   publishSpecPackage('json', ['1.2.0'], { yanks: { '1.2.0': yank } });
   publishSpecPackage('acme__ini', ['5.0.0'], { yanks: { '5.0.0': yank } });
-  publishUnpublishedVersion('zip', '1.0.0');
+  publishSpecPackage('zip', ['1.0.0'], { states: { '1.0.0': 'unpublished' } });
   publishSpecPackage('xml', ['4.1.0']);
   publishSpecPackage('yaml', ['0.3.0'], { platforms: { '0.3.0': 'refused' } });
   publishSpecPackage('toml', ['2.0.0'], { platforms: { '2.0.0': 'undecided' } });
@@ -104,7 +83,7 @@ describe('auditCommand', () =>
     expect(audited).toMatchObject({
       projectName: 'app',
       findings: [
-        { kind: 'yanked', name: 'acme__ini', chain: [{ name: 'acme__ini' }], fixCommand: 'bell update @acme/ini' },
+        { kind: 'yanked', name: 'acme__ini', chain: [{ name: 'acme__ini' }], fixCommands: ['bell update @acme/ini'] },
         {
           kind: 'yanked',
           name: 'json',
@@ -114,7 +93,7 @@ describe('auditCommand', () =>
             { name: 'http', locked: buildLockedRegistryPackage('http', '1.0.0', ['json']) },
             { name: 'json', locked: buildLockedRegistryPackage('json', '1.2.0') },
           ],
-          fixCommand: 'bell update json',
+          fixCommands: ['bell update json'],
         },
         {
           kind: 'waived',
@@ -122,17 +101,17 @@ describe('auditCommand', () =>
           list: 'unsafeDependencies',
           state: 'undecided',
           chain: [{ name: 'toml' }],
-          fixCommand: 'bell add toml@^2.0.0',
+          fixCommands: ['bell add toml@^2.0.0'],
         },
-        { kind: 'not-listed', name: 'xml', chain: [], fixCommand: 'bell update xml' },
+        { kind: 'not-listed', name: 'xml', chain: [], fixCommands: ['bell update xml'] },
         {
           kind: 'not-accepted',
           name: 'yaml',
           reason: { kind: 'not-accepted', state: 'refused' },
           chain: [{ name: 'yaml' }],
-          fixCommand: 'bell update yaml',
+          fixCommands: ['bell update yaml'],
         },
-        { kind: 'unpublished', name: 'zip', chain: [{ name: 'zip' }], fixCommand: 'bell update zip' },
+        { kind: 'unpublished', name: 'zip', chain: [{ name: 'zip' }], fixCommands: ['bell update zip'] },
       ],
       unchecked: [{ name: 'csv', error: { code: 'not-found' } }],
     });
@@ -152,8 +131,9 @@ describe('auditCommand', () =>
     json 1.2.0: Breaks the parser; use 1.2.1.
     Path: app → http 1.0.0 → json 1.2.0
     Fix: b update json
-    An update keeps a yanked version when no other one fits the ranges that lead to it; then give
-    the first package of its path a newer range with b add
+    An update keeps a yanked version when no other one fits what holds it. Then change that: its
+    entry in overrides of rattlebell.json, the range in the manifest of a path dependency, or, with
+    b add, the range of the first package of its path
 
   ✗ Unpublished: 1 package
     zip 1.0.0
@@ -185,7 +165,7 @@ describe('auditCommand', () =>
   json 1.2.0: Breaks the parser; use 1.2.1.
   Path: app → http 1.0.0 → json 1.2.0
   Fix: \`bell update json\`
-  An update keeps a yanked version when no other one fits the ranges that lead to it; then give the first package of its path a newer range with \`bell add\`
+  An update keeps a yanked version when no other one fits what holds it. Then change that: its entry in overrides of rattlebell.json, the range in the manifest of a path dependency, or, with \`bell add\`, the range of the first package of its path
 Unpublished: 1 package
   zip 1.0.0
   Path: app → zip 1.0.0
@@ -206,6 +186,18 @@ warning  Could not check 1 package for a yank or the platform checks
   csv: its document did not load. Nothing at https://r.test/api/v1/packages/csv/document.
 `,
     });
+  });
+
+  it('draws the two commands that move a package of failedProofDependencies off a yank in their order', async () =>
+  {
+    publishSpecPackage('json', ['1.0.0'], { yanks: { '1.0.0': yank } });
+    lockDirectJson();
+    specWorld.manifest = buildSpecManifest({}, { failedProofDependencies: { json: '1.0.0' } });
+
+    const drawn = drawSpecResult(auditCommand, getSpecValue(await runAudit()));
+
+    expect(drawn.person).toContain('\n    Fix: b add json, then b update json\n');
+    expect(drawn.plain).toContain('\n  Fix: `bell add json`, then `bell update json`\n');
   });
 
   it('writes nothing, also with CI set, and reads each document once', async () =>

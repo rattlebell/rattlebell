@@ -108,33 +108,34 @@ export type LockfileYankReport = Pick<LockedVersionReport, 'yanked' | 'unchecked
 
 export type LockedPlatformReport = Pick<LockedVersionReport, 'unsafe'>;
 
-type LockedVersionFindingYanked = YankedVersion & {
+type LockedVersionFactYanked = YankedVersion & {
   kind: 'yanked';
 };
 
-type LockedVersionFindingUnavailable = UnavailableVersionRefusal & {
+type LockedVersionFactUnavailable = UnavailableVersionRefusal & {
   name: PackageName;
   version: Version;
 };
 
-type LockedVersionFindingNotAccepted = RefusedVersion<AcceptanceRefusal | MissingCombination> & {
+type LockedVersionFactNotAccepted = RefusedVersion<AcceptanceRefusal | MissingCombination> & {
   kind: 'not-accepted';
   name: PackageName;
 };
 
-type LockedVersionFindingWaived = WaivedLockedVersion & {
+type LockedVersionFactWaived = WaivedLockedVersion & {
   kind: 'waived';
 };
 
 type LockedVersionFact =
-  | LockedVersionFindingYanked
-  | LockedVersionFindingUnavailable
-  | LockedVersionFindingNotAccepted
-  | LockedVersionFindingWaived;
+  | LockedVersionFactYanked
+  | LockedVersionFactUnavailable
+  | LockedVersionFactNotAccepted
+  | LockedVersionFactWaived;
 
 // One fact about one locked version, so a version that is yanked and waived gives two.
 export type LockedVersionFinding = LockedVersionFact & {
-  fixCommand: string;
+  // In the order to run them.
+  fixCommands: string[];
 };
 
 export type LockedVersionFindings = {
@@ -392,25 +393,32 @@ export const buildLockedVersionReport = (params: {
   };
 };
 
-const buildFixCommand = (root: ManifestDependencyLists, fact: LockedVersionFact): string =>
+const buildFixCommands = (root: ManifestDependencyLists, fact: LockedVersionFact): string[] =>
 {
+  const updateCommand = formatUpdateCommand([fact.name]);
+
   // An entry of failedProofDependencies holds one exact version, which no update moves.
   if (findWaivingList(root, fact.name) === 'failedProofDependencies')
   {
-    return formatAddCommand({ name: fact.name, range: null, list: 'dependencies' });
+    const addCommand = formatAddCommand({ name: fact.name, range: null, list: 'dependencies' });
+
+    // The add releases no lock, and the lock lifts the yank of its own version, so only an update moves off it.
+    return fact.kind === 'yanked' ? [addCommand, updateCommand] : [addCommand];
   }
 
   if (fact.kind === 'waived')
   {
     // With the range of the entry, so the package takes no new major version on its way to dependencies.
-    return formatAddCommand({
-      name: fact.name,
-      range: findOwnEntry(root.unsafeDependencies, fact.name),
-      list: 'dependencies',
-    });
+    return [
+      formatAddCommand({
+        name: fact.name,
+        range: findOwnEntry(root.unsafeDependencies, fact.name),
+        list: 'dependencies',
+      }),
+    ];
   }
 
-  return formatUpdateCommand([fact.name]);
+  return [updateCommand];
 };
 
 const listLockedVersionFacts = (params: {
@@ -420,7 +428,7 @@ const listLockedVersionFacts = (params: {
 }): LockedVersionFact[] =>
 {
   const { name, version, unavailableRefusal, graphRefusal } = params.judged;
-  const facts: LockedVersionFact[] = listYankedVersions([params.judged]).map((yanked): LockedVersionFindingYanked =>
+  const facts: LockedVersionFact[] = listYankedVersions([params.judged]).map((yanked): LockedVersionFactYanked =>
   {
     return { kind: 'yanked', ...yanked };
   });
@@ -462,7 +470,7 @@ export const listLockedVersionFindings = (params: {
   return {
     findings: facts.map((fact): LockedVersionFinding =>
     {
-      return { ...fact, fixCommand: buildFixCommand(params.root, fact) };
+      return { ...fact, fixCommands: buildFixCommands(params.root, fact) };
     }),
     unchecked: versions.unchecked,
   };

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { buildLockedRegistryPackage, buildSpecLockfile, buildSpecManifest } from '../testing/dependency-commands.ts';
 import {
-  collectProjectPackageNames,
   collectReachableNames,
+  collectReachedPackages,
   findRegistryVersion,
   formatLockedPackage,
   listPackageChanges,
@@ -66,7 +66,7 @@ describe('collectReachableNames', () =>
   });
 });
 
-describe('collectProjectPackageNames', () =>
+describe('collectReachedPackages', () =>
 {
   it('answers what the dependencies of every list lead to, also without an entry, and no other entry', () =>
   {
@@ -83,7 +83,7 @@ describe('collectProjectPackageNames', () =>
       stale: buildLockedRegistryPackage('stale', '1.0.0', ['json']),
     });
 
-    expect([...collectProjectPackageNames(manifest, packages)].toSorted()).toEqual([
+    expect([...collectReachedPackages(manifest, packages).keys()].toSorted()).toEqual([
       'constructor',
       'http',
       'json',
