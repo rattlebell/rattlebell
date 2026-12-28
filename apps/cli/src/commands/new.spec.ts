@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { listFolderFilePaths } from '@rattlebell/archive/archive.fixtures';
 import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
+import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FakeRegistrySpecContext } from '../testing/command-context.ts';
@@ -11,7 +12,7 @@ import { createManifest, loadManifest } from '../lib/project.ts';
 import { createPackageStore } from '../lib/store.ts';
 import { getSpecError, getSpecValue, specWriteError } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, buildSpecCommandContextFromFetch } from '../testing/command-context.ts';
-import { SPEC_PIN, specListedRelease } from '../testing/compiler-release.ts';
+import { specListedRelease } from '../testing/compiler-release.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { newCommand } from './new.ts';

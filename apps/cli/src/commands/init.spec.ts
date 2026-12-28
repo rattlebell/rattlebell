@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { listFolderFilePaths, writeFolderFiles } from '@rattlebell/archive/archive.fixtures';
 import { buildJsonAnswer, fakeRegistry, UNREACHABLE_ANSWER } from '@rattlebell/contract/client.fixtures';
 import { compilerPinSchema } from '@rattlebell/contract/compilers';
-import { buildSpecFoundationCompiler } from '@rattlebell/contract/compilers.fixtures';
+import { buildSpecFoundationCompiler, SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createManifest, loadManifest } from '../lib/project.ts';
@@ -20,7 +20,7 @@ import {
   buildSpecCommandContextFromFetch,
   countTerminalWrites,
 } from '../testing/command-context.ts';
-import { SPEC_PIN, specListedRelease } from '../testing/compiler-release.ts';
+import { specListedRelease } from '../testing/compiler-release.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildSpecRegistryEntry } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
