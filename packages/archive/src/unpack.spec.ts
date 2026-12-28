@@ -84,6 +84,26 @@ const isPathPresent = async (folderPath: string): Promise<boolean> =>
   return fs.stat(folderPath).then(() => true, () => false);
 };
 
+// Windows keeps no more of a mode than whether everybody may write the file.
+const toSystemFileMode = (mode: number): number =>
+{
+  return process.platform === 'win32' ? 0o666 : mode;
+};
+
+// Null for a file that is no symbolic link.
+const loadLinkText = async (filePath: string): Promise<string | null> =>
+{
+  const stats = await fs.lstat(filePath);
+
+  return stats.isSymbolicLink() ? fs.readlink(filePath) : null;
+};
+
+// On Windows a link of an archive becomes a hard link, which holds no text.
+const toSystemLinkText = (targetName: string): string | null =>
+{
+  return process.platform === 'win32' ? null : targetName;
+};
+
 type UnpackRun = {
   result: BellResult<null>;
   archiveFilePath: string;
@@ -170,16 +190,15 @@ describe('unpackArchive', () =>
     expect(await fs.readFile(run.archiveFilePath)).toEqual(bytes);
 
     const filePaths = await listFolderFiles(run.targetFolderPath);
-    expect(filePaths.map((filePath) => path.relative(run.targetFolderPath, filePath)).toSorted()).toEqual(
-      Object.keys(PACKAGE_FILES).toSorted(),
+    expect(filePaths.toSorted()).toEqual(
+      Object.keys(PACKAGE_FILES).map((archivePath) => path.join(run.targetFolderPath, archivePath)).toSorted(),
     );
 
-    for (const filePath of filePaths)
+    for (const [archivePath, content] of Object.entries(PACKAGE_FILES))
     {
-      const relativePath = path.relative(run.targetFolderPath, filePath);
-      expect(relativePath.startsWith('..') || path.isAbsolute(relativePath)).toBe(false);
-      expect(await fs.readFile(filePath, 'utf8')).toBe(PACKAGE_FILES[relativePath]);
-      expect((await fs.stat(filePath)).mode & 0o777).toBe(0o644);
+      const filePath = path.join(run.targetFolderPath, archivePath);
+      expect(await fs.readFile(filePath, 'utf8')).toBe(content);
+      expect((await fs.stat(filePath)).mode & 0o777).toBe(toSystemFileMode(0o644));
     }
   });
 
@@ -331,9 +350,9 @@ describe('unpackArchive', () =>
       expect(run.result).toEqual({ success: true, value: null });
     }
 
-    expect((await fs.stat(path.join(targetFolderPath, 'rattle'))).mode & 0o777).toBe(0o755);
-    expect((await fs.stat(path.join(targetFolderPath, 'VERSION'))).mode & 0o777).toBe(0o644);
-    expect(await fs.readlink(path.join(targetFolderPath, 'std/core.rts'))).toBe('core.rto');
+    expect((await fs.stat(path.join(targetFolderPath, 'rattle'))).mode & 0o777).toBe(toSystemFileMode(0o755));
+    expect((await fs.stat(path.join(targetFolderPath, 'VERSION'))).mode & 0o777).toBe(toSystemFileMode(0o644));
+    expect(await loadLinkText(path.join(targetFolderPath, 'std/core.rts'))).toBe(toSystemLinkText('core.rto'));
     expect(await fs.readFile(path.join(targetFolderPath, 'std/core.rts'), 'utf8')).toBe('the object of core');
     expect(await fs.readFile(path.join(targetFolderPath, 'prove/linux_logic.hashes'), 'utf8')).toBe('hashes');
   });
@@ -350,7 +369,9 @@ describe('unpackArchive', () =>
     });
 
     expect(run.result).toEqual({ success: true, value: null });
-    expect(await fs.readlink(path.join(run.targetFolderPath, 'antt/bin/antt-4'))).toBe('antt');
+    const linkPath = path.join(run.targetFolderPath, 'antt/bin/antt-4');
+    expect(await loadLinkText(linkPath)).toBe(toSystemLinkText('antt'));
+    expect(await fs.readFile(linkPath, 'utf8')).toBe('#!/bin/sh\necho antt\n');
   }, 2000);
 
   // The extraction of tar waits for ever on such a file too, so the walk before it has to refuse the archive.

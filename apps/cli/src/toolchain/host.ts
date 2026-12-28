@@ -122,7 +122,9 @@ export const hostToCompilerRoute = (params: {
       code: 'host-unsupported',
       message:
         `${params.commandText} cannot run the Rattle compiler on this machine, which is ${params.host.platform}/${params.host.arch}.`,
-      fix: `Run \`${params.commandText}\` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.`,
+      fix: params.host.platform === 'win32'
+        ? `Run \`${params.commandText}\` on macOS or on Linux. Linux in WSL2 on this machine may run it too, which nobody has tested yet.`
+        : `Run \`${params.commandText}\` on macOS, on Linux, or on an x86-64 Linux machine with AVX2.`,
     },
   };
 };
@@ -145,6 +147,20 @@ const formatPythonFault = (python: PythonUnusable): string =>
   }
 };
 
+const formatMacHostFix = (platform: string): string =>
+{
+  switch (platform)
+  {
+    case 'darwin':
+      // A Node.js for Intel names its own processor, whatever the one of the Mac is.
+      return 'On a Mac with Apple silicon, run `bell` with a Node.js for arm64. On one with an Intel processor, leave out --target to build for x86-64 Linux in Docker.';
+    case 'win32':
+      return 'Run the command on a Mac with Apple silicon, which nothing else replaces. Without --target it builds for x86-64 Linux, which Linux in WSL2 on this machine may do, but nobody has tested that yet.';
+    default:
+      return 'Leave out --target to build for x86-64 Linux, or run the command on a Mac with Apple silicon.';
+  }
+};
+
 // Null on a machine that runs the compiler of a Mac and what it builds, which nothing but such a Mac does.
 export const findMacHostFault = (host: CompilerHost, commandText: CompilerCommandText): BellError | null =>
 {
@@ -157,10 +173,7 @@ export const findMacHostFault = (host: CompilerHost, commandText: CompilerComman
     code: 'host-unsupported',
     message:
       `${commandText} runs on a Mac with Apple silicon alone, and this machine is ${host.platform}/${host.arch}.`,
-    // A Node.js for Intel names its own processor, whatever the one of the Mac is.
-    fix: host.platform === 'darwin'
-      ? 'On a Mac with Apple silicon, run `bell` with a Node.js for arm64. On one with an Intel processor, leave out --target to build for x86-64 Linux in Docker.'
-      : 'Leave out --target to build for x86-64 Linux, or run the command on a Mac with Apple silicon.',
+    fix: formatMacHostFix(host.platform),
   };
 };
 
@@ -228,6 +241,8 @@ export const findAvx2Fault = (cpuInfoText: string | null, commandText: CompilerC
   };
 };
 
+const PROGRAM_MACHINE_FIX = 'Run the command on x86-64 Linux with AVX2 or on a Mac with Apple silicon.';
+
 // Which published programs this machine runs. bell starts them without a container, so a machine that could run an x86-64
 // one in Docker alone runs none.
 export const findProgramMachine = (host: CompilerHost, cpuInfoText: string | null): ProgramMachine =>
@@ -236,7 +251,11 @@ export const findProgramMachine = (host: CompilerHost, cpuInfoText: string | nul
   {
     return hasAvx2Flag(cpuInfoText)
       ? { kind: 'runs', target: 'x86_64-linux' }
-      : { kind: 'runs-none', reason: 'this machine is x86-64 Linux without AVX2, which published programs need' };
+      : {
+        kind: 'runs-none',
+        reason: 'this machine is x86-64 Linux without AVX2, which published programs need',
+        fixInPlaceOfBuild: null,
+      };
   }
 
   switch (host.platform)
@@ -249,18 +268,28 @@ export const findProgramMachine = (host: CompilerHost, cpuInfoText: string | nul
           // A Node.js for Intel names its own processor, whatever the one of the Mac is.
           reason:
             'this is a Mac with an Intel processor, or one with Apple silicon whose `bell` runs on a Node.js for Intel in place of one for arm64',
+          fixInPlaceOfBuild: null,
         };
     case 'linux':
       return {
         kind: 'runs-none',
         reason: `this machine is Linux on ${host.arch}, and published programs for Linux run on x86-64 alone`,
+        fixInPlaceOfBuild: null,
       };
     case 'win32':
-      return { kind: 'runs-none', reason: 'this machine is Windows, for which there are no published programs' };
+      return {
+        kind: 'runs-none',
+        reason: 'this machine is Windows, for which there are no published programs',
+        // On another processor, Linux in WSL2 runs no published program either.
+        fixInPlaceOfBuild: host.arch === 'x64'
+          ? `${PROGRAM_MACHINE_FIX} Linux in WSL2 on this machine may run it too, which nobody has tested yet.`
+          : PROGRAM_MACHINE_FIX,
+      };
     default:
       return {
         kind: 'runs-none',
         reason: `this machine is ${host.platform}/${host.arch}, for which there are no published programs`,
+        fixInPlaceOfBuild: null,
       };
   }
 };

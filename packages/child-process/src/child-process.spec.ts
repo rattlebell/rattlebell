@@ -21,18 +21,24 @@ type SpecLine = {
   line: string;
 };
 
-const runSpecScript = async (params: {
-  script: string;
+type SpecRunOptions = {
   folderPath: string;
   timeout: ChildProcessTimeout | null;
   childOnlySignals?: NodeJS.Signals[];
   onLine?: (line: SpecLine) => void;
-}): Promise<{ outcome: ChildProcessOutcome; lines: SpecLine[]; }> =>
+};
+
+type SpecRun = {
+  outcome: ChildProcessOutcome;
+  lines: SpecLine[];
+};
+
+const runSpecCommand = async (params: SpecRunOptions & { command: string[]; }): Promise<SpecRun> =>
 {
   const lines: SpecLine[] = [];
 
   const outcome = await runChildProcess({
-    command: ['/bin/sh', '-c', params.script],
+    command: params.command,
     folderPath: params.folderPath,
     env: { PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
     onLine: (stream, line) =>
@@ -45,6 +51,17 @@ const runSpecScript = async (params: {
   });
 
   return { outcome: outcome, lines: lines };
+};
+
+const runSpecScript = (params: SpecRunOptions & { script: string; }): Promise<SpecRun> =>
+{
+  return runSpecCommand({ ...params, command: ['/bin/sh', '-c', params.script] });
+};
+
+// Runs the source with the Node.js of this process, which every system has.
+const runSpecSource = (params: SpecRunOptions & { source: string; }): Promise<SpecRun> =>
+{
+  return runSpecCommand({ ...params, command: [process.execPath, '-e', params.source] });
 };
 
 // A killed process stays a zombie until its parent reaps it, which the init of a container may do a second or more
@@ -167,8 +184,12 @@ describe('runChildProcess', () =>
   {
     const folderPath = await realpath(await createTemporaryFolder());
 
-    const run = await runSpecScript({
-      script: 'pwd; echo one; echo warning >&2; echo two; exit 3',
+    const run = await runSpecSource({
+      source: `console.log(process.cwd());
+console.log('one');
+console.error('warning');
+console.log('two');
+process.exitCode = 3;`,
       folderPath: folderPath,
       timeout: null,
     });
@@ -184,8 +205,8 @@ describe('runChildProcess', () =>
 
   it('passes the env given and no other variable', async () =>
   {
-    const run = await runSpecScript({
-      script: 'echo "${RATTLEBELL_SPEC_VARIABLE:-unset}"',
+    const run = await runSpecSource({
+      source: `console.log(process.env.RATTLEBELL_SPEC_VARIABLE ?? 'unset');`,
       folderPath: await createTemporaryFolder(),
       timeout: null,
     });
@@ -193,6 +214,74 @@ describe('runChildProcess', () =>
     expect(run.lines).toEqual([{ stream: 'stdout', line: 'unset' }]);
   });
 
+  it('answers not-started with the error code for a missing executable', async () =>
+  {
+    const outcome = await runChildProcess({
+      command: ['/nowhere/missing-executable'],
+      folderPath: await createTemporaryFolder(),
+      env: {},
+      onLine: () =>
+      {
+        throw new Error('A child that never started wrote a line.');
+      },
+      timeout: null,
+    });
+
+    expect(outcome).toEqual({ kind: 'not-started', errorCode: 'ENOENT' });
+  });
+
+  it('answers the exit code of a child that ends before its timeout', async () =>
+  {
+    const run = await runSpecSource({
+      source: '',
+      folderPath: await createTemporaryFolder(),
+      timeout: { afterMs: 10_000, graceMs: 10_000 },
+    });
+
+    expect(run.outcome).toEqual({ kind: 'exited', exitCode: 0 });
+  });
+
+  it('ends a child that never ends by itself on the timeout and answers timed-out', async () =>
+  {
+    const startedAt = Date.now();
+
+    const run = await runSpecSource({
+      source: 'setInterval(() => {}, 1000);',
+      folderPath: await createTemporaryFolder(),
+      timeout: { afterMs: 200, graceMs: 10_000 },
+    });
+
+    expect(run.outcome).toEqual({ kind: 'timed-out', exitCode: null });
+    expect(Date.now() - startedAt).toBeLessThan(5000);
+  });
+});
+
+describe.runIf(process.platform === 'win32')('runChildProcess on Windows', () =>
+{
+  it('takes a signal and hands none on, so the child picks its end, and stops listening once it closed', async () =>
+  {
+    const listenerCount = process.listenerCount('SIGINT');
+
+    const run = await runSpecSource({
+      source: `console.log('started');
+setTimeout(() => { process.exitCode = 7; }, 300);`,
+      folderPath: await createTemporaryFolder(),
+      timeout: null,
+      childOnlySignals: ['SIGTERM'],
+      onLine: () =>
+      {
+        process.emit('SIGINT', 'SIGINT');
+        process.emit('SIGTERM', 'SIGTERM');
+      },
+    });
+
+    expect(run.outcome).toEqual({ kind: 'exited', exitCode: 7 });
+    expect(process.listenerCount('SIGINT')).toBe(listenerCount);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('runChildProcess with user ids and process groups', () =>
+{
   it('runs the child as the user given', async () =>
   {
     if (process.getuid === undefined || process.getgid === undefined)
@@ -228,33 +317,6 @@ describe('runChildProcess', () =>
     });
 
     expect(run.outcome).toEqual({ kind: 'killed', signal: 'SIGTERM' });
-  });
-
-  it('answers not-started with the error code for a missing executable', async () =>
-  {
-    const outcome = await runChildProcess({
-      command: ['/nowhere/missing-executable'],
-      folderPath: await createTemporaryFolder(),
-      env: {},
-      onLine: () =>
-      {
-        throw new Error('A child that never started wrote a line.');
-      },
-      timeout: null,
-    });
-
-    expect(outcome).toEqual({ kind: 'not-started', errorCode: 'ENOENT' });
-  });
-
-  it('answers the exit code of a child that ends before its timeout', async () =>
-  {
-    const run = await runSpecScript({
-      script: 'exit 0',
-      folderPath: await createTemporaryFolder(),
-      timeout: { afterMs: 10_000, graceMs: 10_000 },
-    });
-
-    expect(run.outcome).toEqual({ kind: 'exited', exitCode: 0 });
   });
 
   it('sends SIGINT on the timeout and answers timed-out', async () =>

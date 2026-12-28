@@ -109,7 +109,7 @@ Once the registry lists a toolchain [for a Mac](#toolchains-for-a-mac), a column
 
 An installed toolchain lives in `<RATTLEBELL_HOME>/compilers/`, by default `~/.rattlebell/compilers/`, once for every project on the machine that pins it. Below a folder for the compiler stands one folder per archive, named by the SHA-256 of the build archive, and for a toolchain with its proof kit by those of both. So two archives never share a folder.
 
-The folder with the proof kit is a whole release. It shares the files of the build by hard links, so they take no second room. A toolchain with its proof kit takes about 3.3 GB.
+The folder with the proof kit is a whole release. It shares the files of the build by hard links, so they take no second room. A toolchain with its proof kit takes about 3.3 GB. A release holds some files under two names, by symbolic links. On Windows these are hard links, since most users there may make no symbolic link.
 
 A folder appears whole or not at all, and is read-only. An interrupted install leaves a hidden work folder `.unpack-...` beside it. The next install of the same compiler deletes it once the process that left it is gone, or, for a folder another machine or another container left, after 7 days.
 

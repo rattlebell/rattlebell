@@ -87,7 +87,8 @@ The Rattle compiler is a program for x86-64 Linux with AVX2, and the tool that d
 - On x86-64 Linux with AVX2 and a `python3` of version 3.11 or later on the `PATH`, they run directly, with the rights of your user.
 - On x86-64 Linux with AVX2 and without such a Python, they run in Docker, and a line says so. Where Docker does not answer either, the command ends with `host-unsupported` and names both ways.
 - On macOS and on Linux on any other processor, they run in Docker.
-- On x86-64 Linux without AVX2, and on Windows, the command ends with `host-unsupported`. A container shares the processor of the machine, so it brings no AVX2.
+- On x86-64 Linux without AVX2, the command ends with `host-unsupported`. A container shares the processor of the machine, so it brings no AVX2.
+- On Windows, the command ends with `host-unsupported` too. Linux in WSL2 may run it, but nobody has tested that yet. The commands that manage packages need no compiler and work on Windows itself.
 
 On a Mac with Apple silicon, `bell build` and `bell run` can take a compiler for the Mac instead; see [Build natively on a Mac](#build-natively-on-a-mac).
 

@@ -5,14 +5,9 @@ import type { CommandContext } from '../command.ts';
 import type { RunningScript } from '../resolve/running-scripts.ts';
 
 import { listRegistryOptionWords } from '../lib/registry.ts';
-import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { formatRunningScripts, RUNNING_SCRIPTS_VARIABLE } from '../resolve/running-scripts.ts';
 import { createScriptStart, runHostProcess } from './program-start.ts';
-
-const SHELL_PATH = '/bin/sh';
-
-// Of one argument of a process: 128 KiB, of which its closing zero byte takes one.
-const LINUX_ARGUMENT_MAX_BYTES = 128 * 1024 - 1;
+import { buildShellStart, findScriptShell } from './script-shell.ts';
 
 // Every variable of the shell, those of bell included, since a script such as one with `bell publish` needs them.
 const buildScriptEnv = (
@@ -36,23 +31,8 @@ const buildScriptEnv = (
   return env;
 };
 
-// What follows `sh -c`: the command with each argument quoted behind it.
-const buildShellArguments = (command: string, programArguments: string[]): string[] =>
-{
-  const commandLine = [command, ...programArguments.map(quotePosixShellText)].join(' ');
-  // Behind a command that ends in a comment, the shell would run the second line of an argument.
-  const fitsOneLine = !commandLine.includes('\n');
-  const fitsLinuxArgument = Buffer.byteLength(commandLine) <= LINUX_ARGUMENT_MAX_BYTES;
-
-  // Beside the command, the arguments are the ones of the shell, which costs a command that reads or sets `$@` itself
-  // its meaning.
-  return fitsOneLine && fitsLinuxArgument
-    ? [commandLine]
-    : [`${command} "$@"`, SHELL_PATH, ...programArguments];
-};
-
 // Runs the command of a script to its end, on this machine and in the folder of the project.
-export const runScript = (params: {
+export const runScript = async (params: {
   context: CommandContext;
   projectFolderPath: string;
   // The call of bell, such as "bell run dev".
@@ -64,12 +44,35 @@ export const runScript = (params: {
   runningScripts: RunningScript[];
 }): Promise<BellResult<UnboundedProcessEnd>> =>
 {
+  const shell = await findScriptShell({
+    platform: params.context.host.platform,
+    pathVariable: params.context.env['PATH'] ?? '',
+    commandText: params.commandText,
+  });
+
+  if (!shell.success)
+  {
+    return shell;
+  }
+
+  const shellStart = buildShellStart({
+    shell: shell.value,
+    command: params.command,
+    programArguments: params.programArguments,
+    env: buildScriptEnv(params.context, params.runningScripts),
+  });
+
+  if (!shellStart.success)
+  {
+    return shellStart;
+  }
+
   return runHostProcess({
     startProgram: createScriptStart(params.context),
-    command: [SHELL_PATH, '-c', ...buildShellArguments(params.command, params.programArguments)],
+    command: shellStart.value.command,
     folderPath: params.projectFolderPath,
-    env: buildScriptEnv(params.context, params.runningScripts),
+    env: shellStart.value.env,
     refusedFix:
-      `A script runs in ${SHELL_PATH}, which macOS and Linux have and Windows has not. Run \`${params.commandText}\` on one of them.`,
+      `A script runs in ${shell.value.path}, in the folder ${params.projectFolderPath}. Make sure that both are there and that you may use them, then run \`${params.commandText}\` again.`,
   });
 };
