@@ -39,7 +39,7 @@ Each change has one of four outcomes:
 - **Caught**: the proof refuses the changed version. That is the good case.
 - **Survived**: the proof accepts the changed version.
 - **Not compiled**: the compiler rejects the changed version, so it says nothing about the contract.
-- **Undecided**: the proof ended without an answer, such as at the time limit of one try. The output names the cause.
+- **Undecided**: the build or the proof ended without an answer, such as at the time limit of one try or at a bug of the compiler. The output names the cause.
 
 A change the run did not reach counts as untried. A line at the end says what left it out, and which option lets more in.
 
@@ -95,9 +95,9 @@ An argument that matches nothing ends the run with [function-not-found](/docs/er
 
 ## Bound a run
 
-A run over a large project can take hours, so two options bound it:
+On a machine with four CPUs, 35 changes in 6 functions took 2 minutes, 298 changes in 35 functions 11 minutes, and 402 changes in 71 functions 23 minutes. A run over a large project can take hours, so two options bound it:
 
-- `--timeout <seconds>` ends the whole run after this time, by default 600 seconds. The proof of the unchanged project counts into it, and a download of the toolchain does not. What is settled by then stands in the result.
+- `--timeout <seconds>` ends the whole run after this time, by default 1800 seconds. The proof of the unchanged project counts into it, and a download of the toolchain does not. What is settled by then stands in the result.
 - `--max-mutants <count>` tries at most this many changes. It has no default.
 
 Both reach every function where they can: `bell mutate` takes one change of each function first, then a second one of each, and so on.
@@ -138,7 +138,7 @@ Ctrl-C while the compiler still reads the contracts, before there is any change 
 
 ```yaml
 - name: Test the contracts
-  run: bell mutate --fail-on-survivors --timeout 1800 src/codec.rt
+  run: bell mutate --fail-on-survivors --timeout 900 src/codec.rt
 ```
 
 The job fails when a change survives. An equivalent change survives on every run, and no option leaves out a single change. So name the functions or files whose changes are all caught today, and the job says when a contract there grows weaker. Without `--fail-on-survivors`, the step reports and never fails for what it finds.
