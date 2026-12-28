@@ -266,7 +266,7 @@ export const commandCatalogue = {
     allowPositionals: true,
     guide: installingGuide,
     note:
-      'Without a name, every package locked from the registry is listed. It changes nothing: no rattlebell.lock, no package, no link.',
+      'Without a name, every package locked from the registry is listed, and with --direct every direct dependency among them. A name beside --direct has to be one of a direct dependency. It changes nothing: no rattlebell.lock, no package, no link.',
   },
   ls: {
     group: 'packages',

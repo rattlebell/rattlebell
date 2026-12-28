@@ -226,9 +226,7 @@ export const updateGlobalCommand: Command<'update -g', UpdateGlobalResult> = {
         return records;
       }
 
-      const recordsToUpdate = names.value === null
-        ? records
-        : findKeptRecords({ records: records.value, names: names.value, usage: usage });
+      const recordsToUpdate = findKeptRecords({ records: records.value, names: names.value, usage: usage });
 
       if (!recordsToUpdate.success)
       {

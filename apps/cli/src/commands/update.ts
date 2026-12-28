@@ -7,13 +7,13 @@ import { LOCKFILE_FILE_NAME } from '@rattlebell/contract/lockfile';
 import { formatPackageDisplayName, formatPackageDisplayNames } from '@rattlebell/contract/names';
 
 import type { Command } from '../command.ts';
-import type { PackageChange } from '../lib/locked-packages.ts';
+import type { LockedRegistryVersion, PackageChange } from '../lib/locked-packages.ts';
 import type { Block } from '../output/blocks.ts';
 import type { InstallResult } from './install.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
 import { listLockedRegistryVersions, listPackageChanges } from '../lib/locked-packages.ts';
-import { findAbsentPackagesError, parsePackageNameArguments } from '../lib/package-arguments.ts';
+import { parsePackageNameArguments, selectHeldPackages } from '../lib/package-arguments.ts';
 import { loadProject } from '../lib/project.ts';
 import { buildStatusRow } from '../output/blocks.ts';
 import { buildLockfileRow, formatLockfileState, listInstallAttentionBlocks } from '../output/install-report.ts';
@@ -37,23 +37,19 @@ export const parseReleasedNames = (positionals: string[], usage: string): BellRe
 };
 
 // With no names, every package the lockfile locks from the registry; a project without a lockfile resolves afresh.
-export const findReleasedNames = (params: {
+export const findReleasedVersions = (params: {
   names: PackageName[] | null;
   lockfile: LockfileFormat2 | null;
   usage: string;
-}): BellResult<Set<PackageName>> =>
+}): BellResult<LockedRegistryVersion[]> =>
 {
-  const lockedNames = params.lockfile === null
-    ? []
-    : listLockedRegistryVersions(params.lockfile).map((locked) => locked.name);
-
-  if (params.names === null)
-  {
-    return { success: true, value: new Set(lockedNames) };
-  }
-
   if (params.lockfile === null)
   {
+    if (params.names === null)
+    {
+      return { success: true, value: [] };
+    }
+
     return {
       success: false,
       error: {
@@ -66,9 +62,9 @@ export const findReleasedNames = (params: {
     };
   }
 
-  const absentError = findAbsentPackagesError({
+  return selectHeldPackages({
     names: params.names,
-    heldNames: lockedNames,
+    held: listLockedRegistryVersions(params.lockfile),
     usage: params.usage,
     heldText: `the packages ${LOCKFILE_FILE_NAME} locks from the registry`,
     formatMessage: (absentList, lockedList) =>
@@ -76,10 +72,6 @@ export const findReleasedNames = (params: {
       return `${LOCKFILE_FILE_NAME} locks no version of ${absentList} from the registry; the packages it locks from the registry are: ${lockedList}.`;
     },
   });
-
-  return absentError === null
-    ? { success: true, value: new Set(params.names) }
-    : { success: false, error: absentError };
 };
 
 const formatPackageChange = (change: PackageChange): string =>
@@ -125,7 +117,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
       buildDraft: (manifest) => manifest,
       planInstall: async (inputs, resolveInstall) =>
       {
-        const released = findReleasedNames({
+        const released = findReleasedVersions({
           names: names.value,
           lockfile: inputs.lockfile,
           usage: commandCatalogue.update.usage,
@@ -136,7 +128,7 @@ export const updateCommand: Command<'update', UpdateResult> = {
           return released;
         }
 
-        return resolveInstall(released.value);
+        return resolveInstall(new Set(released.value.map((locked) => locked.name)));
       },
     });
 

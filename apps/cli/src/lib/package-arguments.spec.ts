@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { BellError } from '@rattlebell/contract/errors';
+import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
@@ -8,13 +8,13 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import {
-  findAbsentPackagesError,
   formatPackageCall,
   parseDependencyArguments,
   parsePackageArgument,
   parsePackageNameArgument,
   parsePackageNameArguments,
   parsePackageVersionArgument,
+  selectHeldPackages,
 } from './package-arguments.ts';
 
 const USAGE = 'bell add <name>[@<range>]...';
@@ -126,43 +126,65 @@ describe('parsePackageNameArguments', () =>
   });
 });
 
-describe('findAbsentPackagesError', () =>
+describe('selectHeldPackages', () =>
 {
-  const JSON_NAME = packageNameSchema.parse('json');
-  const HTTP_NAME = packageNameSchema.parse('acme__http');
-  const SERDE_NAME = packageNameSchema.parse('serde');
+  type SpecHeldPackage = {
+    name: PackageName;
+    version: string;
+  };
 
-  const findError = (names: PackageName[], heldNames: PackageName[]): BellError | null =>
+  const heldJson: SpecHeldPackage = { name: packageNameSchema.parse('json'), version: '1.0.0' };
+  const heldHttp: SpecHeldPackage = { name: packageNameSchema.parse('acme__http'), version: '2.0.0' };
+  const heldSerde: SpecHeldPackage = { name: packageNameSchema.parse('serde'), version: '3.0.0' };
+
+  const selectPackages = (names: PackageName[] | null, held: SpecHeldPackage[]): BellResult<SpecHeldPackage[]> =>
   {
-    return findAbsentPackagesError({
+    return selectHeldPackages({
       names: names,
-      heldNames: heldNames,
+      held: held,
       usage: 'bell remove <name>...',
       heldText: 'the dependencies',
       formatMessage: (absentList, heldList) => `No dependency ${absentList}; there are: ${heldList}.`,
     });
   };
 
-  it('answers null when every name is held', () =>
+  it.each([
+    { held: [heldSerde, heldHttp, heldJson] },
+    { held: [] },
+  ])('answers all of $held.length held packages as they stand when the call names none', (testCase) =>
   {
-    expect(findError([JSON_NAME], [HTTP_NAME, JSON_NAME])).toBeNull();
+    expect(selectPackages(null, testCase.held)).toEqual({ success: true, value: testCase.held });
+  });
+
+  it('answers the named packages alone, in the order of the names', () =>
+  {
+    expect(selectPackages([heldJson.name, heldHttp.name], [heldHttp, heldSerde, heldJson])).toEqual({
+      success: true,
+      value: [heldJson, heldHttp],
+    });
   });
 
   it('names the absent ones alone, and the held ones in the message and the fix', () =>
   {
-    expect(findError([JSON_NAME, HTTP_NAME, SERDE_NAME], [HTTP_NAME])).toEqual({
-      code: 'not-found',
-      message: 'No dependency json, serde; there are: @acme/http.',
-      fix: 'Run `bell remove <name>...` again with only names of the dependencies: @acme/http.',
+    expect(selectPackages([heldJson.name, heldHttp.name, heldSerde.name], [heldHttp])).toEqual({
+      success: false,
+      error: {
+        code: 'not-found',
+        message: 'No dependency json, serde; there are: @acme/http.',
+        fix: 'Run `bell remove <name>...` again with only names of the dependencies: @acme/http.',
+      },
     });
   });
 
   it('says none where nothing is held', () =>
   {
-    expect(findError([HTTP_NAME], [])).toEqual({
-      code: 'not-found',
-      message: 'No dependency @acme/http; there are: none.',
-      fix: 'Run `bell remove <name>...` again with only names of the dependencies: none.',
+    expect(selectPackages([heldHttp.name], [])).toEqual({
+      success: false,
+      error: {
+        code: 'not-found',
+        message: 'No dependency @acme/http; there are: none.',
+        fix: 'Run `bell remove <name>...` again with only names of the dependencies: none.',
+      },
     });
   });
 });

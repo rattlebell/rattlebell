@@ -16,6 +16,7 @@ import { findNewestResolvableVersion } from '@rattlebell/contract/package-docume
 import { compareVersions, isVersionSatisfying } from '@rattlebell/contract/versions';
 
 import type { Command } from '../command.ts';
+import type { LockedRegistryVersion } from '../lib/locked-packages.ts';
 import type { RichText } from '../output/blocks.ts';
 import type { LoadDocument, PassedOverPackage } from '../resolve/resolve.ts';
 import type {
@@ -26,7 +27,7 @@ import type {
 } from '../resolve/version-refusals.ts';
 
 import { findRegistryVersion, listLockedRegistryVersions } from '../lib/locked-packages.ts';
-import { findAbsentPackagesError } from '../lib/package-arguments.ts';
+import { selectHeldPackages } from '../lib/package-arguments.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadLocalPackages } from '../lib/project.ts';
 import { buildNext, buildStatus } from '../output/blocks.ts';
@@ -39,7 +40,7 @@ import {
 } from '../resolve/version-refusals.ts';
 import { buildRunDocumentLoader, planResolvedInstall } from './install.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
-import { findReleasedNames, parseReleasedNames } from './update.ts';
+import { findReleasedVersions, parseReleasedNames } from './update.ts';
 
 type OutdatedPackage = {
   name: PackageName;
@@ -95,45 +96,30 @@ const findNewestCombinationRefusal = (params: {
   return refused !== undefined && isCombinationRefusal(refused.reason) ? refused.reason : null;
 };
 
-// The names --direct lists: the direct dependencies among the packages the lockfile locks from the registry, or those of
-// them a call names. An indirect name is refused, since a list without it would read as if it were on its newest version.
-const findListedDirectNames = (params: {
+// An indirect name is refused, since a list without it would read as if it were on its newest version.
+const findLockedDirectVersions = (params: {
   // null when the call names no package.
   names: PackageName[] | null;
   lockfile: LockfileFormat2;
   directNames: Set<PackageName>;
-}): BellResult<PackageName[]> =>
+}): BellResult<LockedRegistryVersion[]> =>
 {
-  const lockedDirectNames = listLockedRegistryVersions(params.lockfile)
-    .map((locked) => locked.name)
-    .filter((name) => params.directNames.has(name));
-
-  if (params.names === null)
-  {
-    return { success: true, value: lockedDirectNames };
-  }
-
-  const indirectError = findAbsentPackagesError({
+  return selectHeldPackages({
     names: params.names,
-    heldNames: lockedDirectNames,
+    held: listLockedRegistryVersions(params.lockfile).filter((locked) => params.directNames.has(locked.name)),
     usage: commandCatalogue.outdated.usage,
     heldText: `the direct dependencies ${LOCKFILE_FILE_NAME} locks from the registry`,
-    formatMessage: (indirectList, directList) =>
+    formatMessage: (absentList, directList) =>
     {
-      return `${MANIFEST_FILE_NAME} lists no dependency ${indirectList}, and --direct lists direct dependencies alone; those ${LOCKFILE_FILE_NAME} locks from the registry are: ${directList}.`;
+      return `${LOCKFILE_FILE_NAME} locks no direct dependency ${absentList} from the registry; the direct dependencies it locks from the registry are: ${directList}.`;
     },
   });
-
-  return indirectError === null
-    ? { success: true, value: params.names }
-    : { success: false, error: indirectError };
 };
 
 const findOutdatedPackage = async (params: {
-  name: PackageName;
+  locked: LockedRegistryVersion;
   directNames: Set<PackageName>;
   manifest: ProjectManifest;
-  locked: LockfileFormat2;
   // As bell update would write it; its compiler judges the newest version.
   planned: LockfileFormat2;
   passedOver: PassedOverPackage[];
@@ -141,16 +127,7 @@ const findOutdatedPackage = async (params: {
   now: Date;
 }): Promise<BellResult<OutdatedPackage | null>> =>
 {
-  const lockedVersion = findRegistryVersion(findOwnEntry(params.locked.packages, params.name));
-
-  if (lockedVersion === null)
-  {
-    throw new Error(
-      `findReleasedNames released ${params.name}, which rattlebell.lock does not lock from the registry.`,
-    );
-  }
-
-  const plannedEntry = findOwnEntry(params.planned.packages, params.name);
+  const plannedEntry = findOwnEntry(params.planned.packages, params.locked.name);
 
   // The project now takes the package from a path, so no version of the registry is newer for it.
   if (plannedEntry?.source === 'path')
@@ -158,7 +135,7 @@ const findOutdatedPackage = async (params: {
     return { success: true, value: null };
   }
 
-  const document = await params.loadDocument(params.name);
+  const document = await params.loadDocument(params.locked.name);
 
   if (!document.success)
   {
@@ -168,7 +145,7 @@ const findOutdatedPackage = async (params: {
   const newest = findNewestResolvableVersion(document.value.versions);
 
   // A lock above the newest version is a yanked or unpublished one, which bell update moves away from as well.
-  if (newest === null || compareVersions(newest.version, lockedVersion) === 0)
+  if (newest === null || compareVersions(newest.version, params.locked.version) === 0)
   {
     return { success: true, value: null };
   }
@@ -176,10 +153,10 @@ const findOutdatedPackage = async (params: {
   const releaseAgeWait = findReleaseAgeWait({
     settings: params.manifest,
     now: params.now,
-    name: params.name,
+    name: params.locked.name,
     publishedAt: newest.publishedAt,
   });
-  const override = findOwnEntry(params.manifest.overrides, params.name);
+  const override = findOwnEntry(params.manifest.overrides, params.locked.name);
   const outsideOverride = override !== null && !isVersionSatisfying(newest.version, override) ? override : null;
   const compiler = params.planned.toolchain?.compiler ?? null;
   const platformRefusal = findPlatformRefusal(newest, compiler);
@@ -187,9 +164,9 @@ const findOutdatedPackage = async (params: {
   return {
     success: true,
     value: {
-      name: params.name,
-      isDirect: params.directNames.has(params.name),
-      lockedVersion: lockedVersion,
+      name: params.locked.name,
+      isDirect: params.directNames.has(params.locked.name),
+      lockedVersion: params.locked.version,
       updateVersion: findRegistryVersion(plannedEntry),
       newestVersion: newest.version,
       newestComesOfAgeAt: releaseAgeWait?.comesOfAgeAt ?? null,
@@ -198,7 +175,7 @@ const findOutdatedPackage = async (params: {
       newestPlatformCheckState: platformRefusal?.state ?? 'accepted',
       newestPlatformRefusal: platformRefusal,
       newestCombinationRefusal: findNewestCombinationRefusal({
-        name: params.name,
+        name: params.locked.name,
         manifest: params.manifest,
         compiler: compiler,
         newest: newest,
@@ -276,22 +253,25 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
     }
 
     const { project, lockfile } = files.value;
-    const released = findReleasedNames({ names: names.value, lockfile: lockfile, usage: usage });
+    const directNames = new Set(listPackageNames(getDirectDependencies(project.manifest)));
+    const direct = input.options.direct
+      ? findLockedDirectVersions({ names: names.value, lockfile: lockfile, directNames: directNames })
+      : null;
+
+    // This refusal comes first, since the one of findReleasedVersions lists indirect packages, which --direct refuses.
+    if (direct !== null && !direct.success)
+    {
+      return direct;
+    }
+
+    const released = findReleasedVersions({ names: names.value, lockfile: lockfile, usage: usage });
 
     if (!released.success)
     {
       return released;
     }
 
-    const directNames = new Set(listPackageNames(getDirectDependencies(project.manifest)));
-    const listed: BellResult<Iterable<PackageName>> = input.options.direct
-      ? findListedDirectNames({ names: names.value, lockfile: lockfile, directNames: directNames })
-      : released;
-
-    if (!listed.success)
-    {
-      return listed;
-    }
+    const listed = direct ?? released;
 
     const locals = await loadLocalPackages(project);
 
@@ -310,7 +290,7 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       manifest: project.manifest,
       lockfile: lockfile,
       locals: locals.value,
-      released: released.value,
+      released: new Set(released.value.map((locked) => locked.name)),
     });
 
     if (!plan.success)
@@ -318,13 +298,12 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       return plan;
     }
 
-    const found = await Promise.all([...listed.value].map((name) =>
+    const found = await Promise.all(listed.value.map((locked) =>
     {
       return findOutdatedPackage({
-        name: name,
+        locked: locked,
         directNames: directNames,
         manifest: project.manifest,
-        locked: lockfile,
         planned: plan.value.lockfile,
         passedOver: plan.value.passedOver,
         loadDocument: loadDocument,

@@ -193,29 +193,42 @@ export const parsePackageNameArguments = (positionals: string[], usage: string):
   });
 };
 
-// The refusal of the names a command does not work on; null when it holds all of them.
-export const findAbsentPackagesError = (params: {
-  names: PackageName[];
-  heldNames: PackageName[];
+// The held packages a call names, in the order of its names, or the refusal of the names outside them.
+export const selectHeldPackages = <THeld extends { name: PackageName; }>(params: {
+  // null when the call names no package, which selects every held one.
+  names: PackageName[] | null;
+  held: THeld[];
   usage: string;
-  // What the held names are, such as "kept packages".
+  // What the held packages are, such as "kept packages".
   heldText: string;
   formatMessage: (absentList: string, heldList: string) => string;
-}): BellError | null =>
+}): BellResult<THeld[]> =>
 {
-  const absentNames = params.names.filter((name) => !params.heldNames.includes(name));
+  if (params.names === null)
+  {
+    return { success: true, value: params.held };
+  }
+
+  const heldNames = params.held.map((heldPackage) => heldPackage.name);
+  const absentNames = params.names.filter((name) => !heldNames.includes(name));
 
   if (absentNames.length === 0)
   {
-    return null;
+    return {
+      success: true,
+      value: params.names.flatMap((name) => params.held.filter((heldPackage) => heldPackage.name === name)),
+    };
   }
 
-  const heldList = params.heldNames.length === 0 ? 'none' : formatPackageDisplayNames(params.heldNames);
+  const heldList = heldNames.length === 0 ? 'none' : formatPackageDisplayNames(heldNames);
 
   return {
-    code: 'not-found',
-    message: params.formatMessage(formatPackageDisplayNames(absentNames), heldList),
-    fix: `Run \`${params.usage}\` again with only names of ${params.heldText}: ${heldList}.`,
+    success: false,
+    error: {
+      code: 'not-found',
+      message: params.formatMessage(formatPackageDisplayNames(absentNames), heldList),
+      fix: `Run \`${params.usage}\` again with only names of ${params.heldText}: ${heldList}.`,
+    },
   };
 };
 
