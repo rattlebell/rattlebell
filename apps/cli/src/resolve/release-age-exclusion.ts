@@ -2,12 +2,7 @@ import type { DependencyListName, ProjectManifest } from '@rattlebell/contract/m
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
-import {
-  dependencyListNames,
-  findDependencyList,
-  getDirectDependencies,
-  MANIFEST_FILE_NAME,
-} from '@rattlebell/contract/manifest';
+import { dependencyListNames, findDependencyList, getDirectDependencies } from '@rattlebell/contract/manifest';
 import { findOwnEntry, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { buildCaretRange, isVersionSatisfying } from '@rattlebell/contract/versions';
 
@@ -32,6 +27,8 @@ export type ReleaseAgeExclusion = {
   // The calls of bell add --allow-young that together take them and write the entries, one per list of the manifest;
   // empty where no such calls take all of them.
   addCommands: string[];
+  // The calls that take them once a person wrote the entries by hand.
+  commandsAfterEntries: string[];
 };
 
 type ListedPackage = AddedPackage & {
@@ -83,18 +80,17 @@ const findListedPackage = (manifest: ProjectManifest, excludable: ExcludableVers
   };
 };
 
-// bell add --allow-young moves a package off its lock only where the package needs an entry that still lacks. So one
-// call has to name packages that each need one, and of several calls none may write the entry another one stands on.
+// bell add --allow-young moves a package off its lock only where the package needs a young version, its own or one below
+// it. The call of one list can leave out the young one below that the call of another list takes, so of several calls
+// each may name only packages that are too young themselves.
 const isEachPackageReleased = (packages: ListedPackage[], hold: ReleaseAgeHold): boolean =>
 {
-  if (new Set(packages.map(({ list }) => list)).size <= 1)
-  {
-    return packages.every(({ name }) => hold.namesNeedingExclusion.has(name));
-  }
+  const isOneCall = new Set(packages.map(({ list }) => list)).size <= 1;
+  const releasedNames = isOneCall
+    ? hold.namesNeedingYoungVersion
+    : new Set(hold.youngVersions.map((young) => young.name));
 
-  const entries: string[] = buildReleaseAgeExclusions(hold.youngVersions.map((young) => young.name));
-
-  return packages.every(({ name }) => entries.includes(name));
+  return packages.every(({ name }) => releasedNames.has(name));
 };
 
 const listAddCommands = (params: {
@@ -105,16 +101,41 @@ const listAddCommands = (params: {
 {
   return dependencyListNames.flatMap((list) =>
   {
-    const [first, ...further] = params.packages.filter((listed) => listed.list === list);
+    const packages = params.packages.filter((listed) => listed.list === list);
 
-    return first === undefined
+    return packages.length === 0
       ? []
       : [formatAddCommand({
-        options: { 'allow-young': true, 'registry': params.registry },
-        packages: [first, ...further],
+        options: { 'allow-young': true },
+        registry: params.registry,
+        packages: packages,
         list: list,
       })];
   });
+};
+
+const listCommandsAfterEntries = (versions: ExcludableVersion[], registry: string | null): string[] =>
+{
+  const addCommands = versions.flatMap(({ name, version, outgrownList }) =>
+  {
+    return outgrownList === null
+      ? []
+      : [formatAddCommand({
+        options: {},
+        registry: registry,
+        packages: [{ name: name, range: buildCaretRange(version) }],
+        list: outgrownList,
+      })];
+  });
+  const updateNames = versions.filter(({ outgrownList }) => outgrownList === null)
+    .map(({ name }) => name);
+
+  if (updateNames.length === 0)
+  {
+    return addCommands;
+  }
+
+  return [...addCommands, formatUpdateCommand(updateNames.length > NAMED_VERSION_MAX_COUNT ? [] : updateNames)];
 };
 
 export const buildReleaseAgeExclusion = (params: {
@@ -136,30 +157,8 @@ export const buildReleaseAgeExclusion = (params: {
     versions: versions,
     entries: buildReleaseAgeExclusions(params.hold.youngVersions.map((young) => young.name)),
     addCommands: isTakenByCalls ? listAddCommands({ packages: packages, registry: params.registry }) : [],
+    commandsAfterEntries: listCommandsAfterEntries(versions, params.registry),
   };
-};
-
-const listCommands = (versions: ExcludableVersion[]): string[] =>
-{
-  const addCommands = versions.flatMap(({ name, version, outgrownList }) =>
-  {
-    return outgrownList === null
-      ? []
-      : [formatAddCommand({
-        options: {},
-        packages: [{ name: name, range: buildCaretRange(version) }],
-        list: outgrownList,
-      })];
-  });
-  const updateNames = versions.filter(({ outgrownList }) => outgrownList === null)
-    .map(({ name }) => name);
-
-  if (updateNames.length === 0)
-  {
-    return addCommands;
-  }
-
-  return [...addCommands, formatUpdateCommand(updateNames.length > NAMED_VERSION_MAX_COUNT ? [] : updateNames)];
 };
 
 const formatCommands = (commands: string[]): string =>
@@ -180,9 +179,7 @@ export const formatReleaseAgeExclusion = (exclusion: ReleaseAgeExclusion): strin
     return `To take ${versionsText} now, run ${formatCommands(exclusion.addCommands)}.`;
   }
 
-  return `To take ${versionsText} now, add ${
-    formatReleaseAgeExclusions(exclusion.entries)
-  } to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME}, then run ${
-    formatCommands(listCommands(exclusion.versions))
+  return `To take ${versionsText} now, add ${formatReleaseAgeExclusions(exclusion.entries)}, then run ${
+    formatCommands(exclusion.commandsAfterEntries)
   }.`;
 };

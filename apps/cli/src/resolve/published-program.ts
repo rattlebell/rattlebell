@@ -58,7 +58,7 @@ export const getSupplyTarget = (supply: ProgramSupply): CompilerTarget =>
 };
 
 // How `bell x` still runs a program on this machine where another call, or the same one for another target, cannot.
-export type OtherWay = {
+type OtherWay = {
   kind: ProgramSupply['kind'];
   // A sentence that starts with the call.
   text: string;
@@ -79,7 +79,7 @@ export type ReadyProgram = {
 
 type WithheldProgram = Extract<ListedProgram, { state: 'withheld'; }>;
 
-const buildNoProgramError = (resolved: ResolvedPackage): BellError =>
+const buildNoProgramError = (resolved: ResolvedPackage, registry: string | null): BellError =>
 {
   // The parse of the document leaves out a program whose target or state this bell does not know.
   if (resolved.programSet !== null)
@@ -93,6 +93,7 @@ const buildNoProgramError = (resolved: ResolvedPackage): BellError =>
 
   const addCommand = formatAddCommand({
     options: { 'allow-young': resolved.youngVersions.length > 0 },
+    registry: registry,
     packages: [{ name: resolved.name, range: null }],
     list: 'dependencies',
   });
@@ -110,13 +111,17 @@ const buildNoProgramError = (resolved: ResolvedPackage): BellError =>
 };
 
 // Each name once, the withheld programs too.
-export const listPublishedProgramNames = (resolved: ResolvedPackage): BellResult<ProgramNamesToChooseFrom> =>
+export const listPublishedProgramNames = (params: {
+  resolved: ResolvedPackage;
+  // The value of --registry a suggested bell add needs, null for none.
+  registry: string | null;
+}): BellResult<ProgramNamesToChooseFrom> =>
 {
-  const names = new Set(resolved.programSet?.programs.map((program) => program.name));
+  const names = new Set(params.resolved.programSet?.programs.map((program) => program.name));
   const [firstName, ...otherNames] = names;
 
   return firstName === undefined
-    ? { success: false, error: buildNoProgramError(resolved) }
+    ? { success: false, error: buildNoProgramError(params.resolved, params.registry) }
     : { success: true, value: [firstName, ...otherNames] };
 };
 
@@ -144,9 +149,11 @@ export const choosePublishedProgram = (params: {
   wantedName: string | null;
   // The call of the command that names the program, at the version its caller named.
   formatCall: (programName: ProgramName) => string;
+  // The value of --registry a suggested bell add needs, null for none.
+  registry: string | null;
 }): BellResult<ProgramName> =>
 {
-  const programNames = listPublishedProgramNames(params.resolved);
+  const programNames = listPublishedProgramNames(params);
 
   if (!programNames.success)
   {

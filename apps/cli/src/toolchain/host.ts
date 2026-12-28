@@ -64,6 +64,8 @@ type ProgramRouteContainer = {
 // Python, runs in a container.
 export type ProgramRoute = ProgramRouteNative | ProgramRouteContainer;
 
+export type ProgramRouteKind = ProgramRoute['kind'];
+
 // They run the Rattle compiler on a Mac alone.
 type PublishedProgramCommandText = 'bell x' | 'bell add -g' | 'bell update -g';
 

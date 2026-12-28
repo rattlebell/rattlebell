@@ -546,6 +546,7 @@ warning  Could not check 2 packages for a yank or the platform checks
         versions: [{ name: toSpecName('acme__file_path'), version: toSpecVersion('1.2.4'), outgrownList: null }],
         entries: ['acme__*'],
         addCommands: [],
+        commandsAfterEntries: ['bell update @acme/file_path'],
       },
     });
 

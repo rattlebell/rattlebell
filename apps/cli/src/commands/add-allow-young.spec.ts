@@ -30,6 +30,7 @@ import {
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import { buildFinishedDetail, FILE_PATH_VERSION, runFailedProofAdd } from '../testing/failed-proof-adds.ts';
 import { buildSpecAcceptedCheck, buildSpecAgedPackageDocument } from '../testing/package-documents.ts';
+import { runSpecAdd } from '../testing/project-adds.ts';
 import { addCommand } from './add.ts';
 import { installCommand } from './install.ts';
 import { updateCommand } from './update.ts';
@@ -44,17 +45,12 @@ const runAdd = (
   options: { allowsYoung?: boolean; isUnsafe?: boolean; } = {},
 ): Promise<BellResult<AddResult>> =>
 {
-  return addCommand.run(
-    {
-      options: {
-        'allow-young': options.allowsYoung ?? true,
-        'unsafe': options.isUnsafe ?? false,
-        'allow-failed-proof': false,
-      },
-      positionals: positionals,
-    },
-    buildSpecCommandContext(),
-  );
+  return runSpecAdd({
+    context: buildSpecCommandContext(),
+    positionals: positionals,
+    allowsYoung: options.allowsYoung ?? true,
+    isUnsafe: options.isUnsafe ?? false,
+  });
 };
 
 // Runs a call bell suggested as a shell would, for arguments no shell needs quoted.
@@ -235,6 +231,18 @@ describe('addCommand with --allow-young', () =>
     expect(listLockedVersions()).toEqual({ json: '1.1.0', yaml: '1.0.0' });
   });
 
+  it('moves a named package off its lock to a young version its entry admits already', async () =>
+  {
+    publishWithYoung('json');
+    specWorld.manifest = { ...buildSpecManifest({ json: '^1.0.0' }), minimumReleaseAgeExclude: [toSpecName('json')] };
+    specWorld.lockfile = buildSpecLockfile({ json: buildLockedRegistryPackage('json', '1.0.0') });
+
+    const added = getSpecValue(await runAdd(['json']));
+
+    expect(added.addedReleaseAgeExclusions).toEqual([]);
+    expect(listLockedVersions()).toEqual({ json: '1.1.0' });
+  });
+
   it('leaves nothing to an install without the option', async () =>
   {
     publishTls(YOUNG_HOURS_AGO);
@@ -261,20 +269,20 @@ describe('addCommand with --allow-young', () =>
       title: 'refused',
       newest: { platform: 'refused' },
       code: 'version-not-accepted',
-      text: 'bell add --allow-young json@1.0.0 --allow-failed-proof.',
+      text: 'bell add --allow-young --registry https://r.test json@1.0.0 --allow-failed-proof.',
     },
     {
       title: 'pending',
       newest: { platform: 'pending' },
       code: 'version-not-accepted',
-      text: 'bell add --allow-young json --unsafe.',
+      text: 'bell add --allow-young --registry https://r.test json --unsafe.',
     },
     {
       title: 'refused, also beside --unsafe,',
       newest: { platform: 'refused' },
       isUnsafe: true,
       code: 'version-not-accepted',
-      text: 'bell add --allow-young json@1.0.0 --allow-failed-proof.',
+      text: 'bell add --allow-young --registry https://r.test json@1.0.0 --allow-failed-proof.',
     },
   ])('leaves out a young version that is $title and names no wait', async ({ newest, isUnsafe, code, text }) =>
   {
@@ -295,7 +303,7 @@ describe('addCommand with --allow-young', () =>
 
     const error = getSpecError(await runAdd(['http']));
 
-    expect(error.message).toContain('bell add --allow-young http --unsafe.');
+    expect(error.message).toContain('bell add --allow-young --registry https://r.test http --unsafe.');
   });
 
   it('takes a young version whose check still runs with --unsafe, and writes its entry', async () =>
@@ -397,6 +405,18 @@ describe('addCommand without --allow-young', () =>
       locked: { json: '1.1.0', yaml: '1.1.0' },
     },
     {
+      title: 'of two lists that share the entry of their scope',
+      setUp: () =>
+      {
+        publishTls(YOUNG_HOURS_AGO);
+        specWorld.manifest = buildSpecManifest(
+          { acme__tls: '^1.0.0' },
+          { unsafeDependencies: { acme__bytes: '^1.0.0' } },
+        );
+      },
+      locked: { acme__bytes: '1.1.0', acme__tls: '1.1.0' },
+    },
+    {
       title: 'below a package that is old enough itself',
       setUp: () =>
       {
@@ -446,6 +466,39 @@ describe('addCommand without --allow-young', () =>
     expect(listLockedVersions()).toEqual(locked);
   });
 
+  // The young zip 1.1.0 admits http 1.1.0, which is old enough and takes any json.
+  it('suggests no calls where the one of a list moves its old enough package only beside the other list', async () =>
+  {
+    const httpFields = {
+      dependencies: { json: '^1.0.0' },
+      platform: [buildSpecAcceptedCheck([{ json: '1.0.0' }, { json: '1.1.0' }])],
+    };
+
+    publishWithYoung('json');
+    publishAged('http', [{ version: '1.0.0', ...httpFields }, { version: '1.1.0', ...httpFields }]);
+    publishAged('zip', [
+      { version: '1.0.0', dependencies: { http: '~1.0.0' }, platform: [buildSpecAcceptedCheck([{ http: '1.0.0' }])] },
+      { version: '1.1.0', hoursAgo: YOUNG_HOURS_AGO, dependencies: { http: '^1.0.0' } },
+    ]);
+    specWorld.manifest = buildSpecManifest(
+      { http: '^1.0.0' },
+      { unsafeDependencies: { json: '^1.0.0', zip: '^1.0.0' } },
+    );
+
+    const installed = getSpecValue(
+      await installCommand.run(
+        { options: { 'frozen-lockfile': null }, positionals: [] },
+        buildSpecCommandContext(),
+      ),
+    );
+
+    expect(installed.releaseAgeExclusion?.versions.map(({ name }) => name)).toEqual(['http', 'json', 'zip']);
+    expect(installed.releaseAgeExclusion?.addCommands).toEqual([]);
+    getSpecValue(await runAdd(['http']));
+    getSpecValue(await runAdd(['json', 'zip'], { isUnsafe: true }));
+    expect(listLockedVersions()).toEqual({ http: '1.0.0', json: '1.1.0', zip: '1.1.0' });
+  });
+
   it('suggests a call with a new range for a young version the range it settled keeps out', async () =>
   {
     publishAged('json', [{ version: '0.1.0' }, { version: '0.2.0', hoursAgo: YOUNG_HOURS_AGO }]);
@@ -481,6 +534,7 @@ describe('addCommand without --allow-young', () =>
       versions: [{ name: 'json', version: '1.1.0', outgrownList: null }],
       entries: ['http'],
       addCommands: [],
+      commandsAfterEntries: ['bell update json'],
     });
   });
 });
@@ -541,12 +595,17 @@ describe('addCommand with --allow-failed-proof and a young version', () =>
   {
     const { added } = await runFailedProofAdd({ ...run, allowsYoung: true });
 
-    expect(getSpecError(added).fix).toContain(`\`bell add --allow-young ${FILE_PATH_VERSION} --allow-failed-proof\``);
+    expect(getSpecError(added).fix).toContain(
+      `\`bell add --allow-young --registry https://r.test ${FILE_PATH_VERSION} --allow-failed-proof\``,
+    );
   });
 
   it.each<{ platform: SpecPlatform; command: string; }>([
-    { platform: 'accepted', command: '`bell add --allow-young @acme/file_path@1.4.0`' },
-    { platform: 'pending', command: '`bell add --allow-young @acme/file_path@1.4.0 --unsafe`' },
+    { platform: 'accepted', command: '`bell add --allow-young --registry https://r.test @acme/file_path@1.4.0`' },
+    {
+      platform: 'pending',
+      command: '`bell add --allow-young --registry https://r.test @acme/file_path@1.4.0 --unsafe`',
+    },
   ])('keeps --allow-young in the call for a version that is $platform', async ({ platform, command }) =>
   {
     specWorld.documents = [];

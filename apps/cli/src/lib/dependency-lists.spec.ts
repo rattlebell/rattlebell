@@ -28,6 +28,7 @@ describe('formatAddCommand', () =>
   {
     expect(formatAddCommand({
       options: {},
+      registry: null,
       packages: [{
         name: packageNameSchema.parse(example.name),
         range: example.range === null ? null : rangeSchema.parse(example.range),
@@ -39,7 +40,8 @@ describe('formatAddCommand', () =>
   it('writes the options before the packages and the flag of the list behind them', () =>
   {
     expect(formatAddCommand({
-      options: { 'allow-young': true, 'registry': 'https://registry.example.com' },
+      options: { 'allow-young': true },
+      registry: 'https://registry.example.com',
       packages: [
         { name: packageNameSchema.parse('json'), range: rangeSchema.parse('^1.3.0') },
         { name: packageNameSchema.parse('acme__http'), range: null },

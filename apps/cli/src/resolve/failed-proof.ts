@@ -23,12 +23,17 @@ import {
 
 type RefusedAnswer = Extract<ListedCheckAnswer, { state: 'refused'; }>;
 
-// The options are those of the call without its --allow-failed-proof.
-export const formatAllowFailedProofCommand = (argument: PackageVersionArgument, options: CallOptions): string =>
+export const formatAllowFailedProofCommand = (params: {
+  argument: PackageVersionArgument;
+  // Those of the call without its --allow-failed-proof.
+  options: CallOptions;
+  registry: string | null;
+}): string =>
 {
   return formatAddCommand({
-    options: options,
-    packages: [{ name: argument.name, range: argument.version }],
+    options: params.options,
+    registry: params.registry,
+    packages: [{ name: params.argument.name, range: params.argument.version }],
     list: 'failedProofDependencies',
   });
 };
@@ -36,16 +41,22 @@ export const formatAllowFailedProofCommand = (argument: PackageVersionArgument, 
 const buildNotRefusedError = (params: {
   argument: PackageVersionArgument;
   options: CallOptions;
+  registry: string | null;
   // null stands for a version the platform accepted.
   platformRefusal: VersionRefusalNotAccepted | null;
 }): BellError =>
 {
   const versionText = formatPackageVersionDisplayName(params.argument.name, params.argument.version);
-  const packages: [AddedPackage] = [{ name: params.argument.name, range: params.argument.version }];
+  const packages: AddedPackage[] = [{ name: params.argument.name, range: params.argument.version }];
 
   if (params.platformRefusal === null)
   {
-    const command = formatAddCommand({ options: params.options, packages: packages, list: 'dependencies' });
+    const command = formatAddCommand({
+      options: params.options,
+      registry: params.registry,
+      packages: packages,
+      list: 'dependencies',
+    });
 
     return {
       code: 'invalid-request',
@@ -56,6 +67,7 @@ const buildNotRefusedError = (params: {
 
   const unsafeCommand = formatAddCommand({
     options: params.options,
+    registry: params.registry,
     packages: packages,
     list: 'unsafeDependencies',
   });
@@ -74,6 +86,8 @@ const buildNotRefusedError = (params: {
 export const findRefusedCheck = (params: {
   argument: PackageVersionArgument;
   options: CallOptions;
+  // The value of --registry the named command needs, null for none.
+  registry: string | null;
   document: PackageDocument;
   // null when the project pins no compiler.
   compiler: CompilerIdentity | null;
@@ -106,6 +120,7 @@ export const findRefusedCheck = (params: {
       error: buildNotRefusedError({
         argument: params.argument,
         options: params.options,
+        registry: params.registry,
         platformRefusal: findPlatformRefusal(listed, params.compiler),
       }),
     };
@@ -118,11 +133,13 @@ export const findRefusedCheck = (params: {
 export const findShownRefusal = (params: {
   argument: PackageVersionArgument;
   options: CallOptions;
+  // The value of --registry the named command needs, null for none.
+  registry: string | null;
   run: CheckRun;
 }): BellResult<RefusedAnswer> =>
 {
   const versionText = formatPackageVersionDisplayName(params.argument.name, params.argument.version);
-  const command = formatAllowFailedProofCommand(params.argument, params.options);
+  const command = formatAllowFailedProofCommand(params);
 
   if (params.run.progress !== 'finished' || params.run.answer.state !== 'refused')
   {

@@ -1,5 +1,6 @@
 import { dirname } from 'node:path';
 
+import type { CommandCatalogue } from '@rattlebell/contract/commands';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
@@ -9,7 +10,7 @@ import { collectResults } from '@rattlebell/contract/errors';
 import { formatPackageDisplayName, formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 import { compareVersions } from '@rattlebell/contract/versions';
 
-import type { Command, CommandContext } from '../command.ts';
+import type { Command, CommandContext, CommandOptionValues } from '../command.ts';
 import type { KeptCommand, KeptPackage, KeptPackageChanges, RequestedPrograms } from '../lib/kept-programs.ts';
 import type { PackageArgument } from '../lib/package-arguments.ts';
 import type { CallOptions } from '../lib/shell-arguments.ts';
@@ -20,6 +21,7 @@ import type { TakenYoungVersion } from './published-program.ts';
 
 import { isCommandFolderOnPath } from '../lib/command-links.ts';
 import { formatPackageCall, parsePackageArgument } from '../lib/package-arguments.ts';
+import { findRegistryOption } from '../lib/registry.ts';
 import { quotePosixShellText } from '../lib/shell-arguments.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
 import { formatKeptUpdateCall } from '../resolve/kept-programs.ts';
@@ -128,6 +130,8 @@ const settleRequestedPrograms = (params: {
   resolved: ResolvedPackage;
   keptPackage: KeptPackage | null;
   wantedName: string | null;
+  // The value of --registry a suggested call needs.
+  registry: string | null;
   formatCall: (name: ProgramName) => string;
 }): BellResult<RequestedPrograms> =>
 {
@@ -155,9 +159,7 @@ const addPackagePrograms = async (params: {
   context: CommandContext;
   changes: KeptPackageChanges;
   argument: PackageArgument;
-  wantedName: string | null;
-  isYoungTaken: boolean;
-  isConfirmed: boolean;
+  options: CommandOptionValues<CommandCatalogue['add -g']['options']>;
 }): Promise<BellResult<AddGlobalResult>> =>
 {
   const records = await params.context.keptPrograms.loadKeptPackages();
@@ -185,11 +187,9 @@ const addPackagePrograms = async (params: {
   const keptPackage = keptPackages.value.find((candidate) => candidate.name === params.argument.name) ?? null;
   const wantedVersion = params.argument.version ?? keptPackage?.version ?? null;
   const loadDocument = buildRunDocumentLoader(params.context);
-  const callOptions: CallOptions = {
-    'yes': params.isConfirmed,
-    'allow-young': params.isYoungTaken,
-    'bin': params.wantedName,
-  };
+  const { yes, ...otherOptions } = params.options;
+  // COMMAND_TEXT says --global already.
+  const callOptions: CallOptions = { yes: yes, ...otherOptions, global: false };
   const formatAddCall = (options: CallOptions, version: Version | null): string =>
   {
     return formatPackageCall({
@@ -205,7 +205,7 @@ const addPackagePrograms = async (params: {
     loadDocument: loadDocument,
     keptPackage: keptPackage,
     young: buildYoungVersionRule({
-      isYoungTaken: params.isYoungTaken,
+      isYoungTaken: params.options['allow-young'],
       takingCallText: `\`${formatAddCall({ ...callOptions, 'allow-young': true }, params.argument.version)}\``,
     }),
     name: params.argument.name,
@@ -225,7 +225,7 @@ const addPackagePrograms = async (params: {
       context: params.context,
       loadDocument: loadDocument,
       keptPackage: keptPackage,
-      isYoungTaken: params.isYoungTaken,
+      isYoungTaken: params.options['allow-young'],
       // Without --yes, which was given for another version.
       formatYoungCall: (version) => formatAddCall({ ...callOptions, yes: false }, version),
     });
@@ -234,7 +234,8 @@ const addPackagePrograms = async (params: {
   const requestedPrograms = settleRequestedPrograms({
     resolved: loaded.value.resolved,
     keptPackage: keptPackage,
-    wantedName: params.wantedName,
+    wantedName: params.options.bin,
+    registry: findRegistryOption(params.context),
     formatCall: (programName) => formatAddCall({ ...callOptions, bin: programName }, params.argument.version),
   });
 
@@ -252,7 +253,7 @@ const addPackagePrograms = async (params: {
     requestedPrograms: requestedPrograms.value,
     // A suggested call may stand behind `bell remove -g`, after which nothing holds the kept version any more.
     suggestedVersion: wantedVersion,
-    isConfirmed: params.isConfirmed,
+    isConfirmed: yes,
     commandText: COMMAND_TEXT,
     confirmedCallText: formatAddCall({ ...callOptions, yes: true }, params.argument.version),
   });
@@ -304,9 +305,7 @@ export const addGlobalCommand: Command<'add -g', AddGlobalResult> = {
         context: context,
         changes: changes,
         argument: argument.value,
-        wantedName: input.options.bin,
-        isYoungTaken: input.options['allow-young'],
-        isConfirmed: input.options.yes,
+        options: input.options,
       });
     });
   },

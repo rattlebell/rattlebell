@@ -9,7 +9,7 @@ import type { MissingCombination } from '@rattlebell/resolver/search';
 
 import { formatCompilerText } from '@rattlebell/contract/compilers';
 import { MINIMUM_RELEASE_AGE_DEFAULT_HOURS } from '@rattlebell/contract/limits';
-import { findDependencyList } from '@rattlebell/contract/manifest';
+import { findDependencyList, MANIFEST_FILE_NAME } from '@rattlebell/contract/manifest';
 import {
   findOwnEntry,
   formatPackageVersionDisplayName,
@@ -263,9 +263,12 @@ export const buildReleaseAgeExclusions = (names: PackageName[]): ReleaseAgeSetti
   return [...new Set(exclusions)];
 };
 
+// What a text adds, and where to, such as "json" to minimumReleaseAgeExclude in rattlebell.json.
 export const formatReleaseAgeExclusions = (exclusions: string[]): string =>
 {
-  return exclusions.map((exclusion) => `"${exclusion}"`).join(', ');
+  const exclusionsText = exclusions.map((exclusion) => `"${exclusion}"`).join(', ');
+
+  return `${exclusionsText} to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME}`;
 };
 
 // null when the settings admit a version of this time already.

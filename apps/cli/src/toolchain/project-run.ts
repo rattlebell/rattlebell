@@ -28,7 +28,8 @@ import { formatInstallFix } from '../resolve/installed-packages.ts';
 import { buildDependencyProofProject, buildInstalledProofProject } from '../resolve/proof-project.ts';
 import { findLockedMacToolchain, findLockedToolchain } from '../resolve/toolchain-lock.ts';
 import { compilerImage } from './compiler-image.ts';
-import { loadMissingImageFault, prepareDocker } from './docker/start.ts';
+import { buildImageMissingError } from './docker/faults.ts';
+import { loadDockerImageState, prepareDocker } from './docker/start.ts';
 import {
   buildPythonUnusableError,
   compilerRouteToProgramRoute,
@@ -445,17 +446,23 @@ const readyStoredRoute = async (
     return { success: true, value: params.route };
   }
 
-  const missingImageFault = await loadMissingImageFault({
+  const imageState = await loadDockerImageState({
     context: params.context,
     commandText: params.commandText,
     folderPath: params.projectFolderPath,
     image: compilerImage.reference,
   });
 
-  // The image may go between the look at it and the run.
-  return missingImageFault === null
-    ? { success: true, value: { ...params.route, imagePull: 'never' } }
-    : { success: false, error: missingImageFault };
+  switch (imageState.kind)
+  {
+    case 'present':
+      // The image may go between the look at it and the run.
+      return { success: true, value: { ...params.route, imagePull: 'never' } };
+    case 'missing':
+      return { success: false, error: buildImageMissingError(params.commandText) };
+    case 'unavailable':
+      return { success: false, error: imageState.error };
+  }
 };
 
 export const openBuildRun = async (params: TargetedRunParams): Promise<BellResult<OpenedBuildRun>> =>

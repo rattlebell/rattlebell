@@ -156,6 +156,7 @@ const planYoungVersions = async (
     loadDocument: LoadDocument;
     now: Date;
     lockfile: LockfileFormat2 | null;
+    registry: string | null;
   },
 ): Promise<BellResult<YoungVersionPlan>> =>
 {
@@ -177,6 +178,7 @@ const planYoungVersions = async (
         now: params.now,
         locked: params.lockfile,
         released: params.released,
+        registry: params.registry,
       });
 
       if (!needed.success)
@@ -225,6 +227,7 @@ export const planResolvedInstall = async (params: {
 
   const compiler = toolchain.value?.compiler ?? null;
   const now = params.context.now();
+  const registry = findRegistryOption(params.context);
   const planned = await planYoungVersions({
     manifest: params.manifest,
     released: params.released,
@@ -234,6 +237,7 @@ export const planResolvedInstall = async (params: {
     loadDocument: params.loadDocument,
     now: now,
     lockfile: params.lockfile,
+    registry: registry,
   });
 
   if (!planned.success)
@@ -251,6 +255,7 @@ export const planResolvedInstall = async (params: {
     young: young,
     locked: params.lockfile,
     released: released,
+    registry: registry,
   });
 
   if (!resolution.success)

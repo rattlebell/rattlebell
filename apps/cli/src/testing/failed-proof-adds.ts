@@ -4,12 +4,12 @@ import { checkRunSchema } from '@rattlebell/contract/checks';
 
 import type { AddResult } from '../commands/add.ts';
 
-import { addCommand } from '../commands/add.ts';
 import { buildSpecPerson } from './command-context.ts';
 import { buildSpecCommandContext } from './dependency-commands.ts';
 import { specCompiler } from './package-documents.ts';
+import { runSpecAdd } from './project-adds.ts';
 
-export type FailedProofRun = {
+type FailedProofRun = {
   positionals?: string[];
   isUnsafe?: boolean;
   allowsYoung?: boolean;
@@ -23,7 +23,7 @@ export type FailedProofRun = {
   editProject?: () => void;
 };
 
-export type FailedProofOutcome = {
+type FailedProofOutcome = {
   added: BellResult<AddResult>;
   questions: string[];
   detailRequests: unknown[];
@@ -65,16 +65,8 @@ export const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<Fa
   const answer = params.answer === undefined ? '@acme/file_path' : params.answer;
   const person = params.isUnattended === true ? null : buildSpecPerson(answer, params.editProject);
 
-  const added = await addCommand.run(
-    {
-      options: {
-        'allow-young': params.allowsYoung ?? false,
-        'unsafe': params.isUnsafe ?? false,
-        'allow-failed-proof': true,
-      },
-      positionals: params.positionals ?? [FILE_PATH_VERSION],
-    },
-    {
+  const added = await runSpecAdd({
+    context: {
       ...context,
       askPerson: person?.askPerson ?? null,
       registry: {
@@ -104,7 +96,11 @@ export const runFailedProofAdd = async (params: FailedProofRun = {}): Promise<Fa
         },
       },
     },
-  );
+    positionals: params.positionals ?? [FILE_PATH_VERSION],
+    allowsYoung: params.allowsYoung ?? false,
+    isUnsafe: params.isUnsafe ?? false,
+    allowsFailedProof: true,
+  });
 
   return { added: added, questions: person?.questions ?? [], detailRequests: detailRequests };
 };

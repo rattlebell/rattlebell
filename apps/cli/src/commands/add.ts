@@ -168,16 +168,10 @@ const buildYoungVersionChoice = (params: {
   list: DependencyListName;
 }): YoungVersionChoice =>
 {
-  const [first, ...further] = params.packages;
-
-  if (first === undefined)
-  {
-    throw new Error('A parsed call of bell add names no package.');
-  }
-
   const takingCommand = formatAddCommand({
-    options: { 'allow-young': true, 'registry': findRegistryOption(params.context) },
-    packages: [first, ...further],
+    options: { 'allow-young': true },
+    registry: findRegistryOption(params.context),
+    packages: params.packages,
     list: params.list,
   });
 
@@ -206,6 +200,7 @@ const loadFailureText = async (params: {
 }): Promise<BellResult<string>> =>
 {
   const packages = params.context.registry.packages;
+  const registry = findRegistryOption(params.context);
   const document = await packages.getPackageDocument({ name: params.argument.name });
 
   if (!document.success)
@@ -216,6 +211,7 @@ const loadFailureText = async (params: {
   const check = findRefusedCheck({
     argument: params.argument,
     options: params.options,
+    registry: registry,
     document: document.value,
     compiler: params.compiler,
   });
@@ -245,7 +241,12 @@ const loadFailureText = async (params: {
     };
   }
 
-  const answer = findShownRefusal({ argument: params.argument, options: params.options, run: run.value });
+  const answer = findShownRefusal({
+    argument: params.argument,
+    options: params.options,
+    registry: registry,
+    run: run.value,
+  });
 
   if (!answer.success)
   {
@@ -314,7 +315,11 @@ const addFailedProofDependency = async (params: {
   }
 
   const options: CallOptions = { 'allow-young': params.isYoungTaken };
-  const command = formatAllowFailedProofCommand(argument.value, options);
+  const command = formatAllowFailedProofCommand({
+    argument: argument.value,
+    options: options,
+    registry: findRegistryOption(params.context),
+  });
   const files = await loadNearestProjectFiles(params.context.cwd);
 
   if (!files.success)
@@ -416,9 +421,7 @@ const listReleaseAgeRows = (addedExclusions: string[]): StatusRow[] =>
     : [buildStatusRow({
       state: 'done',
       title: 'Release age',
-      detail: `added ${
-        formatReleaseAgeExclusions(addedExclusions)
-      } to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME}`,
+      detail: `added ${formatReleaseAgeExclusions(addedExclusions)}`,
     })];
 };
 

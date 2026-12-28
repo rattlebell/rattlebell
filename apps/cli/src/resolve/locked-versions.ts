@@ -427,6 +427,7 @@ const buildFixCommands = (root: ManifestDependencyLists, fact: LockedVersionFact
   {
     const addCommand = formatAddCommand({
       options: {},
+      registry: null,
       packages: [{ name: fact.name, range: null }],
       list: 'dependencies',
     });
@@ -442,6 +443,7 @@ const buildFixCommands = (root: ManifestDependencyLists, fact: LockedVersionFact
     return [
       formatAddCommand({
         options: {},
+        registry: null,
         packages: [{ name: fact.name, range: findOwnEntry(root.unsafeDependencies, fact.name) }],
         list: 'dependencies',
       }),

@@ -24,15 +24,17 @@ export type AddedPackage = {
 
 export const formatAddCommand = (params: {
   // Without the flag of the list.
-  options: CallOptions;
-  packages: [AddedPackage, ...AddedPackage[]];
+  options: Omit<CallOptions, 'registry'>;
+  // The value of --registry the call needs, null for none.
+  registry: string | null;
+  packages: AddedPackage[];
   list: DependencyListName;
 }): string =>
 {
   const flag = addFlags[params.list];
   const words = [
     'bell add',
-    ...listOptionWords(params.options),
+    ...listOptionWords({ ...params.options, registry: params.registry }),
     ...params.packages.map(({ name, range }) => quoteShellArgument(formatPackageArgument(name, range))),
   ];
 

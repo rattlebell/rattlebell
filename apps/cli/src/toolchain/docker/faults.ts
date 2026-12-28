@@ -53,28 +53,50 @@ export const dockerProbeOutcomeToError = (params: {
   return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker version' });
 };
 
+type DockerImagePresent = {
+  kind: 'present';
+};
+
+type DockerImageMissing = {
+  kind: 'missing';
+};
+
+// Docker did not say whether it holds the image.
+type DockerImageUnavailable = {
+  kind: 'unavailable';
+  error: BellError;
+};
+
+export type DockerImageState = DockerImagePresent | DockerImageMissing | DockerImageUnavailable;
+
 // Of a look at the image right after the engine answered, so an exit code other than 0 says that the image is not there.
-export const imageProbeOutcomeToError = (params: {
+export const imageProbeOutcomeToState = (params: {
   outcome: ChildProcessOutcome;
   commandText: CompilerCommandText;
   platform: string;
-}): BellError | null =>
+}): DockerImageState =>
 {
   if (hasSucceeded(params.outcome))
   {
-    return null;
+    return { kind: 'present' };
   }
 
-  if (params.outcome.kind !== 'exited')
-  {
-    return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker image inspect' });
-  }
+  return params.outcome.kind === 'exited'
+    ? { kind: 'missing' }
+    : {
+      kind: 'unavailable',
+      error: buildDockerUnavailableError({ ...params, dockerCommandText: 'docker image inspect' }),
+    };
+};
 
+// For a command that downloads no image.
+export const buildImageMissingError = (commandText: CompilerCommandText): BellError =>
+{
   return {
     code: 'docker-run-failed',
     message:
-      `The Docker image the Rattle compiler runs in is not on this machine, and \`${params.commandText}\` downloads nothing.`,
-    fix: `Run \`bell build\`, which downloads the image, then run \`${params.commandText}\` again.`,
+      `The Docker image the Rattle compiler runs in is not on this machine, and \`${commandText}\` downloads nothing.`,
+    fix: `Run \`bell build\`, which downloads the image, then run \`${commandText}\` again.`,
   };
 };
 
@@ -118,13 +140,14 @@ const buildExecFormatError = (params: {
   };
 };
 
-// Docker started no container, or no program in it: 126 stands for one it may not start, 127 for one it did not find.
-const DOCKER_RUN_FAILED_MIN_EXIT_CODE = 125;
-const DOCKER_RUN_FAILED_MAX_EXIT_CODE = 127;
+const PROGRAM_NOT_FOUND_EXIT_CODE = 127;
+
+// Docker ends with them itself where it starts no container, or no program in it: 126 stands for one it may not start.
+export const dockerRunFailedExitCodes = [125, 126, PROGRAM_NOT_FOUND_EXIT_CODE];
 
 const isRunFailedExitCode = (exitCode: number): boolean =>
 {
-  return exitCode >= DOCKER_RUN_FAILED_MIN_EXIT_CODE && exitCode <= DOCKER_RUN_FAILED_MAX_EXIT_CODE;
+  return dockerRunFailedExitCodes.includes(exitCode);
 };
 
 const buildRunRefusedError = (params: {
@@ -156,7 +179,7 @@ export const findUnansweredRunError = (params: {
     return null;
   }
 
-  return params.exitCode === DOCKER_RUN_FAILED_MAX_EXIT_CODE
+  return params.exitCode === PROGRAM_NOT_FOUND_EXIT_CODE
     ? buildExecFormatError({ ...params, subject: 'the program' })
     : buildRunRefusedError({ ...params, subject: 'the program' });
 };

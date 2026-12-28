@@ -82,6 +82,8 @@ export type ConflictContext = CandidateContext & {
   fixedPaths: Map<PackageName, { requester: Requester; }>;
   // The documents the search read; an accepted combination can name a package it never got to.
   searchedDocuments: Map<PackageName, PackageDocument>;
+  // The value of --registry a suggested call needs, null for none.
+  registry: string | null;
 };
 
 // How much of a conflict of combinations a text names, so it stays readable whatever the registry lists.
@@ -420,10 +422,10 @@ const formatReleaseAgeFix = (youngVersions: YoungVersions, young: YoungVersionRu
   switch (young.kind)
   {
     case 'offer':
-      return `${waitFix} It adds ${exclusionsText} to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME}.`;
+      return `${waitFix} It adds ${exclusionsText}.`;
     case 'wait':
     case 'take':
-      return `${waitFix} Or do not wait: add ${exclusionsText} to minimumReleaseAgeExclude in ${MANIFEST_FILE_NAME} and run it again.`;
+      return `${waitFix} Or do not wait: add ${exclusionsText} and run it again.`;
   }
 };
 
@@ -523,11 +525,12 @@ const formatWaiverCommand = (params: {
   // What the waiver entry declares, null for the caret range bell add settles.
   range: Range | Version | null;
   list: WaivingListName;
-  young: YoungVersionRule;
+  context: Pick<ConflictContext, 'young' | 'registry'>;
 }): string =>
 {
   const commandText = formatAddCommand({
-    options: { 'allow-young': params.young.kind === 'take' },
+    options: { 'allow-young': params.context.young.kind === 'take' },
+    registry: params.context.registry,
     packages: [{ name: params.name, range: params.range }],
     list: params.list,
   });
@@ -572,7 +575,10 @@ const getWaiverRange = (heldBack: HeldBackPackage, list: WaivingListName): Range
   }
 };
 
-const buildHeldBackWaiver = (heldBack: HeldBackPackage, young: YoungVersionRule): HeldBackWaiver =>
+const buildHeldBackWaiver = (
+  heldBack: HeldBackPackage,
+  context: Pick<ConflictContext, 'young' | 'registry'>,
+): HeldBackWaiver =>
 {
   const list = getHelpingList(heldBack.unaccepted);
 
@@ -581,7 +587,7 @@ const buildHeldBackWaiver = (heldBack: HeldBackPackage, young: YoungVersionRule)
       name: heldBack.name,
       range: getWaiverRange(heldBack, list),
       list: list,
-      young: young,
+      context: context,
     }),
     warningText: formatWaiverWarning(heldBack.name, list),
   };
@@ -592,10 +598,10 @@ const buildNotAcceptedError = (params: {
   requirements: RangeRequirement[];
   unaccepted: RefusedVersion<AcceptanceRefusal>[];
   commandRange: Range | null;
-  young: YoungVersionRule;
+  context: Pick<ConflictContext, 'young' | 'registry'>;
 }): BellError =>
 {
-  const waiver = buildHeldBackWaiver(params, params.young);
+  const waiver = buildHeldBackWaiver(params, params.context);
 
   return {
     code: 'version-not-accepted',
@@ -633,7 +639,7 @@ const findRefusedVersionsError = (params: {
   versions: PackageVersion[];
   findRefusal: (version: PackageVersion) => CandidateRefusal | null;
   commandRange: Range | null;
-  young: YoungVersionRule;
+  context: Pick<ConflictContext, 'young' | 'registry'>;
 }): BellError | null =>
 {
   const heldBack = judgeHeldBackVersions(params.versions, params.findRefusal);
@@ -648,7 +654,7 @@ const findRefusedVersionsError = (params: {
         requirements: params.requirements,
         unaccepted: heldBack.versions,
         commandRange: params.commandRange,
-        young: params.young,
+        context: params.context,
       });
     case 'too-young':
     case undefined:
@@ -678,7 +684,7 @@ const findWaiverCommandRange = (requirements: RangeRequirement[]): Range | null 
 // Why no version of the name stands under these requirements, as precisely as its document tells: a yank before the
 // platform before the release age, since waiting mends neither a yank nor, for an agent, a refusal of the platform.
 const buildUnresolvableError = (params: {
-  context: CandidateContext;
+  context: ConflictContext;
   name: PackageName;
   document: PackageDocument;
   requirements: RangeRequirement[];
@@ -703,7 +709,7 @@ const buildUnresolvableError = (params: {
         versions: versions,
         findRefusal: findVersionRefusal,
         commandRange: commandRange,
-        young: params.context.young,
+        context: params.context,
       });
     },
   });
@@ -1248,7 +1254,7 @@ export const buildCombinationConflictError = (params: {
       name: holder.name,
       range: commandRange,
       list: 'unsafeDependencies',
-      young: params.context.young,
+      context: params.context,
     });
   const fixTexts = ['Stop and ask your user which of these ways to take.'];
 

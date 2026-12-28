@@ -120,7 +120,7 @@ bell add --allow-young file_path
 
 The entries are the ones an error would propose, so they cover each dependency that is too young as well, and the output names them. They stay in `rattlebell.json` until you remove them, and lift the age of these packages for every later install too. No other command adds an entry.
 
-- **Only where a package needs it.** `bell` takes the newest version of a package you name where that version, or one it depends on, is too young, also where the lockfile holds an older one. For every other package the call does what `bell add` does without the option, and where nothing is too young, it writes no entry.
+- **Only where a package needs it.** `bell` takes the newest version of a package you name where that version, or one it depends on, is too young by its age, also where the lockfile holds an older one, and also where `minimumReleaseAgeExclude` lets the young version in already. For every other package the call does what `bell add` does without the option, and it writes only the entries that `minimumReleaseAgeExclude` lacks.
 - **It lifts the age alone.** A version that is yanked, refused, or not accepted stays out. Beside `--unsafe` or `--allow-failed-proof`, each option lifts its own rule.
 - **A failed add leaves no entry.** `bell` writes `rattlebell.json` and `rattlebell.lock` once it found the versions and downloaded them. Where only the links into the project fail after that, such as on a full disk, both files stay as written, and `bell install` finishes the work.
 

@@ -27,6 +27,7 @@ import type { LoadedPackage } from './published-program.ts';
 
 import { findCommandPath, loadCommandPlaceState, placeCommandLink } from '../lib/command-links.ts';
 import { formatPackageCall } from '../lib/package-arguments.ts';
+import { findRegistryOption } from '../lib/registry.ts';
 import {
   buildCommandTakenError,
   buildRefusedProgramError,
@@ -252,11 +253,6 @@ const bringMissingCommands = async (params: {
   findOtherWay: FindOtherWay;
 }): Promise<BellResult<ReadyCommand[]>> =>
 {
-  if (params.looks.length === 0)
-  {
-    return { success: true, value: [] };
-  }
-
   const names = params.looks.map((look) => look.name);
   const programs = await bringPublishedPrograms({
     context: params.toKeep.context,
@@ -314,7 +310,10 @@ const settlePrograms = async (params: PackageToKeep): Promise<BellResult<Settled
     machine: await loadRunMachine(params.context),
     formatRunCall: calls.formatRunCall,
   });
-  const publishedNames = listPublishedProgramNames(params.loaded.resolved);
+  const publishedNames = listPublishedProgramNames({
+    resolved: params.loaded.resolved,
+    registry: findRegistryOption(params.context),
+  });
 
   if (!publishedNames.success)
   {

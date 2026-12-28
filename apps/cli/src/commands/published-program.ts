@@ -1,5 +1,4 @@
 import type { ServedProgram } from '@rattlebell/contract/checks';
-import type { CompilerTarget } from '@rattlebell/contract/compilers';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
@@ -16,7 +15,7 @@ import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { FindOtherWay, ProgramMachine, ProgramSupply, ReadyProgram } from '../resolve/published-program.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
 import type { CandidateContext, YoungVersion } from '../resolve/version-refusals.ts';
-import type { CompilerCommandText, ProgramRoute } from '../toolchain/host.ts';
+import type { CompilerCommandText, ProgramRouteKind } from '../toolchain/host.ts';
 import type { PreparedBuild } from '../toolchain/published-build.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
@@ -195,14 +194,12 @@ const findLicensesPath = (resolved: ResolvedPackage, supply: ProgramSupply): str
   return served?.licensesPath ?? null;
 };
 
-type RouteKind = ProgramRoute['kind'];
-
 type VersionToConfirm = {
   context: CommandContext;
   loaded: LoadedPackage;
   supplies: ProgramSupply[];
-  // How the programs will run, each kind once.
-  routeKinds: RouteKind[];
+  // How the programs will run.
+  routeKind: ProgramRouteKind;
   confirmedCallText: string;
 };
 
@@ -269,7 +266,7 @@ type RouteTexts = {
   approval: string;
 };
 
-const routeTexts: Record<RouteKind, RouteTexts> = {
+const routeTexts: Record<ProgramRouteKind, RouteTexts> = {
   native: {
     title: 'with the rights of your user',
     reach: null,
@@ -287,8 +284,7 @@ const routeTexts: Record<RouteKind, RouteTexts> = {
 const buildVersionQuestion = (params: VersionToConfirm): PersonQuestion =>
 {
   const supplyKinds = [...new Set(params.supplies.map((supply) => supply.kind))];
-  // The rights of the user hold all that Docker allows.
-  const texts = routeTexts[params.routeKinds.includes('native') ? 'native' : 'container'];
+  const texts = routeTexts[params.routeKind];
 
   return {
     blocks: [
@@ -321,17 +317,7 @@ const confirmVersion = async (params: VersionToConfirm): Promise<BellResult<null
     version: resolved.version.version,
   };
 
-  const unapprovedKinds: RouteKind[] = [];
-
-  for (const routeKind of params.routeKinds)
-  {
-    if (!await params.context.approvals.hasApproval(version, routeKind))
-    {
-      unapprovedKinds.push(routeKind);
-    }
-  }
-
-  if (unapprovedKinds.length === 0)
+  if (await params.context.approvals.hasApproval(version, params.routeKind))
   {
     return { success: true, value: null };
   }
@@ -351,10 +337,7 @@ const confirmVersion = async (params: VersionToConfirm): Promise<BellResult<null
     return confirmed;
   }
 
-  const saved = await collectEachResult(unapprovedKinds, (routeKind) =>
-  {
-    return params.context.approvals.saveApproval(version, routeKind);
-  });
+  const saved = await params.context.approvals.saveApproval(version, params.routeKind);
 
   if (!saved.success)
   {
@@ -432,47 +415,6 @@ const loadProvedProgram = async (params: {
   };
 };
 
-type TargetRoute = {
-  target: CompilerTarget;
-  route: ProgramRoute;
-};
-
-const prepareRoutes = async (params: {
-  context: CommandContext;
-  commandText: CompilerCommandText;
-  supplies: ProgramSupply[];
-}): Promise<BellResult<TargetRoute[]>> =>
-{
-  return collectEachResult(new Set(params.supplies.map(getSupplyTarget)), async (target) =>
-  {
-    const route = await prepareProgramRoute({
-      context: params.context,
-      commandText: params.commandText,
-      target: target,
-      folderPath: params.context.cwd,
-    });
-
-    return route.success ? { success: true, value: { target: target, route: route.value } } : route;
-  });
-};
-
-// A program in the store of this machine, with how the machine runs it.
-export type RoutedProgram = ReadyProgram & {
-  route: ProgramRoute;
-};
-
-const addProgramRoute = (program: ReadyProgram, targetRoutes: TargetRoute[]): RoutedProgram =>
-{
-  const targetRoute = targetRoutes.find((candidate) => candidate.target === program.target);
-
-  if (targetRoute === undefined)
-  {
-    throw new Error(`Nobody prepared a route for ${program.name}, a program for ${program.target}.`);
-  }
-
-  return { ...program, route: targetRoute.route };
-};
-
 // Brings the programs into the store of this machine, in no order. What can refuse them without a download of a file,
 // Docker included, does so before the question, and no byte of a program or of its source comes before the answer.
 export const bringPublishedPrograms = async (params: {
@@ -488,7 +430,7 @@ export const bringPublishedPrograms = async (params: {
   // The whole call that passes without the question, such as `bell x --yes --bin migrate @acme/http@1.0.0`.
   confirmedCallText: string;
   findOtherWay: FindOtherWay;
-}): Promise<BellResult<RoutedProgram[]>> =>
+}): Promise<BellResult<ReadyProgram[]>> =>
 {
   const { resolved, machine, sourceUrl } = params.loaded;
   const supplies = collectResults(params.names.map((name) =>
@@ -509,15 +451,24 @@ export const bringPublishedPrograms = async (params: {
     return supplies;
   }
 
-  const targetRoutes = await prepareRoutes({
+  const [firstSupply] = supplies.value;
+
+  if (firstSupply === undefined)
+  {
+    return { success: true, value: [] };
+  }
+
+  // The machine and the wanted target alone decide the target, so every program of the call has this one.
+  const route = await prepareProgramRoute({
     context: params.context,
     commandText: params.commandText,
-    supplies: supplies.value,
+    target: getSupplyTarget(firstSupply),
+    folderPath: params.context.cwd,
   });
 
-  if (!targetRoutes.success)
+  if (!route.success)
   {
-    return targetRoutes;
+    return route;
   }
 
   const builtNames = supplies.value.flatMap((supply) => supply.kind === 'built' ? [supply.name] : []);
@@ -542,7 +493,7 @@ export const bringPublishedPrograms = async (params: {
       context: params.context,
       loaded: params.loaded,
       supplies: supplies.value,
-      routeKinds: [...new Set(targetRoutes.value.map(({ route }) => route.kind))],
+      routeKind: route.value.kind,
       confirmedCallText: params.confirmedCallText,
     });
 
@@ -579,11 +530,5 @@ export const bringPublishedPrograms = async (params: {
     return builtPrograms;
   }
 
-  return {
-    success: true,
-    value: [...provedPrograms.value, ...builtPrograms.value].map((program) =>
-    {
-      return addProgramRoute(program, targetRoutes.value);
-    }),
-  };
+  return { success: true, value: [...provedPrograms.value, ...builtPrograms.value] };
 };

@@ -10,18 +10,18 @@ import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
-import type { SpecProgramFile, SpecPublishedPackage } from '../testing/published-programs.ts';
+import type { SpecProgramFile } from '../testing/published-programs.ts';
 
 import { getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecPerson,
   listSpecNoticeTexts,
   SPEC_CONTAINER_HOST,
+  SPEC_INTEL_MAC_HOST,
   SPEC_MAC_HOST,
   SPEC_SUPPORTED_HOST,
 } from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
-import { createSpecDocker } from '../testing/docker.ts';
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
 import { buildSpecProgramCheck, buildSpecWithheldProgram } from '../testing/package-documents.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
@@ -29,7 +29,11 @@ import {
   answerSpecPackage,
   buildSpecProgramFile,
   listSpecFileRequests,
+  listSpecOptionWords,
+  setUpSpecDockerPackage,
   setUpSpecPublishedPackage,
+  SPEC_YANK,
+  SPEC_YOUNG_FIELDS,
 } from '../testing/published-programs.ts';
 import { compilerImage } from '../toolchain/compiler-image.ts';
 import { xCommand } from './x.ts';
@@ -331,7 +335,6 @@ const WAIT_FIX = 'Run the command again after 2026-01-03T21:00:00.000Z, in 3 day
 const OTHER_VERSION_FIX =
   'Name another version, or none to take the newest one that fits; `bell info @acme/http` lists them.';
 
-const youngFields = { publishedAt: '2025-12-31T21:00:00.000Z' };
 const httpFile = buildScriptFile('http', 'echo http');
 
 describe('bell x of a young version', () =>
@@ -355,7 +358,7 @@ describe('bell x of a young version', () =>
     },
   ])('waits without the option, and names $call', async (testCase) =>
   {
-    const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: youngFields });
+    const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: SPEC_YOUNG_FIELDS });
 
     const run = await runJsonX(atDefaultRegistry(published.context), testCase.xArguments);
 
@@ -370,9 +373,21 @@ describe('bell x of a young version', () =>
     expect(listSpecFileRequests(published.registry)).toEqual([]);
   });
 
+  it('keeps every other option of the command in the call that takes it', async () =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: SPEC_YOUNG_FIELDS });
+    const otherWords = listSpecOptionWords('x');
+    const { document } = await runJsonX(published.context, [...otherWords, 'acme__http']);
+
+    expect(document).toMatchObject({ ok: false, error: { code: 'release-age-unmet' } });
+    expect(document.ok ? [] : document.error.fix.split(' ')).toEqual(
+      expect.arrayContaining([...otherWords, '--allow-young']),
+    );
+  });
+
   it('names a registry that is not the default one in the call that takes it', async () =>
   {
-    const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: youngFields });
+    const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: SPEC_YOUNG_FIELDS });
 
     expect((await runJsonX(published.context, ['acme__http'])).document).toMatchObject({
       ok: false,
@@ -392,15 +407,15 @@ describe('bell x of a young version', () =>
       files: [httpFile, oldFile],
       programs: [httpFile.program],
       versionFields: {
-        ...youngFields,
+        ...SPEC_YOUNG_FIELDS,
         dependencies: { acme__io: '^1.0.0' },
         platform: [buildSpecProgramCheck([{ dependencies: { acme__io: '1.1.0' }, programs: [httpFile.program] }])],
       },
       otherVersions: [
         { version: '1.1.0', platform: [buildSpecProgramCheck([{ dependencies: {}, programs: [oldFile.program] }])] },
-        { version: '1.3.0', ...youngFields, platform: 'pending' },
-        { version: '1.4.0', ...youngFields, platform: 'refused' },
-        { version: '1.5.0', ...youngFields, yank: { yankedAt: youngFields.publishedAt, message: 'It leaks.' } },
+        { version: '1.3.0', ...SPEC_YOUNG_FIELDS, platform: 'pending' },
+        { version: '1.4.0', ...SPEC_YOUNG_FIELDS, platform: 'refused' },
+        { version: '1.5.0', ...SPEC_YOUNG_FIELDS, yank: SPEC_YANK },
       ],
       answers: answerSpecPackage('acme__io', [{ version: '1.1.0', publishedAt: '2025-12-31T22:00:00.000Z' }]),
     });
@@ -415,7 +430,7 @@ describe('bell x of a young version', () =>
       result: {
         version: '1.2.0',
         youngVersions: [
-          { name: 'acme__http', version: '1.2.0', publishedAt: '2025-12-31T21:00:00.000Z' },
+          { name: 'acme__http', version: '1.2.0', ...SPEC_YOUNG_FIELDS },
           { name: 'acme__io', version: '1.1.0', publishedAt: '2025-12-31T22:00:00.000Z' },
         ],
       },
@@ -427,17 +442,17 @@ describe('bell x of a young version', () =>
   it.each([
     {
       title: 'a yanked version',
-      fields: { ...youngFields, yank: { yankedAt: youngFields.publishedAt, message: 'It leaks.' } },
+      fields: { ...SPEC_YOUNG_FIELDS, yank: SPEC_YANK },
       code: 'version-yanked',
     },
     {
       title: 'a refused version',
-      fields: { ...youngFields, platform: 'refused' as const },
+      fields: { ...SPEC_YOUNG_FIELDS, platform: 'refused' as const },
       code: 'version-not-accepted',
     },
     {
       title: 'a pending version',
-      fields: { ...youngFields, platform: 'pending' as const },
+      fields: { ...SPEC_YOUNG_FIELDS, platform: 'pending' as const },
       code: 'version-not-accepted',
     },
   ])('refuses $title with the option too', async (testCase) =>
@@ -451,7 +466,7 @@ describe('bell x of a young version', () =>
 
   it('asks nothing again after a yes, and still wants the option', async () =>
   {
-    const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: youngFields });
+    const published = await setUpSpecPublishedPackage({ files: [httpFile], versionFields: SPEC_YOUNG_FIELDS });
     const person = buildSpecPerson('y');
 
     getSpecValue(
@@ -477,35 +492,23 @@ describe('bell x of a young version', () =>
   });
 });
 
-const intelMacHost = { ...SPEC_CONTAINER_HOST, arch: 'x64' };
-
-// Its `docker` holds the image where the script says so, and ends each run with 5.
-const setUpDockerPackage = async (params: {
-  host: CommandContext['host'];
-  hasImage: boolean;
-  programs?: Parameters<typeof setUpSpecPublishedPackage>[0]['programs'];
-}): Promise<{ published: SpecPublishedPackage; callsPath: string; }> =>
-{
-  const docker = await createSpecDocker(`[ "$1" = run ] && exit 5\nexit ${params.hasImage ? 0 : 1}`);
-  const published = await setUpSpecPublishedPackage({
-    files: [httpFile],
-    host: params.host,
-    env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
-    ...(params.programs === undefined ? {} : { programs: params.programs }),
-  });
-
-  return { published: published, callsPath: docker.callsPath };
-};
+// Each run ends with 5.
+const DOCKER_WITH_IMAGE_SCRIPT = '[ "$1" = run ] && exit 5; exit 0';
+const DOCKER_WITHOUT_IMAGE_SCRIPT = '[ "$1" = run ] && exit 5; exit 1';
 
 describe('bell x on a machine that needs Docker', () =>
 {
   it.each([
     { title: 'a Mac with Apple silicon', host: SPEC_CONTAINER_HOST },
-    { title: 'a Mac with an Intel processor', host: intelMacHost },
+    { title: 'a Mac with an Intel processor', host: SPEC_INTEL_MAC_HOST },
     { title: 'Linux on arm64', host: { ...SPEC_SUPPORTED_HOST, arch: 'arm64' } },
   ])('runs the proved file in Docker on $title, and refuses it once it changed', async ({ host }) =>
   {
-    const { published, callsPath } = await setUpDockerPackage({ host: host, hasImage: true });
+    const published = await setUpSpecDockerPackage({
+      files: [httpFile],
+      host: host,
+      dockerScript: DOCKER_WITH_IMAGE_SCRIPT,
+    });
     const filePath = join(published.programsFolderPath, integrityToHexDigest(httpFile.integrity), 'http');
 
     const run = await runJsonX(published.context, ['--yes', 'acme__http', 'notes.txt']);
@@ -515,7 +518,7 @@ describe('bell x on a machine that needs Docker', () =>
       ok: true,
       result: { target: 'x86_64-linux', route: 'container', origin: 'proved', path: filePath, exitStatus: 5 },
     });
-    expect(await readFile(callsPath, 'utf8')).toContain(` ${filePath} notes.txt\n`);
+    expect(await readFile(published.callsPath, 'utf8')).toContain(` ${filePath} notes.txt\n`);
     expect(run.events.filter((event) => event.kind === 'notice')).toEqual([]);
 
     await chmod(filePath, 0o755);
@@ -524,12 +527,16 @@ describe('bell x on a machine that needs Docker', () =>
     const changedRun = await runJsonX(published.context, ['--yes', 'acme__http']);
 
     expect(changedRun.document).toMatchObject({ ok: false, error: { code: 'integrity-mismatch' } });
-    expect((await readFile(callsPath, 'utf8')).match(/^run --rm /gmu)).toHaveLength(1);
+    expect((await readFile(published.callsPath, 'utf8')).match(/^run --rm /gmu)).toHaveLength(1);
   });
 
   it('names the image that a first run downloads', async () =>
   {
-    const { published } = await setUpDockerPackage({ host: SPEC_CONTAINER_HOST, hasImage: false });
+    const published = await setUpSpecDockerPackage({
+      files: [httpFile],
+      host: SPEC_CONTAINER_HOST,
+      dockerScript: DOCKER_WITHOUT_IMAGE_SCRIPT,
+    });
 
     const run = await runJsonX(published.context, ['--yes', 'acme__http']);
 
@@ -539,9 +546,10 @@ describe('bell x on a machine that needs Docker', () =>
 
   it('builds nothing by itself on a Mac without a file, and names the call that builds', async () =>
   {
-    const { published, callsPath } = await setUpDockerPackage({
+    const published = await setUpSpecDockerPackage({
+      files: [httpFile],
       host: SPEC_MAC_HOST,
-      hasImage: true,
+      dockerScript: DOCKER_WITH_IMAGE_SCRIPT,
       programs: [buildSpecWithheldProgram({ name: 'http', cause: { kind: 'file-missing' } })],
     });
 
@@ -558,12 +566,16 @@ describe('bell x on a machine that needs Docker', () =>
       },
     });
     // Nothing asked Docker either.
-    expect(await isPathPresent(callsPath)).toBe(false);
+    expect(await isPathPresent(published.callsPath)).toBe(false);
   });
 
   it('names the same call without --target where a Mac lacks what a build needs', async () =>
   {
-    const { published } = await setUpDockerPackage({ host: SPEC_MAC_HOST, hasImage: true });
+    const published = await setUpSpecDockerPackage({
+      files: [httpFile],
+      host: SPEC_MAC_HOST,
+      dockerScript: DOCKER_WITH_IMAGE_SCRIPT,
+    });
 
     const run = await runJsonX(
       atDefaultRegistry(published.context),

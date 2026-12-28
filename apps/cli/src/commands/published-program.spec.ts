@@ -13,7 +13,6 @@ import type { CommandContext } from '../command.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 import type { SpecPerson } from '../testing/command-context.ts';
 import type { SpecPublishedPackage } from '../testing/published-programs.ts';
-import type { RoutedProgram } from './published-program.ts';
 
 import { createProgramApprovals } from '../lib/program-approvals.ts';
 import { createOtherWaySearch } from '../resolve/published-program.ts';
@@ -27,7 +26,6 @@ import {
   SPEC_SUPPORTED_HOST,
 } from '../testing/command-context.ts';
 import { specListedMacBuild, specLockedMacBuild } from '../testing/compiler-release.ts';
-import { createSpecDocker } from '../testing/docker.ts';
 import { buildSpecProgramCheck, buildSpecWithheldProgram } from '../testing/package-documents.ts';
 import {
   answerBytes,
@@ -35,8 +33,10 @@ import {
   answerSpecPackage,
   buildSpecProgramFile,
   listSpecFileRequests,
+  setUpSpecDockerPackage,
   setUpSpecPublishedPackage,
   SPEC_DOCUMENT_PATH,
+  SPEC_YOUNG_FIELDS,
   startSpecRegistry,
 } from '../testing/published-programs.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
@@ -70,7 +70,7 @@ type BringOptions = {
   isYoungTaken?: boolean;
 };
 
-const bring = async (context: CommandContext, options: BringOptions = {}): Promise<BellResult<RoutedProgram[]>> =>
+const bring = async (context: CommandContext, options: BringOptions = {}): Promise<BellResult<ReadyProgram[]>> =>
 {
   const machine = await loadRunMachine(context);
   const loaded = await loadPublishedPackage({
@@ -115,16 +115,8 @@ const setUpHttp = (
   return setUpSpecPublishedPackage({ files: [httpFile], ...params });
 };
 
-// The same on a Mac whose `docker` runs the script.
-const setUpDockerHttp = async (
-  dockerScript: string,
-  params: Partial<Parameters<typeof setUpSpecPublishedPackage>[0]> = {},
-): Promise<SpecPublishedPackage> =>
-{
-  const docker = await createSpecDocker(dockerScript);
-
-  return setUpHttp({ host: SPEC_MAC_HOST, env: { PATH: `${docker.folderPath}:/usr/bin:/bin` }, ...params });
-};
+// On a Mac whose Docker holds the image.
+const dockerHttp = { files: [httpFile], host: SPEC_MAC_HOST, dockerScript: 'exit 0' };
 
 const getHttpPath = (published: SpecPublishedPackage): string =>
 {
@@ -167,7 +159,6 @@ describe('the download of published programs', () =>
       integrity: httpFile.integrity,
       target: 'x86_64-linux',
       origin: 'proved',
-      route: { kind: 'native' },
     });
     expect(await readFile(first[1]?.path ?? '')).toEqual(migrateFile.bytes);
     expect(second).toEqual(first);
@@ -177,6 +168,13 @@ describe('the download of published programs', () =>
       label: `Downloading http of @acme/http 1.2.0, ${httpFile.bytes.length} bytes`,
       progress: null,
     });
+  });
+
+  it('answers no program for no name, and asks nothing', async () =>
+  {
+    const published = await setUpHttp();
+
+    expect(getSpecValue(await bring(published.context, { names: [] }))).toEqual([]);
   });
 
   it('refuses a file of another SHA-256 and keeps nothing of it', async () =>
@@ -302,7 +300,7 @@ describe('what refuses a program before the question', () =>
 
   it('refuses a stopped Docker without a question and without a request for a file', async () =>
   {
-    const published = await setUpDockerHttp('kill -KILL $$');
+    const published = await setUpSpecDockerPackage({ ...dockerHttp, dockerScript: 'kill -KILL $$' });
     const person = buildSpecPerson('y');
 
     const error = getSpecError(await bring({ ...published.context, askPerson: person.askPerson }));
@@ -364,7 +362,7 @@ Allow it to run? [y/N]`);
     const ioVersion = { version: '1.0.0', publishedAt: '2025-12-31T22:00:00.000Z' };
     const published = await setUpHttp({
       versionFields: {
-        publishedAt: '2025-12-31T21:00:00.000Z',
+        ...SPEC_YOUNG_FIELDS,
         dependencies: { acme__io: '^1.0.0' },
         platform: [buildSpecProgramCheck([{ dependencies: { acme__io: '1.0.0' }, programs: [httpFile.program] }])],
       },
@@ -397,7 +395,7 @@ Allow it to run? [y/N]`);
 
   it('says that the program runs in Docker, and what it reaches there', async () =>
   {
-    const published = await setUpDockerHttp('exit 0');
+    const published = await setUpSpecDockerPackage(dockerHttp);
     const person = buildSpecPerson('y');
 
     getSpecValue(await bring({ ...published.context, askPerson: person.askPerson }));
@@ -427,8 +425,8 @@ Allow it to run? [y/N]`);
 
   it('counts a yes for Docker there alone, and one for the rights of the user in Docker too', async () =>
   {
-    const native = await setUpDockerHttp('exit 0', { toolchains: [specListedMacBuild] });
-    const container = await setUpDockerHttp('exit 0', { toolchains: [specListedMacBuild] });
+    const native = await setUpSpecDockerPackage({ ...dockerHttp, toolchains: [specListedMacBuild] });
+    const container = await setUpSpecDockerPackage({ ...dockerHttp, toolchains: [specListedMacBuild] });
     const countQuestions = async (
       published: SpecPublishedPackage,
       wantedTargets: string[],
@@ -634,7 +632,7 @@ describe('a program a Mac builds from its source', () =>
       return Promise.resolve({ success: true, value: [builtHttp] });
     });
 
-    expect(getSpecValue(await bring(context, MAC_TARGET))).toEqual([{ ...builtHttp, route: { kind: 'native' } }]);
+    expect(getSpecValue(await bring(context, MAC_TARGET))).toEqual([builtHttp]);
     expect(readQuestion(person, published)).toBe(`
   ▲ Code of @acme/http 1.2.0 will run with the rights of your user
 

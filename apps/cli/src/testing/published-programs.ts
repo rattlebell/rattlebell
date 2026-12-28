@@ -1,3 +1,4 @@
+import type { CommandOptions } from '@rattlebell/contract/commands';
 import type { ListedToolchain } from '@rattlebell/contract/listed-toolchains';
 import type { PackageVersion } from '@rattlebell/contract/package-document';
 import type { Integrity } from '@rattlebell/contract/versions';
@@ -8,14 +9,17 @@ import { join } from 'node:path';
 
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.fixtures';
+import { commandCatalogue } from '@rattlebell/contract/commands';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
+import type { SpecDocker } from './docker.ts';
 import type { SpecPackageVersionParams, SpecProgramSet } from './package-documents.ts';
 
 import { createKeptPrograms, KEPT_PROGRAMS_FOLDER_NAME } from '../lib/kept-programs.ts';
 import { createProgramApprovals, PROGRAM_APPROVALS_FILE_NAME } from '../lib/program-approvals.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from '../lib/program-store.ts';
 import { buildSpecCommandContextFromFetch } from './command-context.ts';
+import { createSpecDocker } from './docker.ts';
 import {
   buildSpecPackageDocumentFromVersions,
   buildSpecPackageVersion,
@@ -116,6 +120,11 @@ export const SPEC_PACKAGE_VERSION = {
   publishedAt: '2025-12-01T00:00:00.000Z',
 } as const satisfies SpecPackageVersionParams;
 
+// Of a version below the minimum release age at the time of the spec context.
+export const SPEC_YOUNG_FIELDS = { publishedAt: '2025-12-31T21:00:00.000Z' };
+
+export const SPEC_YANK = { yankedAt: '2025-12-31T00:00:00.000Z', message: 'It leaks.' };
+
 // Each as SPEC_PACKAGE_VERSION but for what it states.
 type SpecOtherVersion = Partial<SpecPackageVersionParams> & Pick<SpecPackageVersionParams, 'version'>;
 
@@ -201,14 +210,14 @@ export type SpecPublishedPackage = {
   republish: (content: SpecPublishedContent) => void;
 };
 
+type SpecPackageSetUp = SpecPublishedContent & {
+  host?: CommandContext['host'];
+  token?: string;
+  env?: Record<string, string>;
+};
+
 // The registry with @acme/http 1.2.0 and a bell with an empty home that takes programs from it.
-export const setUpSpecPublishedPackage = async (
-  params: SpecPublishedContent & {
-    host?: CommandContext['host'];
-    token?: string;
-    env?: Record<string, string>;
-  },
-): Promise<SpecPublishedPackage> =>
+export const setUpSpecPublishedPackage = async (params: SpecPackageSetUp): Promise<SpecPublishedPackage> =>
 {
   // startSpecRegistry looks each path up anew at a request.
   const answers = answerPublishedContent(params);
@@ -245,6 +254,30 @@ export const setUpSpecPublishedPackage = async (
       Object.assign(answers, answerPublishedContent(content));
     },
   };
+};
+
+// The same on a machine whose `docker` runs the script, as createSpecDocker describes it.
+export const setUpSpecDockerPackage = async (
+  params: Omit<SpecPackageSetUp, 'env'> & { dockerScript: string; },
+): Promise<SpecPublishedPackage & Pick<SpecDocker, 'callsPath'>> =>
+{
+  const docker = await createSpecDocker(params.dockerScript);
+  const published = await setUpSpecPublishedPackage({
+    ...params,
+    env: { PATH: `${docker.folderPath}:/usr/bin:/bin` },
+  });
+
+  return { ...published, callsPath: docker.callsPath };
+};
+
+// Every option a call can name beside --allow-young, each that takes a value with one of its own.
+export const listSpecOptionWords = (commandName: 'x' | 'add -g'): string[] =>
+{
+  const options: CommandOptions = commandCatalogue[commandName].options;
+
+  return Object.entries(options)
+    .filter(([name]) => name !== 'global' && name !== 'allow-young')
+    .flatMap(([name, option]) => option.type === 'string' ? [`--${name}`, `any-${name}`] : [`--${name}`]);
 };
 
 // The requests for the file of a program, which come after the question alone.

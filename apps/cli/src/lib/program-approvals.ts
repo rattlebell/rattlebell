@@ -5,7 +5,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 
-import type { ProgramRoute } from '../toolchain/host.ts';
+import type { ProgramRouteKind } from '../toolchain/host.ts';
 
 import { loadJsonFile, saveJsonFileInPrivateFolder } from './json-file.ts';
 
@@ -29,9 +29,9 @@ type ApprovalsFile = z.infer<typeof approvalsFileSchema>;
 // The versions whose programs a person on this machine agreed to run, by how the machine runs them.
 export type ProgramApprovals = {
   // A file that is missing, unreadable, or broken holds no approval, so the person is asked again.
-  hasApproval: (version: ApprovedVersion, routeKind: ProgramRoute['kind']) => Promise<boolean>;
+  hasApproval: (version: ApprovedVersion, routeKind: ProgramRouteKind) => Promise<boolean>;
   // Replaces a broken file with a whole new one.
-  saveApproval: (version: ApprovedVersion, routeKind: ProgramRoute['kind']) => Promise<BellResult<null>>;
+  saveApproval: (version: ApprovedVersion, routeKind: ProgramRouteKind) => Promise<BellResult<null>>;
 };
 
 export const PROGRAM_APPROVALS_FILE_NAME = 'program-approvals.json';
@@ -53,7 +53,7 @@ const includesVersion = (approvals: ApprovedVersion[], version: ApprovedVersion)
   });
 };
 
-const isApproved = (file: ApprovalsFile, version: ApprovedVersion, routeKind: ProgramRoute['kind']): boolean =>
+const isApproved = (file: ApprovalsFile, version: ApprovedVersion, routeKind: ProgramRouteKind): boolean =>
 {
   switch (routeKind)
   {
@@ -64,7 +64,7 @@ const isApproved = (file: ApprovalsFile, version: ApprovedVersion, routeKind: Pr
   }
 };
 
-const addApproval = (file: ApprovalsFile, version: ApprovedVersion, routeKind: ProgramRoute['kind']): ApprovalsFile =>
+const addApproval = (file: ApprovalsFile, version: ApprovedVersion, routeKind: ProgramRouteKind): ApprovalsFile =>
 {
   const approval: ApprovedVersion = {
     registryUrl: version.registryUrl,
