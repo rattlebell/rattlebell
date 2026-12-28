@@ -23,7 +23,7 @@ It takes the lockfile as it stands and changes no file of the project. Where `ra
 
 A toolchain with its proof kit takes about 3.3 GB. What the machine holds already is not loaded again, except the documents and the list of the toolchains, which can change. So a second `bell fetch` is quick, and one that broke off goes on with what is still missing.
 
-A project without a [pin](/docs/toolchains#the-pin) gets its packages alone, and one whose lockfile locks no proof kit cannot be checked offline. `bell fetch` says so in both cases.
+A project without a [pin](/docs/toolchains#the-pin) gets its packages alone, and one whose lockfile locks no proof kit cannot be checked offline. `bell fetch` says so in both cases. With `--json`, the result names all it loaded; see [What a fetch loaded](/docs/json-output#what-a-fetch-loaded).
 
 ## --offline
 
@@ -45,7 +45,7 @@ Each time a command loads the document of a package or the list of the toolchain
 
 The store keeps the answers of each registry apart. Offline, a call with another `--registry` finds only what was loaded from that one.
 
-A saved answer counts as it does online. A version that was yanked or refused when its document was loaded stays so offline: a new resolution does not take it, a yank is reported, and a refused version ends the install.
+A saved answer counts as it does online. A version that was yanked or refused when its document was loaded stays so offline: a new resolution does not take it, a yank of a locked version is reported, and a frozen install ends on a refused one.
 
 What came after that time, `bell` cannot see offline: a new version, a later yank, or a later refusal. The [minimum release age](/docs/dependencies#minimum-release-age) goes by the clock of your machine, so a version that was too young when its document was loaded can be old enough now, without a look at what became of it since. Read the age, and run `bell fetch` again once you have a network.
 
@@ -55,7 +55,7 @@ When the registry does not answer, a command without `--offline` ends with `regi
 
 ## When something is missing
 
-A command offline looks for all it needs before it asks you anything, writes a file, or starts a program. Where something is missing, it ends with `not-stored` and names each piece:
+A command offline looks for all it needs before it writes a file or starts a program. Where something is missing, it ends with `not-stored` and names each piece:
 
 ```text
 error  not-stored

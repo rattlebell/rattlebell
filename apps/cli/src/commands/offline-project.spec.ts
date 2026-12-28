@@ -166,12 +166,7 @@ describe('a project without a network after bell fetch', () =>
     const run = await checkout.runWithoutNetwork([commandName, '--offline', '--json']);
 
     expect(run.stdout).toContain('"code":"not-stored"');
-    // The resolution asks for them side by side, so either can come first.
-    expect(run.stdout).toMatch(
-      /does not hold the document of (geometry|shapes) and the document of (geometry|shapes)\./u,
-    );
-    expect(run.stdout).toContain('the document of geometry');
-    expect(run.stdout).toContain('the document of shapes');
+    expect(run.stdout).toContain('does not hold the document of geometry and the document of shapes.');
     expect(cutNetwork).not.toHaveBeenCalled();
   });
 
