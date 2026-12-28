@@ -264,11 +264,13 @@ exit 1`);
     expect(await loadSpecCalls(docker.callsPath)).toEqual([REMOVE_CALL, 'run', REMOVE_CALL]);
   });
 
-  it('answers host-unsupported after an exec format error on stderr, and reports its line', async () =>
+  it.each([
+    { line: '[FATAL tini (7)] exec /bin/tool failed: Exec format error', exitCode: 1 },
+    { line: '[FATAL tini (7)] exec /bin/tool failed: No such file or directory', exitCode: 127 },
+  ])('answers host-unsupported after "$line" on stderr, and reports it', async ({ line, exitCode }) =>
   {
-    const line = '[FATAL tini (7)] exec /bin/tool failed: Exec format error';
     const docker = await createSpecDocker(`echo '${line}' >&2
-exit 1`);
+exit ${exitCode}`);
 
     const result = await runSpecContainer({ dockerFolderPath: docker.folderPath });
 

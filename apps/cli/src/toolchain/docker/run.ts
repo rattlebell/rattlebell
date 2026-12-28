@@ -1,7 +1,7 @@
 import type { HostUser, ImagePull } from '../host.ts';
 
 export type DockerMount = {
-  // The real path of a folder of the host.
+  // The real path of a folder or a file of the host.
   source: string;
   containerPath: string;
   isReadOnly: boolean;

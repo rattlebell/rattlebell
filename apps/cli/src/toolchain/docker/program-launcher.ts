@@ -14,8 +14,10 @@ LAUNCHER_PORT = int(sys.argv[1])
 LISTEN_STATE = '0A'
 REQUEST_MAX_BYTES = 32
 ANSWER_GRACE_SECONDS = 1
-DOCKER_REFUSED_STATUS = 125
 BELL_GRACE_SECONDS = 5
+
+# Docker ends with them itself where it starts no container or no launcher in it.
+DOCKER_STATUSES = (125, 126, 127)
 
 has_answered = threading.Event()
 
@@ -106,6 +108,13 @@ def restore_signals():
         signal.signal(stop_signal, signal.SIG_DFL)
 
 
+def end_with(status):
+    # Bell has to have met the launcher by then, so it knows whose status it is.
+    if status in DOCKER_STATUSES:
+        has_answered.wait(BELL_GRACE_SECONDS)
+    os._exit(status)
+
+
 listener = socket.socket()
 listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 listener.bind(('0.0.0.0', LAUNCHER_PORT))
@@ -122,7 +131,7 @@ try:
     program = subprocess.Popen(sys.argv[2:], preexec_fn=restore_signals)
 except OSError as error:
     print(f'bell: cannot start {sys.argv[2]}: {error.strerror}', file=sys.stderr, flush=True)
-    os._exit(127)
+    end_with(127)
 
 status = program.wait()
 
@@ -131,9 +140,5 @@ deadline = time.monotonic() + ANSWER_GRACE_SECONDS
 for thread in list(answering):
     thread.join(max(0, deadline - time.monotonic()))
 
-# Docker ends with this status itself where it starts no container, so bell has to have met the launcher by then.
-if status == DOCKER_REFUSED_STATUS:
-    has_answered.wait(BELL_GRACE_SECONDS)
-
-os._exit(128 - status if status < 0 else status)
+end_with(128 - status if status < 0 else status)
 `;

@@ -86,6 +86,7 @@ const buildContainerToolStart = (params: {
     }
 
     const illegalInstructionError = findIllegalInstructionError({
+      subject: 'the proof system',
       end: end.value,
       hasIllegalInstructionBelow: hasIllegalInstructionBelow,
       commandText: params.commandText,
