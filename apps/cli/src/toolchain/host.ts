@@ -74,6 +74,7 @@ export type CompilerCommandText =
   | BuildCommand['text']
   | 'bell check'
   | 'bell prove'
+  | 'bell mutate'
   | 'bell fmt'
   | PublishedProgramCommandText;
 
