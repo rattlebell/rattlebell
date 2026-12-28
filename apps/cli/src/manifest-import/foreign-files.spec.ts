@@ -1,5 +1,5 @@
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { specManifestFields } from '@rattlebell/contract/manifest.fixtures';
 import { describe, expect, it } from 'vitest';
@@ -7,27 +7,18 @@ import { describe, expect, it } from 'vitest';
 import type { ForeignDependency, ForeignPackage } from './foreign-package.ts';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { createTemporaryFolderOfFiles } from '../testing/temporary-folder.ts';
 import { loadForeignFiles, probeForeignPackage } from './foreign-files.ts';
-
-const createSpecFolder = async (files: Record<string, string | Uint8Array>): Promise<string> =>
-{
-  const folderPath = await createTemporaryFolder();
-
-  for (const [path, content] of Object.entries(files))
-  {
-    await mkdir(dirname(join(folderPath, path)), { recursive: true });
-    await writeFile(join(folderPath, path), content);
-  }
-
-  return folderPath;
-};
 
 describe('loadForeignFiles', () =>
 {
   it('takes the first name that stands as a regular file and names the others', async () =>
   {
-    const cwd = await createSpecFolder({ 'Rattle.json': '{}', 'rattle.toml': 'x = 1', 'BUILD/output.txt': '' });
+    const cwd = await createTemporaryFolderOfFiles({
+      'Rattle.json': '{}',
+      'rattle.toml': 'x = 1',
+      'BUILD/output.txt': '',
+    });
 
     await writeFile(join(cwd, 'BUILD.bazel'), '');
     await symlink(join(cwd, 'Rattle.json'), join(cwd, 'maraca.toml'));
@@ -43,7 +34,7 @@ describe('loadForeignFiles', () =>
 
   it('counts a file it reads as a companion as read', async () =>
   {
-    const cwd = await createSpecFolder({ 'rattlery.json': '{}', 'BUILD.bazel': '' });
+    const cwd = await createTemporaryFolderOfFiles({ 'rattlery.json': '{}', 'BUILD.bazel': '' });
     const loaded = getSpecValue(await loadForeignFiles({ cwd: cwd, from: null }));
 
     expect(loaded.files.map((file) => file.path)).toEqual(['rattlery.json', 'BUILD.bazel']);
@@ -52,7 +43,7 @@ describe('loadForeignFiles', () =>
 
   it('loads a file of another folder with the nearest file above it, each path relative to the current folder', async () =>
   {
-    const root = await createSpecFolder({
+    const root = await createTemporaryFolderOfFiles({
       'MODULE.bazel': 'module()',
       'lib/BUILD.bazel': '\uFEFFrattle_library()',
       'lib/app/x': '',
@@ -72,7 +63,7 @@ describe('loadForeignFiles', () =>
     { from: 'Seed.toml', problem: 'not UTF-8' },
   ])('refuses $from', async ({ from, problem }) =>
   {
-    const cwd = await createSpecFolder({
+    const cwd = await createTemporaryFolderOfFiles({
       'Cargo.toml': '',
       'BUILD/output.txt': '',
       'maraca.toml': ' '.repeat(1_048_577),
@@ -99,7 +90,7 @@ describe('probeForeignPackage', () =>
 {
   it('reads the root files and each folder, from the folder of the file that names it', async () =>
   {
-    const root = await createSpecFolder({
+    const root = await createTemporaryFolderOfFiles({
       'app/src/main.rt': '',
       'app/src/lib.rt/x': '',
       'app/lib.rt': '',

@@ -14,7 +14,7 @@ import { minimumVersionToRange, rattleryRequirementToRange } from './foreign-ran
 import { optionalTextSchema } from './rattle-toml.ts';
 
 export const RATTLERY_MANIFEST_FILE_NAME = 'rattlery.json';
-const RATTLERY_CONFIG_FILE_NAME = 'rtly.toml';
+export const RATTLERY_CONFIG_FILE_NAME = 'rtly.toml';
 const GITHUB_HOST = 'github.com';
 
 const manifestSchema = z.object({
@@ -96,14 +96,20 @@ const mergeDependencies = (entries: RattleryDependency[]): RattleryDependency[] 
   for (const entry of entries)
   {
     const known = dependencies.get(entry.address);
-    const requirementSource = known === undefined || known.requirement === null ? entry : known;
 
-    dependencies.set(entry.address, {
-      address: entry.address,
-      requirement: requirementSource.requirement,
-      range: requirementSource.range,
-      entryKeys: [...(known?.entryKeys ?? []), ...entry.entryKeys],
-    });
+    if (known === undefined)
+    {
+      dependencies.set(entry.address, { ...entry, entryKeys: [...entry.entryKeys] });
+      continue;
+    }
+
+    known.entryKeys.push(...entry.entryKeys);
+
+    if (known.requirement === null)
+    {
+      known.requirement = entry.requirement;
+      known.range = entry.range;
+    }
   }
 
   return [...dependencies.values()];

@@ -20,7 +20,7 @@ import type {
   ImportDecision,
 } from './foreign-package.ts';
 
-import { quoteForeignText, toOneLine } from '../resolve/foreign-text.ts';
+import { quoteShortLine, toShortLine } from '../resolve/foreign-text.ts';
 import { buildDefaultManifestFields } from '../resolve/new-manifest.ts';
 import { buildInvalidForeignManifestError } from './foreign-package.ts';
 
@@ -137,24 +137,32 @@ type Drafted<TValue> = {
   decisions: ImportDecision[];
 };
 
-const FOREIGN_TEXT_MAX_LENGTH = 120;
 // A license the user has not chosen yet, which is no claim about the package as MIT would be.
 const UNDECIDED_LICENSE = 'LicenseRef-undecided';
 
 const manifestShape = projectManifestSchema.shape;
 
-// A backtick would start a command within the sentence that quotes the text.
-const quoteCutText = (text: string): string =>
+// JSON.parse reads a value nested some hundred thousand levels deep, and JSON.stringify runs out of stack on it.
+const stringifyForeignValue = (value: unknown): string =>
 {
-  return quoteForeignText(cutText(text.replaceAll('`', `'`), FOREIGN_TEXT_MAX_LENGTH));
+  try
+  {
+    return JSON.stringify(value);
+  }
+  catch (e)
+  {
+    if (e instanceof RangeError)
+    {
+      return '...';
+    }
+
+    throw e;
+  }
 };
 
 const formatForeignValue = (value: unknown): string =>
 {
-  // JSON.stringify answers undefined for a value JSON has no form for, which its type leaves out.
-  const json = JSON.stringify(value) as string | undefined;
-
-  return cutText(toOneLine(json ?? 'null'), FOREIGN_TEXT_MAX_LENGTH);
+  return toShortLine(stringifyForeignValue(value));
 };
 
 const buildDrafted = <TValue>(value: TValue, ...decisions: ImportDecision[]): Drafted<TValue> =>
@@ -173,11 +181,12 @@ export const parseImportedName = (file: string, foreignPackage: ForeignPackage):
       success: false,
       error: {
         code: name.error.code,
-        message: `${file} names the crate ${
-          quoteCutText(foreignPackage.crateName)
+        // The file may leave the name to one beside it, as a rattlery.json does to its BUILD.bazel.
+        message: `bell init cannot take a package from ${file}: its crate has the name ${
+          quoteShortLine(foreignPackage.crateName)
         }, which is no package name of rattlebell.`,
         fix:
-          `Rename the crate in ${file} and in the sources, to lower-case letters and digits in segments joined by single underscores, such as my_thing, then run the command again.`,
+          'Rename the crate where the project names it and in the sources, to lower-case letters and digits in segments joined by single underscores, such as my_thing, then run the command again.',
       },
     };
   }
@@ -221,11 +230,11 @@ const draftVersion = (stated: string | null, defaultVersion: Version): Drafted<V
   return releaseVersion.success
     ? buildDrafted(releaseVersion.data, {
       key: 'version',
-      text: `The build metadata of ${quoteCutText(stated)} is dropped, since a version of rattlebell holds none`,
+      text: `The build metadata of ${quoteShortLine(stated)} is dropped, since a version of rattlebell holds none`,
     })
     : buildDrafted(defaultVersion, {
       key: 'version',
-      text: `${quoteCutText(stated)} is no semantic version, so it starts at ${defaultVersion}`,
+      text: `${quoteShortLine(stated)} is no semantic version, so it starts at ${defaultVersion}`,
     });
 };
 
@@ -267,7 +276,7 @@ const draftLicense = (stated: string | null): Drafted<string> =>
     : buildDrafted(UNDECIDED_LICENSE, {
       key: 'license',
       text: `${
-        quoteCutText(stated)
+        quoteShortLine(stated)
       } is no SPDX expression such as MIT OR Apache-2.0, so it is ${UNDECIDED_LICENSE} until you write one`,
     });
 };
@@ -281,7 +290,7 @@ const draftRepository = (stated: string | null): Drafted<string | null> =>
     : buildDrafted(null, {
       key: 'repository',
       text: `${
-        quoteCutText(stated ?? '')
+        quoteShortLine(stated ?? '')
       } is no URL and is left out, so write one such as https://github.com/acme/bits`,
     });
 };
@@ -294,7 +303,7 @@ const draftReadme = (stated: string | null): Drafted<string | null> =>
     ? buildDrafted(readme.data)
     : buildDrafted(null, {
       key: 'readme',
-      text: `${quoteCutText(stated ?? '')} is no path inside the package and is left out`,
+      text: `${quoteShortLine(stated ?? '')} is no path inside the package and is left out`,
     });
 };
 
@@ -307,7 +316,7 @@ const draftKeywords = (stated: string[]): Drafted<string[]> =>
     ? buildDrafted(keywords)
     : buildDrafted(keywords, {
       key: 'keywords',
-      text: `${quoteCutText(refused.join(', '))} is no keyword and is left out`,
+      text: `${quoteShortLine(refused.join(', '))} is no keyword and is left out`,
     });
 };
 
@@ -326,7 +335,7 @@ const formatOtherRootText = (params: { path: string; kind: RootKind; root: strin
 
   if (params.kind === rootKind)
   {
-    return `${params.path} stands beside the root ${quoteCutText(params.root)}, and bell builds the root alone`;
+    return `${params.path} stands beside the root ${quoteShortLine(params.root)}, and bell builds the root alone`;
   }
 
   return params.kind === 'program'
@@ -355,7 +364,7 @@ const findRoot = (foreignPackage: ForeignPackage, standingRootPaths: string[]): 
     : buildDrafted(null, {
       key: 'root',
       text: `${
-        quoteCutText(foreignPackage.root.path)
+        quoteShortLine(foreignPackage.root.path)
       } is no path inside the package, so it stays at ${MANIFEST_ROOT_DEFAULT}`,
     });
 };
@@ -371,7 +380,7 @@ const draftRoot = (foreignPackage: ForeignPackage, standingRootPaths: string[]):
   {
     decisions.push({
       key: 'root',
-      text: `The tools of Rattle do not take ${quoteCutText(root)} as a root file, only ${takenPaths.join(', ')}`,
+      text: `The tools of Rattle do not take ${quoteShortLine(root)} as a root file, only ${takenPaths.join(', ')}`,
     });
   }
 
@@ -407,13 +416,13 @@ const listOtherNameTexts = (crateName: string, name: PackageName): string[] =>
 {
   return crateName === name
     ? []
-    : [`The crate ${quoteCutText(crateName)} is the package ${name}, so the sources must name it ${name}`];
+    : [`The crate ${quoteShortLine(crateName)} is the package ${name}, so the sources must name it ${name}`];
 };
 
 const formatPathPackageTexts = (dependency: ForeignDependency, folder: ProbedFolder): string[] =>
 {
   const { pathPackage } = folder;
-  const pathText = quoteCutText(folder.path);
+  const pathText = quoteShortLine(folder.path);
 
   switch (pathPackage.kind)
   {
@@ -424,7 +433,7 @@ const formatPathPackageTexts = (dependency: ForeignDependency, folder: ProbedFol
           ? []
           : [
             `The package in ${pathText} is version ${pathPackage.version}, which the range ${
-              quoteCutText(dependency.range)
+              quoteShortLine(dependency.range)
             } does not take`,
           ]),
       ];
@@ -458,7 +467,7 @@ const draftPathDependency = (dependency: ForeignDependency, folder: ProbedFolder
   if (dependency.requirement !== null && dependency.range === null)
   {
     texts.push(
-      `bell cannot read the versions ${quoteCutText(dependency.requirement)} of ${name.value}, so it has no range`,
+      `bell cannot read the versions ${quoteShortLine(dependency.requirement)} of ${name.value}, so it has no range`,
     );
   }
 
@@ -593,7 +602,7 @@ const draftDependencies = (params: DraftParams): DraftedDependencies =>
     if (name === params.name)
     {
       addDecision(
-        `The dependency ${quoteCutText(dependency.crateName)} has the name of the package itself and is left out`,
+        `The dependency ${quoteShortLine(dependency.crateName)} has the name of the package itself and is left out`,
       );
       continue;
     }
@@ -602,7 +611,7 @@ const draftDependencies = (params: DraftParams): DraftedDependencies =>
     {
       addDecision(
         `The dependency ${
-          quoteCutText(dependency.crateName)
+          quoteShortLine(dependency.crateName)
         } is the package ${name} a second time, and only the first one is taken`,
       );
       continue;
@@ -629,8 +638,8 @@ const listNearKeyDecisions = (foreignKeys: ForeignKey[]): ImportDecision[] =>
 
     return [{
       key: foreignKey.nearKey,
-      text: `${foreignKey.file} states ${quoteCutText(foreignKey.key)} as ${
-        quoteCutText(valueText)
+      text: `${foreignKey.file} states ${quoteShortLine(foreignKey.key)} as ${
+        quoteShortLine(valueText)
       }, which bell does not carry over`,
     }];
   });

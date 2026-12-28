@@ -17,13 +17,14 @@ import type {
 import type { RattleryDependency, RattleryPackage } from './rattlery.ts';
 import type { StarlarkCall, StarlarkCalls } from './starlark-calls.ts';
 
+import { quoteShortLine } from '../resolve/foreign-text.ts';
 import { callToForeignKey, linesToUnreadParts, listArgumentKeys, listUnreadArguments } from './bazel-calls.ts';
 import { parseBazelLabel, resolveBazelLabel, resolveModuleCrate } from './bazel-labels.ts';
 import { listModuleKeys, readBazelModule } from './bazel-module.ts';
-import { findForeignFile, parseForeignValue, quoteCutForeignText } from './foreign-documents.ts';
+import { findForeignFile, parseForeignValue } from './foreign-documents.ts';
 import { buildNoCrateHereError } from './foreign-folders.ts';
 import { takeFirstStatement } from './foreign-keys.ts';
-import { listOtherNames } from './foreign-names.ts';
+import { formatCrateList, listOtherNames } from './foreign-names.ts';
 import { buildInvalidForeignManifestError } from './foreign-package.ts';
 import { readRattleToml } from './rattle-toml.ts';
 import {
@@ -34,6 +35,9 @@ import {
   readRattlery,
 } from './rattlery.ts';
 import { readStarlarkCalls } from './starlark-calls.ts';
+
+// Bazel reads the first one where both stand.
+export const buildFileNames = ['BUILD.bazel', 'BUILD'] as const;
 
 // The file of the rules of Rattle, below the name a project gives their repository.
 const RULES_LABEL_END = '//bazel:rules.bzl';
@@ -156,7 +160,7 @@ const pickTarget = (file: ForeignFile, targets: BuildTarget[]): BellResult<Build
       error: buildInvalidForeignManifestError({
         file: file.path,
         problem: `it holds several targets of ${target.ruleName}, which are ${
-          candidates.map((candidate) => quoteCutForeignText(candidate.crateName)).join(', ')
+          formatCrateList(candidates.map((candidate) => quoteShortLine(candidate.crateName)))
         }, and a rattlebell.json holds one crate`,
         fix: 'Move each of them into a folder with a BUILD.bazel of its own, then run the command there.',
       }),
@@ -250,7 +254,7 @@ const readBuildFacts = (params: {
       decisions: unreadDeps === undefined ? [] : [{
         key: 'dependencies',
         text: `Bazel alone evaluates the deps of ${
-          quoteCutForeignText(crateName)
+          quoteShortLine(crateName)
         } on line ${unreadDeps.line} of ${file.path}, so add each of its crates yourself`,
       }],
     },
@@ -303,8 +307,8 @@ const readAddressFacts = (params: {
       unreadParts: [],
       decisions: [{
         key: 'name',
-        text: `no BUILD.bazel names the crate, so ${quoteCutForeignText(crateName)} is the last part of the address ${
-          quoteCutForeignText(address)
+        text: `No BUILD.bazel names the crate, so ${quoteShortLine(crateName)} is the last part of the address ${
+          quoteShortLine(address)
         }`,
       }],
     },
@@ -315,7 +319,7 @@ const listRepositoryDecisions = (address: string | null, repositoryUrl: string |
 {
   return address === null || repositoryUrl === null ? [] : [{
     key: 'repository',
-    text: `${quoteCutForeignText(repositoryUrl)} comes from the address ${quoteCutForeignText(address)} of Rattlery`,
+    text: `${quoteShortLine(repositoryUrl)} comes from the address ${quoteShortLine(address)} of Rattlery`,
   }];
 };
 
@@ -343,7 +347,9 @@ export const readBazelPackage = (files: ForeignFiles): BellResult<ForeignPackage
     return module;
   }
 
-  const buildFile = findForeignFile(files, 'BUILD.bazel') ?? findForeignFile(files, 'BUILD');
+  const [buildFile = null] = buildFileNames
+    .map((fileName) => findForeignFile(files, fileName))
+    .filter((file) => file !== null);
   const facts = buildFile === null
     ? readAddressFacts({ file: namedFile, rattlery: rattlery.value, module: module.value })
     : readBuildFacts({

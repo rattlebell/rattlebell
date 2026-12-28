@@ -15,10 +15,11 @@ import type {
   ForeignPackage,
 } from './foreign-package.ts';
 
-import { parseForeignDocument, quoteCutForeignText } from './foreign-documents.ts';
+import { quoteShortLine } from '../resolve/foreign-text.ts';
+import { parseForeignDocument } from './foreign-documents.ts';
 import { buildNoCrateHereError, toForeignFolderPath } from './foreign-folders.ts';
 import { listForeignKeys, takeFirstStatement } from './foreign-keys.ts';
-import { listOtherNames, toCrateName } from './foreign-names.ts';
+import { formatCrateList, listOtherNames, toCrateName } from './foreign-names.ts';
 import { buildInvalidForeignManifestError } from './foreign-package.ts';
 import { cargoRattleVersionToRange } from './foreign-ranges.ts';
 import { toOriginSource, toPathSource } from './foreign-sources.ts';
@@ -98,7 +99,9 @@ const findCrateHere = (file: ForeignFile, document: {
     return { crateName: name, folderPath: toForeignFolderPath(crate.path) ?? '' };
   });
 
-  if (crates.length === 0)
+  const [firstCrate, ...furtherCrates] = crates;
+
+  if (firstCrate === undefined)
   {
     return {
       success: false,
@@ -112,7 +115,7 @@ const findCrateHere = (file: ForeignFile, document: {
 
   if (crate === undefined)
   {
-    return { success: false, error: buildNoCrateHereError(file, crates) };
+    return { success: false, error: buildNoCrateHereError(file, [firstCrate, ...furtherCrates]) };
   }
 
   if (cratesHere.length > 1 && crate.crateName !== ownCrateName)
@@ -122,7 +125,7 @@ const findCrateHere = (file: ForeignFile, document: {
       error: buildInvalidForeignManifestError({
         file: file.path,
         problem: `the current folder holds several of its crates, which are ${
-          cratesHere.map((crateHere) => quoteCutForeignText(crateHere.crateName)).join(', ')
+          formatCrateList(cratesHere.map((crateHere) => quoteShortLine(crateHere.crateName)))
         }`,
         fix: 'Move each of them into a folder of its own, then run the command again.',
       }),
@@ -158,12 +161,20 @@ const collectPackagesByCrateName = (manifest: CargoRattleManifest): ReadonlyMap<
   return packages;
 };
 
+// The search below copies the name once per underscore, and rattlebell takes no crate of a longer name anyway.
+const CRATE_NAME_MAX_LENGTH = 256;
+
 // A package NAME holds the crates NAME and NAME_…, and the longest name wins.
 const findPackageOfCrate = (
   packages: ReadonlyMap<string, NamedPackage>,
   crateName: string,
 ): NamedPackage | null =>
 {
+  if (crateName.length > CRATE_NAME_MAX_LENGTH)
+  {
+    return null;
+  }
+
   let ownCrateName = crateName;
 
   while (ownCrateName !== '')

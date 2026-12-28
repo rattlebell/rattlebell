@@ -166,16 +166,42 @@ checked = "2026-12-01"
     ]);
   });
 
-  it('names each crate with its folder and the call to run in it', () =>
+  it('names the crates with their folders and the call to run in the first one', () =>
   {
     const error = readRefusal(
       readCargoRattlePackage,
       buildForeignFile('../Rattle.json', JSON.stringify(appManifest), 'docs'),
     );
 
-    expect(error.message).toContain('"app" in "..", "app_greet" in "../crates/app_greet"');
-    expect(error.fix).toContain('`bell init --from Rattle.json` in ".."');
-    expect(error.fix).toContain('`bell init --from ../../Rattle.json` in "../crates/app_greet"');
+    expect(error.message).toContain('which are "app" in "..", "app_greet" in "../crates/app_greet"');
+    expect(error.fix).toContain('such as `bell init --from Rattle.json` in "..".');
+  });
+
+  it('names five of many crates, and the way up from a folder below the file', () =>
+  {
+    const names = Array.from({ length: 100 }, (_, index) => `c${index}`);
+    const crates = Object.fromEntries(names.map((name) => [name, { path: `crates/${name}` }]));
+    const error = readRefusal(
+      readCargoRattlePackage,
+      buildForeignFile('Rattle.json', JSON.stringify({ crates: crates })),
+    );
+
+    expect(error.message).toContain('"c4" in "crates/c4", and 95 more');
+    expect(error.message).not.toContain('"c5"');
+    expect(error.fix).toContain('such as `bell init --from ../../Rattle.json` in "crates/c0".');
+  });
+
+  it('seeks no package for a crate name far longer than rattlebell takes', () =>
+  {
+    const longName = 'a_'.repeat(400_000);
+    const { dependencies } = readRattleJson({
+      crates: { app: { deps: [longName] } },
+      packages: { a: { version: '1.0.0', url: 'https://github.com/acme/a' } },
+    });
+
+    expect(dependencies).toEqual([
+      { crateName: longName, requirement: null, range: null, source: { kind: 'unnamed' } },
+    ]);
   });
 
   it.each([

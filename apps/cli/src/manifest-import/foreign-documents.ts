@@ -1,27 +1,17 @@
 import type { BellResult } from '@rattlebell/contract/errors';
 
-import { cutText } from '@rattlebell/contract/reported-text';
-
 import type { JsonFileSchema } from '../resolve/json-text.ts';
 import type { ForeignFile, ForeignFiles } from './foreign-package.ts';
 
-import { quoteForeignText } from '../resolve/foreign-text.ts';
 import { parseJsonText, parseJsonValue } from '../resolve/json-text.ts';
 import { parseTomlText } from '../resolve/toml-text.ts';
 import { buildInvalidForeignManifestError } from './foreign-package.ts';
-
-const QUOTED_TEXT_MAX_LENGTH = 120;
 
 export type ForeignDocument<TValue> = {
   file: ForeignFile;
   // As the file holds it, with the keys the schema leaves out.
   input: unknown;
   value: TValue;
-};
-
-export const quoteCutForeignText = (text: string): string =>
-{
-  return quoteForeignText(cutText(text, QUOTED_TEXT_MAX_LENGTH));
 };
 
 export const getForeignFileName = (file: ForeignFile): string =>
