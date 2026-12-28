@@ -85,6 +85,9 @@ export const machineFormOptions = {
 
 export const DEFAULT_REGISTRY_URL = PRODUCTION_ORIGIN;
 
+// Of a whole run of bell mutate, which can take hours over a large project.
+export const DEFAULT_MUTATE_TIMEOUT_SECONDS = 600;
+
 export const COMPLETION_SHELLS = ['bash', 'zsh', 'fish'] as const;
 
 export type CompletionShell = (typeof COMPLETION_SHELLS)[number];
@@ -174,6 +177,7 @@ const publishedProgramsGuide = {
 const checkingGuide = { title: 'Checking', slug: 'checking' } as const satisfies CommandGuide;
 const provingGuide = { title: 'Proving', slug: 'proving' } as const satisfies CommandGuide;
 const formattingGuide = { title: 'Formatting', slug: 'formatting' } as const satisfies CommandGuide;
+const mutatingGuide = { title: 'Mutating', slug: 'mutating' } as const satisfies CommandGuide;
 const loggingInGuide = { title: 'Logging in', slug: 'logging-in' } as const satisfies CommandGuide;
 const publishingGuide = { title: 'Publishing', slug: 'publishing' } as const satisfies CommandGuide;
 const unpublishingGuide = { title: 'Unpublishing', slug: 'unpublishing' } as const satisfies CommandGuide;
@@ -449,6 +453,37 @@ export const commandCatalogue = {
     note:
       'It exits with 0 when every package is proved, 2 when goals are open and nothing else is wrong, and 1 for anything else, such as a mistake in the sources. The verdict comes from bell check alone.',
   },
+  mutate: {
+    group: 'project',
+    alias: null,
+    summary: 'Change the code in small ways, prove each change again, and list those the contracts still accept.',
+    usage: 'bell mutate [<function or file>...] [--max-mutants <count>] [--timeout <seconds>] [--fail-on-survivors]',
+    options: {
+      'max-mutants': {
+        type: 'string',
+        default: null,
+        valueName: 'count',
+        description:
+          'Try at most this many changes, a whole number from 1, spread over the functions; by default as many as the time lets in.',
+      },
+      'timeout': {
+        type: 'string',
+        default: null,
+        valueName: 'seconds',
+        description:
+          `Stop after this many seconds, a whole number from 1, by default ${DEFAULT_MUTATE_TIMEOUT_SECONDS}, and show what is settled by then.`,
+      },
+      'fail-on-survivors': {
+        type: 'boolean',
+        default: false,
+        description: 'Fail when the proof accepts a change, for CI.',
+      },
+    },
+    allowPositionals: true,
+    guide: mutatingGuide,
+    note:
+      'It changes copies alone, never a file of the project, and runs no changed program. A function is named by its path or the end of it, such as codec::encode; an argument that ends in .rt or .rs is a file. With --fail-on-survivors it exits with 2 when a change survives, and 3 when none does and any is undecided or was not reached in time; without it, it exits with 0 whatever it finds.',
+  },
   fmt: {
     group: 'project',
     alias: null,
@@ -490,7 +525,7 @@ export const commandCatalogue = {
         type: 'boolean',
         default: false,
         description:
-          'Install the proof kit of the toolchain too, which bell check and bell prove need; it takes several gigabytes.',
+          'Install the proof kit of the toolchain too, which the commands that prove need; it takes several gigabytes.',
       },
       'frozen-lockfile': {
         type: 'boolean',

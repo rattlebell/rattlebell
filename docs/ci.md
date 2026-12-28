@@ -145,11 +145,13 @@ Each run then restores that cache in place of the download. With the proof kit i
 
 To prove the package in CI, run `bell check`, not `bell prove`. `bell prove` is for the person who writes the proofs: it shows the open goals and gives no verdict. `bell check` downloads the proof kit of the pinned toolchain when the machine lacks it. The toolchain with its proof kit takes about 3.3 GB on the disk of the runner; see [Caching the store](#caching-the-store). See [Checking](/docs/checking) and [Proving](/docs/proving).
 
+To find what the contracts leave open, a job of its own can run `bell mutate --fail-on-survivors`; see [Mutating](/docs/mutating#use-in-ci).
+
 Building and proving hand the source of every package to the compiler, with the rights of the job. So give a job that runs on a pull request from a fork no secret and no `id-token: write`; see [Security](/docs/security#building-and-proving-a-package).
 
 ## Exit status
 
-Every status other than 0 fails the job. `bell` exits with 0 when a command succeeds and 1 when it fails; `bell check`, `bell prove`, `bell fmt`, and `bell audit` have statuses of their own, see [Checking](/docs/checking#exit-status), [Proving](/docs/proving#exit-status), [Formatting](/docs/formatting#exit-status), and [bell audit](/docs/installing#bell-audit). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
+Every status other than 0 fails the job. `bell` exits with 0 when a command succeeds and 1 when it fails, and [some commands have statuses of their own](/docs/json-output#exit-status). With `--json`, the outcome is one line of JSON on stdout; see [JSON output](/docs/json-output).
 
 ## A workflow of GitHub Actions
 
