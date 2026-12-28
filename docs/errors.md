@@ -39,6 +39,13 @@ The status is the HTTP status the registry answers the code with. A code without
 
 <!-- bell:error-codes -->
 
+## New project errors
+
+These codes come from `bell new` and `bell init`, which [start a project](/docs/starting-a-project):
+
+- `folder-exists`: a folder, a file, or a link stands where `bell new` would make the folder of the project. The command changed nothing. The fix is another name, or `bell init` in that folder.
+- `manifest-exists`: the folder holds a `rattlebell.json` already, whatever stands in it, and no command overwrites one. The fix is to edit that file.
+
 ## Confirmation errors
 
 This code comes from a command that shows what a step does, and may ask a person, before it goes on:

@@ -1,6 +1,6 @@
 # Getting started
 
-This page explains what rattlebell is and walks through a first project, from `bell init` to `bell publish`.
+This page explains what rattlebell is and walks through a first project, from `bell new` to `bell publish`.
 
 rattlebell is a security-first package manager and registry for the language Rattle. Its command line is `bell`, and its registry is `https://rattlebell.com`. What security-first covers, and what it does not, is gathered in [Security](/docs/security).
 
@@ -15,33 +15,34 @@ To run a program someone published, such as `ratwc`, you need neither a project 
 ## A first project
 
 1. [Install the CLI](/docs/install-the-cli), which gives you the command `bell`.
-2. Create `rattlebell.json` with `bell init` in the folder of your project, whose name becomes the name of the package. It pins the newest release of the Rattle compiler. See [Manifest](/docs/manifest).
-3. Write the root file of the package, `src/lib.rt`, such as this function with a contract:
+2. Create the project with `bell new my_thing`, and go to its folder with `cd my_thing`. It is a library with all it needs to run; `bell new --bin my_thing` creates a program. In a folder that stands already, `bell init` does the same. See [Starting a project](/docs/starting-a-project).
+3. Get the verdict on the project with `bell check`, which accepts it as it stands. The first proof downloads the compiler and its proof kit and names the size before it starts. See [Checking](/docs/checking).
+4. Write your code in the root file of the package, `src/lib.rt`, which holds a function with a contract:
 
    ```text
-   pub fn answer() -> u8
-       ensures { result ≡ 42 }
+   pub fn double(number: u8) -> u8
+       requires { number < 128 }
+       ensures { result ≡ number + number }
    {
-       42
+       number + number
    }
    ```
 
-4. Add a dependency with `bell add <name>`, which writes it to `rattlebell.json` and installs it. See [Dependencies](/docs/dependencies).
-5. Resolve all dependencies, write `rattlebell.lock`, and link each package into the project with `bell install`. A project without a dependency needs it too, since the lockfile holds the hashes of the compiler. See [Installing](/docs/installing) and [Lockfile](/docs/lockfile).
-6. Build the project and its dependencies with `bell build`, and a program for production with `bell build --release`. See [Building](/docs/building). In a project whose root file is `src/main.rt`, `bell run` also starts the program; see [Running](/docs/running).
-7. Prove the contract with `bell prove --default-tactic`. It writes `proofs/Lib.antt`, which sets a tactic that tries every goal; without it, the goal of the contract above stays open. The first proof downloads the proof kit of the compiler and names its size before it starts. See [Proving](/docs/proving).
-8. Get the verdict on the project and its dependencies with `bell check`, which now accepts each package. See [Checking](/docs/checking).
-9. Log in to the registry with `bell login`. See [Logging in](/docs/logging-in).
-10. Publish the package with `bell publish`. See [Publishing](/docs/publishing).
+5. See the open goals with `bell prove` while you work. `proofs/Lib.antt` sets a tactic that tries every goal, so you write only the proofs it does not find. See [Proving](/docs/proving).
+6. Add a dependency with `bell add <name>`, which writes it to `rattlebell.json`, installs it, and locks it in `rattlebell.lock`. See [Dependencies](/docs/dependencies) and [Lockfile](/docs/lockfile). After a pull, `bell install` installs what the project locks; see [Installing](/docs/installing).
+7. Build the project and its dependencies with `bell build`, and a program for production with `bell build --release`. See [Building](/docs/building). In a project whose root file is `src/main.rt`, `bell run` also starts the program; see [Running](/docs/running).
+8. Log in to the registry with `bell login`. See [Logging in](/docs/logging-in).
+9. Run `bell check` once more, and publish the package with `bell publish`. See [Publishing](/docs/publishing).
 
 ```sh
-bell init
-bell add file_path
-bell install
-bell build
-bell prove --default-tactic
+bell new my_thing
+cd my_thing
 bell check
+bell prove
+bell add file_path
+bell build
 bell login
+bell check
 bell publish
 ```
 
