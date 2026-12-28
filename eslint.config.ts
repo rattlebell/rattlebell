@@ -113,14 +113,15 @@ const proofSystemPortPatterns: ImportPattern[] = [
   forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-system.ts'),
 ];
 
-// What makes a project out of packages serves every proof system, so it knows the interface, the names of the folders of
-// a package, and no adapter.
-const proofProjectPatterns: ImportPattern[] = [
+// What makes a project out of packages, or a document out of an answer, serves every proof system, so it knows the
+// interface, the names of the folders of a package, and no adapter.
+const proofSystemNeutralPatterns: ImportPattern[] = [
   {
     regex: '^\\.(?!/(?:proof-system|source-folders)\\.ts$)',
-    message: 'proof-project.ts imports of its package only ./proof-system.ts and ./source-folders.ts.',
+    message:
+      'This file serves every proof system: it imports of its package only ./proof-system.ts and ./source-folders.ts.',
   },
-  forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'packages/proof-system/src/proof-project.ts'),
+  forbidWorkspacePackagesExcept(['@rattlebell/contract'], 'A file of packages/proof-system that knows no adapter'),
 ];
 
 // The workflow Pull request title runs its script on a checkout without an install, so the script loads
@@ -293,7 +294,8 @@ const pureFiles: PureFile[] = [
   { file: 'packages/release/src/third-party-notices.ts' },
   { file: 'packages/resolver/src/**' },
   { file: 'packages/proof-system/src/proof-system.ts', patterns: proofSystemPortPatterns },
-  { file: 'packages/proof-system/src/proof-project.ts', patterns: proofProjectPatterns },
+  { file: 'packages/proof-system/src/proof-project.ts', patterns: proofSystemNeutralPatterns },
+  { file: 'packages/proof-system/src/contracts-document.ts', patterns: proofSystemNeutralPatterns },
   { file: 'packages/proof-system/src/source-folders.ts' },
   { file: 'packages/proof-system/src/tool-python.ts' },
   // Every file of the folder but those that touch the file system or start a program, and those of the specs.
