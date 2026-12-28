@@ -314,7 +314,7 @@ const reportHeldLinesOnFailure = (proofSystem: ProofSystem, reportHeldLines: () 
 
 // Loads the toolchain and readies the proof system on a route that was settled before. It asks for no project of the
 // user: what the run works on may come from anywhere.
-export const openCompilerRun = async <TToolchain extends InstalledToolchain>(
+export const openToolchainRun = async <TToolchain extends InstalledToolchain>(
   params: RunParams & {
     route: CompilerRoute;
     toolchain: LockedCompilerToolchain;
@@ -413,7 +413,7 @@ const openPinnedToolchain = async <TToolchain extends InstalledToolchain>(
     return route;
   }
 
-  const toolchainRun = await openCompilerRun({
+  const toolchainRun = await openToolchainRun({
     context: params.context,
     commandText: params.commandText,
     route: route.value,

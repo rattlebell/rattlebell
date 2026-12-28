@@ -145,11 +145,12 @@ const writeCopies = async (
 {
   const toolchainFolderPath = run.toolchain.folderPath;
   const hasAnttCopy = copies.some((copy) => copy.language === 'antt');
-  const recipeText = hasAnttCopy ? await loadRecipeText(toolchainFolderPath) : null;
+  // null without an AnTT copy; for a toolchain without a proof kit its value is null.
+  const anttRecipe = hasAnttCopy ? await loadRecipeText(toolchainFolderPath) : null;
 
-  if (recipeText !== null && !recipeText.success)
+  if (anttRecipe !== null && !anttRecipe.success)
   {
-    return recipeText;
+    return anttRecipe;
   }
 
   return writeProjectAnew({
@@ -167,11 +168,11 @@ const writeCopies = async (
         await writeFile(join(folders.projectFolderPath, copy.name), copy.prepared.content);
       }
 
-      if (recipeText !== null)
+      if (anttRecipe !== null)
       {
         await writeAnttProjects({
           toolchainFolderPath: toolchainFolderPath,
-          recipeText: recipeText.value,
+          recipeText: anttRecipe.value,
           copiesFolderPath: folders.projectFolderPath,
           kitModulesFolderPath: kitModulesFolderPath,
         });
@@ -218,6 +219,7 @@ const runFormatter = async (params: {
       const line = readFormatterLine(text, knownNames);
 
       lastLine = text;
+      // A line on one copy is routine, a fault too: the answer for that copy or the error of the run says it.
       params.run.reportLine(text, line.kind !== 'other' && line.copyName !== null);
 
       if (line.kind !== 'other')
