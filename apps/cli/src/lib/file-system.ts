@@ -698,8 +698,8 @@ export const saveLink = async (params: {
   const linked = await attemptFileSystemCall({
     action: 'create the link',
     path: temporaryLinkPath,
-    // A junction on Windows needs no privilege, and leads to a folder alone, as every link bell saves there does;
-    // elsewhere the type is ignored.
+    // On Windows a junction, which needs no privilege and leads to a folder alone. The link of a kept command leads to a
+    // program file, but no published program runs on Windows, so bell saves none there. Elsewhere the type is ignored.
     call: () => symlink(params.targetPath, temporaryLinkPath, 'junction'),
   });
 
