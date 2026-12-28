@@ -137,6 +137,7 @@ export const createRouteProofSystem = (params: RouteProofSystemParams): ProofSys
   return {
     identity: cargoRattleIdentity,
     proveProject: (run) => createRunProofSystem(run).proveProject(run),
+    proveProjectInDetail: (run) => createRunProofSystem(run).proveProjectInDetail(run),
     buildProject: (run) => createRunProofSystem(run).buildProject(run),
     loadContracts: (run) => createRunProofSystem(run).loadContracts(run),
     formatSources: (run) => createRunProofSystem(run).formatSources(run),

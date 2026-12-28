@@ -47,7 +47,10 @@ import { createTemporaryFolder } from './temporary-folder.ts';
 
 const specCrateVersion = versionSchema.parse('1.0.0');
 
-export const buildSpecCrateAnswer = (name: string, answer: CheckAnswer): CrateAnswer =>
+export const buildSpecCrateAnswer = <TAnswer extends CheckAnswer>(
+  name: string,
+  answer: TAnswer,
+): CrateAnswer<TAnswer> =>
 {
   return { name: packageNameSchema.parse(name), version: specCrateVersion, answer: answer };
 };
@@ -78,6 +81,7 @@ export type SpecProofSystem = {
   buildProofSystem: CommandContext['buildProofSystem'];
   // What each command asked for, in order.
   starts: SpecProofSystemStart[];
+  // Of both kinds of proof.
   proofRuns: ProofRun[];
   buildRuns: BuildRun[];
   formatRuns: FormatRun[];
@@ -85,6 +89,7 @@ export type SpecProofSystem = {
 
 type SpecProofSystemAnswers = {
   proveProject?: (run: ProofRun) => Promise<BellResult<{ crates: CrateAnswer[]; }>>;
+  proveProjectInDetail?: ProofSystem['proveProjectInDetail'];
   buildProject?: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
   formatSources?: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
 };
@@ -112,6 +117,12 @@ export const createSpecProofSystem = (answers: SpecProofSystemAnswers): SpecProo
 
       // No command reads the proved programs.
       return outcome.success ? { success: true, value: { ...outcome.value, programs: [] } } : outcome;
+    },
+    proveProjectInDetail: (run) =>
+    {
+      proofRuns.push(run);
+
+      return (answers.proveProjectInDetail ?? refuseSpecRun)(run);
     },
     buildProject: (run) =>
     {
