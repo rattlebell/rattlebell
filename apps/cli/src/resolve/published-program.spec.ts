@@ -20,7 +20,12 @@ import {
   buildSpecWithheldProgram,
 } from '../testing/package-documents.ts';
 import { resolvePublishedPackage } from './published-package.ts';
-import { choosePublishedProgram, findProgramSupply, listPublishedProgramNames } from './published-program.ts';
+import {
+  choosePublishedProgram,
+  createOtherWaySearch,
+  findProgramSupply,
+  listPublishedProgramNames,
+} from './published-program.ts';
 import { buildProjectlessContext } from './version-refusals.ts';
 
 const SOURCE_URL = 'https://rattlebell.com/packages/@acme/http/1.2.0/source';
@@ -29,6 +34,9 @@ const BUILD_FIX = `Build the program from its source at ${SOURCE_URL} to run it 
 const linuxMachine: ProgramMachine = { kind: 'runs', targets: ['x86_64-linux'] };
 // One that starts its programs itself, as a kept program does.
 const macMachine: ProgramMachine = { kind: 'runs', targets: ['aarch64-darwin'] };
+// What `bell x` runs there, the file for x86-64 Linux in Docker.
+const dockerMacMachine: ProgramMachine = { kind: 'runs', targets: ['x86_64-linux', 'aarch64-darwin'] };
+const intelMacMachine: ProgramMachine = { kind: 'runs', targets: ['x86_64-linux'] };
 const otherMachine: ProgramMachine = {
   kind: 'runs-none',
   reason: 'this machine is x86-64 Linux without AVX2, which published programs need',
@@ -68,15 +76,24 @@ const findSupply = async (params: {
   machine: ProgramMachine;
   // Left out or null, nobody named one.
   wantedTarget?: string | null;
+  // Of `bell x`; left out, the one of the call.
+  runMachine?: ProgramMachine;
 }): Promise<BellResult<ProgramSupply>> =>
 {
+  const resolved = await resolveWithPrograms(params.programs);
+
   return findProgramSupply({
-    resolved: await resolveWithPrograms(params.programs),
+    resolved: resolved,
     name: programNameSchema.parse('http'),
     wantedTarget: params.wantedTarget ?? null,
     machine: params.machine,
     sourceUrl: SOURCE_URL,
     commandText: 'bell x',
+    findOtherWay: createOtherWaySearch({
+      resolved: resolved,
+      machine: params.runMachine ?? params.machine,
+      formatRunCall: (name, target) => `bell x --bin ${name}${target === null ? '' : ` --target ${target}`} @acme/http`,
+    }),
   });
 };
 
@@ -108,8 +125,11 @@ type SupplyOutcomes = [none: string, linux: string, mac: string, unknown: string
 type SupplyExample = {
   title: string;
   programs: SpecProgramSet['programs'];
+  // Also of an Intel Mac, which runs the same files in Docker.
   linux: SupplyOutcomes;
   mac: SupplyOutcomes;
+  // The same Mac with Docker.
+  dockerMac: SupplyOutcomes;
   // A machine that runs no published program.
   other: SupplyOutcomes;
 };
@@ -138,6 +158,7 @@ const supplyExamples: SupplyExample[] = [
     programs: [servedProgram],
     linux: ['proved', 'proved', HAS_LINUX, HAS_LINUX],
     mac: ['built', LINUX_ALONE, 'built', HAS_BOTH],
+    dockerMac: ['proved', 'proved', 'built', HAS_BOTH],
     other: [RUNS_NONE, RUNS_NONE, HAS_LINUX, HAS_LINUX],
   },
   {
@@ -145,6 +166,7 @@ const supplyExamples: SupplyExample[] = [
     programs: [servedMacProgram],
     linux: [HAS_MAC, HAS_MAC, HAS_MAC, HAS_MAC],
     mac: ['proved', HAS_MAC, 'proved', HAS_MAC],
+    dockerMac: [HAS_MAC, HAS_MAC, 'proved', HAS_MAC],
     other: [RUNS_NONE, HAS_MAC, RUNS_NONE, HAS_MAC],
   },
   ...[
@@ -158,6 +180,7 @@ const supplyExamples: SupplyExample[] = [
       programs: [withhold(cause)],
       linux: repeatOutcome(message),
       mac: ['built', LINUX_ALONE, 'built', HAS_MAC],
+      dockerMac: [message, message, 'built', HAS_MAC],
       other: repeatOutcome(message),
     };
   }),
@@ -166,6 +189,7 @@ const supplyExamples: SupplyExample[] = [
     programs: [withhold(block)],
     linux: repeatOutcome(TAKEN_BACK),
     mac: repeatOutcome(TAKEN_BACK),
+    dockerMac: repeatOutcome(TAKEN_BACK),
     other: repeatOutcome(TAKEN_BACK),
   },
   {
@@ -173,6 +197,7 @@ const supplyExamples: SupplyExample[] = [
     programs: [withhold(null)],
     linux: repeatOutcome(CAUSE_UNKNOWN),
     mac: repeatOutcome(CAUSE_UNKNOWN),
+    dockerMac: repeatOutcome(CAUSE_UNKNOWN),
     other: repeatOutcome(CAUSE_UNKNOWN),
   },
   {
@@ -180,6 +205,7 @@ const supplyExamples: SupplyExample[] = [
     programs: [withhold(closedLicense), withhold(missingFile, 'aarch64-darwin')],
     linux: [LICENSE_CLOSED, LICENSE_CLOSED, FILE_MISSING, LICENSE_CLOSED],
     mac: ['built', LINUX_ALONE, 'built', HAS_MAC],
+    dockerMac: [LICENSE_CLOSED, LICENSE_CLOSED, 'built', HAS_MAC],
     other: [LICENSE_CLOSED, LICENSE_CLOSED, FILE_MISSING, LICENSE_CLOSED],
   },
   {
@@ -187,6 +213,7 @@ const supplyExamples: SupplyExample[] = [
     programs: [servedProgram, withhold(missingFile, 'aarch64-darwin')],
     linux: ['proved', 'proved', MAC_ALONE, HAS_LINUX],
     mac: ['built', LINUX_ALONE, 'built', HAS_BOTH],
+    dockerMac: ['proved', 'proved', 'built', HAS_BOTH],
     other: [RUNS_NONE, RUNS_NONE, RUNS_NONE, HAS_LINUX],
   },
   {
@@ -194,6 +221,7 @@ const supplyExamples: SupplyExample[] = [
     programs: [withhold(closedLicense), servedMacProgram],
     linux: [LICENSE_CLOSED, LICENSE_CLOSED, MAC_ALONE, HAS_MAC],
     mac: ['proved', LINUX_ALONE, 'proved', HAS_MAC],
+    dockerMac: [LICENSE_CLOSED, LICENSE_CLOSED, 'proved', HAS_MAC],
     other: [RUNS_NONE, RUNS_NONE, RUNS_NONE, HAS_MAC],
   },
   {
@@ -201,6 +229,7 @@ const supplyExamples: SupplyExample[] = [
     programs: [servedProgram, withhold(null, 'aarch64-darwin')],
     linux: ['proved', 'proved', MAC_ALONE, HAS_LINUX],
     mac: [CAUSE_UNKNOWN, LINUX_ALONE, CAUSE_UNKNOWN, HAS_LINUX],
+    dockerMac: ['proved', 'proved', CAUSE_UNKNOWN, HAS_LINUX],
     other: [RUNS_NONE, RUNS_NONE, RUNS_NONE, HAS_LINUX],
   },
   {
@@ -209,6 +238,7 @@ const supplyExamples: SupplyExample[] = [
     programs: [servedProgram, withhold(block, 'aarch64-darwin')],
     linux: repeatOutcome(TAKEN_BACK),
     mac: repeatOutcome(TAKEN_BACK),
+    dockerMac: repeatOutcome(TAKEN_BACK),
     other: repeatOutcome(TAKEN_BACK),
   },
 ];
@@ -320,7 +350,9 @@ describe('findProgramSupply', () =>
   {
     it.each([
       { title: 'x86-64 Linux', machine: linuxMachine, outcomes: example.linux },
-      { title: 'a Mac with Apple silicon', machine: macMachine, outcomes: example.mac },
+      { title: 'a Mac with an Intel processor', machine: intelMacMachine, outcomes: example.linux },
+      { title: 'a Mac with Apple silicon that starts its programs itself', machine: macMachine, outcomes: example.mac },
+      { title: 'a Mac with Apple silicon and Docker', machine: dockerMacMachine, outcomes: example.dockerMac },
       { title: 'a machine that runs none', machine: otherMachine, outcomes: example.other },
     ])('answers $title for each --target', async ({ machine, outcomes }) =>
     {
@@ -371,23 +403,89 @@ describe('findProgramSupply', () =>
     expect(error).toEqual({
       code: 'program-not-found',
       message:
-        '@acme/http 1.2.0 has no program http for x86-64 Linux, which this machine is. It has one for aarch64-darwin.',
+        '@acme/http 1.2.0 has no program http for x86-64 Linux, the target bell x takes on this machine. It has one for aarch64-darwin.',
       fix: BUILD_FIX,
     });
   });
 
-  it('refuses the target of another machine', async () =>
+  it.each([
+    {
+      machine: macMachine,
+      wantedTarget: 'x86_64-linux',
+      message:
+        'The target x86_64-linux of the program http of @acme/http 1.2.0 runs on x86-64 Linux alone, and on this machine bell x takes the one for macOS on Apple silicon.',
+    },
+    {
+      machine: intelMacMachine,
+      wantedTarget: 'aarch64-darwin',
+      message:
+        'The target aarch64-darwin of the program http of @acme/http 1.2.0 runs on macOS on Apple silicon alone, and on this machine bell x takes the one for x86-64 Linux.',
+    },
+  ])('refuses the target $wantedTarget of another machine', async (example) =>
   {
     const error = getSpecError(
-      await findSupply({ programs: [servedProgram], machine: macMachine, wantedTarget: 'x86_64-linux' }),
+      await findSupply({
+        programs: [servedProgram, withhold(missingFile, 'aarch64-darwin')],
+        machine: example.machine,
+        wantedTarget: example.wantedTarget,
+      }),
     );
 
     expect(error).toEqual({
       code: 'host-unsupported',
-      message:
-        'The target x86_64-linux of the program http of @acme/http 1.2.0 runs on x86-64 Linux alone, and this machine is macOS on Apple silicon.',
+      message: example.message,
       fix: `Leave out --target to take the program for this machine. Its source is at ${SOURCE_URL} to read.`,
     });
+  });
+
+  const DOCKER_WAY = '`bell x --bin http @acme/http` runs the proved file of http in Docker.';
+  const READ_SOURCE = `The source is at ${SOURCE_URL} to read.`;
+
+  it.each([
+    {
+      title: 'a build of its own where a Mac gets no file for x86-64 Linux',
+      programs: [withhold(closedLicense)],
+      machine: dockerMacMachine,
+      runMachine: dockerMacMachine,
+      wantedTarget: null,
+      fix:
+        `\`bell x --bin http --target aarch64-darwin @acme/http\` builds http from its source on this machine, and no proof covers what it builds. ${READ_SOURCE}`,
+    },
+    {
+      title: 'the file for a Mac where there is none for x86-64 Linux',
+      programs: [servedMacProgram],
+      machine: dockerMacMachine,
+      runMachine: dockerMacMachine,
+      wantedTarget: null,
+      fix: `\`bell x --bin http --target aarch64-darwin @acme/http\` runs the proved file of http. ${BUILD_FIX}`,
+    },
+    {
+      title: 'Docker where a link starts nothing',
+      programs: [servedProgram],
+      machine: otherMachine,
+      runMachine: intelMacMachine,
+      wantedTarget: null,
+      fix: `${DOCKER_WAY} ${BUILD_FIX}`,
+    },
+    {
+      title: 'Docker where the cause that keeps a Mac from a build is unknown',
+      programs: [servedProgram, withhold(null, 'aarch64-darwin')],
+      machine: dockerMacMachine,
+      runMachine: dockerMacMachine,
+      wantedTarget: 'aarch64-darwin',
+      fix: `${DOCKER_WAY} ${UPDATE_FIX} The source of the program is at ${SOURCE_URL} to read.`,
+    },
+    {
+      title: 'nothing but the source where Docker has no file either',
+      programs: [withhold(closedLicense)],
+      machine: otherMachine,
+      runMachine: intelMacMachine,
+      wantedTarget: null,
+      fix: BUILD_FIX,
+    },
+  ])('names $title', async (example) =>
+  {
+    expect(getSpecError(await findSupply(example)).fix).toBe(example.fix);
   });
 
   it.each<{ title: string; cause: SpecWithheldProgramCause; message: string; fix: string; }>([

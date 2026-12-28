@@ -176,6 +176,21 @@ const answerPublishedContent = (content: SpecPublishedContent): Record<string, R
   };
 };
 
+// @acme/http 1.2.0 with the program, proved with each of the versions of @acme/io below it.
+export const buildSpecContentAboveIo = (file: SpecProgramFile, ioVersions: SpecOtherVersion[]): SpecPublishedContent =>
+{
+  const programSets = ioVersions.map((ioVersion): SpecProgramSet =>
+  {
+    return { dependencies: { acme__io: ioVersion.version }, programs: [file.program] };
+  });
+
+  return {
+    files: [file],
+    versionFields: { dependencies: { acme__io: '^1.0.0' }, platform: [buildSpecProgramCheck(programSets)] },
+    answers: answerSpecPackage('acme__io', ioVersions),
+  };
+};
+
 export type SpecPublishedPackage = {
   context: CommandContext;
   registry: SpecRegistry;

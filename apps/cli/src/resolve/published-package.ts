@@ -31,7 +31,10 @@ import type {
   HeldBackVersions,
   RefusedVersion,
   ReleaseAgeWait,
+  VersionRefusalTooYoung,
   YoungVersion,
+  YoungVersionRule,
+  YoungVersions,
 } from './version-refusals.ts';
 
 import { formatNumber } from '../lib/format-number.ts';
@@ -42,11 +45,12 @@ import {
   findCombinedVersionRefusal,
   findListedVersion,
   formatRefusedVersion,
-  formatReleaseAgeEnd,
+  formatReleaseAgeWaitFix,
   formatVersionList,
   formatVersionRefusal,
   formatYankedVersions,
   formatYankNote,
+  getLastReleaseAgeEnd,
   judgeHeldBackVersions,
   listPublishedVersions,
   projectlessRoot,
@@ -213,18 +217,60 @@ const buildNoReleaseError = (
   };
 };
 
-// The first of them that is old enough.
-const findFirstReleaseAgeEnd = (reasons: CandidateRefusal[]): ReleaseAgeWait | null =>
+type RefusedYoungVersion = RefusedVersion<VersionRefusalTooYoung>;
+
+// The first of them that is old enough itself.
+const getFirstOldEnough = (
+  name: PackageName,
+  versions: RefusedVersion<CandidateRefusal>[],
+): RefusedYoungVersion =>
 {
-  return reasons.reduce<ReleaseAgeWait | null>(
-    (first, reason) =>
+  const [first] = versions
+    .flatMap(({ version, reason }): RefusedYoungVersion[] =>
     {
-      return reason.kind === 'too-young' && (first === null || reason.remainingMs < first.remainingMs)
-        ? reason
-        : first;
-    },
-    null,
-  );
+      return reason.kind === 'too-young' ? [{ version: version, reason: reason }] : [];
+    })
+    .toSorted((left, right) => left.reason.remainingMs - right.reason.remainingMs);
+
+  if (first === undefined)
+  {
+    throw new Error(`The minimum release age holds back no version of ${name}.`);
+  }
+
+  return first;
+};
+
+// When a call takes one of the versions, with the packages below it, which can come of age later than the version does.
+// Where no graph stands but for the age, no such time is known, and the end is the one of the version alone.
+const loadReleaseAgeEnd = async (params: {
+  request: PublishedPackageRequest;
+  versions: RefusedVersion<CandidateRefusal>[];
+  youngVersions: YoungVersions | null;
+}): Promise<ReleaseAgeWait> =>
+{
+  const first = getFirstOldEnough(params.request.name, params.versions);
+
+  if (params.youngVersions === null)
+  {
+    return first.reason;
+  }
+
+  const newestGraphEnd = getLastReleaseAgeEnd(params.youngVersions);
+  const firstSearch = await searchPublishedVersions({
+    context: params.request.context,
+    name: params.request.name,
+    range: buildExactRange(first.version),
+    loadDocument: params.request.loadDocument,
+  });
+
+  if (firstSearch.kind !== 'conflict' || firstSearch.youngVersions === null)
+  {
+    return newestGraphEnd;
+  }
+
+  const firstGraphEnd = getLastReleaseAgeEnd(firstSearch.youngVersions);
+
+  return firstGraphEnd.remainingMs < newestGraphEnd.remainingMs ? firstGraphEnd : newestGraphEnd;
 };
 
 // Behind "yanked": the message alone for the one version a person named, else each version with its own.
@@ -244,21 +290,25 @@ const formatRefusals = (versions: RefusedVersion<CandidateRefusal>[], isVersionN
   return `: ${formatVersionList(texts)}`;
 };
 
-const buildHeldBackError = (params: {
-  name: PackageName;
-  version: Version | null;
-  otherVersionFix: string | null;
+// Without a graph that stands but for the age, the call that lifts it would fail as well, so the error offers none.
+const findHelpingYoungRule = (young: YoungVersionRule, youngVersions: YoungVersions | null): YoungVersionRule =>
+{
+  return young.kind === 'offer' && youngVersions === null ? { kind: 'wait' } : young;
+};
+
+const loadHeldBackError = async (params: {
+  request: PublishedPackageRequest;
   heldBack: HeldBackVersions;
   hasPrereleases: boolean;
-}): VersionRefusalError =>
+  youngVersions: YoungVersions | null;
+}): Promise<VersionRefusalError> =>
 {
-  const versionsText = params.version === null
-    ? `Every published version of ${formatPackageDisplayName(params.name)}${
-      params.hasPrereleases ? ' but its prereleases' : ''
-    }`
-    : formatPackageVersionDisplayName(params.name, params.version);
-  const isVersionNamed = params.version !== null;
-  const namedVersionFix = isVersionNamed ? formatOtherVersionFix(params) : null;
+  const packageText = formatPackageDisplayName(params.request.name);
+  const versionsText = params.request.version === null
+    ? `Every published version of ${packageText}${params.hasPrereleases ? ' but its prereleases' : ''}`
+    : formatPackageVersionDisplayName(params.request.name, params.request.version);
+  const isVersionNamed = params.request.version !== null;
+  const namedVersionFix = isVersionNamed ? formatOtherVersionFix(params.request) : null;
 
   switch (params.heldBack.kind)
   {
@@ -270,7 +320,7 @@ const buildHeldBackError = (params: {
         }. A publisher yanks a version that should not be used, so bell does not take it.`,
         fix: namedVersionFix
           ?? `Run the command again once there is a version that is not yanked; ${
-            formatInfoCommand(params.name)
+            formatInfoCommand(params.request.name)
           } lists them.`,
       };
     case 'not-accepted':
@@ -281,28 +331,22 @@ const buildHeldBackError = (params: {
         }. bell takes only a version the platform proved.`,
         fix: namedVersionFix
           ?? `Run the command again once the platform proved a version; ${
-            formatInfoCommand(params.name)
+            formatInfoCommand(params.request.name)
           } shows the check of each.`,
       };
     case 'too-young':
     {
-      const firstEnd = findFirstReleaseAgeEnd(params.heldBack.versions.map((refused) => refused.reason));
-
-      if (firstEnd === null)
-      {
-        throw new Error(`The minimum release age holds back no version of ${params.name}.`);
-      }
-
-      const endText = formatReleaseAgeEnd(firstEnd);
+      const waitFix = formatReleaseAgeWaitFix(
+        await loadReleaseAgeEnd({ ...params, versions: params.heldBack.versions }),
+        findHelpingYoungRule(params.request.context.young, params.youngVersions),
+      );
 
       return {
         code: 'release-age-unmet',
         message: `${versionsText} is held back${
           formatRefusals(params.heldBack.versions, isVersionNamed)
         }. bell takes no version younger than ${projectlessRoot.minimumReleaseAgeHours} hours.`,
-        fix: namedVersionFix === null
-          ? `Run the command again after ${endText}.`
-          : `Run the command again after ${endText}, to take this version. ${namedVersionFix}`,
+        fix: namedVersionFix === null ? waitFix : `${waitFix} ${namedVersionFix}`,
       };
     }
   }
@@ -341,14 +385,36 @@ const listHeldBackBelow = (params: {
   });
 };
 
+const formatCombinationsFix = (
+  request: PublishedPackageRequest,
+  youngVersions: YoungVersions | null,
+): string =>
+{
+  const waitFix = youngVersions === null
+    ? null
+    : formatReleaseAgeWaitFix(getLastReleaseAgeEnd(youngVersions), request.context.young);
+
+  if (request.version === null)
+  {
+    return waitFix
+      ?? `Run the command again later: a new version of ${
+        formatPackageDisplayName(request.name)
+      }, or a new check of this one, can bring a set that fits.`;
+  }
+
+  const otherVersionFix = formatOtherVersionFix(request);
+
+  return waitFix === null ? otherVersionFix : `${waitFix} ${otherVersionFix}`;
+};
+
 const buildCombinationsError = (params: {
   request: PublishedPackageRequest;
   version: PackageVersion;
   // As listHeldBackBelow answers them.
   heldBackTexts: string[];
+  youngVersions: YoungVersions | null;
 }): VersionRefusalError =>
 {
-  const packageText = formatPackageDisplayName(params.request.name);
   const messageTexts = [
     `The platform proved ${
       formatPackageVersionDisplayName(params.request.name, params.version.version)
@@ -357,7 +423,7 @@ const buildCombinationsError = (params: {
 
   if (params.request.version === null)
   {
-    messageTexts.unshift(`bell can take no version of ${packageText}.`);
+    messageTexts.unshift(`bell can take no version of ${formatPackageDisplayName(params.request.name)}.`);
   }
 
   if (params.heldBackTexts.length > 0)
@@ -368,19 +434,21 @@ const buildCombinationsError = (params: {
   return {
     code: 'resolution-conflict',
     message: messageTexts.join(' '),
-    fix: params.request.version === null
-      ? `Run the command again later: a new version of ${packageText}, or a new check of this one, can bring a set that fits.`
-      : formatOtherVersionFix(params.request),
+    fix: formatCombinationsFix(params.request, params.youngVersions),
   };
 };
 
 // For a version that could be taken itself, but with none of the versions below it that the platform proved it with.
-const loadCombinationsError = async (request: PublishedPackageRequest, version: PackageVersion): Promise<BellError> =>
+const loadCombinationsError = async (params: {
+  request: PublishedPackageRequest;
+  version: PackageVersion;
+  youngVersions: YoungVersions | null;
+}): Promise<BellError> =>
 {
-  const combinations = listCountingCombinations(version, null);
+  const combinations = listCountingCombinations(params.version, null);
   const combinedNames = [...new Set(combinations.flatMap(listPackageNames))].toSorted(compareCodeUnits);
   const documents = collectResults(
-    await Promise.all(combinedNames.map((combinedName) => request.loadDocument(combinedName))),
+    await Promise.all(combinedNames.map((combinedName) => params.request.loadDocument(combinedName))),
   );
 
   if (!documents.success)
@@ -389,15 +457,18 @@ const loadCombinationsError = async (request: PublishedPackageRequest, version: 
   }
 
   const heldBackTexts = listHeldBackBelow({
-    context: request.context,
+    context: params.request.context,
     combinations: combinations,
     documents: documents.value,
   });
 
-  return buildCombinationsError({ request: request, version: version, heldBackTexts: heldBackTexts });
+  return buildCombinationsError({ ...params, heldBackTexts: heldBackTexts });
 };
 
-const loadNotTakenError = async (request: PublishedPackageRequest): Promise<BellError> =>
+const loadNotTakenError = async (
+  request: PublishedPackageRequest,
+  youngVersions: YoungVersions | null,
+): Promise<BellError> =>
 {
   const document = await request.loadDocument(request.name);
 
@@ -430,12 +501,11 @@ const loadNotTakenError = async (request: PublishedPackageRequest): Promise<Bell
 
   if (heldBack !== null)
   {
-    return buildHeldBackError({
-      name: request.name,
-      version: request.version,
-      otherVersionFix: request.otherVersionFix,
+    return loadHeldBackError({
+      request: request,
       heldBack: heldBack,
       hasPrereleases: versions.length < published.length,
+      youngVersions: youngVersions,
     });
   }
 
@@ -446,7 +516,7 @@ const loadNotTakenError = async (request: PublishedPackageRequest): Promise<Bell
     throw new Error(`No version of ${request.name} is a candidate, and nothing holds them back.`);
   }
 
-  return await loadCombinationsError(request, newestCandidate);
+  return loadCombinationsError({ request: request, version: newestCandidate, youngVersions: youngVersions });
 };
 
 const buildSearchGaveUpError = (request: PublishedPackageRequest): VersionRefusalError =>
@@ -484,6 +554,6 @@ export const resolvePublishedPackage = async (
     case 'gave-up':
       return { success: false, error: buildSearchGaveUpError(params) };
     case 'conflict':
-      return { success: false, error: await loadNotTakenError(params) };
+      return { success: false, error: await loadNotTakenError(params, search.youngVersions) };
   }
 };

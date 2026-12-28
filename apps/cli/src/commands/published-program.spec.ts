@@ -13,20 +13,26 @@ import type { CommandContext } from '../command.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 import type { SpecPerson } from '../testing/command-context.ts';
 import type { SpecPublishedPackage } from '../testing/published-programs.ts';
+import type { RoutedProgram } from './published-program.ts';
 
 import { createProgramApprovals } from '../lib/program-approvals.ts';
+import { createOtherWaySearch } from '../resolve/published-program.ts';
+import { buildProjectlessContext } from '../resolve/version-refusals.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import {
   buildSpecPerson,
   listSpecNoticeTexts,
+  SPEC_CONTAINER_HOST,
   SPEC_MAC_HOST,
   SPEC_SUPPORTED_HOST,
 } from '../testing/command-context.ts';
 import { specListedMacBuild, specLockedMacBuild } from '../testing/compiler-release.ts';
+import { createSpecDocker } from '../testing/docker.ts';
 import { buildSpecProgramCheck, buildSpecWithheldProgram } from '../testing/package-documents.ts';
 import {
   answerBytes,
   answerRedirect,
+  answerSpecPackage,
   buildSpecProgramFile,
   listSpecFileRequests,
   setUpSpecPublishedPackage,
@@ -35,7 +41,7 @@ import {
 } from '../testing/published-programs.ts';
 import { buildPublishedPrograms } from '../toolchain/published-build.ts';
 import { buildRunDocumentLoader } from './install.ts';
-import { bringPublishedPrograms, loadPublishedPackage } from './published-program.ts';
+import { bringPublishedPrograms, loadPublishedPackage, loadRunMachine } from './published-program.ts';
 
 vi.mock('../toolchain/published-build.ts', () => ({ buildPublishedPrograms: vi.fn() }));
 
@@ -46,17 +52,35 @@ const HTTP = programNameSchema.parse('http');
 const httpFile = buildSpecProgramFile('http', '#!/bin/sh\necho http\n');
 const migrateFile = buildSpecProgramFile('migrate', '#!/bin/sh\necho migrate\n');
 
+const builtHttp: ReadyProgram = {
+  name: HTTP,
+  path: '/built/http',
+  integrity: httpFile.integrity,
+  target: 'aarch64-darwin',
+  origin: 'built',
+};
+
+const MAC_TARGET = { wantedTarget: 'aarch64-darwin' };
+
 type BringOptions = {
   names?: string[];
   version?: string;
   wantedTarget?: string;
   isConfirmed?: boolean;
+  isYoungTaken?: boolean;
 };
 
-const bring = async (context: CommandContext, options: BringOptions = {}): Promise<BellResult<ReadyProgram[]>> =>
+const bring = async (context: CommandContext, options: BringOptions = {}): Promise<BellResult<RoutedProgram[]>> =>
 {
+  const machine = await loadRunMachine(context);
   const loaded = await loadPublishedPackage({
     context: context,
+    machine: machine,
+    candidateContext: buildProjectlessContext({
+      now: context.now(),
+      young: { kind: options.isYoungTaken === true ? 'take' : 'wait' },
+      ageMetVersions: {},
+    }),
     loadDocument: buildRunDocumentLoader(context),
     name: packageNameSchema.parse('acme__http'),
     version: options.version === undefined ? null : versionSchema.parse(options.version),
@@ -76,6 +100,11 @@ const bring = async (context: CommandContext, options: BringOptions = {}): Promi
     isConfirmed: options.isConfirmed ?? false,
     commandText: 'bell x',
     confirmedCallText: CONFIRMED_CALL,
+    findOtherWay: createOtherWaySearch({
+      resolved: loaded.value.resolved,
+      machine: machine,
+      formatRunCall: (name) => `bell x --bin ${name} @acme/http`,
+    }),
   });
 };
 
@@ -84,6 +113,17 @@ const setUpHttp = (
 ): Promise<SpecPublishedPackage> =>
 {
   return setUpSpecPublishedPackage({ files: [httpFile], ...params });
+};
+
+// The same on a Mac whose `docker` runs the script.
+const setUpDockerHttp = async (
+  dockerScript: string,
+  params: Partial<Parameters<typeof setUpSpecPublishedPackage>[0]> = {},
+): Promise<SpecPublishedPackage> =>
+{
+  const docker = await createSpecDocker(dockerScript);
+
+  return setUpHttp({ host: SPEC_MAC_HOST, env: { PATH: `${docker.folderPath}:/usr/bin:/bin` }, ...params });
 };
 
 const getHttpPath = (published: SpecPublishedPackage): string =>
@@ -127,6 +167,7 @@ describe('the download of published programs', () =>
       integrity: httpFile.integrity,
       target: 'x86_64-linux',
       origin: 'proved',
+      route: { kind: 'native' },
     });
     expect(await readFile(first[1]?.path ?? '')).toEqual(migrateFile.bytes);
     expect(second).toEqual(first);
@@ -222,8 +263,20 @@ describe('what refuses a program before the question', () =>
       code: 'host-unsupported',
     },
     {
-      title: 'Linux on ARM',
+      title: 'Linux on ARM without Docker',
       host: { ...SPEC_SUPPORTED_HOST, arch: 'arm64' },
+      options: {},
+      code: 'docker-not-found',
+    },
+    {
+      title: 'a Mac without Docker, also with --yes',
+      host: SPEC_CONTAINER_HOST,
+      options: { isConfirmed: true },
+      code: 'docker-not-found',
+    },
+    {
+      title: 'Windows',
+      host: { ...SPEC_SUPPORTED_HOST, platform: 'win32', user: null },
       options: {},
       code: 'host-unsupported',
     },
@@ -235,7 +288,7 @@ describe('what refuses a program before the question', () =>
     },
   ])('refuses $title without a question and without a request for a file', async (testCase) =>
   {
-    const published = await setUpHttp({ host: testCase.host });
+    const published = await setUpHttp({ host: testCase.host, env: { PATH: '/nowhere' } });
     const person = buildSpecPerson('y');
 
     const error = getSpecError(
@@ -243,6 +296,18 @@ describe('what refuses a program before the question', () =>
     );
 
     expect(error.code).toBe(testCase.code);
+    expect(person.questions).toEqual([]);
+    await expectNothingDownloaded(published);
+  });
+
+  it('refuses a stopped Docker without a question and without a request for a file', async () =>
+  {
+    const published = await setUpDockerHttp('kill -KILL $$');
+    const person = buildSpecPerson('y');
+
+    const error = getSpecError(await bring({ ...published.context, askPerson: person.askPerson }));
+
+    expect(error.code).toBe('docker-not-running');
     expect(person.questions).toEqual([]);
     await expectNothingDownloaded(published);
   });
@@ -278,6 +343,7 @@ describe('the question before the first download', () =>
   ▲ Code of @acme/http 1.2.0 will run with the rights of your user
 
     Program         http (proved)
+    Published       31 days ago
     Owner           acme
     License         MIT Owner: rattle
     License texts   http://registry/api/programs/x86_64-linux/http/licenses
@@ -291,6 +357,102 @@ describe('the question before the first download', () =>
 
     A yes counts for every program of this version, and bell does not ask again.
 Allow it to run? [y/N]`);
+  });
+
+  it('shows the age of a young version and of the young ones below it', async () =>
+  {
+    const ioVersion = { version: '1.0.0', publishedAt: '2025-12-31T22:00:00.000Z' };
+    const published = await setUpHttp({
+      versionFields: {
+        publishedAt: '2025-12-31T21:00:00.000Z',
+        dependencies: { acme__io: '^1.0.0' },
+        platform: [buildSpecProgramCheck([{ dependencies: { acme__io: '1.0.0' }, programs: [httpFile.program] }])],
+      },
+      answers: answerSpecPackage('acme__io', [ioVersion]),
+    });
+    const person = buildSpecPerson('y');
+
+    getSpecValue(await bring({ ...published.context, askPerson: person.askPerson }, { isYoungTaken: true }));
+
+    expect(readQuestion(person, published)).toContain(`
+    Program         http (proved)
+    Published       3 hours ago, less than the 72 hours bell waits for by default
+    Young below     @acme/io 1.0.0 (published 2 hours ago)
+    Owner           acme
+`);
+  });
+
+  it.each([
+    { title: 'now', publishedAt: '2026-01-01T00:00:00.000Z' },
+    { title: 'ahead of the clock of this machine', publishedAt: '2026-01-01T05:00:00.000Z' },
+  ])('says no time to come of a version published $title', async (testCase) =>
+  {
+    const published = await setUpHttp({ versionFields: { publishedAt: testCase.publishedAt } });
+    const person = buildSpecPerson('y');
+
+    getSpecValue(await bring({ ...published.context, askPerson: person.askPerson }, { isYoungTaken: true }));
+
+    expect(readQuestion(person, published)).toContain('Published       1 minute ago, less than the 72 hours');
+  });
+
+  it('says that the program runs in Docker, and what it reaches there', async () =>
+  {
+    const published = await setUpDockerHttp('exit 0');
+    const person = buildSpecPerson('y');
+
+    getSpecValue(await bring({ ...published.context, askPerson: person.askPerson }));
+
+    expect(readQuestion(person, published)).toBe(`
+  ▲ Code of @acme/http 1.2.0 will run in Docker
+
+    Program         http (proved)
+    Published       31 days ago
+    Owner           acme
+    License         MIT
+    License texts   http://registry/api/programs/x86_64-linux/http/licenses
+    Source          http://registry/packages/acme__http/versions/1.2.0/files
+    Registry        http://registry
+
+    Proved means no undefined behaviour. The program can still crash or do something you do not
+    want, such as delete your files.
+
+    In Docker the program reaches the current folder, which it can change, the variables of your
+    shell without those of bell, and the network with the services of this machine. It reaches
+    nothing else of this machine.
+
+    A yes counts for every program of this version in Docker, and bell does not ask again there. It
+    asks before one runs with the rights of your user.
+Allow it to run? [y/N]`);
+  });
+
+  it('counts a yes for Docker there alone, and one for the rights of the user in Docker too', async () =>
+  {
+    const native = await setUpDockerHttp('exit 0', { toolchains: [specListedMacBuild] });
+    const container = await setUpDockerHttp('exit 0', { toolchains: [specListedMacBuild] });
+    const countQuestions = async (
+      published: SpecPublishedPackage,
+      wantedTargets: string[],
+    ): Promise<number[]> =>
+    {
+      const person = buildSpecPerson('y');
+      const counts: number[] = [];
+
+      for (const wantedTarget of wantedTargets)
+      {
+        getSpecValue(
+          await bring({ ...published.context, askPerson: person.askPerson }, { wantedTarget: wantedTarget }),
+        );
+        counts.push(person.questions.length);
+      }
+
+      return counts;
+    };
+
+    vi.mocked(buildPublishedPrograms).mockResolvedValue({ success: true, value: [builtHttp] });
+
+    expect(await countQuestions(container, ['x86_64-linux', 'x86_64-linux', 'aarch64-darwin', 'aarch64-darwin']))
+      .toEqual([1, 1, 2, 2]);
+    expect(await countQuestions(native, ['aarch64-darwin', 'x86_64-linux'])).toEqual([1, 1]);
   });
 
   it('names the registry only where it is not the default one', async () =>
@@ -416,10 +578,11 @@ describe('a program a Mac builds from its source', () =>
     const published = await setUpHttp({ host: testCase.host, toolchains: testCase.toolchains });
     const person = buildSpecPerson('y');
 
-    const error = getSpecError(await bring({ ...published.context, askPerson: person.askPerson }));
+    const error = getSpecError(await bring({ ...published.context, askPerson: person.askPerson }, MAC_TARGET));
 
     expect(error.code).toBe(testCase.code);
     expect(error.message).toContain(testCase.messageText);
+    expect(error.fix).toContain('`bell x --bin http @acme/http` runs the proved file of http in Docker.');
     expect(person.questions).toEqual([]);
     expect(buildPublishedPrograms).not.toHaveBeenCalled();
     await expectNothingDownloaded(published);
@@ -427,12 +590,12 @@ describe('a program a Mac builds from its source', () =>
 
   it.each([
     {
-      title: 'to x86-64 Linux where the registry serves the file of each program',
+      title: 'to Docker where the registry serves the file of each program',
       names: ['http'],
-      wayText: 'Run `bell x` on x86-64 Linux with AVX2 until the registry lists a toolchain for a Mac.',
+      wayText: '`bell x --bin http @acme/http` runs the proved file of http in Docker.',
     },
     {
-      title: 'to no other machine where it withholds one of them',
+      title: 'nowhere else where it withholds one of them',
       names: ['http', 'migrate'],
       wayText:
         'Run the command again once the registry lists a toolchain for a Mac. It serves no file for x86-64 Linux either.',
@@ -451,7 +614,7 @@ describe('a program a Mac builds from its source', () =>
       ],
     });
 
-    const error = getSpecError(await bring(published.context, { names: testCase.names }));
+    const error = getSpecError(await bring(published.context, { ...MAC_TARGET, names: testCase.names }));
 
     expect(error.fix).toBe(
       `${testCase.wayText} The source is at ${published.registry.url}/packages/acme__http/versions/1.2.0/files to read.`,
@@ -463,26 +626,20 @@ describe('a program a Mac builds from its source', () =>
     const published = await setUpHttp({ host: SPEC_MAC_HOST, toolchains: [specListedMacBuild] });
     const person = buildSpecPerson('y');
     const context = { ...published.context, askPerson: person.askPerson };
-    const built: ReadyProgram = {
-      name: HTTP,
-      path: '/built/http',
-      integrity: httpFile.integrity,
-      target: 'aarch64-darwin',
-      origin: 'built',
-    };
 
     vi.mocked(buildPublishedPrograms).mockImplementation(() =>
     {
       expect(person.questions).toHaveLength(1);
 
-      return Promise.resolve({ success: true, value: [built] });
+      return Promise.resolve({ success: true, value: [builtHttp] });
     });
 
-    expect(getSpecValue(await bring(context, { wantedTarget: 'aarch64-darwin' }))).toEqual([built]);
+    expect(getSpecValue(await bring(context, MAC_TARGET))).toEqual([{ ...builtHttp, route: { kind: 'native' } }]);
     expect(readQuestion(person, published)).toBe(`
   ▲ Code of @acme/http 1.2.0 will run with the rights of your user
 
     Program         http (tested, not proved)
+    Published       31 days ago
     Owner           acme
     License         MIT
     License texts   http://registry/api/programs/x86_64-linux/http/licenses
@@ -512,7 +669,8 @@ Allow it to run? [y/N]`);
   {
     const published = await setUpHttp({ host: SPEC_MAC_HOST, toolchains: [specListedMacBuild] });
 
-    const error = getSpecError(await bring({ ...published.context, askPerson: buildSpecPerson('n').askPerson }));
+    const context = { ...published.context, askPerson: buildSpecPerson('n').askPerson };
+    const error = getSpecError(await bring(context, MAC_TARGET));
 
     expect(error.code).toBe('confirmation-required');
     expect(buildPublishedPrograms).not.toHaveBeenCalled();

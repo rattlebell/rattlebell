@@ -381,8 +381,7 @@ describe('resolvePublishedPackage where nothing is taken', () =>
         code: 'release-age-unmet',
         message:
           '@acme/http 1.2.0 is held back: proved, but younger than the minimum release age until 2026-06-01T12:00:00.000Z, in 12 hours. bell takes no version younger than 72 hours.',
-        fix:
-          `Run the command again after 2026-06-01T12:00:00.000Z, in 12 hours, to take this version. ${OTHER_VERSION_FIX}`,
+        fix: `Run the command again after 2026-06-01T12:00:00.000Z, in 12 hours. ${OTHER_VERSION_FIX}`,
       },
     },
     {
@@ -409,7 +408,7 @@ describe('resolvePublishedPackage where nothing is taken', () =>
       title: 'a named version that is too young',
       versions: [{ version: '1.2.0', hoursAgo: 60 }],
       version: '1.2.0',
-      fix: 'Run the command again after 2026-06-01T12:00:00.000Z, in 12 hours, to take this version. Take another way.',
+      fix: 'Run the command again after 2026-06-01T12:00:00.000Z, in 12 hours. Take another way.',
     },
     {
       title: 'a package of prereleases alone',
@@ -430,34 +429,146 @@ describe('resolvePublishedPackage where nothing is taken', () =>
     expect(error.fix).toBe(example.fix);
   });
 
-  it.each([
+  const CONFLICT_START = 'bell can take no version of @acme/http. ';
+  const CALL = '`bell x --allow-young @acme/http`';
+  const offer: CandidateContext['young'] = { kind: 'offer', callText: CALL };
+
+  it.each<{
+    title: string;
+    older: Partial<SpecAgedVersion>;
+    olderText: string;
+    version: string | null;
+    young: CandidateContext['young'];
+    start: string;
+    fix: string;
+  }>([
     {
+      title: 'the wait and another version where a named version waits for a package below it',
+      older: { hoursAgo: 60 },
+      olderText: 'proved, but younger than the minimum release age until 2026-06-01T12:00:00.000Z, in 12 hours',
       version: '1.2.0',
+      young: { kind: 'wait' },
+      start: '',
+      fix: `Run the command again after 2026-06-01T12:00:00.000Z, in 12 hours. ${OTHER_VERSION_FIX}`,
+    },
+    {
+      title: 'the wait and the call where the newest version waits for a package below it',
+      older: { hoursAgo: 60 },
+      olderText: 'proved, but younger than the minimum release age until 2026-06-01T12:00:00.000Z, in 12 hours',
+      version: null,
+      young: offer,
+      start: CONFLICT_START,
+      fix: `Run the command again after 2026-06-01T12:00:00.000Z, in 12 hours. Or do not wait: run ${CALL}.`,
+    },
+    {
+      title: 'another version alone where no wait helps the named one',
+      older: { platform: 'refused' },
+      olderText: 'the platform refused its proof',
+      version: '1.2.0',
+      young: offer,
       start: '',
       fix: OTHER_VERSION_FIX,
     },
     {
+      title: 'a change at the registry where no wait helps any',
+      older: { platform: 'refused' },
+      olderText: 'the platform refused its proof',
       version: null,
-      start: 'bell can take no version of @acme/http. ',
+      young: offer,
+      start: CONFLICT_START,
       fix:
         'Run the command again later: a new version of @acme/http, or a new check of this one, can bring a set that fits.',
     },
-  ])('names what is held back below version $version where no combination is left', async (example) =>
+  ])('names what is held back where no combination is left, and $title', async (example) =>
   {
     const error = getSpecError(
-      await resolve([
-        httpDocument,
-        buildJsonDocument({ yank: buildYank('Broken.') }, { hoursAgo: 60 }),
-        textDocument,
-      ], example.version),
+      await resolveWithFix({
+        documents: [httpDocument, buildJsonDocument({ yank: buildYank('Broken.') }, example.older), textDocument],
+        version: example.version,
+        otherVersionFix: null,
+        context: { young: example.young },
+      }),
     );
 
     expect(error).toEqual({
       code: 'resolution-conflict',
       message:
-        `${example.start}The platform proved @acme/http 1.2.0 only together with exact versions of the packages below it, and none of these sets fits now. Held back: json 1.1.0 (yanked), json 1.0.0 (proved, but younger than the minimum release age until 2026-06-01T12:00:00.000Z, in 12 hours).`,
+        `${example.start}The platform proved @acme/http 1.2.0 only together with exact versions of the packages below it, and none of these sets fits now. Held back: json 1.1.0 (yanked), json 1.0.0 (${example.olderText}).`,
       fix: example.fix,
     });
+  });
+
+  // Each version stands with json of the same version, which came out at a time of its own.
+  const buildYoungDocuments = (params: {
+    http: Record<string, number>;
+    json: Record<string, Partial<SpecAgedVersion>>;
+  }): PackageDocument[] =>
+  {
+    return [
+      buildDocument(
+        'acme__http',
+        Object.entries(params.http).map(([version, hoursAgo]) =>
+        {
+          return {
+            version: version,
+            hoursAgo: hoursAgo,
+            dependencies: { json: version },
+            platform: [buildSpecAcceptedCheck([{ json: version }])],
+          };
+        }),
+      ),
+      buildDocument('json', Object.entries(params.json).map(([version, fields]) => ({ version: version, ...fields }))),
+    ];
+  };
+
+  it.each<{
+    title: string;
+    http: Record<string, number>;
+    json: Record<string, Partial<SpecAgedVersion>>;
+    version: string | null;
+    fix: string;
+  }>([
+    {
+      title: 'the end of a younger package below the named version, which is later than its own',
+      http: { '1.2.0': 60 },
+      json: { '1.2.0': { hoursAgo: 48 } },
+      version: '1.2.0',
+      fix:
+        `Run the command again after 2026-06-02T00:00:00.000Z, in 24 hours. Or do not wait: run ${CALL}. ${OTHER_VERSION_FIX}`,
+    },
+    {
+      title: 'the end of the first version with what is below it',
+      http: { '1.0.0': 60, '1.2.0': 36 },
+      json: { '1.0.0': { hoursAgo: 48 }, '1.2.0': {} },
+      version: null,
+      fix: `Run the command again after 2026-06-02T00:00:00.000Z, in 24 hours. Or do not wait: run ${CALL}.`,
+    },
+    {
+      title: 'the end of the newest version where the first one waits longer for what is below it',
+      http: { '1.0.0': 60, '1.2.0': 48 },
+      json: { '1.0.0': { hoursAgo: 1 }, '1.2.0': {} },
+      version: null,
+      fix: `Run the command again after 2026-06-02T00:00:00.000Z, in 24 hours. Or do not wait: run ${CALL}.`,
+    },
+    {
+      title: 'the end of the version alone, without the call, where the one below it is yanked',
+      http: { '1.2.0': 60 },
+      json: { '1.2.0': { yank: buildYank('Broken.') } },
+      version: '1.2.0',
+      fix: `Run the command again after 2026-06-01T12:00:00.000Z, in 12 hours. ${OTHER_VERSION_FIX}`,
+    },
+  ])('names $title', async (example) =>
+  {
+    const error = getSpecError(
+      await resolveWithFix({
+        documents: buildYoungDocuments(example),
+        version: example.version,
+        otherVersionFix: null,
+        context: { young: offer },
+      }),
+    );
+
+    expect(error).toMatchObject({ code: 'release-age-unmet', fix: example.fix });
   });
 
   it('names nothing as held back where the accepted combinations contradict each other alone', async () =>
@@ -513,6 +624,21 @@ describe('resolvePublishedPackage where nothing is taken', () =>
       resolve([httpDocument, buildJsonDocument({ yank: buildYank('Broken.') }, { platform: 'refused' }), textDocument]),
       resolve([buildDocument('acme__http', [{ version: '1.2.0', platform: 'pending' }])], '1.2.0'),
       resolve([buildDocument('acme__http', [{ version: '1.2.0', hoursAgo: 1 }])]),
+      ...[
+        [buildDocument('acme__http', [{ version: '1.2.0', hoursAgo: 1 }])],
+        [httpDocument, buildJsonDocument({ hoursAgo: 1 }, { hoursAgo: 1 }), textDocument],
+      ].flatMap((documents) =>
+      {
+        return [null, '1.2.0'].map((version) =>
+        {
+          return resolveWithFix({
+            documents: documents,
+            version: version,
+            otherVersionFix: null,
+            context: { young: offer },
+          });
+        });
+      }),
     ]);
 
     for (const { message, fix } of errors.map(getSpecError))
