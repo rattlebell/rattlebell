@@ -6,7 +6,6 @@ import type { FakeUpdateNoticeSources } from '../testing/update-notice-sources.t
 import type { ProgramCommand, UpdateNoticeSources } from './notice.ts';
 import type { UpdateCheck, UpdateCheckPace } from './rules.ts';
 
-import { once } from 'node:events';
 import { rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -296,7 +295,11 @@ describe('createUpdateNoticeSources', () =>
     const controller = new AbortController();
     const answer = sources.fetchLatestVersion(controller.signal);
     const request = await received.promise;
-    const closing = once(request.socket, 'close');
+    // Not through once, which throws for the reset that ends the connection of a killed process on Windows.
+    const closing = new Promise((resolve) =>
+    {
+      request.socket.on('close', resolve);
+    });
 
     controller.abort();
 

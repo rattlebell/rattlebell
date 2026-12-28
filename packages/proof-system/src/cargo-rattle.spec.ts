@@ -160,7 +160,8 @@ describe('proveProject', () =>
     const toolchainFolderPath = join(run.toolchain.folderPath, 'loop');
     const proofKitPath = join(toolchainFolderPath, 'prove');
 
-    await symlink(toolchainFolderPath, toolchainFolderPath);
+    // Windows follows a link to a folder alone here, and such a link needs its type before the folder exists.
+    await symlink(toolchainFolderPath, toolchainFolderPath, 'junction');
 
     const result = await createSpecProofSystem(refuseToStart).proveProject({
       ...run,
