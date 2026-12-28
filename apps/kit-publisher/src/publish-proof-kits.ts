@@ -6,7 +6,7 @@ import type { RunGh } from './gh.ts';
 import type { ProofKitRelease, ProofKitReleasePlan, ProofKitReleasePlanFailure } from './release-plan.ts';
 import type { RunReport } from './run-report.ts';
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -288,16 +288,9 @@ const copyArchivesIntoRelease = async (params: {
 
 const publishProofKit = async (effects: KitPublisherEffects, release: ProofKitRelease): Promise<RunReport> =>
 {
-  const workFolderPath = await mkdtemp(join(tmpdir(), 'rattlebell-kit-publisher-'));
+  await using workFolder = await mkdtempDisposable(join(tmpdir(), 'rattlebell-kit-publisher-'));
 
-  try
-  {
-    return await copyArchivesIntoRelease({ effects: effects, release: release, workFolderPath: workFolderPath });
-  }
-  finally
-  {
-    await rm(workFolderPath, { recursive: true, force: true });
-  }
+  return await copyArchivesIntoRelease({ effects: effects, release: release, workFolderPath: workFolder.path });
 };
 
 const buildTooLargeReport = (release: ProofKitRelease): RunReport =>
