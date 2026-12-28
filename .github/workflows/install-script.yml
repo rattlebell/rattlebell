@@ -38,10 +38,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-          - os: ubuntu-latest
-          - os: ubuntu-24.04-arm
+        # The repository variable SKIP_MACOS_RUNS set to true leaves macOS out, for when GitHub has no runner for it.
+        os: ${{ fromJSON(vars.SKIP_MACOS_RUNS == 'true' && '["ubuntu-latest", "ubuntu-24.04-arm"]' || '["macos-latest", "ubuntu-latest", "ubuntu-24.04-arm"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
