@@ -179,8 +179,8 @@ const readSpecLine = (line: string): FormatterLine =>
   return readFormatterLine(line, specCopyNames);
 };
 
-const missingOperatorsLine =
-  '0.antt: not formatted: lines are broken by the fixities of operators, which antt reads off the modules that `use` lines name. Mend what stops it at `Rattle.core` (line 3): no module';
+const missingOperatorsText =
+  '0.antt: not formatted: lines are broken by the fixities of operators, which antt reads off the modules that `use` lines name.';
 
 describe('readFormatterLine', () =>
 {
@@ -205,9 +205,23 @@ describe('readFormatterLine', () =>
       },
     },
     {
-      line: missingOperatorsLine,
+      line:
+        `${missingOperatorsText} Mend what stops it at \`Rattle.app.specs.◌++◌\` (line 3): module \`sources\`: not found in library \`sources\` (no file /work/project/Lib.antt)`,
       copyName: '0.antt',
-      answer: { kind: 'unsupported', message: missingOperatorsLine.slice('0.antt: '.length) },
+      answer: {
+        kind: 'unsupported',
+        message:
+          'the formatter breaks lines by the fixities of operators, and it cannot read Rattle.app.specs.◌++◌, which line 3 uses',
+      },
+    },
+    {
+      line: missingOperatorsText,
+      copyName: '0.antt',
+      answer: {
+        kind: 'unsupported',
+        message:
+          'the formatter breaks lines by the fixities of operators, and it cannot read those of a module the text uses',
+      },
     },
     {
       line: '0.antt: not formatted: for a cause of its own',

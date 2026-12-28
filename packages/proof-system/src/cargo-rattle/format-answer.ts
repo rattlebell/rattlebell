@@ -28,7 +28,7 @@ export const getCopyName = (language: SourceLanguage, position: number): string 
   return `${position}${formatters[language].copyExtension}`;
 };
 
-type PreparedTextReady = {
+export type PreparedTextReady = {
   kind: 'ready';
   // What the formatter takes.
   content: Uint8Array;
@@ -221,14 +221,27 @@ const copyLineExpression = /^(?:error: )?(\d+\.(?:rt|antt))(?![\w.])(.*)$/u;
 const machineFaultExpression = /\(os error \d+\)$/u;
 const ownErrorExpression = /^(?:error|antt):/u;
 const missingOperatorsExpression = /^not formatted: .*fixities of operators/u;
+// What antt could not read, and the line of the text that names it.
+const missingModuleExpression = / at `([^`]+)` \(line (\d+)\)/u;
 // antt names 1:12 and rattle_format line 1.
 const placeExpression = /^(?:(\d+):(\d+)|line (\d+)): */u;
+
+// In place of the words of antt, which go on to the names and paths of the project the adapter wrote around the copies.
+const formatMissingOperators = (text: string): string =>
+{
+  const [, moduleName, line] = missingModuleExpression.exec(text) ?? [];
+  const missingText = moduleName === undefined || line === undefined
+    ? 'those of a module the text uses'
+    : `${moduleName}, which line ${line} uses`;
+
+  return cutMessage(`the formatter breaks lines by the fixities of operators, and it cannot read ${missingText}`);
+};
 
 const readCopyAnswer = (text: string): FormatAnswer =>
 {
   if (missingOperatorsExpression.test(text))
   {
-    return { kind: 'unsupported', message: cutMessage(text) };
+    return { kind: 'unsupported', message: formatMissingOperators(text) };
   }
 
   const [placeText, anttLine, anttColumn, rattleLine] = placeExpression.exec(text) ?? [];

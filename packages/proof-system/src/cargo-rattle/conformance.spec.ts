@@ -142,7 +142,11 @@ describe.runIf(releaseFolderPath !== undefined)('createCargoRattle with a releas
         message: 'Parse: carriage return (U+000D): use LF line endings',
         place: { line: 1, column: 6 },
       },
-      { kind: 'unsupported', message: expect.stringContaining('Nowhere.Operators') as unknown },
+      {
+        kind: 'unsupported',
+        message:
+          'the formatter breaks lines by the fixities of operators, and it cannot read Nowhere.Operators.◌++◌, which line 1 uses',
+      },
       '',
     ]);
     expect(reportedLines.map(([, isRoutine]) => isRoutine)).toEqual([true, true, true]);
