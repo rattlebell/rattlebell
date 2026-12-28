@@ -31,8 +31,8 @@ With `bell run` and `bell x`, everything behind the name goes to the program. So
 
 ### Start a project
 
-1. `bell init` in the folder of the project writes `rattlebell.json` and pins the newest compiler.
-2. Write the root file: `src/lib.rt` for a library, `src/main.rt` for a program.
+1. Write the root file first: `src/lib.rt` for a library, `src/main.rt` for a program.
+2. `bell init` in the folder of the project writes `rattlebell.json` and pins the newest compiler. A program needs the line `"root": "src/main.rt"` in it: add the line where `bell init` did not.
 3. `bell install` writes `rattlebell.lock`, also for a project without a dependency. Commit both files.
 
 See [Getting started](https://rattlebell.com/docs/getting-started) and [Manifest](https://rattlebell.com/docs/manifest).
