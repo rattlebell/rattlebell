@@ -5,7 +5,12 @@ import { programNameSchema, testFileNameSchema } from '@rattlebell/contract/name
 import { describe, expect, it } from 'vitest';
 
 import { specProgramProject, specProjectWithPrograms } from './spec-project.fixtures.ts';
-import { listToolTestTargets, readDocTestReport, readTestReport } from './test-report.ts';
+import {
+  EXAMPLE_CRATE_NAME_TAKEN_REASON,
+  listToolTestTargets,
+  readDocTestReport,
+  readTestReport,
+} from './test-report.ts';
 import { buildTestToolProject } from './tool-project.ts';
 
 const libraryToolProject = buildTestToolProject(specProjectWithPrograms, {
@@ -85,7 +90,7 @@ describe('readTestReport', () =>
       success: true,
       value: [
         { target: { kind: 'library' }, name: 'tests::spec', outcome: 'passed' },
-        { target: { kind: 'library' }, name: 'tests::slow', outcome: 'left-out' },
+        { target: { kind: 'library' }, name: 'tests::slow', outcome: 'left-out', reason: null },
         { target: { kind: 'program', name: '2048' }, name: 'plays', outcome: 'passed' },
         { target: { kind: 'test-file', name: 'Upper-Case' }, name: 'is_loud', outcome: 'passed' },
       ],
@@ -104,6 +109,7 @@ describe('readTestReport', () =>
         "before the panic\nalso before\nthread 'tests::prints_and_fails' panicked at src/lib.rt:22:9:\nassertion `left == right` failed: the volume is\nwrong\n  left: 101\n right: 100\n",
       note: '',
       message: 'assertion `left == right` failed: the volume is\nwrong\n  left: 101\n right: 100',
+      printedText: 'before the panic\nalso before',
       crateName: 'acme__top',
       place: { path: 'src/lib.rt', line: 22, column: 9 },
     },
@@ -112,6 +118,7 @@ describe('readTestReport', () =>
       output: 'panicked at src/lib.rt:28:17:\ncalled `Option::unwrap()` on a `None` value\n',
       note: '',
       message: 'called `Option::unwrap()` on a `None` value',
+      printedText: '',
       crateName: 'acme__top',
       place: { path: 'src/lib.rt', line: 28, column: 17 },
     },
@@ -120,14 +127,16 @@ describe('readTestReport', () =>
       output: 'panicked at dependencies/acme__base/src/lib.rt:2:5:\nattempt to add with overflow\n',
       note: '',
       message: 'attempt to add with overflow',
+      printedText: '',
       crateName: 'acme__base',
       place: { path: 'src/lib.rt', line: 2, column: 5 },
     },
     {
-      title: 'the text of a panic in the standard library, without a place',
-      output: 'panicked at /toolchain/std/core.rt:2:5:\nindex out of bounds\n',
+      title: 'the text of a panic in the standard library, whose place stands in the printed text alone',
+      output: '  tried\npanicked at /toolchain/std/core.rt:2:5:\nindex out of bounds\n',
       note: '',
       message: 'index out of bounds',
+      printedText: '  tried\npanicked at /toolchain/std/core.rt:2:5:',
       crateName: 'acme__top',
       place: null,
     },
@@ -137,6 +146,7 @@ describe('readTestReport', () =>
         "thread 'a' panicked at src/lib.rt:1:1:\nthe first\nthread 'tests::spec' panicked at src/lib.rt:3:9:\nthe last\n",
       note: '',
       message: 'the last',
+      printedText: "thread 'a' panicked at src/lib.rt:1:1:\nthe first",
       crateName: 'acme__top',
       place: { path: 'src/lib.rt', line: 3, column: 9 },
     },
@@ -145,6 +155,7 @@ describe('readTestReport', () =>
       output: "thread 'tests::forges' panicked at src/lib.rt:66:9:\nown words\npanicked at src/lib.rt:1:1:",
       note: '',
       message: 'own words\npanicked at src/lib.rt:1:1:',
+      printedText: '',
       crateName: 'acme__top',
       place: { path: 'src/lib.rt', line: 66, column: 9 },
     },
@@ -153,14 +164,25 @@ describe('readTestReport', () =>
       output: 'tried\nError: "no luck"\n',
       note: '',
       message: 'Error: "no luck"',
+      printedText: 'tried',
       crateName: 'acme__top',
       place: null,
     },
     {
+      title: 'the whole of a text longer than a report shows',
+      output: `panicked at src/lib.rt:4:5:\n${'x'.repeat(5000)}\n`,
+      note: '',
+      message: 'x'.repeat(5000),
+      printedText: '',
+      crateName: 'acme__top',
+      place: { path: 'src/lib.rt', line: 4, column: 5 },
+    },
+    {
       title: 'the note of a test that did not panic',
-      output: '',
+      output: 'calm\n',
       note: 'note: test did not panic as expected',
       message: 'test did not panic as expected',
+      printedText: 'calm\n',
       crateName: 'acme__top',
       place: null,
     },
@@ -169,6 +191,7 @@ describe('readTestReport', () =>
       output: '',
       note: 'note: the program ended with status 0 before the test returned',
       message: 'the program ended with status 0 before the test returned',
+      printedText: '',
       crateName: 'acme__top',
       place: null,
     },
@@ -179,6 +202,7 @@ describe('readTestReport', () =>
         'note: the test crashed (exit status: 3): a stack overflow, too little memory or a bad pointer ends a program so',
       message:
         'the test crashed (exit status: 3): a stack overflow, too little memory or a bad pointer ends a program so',
+      printedText: 'Error: not the reason\n',
       crateName: 'acme__top',
       place: null,
     },
@@ -189,6 +213,7 @@ describe('readTestReport', () =>
         'note: panic did not contain expected string\n      panic message: "another cause"\n expected substring: "overflow"',
       message:
         'panic did not contain expected string\n      panic message: "another cause"\n expected substring: "overflow"',
+      printedText: "thread 'tests::panics_otherwise' panicked at src/lib.rt:45:9:\nanother cause\n",
       crateName: 'acme__top',
       place: { path: 'src/lib.rt', line: 45, column: 9 },
     },
@@ -197,10 +222,11 @@ describe('readTestReport', () =>
       output: 'panicked at src/lib.rt:4:5:\n\n',
       note: '',
       message: 'it says no more',
+      printedText: 'panicked at src/lib.rt:4:5:\n\n',
       crateName: 'acme__top',
       place: { path: 'src/lib.rt', line: 4, column: 5 },
     },
-  ])('gives as the reason $title', ({ output, note, message, crateName, place }) =>
+  ])('gives as the reason $title', ({ output, note, message, printedText, crateName, place }) =>
   {
     const line = buildReportLine([{ ...specTest, outcome: 'failed', output: output, note: note }], false);
 
@@ -210,7 +236,7 @@ describe('readTestReport', () =>
         target: { kind: 'library' },
         name: 'tests::spec',
         outcome: 'failed',
-        failure: { crateName: crateName, message: message, place: place, printedText: output },
+        failure: { crateName: crateName, message: message, place: place, printedText: printedText },
       }],
     });
   });
@@ -338,9 +364,57 @@ describe('readDocTestReport', () =>
       success: true,
       value: [
         { target: { kind: 'documentation' }, name: 'src/lib.rt - (line 1)', outcome: 'passed' },
-        { target: { kind: 'documentation' }, name: 'src/lib.rt - volume (line 10)', outcome: 'left-out' },
+        { target: { kind: 'documentation' }, name: 'src/lib.rt - volume (line 10)', outcome: 'left-out', reason: null },
       ],
     });
+  });
+
+  it('leaves out each example of a run the compiler refused for its crate name, whatever the tool says of it', () =>
+  {
+    const documentation = { kind: 'documentation' };
+
+    expect(readLines([
+      'running 3 doc tests',
+      'test src/lib.rt - (line 1) ... FAILED',
+      'test src/lib.rt - volume (line 10) ... ok',
+      'test src/lib.rt - volume (line 14) ... ignored',
+      '',
+      'failures:',
+      '',
+      '---- src/lib.rt - (line 1) stdout ----',
+      'the example did not compile:',
+      'error: two crates are named `app`',
+      '',
+      'failures:',
+      '    src/lib.rt - (line 1)',
+      '',
+      'test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 filtered out',
+    ], failedEnd)).toEqual({
+      success: true,
+      value: [
+        {
+          target: documentation,
+          name: 'src/lib.rt - (line 1)',
+          outcome: 'left-out',
+          reason: EXAMPLE_CRATE_NAME_TAKEN_REASON,
+        },
+        {
+          target: documentation,
+          name: 'src/lib.rt - volume (line 10)',
+          outcome: 'left-out',
+          reason: EXAMPLE_CRATE_NAME_TAKEN_REASON,
+        },
+        { target: documentation, name: 'src/lib.rt - volume (line 14)', outcome: 'left-out', reason: null },
+      ],
+    });
+  });
+
+  it('takes the refusal for a failure where an example that compiled prints it', () =>
+  {
+    expect(readLines(
+      listFailedLines(['the example ended (status 3)', 'error: two crates are named `app`']),
+      failedEnd,
+    )).toMatchObject({ success: true, value: [{ outcome: 'failed' }] });
   });
 
   it.each([
@@ -372,7 +446,7 @@ describe('readDocTestReport', () =>
         'attempt to add with overflow',
       ],
       message: 'attempt to add with overflow',
-      printedText: 'panicked at /work/temporary/cargo-rattle-doc-a1/example0.rt:3:1:\nattempt to add with overflow',
+      printedText: '',
     },
     {
       title: 'an example that ends with a status',

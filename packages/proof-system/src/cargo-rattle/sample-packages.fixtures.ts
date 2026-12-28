@@ -305,6 +305,30 @@ fn starts_late() {
 fn stops() {}
 `);
 
+// The tool gives each example in the docs the same crate name, so the compiler refuses both of them unread.
+export const libraryNamedAppPackage = buildSamplePackage({
+  name: packageNameSchema.parse('app'),
+  rootFilePath: 'src/lib.rt',
+  rootText: `/// \`\`\`
+/// assert_eq!(app::halve(4), 2);
+/// \`\`\`
+/// \`\`\`compile_fail
+/// app::halve("four");
+/// \`\`\`
+/// \`\`\`ignore
+/// \`\`\`
+pub fn halve(volume: u8) -> u8 {
+    volume / 2
+}
+
+#[test]
+fn halves() {
+    assert_eq!(halve(4), 2);
+}
+`,
+  dependencyNames: [],
+});
+
 export const shapesName = packageNameSchema.parse('acme__shapes');
 
 // A function of each kind whose contract reads in a way of its own.

@@ -4,6 +4,7 @@ import type { TestAnswer, TestAnswerTarget, TestFailure, TestTarget } from '@rat
 import type { KnownProof } from '../resolve/known-proof.ts';
 import type { Block, OutputReader, RichText } from './blocks.ts';
 
+import { CHECK_SOURCE_MESSAGE_MAX_LENGTH } from '@rattlebell/contract/limits';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { cutMessage } from '@rattlebell/contract/reported-text';
 
@@ -32,9 +33,35 @@ type TestReport = {
   proof: Pick<KnownProof, 'provedBy' | 'packages'> | null;
 };
 
-const PRINTED_LINE_MAX_COUNT = 20;
+const SHOWN_LINE_MAX_COUNT = 20;
 
 const PRINTED_LINE_INDENT = '  ';
+
+// Which part of a text a reader without --verbose sees.
+type TextBound = {
+  cutText: (text: string) => string;
+  cutLines: (lines: string[]) => string[];
+};
+
+// A message says first what is wrong.
+const messageBound: TextBound = {
+  cutText: cutMessage,
+  cutLines: (lines) => lines.slice(0, SHOWN_LINE_MAX_COUNT),
+};
+
+const cutToEnd = (text: string): string =>
+{
+  const end = text.slice(-CHECK_SOURCE_MESSAGE_MAX_LENGTH);
+
+  // Cuts between two characters, never inside one.
+  return end.isWellFormed() ? end : end.slice(1);
+};
+
+// What stands right above a failure is what its reader looks for.
+const printedTextBound: TextBound = {
+  cutText: cutToEnd,
+  cutLines: (lines) => lines.slice(-SHOWN_LINE_MAX_COUNT),
+};
 
 const formatTarget = (target: TestAnswerTarget): string =>
 {
@@ -51,7 +78,7 @@ const formatTarget = (target: TestAnswerTarget): string =>
   }
 };
 
-// How much the shown lines lack of all of them; null where they lack nothing. The last one shown may be a part of its
+// How much the shown lines lack of all of them; null where they lack nothing. The one at the cut may be a part of its
 // line.
 const formatHiddenPart = (lines: string[], shownLines: string[]): string | null =>
 {
@@ -59,15 +86,38 @@ const formatHiddenPart = (lines: string[], shownLines: string[]): string | null 
 
   if (hiddenLineCount > 0)
   {
-    return formatCount(hiddenLineCount, 'more line', 'more lines');
+    return formatCount(hiddenLineCount, 'line', 'lines');
   }
 
-  const hiddenLength = (lines.at(-1)?.length ?? 0) - (shownLines.at(-1)?.length ?? 0);
+  const hiddenLength = lines.join('\n').length - shownLines.join('\n').length;
 
-  return hiddenLength > 0 ? formatCount(hiddenLength, 'more character', 'more characters') : null;
+  return hiddenLength > 0 ? formatCount(hiddenLength, 'character', 'characters') : null;
 };
 
-// The start of it for a reader without --verbose: its end is mostly the message of the failure, which stands above it.
+type ShownText = {
+  lines: string[];
+  // Says that something is left out; empty where nothing is.
+  hiddenNotes: RichText[];
+};
+
+const boundForeignText = (text: string, bound: TextBound, isVerbose: boolean): ShownText =>
+{
+  const lines = splitForeignLines(text);
+
+  if (isVerbose)
+  {
+    return { lines: lines, hiddenNotes: [] };
+  }
+
+  const shownLines = bound.cutLines(bound.cutText(lines.join('\n')).split('\n'));
+  const hiddenText = formatHiddenPart(lines, shownLines);
+
+  return {
+    lines: shownLines,
+    hiddenNotes: hiddenText === null ? [] : [parseAsideProse(`${hiddenText} left out, \`--verbose\` shows all`)],
+  };
+};
+
 const listPrintedLines = (printedText: string, isVerbose: boolean): RichText[] =>
 {
   const text = printedText.trimEnd();
@@ -77,26 +127,25 @@ const listPrintedLines = (printedText: string, isVerbose: boolean): RichText[] =
     return [];
   }
 
-  const lines = splitForeignLines(text);
-  const shownLines = isVerbose ? lines : splitForeignLines(cutMessage(text)).slice(0, PRINTED_LINE_MAX_COUNT);
-  const hiddenText = formatHiddenPart(lines, shownLines);
+  const shownText = boundForeignText(text, printedTextBound, isVerbose);
 
   return [
     buildAside('It printed:'),
-    ...shownLines.map((line) => line.trim() === '' ? '' : `${PRINTED_LINE_INDENT}${line}`),
-    ...(hiddenText === null ? [] : [parseAsideProse(`${hiddenText} left out, \`--verbose\` shows all`)]),
+    ...shownText.hiddenNotes,
+    ...shownText.lines.map((line) => line.trim() === '' ? '' : `${PRINTED_LINE_INDENT}${line}`),
   ];
 };
 
-const formatFailure = (failure: TestFailure, projectName: PackageName): string =>
+const listMessageLines = (failure: TestFailure, projectName: PackageName, isVerbose: boolean): RichText[] =>
 {
   // A place is relative to its package, so one of another package is named with it.
   const packageText = failure.crateName === projectName ? '' : `${formatPackageDisplayName(failure.crateName)} `;
   const placeText = failure.place === null ? '' : formatSourcePlace(failure.place);
   const originText = `${packageText}${placeText}`.trim();
-  const messageText = formatSourceMessage(cutMessage(failure.message));
+  const shownText = boundForeignText(failure.message, messageBound, isVerbose);
+  const messageText = formatSourceMessage(shownText.lines.join('\n'));
 
-  return originText === '' ? messageText : `${originText}: ${messageText}`;
+  return [originText === '' ? messageText : `${originText}: ${messageText}`, ...shownText.hiddenNotes];
 };
 
 const listFailureBlocks = (report: TestReport, reader: OutputReader): Block[] =>
@@ -108,7 +157,7 @@ const listFailureBlocks = (report: TestReport, reader: OutputReader): Block[] =>
         state: 'broken',
         title: `${toOneLine(test.name)} in ${formatTarget(test.target)} failed`,
         lines: [
-          formatFailure(test.failure, report.name),
+          ...listMessageLines(test.failure, report.name, reader.isVerbose),
           ...listPrintedLines(test.failure.printedText, reader.isVerbose),
         ],
       })]
@@ -221,33 +270,41 @@ const buildSummaryBlock = (report: TestReport): Block =>
 
 const listLeftOutBlocks = (tests: TestAnswer[], reader: OutputReader): Block[] =>
 {
-  const leftOut = tests.filter((test) => test.outcome === 'left-out');
+  const testsByReason = Map.groupBy(tests.filter((test) => test.outcome === 'left-out'), (test) => test.reason);
+  const groups = [...testsByReason].map(([reason, leftOut]) => ({ reason: reason, leftOut: leftOut }));
 
-  if (leftOut.length === 0)
+  if (groups.length === 0)
   {
     return [];
   }
 
   if (!reader.isVerbose)
   {
-    const pronoun = leftOut.length === 1 ? 'it' : 'them';
+    return groups.map(({ reason, leftOut }) =>
+    {
+      const countText = `${formatCount(leftOut.length, 'test is', 'tests are')} left out`;
+      const wayText = `\`--verbose\` names ${leftOut.length === 1 ? 'it' : 'them'}`;
 
-    return [
-      buildNote(parseAsideProse(
-        `${formatCount(leftOut.length, 'test is', 'tests are')} left out, \`--verbose\` names ${pronoun}`,
-      )),
-    ];
+      return reason === null
+        ? buildNote(parseAsideProse(`${countText}, ${wayText}`))
+        : buildNote(parseAsideProse(`${countText}: ${reason}`), parseAsideProse(wayText));
+    });
   }
 
-  return [{
-    kind: 'section',
-    title: 'Left out',
-    body: [{
+  return groups.map(({ reason, leftOut }): Block =>
+  {
+    const table: Block = {
       kind: 'table',
       header: null,
       rows: leftOut.map((test): RichText[] => [toOneLine(test.name), buildAside(`in ${formatTarget(test.target)}`)]),
-    }],
-  }];
+    };
+
+    return {
+      kind: 'section',
+      title: 'Left out',
+      body: reason === null ? [table] : [buildNote(parseAsideProse(reason)), table],
+    };
+  });
 };
 
 // What a run of the tests shows, which is never a proof: each failed test, the counts with what is proved of the same

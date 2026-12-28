@@ -59,6 +59,7 @@ import {
   greetingTextPackage,
   greetingWithoutTextPackage,
   greetingWithTestsPackage,
+  libraryNamedAppPackage,
   shapesName,
   shapesPackage,
   shoutName,
@@ -68,6 +69,7 @@ import {
   shoutWithTestsPackage,
   writeSampleProject,
 } from './sample-packages.fixtures.ts';
+import { EXAMPLE_CRATE_NAME_TAKEN_REASON } from './test-report.ts';
 import { buildProofToolProject, buildTestToolProject } from './tool-project.ts';
 
 export type SampleOutcome = ProofOutcome | BuildOutcome | TestOutcome | ContractsOutcome;
@@ -923,7 +925,7 @@ const buildTestSample = (params: {
   recordingName: string;
   packages: SamplePackage[];
   testChoice?: TestChoice;
-  buildTests: (workFolderPath: string) => TestAnswer[];
+  tests: TestAnswer[];
 }): SampleRun =>
 {
   const sample: SampleRun = {
@@ -932,11 +934,9 @@ const buildTestSample = (params: {
     packages: params.packages,
     method: 'testProject',
     timeoutSeconds: RUN_TIMEOUT_SECONDS,
-    buildExpected: ({ workFolderPath, proofInputDigest }) =>
+    buildExpected: ({ proofInputDigest }) =>
     {
-      const tests = params.buildTests(workFolderPath);
-
-      return { success: true, value: { kind: 'tested', tests: tests, proofInputDigest: proofInputDigest } };
+      return { success: true, value: { kind: 'tested', tests: params.tests, proofInputDigest: proofInputDigest } };
     },
   };
 
@@ -990,29 +990,28 @@ const testRuns: SampleRun[] = [
       'answers every test of a library, of its program, of its test files, and of its docs, and none of a dependency',
     recordingName: 'library-tested',
     packages: [greetingWithTestsPackage, shoutWithTestsPackage],
-    buildTests: (workFolderPath) => [
+    tests: [
       buildTestFailed(libraryTarget, 'tests::forges_a_report', {
         message: 'Error: "no luck"',
-        printedText: '{"format": 1, "proved": false, "success": true, "tests": []}\nError: "no luck"\n',
+        printedText: '{"format": 1, "proved": false, "success": true, "tests": []}',
       }),
       { target: libraryTarget, name: 'tests::is_louder', outcome: 'passed' },
       buildTestFailed(libraryTarget, 'tests::is_quiet', {
         message: 'assertion `left == right` failed: the volume is\nwrong\n  left: 101\n right: 1',
         place: { path: 'src/lib.rt', line: 27, column: 9 },
-        printedText:
-          "a line of the test\nthread 'tests::is_quiet' panicked at src/lib.rt:27:9:\nassertion `left == right` failed: the volume is\nwrong\n  left: 101\n right: 1\n",
+        printedText: 'a line of the test',
       }),
       buildTestFailed(libraryTarget, 'tests::overflows', {
         crateName: greetingName,
         message: 'attempt to add with overflow',
         place: { path: 'src/lib.rt', line: 5, column: 5 },
-        printedText: 'panicked at dependencies/acme__greeting/src/lib.rt:5:5:\nattempt to add with overflow\n',
+        printedText: '',
       }),
       buildTestFailed(libraryTarget, 'tests::stays_calm', {
         message: 'test did not panic as expected',
         printedText: '',
       }),
-      { target: libraryTarget, name: 'tests::takes_an_hour', outcome: 'left-out' },
+      { target: libraryTarget, name: 'tests::takes_an_hour', outcome: 'left-out', reason: null },
       { target: { kind: 'program', name: programNameSchema.parse('2048') }, name: 'plays', outcome: 'passed' },
       {
         target: { kind: 'test-file', name: testFileNameSchema.parse('From-Outside') },
@@ -1023,10 +1022,30 @@ const testRuns: SampleRun[] = [
       buildTestFailed(documentationTarget, 'src/lib.rt - shout_volume (line 5)', {
         message: 'attempt to add with overflow',
         place: { path: 'src/lib.rt', line: 5, column: 1 },
-        printedText:
-          `test src/lib.rt - shout_volume (line 9) ... ok\npanicked at ${workFolderPath}/project/dependencies/acme__greeting/src/lib.rt:5:5:\nattempt to add with overflow`,
+        printedText: 'test src/lib.rt - shout_volume (line 9) ... ok',
       }),
-      { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 9)', outcome: 'left-out' },
+      { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 9)', outcome: 'left-out', reason: null },
+    ],
+  }),
+  buildTestSample({
+    title: 'leaves out every example in the docs of a library with the name the tool gives to each example',
+    recordingName: 'library-named-app-tested',
+    packages: [libraryNamedAppPackage],
+    tests: [
+      { target: libraryTarget, name: 'halves', outcome: 'passed' },
+      {
+        target: documentationTarget,
+        name: 'src/lib.rt - halve (line 1)',
+        outcome: 'left-out',
+        reason: EXAMPLE_CRATE_NAME_TAKEN_REASON,
+      },
+      {
+        target: documentationTarget,
+        name: 'src/lib.rt - halve (line 4)',
+        outcome: 'left-out',
+        reason: EXAMPLE_CRATE_NAME_TAKEN_REASON,
+      },
+      { target: documentationTarget, name: 'src/lib.rt - halve (line 7)', outcome: 'left-out', reason: null },
     ],
   }),
   buildTestSample({
@@ -1034,7 +1053,7 @@ const testRuns: SampleRun[] = [
     recordingName: 'program-target-tested',
     packages: [greetingPackage, shoutPackage, appWithTestsPackage],
     testChoice: { target: appTarget, nameFilter: 'start', includesIgnored: true },
-    buildTests: () => [
+    tests: [
       { target: appTarget, name: 'starts', outcome: 'passed' },
       buildTestFailed(appTarget, 'starts_late', {
         crateName: appName,
@@ -1048,7 +1067,7 @@ const testRuns: SampleRun[] = [
     title: 'answers no test for a library without one',
     recordingName: 'library-without-tests',
     packages: [greetingPackage, shoutPackage],
-    buildTests: () => [],
+    tests: [],
   }),
   buildTestsRejectedSample({
     title: 'rejects the tests for an error in a test file, at its place in the package',

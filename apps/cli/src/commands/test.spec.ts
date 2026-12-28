@@ -79,9 +79,22 @@ const leftOutTest: TestAnswer = {
   target: { kind: 'test-file', name: testFileNameSchema.parse('volume') },
   name: 'takes_an_hour',
   outcome: 'left-out',
+  reason: null,
 };
 
-const failedTest: TestAnswer = {
+// None that a source leaves out.
+const uncompiledExamples = ['src/lib.rt - halve (line 1)', 'src/lib.rt - halve (line 4)'].map((name): TestAnswer =>
+{
+  return {
+    target: { kind: 'documentation' },
+    name: name,
+    outcome: 'left-out',
+    reason:
+      'the compiler builds each example in the docs as a crate named `app`, and the project or a package it depends on has that name',
+  };
+});
+
+const failedTest: Extract<TestAnswer, { outcome: 'failed'; }> = {
   target: { kind: 'library' },
   name: 'tests::rounds',
   outcome: 'failed',
@@ -89,8 +102,7 @@ const failedTest: TestAnswer = {
     crateName: APP,
     message: 'assertion `left == right` failed\n  left: 101\n right: 100',
     place: { path: 'src/lib.rt', line: 22, column: 9 },
-    printedText:
-      "before the panic\nthread 'tests::rounds' panicked at src/lib.rt:22:9:\nassertion `left == right` failed\n  left: 101\n right: 100\n",
+    printedText: 'before the panic',
   },
 };
 
@@ -195,12 +207,29 @@ describe('testCommand', () =>
 
   it('answers a failed test with the exit status 2, and all it printed under --json', async () =>
   {
-    const project = await setUp(buildTestedOutcome([failedTest]));
+    const longFailedTest: TestAnswer = {
+      ...failedTest,
+      failure: { ...failedTest.failure, message: 'm'.repeat(5000), printedText: 'p\n'.repeat(5000) },
+    };
+    const project = await setUp(buildTestedOutcome([longFailedTest]));
 
     const run = await runSpecBellInContext(project.context, ['test', '--json']);
 
     expect(run.exitStatus).toBe(2);
-    expect(JSON.parse(run.stdout)).toEqual({ ok: true, result: buildResult([failedTest], { durationMs: 0 }) });
+    expect(JSON.parse(run.stdout)).toEqual({ ok: true, result: buildResult([longFailedTest], { durationMs: 0 }) });
+  });
+
+  it('answers tests nobody could run with the exit status 0, and the reason under --json', async () =>
+  {
+    const project = await setUp(buildTestedOutcome([...uncompiledExamples, leftOutTest]));
+
+    const run = await runSpecBellInContext(project.context, ['test', '--json']);
+
+    expect(run.exitStatus).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual({
+      ok: true,
+      result: buildResult([...uncompiledExamples, leftOutTest], { durationMs: 0 }),
+    });
   });
 
   it('answers with the proof bell check made of the same sources', async () =>
@@ -441,10 +470,6 @@ describe('the output of testCommand', () =>
          right: 100
     It printed:
       before the panic
-      thread 'tests::rounds' panicked at src/lib.rt:22:9:
-      assertion \`left == right\` failed
-        left: 101
-       right: 100
 
   ✗ 1 of 3 tests failed   2.1 s
     Nothing here is proved, as far as bell knows: b prove tries it
@@ -461,10 +486,6 @@ describe('the output of testCommand', () =>
        right: 100
   It printed:
     before the panic
-    thread 'tests::rounds' panicked at src/lib.rt:22:9:
-    assertion \`left == right\` failed
-      left: 101
-     right: 100
 1 of 3 tests failed  2.1 s
   Nothing here is proved, as far as bell knows: \`bell prove\` tries it
   passed    2  67 %
@@ -542,28 +563,121 @@ Left out:
 `);
   });
 
-  it('bounds what a test printed, and shows all of it with --verbose', () =>
+  it('says why tests nobody left out did not run, and names them with --verbose', () =>
   {
-    const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`);
-    const result = buildResult([
-      { ...failedTest, failure: { ...failedTest.failure, printedText: `${lines.join('\n')}\n` } },
-    ]);
-    const buildBlocks = testCommand.blocks.bind(null, result);
+    const result = buildResult([...uncompiledExamples, leftOutTest]);
 
-    expect(drawSpecPerson(buildBlocks)).toContain('      line 19\n    10 more lines left out, --verbose shows all\n');
-    expect(drawSpecPerson(buildBlocks)).not.toContain('line 20');
-    expect(drawSpecPerson(buildBlocks, { isVerbose: true })).toContain('      line 29\n\n');
+    expect(drawSpecResult(testCommand, result)).toEqual({
+      person: `
+  ▲ No test ran, 3 tests are left out   2.1 s
+    Nothing here is proved, as far as bell knows: b prove tries it
+
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    ■ passed      0      0 %
+    ■ failed      0      0 %
+    ■ left out    3    100 %
+
+  2 tests are left out: the compiler builds each example in the docs as a crate named app, and the
+  project or a package it depends on has that name
+  --verbose names them
+
+  1 test is left out, --verbose names it
+`,
+      plain: `warning  No test ran, 3 tests are left out  2.1 s
+  Nothing here is proved, as far as bell knows: \`bell prove\` tries it
+  passed    0    0 %
+  failed    0    0 %
+  left out  3  100 %
+2 tests are left out: the compiler builds each example in the docs as a crate named \`app\`, and the project or a package it depends on has that name
+\`--verbose\` names them
+1 test is left out, \`--verbose\` names it
+`,
+    });
+    expect(drawSpecResult(testCommand, result, { isVerbose: true })).toEqual({
+      person: `
+  ▲ No test ran, 3 tests are left out   2.1 s
+    Nothing here is proved, as far as bell knows: b prove tries it
+
+    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+    ■ passed      0      0 %
+    ■ failed      0      0 %
+    ■ left out    3    100 %
+
+  Left out
+    the compiler builds each example in the docs as a crate named app, and the project or a package
+    it depends on has that name
+
+    src/lib.rt - halve (line 1)   in the docs
+    src/lib.rt - halve (line 4)   in the docs
+
+  Left out
+    takes_an_hour   in tests/volume
+`,
+      plain: `warning  No test ran, 3 tests are left out  2.1 s
+  Nothing here is proved, as far as bell knows: \`bell prove\` tries it
+  passed    0    0 %
+  failed    0    0 %
+  left out  3  100 %
+
+Left out:
+  the compiler builds each example in the docs as a crate named \`app\`, and the project or a package it depends on has that name
+  src/lib.rt - halve (line 1)  in the docs
+  src/lib.rt - halve (line 4)  in the docs
+
+Left out:
+  takes_an_hour  in tests/volume
+`,
+    });
   });
 
-  it('says how much of one long line is left out', () =>
+  const longText = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n');
+
+  it('shows the last lines of a long printed text, and all of it with --verbose', () =>
   {
     const result = buildResult([
-      { ...failedTest, failure: { ...failedTest.failure, printedText: 'x'.repeat(5000) } },
+      { ...failedTest, failure: { ...failedTest.failure, printedText: `${longText}\n` } },
     ]);
+    const shown = drawSpecResult(testCommand, result);
+    const verbose = drawSpecResult(testCommand, result, { isVerbose: true });
 
-    expect(drawSpecResult(testCommand, result).plain).toContain(
-      '\n  904 more characters left out, `--verbose` shows all\n',
+    expect(shown.person).toContain(
+      '    It printed:\n    10 lines left out, --verbose shows all\n      line 10\n',
     );
+    expect(shown.person).toContain('      line 29\n\n');
+    expect(shown.plain).toContain('  It printed:\n  10 lines left out, `--verbose` shows all\n    line 10\n');
+    expect(verbose.person).toContain('    It printed:\n      line 0\n');
+    expect(verbose.plain).toContain('  It printed:\n    line 0\n');
+  });
+
+  it('shows the first lines of a long message, and all of it with --verbose', () =>
+  {
+    const result = buildResult([
+      { ...failedTest, failure: { ...failedTest.failure, message: longText } },
+    ]);
+    const shown = drawSpecResult(testCommand, result);
+    const verbose = drawSpecResult(testCommand, result, { isVerbose: true });
+
+    expect(shown.person).toContain(
+      '        line 19\n    10 lines left out, --verbose shows all\n    It printed:\n',
+    );
+    expect(shown.plain).toContain('      line 19\n  10 lines left out, `--verbose` shows all\n  It printed:\n');
+    expect(verbose.person).toContain('        line 29\n    It printed:\n');
+    expect(verbose.plain).toContain('      line 29\n  It printed:\n');
+  });
+
+  it('says how much of one long line is left out, whose end it shows of a printed text', () =>
+  {
+    const longLine = `start${'x'.repeat(4990)}end`;
+    const result = buildResult([
+      { ...failedTest, failure: { ...failedTest.failure, message: longLine, printedText: longLine } },
+    ]);
+    const { plain } = drawSpecResult(testCommand, result);
+
+    expect(plain).toContain('xxx\n  902 characters left out, `--verbose` shows all\n  It printed:\n');
+    expect(plain).toContain('  It printed:\n  902 characters left out, `--verbose` shows all\n    xxx');
+    expect(plain).toContain('xxxend\n');
   });
 
   it('keeps what a test wrote from posing as bell, and names the package of a place outside the project', () =>
