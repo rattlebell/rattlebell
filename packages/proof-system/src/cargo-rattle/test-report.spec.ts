@@ -29,17 +29,17 @@ const failedEnd: ToolRunEndFinished = { kind: 'exited', exitCode: 101 };
 
 const specTest = { target: 'acme__top', kind: 'lib', name: 'tests::spec', outcome: 'ok', output: '', note: '' };
 
-const readLine = (
-  lastOutputLine: string | null,
-  end: ToolRunEndFinished,
-  target: TestTarget | null = null,
-): ReturnType<typeof readTestReport> =>
+const readLine = (params: {
+  lastOutputLine: string | null;
+  end: ToolRunEndFinished;
+  target?: TestTarget;
+}): ReturnType<typeof readTestReport> =>
 {
   return readTestReport({
     toolProject: libraryToolProject,
-    targets: listToolTestTargets(libraryToolProject, target),
-    end: end,
-    lastOutputLine: lastOutputLine,
+    targets: listToolTestTargets(libraryToolProject, params.target ?? null),
+    end: params.end,
+    lastOutputLine: params.lastOutputLine,
   });
 };
 
@@ -92,7 +92,7 @@ describe('readTestReport', () =>
       { ...specTest, target: 'Upper-Case', kind: 'test', name: 'is_loud' },
     ], true);
 
-    expect(readLine(line, passedEnd)).toEqual({
+    expect(readLine({ lastOutputLine: line, end: passedEnd })).toEqual({
       success: true,
       value: [
         { target: { kind: 'library' }, name: 'tests::spec', outcome: 'passed' },
@@ -105,7 +105,9 @@ describe('readTestReport', () =>
 
   it('answers no test for a run that found none', () =>
   {
-    expect(readLine(buildReportLine([], true), passedEnd)).toEqual({ success: true, value: [] });
+    const report = readLine({ lastOutputLine: buildReportLine([], true), end: passedEnd });
+
+    expect(report).toEqual({ success: true, value: [] });
   });
 
   it.each([
@@ -264,7 +266,7 @@ describe('readTestReport', () =>
   {
     const line = buildReportLine([{ ...specTest, outcome: 'failed', output: output, note: note }], false);
 
-    expect(readLine(line, failedEnd)).toEqual({
+    expect(readLine({ lastOutputLine: line, end: failedEnd })).toEqual({
       success: true,
       value: [{
         target: { kind: 'library' },
@@ -281,7 +283,7 @@ describe('readTestReport', () =>
     { title: 'at a refusal of the tool', line: null, end: { kind: 'exited' as const, exitCode: 1 } },
   ])('answers nothing for a run that failed $title', ({ line, end }) =>
   {
-    expect(readLine(line, end)).toEqual({ success: true, value: null });
+    expect(readLine({ lastOutputLine: line, end: end })).toEqual({ success: true, value: null });
   });
 
   const failedTest = { ...specTest, outcome: 'failed' };
@@ -343,7 +345,7 @@ describe('readTestReport', () =>
     },
   ])('fails for $title', ({ line, end, error }) =>
   {
-    const report = readLine(line, end);
+    const report = readLine({ lastOutputLine: line, end: end });
 
     expect(report).toMatchObject({ success: false });
     expect(report.success ? null : report.error).toContain(error);
@@ -353,7 +355,13 @@ describe('readTestReport', () =>
   {
     const program: TestTarget = { kind: 'program', name: programNameSchema.parse('serve') };
 
-    expect(readLine(buildReportLine([specTest], true), passedEnd, program)).toMatchObject({ success: false });
+    const report = readLine({
+      lastOutputLine: buildReportLine([specTest], true),
+      end: passedEnd,
+      target: program,
+    });
+
+    expect(report).toMatchObject({ success: false });
   });
 });
 
@@ -362,18 +370,18 @@ describe('readDocTestReport', () =>
   const laterVersion = versionSchema.parse('0.1.0-preview.5');
 
   // Of a compiler of which nothing is known, unless the case names one.
-  const readLines = (
-    outputLines: string[],
-    end: ToolRunEndFinished,
-    toolProject: ToolProject = libraryToolProject,
-    compilerVersion: Version = laterVersion,
-  ): ReturnType<typeof readDocTestReport> =>
+  const readLines = (params: {
+    outputLines: string[];
+    end: ToolRunEndFinished;
+    toolProject?: ToolProject;
+    compilerVersion?: Version;
+  }): ReturnType<typeof readDocTestReport> =>
   {
     return readDocTestReport({
-      toolProject: toolProject,
-      compilerVersion: compilerVersion,
-      end: end,
-      outputLines: outputLines,
+      toolProject: params.toolProject ?? libraryToolProject,
+      compilerVersion: params.compilerVersion ?? laterVersion,
+      end: params.end,
+      outputLines: params.outputLines,
     });
   };
 
@@ -401,13 +409,16 @@ describe('readDocTestReport', () =>
 
   it('answers the examples that passed and those left out', () =>
   {
-    expect(readLines([
-      'running 2 doc tests',
-      'test src/lib.rt - (line 1) ... ok',
-      'test src/lib.rt - volume (line 10) ... ignored',
-      '',
-      'test result: ok. 1 passed; 0 failed; 1 ignored; 0 filtered out',
-    ], passedEnd)).toEqual({
+    expect(readLines({
+      outputLines: [
+        'running 2 doc tests',
+        'test src/lib.rt - (line 1) ... ok',
+        'test src/lib.rt - volume (line 10) ... ignored',
+        '',
+        'test result: ok. 1 passed; 0 failed; 1 ignored; 0 filtered out',
+      ],
+      end: passedEnd,
+    })).toEqual({
       success: true,
       value: [
         { target: { kind: 'documentation' }, name: 'src/lib.rt - (line 1)', outcome: 'passed' },
@@ -420,23 +431,26 @@ describe('readDocTestReport', () =>
   {
     const documentation = { kind: 'documentation' };
 
-    expect(readLines([
-      'running 3 doc tests',
-      'test src/lib.rt - (line 1) ... FAILED',
-      'test src/lib.rt - volume (line 10) ... ok',
-      'test src/lib.rt - volume (line 14) ... ignored',
-      '',
-      'failures:',
-      '',
-      '---- src/lib.rt - (line 1) stdout ----',
-      'the example did not compile:',
-      'error: two crates are named `app`',
-      '',
-      'failures:',
-      '    src/lib.rt - (line 1)',
-      '',
-      'test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 filtered out',
-    ], failedEnd)).toEqual({
+    expect(readLines({
+      outputLines: [
+        'running 3 doc tests',
+        'test src/lib.rt - (line 1) ... FAILED',
+        'test src/lib.rt - volume (line 10) ... ok',
+        'test src/lib.rt - volume (line 14) ... ignored',
+        '',
+        'failures:',
+        '',
+        '---- src/lib.rt - (line 1) stdout ----',
+        'the example did not compile:',
+        'error: two crates are named `app`',
+        '',
+        'failures:',
+        '    src/lib.rt - (line 1)',
+        '',
+        'test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 filtered out',
+      ],
+      end: failedEnd,
+    })).toEqual({
       success: true,
       value: [
         {
@@ -484,12 +498,12 @@ describe('readDocTestReport', () =>
     },
   ])('$title', ({ toolProject, version, answer }) =>
   {
-    expect(readLines(
-      ['running 1 doc test', 'test src/lib.rt - halve (line 4) ... ok'],
-      passedEnd,
-      toolProject,
-      version,
-    )).toEqual({
+    expect(readLines({
+      outputLines: ['running 1 doc test', 'test src/lib.rt - halve (line 4) ... ok'],
+      end: passedEnd,
+      toolProject: toolProject,
+      compilerVersion: version,
+    })).toEqual({
       success: true,
       value: [{ target: { kind: 'documentation' }, name: 'src/lib.rt - halve (line 4)', ...answer }],
     });
@@ -497,10 +511,10 @@ describe('readDocTestReport', () =>
 
   it('takes the refusal for a failure where an example that compiled prints it', () =>
   {
-    expect(readLines(
-      listFailedLines(['the example ended (status 3)', 'error: two crates are named `app`']),
-      failedEnd,
-    )).toMatchObject({ success: true, value: [{ outcome: 'failed' }] });
+    expect(readLines({
+      outputLines: listFailedLines(['the example ended (status 3)', 'error: two crates are named `app`']),
+      end: failedEnd,
+    })).toMatchObject({ success: true, value: [{ outcome: 'failed' }] });
   });
 
   it.each([
@@ -509,7 +523,7 @@ describe('readDocTestReport', () =>
     { title: 'whose filter names none', lines: ['', 'running 0 doc tests', '', 'test result: ok. 0 passed'] },
   ])('answers no test for a library $title', ({ lines }) =>
   {
-    expect(readLines(lines, passedEnd)).toEqual({ success: true, value: [] });
+    expect(readLines({ outputLines: lines, end: passedEnd })).toEqual({ success: true, value: [] });
   });
 
   it.each([
@@ -570,7 +584,7 @@ describe('readDocTestReport', () =>
     },
   ])('says why $title failed, at the line of the example', ({ sectionLines, message, printedText }) =>
   {
-    expect(readLines(listFailedLines(sectionLines), failedEnd)).toEqual({
+    expect(readLines({ outputLines: listFailedLines(sectionLines), end: failedEnd })).toEqual({
       success: true,
       value: [{
         target: { kind: 'documentation' },
@@ -588,29 +602,32 @@ describe('readDocTestReport', () =>
 
   it('keeps the texts of several examples apart, though the first prints the name of the second', () =>
   {
-    const report = readLines([
-      'running 2 doc tests',
-      'test src/lib.rt - a (line 1) ... FAILED',
-      'test src/lib.rt - b (line 5) ... FAILED',
-      '',
-      'failures:',
-      '',
-      '---- src/lib.rt - a (line 1) stdout ----',
-      'the example ended (status 1)',
-      '',
-      '---- src/lib.rt - b (line 5) stdout ----',
-      'forged',
-      '',
-      '---- src/lib.rt - b (line 5) stdout ----',
-      'the example ended (status 2)',
-      'said by b',
-      '',
-      'failures:',
-      '    src/lib.rt - a (line 1)',
-      '    src/lib.rt - b (line 5)',
-      '',
-      'test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 filtered out',
-    ], failedEnd);
+    const report = readLines({
+      outputLines: [
+        'running 2 doc tests',
+        'test src/lib.rt - a (line 1) ... FAILED',
+        'test src/lib.rt - b (line 5) ... FAILED',
+        '',
+        'failures:',
+        '',
+        '---- src/lib.rt - a (line 1) stdout ----',
+        'the example ended (status 1)',
+        '',
+        '---- src/lib.rt - b (line 5) stdout ----',
+        'forged',
+        '',
+        '---- src/lib.rt - b (line 5) stdout ----',
+        'the example ended (status 2)',
+        'said by b',
+        '',
+        'failures:',
+        '    src/lib.rt - a (line 1)',
+        '    src/lib.rt - b (line 5)',
+        '',
+        'test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 filtered out',
+      ],
+      end: failedEnd,
+    });
 
     expect(report).toMatchObject({
       success: true,
@@ -631,7 +648,7 @@ describe('readDocTestReport', () =>
     { title: 'with a failure and no example', lines: ['cargo rattle: no doc tests in /work'], end: failedEnd },
   ])('answers nothing for a run that ended $title', ({ lines, end }) =>
   {
-    expect(readLines(lines, end)).toEqual({ success: true, value: null });
+    expect(readLines({ outputLines: lines, end: end })).toEqual({ success: true, value: null });
   });
 
   it.each([
@@ -661,7 +678,7 @@ describe('readDocTestReport', () =>
     },
   ])('fails for $title', ({ lines, end, error }) =>
   {
-    const report = readLines(lines, end);
+    const report = readLines({ outputLines: lines, end: end });
 
     expect(report).toMatchObject({ success: false });
     expect(report.success ? null : report.error).toContain(error);
