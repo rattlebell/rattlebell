@@ -338,17 +338,19 @@ The result of `bell init` holds in `imported` what `bell init --from` did with t
 
 The `reason` of an undecided dependency is one of these:
 
-| `reason`               | Meaning                                              |
-| ---------------------- | ---------------------------------------------------- |
-| `no-owner-named`       | the file names no owner on GitHub                    |
-| `no-package`           | the registry has no package of the name              |
-| `other-owner`          | the package of the name belongs to somebody else     |
-| `several-packages`     | more than one package fits                           |
-| `no-version-in-range`  | the package has no version in the range              |
-| `range-not-read`       | `bell` cannot read the range                         |
-| `no-package-name`      | the name of the crate is no package name             |
-| `same-folder`          | the crate stands in the folder of the package itself |
-| `registry-not-reached` | the registry did not answer                          |
+| `reason`               | Meaning                                                    |
+| ---------------------- | ---------------------------------------------------------- |
+| `no-owner-named`       | the file names no owner on GitHub                          |
+| `no-package`           | the registry has no package of the name                    |
+| `other-owner`          | the package of the name belongs to somebody else           |
+| `several-packages`     | more than one package fits                                 |
+| `no-version-in-range`  | the package has no version in the range                    |
+| `no-version-ready`     | the file states no range, and an install takes none so far |
+| `range-not-read`       | `bell` cannot read the range                               |
+| `no-package-name`      | the name of the crate is no package name                   |
+| `folder-not-named`     | the file names the folder of its package, not its own      |
+| `same-folder`          | the crate stands in the folder of the package itself       |
+| `registry-not-reached` | the registry did not answer                                |
 
 ## The list of a dependency
 

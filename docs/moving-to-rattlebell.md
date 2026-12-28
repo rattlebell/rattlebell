@@ -29,8 +29,8 @@ It reads some files beside the one you name: `rattle.toml` for `Rattle.json`, an
 | ------------------------ | ------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------ |
 | `name`                   | the crate of the current folder                         | `crate_name`, else `name`                   | the name of the `rattle_library`, else of the `rattle_binary`      |
 | `version`                | `version`, else `rattle.toml`                           | `version`                                   | `version` of `rattlery.json`, else of `module`, else `rattle.toml` |
-| `description`, `license` | `rattle.toml`                                           | the keys of the same name                   | `rattlery.json`, else `rattle.toml`                                |
-| `repository`             | `rattle.toml`                                           | `repository`                                | `rattle.toml`, else the address in `rattlery.json`                 |
+| `description`, `license` | the keys of the same name, else `rattle.toml`           | the keys of the same name                   | `rattlery.json`, else `rattle.toml`                                |
+| `repository`             | `repository`, else `rattle.toml`                        | `repository`                                | `rattle.toml`, else the address in `rattlery.json`                 |
 | `keywords`               | none                                                    | `keywords`                                  | `rattlery.json`                                                    |
 | `readme`                 | none                                                    | `readme`                                    | none                                                               |
 | `root`                   | the file in `src/`                                      | `root`, else the file its `kind` stands for | `root`, else the file in `src/`                                    |
@@ -38,7 +38,7 @@ It reads some files beside the one you name: `rattle.toml` for `Rattle.json`, an
 
 A range keeps its meaning. A bare version such as `1.2.0` becomes `^1.2.0`. Of cargo-rattle, `0.0.3` becomes `~0.0.3`, since that tool also takes `0.0.4` for it.
 
-`rattlebell.json` describes one crate. Where the other file holds several, `bell` takes the one of the current folder and lists the others, each of which needs a `bell init --from` in its own folder.
+`rattlebell.json` describes one crate. Where the other file holds several, `bell` takes the one of the current folder and lists the others. One with a folder of its own needs a `bell init --from` there. One in the same folder, such as a program beside the library, [moves by hand](#after-the-import), so `bell` also lists its settings and each dependency it has and the package lacks.
 
 A value the file lacks gets a default you should look at: the version `0.1.0`, a description made from the name, and the license `LicenseRef-undecided`. `bell` never fills in a license nobody gave.
 
@@ -48,7 +48,7 @@ A package can have another name on rattlebell than elsewhere, and a name alone p
 
 - The other file names an owner on GitHub for it, such as `github.com/acme/bits`. In a `MODULE.bazel`, a `git_override` or an `archive_override` names one.
 - rattlebell holds exactly one package of that crate name whose verified owner is the same one: `bits` or `@acme/bits`.
-- One of its published versions lies in the range.
+- One of its published versions lies in the range. Where the file states no range, `bell` takes the newest version an install would take: proved, and as old as the [minimum release age](/docs/dependencies#minimum-release-age) asks.
 
 Every other dependency stays out of `rattlebell.json` and is listed as undecided, with the reason and with the packages that may be meant. Look at each one, then run the `bell add` it names. What the package page says of its repository never decides, because its publisher writes that text.
 
