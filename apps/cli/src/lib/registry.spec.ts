@@ -4,11 +4,11 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
-import { buildRegistryClient, listRegistryOptionWords } from './registry.ts';
+import { buildRegistryClient, findRegistryOption } from './registry.ts';
 
 const OTHER_REGISTRY_URL = 'https://registry.example.com';
 
-describe('listRegistryOptionWords', () =>
+describe('findRegistryOption', () =>
 {
   it.each([
     { title: 'the default registry', registryUrl: DEFAULT_REGISTRY_URL, env: {}, isNamed: false },
@@ -21,9 +21,7 @@ describe('listRegistryOptionWords', () =>
     },
   ])('answers whether a further call names $title: $isNamed', ({ registryUrl, env, isNamed }) =>
   {
-    expect(listRegistryOptionWords({ registryUrl: registryUrl, env: env })).toEqual(
-      isNamed ? ['--registry', registryUrl] : [],
-    );
+    expect(findRegistryOption({ registryUrl: registryUrl, env: env })).toBe(isNamed ? registryUrl : null);
   });
 });
 

@@ -348,7 +348,11 @@ describe('openStoredBuildRun', () =>
     target: CompilerTarget = 'x86_64-linux',
   ): SpecBuildRun =>
   {
-    const command = buildNamedRunCommand({ mode: 'development', target: target }, ['serve']);
+    const command = buildNamedRunCommand({
+      variant: { mode: 'development', target: target },
+      options: {},
+      words: ['serve'],
+    });
 
     return openStoredBuildRun({ context: project.context, commandText: command.text, target: target });
   };

@@ -6,8 +6,6 @@ import type { CommandContext } from '../command.ts';
 import { createRegistryClient } from '@rattlebell/contract/client';
 import { DEFAULT_REGISTRY_URL } from '@rattlebell/contract/commands';
 
-import { listOptionWords } from './shell-arguments.ts';
-
 // A token travels in clear over http, so http stands only for a registry on this machine.
 const LOOPBACK_HOSTNAMES = ['localhost', '127.0.0.1', '[::1]'];
 
@@ -41,11 +39,6 @@ export const findRegistryOption = (context: Pick<CommandContext, 'registryUrl' |
   return context.registryUrl === DEFAULT_REGISTRY_URL && context.env['RATTLEBELL_REGISTRY'] === undefined
     ? null
     : context.registryUrl;
-};
-
-export const listRegistryOptionWords = (context: Pick<CommandContext, 'registryUrl' | 'env'>): string[] =>
-{
-  return listOptionWords({ registry: findRegistryOption(context) });
 };
 
 export const buildRegistryClient = (
