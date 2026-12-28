@@ -77,7 +77,7 @@ A command that has no use without the registry ends with `network-required` and 
 | Command                                                      | With `--offline`                                                                                      |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | `bell install`, `bell add`, `bell remove`, `bell update`     | Resolve from the saved documents and link the packages of the store.                                  |
-| `bell outdated`, `bell info`, `bell toolchain ls`            | Answer from the saved documents and the saved list. `bell info` leaves the weekly downloads open.     |
+| `bell outdated`, `bell info`, `bell toolchain ls`            | Answer from the saved documents and the saved list. `bell info` leaves out the weekly downloads.      |
 | `bell audit`                                                 | Finds what the saved documents say, and lists a package without one as not checked.                   |
 | `bell build`, `bell run`, `bell check`, `bell prove`         | Take the toolchain, the proof kit, and the image of the machine, and pull no image.                   |
 | `bell toolchain install`                                     | Pins a toolchain the store holds.                                                                     |

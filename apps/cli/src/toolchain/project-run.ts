@@ -564,6 +564,7 @@ export const openStoredBuildRun = async (params: TargetedRunParams): Promise<Bel
         }\` in ${projectFolderPath}, then run \`${params.commandText}\` again.`,
       };
     },
+    // Downloads nothing here, since refuseAbsent ended a run whose archive the store lacks.
     loadToolchain: installBuildToolchain,
   });
 };
