@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import type { SpecAnsweredVersion } from '@rattlebell/resolver/range-judgment.fixtures';
 
-import type { SpecAnsweredVersion } from './judged-entries.fixtures.ts';
+import { describe, expect, it } from 'vitest';
 
 import { judgeSpecEntry, SPEC_HTTP } from './judged-entries.fixtures.ts';
 import { formatEntryMark } from './mark-text.ts';

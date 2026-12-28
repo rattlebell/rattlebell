@@ -10,7 +10,7 @@ In an open `rattlebell.json`:
 - **Package names** complete from the registry while you type one in a list of dependencies.
 - **Version ranges** complete from the published versions, first the one `bell` would take. A version `bell` would hold back shows the reason beside it.
 - **A hover** on a dependency shows its description, its platform check, its newest version, and which version the range takes, or why it takes none.
-- **Quiet marks** show a range that takes no version, a deprecated version, and a newer version outside the range. A quick fix writes the new range where there is one.
+- **Quiet marks** show a range that takes no version, a deprecated version, and a version newer than the one the range takes. A quick fix writes the new range where there is one.
 
 It judges each package by itself, by the rules of `bell`. Whether all dependencies fit together, `bell install` decides.
 
@@ -38,7 +38,7 @@ It sends names of packages, and nothing else of the file:
 
 Every range stays on your machine. The name of a path dependency is sent only as such a start of a name, while you complete it. While the compiler pin or a release age setting of the file does not read, only a name you are typing is sent. Where the file pins a compiler, the extension also loads the public list of toolchains; that request carries nothing of the file.
 
-The requests go to `https://rattlebell.com`, or to the address in the setting `rattlebell.registry`. They carry no token and follow no redirect to another address. An answer is kept for 5 minutes.
+The requests go to `https://rattlebell.com`, or to the address in the setting `rattlebell.registry`. They carry no token and follow no redirect to another address. An answer is kept for 5 minutes. While the registry gives none, the extension asks again every 30 seconds, as long as the file is open.
 
 To send nothing, turn off the setting `rattlebell.registryLookups`. The keys still complete, and the commands still work. A workspace can change neither setting.
 

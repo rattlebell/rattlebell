@@ -78,9 +78,13 @@ const formatDescribedLine = (described: DescribedVersion): string =>
 
 const formatNewestLine = (newest: NewestVersion): string =>
 {
-  const refusalText = newest.refusal === null ? '' : ` (${escapeText(formatVersionRefusal(newest.refusal))})`;
+  const notes = [
+    ...(newest.isDeprecated ? ['deprecated'] : []),
+    ...(newest.refusal === null ? [] : [formatVersionRefusal(newest.refusal)]),
+  ];
+  const notesText = notes.length === 0 ? '' : ` (${escapeText(notes.join('; '))})`;
 
-  return `Newest version: ${formatBold(newest.version)}${refusalText}.`;
+  return `Newest version: ${formatBold(newest.version)}${notesText}.`;
 };
 
 const listJudgedBlocks = (name: PackageName, judgment: EntryJudgmentJudged): string[] =>

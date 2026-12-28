@@ -58,6 +58,7 @@ export type DescribedVersion = {
 
 export type NewestVersion = {
   version: Version;
+  isDeprecated: boolean;
   // Why bell would not take it; null where it would.
   refusal: CandidateRefusal | null;
 };
@@ -204,6 +205,7 @@ export const judgeEntry = (params: {
     described: described === null ? null : describeVersion(described, params.lookup.compiler),
     newest: newest === null ? null : {
       version: newest.version,
+      isDeprecated: isDeprecated(newest),
       refusal: findCandidateRefusal({ context: context, name: params.plan.lookup.name, version: newest }),
     },
     marks: marks,

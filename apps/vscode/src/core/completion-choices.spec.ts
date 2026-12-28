@@ -1,13 +1,14 @@
 import type { PackageListing } from '@rattlebell/contract/routes/packages';
+import type { SpecAnsweredVersion } from '@rattlebell/resolver/range-judgment.fixtures';
 
 import { packageListingSchema } from '@rattlebell/contract/routes/packages';
+import { SPEC_NOW } from '@rattlebell/resolver/range-judgment.fixtures';
 import { describe, expect, it } from 'vitest';
 
 import type { NameChoice, RangeChoice } from './completion-choices.ts';
-import type { SpecAnsweredVersion } from './judged-entries.fixtures.ts';
 
 import { listNameChoices, listRangeChoices } from './completion-choices.ts';
-import { buildSpecAnswer, SPEC_NOW } from './judged-entries.fixtures.ts';
+import { buildSpecAnswer } from './judged-entries.fixtures.ts';
 import { planRangeCompletion } from './lookup-plan.ts';
 import { getCursorAtBar, readTextAtBar } from './manifest-cursors.fixtures.ts';
 

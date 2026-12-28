@@ -1,9 +1,10 @@
+import type { SpecAnsweredVersion } from '@rattlebell/resolver/range-judgment.fixtures';
+
 import { SPEC_PIN } from '@rattlebell/contract/compilers.fixtures';
 import { rangeSchema } from '@rattlebell/contract/versions';
 import { describe, expect, it } from 'vitest';
 
 import type { EntryJudgment } from './entry-judgment.ts';
-import type { SpecAnsweredVersion } from './judged-entries.fixtures.ts';
 
 import { formatEntryHover } from './hover-text.ts';
 import { judgeSpecEntry, SPEC_HTTP } from './judged-entries.fixtures.ts';
@@ -44,6 +45,19 @@ An HTTP parser.
 - @acme/http 2.0.0 is newer than what the range takes.
 - Platform check of **1.0.0**: proved with Rattle Foundation 0.1.0-preview.3.
 - Newest version: **2.1.0** (its check at the platform still runs).`);
+  });
+
+  it.each<{ newest: SpecAnsweredVersion; text: string; }>([
+    { newest: { version: '3.0.0', deprecatedFor: 'Old.' }, text: '**3.0.0** (deprecated)' },
+    {
+      newest: { version: '3.0.0', deprecatedFor: 'Old.', platform: 'pending' },
+      text: '**3.0.0** (deprecated; its check at the platform still runs)',
+    },
+  ])('says of the newest version $text', ({ newest, text }) =>
+  {
+    const hover = formatHover(judgeSpecEntry({ range: '^1.0.0', versions: [{ version: '1.0.0' }, newest] }));
+
+    expect(readReferences(hover)).toContain(`- Newest version: ${text}.`);
   });
 
   it('says when the first version of the range comes of age', () =>
