@@ -1,7 +1,7 @@
 name: Nix
 
-# Builds the package of flake.nix and starts bell from it. The release Publish CLI writes into packaging/nix starts no
-# run, since a push with the token of a run starts none.
+# Builds the package of flake.nix and starts bell from it. The commit in which Publish CLI writes
+# packaging/nix/release.json starts no run here, since a push with the token of a run starts none.
 on:
   pull_request:
     paths:

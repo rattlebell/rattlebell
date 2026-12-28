@@ -177,7 +177,7 @@ When `.tool-versions` moves to another Node.js, watch the job on `macos-15-intel
 
 ### Nix
 
-`flake.nix` builds the npm package that `packaging/nix/release.json` names. The binary would need a patch on NixOS and is missing for macOS in a release without it, and a build from the sources would start what no release holds.
+`flake.nix` builds the npm package that `packaging/nix/release.json` names. It takes neither the binary, which would need a patch on NixOS and which a release may lack for macOS, nor the sources, whose build would start code no release holds.
 
 A release needs no step. `flake.lock` pins nixpkgs, and with it the Node.js that runs `bell`; renew it now and then through a pull request, which the workflow `Nix`, `.github/workflows/nix.yml`, checks:
 

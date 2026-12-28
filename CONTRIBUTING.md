@@ -55,7 +55,7 @@ The repository is a pnpm workspace.
 | `packages/release`       | the release of an app: bundle, executable, notices, release tag   |
 | `examples`               | three small packages of Rattle source                             |
 | `docs`                   | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
-| `packaging`              | what Nix, Scoop, and winget read of a release, written by it      |
+| `packaging`              | the manifests a release writes, and `package.nix`, kept by hand   |
 | `flake.nix`              | `bell` as a package of Nix                                        |
 | `scripts`                | the check of the spelling of the name, a part of `lint`           |
 | `.github`                | the workflows, the forms of issues, and the labels                |

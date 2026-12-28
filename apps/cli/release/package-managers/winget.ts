@@ -49,8 +49,8 @@ export const buildWingetManifests = (windowsArchive: WindowsArchive): Record<str
       version: windowsArchive.version,
       body: `DefaultLocale: ${PACKAGE_LOCALE}`,
     }),
-    // winget takes one nested file of a name alone, so the folder of the archive on the PATH, and not an alias, gives the
-    // other names of bell.
+    // winget refuses a second alias of bell.exe, and any .cmd file, so the other names of bell come from the folder of the
+    // archive, which it puts on the PATH.
     [`winget/${WINGET_PACKAGE_ID}.installer.yaml`]: buildManifestText({
       manifestType: 'installer',
       version: windowsArchive.version,
