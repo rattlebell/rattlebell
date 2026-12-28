@@ -148,7 +148,7 @@ On a Mac with Apple silicon, `bell run --target aarch64-darwin` builds the progr
 
 In Docker, the program differs from one on your machine in this:
 
-- It sees the folder of the project, at the path it has on your machine, and can write to it. Beside that it can write to `/tmp` alone, which is empty at the start and gone at the end. `HOME` is `/tmp`.
+- It sees the folder of the project, at the path it has on your machine, and can write to it. Beside that it can write to `/tmp` alone, which is empty at the start and gone at the end, unless the folder of the run is `/tmp` itself. `HOME` is `/tmp`.
 - Its own file is read-only, although it stands in that folder.
 - It runs as your user and group, without any further right, and the image holds no shell and few programs.
 - It gets the variables of your shell but those that describe your machine: `PATH`, `HOME`, `TMPDIR`, `SHELL`, `PWD`, `OLDPWD`, `SHLVL`, `USER`, `LOGNAME`, `_`, and all that start with `SSH_`, `DOCKER_`, `XPC_`, or `__CF`.
