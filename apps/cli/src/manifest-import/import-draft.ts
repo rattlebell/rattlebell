@@ -56,7 +56,7 @@ type OtherCrate = {
 };
 
 export type DiskFacts = {
-  // Of the sought root files and of those the tools of Rattle take.
+  // Of the named or sought root files and of those the tools of Rattle take.
   standingRootPaths: string[];
   otherCrates: OtherCrate[];
 };
@@ -354,6 +354,14 @@ const formatOtherRootText = (params: { path: string; kind: RootKind; root: strin
     : `${params.path} is a library beside the program, so make it a package of its own`;
 };
 
+// As the manifest writes it; null for a path outside the package.
+export const parseNamedRootPath = (path: string): string | null =>
+{
+  const root = manifestShape.root.safeParse(path.replace(/^(?:\.\/+)+/u, ''));
+
+  return root.success ? root.data : null;
+};
+
 const findRoot = (foreignPackage: ForeignPackage, standingRootPaths: string[]): Drafted<string | null> =>
 {
   if (foreignPackage.root.kind === 'sought')
@@ -368,15 +376,23 @@ const findRoot = (foreignPackage: ForeignPackage, standingRootPaths: string[]): 
       : buildDrafted(root);
   }
 
-  const root = manifestShape.root.safeParse(foreignPackage.root.path.replace(/^(?:\.\/+)+/u, ''));
+  const root = parseNamedRootPath(foreignPackage.root.path);
 
-  return root.success
-    ? buildDrafted(root.data)
-    : buildDrafted(null, {
+  if (root === null)
+  {
+    return buildDrafted(null, {
       key: 'root',
       text: `${
         quoteShortLine(foreignPackage.root.path)
       } is no path inside the package, so it stays at ${MANIFEST_ROOT_DEFAULT}`,
+    });
+  }
+
+  return standingRootPaths.includes(root)
+    ? buildDrafted(root)
+    : buildDrafted(root, {
+      key: 'root',
+      text: `The project names ${quoteShortLine(root)} as its root file, and no file stands there`,
     });
 };
 
@@ -519,6 +535,7 @@ const getSourceOrigin = (dependency: RegistryDependency): string | null =>
   {
     case 'github':
     case 'other':
+    case 'package-folder':
       return dependency.source.origin;
     case 'same-folder':
     case 'unnamed':
@@ -548,7 +565,9 @@ const draftRegistryDependency = (settled: SettledDependencyRegistry): DraftedDep
 
   if (dependency.requirement === null)
   {
-    texts.push(`The files name no versions of ${match.name}, so it takes the newest one, ${match.range}`);
+    texts.push(
+      `The files name no versions of ${match.name}, so it takes the newest one an install takes now, ${match.range}`,
+    );
   }
 
   return {

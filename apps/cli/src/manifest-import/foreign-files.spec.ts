@@ -111,4 +111,20 @@ describe('probeForeignPackage', () =>
     expect(facts.standingRootPaths).toEqual(['lib.rt', 'src/main.rt']);
     expect(facts.otherCrates).toEqual([{ crateName: 'util', path: '../crates/util' }]);
   });
+
+  it.each([
+    { path: './src/float.rt', standing: ['src/float.rt'] },
+    { path: 'src/missing.rt', standing: [] },
+    { path: 'src/float.rt/head.rt', standing: [] },
+    { path: 'src/\0.rt', standing: [] },
+    { path: `${'a'.repeat(300)}.rt`, standing: [] },
+    { path: '../outside.rt', standing: [] },
+  ])('looks whether the named root $path stands', async ({ path, standing }) =>
+  {
+    const root = await createTemporaryFolderOfFiles({ 'app/src/float.rt': '', 'outside.rt': '' });
+    const foreignPackage = buildForeignPackage({ root: { kind: 'named', path: path } });
+    const facts = getSpecValue(await probeForeignPackage(join(root, 'app'), foreignPackage));
+
+    expect(facts.standingRootPaths).toEqual(standing);
+  });
 });

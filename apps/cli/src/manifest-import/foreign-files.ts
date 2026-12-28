@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -6,15 +6,22 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import { rootFilePaths } from '@rattlebell/contract/rattle-manifest';
 import { decodeUtf8Text } from '@rattlebell/contract/utf8-text';
 
-import type { ForeignFile, ForeignFiles, ForeignFolder, ForeignPackage } from './foreign/package.ts';
+import type { ForeignFile, ForeignFiles, ForeignFolder, ForeignPackage, ForeignRoot } from './foreign/package.ts';
 import type { ForeignFormat } from './formats.ts';
 import type { DiskFacts, PathPackage, ProbedFolder } from './import-draft.ts';
 
-import { attemptFileSystemCall, findInNearestFolder, loadEntryStats } from '../lib/file-system.ts';
+import {
+  ABSENT_SYSTEM_CODES,
+  attemptFileSystemCall,
+  attemptFileSystemCallTolerating,
+  findInNearestFolder,
+  loadEntryStats,
+} from '../lib/file-system.ts';
 import { formatByteSize } from '../lib/format-byte-size.ts';
 import { loadPathManifest, toProjectRelativePath } from '../lib/project.ts';
 import { refuseForeignManifest } from './foreign/package.ts';
 import { findForeignFormat, foreignFormats } from './formats.ts';
+import { parseNamedRootPath } from './import-draft.ts';
 
 const FOREIGN_FILE_MAX_BYTES = 1_048_576;
 
@@ -290,13 +297,32 @@ const loadPathPackage = async (folderPath: string): Promise<PathPackage> =>
     : { kind: 'invalid', error: manifest.error };
 };
 
+const listStatedRootPaths = (root: ForeignRoot): string[] =>
+{
+  if (root.kind === 'sought')
+  {
+    return root.paths;
+  }
+
+  const path = parseNamedRootPath(root.path);
+
+  // Node.js throws on a path with a null byte, where no file can stand.
+  return path === null || path.includes('\0') ? [] : [path];
+};
+
 const listStandingRootPaths = async (cwd: string, paths: string[]): Promise<BellResult<string[]>> =>
 {
   const standingPaths: string[] = [];
 
   for (const path of new Set(paths))
   {
-    const stats = await loadEntryStats(join(cwd, path));
+    const filePath = join(cwd, path);
+    const stats = await attemptFileSystemCallTolerating({
+      action: 'read the type of',
+      path: filePath,
+      toleratedSystemCodes: [...ABSENT_SYSTEM_CODES, 'ENAMETOOLONG'],
+      call: () => lstat(filePath),
+    });
 
     if (!stats.success)
     {
@@ -324,8 +350,10 @@ export const probeForeignPackage = async (
   foreignPackage: ForeignPackage,
 ): Promise<BellResult<DiskFacts>> =>
 {
-  const soughtPaths = foreignPackage.root.kind === 'sought' ? foreignPackage.root.paths : [];
-  const standingRootPaths = await listStandingRootPaths(cwd, [...soughtPaths, ...rootFilePaths]);
+  const standingRootPaths = await listStandingRootPaths(cwd, [
+    ...listStatedRootPaths(foreignPackage.root),
+    ...rootFilePaths,
+  ]);
 
   if (!standingRootPaths.success)
   {

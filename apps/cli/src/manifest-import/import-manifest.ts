@@ -117,40 +117,50 @@ const searchCandidates = async (
   return { value: candidates.slice(0, CANDIDATE_MAX_COUNT), error: null };
 };
 
-const buildMatchedDependency = (
-  dependency: RegistryDependency,
-  answers: BellResult<PackageDocument>[],
-): SettledDependency =>
+const buildMatchedDependency = (params: {
+  dependency: RegistryDependency;
+  answers: BellResult<PackageDocument>[];
+  now: Date;
+}): SettledDependency =>
 {
   return {
     kind: 'registry',
-    dependency: dependency,
-    match: matchDependency(dependency, answers),
+    dependency: params.dependency,
+    match: matchDependency(params),
     candidates: [],
   };
 };
 
-const planLookup = (context: CommandContext, probed: ProbedDependency): RegistryStep =>
+const planLookup = (params: {
+  context: CommandContext;
+  probed: ProbedDependency;
+  now: Date;
+}): RegistryStep =>
 {
-  if (probed.kind === 'path')
+  if (params.probed.kind === 'path')
   {
-    return { kind: 'settled', dependency: probed };
+    return { kind: 'settled', dependency: params.probed };
   }
 
-  const names = listLookupNames(probed.dependency);
+  const { dependency } = params.probed;
+  const names = listLookupNames(dependency);
 
   if (names.length === 0)
   {
-    return { kind: 'settled', dependency: buildMatchedDependency(probed.dependency, []) };
+    return {
+      kind: 'settled',
+      dependency: buildMatchedDependency({ dependency: dependency, answers: [], now: params.now }),
+    };
   }
 
   return {
     kind: 'request',
     send: async () =>
     {
-      const answered = await lookUpDependency(context, names);
+      const answered = await lookUpDependency(params.context, names);
+      const matched = buildMatchedDependency({ dependency: dependency, answers: answered.value, now: params.now });
 
-      return { value: buildMatchedDependency(probed.dependency, answered.value), error: answered.error };
+      return { value: matched, error: answered.error };
     },
   };
 };
@@ -244,10 +254,11 @@ export const importManifest = async (params: {
   }
 
   const probedDependencies = await probeDependencies(params.context.cwd, foreignPackage.value.dependencies);
+  const now = params.context.now();
   const lookups = await runRegistrySteps({
     context: params.context,
     label: 'Looking up the dependencies',
-    steps: probedDependencies.map((probed) => planLookup(params.context, probed)),
+    steps: probedDependencies.map((probed) => planLookup({ context: params.context, probed: probed, now: now })),
   });
   const searches = await runRegistrySteps({
     context: params.context,

@@ -168,6 +168,16 @@ describe('draftImport', () =>
     ]);
   });
 
+  it('keeps a named root that does not stand and says so', () =>
+  {
+    const drafted = draftSpecImport({ root: { kind: 'named', path: './src/main.rt' } }, { standingRootPaths: [] });
+
+    expect(drafted.fields.root).toBe('src/main.rt');
+    expect(listTexts(drafted, 'root')).toEqual([
+      'The project names "src/main.rt" as its root file, and no file stands there',
+    ]);
+  });
+
   it('writes a matched dependency and says what the user confirms', () =>
   {
     const drafted = draftSpecImport({}, {
@@ -185,7 +195,7 @@ describe('draftImport', () =>
     ]);
     expect(listTexts(drafted, 'dependencies')).toEqual([
       'The crate "bits" is the package acme__bits, so the sources must name it acme__bits',
-      'The files name no versions of acme__bits, so it takes the newest one, ^1.0.0',
+      'The files name no versions of acme__bits, so it takes the newest one an install takes now, ^1.0.0',
     ]);
   });
 
