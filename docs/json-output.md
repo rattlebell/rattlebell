@@ -209,7 +209,25 @@ Beside them stand `platformRefusal` in `platform.unsafe` and `newestPlatformRefu
 
 ## Deprecated versions
 
-The result of `bell install`, of `bell update`, and of `bell outdated` lists in `deprecated` each package whose locked version its owner [deprecated](/docs/deprecating), with its `name`, its `version`, and the `deprecation`: the `message`, the `successor` or `null`, and `deprecatedAt`. The result of `bell add` and of `bell remove` holds the same under `install`. In the result of `bell info`, each version of the `document` holds its `deprecation`, or `null`.
+The result of `bell install`, of `bell update`, and of `bell outdated` lists in `deprecated` each package whose locked version its owner [deprecated](/docs/deprecating), with its `name`, its `version`, and the `deprecation`: the `message`, the `successor`, which is `null` when the owner named none, and `deprecatedAt`. The result of `bell add` and of `bell remove` holds the same under `install`.
+
+```json
+{
+  "deprecated": [
+    {
+      "name": "acme__http",
+      "version": "1.4.0",
+      "deprecation": {
+        "message": "No longer maintained.",
+        "successor": "acme__fetch",
+        "deprecatedAt": "2026-12-28T09:12:04.000Z"
+      }
+    }
+  ]
+}
+```
+
+In the result of `bell info`, each version of the `document` holds its `deprecation`, or `null`.
 
 The result of `bell deprecate` holds the `name` of the package, the `versions` it marked, and the `deprecation` they hold now. The result of `bell undeprecate` holds the same with `null` as the `deprecation`.
 
