@@ -22,6 +22,7 @@ import { buildTarballPath } from '@rattlebell/contract/registry-layout';
 import { createCompilerStore } from '../lib/compiler-store.ts';
 import { createProgramStore, PROGRAMS_FOLDER_NAME } from '../lib/program-store.ts';
 import { createPackageStore, STORE_FOLDER_NAME } from '../lib/store.ts';
+import { createOtherWaySearch } from '../resolve/published-program.ts';
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
 import { buildFakeRegistrySpecContext, SPEC_MAC_HOST } from '../testing/command-context.ts';
 import { specLockedMacBuild, specMacBuildBytes } from '../testing/compiler-release.ts';
@@ -31,9 +32,10 @@ import { buildSpecCrateManifest } from '../testing/project-crates.ts';
 import { buildSpecPrograms, createSpecProofSystem } from '../testing/proof-system.ts';
 import { serveSpecTarball } from '../testing/tarballs.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
+import { findProgramMachine } from './host.ts';
 import { buildPublishedPrograms } from './published-build.ts';
 
-const PROVED_FILE_FIX = 'Run `bell x` on x86-64 Linux with AVX2, where the file runs that the platform proved.';
+const PROVED_FILE_FIX = '`bell x --bin http @acme/http` runs the proved file of http in Docker.';
 
 const OTHER_VERSION_FIX = 'Run `bell x` with another version of @acme/http, written as <name>@<version>.';
 
@@ -82,6 +84,7 @@ const buildSpecResolvedPackage = (
     }),
     provedWith: specCompiler,
     passedOver: [],
+    youngVersions: [],
   };
 };
 
@@ -144,6 +147,11 @@ const createSpecMac = async (
           toolchain: specLockedMacBuild,
         },
         commandText: commandText,
+        findOtherWay: createOtherWaySearch({
+          resolved: resolved,
+          machine: findProgramMachine(SPEC_MAC_HOST, null),
+          formatRunCall: (name) => `bell x --bin ${name} @acme/http`,
+        }),
       });
     },
   };

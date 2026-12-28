@@ -408,8 +408,16 @@ const resolveSpecDependency = async (params: {
   return { success: true, value: buildLockedRegistryPackage(params.name, version) };
 };
 
-// A resolver of the direct dependencies alone: a locked version that still fits stands, else the newest that fits.
-export const fakeResolveModule: Pick<typeof ResolveModule, 'resolveDependencies'> = {
+// A resolver of the direct dependencies alone: a locked version that still fits stands, else the newest that fits. It
+// counts no version as too young.
+export const fakeResolveModule: Pick<
+  typeof ResolveModule,
+  'loadNeededReleaseAgeExclusions' | 'resolveDependencies'
+> = {
+  loadNeededReleaseAgeExclusions: () =>
+  {
+    return Promise.resolve({ success: true, value: { entries: [], releasedNames: new Set() } });
+  },
   resolveDependencies: async (params) =>
   {
     if (specWorld.resolutionError !== null)

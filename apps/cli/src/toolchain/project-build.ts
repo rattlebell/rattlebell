@@ -143,10 +143,11 @@ const buildProjectSubject = (command: BuildCommand): BuildSubject =>
 
 const buildDependencySubject = (dependency: ProofCrate, command: BuildCommand): BuildSubject =>
 {
-  const holder = buildNamedRunCommand(
-    { mode: 'development', target: command.target },
-    ['--package', formatPackageDisplayName(dependency.name)],
-  );
+  const holder = buildNamedRunCommand({
+    variant: { mode: 'development', target: command.target },
+    options: { package: formatPackageDisplayName(dependency.name) },
+    words: [],
+  });
 
   return {
     ...buildDependencySourcesTexts({ name: dependency.name, version: dependency.version, command: command }),

@@ -42,12 +42,18 @@ export const addSpecPrograms = (params: {
   // As a person types the package.
   argument: string;
   bin?: string;
+  allowYoung?: boolean;
   // Confirmed when left out.
   yes?: boolean;
 }): Promise<BellResult<AddGlobalResult>> =>
 {
   return addGlobalCommand.run({
-    options: { global: true, bin: params.bin ?? null, yes: params.yes ?? true },
+    options: {
+      'global': true,
+      'allow-young': params.allowYoung ?? false,
+      'bin': params.bin ?? null,
+      'yes': params.yes ?? true,
+    },
     positionals: [params.argument],
   }, params.context);
 };

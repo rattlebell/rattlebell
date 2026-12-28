@@ -84,8 +84,16 @@ describe('buildPrograms', () =>
   });
 });
 
-const developmentCommand = buildNamedRunCommand({ mode: 'development', target: 'x86_64-linux' }, ['serve']);
-const macReleaseCommand = buildNamedRunCommand({ mode: 'release', target: 'aarch64-darwin' }, ['serve']);
+const developmentCommand = buildNamedRunCommand({
+  variant: { mode: 'development', target: 'x86_64-linux' },
+  options: {},
+  words: ['serve'],
+});
+const macReleaseCommand = buildNamedRunCommand({
+  variant: { mode: 'release', target: 'aarch64-darwin' },
+  options: {},
+  words: ['serve'],
+});
 
 const httpManifest = buildSpecCrateManifest({
   name: 'acme__http',

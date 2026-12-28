@@ -248,7 +248,7 @@ describe('parseCommandArguments', () =>
   ])('gives add -g for $argv the options of its entry, the flag among them, and $positionals', (testCase) =>
   {
     expect(getSpecValue(parseSpecLine(testCase.argv, entriesWithLaunch)).input).toEqual({
-      options: { global: true, bin: null, yes: false },
+      options: { 'global': true, 'allow-young': false, 'bin': null, 'yes': false },
       positionals: testCase.positionals,
       programArguments: [],
     });
@@ -264,7 +264,7 @@ describe('parseCommandArguments', () =>
   });
 
   it.each([
-    { argv: ['add', '-g', '--unsafe', 'x'], option: '--unsafe', usage: 'bell add -g [--bin' },
+    { argv: ['add', '-g', '--unsafe', 'x'], option: '--unsafe', usage: 'bell add -g [--allow-young]' },
     { argv: ['build', '-g'], option: '-g', usage: 'bell build [--release]' },
     { argv: ['launch', '-g', 'some'], option: '-g', usage: 'bell launch [--bin' },
     { argv: ['run', '-g', 'some'], option: '-g', usage: 'bell run [--release]' },

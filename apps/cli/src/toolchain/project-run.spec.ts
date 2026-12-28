@@ -278,6 +278,7 @@ describe('openBuildRun', () =>
     const error = getSpecError(await openSpecBuildRun(project.context));
 
     expect(error.code).toBe('docker-not-found');
+    expect(error.message).toBe('`bell build` needs Docker on this machine, and no `docker` is on the PATH.');
   });
 
   it('opens Docker for a person on a Mac, and goes on once its engine answers', async () =>
@@ -348,7 +349,11 @@ describe('openStoredBuildRun', () =>
     target: CompilerTarget = 'x86_64-linux',
   ): SpecBuildRun =>
   {
-    const command = buildNamedRunCommand({ mode: 'development', target: target }, ['serve']);
+    const command = buildNamedRunCommand({
+      variant: { mode: 'development', target: target },
+      options: {},
+      words: ['serve'],
+    });
 
     return openStoredBuildRun({ context: project.context, commandText: command.text, target: target });
   };

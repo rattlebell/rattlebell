@@ -1,9 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { setTimeout as waitFor } from 'node:timers/promises';
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { exchangeSpecText, findFreeSpecPort } from '../../testing/tcp.ts';
+import { dockerRunFailedExitCodes } from './faults.ts';
 import { loadListeningPorts } from './port-relay.ts';
 import { launcherScript } from './program-launcher.ts';
 
@@ -60,6 +62,12 @@ const startSpecLauncher = async (command: string[]): Promise<SpecLauncher> =>
     signalGroup: signalGroup,
     ended: once(launcher, 'close').then(() => launcher.exitCode),
   };
+};
+
+// Asks the launcher once, as bell does, which is what its end may wait for.
+const meetSpecLauncher = async (launcher: SpecLauncher): Promise<void> =>
+{
+  await vi.waitFor(async () => expect(await loadListeningPorts(launcher.port)).not.toBeNull(), WAIT_LIMIT_MS);
 };
 
 // Listens on the address and sends each connection back what it got.
@@ -138,16 +146,27 @@ describe.runIf(canRunLauncher)('launcherScript', () =>
   {
     const launcher = await startSpecLauncher(['/nowhere/program']);
 
+    await meetSpecLauncher(launcher);
+
     expect(await launcher.ended).toBe(127);
     expect(launcher.readOutput()).toBe('bell: cannot start /nowhere/program: No such file or directory\n');
   });
 
-  it('ends with 125, a status of Docker too, only once it answered bell', async () =>
+  it.each(dockerRunFailedExitCodes)('ends with %i, a status of Docker, only once it answered bell', async (exitCode) =>
   {
-    const launcher = await startSpecLauncher(['/bin/sh', '-c', 'exit 125']);
+    const launcher = await startSpecLauncher(['/bin/sh', '-c', `echo ending; exit ${exitCode}`]);
+    let hasEnded = false;
+    void launcher.ended.then(() =>
+    {
+      hasEnded = true;
+    });
 
-    await vi.waitFor(async () => expect(await loadListeningPorts(launcher.port)).not.toBeNull(), WAIT_LIMIT_MS);
+    await vi.waitFor(() => expect(launcher.readOutput()).toBe('ending\n'), WAIT_LIMIT_MS);
+    await waitFor(300);
+    expect(hasEnded).toBe(false);
 
-    expect(await launcher.ended).toBe(125);
+    await meetSpecLauncher(launcher);
+
+    expect(await launcher.ended).toBe(exitCode);
   });
 });

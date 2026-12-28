@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -9,6 +10,7 @@ import type { BellResult } from '@rattlebell/contract/errors';
 import type { RelayedPort } from './port-relay.ts';
 
 import { runForegroundProcess } from '@rattlebell/child-process/foreground-process';
+import { createSpecProgram } from '@rattlebell/child-process/program.fixtures';
 
 import { getSpecError } from '../../testing/bell-result.ts';
 import { createSpecDocker } from '../../testing/docker.ts';
@@ -37,7 +39,10 @@ describe('planDockerProgram', () =>
   {
     const command = planDockerRun(planDockerProgram(specProgram, {
       containerName: 'rattlebell-run-1',
-      mounts: [{ source: '/work/app', containerPath: '/work/app', isReadOnly: false }],
+      mounts: [
+        { source: '/work/app', containerPath: '/work/app', isReadOnly: false },
+        { source: specProgram.programPath, containerPath: specProgram.programPath, isReadOnly: true },
+      ],
     }));
 
     expect(command).toEqual([
@@ -77,6 +82,8 @@ describe('planDockerProgram', () =>
       'HOME=/tmp',
       '--mount',
       'type=bind,source=/work/app,target=/work/app',
+      '--mount',
+      'type=bind,source=/work/app/.rattlebell/build/app,target=/work/app/.rattlebell/build/app,readonly',
       '--entrypoint',
       '/usr/bin/python3',
       'example.com/image@sha256:abc',
@@ -104,6 +111,22 @@ describe('planDockerProgram', () =>
       testCase.options,
     );
   });
+
+  it.each([
+    { folderPath: '/tmp', memoryFolderPaths: [] },
+    { folderPath: '/tmp/app', memoryFolderPaths: ['/tmp'] },
+    // Of a shell in /tmp on a Mac, where that is a link.
+    { folderPath: '/private/tmp', memoryFolderPaths: ['/tmp'] },
+  ])('keeps $memoryFolderPaths in memory for a run in $folderPath, and HOME at /tmp', (testCase) =>
+  {
+    const run = planDockerProgram({ ...specProgram, folderPath: testCase.folderPath }, {
+      containerName: 'rattlebell-run-1',
+      mounts: [],
+    });
+
+    expect(run.reach.memoryFolderPaths).toEqual(testCase.memoryFolderPaths);
+    expect(run.env).toEqual({ HOME: '/tmp' });
+  });
 });
 
 describe('listProgramVariableNames', () =>
@@ -129,9 +152,12 @@ type SpecDockerRun = {
 const runSpecProgram = async (path: string): Promise<SpecDockerRun> =>
 {
   const reportedPorts: RelayedPort[] = [];
+  // Outside the folder of the run, as one of the program store.
+  const programFolderPath = await createSpecProgram('app', 'exit 0');
 
   const end = await runDockerProgram({
     ...specProgram,
+    programPath: join(programFolderPath, 'app'),
     folderPath: await createTemporaryFolder(),
     env: { DATABASE_PASSWORD: SECRET, PATH: path },
     stdin: 'closed',
@@ -174,29 +200,38 @@ describe('runDockerProgram', () =>
     expect(calls).toMatch(/^rm --force rattlebell-run-[0-9a-f-]{36}$/mu);
   });
 
-  it('answers docker-run-failed where the client ends with 125 and no launcher answered', async () =>
+  it('mounts the folder writable and the program outside it read-only, each at its own path', async () =>
   {
-    const { run } = await runSpecProgramToExit(125);
+    const { calls } = await runSpecProgramToExit(0);
 
-    expect(getSpecError(run.end)).toEqual({
-      code: 'docker-run-failed',
-      message: 'Docker could not run the program in the container: docker run exited with the code 125.',
-      fix: 'Read the Docker output bell run reported before this error, fix its cause, then run `bell run` again.',
-    });
+    expect(calls).toMatch(
+      /--mount type=bind,source=(\S+),target=\S+ --mount type=bind,source=(?!\1)(\S+)\/app,target=\S+\/app,readonly /u,
+    );
   });
 
-  it('takes 125 for the status of the program once its launcher answered, and reports its port', async () =>
+  it.each([
+    { exitCode: 125, code: 'docker-run-failed' },
+    { exitCode: 126, code: 'docker-run-failed' },
+    { exitCode: 127, code: 'host-unsupported' },
+  ])('answers $code where the client ends with $exitCode and no launcher answered', async (testCase) =>
+  {
+    const { run } = await runSpecProgramToExit(testCase.exitCode);
+
+    expect(getSpecError(run.end).code).toBe(testCase.code);
+  });
+
+  it.each([125, 126, 127])('takes %i for the status of the program once its launcher answered', async (exitCode) =>
   {
     const launcherPort = await listenOnSpecPort(createServer((socket) => socket.end('61234\n')));
     const docker = await createSpecDocker(`case "$1" in
   port) echo '127.0.0.1:${launcherPort}'; exit 0 ;;
 esac
 sleep 1
-exit 125`);
+exit ${exitCode}`);
 
     const { end, reportedPorts } = await runSpecProgram(`${docker.folderPath}:/usr/bin:/bin`);
 
-    expect(end).toEqual({ success: true, value: { kind: 'exited', exitCode: 125 } });
+    expect(end).toEqual({ success: true, value: { kind: 'exited', exitCode: exitCode } });
     expect(reportedPorts).toMatchObject([{ containerPort: 61_234 }]);
   });
 

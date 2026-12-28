@@ -1,3 +1,4 @@
+import type { BellError } from '@rattlebell/contract/errors';
 import type { SpecPublishedPackage } from '../testing/published-programs.ts';
 
 import { chmod, lstat, mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
@@ -10,8 +11,15 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { integrityToHexDigest } from '@rattlebell/contract/versions';
 
 import { getSpecError, getSpecValue } from '../testing/bell-result.ts';
-import { buildSpecPerson, listSpecNoticeTexts, SPEC_SUPPORTED_HOST } from '../testing/command-context.ts';
+import {
+  buildSpecPerson,
+  listSpecNoticeTexts,
+  SPEC_INTEL_MAC_HOST,
+  SPEC_MAC_HOST,
+  SPEC_SUPPORTED_HOST,
+} from '../testing/command-context.ts';
 import { runSpecBellInContext } from '../testing/command-run.ts';
+import { SPEC_NO_AVX2_CPU_INFO_TEXT } from '../testing/compiler-host.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
 import {
   addSpecPrograms,
@@ -28,7 +36,14 @@ import {
 import { setUpSpecMacPackage } from '../testing/mac-build.ts';
 import { buildSpecWithheldProgram } from '../testing/package-documents.ts';
 import { isPathPresent } from '../testing/path-presence.ts';
-import { listSpecFileRequests, setUpSpecPublishedPackage } from '../testing/published-programs.ts';
+import {
+  buildSpecContentAboveIo,
+  listSpecFileRequests,
+  listSpecOptionWords,
+  setUpSpecPublishedPackage,
+  SPEC_YANK,
+  SPEC_YOUNG_FIELDS,
+} from '../testing/published-programs.ts';
 import { addGlobalCommand } from './add-global.ts';
 
 const httpFile = buildSpecVersionFile('http', '1.2.0');
@@ -37,7 +52,10 @@ const newHttpFile = buildSpecVersionFile('http', '1.3.0');
 
 const newVersion = { version: '1.3.0', platform: buildSpecProgramPlatform([newHttpFile]) };
 
-const yank = { yankedAt: '2025-12-31T00:00:00.000Z', message: 'It leaks.' };
+const oldLinuxHost = {
+  ...SPEC_SUPPORTED_HOST,
+  loadCpuInfoText: () => Promise.resolve(SPEC_NO_AVX2_CPU_INFO_TEXT),
+};
 
 const withheldMigrate = buildSpecWithheldProgram({
   name: 'migrate',
@@ -74,6 +92,7 @@ describe('the commands bell add -g makes', () =>
     expect(result).toEqual({
       name: 'acme__http',
       version: '1.2.0',
+      youngVersions: [],
       outcome: 'added',
       commands: [
         { name: 'http', path: getSpecCommandPath(context, 'http'), origin: 'proved', integrity: httpFile.integrity },
@@ -126,7 +145,7 @@ describe('the commands bell add -g makes', () =>
   it('says how to name a package, and which command installs the project', async () =>
   {
     const published = await setUpSpecPublishedPackage({ files: [httpFile] });
-    const input = { options: { global: true, bin: null, yes: true }, positionals: [] };
+    const input = { options: { 'global': true, 'allow-young': false, 'bin': null, 'yes': true }, positionals: [] };
     const error = getSpecError(await addGlobalCommand.run(input, published.context));
 
     expect(error.code).toBe('invalid-request');
@@ -163,7 +182,7 @@ describe('the commands bell add -g makes', () =>
     expect(getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http@1.2.0', bin: 'serve' })))
       .toMatchObject({
         code: 'program-not-found',
-        fix: `Name one of them, such as \`bell add -g --bin http --registry ${registry.url} @acme/http@1.2.0\`.`,
+        fix: `Name one of them, such as \`bell add -g --bin http --yes --registry ${registry.url} @acme/http@1.2.0\`.`,
       });
   });
 
@@ -188,16 +207,214 @@ describe('the commands bell add -g makes', () =>
     expect(await runSpecShell(published.context, 'http')).toBe('http 1.2.0');
   });
 
-  it('names no other program where this machine gets none', async () =>
+  it.each([
+    { title: 'Linux on arm64', host: { ...SPEC_SUPPORTED_HOST, arch: 'arm64' } },
+    { title: 'a Mac with an Intel processor', host: SPEC_INTEL_MAC_HOST },
+  ])('makes no link on $title, and names the call that runs the program in Docker', async ({ host }) =>
   {
-    const { context } = await setUpSpecPublishedPackage({
-      files: [httpFile, migrateFile],
-      host: { ...SPEC_SUPPORTED_HOST, arch: 'arm64' },
-    });
+    const published = await setUpSpecPublishedPackage({ files: [httpFile, migrateFile], host: host });
+    const { context, registry } = published;
     const error = getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http' }));
 
     expect(error.code).toBe('host-unsupported');
-    expect(error.fix).not.toContain('--bin');
+    // No other program to keep, since this machine gets none.
+    expect(error.fix).toBe(
+      `\`bell x --bin http --registry ${registry.url} @acme/http\` runs the proved file of http in Docker. Build the program from its source at ${registry.url}/packages/acme__http/versions/1.2.0/files to run it on this machine.`,
+    );
+    expect(await listRecordNames(published)).toEqual([]);
+  });
+
+  it.each([
+    { title: 'x86-64 Linux without AVX2, which Docker shares', isServed: true, host: oldLinuxHost },
+    { title: 'a machine whose file is withheld', isServed: false, host: { ...SPEC_SUPPORTED_HOST, arch: 'arm64' } },
+  ])('names no call of bell x on $title', async ({ host, isServed }) =>
+  {
+    const { context } = await setUpSpecPublishedPackage({
+      files: [migrateFile],
+      programs: isServed ? [migrateFile.program] : [withheldMigrate],
+      host: host,
+    });
+    const error = getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http' }));
+
+    expect(error.fix).not.toContain('bell x');
+  });
+
+  it.each([
+    { title: 'without a listed toolchain', host: SPEC_MAC_HOST, code: 'toolchain-not-found' },
+    {
+      title: 'without a Python',
+      host: { ...SPEC_MAC_HOST, loadPythonProbe: () => Promise.resolve({ kind: 'missing' as const }) },
+      code: 'host-unsupported',
+    },
+  ])('names the call that runs a young program in Docker on a Mac $title', async ({ host, code }) =>
+  {
+    const { context, registry } = await setUpSpecPublishedPackage({
+      files: [httpFile],
+      versionFields: SPEC_YOUNG_FIELDS,
+      host: host,
+    });
+    const error = getSpecError(
+      await addSpecPrograms({ context: context, argument: '@acme/http@1.2.0', allowYoung: true }),
+    );
+
+    expect(error.code).toBe(code);
+    expect(error.fix).toContain(
+      `\`bell x --allow-young --bin http --registry ${registry.url} @acme/http@1.2.0\` runs the proved file of http in Docker.`,
+    );
+  });
+});
+
+describe('a young version with bell add -g', () =>
+{
+  it('waits without the option, and names the whole call that takes it', async () =>
+  {
+    const { context, registry } = await setUpSpecPublishedPackage({
+      files: [httpFile],
+      versionFields: SPEC_YOUNG_FIELDS,
+    });
+
+    expect(getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http', bin: 'http' })))
+      .toMatchObject({
+        code: 'release-age-unmet',
+        fix:
+          `Run the command again after 2026-01-03T21:00:00.000Z, in 3 days. Or do not wait: run \`bell add -g --allow-young --bin http --yes --registry ${registry.url} @acme/http\`.`,
+      });
+  });
+
+  it('keeps every other option of the command in the call that takes it', async () =>
+  {
+    const { context, registry } = await setUpSpecPublishedPackage({
+      files: [httpFile],
+      versionFields: SPEC_YOUNG_FIELDS,
+    });
+    const otherWords = listSpecOptionWords('add -g');
+    const run = await runSpecBellInContext(context, ['--json', 'add', '-g', ...otherWords, '@acme/http']);
+    const { error } = JSON.parse(run.stdout) as { error: BellError; };
+
+    expect(error.code).toBe('release-age-unmet');
+    expect(error.fix.split(' ')).toEqual(expect.arrayContaining([...otherWords, '--allow-young', registry.url]));
+  });
+
+  it('is kept with the option, answered as young, and named with the option by each call an error suggests', async () =>
+  {
+    const { context, registry } = await setUpSpecPublishedPackage({
+      files: [buildSpecVersionFile('bell', '1.2.0'), httpFile],
+      versionFields: SPEC_YOUNG_FIELDS,
+    });
+    const taken = getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http', allowYoung: true }));
+    const unconfirmed = getSpecError(
+      await addSpecPrograms({ context: context, argument: '@acme/http', bin: 'http', allowYoung: true, yes: false }),
+    );
+    const run = await runSpecBellInContext(
+      context,
+      ['--json', 'add', '-g', '--allow-young', '--yes', '--bin', 'http', '@acme/http'],
+    );
+
+    expect(taken.fix).toContain(`\`bell x --allow-young --bin bell --registry ${registry.url} @acme/http\``);
+    expect(taken.fix).toContain('--allow-young --bin http ');
+    expect(unconfirmed.fix).toContain(
+      `\`bell add -g --allow-young --bin http --yes --registry ${registry.url} @acme/http\``,
+    );
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      ok: true,
+      result: {
+        outcome: 'added',
+        youngVersions: [{ name: 'acme__http', version: '1.2.0', publishedAt: SPEC_YOUNG_FIELDS.publishedAt }],
+      },
+    });
+    expect(await runSpecShell(context, 'http')).toBe('http 1.2.0');
+  });
+
+  it('stays kept without the option while it is young, and ends as any other once it is yanked', async () =>
+  {
+    const content = { files: [httpFile], versionFields: SPEC_YOUNG_FIELDS };
+    const published = await setUpSpecPublishedPackage(content);
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', allowYoung: true }));
+
+    for (const argument of ['@acme/http', '@acme/http@1.2.0'])
+    {
+      expect(getSpecValue(await addSpecPrograms({ context: published.context, argument: argument, yes: false })))
+        .toMatchObject({ outcome: 'unchanged', youngVersions: [{ name: 'acme__http', version: '1.2.0' }] });
+    }
+
+    published.republish({ ...content, versionFields: { ...SPEC_YOUNG_FIELDS, yank: SPEC_YANK } });
+
+    expect(getSpecError(await addSpecPrograms({ context: published.context, argument: '@acme/http' })).code).toBe(
+      'version-yanked',
+    );
+  });
+
+  it('stays with the young version below it, and takes no other young one', async () =>
+  {
+    const keptIo = { version: '1.0.0', ...SPEC_YOUNG_FIELDS };
+    const published = await setUpSpecPublishedPackage(buildSpecContentAboveIo(httpFile, [keptIo]));
+    const { context } = published;
+
+    expect(getSpecError(await addSpecPrograms({ context: context, argument: '@acme/http' })).fix).toContain(
+      'Or do not wait: run `bell add -g --allow-young --yes ',
+    );
+    expect(getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http', allowYoung: true })))
+      .toMatchObject({ outcome: 'added' });
+
+    published.republish(buildSpecContentAboveIo(httpFile, [keptIo, { version: '1.1.0', ...SPEC_YOUNG_FIELDS }]));
+
+    expect(getSpecValue(await addSpecPrograms({ context: context, argument: '@acme/http' }))).toMatchObject({
+      outcome: 'unchanged',
+      youngVersions: [{ name: 'acme__io', version: '1.0.0' }],
+    });
+  });
+
+  it.each([
+    {
+      title: 'the call that takes a young newer version with the option',
+      allowYoung: true,
+      publishedAt: SPEC_YOUNG_FIELDS.publishedAt,
+      notice: 'bell add -g --allow-young --bin http',
+      versionText: '@1.3.0',
+    },
+    {
+      title: 'the update for a newer version that is old enough with the option',
+      allowYoung: true,
+      publishedAt: '2025-12-01T00:00:00.000Z',
+      notice: 'bell update -g',
+      versionText: '',
+    },
+    {
+      title: 'no young newer version without the option',
+      allowYoung: false,
+      publishedAt: SPEC_YOUNG_FIELDS.publishedAt,
+      notice: null,
+      versionText: '',
+    },
+  ])('stays at the kept version, and names $title', async (testCase) =>
+  {
+    const published = await setUpSpecPublishedPackage({ files: [httpFile] });
+
+    getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http', bin: 'http' }));
+    published.republish({
+      files: [httpFile, newHttpFile],
+      programs: [httpFile.program],
+      otherVersions: [{ ...newVersion, publishedAt: testCase.publishedAt }],
+    });
+
+    const result = getSpecValue(
+      await addSpecPrograms({
+        context: published.context,
+        argument: '@acme/http',
+        bin: 'http',
+        allowYoung: testCase.allowYoung,
+      }),
+    );
+
+    expect(result).toMatchObject({ outcome: 'unchanged', version: '1.2.0' });
+    expect(listSpecNoticeTexts(published.reportedEvents)).toEqual(
+      testCase.notice === null
+        ? []
+        : [
+          `@acme/http stays at the kept version 1.2.0; \`${testCase.notice} --registry ${published.registry.url} @acme/http${testCase.versionText}\` moves it to 1.3.0`,
+        ],
+    );
   });
 });
 
@@ -213,7 +430,7 @@ describe('the question of bell add -g', () =>
     );
 
     expect(error.code).toBe('confirmation-required');
-    expect(error.fix).toContain('as in `bell add -g --yes --bin http @acme/http@1.2.0`.');
+    expect(error.fix).toContain('as in `bell add -g --bin http --yes @acme/http@1.2.0`.');
     expect(listSpecFileRequests(published.registry)).toEqual([]);
     expect(await listRecordNames(published)).toEqual([]);
     expect(await isPathPresent(context.commandFolderPath)).toBe(false);
@@ -412,7 +629,7 @@ describe('a package that is kept already', () =>
     { title: 'the registry does not list', content: { files: [httpFile] }, version: '9.9.9', start: '' },
     {
       title: 'that is yanked',
-      content: { files: [httpFile], otherVersions: [{ ...newVersion, yank: yank }] },
+      content: { files: [httpFile], otherVersions: [{ ...newVersion, yank: SPEC_YANK }] },
       version: '1.3.0',
       start: '',
     },
@@ -489,7 +706,7 @@ describe('a package that is kept already', () =>
     getSpecValue(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));
     published.republish({
       files: [httpFile],
-      versionFields: { yank: yank },
+      versionFields: { yank: SPEC_YANK },
     });
 
     const error = getSpecError(await addSpecPrograms({ context: published.context, argument: '@acme/http' }));

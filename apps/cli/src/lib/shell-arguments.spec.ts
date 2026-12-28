@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { quotePosixShellText, quoteShellArgument } from './shell-arguments.ts';
+import { listOptionWords, quotePosixShellText, quoteShellArgument } from './shell-arguments.ts';
 
 describe('quotePosixShellText', () =>
 {
@@ -24,5 +24,21 @@ describe('quoteShellArgument', () =>
   ])('writes %s as %s', (argument, quoted) =>
   {
     expect(quoteShellArgument(argument)).toBe(quoted);
+  });
+});
+
+describe('listOptionWords', () =>
+{
+  it('writes the options a call has in their order, each value quoted, and leaves the others out', () =>
+  {
+    const options = {
+      'yes': true,
+      'allow-young': false,
+      'bin': 'my program',
+      'target': null,
+      'registry': 'https://r.test',
+    };
+
+    expect(listOptionWords(options)).toEqual(['--yes', '--bin', `'my program'`, '--registry', 'https://r.test']);
   });
 });

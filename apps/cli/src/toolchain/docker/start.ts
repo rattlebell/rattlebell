@@ -1,9 +1,15 @@
 import type { BellError } from '@rattlebell/contract/errors';
 
-import type { AskPerson, PersonQuestion, ReportCommandEvent } from '../../command.ts';
+import type { AskPerson, CommandContext, PersonQuestion, ReportCommandEvent } from '../../command.ts';
+import type { CompilerCommandText } from '../host.ts';
+import type { DockerImageState } from './faults.ts';
+
+import { setTimeout as waitFor } from 'node:timers/promises';
+
+import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
 
 import { buildStatus } from '../../output/blocks.ts';
-import { DOCKER_PROBE_TIMEOUT_MS } from './client.ts';
+import { DOCKER_PROBE_TIMEOUT_MS, findDockerFault, openDockerDesktop, probeDockerImage } from './client.ts';
 
 const DOCKER_START_TIMEOUT_MS = 120_000;
 const PROBE_INTERVAL_MS = 1000;
@@ -82,4 +88,59 @@ export const offerDockerStart = async (params: {
   const isOpening = await params.machine.openDocker();
 
   return isOpening ? waitForDocker(params.machine, params.fault) : params.fault;
+};
+
+type DockerUse = {
+  context: Pick<CommandContext, 'env' | 'host' | 'askPerson' | 'report' | 'now'>;
+  commandText: CompilerCommandText;
+  // Of the docker client.
+  folderPath: string;
+};
+
+// Null once Docker answers, also where a person had bell open it.
+export const prepareDocker = async (params: DockerUse): Promise<BellError | null> =>
+{
+  const env = buildChildProcessEnv(params.context.env);
+  const findFault = (timeoutMs: number): Promise<BellError | null> =>
+  {
+    return findDockerFault({
+      commandText: params.commandText,
+      platform: params.context.host.platform,
+      folderPath: params.folderPath,
+      env: env,
+      timeoutMs: timeoutMs,
+    });
+  };
+  const fault = await findFault(DOCKER_PROBE_TIMEOUT_MS);
+
+  if (fault === null)
+  {
+    return null;
+  }
+
+  return offerDockerStart({
+    fault: fault,
+    platform: params.context.host.platform,
+    askPerson: params.context.askPerson,
+    report: params.context.report,
+    machine: {
+      openDocker: () => openDockerDesktop({ folderPath: params.folderPath, env: env }),
+      findFault: findFault,
+      now: params.context.now,
+      wait: waitFor,
+    },
+  });
+};
+
+// It asks an engine that answered prepareDocker before.
+export const loadDockerImageState = async (params: DockerUse & { image: string; }): Promise<DockerImageState> =>
+{
+  return probeDockerImage({
+    image: params.image,
+    commandText: params.commandText,
+    platform: params.context.host.platform,
+    folderPath: params.folderPath,
+    env: buildChildProcessEnv(params.context.env),
+    timeoutMs: DOCKER_PROBE_TIMEOUT_MS,
+  });
 };
