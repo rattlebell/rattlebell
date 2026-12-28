@@ -593,24 +593,27 @@ describe('a registry that refuses a writing command', () =>
   });
 
   it.each([
-    { code: 'registry-unreachable', answer: UNREACHABLE_ANSWER, message: 'The registry did not answer' },
     {
-      code: 'internal',
+      title: 'without an answer',
+      answer: UNREACHABLE_ANSWER,
+      message: `The registry did not answer at ${SPEC_REGISTRY_URL}/api/v1/packages/acme__file_path/advisories.`,
+    },
+    {
+      title: 'after a fault of the registry',
       answer: buildJsonAnswer(500, { code: 'internal', message: 'Broken.', fix: 'Run the command again.' }),
       message: 'Broken.',
     },
-  ])('sends file to the list after $code, which leaves open whether the advisory was filed', async (example) =>
+  ])('ends file with outcome-unknown $title, and sends to the list before a second filing', async (example) =>
   {
     answerPackage([]);
     fakeRegistry.answerRoute(FILE_ROUTE, [example.answer]);
 
-    const error = getSpecError(await runSpecFile({ yes: true }));
-
-    expect(error.code).toBe(example.code);
-    expect(error.message).toContain(example.message);
-    expect(error.fix).toBe(
-      'The registry may hold the advisory already. Look with `bell advisory ls @acme/file_path` before you file it again.',
-    );
+    expect(getSpecError(await runSpecFile({ yes: true }))).toEqual({
+      code: 'outcome-unknown',
+      message: `${example.message} The registry may hold the advisory already.`,
+      fix:
+        'Look with `bell advisory ls @acme/file_path` whether it does before you file it again, because a second filing makes a second advisory.',
+    });
   });
 
   it('keeps the fix of a request before the filing, which files nothing', async () =>

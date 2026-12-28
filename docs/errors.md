@@ -51,6 +51,7 @@ These codes come from the commands of [bell advisory](/docs/advisories):
 
 - `advisory-not-found`: the registry holds no advisory of the id. The fix is to take the id from `bell advisory ls <name>`, which lists every advisory of a package.
 - `version-unsatisfied`: for these commands, the ranges of `--affected` reach no version of the package, published or unpublished. Nothing was filed or changed. The fix is to name [ranges](/docs/advisories#the-affected-versions) that hold a version `bell info <name>` lists. Elsewhere the code stands for a range that no version satisfies, such as the range of a dependency or of `bell deprecate`.
+- `outcome-unknown`: the registry did not answer `bell advisory file`, or answered with a fault, so the advisory may be filed or not. The fix is to look with `bell advisory ls <name>` first, because a second filing makes a second advisory. A script does not run the command again after this code.
 - `not-implemented`: the registry [does not take advisories yet](/docs/advisories#a-registry-without-advisories). Nothing was filed, changed, or withdrawn. `bell deprecate` and `bell undeprecate` end with this code too at a registry [without deprecations](/docs/deprecating#a-registry-without-deprecations).
 
 ## Platform check errors

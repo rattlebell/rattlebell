@@ -213,6 +213,12 @@ describe('drawPersonBlocks', () =>
     expect(drawBlocks([{ kind: 'quote', text: '漢'.repeat(20) }], 33)).toBe(
       `\n  ${'漢'.repeat(15)}\n  ${'漢'.repeat(5)}\n`,
     );
+    expect(drawBlocks([buildNote(`${'漢'.repeat(10)} fits no more`)], 33)).toBe(
+      `\n  ${'漢'.repeat(10)} fits no\n  more\n`,
+    );
+    expect(drawBlocks([{ kind: 'table', header: null, rows: [['漢字', 'one'], ['json', 'two']] }])).toBe(
+      '\n  漢字   one\n  json   two\n',
+    );
   });
 
   it('draws nothing for blocks without a line', () =>

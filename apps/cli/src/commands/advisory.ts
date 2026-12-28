@@ -124,7 +124,7 @@ const parseFiling = (positionals: string[], texts: AdvisoryFieldTexts): BellResu
 // The failures of a request the registry may have carried out: its answer got lost, or bell does not read it.
 const openOutcomeCodes: BellErrorCode[] = ['registry-unreachable', 'internal'];
 
-// A second filing makes a second advisory, so where the outcome is open the way leads over the list.
+// A code of its own, because a script may run a command again after the code of the failure.
 const explainOpenOutcome = (answer: BellResult<Advisory>, name: PackageName): BellResult<Advisory> =>
 {
   if (answer.success || !openOutcomeCodes.includes(answer.error.code))
@@ -132,10 +132,16 @@ const explainOpenOutcome = (answer: BellResult<Advisory>, name: PackageName): Be
     return answer;
   }
 
-  const listCommand = `bell advisory ls ${formatPackageDisplayName(name)}`;
-  const fix = `The registry may hold the advisory already. Look with \`${listCommand}\` before you file it again.`;
-
-  return { success: false, error: { ...answer.error, fix: fix } };
+  return {
+    success: false,
+    error: {
+      code: 'outcome-unknown',
+      message: `${answer.error.message} The registry may hold the advisory already.`,
+      fix: `Look with \`bell advisory ls ${
+        formatPackageDisplayName(name)
+      }\` whether it does before you file it again, because a second filing makes a second advisory.`,
+    },
+  };
 };
 
 const fileAdvisory = async (params: {

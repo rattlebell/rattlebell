@@ -95,7 +95,8 @@ export type AdvisoryFields = z.infer<typeof advisoryFieldsSchema>;
 // advisory of the id; not-found on a route by id says that the registry has no such route.
 export const advisoriesRoutes = {
   // Public at once. The registry gives the id and the times. version-unsatisfied says that the ranges reach no version of
-  // the package, published or unpublished, as listAffectedVersions answers it, so nothing was filed.
+  // the package, published or unpublished, as listAffectedVersions answers it, so nothing was filed. Each call files an
+  // advisory of its own, so no client repeats one whose answer got lost.
   fileAdvisory: {
     kind: 'json',
     method: 'POST',

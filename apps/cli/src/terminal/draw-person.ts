@@ -15,6 +15,7 @@ import type { TerminalColor } from './colors.ts';
 import { joinNeighbors } from '../lib/join-neighbors.ts';
 import { formatBarLegend, sumBarCounts } from './bar-legend.ts';
 import { stripTerminalControls } from './terminal-controls.ts';
+import { measureCharacterColumns, measureTextColumns } from './text-columns.ts';
 
 // What the drawing needs of the terminal and of the person before it.
 export type PersonView = {
@@ -46,10 +47,6 @@ const LINE_MIN_WIDTH = 20;
 
 const TAB_BLANKS = '    ';
 
-// What a terminal draws two columns wide: the East Asian scripts, their full-width forms, and emoji.
-const wideCharacterExpression =
-  /[\u1100-\u115f\u2e80-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u;
-
 const TERMINAL_BELL = '\x07';
 
 const roleColors = {
@@ -71,7 +68,7 @@ const stateSigns = {
 
 const measureLine = (line: Line): number =>
 {
-  return line.reduce((width, span) => width + span.text.length, 0);
+  return line.reduce((width, span) => width + measureTextColumns(span.text), 0);
 };
 
 const padLine = (line: Line, width: number): Line =>
@@ -338,11 +335,6 @@ const drawNextSteps = (steps: NextStep[], view: PersonView): Line[] =>
         { role: 'aside', text: `${COLUMN_GAP}${stripTerminalControls(step.text)}` },
       ];
   });
-};
-
-const measureCharacterColumns = (character: string): number =>
-{
-  return wideCharacterExpression.test(character) ? 2 : 1;
 };
 
 // The start of the text that fits into the width, at least one character, so a cut always moves on.

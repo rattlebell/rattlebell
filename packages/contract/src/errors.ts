@@ -76,6 +76,8 @@ export const bellErrorStatus = {
   'tarball-exists': null,
   'not-in-graph': null,
   'confirmation-required': null,
+  // For a request that must not simply run again, unlike one that ends with registry-unreachable.
+  'outcome-unknown': null,
 } as const satisfies Record<string, number | null>;
 
 export type BellErrorCode = keyof typeof bellErrorStatus;
