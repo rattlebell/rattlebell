@@ -1,4 +1,10 @@
-import type { CheckAnswer, CheckProvenance, ProofSystemIdentity, SourcePlace } from '@rattlebell/contract/checks';
+import type {
+  CheckAnswer,
+  CheckProvenance,
+  ProofSystemIdentity,
+  SourcePlace,
+  UnprovedGoal,
+} from '@rattlebell/contract/checks';
 import type { CompilerIdentity } from '@rattlebell/contract/compilers';
 import type { OfferedFunction, OfferedType } from '@rattlebell/contract/contracts-document';
 import type { BellResult } from '@rattlebell/contract/errors';
@@ -89,12 +95,79 @@ export type BuildMode = 'development' | 'release';
 // Runs of both modes may share a work folder: each finds there what an earlier run of its own mode left.
 export type BuildRun = ProjectRun & { mode: BuildMode; };
 
-export type CrateAnswer = {
+export type CrateAnswer<TAnswer extends CheckAnswer = CheckAnswer> = {
   name: PackageName;
   version: Version;
   // Whole, within the limits of the contract, and with the causes that come from a crate below filled in.
-  answer: CheckAnswer;
+  answer: TAnswer;
 };
+
+export type NamedValue = {
+  // As the contract calls it, such as balance.old.
+  name: string;
+  value: string;
+};
+
+// Values for which everything known at a goal holds and the goal does not. They hint that the code, its contract, or an
+// invariant lacks something, and are no counterexample: an invariant that says too little admits values no run reaches.
+export type BreakingValues = {
+  // At least one.
+  values: NamedValue[];
+  // Why they say less than that; null where the proof system names no reason.
+  caveat: string | null;
+};
+
+// What holds at a goal, so its proof may use it.
+export type KnownFact = {
+  name: string;
+  text: string;
+};
+
+// What the proof of a function takes from proofs/Invariants.antt, such as the invariant of a loop. It does not say
+// whether the author wrote it yet.
+export type AuthorGiven = {
+  name: string;
+  // What it has to be, which is no statement that holds.
+  type: string;
+};
+
+// A text for the proofs of the package.
+export type ProofPaste = {
+  // What the text is. answer: a file with its header that states the answer to the goal, with a tactic to start from.
+  // default-tactic: one line to add to the file. invariants: a file with its header, and `..` where the author has to
+  // write. other: nothing more is known of it.
+  purpose: 'answer' | 'default-tactic' | 'invariants' | 'other';
+  // Relative to the folder of the package, without a slash at its end. In a folder, any file will do.
+  destination: { kind: 'file' | 'folder'; path: string; };
+  text: string;
+};
+
+// What the proof system says of an open goal beside it. A field is absent where it does not say it in a form its adapter
+// knows; null and an empty list say that there is none.
+export type GoalDetails = {
+  // null says nothing about the goal: the proof system found no such values.
+  brokenBy?: BreakingValues | null;
+  facts?: KnownFact[];
+  givens?: AuthorGiven[];
+  // What the prover said of its attempt, in its own terms.
+  notes?: string[];
+  pastes?: ProofPaste[];
+};
+
+export type OpenGoal = UnprovedGoal & GoalDetails;
+
+type RefusedAnswer = Extract<CheckAnswer, { state: 'refused'; }>;
+
+type GoalsUnprovedCause = Extract<RefusedAnswer['cause'], { kind: 'goals-unproved'; }>;
+
+type DetailedGoalsUnprovedCause = Omit<GoalsUnprovedCause, 'goals'> & { goals: OpenGoal[]; };
+
+type DetailedRefusedAnswer = Omit<RefusedAnswer, 'cause'> & {
+  cause: Exclude<RefusedAnswer['cause'], GoalsUnprovedCause> | DetailedGoalsUnprovedCause;
+};
+
+// The answer with what the proof system says of each open goal. No check stores one.
+export type DetailedAnswer = Exclude<CheckAnswer, RefusedAnswer> | DetailedRefusedAnswer;
 
 // A program of the root whose proof a run made.
 export type ProvedProgram = {
@@ -112,6 +185,11 @@ export type ProofOutcome = {
   // undecided for every crate, also one it had found an open goal of; a run that ended at what it found in one crate
   // answers undecided with the cause not-reached for each crate it did not decide.
   crates: CrateAnswer[];
+};
+
+export type DetailedProofOutcome = {
+  // As in ProofOutcome.
+  crates: CrateAnswer<DetailedAnswer>[];
 };
 
 // An error of the compiler in the sources of a project.
@@ -212,6 +290,8 @@ export type ProofSystem = {
   // root is a library without a program, the proof system puts one above it itself. The answer of the root covers its
   // programs, so what refuses one of them refuses the root, at a place such as bins/serve/src/main.rt.
   proveProject: (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
+  // The same proof, for the author of the proofs.
+  proveProjectInDetail: (run: ProofRun) => Promise<BellResult<DetailedProofOutcome>>;
   // Builds without a proof, in either mode.
   buildProject: (run: BuildRun) => Promise<BellResult<BuildOutcome>>;
   loadContracts: (run: ProjectRun) => Promise<BellResult<ContractsOutcome>>;
