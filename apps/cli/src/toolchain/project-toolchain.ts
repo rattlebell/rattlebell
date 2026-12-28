@@ -374,7 +374,7 @@ export const installArchives = async (
 type StoreInstall = {
   // false when the store already held the toolchain.
   installed: boolean;
-  // null where the command asked for no proof kit; installed as for the toolchain.
+  // null where the command asked for no proof kit, or the lockfile locks none; installed as for the toolchain.
   proofKit: { installed: boolean; } | null;
 };
 
