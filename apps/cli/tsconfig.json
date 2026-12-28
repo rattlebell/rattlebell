@@ -3,6 +3,7 @@
   "include": [
     "src",
     "release",
+    "terminal-picture",
     "build.ts",
     "vitest.config.ts"
   ]

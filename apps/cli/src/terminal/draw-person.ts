@@ -10,7 +10,9 @@ import type {
   StatusState,
   TreeNode,
 } from '../output/blocks.ts';
+import type { TerminalColor } from './colors.ts';
 
+import { joinNeighbors } from '../lib/join-neighbors.ts';
 import { formatBarLegend, sumBarCounts } from './bar-legend.ts';
 import { stripTerminalControls } from './terminal-controls.ts';
 
@@ -51,7 +53,7 @@ const roleColors = {
   done: 'green',
   attention: 'yellow',
   broken: 'red',
-} as const satisfies Record<SpanRole, Parameters<typeof styleText>[0] | null>;
+} as const satisfies Record<SpanRole, TerminalColor | null>;
 
 const stateSigns = {
   done: { role: 'done', text: '✓' },
@@ -378,23 +380,10 @@ const drawBlocks = (blocks: Block[], width: number, view: PersonView): Line[] =>
 // Neighbors of one role as one span, so a sentence takes one color once.
 const joinSpansOfOneRole = (line: Line): Line =>
 {
-  const joined: Line = [];
-
-  for (const span of line)
+  return joinNeighbors(line, (last, next) =>
   {
-    const last = joined.at(-1);
-
-    if (last?.role === span.role)
-    {
-      joined[joined.length - 1] = { role: last.role, text: `${last.text}${span.text}` };
-    }
-    else
-    {
-      joined.push(span);
-    }
-  }
-
-  return joined;
+    return last.role === next.role ? { role: last.role, text: `${last.text}${next.text}` } : null;
+  });
 };
 
 const paintLine = (line: Line, hasColors: boolean): string =>

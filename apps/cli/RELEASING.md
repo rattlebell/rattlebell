@@ -44,6 +44,14 @@ Take the `digest` of the entry whose `platform` is `linux` with the architecture
 
 Never delete a published version of `ghcr.io/rattlebell/checker`: a `bell` before 0.9.0 runs its `bell check` in Docker in the one it pins, and would fail.
 
+Draw the terminal picture of the README anew, from the root of the repository, look at both files it writes into `.github/assets`, and commit them. It records a session of the real `bell`, so it needs the network and a machine that runs `bell check`:
+
+```sh
+node apps/cli/terminal-picture/draw.ts
+```
+
+Where the pictures show another version or another command than before, correct the `alt` text of the picture in `README.md` and `SESSION_TITLE` in `apps/cli/terminal-picture/session.ts` too, since both tell the session in words.
+
 Last in that pull request, write the section of the version into `CHANGELOG.md`, from the root of the repository:
 
 ```sh
