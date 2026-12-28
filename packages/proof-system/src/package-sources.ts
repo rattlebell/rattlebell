@@ -7,7 +7,8 @@ import { join, posix } from 'node:path';
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 import { findSourceLanguage } from '@rattlebell/contract/source-language';
 
-import { loadProgramEntries, PROGRAMS_FOLDER_NAME } from './package-programs.ts';
+import { loadFolderEntries } from './package-entries.ts';
+import { PROGRAMS_FOLDER_NAME } from './package-programs.ts';
 import { sourceFolderNames } from './source-folders.ts';
 
 // Every function here reads an entry as it stands, so a link is neither a file nor a folder and never followed, and
@@ -23,7 +24,7 @@ const listFolderNames = async (folderPath: string): Promise<string[]> =>
 // The paths of the files below the folder, each relative to rootFolderPath, with forward slashes. A folder whose name
 // starts with a dot holds no source and is not even listed, because another command can write to it meanwhile, as to the
 // .rattlebell of a project.
-const findFilePaths = async (rootFolderPath: string, relativeFolderPath: string): Promise<string[]> =>
+export const findFilePaths = async (rootFolderPath: string, relativeFolderPath: string): Promise<string[]> =>
 {
   const entries = await readdir(join(rootFolderPath, relativeFolderPath), { withFileTypes: true });
   const filePaths: string[] = [];
@@ -79,7 +80,7 @@ const findPackageSource = (filePath: string): PackageSource | null =>
 export const loadPackageSources = async (packageFolderPath: string): Promise<PackageSource[]> =>
 {
   const filePaths = await findSourceFolderFilePaths(packageFolderPath);
-  const programEntries = await loadProgramEntries(packageFolderPath);
+  const programEntries = await loadFolderEntries(packageFolderPath, PROGRAMS_FOLDER_NAME);
   // Each folder counts, also one no build takes as a program.
   const programFolders = programEntries === 'linked' ? [] : programEntries.filter((entry) => entry.isDirectory());
 

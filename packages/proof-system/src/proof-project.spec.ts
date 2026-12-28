@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { buildSpecProgram } from './cargo-rattle/spec-project.fixtures.ts';
 import { noPackagePrograms } from './package-programs.ts';
 import { buildSpecManifest } from './project-manifest.fixtures.ts';
-import { buildProofProject, listProgramErrors, listProgramNames, namePackagePrograms } from './proof-project.ts';
+import { buildProofProject, listEntryErrors, listProgramNames, namePackagePrograms } from './proof-project.ts';
 
 const toPackageName = (name: string): PackageName =>
 {
@@ -216,13 +216,13 @@ describe('buildProofProject', () =>
   });
 });
 
-describe('listProgramErrors', () =>
+describe('listEntryErrors', () =>
 {
-  it('makes each fault an error of the root without a place, and none of a program', () =>
+  it('makes each fault an error of the package without a place, and none of what was found', () =>
   {
-    const rootName = toPackageName('acme__app');
+    const packageName = toPackageName('acme__app');
 
-    expect(listProgramErrors(rootName, { found: [buildSpecProgram('serve')], faults: ['one', 'two'] })).toEqual([
+    expect(listEntryErrors(packageName, { found: [buildSpecProgram('serve')], faults: ['one', 'two'] })).toEqual([
       { crateName: 'acme__app', message: 'one', place: null },
       { crateName: 'acme__app', message: 'two', place: null },
     ]);

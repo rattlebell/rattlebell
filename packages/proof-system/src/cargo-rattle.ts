@@ -4,7 +4,7 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { CheckRun } from './cargo-rattle/check-report.ts';
 import type { ToolFolders } from './cargo-rattle/project-folder.ts';
 import type { ToolProject } from './cargo-rattle/tool-project.ts';
-import type { RunBound, ToolHost, ToolRun } from './cargo-rattle/tool-run.ts';
+import type { BuildToolHost, RunBound, ToolHost, ToolRun } from './cargo-rattle/tool-run.ts';
 import type {
   BuildMode,
   BuildOutcome,
@@ -20,12 +20,15 @@ import type {
   ProofSystem,
   SourceError,
   SourcesRejected,
+  TestOutcome,
+  TestRun,
 } from './proof-system.ts';
 
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { formatChildProcessOutcome } from '@rattlebell/child-process/child-process';
+import { versionSchema } from '@rattlebell/contract/versions';
 
 import { readBuildRefusal, toSourcesRejected } from './cargo-rattle/build-answer.ts';
 import { buildCheckReportReader } from './cargo-rattle/check-report.ts';
@@ -62,6 +65,9 @@ export { isIllegalInstructionLine, startNativeTool } from './cargo-rattle/tool-r
 
 // The version 2 proves the programs below bins/ of a package with it, which the version 1 left out.
 export const cargoRattleIdentity: ProofSystemIdentity = { name: 'cargo-rattle', methodVersion: 2 };
+
+// The first compiler whose tool runs tests by itself. The one of an earlier release only starts Bazel for them.
+export const cargoRattleFirstTestingVersion = versionSchema.parse('0.1.0-preview.4');
 
 const buildToolchainError = (cause: string): BellError =>
 {
@@ -227,7 +233,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
 
   if (unsupportedAnswers !== null)
   {
-    return { success: true, value: { crates: unsupportedAnswers, programs: [] } };
+    return { success: true, value: { crates: unsupportedAnswers, programs: [], proofInputDigest: null } };
   }
 
   const proofKitError = await findProofKitError(run.toolchain);
@@ -248,7 +254,10 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
 
   if (errors.length > 0)
   {
-    return { success: true, value: { crates: buildRejectedCrateAnswers(crates, errors), programs: [] } };
+    return {
+      success: true,
+      value: { crates: buildRejectedCrateAnswers(crates, errors), programs: [], proofInputDigest: null },
+    };
   }
 
   const proof = await runReportingTool({
@@ -305,7 +314,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     return { ...program, filePath: join(folders.targetFolderPath, PROVED_PROGRAMS_PATH, crateName) };
   });
 
-  return { success: true, value: { crates: answers.value.crates, programs: programs } };
+  return { success: true, value: { crates: answers.value.crates, programs: programs, proofInputDigest: null } };
 };
 
 type ToolMode = {
@@ -460,6 +469,13 @@ const buildProject = async (host: ToolHost, run: BuildRun): Promise<BellResult<B
   };
 };
 
+const testProject = async (host: ToolHost, run: TestRun): Promise<BellResult<TestOutcome>> =>
+{
+  await Promise.resolve();
+
+  throw new Error(`No test of ${run.project.crates.length} crates runs with ${host.pythonPath} yet.`);
+};
+
 const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResult<ContractsOutcome>> =>
 {
   const bound = startRunBound(run.timeoutSeconds);
@@ -497,13 +513,14 @@ const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResul
 
 // The proof system of a release of the Rattle Foundation: the tool cargo-rattle, which stands beside its compiler in the
 // folder of the toolchain.
-export const createCargoRattle = (host: ToolHost): ProofSystem =>
+export const createCargoRattle = (buildHost: BuildToolHost): ProofSystem =>
 {
   return {
     identity: cargoRattleIdentity,
-    proveProject: (run) => proveProject(host, run),
-    buildProject: (run) => buildProject(host, run),
-    loadContracts: (run) => loadContracts(host, run),
-    formatSources: (run) => formatSources(host, run),
+    proveProject: (run) => proveProject(buildHost(run), run),
+    buildProject: (run) => buildProject(buildHost(run), run),
+    testProject: (run) => testProject(buildHost(run), run),
+    loadContracts: (run) => loadContracts(buildHost(run), run),
+    formatSources: (run) => formatSources(buildHost(run), run),
   };
 };

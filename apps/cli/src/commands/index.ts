@@ -29,6 +29,7 @@ import { removeCommand } from './remove.ts';
 import { runCommand } from './run.ts';
 import { searchCommand } from './search.ts';
 import { storePruneCommand } from './store.ts';
+import { testCommand } from './test.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
 import { treeCommand } from './tree.ts';
 import { undeprecateCommand } from './undeprecate.ts';
@@ -64,6 +65,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   x: bindCatalogueCommand('x', xCommand),
   build: bindCatalogueCommand('build', buildCommand),
   run: bindCatalogueCommand('run', runCommand),
+  test: bindCatalogueCommand('test', testCommand),
   check: bindCatalogueCommand('check', checkCommand),
   prove: bindCatalogueCommand('prove', proveCommand),
   fmt: bindCatalogueCommand('fmt', fmtCommand),

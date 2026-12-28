@@ -49,6 +49,7 @@ export const bellErrorStatus = {
   'version-not-accepted': null,
   'toolchain-not-pinned': null,
   'toolchain-not-installed': null,
+  'toolchain-too-old': null,
   'host-unsupported': null,
   'docker-not-found': null,
   'docker-not-running': null,

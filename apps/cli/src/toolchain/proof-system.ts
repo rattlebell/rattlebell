@@ -6,12 +6,7 @@ import type { CompilerCommandText, CompilerRoute, CompilerRouteContainer } from 
 import { createHash } from 'node:crypto';
 
 import { buildChildProcessEnv } from '@rattlebell/child-process/child-process';
-import {
-  cargoRattleIdentity,
-  createCargoRattle,
-  isIllegalInstructionLine,
-  startNativeTool,
-} from '@rattlebell/proof-system/cargo-rattle';
+import { createCargoRattle, isIllegalInstructionLine, startNativeTool } from '@rattlebell/proof-system/cargo-rattle';
 
 import { compilerImage } from './compiler-image.ts';
 import { loadBindMounts, runDockerContainer } from './docker/client.ts';
@@ -127,17 +122,5 @@ const buildToolHost = (params: RouteProofSystemParams & { run: RunFolders; }): T
 // since it runs downloaded code.
 export const createRouteProofSystem = (params: RouteProofSystemParams): ProofSystem =>
 {
-  // One per run, since a container mounts the folders of its run alone.
-  const createRunProofSystem = (run: RunFolders): ProofSystem =>
-  {
-    return createCargoRattle(buildToolHost({ ...params, run: run }));
-  };
-
-  return {
-    identity: cargoRattleIdentity,
-    proveProject: (run) => createRunProofSystem(run).proveProject(run),
-    buildProject: (run) => createRunProofSystem(run).buildProject(run),
-    loadContracts: (run) => createRunProofSystem(run).loadContracts(run),
-    formatSources: (run) => createRunProofSystem(run).formatSources(run),
-  };
+  return createCargoRattle((run) => buildToolHost({ ...params, run: run }));
 };

@@ -307,6 +307,7 @@ const reportHeldLinesOnFailure = (proofSystem: ProofSystem, reportHeldLines: () 
     identity: proofSystem.identity,
     proveProject: (run) => awaitRun(proofSystem.proveProject(run)),
     buildProject: (run) => awaitRun(proofSystem.buildProject(run)),
+    testProject: (run) => awaitRun(proofSystem.testProject(run)),
     loadContracts: (run) => awaitRun(proofSystem.loadContracts(run)),
     formatSources: (run) => awaitRun(proofSystem.formatSources(run)),
   };

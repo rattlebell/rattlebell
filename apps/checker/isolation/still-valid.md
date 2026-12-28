@@ -12,4 +12,5 @@ Where no such reason exists, the change gets a case of its own, which changes th
 
 ```text
 apps/checker/src/prove-package.ts: it also prints to stderr why each package below the version is undecided; it starts the tool as before, and takes the same answer from it.
+apps/checker/src/prove-package.ts: it hands the proof system its host as a function that answers the same host for every run, and asks for the proof alone; it starts the tool as before, and takes the same answer from it.
 ```

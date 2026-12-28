@@ -22,6 +22,7 @@ import {
   programNameSchema,
   removePackageScope,
   scriptNameSchema,
+  testFileNameSchema,
   toPackageNamePrefix,
 } from './names.ts';
 import { versionSchema } from './versions.ts';
@@ -257,6 +258,22 @@ describe('programNameSchema', () =>
     (text) =>
     {
       expect(programNameSchema.safeParse(text).success).toBe(false);
+    },
+  );
+});
+
+describe('testFileNameSchema', () =>
+{
+  it.each(['volume', 'Upper-Case', '_shared', '2048', 'volume.large', 'a'.repeat(128)])('accepts %s', (text) =>
+  {
+    expect(testFileNameSchema.safeParse(text).success).toBe(true);
+  });
+
+  it.each(['', '-volume', '--lib', '.draft', 'größe', 'a b', 'a/b', 'volume\u001B[2J', 'a'.repeat(129)])(
+    'refuses %j',
+    (text) =>
+    {
+      expect(testFileNameSchema.safeParse(text).success).toBe(false);
     },
   );
 });

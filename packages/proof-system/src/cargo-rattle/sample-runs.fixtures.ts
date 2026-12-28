@@ -121,7 +121,7 @@ const buildProofSample = (params: {
         };
       });
 
-      return { success: true, value: { crates: crates, programs: programs } };
+      return { success: true, value: { crates: crates, programs: programs, proofInputDigest: null } };
     },
   };
 };
@@ -950,12 +950,12 @@ export const runSample = async (params: {
     buildMode: params.sampleRun.buildMode ?? 'development',
     timeoutSeconds: params.sampleRun.timeoutSeconds,
   });
-  const cargoRattle = createCargoRattle({
+  const cargoRattle = createCargoRattle(() => ({
     pythonPath: params.pythonPath,
     // No program stands there, so no run rests on one of the machine, such as a C compiler.
     pathVariable: join(run.workFolderPath, 'no-programs'),
     startTool: params.tool.startTool,
-  });
+  }));
   const result = await cargoRattle[params.sampleRun.method](run);
 
   return {
