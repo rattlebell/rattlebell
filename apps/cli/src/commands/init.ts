@@ -1,17 +1,23 @@
 import { basename, join } from 'node:path';
 
 import type { CompilerPin } from '@rattlebell/contract/compilers';
-import type { BellError } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { ProjectManifest } from '@rattlebell/contract/manifest';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
+import { commandCatalogue } from '@rattlebell/contract/commands';
 import { MANIFEST_FILE_NAME, projectManifestSchema } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName, parsePackageName } from '@rattlebell/contract/names';
 
-import type { Command } from '../command.ts';
+import type { Command, CommandContext } from '../command.ts';
+import type { ImportedManifest, ImportReport } from '../manifest-import/import-draft.ts';
 
+import { buildInvalidArgumentsError } from '../command.ts';
 import { loadManifest, saveManifest } from '../lib/project.ts';
+import { importManifest } from '../manifest-import/import-manifest.ts';
 import { buildNext, buildStatus, parseProse } from '../output/blocks.ts';
+import { listImportBlocks } from '../output/import-report.ts';
 import { buildDefaultManifestFields } from '../resolve/new-manifest.ts';
 import { buildRunToolchainLoader, loadNewestPin } from './toolchain-entry.ts';
 
@@ -19,6 +25,8 @@ type CreatedPackage = {
   manifestPath: string;
   name: PackageName;
   version: Version;
+  // What --from read and what it left to decide; null without --from.
+  imported: ImportReport | null;
 };
 
 type InitResultPinned = CreatedPackage & {
@@ -54,10 +62,73 @@ const findManifestExistsError = async (folderPath: string): Promise<BellError | 
   };
 };
 
+const findArgumentsError = (isImport: boolean, positionals: string[]): BellError | null =>
+{
+  const command = { name: 'init', description: commandCatalogue.init };
+
+  if (!isImport && positionals.length > 0)
+  {
+    return buildInvalidArgumentsError(
+      command,
+      `bell init takes a file only behind --from, but got: ${positionals.join(' ')}.`,
+    );
+  }
+
+  return positionals.length > 1
+    ? buildInvalidArgumentsError(command, `bell init --from reads one file, but got: ${positionals.join(' ')}.`)
+    : null;
+};
+
+type NewManifest = {
+  fields: Partial<ProjectManifest>;
+  imported: ImportReport | null;
+};
+
+// The fields of a package named after its folder.
+const buildFolderManifest = (folderPath: string): BellResult<NewManifest> =>
+{
+  const name = parsePackageName(basename(folderPath));
+
+  if (!name.success)
+  {
+    return {
+      success: false,
+      error: {
+        code: name.error.code,
+        message: name.error.message,
+        fix:
+          `bell init names the package after its folder. Rename the folder ${folderPath} to a valid crate name (lower-case letters and digits in segments joined by single underscores, such as my_thing) and run bell init again, or write ${MANIFEST_FILE_NAME} by hand.`,
+      },
+    };
+  }
+
+  return {
+    success: true,
+    value: {
+      fields: { name: name.value, ...buildDefaultManifestFields(name.value), license: 'MIT' },
+      imported: null,
+    },
+  };
+};
+
+const loadImportedManifest = async (context: CommandContext, from: string | null): Promise<BellResult<NewManifest>> =>
+{
+  const imported: BellResult<ImportedManifest> = await importManifest({ context: context, from: from });
+
+  return imported.success
+    ? { success: true, value: { fields: imported.value.fields, imported: imported.value.report } }
+    : imported;
+};
+
 export const initCommand: Command<'init', InitResult> = {
   run: async (input, context) =>
   {
-    void input;
+    const argumentsError = findArgumentsError(input.options.from, input.positionals);
+
+    if (argumentsError !== null)
+    {
+      return { success: false, error: argumentsError };
+    }
 
     const existsError = await findManifestExistsError(context.cwd);
 
@@ -66,19 +137,13 @@ export const initCommand: Command<'init', InitResult> = {
       return { success: false, error: existsError };
     }
 
-    const name = parsePackageName(basename(context.cwd));
+    const draft = input.options.from
+      ? await loadImportedManifest(context, input.positionals[0] ?? null)
+      : buildFolderManifest(context.cwd);
 
-    if (!name.success)
+    if (!draft.success)
     {
-      return {
-        success: false,
-        error: {
-          code: name.error.code,
-          message: name.error.message,
-          fix:
-            `bell init names the package after its folder. Rename the folder ${context.cwd} to a valid crate name (lower-case letters and digits in segments joined by single underscores, such as my_thing) and run bell init again, or write ${MANIFEST_FILE_NAME} by hand.`,
-        },
-      };
+      return draft;
     }
 
     const pin = await loadNewestPin(buildRunToolchainLoader(context));
@@ -91,9 +156,7 @@ export const initCommand: Command<'init', InitResult> = {
     }
 
     const manifest = projectManifestSchema.parse({
-      name: name.value,
-      ...buildDefaultManifestFields(name.value),
-      license: 'MIT',
+      ...draft.value.fields,
       rattle: pin.success ? pin.value : null,
     });
     const saved = await saveManifest({ folderPath: context.cwd, manifest: manifest });
@@ -107,6 +170,7 @@ export const initCommand: Command<'init', InitResult> = {
       manifestPath: join(context.cwd, MANIFEST_FILE_NAME),
       name: manifest.name,
       version: manifest.version,
+      imported: draft.value.imported,
     };
 
     return {
@@ -120,11 +184,13 @@ export const initCommand: Command<'init', InitResult> = {
   {
     const label = `${formatPackageDisplayName(result.name)} ${result.version}`;
     const title = `Created ${MANIFEST_FILE_NAME} for ${label}`;
+    const importBlocks = result.imported === null ? [] : listImportBlocks(result.imported);
 
     if (result.pinError !== null)
     {
       return [
         buildStatus({ state: 'done', title: title }),
+        ...importBlocks,
         buildStatus({
           state: 'attention',
           title: 'It pins no Rattle compiler yet',
@@ -135,6 +201,7 @@ export const initCommand: Command<'init', InitResult> = {
 
     return [
       buildStatus({ state: 'done', title: title, lines: [`Compiler ${result.rattle}`] }),
+      ...importBlocks,
       buildNext(
         { command: 'add <name>', text: 'add a dependency' },
         { command: 'install', text: 'write the lockfile, also without a dependency' },

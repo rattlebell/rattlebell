@@ -44,9 +44,12 @@ const buildSpecContext = (cwd: string): RecordingSpecContext =>
   });
 };
 
-const runSpecInit = (spec: Pick<RecordingSpecContext, 'context'>): ReturnType<typeof initCommand.run> =>
+const runSpecInit = (
+  spec: Pick<RecordingSpecContext, 'context'>,
+  input: { from: boolean; positionals: string[]; } = { from: false, positionals: [] },
+): ReturnType<typeof initCommand.run> =>
 {
-  return initCommand.run({ options: { from: false }, positionals: [] }, spec.context);
+  return initCommand.run({ options: { from: input.from }, positionals: input.positionals }, spec.context);
 };
 
 const createSpecProjectFolder = async (name: string): Promise<string> =>
@@ -93,6 +96,7 @@ describe('bell init', () =>
       version: '0.1.0',
       rattle: SPEC_PIN,
       pinError: null,
+      imported: null,
     });
     expect(drawSpecResult(initCommand, result)).toEqual({
       person: `
@@ -182,6 +186,51 @@ describe('bell init', () =>
     expect(error.code).toBe('invalid-package-name');
     expect(error.fix).toContain('my_thing');
     expect(await readdir(folderPath)).toEqual([]);
+  });
+
+  it.each([
+    { from: false, positionals: ['Rattle.json'], problem: 'only behind --from' },
+    { from: true, positionals: ['Rattle.json', 'BUILD'], problem: 'one file, but got: Rattle.json BUILD' },
+  ])('refuses the arguments $positionals with --from as $from', async ({ from, positionals, problem }) =>
+  {
+    const folderPath = await createSpecProjectFolder('my_thing');
+    const spec = buildSpecContext(folderPath);
+    const error = getSpecError(await runSpecInit(spec, { from: from, positionals: positionals }));
+
+    expect(error.code).toBe('invalid-request');
+    expect(error.message).toContain(problem);
+    expect(error.fix).toContain('bell init [--from [<file>]]');
+    expect(await readdir(folderPath)).toEqual([]);
+    expect(spec.requestedUrls).toEqual([]);
+  });
+
+  it.each([
+    { positionals: [], problem: 'holds no project file' },
+    { positionals: ['lib/Rattle.json'], problem: 'lib/Rattle.json' },
+  ])('answers foreign-manifest-not-found for --from $positionals', async ({ positionals, problem }) =>
+  {
+    const folderPath = await createSpecProjectFolder('my_thing');
+    const spec = buildSpecContext(folderPath);
+    const error = getSpecError(await runSpecInit(spec, { from: true, positionals: positionals }));
+
+    expect(error.code).toBe('foreign-manifest-not-found');
+    expect(error.message).toContain(problem);
+    expect(error.fix).toContain('maraca.toml, Seed.toml, rattlery.json, Rattle.json, BUILD.bazel, BUILD');
+    expect(await readdir(folderPath)).toEqual([]);
+    expect(spec.requestedUrls).toEqual([]);
+  });
+
+  it('answers manifest-exists for --from before it looks for a file', async () =>
+  {
+    const folderPath = await createSpecProjectFolder('my_thing');
+
+    await writeFile(join(folderPath, 'rattlebell.json'), '{}');
+
+    const error = getSpecError(
+      await runSpecInit(buildSpecContext(folderPath), { from: true, positionals: ['nowhere/Rattle.json'] }),
+    );
+
+    expect(error.code).toBe('manifest-exists');
   });
 
   it('reports what it waits for through context.report and writes nothing to the terminal', async () =>
