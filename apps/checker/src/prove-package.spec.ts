@@ -67,6 +67,7 @@ const buildSpecProofSystem = (runs: ProofRun[], answerRun: AnswerSpecRun): Proof
 
 const proveSpecPackages = async (params: {
   packages: CheckedPackage[];
+  dependencyAnswer?: CheckAnswer;
   rootAnswer?: CheckAnswer;
   outcome?: BellResult<ProofOutcome>;
   proveSpecPrograms?: (run: ProofRun) => Promise<ProvedProgram[]>;
@@ -85,7 +86,7 @@ const proveSpecPackages = async (params: {
     proofDeadlineMs: NOW_MS + (params.msLeft ?? 599_900),
   });
   const crates: CrateAnswer[] = [
-    { name: textName, version: textVersion, answer: acceptedAnswer },
+    { name: textName, version: textVersion, answer: params.dependencyAnswer ?? acceptedAnswer },
     { name: parserName, version: parserVersion, answer: params.rootAnswer ?? acceptedAnswer },
   ];
   const runs: ProofRun[] = [];
@@ -194,6 +195,49 @@ describe('proveJob', () =>
     });
 
     expect(proof.answer).toEqual({ state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 3600 } });
+  });
+
+  it.each<{ dependencyAnswer: CheckAnswer; line: string; }>([
+    {
+      dependencyAnswer: {
+        state: 'undecided',
+        cause: { kind: 'no-verdict', message: "can't write out/x.rto:\n  No space left on device (os error 28)" },
+      },
+      line: "core_text 2.0.1 is undecided: can't write out/x.rto: No space left on device (os error 28)",
+    },
+    {
+      dependencyAnswer: { state: 'undecided', cause: { kind: 'timed-out', timeoutSeconds: 599 } },
+      line: 'core_text 2.0.1 is undecided: the time ran out',
+    },
+  ])('reports why the run stopped below the version under check: $line', async ({ dependencyAnswer, line }) =>
+  {
+    const { parser, text } = await buildParserPackages();
+    const rootAnswer: CheckAnswer = { state: 'undecided', cause: { kind: 'not-reached' } };
+    const proof = await proveSpecPackages({
+      packages: [parser, text],
+      dependencyAnswer: dependencyAnswer,
+      rootAnswer: rootAnswer,
+    });
+
+    expect(proof.answer).toEqual(rootAnswer);
+    expect(proof.reportedLines).toEqual([line]);
+  });
+
+  it('reports no package below a version whose own answer names the cause', async () =>
+  {
+    const { parser, text } = await buildParserPackages();
+    const noVerdictAnswer: CheckAnswer = {
+      state: 'undecided',
+      cause: { kind: 'no-verdict', message: 'cargo-rattle was killed by SIGKILL' },
+    };
+    const proof = await proveSpecPackages({
+      packages: [parser, text],
+      dependencyAnswer: noVerdictAnswer,
+      rootAnswer: noVerdictAnswer,
+    });
+
+    expect(proof.answer).toEqual(noVerdictAnswer);
+    expect(proof.reportedLines).toEqual([]);
   });
 
   it('starts no proof with less than a second left', async () =>

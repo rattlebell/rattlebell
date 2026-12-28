@@ -28,7 +28,7 @@ The checker reads the verdict of the tool, its exit status, and the record of wh
   - `setting-unsupported`, with the names of the settings: `axioms` and `unproved` for what the [proof](/docs/manifest#proof) of its `rattlebell.json` declares, `root` for a root file the tool does not know, `include` for a file the code includes and the proof cannot read, `language-feature` for valid code the proofs of the compiler do not support yet, and `global-allocator` for a library that sets an allocator of its own, since the program above it sets one too.
   - `foreign-call`, with the functions of another language its code calls.
   - `dependency-uncheckable`, with the package below it that is uncheckable.
-- `undecided`: everything else, which is no finding about the version. The time ran out, the tool ended without a verdict or stopped at another package before it covered this one, the compiler met a limit or a fault of its own, or a step before the proof failed.
+- `undecided`: everything else, which is no finding about the version. The time ran out, the tool ended without a verdict or stopped at another package before it covered this one, the compiler met a limit or a fault of its own, the machine failed it, such as by a full disk, or a step before the proof failed.
 
 What a `rattlebell.json` already says needs no proof, so a check whose packages declare axioms or unproved modules, or name an unknown root file, runs none.
 
@@ -41,7 +41,7 @@ Every answer carries its provenance: the integrity of the compiler and of both a
 The checker prints its log to stdout, one JSON object per line, each with its `time`, the `runId` of the check, and its `event`. These tell how a check went:
 
 - `step-ended` follows each step, `toolchain`, `tarballs`, `proof`, and, for an accepted version with programs, `programs`, with its `durationMs`.
-- `prover-stderr` carries each line the process of the proof printed to stderr.
+- `prover-stderr` carries each line the process of the proof printed to stderr. Where the run stopped at a package below the version, a line names that package and why it is undecided.
 - `check-undecided` names the reason of an answer without a verdict.
 - `check-answered` names the state and the kind of its cause.
 - `program-not-saved` names a proved program whose file the checker did not store, and why.
