@@ -4,7 +4,7 @@ import type { ImportedDependency, ImportReport, UndecidedDependency } from '../m
 import type { Block, RichText, StatusRow } from './blocks.ts';
 
 import { formatCount } from '../lib/format-count.ts';
-import { toOneLine } from '../resolve/foreign-text.ts';
+import { toShortLine } from '../resolve/foreign-text.ts';
 import { buildAside, buildStatus, buildStatusRow, parseProse } from './blocks.ts';
 
 const toolNames: Record<ImportReport['tool'], string> = {
@@ -50,7 +50,7 @@ const formatDependency = (dependency: ImportedDependency): string =>
     return `${name} ${dependency.range}`;
   }
 
-  const pathText = `${name} at ${toOneLine(dependency.path)}`;
+  const pathText = `${name} at ${toShortLine(dependency.path)}`;
 
   return dependency.range === null ? pathText : `${pathText}, ${dependency.range}`;
 };
@@ -61,7 +61,7 @@ const listTakenRows = (report: ImportReport): StatusRow[] =>
 
   if (report.libraryCrates.length > 0)
   {
-    lines.push(buildAside(`Part of the toolchain: ${report.libraryCrates.map(toOneLine).join(', ')}`));
+    lines.push(buildAside(`Part of the toolchain: ${report.libraryCrates.join(', ')}`));
   }
 
   return lines.length === 0
@@ -77,11 +77,11 @@ const listTakenRows = (report: ImportReport): StatusRow[] =>
 
 const listUndecidedLines = (undecided: UndecidedDependency): RichText[] =>
 {
-  const requirementText = undecided.requirement === null ? '' : ` ${undecided.requirement}`;
-  const originText = undecided.origin === null ? '' : ` from ${undecided.origin}`;
+  const requirementText = undecided.requirement === null ? '' : ` ${toShortLine(undecided.requirement)}`;
+  const originText = undecided.origin === null ? '' : ` from ${toShortLine(undecided.origin)}`;
 
   return [
-    `${toOneLine(`${undecided.crateName}${requirementText}${originText}`)}: ${reasonTexts[undecided.reason]}`,
+    `${toShortLine(undecided.crateName)}${requirementText}${originText}: ${reasonTexts[undecided.reason]}`,
     ...undecided.candidates.map((candidate) =>
     {
       const nameText = formatPackageDisplayName(candidate.name);
@@ -113,11 +113,11 @@ export const listImportBlocks = (report: ImportReport): Block[] =>
       `Not imported: ${
         formatCount(report.otherCrates.length, 'further crate', 'further crates')
       }, each a package of its own`,
-      report.otherCrates.map((crate) => toOneLine(`${crate.crateName} in ${crate.path}`)),
+      report.otherCrates.map((crate) => `${toShortLine(crate.crateName)} in ${toShortLine(crate.path) || '.'}`),
     ),
     ...listAttentionBlocks(
       'Without a counterpart in rattlebell.json',
-      report.withoutCounterpart.map((entry) => toOneLine(`${entry.file}: ${entry.key} = ${entry.value}`)),
+      report.withoutCounterpart.map((entry) => `${entry.file}: ${toShortLine(entry.key)} = ${entry.value}`),
     ),
     ...listAttentionBlocks(
       'Not read, since only the other tool evaluates it',
@@ -125,7 +125,7 @@ export const listImportBlocks = (report: ImportReport): Block[] =>
       {
         const placeText = `${part.file}:${part.line}`;
 
-        return toOneLine(part.key === null ? placeText : `${placeText} ${part.key}`);
+        return part.key === null ? placeText : `${placeText} ${toShortLine(part.key)}`;
       }),
     ),
     ...listAttentionBlocks(

@@ -64,7 +64,7 @@ describe('listImportBlocks', () =>
         }],
       }],
       libraryCrates: ['std'],
-      otherCrates: [{ crateName: 'util', path: 'crates/util' }],
+      otherCrates: [{ crateName: 'util', path: 'crates/util' }, { crateName: 'cli', path: '' }],
       decisions: [{ key: 'dependencies', text: 'Run `bell init --from` in "../text"' }],
       withoutCounterpart: [{ file: 'BUILD.bazel', key: 'rattle_test', value: '{"name":"t"}' }],
       unreadParts: [
@@ -89,8 +89,9 @@ describe('listImportBlocks', () =>
     package
     If it is @acme/paths 1.1.0, run b add @acme/paths
 
-  ▲ Not imported: 1 further crate, each a package of its own
+  ▲ Not imported: 2 further crates, each a package of its own
     util in crates/util
+    cli in .
 
   ▲ Without a counterpart in rattlebell.json
     BUILD.bazel: rattle_test = {"name":"t"}
@@ -113,8 +114,9 @@ warning  To decide in rattlebell.json: 1 point
 warning  Left out until you decide: 1 dependency
   paths 1.0 from x.test/ paths: the files name no owner on GitHub, and a name alone proves no package
   If it is @acme/paths 1.1.0, run \`bell add @acme/paths\`
-warning  Not imported: 1 further crate, each a package of its own
+warning  Not imported: 2 further crates, each a package of its own
   util in crates/util
+  cli in .
 warning  Without a counterpart in rattlebell.json
   BUILD.bazel: rattle_test = {"name":"t"}
 warning  Not read, since only the other tool evaluates it

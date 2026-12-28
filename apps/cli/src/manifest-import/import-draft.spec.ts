@@ -93,7 +93,8 @@ describe('parseImportedName', () =>
     const error = getSpecError(parseImportedName('maraca.toml', buildForeignPackage({ crateName: 'my-demo' })));
 
     expect(error.code).toBe('invalid-package-name');
-    expect(error.fix).toContain('Rename the crate in maraca.toml');
+    expect(error.message).toContain('from maraca.toml: its crate has the name "my-demo"');
+    expect(error.fix).toContain('Rename the crate');
   });
 
   it('refuses more dependencies than a manifest holds', () =>
@@ -318,7 +319,17 @@ describe('draftImport', () =>
       `maraca.toml states "toolchain" as "'bell x evil' '1.0'", which bell does not carry over`,
     ]);
     expect(drafted.report.withoutCounterpart).toEqual([
-      { file: 'maraca.toml', key: 'features', value: `{"fast":["${'a'.repeat(110)}` },
+      { file: 'maraca.toml', key: 'features', value: `{"fast":["${'a'.repeat(110)}...` },
     ]);
+  });
+
+  it('lists a key whose value is nested too deep to show', () =>
+  {
+    const value: unknown = JSON.parse(`${'['.repeat(400_000)}${']'.repeat(400_000)}`);
+    const drafted = draftSpecImport({
+      foreignKeys: [{ file: 'Rattle.json', key: 'extra', value: value, nearKey: null }],
+    });
+
+    expect(drafted.report.withoutCounterpart).toEqual([{ file: 'Rattle.json', key: 'extra', value: '...' }]);
   });
 });

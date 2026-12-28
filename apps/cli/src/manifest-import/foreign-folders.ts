@@ -2,7 +2,9 @@ import type { BellError } from '@rattlebell/contract/errors';
 
 import type { ForeignFile } from './foreign-package.ts';
 
-import { getForeignFileName, quoteCutForeignText } from './foreign-documents.ts';
+import { quoteShortLine } from '../resolve/foreign-text.ts';
+import { getForeignFileName } from './foreign-documents.ts';
+import { formatCrateList } from './foreign-names.ts';
 import { buildInvalidForeignManifestError } from './foreign-package.ts';
 
 const absolutePathExpression = /^(?:\/|[A-Za-z]:)/u;
@@ -51,28 +53,26 @@ export type CrateFolder = {
   folderPath: string;
 };
 
-export const buildNoCrateHereError = (file: ForeignFile, crates: CrateFolder[]): BellError =>
+export const buildNoCrateHereError = (file: ForeignFile, crates: [CrateFolder, ...CrateFolder[]]): BellError =>
 {
   const fileName = getForeignFileName(file);
   const fileFolderPath = file.path.slice(0, -fileName.length);
-  const places = crates.map((crate) =>
+  const formatFolder = (crate: CrateFolder): string =>
   {
-    const depth = crate.folderPath === '' ? 0 : crate.folderPath.split('/').length;
-    const folderText = quoteCutForeignText(joinFolderPaths(fileFolderPath, crate.folderPath) || '.');
-
-    return {
-      crateText: `${quoteCutForeignText(crate.crateName)} in ${folderText}`,
-      callText: `\`bell init --from ${'../'.repeat(depth)}${fileName}\` in ${folderText}`,
-    };
-  });
+    return quoteShortLine(joinFolderPaths(fileFolderPath, crate.folderPath) || '.');
+  };
+  const crateList = formatCrateList(crates.map((crate) =>
+  {
+    return `${quoteShortLine(crate.crateName)} in ${formatFolder(crate)}`;
+  }));
+  const [firstCrate] = crates;
+  const firstDepth = firstCrate.folderPath === '' ? 0 : firstCrate.folderPath.split('/').length;
 
   return buildInvalidForeignManifestError({
     file: file.path,
-    problem: `the current folder holds none of its crates, which are ${
-      places.map((place) => place.crateText).join(', ')
-    }`,
-    fix: `Run the command in the folder of the crate to import: ${
-      places.map((place) => place.callText).join(', or ')
-    }.`,
+    problem: `the current folder holds none of its crates, which are ${crateList}`,
+    fix: `Run the command in the folder of the crate to import, such as \`bell init --from ${
+      '../'.repeat(firstDepth)
+    }${fileName}\` in ${formatFolder(firstCrate)}.`,
   });
 };

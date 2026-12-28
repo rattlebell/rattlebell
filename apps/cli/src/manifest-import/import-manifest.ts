@@ -77,7 +77,7 @@ const searchCandidates = async (
     const addCall = formatPackageCall({
       context: context,
       commandText: 'bell add',
-      optionWords: [],
+      options: {},
       name: listing.name,
       version: null,
     });

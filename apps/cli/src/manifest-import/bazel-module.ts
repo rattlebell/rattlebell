@@ -9,7 +9,7 @@ import { callToForeignKey, linesToUnreadParts, listArgumentKeys, listUnreadArgum
 import { findForeignFile, parseForeignValue } from './foreign-documents.ts';
 import { readStarlarkCalls } from './starlark-calls.ts';
 
-const MODULE_FILE_NAME = 'MODULE.bazel';
+export const MODULE_FILE_NAME = 'MODULE.bazel';
 
 const moduleArgumentsSchema = z.object({ name: z.string().optional(), version: z.string().optional() });
 const dependencyArgumentsSchema = z.object({
