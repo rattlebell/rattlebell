@@ -59,6 +59,7 @@ export const bellErrorStatus = {
   'registry-unreachable': null,
   'oidc-token-unavailable': null,
   'manifest-exists': null,
+  'folder-exists': null,
   'invalid-lockfile': null,
   'invalid-credentials': null,
   'upload-failed': null,

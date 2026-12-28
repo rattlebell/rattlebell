@@ -7,7 +7,13 @@ import type { JsonFileSchema, JsonTextOutcomeNotJson, JsonValueOutcome } from '.
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
 
 import { parseJsonText, parseJsonValue } from '../resolve/json-text.ts';
-import { ABSENT_SYSTEM_CODES, createFolder, getSystemErrorCode, replaceFileWhole } from './file-system.ts';
+import {
+  ABSENT_SYSTEM_CODES,
+  createFileWhole,
+  createFolder,
+  getSystemErrorCode,
+  replaceFileWhole,
+} from './file-system.ts';
 
 type JsonFileOutcomeAbsent = {
   kind: 'absent';
@@ -78,6 +84,20 @@ export const sortKeysByCodeUnit = <TValue>(record: Record<string, TValue>): Reco
   return Object.fromEntries(entries);
 };
 
+const formatJsonDocument = (value: unknown): string =>
+{
+  return `${JSON.stringify(value, null, 2)}\n`;
+};
+
+// Written whole too, and a file that stands at the path stays as it is.
+export const createJsonFile = async (params: {
+  filePath: string;
+  value: unknown;
+}): Promise<BellResult<'created' | 'exists'>> =>
+{
+  return createFileWhole({ filePath: params.filePath, content: formatJsonDocument(params.value) });
+};
+
 // The file is replaced whole, so a crash never leaves half of it.
 export const saveJsonFile = async (params: {
   filePath: string;
@@ -88,7 +108,7 @@ export const saveJsonFile = async (params: {
 {
   const replacement: Parameters<typeof replaceFileWhole>[0] = {
     filePath: params.filePath,
-    content: `${JSON.stringify(params.value, null, 2)}\n`,
+    content: formatJsonDocument(params.value),
   };
 
   if (params.fileMode !== undefined)

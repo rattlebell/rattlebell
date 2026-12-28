@@ -172,7 +172,10 @@ export const globalCommandOptions = {
   },
 } as const satisfies CommandOptions;
 
-const manifestGuide = { title: 'Manifest', slug: 'manifest' } as const satisfies CommandGuide;
+const startingAProjectGuide = {
+  title: 'Starting a project',
+  slug: 'starting-a-project',
+} as const satisfies CommandGuide;
 const dependenciesGuide = { title: 'Dependencies', slug: 'dependencies' } as const satisfies CommandGuide;
 const installingGuide = { title: 'Installing', slug: 'installing' } as const satisfies CommandGuide;
 const buildingGuide = { title: 'Building', slug: 'building' } as const satisfies CommandGuide;
@@ -193,15 +196,33 @@ const installTheCliGuide = { title: 'Install the CLI', slug: 'install-the-cli' }
 
 // In the order bell --help lists the commands.
 export const commandCatalogue = {
+  new: {
+    group: 'project',
+    alias: null,
+    summary: 'Create a folder with a new project that bell check accepts as it stands.',
+    usage: 'bell new [--bin] <name>',
+    options: {
+      bin: {
+        type: 'boolean',
+        default: false,
+        description: 'Create a program with src/main.rt, not a library with src/lib.rt.',
+      },
+    },
+    allowPositionals: true,
+    guide: startingAProjectGuide,
+    note:
+      'The folder is named like the crate, so @acme/http stands in acme__http. Where something of that name stands already, the command ends and changes nothing.',
+  },
   init: {
     group: 'project',
     alias: null,
-    summary: 'Create rattlebell.json in the current folder.',
+    summary: 'Make the current folder a project, with the files of a new library where it holds no sources.',
     usage: 'bell init',
     options: {},
     allowPositionals: false,
-    guide: manifestGuide,
-    note: null,
+    guide: startingAProjectGuide,
+    note:
+      'The package is named like the folder. A file that stands in the folder stays as it is, and a folder that holds a rattlebell.json ends the command.',
   },
   add: {
     group: 'packages',
