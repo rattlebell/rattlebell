@@ -5,7 +5,7 @@ import type { FunctionCounts } from '../proof-system.ts';
 // The tool ends the word of a step at this column, as cargo does.
 const STEP_WORD_WIDTH = 12;
 
-const stepLinePattern = /^( +(?:Compiling|Finished|Checking|Proving|Proved|Made)) /u;
+const stepLinePattern = /^( +(?:Compiling|Finished|Checking|Proving|Proved|Made|Running)) /u;
 
 const functionCountsPattern =
   /^note: of (\d+) functions?: (\d+) proved by `cargo rattle prove`, (\d+) with a contract that no proof covers, (\d+) with no contract, (\d+) foreign$/u;
@@ -22,6 +22,15 @@ const routineNotePatterns = [
   /^note: this proof is for no features \(another feature set is another program\)\.$/u,
   /^note: this rests on this compiler's own checker, .* and nothing about whether they say enough: read them\.$/u,
   /^note: proved up to assumptions: \d+ foreign functions? \([^)]*\) .*; `cargo rattle status` lists them$/u,
+  /^note: `prove` ran no tests, and this package .*: a test that fails need not stop a proof\. Run them with `cargo rattle test`\.$/u,
+  /^note: tests ran, and nothing was proved\. .* proves the contracts for all of them\.$/u,
+];
+
+// The lines at the end of a run of tests that name its targets with a failed test, each of which the answer holds.
+const failedTargetPatterns = [
+  /^error: test failed, to rerun pass `--(?:lib|(?:bin|test) \S+)`$/u,
+  /^error: \d+ targets failed:$/u,
+  /^ {4}`--(?:lib|(?:bin|test) \S+)`$/u,
 ];
 
 const isStepLine = (line: string): boolean =>
@@ -72,5 +81,6 @@ export const isRoutineLine = (line: string): boolean =>
 {
   return isStepLine(line)
     || readFunctionCounts(line) !== null
+    || failedTargetPatterns.some((pattern) => pattern.test(line))
     || routineNotePatterns.some((pattern) => pattern.test(restoreCargoSpelling(line)));
 };
