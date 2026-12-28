@@ -157,6 +157,16 @@ describe('buildProveReportReader', () =>
     "inline modules aren't supported yet",
     "nothing named `proofs don't support this yet` is in scope",
     'nothing named `compiler bug` is in scope',
+    "can't read acme__base/src/shapes.rt: No such file or directory (os error 2)",
+    "can't read acme__base/src/shapes.rt: Is a directory (os error 21)",
+    "nothing named `can't write x: No space left on device (os error 28)` is in scope",
+    'nothing named `/work/x.cache: No space left on device (os error 28)` is in scope',
+    '/work/acme__base/src/lib.rt: No space left on device (os error 28)',
+    "no part of module Rattle-acme__base-crate-code can be written: Rattle-acme__base-crate-code cannot be written in the items' binary form: planted",
+    'no part of module Rattle-acme__base-crate-code can be written: FeltTheLimit: the check of `volume` came close to its limit',
+    'no parts were written: no checked file could be written for module Rattle-acme__base-crate-code: `volume` was not admitted: /work/x.cache: No space left on device (os error 28)',
+    'no parts were written: module Rattle-acme__base-crate-code has no checked file',
+    'a part of module Rattle-acme__base-crate-code could not be read',
   ])('takes an error of the sources for a rejection: %s', (message) =>
   {
     const report = readSpecReport([{ ...errorLine, message: message }]);

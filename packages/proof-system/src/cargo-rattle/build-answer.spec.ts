@@ -84,24 +84,6 @@ describe('readBuildRefusal', () =>
   });
 
   it.each([
-    "can't read acme__base/src/shapes.rt: No such file or directory (os error 2)",
-    "can't read acme__base/src/shapes.rt: Is a directory (os error 21)",
-    "nothing named `can't write x: No space left on device (os error 28)` is in scope",
-  ])('takes a module without its file, and a text that quotes a fault of the machine, for a rejection: %s', (message) =>
-  {
-    const refusal = readBuildRefusal({
-      toolProject: toolProject,
-      buildErrorLines: [],
-      check: buildSpecCheck([{ ...specErrorLine, message: message }, checkRefusedLine]),
-    });
-
-    expect(refusal).toMatchObject({
-      success: true,
-      value: { kind: 'sources-rejected', errors: [{ message: message }] },
-    });
-  });
-
-  it.each([
     "`acme__top::main` must be defined in the crate's root, with no parameters and no `async`",
     'two crates set the allocator, as each does that has a `main` or a `#[global_allocator]`',
     'two items have the id 0a7575dce5020cf0',

@@ -64,12 +64,26 @@ export const compilerBugMessages = [
   "internal: the interface of `acme__base` doesn't read back as it was written",
 ];
 
+// The words of a compiler whose disk ran full while it wrote the proof of acme__base.
+export const fullDiskMessage =
+  "no part of module Rattle-acme__base-crate-gathered.piece'121638 can be written: no checked file could be written for module Rattle-acme__base-crate-needs.piece'173: /work/prove/crates/acme__base/acme__base.theorem.cache: No space left on device (os error 28)";
+
 // The errors by which the compiler names a call of the operating system that failed.
 export const machineFaultMessages = [
   "can't write out/x.rto: No space left on device (os error 28)",
   "can't move out/app: Permission denied (os error 13)",
   "can't start a thread",
   "can't read acme__base/src/lib.rt: Too many open files (os error 24)",
+  fullDiskMessage,
+  'no parts were written: no checked file could be written for module Rattle-acme__base-crate-code: /work/acme__base.contracts.cache: Disk quota exceeded (os error 122)',
+  'no part of module Rattle-acme__base-crate-code can be written: /work/acme__base.theorem.cache/carried: Input/output error (os error 5)',
+  '/work/acme__base.theorem.cache/carried: No space left on device (os error 28)',
+  "module Rattle-acme__base-crate-code has no checked file in this check's own directory: Input/output error (os error 5)",
+  'no parts were written: /work/acme__base.theorem.cache/carried (Too many open files (os error 24)) could not be read',
+  'a part of module Rattle-acme__base-crate-code (Input/output error (os error 5)) could not be read',
+  'a part of module Rattle-acme__base-crate-code (Input/output error (os error 5)) could not be read. The parts that this check wrote cannot be moved away either (Read-only file system (os error 30)), and a check above would read them: remove /work/acme__top.theorem.cache/carried',
+  "cannot move away the parts that an earlier check left in /work/acme__base.theorem.cache/carried: Permission denied (os error 13). A check above would read them beside this check's new files. Give this check an empty cache directory, or remove that folder",
+  "the check has to start over, but can't remove /work/acme__base.theorem.cache/Rattle-acme__base-crate-code.oantt, which it has just written (Read-only file system (os error 30)). Remove it, or run without the cache",
 ];
 
 export const readSpecLines = <TFindings, TEnd>(
