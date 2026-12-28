@@ -22,8 +22,10 @@ type PackageManifest = {
 type WorkspacePart = {
   folder: string;
   name: string;
-  // The other parts of the workspace its package.json depends on.
+  // The other parts of the workspace its files may import.
   allowed: string[];
+  // Those its specs and fixtures may import.
+  allowedInSpecs: string[];
 };
 
 const loadWorkspaceParts = (): WorkspacePart[] =>
@@ -39,16 +41,18 @@ const loadWorkspaceParts = (): WorkspacePart[] =>
       return { folder: path.dirname(manifestFile), manifest: manifest };
     });
   const names = manifests.map((entry) => entry.manifest.name);
-
-  return manifests.map((entry) =>
+  const listWorkspaceNames = (dependencies: Record<string, string>): string[] =>
   {
-    const dependencies = { ...entry.manifest.dependencies, ...entry.manifest.devDependencies };
+    return Object.keys(dependencies).filter((dependency) => names.includes(dependency));
+  };
 
-    return {
-      folder: entry.folder,
-      name: entry.manifest.name,
-      allowed: Object.keys(dependencies).filter((dependency) => names.includes(dependency)),
-    };
+  return manifests.map(({ folder, manifest }) =>
+  {
+    const allowedInSpecs = listWorkspaceNames({ ...manifest.dependencies, ...manifest.devDependencies });
+    // An app and the docs are bundled from their devDependencies; those of a package serve its specs and fixtures alone.
+    const allowed = folder.startsWith('packages/') ? listWorkspaceNames(manifest.dependencies ?? {}) : allowedInSpecs;
+
+    return { folder: folder, name: manifest.name, allowed: allowed, allowedInSpecs: allowedInSpecs };
   });
 };
 
@@ -360,6 +364,14 @@ export default defineConfig(
   },
   restrictImports(['**/*.{ts,tsx,mts}'], [escapePackagePattern]),
   ...workspaceParts.map((part) => restrictImports([`${part.folder}/**`], partPatterns(part))),
+  // A later block wins for the specs it matches: those of packages/contract and packages/resolver keep to allowed.
+  ...workspaceParts.map((part) =>
+  {
+    return restrictImports(
+      [`${part.folder}/**/*.{spec,fixtures}.ts`],
+      partPatterns({ ...part, allowed: part.allowedInSpecs }),
+    );
+  }),
   restrictImports(['packages/contract/**'], [...getPartPatterns('packages/contract/**'), nodePattern]),
   // bell.ts and main.ts call the folder terminal through its entry, and the fakes of the specs stand in for its parts.
   restrictImports(['apps/cli/src/**'], getFilePatterns('apps/cli/src/**'), {

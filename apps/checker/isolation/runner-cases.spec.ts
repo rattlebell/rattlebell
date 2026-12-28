@@ -1,12 +1,6 @@
-import { removeTemporaryFolders } from '@rattlebell/archive/archive.fixtures';
-import { afterEach, describe, it } from 'vitest';
+import { describe, it } from 'vitest';
 
 import { runnerCases } from './runner-cases.ts';
-
-afterEach(async () =>
-{
-  await removeTemporaryFolders();
-});
 
 describe('runnerCases', () =>
 {

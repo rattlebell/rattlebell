@@ -12,4 +12,11 @@ Where no such reason exists, the change gets a case of its own, which changes th
 
 ```text
 apps/checker/src/prove-package.ts: it also prints to stderr why each package below the version is undecided; it starts the tool as before, and takes the same answer from it.
+apps/checker/isolation/image-cases.ts: the case of the drop runs the same check and asserts the same; its folders now go with the run.
+apps/checker/isolation/recipe.spec.ts: it holds the same recipe against the same file; only a hook that removed folders went.
+apps/checker/isolation/runner-cases.spec.ts: it runs the same cases; only a hook that removed folders went.
+apps/checker/isolation/tool-starts.ts: it records the same starts over the same samples, so the recipe is the same.
+apps/checker/src/checked-packages.fixtures.ts: the image holds no fixture, and a package of a spec holds the same files as before.
+apps/checker/src/proved-program.fixtures.ts: the image holds no fixture, and only the function that makes its folder changed.
+apps/checker/src/run-platform-check.fixtures.ts: the image holds no fixture, and the check runs with the same values; its folders now go with the run.
 ```

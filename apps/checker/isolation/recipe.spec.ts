@@ -3,9 +3,8 @@ import type { Recipe, ToolStart } from './recipe.ts';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { removeTemporaryFolders } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { imageCases } from './image-cases.ts';
 import { buildRecipe, findDroppedCaseNames, recipeSchema } from './recipe.ts';
@@ -42,11 +41,6 @@ const buildSpecRecipe = (
     runnerCaseNames: changes.runnerCaseNames ?? specRecipe.runnerCases,
   });
 };
-
-afterEach(async () =>
-{
-  await removeTemporaryFolders();
-});
 
 describe('recipe.json', () =>
 {

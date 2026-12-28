@@ -10,11 +10,11 @@ import type { ProverJob } from './prover-job.ts';
 import type { PlatformCheckRunEnd } from './run-platform-check.ts';
 
 import assert from 'node:assert/strict';
-import { chown, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { chown, mkdir, mkdtempDisposable, readdir, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
-import { createTemporaryFolder } from '@rattlebell/archive/archive.fixtures';
 import { computeIntegrity } from '@rattlebell/archive/integrity';
 import { buildJsonAnswer, createFakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { formatCompilerKey } from '@rattlebell/contract/compilers';
@@ -70,9 +70,15 @@ type SpecLogEntry = {
 };
 
 type SpecProver = ChildProcessUser & {
+  argumentsText: string;
+  stdinText: string;
+  // The file its arguments name, and what the schema read from it.
+  jobText: string;
   job: ProverJob;
   // The names of the variables of its environment.
   variableNames: string[];
+  // The file VERSION of the toolchain of the job.
+  toolchainVersionText: string;
 };
 
 type SpecRun = {
@@ -85,9 +91,8 @@ type SpecRun = {
   prover: SpecProver | null;
   // What stood when the processes of the user were ended; null when they were not.
   atProcessesEnd: { hasProverRun: boolean; hasSavedDocument: boolean; } | null;
-  // Holds what the prover process was given.
-  programFolderPath: string;
-  homeFolderPath: string;
+  // What the home folder of the user held after the run.
+  homeFileNames: string[];
 };
 
 export const buildReportedProgram = (name: string, text: string): { name: string; integrity: string; } =>
@@ -155,20 +160,28 @@ const loadProver = async (programFolderPath: string): Promise<SpecProver | null>
     return null;
   }
 
-  const [commandName, jobFilePath] = (await readFile(join(programFolderPath, 'arguments'), 'utf8')).split('\n');
+  const argumentsText = await readFile(join(programFolderPath, 'arguments'), 'utf8');
+  const [commandName, jobFilePath] = argumentsText.split('\n');
 
   assert.equal(commandName, 'prove');
+
+  const jobText = await readFile(jobFilePath ?? '', 'utf8');
+  const job = proverJobSchema.parse(JSON.parse(jobText));
 
   return {
     uid: Number(await readFile(join(programFolderPath, 'uid'), 'utf8')),
     gid: Number(await readFile(join(programFolderPath, 'gid'), 'utf8')),
-    job: proverJobSchema.parse(JSON.parse(await readFile(jobFilePath ?? '', 'utf8'))),
+    argumentsText: argumentsText,
+    stdinText: await readFile(join(programFolderPath, 'stdin'), 'utf8'),
+    jobText: jobText,
+    job: job,
     variableNames: await loadVariableNames(programFolderPath),
+    toolchainVersionText: await readFile(join(job.toolchain.folderPath, 'VERSION'), 'utf8'),
   };
 };
 
-// Runs a check whose prover process is a script. It loads without vitest, since the image runs it too, and the caller
-// removes the temporary folders.
+// Runs a check whose prover process is a script. It loads without vitest, since the image runs it too, so its folders
+// go with the run and not with a test.
 export const runSpecCheck = async (params: {
   // The user the prover process runs as, which takes root for another than the own one; left out, the own one.
   proverUser?: ChildProcessUser;
@@ -196,29 +209,31 @@ export const runSpecCheck = async (params: {
 {
   // Setting the ids of the own user needs no root.
   const proverUser = params.proverUser ?? getOwnIds();
-  const programFolderPath = await createTemporaryFolder();
-  const homeFolderPath = await createTemporaryFolder();
-  const programPath = join(programFolderPath, 'program.sh');
+  const folderPathPrefix = join(tmpdir(), 'rattlebell-checker-spec-');
+  await using programFolder = await mkdtempDisposable(folderPathPrefix);
+  await using homeFolder = await mkdtempDisposable(folderPathPrefix);
+  await using toolchainsFolder = await mkdtempDisposable(folderPathPrefix);
+  const programPath = join(programFolder.path, 'program.sh');
 
-  for (const folderPath of [programFolderPath, homeFolderPath])
+  for (const folder of [programFolder, homeFolder])
   {
-    await chown(folderPath, proverUser.uid, proverUser.gid);
+    await chown(folder.path, proverUser.uid, proverUser.gid);
   }
 
   await writeFile(programPath, FAKE_PROGRAM_SCRIPT);
   const output = { answer: params.answer ?? acceptedAnswer, programs: [], ...params.outputFields };
 
-  await writeFile(join(programFolderPath, 'output'), `${JSON.stringify(output)}\n`);
-  await mkdir(join(programFolderPath, 'programs'));
+  await writeFile(join(programFolder.path, 'output'), `${JSON.stringify(output)}\n`);
+  await mkdir(join(programFolder.path, 'programs'));
 
   for (const [name, text] of Object.entries(params.programTexts ?? {}))
   {
-    await writeFile(join(programFolderPath, 'programs', name), text);
+    await writeFile(join(programFolder.path, 'programs', name), text);
   }
 
-  await writeFile(join(programFolderPath, 'exit'), String(params.exitCode ?? 0));
+  await writeFile(join(programFolder.path, 'exit'), String(params.exitCode ?? 0));
 
-  const packages = await buildParserPackages();
+  const packages = buildParserPackages();
   const parserTarball = params.parserTarball ?? packages.parser.tarball;
   const parser = { ...packages.parser, tarball: parserTarball, integrity: computeIntegrity(parserTarball) };
   const text = packages.text;
@@ -283,18 +298,18 @@ export const runSpecCheck = async (params: {
       },
     },
     fetch: registry.fetch,
-    checkerUser: { name: 'checker', uid: proverUser.uid, gid: proverUser.gid, home: homeFolderPath },
+    checkerUser: { name: 'checker', uid: proverUser.uid, gid: proverUser.gid, home: homeFolder.path },
     pathVariable: process.env['PATH'] ?? '/usr/bin:/bin',
-    programCommand: ['/bin/sh', programPath, programFolderPath],
-    toolchainsFolderPath: await createTemporaryFolder(),
+    programCommand: ['/bin/sh', programPath, programFolder.path],
+    toolchainsFolderPath: toolchainsFolder.path,
     bellVersion: versionSchema.parse('0.9.0'),
     endCheckerProcesses: async () =>
     {
       atProcessesEnd = {
-        hasProverRun: await hasProverRun(programFolderPath),
+        hasProverRun: await hasProverRun(programFolder.path),
         hasSavedDocument: savedDocuments.length > 0,
       };
-      await params.onProcessesEnd?.(join(buildCheckerHomePaths(homeFolderPath).workFolderPath, 'programs'));
+      await params.onProcessesEnd?.(join(buildCheckerHomePaths(homeFolder.path).workFolderPath, 'programs'));
 
       return params.processesEnd ?? { kind: 'exited', exitCode: 0 };
     },
@@ -310,9 +325,8 @@ export const runSpecCheck = async (params: {
     savedDocuments: savedDocuments,
     savedPrograms: savedPrograms,
     logEntries: logEntries,
-    prover: await loadProver(programFolderPath),
+    prover: await loadProver(programFolder.path),
     atProcessesEnd: atProcessesEnd,
-    programFolderPath: programFolderPath,
-    homeFolderPath: homeFolderPath,
+    homeFileNames: await readdir(homeFolder.path),
   };
 };

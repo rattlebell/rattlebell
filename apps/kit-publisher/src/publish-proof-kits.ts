@@ -6,7 +6,7 @@ import type { RunGh } from './gh.ts';
 import type { ProofKitRelease, ProofKitReleasePlan, ProofKitReleasePlanFailure } from './release-plan.ts';
 import type { RunReport } from './run-report.ts';
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -265,39 +265,23 @@ const downloadArchives = async (params: {
   return { success: true, value: archiveFilePaths };
 };
 
-const copyArchivesIntoRelease = async (params: {
-  effects: KitPublisherEffects;
-  release: ProofKitRelease;
-  workFolderPath: string;
-}): Promise<RunReport> =>
+const publishProofKit = async (effects: KitPublisherEffects, release: ProofKitRelease): Promise<RunReport> =>
 {
-  const downloads = await downloadArchives(params);
+  await using workFolder = await mkdtempDisposable(join(tmpdir(), 'rattlebell-kit-publisher-'));
+  const downloads = await downloadArchives({ effects: effects, release: release, workFolderPath: workFolder.path });
 
   if (!downloads.success)
   {
     return downloads.error;
   }
 
-  return publishVerifiedArchives({
-    runGh: params.effects.runGh,
-    release: params.release,
+  // The await keeps the work folder until the release is published.
+  return await publishVerifiedArchives({
+    runGh: effects.runGh,
+    release: release,
     archiveFilePaths: downloads.value,
-    bodyFilePath: join(params.workFolderPath, 'release.md'),
+    bodyFilePath: join(workFolder.path, 'release.md'),
   });
-};
-
-const publishProofKit = async (effects: KitPublisherEffects, release: ProofKitRelease): Promise<RunReport> =>
-{
-  const workFolderPath = await mkdtemp(join(tmpdir(), 'rattlebell-kit-publisher-'));
-
-  try
-  {
-    return await copyArchivesIntoRelease({ effects: effects, release: release, workFolderPath: workFolderPath });
-  }
-  finally
-  {
-    await rm(workFolderPath, { recursive: true, force: true });
-  }
 };
 
 const buildTooLargeReport = (release: ProofKitRelease): RunReport =>
