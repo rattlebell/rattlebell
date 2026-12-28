@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { rangeTexts, versionTexts } from './manifest.fixtures.ts';
 import {
   buildExactRange,
   compareVersions,
@@ -18,12 +19,12 @@ import {
 
 describe('versionSchema', () =>
 {
-  it.each(['1.2.3', '0.0.1', '1.0.0-rc.1'])('accepts %s', (text) =>
+  it.each(versionTexts.accepted)('accepts %s', (text) =>
   {
     expect(versionSchema.safeParse(text).success).toBe(true);
   });
 
-  it.each(['v1.2.3', '1.2', '=1.2.3', ' 1.2.3', '1.2.3 ', '^1.2.3', '1.0.0+build.5', ''])('refuses %j', (text) =>
+  it.each(versionTexts.refused)('refuses %j', (text) =>
   {
     expect(versionSchema.safeParse(text).success).toBe(false);
   });
@@ -31,12 +32,12 @@ describe('versionSchema', () =>
 
 describe('rangeSchema', () =>
 {
-  it.each(['^1.2.3', '~1.2', '>=1.0.0 <2.0.0', '1.x', '*', '1.2.3'])('accepts %s', (text) =>
+  it.each(rangeTexts.accepted)('accepts %s', (text) =>
   {
     expect(rangeSchema.safeParse(text).success).toBe(true);
   });
 
-  it.each(['', 'latest', '../foo', 'git+https://example.com/x.git'])('refuses %j', (text) =>
+  it.each(rangeTexts.refused)('refuses %j', (text) =>
   {
     expect(rangeSchema.safeParse(text).success).toBe(false);
   });

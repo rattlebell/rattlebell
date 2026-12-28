@@ -114,6 +114,18 @@ A case is an entry in `src/cargo-rattle/sample-runs.fixtures.ts`: the packages i
 RATTLE_RELEASE_PATH=<folder> RATTLE_RECORD_OUTPUT=1 pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle/conformance.spec.ts --testNamePattern '<title of the case>$'
 ```
 
+## Changing the manifest
+
+`packages/contract/schema/rattlebell.json` is the JSON Schema of `rattlebell.json`, generated from `projectManifestSchema` in `packages/contract/src/manifest.ts`. `manifest-json-schema.spec.ts` fails when the file is stale. Renew it and commit it:
+
+```sh
+pnpm --filter @rattlebell/contract exec vitest run src/manifest-json-schema.spec.ts --update
+```
+
+The description of a key stands word for word in the section of its top-level key in `docs/manifest.md`, and a spec of the docs holds the two together, so change both.
+
+[The docs](docs/manifest.md#completion-in-an-editor) point editors at the file on `main`. So a change reaches them with the merge, before a release of `bell` knows it, and the file keeps its path, which stands in the settings of the people who use it.
+
 ## Changing the platform checker
 
 `apps/checker/recipe.json` holds the recipe, a fingerprint of what the checker hands to `cargo-rattle` and of the names of its isolation cases in `apps/checker/isolation`. No code stores a result under its recipe yet. The recipe is there so that an accepted result can be reused later, as long as the recipe it was made under still stands, so a change that matters to a result has to change it. Two checks hold that:

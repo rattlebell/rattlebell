@@ -13,7 +13,7 @@ const FLAT_CRATE_NAME_PATTERN = '[a-z][a-z0-9]*(?:_[a-z0-9]+)*';
 const SCOPE_SEPARATOR = '__';
 
 const flatCrateNameExpression = new RegExp(`^${FLAT_CRATE_NAME_PATTERN}$`, 'u');
-const packageNameExpression = new RegExp(
+const packageNameGrammarExpression = new RegExp(
   `^(?:${FLAT_CRATE_NAME_PATTERN}${SCOPE_SEPARATOR})?${SEGMENTS_PATTERN}$`,
   'u',
 );
@@ -23,6 +23,15 @@ const leadingDigitExpression = /^[0-9]/u;
 const rattleKeywordCrateNames = ['crate', 'self', 'super', 'extern'];
 // The library crates of every Rattle build; a package of one of these names could never be linked beside them.
 const rattleLibraryCrateNames = ['core', 'os', 'access', 'heap', 'global', 'alloc', 'std', 'arena', 'bump'];
+const reservedCrateNamePattern = [...rattleKeywordCrateNames, ...rattleLibraryCrateNames].join('|');
+
+const LOCAL_NAME_LENGTH_PATTERN = `(?=.{1,${PACKAGE_LOCAL_NAME_MAX_LENGTH}}$)`;
+const scopedPackageNamePattern =
+  `(?=.{1,${SCOPE_MAX_LENGTH}}${SCOPE_SEPARATOR})${FLAT_CRATE_NAME_PATTERN}${SCOPE_SEPARATOR}${LOCAL_NAME_LENGTH_PATTERN}${SEGMENTS_PATTERN}`;
+const flatPackageNamePattern =
+  `(?!(?:${reservedCrateNamePattern})$)${LOCAL_NAME_LENGTH_PATTERN}${FLAT_CRATE_NAME_PATTERN}`;
+// The whole rule of a package name in one expression, so the JSON Schema of the manifest carries it to an editor.
+const packageNameExpression = new RegExp(`^(?:${scopedPackageNamePattern}|${flatPackageNamePattern})$`, 'u');
 
 type PackageNameFault = 'upper-case' | 'grammar' | 'leading-digit' | 'too-long' | 'reserved';
 
@@ -78,41 +87,28 @@ export const scriptNameSchema = z.string()
 
 export type ScriptName = z.infer<typeof scriptNameSchema>;
 
-const findPackageNameFault = (text: string): PackageNameFault | null =>
+// Only for a text packageNameSchema refused: it names the fault and decides nothing.
+const findPackageNameFault = (refusedText: string): PackageNameFault =>
 {
-  if (text !== text.toLowerCase())
+  if (refusedText !== refusedText.toLowerCase())
   {
     return 'upper-case';
   }
 
-  if (!packageNameExpression.test(text))
+  if (!packageNameGrammarExpression.test(refusedText))
   {
     return 'grammar';
   }
 
-  const { scope, local } = splitPackageScope(text);
+  const { scope, local } = splitPackageScope(refusedText);
 
-  if (local.length > PACKAGE_LOCAL_NAME_MAX_LENGTH)
+  // A scoped name of the right grammar is refused for a length alone.
+  if (scope !== null || local.length > PACKAGE_LOCAL_NAME_MAX_LENGTH)
   {
     return 'too-long';
   }
 
-  if (scope !== null)
-  {
-    return scope.length > SCOPE_MAX_LENGTH ? 'too-long' : null;
-  }
-
-  if (leadingDigitExpression.test(local))
-  {
-    return 'leading-digit';
-  }
-
-  if (rattleKeywordCrateNames.includes(local) || rattleLibraryCrateNames.includes(local))
-  {
-    return 'reserved';
-  }
-
-  return null;
+  return leadingDigitExpression.test(local) ? 'leading-digit' : 'reserved';
 };
 
 const buildPackageNameError = (text: string, fault: PackageNameFault): BellError =>
@@ -136,7 +132,7 @@ export type LibraryCrateName = z.infer<typeof libraryCrateNameSchema>;
 
 // The name of the crate: a flat name, or scope__name for the package shown as @scope/name.
 export const packageNameSchema = z.string()
-  .refine((text) => findPackageNameFault(text) === null, 'not a package name')
+  .regex(packageNameExpression, 'not a package name')
   .brand<'PackageName'>();
 
 export type PackageName = z.infer<typeof packageNameSchema>;
@@ -194,15 +190,14 @@ export const findFreeCrateName = (base: string, takenNames: ReadonlySet<string>)
 
 export const parsePackageName = (text: string): BellResult<PackageName> =>
 {
-  const fault = findPackageNameFault(text);
+  const name = packageNameSchema.safeParse(text);
 
-  if (fault !== null)
+  if (!name.success)
   {
-    return { success: false, error: buildPackageNameError(text, fault) };
+    return { success: false, error: buildPackageNameError(text, findPackageNameFault(text)) };
   }
 
-  // The fault check above is the refinement of the schema, so this parse only brands.
-  return { success: true, value: packageNameSchema.parse(text) };
+  return { success: true, value: name.data };
 };
 
 // Takes @scope/name as well as the name of the crate.

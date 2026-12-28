@@ -16,6 +16,9 @@ export const WEB_CLAIM_PATH = '/account/claim';
 // The verification URL of a device login is the public origin, this path, and the user code parameter.
 export const WEB_DEVICE_PATH = '/device';
 
+// The JSON Schema of rattlebell.json, the file schema/rattlebell.json of this package.
+export const WEB_MANIFEST_SCHEMA_PATH = '/schema/rattlebell.json';
+
 export const WEB_ERROR_QUERY_PARAMETER = 'error';
 
 export const WEB_USER_CODE_QUERY_PARAMETER = 'code';
