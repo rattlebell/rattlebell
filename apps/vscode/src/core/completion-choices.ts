@@ -9,9 +9,10 @@ import { setManifestDependencies } from '@rattlebell/contract/manifest';
 import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import {
   anyVersionRange,
-  buildCaretRange,
   buildExactRange,
+  buildOperatorRange,
   isVersionSatisfying,
+  RANGE_OPERATORS,
   sortVersionsNewestFirst,
 } from '@rattlebell/contract/versions';
 import { orderCandidates } from '@rattlebell/resolver/range-judgment';
@@ -90,8 +91,6 @@ const buildOfferingRoot = (params: {
   }
 };
 
-const typedOperatorExpression = /^(?:\^|~|>=)/u;
-
 const formatOfferedRange = (cursor: ManifestCursorRange, version: Version): string =>
 {
   if (cursor.list === 'failedProofDependencies')
@@ -99,9 +98,9 @@ const formatOfferedRange = (cursor: ManifestCursorRange, version: Version): stri
     return version;
   }
 
-  const operator = typedOperatorExpression.exec(cursor.typedText)?.[0];
+  const typedOperator = RANGE_OPERATORS.find((operator) => cursor.typedText.startsWith(operator));
 
-  return operator === undefined ? buildCaretRange(version) : `${operator}${version}`;
+  return buildOperatorRange(typedOperator ?? '^', version);
 };
 
 const putPrereleasesLast = (versions: PackageVersion[]): PackageVersion[] =>
