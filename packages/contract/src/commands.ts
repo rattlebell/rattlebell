@@ -515,7 +515,7 @@ export const commandCatalogue = {
         type: 'string',
         default: null,
         valueName: 'program',
-        description: 'Run the tests in this program of the project alone, by the name of its folder below bins/.',
+        description: 'Run the tests in this program of the project alone, by the name bell run --bin knows it by.',
       },
       'test': {
         type: 'string',

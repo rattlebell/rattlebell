@@ -13,6 +13,9 @@ import { loadBindMounts, runDockerContainer } from './docker/client.ts';
 import { findIllegalInstructionError } from './docker/faults.ts';
 import { isolatedDockerReach } from './docker/run.ts';
 
+// The first compiler the proof system runs tests with.
+export { cargoRattleFirstTestingVersion as firstTestingCompilerVersion } from '@rattlebell/proof-system/cargo-rattle';
+
 const FOLDER_DIGEST_LENGTH = 12;
 
 // One container at a time works on each work folder, and a run removes the one a killed run left.

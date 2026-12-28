@@ -22,7 +22,7 @@ import type {
 } from '@rattlebell/proof-system/proof-system';
 
 import type { CommandContext, CommandEvent } from '../command.ts';
-import type { CompilerStore } from '../lib/compiler-store.ts';
+import type { CompilerStore, LockedRelease } from '../lib/compiler-store.ts';
 
 import { packageNameSchema, programNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
@@ -35,6 +35,7 @@ import {
   specBuildBytes,
   specLockedMacBuild,
   specLockedRelease,
+  specLockedTestingRelease,
   specMacBuildBytes,
   specProofKitBytes,
 } from './compiler-release.ts';
@@ -196,21 +197,27 @@ export const buildSpecProgram = (run: BuildRun, content: string): Promise<BellRe
   return buildSpecPrograms(run, { app: content });
 };
 
-const addSpecToolchains = async (compilers: CompilerStore): Promise<void> =>
+const addSpecRelease = async (compilers: CompilerStore, release: LockedRelease): Promise<void> =>
 {
   const build = await compilers.addBuild({
-    key: toLockedBuild(specLockedRelease),
+    key: toLockedBuild(release),
     archive: Readable.from([specBuildBytes]),
     expectedSizeBytes: specBuildBytes.length,
   });
   getSpecValue(build);
 
   const proofKit = await compilers.addProofKit({
-    key: specLockedRelease,
+    key: release,
     archive: Readable.from([specProofKitBytes]),
     expectedSizeBytes: specProofKitBytes.length,
   });
   getSpecValue(proofKit);
+};
+
+const addSpecToolchains = async (compilers: CompilerStore): Promise<void> =>
+{
+  await addSpecRelease(compilers, specLockedRelease);
+  await addSpecRelease(compilers, specLockedTestingRelease);
 
   const macBuild = await compilers.addBuild({
     key: specLockedMacBuild,
@@ -249,8 +256,8 @@ export const setUpSpecCompilerProject = async (params: {
   env?: Record<string, string>;
   // Left out, a read of stdin fails.
   loadStdin?: CommandContext['loadStdin'];
-  // For a spec whose store lacks the toolchains; left out, the store holds specLockedRelease and specLockedMacBuild, and
-  // no request may go out.
+  // For a spec whose store lacks the toolchains; left out, the store holds specLockedRelease, specLockedMacBuild, and
+  // specLockedTestingRelease, and no request may go out.
   fetch?: typeof fetch;
 }): Promise<SpecCompilerProject> =>
 {
