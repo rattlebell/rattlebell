@@ -6,10 +6,12 @@ import type { BellError } from '@rattlebell/contract/errors';
 import type { CompilerCommandText } from '../host.ts';
 
 import {
+  buildMissingImageError,
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
   findIllegalInstructionError,
-  imageProbeOutcomeToError,
+  imageProbeOutcomeToPresence,
+  imagePullOutcomeToError,
   isExecFormatErrorLine,
   isForcedClientExitLine,
 } from './faults.ts';
@@ -73,32 +75,94 @@ describe('dockerProbeOutcomeToError', () =>
   });
 });
 
-describe('imageProbeOutcomeToError', () =>
+describe('buildMissingImageError', () =>
 {
   it('sends a person without the image to the build that downloads it, then to the whole call', () =>
   {
-    expect(imageProbeOutcomeToError({
-      outcome: { kind: 'exited', exitCode: 1 },
-      commandText: 'bell run --release serve',
-      platform: 'darwin',
-    })).toEqual({
+    expect(buildMissingImageError('bell run --release serve')).toEqual({
       code: 'docker-run-failed',
       message:
         'The Docker image the Rattle compiler runs in is not on this machine, and `bell run --release serve` downloads nothing.',
       fix: 'Run `bell build`, which downloads the image, then run `bell run --release serve` again.',
     });
   });
+});
+
+describe('imageProbeOutcomeToPresence', () =>
+{
+  it.each([{ exitCode: 0, isPresent: true }, { exitCode: 1, isPresent: false }])(
+    'answers $isPresent for the exit code $exitCode',
+    ({ exitCode, isPresent }) =>
+    {
+      expect(imageProbeOutcomeToPresence({
+        outcome: { kind: 'exited', exitCode: exitCode },
+        commandText: 'bell run serve',
+        platform: 'darwin',
+      })).toEqual({ success: true, value: isPresent });
+    },
+  );
 
   it('says nothing of the image where Docker gave no answer', () =>
   {
-    expect(imageProbeOutcomeToError({
+    expect(imageProbeOutcomeToPresence({
       outcome: { kind: 'timed-out', exitCode: null },
       commandText: 'bell run serve',
       platform: 'darwin',
     })).toMatchObject({
-      code: 'docker-not-running',
-      message: '`docker image inspect` was stopped by its timeout',
+      success: false,
+      error: {
+        code: 'docker-not-running',
+        message: '`docker image inspect` was stopped by its timeout',
+      },
     });
+  });
+});
+
+describe('imagePullOutcomeToError', () =>
+{
+  it('returns null when docker pull exits with 0, whatever it wrote', () =>
+  {
+    expect(imagePullOutcomeToError({
+      outcome: { kind: 'exited', exitCode: 0 },
+      errorLines: ['a warning'],
+      commandText: 'bell fetch',
+      platform: 'linux',
+    })).toBeNull();
+  });
+
+  it.each([
+    {
+      title: 'with the words of Docker',
+      errorLines: ['', ' no route to host '],
+      end: ' Docker says: no route to host',
+    },
+    { title: 'alone where Docker wrote none', errorLines: [], end: '' },
+  ])('names the failed download $title', ({ errorLines, end }) =>
+  {
+    expect(imagePullOutcomeToError({
+      outcome: { kind: 'exited', exitCode: 1 },
+      errorLines: errorLines,
+      commandText: 'bell fetch',
+      platform: 'linux',
+    })).toEqual({
+      code: 'docker-run-failed',
+      message:
+        `Docker could not download the image the Rattle compiler runs in: \`docker pull\` exited with the code 1.${end}`,
+      fix:
+        'Mend what Docker names, such as the network, a proxy Docker does not know, or a full disk, then run `bell fetch` again.',
+    });
+  });
+
+  it('answers docker-not-found where no docker is on the PATH', () =>
+  {
+    expect(
+      imagePullOutcomeToError({
+        outcome: { kind: 'not-started', errorCode: 'ENOENT' },
+        errorLines: [],
+        commandText: 'bell fetch',
+        platform: 'linux',
+      })?.code,
+    ).toBe('docker-not-found');
   });
 });
 

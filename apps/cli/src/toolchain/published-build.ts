@@ -20,16 +20,18 @@ import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { ReadyProgram } from '../resolve/published-program.ts';
 import type { CompilerCommandText, CompilerRouteNative } from './host.ts';
 
+import { toLockedBuild } from '../lib/compiler-store.ts';
 import { loadFolderPrograms } from '../lib/crate-manifests.ts';
 import { attemptFileSystemCall } from '../lib/file-system.ts';
-import { downloadMissingTarballs } from '../lib/package-downloads.ts';
+import { TOOLCHAIN_LIST_TEXT } from '../lib/offline.ts';
+import { downloadMissingTarballs, findMissingTarballTexts } from '../lib/package-downloads.ts';
 import { loadInstalledManifest } from '../lib/project.ts';
 import { runInNewWorkFolder } from '../lib/work-folder.ts';
 import { formatResolvedPackage } from '../resolve/published-package.ts';
 import { hasServedFileOfEach } from '../resolve/published-program.ts';
 import { buildPrograms } from './project-build.ts';
 import { openCompilerRun } from './project-run.ts';
-import { installBuildToolchain } from './project-toolchain.ts';
+import { findMissingArchiveTexts, installBuildToolchain } from './project-toolchain.ts';
 
 // What a build needs of the machine and of the registry, settled before anything is downloaded.
 export type PreparedBuild = {
@@ -229,18 +231,39 @@ const addNamedPrograms = (
   });
 };
 
+const getRootVersion = (resolved: ResolvedPackage): LockedRegistryVersion =>
+{
+  return { name: resolved.name, version: resolved.version.version, integrity: resolved.version.integrity };
+};
+
+const listSourceVersions = (resolved: ResolvedPackage): LockedRegistryVersion[] =>
+{
+  return [getRootVersion(resolved), ...resolved.dependencies];
+};
+
+// What an error calls each piece of the build this machine lacks, for a run that downloads none.
+export const findMissingBuildTexts = async (params: {
+  context: Pick<CommandContext, 'store' | 'compilers'>;
+  resolved: ResolvedPackage;
+  // null where the list of the toolchains, which says which one builds, is not stored either.
+  toolchain: LockedCompilerToolchain | null;
+}): Promise<string[]> =>
+{
+  const tarballTexts = await findMissingTarballTexts(params.context.store, listSourceVersions(params.resolved));
+  const toolchainTexts = params.toolchain === null
+    ? [TOOLCHAIN_LIST_TEXT]
+    : await findMissingArchiveTexts(params.context.compilers, toLockedBuild(params.toolchain));
+
+  return [...tarballTexts, ...toolchainTexts];
+};
+
 // Builds from the source of the registry alone, and reads and writes no folder of the user. Every tarball is verified
 // before the compiler reads one.
 export const buildPublishedPrograms = async (params: PublishedBuildParams): Promise<BellResult<ReadyProgram[]>> =>
 {
-  const root: LockedRegistryVersion = {
-    name: params.resolved.name,
-    version: params.resolved.version.version,
-    integrity: params.resolved.version.integrity,
-  };
   const downloaded = await downloadMissingTarballs({
     context: params.context,
-    versions: [root, ...params.resolved.dependencies],
+    versions: listSourceVersions(params.resolved),
   });
 
   if (!downloaded.success)
@@ -248,7 +271,7 @@ export const buildPublishedPrograms = async (params: PublishedBuildParams): Prom
     return downloaded;
   }
 
-  const project = await loadPublishedProject(params, root);
+  const project = await loadPublishedProject(params, getRootVersion(params.resolved));
 
   if (!project.success)
   {

@@ -166,7 +166,7 @@ export const formatLockfileState = (lockfileChanged: boolean): string =>
   return lockfileChanged ? 'written' : 'unchanged';
 };
 
-const buildPackagesRow = (result: InstallResult): StatusRow =>
+export const buildPackagesRow = (result: Pick<InstallResult, 'packages' | 'downloaded'>): StatusRow =>
 {
   const lockedPackages = listPackageEntries(result.packages);
   const pathCount = lockedPackages.filter(isPathPackage).length;

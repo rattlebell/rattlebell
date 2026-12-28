@@ -1,5 +1,5 @@
 import type { ServedProgram } from '@rattlebell/contract/checks';
-import type { BellResult } from '@rattlebell/contract/errors';
+import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName, ProgramName } from '@rattlebell/contract/names';
 import type { Version } from '@rattlebell/contract/versions';
 
@@ -18,6 +18,7 @@ import type { CompilerCommandText } from '../toolchain/host.ts';
 import type { PreparedBuild } from '../toolchain/published-build.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
+import { findNotStoredError, nameEachMissingDocument } from '../lib/offline.ts';
 import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
 import { toOneLine } from '../resolve/foreign-text.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
@@ -25,7 +26,7 @@ import { findProgramSupply, hasServedFileOfEach } from '../resolve/published-pro
 import { buildMacToolchainNotListedError, findMacBuildToolchain } from '../resolve/toolchain-lock.ts';
 import { formatRefusedVersion } from '../resolve/version-refusals.ts';
 import { findProgramMachine, pythonToMacRoute } from '../toolchain/host.ts';
-import { buildPublishedPrograms } from '../toolchain/published-build.ts';
+import { buildPublishedPrograms, findMissingBuildTexts } from '../toolchain/published-build.ts';
 import { buildRunToolchainLoader } from './toolchain-entry.ts';
 import { confirmStep, isYesAnswer } from './unconfirmed-step.ts';
 
@@ -54,12 +55,15 @@ export const loadPublishedPackage = async (params: {
     progress: null,
   });
 
-  const resolved = await resolvePublishedPackage({
-    name: params.name,
-    version: params.version,
-    otherVersionFix: params.otherVersionFix,
-    loadDocument: params.loadDocument,
-    now: params.context.now(),
+  const resolved = await nameEachMissingDocument(params.loadDocument, (loadDocument) =>
+  {
+    return resolvePublishedPackage({
+      name: params.name,
+      version: params.version,
+      otherVersionFix: params.otherVersionFix,
+      loadDocument: loadDocument,
+      now: params.context.now(),
+    });
   });
 
   if (!resolved.success)
@@ -269,13 +273,18 @@ const confirmVersion = async (params: VersionToConfirm): Promise<BellResult<null
   return confirmed;
 };
 
+const formatProgramText = (resolved: ResolvedPackage, program: ServedProgram): string =>
+{
+  return `${program.name} of ${formatResolvedPackage(resolved)}`;
+};
+
 const downloadProgram = async (params: {
   context: CommandContext;
   resolved: ResolvedPackage;
   program: ServedProgram;
 }): Promise<BellResult<string>> =>
 {
-  const programText = `${params.program.name} of ${formatResolvedPackage(params.resolved)}`;
+  const programText = formatProgramText(params.resolved, params.program);
 
   params.context.report({
     kind: 'activity',
@@ -334,6 +343,56 @@ const loadProvedProgram = async (params: {
   };
 };
 
+// null in a run that may download, and in one offline that holds every program and every piece of the build.
+const findOfflineFault = async (params: {
+  context: CommandContext;
+  resolved: ResolvedPackage;
+  servedPrograms: ServedProgram[];
+  // null where nothing is built from the source.
+  prepared: BellResult<PreparedBuild> | null;
+}): Promise<BellError | null> =>
+{
+  if (params.context.offline === null)
+  {
+    return null;
+  }
+
+  // What no download mends comes first. The one thing prepareBuild takes from the store is the list of the toolchains,
+  // which the error below names beside everything else.
+  if (params.prepared?.success === false && params.prepared.error.code !== 'not-stored')
+  {
+    return params.prepared.error;
+  }
+
+  const programTexts = await collectEachResult(params.servedPrograms, async (program): Promise<BellResult<string[]>> =>
+  {
+    const stored = await params.context.programs.loadProgram(program);
+
+    if (!stored.success)
+    {
+      return stored;
+    }
+
+    return {
+      success: true,
+      value: stored.value === null ? [`the program ${formatProgramText(params.resolved, program)}`] : [],
+    };
+  });
+
+  if (!programTexts.success)
+  {
+    return programTexts.error;
+  }
+
+  const buildTexts = params.prepared === null ? [] : await findMissingBuildTexts({
+    context: params.context,
+    resolved: params.resolved,
+    toolchain: params.prepared.success ? params.prepared.value.toolchain : null,
+  });
+
+  return findNotStoredError([...programTexts.value.flat(), ...buildTexts]);
+};
+
 // Brings the programs into the store of this machine, in no order. What can refuse them without a download of a file
 // does so before the question, and no byte of a program or of its source comes before the answer.
 export const bringPublishedPrograms = async (params: {
@@ -378,6 +437,19 @@ export const bringPublishedPrograms = async (params: {
       commandText: params.commandText,
     });
 
+  const servedPrograms = supplies.value.flatMap((supply) => supply.kind === 'proved' ? [supply.program] : []);
+  const offlineFault = await findOfflineFault({
+    context: params.context,
+    resolved: resolved,
+    servedPrograms: servedPrograms,
+    prepared: prepared,
+  });
+
+  if (offlineFault !== null)
+  {
+    return { success: false, error: offlineFault };
+  }
+
   if (prepared !== null && !prepared.success)
   {
     return prepared;
@@ -397,7 +469,6 @@ export const bringPublishedPrograms = async (params: {
     return confirmed;
   }
 
-  const servedPrograms = supplies.value.flatMap((supply) => supply.kind === 'proved' ? [supply.program] : []);
   const provedPrograms = await collectEachResult(servedPrograms, (program) =>
   {
     return loadProvedProgram({ context: params.context, resolved: resolved, program: program });

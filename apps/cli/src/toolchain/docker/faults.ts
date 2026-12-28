@@ -12,7 +12,7 @@ const AMD64_EMULATION_COMMAND = 'docker run --privileged --rm tonistiigi/binfmt 
 
 export const buildDockerUnavailableError = (params: {
   outcome: ChildProcessOutcome;
-  dockerCommandText: 'docker version' | 'docker image inspect' | 'docker run';
+  dockerCommandText: 'docker version' | 'docker image inspect' | 'docker pull' | 'docker run';
   commandText: CompilerCommandText;
   platform: string;
 }): BellError =>
@@ -53,9 +53,37 @@ export const dockerProbeOutcomeToError = (params: {
   return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker version' });
 };
 
-// Of a look at the image right after the engine answered, so an exit code other than 0 says that the image is not there.
-export const imageProbeOutcomeToError = (params: {
+// Whether the image is on the machine, by a look right after the engine answered: an exit code other than 0 says that it
+// is not.
+export const imageProbeOutcomeToPresence = (params: {
   outcome: ChildProcessOutcome;
+  commandText: CompilerCommandText;
+  platform: string;
+}): BellResult<boolean> =>
+{
+  return params.outcome.kind === 'exited'
+    ? { success: true, value: hasSucceeded(params.outcome) }
+    : { success: false, error: buildDockerUnavailableError({ ...params, dockerCommandText: 'docker image inspect' }) };
+};
+
+// What an error calls the image.
+export const COMPILER_IMAGE_TEXT = 'the Docker image the Rattle compiler runs in';
+
+// For a command that downloads nothing.
+export const buildMissingImageError = (commandText: CompilerCommandText): BellError =>
+{
+  return {
+    code: 'docker-run-failed',
+    message:
+      `The Docker image the Rattle compiler runs in is not on this machine, and \`${commandText}\` downloads nothing.`,
+    fix: `Run \`bell build\`, which downloads the image, then run \`${commandText}\` again.`,
+  };
+};
+
+export const imagePullOutcomeToError = (params: {
+  outcome: ChildProcessOutcome;
+  // What the docker client wrote on stderr.
+  errorLines: string[];
   commandText: CompilerCommandText;
   platform: string;
 }): BellError | null =>
@@ -65,16 +93,21 @@ export const imageProbeOutcomeToError = (params: {
     return null;
   }
 
-  if (params.outcome.kind !== 'exited')
+  if (params.outcome.kind === 'not-started')
   {
-    return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker image inspect' });
+    return buildDockerUnavailableError({ ...params, dockerCommandText: 'docker pull' });
   }
+
+  const causeText = params.errorLines.map((line) => line.trim()).filter((line) => line !== '').join(' ');
+  const endText = `Docker could not download the image the Rattle compiler runs in: \`docker pull\` ${
+    formatChildProcessOutcome(params.outcome)
+  }.`;
 
   return {
     code: 'docker-run-failed',
-    message:
-      `The Docker image the Rattle compiler runs in is not on this machine, and \`${params.commandText}\` downloads nothing.`,
-    fix: `Run \`bell build\`, which downloads the image, then run \`${params.commandText}\` again.`,
+    message: causeText === '' ? endText : `${endText} Docker says: ${causeText}`,
+    fix:
+      `Mend what Docker names, such as the network, a proxy Docker does not know, or a full disk, then run \`${params.commandText}\` again.`,
   };
 };
 

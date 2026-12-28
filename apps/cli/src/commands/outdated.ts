@@ -25,6 +25,7 @@ import type {
 } from '../resolve/version-refusals.ts';
 
 import { findRegistryVersion } from '../lib/locked-packages.ts';
+import { nameEachMissingDocument } from '../lib/offline.ts';
 import { loadInstalledProjectFiles } from '../lib/project-files.ts';
 import { loadLocalPackages } from '../lib/project.ts';
 import { buildNext, buildStatus } from '../output/blocks.ts';
@@ -270,19 +271,23 @@ export const outdatedCommand: Command<'outdated', OutdatedResult> = {
       return plan;
     }
 
-    const found = await Promise.all([...released.value].map((name) =>
+    const collected = await nameEachMissingDocument(loadDocument, async (loadReleasedDocument) =>
     {
-      return findOutdatedPackage({
-        name: name,
-        manifest: project.manifest,
-        locked: lockfile,
-        planned: plan.value.lockfile,
-        passedOver: plan.value.passedOver,
-        loadDocument: loadDocument,
-        now: now,
-      });
-    }));
-    const collected = collectResults(found);
+      const found = await Promise.all([...released.value].map((name) =>
+      {
+        return findOutdatedPackage({
+          name: name,
+          manifest: project.manifest,
+          locked: lockfile,
+          planned: plan.value.lockfile,
+          passedOver: plan.value.passedOver,
+          loadDocument: loadReleasedDocument,
+          now: now,
+        });
+      }));
+
+      return collectResults(found);
+    });
 
     if (!collected.success)
     {

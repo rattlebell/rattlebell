@@ -10,6 +10,7 @@ import type { LockedCompilerToolchain } from '@rattlebell/contract/lockfile';
 
 import type { AskPerson, CommandContext, CommandEvent } from '../command.ts';
 import type { CompilerStore } from '../lib/compiler-store.ts';
+import type { OfflineRun } from '../lib/offline.ts';
 import type { UnprovedLockedVersions } from '../resolve/locked-versions.ts';
 import type { ToolchainInstallResult } from './toolchain.ts';
 
@@ -45,6 +46,7 @@ import {
   specProofKitBytes,
 } from '../testing/compiler-release.ts';
 import { drawSpecResult } from '../testing/drawn-output.ts';
+import { specOfflineRun } from '../testing/offline-run.ts';
 import { buildSpecCrateManifest, buildSpecRegistryEntry } from '../testing/project-crates.ts';
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
 import { toolchainInstallCommand, toolchainLsCommand } from './toolchain.ts';
@@ -227,6 +229,7 @@ const runInstall = (world: SpecWorld, params: {
   frozen?: boolean | null;
   env?: Record<string, string>;
   askPerson?: AskPerson;
+  offline?: OfflineRun;
 } = {}): Promise<BellResult<ToolchainInstallResult>> =>
 {
   return toolchainInstallCommand.run(
@@ -238,7 +241,11 @@ const runInstall = (world: SpecWorld, params: {
       },
       positionals: params.positionals ?? [],
     },
-    { ...buildSpecContext(world, params.env), askPerson: params.askPerson ?? null },
+    {
+      ...buildSpecContext(world, params.env),
+      askPerson: params.askPerson ?? null,
+      offline: params.offline ?? null,
+    },
   );
 };
 
@@ -896,6 +903,59 @@ The next \`bell install\` moves them to versions proved with it and fails where 
       'The project changed while the command ran: rattlebell.lock locks another toolchain. The toolchain to lock may differ now, so the command wrote neither rattlebell.json nor rattlebell.lock.',
     );
     expect(await readProjectFile(world, LOCKFILE_FILE_NAME)).toMatchObject({ toolchain: OLDER_LOCKED });
+  });
+});
+
+describe('toolchainInstallCommand offline', () =>
+{
+  it.each([
+    {
+      title: 'the toolchain alone',
+      isProofKitWanted: false,
+      text: `does not hold the toolchain of ${NEWEST_TEXT}.`,
+    },
+    {
+      title: 'both parts with --proof-kit',
+      isProofKitWanted: true,
+      text: `does not hold the toolchain of ${NEWEST_TEXT} and the proof kit of ${NEWEST_TEXT}.`,
+    },
+  ])('names $title before the question on a change of the pin, and changes nothing', async (testCase) =>
+  {
+    const world = await setUpProject({ pin: OLDER_PIN, locked: OLDER_LOCKED });
+    vi.mocked(listUnprovedLockedVersions).mockReturnValue(GEOMETRY_UNPROVED);
+    const before = await readProjectTexts(world);
+    const person = buildSpecPerson('y');
+
+    const error = getSpecError(
+      await runInstall(world, {
+        positionals: [SPEC_PIN],
+        isProofKitWanted: testCase.isProofKitWanted,
+        askPerson: person.askPerson,
+        offline: specOfflineRun,
+      }),
+    );
+
+    expect(error.code).toBe('not-stored');
+    expect(error.message).toContain(testCase.text);
+    expect(person.questions).toEqual([]);
+    expect(listRequestPaths()).toEqual([LIST_PATH]);
+    expect(await readProjectTexts(world)).toEqual(before);
+  });
+
+  it('names what a frozen install lacks, and takes it from the store once it is there', async () =>
+  {
+    const world = await setUpProject({ pin: OLDER_PIN, locked: OLDER_LOCKED });
+    const offlineParams = { frozen: true, isProofKitWanted: true, offline: specOfflineRun };
+
+    expect(getSpecError(await runInstall(world, offlineParams)).code).toBe('not-stored');
+    expect(listRequestPaths()).toEqual([]);
+
+    getSpecValue(await runInstall(world, { frozen: true, isProofKitWanted: true }));
+
+    expect(getSpecValue(await runInstall(world, offlineParams))).toMatchObject({
+      installed: false,
+      proofKit: { installed: false },
+    });
   });
 });
 

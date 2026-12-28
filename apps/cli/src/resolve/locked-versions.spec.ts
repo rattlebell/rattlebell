@@ -25,7 +25,7 @@ import {
   specCompiler,
   specOtherCompiler,
 } from '../testing/package-documents.ts';
-import { buildLockedVersionReport, listUnprovedLockedVersions } from './locked-versions.ts';
+import { buildLockedVersionReport, listUnansweredPackages, listUnprovedLockedVersions } from './locked-versions.ts';
 
 const yank: VersionYank = {
   message: 'Corrupts the cache on Windows; use 1.2.1.',
@@ -108,6 +108,27 @@ describe('listUnprovedLockedVersions', () =>
       ],
       unchecked: [{ name: toSpecName('csv'), error: notFound }],
     });
+  });
+});
+
+describe('listUnansweredPackages', () =>
+{
+  it('lists each package whose document did not load, but none the root waives', () =>
+  {
+    const unanswered = listUnansweredPackages({
+      root: buildSpecManifest({ json: '^1.0.0' }, { unsafeDependencies: { yaml: '^0.3.0' } }),
+      locked: [
+        buildAnsweredVersion('csv', '3.0.0', notFound),
+        buildAnsweredVersion('json', '1.2.0', specJsonDocument),
+        buildAnsweredVersion('toml', '2.0.0', registryFailed),
+        buildAnsweredVersion('yaml', '0.3.0', registryFailed),
+      ],
+    });
+
+    expect(unanswered).toEqual([
+      { name: 'csv', error: notFound },
+      { name: 'toml', error: registryFailed },
+    ]);
   });
 });
 

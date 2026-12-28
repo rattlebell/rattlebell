@@ -16,7 +16,8 @@ import { loadRealPath } from '../../lib/file-system.ts';
 import {
   dockerProbeOutcomeToError,
   dockerRunOutcomeToEnd,
-  imageProbeOutcomeToError,
+  imageProbeOutcomeToPresence,
+  imagePullOutcomeToError,
   isExecFormatErrorLine,
   isForcedClientExitLine,
 } from './faults.ts';
@@ -64,11 +65,39 @@ export const findDockerFault = async (params: DockerProbe): Promise<BellError | 
   });
 };
 
-// Null when the image is on the machine. It asks an engine that answered findDockerFault before.
-export const findMissingImageFault = async (params: DockerProbe & { image: string; }): Promise<BellError | null> =>
+// Whether the image is on the machine. It asks an engine that answered findDockerFault before.
+export const hasDockerImage = async (params: DockerProbe & { image: string; }): Promise<BellResult<boolean>> =>
 {
-  return imageProbeOutcomeToError({
+  return imageProbeOutcomeToPresence({
     outcome: await probeDocker(params, ['image', 'inspect', '--format', '{{.Id}}', params.image]),
+    commandText: params.commandText,
+    platform: params.platform,
+  });
+};
+
+// Null once the image is on the machine. It has no timeout, since only the network says how long the download takes.
+export const pullDockerImage = async (
+  params: Omit<DockerProbe, 'timeoutMs'> & { image: string; },
+): Promise<BellError | null> =>
+{
+  const errorLines: string[] = [];
+  const outcome = await runChildProcess({
+    command: ['docker', 'pull', '--platform', 'linux/amd64', params.image],
+    folderPath: params.folderPath,
+    env: params.env,
+    onLine: (stream, line) =>
+    {
+      if (stream === 'stderr')
+      {
+        errorLines.push(line);
+      }
+    },
+    timeout: null,
+  });
+
+  return imagePullOutcomeToError({
+    outcome: outcome,
+    errorLines: errorLines,
     commandText: params.commandText,
     platform: params.platform,
   });
