@@ -20,6 +20,7 @@ import { loginCommand } from './login.ts';
 import { logoutCommand } from './logout.ts';
 import { lsGlobalCommand } from './ls-global.ts';
 import { lsCommand } from './ls.ts';
+import { mutateCommand } from './mutate.ts';
 import { outdatedCommand } from './outdated.ts';
 import { packCommand } from './pack.ts';
 import { proveCommand } from './prove.ts';
@@ -66,6 +67,7 @@ const commandTable: { [TName in CommandName]: CommandEntry<TName>; } = {
   run: bindCatalogueCommand('run', runCommand),
   check: bindCatalogueCommand('check', checkCommand),
   prove: bindCatalogueCommand('prove', proveCommand),
+  mutate: bindCatalogueCommand('mutate', mutateCommand),
   fmt: bindCatalogueCommand('fmt', fmtCommand),
   'toolchain install': bindCatalogueCommand('toolchain install', toolchainInstallCommand),
   'toolchain ls': bindCatalogueCommand('toolchain ls', toolchainLsCommand),

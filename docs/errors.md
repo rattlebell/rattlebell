@@ -92,9 +92,9 @@ These codes come from `bell add -g`, `bell update -g`, and `bell remove -g`:
 
 ## Work folder errors
 
-This code comes from `bell build`, `bell run`, and `bell prove`:
+This code comes from the commands that [keep a work folder](/docs/building#where-it-keeps-its-files):
 
-- `project-busy`: another build of `bell build` or `bell run` for the same target, with `--release` or without it, or for `bell prove` another `bell prove`, works on this project. For a [program of a dependency](/docs/running#a-program-of-a-dependency), it is another `bell run` that builds the programs of the same dependency for the same target. A program `bell run` started keeps no build waiting. The message names its process, or says that it runs on another host or in another container. A build for each target and a proof keep [one work folder each per project](/docs/building#where-it-keeps-its-files) in the store and let one run at a time into it; the second one ends and leaves the work of the first alone. Two that start at the same moment may both end so. The fix is to wait for the other run. Where that run is gone and `bell` could not tell, such as one in a container that shares the home folder, delete the file the fix names.
+- `project-busy`: another run that works in the same folder is at work on this project. For a build, that is another one of `bell build` or `bell run` for the same target, with `--release` or without it; for any other command, it is another run of the same command. For a [program of a dependency](/docs/running#a-program-of-a-dependency), it is another `bell run` that builds the programs of the same dependency for the same target. A program `bell run` started keeps no build waiting. The message names its process, or says that it runs on another host or in another container. Each folder lets one run at a time into it; the second one ends and leaves the work of the first alone. Two that start at the same moment may both end so. The fix is to wait for the other run. Where that run is gone and `bell` could not tell, such as one in a container that shares the home folder, delete the file the fix names.
 
 ## Store errors
 
@@ -104,7 +104,7 @@ These codes come from an install into the store under `RATTLEBELL_HOME`, of a pa
 
 ## Install errors
 
-This code comes from [bell build](/docs/building#a-current-install), [bell run](/docs/running), [bell check](/docs/checking), and [bell prove](/docs/proving), which work with the installed packages:
+This code comes from the commands that work with the installed packages, which [A current install](/docs/building#a-current-install) names:
 
 - `not-installed`: the project does not hold what `rattlebell.lock` locks. The fix is `bell install` in the folder of the project, then the same command again. No command installs by itself. `bell run <name>` ends so before it looks for the name [in the dependencies](/docs/running#a-program-of-a-dependency), also for a name that nothing has. The causes are:
   - The project has no `rattlebell.lock`. `bell tree`, `bell why`, `bell outdated`, and `bell audit` end with this cause too.
@@ -139,6 +139,15 @@ These codes come from [Toolchains](/docs/toolchains) and from how the [commands 
 - `build-failed`: the compiler rejects the sources of the project, and the message names each error with its package and its place. For a [program of a dependency](/docs/running#a-program-of-a-dependency), it rejects the source of that package or of one below it, or with `--package` something below its `bins/` is broken. The fix is another version of the package the error names, or, for a path dependency, to mend its source. The code also stands for a run that something outside the sources stopped, such as Ctrl-C or a full disk, for a container Docker did not start for `bell build`, and for a machine or a toolchain that refuses the [release build](/docs/building#development-and-release) alone, such as a machine that limits the address space. The message then names what the compiler asks for, and the fix is to meet it, or to build without `--release`.
 
 A package that is refused, undecided, or uncheckable is a result of `bell check`, not an error, and so is an open goal or a rejected source of `bell prove`; see [Checking](/docs/checking#the-four-answers) and [Proving](/docs/proving#exit-status).
+
+## Mutation errors
+
+These codes come from [bell mutate](/docs/mutating):
+
+- `function-not-found`: an argument names no function of the project, or a file in which none stands. The message names the argument. The fix names the closest one, where one is close, or a call without an argument, which takes every function. It ends the run before the first proof.
+- `project-not-proved`: the proof does not accept the project as it stands, so it could tell nothing of a changed version. The message names the package and the cause, and the fix is to work with [bell prove](/docs/proving) until no goal is open. The code also stands for a run whose time ended before that proof did, where the fix is a higher `--timeout`.
+
+A change that survives, or that the proof cannot decide, is a result of `bell mutate`, not an error; see [Mutating](/docs/mutating#exit-status).
 
 ## Format errors
 

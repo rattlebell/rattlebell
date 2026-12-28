@@ -198,6 +198,6 @@ bins/serve/proofs/Lib.antt
 - A package whose root file is `src/main.rt` is a program too, named like the package without its scope, so `http` for `@acme/http`. No folder below `bins/` can take that name.
 - A package has at most 32 programs, the one of its root file included.
 
-`bell build`, `bell check`, `bell prove`, and the platform take every program of the package, and [bell run](/docs/running#several-programs) starts one of them. So what looks like a program and is none is an error of the package: a folder without a root file, a `.rt` or `.rs` file right in `bins/`, a name no program can have, or a link. Any other file, such as a `README.md`, and a name that starts with a dot are left alone.
+Each command that builds or proves the project, and the platform, take every program of the package, and [bell run](/docs/running#several-programs) starts one of them. So what looks like a program and is none is an error of the package: a folder without a root file, a `.rt` or `.rs` file right in `bins/`, a name no program can have, or a link. Any other file, such as a `README.md`, and a name that starts with a dot are left alone.
 
-The programs of a package you depend on are no part of your project: `bell build`, `bell check`, `bell prove`, and a publish leave them out. `bell run <name>` builds and starts [one of a direct dependency](/docs/running#a-program-of-a-dependency). [bell x](/docs/published-programs) runs a program of a published package.
+The programs of a package you depend on are no part of your project: a build, a proof, and a publish of it leave them out. `bell run <name>` builds and starts [one of a direct dependency](/docs/running#a-program-of-a-dependency). [bell x](/docs/published-programs) runs a program of a published package.
