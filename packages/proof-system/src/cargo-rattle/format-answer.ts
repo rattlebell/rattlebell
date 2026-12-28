@@ -17,6 +17,7 @@ type Formatter = {
   copyExtension: string;
 };
 
+// Started directly and not through cargo rattle fmt, which formats no AnTT source and takes longer to start.
 // rattle_format reads .rt and .rs alike, so every copy of a Rattle text is a .rt.
 export const formatters: Record<SourceLanguage, Formatter> = {
   rattle: { fileName: 'rattle_format', commandArguments: [], copyExtension: '.rt' },
