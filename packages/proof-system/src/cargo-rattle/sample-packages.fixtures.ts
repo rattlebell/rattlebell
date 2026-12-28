@@ -293,6 +293,7 @@ fn clear(sides: &mut [Side]) {}
 
 unsafe extern "C" {
     safe fn getpid() -> i32;
+    pub fn printf(format: *const u8, ...) -> i32;
 }
 `,
     dependencyNames: [],

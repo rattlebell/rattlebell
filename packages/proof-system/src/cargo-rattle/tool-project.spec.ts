@@ -365,13 +365,32 @@ describe('findSourcePlace', () =>
     })).toEqual({ path: 'bins/2048/src/main.rt', line: 4, column: 2 });
   });
 
-  it.each([
-    { file: null, line: null, column: null },
-    { file: 'acme__base/src/lib.rt', line: null, column: null },
-    { file: 'acme__top/src/lib.rt', line: 4, column: 1 },
-    { file: 'serve/src/main.rt', line: 4, column: 1 },
-  ])('answers none for $file at the line $line', (toolPlace) =>
+  it('takes a path with a line break, a space, or another odd character', () =>
   {
-    expect(findSourcePlace({ toolProject: toolProject, crateName: baseName, toolPlace: toolPlace })).toBeNull();
+    expect(findSourcePlace({
+      toolProject: toolProject,
+      crateName: baseName,
+      toolPlace: { file: 'acme__base/src/..a\nb c\\\u202E...rt', line: 4, column: 1 },
+    })).toEqual({ path: 'src/..a\nb c\\\u202E...rt', line: 4, column: 1 });
+  });
+
+  it.each([
+    { crateName: 'acme__base', file: null, line: null, column: null },
+    { crateName: 'acme__base', file: 'acme__base/src/lib.rt', line: null, column: null },
+    { crateName: 'acme__base', file: 'acme__top/src/lib.rt', line: 4, column: 1 },
+    { crateName: 'acme__base', file: 'serve/src/main.rt', line: 4, column: 1 },
+    { crateName: 'acme__base', file: 'acme__base/../../lib.rt', line: 4, column: 1 },
+    { crateName: 'acme__base', file: 'acme__base/src/..', line: 4, column: 1 },
+    { crateName: 'acme__base', file: 'acme__base/./src/lib.rt', line: 4, column: 1 },
+    { crateName: 'acme__base', file: 'acme__base//lib.rt', line: 4, column: 1 },
+    { crateName: 'acme__base', file: 'acme__base/', line: 4, column: 1 },
+    { crateName: 'acme__top', file: 'program/../lib.rt', line: 4, column: 1 },
+  ])('answers none in $crateName for $file at the line $line', ({ crateName, ...toolPlace }) =>
+  {
+    expect(findSourcePlace({
+      toolProject: toolProject,
+      crateName: packageNameSchema.parse(crateName),
+      toolPlace: toolPlace,
+    })).toBeNull();
   });
 });

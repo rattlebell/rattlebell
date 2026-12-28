@@ -1,15 +1,21 @@
-import type { SourcePlace } from '@rattlebell/contract/checks';
 import type { OfferedClause, OfferedFunction, OfferedType } from '@rattlebell/contract/contracts-document';
 import type { Result } from '@rattlebell/contract/errors';
 import type { ForeignLine, ForeignText } from '@rattlebell/contract/foreign-text';
 
 import type { ContractsOutcomeLoaded, ProjectRunTimedOut, SourcesRejected } from '../proof-system.ts';
 import type { ToolLineEffect, ToolReportReader, ToolReportRun, ToolSourceError } from './diagnostic-lines.ts';
-import type { DeclarationPlace } from './doc-comments.ts';
 import type { ToolProject } from './tool-project.ts';
 
 import { compareCodeUnits } from '@rattlebell/contract/code-unit-order';
-import { compilerPathSchema } from '@rattlebell/contract/contracts-document';
+import {
+  compilerPathSchema,
+  fieldSchema,
+  genericSchema,
+  ownerSchema,
+  passingSchema,
+  typeUseSchema,
+  variantSchema,
+} from '@rattlebell/contract/contracts-document';
 import { foreignLineSchema, foreignTextSchema } from '@rattlebell/contract/foreign-text';
 import { buildKnownKindSchema } from '@rattlebell/contract/known-values';
 import { z } from 'zod';
@@ -23,7 +29,7 @@ import {
   toolErrorLineSchema,
   toolPlaceShape,
 } from './diagnostic-lines.ts';
-import { findDocComment, splitSourceLines } from './doc-comments.ts';
+import { findDocComment, indexSourceText } from './doc-comments.ts';
 import { findSourcePlace } from './tool-project.ts';
 
 // Each text of the document is parsed here by the schema that cleans it. The others are read as the tool wrote them, and
@@ -33,19 +39,13 @@ const placeSchema = z.object({ file: z.string(), ...toolPlaceShape });
 
 type LinePlace = z.output<typeof placeSchema>;
 
-const typeUseSchema = z.object({ written: foreignTextSchema.nullable(), resolved: foreignLineSchema });
-
 // What each `$name` of a text that a macro wrote stands for, by that name.
 const macroValuesSchema = z.record(z.string(), z.string());
 
-const genericSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('type'), name: foreignLineSchema }),
-  z.object({ kind: z.literal('const'), name: foreignLineSchema, type: foreignLineSchema }),
-]);
-
-const ownerSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('impl'), type: foreignLineSchema, trait: foreignLineSchema.nullable() }),
-  z.object({ kind: z.literal('trait'), trait: foreignLineSchema }),
+// The tool writes a variadic parameter with a type of two nulls.
+const parameterTypeSchema = z.union([
+  typeUseSchema,
+  z.object({ written: z.null(), resolved: z.null() }).transform(() => null),
 ]);
 
 const clauseSchema = z.object({
@@ -92,8 +92,8 @@ const offeredFunctionLineSchema = z.object({
   bounds: z.array(foreignLineSchema),
   parameters: z.array(z.object({
     name: foreignLineSchema.nullable(),
-    mode: z.enum(['value', 'shared', 'mutable', 'pinned', 'variadic']),
-    type: typeUseSchema,
+    mode: passingSchema,
+    type: parameterTypeSchema,
   })),
   result: typeUseSchema,
   clauses: z.array(clauseSchema),
@@ -110,8 +110,6 @@ const offeredTypeLineShape = {
   model: foreignTextSchema.nullable(),
 };
 
-const fieldSchema = z.object({ name: foreignLineSchema, type: typeUseSchema });
-
 const offeredTypeLineSchema = z.discriminatedUnion('kind', [
   z.object({
     ...offeredTypeLineShape,
@@ -121,7 +119,7 @@ const offeredTypeLineSchema = z.discriminatedUnion('kind', [
   z.object({
     ...offeredTypeLineShape,
     kind: z.literal('enum'),
-    variants: z.array(z.object({ name: foreignLineSchema, fields: z.array(fieldSchema) })),
+    variants: z.array(variantSchema),
   }),
 ]);
 
@@ -153,13 +151,9 @@ type WithoutDocComment<TDeclaration> = TDeclaration extends unknown ? Omit<TDecl
 
 type ListedDeclaration<TDeclaration> = {
   declaration: WithoutDocComment<TDeclaration>;
-  // Where the search for its doc comment starts; null where a macro wrote it, whose call another comment can precede.
-  docPlace: ToolFilePlace | null;
-};
-
-type ToolFilePlace = DeclarationPlace & {
-  // As the tool names the file.
-  toolFilePath: string;
+  // The file its doc comment is searched in, as the tool names it; null where a macro wrote the declaration, since a
+  // comment above the call of the macro is none of it.
+  docFilePath: string | null;
 };
 
 type DeclarationLists = {
@@ -174,8 +168,7 @@ type ContractsFindings = DeclarationLists & {
   // The crate the next declarations belong to; null before the first one.
   crateLine: CrateLine | null;
   // Of every crate, also those the root does not offer.
-  functionLineCount: number;
-  typeLineCount: number;
+  lineCounts: Record<DeclarationLine['reason'], number>;
   errors: ToolSourceError[];
 };
 
@@ -183,19 +176,17 @@ type ContractsRun = ToolReportRun<ContractsFindings, ContractsEnd>;
 
 type ContractsLineEffect = ToolLineEffect<ContractsFindings, ContractsEnd>;
 
-const findRootPlace = (toolProject: ToolProject, toolPlace: LinePlace): SourcePlace | null =>
+const findRootPlace = (toolProject: ToolProject, toolPlace: LinePlace): OfferedFunction['place'] | null =>
 {
-  return findSourcePlace({ toolProject: toolProject, crateName: toolProject.rootCrate.name, toolPlace: toolPlace });
-};
+  const place = findSourcePlace({
+    toolProject: toolProject,
+    crateName: toolProject.rootCrate.name,
+    toolPlace: toolPlace,
+  });
 
-const toForeignPlace = (place: SourcePlace): OfferedFunction['place'] =>
-{
-  return { path: foreignLineSchema.parse(place.path), line: place.line, column: place.column };
-};
-
-const toToolFilePlace = (toolPlace: LinePlace, place: SourcePlace): ToolFilePlace =>
-{
-  return { toolFilePath: toolPlace.file, line: place.line, column: place.column };
+  return place === null
+    ? null
+    : { path: foreignLineSchema.parse(place.path), line: place.line, column: place.column };
 };
 
 const fillMacroValues = (text: string, macroValues: Record<string, string>): ForeignText =>
@@ -205,15 +196,13 @@ const fillMacroValues = (text: string, macroValues: Record<string, string>): For
 
 const toOfferedClause = (toolProject: ToolProject, clause: ClauseLine): OfferedClause =>
 {
-  const place = clause.at === null ? null : findRootPlace(toolProject, clause.at);
-
   return {
     keyword: clause.kind,
     name: clause.name,
     text: fillMacroValues(clause.text, clause.values),
     isAboutRawMemory: clause.starred,
     // Also null for one inherited from another crate of the project, since a place names no crate.
-    place: place === null ? null : toForeignPlace(place),
+    place: clause.at === null ? null : findRootPlace(toolProject, clause.at),
   };
 };
 
@@ -247,12 +236,15 @@ const isUnconfinedFunction = (crateLine: CrateLine, line: OfferedFunctionLine): 
 const toListedFunction = (params: {
   toolProject: ToolProject;
   crateLine: CrateLine;
-  place: SourcePlace;
+  place: OfferedFunction['place'];
   line: OfferedFunctionLine;
 }): ListedDeclaration<OfferedFunction> =>
 {
+  const isForeign = params.line.implementation === 'foreign';
+  // A foreign function claims only what is written on it.
+  const crateMarks = isForeign ? [] : params.crateLine.marks;
   const isTotal = params.line.marks.includes('total')
-    || (params.crateLine.marks.includes('total') && !params.line.marks.includes('partial'));
+    || (crateMarks.includes('total') && !params.line.marks.includes('partial'));
 
   return {
     declaration: {
@@ -260,7 +252,7 @@ const toListedFunction = (params: {
       compilerPath: params.line.path,
       name: params.line.name,
       owner: params.line.owner,
-      place: toForeignPlace(params.place),
+      place: params.place,
       signature: params.line.header,
       generics: params.line.generics,
       bounds: params.line.bounds,
@@ -273,19 +265,19 @@ const toListedFunction = (params: {
       isComplete: params.line.clauses_complete,
       isTotal: isTotal,
       // The mark total says it too.
-      isPanicFree: isTotal || [...params.line.marks, ...params.crateLine.marks].includes('never_panics'),
+      isPanicFree: isTotal || [...params.line.marks, ...crateMarks].includes('never_panics'),
       isUnconfined: isUnconfinedFunction(params.crateLine, params.line),
-      isAssumed: params.line.implementation === 'foreign',
+      isAssumed: isForeign,
     },
-    docPlace: params.line.from_macro ? null : toToolFilePlace(params.line.at, params.place),
+    docFilePath: params.line.from_macro ? null : params.line.at.file,
   };
 };
 
-const toOfferedType = (place: SourcePlace, line: OfferedTypeLine): WithoutDocComment<OfferedType> =>
+const toOfferedType = (place: OfferedType['place'], line: OfferedTypeLine): WithoutDocComment<OfferedType> =>
 {
   const declaration = {
     path: line.path,
-    place: toForeignPlace(place),
+    place: place,
     generics: line.generics,
     ghostFields: line.ghost_fields.map((ghostField) =>
     {
@@ -326,74 +318,36 @@ const isOffered = (params: {
     && params.line.exported === true;
 };
 
-type OfferedLineContext = {
+const takeOfferedLine = <TLine extends { path: string; at: LinePlace; }>(params: {
   toolProject: ToolProject;
-  crateLine: CrateLine;
   findings: ContractsFindings;
-};
-
-const takeOfferedFunction = (context: OfferedLineContext, input: unknown): ContractsLineEffect =>
+  reason: DeclarationLine['reason'];
+  // Gives null for a line of a kind this reader does not know.
+  schema: z.ZodType<TLine | null>;
+  input: unknown;
+  appendLine: (line: TLine, place: OfferedFunction['place']) => ContractsFindings;
+}): ContractsLineEffect =>
 {
-  const line = offeredFunctionLineSchema.safeParse(input);
+  const line = params.schema.safeParse(params.input);
 
   if (!line.success)
   {
-    return { kind: 'unreadable', cause: buildUnknownFormCause('function') };
-  }
-
-  const place = findRootPlace(context.toolProject, line.data.at);
-
-  if (place === null)
-  {
-    return { kind: 'unreadable', cause: `it places the function ${line.data.path} at ${line.data.at.file}` };
-  }
-
-  const listed = toListedFunction({
-    toolProject: context.toolProject,
-    crateLine: context.crateLine,
-    place: place,
-    line: line.data,
-  });
-
-  return { kind: 'found', findings: { ...context.findings, functions: [...context.findings.functions, listed] } };
-};
-
-const takeOfferedType = (context: OfferedLineContext, input: unknown): ContractsLineEffect =>
-{
-  const line = knownTypeLineSchema.safeParse(input);
-
-  if (!line.success)
-  {
-    return { kind: 'unreadable', cause: buildUnknownFormCause('type') };
+    return { kind: 'unreadable', cause: buildUnknownFormCause(params.reason) };
   }
 
   if (line.data === null)
   {
-    return { kind: 'found', findings: context.findings };
+    return { kind: 'found', findings: params.findings };
   }
 
-  const place = findRootPlace(context.toolProject, line.data.at);
+  const place = findRootPlace(params.toolProject, line.data.at);
 
   if (place === null)
   {
-    return { kind: 'unreadable', cause: `it places the type ${line.data.path} at ${line.data.at.file}` };
+    return { kind: 'unreadable', cause: `it places the ${params.reason} ${line.data.path} at ${line.data.at.file}` };
   }
 
-  // The line does not say whether a macro wrote the type, so the search for the doc comment tells it by the call.
-  const listed = { declaration: toOfferedType(place, line.data), docPlace: toToolFilePlace(line.data.at, place) };
-
-  return { kind: 'found', findings: { ...context.findings, types: [...context.findings.types, listed] } };
-};
-
-const countDeclarationLine = (findings: ContractsFindings, line: DeclarationLine): ContractsFindings =>
-{
-  switch (line.reason)
-  {
-    case 'function':
-      return { ...findings, functionLineCount: findings.functionLineCount + 1 };
-    case 'type':
-      return { ...findings, typeLineCount: findings.typeLineCount + 1 };
-  }
+  return { kind: 'found', findings: params.appendLine(line.data, place) };
 };
 
 const takeDeclarationLine = (params: {
@@ -409,23 +363,54 @@ const takeDeclarationLine = (params: {
     return { kind: 'unreadable', cause: `it names a ${params.line.reason} before a crate` };
   }
 
-  const context: OfferedLineContext = {
-    toolProject: params.toolProject,
-    crateLine: crateLine,
-    findings: countDeclarationLine(params.findings, params.line),
+  const reason = params.line.reason;
+  const lineCounts = params.findings.lineCounts;
+  const findings: ContractsFindings = {
+    ...params.findings,
+    lineCounts: { ...lineCounts, [reason]: lineCounts[reason] + 1 },
   };
 
   if (!isOffered({ toolProject: params.toolProject, crateLine: crateLine, line: params.line }))
   {
-    return { kind: 'found', findings: context.findings };
+    return { kind: 'found', findings: findings };
   }
 
-  switch (params.line.reason)
+  switch (reason)
   {
     case 'function':
-      return takeOfferedFunction(context, params.line);
+      return takeOfferedLine({
+        toolProject: params.toolProject,
+        findings: findings,
+        reason: reason,
+        schema: offeredFunctionLineSchema,
+        input: params.line,
+        appendLine: (line: OfferedFunctionLine, place) =>
+        {
+          const listed = toListedFunction({
+            toolProject: params.toolProject,
+            crateLine: crateLine,
+            place: place,
+            line: line,
+          });
+
+          return { ...findings, functions: [...findings.functions, listed] };
+        },
+      });
     case 'type':
-      return takeOfferedType(context, params.line);
+      return takeOfferedLine({
+        toolProject: params.toolProject,
+        findings: findings,
+        reason: reason,
+        schema: knownTypeLineSchema,
+        input: params.line,
+        appendLine: (line: OfferedTypeLine, place) =>
+        {
+          // The line does not say whether a macro wrote the type, so the search for the doc comment tells it by the call.
+          const listed = { declaration: toOfferedType(place, line), docFilePath: line.at.file };
+
+          return { ...findings, types: [...findings.types, listed] };
+        },
+      });
   }
 };
 
@@ -435,7 +420,7 @@ export const buildContractsReportReader = (
 {
   return buildReportReader({
     schema: contractsLineSchema,
-    noFindings: { crateLine: null, functions: [], types: [], functionLineCount: 0, typeLineCount: 0, errors: [] },
+    noFindings: { crateLine: null, functions: [], types: [], lineCounts: { function: 0, type: 0 }, errors: [] },
     readLine: (findings: ContractsFindings, line): ContractsLineEffect =>
     {
       switch (line.reason)
@@ -515,7 +500,7 @@ export const readContractsOutcome = (
     return { success: true, value: rejected.value };
   }
 
-  if (endLine.value.functions !== findings.functionLineCount || endLine.value.types !== findings.typeLineCount)
+  if (endLine.value.functions !== findings.lineCounts.function || endLine.value.types !== findings.lineCounts.type)
   {
     return { success: false, error: LIST_CUT_OFF_TEXT };
   }
@@ -537,9 +522,9 @@ export const readContractsOutcome = (
 // The files that hold the doc comments, each once, as the tool names them.
 export const listSourceFilePaths = (listing: ContractsOutcomeListed): string[] =>
 {
-  const docPlaces = [...listing.functions, ...listing.types].map((listed) => listed.docPlace);
+  const docFilePaths = [...listing.functions, ...listing.types].map((listed) => listed.docFilePath);
 
-  return [...new Set(docPlaces.flatMap((docPlace) => docPlace === null ? [] : [docPlace.toolFilePath]))];
+  return [...new Set(docFilePaths.filter((docFilePath) => docFilePath !== null))];
 };
 
 export const addDocComments = (
@@ -548,37 +533,37 @@ export const addDocComments = (
   sourceTexts: Map<string, string>,
 ): ContractsOutcomeLoaded =>
 {
-  const linesByFilePath = new Map([...sourceTexts].map(([filePath, sourceText]) =>
+  const sourcesByFilePath = new Map([...sourceTexts].map(([filePath, sourceText]) =>
   {
-    return [filePath, splitSourceLines(sourceText)] as const;
+    return [filePath, indexSourceText(sourceText)] as const;
   }));
 
-  const getDocComment = (docPlace: ToolFilePlace | null): ForeignText | null =>
+  const getDocComment = (docFilePath: string | null, place: OfferedFunction['place']): ForeignText | null =>
   {
-    if (docPlace === null)
+    if (docFilePath === null)
     {
       return null;
     }
 
-    const lines = linesByFilePath.get(docPlace.toolFilePath);
+    const source = sourcesByFilePath.get(docFilePath);
 
-    if (lines === undefined)
+    if (source === undefined)
     {
-      throw new Error(`The source file ${docPlace.toolFilePath} was not read.`);
+      throw new Error(`The source file ${docFilePath} was not read.`);
     }
 
-    return foreignTextSchema.nullable().parse(findDocComment(lines, docPlace));
+    return foreignTextSchema.nullable().parse(findDocComment(source, place));
   };
 
   return {
     kind: 'loaded',
-    functions: listing.functions.map(({ declaration, docPlace }) =>
+    functions: listing.functions.map(({ declaration, docFilePath }) =>
     {
-      return { ...declaration, docComment: getDocComment(docPlace) };
+      return { ...declaration, docComment: getDocComment(docFilePath, declaration.place) };
     }),
-    types: listing.types.map(({ declaration, docPlace }) =>
+    types: listing.types.map(({ declaration, docFilePath }) =>
     {
-      return { ...declaration, docComment: getDocComment(docPlace) };
+      return { ...declaration, docComment: getDocComment(docFilePath, declaration.place) };
     }),
   };
 };

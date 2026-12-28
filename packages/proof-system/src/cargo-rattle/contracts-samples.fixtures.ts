@@ -1,5 +1,5 @@
 import type { InstalledProofToolchain } from '../proof-system.ts';
-import type { SamplePackage } from './sample-packages.fixtures.ts';
+import type { SampleRun } from './sample-runs.fixtures.ts';
 import type { StartTool } from './tool-run.ts';
 
 import { join } from 'node:path';
@@ -14,13 +14,7 @@ import { createSampleProofSystem, createSampleRun, RUN_TIMEOUT_SECONDS } from '.
 
 // A project whose contracts the adapter lists. Its document stands in the folder recorded-documents, under the name of
 // its recording.
-export type ContractsSample = {
-  // Completes a sentence that starts with it, such as "lists what a library offers".
-  title: string;
-  recordingName: string;
-  // The root last.
-  packages: SamplePackage[];
-};
+type ContractsSample = Pick<SampleRun, 'title' | 'recordingName' | 'packages'>;
 
 const examplesFolderPath = join(import.meta.dirname, '..', '..', '..', '..', 'examples');
 const publishedFolderPath = join(import.meta.dirname, 'published-packages');

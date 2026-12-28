@@ -9,7 +9,7 @@ import { BUILT_CONTRACTS_DOCUMENT_MAX_BYTES } from '@rattlebell/contract/limits'
 
 // The document would pass BUILT_CONTRACTS_DOCUMENT_MAX_BYTES. No shorter one stands for it, since a reader would take a
 // function it lacks for one the package does not offer.
-export type ContractsDocumentTooLarge = {
+type ContractsDocumentTooLarge = {
   sizeBytes: number;
 };
 
