@@ -15,7 +15,7 @@ import type { TerminalColor } from './colors.ts';
 import { joinNeighbors } from '../lib/join-neighbors.ts';
 import { formatBarLegend, sumBarCounts } from './bar-legend.ts';
 import { stripTerminalControls } from './terminal-controls.ts';
-import { measureCharacterColumns, measureTextColumns } from './text-columns.ts';
+import { measureTextColumns, takeFittingStart } from './text-columns.ts';
 
 // What the drawing needs of the terminal and of the person before it.
 export type PersonView = {
@@ -335,27 +335,6 @@ const drawNextSteps = (steps: NextStep[], view: PersonView): Line[] =>
         { role: 'aside', text: `${COLUMN_GAP}${stripTerminalControls(step.text)}` },
       ];
   });
-};
-
-// The start of the text that fits into the width, at least one character, so a cut always moves on.
-const takeFittingStart = (text: string, width: number): string =>
-{
-  let start = '';
-  let columns = 0;
-
-  for (const character of text)
-  {
-    columns += measureCharacterColumns(character);
-
-    if (columns > width && start !== '')
-    {
-      return start;
-    }
-
-    start += character;
-  }
-
-  return start;
 };
 
 // Breaks at a blank, and within a word that alone is wider than the line, which the terminal would go on with at its

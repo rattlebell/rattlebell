@@ -1,11 +1,11 @@
 import type { z } from 'zod';
 
+import type { CommandName } from '@rattlebell/contract/commands';
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import type { PackageName } from '@rattlebell/contract/names';
 import type { Range, Version } from '@rattlebell/contract/versions';
 
 import type { CommandContext } from '../command.ts';
-import type { CompilerCommandText } from '../toolchain/host.ts';
 import type { CallOptions } from './shell-arguments.ts';
 
 import {
@@ -41,7 +41,7 @@ export const formatPackageArgument = (name: PackageName, version: Range | Versio
 // A call bell suggests: copied as it stands, it takes the same package of the same registry.
 export const formatPackageCall = (params: {
   context: Pick<CommandContext, 'registryUrl' | 'env'>;
-  commandText: CompilerCommandText;
+  commandText: `bell ${CommandName}`;
   // Without --registry, which the context decides.
   options: CallOptions;
   name: PackageName;

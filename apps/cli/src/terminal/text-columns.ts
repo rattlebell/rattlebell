@@ -1,23 +1,42 @@
-// What a terminal draws two columns wide: the East Asian scripts, their full-width forms, and emoji.
-const wideCharacterExpression =
-  /[\u1100-\u115f\u2e80-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u;
+import { eastAsianWidth } from 'get-east-asian-width';
 
-// What joins the character before it, such as an accent of its own, a joiner, or a variation selector.
-const joinedCharacterExpression = /[\p{Mn}\p{Me}\p{Cf}]/u;
+// A character with what joins it, such as an accent of its own, a joiner, or the selector that draws it as an emoji.
+const drawnCharacterExpression = /.[\p{Mn}\p{Me}\p{Join_Control}]*/gsu;
 
-export const measureCharacterColumns = (character: string): number =>
+// The selector U+FE0F draws a sign as an emoji that is a narrow one without it.
+const emojiExpression = /\p{Emoji_Presentation}|\ufe0f/u;
+
+const measureDrawnCharacter = (character: string): number =>
 {
-  if (joinedCharacterExpression.test(character))
-  {
-    return 0;
-  }
-
-  return wideCharacterExpression.test(character) ? 2 : 1;
+  return emojiExpression.test(character) ? 2 : eastAsianWidth(character.codePointAt(0) ?? 0);
 };
 
-// The columns a line takes on a terminal. A terminal that knows a sequence of emoji as one draws it narrower, never
-// wider.
+// The most columns a terminal takes for the text: one that joins a sequence of emoji into one sign takes fewer.
 export const measureTextColumns = (text: string): number =>
 {
-  return Array.from(text).reduce((columns, character) => columns + measureCharacterColumns(character), 0);
+  return text.matchAll(drawnCharacterExpression).reduce((columns, [character]) =>
+  {
+    return columns + measureDrawnCharacter(character);
+  }, 0);
+};
+
+// The start of the text that fits into the width, at least one character, so a cut always moves on.
+export const takeFittingStart = (text: string, width: number): string =>
+{
+  let start = '';
+  let columns = 0;
+
+  for (const [character] of text.matchAll(drawnCharacterExpression))
+  {
+    columns += measureDrawnCharacter(character);
+
+    if (columns > width && start !== '')
+    {
+      return start;
+    }
+
+    start += character;
+  }
+
+  return start;
 };

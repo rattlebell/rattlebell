@@ -612,7 +612,7 @@ describe('a registry that refuses a writing command', () =>
       code: 'outcome-unknown',
       message: `${example.message} The registry may hold the advisory already.`,
       fix:
-        'Look with `bell advisory ls @acme/file_path` whether it does before you file it again, because a second filing makes a second advisory.',
+        `Look with \`bell advisory ls --registry ${SPEC_REGISTRY_URL} @acme/file_path\` whether it does before you file it again, because a second filing makes a second advisory.`,
     });
   });
 

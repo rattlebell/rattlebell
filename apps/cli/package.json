@@ -49,6 +49,7 @@
     "@rattlebell/resolver": "workspace:*",
     "@xterm/headless": "6.0.0",
     "ansi-regex": "6.2.2",
+    "get-east-asian-width": "1.7.0",
     "zod": "4.5.4"
   }
 }

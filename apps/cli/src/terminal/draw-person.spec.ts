@@ -208,11 +208,19 @@ describe('drawPersonBlocks', () =>
     expect(lines.filter((line) => !line.startsWith(start) || line.length > 39)).toEqual([]);
   });
 
+  it.each([
+    { title: 'a character of an East Asian script', character: '漢' },
+    { title: 'a sign drawn as an emoji', character: '\u26a0\ufe0f' },
+    { title: 'a keycap', character: '1\ufe0f\u20e3' },
+  ])('cuts a quote by two columns for $title, and never within it', ({ character }) =>
+  {
+    expect(drawBlocks([{ kind: 'quote', text: character.repeat(20) }], 33)).toBe(
+      `\n  ${character.repeat(15)}\n  ${character.repeat(5)}\n`,
+    );
+  });
+
   it('counts two columns for a character a terminal draws so wide', () =>
   {
-    expect(drawBlocks([{ kind: 'quote', text: '漢'.repeat(20) }], 33)).toBe(
-      `\n  ${'漢'.repeat(15)}\n  ${'漢'.repeat(5)}\n`,
-    );
     expect(drawBlocks([buildNote(`${'漢'.repeat(10)} fits no more`)], 33)).toBe(
       `\n  ${'漢'.repeat(10)} fits no\n  more\n`,
     );

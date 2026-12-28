@@ -26,7 +26,7 @@ import {
   REGISTRY_UPDATE_FIX,
 } from '../lib/missing-route.ts';
 import { parseOptionRequest } from '../lib/option-request.ts';
-import { parsePackageNameArgument } from '../lib/package-arguments.ts';
+import { formatPackageCall, parsePackageNameArgument } from '../lib/package-arguments.ts';
 import { buildNoVersionReachedError } from '../lib/reached-versions.ts';
 import { buildAdvisoryBlocks, buildAdvisorySection } from '../output/advisory-text.ts';
 import { buildNote, buildStatus } from '../output/blocks.ts';
@@ -125,21 +125,32 @@ const parseFiling = (positionals: string[], texts: AdvisoryFieldTexts): BellResu
 const openOutcomeCodes: BellErrorCode[] = ['registry-unreachable', 'internal'];
 
 // A code of its own, because a script may run a command again after the code of the failure.
-const explainOpenOutcome = (answer: BellResult<Advisory>, name: PackageName): BellResult<Advisory> =>
+const explainOpenOutcome = (params: {
+  context: CommandContext;
+  name: PackageName;
+  answer: BellResult<Advisory>;
+}): BellResult<Advisory> =>
 {
-  if (answer.success || !openOutcomeCodes.includes(answer.error.code))
+  if (params.answer.success || !openOutcomeCodes.includes(params.answer.error.code))
   {
-    return answer;
+    return params.answer;
   }
+
+  const listCall = formatPackageCall({
+    context: params.context,
+    commandText: 'bell advisory ls',
+    options: {},
+    name: params.name,
+    version: null,
+  });
 
   return {
     success: false,
     error: {
       code: 'outcome-unknown',
-      message: `${answer.error.message} The registry may hold the advisory already.`,
-      fix: `Look with \`bell advisory ls ${
-        formatPackageDisplayName(name)
-      }\` whether it does before you file it again, because a second filing makes a second advisory.`,
+      message: `${params.answer.error.message} The registry may hold the advisory already.`,
+      fix:
+        `Look with \`${listCall}\` whether it does before you file it again, because a second filing makes a second advisory.`,
     },
   };
 };
@@ -203,7 +214,11 @@ const fileAdvisory = async (params: {
 
   const filed = await params.context.registry.advisories.fileAdvisory(params.filing);
 
-  return explainOpenOutcome(explainRouteNotFound(filed, missingRoute), params.filing.name);
+  return explainOpenOutcome({
+    context: params.context,
+    name: params.filing.name,
+    answer: explainRouteNotFound(filed, missingRoute),
+  });
 };
 
 export const advisoryFileCommand: Command<'advisory file', Advisory> = {
