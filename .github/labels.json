@@ -1,0 +1,77 @@
+[
+  {
+    "name": "bug",
+    "color": "d73a4a",
+    "description": "Something does other than its docs say"
+  },
+  {
+    "name": "enhancement",
+    "color": "a2eeef",
+    "description": "An idea: something new, or a better way to do what exists"
+  },
+  {
+    "name": "question",
+    "color": "d876e3",
+    "description": "Asks how something works; an answer closes it"
+  },
+  {
+    "name": "documentation",
+    "color": "0075ca",
+    "description": "Changes the docs, or a text beside the code"
+  },
+  {
+    "name": "accessibility",
+    "color": "f143ab",
+    "description": "A barrier for people with a disability"
+  },
+  {
+    "name": "area: cli",
+    "color": "c5def5",
+    "description": "About the command bell"
+  },
+  {
+    "name": "area: registry",
+    "color": "c5def5",
+    "description": "About rattlebell.com, its API or its website, whose code is not in this repository"
+  },
+  {
+    "name": "area: checker",
+    "color": "c5def5",
+    "description": "About the platform checker, which proves a published version"
+  },
+  {
+    "name": "area: proof-system",
+    "color": "c5def5",
+    "description": "About how rattlebell drives cargo-rattle to prove, build, and read a project"
+  },
+  {
+    "name": "good first issue",
+    "color": "7057ff",
+    "description": "Small, and described to the end: a good start for a first pull request"
+  },
+  {
+    "name": "help wanted",
+    "color": "008672",
+    "description": "Open to a pull request from anyone"
+  },
+  {
+    "name": "needs info",
+    "color": "fef2c0",
+    "description": "Waits for an answer from the person who opened it"
+  },
+  {
+    "name": "duplicate",
+    "color": "cfd3d7",
+    "description": "Another issue or pull request says the same, and a comment links it"
+  },
+  {
+    "name": "invalid",
+    "color": "e4e669",
+    "description": "Not about rattlebell, or nothing a change here can solve"
+  },
+  {
+    "name": "wontfix",
+    "color": "ffffff",
+    "description": "Stays as it is, and a comment says why"
+  }
+]
