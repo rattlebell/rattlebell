@@ -16,7 +16,7 @@ import { startLoopbackServer } from '@rattlebell/child-process/loopback-server.f
 import { versionSchema } from '@rattlebell/contract/versions';
 
 import { createTemporaryFolder } from '../testing/temporary-folder.ts';
-import { buildFakeUpdateNoticeSources, SPEC_UPDATE_COMMAND } from '../testing/update-notice-sources.ts';
+import { buildFakeUpdateNoticeSources } from '../testing/update-notice-sources.ts';
 import { createUpdateNoticeSources, startUpdateNotice } from './notice.ts';
 import { askedVersionPace, besideCommandPace, UPDATE_CHECK_FILE_NAME } from './rules.ts';
 
@@ -81,6 +81,7 @@ describe('startUpdateNotice', () =>
       sources: fake.sources,
       pace: params.pace,
       runningVersion: RUNNING_VERSION,
+      updateText: 'Update with: brew upgrade rattlebell',
     });
 
     return { ...fake, finish: notice.finish };
@@ -171,13 +172,20 @@ describe('startUpdateNotice', () =>
 
 describe('createUpdateNoticeSources', () =>
 {
+  // The flag starts a .ts file on the lowest Node.js the CLI takes too.
+  const SPEC_PROGRAM_COMMAND: [string, ...string[]] = [
+    process.execPath,
+    '--experimental-strip-types',
+    join(import.meta.dirname, '../bell.ts'),
+  ];
+
   const buildSpecFileSources = (checkFilePath: string): UpdateNoticeSources =>
   {
     return createUpdateNoticeSources({
       checkFilePath: checkFilePath,
       distTagsUrl: 'http://127.0.0.1/',
       env: {},
-      updateCommand: SPEC_UPDATE_COMMAND,
+      programCommand: SPEC_PROGRAM_COMMAND,
     });
   };
 
@@ -191,7 +199,7 @@ describe('createUpdateNoticeSources', () =>
         // Fails the request of a process that got a variable of bell.
         NODE_OPTIONS: '--import=data:text/javascript,if(process.env.RATTLEBELL_TOKEN)process.exit(1)',
       },
-      updateCommand: SPEC_UPDATE_COMMAND,
+      programCommand: SPEC_PROGRAM_COMMAND,
     });
   };
 

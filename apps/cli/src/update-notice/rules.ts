@@ -77,10 +77,10 @@ export const isIntervalPassedSince = (params: {
 export const formatUpdateNotice = (params: {
   latestVersion: Version;
   runningVersion: Version;
-  updateCommand: string;
+  updateText: string;
 }): string =>
 {
-  return `bell ${params.latestVersion} is out, this is ${params.runningVersion}. Update with: ${params.updateCommand}`;
+  return `bell ${params.latestVersion} is out, this is ${params.runningVersion}. ${params.updateText}`;
 };
 
 const buildCheckedUpdateCheck = (params: {
@@ -111,7 +111,7 @@ export const buildNextUpdateCheck = (params: {
   now: Date;
   noticeIntervalMs: number;
   runningVersion: Version;
-  updateCommand: string;
+  updateText: string;
 }): { check: UpdateCheck | null; notice: string | null; } =>
 {
   const check = buildCheckedUpdateCheck(params);
@@ -138,7 +138,7 @@ export const buildNextUpdateCheck = (params: {
     notice: formatUpdateNotice({
       latestVersion: check.latestVersion,
       runningVersion: params.runningVersion,
-      updateCommand: params.updateCommand,
+      updateText: params.updateText,
     }),
   };
 };

@@ -5,6 +5,8 @@
     "release",
     "terminal-picture",
     "build.ts",
+    "build-binary.ts",
+    "../../packages/release/src/postject.d.ts",
     "vitest.config.ts"
   ]
 }

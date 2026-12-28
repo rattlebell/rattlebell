@@ -48,7 +48,7 @@ const buildSpecNextUpdateCheck = (
     now: NOW,
     noticeIntervalMs: besideCommandPace.noticeIntervalMs,
     runningVersion: toVersion('0.3.0'),
-    updateCommand: 'brew upgrade rattlebell',
+    updateText: 'Update with: brew upgrade rattlebell',
     ...params,
   });
 };

@@ -29,6 +29,15 @@ pnpm --filter rattlebell run build
 node apps/cli/dist/bell.mjs --help
 ```
 
+To build `bell` as one file that brings its own Node.js, for the system you are on, and to compare it with the build above:
+
+```sh
+pnpm --filter rattlebell run build:binary
+pnpm --filter rattlebell run check:binary
+```
+
+The archive lands in `apps/cli/dist-binary`. The executable holds the Node.js that runs the build, which has to come from nodejs.org or be built like it: one that loads Node.js as a shared library, as Homebrew ships it, cannot carry the program. On Windows, `signtool` of the Windows SDK has to be in the `PATH`.
+
 ## What is where
 
 The repository is a pnpm workspace.
@@ -43,7 +52,7 @@ The repository is a pnpm workspace.
 | `packages/proof-system`  | the interface to what proves, builds, and reads a project         |
 | `packages/archive`       | the tarballs of packages: pack, inspect, unpack                   |
 | `packages/child-process` | the runner of a child process, for every app                      |
-| `packages/release`       | the release of an app: its bundle, its notices, its release tag   |
+| `packages/release`       | the release of an app: its bundle, its executable, its notices    |
 | `examples`               | three small packages of Rattle source                             |
 | `docs`                   | the pages of [rattlebell.com/docs](https://rattlebell.com/docs)   |
 | `scripts`                | the check of the spelling of the name, a part of `lint`           |

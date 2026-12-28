@@ -2,7 +2,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { versionSchema } from '@rattlebell/contract/versions';
-import { bundleNodeApp, reportNodeAppBundleFailures } from '@rattlebell/release/bundle-node-app';
+import { bundleNodeApp } from '@rattlebell/release/bundle-node-app';
 import { loadManifestVersion } from '@rattlebell/release/manifest-version';
 
 // The image copies the whole folder dist, so a file an earlier build left there would ship beside the bundle.
@@ -13,7 +13,7 @@ const bellVersion = versionSchema.parse(
   await loadManifestVersion(join(import.meta.dirname, '..', 'cli', 'package.json')),
 );
 
-const bundle = await bundleNodeApp({
+await bundleNodeApp({
   entryPoint: 'src/main.ts',
   outFile: 'dist/checker.mjs',
   target: 'node24',
@@ -21,5 +21,3 @@ const bundle = await bundleNodeApp({
   noticesPath: join(import.meta.dirname, 'dist', 'THIRD-PARTY-NOTICES'),
   textConstants: { BELL_VERSION: bellVersion },
 });
-
-reportNodeAppBundleFailures(bundle);
