@@ -162,8 +162,9 @@ const findingSchema = z.discriminatedUnion('state', [
 ]);
 
 const publishedFunctionSchema = offeredFunctionSchema.extend({
-  // What Rattle proved or refuted of the function, at most one per claim, without the ones whose claim or state this
-  // reader does not know. A claim without a finding is open: nobody proved it or its opposite.
+  // What Rattle proved or refuted of the function, without the ones whose claim or state this reader does not know. The
+  // registry states at most one per claim, which no schema enforces. A claim without a finding is open: nobody proved it
+  // or its opposite.
   findings: buildKnownListSchema({
     entry: findingSchema,
     marker: z.object({

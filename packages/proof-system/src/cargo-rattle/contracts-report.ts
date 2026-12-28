@@ -32,8 +32,8 @@ import {
 import { findDocComment, indexSourceText } from './doc-comments.ts';
 import { findSourcePlace } from './tool-project.ts';
 
-// Each text of the document is parsed here by the schema that cleans it. The others are read as the tool wrote them, and
-// one of them reaches the document only through the same schemas.
+// A text that goes into the document as it stands is parsed here by the schema that cleans it. Any other is read as the
+// tool wrote it, and passes one of those schemas before it becomes part of the document.
 
 const placeSchema = z.object({ file: z.string(), ...toolPlaceShape });
 
@@ -227,6 +227,8 @@ const buildReadablePath = (line: OfferedFunctionLine): ForeignLine =>
   }
 };
 
+// The default of a crate reaches only a function without a clause on its IO, which Rattle names `io`. A mark on the
+// function itself holds beside such a clause.
 const isUnconfinedFunction = (crateLine: CrateLine, line: OfferedFunctionLine): boolean =>
 {
   return line.marks.includes('unconfined')
