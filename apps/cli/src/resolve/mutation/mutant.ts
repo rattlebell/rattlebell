@@ -1,0 +1,81 @@
+import type { SourcePlace } from '@rattlebell/contract/checks';
+import type { PackageName } from '@rattlebell/contract/names';
+import type { Version } from '@rattlebell/contract/versions';
+import type { FunctionContract, SourceRange } from '@rattlebell/proof-system/proof-system';
+
+export type MutationKind = 'comparison' | 'arithmetic' | 'constant' | 'condition' | 'statement' | 'result';
+
+type MutatedFunction = Pick<FunctionContract, 'path' | 'proofName' | 'isConst'> & {
+  // Whether a hand-written proof shows that its calls of itself end. A change that drops the last such call also breaks
+  // that proof of every function it calls itself through.
+  hasSizeProof: boolean;
+};
+
+// One small change of the body of one function.
+export type Mutant = {
+  mutatedFunction: MutatedFunction;
+  kind: MutationKind;
+  // Where the change starts, in a file of the root package.
+  place: SourcePlace;
+  // The bytes of that file it replaces.
+  range: SourceRange;
+  // The text of those bytes.
+  original: string;
+  replacement: string;
+};
+
+type MutantOutcomeCaught = {
+  state: 'caught';
+  // What refused it.
+  message: string;
+  place: SourcePlace | null;
+};
+
+type MutantOutcomeSurvived = {
+  state: 'survived';
+};
+
+type MutantOutcomeNotCompiled = {
+  state: 'not-compiled';
+  message: string;
+};
+
+type MutantOutcomeUndecided = {
+  state: 'undecided';
+  message: string;
+};
+
+export type MutantOutcome =
+  | MutantOutcomeCaught
+  | MutantOutcomeSurvived
+  | MutantOutcomeNotCompiled
+  | MutantOutcomeUndecided;
+
+export type SettledMutant = {
+  mutant: Mutant;
+  outcome: MutantOutcome;
+};
+
+export type UnmutatedFunction = {
+  path: string;
+  place: SourcePlace;
+  // unreadable-body is a gap of bell, no-mutant a fact about the code.
+  reason: 'no-contract' | 'no-body' | 'unreadable-body' | 'no-mutant';
+};
+
+export type ReportedMutant = Pick<Mutant, 'kind' | 'place' | 'original' | 'replacement'> & {
+  functionPath: string;
+  // null for one left untried.
+  outcome: MutantOutcome | null;
+};
+
+export type MutateResult = {
+  name: PackageName;
+  version: Version;
+  // Every one of the selected functions, in the order of the source.
+  mutants: ReportedMutant[];
+  unmutatedFunctions: UnmutatedFunction[];
+  // What left mutants untried; null where each was tried.
+  stoppedBy: 'max-mutants' | 'timeout' | 'interrupt' | null;
+  failsOnSurvivors: boolean;
+};
