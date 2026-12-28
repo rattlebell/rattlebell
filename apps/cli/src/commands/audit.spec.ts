@@ -83,7 +83,12 @@ describe('auditCommand', () =>
     expect(audited).toMatchObject({
       projectName: 'app',
       findings: [
-        { kind: 'yanked', name: 'acme__ini', chain: [{ name: 'acme__ini' }], fixCommands: ['bell update @acme/ini'] },
+        {
+          kind: 'yanked',
+          name: 'acme__ini',
+          chain: [{ name: 'acme__ini' }],
+          fixCommands: ['bell update --registry https://r.test @acme/ini'],
+        },
         {
           kind: 'yanked',
           name: 'json',
@@ -93,7 +98,7 @@ describe('auditCommand', () =>
             { name: 'http', locked: buildLockedRegistryPackage('http', '1.0.0', ['json']) },
             { name: 'json', locked: buildLockedRegistryPackage('json', '1.2.0') },
           ],
-          fixCommands: ['bell update json'],
+          fixCommands: ['bell update --registry https://r.test json'],
         },
         {
           kind: 'waived',
@@ -101,17 +106,27 @@ describe('auditCommand', () =>
           list: 'unsafeDependencies',
           state: 'undecided',
           chain: [{ name: 'toml' }],
-          fixCommands: ['bell add toml@^2.0.0'],
+          fixCommands: ['bell add --registry https://r.test toml@^2.0.0'],
         },
-        { kind: 'not-listed', name: 'xml', chain: [], fixCommands: ['bell update xml'] },
+        {
+          kind: 'not-listed',
+          name: 'xml',
+          chain: [],
+          fixCommands: ['bell update --registry https://r.test xml'],
+        },
         {
           kind: 'not-accepted',
           name: 'yaml',
           reason: { kind: 'not-accepted', state: 'refused' },
           chain: [{ name: 'yaml' }],
-          fixCommands: ['bell update yaml'],
+          fixCommands: ['bell update --registry https://r.test yaml'],
         },
-        { kind: 'unpublished', name: 'zip', chain: [{ name: 'zip' }], fixCommands: ['bell update zip'] },
+        {
+          kind: 'unpublished',
+          name: 'zip',
+          chain: [{ name: 'zip' }],
+          fixCommands: ['bell update --registry https://r.test zip'],
+        },
       ],
       unchecked: [{ name: 'csv', error: { code: 'not-found' } }],
     });
@@ -127,10 +142,10 @@ describe('auditCommand', () =>
   ✗ Yanked: 2 packages
     @acme/ini 5.0.0: Breaks the parser; use 1.2.1.
     Path: app → @acme/ini 5.0.0
-    Fix: b update @acme/ini
+    Fix: b update --registry https://r.test @acme/ini
     json 1.2.0: Breaks the parser; use 1.2.1.
     Path: app → http 1.0.0 → json 1.2.0
-    Fix: b update json
+    Fix: b update --registry https://r.test json
     An update keeps a yanked version when no other one fits what holds it. Then change that: its
     entry in overrides of rattlebell.json, the range in the manifest of a path dependency, or, with
     b add, the range of the first package of its path
@@ -138,22 +153,22 @@ describe('auditCommand', () =>
   ✗ Unpublished: 1 package
     zip 1.0.0
     Path: app → zip 1.0.0
-    Fix: b update zip
+    Fix: b update --registry https://r.test zip
 
   ✗ Not listed by the registry: 1 package
     xml 4.0.0
     Path: none, no dependency of app leads to it any more
-    Fix: b update xml
+    Fix: b update --registry https://r.test xml
 
   ✗ Not accepted by the platform: 1 package
     yaml 0.3.0: the platform refused its proof
     Path: app → yaml 0.3.0
-    Fix: b update yaml
+    Fix: b update --registry https://r.test yaml
 
   ▲ Waived by the project: 1 package
     toml 2.0.0 (in unsafeDependencies): undecided at the platform
     Path: app → toml 2.0.0
-    Fix: b add toml@^2.0.0
+    Fix: b add --registry https://r.test toml@^2.0.0
 
   ▲ Could not check 1 package for a yank or the platform checks
     csv: its document did not load. Nothing at https://r.test/api/v1/packages/csv/document.
@@ -161,27 +176,27 @@ describe('auditCommand', () =>
       plain: `Yanked: 2 packages
   @acme/ini 5.0.0: Breaks the parser; use 1.2.1.
   Path: app → @acme/ini 5.0.0
-  Fix: \`bell update @acme/ini\`
+  Fix: \`bell update --registry https://r.test @acme/ini\`
   json 1.2.0: Breaks the parser; use 1.2.1.
   Path: app → http 1.0.0 → json 1.2.0
-  Fix: \`bell update json\`
+  Fix: \`bell update --registry https://r.test json\`
   An update keeps a yanked version when no other one fits what holds it. Then change that: its entry in overrides of rattlebell.json, the range in the manifest of a path dependency, or, with \`bell add\`, the range of the first package of its path
 Unpublished: 1 package
   zip 1.0.0
   Path: app → zip 1.0.0
-  Fix: \`bell update zip\`
+  Fix: \`bell update --registry https://r.test zip\`
 Not listed by the registry: 1 package
   xml 4.0.0
   Path: none, no dependency of app leads to it any more
-  Fix: \`bell update xml\`
+  Fix: \`bell update --registry https://r.test xml\`
 Not accepted by the platform: 1 package
   yaml 0.3.0: the platform refused its proof
   Path: app → yaml 0.3.0
-  Fix: \`bell update yaml\`
+  Fix: \`bell update --registry https://r.test yaml\`
 warning  Waived by the project: 1 package
   toml 2.0.0 (in unsafeDependencies): undecided at the platform
   Path: app → toml 2.0.0
-  Fix: \`bell add toml@^2.0.0\`
+  Fix: \`bell add --registry https://r.test toml@^2.0.0\`
 warning  Could not check 1 package for a yank or the platform checks
   csv: its document did not load. Nothing at https://r.test/api/v1/packages/csv/document.
 `,
@@ -196,8 +211,12 @@ warning  Could not check 1 package for a yank or the platform checks
 
     const drawn = drawSpecResult(auditCommand, getSpecValue(await runAudit()));
 
-    expect(drawn.person).toContain('\n    Fix: b add json, then b update json\n');
-    expect(drawn.plain).toContain('\n  Fix: `bell add json`, then `bell update json`\n');
+    expect(drawn.person).toContain(
+      '\n    Fix: b add --registry https://r.test json, then b update --registry https://r.test json\n',
+    );
+    expect(drawn.plain).toContain(
+      '\n  Fix: `bell add --registry https://r.test json`, then `bell update --registry https://r.test json`\n',
+    );
   });
 
   it('writes nothing, also with CI set, and reads each document once', async () =>

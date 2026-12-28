@@ -417,34 +417,41 @@ export const buildLockedVersionReport = (params: {
   };
 };
 
-const buildFixCommands = (root: ManifestDependencyLists, fact: LockedVersionFact): string[] =>
+const buildFixCommands = (params: {
+  root: ManifestDependencyLists;
+  fact: LockedVersionFact;
+  registry: string | null;
+}): string[] =>
 {
-  const updateCommand = formatUpdateCommand([fact.name], null);
+  const updateCommand = formatUpdateCommand([params.fact.name], params.registry);
 
   // An entry of failedProofDependencies holds one exact version, which no update moves, so the add first takes the
   // package to dependencies, under a range.
-  if (findWaivingList(root, fact.name) === 'failedProofDependencies')
+  if (findWaivingList(params.root, params.fact.name) === 'failedProofDependencies')
   {
     const addCommand = formatAddCommand({
       options: {},
-      registry: null,
-      packages: [{ name: fact.name, range: null }],
+      registry: params.registry,
+      packages: [{ name: params.fact.name, range: null }],
       list: 'dependencies',
     });
 
     // The add resolves with the locked version in place. It takes another one for a version that is refused, unpublished,
     // or not listed, but keeps a yanked one, which stays allowed while it is locked. Only an update moves off that.
-    return fact.kind === 'yanked' ? [addCommand, updateCommand] : [addCommand];
+    return params.fact.kind === 'yanked' ? [addCommand, updateCommand] : [addCommand];
   }
 
-  if (fact.kind === 'waived')
+  if (params.fact.kind === 'waived')
   {
     // With the range of the entry, so the package takes no new major version on its way to dependencies.
     return [
       formatAddCommand({
         options: {},
-        registry: null,
-        packages: [{ name: fact.name, range: findOwnEntry(root.unsafeDependencies, fact.name) }],
+        registry: params.registry,
+        packages: [{
+          name: params.fact.name,
+          range: findOwnEntry(params.root.unsafeDependencies, params.fact.name),
+        }],
         list: 'dependencies',
       }),
     ];
@@ -491,6 +498,8 @@ export const listLockedVersionFindings = (params: {
   root: ManifestDependencyLists;
   // The one the lockfile holds, whose answer counts first; null for a project without a pin.
   compiler: CompilerIdentity | null;
+  // The value of --registry a fix command needs, null for none.
+  registry: string | null;
 }): LockedVersionFindings =>
 {
   const versions = judgeLockedVersions({ locked: params.locked, compiler: params.compiler });
@@ -502,7 +511,10 @@ export const listLockedVersionFindings = (params: {
   return {
     findings: facts.map((fact): LockedVersionFinding =>
     {
-      return { ...fact, fixCommands: buildFixCommands(params.root, fact) };
+      return {
+        ...fact,
+        fixCommands: buildFixCommands({ root: params.root, fact: fact, registry: params.registry }),
+      };
     }),
     unchecked: versions.unchecked,
   };
