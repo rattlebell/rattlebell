@@ -1,3 +1,5 @@
+import type * as FileSystem from 'node:fs/promises';
+
 import { createHash } from 'node:crypto';
 import { access, chmod, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -9,7 +11,7 @@ import { packageNameSchema } from '@rattlebell/contract/names';
 import { versionSchema } from '@rattlebell/contract/versions';
 import type { ReadEntry, WriteEntry } from 'tar';
 import { create, Parser } from 'tar';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createTemporaryFolder,
@@ -21,6 +23,25 @@ import {
 import { readArchiveEntries } from './inspect.ts';
 import { formatArchiveFileName, packPackageFolder } from './pack.ts';
 import { isLegalFileName, isPackableFileName, packageArchiveRules, parsePublishedManifestText } from './rules.ts';
+
+// What another command does right after the pack listed a folder.
+const listing = vi.hoisted(() => ({ afterEach: (): Promise<void> => Promise.resolve() }));
+
+vi.mock('node:fs/promises', async (importOriginal) =>
+{
+  const actual = await importOriginal<typeof FileSystem>();
+
+  return {
+    ...actual,
+    readdir: async (...parameters: Parameters<typeof actual.readdir>) =>
+    {
+      const entries = await actual.readdir(...parameters);
+      await listing.afterEach();
+
+      return entries;
+    },
+  };
+});
 
 type ListedEntry = {
   path: string;
@@ -95,6 +116,7 @@ const isFileSystemCaseInsensitive = async (): Promise<boolean> =>
 beforeEach(async () =>
 {
   folderPath = await createTemporaryFolder();
+  listing.afterEach = () => Promise.resolve();
 });
 
 afterEach(async () =>
@@ -131,6 +153,25 @@ describe('packPackageFolder', () =>
 
     expect(packed.value.entryPaths).toEqual(['LICENSE', 'README.md', 'rattlebell.json', 'src/a-b.rt', 'src/lib.rt']);
     expect(packed.value.manifest.name).toBe(PACKAGE_MANIFEST.name);
+  });
+
+  it('packs a folder from which another command deletes an entry no pack holds', async () =>
+  {
+    await writeFolderFiles(folderPath, {
+      'rattlebell.json': JSON.stringify(PACKAGE_MANIFEST),
+      'src/.bell-a1b2c3/lib.rt': 'new',
+      'src/lib.rt': 'lib',
+      'src/lib.rt.swp': 'editor',
+    });
+    listing.afterEach = async () =>
+    {
+      await rm(path.join(folderPath, 'src/.bell-a1b2c3'), { recursive: true, force: true });
+      await rm(path.join(folderPath, 'src/lib.rt.swp'), { force: true });
+    };
+
+    const packed = await packPackageFolder(folderPath);
+
+    expect(packed.success && packed.value.entryPaths).toEqual(['rattlebell.json', 'src/lib.rt']);
   });
 
   it('gives equal bytes and integrity when the files on disk change their mtime and mode', async () =>
