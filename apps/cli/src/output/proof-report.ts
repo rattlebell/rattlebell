@@ -8,7 +8,7 @@ import { formatPackageVersionDisplayName } from '@rattlebell/contract/names';
 
 import { formatCount } from '../lib/format-count.ts';
 import { formatNumber } from '../lib/format-number.ts';
-import { formatAnswerDescription, formatTrust } from '../resolve/answer-text.ts';
+import { formatTrust } from '../resolve/answer-text.ts';
 import { buildAside, buildNote, buildStatus, buildStatusRow } from './blocks.ts';
 
 // What the commands that prove a project show of their answers, one per package.
@@ -93,7 +93,19 @@ export const listPackageLines = (packages: CrateAnswer[], describeAnswer: Descri
 {
   return packages.map((crate) =>
   {
-    return buildNote(`${formatPackageName(crate)}: ${formatAnswerDescription(describeAnswer(crate.answer))}`);
+    const description = describeAnswer(crate.answer);
+    const packageText = `${formatPackageName(crate)}: ${description.clause}`;
+
+    if (description.goalLines.length === 0)
+    {
+      return buildNote(packageText);
+    }
+
+    return buildStatus({
+      state: answerLooks[crate.answer.state].rowState,
+      title: `${packageText}:`,
+      lines: description.goalLines,
+    });
   });
 };
 

@@ -283,7 +283,7 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 geometry 1.0.0: 2 open goals:
   src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
   src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
-    where a = args.a
+      where a = args.a
 app 1.0.0: refused, since its dependency geometry 1.0.0 is refused
 Only \`bell check\` gives the verdict
 `,
@@ -410,7 +410,7 @@ Only \`bell check\` gives the verdict
 app 1.0.0: 2 open goals:
   src/lib.rt:3:7 in scale: returns : ⟦result ≡ x + x + 1⟧ where x = args.x
   src/lib.rt:9:7 in area: returns : ⟦0 ≤ result⟧
-    where a = args.a
+      where a = args.a
 The proof ended there, before it decided 1 package: geometry 1.0.0
 Only \`bell check\` gives the verdict
 `,
