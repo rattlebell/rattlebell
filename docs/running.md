@@ -39,7 +39,7 @@ bell run dev
 
 - **Where it runs.** `bell` hands the command to `/bin/sh -c`, or to [a shell on Windows](#scripts-on-windows), in the folder of the project. It runs on your machine with the rights of your user, also where a program of the project runs in Docker.
 - **What it needs.** `rattlebell.json` alone: no install, no toolchain, and no Docker, unless a command in the script needs them.
-- **Its arguments.** `bell` quotes each argument and appends it to the command, so spaces, `$`, and `;` arrive as you typed them. In a chain, the last command alone gets them: `bell run release --dry-run` runs `bell check && bell publish --dry-run`. So end a command where an argument can follow: behind a comment, the arguments are lost, and behind a `;` or an `&`, the shell takes the first one for a command.
+- **Its arguments.** `bell` quotes each argument and appends it to the command, so spaces, `$`, and `;` arrive as you typed them, but a word that starts with a `/` may change on Windows, see [Scripts on Windows](#scripts-on-windows). In a chain, the last command alone gets them: `bell run release --dry-run` runs `bell check && bell publish --dry-run`. So end a command where an argument can follow: behind a comment, the arguments are lost, and behind a `;` or an `&`, the shell takes the first one for a command.
 - **Programs of the project in it.** The `PATH` is the one of your shell and holds no program of the project. A script starts one with `bell run <name>`, or with `bell run --bin <program>` where a script has the same name.
 - **When it runs.** Only when you call it. `bell` knows no script that runs before or after another, and no other command starts one.
 
@@ -47,7 +47,9 @@ A script takes neither `--release` nor `--target`: `bell run` ends with `invalid
 
 ### Scripts on Windows
 
-A script is a line of a POSIX shell on every system, so one script means the same everywhere. On Windows, `bell` takes the `sh.exe` of [Git for Windows](https://git-scm.com). It goes through the folders of the `PATH` in order and takes the first shell it finds: a `sh.exe` in the folder, or the one of Git where the folder holds its `git.exe`. A relative entry of the `PATH` never counts. Without a shell, `bell run` ends with `host-unsupported`, and the fix is to install Git for Windows.
+A script is a line of a POSIX shell on every system, so one script means the same everywhere except for one difference on Windows, which is described below. On Windows, `bell` takes the `sh.exe` of [Git for Windows](https://git-scm.com). It goes through the folders of the `PATH` in order and takes the first shell it finds: a `sh.exe` in the folder, or the one of Git where the folder holds its `git.exe`. A relative entry of the `PATH` never counts. Without a shell, `bell run` ends with `host-unsupported`, and the fix is to install Git for Windows.
+
+The shell of Git for Windows differs in one respect. When it starts a program that is not part of Git, it turns a word that starts with a `/`, or that has one right behind its first `=`, into a Windows path. With `"dev": "node server.js"`, `bell run dev --base /api` gives `node` the argument `C:/Program Files/Git/api`. To turn the conversion off, put `MSYS_NO_PATHCONV=1` in front of the command in the script, as in `MSYS_NO_PATHCONV=1 node server.js`; other systems ignore the variable. The price is that a path the shell writes, such as `$PWD`, then stays `/c/work`, which a program of Windows does not find.
 
 The command with its arguments can have 32,766 characters there. A longer one ends with `invalid-request` before anything starts.
 

@@ -263,4 +263,22 @@ describe('bell as a process of its own', { timeout: CASE_TIMEOUT_MS }, () =>
       outcome: { ok: false, error: { code: 'host-unsupported' } },
     });
   });
+
+  it.runIf(process.platform === 'win32')('changes a slash of an argument, unless MSYS_NO_PATHCONV is set', async () =>
+  {
+    const printFirstArgument = `'${process.execPath}' -p 'process.argv[1]'`;
+    const project = await setUpSpecProject({
+      scripts: { convert: printFirstArgument, keep: `MSYS_NO_PATHCONV=1 ${printFirstArgument}` },
+    });
+
+    const converted = await project.runBell(['run', 'convert', '/api']);
+    const kept = await project.runBell(['run', 'keep', '/api']);
+
+    expect(converted).toMatchObject({ exitStatus: 0, outcome: { result: { kind: 'script', name: 'convert' } } });
+    expect(converted.events).toEqual([
+      { kind: 'program-output', stream: 'stdout', line: expect.stringMatching(/^[A-Za-z]:.*\/api$/u) as unknown },
+    ]);
+    expect(kept).toMatchObject({ exitStatus: 0, outcome: { result: { kind: 'script', name: 'keep' } } });
+    expect(kept.events).toEqual([{ kind: 'program-output', stream: 'stdout', line: '/api' }]);
+  });
 });
