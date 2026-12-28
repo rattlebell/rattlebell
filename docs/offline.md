@@ -89,6 +89,7 @@ A command that has no use without the registry ends with `network-required` and 
 | `bell fetch`, `bell search`, `bell login`, `bell whoami`     | End with `network-required`.                                                                          |
 | `bell publish`, `bell unpublish`, `bell yank`, `bell unyank` | End with `network-required`. `bell publish --dry-run` works, since it asks no registry.               |
 | `bell deprecate`, `bell undeprecate`                         | End with `network-required`.                                                                          |
+| `bell add --allow-failed-proof`                              | Ends with `network-required`, since only the registry says what failed.                               |
 | `bell logout`                                                | Deletes the token on this machine, but does not revoke it at the registry.                            |
 | `bell ls`, `bell tree`, `bell why`, `bell pack`              | Work as always, since they ask no registry.                                                           |
 
