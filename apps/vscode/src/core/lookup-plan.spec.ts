@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ManifestCursor, ManifestCursorName, ManifestCursorRange } from './manifest-text.ts';
+import type { ManifestListName } from './manifest-text.ts';
 
 import { planSpecEntry } from './judged-entries.fixtures.ts';
 import { planEntry, planNameSearch, planRangeCompletion } from './lookup-plan.ts';
-import { findManifestCursor, readManifestText } from './manifest-text.ts';
+import { getCursorAtBar, readTextAtBar } from './manifest-cursors.fixtures.ts';
+import { readManifestText } from './manifest-text.ts';
 
 const listLookedUpNames = (manifest: object): string[] =>
 {
@@ -74,6 +75,22 @@ describe('planEntry', () =>
     });
   });
 
+  it.each<{ title: string; dependency: object; list: ManifestListName; }>([
+    { title: 'an override', dependency: { path: '../http' }, list: 'overrides' },
+    { title: 'an entry of another list', dependency: { path: '../http' }, list: 'unsafeDependencies' },
+    { title: 'an override, the path half typed,', dependency: { path: '' }, list: 'overrides' },
+    { title: 'an override, the version half typed,', dependency: { path: '../http', version: '^' }, list: 'overrides' },
+  ])('settles $title of a path dependency as a path', ({ dependency, list }) =>
+  {
+    const manifest = { dependencies: { acme__http: dependency }, [list]: { acme__http: '^1.0.0' } };
+
+    expect(listLookedUpNames(manifest)).toEqual([]);
+    expect(planSpecEntry(manifest, list)).toEqual({
+      kind: 'settled',
+      judgment: { kind: 'unjudged', reason: { kind: 'path' } },
+    });
+  });
+
   it('settles a path dependency, a value that does not read, and an overridden entry', () =>
   {
     expect(planSpecEntry({ dependencies: { acme__http: { path: '../http' } } })).toEqual({
@@ -91,27 +108,6 @@ describe('planEntry', () =>
   });
 });
 
-const findCursorAtBar = <TKind extends ManifestCursor['kind']>(
-  textWithBar: string,
-  kind: TKind,
-): Extract<ManifestCursor, { kind: TKind; }> =>
-{
-  const cursor = findManifestCursor(textWithBar.replace('|', ''), textWithBar.indexOf('|'));
-  const isOfKind = (
-    found: ManifestCursorName | ManifestCursorRange,
-  ): found is Extract<ManifestCursor, { kind: TKind; }> =>
-  {
-    return found.kind === kind;
-  };
-
-  if (cursor === null || !isOfKind(cursor))
-  {
-    throw new Error(`No cursor of the kind ${kind} stands in ${textWithBar}.`);
-  }
-
-  return cursor;
-};
-
 describe('planRangeCompletion', () =>
 {
   it.each([
@@ -121,12 +117,23 @@ describe('planRangeCompletion', () =>
     '{ "dependencies": { "acme__http": "^1|" }, "overrides": { "acme__http": "^" } }',
   ])('asks for the package of the entry in %s', (textWithBar) =>
   {
-    const reading = readManifestText(textWithBar.replace('|', ''));
+    const { reading } = readTextAtBar(textWithBar);
 
-    expect(planRangeCompletion(reading, findCursorAtBar(textWithBar, 'range'))).toEqual({
+    expect(planRangeCompletion(reading, getCursorAtBar(textWithBar, 'range'))).toEqual({
       name: 'acme__http',
       rules: reading.rules,
     });
+  });
+
+  it.each([
+    '{ "dependencies": { "acme__http": { "path": "../http" } }, "overrides": { "acme__http": "^1|" } }',
+    '{ "dependencies": { "acme__http": { "path": "" } }, "overrides": { "acme__http": "|" } }',
+    '{ "dependencies": { "acme__http": { "path": "../http" } }, "unsafeDependencies": { "acme__http": "|" } }',
+  ])('asks for nothing of a path dependency in %s', (textWithBar) =>
+  {
+    const { reading } = readTextAtBar(textWithBar);
+
+    expect(planRangeCompletion(reading, getCursorAtBar(textWithBar, 'range'))).toBeNull();
   });
 
   it.each(['"rattle": "x"', '"minimumReleaseAgeHours": ""', '"minimumReleaseAgeExclude": 1'])(
@@ -134,9 +141,9 @@ describe('planRangeCompletion', () =>
     (member) =>
     {
       const textWithBar = `{ ${member}, "dependencies": { "acme__http": "|" } }`;
-      const reading = readManifestText(textWithBar.replace('|', ''));
+      const { reading } = readTextAtBar(textWithBar);
 
-      expect(planRangeCompletion(reading, findCursorAtBar(textWithBar, 'range'))).toBeNull();
+      expect(planRangeCompletion(reading, getCursorAtBar(textWithBar, 'range'))).toBeNull();
     },
   );
 });
@@ -149,11 +156,11 @@ describe('planNameSearch', () =>
     { typed: 'File-P|', text: 'file_p' },
   ])('sends the typed start of $typed alone', ({ typed, text }) =>
   {
-    expect(planNameSearch(findCursorAtBar(`{ "dependencies": { "${typed}": "^1.0.0" } }`, 'name'))).toBe(text);
+    expect(planNameSearch(getCursorAtBar(`{ "dependencies": { "${typed}": "^1.0.0" } }`, 'name'))).toBe(text);
   });
 
   it.each(['|', ' |', `${'a'.repeat(1000)}|`])('sends nothing for %j', (typed) =>
   {
-    expect(planNameSearch(findCursorAtBar(`{ "dependencies": { "${typed}" } }`, 'name'))).toBeNull();
+    expect(planNameSearch(getCursorAtBar(`{ "dependencies": { "${typed}" } }`, 'name'))).toBeNull();
   });
 });

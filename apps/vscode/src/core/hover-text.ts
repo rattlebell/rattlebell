@@ -97,7 +97,7 @@ const listJudgedBlocks = (name: PackageName, judgment: EntryJudgmentJudged): str
   return descriptionText === '' ? [list] : [descriptionText, list];
 };
 
-const formatUnjudgedReason = (reason: EntryObstacle | LookupFailure, registryOrigin: string | null): string =>
+const formatUnjudgedReason = (reason: EntryObstacle | LookupFailure): string =>
 {
   switch (reason.kind)
   {
@@ -110,9 +110,9 @@ const formatUnjudgedReason = (reason: EntryObstacle | LookupFailure, registryOri
     case 'unreadable-rules':
       return `The key \`${reason.key}\` does not read yet, and it decides which versions bell takes.`;
     case 'lookups-off':
-      return registryOrigin === null
-        ? 'The registry is not asked, because the setting `rattlebell.registry` names none.'
-        : 'The registry is not asked, because the setting `rattlebell.registryLookups` is off.';
+      return 'The registry is not asked, because the setting `rattlebell.registryLookups` is off.';
+    case 'no-registry':
+      return 'The registry is not asked, because the setting `rattlebell.registry` names none.';
     case 'registry-failed':
       return `The registry did not answer for this package: ${escapeText(toOneLine(reason.error.message))}`;
     case 'compiler-not-listed':
@@ -120,20 +120,16 @@ const formatUnjudgedReason = (reason: EntryObstacle | LookupFailure, registryOri
   }
 };
 
-const listJudgmentBlocks = (params: {
-  name: PackageName;
-  judgment: EntryJudgment;
-  registryOrigin: string | null;
-}): string[] =>
+const listJudgmentBlocks = (name: PackageName, judgment: EntryJudgment): string[] =>
 {
-  switch (params.judgment.kind)
+  switch (judgment.kind)
   {
     case 'judged':
-      return listJudgedBlocks(params.name, params.judgment);
+      return listJudgedBlocks(name, judgment);
     case 'overridden':
-      return [`An entry of \`overrides\` replaces this range by ${formatBold(params.judgment.range)}.`];
+      return [`An entry of \`overrides\` replaces this range by ${formatBold(judgment.range)}.`];
     case 'unjudged':
-      return [formatUnjudgedReason(params.judgment.reason, params.registryOrigin)];
+      return [formatUnjudgedReason(judgment.reason)];
   }
 };
 
@@ -150,5 +146,5 @@ export const formatEntryHover = (params: {
     ? displayName
     : `[${displayName}](${params.registryOrigin}${buildWebPackagePath(params.name)})`;
 
-  return [heading, ...listJudgmentBlocks(params)].join('\n\n');
+  return [heading, ...listJudgmentBlocks(params.name, params.judgment)].join('\n\n');
 };
