@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { BellError, BellResult } from '@rattlebell/contract/errors';
+import type { BellError } from '@rattlebell/contract/errors';
 
 import { buildJsonAnswer, fakeRegistry } from '@rattlebell/contract/client.fixtures';
 import { bellErrorStatus } from '@rattlebell/contract/errors';
 
 import { buildFakeRegistrySpecContext, countTerminalWrites, SPEC_REGISTRY_URL } from '../testing/command-context.ts';
 import { publishedVersionCommands } from '../testing/published-version-commands.ts';
-import { runPublishedVersionCommand } from './published-version-command.ts';
 
 const CLI_TOKEN = 'bell_cli_secret';
 
@@ -30,56 +29,6 @@ const refusal: BellError = {
 afterEach(() =>
 {
   fakeRegistry.reset();
-});
-
-describe('runPublishedVersionCommand', () =>
-{
-  const runSpecCommand = async (params: {
-    request: BellResult<string>;
-    token: string | null;
-  }): Promise<{ result: BellResult<string>; calls: string[]; }> =>
-  {
-    const calls: string[] = [];
-    const result = await runPublishedVersionCommand({
-      request: params.request,
-      formatCommandLine: (request) => `bell unpublish ${request}`,
-      context: buildFakeRegistrySpecContext({ token: params.token }).context,
-      callRegistry: (request) =>
-      {
-        calls.push(request);
-
-        return Promise.resolve({ success: true, value: 'answered' });
-      },
-    });
-
-    return { result: result, calls: calls };
-  };
-
-  it('calls the registry with the parsed request and answers its answer', async () =>
-  {
-    expect(await runSpecCommand({ request: { success: true, value: 'json@1.0.0' }, token: CLI_TOKEN })).toEqual({
-      result: { success: true, value: 'answered' },
-      calls: ['json@1.0.0'],
-    });
-  });
-
-  it('answers a fault of the input before the login check, and calls no route', async () =>
-  {
-    const error: BellError = { code: 'invalid-request', message: 'No version.', fix: 'Name one.' };
-
-    expect(await runSpecCommand({ request: { success: false, error: error }, token: null })).toEqual({
-      result: { success: false, error: error },
-      calls: [],
-    });
-  });
-
-  it('refuses a missing token naming the command line to run again, and calls no route', async () =>
-  {
-    expect(await runSpecCommand({ request: { success: true, value: 'json@1.0.0' }, token: null })).toEqual({
-      result: { success: false, error: buildNotLoggedInError('bell unpublish json@1.0.0') },
-      calls: [],
-    });
-  });
 });
 
 describe.each(publishedVersionCommands)('$title', (command) =>

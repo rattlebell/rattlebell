@@ -10,7 +10,7 @@ import type { Command } from '../command.ts';
 
 import { formatPackageArgument, parsePackageVersionArgument } from '../lib/package-arguments.ts';
 import { runPublishedVersionCommand } from '../lib/published-version-command.ts';
-import { buildMissingMessageError, parseVersionNoticeRequest } from '../lib/version-notice-request.ts';
+import { parseVersionNoticeRequest } from '../lib/version-notice-request.ts';
 import { buildAside, buildStatus } from '../output/blocks.ts';
 import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
 
@@ -20,26 +20,14 @@ type YankRequest = z.output<typeof publishRoutes.yankVersion.request>;
 
 const parseYankRequest = (positionals: string[], message: string | null): BellResult<YankRequest> =>
 {
-  if (message === null)
-  {
-    return {
-      success: false,
-      error: buildMissingMessageError({
-        commandName: 'yank',
-        messagePurpose: 'tells each user of the version why it is yanked',
-        example: 'bell yank @acme/file_path@1.2.0 --message "Corrupts paths on Windows; take 1.2.1."',
-      }),
-    };
-  }
-
-  const argument = parsePackageVersionArgument(positionals, commandCatalogue.yank.usage);
-
-  if (!argument.success)
-  {
-    return argument;
-  }
-
-  return parseVersionNoticeRequest(publishRoutes.yankVersion.request, { ...argument.value, message: message });
+  return parseVersionNoticeRequest({
+    commandName: 'yank',
+    messagePurpose: 'tells each user of the version why it is yanked',
+    example: 'bell yank @acme/file_path@1.2.0 --message "Corrupts paths on Windows; take 1.2.1."',
+    schema: publishRoutes.yankVersion.request,
+    message: message,
+    fields: parsePackageVersionArgument(positionals, commandCatalogue.yank.usage),
+  });
 };
 
 export const yankCommand: Command<'yank', YankResult> = {
