@@ -63,7 +63,7 @@ describe('listImportBlocks', () =>
           addCall: 'bell add @acme/paths',
         }],
       }],
-      libraryCrates: ['std'],
+      libraryCrates: ['std', 'co\nre'],
       otherCrates: [{ crateName: 'util', path: 'crates/util' }, { crateName: 'cli', path: '' }],
       decisions: [{ key: 'dependencies', text: 'Run `bell init --from` in "../text"' }],
       withoutCounterpart: [{ file: 'BUILD.bazel', key: 'rattle_test', value: '{"name":"t"}' }],
@@ -79,7 +79,7 @@ describe('listImportBlocks', () =>
   ✓ Took 2 dependencies
     @acme/bits ^1.0.0
     text at ../text
-    Part of the toolchain: std
+    Part of the toolchain: std, co re
 
   ▲ To decide in rattlebell.json: 1 point
     dependencies: Run b init --from in "../text"
@@ -108,7 +108,7 @@ describe('listImportBlocks', () =>
 Took 2 dependencies
   @acme/bits ^1.0.0
   text at ../text
-  Part of the toolchain: std
+  Part of the toolchain: std, co re
 warning  To decide in rattlebell.json: 1 point
   dependencies: Run \`bell init --from\` in "../text"
 warning  Left out until you decide: 1 dependency

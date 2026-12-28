@@ -61,7 +61,7 @@ const listTakenRows = (report: ImportReport): StatusRow[] =>
 
   if (report.libraryCrates.length > 0)
   {
-    lines.push(buildAside(`Part of the toolchain: ${report.libraryCrates.join(', ')}`));
+    lines.push(buildAside(`Part of the toolchain: ${report.libraryCrates.map(toShortLine).join(', ')}`));
   }
 
   return lines.length === 0
