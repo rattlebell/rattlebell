@@ -1,6 +1,8 @@
+import { posix, win32 } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { readProcessEnvironment } from './process-environment.ts';
+import { listAbsolutePathFolders, readProcessEnvironment, renameWindowsPathVariable } from './process-environment.ts';
 
 describe('readProcessEnvironment', () =>
 {
@@ -19,5 +21,34 @@ describe('readProcessEnvironment', () =>
 
     expect(env).toMatchObject({ RATTLEBELL_SPEC_SET: 'spec', RATTLEBELL_SPEC_EMPTY: '' });
     expect(env).not.toHaveProperty('RATTLEBELL_SPEC_UNSET');
+  });
+
+  it('answers the PATH of the system under that name', () =>
+  {
+    expect(readProcessEnvironment()['PATH']).toBe(process.env['PATH']);
+  });
+});
+
+describe('renameWindowsPathVariable', () =>
+{
+  it.each(['Path', 'PATH', 'path'])('answers the variable %s as PATH, and every other one as it is', (name) =>
+  {
+    expect(renameWindowsPathVariable({ [name]: 'C:\\tools', PathExt: '.EXE' })).toEqual({
+      PATH: 'C:\\tools',
+      PathExt: '.EXE',
+    });
+  });
+});
+
+describe('listAbsolutePathFolders', () =>
+{
+  it('answers the folders in their order, without an empty or a relative entry', () =>
+  {
+    expect(listAbsolutePathFolders('/usr/bin::tools:.:/bin/', posix)).toEqual(['/usr/bin', '/bin/']);
+    expect(listAbsolutePathFolders('C:\\Program Files\\Git\\cmd;;tools;.;C:tools;D:\\bin\\', win32)).toEqual([
+      'C:\\Program Files\\Git\\cmd',
+      'D:\\bin\\',
+    ]);
+    expect(listAbsolutePathFolders('', posix)).toEqual([]);
   });
 });

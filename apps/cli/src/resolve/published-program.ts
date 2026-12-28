@@ -26,6 +26,9 @@ type ProgramMachineRunsNone = {
   kind: 'runs-none';
   // A clause without its full stop, such as "this machine is x86-64 Linux without AVX2".
   reason: string;
+  // The whole fix where the machine cannot build the program from its source either, in place of the advice to build it;
+  // null where it can.
+  fixInPlaceOfBuild: string | null;
 };
 
 // Which published programs the machine of bell runs.
@@ -460,7 +463,8 @@ export const findProgramSupply = (params: {
       error: {
         code: 'host-unsupported',
         message: `${params.commandText} cannot run ${programText} here: ${params.machine.reason}.`,
-        fix: formatBuildFix(params.sourceUrl, params.findOtherWay([params.name], null)),
+        fix: params.machine.fixInPlaceOfBuild
+          ?? formatBuildFix(params.sourceUrl, params.findOtherWay([params.name], null)),
       },
     };
   }

@@ -90,6 +90,9 @@ const isNoSuchProcessError = (error: unknown): boolean =>
   return error instanceof Error && 'code' in error && error.code === 'ESRCH';
 };
 
+// Windows has no process groups and no signals: a signal sent there ends its receiver at once.
+const isWindows = process.platform === 'win32';
+
 const signalProcessGroup = (groupId: number, signal: NodeJS.Signals): void =>
 {
   try
@@ -130,21 +133,30 @@ export const attemptChildStart = <TChild>(startChild: () => TChild): ChildStart<
 };
 
 // Hands each of the signals this process receives on, in place of its default, until the function it answers is called.
+// On Windows it takes them and hands none on, because a console gives Ctrl+C to every process on it.
 export const forwardProcessSignals = (
   signals: NodeJS.Signals[],
   forwardSignal: (signal: NodeJS.Signals) => void,
 ): () => void =>
 {
+  const receiveSignal = (signal: NodeJS.Signals): void =>
+  {
+    if (!isWindows)
+    {
+      forwardSignal(signal);
+    }
+  };
+
   for (const signal of signals)
   {
-    process.on(signal, forwardSignal);
+    process.on(signal, receiveSignal);
   }
 
   return () =>
   {
     for (const signal of signals)
     {
-      process.removeListener(signal, forwardSignal);
+      process.removeListener(signal, receiveSignal);
     }
   };
 };
@@ -167,7 +179,8 @@ const SETTLE_AFTER_EXIT_MS = 1000;
 // reported after the outcome and a process that left the group cannot hold the run open. The child leads a process
 // group of its own, so each signal but those for the child alone reaches the processes it started and kept in the group:
 // every forwarded signal bell receives while the child runs, and on the timeout SIGINT, then SIGKILL once the grace
-// passed or the run settles with its output still open.
+// passed or the run settles with its output still open. On Windows the child stays on the console of this process, and a
+// timeout ends the child alone, at once.
 export const runChildProcess = (params: {
   command: string[];
   folderPath: string;
@@ -195,7 +208,8 @@ export const runChildProcess = (params: {
     env: params.env,
     shell: false,
     stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true,
+    // On Windows a detached child loses the console, and with it the Ctrl+C.
+    detached: !isWindows,
   };
 
   if (params.user !== undefined)
@@ -228,7 +242,11 @@ export const runChildProcess = (params: {
 
     const signalChildGroup = (signal: NodeJS.Signals): void =>
     {
-      if (child.pid !== undefined)
+      if (isWindows)
+      {
+        child.kill(signal);
+      }
+      else if (child.pid !== undefined)
       {
         signalProcessGroup(child.pid, signal);
       }

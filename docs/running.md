@@ -37,7 +37,7 @@ A script is a shell command of the project with a name. The key [scripts](/docs/
 bell run dev
 ```
 
-- **Where it runs.** `bell` hands the command to `/bin/sh -c` in the folder of the project. It runs on your machine with the rights of your user, also where a program of the project runs in Docker.
+- **Where it runs.** `bell` hands the command to `/bin/sh -c`, or to [a shell on Windows](#scripts-on-windows), in the folder of the project. It runs on your machine with the rights of your user, also where a program of the project runs in Docker.
 - **What it needs.** `rattlebell.json` alone: no install, no toolchain, and no Docker, unless a command in the script needs them.
 - **Its arguments.** `bell` quotes each argument and appends it to the command, so spaces, `$`, and `;` arrive as you typed them. In a chain, the last command alone gets them: `bell run release --dry-run` runs `bell check && bell publish --dry-run`. So end a command where an argument can follow: behind a comment, the arguments are lost, and behind a `;` or an `&`, the shell takes the first one for a command.
 - **Programs of the project in it.** The `PATH` is the one of your shell and holds no program of the project. A script starts one with `bell run <name>`, or with `bell run --bin <program>` where a script has the same name.
@@ -45,7 +45,11 @@ bell run dev
 
 A script takes neither `--release` nor `--target`: `bell run` ends with `invalid-request` and starts nothing. It ends the same way for a script that calls itself, directly or through others, and names the chain, such as `dev → serve → dev`.
 
-Scripts do not run on Windows, where `bell run` ends with `host-unsupported`.
+### Scripts on Windows
+
+A script is a line of a POSIX shell on every system, so one script means the same everywhere. On Windows, `bell` takes the `sh.exe` of [Git for Windows](https://git-scm.com). It goes through the folders of the `PATH` in order and takes the first shell it finds: a `sh.exe` in the folder, or the one of Git where the folder holds its `git.exe`. A relative entry of the `PATH` never counts. Without a shell, `bell run` ends with `host-unsupported`, and the fix is to install Git for Windows.
+
+The command with its arguments can have 32,766 characters there. A longer one ends with `invalid-request` before anything starts.
 
 ### Variables of a script
 
@@ -128,7 +132,7 @@ All of this holds for a script as for a program.
 
 The program reads your stdin and writes your stdout and stderr itself. `bell` writes its own lines to stderr alone, so you can pipe the output of the program.
 
-Ctrl+C reaches the program, and `bell` waits until it ended, so a server can shut down in order. A SIGTERM sent to `bell` alone reaches the program too, but of a script only its shell, and not what the shell started.
+Ctrl+C reaches the program, and `bell` waits until it ended, so a server can shut down in order. A SIGTERM sent to `bell` alone reaches the program too, but of a script only its shell, and not what the shell started. Windows has no such signal: there Ctrl+C reaches a script and all it started.
 
 `bell run` exits with the status of the program, or with 128 plus the number of the signal that ended it, such as 130 after Ctrl+C. Where the program did not start, it exits with 1 and names the error. A program can exit with 1 as well, so a caller that has to tell the two apart takes `--json`.
 

@@ -185,7 +185,8 @@ The registry serves programs for `x86_64-linux`, which need a processor with AVX
 
 - **On x86-64 Linux with AVX2**, it starts the file itself.
 - **On macOS, and on Linux on another processor**, it runs the same file [in Docker](#in-docker).
-- **On x86-64 Linux without AVX2, and on Windows**, it ends with `host-unsupported` before the question and before any download of a file, and its fix links the source. A program [without a file for any target](#when-there-is-no-file) ends with that reason instead. To run the program there, [build it](/docs/building) from that source. Such a program is not the proved file.
+- **On x86-64 Linux without AVX2**, it ends with `host-unsupported` before the question and before any download of a file, and its fix links the source. A program [without a file for any target](#when-there-is-no-file) ends with that reason instead. To run the program there, [build it](/docs/building) from that source. Such a program is not the proved file.
+- **On Windows**, it ends with `host-unsupported` in the same way. The program cannot be built there either, so the fix names machines that run it, such as x86-64 Linux with AVX2. On x86-64 Windows, Linux in WSL2 may run it too, but nobody has tested that yet.
 
 ### In Docker
 

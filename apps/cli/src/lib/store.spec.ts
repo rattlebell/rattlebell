@@ -146,8 +146,10 @@ const findWritableEntryPaths = async (entryPaths: string[]): Promise<string[]> =
   for (const entryPath of entryPaths)
   {
     const stats = await lstat(entryPath);
+    // The mode of a folder says nothing on Windows, which takes the write right from files alone.
+    const hasWriteRight = process.platform !== 'win32' || !stats.isDirectory();
 
-    if ((stats.mode & 0o222) !== 0)
+    if (hasWriteRight && (stats.mode & 0o222) !== 0)
     {
       writableEntryPaths.push(entryPath);
     }
@@ -483,7 +485,7 @@ describe('the record of linked projects', () =>
     expect(await readdir(join(testFolderPath, 'store', '.projects'))).toHaveLength(1);
   });
 
-  it('leaves the record of a project saved again untouched, since Windows renames no junction onto one', async () =>
+  it('leaves the record of a project saved again untouched', async () =>
   {
     const store = createPackageStore(join(testFolderPath, 'store'));
     const projectFolderPath = await createProjectFolder('project');

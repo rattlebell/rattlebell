@@ -1,5 +1,6 @@
 import type { Dirent, Stats } from 'node:fs';
 
+import { randomUUID } from 'node:crypto';
 import {
   chmod,
   chown,
@@ -19,7 +20,7 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep, win32 } from 'node:path';
 
 import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { attemptSystemCall, isSystemError, tolerateSystemCodes } from '@rattlebell/contract/system-call';
@@ -542,14 +543,25 @@ export const linkFileOrCopy = async (params: {
   });
 };
 
-// The target as the link holds it; null for a missing entry (ENOENT) and for one that is no link (EINVAL).
+// Windows answers the target of a junction with a backslash at its end, which belongs to the root of a drive alone.
+export const trimWindowsLinkTarget = (target: string): string =>
+{
+  return target.endsWith('\\') && target !== win32.parse(target).root ? target.slice(0, -1) : target;
+};
+
+// The target as the link was given it; null for a missing entry (ENOENT) and for one that is no link (EINVAL).
 export const loadLinkTarget = async (path: string): Promise<BellResult<string | null>> =>
 {
   return attemptFileSystemCallTolerating({
     action: 'read the link',
     path: path,
     toleratedSystemCodes: ['ENOENT', 'EINVAL'],
-    call: () => readlink(path),
+    call: async () =>
+    {
+      const target = await readlink(path);
+
+      return process.platform === 'win32' ? trimWindowsLinkTarget(target) : target;
+    },
   });
 };
 
@@ -596,19 +608,59 @@ export const deleteEntry = async (params: {
   });
 };
 
-// A link written beside its place and renamed onto it replaces a link or a file in one step.
-export const saveLinkAtomically = async (params: {
-  linkPath: string;
-  temporaryLinkPath: string;
-  targetPath: string;
-}): Promise<BellResult<null>> =>
+// Puts the link in the place of a link or a file. A rename does so in one step, but Windows refuses one onto a junction,
+// so there the entry goes first, and a crash before the rename leaves no link until the same command runs again.
+const moveLinkIntoPlace = async (temporaryLinkPath: string, linkPath: string): Promise<BellResult<null>> =>
 {
+  if (process.platform === 'win32')
+  {
+    const deleted = await deleteEntry({ action: 'delete the link', path: linkPath });
+
+    if (!deleted.success)
+    {
+      return deleted;
+    }
+  }
+
+  return attemptFileSystemCall({
+    action: `move the link ${temporaryLinkPath} to`,
+    path: linkPath,
+    call: async () =>
+    {
+      await rename(temporaryLinkPath, linkPath);
+
+      return null;
+    },
+  });
+};
+
+// Makes the place hold a link to the target, and leaves a link that does so already untouched. An interrupted call may
+// leave its temporary link behind, whose name starts with a dot.
+export const saveLink = async (params: {
+  linkPath: string;
+  // Absolute, which a junction needs.
+  targetPath: string;
+}): Promise<BellResult<'unchanged' | 'saved'>> =>
+{
+  const currentTarget = await loadLinkTarget(params.linkPath);
+
+  if (!currentTarget.success)
+  {
+    return currentTarget;
+  }
+
+  if (currentTarget.value === params.targetPath)
+  {
+    return { success: true, value: 'unchanged' };
+  }
+
+  const temporaryLinkPath = join(dirname(params.linkPath), `.${basename(params.linkPath)}.${randomUUID()}`);
   const linked = await attemptFileSystemCall({
     action: 'create the link',
-    path: params.temporaryLinkPath,
-    // A junction on Windows needs no privilege and an absolute target, and leads to a folder alone, as every link bell
-    // saves there does; elsewhere the type is ignored.
-    call: () => symlink(params.targetPath, params.temporaryLinkPath, 'junction'),
+    path: temporaryLinkPath,
+    // A junction on Windows needs no privilege, and leads to a folder alone, as every link bell saves there does;
+    // elsewhere the type is ignored.
+    call: () => symlink(params.targetPath, temporaryLinkPath, 'junction'),
   });
 
   if (!linked.success)
@@ -616,21 +668,14 @@ export const saveLinkAtomically = async (params: {
     return linked;
   }
 
-  const moved = await attemptFileSystemCall({
-    action: `move the link ${params.temporaryLinkPath} to`,
-    path: params.linkPath,
-    call: async () =>
-    {
-      await rename(params.temporaryLinkPath, params.linkPath);
-
-      return null;
-    },
-  });
+  const moved = await moveLinkIntoPlace(temporaryLinkPath, params.linkPath);
 
   if (!moved.success)
   {
-    await deleteLeftoverFile(params.temporaryLinkPath);
+    await deleteLeftoverFile(temporaryLinkPath);
+
+    return moved;
   }
 
-  return moved;
+  return { success: true, value: 'saved' };
 };

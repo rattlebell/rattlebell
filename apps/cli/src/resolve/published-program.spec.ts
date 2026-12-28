@@ -40,6 +40,7 @@ const intelMacMachine: ProgramMachine = { kind: 'runs', targets: ['x86_64-linux'
 const otherMachine: ProgramMachine = {
   kind: 'runs-none',
   reason: 'this machine is x86-64 Linux without AVX2, which published programs need',
+  fixInPlaceOfBuild: null,
 };
 
 // The version 1.2.0 of @acme/http with these programs; null for a version whose registry lists no set.
@@ -412,6 +413,15 @@ describe('findProgramSupply', () =>
         'bell x cannot run the program http of @acme/http 1.2.0 here: this machine is x86-64 Linux without AVX2, which published programs need.',
       fix: BUILD_FIX,
     });
+  });
+
+  it('gives the fix of a machine that cannot build the program either in place of the advice to build it', async () =>
+  {
+    const machine: ProgramMachine = { ...otherMachine, fixInPlaceOfBuild: 'Run the command on another machine.' };
+    const error = getSpecError(await findSupply({ programs: [servedProgram], machine: machine }));
+
+    expect(error.code).toBe('host-unsupported');
+    expect(error.fix).toBe('Run the command on another machine.');
   });
 
   it('says that there is no program for the machine where it exists for another one alone', async () =>
