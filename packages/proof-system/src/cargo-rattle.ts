@@ -56,11 +56,12 @@ import { findFunctionCounts, isRoutineLine } from './cargo-rattle/printed-lines.
 import {
   attemptReadTolerating,
   getToolFolders,
+  loadRecipeText,
   loadSourceTexts,
   loadToolText,
   writeToolProject,
 } from './cargo-rattle/project-folder.ts';
-import { getProofKitPath, getRecipePath, parseCheckedLogic } from './cargo-rattle/proof-kit.ts';
+import { getProofKitPath, parseCheckedLogic } from './cargo-rattle/proof-kit.ts';
 import { parseProofRecord, PROOF_RECORD_PATH, PROVED_PROGRAMS_PATH } from './cargo-rattle/proof-record.ts';
 import { buildProveReportReader, lacksIncludedFile } from './cargo-rattle/prove-report.ts';
 import {
@@ -620,10 +621,7 @@ const lintProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<Li
   }
 
   const proofKitPath = getProofKitPath(run.toolchain.folderPath);
-  const recipeText = await loadToolText({
-    subject: 'the recipe of the proof kit',
-    path: getRecipePath(proofKitPath),
-  });
+  const recipeText = await loadRecipeText(proofKitPath);
 
   if (!recipeText.success)
   {
