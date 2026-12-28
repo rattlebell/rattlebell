@@ -22,7 +22,8 @@ type ErrorCall = {
   platform: string;
 };
 
-type BuildErrorView = (error: BellError, call: ErrorCall) => ErrorView;
+// null leaves the message and the fix of the error to the person.
+type BuildErrorView = (error: BellError, call: ErrorCall) => ErrorView | null;
 
 const buildUnavailableView = (headline: string): BuildErrorView =>
 {
@@ -114,6 +115,12 @@ const errorViews: Partial<Record<BellErrorCode, BuildErrorView>> = {
   },
   'registry-unreachable': (error, call) =>
   {
+    // A second run may file the advisory twice, so the fix says whether to run it again.
+    if (call.command.includes('advisory file'))
+    {
+      return null;
+    }
+
     return {
       headline: 'No answer from the network',
       sentence: `${error.message} Check your connection`,

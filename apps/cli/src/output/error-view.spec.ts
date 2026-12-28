@@ -104,6 +104,18 @@ describe('buildErrorBlocks', () =>
     expect(drawn).not.toContain('Next');
   });
 
+  it('names the command as the next step without an answer, but not one that may file an advisory twice', () =>
+  {
+    const error: BellError = { code: 'registry-unreachable', message: 'No answer.', fix: 'Look at the list first.' };
+
+    expect(drawSpecError(error, { command: 'yank a@1.0.0' })).toContain('Next   b yank a@1.0.0\n');
+    expect(drawSpecError(error, { command: '--verbose advisory file @acme/file_path --yes' })).toBe(`
+  ✗ No answer
+
+  Look at the list first.
+`);
+  });
+
   it.each([
     { command: 'install', next: 'b install --no-frozen-lockfile' },
     { command: 'toolchain install --proof-kit', next: 'b toolchain install --no-frozen-lockfile' },

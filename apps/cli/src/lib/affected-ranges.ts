@@ -4,6 +4,8 @@ import type { BellError, BellResult } from '@rattlebell/contract/errors';
 import { affectedRangeSchema } from '@rattlebell/contract/advisories';
 import { collectResults } from '@rattlebell/contract/errors';
 
+import { buildOptionError } from './option-request.ts';
+
 const RANGE_SEPARATOR = '||';
 const EVERY_VERSION_TEXT = '*';
 
@@ -12,12 +14,12 @@ const affectedRangeExpression = /^(?:>=(?<introduced>\S+))?(?:(?:^|\s+)<(?<fixed
 
 const buildAffectedError = (fault: string): BellError =>
 {
-  return {
-    code: 'invalid-request',
-    message: `The option --affected ${fault}.`,
+  return buildOptionError({
+    option: 'affected',
+    issueMessage: fault,
     fix:
       'Name the first affected version behind >= and the first fixed one behind <, such as `--affected ">=1.0.0 <1.4.2"`. Leave out the one there is not, write * for every version, and join several ranges by ||.',
-  };
+  });
 };
 
 const parseAffectedRange = (text: string): BellResult<AffectedRange> =>

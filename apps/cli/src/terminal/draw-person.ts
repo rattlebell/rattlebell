@@ -44,6 +44,12 @@ const NEXT_LABEL = 'Next';
 const LINE_MAX_WIDTH = 100;
 const LINE_MIN_WIDTH = 20;
 
+const TAB_BLANKS = '    ';
+
+// What a terminal draws two columns wide: the East Asian scripts, their full-width forms, and emoji.
+const wideCharacterExpression =
+  /[\u1100-\u115f\u2e80-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u;
+
 const TERMINAL_BELL = '\x07';
 
 const roleColors = {
@@ -334,6 +340,66 @@ const drawNextSteps = (steps: NextStep[], view: PersonView): Line[] =>
   });
 };
 
+const measureCharacterColumns = (character: string): number =>
+{
+  return wideCharacterExpression.test(character) ? 2 : 1;
+};
+
+// The start of the text that fits into the width, at least one character, so a cut always moves on.
+const takeFittingStart = (text: string, width: number): string =>
+{
+  let start = '';
+  let columns = 0;
+
+  for (const character of text)
+  {
+    columns += measureCharacterColumns(character);
+
+    if (columns > width && start !== '')
+    {
+      return start;
+    }
+
+    start += character;
+  }
+
+  return start;
+};
+
+// Breaks at a blank, and within a word that alone is wider than the line, which the terminal would go on with at its
+// left edge.
+const wrapQuotedWords = (text: string, width: number): string[] =>
+{
+  const lines: string[] = [];
+  let rest = text;
+  let start = takeFittingStart(rest, width);
+
+  while (start.length < rest.length)
+  {
+    const lastBlankIndex = rest.lastIndexOf(' ', start.length);
+    const line = lastBlankIndex > 0 ? rest.slice(0, lastBlankIndex) : start;
+
+    lines.push(line.trimEnd());
+    rest = rest.slice(line.length).trimStart();
+    start = takeFittingStart(rest, width);
+  }
+
+  return [...lines, rest];
+};
+
+// Every white space becomes blanks, since a tab or a wide one takes more columns than it has characters.
+const drawQuoteLine = (text: string, width: number): Line[] =>
+{
+  const blankText = text.replaceAll('\t', TAB_BLANKS).replaceAll(/\s/gu, ' ').trimEnd();
+  const words = blankText.trimStart();
+  const indentWidth = Math.min(blankText.length - words.length, Math.max(0, width - LINE_MIN_WIDTH));
+
+  return wrapQuotedWords(words, width - indentWidth).map((line) =>
+  {
+    return indentLine([{ role: 'content', text: line }], ' '.repeat(indentWidth));
+  });
+};
+
 const drawBlock = (block: Block, width: number, view: PersonView): Line[] =>
 {
   switch (block.kind)
@@ -366,6 +432,8 @@ const drawBlock = (block: Block, width: number, view: PersonView): Line[] =>
       return drawNextSteps(block.steps, view);
     case 'verbatim':
       return toLines(block.text, view);
+    case 'quote':
+      return stripTerminalControls(block.text).split('\n').flatMap((text) => drawQuoteLine(text, width));
   }
 };
 

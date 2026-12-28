@@ -179,6 +179,42 @@ describe('drawPersonBlocks', () =>
     );
   });
 
+  it('wraps each line of a quote under its own indent, with a tab as blanks', () =>
+  {
+    const text = 'Call:\n\n\tjoin(a,  b) with a path you checked\n  and no other\x1b[2J';
+
+    expect(drawBlocks([{ kind: 'quote', text: text }], 36)).toBe(`
+  Call:
+
+      join(a,  b) with a path you
+      checked
+    and no other
+`);
+  });
+
+  it.each([
+    {
+      title: 'an indent wider than the line',
+      text: `${' '.repeat(90)}one two three four five six`,
+      start: ' '.repeat(19),
+    },
+    { title: 'a word wider than the line', text: `  ${'x'.repeat(100)}`, start: '    x' },
+    { title: 'words between wide blanks', text: 'word\u00a0'.repeat(30), start: '  word' },
+  ])('starts no part of a quote with $title at the left edge', ({ text, start }) =>
+  {
+    const lines = drawBlocks([{ kind: 'quote', text: text }], 40).split('\n').slice(1, -1);
+
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.filter((line) => !line.startsWith(start) || line.length > 39)).toEqual([]);
+  });
+
+  it('counts two columns for a character a terminal draws so wide', () =>
+  {
+    expect(drawBlocks([{ kind: 'quote', text: '漢'.repeat(20) }], 33)).toBe(
+      `\n  ${'漢'.repeat(15)}\n  ${'漢'.repeat(5)}\n`,
+    );
+  });
+
   it('draws nothing for blocks without a line', () =>
   {
     expect(drawBlocks([])).toBe('');

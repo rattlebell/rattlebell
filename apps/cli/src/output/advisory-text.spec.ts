@@ -5,7 +5,7 @@ import type { Advisory } from '@rattlebell/contract/advisories';
 import { buildSpecAdvisory } from '@rattlebell/contract/advisories.fixtures';
 
 import { drawSpecPerson, drawSpecPlain } from '../testing/drawn-output.ts';
-import { buildAdvisoryBlocks, buildAdvisoryWordBlocks } from './advisory-text.ts';
+import { buildAdvisoryBlocks, buildAdvisoryFieldBlocks } from './advisory-text.ts';
 import { buildStatus } from './blocks.ts';
 
 const drawSpecAdvisory = (advisory: Advisory): { person: string; plain: string; } =>
@@ -116,34 +116,28 @@ describe('buildAdvisoryBlocks', () =>
     const plainLines = drawn.plain.split('\n');
     const personDetails = personLines.slice(personLines.indexOf('    Details') + 1, -1);
     const plainDetails = plainLines.slice(plainLines.indexOf('  Details:') + 1, -1);
+    const cappedIndent = ' '.repeat(6 + 73);
 
-    expect(personDetails.slice(0, 3)).toEqual([
+    expect(personDetails.slice(0, 4)).toEqual([
       '      Real.',
-      '      ✓ Withdrew RATTLEBELL-2026-0001',
-      '      ✓ Nothing to do',
+      `${cappedIndent}✓ Withdrew`,
+      `${cappedIndent}RATTLEBELL-2026-0001`,
+      '              ✓ Nothing to do',
     ]);
     expect(personDetails.at(-1)).toBe('      [1A[2K✓ Installed✓ Done✓ Over');
-    expect(personDetails.every((line) => /^ {6}\S/u.test(line) && line.length < 100)).toBe(true);
+    expect(personDetails.every((line) => line.startsWith(' '.repeat(6)) && line.length < 100)).toBe(true);
     expect(plainDetails).toHaveLength(5);
     expect(plainDetails.every((line) => line.startsWith('    '))).toBe(true);
   });
 });
 
-describe('buildAdvisoryWordBlocks', () =>
+describe('buildAdvisoryFieldBlocks', () =>
 {
   it('shows what the author wrote, without an id and without a time', () =>
   {
-    const { summary, affected, severity } = buildSpecAdvisory();
-    const words = {
-      summary: summary,
-      affected: affected,
-      severity: severity,
-      details: null,
-      aliases: [],
-      references: [],
-    };
+    const fields = buildSpecAdvisory({ details: null, aliases: [], references: [] });
 
-    expect(drawSpecPerson(() => buildAdvisoryWordBlocks(words, 'person'))).toBe(`
+    expect(drawSpecPerson(() => buildAdvisoryFieldBlocks(fields))).toBe(`
   Summary    A crafted path escapes the folder it is joined to.
   Severity   high
   Affected   >=1.0.0 <1.4.2 || >=2.0.0 <2.1.0

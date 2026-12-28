@@ -3,7 +3,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import type { CommandContext } from '../command.ts';
 
-type MissingRoute = {
+export type MissingRoute = {
   context: CommandContext;
   // Ends the sentence that starts with the registry, such as `serves no advisories yet`.
   lack: string;
@@ -13,7 +13,7 @@ type MissingRoute = {
 export const REGISTRY_UPDATE_FIX = 'Try again after an update of the registry.';
 
 // What the owner of a package can do while the registry lacks a way to say what is wrong with a version. The package
-// stands as a person types it, or as a placeholder.
+// stands as a person types it.
 export const formatOtherNoticeFix = (packageText: string): string =>
 {
   return `Say it in the README of the next version you publish, or yank a broken version with \`bell yank ${packageText}@<version> --message <message>\`. ${REGISTRY_UPDATE_FIX}`;
@@ -28,15 +28,18 @@ const buildMissingRouteError = (route: MissingRoute): BellError =>
   };
 };
 
+const isNotFoundAnswer = (answer: BellResult<unknown>): boolean =>
+{
+  return !answer.success && answer.error.code === 'not-found';
+};
+
 // For a route where not-found can only mean that the registry lacks it. Every other answer passes through.
 export const explainRouteNotFound = <TAnswer>(
   answer: BellResult<TAnswer>,
   route: MissingRoute,
 ): BellResult<TAnswer> =>
 {
-  return answer.success || answer.error.code !== 'not-found'
-    ? answer
-    : { success: false, error: buildMissingRouteError(route) };
+  return isNotFoundAnswer(answer) ? { success: false, error: buildMissingRouteError(route) } : answer;
 };
 
 // For a route by the name of a package: a registry without the route answers it with the code of an unknown package, so
@@ -46,12 +49,12 @@ export const explainPackageRouteNotFound = async <TAnswer>(
   route: MissingRoute & { name: PackageName; },
 ): Promise<BellResult<TAnswer>> =>
 {
-  if (answer.success || answer.error.code !== 'not-found')
+  if (!isNotFoundAnswer(answer))
   {
     return answer;
   }
 
   const document = await route.context.registry.packages.getPackageDocument({ name: route.name });
 
-  return document.success ? explainRouteNotFound(answer, route) : document;
+  return document.success ? { success: false, error: buildMissingRouteError(route) } : document;
 };

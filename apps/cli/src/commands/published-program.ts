@@ -10,7 +10,7 @@ import { formatPackageDisplayName } from '@rattlebell/contract/names';
 import { buildWebVersionFolderPath } from '@rattlebell/contract/web-paths';
 
 import type { CommandContext, PersonQuestion } from '../command.ts';
-import type { RichText } from '../output/blocks.ts';
+import type { Fact } from '../output/blocks.ts';
 import type { ResolvedPackage } from '../resolve/published-package.ts';
 import type { ProgramMachine, ProgramSupply, ReadyProgram } from '../resolve/published-program.ts';
 import type { LoadDocument } from '../resolve/resolve.ts';
@@ -18,7 +18,7 @@ import type { CompilerCommandText } from '../toolchain/host.ts';
 import type { PreparedBuild } from '../toolchain/published-build.ts';
 
 import { formatByteSize } from '../lib/format-byte-size.ts';
-import { buildAside, buildNote, buildStatus } from '../output/blocks.ts';
+import { buildAside, buildFactTable, buildNote, buildStatus } from '../output/blocks.ts';
 import { toOneLine } from '../resolve/foreign-text.ts';
 import { formatResolvedPackage, resolvePublishedPackage } from '../resolve/published-package.ts';
 import { findProgramSupply, hasServedFileOfEach } from '../resolve/published-program.ts';
@@ -177,9 +177,7 @@ type VersionToConfirm = {
   confirmedCallText: string;
 };
 
-type VersionFact = [label: string, text: string];
-
-const listVersionFacts = (params: VersionToConfirm): VersionFact[] =>
+const listVersionFacts = (params: VersionToConfirm): Fact[] =>
 {
   const { resolved, sourceUrl } = params.loaded;
   const { registryUrl } = params.context;
@@ -187,18 +185,18 @@ const listVersionFacts = (params: VersionToConfirm): VersionFact[] =>
   const newestPassedOver = resolved.passedOver[0];
 
   return [
-    ...params.supplies.map((supply): VersionFact => ['Program', formatSupply(supply)]),
+    ...params.supplies.map((supply): Fact => ['Program', formatSupply(supply)]),
     ['Owner', resolved.owner],
     ['License', toOneLine(resolved.version.license)],
-    ...[...licensesPaths].flatMap((path): VersionFact[] =>
+    ...[...licensesPaths].flatMap((path): Fact[] =>
     {
       return path === null ? [] : [['License texts', `${registryUrl}${path}`]];
     }),
     ['Source', sourceUrl],
-    ...(registryUrl === DEFAULT_REGISTRY_URL ? [] : [['Registry', registryUrl] satisfies VersionFact]),
+    ...(registryUrl === DEFAULT_REGISTRY_URL ? [] : [['Registry', registryUrl] satisfies Fact]),
     ...(newestPassedOver === undefined
       ? []
-      : [['Not taken', toOneLine(formatRefusedVersion(newestPassedOver))] satisfies VersionFact]),
+      : [['Not taken', toOneLine(formatRefusedVersion(newestPassedOver))] satisfies Fact]),
   ];
 };
 
@@ -212,11 +210,7 @@ const buildVersionQuestion = (params: VersionToConfirm): PersonQuestion =>
         state: 'attention',
         title: `Code of ${formatResolvedPackage(params.loaded.resolved)} will run with the rights of your user`,
         body: [
-          {
-            kind: 'table',
-            header: null,
-            rows: listVersionFacts(params).map(([label, text]): RichText[] => [buildAside(label), text]),
-          },
+          buildFactTable(listVersionFacts(params)),
           buildNote(...supplyKinds.map((kind) => proofTexts[kind].meaning)),
           buildNote(buildAside('A yes counts for every program of this version, and bell does not ask again.')),
         ],

@@ -19,11 +19,6 @@ type RequiredOption<TName extends string> = {
   purpose: string;
 };
 
-// The input of the schema, where a required option may still be absent: parseOptionRequest refuses its absence first.
-type RequestFields<TInput, TRequired extends PropertyKey> =
-  & Omit<TInput, TRequired>
-  & { [TName in keyof TInput & TRequired]?: TInput[TName] | null; };
-
 const buildCallError = (call: CommandCall, fault: string): BellError =>
 {
   return {
@@ -51,14 +46,12 @@ export const formatNoticeTextFix = (option: string): string =>
 
 // Parses the request of a route from the arguments of a call. Each issue message of the contract ends a sentence that
 // starts with the refused option, or with the call as a whole where the issue names no field.
-export const parseOptionRequest = <
-  TSchema extends z.ZodType<unknown, object>,
-  TRequired extends keyof z.input<TSchema> & string = never,
->(
+export const parseOptionRequest = <TSchema extends z.ZodType<unknown, object>>(
   params: CommandCall & {
     // The first one left out is named before any other fault.
-    requiredOptions: RequiredOption<TRequired>[];
-    fields: BellResult<RequestFields<z.input<TSchema>, TRequired>>;
+    requiredOptions: RequiredOption<keyof z.input<TSchema> & string>[];
+    // Unknown, since the schema alone judges what each one holds.
+    fields: BellResult<{ [TName in keyof z.input<TSchema>]?: unknown; }>;
     schema: TSchema;
     // By the field an option of the same name fills. Every other field is parsed before, so its refusal is a bug.
     optionFixes: Record<string, string>;

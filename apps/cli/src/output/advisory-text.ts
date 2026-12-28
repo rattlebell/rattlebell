@@ -1,71 +1,54 @@
 import type { Advisory } from '@rattlebell/contract/advisories';
+import type { AdvisoryFields } from '@rattlebell/contract/routes/advisories';
 
 import { multilineNoticeRefusedCharacters } from '@rattlebell/contract/package-document';
 
-import type { Block, OutputForm, OutputReader, RichText } from './blocks.ts';
+import type { Block, Fact, OutputReader } from './blocks.ts';
 
 import { formatAffectedRanges } from '../lib/affected-ranges.ts';
 import { toVersionNoticeLine } from '../resolve/foreign-text.ts';
-import { buildAside, buildNote } from './blocks.ts';
+import { buildFactTable, buildNote } from './blocks.ts';
 import { formatIsoTime } from './format-iso-time.ts';
 
-// What the author of an advisory writes, which stands before the registry gives it an id.
-type AdvisoryWords = Pick<
-  Advisory,
-  'summary' | 'details' | 'affected' | 'severity' | 'aliases' | 'references'
->;
-
-type AdvisoryRow = [label: string, text: string];
-
-// Each text of a stranger stands behind a label of bell, so it passes for no other row.
-const listWordRows = (words: AdvisoryWords): AdvisoryRow[] =>
+const listMainFacts = (fields: AdvisoryFields): Fact[] =>
 {
   return [
-    ['Summary', toVersionNoticeLine(words.summary)],
-    ['Severity', words.severity],
-    ['Affected', formatAffectedRanges(words.affected)],
-    ...words.aliases.map((alias): AdvisoryRow => ['Alias', toVersionNoticeLine(alias)]),
-    ...words.references.map((reference): AdvisoryRow => ['Reference', toVersionNoticeLine(reference.url)]),
+    ['Summary', toVersionNoticeLine(fields.summary)],
+    ['Severity', fields.severity],
+    ['Affected', formatAffectedRanges(fields.affected)],
   ];
 };
 
-const buildRowTable = (rows: AdvisoryRow[]): Block =>
+const listFieldFacts = (fields: AdvisoryFields): Fact[] =>
 {
-  return {
-    kind: 'table',
-    header: null,
-    rows: rows.map(([label, text]): RichText[] => [buildAside(label), text]),
-  };
+  return [
+    ...listMainFacts(fields),
+    ...fields.aliases.map((alias): Fact => ['Alias', toVersionNoticeLine(alias)]),
+    ...fields.references.map((reference): Fact => ['Reference', toVersionNoticeLine(reference.url)]),
+  ];
 };
 
-// The person form wraps no line that starts with a blank, and counts a tab as one column, so the terminal would go on at
-// its left edge, where only bell writes. There each line starts with a word, and only blanks part the words.
-const formatDetailsLine = (line: string, form: OutputForm): string =>
+const buildPublishedFact = (advisory: Advisory, reader: OutputReader): Fact =>
 {
-  return form === 'person' ? line.replaceAll(/\s/gu, ' ').trim() : line.trimEnd();
+  return ['Published', formatIsoTime(advisory.publishedAt, reader)];
 };
 
 // No block where nothing of the details is visible.
-const listDetailsBlocks = (details: string | null, form: OutputForm): Block[] =>
+const listDetailsBlocks = (details: string | null): Block[] =>
 {
-  const lines = (details ?? '')
-    .replaceAll(multilineNoticeRefusedCharacters, '')
-    .trim()
-    .split('\n')
-    .map((line) => formatDetailsLine(line, form));
+  const text = (details ?? '').replaceAll(multilineNoticeRefusedCharacters, '').trim();
 
-  return lines.every((line) => line === '')
-    ? []
-    : [{ kind: 'section', title: 'Details', body: [buildNote(...lines)] }];
+  return text === '' ? [] : [{ kind: 'section', title: 'Details', body: [{ kind: 'quote', text: text }] }];
 };
 
-export const buildAdvisoryWordBlocks = (words: AdvisoryWords, form: OutputForm): Block[] =>
+// What the author writes, which stands before the registry gives the advisory an id.
+export const buildAdvisoryFieldBlocks = (fields: AdvisoryFields): Block[] =>
 {
-  return [buildRowTable(listWordRows(words)), ...listDetailsBlocks(words.details, form)];
+  return [buildFactTable(listFieldFacts(fields)), ...listDetailsBlocks(fields.details)];
 };
 
 // They stand in the body of the status or the section that names the advisory.
-export const buildAdvisoryBlocks = (advisory: Advisory, reader: Pick<OutputReader, 'form'>): Block[] =>
+export const buildAdvisoryBlocks = (advisory: Advisory, reader: OutputReader): Block[] =>
 {
   const withdrawnBlocks = advisory.withdrawnAt === null
     ? []
@@ -75,11 +58,22 @@ export const buildAdvisoryBlocks = (advisory: Advisory, reader: Pick<OutputReade
         text: `Withdrawn ${formatIsoTime(advisory.withdrawnAt, reader)}, so it reaches no version any more`,
       }]),
     ];
-  const rows: AdvisoryRow[] = [
-    ...listWordRows(advisory),
-    ['Published', formatIsoTime(advisory.publishedAt, reader)],
+  const facts: Fact[] = [
+    ...listFieldFacts(advisory),
+    buildPublishedFact(advisory, reader),
     ['Changed', formatIsoTime(advisory.changedAt, reader)],
   ];
 
-  return [...withdrawnBlocks, buildRowTable(rows), ...listDetailsBlocks(advisory.details, reader.form)];
+  return [...withdrawnBlocks, buildFactTable(facts), ...listDetailsBlocks(advisory.details)];
+};
+
+// The outline of an advisory below its id, for a list of several.
+export const buildAdvisorySection = (advisory: Advisory, reader: OutputReader): Block =>
+{
+  const withdrawnFacts: Fact[] = advisory.withdrawnAt === null
+    ? []
+    : [['Withdrawn', formatIsoTime(advisory.withdrawnAt, reader)]];
+  const facts = [...listMainFacts(advisory), buildPublishedFact(advisory, reader), ...withdrawnFacts];
+
+  return { kind: 'section', title: advisory.id, body: [buildFactTable(facts)] };
 };
