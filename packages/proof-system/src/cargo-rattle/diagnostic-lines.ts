@@ -221,6 +221,12 @@ export const removeQuotedText = (message: string): string =>
   return message.replaceAll(/`[^`]*`/gu, '``');
 };
 
+// The tool names some files of the project by their absolute path, whose folder says nothing to a person.
+export const removeProjectFolderPath = (text: string, projectFolderPath: string): string =>
+{
+  return text.replaceAll(`${projectFolderPath}/`, '');
+};
+
 const compilerBugPattern = /^internal: |compiler bug|bug in the compiler|internal error: /u;
 
 // The compiler says on a later line that this is a bug of its own, unless a larger depth helps.

@@ -1019,8 +1019,9 @@ const testRuns: SampleRun[] = [
       },
       { target: documentationTarget, name: 'src/lib.rt - (line 1)', outcome: 'passed' },
       buildTestFailed(documentationTarget, 'src/lib.rt - shout_volume (line 5)', {
+        crateName: greetingName,
         message: 'attempt to add with overflow',
-        place: { path: 'src/lib.rt', line: 5, column: 1 },
+        place: { path: 'src/lib.rt', line: 5, column: 5 },
         printedText: 'test src/lib.rt - shout_volume (line 9) ... ok',
       }),
       { target: documentationTarget, name: 'src/lib.rt - shout_volume (line 9)', outcome: 'left-out', reason: null },

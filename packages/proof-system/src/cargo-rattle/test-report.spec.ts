@@ -379,6 +379,7 @@ describe('readDocTestReport', () =>
   {
     return readDocTestReport({
       toolProject: params.toolProject ?? libraryToolProject,
+      projectFolderPath: '/work/project',
       compilerVersion: params.compilerVersion ?? laterVersion,
       end: params.end,
       outputLines: params.outputLines,
@@ -539,7 +540,7 @@ describe('readDocTestReport', () =>
         'error: nothing named `missing` is in scope\n --> /work/temporary/cargo-rattle-doc-a1/example0.rt:3:1',
     },
     {
-      title: 'an example that panics',
+      title: 'an example that panics itself',
       sectionLines: [
         'the example panicked (status -4)',
         'panicked at /work/temporary/cargo-rattle-doc-a1/example0.rt:3:1:',
@@ -547,6 +548,16 @@ describe('readDocTestReport', () =>
       ],
       message: 'attempt to add with overflow',
       printedText: '',
+    },
+    {
+      title: 'an example that panics in the standard library',
+      sectionLines: [
+        'the example panicked (status -4)',
+        'panicked at /toolchain/std/core.rt:2:5:',
+        'index out of bounds',
+      ],
+      message: 'index out of bounds',
+      printedText: 'panicked at /toolchain/std/core.rt:2:5:',
     },
     {
       title: 'an example that ends with a status',
@@ -595,6 +606,34 @@ describe('readDocTestReport', () =>
           message: message,
           place: { path: 'src/lib.rt', line: 10, column: 1 },
           printedText: printedText,
+        },
+      }],
+    });
+  });
+
+  it.each([
+    { title: 'the library', path: 'src/lib.rt', crateName: 'acme__top' },
+    { title: 'a dependency', path: 'dependencies/acme__base/src/lib.rt', crateName: 'acme__base' },
+  ])('names the place of the panic where an example calls into $title that panics', ({ path, crateName }) =>
+  {
+    const outputLines = listFailedLines([
+      'the example panicked (status -4)',
+      'said by the example',
+      `panicked at /work/project/${path}:2:5:`,
+      'attempt to add with overflow',
+    ]);
+
+    expect(readLines({ outputLines: outputLines, end: failedEnd })).toEqual({
+      success: true,
+      value: [{
+        target: { kind: 'documentation' },
+        name: 'src/lib.rt - volume (line 10)',
+        outcome: 'failed',
+        failure: {
+          crateName: crateName,
+          message: 'attempt to add with overflow',
+          place: { path: 'src/lib.rt', line: 2, column: 5 },
+          printedText: 'said by the example',
         },
       }],
     });

@@ -97,7 +97,7 @@ With a third test that tries 255, `bell test` prints for the function above:
     ■ left out    0     0 %
 ```
 
-Each failed test stands first, with its place, its message, and below them what else it printed. `bell test` cuts a long text and says how much it left out; `--verbose` shows all of it, and names the tests that were left out.
+Each failed test stands first, with its place, its message, and below them what else it printed. The place is where it panicked, in your package or in one it depends on. An example in the docs that failed in another way stands at its own line. `bell test` cuts a long text and says how much it left out; `--verbose` shows all of it, and names the tests that were left out.
 
 The status counts the tests. When none failed, its title says what that shows: `3 tests passed, on the inputs they try`. The line right below the title says what is proved of these sources:
 

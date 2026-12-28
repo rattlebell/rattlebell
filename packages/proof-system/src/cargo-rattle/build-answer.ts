@@ -11,6 +11,7 @@ import {
   isCompileRejection,
   locateSourceError,
   NO_MORE_TEXT,
+  removeProjectFolderPath,
   removeQuotedText,
 } from './diagnostic-lines.ts';
 import { findAnsweringCrateNameOfFile } from './tool-project.ts';
@@ -264,7 +265,7 @@ const listToolRejections = (params: {
     .filter((message) => testRefusalPatterns.some((pattern) => pattern.test(removeQuotedText(message))))
     .map((message) =>
     {
-      return buildPlacelessError(params.toolProject, message.replaceAll(`${params.projectFolderPath}/`, ''));
+      return buildPlacelessError(params.toolProject, removeProjectFolderPath(message, params.projectFolderPath));
     });
 };
 
@@ -272,7 +273,6 @@ const listToolRejections = (params: {
 // the toolchain, in the words of the tool.
 export const readTestRefusal = (params: {
   toolProject: ToolProject;
-  // Which some words of the tool name, and which says nothing to a person.
   projectFolderPath: string;
   // What test wrote to stderr.
   errorLines: string[];

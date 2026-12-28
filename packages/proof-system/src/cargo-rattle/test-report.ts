@@ -1,7 +1,7 @@
 import type { Result } from '@rattlebell/contract/errors';
 import type { Version } from '@rattlebell/contract/versions';
 
-import type { TestAnswer, TestAnswerTarget, TestFailure, TestTarget } from '../proof-system.ts';
+import type { SourceError, TestAnswer, TestAnswerTarget, TestFailure, TestTarget } from '../proof-system.ts';
 import type { ToolRunEndFinished } from './diagnostic-lines.ts';
 import type { ToolPlace, ToolProject } from './tool-project.ts';
 
@@ -10,7 +10,7 @@ import { parseJsonText } from '@rattlebell/contract/json-text';
 import { versionSchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
-import { buildUnreadableCause, locateSourceError, NO_MORE_TEXT } from './diagnostic-lines.ts';
+import { buildUnreadableCause, locateSourceError, NO_MORE_TEXT, removeProjectFolderPath } from './diagnostic-lines.ts';
 import { listLinkedPrograms } from './tool-project.ts';
 
 const toolTestKindSchema = z.enum(['lib', 'bin', 'test']);
@@ -199,23 +199,32 @@ const chooseFailureText = (failedRun: FailedRun, panic: Panic | null): FailureTe
   return findReturnedError(printedText) ?? { message: NO_MORE_TEXT, printedText: printedText };
 };
 
+// The file the tool makes of an example, which is gone after the run.
+const exampleFilePattern = /\/cargo-rattle-doc-[^/]+\/example\d+\.r[ts]$/u;
+
 const buildTestFailure = (params: {
   toolProject: ToolProject;
   failedRun: FailedRun;
-  // Of an example in the docs, whose panic names a file the tool made of it; null for a test whose panic names the place.
+  // Of an example in the docs, for a failure that names no place in the project; null for a test.
   examplePlace: ToolPlace | null;
 }): TestFailure =>
 {
   const panic = findReasonPanic(params.failedRun);
-  const place = params.examplePlace ?? panic?.place ?? { file: null, line: null, column: null };
   const failureText = chooseFailureText(params.failedRun, panic);
-  const { error } = locateSourceError(params.toolProject, { message: failureText.message, ...place });
+  const locateFailure = (place: ToolPlace | null): SourceError =>
+  {
+    const knownPlace = place ?? { file: null, line: null, column: null };
+
+    return locateSourceError(params.toolProject, { message: failureText.message, ...knownPlace }).error;
+  };
+  const panicError = locateFailure(panic?.place ?? null);
   const placeLine = 'placeLine' in failureText ? failureText.placeLine : null;
+  const isInExampleFile = exampleFilePattern.test(panic?.place?.file ?? '');
   // Of a panic outside the project, such as in the standard library, nothing but its line says where it was.
-  const placeLines = error.place === null && placeLine !== null ? [placeLine] : [];
+  const placeLines = panicError.place === null && placeLine !== null && !isInExampleFile ? [placeLine] : [];
 
   return {
-    ...error,
+    ...(panicError.place === null ? locateFailure(params.examplePlace) : panicError),
     printedText: [failureText.printedText, ...placeLines].filter((text) => text !== '').join('\n'),
   };
 };
@@ -384,7 +393,6 @@ const readDocTestLine = (line: string): DocTest | null =>
   return name === undefined ? null : { name: name, outcome: docTestOutcomeSchema.parse(outcomeText) };
 };
 
-// The line of the example, since the panic of one names a file the tool made of it.
 const readDocTestPlace = (name: string): ToolPlace | null =>
 {
   const [, file, line] = docTestNameExpression.exec(name) ?? [];
@@ -473,6 +481,7 @@ const isExampleCrateNameTaken = (params: {
 // cause for which its output does not count.
 export const readDocTestReport = (params: {
   toolProject: ToolProject;
+  projectFolderPath: string;
   compilerVersion: Version | null;
   end: ToolRunEndFinished;
   // What it wrote to stdout.
@@ -509,7 +518,10 @@ export const readDocTestReport = (params: {
     return { success: false, error: endFault };
   }
 
-  const failedRuns = readFailedDocTests(failedNames, params.outputLines.slice(answersEndIndex));
+  const failureLines = params.outputLines
+    .slice(answersEndIndex)
+    .map((line) => removeProjectFolderPath(line, params.projectFolderPath));
+  const failedRuns = readFailedDocTests(failedNames, failureLines);
 
   if (failedRuns === null)
   {

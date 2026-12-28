@@ -525,8 +525,9 @@ type TestCommand = {
 
 // The functions of the targets first. The examples in the docs of the library belong to none of the targets, and the
 // tool answers them in text alone.
-const listTestCommands = (toolProject: ToolProject, run: TestRun): TestCommand[] =>
+const listTestCommands = (prepared: PreparedProject, run: TestRun): TestCommand[] =>
 {
+  const { toolProject, folders } = prepared;
   const targets = listToolTestTargets(toolProject, run.target);
   const filterArguments = run.nameFilter === null ? [] : [run.nameFilter];
   const targetOptions = run.target === null ? [] : listTargetOptions(targets);
@@ -556,6 +557,7 @@ const listTestCommands = (toolProject: ToolProject, run: TestRun): TestCommand[]
     {
       return readDocTestReport({
         toolProject: toolProject,
+        projectFolderPath: folders.projectFolderPath,
         compilerVersion: run.toolchain.compiler.version,
         end: end,
         outputLines: outputLines,
@@ -651,12 +653,12 @@ const testProject = async (host: ToolHost, run: TestRun): Promise<BellResult<Tes
     return opened.result;
   }
 
-  const { toolProject, proofInputDigest } = opened.prepared;
+  const { prepared } = opened;
   const answers: TestAnswer[] = [];
 
-  for (const command of listTestCommands(toolProject, run))
+  for (const command of listTestCommands(prepared, run))
   {
-    const tested = await runTestCommand({ host: host, run: run, prepared: opened.prepared, command: command });
+    const tested = await runTestCommand({ host: host, run: run, prepared: prepared, command: command });
 
     if (!tested.success)
     {
@@ -671,7 +673,7 @@ const testProject = async (host: ToolHost, run: TestRun): Promise<BellResult<Tes
     answers.push(...tested.value.answers);
   }
 
-  return { success: true, value: { kind: 'tested', tests: answers, proofInputDigest: proofInputDigest } };
+  return { success: true, value: { kind: 'tested', tests: answers, proofInputDigest: prepared.proofInputDigest } };
 };
 
 const loadContracts = async (host: ToolHost, run: ProjectRun): Promise<BellResult<ContractsOutcome>> =>
