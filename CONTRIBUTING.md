@@ -100,19 +100,21 @@ The specs of `packages/proof-system` replay recorded output of `cargo-rattle`, s
 pnpm --filter @rattlebell/proof-system run test
 ```
 
-To run the same cases against the real tool, unpack the release `0.1.0-preview.3` for Linux on x86-64 from the [releases of the Rattle Foundation](https://github.com/rattle-foundation/rattle/releases), which takes 3.5 GB, and name its folder:
+They replay the output of two releases, `0.1.0-preview.3` and `0.1.0-preview.4`. To run the same cases against the real tool, unpack one of them for Linux on x86-64 from the [releases of the Rattle Foundation](https://github.com/rattle-foundation/rattle/releases), which takes 3.5 GB, and name its folder:
 
 ```sh
 RATTLE_RELEASE_PATH=<folder> pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle/conformance.spec.ts
 ```
 
-It takes some minutes and needs Python 3.11 or later; `RATTLE_PYTHON_PATH` names one other than `/usr/bin/python3`.
+It takes some minutes and needs Python 3.11 or later; `RATTLE_PYTHON_PATH` names one other than `/usr/bin/python3`. The spec tells the release by the SHA-256 of its compiler.
 
-A case is an entry in `src/cargo-rattle/sample-runs.fixtures.ts`: the packages it runs on, and the answer it expects. A new or changed case needs a new recording in `src/cargo-rattle/recorded-output`. With `RATTLE_RECORD_OUTPUT=1`, each case that passes against the real tool writes its own. `--testNamePattern` takes one case alone, and the `$` keeps out a longer title that starts the same:
+A case is an entry in `src/cargo-rattle/sample-runs.fixtures.ts`: the packages it runs on, and the answer it expects, which is the same for each release. A new or changed case needs a new recording of each release, in its folder below `src/cargo-rattle/recorded-output`. With `RATTLE_RECORD_OUTPUT=1`, each case that passes against the real tool writes its own. `--testNamePattern` takes one case alone, and the `$` keeps out a longer title that starts the same:
 
 ```sh
 RATTLE_RELEASE_PATH=<folder> RATTLE_RECORD_OUTPUT=1 pnpm --filter @rattlebell/proof-system exec vitest run src/cargo-rattle/conformance.spec.ts --testNamePattern '<title of the case>$'
 ```
+
+To add a release, first give it an entry in `recordedCompilerIntegrities` of `src/cargo-rattle/recorded-runs.fixtures.ts`, then record every case against it. The run without an entry fails, and its message names the hash.
 
 ## Changing the manifest
 

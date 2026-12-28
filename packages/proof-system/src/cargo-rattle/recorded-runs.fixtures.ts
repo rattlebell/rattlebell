@@ -1,15 +1,34 @@
+import type { Integrity } from '@rattlebell/contract/versions';
+
 import type { StartTool } from './tool-run.ts';
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { sha256HexToIntegrity } from '@rattlebell/archive/integrity';
 import { runChildProcess } from '@rattlebell/child-process/child-process';
 import { parseJsonText } from '@rattlebell/contract/json-text';
+import { integritySchema } from '@rattlebell/contract/versions';
 import { z } from 'zod';
 
-import { PROOF_RECORD_PATH } from './proof-record.ts';
+import { parseProofRecord, PROOF_RECORD_PATH } from './proof-record.ts';
 
 // What cargo-rattle wrote in a real run of one sample, so a spec replays it without a toolchain.
+
+// The SHA-256 of the compiler of each release of the Rattle Foundation the recordings were made with, by its version,
+// which names the folder of its recordings.
+export const recordedCompilerIntegrities = {
+  '0.1.0-preview.3': integritySchema.parse('sha256-M1Jbpl23hklOGxNb0G1pN9/n0iJnJH5o9sCZgKZnbMU='),
+  '0.1.0-preview.4': integritySchema.parse('sha256-khcrylYyxpQPE6k9p6+UbfNcY3GRwdQeUBsNWoD/NXA='),
+};
+
+export type RecordedVersion = keyof typeof recordedCompilerIntegrities;
+
+// Object.keys widens the keys of the table to string; the table itself declares them.
+export const recordedVersions = Object.keys(recordedCompilerIntegrities) as RecordedVersion[];
+
+// For a case that needs the output of any one release.
+export const NEWEST_RECORDED_VERSION: RecordedVersion = '0.1.0-preview.4';
 
 const recordedCommandSchema = z.object({
   // The command of the tool, such as prove.
@@ -28,9 +47,9 @@ const recordedRunSchema = z.object({ commands: z.array(recordedCommandSchema) })
 
 type RecordedRun = z.infer<typeof recordedRunSchema>;
 
-const buildRecordingPath = (recordingName: string): string =>
+const buildRecordingPath = (version: RecordedVersion, recordingName: string): string =>
 {
-  return join(import.meta.dirname, 'recorded-output', `${recordingName}.json`);
+  return join(import.meta.dirname, 'recorded-output', version, `${recordingName}.json`);
 };
 
 const findArgumentAfter = (command: string[], name: string): string =>
@@ -63,19 +82,43 @@ const getProofRecordPath = (command: string[]): string =>
   return join(findArgumentAfter(command, '--target-dir'), PROOF_RECORD_PATH);
 };
 
-export type ReplayedRun = {
+// The hash of each program a run proved, by the name of its crate.
+export type ProgramIntegrities = Record<string, Integrity>;
+
+const buildProgramIntegrities = (run: RecordedRun): ProgramIntegrities =>
+{
+  const programs = run.commands.flatMap((command) =>
+  {
+    const record = parseProofRecord(JSON.stringify(command.proofRecord));
+
+    return record.success ? Object.entries(record.value.programs) : [];
+  });
+
+  return Object.fromEntries(
+    programs.map(([crateName, program]) => [crateName, sha256HexToIntegrity(program.verdict)]),
+  );
+};
+
+export type RecordedTool = {
   startTool: StartTool;
+  // Of the commands the recording holds so far.
+  getProgramIntegrities: () => ProgramIntegrities;
+};
+
+export type ReplayedRun = RecordedTool & {
   // The commands the run recorded and nothing started yet.
   listCommandNamesLeft: () => string[];
 };
 
 // Answers each start with the next recorded command, and leaves the record of its proof where the tool does.
-export const replayRecordedRun = async (recordingName: string): Promise<ReplayedRun> =>
+export const replayRecordedRun = async (version: RecordedVersion, recordingName: string): Promise<ReplayedRun> =>
 {
-  const run = recordedRunSchema.parse(parseJsonText(await readFile(buildRecordingPath(recordingName), 'utf8')));
+  const recordingText = await readFile(buildRecordingPath(version, recordingName), 'utf8');
+  const run = recordedRunSchema.parse(parseJsonText(recordingText));
   const commandsLeft = [...run.commands];
 
   return {
+    getProgramIntegrities: () => buildProgramIntegrities(run),
     startTool: async (params) =>
     {
       const recorded = commandsLeft.shift();
@@ -121,9 +164,8 @@ const loadProofRecord = async (command: string[]): Promise<unknown> =>
   }
 };
 
-export type RunRecorder = {
-  startTool: StartTool;
-  saveRun: (recordingName: string) => Promise<void>;
+export type RunRecorder = RecordedTool & {
+  saveRun: (version: RecordedVersion, recordingName: string) => Promise<void>;
 };
 
 // Starts the tool on this machine, and keeps what it writes for a later replay.
@@ -132,6 +174,7 @@ export const createRunRecorder = (): RunRecorder =>
   const run: RecordedRun = { commands: [] };
 
   return {
+    getProgramIntegrities: () => buildProgramIntegrities(run),
     startTool: async (params) =>
     {
       const stdout: string[] = [];
@@ -158,9 +201,12 @@ export const createRunRecorder = (): RunRecorder =>
 
       return { success: true, value: outcome };
     },
-    saveRun: async (recordingName) =>
+    saveRun: async (version, recordingName) =>
     {
-      await writeFile(buildRecordingPath(recordingName), `${JSON.stringify(run, null, 2)}\n`);
+      const recordingPath = buildRecordingPath(version, recordingName);
+
+      await mkdir(dirname(recordingPath), { recursive: true });
+      await writeFile(recordingPath, `${JSON.stringify(run, null, 2)}\n`);
     },
   };
 };
