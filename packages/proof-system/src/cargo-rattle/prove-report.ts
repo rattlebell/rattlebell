@@ -244,89 +244,53 @@ const findAllocatorCrateName = (toolProject: ToolProject, message: string): Pack
 
 type ProveLineEffect = ToolLineEffect<ProveFindings, ProveEnd>;
 
-const findPasteDestination = (params: {
-  toolProject: ToolProject;
-  crateName: PackageName;
-  toolCrateName: string;
-  toolPath: string;
-}): ProofPaste['destination'] | null =>
+const toPasteDestination = (pastePath: string): ProofPaste['destination'] =>
 {
-  const path = findPackagePath(params.toolProject, params.crateName, `${params.toolCrateName}/${params.toolPath}`);
-
-  if (path === null)
+  if (pastePath.endsWith('/'))
   {
-    return null;
+    return { kind: 'folder', path: pastePath.slice(0, -1) };
   }
 
-  return path.endsWith('/') ? { kind: 'folder', path: path.slice(0, -1) } : { kind: 'file', path: path };
+  return { kind: 'file', path: pastePath };
 };
 
-// Null where the package holds no place for one of them.
-const findPastes = (params: {
+const readGoalDetails = (params: {
   toolProject: ToolProject;
   crateName: PackageName;
-  toolCrateName: string;
-  toolPastes: NonNullable<GoalLine['paste']>;
-}): ProofPaste[] | null =>
-{
-  const pastes: ProofPaste[] = [];
-
-  for (const toolPaste of params.toolPastes)
-  {
-    const destination = findPasteDestination({
-      toolProject: params.toolProject,
-      crateName: params.crateName,
-      toolCrateName: params.toolCrateName,
-      toolPath: toolPaste.file,
-    });
-
-    if (destination === null)
-    {
-      return null;
-    }
-
-    pastes.push({ purpose: toolPaste.purpose, destination: destination, text: toolPaste.text });
-  }
-
-  return pastes;
-};
-
-const readGoalDetails = (toolProject: ToolProject, crateName: PackageName, line: GoalLine): GoalDetails =>
+  line: GoalLine;
+}): GoalDetails =>
 {
   const details: GoalDetails = {};
 
-  if (line.broken_by !== undefined)
+  if (params.line.broken_by !== undefined)
   {
-    details.brokenBy = line.broken_by;
+    details.brokenBy = params.line.broken_by;
   }
 
-  if (line.facts !== undefined)
+  if (params.line.facts !== undefined)
   {
-    details.facts = line.facts
+    details.facts = params.line.facts
       .filter((fact) => !fact.given)
       .map((fact) => ({ name: fact.name, text: fact.text }));
-    details.givens = line.facts
+    details.givens = params.line.facts
       .filter((fact) => fact.given)
       .map((fact) => ({ name: fact.name, type: fact.text }));
   }
 
-  if (line.notes !== undefined)
+  if (params.line.notes !== undefined)
   {
-    details.notes = line.notes;
+    details.notes = params.line.notes;
   }
 
-  const pastes = line.paste === undefined
-    ? null
-    : findPastes({
-      toolProject: toolProject,
-      crateName: crateName,
-      toolCrateName: line.crate,
-      toolPastes: line.paste,
-    });
+  const pasteFolderPath = findPackagePath(params.toolProject, params.crateName, `${params.line.crate}/`);
 
-  if (pastes !== null)
+  if (params.line.paste !== undefined && pasteFolderPath !== null)
   {
-    details.pastes = pastes;
+    details.pastes = params.line.paste.map((toolPaste) => ({
+      purpose: toolPaste.purpose,
+      destination: toPasteDestination(`${pasteFolderPath}${toolPaste.file}`),
+      text: toolPaste.text,
+    }));
   }
 
   return details;
@@ -363,7 +327,7 @@ const takeGoalLine = (params: {
     place: place,
     functionName: toReportedName(params.line.declaration),
     message: cutGoalMessage(`${params.line.name} : ${params.line.message}`),
-    ...readGoalDetails(params.toolProject, crateName.value, params.line),
+    ...readGoalDetails({ toolProject: params.toolProject, crateName: crateName.value, line: params.line }),
   };
   const crates = buildChangedCrates({
     crates: params.findings.crates,

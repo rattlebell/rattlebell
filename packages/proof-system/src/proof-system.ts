@@ -102,8 +102,8 @@ export type CrateAnswer<TAnswer extends CheckAnswer = CheckAnswer> = {
   answer: TAnswer;
 };
 
-export type NamedValue = {
-  // As the contract calls it, such as balance.old.
+type NamedValue = {
+  // As the author calls it, such as balance.old for a parameter or now.i for the variable of a loop.
   name: string;
   value: string;
 };
@@ -111,7 +111,7 @@ export type NamedValue = {
 // Values for which everything known at a goal holds and the goal does not. They hint that the code, its contract, or an
 // invariant lacks something, and are no counterexample: an invariant that says too little admits values no run reaches.
 export type BreakingValues = {
-  // At least one.
+  // At least one. The prover can have chosen more, which the proof system has no name for or cannot write as a number.
   values: NamedValue[];
   // Why they say less than that; null where the proof system names no reason.
   caveat: string | null;
@@ -125,7 +125,7 @@ export type KnownFact = {
 
 // What the proof of a function takes from proofs/Invariants.antt, such as the invariant of a loop. It does not say
 // whether the author wrote it yet.
-export type AuthorGiven = {
+type AuthorGiven = {
   name: string;
   // What it has to be, which is no statement that holds.
   type: string;
@@ -143,9 +143,9 @@ export type ProofPaste = {
 };
 
 // What the proof system says of an open goal beside it. A field is absent where it does not say it in a form its adapter
-// knows; null and an empty list say that there is none.
+// knows; null and an empty list say that it names none.
 export type GoalDetails = {
-  // null says nothing about the goal: the proof system found no such values.
+  // null says nothing about the goal, also not that the prover found no such values, which notes may hold.
   brokenBy?: BreakingValues | null;
   facts?: KnownFact[];
   givens?: AuthorGiven[];
@@ -299,3 +299,6 @@ export type ProofSystem = {
   // kit lays out more sources than one without.
   formatSources: (run: FormatRun) => Promise<BellResult<FormatAnswer[]>>;
 };
+
+// What a check asks of the proof system.
+export type ProjectProver = Pick<ProofSystem, 'proveProject'>;

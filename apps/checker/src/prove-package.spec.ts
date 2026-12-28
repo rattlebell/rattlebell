@@ -2,9 +2,9 @@ import type { CheckAnswer } from '@rattlebell/contract/checks';
 import type { BellResult } from '@rattlebell/contract/errors';
 import type {
   CrateAnswer,
+  ProjectProver,
   ProofOutcome,
   ProofRun,
-  ProofSystem,
   ProvedProgram,
 } from '@rattlebell/proof-system/proof-system';
 
@@ -44,7 +44,7 @@ type SpecProof = ProverReport & {
 // The proof system leaves its programs below the work folder of a run.
 type AnswerSpecRun = (run: ProofRun) => Promise<BellResult<ProofOutcome>>;
 
-const buildSpecProofSystem = (runs: ProofRun[], answerRun: AnswerSpecRun): Pick<ProofSystem, 'proveProject'> =>
+const buildSpecProofSystem = (runs: ProofRun[], answerRun: AnswerSpecRun): ProjectProver =>
 {
   return {
     proveProject: (run) =>
