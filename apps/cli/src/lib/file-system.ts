@@ -261,7 +261,8 @@ const copyFileAttributes = async (filePath: string, attributes: FileAttributes):
 const IN_PLACE_WRITE_FLAGS = constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW;
 
 // For a file of the user, which keeps its mode, owner, group, and hard links. It is replaced whole where a new file can
-// have all of them, else written in place.
+// have all of them, else written in place. The temporary file then only proves that the disk has room for the content,
+// so a full disk fails before the write in place empties the file.
 export const replaceFileKeepingAttributes = async (params: {
   filePath: string;
   content: string | Uint8Array;
@@ -281,6 +282,8 @@ export const replaceFileKeepingAttributes = async (params: {
       }
       else
       {
+        // First, because the content needs the room this one takes.
+        await rm(temporaryFilePath);
         await writeFile(params.filePath, params.content, { flag: IN_PLACE_WRITE_FLAGS });
       }
 

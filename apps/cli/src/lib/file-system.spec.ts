@@ -433,6 +433,29 @@ describe('replaceFileKeepingAttributes', () =>
     expect(await readFile(filePath, 'utf8')).toBe('old');
     expect(await readdir(testFolderPath)).toEqual(['linked.txt', 'present.txt']);
   });
+
+  it('gives back the room of the temporary file before it writes in place', async () =>
+  {
+    const actual = await vi.importActual<typeof FileSystem>('node:fs/promises');
+    let pathsDuringWrite: string[] = [];
+
+    await link(filePath, join(testFolderPath, 'linked.txt'));
+    const stats = await lstat(filePath);
+    vi.mocked(writeFile)
+      .mockImplementationOnce(actual.writeFile)
+      .mockImplementationOnce(async (...writeArguments) =>
+      {
+        pathsDuringWrite = await readdir(testFolderPath, { recursive: true });
+
+        await actual.writeFile(...writeArguments);
+      });
+
+    const outcome = await replaceFileKeepingAttributes({ filePath: filePath, content: 'new', stats: stats });
+
+    expect(outcome).toEqual({ success: true, value: null });
+    expect(await readFile(filePath, 'utf8')).toBe('new');
+    expect(pathsDuringWrite.filter((path) => path.endsWith('present.txt'))).toEqual(['present.txt']);
+  });
 });
 
 describe('attemptFileSystemCallTolerating', () =>
