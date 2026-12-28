@@ -118,7 +118,7 @@ const readListing = (lines: LineFields[], project: ProofProject = specProject): 
   return outcome.value;
 };
 
-const loadSpecContracts = (lines: LineFields[], sourceText = ''): ContractsOutcomeLoaded =>
+const buildSpecContracts = (lines: LineFields[], sourceText = ''): ContractsOutcomeLoaded =>
 {
   const listing = readListing(lines);
 
@@ -134,7 +134,7 @@ describe('readContractsOutcome', () =>
 {
   it('orders the declarations as the sources do, whatever the order of the tool', () =>
   {
-    const { functions, types } = loadSpecContracts([
+    const { functions, types } = buildSpecContracts([
       rootCrateLine,
       buildTypeLine('Later', { at: buildPlace(7) }),
       buildTypeLine('Earlier', { at: buildPlace(3) }),
@@ -179,17 +179,26 @@ describe('readContractsOutcome', () =>
   });
 
   it.each([
-    { crateMarks: [], marks: [], isTotal: false, isPanicFree: false },
-    { crateMarks: [], marks: ['never_panics'], isTotal: false, isPanicFree: true },
-    { crateMarks: [], marks: ['total'], isTotal: true, isPanicFree: true },
-    { crateMarks: ['total'], marks: [], isTotal: true, isPanicFree: true },
-    { crateMarks: ['total'], marks: ['partial'], isTotal: false, isPanicFree: false },
-    { crateMarks: ['never_panics'], marks: [], isTotal: false, isPanicFree: true },
-  ])('reads the marks $marks below the marks $crateMarks of the crate', (testCase) =>
+    { implementation: 'written', crateMarks: [], marks: [], isTotal: false, isPanicFree: false },
+    { implementation: 'written', crateMarks: [], marks: ['never_panics'], isTotal: false, isPanicFree: true },
+    { implementation: 'written', crateMarks: [], marks: ['total'], isTotal: true, isPanicFree: true },
+    { implementation: 'written', crateMarks: ['total'], marks: [], isTotal: true, isPanicFree: true },
+    { implementation: 'written', crateMarks: ['total'], marks: ['partial'], isTotal: false, isPanicFree: false },
+    { implementation: 'written', crateMarks: ['never_panics'], marks: [], isTotal: false, isPanicFree: true },
+    { implementation: 'foreign', crateMarks: ['total'], marks: [], isTotal: false, isPanicFree: false },
+    { implementation: 'foreign', crateMarks: ['never_panics'], marks: [], isTotal: false, isPanicFree: false },
+    {
+      implementation: 'foreign',
+      crateMarks: ['total', 'never_panics'],
+      marks: ['total'],
+      isTotal: true,
+      isPanicFree: true,
+    },
+  ])('reads the marks $marks of a $implementation function below the marks $crateMarks of the crate', (testCase) =>
   {
-    const { functions } = loadSpecContracts([
+    const { functions } = buildSpecContracts([
       buildCrateLine('acme__top', { marks: testCase.crateMarks }),
-      buildFunctionLine('volume', { marks: testCase.marks }),
+      buildFunctionLine('volume', { implementation: testCase.implementation, marks: testCase.marks }),
     ]);
 
     expect(functions).toMatchObject([{ isTotal: testCase.isTotal, isPanicFree: testCase.isPanicFree }]);
@@ -205,7 +214,7 @@ describe('readContractsOutcome', () =>
     'reads the marks $marks and a clause $clauseName in a crate that is unconfined: $isCrateUnconfined',
     (testCase) =>
     {
-      const { functions } = loadSpecContracts([
+      const { functions } = buildSpecContracts([
         buildCrateLine('acme__top', { unconfined: testCase.isCrateUnconfined }),
         buildFunctionLine('volume', { marks: testCase.marks, clauses: [buildClause({ name: testCase.clauseName })] }),
       ]);
@@ -216,7 +225,7 @@ describe('readContractsOutcome', () =>
 
   it('fills in what a macro wrote, and names no place for a clause of another crate', () =>
   {
-    const { functions, types } = loadSpecContracts([
+    const { functions, types } = buildSpecContracts([
       rootCrateLine,
       buildFunctionLine('volume', {
         clauses: [buildClause({
@@ -243,6 +252,19 @@ describe('readContractsOutcome', () =>
     expect(types[0]?.ghostFields).toEqual([{ name: 'bounded', text: 'size ≤ 1\uFFFD0' }]);
   });
 
+  it('lists a variadic parameter without a type', () =>
+  {
+    const { functions } = buildSpecContracts([
+      rootCrateLine,
+      buildFunctionLine('printf', {
+        implementation: 'foreign',
+        parameters: [{ name: null, mode: 'variadic', type: { written: null, resolved: null } }],
+      }),
+    ]);
+
+    expect(functions[0]?.parameters).toEqual([{ name: null, passing: 'variadic', type: null }]);
+  });
+
   it('skips a type of a kind it does not know, and counts its line', () =>
   {
     const listing = readListing([
@@ -256,7 +278,7 @@ describe('readContractsOutcome', () =>
 
   it('cleans what a stranger wrote into a name or a path', () =>
   {
-    const { functions } = loadSpecContracts([
+    const { functions } = buildSpecContracts([
       rootCrateLine,
       buildFunctionLine('volume\nof', {
         owner: { kind: 'impl', type: 'acme__top::\u202ESquare', trait: null },
@@ -358,6 +380,21 @@ describe('readContractsOutcome', () =>
       cause: 'it places the function acme__top::volume at /usr/lib/lib.rt',
     },
     {
+      title: 'the place of an offered function climbs out of the root',
+      lines: [rootCrateLine, buildFunctionLine('volume', { at: buildPlace(1, 'acme__top/../../lib.rt') })],
+      cause: 'it places the function acme__top::volume at acme__top/../../lib.rt',
+    },
+    {
+      title: 'an offered function has a parameter whose written type is not resolved',
+      lines: [
+        rootCrateLine,
+        buildFunctionLine('volume', {
+          parameters: [{ name: 'a', mode: 'value', type: { written: 'u8', resolved: null } }],
+        }),
+      ],
+      cause: 'a line "function" of it has a form that is not known',
+    },
+    {
       title: 'an offered type stands outside the sources of the root',
       lines: [rootCrateLine, buildTypeLine('Volume', { at: buildPlace(1, 'acme__base/src/lib.rt') })],
       cause: 'it places the type acme__top::Volume at acme__base/src/lib.rt',
@@ -417,7 +454,7 @@ describe('addDocComments', () =>
 {
   it('cleans a doc comment, and keeps its lines', () =>
   {
-    const { functions } = loadSpecContracts(
+    const { functions } = buildSpecContracts(
       [rootCrateLine, buildFunctionLine('volume', { at: buildPlace(3) })],
       '/// Red: \u001B[31m.\n/// More.\nfn volume() {}\n',
     );

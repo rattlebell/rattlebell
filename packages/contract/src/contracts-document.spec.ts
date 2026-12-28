@@ -84,6 +84,14 @@ describe('builtContractsDocumentSchema', () =>
     expect(builtContractsDocumentSchema.parse(builtDocument)).toEqual(builtDocument);
   });
 
+  it('takes a variadic parameter, which has no type', () =>
+  {
+    const variadicFunction = { ...insertFunction, parameters: [{ name: null, passing: 'variadic', type: null }] };
+    const document = { ...builtDocument, functions: [variadicFunction] };
+
+    expect(builtContractsDocumentSchema.parse(document)).toEqual(document);
+  });
+
   it('refuses a finding, which the registry alone states', () =>
   {
     expect(builtContractsDocumentSchema.safeParse(publishedDocument).error?.issues).toMatchObject([

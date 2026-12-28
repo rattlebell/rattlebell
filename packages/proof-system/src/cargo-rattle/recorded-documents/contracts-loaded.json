@@ -370,6 +370,46 @@
       "isUnconfined": true,
       "isAssumed": false,
       "docComment": "Prints the length."
+    },
+    {
+      "path": "acme__shapes::printf",
+      "compilerPath": "acme__shapes::printf",
+      "name": "printf",
+      "owner": null,
+      "place": {
+        "path": "src/lib.rt",
+        "line": 93,
+        "column": 5
+      },
+      "signature": "pub fn printf(format: *const u8, ...) -> i32",
+      "generics": [],
+      "bounds": [],
+      "parameters": [
+        {
+          "name": "format",
+          "passing": "value",
+          "type": {
+            "written": "*const u8",
+            "resolved": "*const u8"
+          }
+        },
+        {
+          "name": null,
+          "passing": "variadic",
+          "type": null
+        }
+      ],
+      "resultType": {
+        "written": "i32",
+        "resolved": "i32"
+      },
+      "clauses": [],
+      "isComplete": true,
+      "isTotal": false,
+      "isPanicFree": false,
+      "isUnconfined": false,
+      "isAssumed": true,
+      "docComment": null
     }
   ],
   "types": [

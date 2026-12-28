@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { findDocComment, splitSourceLines } from './doc-comments.ts';
+import { findDocComment, indexSourceText } from './doc-comments.ts';
 
 // Finds the comment of the declaration whose first character the mark @ stands before.
 const findMarkedDocComment = (markedText: string): string | null =>
@@ -8,7 +8,7 @@ const findMarkedDocComment = (markedText: string): string | null =>
   const [textBefore = '', textAfter = ''] = markedText.split('@');
   const linesBefore = textBefore.split('\n');
 
-  return findDocComment(splitSourceLines(`${textBefore}${textAfter}`), {
+  return findDocComment(indexSourceText(`${textBefore}${textAfter}`), {
     line: linesBefore.length,
     column: [...(linesBefore.at(-1) ?? '')].length + 1,
   });
@@ -28,7 +28,7 @@ describe('findDocComment', () =>
       text: '/// One.\n@#[total]\n/// Two.\n#[inline] // no\n/// Three.\nfn add() {}',
       expected: 'One.\nTwo.\nThree.',
     },
-    { title: 'a line above a further attribute', text: '/// One.\n#[total]\n@fn add() {}', expected: 'One.' },
+    { title: 'a line above a further attribute', text: '/// One.\n@#[total]\nfn add() {}', expected: 'One.' },
     {
       title: 'the line after an attribute of several lines',
       text: '@#[derive(\n  Clone, // ]\n  Copy,\n)] #[inline]\n/// One.\nstruct Sum;',
@@ -63,6 +63,32 @@ describe('findDocComment', () =>
     { title: 'the line above a word alone on its line', text: '/// One.\n@pub\nfn add() {}', expected: 'One.' },
     { title: 'the line above a keyword alone on its line', text: '/// One.\n@struct // it\nSum;', expected: 'One.' },
     { title: 'the line above a comment after a keyword', text: '/// One.\n@fn /* it */ add() {}', expected: 'One.' },
+    { title: 'the line above a block comment', text: '/// One.\n/* no */\n@fn add() {}', expected: 'One.' },
+    {
+      title: 'the line above a block comment of several lines',
+      text: '/// One.\n/* no\n/// No.\n*/\n@fn add() {}',
+      expected: 'One.',
+    },
+    {
+      title: 'the line above a block comment that documents',
+      text: '/// One.\n/** No. */\n@fn add() {}',
+      expected: 'One.',
+    },
+    {
+      title: 'the line after a block comment behind an attribute',
+      text: '/// One.\n@#[total] /* no */\n/// Two.\nfn add() {}',
+      expected: 'One.\nTwo.',
+    },
+    {
+      title: 'the line after a block comment below an attribute',
+      text: '@#[total]\n/* no\n/* no */ no */\n/// One.\nfn add() {}',
+      expected: 'One.',
+    },
+    {
+      title: 'the line after an attribute of more than 100 lines',
+      text: `@#[derive(\n${'  Clone,\n'.repeat(200)})]\n/// One.\nstruct Sum;`,
+      expected: 'One.',
+    },
   ])('takes $title', (testCase) =>
   {
     expect(findMarkedDocComment(testCase.text)).toBe(testCase.expected);
@@ -77,12 +103,17 @@ describe('findDocComment', () =>
     { title: 'code stands after an attribute between', text: '/// Of one.\n#[inline] fn one() {}\n@fn add() {}' },
     { title: 'the comment follows code on its line', text: 'fn one() {} /// No.\n@fn add() {}' },
     {
+      title: 'code with a block comment after it stands between',
+      text: '/// Of one.\nfn one() {} /* it */\n@fn add() {}',
+    },
+    {
       title: 'something stands before the declaration on its line',
       text: '/// Of the module.\nmod sums { @fn add() {} }',
     },
     { title: 'a macro is called at the place', text: '/// Of something else.\n@make!(Sum);' },
     { title: 'a macro is called by its path', text: '/// Of something else.\n@crate::sums::make!(Sum);' },
     { title: 'a macro is called over several lines', text: '/// Of something else.\n@make /* it */\n!(Sum);' },
+    { title: 'a line comment stands in the call of a macro', text: '/// Of something else.\n@make // it\n\n!(Sum);' },
   ])('answers null where $title', (testCase) =>
   {
     expect(findMarkedDocComment(testCase.text)).toBeNull();
@@ -100,16 +131,29 @@ describe('findDocComment', () =>
     expect(findMarkedDocComment(`@${attribute}\n/// One.\nfn add() {}`)).toBe('One.');
   });
 
+  // Read from each declaration up to the start of the file, one of this length takes longer than a spec may.
+  it('searches every declaration of a long file', () =>
+  {
+    const functionCount = 20_000;
+    const source = indexSourceText('fn add() {} /* it */\n'.repeat(functionCount));
+    const docComments = Array.from({ length: functionCount }, (_, i) =>
+    {
+      return findDocComment(source, { line: i + 1, column: 1 });
+    });
+
+    expect(docComments.every((docComment) => docComment === null)).toBe(true);
+  });
+
   it('counts the column in characters', () =>
   {
-    const lines = splitSourceLines('/// One.\n\u{1F600} fn add() {}');
+    const source = indexSourceText('/// One.\n\u{1F600} fn add() {}');
 
-    expect(findDocComment(lines, { line: 2, column: 3 })).toBeNull();
-    expect(findDocComment(lines, { line: 2, column: 1 })).toBe('One.');
+    expect(findDocComment(source, { line: 2, column: 3 })).toBeNull();
+    expect(findDocComment(source, { line: 2, column: 1 })).toBe('One.');
   });
 
   it('answers null for a line the file lacks', () =>
   {
-    expect(findDocComment(splitSourceLines('/// One.'), { line: 9, column: 1 })).toBeNull();
+    expect(findDocComment(indexSourceText('/// One.'), { line: 9, column: 1 })).toBeNull();
   });
 });

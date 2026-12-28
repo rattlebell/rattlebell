@@ -339,9 +339,15 @@ export type ToolPlace = {
   column: number | null;
 };
 
-// The path of a file of the tool within the package that answers for it; null for a file of no source of the package.
+// The path of a file of the tool within the package that answers for it; null for a file of no source of the package,
+// such as one whose path climbs out of its folder.
 const findPackagePath = (toolProject: ToolProject, crateName: PackageName, toolFilePath: string): string | null =>
 {
+  if (toolFilePath.split('/').some((segment) => ['', '.', '..'].includes(segment)))
+  {
+    return null;
+  }
+
   const packageFolderPrefix = `${crateName}/`;
 
   if (toolFilePath.startsWith(packageFolderPrefix))
