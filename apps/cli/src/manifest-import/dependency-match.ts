@@ -4,7 +4,7 @@ import type { Range } from '@rattlebell/contract/versions';
 
 import { githubLoginToScope, parsePackageName } from '@rattlebell/contract/names';
 import { isVersionResolvable } from '@rattlebell/contract/package-document';
-import { anyVersionRange, findNewestSatisfyingVersion, rangeSchema } from '@rattlebell/contract/versions';
+import { anyVersionRange, buildCaretRange, findNewestSatisfyingVersion } from '@rattlebell/contract/versions';
 
 import type { ForeignDependency } from './foreign-package.ts';
 
@@ -127,10 +127,11 @@ const matchOwnedDependency = (params: {
     return buildUndecided('no-version-in-range');
   }
 
-  // Without a range, the one bell add writes for a package named without one.
-  const range = params.dependency.range ?? rangeSchema.parse(`^${newestVersion}`);
-
-  return { kind: 'matched', name: document.name, range: range };
+  return {
+    kind: 'matched',
+    name: document.name,
+    range: params.dependency.range ?? buildCaretRange(newestVersion),
+  };
 };
 
 // null for a dependency by path, which the disk decides. The lookups are those of listLookupNames.
