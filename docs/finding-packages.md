@@ -51,7 +51,8 @@ bell info @acme/file_path
 - the scope that owns it;
 - its weekly downloads, which count the current UTC day and the six days before it;
 - the repository and the keywords of its newest published version that is not yanked;
-- every version, published or unpublished, with its state, the time it was published, in UTC, and its publisher: the GitHub login of the account that published it and the kind of token it used, `cli` or `ci`; then the [state of its platform check](/docs/platform-checks#the-states), as it reads for a project without a pin; a yanked version also with the time and the message of its yank, and any other published one that is younger than the [minimum release age](/docs/dependencies#minimum-release-age) with the time it is old enough. Inside a project its `rattlebell.json` sets that age, outside one it is 72 hours.
+- where its owner [deprecated](/docs/deprecating) published versions, whether that is every one or how many, with the message and the package to use instead;
+- every version, published or unpublished, with its state, the time it was published, in UTC, and its publisher: the GitHub login of the account that published it and the kind of token it used, `cli` or `ci`; then the [state of its platform check](/docs/platform-checks#the-states), as it reads for a project without a pin; a deprecated version also with the time of its deprecation, a yanked version with the time and the message of its yank, and any other published one that is younger than the [minimum release age](/docs/dependencies#minimum-release-age) with the time it is old enough. Inside a project its `rattlebell.json` sets that age, outside one it is 72 hours.
 
 ```sh
 $ bell info @acme/file_path
