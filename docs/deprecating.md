@@ -22,7 +22,7 @@ bell deprecate "@acme/http@<2" --message "Version 1 gets no more fixes; move to 
 
 `bell deprecate <name>[@<range>] --message <text> [--successor <name>]` deprecates a package or a range of its versions, and names the versions it marked.
 
-- The message is required. It takes one line of at most 300 characters, without control characters and without characters that reorder the text around them.
+- The message is required. It takes one line of at most 300 characters, without control characters and without characters that show nothing or reorder the text around them.
 - The successor is another package, never the deprecated one itself.
 - A version that is deprecated already takes the new message and the new successor; a call without `--successor` leaves it none.
 - It needs a login: a `bell login`, or a token of kind cli in `RATTLEBELL_TOKEN`; a CI token cannot deprecate. Whoever may [yank](/docs/unpublishing#bell-yank) a version of the package may deprecate it.
@@ -58,25 +58,7 @@ bell undeprecate "@acme/http@<2"
 
 `bell outdated` names such a package also when it is on its newest version. [bell info](/docs/finding-packages#bell-info) says which versions of a package are deprecated.
 
-With `--json`, the result of `bell install`, `bell update`, and `bell outdated` holds these packages as `deprecated`, and the result of `bell add` and of `bell remove` as `install.deprecated`:
-
-```json
-{
-  "deprecated": [
-    {
-      "name": "acme__http",
-      "version": "1.4.0",
-      "deprecation": {
-        "message": "No longer maintained.",
-        "successor": "acme__fetch",
-        "deprecatedAt": "2026-12-28T09:12:04.000Z"
-      }
-    }
-  ]
-}
-```
-
-`successor` is `null` when the owner named none. The document of the package at the registry holds the same `deprecation` on each version, and `null` on one that is not deprecated.
+With `--json`, these packages stand in the result as [`deprecated`](/docs/json-output#deprecated-versions). The document of the package at the registry holds the same `deprecation` on each version, and `null` on one that is not deprecated.
 
 ## A registry without deprecations
 
