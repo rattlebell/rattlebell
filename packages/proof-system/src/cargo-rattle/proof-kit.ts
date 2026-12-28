@@ -17,11 +17,43 @@ export const getRecipePath = (proofKitPath: string): string =>
   return `${proofKitPath}/recipe.json`;
 };
 
+const getKitSourcePath = (proofKitPath: string, relativePath: string): string =>
+{
+  return `${proofKitPath}/source/${relativePath}`;
+};
+
+// The first two name a step, and only a reader that looks for one step needs them.
 const recipeSchema = z.array(z.object({
-  mnemonic: z.string(),
-  label: z.string(),
+  mnemonic: z.string().optional(),
+  label: z.string().optional(),
   args: z.array(z.string()),
 }));
+
+type RecipeStep = z.infer<typeof recipeSchema>[number];
+
+// None for a text of another form, and for null, the text of a kit without a recipe.
+const parseRecipeSteps = (recipeText: string | null): RecipeStep[] =>
+{
+  return recipeText === null ? [] : recipeSchema.safeParse(parseJsonText(recipeText)).data ?? [];
+};
+
+// No part of the path starts with a dot, so none leads out of the folder of the kit.
+const kitModuleExpression = /^(Rattle[A-Za-z0-9]*)=([\w+][\w+.-]*(?:\/[\w+][\w+.-]*)*)$/u;
+
+// The modules of the logic a source may use: by its name, the folder of each, absolute.
+export const parseKitModuleFolders = (recipeText: string | null, proofKitPath: string): Record<string, string> =>
+{
+  const modules = parseRecipeSteps(recipeText).flatMap((step) => step.args).flatMap((argument): [string, string][] =>
+  {
+    const [, name, relativePath] = kitModuleExpression.exec(argument) ?? [];
+
+    return name === undefined || relativePath === undefined
+      ? []
+      : [[name, getKitSourcePath(proofKitPath, relativePath)]];
+  });
+
+  return Object.fromEntries(modules);
+};
 
 const LOGIC_STEP_MNEMONIC = 'RattleLogic';
 const LOGIC_STEP_LABEL = '//bazel:checked_logic';
@@ -53,15 +85,14 @@ const parseLogicSources = (stepArguments: string[], proofKitPath: string): Logic
 
     return name === undefined || relativePath === undefined
       ? []
-      : [{ name: name, folderPath: `${proofKitPath}/source/${relativePath}` }];
+      : [{ name: name, folderPath: getKitSourcePath(proofKitPath, relativePath) }];
   });
 };
 
-// Fails with the cause for which the kit names no logic; recipeText is null for a kit without a recipe.
+// Fails with the cause for which the kit names no logic.
 export const parseCheckedLogic = (recipeText: string | null, proofKitPath: string): Result<CheckedLogic, string> =>
 {
-  const recipe = recipeSchema.safeParse(recipeText === null ? undefined : parseJsonText(recipeText));
-  const logicStep = recipe.data?.find((step) =>
+  const logicStep = parseRecipeSteps(recipeText).find((step) =>
   {
     return step.mnemonic === LOGIC_STEP_MNEMONIC && step.label === LOGIC_STEP_LABEL;
   });

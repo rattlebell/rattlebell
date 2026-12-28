@@ -4,14 +4,7 @@ import type { FormatterLine } from './format-answer.ts';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  buildAnttProject,
-  prepareText,
-  readFormatterLine,
-  readFormatterRun,
-  readKitModuleFolders,
-  restoreText,
-} from './format-answer.ts';
+import { buildAnttProject, prepareText, readFormatterLine, readFormatterRun, restoreText } from './format-answer.ts';
 
 const encodeText = (text: string): Uint8Array =>
 {
@@ -136,41 +129,6 @@ describe('buildAnttProject', () =>
       src: '/toolchain/prove/source/logic/sep/src',
       mounts: { std: '/toolchain/lib', native: '/toolchain/lib/native' },
     });
-  });
-});
-
-describe('readKitModuleFolders', () =>
-{
-  it('finds each module of the logic in the arguments of the steps', () =>
-  {
-    const recipe = [
-      { label: '//library/core:core', args: ['interface', '--crate-name', 'core'] },
-      { args: ['RattleGenerated=logic/generated/src', 'Alloc.antt=library/alloc/proofs/Alloc.antt'] },
-      { args: ['RattleGenerated=logic/generated/src', 'RattleCallTable=external/+call_table+call_table/src'] },
-    ];
-
-    expect(readKitModuleFolders(JSON.stringify(recipe))).toEqual({
-      RattleGenerated: 'logic/generated/src',
-      RattleCallTable: 'external/+call_table+call_table/src',
-    });
-  });
-
-  it.each([
-    'RattleSep=../logic/src',
-    'RattleSep=logic/../../src',
-    'RattleSep=/logic/src',
-    'RattleSep=logic//src',
-    'RattleSep=',
-    'Rattle/../Sep=logic/src',
-    '../RattleSep=logic/src',
-  ])('leaves out %s', (argument) =>
-  {
-    expect(readKitModuleFolders(JSON.stringify([{ args: [argument] }]))).toEqual({});
-  });
-
-  it.each(['', '{}', '[{"args":"RattleSep=logic/sep/src"}]'])('finds none in the text %j', (text) =>
-  {
-    expect(readKitModuleFolders(text)).toEqual({});
   });
 });
 
