@@ -11,6 +11,8 @@ import type {
   BuildRun,
   BuiltProgram,
   ContractsOutcome,
+  CrateAnswer,
+  DetailedProofOutcome,
   InstalledProofToolchain,
   InstalledToolchain,
   ProjectRun,
@@ -34,6 +36,7 @@ import {
   buildRejectedCrateAnswers,
   findUnsupportedCrateAnswers,
   readProofAnswers,
+  toCheckAnswer,
 } from './cargo-rattle/crate-answers.ts';
 import { NO_MORE_TEXT } from './cargo-rattle/diagnostic-lines.ts';
 import { formatSources } from './cargo-rattle/format-sources.ts';
@@ -219,10 +222,16 @@ const checkIncludedFiles = async (params: {
   });
 };
 
-const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<ProofOutcome>> =>
+type ProofRunOutcome = Pick<ProofOutcome, 'programs'> & DetailedProofOutcome;
+
+const runProof = async (params: {
+  host: ToolHost;
+  run: ProofRun;
+  options: string[];
+}): Promise<BellResult<ProofRunOutcome>> =>
 {
-  const bound = startRunBound(run.timeoutSeconds);
-  const crates = run.project.crates;
+  const bound = startRunBound(params.run.timeoutSeconds);
+  const crates = params.run.project.crates;
   const unsupportedAnswers = findUnsupportedCrateAnswers(crates);
 
   if (unsupportedAnswers !== null)
@@ -230,14 +239,14 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     return { success: true, value: { crates: unsupportedAnswers, programs: [] } };
   }
 
-  const proofKitError = await findProofKitError(run.toolchain);
+  const proofKitError = await findProofKitError(params.run.toolchain);
 
   if (proofKitError !== null)
   {
     return { success: false, error: proofKitError };
   }
 
-  const prepared = await prepareProject(buildProofToolProject(run.project), run.workFolderPath);
+  const prepared = await prepareProject(buildProofToolProject(params.run.project), params.run.workFolderPath);
 
   if (!prepared.success)
   {
@@ -252,15 +261,14 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
   }
 
   const proof = await runReportingTool({
-    host: host,
-    toolchain: run.toolchain,
+    host: params.host,
+    toolchain: params.run.toolchain,
     folders: folders,
-    // Without its two searches for a hint, which no answer holds and which take time.
-    toolArguments: ['prove', '--no-unfold', '--no-values'],
+    toolArguments: ['prove', ...params.options],
     bound: bound,
     reportLine: (line) =>
     {
-      reportToolLine(run, correctProvingLine(toolProject, line));
+      reportToolLine(params.run, correctProvingLine(toolProject, line));
     },
     reader: buildProveReportReader(toolProject),
   });
@@ -278,7 +286,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
   }
 
   const check = lacksIncludedFile(proof.value.report)
-    ? await checkIncludedFiles({ host: host, run: run, bound: bound })
+    ? await checkIncludedFiles({ host: params.host, run: params.run, bound: bound })
     : null;
 
   if (check !== null && !check.success)
@@ -293,7 +301,7 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
     check: check?.value ?? null,
     record: parseProofRecord(recordText.value),
     lastErrorLine: proof.value.errorLines.at(-1) ?? NO_MORE_TEXT,
-  }, run.toolchain.integrities.compilerIntegrity);
+  }, params.run.toolchain.integrities.compilerIntegrity);
 
   if (!answers.success)
   {
@@ -306,6 +314,35 @@ const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<P
   });
 
   return { success: true, value: { crates: answers.value.crates, programs: programs } };
+};
+
+// Without the search of the tool for an unfolded spec, a hint that no answer holds and that takes time.
+const NO_UNFOLD_OPTION = '--no-unfold';
+// Without its search for the values that break a goal, which the answer of a check does not hold either.
+const NO_VALUES_OPTION = '--no-values';
+
+const proveProject = async (host: ToolHost, run: ProofRun): Promise<BellResult<ProofOutcome>> =>
+{
+  const outcome = await runProof({ host: host, run: run, options: [NO_UNFOLD_OPTION, NO_VALUES_OPTION] });
+
+  if (!outcome.success)
+  {
+    return outcome;
+  }
+
+  const crates = outcome.value.crates.map((crate): CrateAnswer =>
+  {
+    return { ...crate, answer: toCheckAnswer(crate.answer) };
+  });
+
+  return { success: true, value: { crates: crates, programs: outcome.value.programs } };
+};
+
+const proveProjectInDetail = async (host: ToolHost, run: ProofRun): Promise<BellResult<DetailedProofOutcome>> =>
+{
+  const outcome = await runProof({ host: host, run: run, options: [NO_UNFOLD_OPTION] });
+
+  return outcome.success ? { success: true, value: { crates: outcome.value.crates } } : outcome;
 };
 
 type ToolMode = {
@@ -502,6 +539,7 @@ export const createCargoRattle = (host: ToolHost): ProofSystem =>
   return {
     identity: cargoRattleIdentity,
     proveProject: (run) => proveProject(host, run),
+    proveProjectInDetail: (run) => proveProjectInDetail(host, run),
     buildProject: (run) => buildProject(host, run),
     loadContracts: (run) => loadContracts(host, run),
     formatSources: (run) => formatSources(host, run),

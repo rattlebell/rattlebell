@@ -337,7 +337,11 @@ export type ToolPlace = {
 };
 
 // The path of a file of the tool within the package that answers for it; null for a file of no source of the package.
-const findPackagePath = (toolProject: ToolProject, crateName: PackageName, toolFilePath: string): string | null =>
+export const findPackagePath = (
+  toolProject: ToolProject,
+  crateName: PackageName,
+  toolFilePath: string,
+): string | null =>
 {
   const packageFolderPrefix = `${crateName}/`;
 
