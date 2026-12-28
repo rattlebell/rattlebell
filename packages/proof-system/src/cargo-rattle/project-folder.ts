@@ -7,7 +7,7 @@ import type { SourcePathPredicate, ToolProject } from './tool-project.ts';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { attemptSystemCall, isSystemError } from '@rattlebell/contract/system-call';
+import { attemptSystemCall, tolerateSystemCodes } from '@rattlebell/contract/system-call';
 
 import { findSourceFolderFilePaths } from '../package-sources.ts';
 import { PROOF_RECORD_PATH } from './proof-record.ts';
@@ -211,22 +211,7 @@ export const attemptReadTolerating = async <T>(params: {
   return attemptRead({
     subject: params.subject,
     path: params.path,
-    read: async () =>
-    {
-      try
-      {
-        return await params.read();
-      }
-      catch (e)
-      {
-        if (isSystemError(e) && params.toleratedSystemCodes.includes(e.code))
-        {
-          return null;
-        }
-
-        throw e;
-      }
-    },
+    read: () => tolerateSystemCodes(params.toleratedSystemCodes, params.read),
   });
 };
 

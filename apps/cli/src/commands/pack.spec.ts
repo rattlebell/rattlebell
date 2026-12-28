@@ -140,7 +140,7 @@ describe('bell pack', () =>
 
     expect(getSpecValue(second.outcome).integrity).toBe(firstPack.integrity);
     expect((await readFile(filePath)).length).toBe(firstPack.sizeBytes);
-    expect(await readdir(folderPath)).toEqual(expect.not.arrayContaining([expect.stringMatching(/\.tmp$/u)]));
+    expect(await readdir(folderPath)).toEqual(expect.not.arrayContaining([expect.stringMatching(/^\.bell-/u)]));
     expect(second.requestedUrls).toEqual([]);
   });
 
