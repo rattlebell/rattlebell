@@ -4,7 +4,7 @@ import type { PackageName } from '@rattlebell/contract/names';
 
 import { findOwnEntry, formatPackageDisplayName } from '@rattlebell/contract/names';
 
-import { collectReachedPackages, formatLockedPackage } from './locked-packages.ts';
+import { collectNamesReachableFromManifest, formatLockedPackage } from './locked-packages.ts';
 
 export type DependencyChainLink = {
   name: PackageName;
@@ -25,7 +25,7 @@ export const collectShortestChains = (
   const chains = new Map<PackageName, DependencyChainLink[]>();
 
   // Breadth-first, so the chain of the name that reached a package stands before the package takes its turn.
-  for (const [name, reachedFromName] of collectReachedPackages(manifest, packages))
+  for (const [name, reachedFromName] of collectNamesReachableFromManifest(manifest, packages))
   {
     const locked = findOwnEntry(packages, name);
 

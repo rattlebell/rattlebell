@@ -397,12 +397,14 @@ const buildFixCommands = (root: ManifestDependencyLists, fact: LockedVersionFact
 {
   const updateCommand = formatUpdateCommand([fact.name]);
 
-  // An entry of failedProofDependencies holds one exact version, which no update moves.
+  // An entry of failedProofDependencies holds one exact version, which no update moves, so the add first takes the
+  // package to dependencies, under a range.
   if (findWaivingList(root, fact.name) === 'failedProofDependencies')
   {
     const addCommand = formatAddCommand({ name: fact.name, range: null, list: 'dependencies' });
 
-    // The add releases no lock, and the lock lifts the yank of its own version, so only an update moves off it.
+    // The add resolves with the locked version in place. It takes another one for a version that is refused, unpublished,
+    // or not listed, but keeps a yanked one, which stays allowed while it is locked. Only an update moves off that.
     return fact.kind === 'yanked' ? [addCommand, updateCommand] : [addCommand];
   }
 

@@ -162,9 +162,9 @@ export const collectReachableNames = <TName extends string>(params: {
   return reachedFrom;
 };
 
-// Every package a dependency of the manifest leads to, also one the lockfile holds no entry for. The walk takes the names
-// in code-unit order, so the first name to reach a package stands on the first of its shortest chains by name.
-export const collectReachedPackages = (
+// The answer of collectReachableNames from the direct dependencies of the manifest, which also holds one the lockfile
+// lacks. In code-unit order, so the name that reached a package first stands on the first of its shortest chains by name.
+export const collectNamesReachableFromManifest = (
   manifest: ManifestDependencyLists,
   packages: LockfileFormat2['packages'],
 ): Map<PackageName, PackageName | null> =>
