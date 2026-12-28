@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { rangeTexts, versionTexts } from './manifest.fixtures.ts';
 import {
+  buildCaretRange,
   buildExactRange,
   compareVersions,
   findNewestSatisfyingVersion,
@@ -143,6 +144,21 @@ describe('buildExactRange', () =>
 
     expect(isVersionSatisfying(version, buildExactRange(version))).toBe(true);
     expect(findNewestSatisfyingVersion(otherVersions, buildExactRange(version))).toBeNull();
+  });
+});
+
+describe('buildCaretRange', () =>
+{
+  it.each([
+    ['1.2.3', '1.9.0', '2.0.0'],
+    ['0.2.3', '0.2.4', '0.3.0'],
+  ])('admits %s and %s, but not %s', (text, compatible, breaking) =>
+  {
+    const range = buildCaretRange(versionSchema.parse(text));
+
+    expect(isVersionSatisfying(versionSchema.parse(text), range)).toBe(true);
+    expect(isVersionSatisfying(versionSchema.parse(compatible), range)).toBe(true);
+    expect(isVersionSatisfying(versionSchema.parse(breaking), range)).toBe(false);
   });
 });
 
