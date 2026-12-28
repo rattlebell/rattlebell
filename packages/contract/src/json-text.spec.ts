@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseJsonText } from './json-text.ts';
+import { getJsonByteCount, parseJsonText } from './json-text.ts';
 
 describe('parseJsonText', () =>
 {
@@ -14,5 +14,13 @@ describe('parseJsonText', () =>
   {
     expect(parseJsonText('{"name":')).toBeUndefined();
     expect(parseJsonText('')).toBeUndefined();
+  });
+});
+
+describe('getJsonByteCount', () =>
+{
+  it('counts the bytes of UTF-8, without white space between the values', () =>
+  {
+    expect(getJsonByteCount({ text: 'a ≤ b' })).toBe('{"text":"a ≤ b"}'.length + 2);
   });
 });
